@@ -3,29 +3,135 @@
 Each entry covers the changes since the preceding public release. Test builds
 are included in the public revision that first ships their changes.
 
+## Alpha 3.9 prerelease — 2026-11-30
+
+- Equal-size **Clone and resize** selections offer to switch to **Smart
+  Copy** when the endpoints are compatible. The switch preserves both
+  selections and returns to the main window for a separate **Start**.
+- Copy and Restore postpone destination dismount until the complete write
+  review is accepted. Cancelling the review releases source Inhibit.
+- Added read-only allocation and Smart Copy previews for supported PFS and
+  SFS/0 layouts. SFS/2 requires separate validation.
+- Enabled Smart Copy writes for a validated PFS/3 subset with matching
+  512-byte geometry and a standard bitmap layout. The transfer rechecks
+  the allocation before the first write and leaves free blocks untouched.
+- Enabled SFS/0 Smart Copy for matching 512-byte or 1024-byte filesystem
+  blocks on 512-byte sectors. Moving to another LBA stages and validates
+  both roots and their checksums before the first write. The copy
+  requires a valid clean transaction marker.
+- The Smart Copy completion summary can mount a verified SFS/0 destination
+  with a compatible resident handler. The summary offers to rename the
+  SFS/0 destination volume and skips mounting if AmigaDOS already uses
+  the selected name.
+- PFS/3 Smart Copy offers to rename the destination and can mount it with
+  a compatible resident handler. Dolly verifies the PFS bitmap and root
+  before updating the label or starting the handler.
+- **Clone and resize** adds a read-only standard PFS/3 projection of free
+  space and bitmap growth, with explicit shrink and growth blockers.
+- The PFS/3 resize preview counts free blocks from the reserved bitmap and
+  checks deleted-file anode chains for references past the selected end.
+- PFS/3 resize previews stage and recheck the resized volume in memory,
+  including adding or removing bitmap pages and indexes.
+- **Clone and resize** can write a staged standard PFS/3 volume to a
+  compatible RDB partition. It rechecks the plan after confirmation,
+  preserves the RDB and verifies the destination metadata before
+  offering rename or mount.
+- **Clone and resize** previews and verifies staged SFS/0 growth and
+  shrink for layouts that keep the same bitmap page count.
+- The native SFS/0 resize prototype writes supported layouts after
+  confirmation, preserves the RDB and compares the written allocation
+  metadata with the staged plan before offering rename or mount.
+- Added SFS/2 version 4 **Smart Copy** for equal-sized RDB partitions with
+  512-byte sectors and filesystem blocks. Dolly checks the clean
+  transaction marker, relocates both roots when needed and verifies the
+  written metadata. **Clone and resize** reviews unequal sizes read-only.
+- Added a timed overwrite warning for recognized offline SFS/2 volumes.
+- Added **Rename** and **Keep** to the SFS/2 Smart Copy completion review.
+  Dolly verifies the updated label block and preserves the root comment.
+- The **Mount destination volumes** option can mount a verified SFS/2
+  Smart Copy with a compatible resident SFS/2 handler.
+- **Clone and resize** can grow or shrink SFS/2 version 4 on 512-byte
+  filesystem blocks, with audited roots and bitmap metadata. Shrink
+  preserves recycled files and blocks writes if occupied data would be lost.
+- SFS shrink plans explain whether the target fits with the recycle
+  bin intact. A blocked plan reports the maximum part of the occupied
+  tail that could be recycled file data.
+- Blocked SFS/0 and SFS/2 shrink plans report verified recycle-bin
+  overlap when the directories and indexes fit the supported layout. They report
+  minimum sizes with other allocations fixed before and after freeing
+  the verified recycled file data.
+- SFS recycle-bin analysis follows up to 64 root and recycle-bin
+  directory blocks with validated links and object ownership.
+- SFS recycle-bin analysis can follow a file's extents across a
+  bounded multi-level extent tree.
+- SFS recycle-bin analysis also resolves object ownership through
+  bounded multi-level object indexes.
+- The desktop `check-sfs-purge` command validates an offline
+  handler-purged SFS copy and stages the proposed shrink in memory.
+- The desktop `prepare-sfs-purge` command checks whether recycled
+  data blocks a shrink and creates a byte-verified working image. It
+  lists each recycled file with its logical size, total allocation and
+  the number of blocks that obstruct the proposed shrink.
+- `check-sfs-purge` checks the full raw image length and rejects
+  changes outside the selected partition, reporting the affected LBA.
+- `finish-sfs-purge` exports a verified smaller RAW partition image
+  with both roots staged for the destination LBA.
+- Native SFS **Clone and resize** accepts a manually prepared, offline
+  working image when verified recycled blocks obstruct the shrink.
+  Dolly checks the working file against the source and preserves the
+  original recycle bin.
+- SFS working-copy verification rejects changes to the live root hash
+  table, unrelated recycle-directory fields and administrative blocks
+  that remain in use.
+- The desktop tool can prepare a flat SFS working image with
+  `--flat`. The desktop check and export commands and native
+  **Clone and resize** accept that image directly after a purge.
+- Native **Clone and resize** can prepare the flat SFS working file
+  through ASL and verify and publish it as a separate file.
+- Native **Clone and resize** can omit recycled files directly for
+  verified SFS layouts. Dolly stages the modified catalogue, indexes,
+  allocation maps and counters in memory and verifies the destination
+  without a working file or a mounted handler.
+- Direct SFS recycle-bin omission supports multi-level object indexes.
+  Dolly clears full flags on affected branches and retains emptied
+  object containers for reuse.
+- Direct SFS recycle-bin omission rebuilds multi-level extent indexes.
+  It preserves live extent links, keeps the original root address and
+  releases discarded index blocks in the administrative allocation map.
+- Direct SFS recycle-bin omission supports linked administrative maps.
+  Dolly checks the chain and frees blocks only in their owning map.
+- Direct SFS recycle-bin omission validates allocated recycle hash
+  chains and clears the table in the clone for future use.
+- Warning Review preserves partition and volume names such as
+  `SFS2Source` when highlighting source and destination roles.
+- PFS/3 and SFS/0 Smart Copy now revalidate allocation metadata on
+  the destination after writing, using the same check as SFS/2.
+- PFS/3 Smart Copy and Clone and resize now support the super-index
+  PFS/1 layout, including bitmap indexes beyond the first five slots.
+  Resize checks deleted-file anodes through the super-index hierarchy
+  and preserves the volume's existing index mode.
+- SFS allocation checks identify checksum-valid TRST records as stored
+  transactions and keep requiring a TROK marker for strict operations.
+- Consolidated the operation selector rules and common CMake targets. Retired
+  the two standalone Sheep Counter demos and obsolete I/O wrappers.
+
 ## Alpha 3.8 — 2026-11-22
 
 Changes since [Alpha 3.7](#alpha-37--2026-11-21).
 
-- Recognize Macintosh HFS, HFS Plus, wrapped HFS Plus, HFSX and Apple
-  Partition Maps in raw media.
-- Export an eligible Macintosh volume as a single RAW FileDisk, or
-  export the whole virtual disk with its partition map and driver.
-- Import a FileDisk into a dedicated RDB partition with a partition
-  map and a compatible Macintosh SCSI driver from a user-supplied
-  template. Warning Review shows the destination filesystem and
-  write extent before timed approval.
-- Check the 2 GiB FileDisk and inner Macintosh partition limits and
-  the 4 GiB destination extent limit. ShapeShifter uses single RAW
-  image files for this workflow.
-- Add desktop `import-apple` and `export-apple` commands to
-  `dolly-image`.
+- Added native import and export of ShapeShifter FileDisk RAW images and
+  whole virtual Macintosh disks, with HFS-family and Apple Partition Map
+  recognition.
+- FileDisk import uses a user-supplied Macintosh driver template. The timed
+  write review identifies the destination filesystem and write range.
+- Enforced the 2 GiB FileDisk and inner Macintosh partition limits and the
+  4 GiB destination RDB boundary. The ShapeShifter workflow uses single
+  RAW files.
+- Added desktop `import-apple` and `export-apple` commands. The MC68000
+  release opened in FS-UAE and passed 38 host tests plus the standalone
+  desktop test. Verification inside a Mac OS guest remains pending.
 
-See the [ShapeShifter guide](SHAPESHIFTER_HFS_RESEARCH.md) and
-[test matrix](TEST_MATRIX.md#native-shapeshifter-4-gib-boundary).
-Mac OS runtime verification inside ShapeShifter remains pending.
-
-[GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.3.8)
+[GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.3.8) · [ShapeShifter guide](SHAPESHIFTER_HFS_RESEARCH.md)
 
 ## Alpha 3.7 — 2026-11-21
 

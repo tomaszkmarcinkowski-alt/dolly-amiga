@@ -3,8 +3,19 @@
 #include "dolly_amiga_surface_scan.h"
 #include "dolly_dly_writer.h"
 #include "dolly_dlrp.h"
+#include "dolly_block_target.h"
 
 struct DollyImageDrawer;
+typedef struct DollyRawOutput DollyRawOutput;
+
+/* The caller keeps the parent lock until open returns. Output owns its
+ * own lock, and publishes the new file only after its verified writes. */
+BPTR dolly_amiga_lock_image_drawer(const char *path,const char **name);
+const char *dolly_amiga_raw_output_open(DollyRawOutput **out,BPTR drawer,const char *name,
+                                        uint64_t bytes,uint32_t batch);
+DollyBlockWriteStatus dolly_amiga_raw_output_write(void *out,uint64_t offset,
+                                                   const void *data,size_t bytes,int verify);
+const char *dolly_amiga_raw_output_close(DollyRawOutput **out,int publish);
 
 typedef struct DollyAmigaImage {
     DollySurfaceScan reader;

@@ -53,7 +53,7 @@ static unsigned count_bits(uint32_t bits) {
 }
 
 typedef struct ResizeOutput {
-    DollyFfsPatch patch;
+    int (*patch)(void *context,uint64_t offset,const void *data,size_t size);
     void *context;
     int allow_bitmap_relocation;
 } ResizeOutput;
@@ -818,22 +818,6 @@ const char *dolly_ffs_analyze(DollyBlockSource *source,uint64_t start,uint64_t l
                                           expected_dos_type,target_bytes,out,NULL);
 }
 
-static const char *resize_copy(DollyBlockSource *source,uint64_t start,uint64_t length,
-                               uint32_t reserved,uint64_t target_bytes,DollyFfsReport *out,
-                               const ResizeOutput *output) {
-    if(!output->patch || target_bytes==length || target_bytes/BOOT_SECTOR_BYTES<=reserved)
-        return "Resize output requires a different target size with room for the filesystem.";
-    return analyze(source,start,length,BOOT_SECTOR_BYTES,reserved,0,target_bytes,
-                   out,NULL,NULL,NULL,output);
-}
-
-const char *dolly_ffs_resize_copy(DollyBlockSource *source,uint64_t start,uint64_t length,
-                                uint32_t reserved,uint64_t target_bytes,DollyFfsReport *out,
-                                DollyFfsPatch patch,void *context) {
-    const ResizeOutput output={patch,context,0};
-    return resize_copy(source,start,length,reserved,target_bytes,out,&output);
-}
-
 typedef struct FfsResizeSector {
     uint32_t index;
     unsigned char data[BOOT_SECTOR_BYTES];
@@ -886,19 +870,20 @@ static DollyBlockReadResult read_resize_source(void *context,uint64_t offset,
     }
     if(original<bytes)memset(buffer+original,0,bytes-original);
 
+    const uint64_t first_sector=offset/BOOT_SECTOR_BYTES,read_end=offset+bytes;
     size_t low=0,high=resize->count;
     while(low<high) {
         size_t mid=low+(high-low)/2u;
-        if(resize->sectors[mid].index<offset/BOOT_SECTOR_BYTES)low=mid+1u;
+        if(resize->sectors[mid].index<first_sector)low=mid+1u;
         else high=mid;
     }
     for(;low<resize->count;++low) {
         const FfsResizeSector *sector=&resize->sectors[low];
         uint64_t start=(uint64_t)sector->index*BOOT_SECTOR_BYTES;
-        if(start>=offset+bytes)break;
+        if(start>=read_end)break;
         uint64_t first=start<offset ? offset : start;
         uint64_t end=start+BOOT_SECTOR_BYTES;
-        if(end>offset+bytes)end=offset+bytes;
+        if(end>read_end)end=read_end;
         memcpy(buffer+(size_t)(first-offset),sector->data+(size_t)(first-start),
                (size_t)(end-first));
     }
@@ -917,13 +902,16 @@ const char *dolly_ffs_open_resized_source(DollyBlockSource *source,uint64_t star
                                         DollyBlockSource **resized) {
     if(!resized)return "Missing resized block source.";
     *resized=NULL;
+    if(target==length || target/BOOT_SECTOR_BYTES<=reserved)
+        return "Resize output requires a different target size with room for the filesystem.";
     FfsResizeSource *resize=calloc(1,sizeof(*resize));
     if(!resize)return "Cannot allocate FFS resize metadata.";
     resize->source=source;
     resize->start=start;
     resize->length=length;
     const ResizeOutput output={stage_resize_sector,resize,allow_bitmap_relocation};
-    const char *error=resize_copy(source,start,length,reserved,target,report,&output);
+    const char *error=analyze(source,start,length,BOOT_SECTOR_BYTES,reserved,0,target,
+                              report,NULL,NULL,NULL,&output);
     if(!error) {
         qsort(resize->sectors,resize->count,sizeof(*resize->sectors),compare_resize_sector);
         for(size_t i=1u;i<resize->count;++i)

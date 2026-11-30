@@ -205,6 +205,7 @@ static int scan_rdb(Reader *r,DollyNativePartitionMap *out,
         p->fs_block_bytes=blockwords*4u;
         p->sectors_per_block=be32(r->buffer+144);
         p->reserved_blocks=be32(r->buffer+152);
+        p->preallocated_blocks=be32(r->buffer+156);
         p->dos_type=dos;
         /* de_TableSize is the last available DosEnvec index.
          * Never show absent optional fields as literal zeroes. */

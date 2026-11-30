@@ -1,5 +1,6 @@
 #ifndef DOLLY_AMIGA_TRANSFER_H
 #define DOLLY_AMIGA_TRANSFER_H
+#include "dolly_allocation_probe.h"
 #include "dolly_amiga_surface_scan.h"
 #include "dolly_ffs_analyze.h"
 #include "dolly_amiga_restore_source.h"
@@ -7,6 +8,7 @@
 #include "dolly_restore_transfer.h"
 #include "dolly_dlrp.h"
 struct MsgPort;
+struct DollyRawOutput;
 
 typedef struct DollyAmigaTransfer {
     DollySurfaceScan reader;
@@ -19,27 +21,31 @@ typedef struct DollyAmigaTransfer {
     char device_name[112];
     struct MsgPort *port;
     struct IOStdReq *request;
-    DollyBlockSource *copy_extent,*resized_extent;
+    DollyBlockSource *copy_extent,*resized_extent,*sfs_working;
+    BPTR sfs_working_parent;
+    struct DollyRawOutput *sfs_export;
+    char sfs_export_path[256];
     DollyFfsReport resize_plan;
+    DollyPfs3ResizeReport pfs_resize_plan;
+    DollySfsResizeReport sfs_resize_plan;
     void *buffer;
     void *resume_scratch;
     DollyTransferRange *smart_ranges;
     size_t smart_range_count,smart_range_capacity;
     uint32_t source_first_crc,source_last_crc,target_first_crc,target_last_crc;
-    uint32_t target_partition_dos_type;
+    uint32_t target_partition_dos_type,smart_copy_block_bytes,smart_copy_fingerprint;
     DollyMountList source_mounts,target_mounts,observed_mounts;
     struct Window *parent;
     unsigned minimum_opens,expected_opens;
     int check_source_mounts,check_target_mounts,may_have_written;
     int opened,restoring,resizing,destination_reload_needed,mount_destination;
+    int switch_to_smart_copy;
+    DollyAllocationFamily allocation_family;
     unsigned mounted_count,mount_skipped;
     const char *failure;
     char validation_failure[112];
 } DollyAmigaTransfer;
 
-void dolly_amiga_analyze_resize(struct Window *parent,const DollyEndpoint *source,
-                              const DollyEndpoint *destination,
-                              DollyFfsProgress progress);
 int dolly_amiga_transfer_open(DollyAmigaTransfer *transfer,struct Window *parent,
                      const DollyEndpoint *source,const DollyEndpoint *destination,int restore,unsigned copy_mode,
                      DollyFfsProgress smart_progress,void (*show_status)(const char *));

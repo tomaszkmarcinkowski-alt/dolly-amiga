@@ -66,17 +66,146 @@ See [Create Image](CREATE_IMAGE.md), [large image files](LARGE_IMAGE_FILES.md) a
 ### Smart Copy
 
 1. Choose **Partition** or **Logical device** independently for each endpoint. Mixed pairs work in both directions. Dolly resolves each logical device to an RDB partition and checks for overlap, equal lengths, compatible block sizes, matching reserved block counts and matching DosType.
-2. Dolly isolates the source, checks OFS/FFS and reads the allocation bitmap. The status and progress bar show bitmap validation. An invalid bitmap or incompatible structure blocks the operation.
+2. Dolly isolates the source, checks the filesystem layout and reads the allocation bitmap. The status and progress bar show bitmap validation. An invalid bitmap or incompatible structure blocks the operation.
 3. The plan in **Warning Review** shows allocated blocks including metadata, the size of the data to write, skipped blocks and the number of ranges. After approval, Dolly rechecks the RDB and compares the plan with the current bitmap.
 4. Dolly writes allocated and reserved blocks at the same relative positions on the destination. Free blocks retain their previous contents. Optional verification covers the written ranges.
+5. For PFS/3, SFS/0 and SFS/2, Dolly always checks the destination's allocation metadata against the approved plan before reporting success.
+
+Smart Copy also supports matched PFS/3 RDB partitions with 512-byte sectors and filesystem blocks, two reserved blocks and a supported PFS/1 root. Both compact and super-index bitmap layouts are supported. For super-index layouts, Dolly requires a complete allocation bitmap, a valid reserved bitmap and root extension, and no postponed operation. Free blocks at the destination retain their contents, including areas the source could use for deleted-file recovery. Use sector-to-sector Copy to preserve the source's free-block contents.
+
+The completion summary offers **Rename** or **Keep** for the PFS/3 label. Dolly revalidates the offline volume and verifies the label sector by reading it back. **Mount destination volumes** uses a resident PFS/3 handler at version 19.2 or newer when RDB automount is enabled and the destination ends within the first 4 GiB. Dolly checks for DOS name conflicts after restoring source access. It estimates the handler's cache and startup memory needs from the destination settings. If free memory falls short, Dolly reports the reason and leaves the copied volume available for mounting after restart.
+
+For SFS/0 version 3, the Smart Copy write prototype requires equal-sized RDB partitions with matching settings, 512-byte sectors and matching 512-byte or 1024-byte filesystem blocks. The source must have a valid clean transaction marker. If Dolly reports a pending transaction, mount the source with SmartFilesystem and shut it down cleanly before retrying. When the start LBAs differ, Dolly stages both SFS roots in memory with the destination byte offsets, recalculates their checksums and validates the exact allocation ranges from the staged view before writing.
+
+After SFS/0 Smart Copy, the completion summary offers **Rename** to give the destination a separate label such as `Copy_of_Work`, or **Keep** to preserve the original label. Dolly validates the offline destination before renaming, preserves the root object comment and verifies the updated block by reading it back. The summary also offers **Mount destination volumes** when the destination is verified and RDB automount is enabled. Runtime mounting requires a 68020-class CPU or newer, AmigaOS 3.0 or newer and an already registered SFS/0 handler at version 1.279 or newer. The destination must end within the first 4 GiB. Dolly checks for DOS name conflicts after restoring source access. If a conflict remains or a DOS entry still owns the destination range, Dolly leaves the destination offline and reports the reason.
+
+For SFS/2 version 4, **Smart Copy** writes between equal-sized RDB partitions with matching settings, 512-byte sectors and 512-byte filesystem blocks. Dolly checks both roots, their absolute offsets, the SFS/2 checksum, the clean transaction marker, the root directory record and the bitmap free count. With different partition starts, Dolly rewrites both roots for the destination offsets. It reads back and verifies the audited destination metadata after copying, even when optional sector verification is off. A recognized SFS/2 destination gets the timed overwrite warning even if its volume is offline.
+
+The SFS/2 completion review offers **Rename** to apply the proposed `Copy_of_` label or **Keep** to retain the original. Dolly revalidates the offline destination and checks that the proposed label is still available before editing the destination root object. It preserves the root comment, recalculates the SFS/2 checksum and verifies the write by reading the edited block back.
+
+**Mount destination volumes** can mount the verified SFS/2 copy in the same session when RDB automount is enabled. This requires an exact resident SFS/2 registration at version 1.279 or newer, a 68020-class CPU or newer, AmigaOS 3.0 or newer, and a destination within the first 4 GiB. Dolly restores source access before checking for DOS name conflicts and refuses to mount a copy whose device name or volume label is already in use. If a running destination handler refuses to shut down, Smart Copy stops before the first write and requires an offline destination.
+
+**Clone and resize** can grow or shrink an SFS/2 version 4 filesystem. For shrink, Dolly checks whether all live and recycled file blocks fit and reserves space for the end root. See the working-image option below for a shrink blocked by recycled file data.
 
 ### Clone and resize
 
-1. Choose **Partition** or **Logical device** independently for each endpoint. Each logical device must resolve to a single in-range RDB partition. The two partitions must be separate and have matching DOS/1 or DOS/3, 512-byte blocks and the same reserved block count. The destination partition size determines the resized filesystem size.
-2. Dolly isolates the source and checks the bitmap and root entries. The write prototype requires an empty startup payload and a layout that keeps files and required bitmap blocks in their supported positions. Other supported layouts can be analyzed in read-only mode.
-3. **Warning Review** shows the proposed size, new root and destination overwrite. After approval, Dolly rechecks both RDBs and stages the resized metadata in memory.
+When both resolved partitions have the same size in bytes, Dolly checks
+their sector size, filesystem block size, reserved blocks and DosType. If
+the combination supports Smart Copy, choose **Smart Copy** to change the
+mode while keeping both selections. Press **Start** again to review the
+copy or preview. **Cancel** keeps **Clone and resize** selected. The mode
+choice happens before source inhibition or destination dismounting.
+
+1. Choose **Partition** or **Logical device** independently for each endpoint. Each logical device must resolve to a single in-range RDB partition. The two partitions must be disjoint and have a matching DosType (DOS/1, DOS/3, PFS/3, SFS/0 or SFS/2) and matching block and reserved-space settings. The write prototype uses 512-byte sectors and 512-byte filesystem blocks, with 1024-byte filesystem blocks also supported for SFS/0. PFS/3 requires two reserved sectors. The destination partition size determines the resized filesystem size.
+2. Dolly isolates the source and checks the bitmap and root entries. The FFS write prototype requires an empty startup payload and a layout that keeps files in their existing positions. For PFS/3, Dolly stages the resized metadata in memory and checks allocation, reserved space and deleted-file references. For SFS, it checks the clean transaction marker and whether the bitmap can be extended or relocated for the new size.
+3. **Warning Review** shows the proposed size and destination overwrite. The FFS plan shows the new root. The PFS/3 and SFS plans show the resulting free space. The PFS/3 plan includes changes to bitmap pages and reserved blocks. After approval Dolly rechecks both RDBs and stages the resized metadata using the rechecked source.
 4. Dolly copies the resized filesystem to the destination partition, preserves the RDB and reopens the written metadata for verification. **Verify writes** also compares each written batch. A successful verification allows the name and mount review.
 5. Resize recovery via DLRP and native resize testing in WinUAE are pending.
+
+**Cancel** in the write review releases any source Inhibit acquired during
+preparation. Dolly starts dismounting the destination after the full review
+is accepted. After a confirmed dismount, stopping or a preparation error
+can leave the destination offline until remount or reboot. A partially
+written destination stays offline.
+
+For PFS and SFS layouts outside the write prototype, **Clone and resize** can open a read-only allocation review. The review shows occupied space and occupied blocks beyond the destination size. SFS includes the end root in those counts and identifies a change of absolute position separately. The source supplies the allocation map and the destination supplies its size and position. The preview ends before any destination mount changes or writes.
+
+With matching supported PFS/3 RDB partitions, the **PFS/3 resize limits**
+entry also projects the free space and bitmap pages for the selected size.
+It checks whether a shrink would cut into occupied blocks or the reserved
+area, and whether growth would exceed the root's index capacity or the free
+blocks counted in the reserved bitmap. Dolly compares the bitmap count
+with the root counter and checks that the bitmap and its indexes are
+marked allocated. It follows the anode chains referenced by the deleted-file
+directory and reports any references past the new end. A malformed chain,
+an incomplete audit, a postponed metadata operation, a sparse bitmap or
+insufficient free-space margin is reported as a blocker. The audit checks
+sector references, so a deleted-file entry can block the preview even if
+its data has already been reused.
+
+When the preflight finds no blockers, Dolly can write the staged PFS/3
+volume to the selected destination. It compares the audited metadata on
+the destination with the staged view after writing. Dolly keeps the
+existing data offsets and applies the size, free-space
+and allocation-cursor changes in memory. It allocates new bitmap pages
+and indexes from free reserved blocks or removes their pointers and
+returns those blocks to the reserved bitmap. Newly exposed sectors read
+as zeros and their bits are marked free. The completion summary offers
+the same PFS/3 label and runtime mount options as Smart Copy. Dolly
+restores source access before checking for destination name conflicts.
+Resize keeps the existing compact or super-index mode. Compact layouts
+can use up to five bitmap indexes and super-index layouts can use up to
+104. The PFS/2 large-file format and volumes with stored geometry remain
+outside the resize writer's scope. See the [PFS3 on-disk layout](https://github.com/tonioni/pfs3aio/blob/master/pfs3disk.h).
+
+For an SFS/0 volume with version 3 roots and compatible RDB settings,
+**Clone and resize** stages both roots for the target's absolute
+position, adjusts the bitmap and rechecks the free count. **Warning
+Review** shows the old and new bitmap page counts and starting blocks.
+Growth extends the bitmap in place when the following blocks are free.
+When they are occupied, Dolly can move the entire bitmap to consecutive
+blocks in the added area before the new end root. File data keeps its
+block positions. Shrink releases surplus pages and requires the discarded
+area to be free of file data. SmartFilesystem keeps the extents of files
+in its recycle bin allocated. Dolly applies the same boundary check to
+those files and shows their count and occupied space in Warning Review. It rejects
+inconsistent recycle-bin counters. If the retained pages would
+cross the new end root, Dolly searches the source bitmap for enough
+consecutive free blocks inside the retained area. If the search fails,
+the operation stops at read-only analysis. Both operations require a clean transaction marker
+and I/O settings that allow read-back of one filesystem block. Dolly
+compares the staged allocation metadata with the destination after
+the write. The completion summary offers the same SFS/0 label and
+mount options as Smart Copy. If the original label is kept and still
+belongs to a mounted volume, Dolly reports the conflict and leaves the
+destination offline. A destination that is already mounted must support
+handler shutdown. SmartFilesystem 1.279 in the tested AROS m68k setup
+returned DOS error 209 for shutdown, so Dolly blocked the write and
+reported that the destination has to be offline before retrying.
+
+SFS/2 version 4 resize uses the same bitmap placement rules with the
+SFS/2 checksum. Both partitions must use 512-byte sectors and filesystem
+blocks, with at most one preallocated end block per partition. The plan
+shows recycled file allocation and preserves both live and recycled
+files at their original block positions relative to the partition.
+The written metadata is always verified. If the planned boundary would
+cut off allocated data, Dolly reports the problem in a read-only review.
+
+For an SFS shrink with recycled files, **Warning Review** reports their
+count and allocated size. A successful plan confirms that the target
+fits with the bin intact. A blocked plan counts occupied blocks at or
+beyond the proposed end root, excluding the old root and bitmap pages
+that the plan would release. It shows the upper bound on how many of
+those blocks could be recycled file data. For SFS/0 version 3 and SFS/2
+version 4, Dolly can follow up to 64 blocks across the root and
+recycle-bin directory chains. It audits up to six levels and 64 nodes
+in each of the object and extent indexes, with up to 256 extent records.
+It validates the links and object references and audits the recycled file extents against
+the allocation bitmap and report their verified overlap instead. The
+review also shows the minimum block count implied by current placement
+and by removing just those file blocks while keeping other allocations
+fixed. Both values leave room for the end root and treat bitmap pages
+as relocatable. RDB geometry, space for the bitmap and storage changes
+made by a purge still need separate checks. Other layouts use the
+counter-based estimate.
+
+When the verified recycled file extents are the only blockers,
+**Omit recycle-bin files on destination** is available when Dolly can
+rebuild and verify the SFS metadata in memory. Dolly clears the recycled
+entries and their allocations in the clone, leaves the source unchanged
+and verifies the destination writes by reading them back. The direct
+option supports up to six levels and 64 nodes in each index and up to
+256 extent records. It supports up to 16 linked administrative map
+blocks with 32-block records. If the recycle directory has an allocated
+hash table, Dolly validates its object chains and clears the buckets in
+the clone so the filesystem can reuse the table.
+
+**Prepare a new working copy** exports the selected source partition as a
+flat image, with progress, cancellation and readback. **Select offline
+working copy** allows an already emptied offline disk or flat image to be
+used for the shrink. Dolly compares the selected SFS extent with the
+original before showing the destination write review. For the desktop
+commands and working image requirements, see [Device writes](DEVICE_WRITE.md#host-workflow-for-an-sfs-recycle-bin-working-copy).
 
 ### Name changes after copying or restoring
 

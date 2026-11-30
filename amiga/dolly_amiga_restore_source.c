@@ -61,6 +61,35 @@ DollyBlockStatus dolly_amiga_image_file_size(BPTR file,uint64_t *size) {
     return DOLLY_BLOCK_OK;
 }
 
+DollyBlockStatus dolly_amiga_open_working_raw(const char *path,DollyBlockSource **blocks,
+                                            BPTR *parent_lock) {
+    *blocks=NULL;
+    *parent_lock=0;
+    ImageFile *file=calloc(1,sizeof(*file));
+    if(!file)return DOLLY_BLOCK_ENOMEM;
+    BPTR lock=Lock((STRPTR)path,ACCESS_WRITE);
+    DollyBlockStatus status=DOLLY_BLOCK_EIO;
+    if(lock) {
+        file->lock=ParentDir(lock);
+        if(file->lock)file->file=OpenFromLock(lock);
+        if(!file->file)UnLock(lock);
+    }
+    if(file->file) {
+        uint64_t size;
+        status=dolly_amiga_image_file_size(file->file,&size);
+        if(status==DOLLY_BLOCK_OK) {
+            status=size && !(size%512u)?dolly_block_open_backend(size,read_image,close_image,file,blocks):
+                                       DOLLY_BLOCK_EINVAL;
+        }
+        if(status==DOLLY_BLOCK_OK) {
+            *parent_lock=file->lock;
+            return status;
+        }
+    }
+    close_image(file);
+    return status;
+}
+
 typedef struct ImageSetPart {
     ImageFile image;
     uint64_t bytes;

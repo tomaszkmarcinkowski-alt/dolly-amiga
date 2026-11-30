@@ -30,6 +30,10 @@ typedef struct DollyAmigaRestoreSource {
 DollyBlockStatus dolly_amiga_restore_source_open(DollyAmigaRestoreSource *source,
                          const DollyEndpoint *image,
                          uint32_t sector_bytes,struct Window *parent);
+/* Open an existing raw file under an exclusive DOS lock. The reader owns
+ * the file and its parent lock, which is returned for volume identification. */
+DollyBlockStatus dolly_amiga_open_working_raw(const char *path,DollyBlockSource **blocks,
+                                            BPTR *parent_lock);
 /* Make a read-only Apple disk view and retain both open backing files. */
 const char *dolly_amiga_restore_build_apple(DollyAmigaRestoreSource *source,const char *template_path);
 /* Enumerate distinct source volumes for the destination overlap guard. */

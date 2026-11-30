@@ -32,6 +32,7 @@ static void set_rdb_metadata(DollySurfaceScan *scan,const DollyNativePartition *
     scan->rdb_size_block=part->fs_block_bytes;
     scan->rdb_sectors_per_block=part->sectors_per_block;
     scan->rdb_reserved_blocks=part->reserved_blocks;
+    scan->rdb_preallocated_blocks=part->preallocated_blocks;
     scan->rdb_dos_type=part->dos_type;
     scan->rdb_io=part->io_hints;
 }

@@ -63,13 +63,6 @@ const char *dolly_ffs_copy_plan(DollyBlockSource *source,uint64_t start,uint64_t
                               uint32_t block_bytes,uint32_t reserved,uint32_t dos_type,
                               DollyFfsReport *out,DollyFfsProgress progress,
                               DollyFfsRange range,void *context);
-/* Patch a disposable, pre-sized partition copy. The callback receives
- * partition-relative byte offsets. Discard the copy on any failure.
- * Supports DOS/1 and DOS/3 with 512-byte blocks and an empty boot payload. */
-typedef int (*DollyFfsPatch)(void *context,uint64_t offset,const void *data,size_t size);
-const char *dolly_ffs_resize_copy(DollyBlockSource *source,uint64_t start,uint64_t length,
-                                uint32_t reserved,uint64_t target_bytes,DollyFfsReport *out,
-                                DollyFfsPatch patch,void *context);
 /* Virtual resized partition backed by the source plus staged metadata.
  * The caller retains the source and must keep it open and isolated.
  * Bitmap relocation requires explicit opt-in. */

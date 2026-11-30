@@ -37,7 +37,7 @@ static int mark_roles(const char *text,char marked[768]) {
             text+=rename?10:8;
             continue;
         }
-        while(isalpha((unsigned char)text[word]))++word;
+        while(isalnum((unsigned char)text[word]) || text[word]=='_')++word;
         if(*text=='"')quoted=!quoted;
         if(!quoted && ((word==6 && !strncasecmp(text,"source",6)) ||
            (word==11 && !strncasecmp(text,"destination",11)) ||

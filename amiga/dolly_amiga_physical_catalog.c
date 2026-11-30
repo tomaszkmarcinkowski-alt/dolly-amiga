@@ -423,11 +423,6 @@ const char *dolly_amiga_unmount_checked(const DollyMountedVolume *mount,LONG *do
     return problem;
 }
 
-int dolly_amiga_unmount(const DollyMountedVolume *mount) {
-    LONG dos_error;
-    return dolly_amiga_unmount_checked(mount,&dos_error)==NULL;
-}
-
 int dolly_amiga_lock_uses_mount(BPTR lock,const DollyMountedVolume *mount) {
     const struct FileLock *opened;
     if(!mount->handler || !bptr_valid(lock,sizeof(*opened)))return 0;

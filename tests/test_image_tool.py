@@ -13,6 +13,202 @@ def run(tool, *args, success=True):
     return result
 
 
+def test_prepare_sfs_purge(tool, folder):
+    start, sectors = 4, 32
+    source = folder / "sfs-source.hdf"
+    working = folder / "sfs-working.hdf"
+    image = bytearray((start + sectors + 2) * 512)
+    image[:4] = b"RDSK"
+
+    def offset(number):
+        return (start + number) * 512
+
+    def put(number, at, value):
+        struct.pack_into(">I", image, offset(number) + at, value)
+
+    def seal(number, tag):
+        at = offset(number)
+        image[at:at + 4] = tag
+        put(number, 4, 0)
+        put(number, 8, number)
+        put(number, 4, (-2 - sum(struct.unpack_from(">128I", image, at))) & 0xffffffff)
+
+    for number in (0, sectors - 1):
+        image[offset(number) + 13] = 4
+        image[offset(number) + 20] = 64
+        for at, value in ((36, start * 512), (44, (start + sectors) * 512),
+                          (48, sectors), (52, 512), (96, 7), (100, 2),
+                          (104, 3), (108, 6), (112, 1)):
+            put(number, at, value)
+        seal(number, b"SFS\x02")
+
+    allocated = {0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 12, 24, 25, 31}
+    for number in set(range(sectors)) - allocated:
+        image[offset(7) + 12 + number // 8] |= 128 >> (number % 8)
+    seal(7, b"BTMP")
+    seal(5, b"TROK")
+    for number, parent, node, data, size, name, flags in (
+        (3, 0, 1, 10, 8, b"Volume", 128),
+        (8, 1, 2, 0, 9, b".recycled", 128),
+        (9, 2, 4, 24, 0, b"Deleted", 0),
+    ):
+        for at, value in ((12, parent), (28, node), (36, data), (40, size)):
+            put(number, at, value)
+        base = offset(number)
+        image[base + 50] = flags
+        image[base + 51:base + 51 + len(name)] = name
+    image[offset(9) + 44] = 4  # 1024-byte SFS/2 file size
+    for at, value in ((476, 2), (480, 1), (484, sectors - len(allocated))):
+        put(3, at, value)
+    for number in (3, 8, 9):
+        seal(number, b"OBJC")
+    for at, value in ((12, 1), (16, 1), (20, 3), (30, 8), (50, 9)):
+        put(1, at, value)
+    seal(1, b"NDC ")
+    image[offset(6) + 13:offset(6) + 16] = bytes((2, 1, 16))
+    struct.pack_into(">8I", image, offset(6) + 16, 12, 0, 0x80000005, 1, 24, 0, 0x80000004, 2)
+    seal(6, b"BNDC")
+    image[offset(2) + 20] = 32
+    put(2, 24, 2)
+    retained_admin = 0xf2000000 | (1 << (31 - (10 - 2)))
+    deleted_admin = 1 << (31 - (9 - 2))
+    put(2, 28, retained_admin | deleted_admin)
+    seal(2, b"ADMC")
+    seal(10, b"HTAB")
+    image[offset(12):offset(12) + 512] = bytes(range(256)) * 2
+    source.write_bytes(image)
+
+    result = run(tool, "prepare-sfs-purge", source, working, start, sectors, 20)
+    assert b"Verified working image" in result.stdout
+    assert b'Recycle file "Deleted": 1024 bytes, 2 allocated blocks, 2 at or beyond the new end root.' in result.stdout
+    assert working.read_bytes() == image
+    flat = folder / "sfs-flat.hdf"
+    result = run(tool, "prepare-sfs-purge", source, flat, start, sectors, 20, "--flat")
+    assert b"Verified flat partition working image" in result.stdout
+    untouched_flat = flat.read_bytes()
+    assert len(untouched_flat) == sectors * 512
+    assert untouched_flat[512:-512] == image[offset(1):offset(sectors - 1)]
+    for root in (untouched_flat[:512], untouched_flat[-512:]):
+        assert struct.unpack_from(">QQ", root, 32) == (0, sectors * 512)
+    run(tool, "check-sfs-purge", source, flat, start, sectors, 20, success=False)
+    partial = folder / "sfs-split-extent.hdf"
+    result = run(tool, "prepare-sfs-purge", source, partial, start, sectors, 26)
+    assert b'Recycle file "Deleted": 1024 bytes, 2 allocated blocks, 1 at or beyond the new end root.' in result.stdout
+    assert partial.read_bytes() == image
+    for output in (working, source):
+        run(tool, "prepare-sfs-purge", source, output, start, sectors, 20, success=False)
+        assert output.read_bytes() == image
+    invalid = folder / "sfs-not-needed.hdf"
+    for target in (13, 27):
+        result = run(tool, "prepare-sfs-purge", source, invalid, start, sectors, target, success=False)
+        assert b"Recycle file " not in result.stdout and not invalid.exists()
+    image[offset(9) + 51] = 27  # A structurally valid string containing a terminal escape.
+    seal(9, b"OBJC")
+    bad_name = folder / "sfs-bad-name.hdf"
+    bad_name.write_bytes(image)
+    result = run(tool, "prepare-sfs-purge", bad_name, invalid, start, sectors, 20, success=False)
+    assert b"Cannot verify every recycle-bin file" in result.stderr
+    assert b"Recycle file " not in result.stdout and not invalid.exists()
+    image[offset(9) + 51] = ord("D")
+    seal(9, b"OBJC")
+    seal(5, b"TRST")
+    dirty = folder / "sfs-dirty.hdf"
+    dirty.write_bytes(image)
+    run(tool, "prepare-sfs-purge", dirty, invalid, start, sectors, 20, success=False)
+    assert not invalid.exists() and dirty.read_bytes() == image
+
+    seal(5, b"TROK")
+    put(2, 28, retained_admin)
+    seal(2, b"ADMC")
+    put(3, 476, 0)
+    put(3, 480, 0)
+    put(3, 484, sectors - len(allocated) + 2)
+    seal(3, b"OBJC")
+    put(8, 40, 0)
+    seal(8, b"OBJC")
+    put(1, 50, 0)
+    seal(1, b"NDC ")
+    image[offset(6) + 13] = 1
+    seal(6, b"BNDC")
+    for number in (24, 25):
+        image[offset(7) + 12 + number // 8] |= 128 >> (number % 8)
+    seal(7, b"BTMP")
+    working.write_bytes(image)
+    original_source = source.read_bytes()
+    result = run(tool, "check-sfs-purge", source, working, start, sectors, 20)
+    assert b"2 blocks freed" in result.stdout
+    assert working.read_bytes() == image
+    for block, field, replacement, tag, reason in (
+        (2, 28, retained_admin & ~(1 << (31 - (10 - 2))), b"ADMC", b"administrative allocations"),
+        (10, 16, 3, b"HTAB", b"live root hash table"),
+        (8, 32, 37, b"OBJC", b"unrelated root directory field"),
+    ):
+        original_field = struct.unpack_from(">I", image, offset(block) + field)[0]
+        put(block, field, replacement)
+        seal(block, tag)
+        working.write_bytes(image)
+        error = run(tool, "check-sfs-purge", source, working, start, sectors, 20, success=False)
+        assert reason in error.stderr and working.read_bytes() == image
+        put(block, field, original_field)
+        seal(block, tag)
+    working.write_bytes(image)
+    finished = folder / "sfs-smaller.raw"
+    destination_lba = 4096
+    result = run(tool, "finish-sfs-purge", source, working, finished, start, sectors, 20, destination_lba)
+    assert b"20 sectors, start LBA 4096" in result.stdout
+    shrunk = finished.read_bytes()
+    assert len(shrunk) == 20 * 512
+    assert shrunk[12 * 512:13 * 512] == image[offset(12):offset(13)]
+    for number in (0, 19):
+        root = shrunk[number * 512:(number + 1) * 512]
+        assert root[:4] == b"SFS\x02"
+        assert struct.unpack_from(">I", root, 8)[0] == number
+        assert struct.unpack_from(">QQI", root, 32) == (4096 * 512, (4096 + 20) * 512, 20)
+        assert (sum(struct.unpack(">128I", root)) + 2) & 0xffffffff == 0
+    purged_flat = untouched_flat[:512] + image[offset(1):offset(sectors - 1)] + untouched_flat[-512:]
+    flat.write_bytes(purged_flat)
+    result = run(tool, "check-sfs-purge", source, flat, start, sectors, 20)
+    assert b"2 blocks freed" in result.stdout
+    flat_finished = folder / "sfs-flat-smaller.raw"
+    run(tool, "finish-sfs-purge", source, flat, flat_finished, start, sectors, 20, destination_lba)
+    assert flat_finished.read_bytes() == shrunk
+    assert flat.read_bytes() == purged_flat
+    changed_root = bytearray(purged_flat)
+    end_root = (sectors - 1) * 512
+    changed_root[end_root + 15] ^= 1
+    struct.pack_into(">I", changed_root, end_root + 4, 0)
+    checksum = (-2 - sum(struct.unpack_from(">128I", changed_root, end_root))) & 0xffffffff
+    struct.pack_into(">I", changed_root, end_root + 4, checksum)
+    flat.write_bytes(changed_root)
+    result = run(tool, "check-sfs-purge", source, flat, start, sectors, 20, success=False)
+    assert b"changed a volume root" in result.stderr
+    flat.write_bytes(image[offset(0):offset(sectors)])
+    result = run(tool, "check-sfs-purge", source, flat, start, sectors, 20, success=False)
+    assert b"absolute positions disagree" in result.stderr
+    for output in (finished, source, working):
+        run(tool, "finish-sfs-purge", source, working, output, start, sectors, 20, destination_lba,
+            success=False)
+    assert finished.read_bytes() == shrunk
+
+    for byte in (1, (start + sectors) * 512):
+        image[byte] ^= 1
+        working.write_bytes(image)
+        result = run(tool, "check-sfs-purge", source, working, start, sectors, 20, success=False)
+        assert f"at LBA {byte // 512} (byte {byte})".encode() in result.stderr
+        assert working.read_bytes() == image
+        result = run(tool, "finish-sfs-purge", source, working, invalid, start, sectors, 20, destination_lba,
+                     success=False)
+        assert f"at LBA {byte // 512} (byte {byte})".encode() in result.stderr
+        assert not invalid.exists()
+        image[byte] ^= 1
+    for payload in (image[:-512], image + bytes(512)):
+        working.write_bytes(payload)
+        result = run(tool, "check-sfs-purge", source, working, start, sectors, 20, success=False)
+        assert b"different lengths" in result.stderr
+        assert working.read_bytes() == payload
+    assert source.read_bytes() == original_source
+
+
 def test_ffs_resize(tool, folder):
     def block(words, checksum):
         words[checksum] = -sum(words) & 0xffffffff
@@ -166,6 +362,7 @@ def main(tool):
     with tempfile.TemporaryDirectory() as temp:
         root = pathlib.Path(temp)
         test_ffs_resize(tool, root)
+        test_prepare_sfs_purge(tool, root)
         test_apple_export(tool, root)
         test_apple_import(tool, root)
         source = root / "disk.raw"
