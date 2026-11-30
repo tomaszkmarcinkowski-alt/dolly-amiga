@@ -5,6 +5,8 @@ are included in the public revision that first ships their changes.
 
 ## Alpha 3.9 prerelease — 2026-11-30
 
+[GitHub prerelease and WinUAE verification](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.3.9)
+
 - Equal-size **Clone and resize** selections offer to switch to **Smart
   Copy** when the endpoints are compatible. The switch preserves both
   selections and returns to the main window for a separate **Start**.

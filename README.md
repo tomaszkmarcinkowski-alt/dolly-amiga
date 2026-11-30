@@ -2,7 +2,7 @@
 
 Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga computers. The native interface uses Intuition and GadTools and targets MC68000 and AmigaOS 2.04 or later.
 
-[Download Dolly Alpha 3.8 for MC68000](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.3.8) · [Revision history](docs/REVISION_HISTORY.md) · [All releases](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases)
+[Dolly Alpha 3.9 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.3.9) · [Download Dolly for MC68000](https://raw.githubusercontent.com/tomaszkmarcinkowski-alt/dolly-amiga/1f698597becfc87eeef4740611f5422dd644d583/Dolly) · [SHA-256](https://raw.githubusercontent.com/tomaszkmarcinkowski-alt/dolly-amiga/1f698597becfc87eeef4740611f5422dd644d583/Dolly.sha256) · [Revision history](docs/REVISION_HISTORY.md)
 
 ![Dolly Alpha 3 displaying a sector copy with Sheep Counter open](docs/screenshots/sector-copy.png)
 
@@ -16,7 +16,7 @@ Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga compu
 
 *Restore Image in progress on AmigaOS 3.2. The main window shows the overall progress, and Sheep Counter shows the sector grid, block counts and errors.*
 
-## Current development build
+## Alpha 3.9
 
 | Feature | Current scope |
 | --- | --- |
@@ -26,7 +26,7 @@ Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga compu
 | Restore Image | Write RAW/HDF or single-file and split IFF DOLY images to a whole device or in-range RDB partition. Size differences and layout discrepancies require explicit confirmation. **Resume operation...** also accepts Restore and sector-copy checkpoints. |
 | Sector-to-sector Copy | Copy equally sized whole devices or in-range RDB partitions, with optional read-back verification. |
 | Smart Copy | Copy allocated blocks between compatible RDB partitions with OFS/FFS, supported PFS/3, SFS/0 or SFS/2 layouts. SFS requires a clean transaction marker and equal-sized partitions. SFS/0 supports 512-byte or 1024-byte filesystem blocks, and SFS/2 version 4 supports 512-byte blocks. Partition and Logical device selections can be mixed. |
-| Clone and resize | Prototype for DOS/1, DOS/3, PFS/3 with compact or super-index bitmaps, and supported SmartFilesystem layouts. SFS/0 can grow or shrink with 512-byte or 1024-byte filesystem blocks. SFS/2 version 4 can grow or shrink with 512-byte blocks. Equal-size compatible partitions offer a switch to Smart Copy. |
+| Clone and resize | Prototype for DOS/1, DOS/3, PFS/3 with compact or super-index bitmaps, and supported SmartFilesystem layouts. SFS/0 can grow or shrink with 512-byte or 1024-byte filesystem blocks. SFS/2 version 4 can grow or shrink with 512-byte blocks. Dolly can omit verified SFS recycle-bin files on the clone during shrink. Equal-size compatible partitions offer a switch to Smart Copy. |
 | ShapeShifter | Import a Macintosh FileDisk into a dedicated RDB partition with a user-supplied driver template. Export a virtual disk or eligible HFS-family volume as a single RAW file. [ShapeShifter guide](docs/SHAPESHIFTER_HFS_RESEARCH.md). |
 | Sheep Counter | Open the resizable Details window during an operation for the sector grid, block and error counts, and the log when available. Its progress bar shows the elapsed time and live transfer rate when space permits. |
 
@@ -43,6 +43,11 @@ for the boundary between host tests, cross-builds and native runtime evidence.
 The desktop resize tool produced verified DOS/3 images at 95 MiB and 400 MiB.
 FS-UAE also verified a native DOS/3 resize with bitmap relocation and checked
 that writes left the source and destination RDB intact.
+
+The complete SFS/0 shrink workflow passed in FS-UAE, including GUI partition
+selection, cancellation, a confirmed write, and mounting and checking the
+clone after reboot. SFS/2 recycle-bin handling was also checked with linked
+administrative maps and an allocated hash table.
 
 Smart Copy on AmigaOS 3.2 was verified in WinUAE by booting from the
 destination and mounting the renamed volume after reboot with RDB mode enabled.
