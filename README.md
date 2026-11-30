@@ -2,7 +2,7 @@
 
 Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga computers. The native interface uses Intuition and GadTools and targets MC68000 and AmigaOS 2.04 or later.
 
-[Download Dolly Alpha 3.7 for MC68000](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.3.7) · [Revision history](docs/REVISION_HISTORY.md) · [All releases](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases)
+[Dolly Alpha 3.9 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.3.9) · [Alpha 3.9 documentation](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/blob/cf5b3458064e69f2f11e1bee03463133d7d90957/docs/README.md) · [All releases](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases)
 
 ![Dolly Alpha 3 displaying a sector copy with Sheep Counter open](docs/screenshots/sector-copy.png)
 
