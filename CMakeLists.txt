@@ -230,15 +230,18 @@ if(DOLLY_NATIVE_ONLY)
 
     dolly_native_plugin(ffs src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c src/dolly_ffs_findings.c src/dolly_format.c)
     dolly_native_plugin(pfs src/dolly_allocation_probe.c src/dolly_pfs3_resize.c src/dolly_format.c)
-    target_compile_options(dolly-pfs-plugin PRIVATE -Os -ffunction-sections -fdata-sections)
-    target_link_options(dolly-pfs-plugin PRIVATE -Wl,--gc-sections)
+    dolly_native_plugin(sfs src/dolly_allocation_probe.c)
+    foreach(target dolly-pfs-plugin dolly-sfs-plugin)
+      target_compile_options(${target} PRIVATE -Os -ffunction-sections -fdata-sections)
+      target_link_options(${target} PRIVATE -Wl,--gc-sections)
+    endforeach()
 
     add_executable(dolly-plugin-probe EXCLUDE_FROM_ALL amiga/dolly_plugin_probe.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c src/dolly_block_source.c)
     target_compile_options(dolly-plugin-probe PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-plugin-probe PRIVATE -m68000)
     target_link_libraries(dolly-plugin-probe PRIVATE dollypaths amiga)
-    add_dependencies(dolly-plugin-probe dolly-ffs-plugin dolly-pfs-plugin)
+    add_dependencies(dolly-plugin-probe dolly-ffs-plugin dolly-pfs-plugin dolly-sfs-plugin)
 
     # Two concurrent views share a single C99 OperationSession.
     add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c

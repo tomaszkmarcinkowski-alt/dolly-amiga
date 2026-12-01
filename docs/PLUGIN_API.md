@@ -1,12 +1,13 @@
 # Dolly filesystem plugin API
 
-ABI 7 defines the in-process interface for C99 modules targeting MC68000 and
+ABI 8 defines the in-process interface for C99 modules targeting MC68000 and
 AmigaOS 2.04 or later. [dolly_plugin_api.h](../include/dolly_plugin_api.h)
 defines the binary interface. [ffs.plugin](../amiga/dolly_ffs_plugin_runtime.c)
 is the reference implementation. The ABI is checked for an exact match.
 Build and install matching versions of Dolly and its modules. The native
-CMake target `dolly-plugin-probe` builds `Plugins/ffs.plugin` and
-`Plugins/pfs.plugin` alongside the probe. Run the probe with `LOAD` on
+CMake target `dolly-plugin-probe` builds `Plugins/ffs.plugin`,
+`Plugins/pfs.plugin` and `Plugins/sfs.plugin` alongside the probe. Run
+the probe with `LOAD` on
 AmigaOS to check discovery and loading.
 
 ## Discovery
@@ -30,7 +31,7 @@ big-endian 32-bit values. The code hunk starts with this manifest.
 | --- | --- |
 | Magic | ASCII `DOLP` |
 | Manifest bytes | `24 + 8 × variant_count`, excluding the operation table |
-| ABI | `7` |
+| ABI | `8` |
 | Family ID | Nonzero four-byte identifier, such as `DOS\0` for OFS/FFS |
 | Module revision | Nonzero module-defined revision |
 | Variant count | Number of DosType entries |
@@ -70,7 +71,7 @@ Use `LoadSeg` through Dolly, rather than launching the file as a command.
 | `PLAN` for Grow or Shrink | Read the source and evaluate the destination byte length. Return an opaque plan, `write_ready` and optional NUL-terminated `plan_details` for Warning Review. A successful plan with `write_ready == 0` can still be displayed. |
 | `PREVIEW` | Analyze the extents and emit findings through the callback. Return no plan or staged view. |
 | `RENDER_PREVIEW` | Emit findings from the existing plan. Receives no source and performs no I/O. |
-| `STAGE` | Revalidate source data against the approved plan. Return a read-only view of exactly `target_length` bytes and retain the data needed for verification in the plan. |
+| `STAGE` | Revalidate source data against the approved plan and retain the data needed for verification. A resize must return a read-only view of exactly `target_length` bytes. Smart Copy may return a view when the copied metadata needs changes. |
 | `VERIFY` | Read the destination extent and compare filesystem metadata with the staged plan. |
 | `RELEASE` | Free the opaque plan without I/O. Dolly supplies the operation and plan only. |
 
@@ -81,10 +82,9 @@ filesystem block size in bytes and the reserved block count. Reported
 copy ranges are byte offsets relative to the partition start. Progress
 is an operation-local percentage from 0 through 100.
 
-`source_disk_start` and `target_disk_start`, which are byte
-offsets relative to the start of their respective physical devices, and
-`source_sector_bytes` and `target_sector_bytes`, which are device sector
-sizes in bytes. Dolly supplies all four fields during planning, preview,
+`source_disk_start` and `target_disk_start` are byte offsets relative to
+the start of their physical devices. `source_sector_bytes` and
+`target_sector_bytes` are device sector sizes in bytes. Dolly supplies all four fields during planning, preview,
 staging and verification. They retain their source/destination meaning at
 verification, when `start` instead addresses the destination handle.
 Use `start` for BlockSource reads and the disk offsets to interpret
@@ -98,6 +98,19 @@ Zero heads indicates unavailable geometry. Modules validate that the
 geometry corresponds to the supplied partition byte range before relying
 on it.
 
+ABI 8 lets Smart Copy return an optional opaque plan from `PLAN`.
+Dolly passes that plan back in `STAGE` after approval. During `STAGE`
+the module sends the exact ranges it will copy through the range callback
+and returns the original allocation counts and source fingerprint.
+Dolly compares these with the approved plan. The module may return a
+read-only view of `target_length` bytes. A null view retains the original
+source. Dolly then calls the module's `VERIFY` on the written target and
+`RELEASE` during final cleanup. For a Smart Copy module that returns no
+plan, Dolly repeats `PLAN` after approval and uses its existing finish
+path. Smart Copy planning and staging receive zero-based, bounded
+partition readers. Verification receives the destination device reader
+and its absolute partition offset.
+
 A successful writable resize plan may set these `write_requirements`
 flags. Dolly applies them before accepting the destructive write.
 
@@ -110,8 +123,8 @@ flags. Dolly applies them before accepting the destructive write.
 These flags supplement the final filesystem verification in `VERIFY`.
 
 Return `NULL` for success or a borrowed diagnostic string on failure.
-Dolly consumes diagnostics before unloading. Callbacks run synchronously. Range and finding callbacks
-and return zero if Dolly cannot store a finding or range. The module
+Dolly consumes diagnostics before unloading. Callbacks run synchronously.
+Range and finding callbacks return zero if Dolly cannot store an item. The module
 must stop and report failure in that case. A failed operation retains
 ownership of its partial allocations and returns no new plan or view.
 Dolly discards partial findings and ranges from failed calls.
@@ -153,9 +166,14 @@ cleanup. It rechecks the approved plan before staging for the transfer
 and verifies the destination metadata after writing. Dolly retains its
 native volume naming and mounting paths.
 
-Dolly retains its built-in OFS/FFS, PFS3 and SFS paths when no matching
-module is installed. Endpoint safety checks
-and shared RDB compatibility checks remain in Dolly. Plugin Smart Copy
-describes allocation ranges. It has no entry for staged Smart Copy
-metadata such as relocated SFS roots. Disk Vet and filesystem-specific
-repair actions have no entries in ABI 7.
+`sfs.plugin` implements Smart Copy for SFS/0 with 512- or 1024-byte
+filesystem blocks and SFS/2 with 512-byte blocks. Both require equal
+partition sizes and 512-byte device sectors. The module validates clean
+transaction metadata, relocates both root blocks when the physical
+offset changes, and verifies the resulting allocation fingerprint on the
+target. SFS resize still uses Dolly's built-in planner.
+
+Dolly retains the built-in OFS/FFS, PFS/3 and SFS paths when no matching
+module is installed. Endpoint safety and shared RDB compatibility
+checks remain in Dolly. Disk Vet and filesystem-specific repair actions
+have no entries in ABI 8.

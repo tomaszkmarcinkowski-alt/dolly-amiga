@@ -956,7 +956,7 @@ typedef struct SmartCopyPlan {
 static const char *read_smart_copy_plan(const DollySurfaceScan *source,const DollySurfaceScan *target,
                                       DollyBlockSource *input,
     uint32_t block_bytes,DollyAllocationFamily family,SmartCopyPlan *plan,DollyFfsProgress progress,
-    DollyFfsRange visit,void *context,const DollyAmigaPlugin *module) {
+    DollyFfsRange visit,void *context,DollyAmigaPlugin *module,DollyBlockSource **view) {
     uint64_t length=dolly_block_size(input);
     if(!module->segment && family!=DOLLY_ALLOCATION_UNKNOWN) {
         DollyAllocationReport report;
@@ -969,7 +969,8 @@ static const char *read_smart_copy_plan(const DollySurfaceScan *source,const Dol
         return error;
     }
     DollyPluginResult result={0};
-    const DollyPluginRequest request={.phase=DOLLY_PLUGIN_PLAN,.source=input,.length=length,
+    const DollyPluginRequest request={.phase=view?DOLLY_PLUGIN_STAGE:DOLLY_PLUGIN_PLAN,
+        .source=input,.length=length,
         .target_length=length_of(target),.block_bytes=block_bytes,
         .source_disk_start=start_of(source),.target_disk_start=start_of(target),
         .source_sector_bytes=source->sector_bytes,.target_sector_bytes=target->sector_bytes,
@@ -979,6 +980,10 @@ static const char *read_smart_copy_plan(const DollySurfaceScan *source,const Dol
     const char *error;
     if(module->segment) {
         error=dolly_amiga_plugin_call(module,&request,&result);
+        if(!error) {
+            if(view)*view=result.view;
+            else if(result.plan)module->plan=result.plan;
+        }
     } else {
         DollyFfsReport report;
         error=dolly_ffs_copy_plan(input,0,length,block_bytes,request.reserved,request.dos_type,
@@ -1340,8 +1345,11 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         const int sfs0_geometry=type==UINT32_C(0x53465300) && sfs_geometry &&
             (smart_block==512u || smart_block==1024u);
         const int sfs2_geometry=type==UINT32_C(0x53465302) && sfs_geometry && smart_block==512u;
+        const int plugin_geometry=(type!=UINT32_C(0x50465303) || pfs3_geometry) &&
+            (type!=UINT32_C(0x53465300) || sfs0_geometry) &&
+            (type!=UINT32_C(0x53465302) || sfs2_geometry);
         if(resize && t->target.length==length_of(&t->reader)) {
-            const int plugin=(type!=UINT32_C(0x50465303) || pfs3_geometry) &&
+            const int plugin=plugin_geometry &&
                 dolly_amiga_plugin_supports(type,DOLLY_PLUGIN_COPY_SLOT);
             const int preview=!plugin && ((family==DOLLY_ALLOCATION_PFS && !pfs3_geometry) ||
                               (type==UINT32_C(0x53465300) && !sfs0_geometry) ||
@@ -1369,14 +1377,13 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             t->failure=t->switch_to_smart_copy?"Smart Copy selected. Press Start to review.":"Transfer cancelled.";
             goto cancel;
         }
-        /* Keep the same supported PFS/3 layouts for both planners. */
-        if(compatible && (type!=UINT32_C(0x50465303) || pfs3_geometry)) {
+        if(compatible && plugin_geometry) {
             const unsigned slot=smart?DOLLY_PLUGIN_COPY_SLOT:
                 t->target.length>length_of(&t->reader)?DOLLY_PLUGIN_GROW_SLOT:DOLLY_PLUGIN_SHRINK_SLOT;
             problem=dolly_amiga_plugin_select(type,slot,&t->fs_plugin);
             if(problem)goto fail;
         }
-        if(smart && (pfs3_geometry || (!t->fs_plugin.segment && (sfs0_geometry || sfs2_geometry))))
+        if(smart && (pfs3_geometry || sfs0_geometry || sfs2_geometry))
             smart_family=family;
         const int sfs2_resize=sfs2_geometry &&
             t->reader.rdb_preallocated_blocks<=1u && disk->rdb_preallocated_blocks<=1u;
@@ -1760,7 +1767,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             }
         } else {
             problem=read_smart_copy_plan(&t->reader,disk,input,(uint32_t)smart_block,smart_family,
-                                        &smart_report,smart_progress,append_smart_range,t,&t->fs_plugin);
+                                        &smart_report,smart_progress,append_smart_range,t,&t->fs_plugin,NULL);
             if(problem)goto fail;
             if(t->smart_range_count!=smart_report.copy_runs) {
                 problem="The Smart Copy range count differs from the bitmap report.";
@@ -2080,19 +2087,28 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     } else if(smart) {
         SmartRecheck check={t,0};
         SmartCopyPlan checked;
+        const int staged_plugin=t->fs_plugin.plan!=NULL;
         if(!smart_rdb_unchanged(disk) || !smart_rdb_unchanged(&t->reader) ||
            read_smart_copy_plan(&t->reader,disk,input,(uint32_t)smart_block,smart_family,
-                               &checked,NULL,match_smart_range,&check,&t->fs_plugin) ||
+                               &checked,NULL,match_smart_range,&check,&t->fs_plugin,
+                               staged_plugin?&t->resized_extent:NULL) ||
            check.index!=t->smart_range_count || checked.used!=smart_report.used ||
            checked.blocks!=smart_report.blocks || checked.block_bytes!=smart_report.block_bytes ||
            checked.metadata_fingerprint!=smart_report.metadata_fingerprint) {
             problem="The source bitmap or partition geometry changed during confirmation. No sectors were written.";
             goto fail;
         }
-        dolly_amiga_plugin_close(&t->fs_plugin);
+        if(!staged_plugin)dolly_amiga_plugin_close(&t->fs_plugin);
+        if(t->resized_extent) {
+            if(dolly_block_size(t->resized_extent)!=t->target.length) {
+                problem="The staged Smart Copy view has an incorrect length.";
+                goto fail;
+            }
+            input=t->resized_extent;
+        }
         t->smart_copy_block_bytes=checked.block_bytes;
         t->smart_copy_fingerprint=checked.metadata_fingerprint;
-        if(smart_family==DOLLY_ALLOCATION_SFS) {
+        if(!staged_plugin && smart_family==DOLLY_ALLOCATION_SFS) {
             uint32_t type=t->reader.rdb_dos_type;
             if(start_of(&t->reader)!=t->target.start) {
                 DollyAllocationReport relocated;
@@ -2208,24 +2224,13 @@ void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
         return;
     }
     const int allocation_copy=t->job.ranges && t->allocation_family!=DOLLY_ALLOCATION_UNKNOWN;
-    if(state==DOLLY_RESTORE_FINISHED && (t->resizing || allocation_copy) && !t->failure) {
+    if(state==DOLLY_RESTORE_FINISHED && (t->resizing || allocation_copy || t->fs_plugin.plan) &&
+       !t->failure) {
         DollyBlockSource *target=NULL;
         const char *error=NULL;
         const int readable=target_idle(t) &&
             dolly_block_open_backend(t->target.capacity,read_target,keep_reader,t,&target)==DOLLY_BLOCK_OK;
-        if(allocation_copy) {
-            error=readable?dolly_allocation_verify_copy(target,t->target.start,t->target.length,
-                t->target_partition_dos_type,t->smart_copy_block_bytes,t->smart_copy_fingerprint):
-                "Cannot read the destination to verify Smart Copy metadata.";
-        } else if(t->allocation_family==DOLLY_ALLOCATION_PFS && !t->fs_plugin.segment) {
-            if(!readable || !dolly_pfs3_verify_staged_resize(target,t->target.start,t->target.length,
-                                                            &t->pfs_resize_plan))
-                error="Cannot verify resized PFS/3 metadata on the destination.";
-        } else if(t->allocation_family==DOLLY_ALLOCATION_SFS) {
-            if(!readable || dolly_sfs_verify_resize(target,t->target.start,t->target.length,
-                                                     t->target_partition_dos_type,&t->sfs_resize_plan))
-                error="Cannot verify resized SFS metadata on the destination.";
-        } else {
+        if(t->fs_plugin.segment) {
             const DollyPluginRequest request={.phase=DOLLY_PLUGIN_VERIFY,
                 .source=target,.start=t->target.start,.length=t->target.length,
                 .target_length=t->target.length,.source_disk_start=start_of(&t->reader),
@@ -2234,11 +2239,23 @@ void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
                 .source_rdb=plugin_rdb_geometry(&t->reader),.target_rdb=t->target_rdb,
                 .block_bytes=t->reader.rdb_size_block*t->reader.rdb_sectors_per_block,
                 .reserved=t->reader.rdb_reserved_blocks,.dos_type=t->target_partition_dos_type};
-            int verified=readable && (t->fs_plugin.segment?
-                !dolly_amiga_plugin_call(&t->fs_plugin,&request,NULL):
-                dolly_ofs_ffs_verify_resize(target,t->target.start,t->target.length,&t->resize_plan));
-            if(!verified)
-                error="Cannot verify resized filesystem metadata on the destination.";
+            if(!readable || dolly_amiga_plugin_call(&t->fs_plugin,&request,NULL))
+                error="Cannot verify plugin filesystem metadata on the destination.";
+        } else if(allocation_copy) {
+            error=readable?dolly_allocation_verify_copy(target,t->target.start,t->target.length,
+                t->target_partition_dos_type,t->smart_copy_block_bytes,t->smart_copy_fingerprint):
+                "Cannot read the destination to verify Smart Copy metadata.";
+        } else if(t->allocation_family==DOLLY_ALLOCATION_PFS) {
+            if(!readable || !dolly_pfs3_verify_staged_resize(target,t->target.start,t->target.length,
+                                                            &t->pfs_resize_plan))
+                error="Cannot verify resized PFS/3 metadata on the destination.";
+        } else if(t->allocation_family==DOLLY_ALLOCATION_SFS) {
+            if(!readable || dolly_sfs_verify_resize(target,t->target.start,t->target.length,
+                                                     t->target_partition_dos_type,&t->sfs_resize_plan))
+                error="Cannot verify resized SFS metadata on the destination.";
+        } else if(!readable ||
+                  !dolly_ofs_ffs_verify_resize(target,t->target.start,t->target.length,&t->resize_plan)) {
+            error="Cannot verify resized filesystem metadata on the destination.";
         }
         dolly_block_close(target);
         if(error) {
