@@ -580,73 +580,19 @@ static int pfs_rdb_geometry_matches_extent(const DollySurfaceScan *scan) {
            blocks/cylinder==(uint64_t)scan->rdb_high_cyl-scan->rdb_low_cyl+1u;
 }
 
-static const char *stage_native_pfs_resize(const DollySurfaceScan *source,const DollySurfaceScan *target,
-    const DollyPfs3ResizeReport *reviewed,DollyPfs3ResizeReport *report,DollyBlockSource **view,
-    void (*progress)(unsigned)) {
-    const DollyPfs3RdbGeometry from={start_of(source),source->rdb_heads,source->rdb_blocks_per_track,
-        source->rdb_low_cyl,source->rdb_high_cyl};
-    const DollyPfs3RdbGeometry to={start_of(target),target->rdb_heads,target->rdb_blocks_per_track,
-        target->rdb_low_cyl,target->rdb_high_cyl};
+static DollyPfs3ResizeInput native_pfs_resize_input(const DollySurfaceScan *source,
+                                                       const DollySurfaceScan *target) {
+    DollyPfs3ResizeInput input={.source=source->source,.start=start_of(source),
+        .length=length_of(source),.target_length=length_of(target)};
     /* A zero-LowCyl mount can import the stored geometry. That handler
      * path needs separate qualification before writing is enabled. */
-    const DollyPfs3RdbGeometry *source_geometry=
-        from.low_cyl && pfs_rdb_geometry_matches_extent(source)?&from:NULL;
-    const DollyPfs3RdbGeometry *target_geometry=
-        to.low_cyl && pfs_rdb_geometry_matches_extent(target)?&to:NULL;
-    if(reviewed)
-        return dolly_pfs3_stage_cleanup_resize(source->source,start_of(source),length_of(source),length_of(target),
-            source_geometry,target_geometry,reviewed,report,view);
-    return dolly_pfs3_preview_rdb_resize(source->source,start_of(source),length_of(source),length_of(target),
-        source_geometry,target_geometry,report,view,progress);
-}
-
-static int add_pfs_resize_preview(DollyWarnings *results,const DollyPfs3ResizeReport *plan,
-                                  const char *problem) {
-    char message[1200],target[40],free_space[40];
-    if(problem)return dolly_warning_add(results,"PFS/3 resize limits",problem,"OK")!=NULL;
-    uint32_t issues=plan->issues;
-    dolly_format_block_amount(target,plan->destination_blocks,plan->allocation.block_bytes);
-    if(issues&(DOLLY_PFS3_RESIZE_OCCUPIED_TAIL|DOLLY_PFS3_RESIZE_SPARSE_BITMAP))
-        strcpy(free_space,"unavailable");
-    else dolly_format_block_amount(free_space,plan->destination_free,plan->allocation.block_bytes);
-    snprintf(message,sizeof(message),
-        "%s to %s blocks. Projected free blocks: %s.\n"
-        "Bitmap pages: %lu -> %lu. Destination index blocks: %lu (limit %lu).\n"
-        "Reserved blocks needed: %lu. Released: %lu. Free in reserved bitmap: %lu; root: %lu (%lu B each).\n"
-        "Deleted-file entries read: %lu. Pointing to allocated data: %lu. Beyond destination: %lu.\n"
-        "Special directory entries excluded from the ownership check: %lu.\n"
-        "Entries passing the preliminary cleanup check: %lu.\n"
-        "%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s",
-        plan->destination_blocks>plan->allocation.blocks?"Grow":"Shrink",target,free_space,
-        (unsigned long)plan->source_bitmap_pages,(unsigned long)plan->destination_bitmap_pages,
-        (unsigned long)plan->destination_index_blocks,(unsigned long)plan->index_limit,
-        (unsigned long)plan->additional_reserved_blocks,
-        (unsigned long)plan->released_reserved_blocks,
-        (unsigned long)plan->bitmap_reserved_free,(unsigned long)plan->declared_reserved_free,
-        (unsigned long)plan->reserved_block_bytes,
-        (unsigned long)plan->deleted_entries,(unsigned long)plan->deleted_reused,
-        (unsigned long)plan->deleted_outside,
-        (unsigned long)plan->special_entries_unchecked,
-        (unsigned long)plan->deleted_cleanup_candidates,
-        issues&DOLLY_PFS3_RESIZE_RESERVED_AREA?"Destination would leave too little space beyond the reserved area.\n":"",
-        issues&DOLLY_PFS3_RESIZE_OCCUPIED_TAIL?"Occupied blocks would be lost.\n":"",
-        issues&DOLLY_PFS3_RESIZE_INDEX_LIMIT?"The bitmap would exceed the supported index layout.\n":"",
-        issues&DOLLY_PFS3_RESIZE_RESERVE_SHORT?"The bitmap has too few free reserved blocks.\n":"",
-        issues&DOLLY_PFS3_RESIZE_SPARSE_BITMAP?"The source has missing bitmap pages.\n":"",
-        issues&DOLLY_PFS3_RESIZE_FREE_MARGIN?"The result would fall below the source free-space margin.\n":"",
-        issues&DOLLY_PFS3_RESIZE_RESERVE_COUNT?"The reserved bitmap free count disagrees with the root.\n":"",
-        issues&DOLLY_PFS3_RESIZE_DELETED_TAIL?"Deleted-file references extend beyond the destination.\n":"",
-        issues&DOLLY_PFS3_RESIZE_DELETED_MAP?"Deleted-file metadata could not be fully verified.\n":"",
-        issues&DOLLY_PFS3_RESIZE_SHARED_DELETED_ANODE?"Deleted-file entries share allocation metadata.\n":"",
-        issues&DOLLY_PFS3_RESIZE_LIVE_DELETED_ANODE?"A live file and a deleted entry share allocation metadata.\n":"",
-        (plan->deleted_outside || plan->deleted_reused) && !plan->directory_tree_verified?
-            "Directory reachability could not be verified.\n":"",
-        issues&DOLLY_PFS3_RESIZE_PENDING?"The source has a postponed metadata operation.\n":"",
-        issues&DOLLY_PFS3_RESIZE_STORED_GEOMETRY?
-            (plan->stored_geometry_valid?"Stored PFS/3 geometry matches the source size.\n":
-             "Stored PFS/3 geometry is missing, unsupported, or disagrees with the source size.\n"):"",
-        issues?"Preview only.":"Allocation and deleted-file references fit these limits. Preview only.");
-    return dolly_warning_add(results,"PFS/3 resize limits",message,"OK")!=NULL;
+    if(source->rdb_low_cyl && pfs_rdb_geometry_matches_extent(source))
+        input.from=(DollyPfs3RdbGeometry){start_of(source),source->rdb_heads,source->rdb_blocks_per_track,
+            source->rdb_low_cyl,source->rdb_high_cyl};
+    if(target->rdb_low_cyl && pfs_rdb_geometry_matches_extent(target))
+        input.to=(DollyPfs3RdbGeometry){start_of(target),target->rdb_heads,target->rdb_blocks_per_track,
+            target->rdb_low_cyl,target->rdb_high_cyl};
+    return input;
 }
 
 static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
@@ -725,9 +671,8 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
                 pfs_problem="The PFS/3 plan needs matching PFS/3 partitions with 512-byte sectors, "
                             "512-byte filesystem blocks and two reserved sectors.";
             else {
-                DollyBlockSource *view=NULL;
-                pfs_staging=stage_native_pfs_resize(disk,target,NULL,&pfs_resize,&view,progress);
-                dolly_block_close(view);
+                const DollyPfs3ResizeInput input=native_pfs_resize_input(disk,target);
+                pfs_staging=dolly_pfs3_inspect_resize(&input,&pfs_resize,progress);
                 if(!pfs_resize.allocation.blocks)pfs_problem=pfs_staging;
             }
         }
@@ -754,7 +699,7 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
             total,used,highest,outside,allocation.end_root_outside?" Includes the SFS end root.":"");
         problem="Cannot collect allocation analysis results.";
         if(!dolly_warning_add(&results,"Allocation bitmap analysis",message,"OK"))goto done;
-        if(pfs_resize_requested && !add_pfs_resize_preview(&results,&pfs_resize,pfs_problem))goto done;
+        if(pfs_resize_requested && !dolly_pfs3_review_resize_limits(&pfs_resize,pfs_problem,add_plugin_finding,&results))goto done;
         if(pfs_resize_requested && (pfs_resize.issues&DOLLY_PFS3_RESIZE_STORED_GEOMETRY)) {
             const int target_ok=pfs_rdb_geometry_matches_extent(target);
             const int source_ok=pfs_resize.stored_geometry_valid &&
@@ -1292,7 +1237,6 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     SmartCopyPlan smart_report={0};
     uint32_t sfs_released=0;
     int sfs_direct=0;
-    int pfs_cleanup=0;
     int known_driver=0,preview_only=0,resize_preview_ready=0;
     DollyAllocationFamily resize_family=DOLLY_ALLOCATION_UNKNOWN;
     DollyAllocationFamily smart_family=DOLLY_ALLOCATION_UNKNOWN;
@@ -1630,31 +1574,13 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             DollyBlockSource *staged=NULL;
             if(resize_family==DOLLY_ALLOCATION_PFS) {
                 if(show_status)show_status("Checking the PFS/3 resize plan...");
-                problem=stage_native_pfs_resize(&t->reader,disk,NULL,&t->pfs_resize_plan,&staged,smart_progress);
-                if(problem && (t->pfs_resize_plan.issues&DOLLY_PFS3_RESIZE_DELETED_TAIL) &&
-                   t->pfs_resize_plan.deleted_cleanup_candidates) {
-                    DollyPfs3ResizeReport cleanup;
-                    if(show_status)show_status("Checking PFS/3 recycle-bin cleanup...");
-                    problem=stage_native_pfs_resize(&t->reader,disk,&t->pfs_resize_plan,&cleanup,&staged,NULL);
-                    if(!problem) {
-                        t->pfs_resize_plan=cleanup;
-                        pfs_cleanup=1;
-                        verify=1;
-                    }
-                }
-                if(!problem && (t->pfs_resize_plan.issues&DOLLY_PFS3_RESIZE_STORED_GEOMETRY)) {
-                    const DollyPfs3ResizeReport *plan=&t->pfs_resize_plan;
+                const DollyPfs3ResizeInput input=native_pfs_resize_input(&t->reader,disk);
+                DollyPfs3ResizePlan *plan=&t->pfs_resize_plan;
+                problem=dolly_pfs3_plan_resize(&input,plan,smart_progress);
+                if(!problem && plan->cleanup)verify=1;
+                if(!problem && (plan->report.issues&DOLLY_PFS3_RESIZE_STORED_GEOMETRY)) {
                     verify=1;
-                    snprintf(reason,sizeof(reason),
-                        "Stored source geometry: %lu heads, %lu blocks per track, cylinders %lu to %lu.\n"
-                        "Geometry written into the clone: %lu heads, %lu blocks per track, cylinders %lu to %lu.\n"
-                        "The destination PART record is preserved. Read-back verification is required.",
-                        (unsigned long)plan->stored_heads,(unsigned long)plan->stored_blocks_per_track,
-                        (unsigned long)plan->stored_low_cyl,(unsigned long)plan->stored_high_cyl,
-                        (unsigned long)disk->rdb_heads,(unsigned long)disk->rdb_blocks_per_track,
-                        (unsigned long)disk->rdb_low_cyl,(unsigned long)disk->rdb_high_cyl);
-                    if(!dolly_warning_add(&warnings,"PFS/3 geometry update",reason,"OK")) {
-                        dolly_block_close(staged);
+                    if(!dolly_pfs3_review_geometry_update(plan,&input.to,add_plugin_finding,&warnings)) {
                         problem="Cannot collect the PFS/3 geometry update review.";
                         goto fail;
                     }
@@ -1863,11 +1789,11 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                  restore?"Restore image":"Sector copy",source->path,destination->path,table,b,verify?"on":"off");
     else if(resize_family==DOLLY_ALLOCATION_PFS) {
         char from[40],to[40],free_space[40],reused[220]="";
-        const DollyPfs3ResizeReport *plan=&t->pfs_resize_plan;
+        const DollyPfs3ResizeReport *plan=&t->pfs_resize_plan.report;
         dolly_format_block_amount(from,plan->allocation.blocks,512u);
         dolly_format_block_amount(to,plan->destination_blocks,512u);
         dolly_format_block_amount(free_space,plan->destination_free,512u);
-        if(pfs_cleanup)
+        if(t->pfs_resize_plan.cleanup)
             snprintf(reused,sizeof(reused),
                      "Proceed permanently omits %lu deleted-file entries from the clone. "
                      "Other recoverable entries and the source recycle bin are preserved.\n",
@@ -1950,9 +1876,9 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         problem="Cannot collect destination overwrite warning.";
         goto fail;
     }
-    if(t->image.apple_template || pfs_cleanup)write_warning->delay_seconds=10u;
+    if(t->image.apple_template || t->pfs_resize_plan.cleanup)write_warning->delay_seconds=10u;
     if(!existing_volume && resize_family==DOLLY_ALLOCATION_PFS &&
-       (t->pfs_resize_plan.issues&DOLLY_PFS3_RESIZE_STORED_GEOMETRY))
+       (t->pfs_resize_plan.report.issues&DOLLY_PFS3_RESIZE_STORED_GEOMETRY))
         write_warning->delay_seconds=10u;
     write_approval=(WriteApproval){t,disk,input,known_driver};
 
@@ -2072,17 +1998,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         goto fail;
     }
     if(resize_family==DOLLY_ALLOCATION_PFS) {
-        DollyPfs3ResizeReport plan;
         if(show_status)show_status("Preparing resized PFS/3 metadata...");
-        problem=stage_native_pfs_resize(&t->reader,disk,pfs_cleanup?&t->pfs_resize_plan:NULL,
-                                       &plan,&t->resized_extent,NULL);
+        const DollyPfs3ResizeInput pfs=native_pfs_resize_input(&t->reader,disk);
+        problem=dolly_pfs3_restage_resize(&pfs,&t->pfs_resize_plan,&t->resized_extent);
         if(problem)goto fail;
-        if(plan.issues!=t->pfs_resize_plan.issues ||
-           plan.metadata_fingerprint!=t->pfs_resize_plan.metadata_fingerprint ||
-           plan.staged_metadata_fingerprint!=t->pfs_resize_plan.staged_metadata_fingerprint) {
-            problem="The PFS/3 resize plan changed during confirmation.";
-            goto fail;
-        }
         input=t->resized_extent;
     } else if(resize_family==DOLLY_ALLOCATION_SFS) {
         DollySfsResizeReport plan;
@@ -2274,12 +2193,8 @@ void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
                 t->target_partition_dos_type,t->smart_copy_block_bytes,t->smart_copy_fingerprint):
                 "Cannot read the destination to verify Smart Copy metadata.";
         } else if(t->allocation_family==DOLLY_ALLOCATION_PFS) {
-            DollyPfs3ResizeReport verified;
-            const uint32_t geometry=t->pfs_resize_plan.issues&DOLLY_PFS3_RESIZE_STORED_GEOMETRY;
-            if(!readable || dolly_pfs3_resize_preview(target,t->target.start,t->target.length,
-                                                     t->target.length,&verified,NULL) ||
-               verified.issues!=geometry || (geometry && !verified.stored_geometry_valid) ||
-               verified.metadata_fingerprint!=t->pfs_resize_plan.staged_metadata_fingerprint)
+            if(!readable || !dolly_pfs3_verify_staged_resize(target,t->target.start,t->target.length,
+                                                            &t->pfs_resize_plan))
                 error="Cannot verify resized PFS/3 metadata on the destination.";
         } else if(t->allocation_family==DOLLY_ALLOCATION_SFS) {
             if(!readable || dolly_sfs_verify_resize(target,t->target.start,t->target.length,

@@ -1,4 +1,4 @@
-#include "dolly_allocation_probe.h"
+#include "dolly_pfs3_resize.h"
 
 #include <assert.h>
 #include <stdlib.h>
@@ -330,8 +330,19 @@ static void test_pfs_deleted_resize(void) {
     assert(resize.deleted_cleanup_slots[0]==reviewed.deleted_cleanup_slots[0]);
     deleted[76]^=1u;
     memcpy(before,image,sizeof(before));
-    assert(!dolly_pfs3_stage_cleanup_resize(source,0,blocks*width,sizeof(cloned),NULL,NULL,
-                                            &reviewed,&resize,&cleanup_view));
+    DollyPfs3ResizeInput request={.source=source,.length=blocks*width,.target_length=sizeof(cloned)};
+    DollyPfs3ResizePlan plan;
+    assert(!dolly_pfs3_plan_resize(&request,&plan,NULL));
+    assert(plan.write_ready && plan.cleanup && plan.report.deleted_cleanup_candidates==1u);
+    deleted[76]^=1u;
+    assert(dolly_pfs3_restage_resize(&request,&plan,&cleanup_view) && !cleanup_view);
+    deleted[76]^=1u;
+    request.target_length+=width;
+    assert(dolly_pfs3_restage_resize(&request,&plan,&cleanup_view) && !cleanup_view);
+    request.target_length=sizeof(cloned);
+    assert(!dolly_pfs3_restage_resize(&request,&plan,&cleanup_view));
+    assert(dolly_pfs3_verify_staged_resize(cleanup_view,0,sizeof(cloned),&plan));
+    assert(!dolly_pfs3_verify_staged_resize(cleanup_view,0,sizeof(cloned)-width,&plan));
     assert(cleanup_view && !memcmp(before,image,sizeof(before)));
     assert(dolly_block_read(cleanup_view,0,cloned,sizeof(cloned)).status==DOLLY_BLOCK_OK);
     assert(!memcmp(cloned+10u*width+32u,"\0\0\0\0",4u));
@@ -546,8 +557,13 @@ static void test_pfs_deleted_resize(void) {
     DollyPfs3RdbGeometry from={0,2,4,0,3},to={6u*width,2,3,1,5};
     DollyBlockSource *geometry_view=NULL;
     DollyPfs3ResizeReport geometry_check;
-    assert(!dolly_pfs3_preview_rdb_resize(source,0,blocks*width,30u*width,&from,&to,&resize,
-                                         &geometry_view,NULL));
+    const DollyPfs3ResizeInput geometry_input={.source=source,.length=blocks*width,
+        .target_length=30u*width,.from=from,.to=to};
+    DollyPfs3ResizePlan geometry_plan;
+    assert(!dolly_pfs3_plan_resize(&geometry_input,&geometry_plan,NULL));
+    assert(geometry_plan.write_ready && !geometry_plan.cleanup);
+    assert(!dolly_pfs3_restage_resize(&geometry_input,&geometry_plan,&geometry_view));
+    assert(dolly_pfs3_verify_staged_resize(geometry_view,0,30u*width,&geometry_plan));
     assert(!dolly_pfs3_resize_preview(geometry_view,0,30u*width,30u*width,&geometry_check,NULL));
     assert(geometry_check.issues==DOLLY_PFS3_RESIZE_STORED_GEOMETRY && geometry_check.stored_geometry_valid);
     assert(geometry_check.stored_heads==2u && geometry_check.stored_blocks_per_track==3u &&

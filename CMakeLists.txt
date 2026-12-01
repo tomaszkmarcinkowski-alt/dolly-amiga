@@ -255,7 +255,7 @@ if(DOLLY_NATIVE_ONLY)
       amiga/dolly_amiga_clipboard.c amiga/dolly_amiga_image.c
       amiga/dolly_amiga_io_settings.c amiga/dolly_amiga_prefs.c amiga/dolly_amiga_fonts.c
       amiga/dolly_amiga_transfer_guard.c src/dolly_ffs_findings.c src/dolly_format.c src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c src/dolly_clone_names.c
-      src/dolly_allocation_probe.c
+      src/dolly_allocation_probe.c src/dolly_pfs3_resize.c
       amiga/dolly_amiga_destructive.c amiga/dolly_operation_pointer.c src/dolly_dlrp.c
       amiga/dolly_amiga_restore_source.c amiga/dolly_amiga_transfer.c
       src/dolly_restore_check.c src/dolly_rdb.c
@@ -407,7 +407,8 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-ffs-analyze PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
 endif()
 add_test(NAME ffs_bitmap_analysis COMMAND test-ffs-analyze)
-add_executable(test-allocation-probe tests/test_allocation_probe.c src/dolly_allocation_probe.c)
+add_executable(test-allocation-probe tests/test_allocation_probe.c src/dolly_allocation_probe.c
+  src/dolly_pfs3_resize.c src/dolly_format.c)
 target_link_libraries(test-allocation-probe PRIVATE dollyblock)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-allocation-probe PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)

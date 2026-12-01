@@ -127,7 +127,9 @@ reserved sectors. The module returns the copy ranges and a metadata
 fingerprint. Dolly compares both after approval and verifies the fingerprint
 on the destination after the copy. The PFS/1 signature on disk is shared
 by PFS variants, so the module probe defers identification to the RDB.
-PFS/3 resize still uses Dolly's built-in planner.
+PFS/3 resize still uses Dolly's built-in planner. Its portable
+[resize lifecycle](../include/dolly_pfs3_resize.h) provides planning,
+restaging and destination verification for future module integration.
 
 Dolly retains its built-in OFS/FFS, PFS3 and SFS paths when no matching
 module is installed. Endpoint safety checks
