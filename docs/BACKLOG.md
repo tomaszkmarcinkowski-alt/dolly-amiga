@@ -1103,8 +1103,8 @@ Optional modules use `DOLLY:Plugins/*.plugin` and embedded descriptors.
 Dolly loads the selected Amiga HUNK segment with `LoadSeg()` and owns raw
 I/O and write approval. The [plugin ABI](PLUGIN_API.md) is in use by
 `ffs.plugin` and by `pfs.plugin` for Smart Copy and resize, and by
-`sfs.plugin` for Smart Copy and resize with the recycle bin intact.
-SFS recycle-bin recovery still uses the built-in workflow. Verify discovery and the complete
+`sfs.plugin` for Smart Copy and resize, including recycle-bin recovery.
+Verify discovery and the complete
 load/release lifecycle on AmigaOS 2.04 and MC68000, and measure executable
 size, package size and memory with each module unloaded and in use.
 

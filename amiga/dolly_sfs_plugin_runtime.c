@@ -12,6 +12,10 @@ struct DollyPluginPlan {
     int staged;
     DollySfsResizeReport resize;
     const char *resize_problem;
+    DollySfsResizeReport direct_resize;
+    uint32_t recovery_options,recovery_choice,released;
+    DollyBlockSource *working_source;
+    char recovery_details[512];
 };
 
 static const char *smart_copy(const DollyPluginRequest *request,DollyPluginResult *result) {
@@ -129,6 +133,87 @@ static int review_resize(const DollyPluginRequest *request,const DollySfsResizeR
     return request->finding(request->context,"SFS recycle bin",details);
 }
 
+static const char *open_resize_view(const DollyPluginRequest *request,uint32_t choice,
+    DollyBlockSource **view,DollySfsResizeReport *report,uint32_t *released) {
+    const uint64_t from=request->source_disk_start,to=request->target_disk_start;
+    *released=0;
+    if(choice==DOLLY_PLUGIN_RECYCLE_DIRECT)
+        return dolly_sfs_open_without_recycled(request->source,request->start,request->length,from,to,
+            request->target_length,request->dos_type,request->block_bytes,report,released,view);
+    if(choice==DOLLY_PLUGIN_RECYCLE_WORKING_IMAGE)
+        return dolly_sfs_open_purged_source(request->source,request->working_source,request->start,
+            from,request->length,to,request->target_length,request->dos_type,request->block_bytes,
+            report,released,view);
+    return dolly_sfs_open_resized_source(request->source,request->start,request->length,from,to,
+        request->target_length,request->dos_type,request->block_bytes,view,report,request->progress);
+}
+
+static int same_resize(const DollySfsResizeReport *left,const DollySfsResizeReport *right) {
+    return left->source_fingerprint==right->source_fingerprint &&
+           left->staged_fingerprint==right->staged_fingerprint;
+}
+
+static void offer_recovery(const DollyPluginRequest *request,DollyPluginPlan *plan,DollyPluginResult *result) {
+    DollyBlockSource *view=NULL;
+    const char *direct_error=open_resize_view(request,DOLLY_PLUGIN_RECYCLE_DIRECT,&view,
+                                              &plan->direct_resize,&plan->released);
+    dolly_block_close(view);
+    plan->recovery_options=DOLLY_PLUGIN_RECYCLE_WORKING_IMAGE;
+    if(!direct_error)plan->recovery_options|=DOLLY_PLUGIN_RECYCLE_DIRECT;
+    const DollySfsResizeReport *report=&plan->resize;
+    char allocated[40],current[40],smaller[40];
+    dolly_format_block_amount(allocated,report->recycled_blocks,request->block_bytes);
+    dolly_format_block_amount(current,report->placement_minimum,request->block_bytes);
+    dolly_format_block_amount(smaller,report->placement_minimum_without_recycled,request->block_bytes);
+    snprintf(plan->recovery_details,sizeof(plan->recovery_details),
+        "The selected size cuts through recycled file data.\n"
+        "Recycle bin: %lu files, %s allocated.\n"
+        "Minimum by block placement: %s with the bin intact, %s without its file data.\n"
+        "Select an offline copy after emptying its bin. The source will be preserved.%s%.140s",
+        (unsigned long)report->recycled_files,allocated,current,smaller,direct_error?"\n":"",
+        direct_error?direct_error:"");
+    result->recovery=DOLLY_PLUGIN_RECOVERY_SFS_RECYCLE_BIN;
+    result->recovery_options=plan->recovery_options;
+    result->recovery_details=plan->recovery_details;
+}
+
+static const char *plan_recovery(const DollyPluginRequest *request,DollyPluginPlan *plan,
+                                  DollyPluginResult *result) {
+    const uint32_t choice=request->recovery_choice;
+    const int direct=choice==DOLLY_PLUGIN_RECYCLE_DIRECT;
+    if(!plan->resize_problem ||
+       (!direct && choice!=DOLLY_PLUGIN_RECYCLE_WORKING_IMAGE) ||
+       !(plan->recovery_options&choice) || (direct?request->working_source!=NULL:!request->working_source))
+        return "Invalid SFS recycle-bin recovery choice.";
+    DollySfsResizeReport report;
+    DollyBlockSource *view=NULL;
+    uint32_t released;
+    const char *error=open_resize_view(request,choice,&view,&report,&released);
+    dolly_block_close(view);
+    if(error)return error;
+    if(direct && (released!=plan->released || !same_resize(&report,&plan->direct_resize)))
+        return "The SFS recycle-bin plan changed during selection.";
+    char amount[40],details[240];
+    dolly_format_block_amount(amount,released,request->block_bytes);
+    snprintf(details,sizeof(details),"%s Released on the clone: %s. The source keeps its recycle bin.",
+        direct?"Dolly will rebuild the SFS recycle-bin metadata in memory.":
+               "The working image has an empty recycle bin and the shrink fits.",amount);
+    if(request->finding && !request->finding(request->context,
+          direct?"Empty recycle bin on destination":"Purged SFS working image",details))
+        return "Cannot collect the SFS recovery review.";
+    if(!review_resize(request,&report,NULL))return "Cannot collect the SFS resize plan.";
+
+    plan->resize=report;
+    plan->resize_problem=NULL;
+    plan->released=released;
+    plan->recovery_choice=choice;
+    plan->working_source=request->working_source;
+    result->plan=plan;
+    result->write_ready=1;
+    if(direct)result->write_requirements=DOLLY_PLUGIN_REQUIRE_READBACK;
+    return NULL;
+}
+
 static const char *resize(const DollyPluginRequest *request,DollyPluginResult *result) {
     DollyPluginPlan *plan=request->plan;
     if(request->phase==DOLLY_PLUGIN_RELEASE) {
@@ -161,17 +246,19 @@ static const char *resize(const DollyPluginRequest *request,DollyPluginResult *r
     if(!result || (request->operation==DOLLY_PLUGIN_GROW_SLOT && target_length<=length) ||
        (request->operation==DOLLY_PLUGIN_SHRINK_SLOT && target_length>=length))
         return "Invalid SFS resize direction.";
-    if(request->phase==DOLLY_PLUGIN_STAGE) {
-        if(!plan || plan->staged || plan->resize_problem || from!=plan->from || to!=plan->to ||
+    if(request->phase==DOLLY_PLUGIN_PLAN_RECOVERY || request->phase==DOLLY_PLUGIN_STAGE) {
+        if(!plan || plan->staged || from!=plan->from || to!=plan->to ||
            length!=plan->length || target_length!=plan->target_length ||
            type!=plan->dos_type || width!=plan->block_bytes)
             return "The SFS resize extent changed during confirmation.";
+        if(request->phase==DOLLY_PLUGIN_PLAN_RECOVERY)return plan_recovery(request,plan,result);
+        if(plan->resize_problem || request->working_source!=plan->working_source)
+            return "The SFS recovery plan or working image changed during confirmation.";
         DollySfsResizeReport checked;
-        const char *error=dolly_sfs_open_resized_source(request->source,request->start,length,from,to,
-            target_length,type,width,&result->view,&checked,NULL);
+        uint32_t released;
+        const char *error=open_resize_view(request,plan->recovery_choice,&result->view,&checked,&released);
         if(error)return error;
-        if(checked.source_fingerprint!=plan->resize.source_fingerprint ||
-           checked.staged_fingerprint!=plan->resize.staged_fingerprint) {
+        if(released!=plan->released || !same_resize(&checked,&plan->resize)) {
             dolly_block_close(result->view);
             result->view=NULL;
             return "The SFS resize plan changed during confirmation.";
@@ -183,8 +270,8 @@ static const char *resize(const DollyPluginRequest *request,DollyPluginResult *r
         return "Invalid SFS resize planning request.";
     DollySfsResizeReport report;
     DollyBlockSource *view=NULL;
-    const char *problem=dolly_sfs_open_resized_source(request->source,request->start,length,from,to,
-        target_length,type,width,&view,&report,request->progress);
+    uint32_t released;
+    const char *problem=open_resize_view(request,0,&view,&report,&released);
     dolly_block_close(view);
     if(request->phase==DOLLY_PLUGIN_PREVIEW)
         return review_resize(request,&report,problem)?NULL:"Cannot collect the SFS resize preview.";
@@ -197,7 +284,7 @@ static const char *resize(const DollyPluginRequest *request,DollyPluginResult *r
     result->plan=plan;
     result->write_ready=problem==NULL;
     if(problem && dolly_sfs_resize_can_try_recycle(&report,target_length,width))
-        result->recovery=DOLLY_PLUGIN_RECOVERY_SFS_RECYCLE_BIN;
+        offer_recovery(request,plan,result);
     return NULL;
 }
 

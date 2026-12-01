@@ -1226,6 +1226,23 @@ done:
     return error;
 }
 
+enum { SFS_SELECT_IMAGE=1, SFS_EXPORT_IMAGE, SFS_SHOW_ANALYSIS, SFS_OMIT_RECYCLED };
+
+static int select_sfs_purged_image(DollyAmigaTransfer *t,DollyEndpoint *working,const char **problem) {
+    *problem=NULL;
+    if(!dolly_amiga_pick_titled_file(t->parent,working,"Select offline SFS working image"))return 0;
+    if(dolly_amiga_open_working_raw(working->path,&t->sfs_working,
+                                   &t->sfs_working_parent)!=DOLLY_BLOCK_OK) {
+        *problem="Cannot open the raw working image exclusively. Take it offline and close other users.";
+        return 0;
+    }
+    if(!sfs_working_file_disjoint(t,t->sfs_working_parent)) {
+        *problem="Cannot verify that the working image volume is separate from both selected partitions.";
+        return 0;
+    }
+    return 1;
+}
+
 static int choose_sfs_working_image(struct Window *parent,const char *reason,int direct) {
     DollyWarning *choices[4];
     DollyWarnings review={.choices=choices,.choice_capacity=4,.window_title="Dolly - SFS working image"};
@@ -1623,15 +1640,60 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             }
             if(plugin_plan.recovery) {
                 const uint32_t type=t->reader.rdb_dos_type;
+                const uint32_t options=plugin_plan.recovery_options;
                 if(plugin_plan.recovery!=DOLLY_PLUGIN_RECOVERY_SFS_RECYCLE_BIN || plugin_plan.write_ready ||
-                   (type!=UINT32_C(0x53465300) && type!=UINT32_C(0x53465302))) {
+                   (type!=UINT32_C(0x53465300) && type!=UINT32_C(0x53465302)) ||
+                   !(options&DOLLY_PLUGIN_RECYCLE_WORKING_IMAGE) ||
+                   (options&~(DOLLY_PLUGIN_RECYCLE_WORKING_IMAGE|DOLLY_PLUGIN_RECYCLE_DIRECT)) ||
+                   !plugin_plan.recovery_details) {
                     problem="Unsupported recovery request from the filesystem plugin.";
                     goto fail;
                 }
-                /* The built-in recovery path qualifies the request again and
-                 * owns the working-image picker, locks and export. */
-                dolly_amiga_plugin_close(&t->fs_plugin);
-                resize_family=DOLLY_ALLOCATION_SFS;
+                const int choice=choose_sfs_working_image(parent,plugin_plan.recovery_details,
+                                                           options&DOLLY_PLUGIN_RECYCLE_DIRECT);
+                if(choice<0) {
+                    problem="Cannot prepare the SFS working image choices.";
+                    goto fail;
+                }
+                if(!choice)goto cancel;
+                if(choice==SFS_EXPORT_IMAGE) {
+                    DollyEndpoint working={0};
+                    if(!dolly_amiga_pick_file(parent,&working,1))goto cancel;
+                    dolly_amiga_plugin_close(&t->fs_plugin);
+                    problem=prepare_sfs_export(t,input,&working,(uint32_t)smart_block);
+                    if(problem)goto fail;
+                    dolly_surface_close(disk);
+                    free(disk);
+                    dolly_warnings_clear(&warnings);
+                    return 1;
+                }
+                if(choice!=SFS_SHOW_ANALYSIS) {
+                    DollyPluginResult recovered;
+                    request.phase=DOLLY_PLUGIN_PLAN_RECOVERY;
+                    if(choice==SFS_OMIT_RECYCLED && (options&DOLLY_PLUGIN_RECYCLE_DIRECT)) {
+                        request.recovery_choice=DOLLY_PLUGIN_RECYCLE_DIRECT;
+                        if(show_status)show_status("Checking SFS recycle-bin omission...");
+                    } else if(choice==SFS_SELECT_IMAGE) {
+                        DollyEndpoint working={0};
+                        if(!select_sfs_purged_image(t,&working,&problem)) {
+                            if(problem)goto fail;
+                            goto cancel;
+                        }
+                        request.recovery_choice=DOLLY_PLUGIN_RECYCLE_WORKING_IMAGE;
+                        request.working_source=t->sfs_working;
+                        if(show_status)show_status("Checking the purged SFS working image...");
+                    } else {
+                        problem="Invalid SFS recovery selection.";
+                        goto fail;
+                    }
+                    problem=dolly_amiga_plugin_call(&t->fs_plugin,&request,&recovered);
+                    if(problem)goto fail;
+                    if(recovered.plan!=t->fs_plugin.plan || !recovered.write_ready || recovered.recovery) {
+                        problem="The filesystem plugin returned no writable recovery plan.";
+                        goto fail;
+                    }
+                    plugin_plan=recovered;
+                }
             }
         }
         if(resize_family!=DOLLY_ALLOCATION_UNKNOWN) {
@@ -1686,7 +1748,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     goto fail;
                 }
                 if(!use_copy)goto cancel;
-                if(use_copy==2) {
+                if(use_copy==SFS_EXPORT_IMAGE) {
                     if(!dolly_amiga_pick_file(parent,&working,1))goto cancel;
                     problem=prepare_sfs_export(t,input,&working,(uint32_t)smart_block);
                     if(problem)goto fail;
@@ -1695,12 +1757,12 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     dolly_warnings_clear(&warnings);
                     return 1;
                 }
-                if(use_copy==3) {
+                if(use_copy==SFS_SHOW_ANALYSIS) {
                     problem=NULL;
                     preview_only=1;
                     goto cancel;
                 }
-                if(use_copy==4 && !direct_error) {
+                if(use_copy==SFS_OMIT_RECYCLED && !direct_error) {
                     sfs_direct=1;
                     sfs_released=direct_released;
                     t->sfs_resize_plan=direct_plan;
@@ -1714,15 +1776,9 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                         goto fail;
                     }
                 } else {
-                    if(!dolly_amiga_pick_titled_file(parent,&working,"Select offline SFS working image"))goto cancel;
-                    if(dolly_amiga_open_working_raw(working.path,&t->sfs_working,
-                                                   &t->sfs_working_parent)!=DOLLY_BLOCK_OK) {
-                        problem="Cannot open the raw working image exclusively. Take it offline and close other users.";
-                        goto fail;
-                    }
-                    if(!sfs_working_file_disjoint(t,t->sfs_working_parent)) {
-                        problem="Cannot verify that the working image volume is separate from both selected partitions.";
-                        goto fail;
+                    if(!select_sfs_purged_image(t,&working,&problem)) {
+                        if(problem)goto fail;
+                        goto cancel;
                     }
                     if(show_status)show_status("Checking the purged SFS working image...");
                     problem=dolly_sfs_open_purged_source(input,t->sfs_working,0,start_of(&t->reader),
@@ -2089,10 +2145,15 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         input=t->resized_extent;
     } else if(resize) {
         if(show_status)show_status("Preparing resized filesystem metadata...");
-        const DollyPluginRequest request=plugin_resize_request(t,disk,input,(uint32_t)smart_block,
-                                                              DOLLY_PLUGIN_STAGE);
+        DollyPluginRequest request=plugin_resize_request(t,disk,input,(uint32_t)smart_block,
+                                                         DOLLY_PLUGIN_STAGE);
         if(t->fs_plugin.segment) {
             DollyPluginResult result;
+            if(t->sfs_working && !sfs_working_file_disjoint(t,t->sfs_working_parent)) {
+                problem="The SFS working image volume changed during confirmation.";
+                goto fail;
+            }
+            request.working_source=t->sfs_working;
             problem=dolly_amiga_plugin_call(&t->fs_plugin,&request,&result);
             if(!problem)t->resized_extent=result.view;
         } else {

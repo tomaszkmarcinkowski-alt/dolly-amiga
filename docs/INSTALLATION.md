@@ -61,7 +61,7 @@ The matching module also produces the read-only resize preview, including
 bitmap placement and boot-area findings. When a completed resize plan
 cannot be written safely, Dolly uses that plan to display the preview
 after releasing the endpoints. This does not read the bitmap again.
-Use the ABI 9 modules built with this version of Dolly. See the [plugin API](PLUGIN_API.md).
+Use the ABI 10 modules built with this version of Dolly. See the [plugin API](PLUGIN_API.md).
 
 ### Portable M0 helper
 

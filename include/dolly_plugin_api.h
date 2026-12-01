@@ -1,7 +1,7 @@
 #ifndef DOLLY_PLUGIN_API_H
 #define DOLLY_PLUGIN_API_H
 
-#define DOLLY_PLUGIN_ABI 9
+#define DOLLY_PLUGIN_ABI 10
 #define DOLLY_PLUGIN_MANIFEST_BYTES 24
 #define DOLLY_PLUGIN_TABLE_BYTES 40
 #define DOLLY_PLUGIN_COPY_SLOT 1
@@ -39,7 +39,7 @@ typedef int (*DollyPluginFinding)(void *context,const char *title,const char *de
 
 enum {
     DOLLY_PLUGIN_PLAN, DOLLY_PLUGIN_STAGE, DOLLY_PLUGIN_VERIFY, DOLLY_PLUGIN_PREVIEW,
-    DOLLY_PLUGIN_RENDER_PREVIEW, DOLLY_PLUGIN_RELEASE
+    DOLLY_PLUGIN_RENDER_PREVIEW, DOLLY_PLUGIN_RELEASE, DOLLY_PLUGIN_PLAN_RECOVERY
 };
 
 /* RDB partition fields. Zero heads means unavailable. */
@@ -52,6 +52,11 @@ enum {
     DOLLY_PLUGIN_REQUIRE_READBACK=1u,
     DOLLY_PLUGIN_DELAY_WRITE_APPROVAL=2u,
     DOLLY_PLUGIN_DELAY_IF_UNCONFIRMED=4u
+};
+
+enum {
+    DOLLY_PLUGIN_RECYCLE_DIRECT=1u,
+    DOLLY_PLUGIN_RECYCLE_WORKING_IMAGE=2u
 };
 
 typedef struct DollyPluginRequest {
@@ -67,6 +72,8 @@ typedef struct DollyPluginRequest {
     DollyPluginFinding finding;
     void *context;
     DollyPluginPlan *plan;
+    uint32_t recovery_choice;
+    DollyBlockSource *working_source;
 } DollyPluginRequest;
 
 enum {
@@ -77,7 +84,8 @@ enum {
 typedef struct DollyPluginResult {
     uint64_t blocks,allocated,ranges;
     uint32_t block_bytes,dos_type,fingerprint;
-    uint32_t write_ready,write_requirements,recovery;
+    uint32_t write_ready,write_requirements,recovery,recovery_options;
+    const char *recovery_details;
     char plan_details[96];
     DollyPluginPlan *plan;
     DollyBlockSource *view;
