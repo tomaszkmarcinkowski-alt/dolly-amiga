@@ -191,14 +191,15 @@ to the plugin.
 `pfs.plugin` implements Smart Copy, Grow and Shrink for RDB DosType
 PFS/3. It requires matching 512-byte sectors and filesystem blocks
 with two reserved sectors. Smart Copy requires equal-sized partitions.
-Dolly compares copy ranges and the metadata fingerprint after approval
-and verifies the fingerprint on the destination after the copy. The
+The plugin returns a Smart Copy plan and rechecks its source fingerprint
+during `STAGE`. Dolly compares the copy ranges after approval and the
+plugin verifies the allocation fingerprint on the destination. The
 PFS/1 signature on disk is shared by PFS variants, so the module probe
 defers identification to the RDB.
 
-The PFS/3 resize module stages a read-only view, reports allocation
-limits and handles supported stored geometry and qualified deleted-file
-cleanup. It rechecks the approved plan before staging for the transfer
+The PFS/3 module advertises a standalone resize preview in slot 0. Its
+writable resize path stages a read-only view, reports allocation limits
+and handles supported stored geometry and qualified deleted-file cleanup. It rechecks the approved plan before staging for the transfer
 and verifies the destination metadata after writing. Dolly retains its
 native volume naming and mounting paths.
 
@@ -216,10 +217,10 @@ module qualifies direct omission and validates the optional offline
 purged working image. Dolly presents the recovery choices and opens the
 working file.
 
-Dolly retains the built-in PFS/3 and SFS paths when no matching module
-is installed. OFS/FFS Smart Copy and resize require a module. Dolly
-checks the DosType after resolving the live RDB endpoints and reports a
-missing module before starting filesystem analysis. Ordinary sector
+Dolly retains its built-in SFS planners and basic read-only PFS allocation
+analysis. OFS/FFS and PFS/3 Smart Copy and writable resize require their
+matching modules. Dolly checks the DosType after resolving the live RDB
+endpoints and reports a missing module before starting a writable path. Ordinary sector
 copy and imaging are available without filesystem modules.
 Endpoint safety and shared RDB compatibility
 checks remain in Dolly. Disk Vet and filesystem-specific repair actions

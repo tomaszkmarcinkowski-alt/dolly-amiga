@@ -1,6 +1,6 @@
 #ifndef DOLLY_AMIGA_TRANSFER_H
 #define DOLLY_AMIGA_TRANSFER_H
-#include "dolly_pfs3_resize.h"
+#include "dolly_allocation_probe.h"
 #include "dolly_amiga_surface_scan.h"
 #include "dolly_amiga_restore_source.h"
 #include "dolly_amiga_write.h"
@@ -27,7 +27,6 @@ typedef struct DollyAmigaTransfer {
     char sfs_export_path[256];
     DollyAmigaPlugin fs_plugin;
     DollyPluginRdbGeometry target_rdb;
-    DollyPfs3ResizePlan pfs_resize_plan;
     DollySfsResizeReport sfs_resize_plan;
     void *buffer;
     void *resume_scratch;

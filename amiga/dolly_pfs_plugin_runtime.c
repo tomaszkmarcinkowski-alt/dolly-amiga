@@ -8,26 +8,56 @@
 struct DollyPluginPlan {
     DollyPfs3ResizePlan resize;
     const char *problem;
+    uint64_t copy_length,copy_from,copy_to;
+    uint32_t copy_fingerprint;
     int staged;
 };
 
 static const char *copy_plan(const DollyPluginRequest *request,DollyPluginResult *result) {
-    if(request->phase!=DOLLY_PLUGIN_PLAN || !request->source || !result ||
-       request->length!=request->target_length)
+    DollyPluginPlan *plan=request->plan;
+    const uint64_t length=request->length,from=request->source_disk_start,to=request->target_disk_start;
+    if(!request->source || length!=request->target_length)
         return "PFS/3 Smart Copy needs equal-size partitions.";
+    if(request->phase==DOLLY_PLUGIN_VERIFY) {
+        if(!plan || !plan->staged || length!=plan->copy_length || from!=plan->copy_from ||
+           to!=plan->copy_to || request->start!=to)
+            return "Invalid PFS/3 Smart Copy verification request.";
+        return dolly_allocation_verify_copy(request->source,request->start,length,request->dos_type,
+                                             request->block_bytes,plan->copy_fingerprint);
+    }
+    const int staging=request->phase==DOLLY_PLUGIN_STAGE;
+    if(!result || request->start || dolly_block_size(request->source)!=length || !request->range)
+        return "PFS/3 Smart Copy requires a bounded partition reader and a range callback.";
+    if(staging) {
+        if(!plan || plan->staged || length!=plan->copy_length || from!=plan->copy_from || to!=plan->copy_to)
+            return "The PFS/3 Smart Copy extent changed during confirmation.";
+    } else if(request->phase!=DOLLY_PLUGIN_PLAN || plan) {
+        return "Invalid PFS/3 Smart Copy planning request.";
+    }
     DollyAllocationReport report;
     uint32_t fingerprint;
     const char *error=dolly_pfs3_copy_plan(request->source,request->start,request->length,
         &report,request->progress,request->range,request->context,&fingerprint);
-    if(!error) {
-        result->blocks=report.blocks;
-        result->allocated=report.occupied;
-        result->ranges=report.copy_ranges;
-        result->block_bytes=report.block_bytes;
-        result->dos_type=request->dos_type;
-        result->fingerprint=fingerprint;
+    if(error)return error;
+    if(staging) {
+        if(fingerprint!=plan->copy_fingerprint)return "The PFS/3 allocation changed during confirmation.";
+        plan->staged=1;
+    } else {
+        plan=calloc(1,sizeof(*plan));
+        if(!plan)return "Not enough memory for the PFS/3 Smart Copy plan.";
+        plan->copy_length=length;
+        plan->copy_from=from;
+        plan->copy_to=to;
+        plan->copy_fingerprint=fingerprint;
+        result->plan=plan;
     }
-    return error;
+    result->blocks=report.blocks;
+    result->allocated=report.occupied;
+    result->ranges=report.copy_ranges;
+    result->block_bytes=report.block_bytes;
+    result->dos_type=request->dos_type;
+    result->fingerprint=fingerprint;
+    return NULL;
 }
 
 static DollyPfs3RdbGeometry geometry(const DollyPluginRdbGeometry *rdb,uint64_t start) {
@@ -78,6 +108,41 @@ static const char *review_write_plan(const DollyPluginRequest *request,const Dol
              (unsigned long)report->released_reserved_blocks,deleted);
     return request->finding(request->context,"PFS/3 resize details",details)?NULL:
         "Cannot collect the PFS/3 resize review.";
+}
+
+static int writable_layout(const DollyPluginRequest *request) {
+    return request->block_bytes==512u && request->reserved==2u &&
+           request->source_sector_bytes==512u && request->target_sector_bytes==512u;
+}
+
+static const char *preview(const DollyPluginRequest *request,DollyPluginResult *result) {
+    if(request->phase!=DOLLY_PLUGIN_PREVIEW || !request->source || !result)
+        return "Invalid PFS/3 preview request.";
+    if(writable_layout(request) &&
+       request->source_rdb.block_bytes==request->target_rdb.block_bytes &&
+       request->source_rdb.sectors_per_block==request->target_rdb.sectors_per_block) {
+        const DollyPfs3ResizeInput input={.source=request->source,.start=request->start,
+            .length=request->length,.target_length=request->target_length,
+            .from=geometry(&request->source_rdb,request->source_disk_start),
+            .to=geometry(&request->target_rdb,request->target_disk_start)};
+        DollyPfs3ResizeReport report;
+        const char *problem=dolly_pfs3_inspect_resize(&input,&report,request->progress);
+        return review_limits(request,&report,problem)?NULL:"Cannot collect the PFS/3 resize preview.";
+    }
+    DollyAllocationReport report;
+    const char *error=dolly_allocation_probe(request->source,request->start,request->length,request->dos_type,
+        request->block_bytes,request->reserved,request->target_length,&report,request->progress);
+    if(error || !request->finding)return error;
+    char occupied[40],outside[40],details[400];
+    dolly_format_block_amount(occupied,report.occupied,report.block_bytes);
+    dolly_format_block_amount(outside,report.outside_destination,report.block_bytes);
+    snprintf(details,sizeof(details),
+        "Occupied blocks: %s. Outside the destination extent: %s.\n"
+        "A writable PFS/3 resize requires matching RDB block settings, 512-byte sectors and blocks, "
+        "and two reserved sectors.",
+        occupied,outside);
+    return request->finding(request->context,"PFS/3 resize limits",details)?NULL:
+        "Cannot collect the PFS/3 resize preview.";
 }
 
 static const char *resize(const DollyPluginRequest *request,DollyPluginResult *result) {
@@ -144,9 +209,12 @@ const char *dolly_pfs_plugin_entry(const DollyPluginHost *services,
         free(request->plan);
         previous=NULL;
         error=NULL;
-    } else if(request->dos_type!=UINT32_C(0x50465303) || request->block_bytes!=512u ||
-              request->reserved!=2u || (request->phase!=DOLLY_PLUGIN_RENDER_PREVIEW &&
-              (request->source_sector_bytes!=512u || request->target_sector_bytes!=512u))) {
+    } else if(request->dos_type!=UINT32_C(0x50465303)) {
+        error="Unsupported PFS/3 DosType.";
+    } else if(request->operation==DOLLY_PLUGIN_PREVIEW_SLOT) {
+        error=preview(request,result);
+    } else if(request->block_bytes!=512u || request->reserved!=2u ||
+              (request->phase!=DOLLY_PLUGIN_RENDER_PREVIEW && !writable_layout(request))) {
         error="PFS/3 requires 512-byte sectors and blocks and two reserved sectors.";
     } else if(request->operation==DOLLY_PLUGIN_COPY_SLOT) {
         error=copy_plan(request,result);

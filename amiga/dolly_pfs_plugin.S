@@ -7,14 +7,14 @@ _dolly_plugin_header:
     .long DOLLY_PLUGIN_MANIFEST_BYTES + 8
     .long DOLLY_PLUGIN_ABI
     .long 0x50465300
-    .long 2
+    .long 3
     .long 1
     .long 0x50465303
-    .long (1 << DOLLY_PLUGIN_COPY_SLOT) + (1 << DOLLY_PLUGIN_GROW_SLOT) + (1 << DOLLY_PLUGIN_SHRINK_SLOT)
+    .long (1 << DOLLY_PLUGIN_PREVIEW_SLOT) + (1 << DOLLY_PLUGIN_COPY_SLOT) + (1 << DOLLY_PLUGIN_GROW_SLOT) + (1 << DOLLY_PLUGIN_SHRINK_SLOT)
     .ascii "DOPT"
     .long DOLLY_PLUGIN_TABLE_BYTES
     .long pfs_probe - _dolly_plugin_header
-    .long 0
+    .long pfs_operation - _dolly_plugin_header
     .long pfs_operation - _dolly_plugin_header
     .long pfs_operation - _dolly_plugin_header
     .long pfs_operation - _dolly_plugin_header
