@@ -68,10 +68,12 @@ const char *dolly_amiga_restore_rdb(struct Window *parent,const char *driver,ULO
           DollyRdbRestoreResult *result);
 typedef struct DollyNativeRdbEdit {
     ULONG header_block,descriptor_block;
-    DollyRdbHandler handler;
     DollyRdbCopyPlan plan;
-    UBYTE original[DOLLY_RDB_COPY_SECTOR_BYTES];
+    const UBYTE *snapshot;
+    ULONG snapshot_bytes;
 } DollyNativeRdbEdit;
+DollyRdbStatus dolly_amiga_rdb_snapshot_handler(DollyBlockSource *live,const DollyNativeRdbEdit *edit,
+                                                DollyRdbHandler *handler);
 /* Apply an explicitly authorized plan. Uses the same recovery path as Restore RDB. */
 const char *dolly_amiga_apply_rdb_layout(struct Window *parent,const char *driver,ULONG unit,
           const DollyMediaGeometry *geometry,ULONG blocks,const DollyNativeRdbEdit *edit,

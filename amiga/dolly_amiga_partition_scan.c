@@ -516,17 +516,16 @@ static DollyBlockReadResult read_rdb_snapshot(void *context,uint64_t offset,void
 
 static void keep_rdb_snapshot(void *context) {(void)context;}
 
-static int snapshot_handler_matches(Reader *reader,const DollyNativeRdbEdit *edit) {
+DollyRdbStatus dolly_amiga_rdb_snapshot_handler(DollyBlockSource *live,const DollyNativeRdbEdit *edit,
+                                                DollyRdbHandler *handler) {
     DollyBlockSource *snapshot;
-    DollyRdbHandler handler;
-    if(dolly_block_open_backend(reader->total_bytes,read_rdb_snapshot,keep_rdb_snapshot,
-                                reader,&snapshot)!=DOLLY_BLOCK_OK)return 0;
+    Reader reader={.snapshot=edit->snapshot,.snapshot_bytes=edit->snapshot_bytes};
+    if(dolly_block_open_backend(dolly_block_size(live),read_rdb_snapshot,keep_rdb_snapshot,
+                                &reader,&snapshot)!=DOLLY_BLOCK_OK)return DOLLY_RDB_READ_ERROR;
     const DollyRdbStatus status=dolly_rdb_find_handler(snapshot,edit->header_block,
-                                                       edit->plan.after.dos_type,&handler);
+                                                       edit->plan.after.dos_type,handler);
     dolly_block_close(snapshot);
-    if(!edit->handler.segments)return status==DOLLY_RDB_NOT_FOUND;
-    return status==DOLLY_RDB_OK && handler.version==edit->handler.version &&
-           handler.segments==edit->handler.segments && handler.patch_flags==edit->handler.patch_flags;
+    return status;
 }
 
 static const char *update_rdb(struct Window *parent,const char *driver,ULONG unit,
@@ -539,7 +538,8 @@ static const char *update_rdb(struct Window *parent,const char *driver,ULONG uni
     DollyAmigaWriteTarget target;
     DollyMediaGeometry live={0};
     Reader reader={0};
-    UBYTE *bytes=NULL,*previous=NULL;
+    UBYTE *bytes=NULL,*current=NULL;
+    const UBYTE *previous=NULL;
     ULONG size,i,header=RDB_END,layout_block=RDB_END,changed=0;
     unsigned pass,open_count;
     int opened=0;
@@ -552,6 +552,8 @@ static const char *update_rdb(struct Window *parent,const char *driver,ULONG uni
        blocks>geometry->block_count || strcmp(driver,"scsi.device")!=0 ||
        !dolly_amiga_probe_rom_scsi(unit))return failure;
     size=blocks*BLK;
+    if(edit && (!edit->snapshot || edit->snapshot_bytes!=size))
+        return "Cannot verify the reviewed destination RDB snapshot.";
     failure="Cannot verify current target capacity.";
     if(!dolly_amiga_device_query(driver,unit,unit_name,sizeof(unit_name),size_text,
                                  sizeof(size_text),&live,1,NULL,0) ||
@@ -560,7 +562,9 @@ static const char *update_rdb(struct Window *parent,const char *driver,ULONG uni
        live.block_count>UINT64_MAX/BLK)return failure;
     failure="Not enough memory or could not open the target.";
     old=calloc(1,sizeof(*old));replacement=calloc(1,sizeof(*replacement));
-    bytes=malloc(size);previous=malloc(size);
+    bytes=malloc(size);
+    if(!edit)current=malloc(size);
+    previous=edit?edit->snapshot:current;
     port=CreateMsgPort();
     reader.buffer=AllocMem(BLK,MEMF_CHIP|MEMF_PUBLIC);
     if(!old || !replacement || !bytes || !previous || !port || !reader.buffer)goto out;
@@ -569,12 +573,19 @@ static const char *update_rdb(struct Window *parent,const char *driver,ULONG uni
     opened=1;
     reader.io=request;
     reader.total_bytes=live.block_count*BLK;
+    target=(DollyAmigaWriteTarget){&request->iotd_Req,reader.buffer,BLK,
+        reader.total_bytes,0,size,BLK,BLK,0x00fffffe,2,0};
     failure="Backup size or read error. Expected the complete reserved RDB area.";
     if(!edit && (Read(backup,bytes,size)!=(LONG)size || Read(backup,reader.buffer,1)!=0))goto out;
-    failure="Cannot read current RDB sectors.";
-    for(i=0;i<blocks;++i) {
-        if(!load_sector(&reader,i))goto out;
-        memcpy(previous+i*BLK,reader.buffer,BLK);
+    if(edit) {
+        failure="Destination RDB changed or could not be reread since the layout plan was reviewed.";
+        if(!dolly_amiga_rdb_snapshot_matches(&target,previous,size))goto out;
+    } else {
+        failure="Cannot read current RDB sectors.";
+        for(i=0;i<blocks;++i) {
+            if(!load_sector(&reader,i))goto out;
+            memcpy(current+i*BLK,reader.buffer,BLK);
+        }
     }
     failure="Restore RDB cannot be used with a hybrid RDB/MBR.";
     if(has_mbr_entries(previous) || (!edit && has_mbr_entries(bytes)))goto out;
@@ -584,10 +595,7 @@ static const char *update_rdb(struct Window *parent,const char *driver,ULONG uni
     if(scan_rdb(&reader,old,0,16)!=1 || old->rdb_backup_blocks!=blocks)goto out;
     if(edit) {
         failure="Destination RDB or PART changed since the layout plan was reviewed.";
-        if(edit->header_block!=old->rdb_header_block || edit->descriptor_block>=blocks ||
-           memcmp(previous+edit->descriptor_block*BLK,edit->original,BLK))goto out;
-        failure="The required handler could not be verified in the unchanged RDB.";
-        if(!snapshot_handler_matches(&reader,edit))goto out;
+        if(edit->header_block!=old->rdb_header_block || edit->descriptor_block>=blocks)goto out;
         memcpy(bytes,previous,size);
         memcpy(bytes+edit->descriptor_block*BLK,edit->plan.replacement,BLK);
     }
@@ -644,12 +652,16 @@ static const char *update_rdb(struct Window *parent,const char *driver,ULONG uni
     if(!dolly_amiga_prepare_rdb_unmount(parent,driver,unit,reader.total_bytes,
                                        image_lock,recovery_lock))goto out;
     open_count=request->iotd_Req.io_Device->dd_Library.lib_OpenCnt;
+    reader.snapshot=NULL;
+    if(edit) {
+        failure="The destination became busy or its RDB changed before the recovery copy was saved.";
+        if(!restore_unit_idle(driver,unit,&request->iotd_Req,&open_count) ||
+           !dolly_amiga_rdb_snapshot_matches(&target,previous,size) ||
+           !restore_unit_idle(driver,unit,&request->iotd_Req,&open_count))goto out;
+    }
     failure="Could not save the current RDB as the recovery copy.";
     if(!save_recovery(context,previous,size))goto out;
     result->recovery_saved=1;
-    reader.snapshot=NULL;
-    target=(DollyAmigaWriteTarget){&request->iotd_Req,reader.buffer,BLK,
-        reader.total_bytes,0,size,BLK,BLK,0x00fffffe,2,0};
     if(layout_block!=RDB_END) {
         RdbUnitCheck check={driver,unit,&request->iotd_Req,open_count};
         const DollyRdbCommitResult commit=dolly_amiga_commit_rdb_part(&target,previous,
@@ -718,7 +730,7 @@ out:
     if(request)DeleteIORequest((struct IORequest *)request);
     if(port)DeleteMsgPort(port);
     if(reader.buffer)FreeMem(reader.buffer,BLK);
-    free(previous);free(bytes);free(replacement);free(old);
+    free(current);free(bytes);free(replacement);free(old);
     return failure;
 }
 

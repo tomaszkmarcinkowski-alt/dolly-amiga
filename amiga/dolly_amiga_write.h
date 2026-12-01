@@ -42,6 +42,10 @@ typedef struct DollyRdbCommitResult {
     unsigned final_verified;
 } DollyRdbCommitResult;
 
+/* Exact reread of the qualified target's reserved prefix at byte zero. */
+int dolly_amiga_rdb_snapshot_matches(const DollyAmigaWriteTarget *target,
+                                    const unsigned char *original,size_t bytes);
+
 /* The caller has validated the PART change and stored a verified recovery
  * image. The target covers the reserved RDB at byte zero. */
 DollyRdbCommitResult dolly_amiga_commit_rdb_part(const DollyAmigaWriteTarget *target,

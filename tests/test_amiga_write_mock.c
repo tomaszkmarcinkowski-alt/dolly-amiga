@@ -27,7 +27,7 @@ static struct {
     unsigned char disk[RDB_SECTORS][RDB_BYTES];
     unsigned writes,flushes,reads_of_new_part,idle_checks;
     RdbFault fault;
-    int active;
+    int active,skip_reads;
 } rdb;
 
 uint64_t dolly_mock_dma_address(void) { return dma_address; }
@@ -61,6 +61,7 @@ static LONG rdb_io(struct IOStdReq *request) {
     }
     assert(request->io_Command==CMD_READ);
     request->io_Actual=RDB_BYTES;
+    if(rdb.skip_reads)return 0;
     if(sector==PART && rdb.writes==1) {
         ++rdb.reads_of_new_part;
         if(rdb.fault==RDB_READ_WITHOUT_DATA)return 0;
@@ -105,6 +106,31 @@ static int rdb_idle(void *context) {
     return !(rdb.fault==RDB_BUSY_BEFORE_WRITE && rdb.idle_checks==2) &&
            !(rdb.fault==RDB_BUSY_DURING_ROLLBACK && rdb.writes) &&
            !(rdb.fault==RDB_BUSY_AFTER_ROLLBACK_CHECK && rdb.idle_checks==4);
+}
+
+static void test_reviewed_rdb_snapshot(void) {
+    struct IOStdReq request;
+    unsigned char reviewed[sizeof(rdb.disk)];
+    const DollyAmigaWriteTarget target={
+        &request,bounce,sizeof(bounce),sizeof(reviewed),0,sizeof(reviewed),512,512,0x00fffffe,2,0
+    };
+    memset(&rdb,0,sizeof(rdb));
+    rdb.active=1;
+    memset(reviewed,0x33,sizeof(reviewed));
+    memcpy(rdb.disk,reviewed,sizeof(reviewed));
+    assert(dolly_amiga_rdb_snapshot_matches(&target,reviewed,sizeof(reviewed)));
+    /* A different LSEG payload can retain the same additive checksum. */
+    ++rdb.disk[2][27];
+    --rdb.disk[2][31];
+    assert(!dolly_amiga_rdb_snapshot_matches(&target,reviewed,sizeof(reviewed)));
+    memcpy(rdb.disk,reviewed,sizeof(reviewed));
+    rdb.disk[PART][192]^=1u;
+    assert(!dolly_amiga_rdb_snapshot_matches(&target,reviewed,sizeof(reviewed)));
+    memcpy(rdb.disk,reviewed,sizeof(reviewed));
+    rdb.skip_reads=1;
+    assert(!dolly_amiga_rdb_snapshot_matches(&target,reviewed,sizeof(reviewed)));
+    assert(!rdb.writes && !rdb.flushes);
+    rdb.active=0;
 }
 
 static void test_rdb_commit(void) {
@@ -204,6 +230,7 @@ int main(void) {
     DollyAmigaWriteTarget target={
         &request,bounce,sizeof(bounce),2048,512,1024,512,512,0x00fffffe,2,0
     };
+    test_reviewed_rdb_snapshot();
     test_rdb_commit();
     test_volume_label_write();
     memset(input,0xa5,sizeof(input));

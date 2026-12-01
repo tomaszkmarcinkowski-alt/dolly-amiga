@@ -110,51 +110,62 @@ static int rdb_sector_matches(const DollyAmigaWriteTarget *target,uint64_t offse
            memcmp(bounce,expected,target->sector_bytes)==0;
 }
 
+enum { RDB_SECTOR=512 };
+static int rdb_target_valid(const DollyAmigaWriteTarget *target,size_t bytes) {
+    return target && target->request && target->bounce && !target->start &&
+           target->sector_bytes==RDB_SECTOR && bytes && !(bytes%RDB_SECTOR) &&
+           target->length==bytes && bytes<=target->capacity &&
+           target->max_transfer>=RDB_SECTOR && target->bounce_bytes>=RDB_SECTOR &&
+           dma_buffer_valid(target,RDB_SECTOR);
+}
+
+int dolly_amiga_rdb_snapshot_matches(const DollyAmigaWriteTarget *target,
+                                    const unsigned char *original,size_t bytes) {
+    if(!original || !rdb_target_valid(target,bytes))return 0;
+    for(size_t pos=0;pos<bytes;pos+=RDB_SECTOR)
+        if(!rdb_sector_matches(target,pos,original+pos))return 0;
+    return 1;
+}
+
 DollyRdbCommitResult dolly_amiga_commit_rdb_part(const DollyAmigaWriteTarget *target,
     const unsigned char *original,size_t bytes,unsigned part,const unsigned char *replacement,
     int (*idle)(void *),void *context) {
-    enum { SECTOR=512 };
     DollyRdbCommitResult result={.status=DOLLY_RDB_COMMIT_REJECTED};
-    if(!target || !target->request || !target->bounce || !idle || !original || !replacement ||
-       target->start || target->sector_bytes!=SECTOR || target->length!=bytes ||
-       bytes%SECTOR || bytes>target->capacity || part>=bytes/SECTOR ||
-       target->max_transfer<SECTOR || target->bounce_bytes<SECTOR || !dma_buffer_valid(target,SECTOR))
+    if(!idle || !original || !replacement || part>=bytes/RDB_SECTOR || !rdb_target_valid(target,bytes))
         return result;
-    const size_t offset=(size_t)part*SECTOR;
+    const size_t offset=(size_t)part*RDB_SECTOR;
     result.status=DOLLY_RDB_COMMIT_BUSY_OR_CHANGED;
     if(!idle(context))return result;
     if(flush_batch((void *)target)!=DOLLY_BLOCK_OK) {
         result.status=DOLLY_RDB_COMMIT_FLUSH_UNAVAILABLE;
         return result;
     }
-    for(size_t pos=0;pos<bytes;pos+=SECTOR)
-        if(!rdb_sector_matches(target,pos,original+pos))return result;
+    if(!dolly_amiga_rdb_snapshot_matches(target,original,bytes))return result;
     if(!idle(context))return result;
-    const DollyBlockWriteStatus write=dolly_amiga_write_batch(target,offset,replacement,SECTOR,1);
+    const DollyBlockWriteStatus write=dolly_amiga_write_batch(target,offset,replacement,RDB_SECTOR,1);
     if(write==DOLLY_WRITE_REJECTED) {
         result.status=DOLLY_RDB_COMMIT_REJECTED;
         return result;
     }
     if(write==DOLLY_WRITE_VERIFIED) {
         result.part_verified=1;
-        for(size_t pos=0;pos<bytes;pos+=SECTOR) {
+        for(size_t pos=0;pos<bytes;pos+=RDB_SECTOR) {
             if(!rdb_sector_matches(target,pos,pos==offset?replacement:original+pos))break;
             ++result.final_verified;
         }
-        if(result.final_verified==bytes/SECTOR) {
+        if(result.final_verified==bytes/RDB_SECTOR) {
             result.status=DOLLY_RDB_COMMIT_VERIFIED;
             return result;
         }
     }
     result.status=DOLLY_RDB_COMMIT_RECOVERY_REQUIRED;
     if(!idle(context))return result;
-    for(size_t pos=0;pos<bytes;pos+=SECTOR)
+    for(size_t pos=0;pos<bytes;pos+=RDB_SECTOR)
         if(pos!=offset && !rdb_sector_matches(target,pos,original+pos))return result;
     if(!idle(context) ||
-       dolly_amiga_write_batch(target,offset,original+offset,SECTOR,1)!=DOLLY_WRITE_VERIFIED)
+       dolly_amiga_write_batch(target,offset,original+offset,RDB_SECTOR,1)!=DOLLY_WRITE_VERIFIED)
         return result;
-    for(size_t pos=0;pos<bytes;pos+=SECTOR)
-        if(!rdb_sector_matches(target,pos,original+pos))return result;
+    if(!dolly_amiga_rdb_snapshot_matches(target,original,bytes))return result;
     result.status=DOLLY_RDB_COMMIT_ROLLED_BACK;
     return result;
 }

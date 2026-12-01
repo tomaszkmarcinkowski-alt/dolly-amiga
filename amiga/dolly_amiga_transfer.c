@@ -586,8 +586,9 @@ static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfa
     DollyNativePartitionMap *map=malloc(sizeof(*map));
     DollyNativeRdbEdit edit={0};
     DollyRdbCopyPlan *plan=&edit.plan;
+    UBYTE *snapshot=NULL,part[DOLLY_RDB_COPY_SECTOR_BYTES];
     char details[700],handler_text[152],first[21],last[21],recovery[256];
-    const unsigned sector=sizeof(edit.original);
+    const unsigned sector=sizeof(part);
     const uint64_t start=start_of(target),length=length_of(target);
     const int same_unit=!strcasecmp(source->device.driver,target->device.driver) &&
                         source->device.unit==target->device.unit;
@@ -612,13 +613,32 @@ static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfa
     if(!matched || matched->dos_type!=target->rdb_dos_type ||
        matched->fs_block_bytes!=target->rdb_size_block ||
        matched->sectors_per_block!=target->rdb_sectors_per_block)goto done;
-    error="Cannot read the destination PART sector.";
-    if(dolly_block_read(target->source,(uint64_t)matched->descriptor_block*sector,
-                        edit.original,sector).status!=DOLLY_BLOCK_OK)goto done;
+    edit.header_block=map->rdb_header_block;
+    edit.descriptor_block=matched->descriptor_block;
+    const int can_capture=supported_copy && matched->dos_type && !same_unit &&
+        !strcmp(target->device.driver,"scsi.device") &&
+        dolly_amiga_probe_rom_scsi(target->device.unit) && map->rdb_backup_blocks>=16u &&
+        map->rdb_backup_blocks<=DOLLY_RDB_RESTORE_MAX_BLOCKS;
+    const ULONG part_offset=edit.descriptor_block*sector;
+    if(can_capture) {
+        edit.snapshot_bytes=map->rdb_backup_blocks*sector;
+        error="Cannot capture the reserved destination RDB for review.";
+        if(edit.descriptor_block>=map->rdb_backup_blocks)goto done;
+        snapshot=malloc(edit.snapshot_bytes);
+        if(!snapshot)goto done;
+        for(ULONG pos=0;pos<edit.snapshot_bytes;pos+=sector)
+            if(dolly_block_read(target->source,pos,snapshot+pos,sector).status!=DOLLY_BLOCK_OK)
+                goto done;
+        edit.snapshot=snapshot;
+    } else {
+        error="Cannot read the destination PART sector.";
+        if(dolly_block_read(target->source,(uint64_t)edit.descriptor_block*sector,
+                            part,sector).status!=DOLLY_BLOCK_OK)goto done;
+    }
     const DollyRdbCopyLayout desired={source->rdb_dos_type,source->rdb_size_block,
         source->rdb_sectors_per_block,source->rdb_sector_origin,
         source->rdb_reserved_blocks,source->rdb_preallocated_blocks};
-    error=dolly_rdb_plan_copy_layout(edit.original,start,length,&desired,plan);
+    error=dolly_rdb_plan_copy_layout(snapshot?snapshot+part_offset:part,start,length,&desired,plan);
     if(error)goto done;
     if(plan->before.dos_type!=matched->dos_type || plan->before.block_bytes!=matched->fs_block_bytes ||
        plan->before.sectors_per_block!=matched->sectors_per_block) {
@@ -626,19 +646,13 @@ static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfa
         goto done;
     }
     DollyRdbHandler handler;
-    const DollyRdbStatus status=dolly_rdb_find_handler(target->source,map->rdb_header_block,
-                                                      desired.dos_type,&handler);
-    edit.header_block=map->rdb_header_block;
-    edit.descriptor_block=matched->descriptor_block;
+    const DollyRdbStatus status=snapshot?dolly_amiga_rdb_snapshot_handler(target->source,&edit,&handler):
+        dolly_rdb_find_handler(target->source,edit.header_block,desired.dos_type,&handler);
     const ULONG minimum=minimum_mount_handler_version(desired.dos_type);
     const int classic=(desired.dos_type&UINT32_C(0xfffffffc))==UINT32_C(0x444f5300);
     const int handler_patches_supported=status==DOLLY_RDB_OK &&
         (handler.patch_flags&128u) && !(handler.patch_flags&0x47u);
-    if(status==DOLLY_RDB_OK)edit.handler=handler;
-    const int can_apply=supported_copy && plan->before.dos_type && !same_unit &&
-        !strcmp(target->device.driver,"scsi.device") &&
-        dolly_amiga_probe_rom_scsi(target->device.unit) && map->rdb_backup_blocks>=16u &&
-        map->rdb_backup_blocks<=DOLLY_RDB_RESTORE_MAX_BLOCKS &&
+    const int can_apply=snapshot &&
         ((handler_patches_supported && handler.version>=minimum) ||
          (status==DOLLY_RDB_NOT_FOUND && classic));
     if(status==DOLLY_RDB_OK) {
@@ -699,6 +713,7 @@ static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfa
     }
 done:
     dolly_warnings_clear(&review);
+    free(snapshot);
     free(map);
     return error;
 }

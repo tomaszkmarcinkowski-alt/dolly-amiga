@@ -126,6 +126,11 @@ recovery image before changing other RDB sectors or replacing the old
 filesystem data. Configurations outside this write path have the
 read-only plan.
 
+The writable review captures the complete reserved RDB before showing
+the plan and reads the handler from that snapshot. Dolly compares the
+live prefix byte for byte before dismount, before saving the recovery
+copy and again before writing the PART. A difference stops the update.
+
 For PFS and SFS layouts outside the write prototype, **Clone and resize** can open a read-only allocation review. The review shows occupied space and occupied blocks beyond the destination size. SFS includes the end root in those counts and identifies a change of absolute position separately. The source supplies the allocation map and the destination supplies its size and position. The preview ends before any destination mount changes or writes.
 
 With matching supported PFS/3 RDB partitions, the **PFS/3 resize limits**

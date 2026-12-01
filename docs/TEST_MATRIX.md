@@ -1383,6 +1383,11 @@ and failures that prevent or invalidate a rollback. A reported rollback
 requires a byte-for-byte reread of the entire original reserved area.
 The mock checks that no write targets an LBA other than the selected PART.
 
+The same mock checks the read-only snapshot comparison used before
+dismount and recovery backup. It accepts an unchanged prefix, detects a
+PART change and a checksum-preserving LSEG payload change, and rejects a
+successful-looking read that leaves the DMA buffer unchanged.
+
 In the next AmigaOS batch, select RDB partitions with mismatched
 DosTypes for Smart Copy and Clone and resize. Check Warning Review
 with a valid handler, a missing handler and a damaged LSEG chain.
@@ -1399,6 +1404,8 @@ path on a different unit. Compare the backup to the original reserved
 area and check that only the selected PART checksum, DosType and
 sectors-per-block words changed. Reselect the partition and run the
 filesystem-aware copy. Check mounting and booting as applicable.
+In a separate run, change a reserved sector while the review is open and
+confirm that Apply RDB stops before writing or saving a recovery image.
 In a separate run restore the saved RDB before starting the copy and
 verify exact recovery. Also repeat fault cases where the emulator can
 inject write, flush or readback errors. The interactive AmigaOS tests
