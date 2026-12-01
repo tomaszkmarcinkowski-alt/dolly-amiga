@@ -1,6 +1,6 @@
 # Dolly filesystem plugin API
 
-ABI 6 defines the in-process interface for C99 modules targeting MC68000 and
+ABI 7 defines the in-process interface for C99 modules targeting MC68000 and
 AmigaOS 2.04 or later. [dolly_plugin_api.h](../include/dolly_plugin_api.h)
 defines the binary interface. [ffs.plugin](../amiga/dolly_ffs_plugin_runtime.c)
 is the reference implementation. The ABI is checked for an exact match.
@@ -30,7 +30,7 @@ big-endian 32-bit values. The code hunk starts with this manifest.
 | --- | --- |
 | Magic | ASCII `DOLP` |
 | Manifest bytes | `24 + 8 × variant_count`, excluding the operation table |
-| ABI | `6` |
+| ABI | `7` |
 | Family ID | Nonzero four-byte identifier, such as `DOS\0` for OFS/FFS |
 | Module revision | Nonzero module-defined revision |
 | Variant count | Number of DosType entries |
@@ -81,7 +81,7 @@ filesystem block size in bytes and the reserved block count. Reported
 copy ranges are byte offsets relative to the partition start. Progress
 is an operation-local percentage from 0 through 100.
 
-ABI 6 adds `source_disk_start` and `target_disk_start`, which are byte
+`source_disk_start` and `target_disk_start`, which are byte
 offsets relative to the start of their respective physical devices, and
 `source_sector_bytes` and `target_sector_bytes`, which are device sector
 sizes in bytes. Dolly supplies all four fields during planning, preview,
@@ -90,6 +90,24 @@ verification, when `start` instead addresses the destination handle.
 Use `start` for BlockSource reads and the disk offsets to interpret
 absolute filesystem metadata. Rendering a saved preview and releasing a
 plan require no device geometry.
+
+ABI 7 adds the `source_rdb` and `target_rdb` records to the same phases.
+Each record carries the RDB head count, blocks per track, cylinder bounds,
+block size in bytes, sectors per filesystem block and sector origin.
+Zero heads indicates unavailable geometry. Modules validate that the
+geometry corresponds to the supplied partition byte range before relying
+on it.
+
+A successful writable resize plan may set these `write_requirements`
+flags. Dolly applies them before accepting the destructive write.
+
+| Flag | Effect |
+| --- | --- |
+| `DOLLY_PLUGIN_REQUIRE_READBACK` | Enable read-back verification of each written batch, even when disabled in Settings. |
+| `DOLLY_PLUGIN_DELAY_WRITE_APPROVAL` | Require the ten-second countdown on the write plan approval. |
+| `DOLLY_PLUGIN_DELAY_IF_UNCONFIRMED` | Require the countdown on the write plan approval if the destination did not already receive a timed volume-overwrite warning. |
+
+These flags supplement the final filesystem verification in `VERIFY`.
 
 Return `NULL` for success or a borrowed diagnostic string on failure.
 Dolly consumes diagnostics before unloading. Callbacks run synchronously. Range and finding callbacks
@@ -121,19 +139,23 @@ Shrink for DOS/1 and DOS/3 with 512-byte filesystem blocks and 512-byte
 sectors on both devices. Other supported filesystem block sizes can
 produce a resize preview.
 
-`pfs.plugin` implements Smart Copy for RDB DosType PFS/3, using matching
-equal-sized partitions with 512-byte sectors and filesystem blocks and two
-reserved sectors. The module returns the copy ranges and a metadata
-fingerprint. Dolly compares both after approval and verifies the fingerprint
-on the destination after the copy. The PFS/1 signature on disk is shared
-by PFS variants, so the module probe defers identification to the RDB.
-PFS/3 resize still uses Dolly's built-in planner. Its portable
-[resize lifecycle](../include/dolly_pfs3_resize.h) provides planning,
-restaging and destination verification for future module integration.
+`pfs.plugin` implements Smart Copy, Grow and Shrink for RDB DosType
+PFS/3. It requires matching 512-byte sectors and filesystem blocks
+with two reserved sectors. Smart Copy requires equal-sized partitions.
+Dolly compares copy ranges and the metadata fingerprint after approval
+and verifies the fingerprint on the destination after the copy. The
+PFS/1 signature on disk is shared by PFS variants, so the module probe
+defers identification to the RDB.
+
+The PFS/3 resize module stages a read-only view, reports allocation
+limits and handles supported stored geometry and qualified deleted-file
+cleanup. It rechecks the approved plan before staging for the transfer
+and verifies the destination metadata after writing. Dolly retains its
+native volume naming and mounting paths.
 
 Dolly retains its built-in OFS/FFS, PFS3 and SFS paths when no matching
 module is installed. Endpoint safety checks
 and shared RDB compatibility checks remain in Dolly. Plugin Smart Copy
 describes allocation ranges. It has no entry for staged Smart Copy
 metadata such as relocated SFS roots. Disk Vet and filesystem-specific
-repair actions have no entries in ABI 6.
+repair actions have no entries in ABI 7.

@@ -99,7 +99,8 @@ const char *dolly_pfs3_stage_cleanup_resize(DollyBlockSource *source,uint64_t st
     uint64_t destination_bytes,const DollyPfs3RdbGeometry *from,const DollyPfs3RdbGeometry *to,
     const DollyPfs3ResizeReport *reviewed,DollyPfs3ResizeReport *report,DollyBlockSource **view);
 /* Preview-only staging of stored geometry using verified 512-byte RDB
- * endpoints. The source reader uses absolute device offsets. */
+ * endpoints. The reader uses absolute device offsets or exposes the
+ * entire partition as a zero-based extent of exactly length bytes. */
 const char *dolly_pfs3_preview_rdb_resize(DollyBlockSource *source,uint64_t start,uint64_t length,
     uint64_t destination_bytes,const DollyPfs3RdbGeometry *from,const DollyPfs3RdbGeometry *to,
     DollyPfs3ResizeReport *report,DollyBlockSource **view,void (*progress)(unsigned));

@@ -569,6 +569,12 @@ static int add_plugin_finding(void *context,const char *title,const char *detail
     return dolly_warning_add(context,title,details,"OK")!=NULL;
 }
 
+static DollyPluginRdbGeometry plugin_rdb_geometry(const DollySurfaceScan *disk) {
+    return (DollyPluginRdbGeometry){disk->rdb_heads,disk->rdb_blocks_per_track,
+        disk->rdb_low_cyl,disk->rdb_high_cyl,disk->rdb_size_block,
+        disk->rdb_sectors_per_block,disk->rdb_sector_origin};
+}
+
 static int pfs_rdb_geometry_matches_extent(const DollySurfaceScan *scan) {
     const uint64_t start=start_of(scan),length=length_of(scan);
     if(!scan->is_rdb_partition || scan->rdb_size_block!=512u || scan->rdb_sectors_per_block!=1u ||
@@ -638,7 +644,12 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
     if(!disk->rdb_dos_type || block_bytes<512u || block_bytes>32768u ||
        (block_bytes&(block_bytes-1u)) || (!smart && length_of(target)%block_bytes))goto done;
     if(!smart && length_of(disk)!=length_of(target) &&
-       disk->rdb_dos_type==target->rdb_dos_type) {
+       disk->rdb_dos_type==target->rdb_dos_type &&
+       (disk->rdb_dos_type!=UINT32_C(0x50465303) ||
+        (block_bytes==512u && disk->sector_bytes==512u && target->sector_bytes==512u &&
+         disk->rdb_size_block==target->rdb_size_block &&
+         disk->rdb_sectors_per_block==target->rdb_sectors_per_block &&
+         disk->rdb_reserved_blocks==2u && target->rdb_reserved_blocks==2u))) {
         const unsigned slot=length_of(target)>length_of(disk)?
             DOLLY_PLUGIN_GROW_SLOT:DOLLY_PLUGIN_SHRINK_SLOT;
         /* Load the optional module before inhibiting a volume that may hold it. */
@@ -870,6 +881,7 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
             .target_length=length_of(target),.block_bytes=(uint32_t)block_bytes,
             .source_disk_start=start_of(disk),.target_disk_start=start_of(target),
             .source_sector_bytes=disk->sector_bytes,.target_sector_bytes=target->sector_bytes,
+            .source_rdb=plugin_rdb_geometry(disk),.target_rdb=plugin_rdb_geometry(target),
             .reserved=disk->rdb_reserved_blocks,.dos_type=disk->rdb_dos_type,
             .progress=progress,.context=&results,.finding=add_plugin_finding};
         DollyPluginResult result;
@@ -961,6 +973,7 @@ static const char *read_smart_copy_plan(const DollySurfaceScan *source,const Dol
         .target_length=length_of(target),.block_bytes=block_bytes,
         .source_disk_start=start_of(source),.target_disk_start=start_of(target),
         .source_sector_bytes=source->sector_bytes,.target_sector_bytes=target->sector_bytes,
+        .source_rdb=plugin_rdb_geometry(source),.target_rdb=plugin_rdb_geometry(target),
         .reserved=source->rdb_reserved_blocks,.dos_type=source->rdb_dos_type,
         .progress=progress,.range=visit,.context=context};
     const char *error;
@@ -1235,7 +1248,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     DollyAppleMedia apple_format=DOLLY_APPLE_UNKNOWN;
     uint64_t transfer_bytes,smart_block=0;
     SmartCopyPlan smart_report={0};
-    uint32_t sfs_released=0;
+    uint32_t sfs_released=0,plugin_requirements=0;
     int sfs_direct=0;
     int known_driver=0,preview_only=0,resize_preview_ready=0;
     DollyAllocationFamily resize_family=DOLLY_ALLOCATION_UNKNOWN;
@@ -1292,7 +1305,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     t->target.length=length_of(disk);
     t->target.capacity=disk->geometry.block_count*disk->sector_bytes;
     t->target.sector_bytes=disk->sector_bytes;
-    if(disk->is_rdb_partition)t->target_partition_dos_type=disk->rdb_dos_type;
+    if(disk->is_rdb_partition) {
+        t->target_partition_dos_type=disk->rdb_dos_type;
+        t->target_rdb=plugin_rdb_geometry(disk);
+    }
     if(whole_copy || whole_restore)describe_partition_table(disk,table);
     if(!smart && !resize && !whole_copy && !whole_restore &&
        (!rdb_or_empty(disk,destination,"Destination",reason,sizeof(reason)) ||
@@ -1353,9 +1369,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             t->failure=t->switch_to_smart_copy?"Smart Copy selected. Press Start to review.":"Transfer cancelled.";
             goto cancel;
         }
-        /* Preserve the native PFS/3 RDB layout checks for either Smart Copy planner.
-         * ABI 6 passes the effective block size, not the two RDB factors. */
-        if(compatible && (!smart || type!=UINT32_C(0x50465303) || pfs3_geometry)) {
+        /* Keep the same supported PFS/3 layouts for both planners. */
+        if(compatible && (type!=UINT32_C(0x50465303) || pfs3_geometry)) {
             const unsigned slot=smart?DOLLY_PLUGIN_COPY_SLOT:
                 t->target.length>length_of(&t->reader)?DOLLY_PLUGIN_GROW_SLOT:DOLLY_PLUGIN_SHRINK_SLOT;
             problem=dolly_amiga_plugin_select(type,slot,&t->fs_plugin);
@@ -1692,6 +1707,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 .block_bytes=(uint32_t)smart_block,.source_disk_start=start_of(&t->reader),
                 .target_disk_start=t->target.start,.source_sector_bytes=t->reader.sector_bytes,
                 .target_sector_bytes=disk->sector_bytes,
+                .source_rdb=plugin_rdb_geometry(&t->reader),.target_rdb=plugin_rdb_geometry(disk),
                 .reserved=t->reader.rdb_reserved_blocks,.dos_type=t->reader.rdb_dos_type,
                 .progress=smart_progress,.context=&warnings,.finding=add_plugin_finding};
             if(t->fs_plugin.segment) {
@@ -1700,6 +1716,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 if(!problem) {
                     t->fs_plugin.plan=result.plan;
                     write_ready=result.write_ready!=0;
+                    plugin_requirements=result.write_requirements;
+                    if(plugin_requirements&DOLLY_PLUGIN_REQUIRE_READBACK)verify=1;
                     snprintf(resize_details,sizeof(resize_details),"%.95s",result.plan_details);
                     if(!result.plan)problem="The filesystem plugin returned no resize plan.";
                 }
@@ -1726,7 +1744,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 dolly_warnings_clear(&warnings);
                 if(t->fs_plugin.segment) {
                     const DollyPluginRequest preview={.phase=DOLLY_PLUGIN_RENDER_PREVIEW,
-                        .block_bytes=request.block_bytes,.dos_type=request.dos_type,
+                        .block_bytes=request.block_bytes,.reserved=request.reserved,.dos_type=request.dos_type,
                         .finding=add_plugin_finding,.context=&warnings};
                     problem=dolly_amiga_plugin_call(&t->fs_plugin,&preview,NULL);
                 } else if(!dolly_ffs_review_preview(&t->resize_plan,add_plugin_finding,&warnings)) {
@@ -1876,7 +1894,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         problem="Cannot collect destination overwrite warning.";
         goto fail;
     }
-    if(t->image.apple_template || t->pfs_resize_plan.cleanup)write_warning->delay_seconds=10u;
+    if(t->image.apple_template || t->pfs_resize_plan.cleanup ||
+       (plugin_requirements&DOLLY_PLUGIN_DELAY_WRITE_APPROVAL) ||
+       (!existing_volume && (plugin_requirements&DOLLY_PLUGIN_DELAY_IF_UNCONFIRMED)))
+        write_warning->delay_seconds=10u;
     if(!existing_volume && resize_family==DOLLY_ALLOCATION_PFS &&
        (t->pfs_resize_plan.report.issues&DOLLY_PFS3_RESIZE_STORED_GEOMETRY))
         write_warning->delay_seconds=10u;
@@ -2038,6 +2059,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             .length=dolly_block_size(input),.target_length=t->target.length,.block_bytes=(uint32_t)smart_block,
             .source_disk_start=start_of(&t->reader),.target_disk_start=t->target.start,
             .source_sector_bytes=t->reader.sector_bytes,.target_sector_bytes=disk->sector_bytes,
+            .source_rdb=plugin_rdb_geometry(&t->reader),.target_rdb=plugin_rdb_geometry(disk),
             .reserved=t->reader.rdb_reserved_blocks,.dos_type=t->reader.rdb_dos_type};
         if(t->fs_plugin.segment) {
             DollyPluginResult result;
@@ -2118,7 +2140,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             problem="Cannot initialize the verified Smart Copy ranges.";
             goto fail;
         }
-        t->allocation_family=resize?resize_family:smart_family;
+        /* PFS/3 volume naming and mounting use their existing native handlers. */
+        t->allocation_family=resize && t->fs_plugin.segment &&
+            t->target_partition_dos_type==UINT32_C(0x50465303)?
+            DOLLY_ALLOCATION_PFS:(resize?resize_family:smart_family);
         if(t->image.is_dly)t->job.source_check_bytes=dolly_block_size(input);
         if(resume) {
             if(t->job.bytes!=resume->bytes ||
@@ -2192,7 +2217,7 @@ void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
             error=readable?dolly_allocation_verify_copy(target,t->target.start,t->target.length,
                 t->target_partition_dos_type,t->smart_copy_block_bytes,t->smart_copy_fingerprint):
                 "Cannot read the destination to verify Smart Copy metadata.";
-        } else if(t->allocation_family==DOLLY_ALLOCATION_PFS) {
+        } else if(t->allocation_family==DOLLY_ALLOCATION_PFS && !t->fs_plugin.segment) {
             if(!readable || !dolly_pfs3_verify_staged_resize(target,t->target.start,t->target.length,
                                                             &t->pfs_resize_plan))
                 error="Cannot verify resized PFS/3 metadata on the destination.";
@@ -2206,6 +2231,7 @@ void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
                 .target_length=t->target.length,.source_disk_start=start_of(&t->reader),
                 .target_disk_start=t->target.start,.source_sector_bytes=t->reader.sector_bytes,
                 .target_sector_bytes=t->target.sector_bytes,
+                .source_rdb=plugin_rdb_geometry(&t->reader),.target_rdb=t->target_rdb,
                 .block_bytes=t->reader.rdb_size_block*t->reader.rdb_sectors_per_block,
                 .reserved=t->reader.rdb_reserved_blocks,.dos_type=t->target_partition_dos_type};
             int verified=readable && (t->fs_plugin.segment?

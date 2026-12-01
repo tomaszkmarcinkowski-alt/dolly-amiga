@@ -229,7 +229,7 @@ if(DOLLY_NATIVE_ONLY)
     endfunction()
 
     dolly_native_plugin(ffs src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c src/dolly_ffs_findings.c src/dolly_format.c)
-    dolly_native_plugin(pfs src/dolly_allocation_probe.c)
+    dolly_native_plugin(pfs src/dolly_allocation_probe.c src/dolly_pfs3_resize.c src/dolly_format.c)
     target_compile_options(dolly-pfs-plugin PRIVATE -Os -ffunction-sections -fdata-sections)
     target_link_options(dolly-pfs-plugin PRIVATE -Wl,--gc-sections)
 

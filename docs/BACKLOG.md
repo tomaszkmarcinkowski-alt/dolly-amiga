@@ -1102,8 +1102,8 @@ and [anode release](https://github.com/tonioni/pfs3aio/blob/4db84fb19c7f602d3b48
 Optional modules use `DOLLY:Plugins/*.plugin` and embedded descriptors.
 Dolly loads the selected Amiga HUNK segment with `LoadSeg()` and owns raw
 I/O and write approval. The [plugin ABI](PLUGIN_API.md) is in use by
-`ffs.plugin` and by `pfs.plugin` for PFS/3 Smart Copy. Migrate PFS/3
-resize and SFS, verify discovery and the complete
+`ffs.plugin` and by `pfs.plugin` for Smart Copy and resize. Migrate
+SFS, verify discovery and the complete
 load/release lifecycle on AmigaOS 2.04 and MC68000, and measure executable
 size, package size and memory with each module unloaded and in use.
 

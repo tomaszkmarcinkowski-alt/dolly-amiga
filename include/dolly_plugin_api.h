@@ -1,7 +1,7 @@
 #ifndef DOLLY_PLUGIN_API_H
 #define DOLLY_PLUGIN_API_H
 
-#define DOLLY_PLUGIN_ABI 6
+#define DOLLY_PLUGIN_ABI 7
 #define DOLLY_PLUGIN_MANIFEST_BYTES 24
 #define DOLLY_PLUGIN_TABLE_BYTES 40
 #define DOLLY_PLUGIN_COPY_SLOT 1
@@ -42,12 +42,25 @@ enum {
     DOLLY_PLUGIN_RENDER_PREVIEW, DOLLY_PLUGIN_RELEASE
 };
 
+/* RDB partition fields. Zero heads means unavailable. */
+typedef struct DollyPluginRdbGeometry {
+    uint32_t heads,blocks_per_track,low_cyl,high_cyl;
+    uint32_t block_bytes,sectors_per_block,sector_origin;
+} DollyPluginRdbGeometry;
+
+enum {
+    DOLLY_PLUGIN_REQUIRE_READBACK=1u,
+    DOLLY_PLUGIN_DELAY_WRITE_APPROVAL=2u,
+    DOLLY_PLUGIN_DELAY_IF_UNCONFIRMED=4u
+};
+
 typedef struct DollyPluginRequest {
     uint32_t operation,phase; /* operation is the selected DOPT slot */
     DollyBlockSource *source;
     uint64_t start,length,target_length;
     uint64_t source_disk_start,target_disk_start;
     uint32_t source_sector_bytes,target_sector_bytes;
+    DollyPluginRdbGeometry source_rdb,target_rdb;
     uint32_t block_bytes,reserved,dos_type;
     DollyPluginProgress progress;
     DollyPluginRange range;
@@ -59,7 +72,7 @@ typedef struct DollyPluginRequest {
 typedef struct DollyPluginResult {
     uint64_t blocks,allocated,ranges;
     uint32_t block_bytes,dos_type,fingerprint;
-    uint32_t write_ready;
+    uint32_t write_ready,write_requirements;
     char plan_details[96];
     DollyPluginPlan *plan;
     DollyBlockSource *view;

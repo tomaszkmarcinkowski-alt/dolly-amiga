@@ -28,6 +28,7 @@ typedef struct DollyAmigaTransfer {
     char sfs_export_path[256];
     DollyFfsReport resize_plan;
     DollyAmigaPlugin fs_plugin;
+    DollyPluginRdbGeometry target_rdb;
     DollyPfs3ResizePlan pfs_resize_plan;
     DollySfsResizeReport sfs_resize_plan;
     void *buffer;

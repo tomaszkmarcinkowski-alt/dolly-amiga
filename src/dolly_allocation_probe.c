@@ -1279,7 +1279,11 @@ static const char *open_pfs3_resized_source(DollyBlockSource *source,uint64_t st
     const uint32_t geometry_issue=report->issues&DOLLY_PFS3_RESIZE_STORED_GEOMETRY;
     if(geometry_issue) {
         if(!from || !to)return "Staging a resize with stored PFS/3 geometry needs separate validation.";
-        if(from->start_bytes!=start || !pfs_geometry_extent(from,length) || !pfs_geometry_matches(from,report))
+        /* A partition-only reader starts at zero while the RDB retains
+         * the physical position used by stored PFS geometry. */
+        const int partition_view=!start && dolly_block_size(source)==length;
+        if((!partition_view && from->start_bytes!=start) ||
+           !pfs_geometry_extent(from,length) || !pfs_geometry_matches(from,report))
             return "Stored PFS/3 geometry disagrees with the selected source RDB.";
         if(!pfs_geometry_extent(to,destination_bytes))
             return "PFS/3 destination RDB geometry disagrees with the selected extent.";

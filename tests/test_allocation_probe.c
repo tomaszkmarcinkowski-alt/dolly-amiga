@@ -577,6 +577,20 @@ static void test_pfs_deleted_resize(void) {
     assert(geometry_check.stored_geometry_valid && !geometry_check.stored_low_cyl &&
            geometry_check.stored_high_cyl==4u);
     dolly_block_close(geometry_view);
+    /* The isolated source can be a zero-based view of a partition at a
+     * nonzero disk offset. Physical geometry still uses its real LowCyl. */
+    put(env+36,2u);
+    put(env+40,5u);
+    DollyPfs3ResizeInput partition_input=geometry_input;
+    partition_input.from=(DollyPfs3RdbGeometry){16u*width,2,4,2,5};
+    assert(!dolly_pfs3_plan_resize(&partition_input,&geometry_plan,NULL));
+    assert(!dolly_pfs3_restage_resize(&partition_input,&geometry_plan,&geometry_view));
+    assert(dolly_pfs3_verify_staged_resize(geometry_view,0,30u*width,&geometry_plan));
+    dolly_block_close(geometry_view);
+    partition_input.from.start_bytes+=width;
+    assert(dolly_pfs3_plan_resize(&partition_input,&geometry_plan,NULL) && !geometry_plan.write_ready);
+    put(env+36,0u);
+    put(env+40,3u);
     ++to.start_bytes;
     assert(strstr(dolly_pfs3_preview_rdb_resize(source,0,blocks*width,30u*width,&from,&to,&resize,
         &geometry_view,NULL),"destination RDB geometry") && !geometry_view);
