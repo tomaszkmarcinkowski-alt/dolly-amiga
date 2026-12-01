@@ -1,4 +1,5 @@
 #include "dolly_amiga_transfer.h"
+#include "dolly_amiga_ffs_review.h"
 #include "dolly_ofs_ffs.h"
 #include "dolly_allocation_probe.h"
 #include "dolly_restore_check.h"
@@ -563,60 +564,8 @@ static int extent_anchors(DollyBlockSource *blocks,uint64_t start,uint64_t lengt
     return 1;
 }
 
-static int add_grow_metadata_plan(DollyWarnings *results,const DollyFfsReport *report) {
-    char message[460],available[21],page_first[21],page_last[21],ext_first[21],ext_last[21];
-    uint64_t first,last;
-    uint64_t count=(uint64_t)report->grow_bitmap_pages+report->grow_bitmap_extensions;
-    dolly_surface_log_decimal(available,report->grow_tail_available);
-    if(!count)return 1;
-    if(count>report->grow_tail_available) {
-        char needed[21];
-        dolly_surface_log_decimal(needed,count);
-        snprintf(message,sizeof(message),
-                 "The bitmap needs %s new metadata blocks. The added range has %s after "
-                 "reserving the planned root. This layout needs space elsewhere.",
-                 needed,available);
-        return dolly_warning_add(results,"FFS bitmap placement blocked",message,"OK")!=NULL;
-    }
-    if(report->grow_bitmap_pages) {
-        if(!dolly_ffs_grow_metadata_block(report,0,0,&first) ||
-           !dolly_ffs_grow_metadata_block(report,0,report->grow_bitmap_pages-1u,&last))return 0;
-        dolly_surface_log_decimal(page_first,first);
-        dolly_surface_log_decimal(page_last,last);
-        snprintf(message,sizeof(message),"New bitmap pages: blocks %s to %s in order.\n"
-                 "The planned root block is excluded from the assignment.",page_first,page_last);
-        if(!dolly_warning_add(results,"FFS bitmap page placement",message,"OK"))return 0;
-    }
-    if(report->grow_bitmap_extensions) {
-        if(!dolly_ffs_grow_metadata_block(report,1,0,&first) ||
-           !dolly_ffs_grow_metadata_block(report,1,report->grow_bitmap_extensions-1u,&last))return 0;
-        dolly_surface_log_decimal(ext_first,first);
-        dolly_surface_log_decimal(ext_last,last);
-        snprintf(message,sizeof(message),"New bitmap extension blocks: %s to %s in order.\n"
-                 "The planned root block is excluded from the assignment.",ext_first,ext_last);
-        if(!dolly_warning_add(results,"FFS bitmap extension placement",message,"OK"))return 0;
-    }
-    return 1;
-}
-
-/* Counts and block widths come from the validated FFS report. */
-static void format_ffs_amount(char text[40],uint64_t blocks,uint32_t block_bytes) {
-    static const char *const units[]={"B","KiB","MiB","GiB"};
-    uint64_t bytes=blocks*block_bytes,scale=1u;
-    unsigned unit=0,hundredths;
-    char count[21],whole[21];
-    while(unit<3u && bytes>=scale*1024u) {
-        scale*=1024u;
-        ++unit;
-    }
-    dolly_surface_log_decimal(count,blocks);
-    hundredths=(unsigned)(((bytes%scale)*100u+scale/2u)/scale);
-    dolly_surface_log_decimal(whole,bytes/scale+hundredths/100u);
-    if(hundredths%100u)
-        snprintf(text,40,"%.10s (%.10s.%02u %s)",count,whole,
-                 hundredths%100u,units[unit]);
-    else
-        snprintf(text,40,"%.10s (%.10s %s)",count,whole,units[unit]);
+static int add_ffs_finding(void *context,const char *title,const char *details) {
+    return dolly_warning_add(context,title,details,"OK")!=NULL;
 }
 
 static int pfs_rdb_geometry_matches_extent(const DollySurfaceScan *scan) {
@@ -655,10 +604,10 @@ static int add_pfs_resize_preview(DollyWarnings *results,const DollyPfs3ResizeRe
     char message[1200],target[40],free_space[40];
     if(problem)return dolly_warning_add(results,"PFS/3 resize limits",problem,"OK")!=NULL;
     uint32_t issues=plan->issues;
-    format_ffs_amount(target,plan->destination_blocks,plan->allocation.block_bytes);
+    dolly_format_block_amount(target,plan->destination_blocks,plan->allocation.block_bytes);
     if(issues&(DOLLY_PFS3_RESIZE_OCCUPIED_TAIL|DOLLY_PFS3_RESIZE_SPARSE_BITMAP))
         strcpy(free_space,"unavailable");
-    else format_ffs_amount(free_space,plan->destination_free,plan->allocation.block_bytes);
+    else dolly_format_block_amount(free_space,plan->destination_free,plan->allocation.block_bytes);
     snprintf(message,sizeof(message),
         "%s to %s blocks. Projected free blocks: %s.\n"
         "Bitmap pages: %lu -> %lu. Destination index blocks: %lu (limit %lu).\n"
@@ -708,7 +657,7 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
     DollyAllocationFamily family=DOLLY_ALLOCATION_UNKNOWN;
     uint64_t block_bytes;
     const char *problem="Choose two in-range RDB partitions.";
-    char message[480],total[40],used[40],minimum[40],limit[40],outside[40],highest[21];
+    char message[480],total[40],used[40],limit[40],outside[40],highest[21];
     if(!dolly_smart_copy_can_start(source,destination) ||
        source->outside_range!=DOLLY_RANGE_STRICT ||
        destination->outside_range!=DOLLY_RANGE_STRICT)goto done;
@@ -783,9 +732,9 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
             problem="The source filesystem changed during bitmap analysis.";
             goto done;
         }
-        format_ffs_amount(total,allocation.blocks,allocation.block_bytes);
-        format_ffs_amount(used,allocation.occupied,allocation.block_bytes);
-        format_ffs_amount(outside,allocation.outside_destination,allocation.block_bytes);
+        dolly_format_block_amount(total,allocation.blocks,allocation.block_bytes);
+        dolly_format_block_amount(used,allocation.occupied,allocation.block_bytes);
+        dolly_format_block_amount(outside,allocation.outside_destination,allocation.block_bytes);
         dolly_surface_log_decimal(highest,allocation.highest_occupied);
         snprintf(message,sizeof(message),
             "Read-only %s allocation analysis.\nFilesystem block: %lu B.\n"
@@ -843,8 +792,8 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
             problem="Cannot collect the SFS staging result.";
             if(resize_problem)snprintf(message,sizeof(message),"%s",resize_problem);
             else {
-                format_ffs_amount(limit,staged.allocation.blocks,staged.allocation.block_bytes);
-                format_ffs_amount(outside,staged.allocation.blocks-staged.allocation.occupied,staged.allocation.block_bytes);
+                dolly_format_block_amount(limit,staged.allocation.blocks,staged.allocation.block_bytes);
+                dolly_format_block_amount(outside,staged.allocation.blocks-staged.allocation.occupied,staged.allocation.block_bytes);
                 snprintf(message,sizeof(message),
                          "Staged and rechecked both roots, bitmap and free-block count.\n"
                          "Destination: %s. Free after resize: %s.\n"
@@ -857,10 +806,10 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
             if(staged.shrink_tail_checked && staged.recycled_files) {
                 if(staged.recycled_tail_verified) {
                     char bin[40],tail[40],reclaim[40],remaining[40];
-                    format_ffs_amount(bin,staged.recycled_blocks,(uint32_t)block_bytes);
-                    format_ffs_amount(tail,staged.shrink_tail_occupied,(uint32_t)block_bytes);
-                    format_ffs_amount(reclaim,staged.recycled_tail_blocks,(uint32_t)block_bytes);
-                    format_ffs_amount(remaining,staged.shrink_tail_occupied-staged.recycled_tail_blocks,
+                    dolly_format_block_amount(bin,staged.recycled_blocks,(uint32_t)block_bytes);
+                    dolly_format_block_amount(tail,staged.shrink_tail_occupied,(uint32_t)block_bytes);
+                    dolly_format_block_amount(reclaim,staged.recycled_tail_blocks,(uint32_t)block_bytes);
+                    dolly_format_block_amount(remaining,staged.shrink_tail_occupied-staged.recycled_tail_blocks,
                                       (uint32_t)block_bytes);
                     int written=snprintf(message,sizeof(message),
                              "Recycle bin files: %lu. File data: %s.\n"
@@ -870,8 +819,8 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
                              (unsigned long)staged.recycled_files,bin,tail,reclaim,remaining);
                     if(staged.placement_minimum && written>=0 && (size_t)written<sizeof(message)) {
                         char current[40],projected[40];
-                        format_ffs_amount(current,staged.placement_minimum,(uint32_t)block_bytes);
-                        format_ffs_amount(projected,staged.placement_minimum_without_recycled,(uint32_t)block_bytes);
+                        dolly_format_block_amount(current,staged.placement_minimum,(uint32_t)block_bytes);
+                        dolly_format_block_amount(projected,staged.placement_minimum_without_recycled,(uint32_t)block_bytes);
                         snprintf(message+written,sizeof(message)-(size_t)written,
                                  "\nMinimum with other blocks fixed: %s now, %s after removing recycled file data.",
                                  current,projected);
@@ -881,11 +830,11 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
                     uint32_t reclaim=staged.recycled_blocks<staged.shrink_tail_occupied?
                                      staged.recycled_blocks:staged.shrink_tail_occupied;
                     uint32_t other=staged.shrink_tail_occupied-reclaim;
-                    format_ffs_amount(bin,staged.recycled_blocks,(uint32_t)block_bytes);
-                    format_ffs_amount(tail,staged.shrink_tail_occupied,(uint32_t)block_bytes);
-                    format_ffs_amount(max_reclaim,reclaim,(uint32_t)block_bytes);
+                    dolly_format_block_amount(bin,staged.recycled_blocks,(uint32_t)block_bytes);
+                    dolly_format_block_amount(tail,staged.shrink_tail_occupied,(uint32_t)block_bytes);
+                    dolly_format_block_amount(max_reclaim,reclaim,(uint32_t)block_bytes);
                     if(other) {
-                        format_ffs_amount(remaining,other,(uint32_t)block_bytes);
+                        dolly_format_block_amount(remaining,other,(uint32_t)block_bytes);
                         snprintf(effect,sizeof(effect),"At least %s is outside that file-data estimate. "
                                  "Block ownership and other metadata changes are unverified.",remaining);
                     } else
@@ -903,7 +852,7 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
         int roots_staged=0;
         if(smart) {
             const DollyAllocationRange first=allocation.first_range,last=allocation.last_range;
-            format_ffs_amount(limit,allocation.blocks-allocation.occupied,allocation.block_bytes);
+            dolly_format_block_amount(limit,allocation.blocks-allocation.occupied,allocation.block_bytes);
             snprintf(message,sizeof(message),
                 "Read-only plan for %s Smart Copy.\n"
                 "%s occupied blocks in %lu %s. %s free blocks skipped.\n"
@@ -967,156 +916,8 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
         problem="The source filesystem changed during bitmap analysis.";
         goto done;
     }
-    format_ffs_amount(total,report.blocks,report.block_bytes);
-    format_ffs_amount(used,report.used,report.block_bytes);
-    dolly_surface_log_decimal(highest,report.highest_used);
-    format_ffs_amount(minimum,report.minimum_blocks,report.block_bytes);
-    format_ffs_amount(limit,report.target_blocks,report.block_bytes);
-    format_ffs_amount(outside,report.used_outside_target,report.block_bytes);
     problem="Cannot collect FFS analysis results.";
-    snprintf(message,sizeof(message),
-             "Read-only FFS bitmap analysis (DOS/%lu).\n"
-             "Filesystem block: %lu B.\n"
-             "Source blocks: %s total, %s allocated incl. metadata.\n"
-             "Highest occupied block: %s.\n"
-             "Minimum blocks in place: %s.\n"
-             "Destination blocks: %s.\n"
-             "Occupied blocks outside destination: %s.",
-             (unsigned long)(report.dos_type&255u),(unsigned long)report.block_bytes,
-             total,used,highest,minimum,limit,outside);
-    if(!dolly_warning_add(&results,"FFS bitmap analysis",message,"OK"))goto done;
-
-    static const char *const placements[]={
-        "current root", "free in the source", "in the added range",
-        "occupied by FFS metadata", "occupied by a data or directory block"
-    };
-
-    if(report.grow_added_blocks) {
-        char added[21],root[21];
-        dolly_surface_log_decimal(added,report.grow_added_blocks);
-        dolly_surface_log_decimal(root,report.grow_root_block);
-        snprintf(message,sizeof(message),
-                 "Grow by %s blocks. Planned root: %s (%s).\n"
-                 "Additional bitmap blocks: %lu. Extension blocks: %lu.\n"
-                 "Actual resizing also needs filesystem metadata changes.",
-                 added,root,placements[report.grow_root_placement],
-                 (unsigned long)report.grow_bitmap_pages,
-                 (unsigned long)report.grow_bitmap_extensions);
-        if(!dolly_warning_add(&results,"FFS growth plan",message,"OK") ||
-           !add_grow_metadata_plan(&results,&report))goto done;
-        if(report.grow_root_placement<=DOLLY_FFS_ROOT_NEW_SPACE &&
-           (uint64_t)report.grow_bitmap_pages+report.grow_bitmap_extensions<=report.grow_tail_available) {
-            snprintf(message,sizeof(message),
-                     "Built %lu affected bitmap pages, bitmap extensions and the prospective root in memory. "
-                     "Bitmap references match the allocation plan. The old root remains allocated.\n"
-                     "Root parent references to update: %lu.%s",
-                     (unsigned long)report.grow_preview_bitmap_pages,
-                     (unsigned long)report.grow_root_children,
-                     report.block_bytes==512u ? "\nThe boot block preview points to the prospective root." : "");
-            if(!dolly_warning_add(&results,"FFS metadata preview",message,"OK"))goto done;
-            char used_after[40],free_after[40];
-            format_ffs_amount(used_after,report.grow_preview_used,report.block_bytes);
-            format_ffs_amount(free_after,report.grow_preview_free,report.block_bytes);
-            snprintf(message,sizeof(message),
-                     "Used blocks (including reserved): %s.\nFree blocks: %s.\n"
-                     "The preview bitmap matches the planned allocation.",
-                     used_after,free_after);
-            if(!dolly_warning_add(&results,"FFS allocation after growth",message,"OK"))goto done;
-            if(report.grow_boot_payload==DOLLY_FFS_BOOT_NONZERO &&
-               !dolly_warning_add(&results,"FFS boot payload",
-                   "The source boot area contains data after the header. It may contain "
-                   "custom startup code with fixed block addresses. Dolly preserves these bytes "
-                   "in the preview but cannot verify that the code would work after resizing.","OK"))
-                goto done;
-            if(report.grow_boot_payload==DOLLY_FFS_BOOT_UNCHECKED &&
-               !dolly_warning_add(&results,"FFS boot payload",
-                   "The boot area layout has not been checked for this filesystem block size.","OK"))
-                goto done;
-        }
-    } else if(report.target_blocks<report.blocks) {
-        if(!report.shrink_bitmap_pages) {
-            snprintf(message,sizeof(message),
-                     "The destination must have room for the reserved blocks and the filesystem.");
-        } else if(report.shrink_discarded_outside || report.shrink_root_outside) {
-            char remaining[21];
-            uint64_t other=report.used_outside_target-report.shrink_discarded_outside-
-                           (unsigned)report.shrink_root_outside;
-            dolly_surface_log_decimal(remaining,other);
-            snprintf(message,sizeof(message),
-                     "Detached bitmap blocks beyond the destination: %lu.\n"
-                     "%sOther occupied blocks beyond the destination: %s.",
-                     (unsigned long)report.shrink_discarded_outside,
-                     report.shrink_root_outside ? "The original root is beyond the destination.\n" : "",
-                     remaining);
-        } else if(report.used_outside_target) {
-            char first[21];
-            dolly_surface_log_decimal(first,report.first_outside_target);
-            snprintf(message,sizeof(message),
-                     "First occupied block outside destination: %s.\n"
-                     "Occupied blocks outside the selected extent require relocation.",
-                     first);
-        } else {
-            snprintf(message,sizeof(message),
-                     "All occupied blocks fit inside the destination extent.\n"
-                     "Actual resizing also needs filesystem metadata changes.");
-        }
-        if(!dolly_warning_add(&results,"FFS shrink assessment",message,"OK"))goto done;
-        if(report.shrink_bitmap_pages) {
-            snprintf(message,sizeof(message),
-                     "Proposed root block: %lu (%s).\n"
-                     "Bitmap for the target: %lu pages and %lu extension blocks.",
-                     (unsigned long)report.shrink_root_block,
-                     report.shrink_root_reuses_bitmap ? "reuses a detached bitmap block" :
-                     placements[report.shrink_root_placement],
-                     (unsigned long)report.shrink_bitmap_pages,
-                     (unsigned long)report.shrink_bitmap_extensions);
-            if(!dolly_warning_add(&results,"FFS shrink metadata plan",message,"OK"))goto done;
-            if(report.shrink_first_required_bitmap_outside) {
-                unsigned long pages=(unsigned long)report.shrink_required_pages_outside;
-                unsigned long extensions=(unsigned long)report.shrink_required_extensions_outside;
-                unsigned long slots=(unsigned long)report.shrink_relocation_slots;
-                char locations[110]="";
-                if(slots)
-                    snprintf(locations,sizeof(locations),
-                             "First and last proposed slots: %lu and %lu.\n",
-                             (unsigned long)report.shrink_first_relocation_slot,
-                             (unsigned long)report.shrink_last_relocation_slot);
-                snprintf(message,sizeof(message),
-                         "Required bitmap blocks beyond destination: %lu pages, %lu extensions.\n"
-                         "First affected filesystem block: %lu (relative to the partition).\n"
-                         "Free placement slots inside destination: %lu of %lu.\n%s"
-                         "%s",
-                         pages,extensions,(unsigned long)report.shrink_first_required_bitmap_outside,
-                         slots,pages+extensions,locations,
-                         report.shrink_relocation_bitmap_ready ?
-                         "Relocated references and allocation checked in memory." :
-                         "Bitmap relocation is a plan only.");
-                if(!dolly_warning_add(&results,"FFS bitmap relocation plan",message,"OK"))goto done;
-            }
-            if(report.shrink_bitmap_preview_ready || report.shrink_relocation_bitmap_ready) {
-                const char *boot=report.shrink_boot_payload==DOLLY_FFS_BOOT_NONZERO ?
-                    "Boot pointer updated in memory. Custom startup data may need review." :
-                    report.shrink_boot_payload==DOLLY_FFS_BOOT_EMPTY ?
-                    "Boot pointer updated in memory." : "Boot layout unchecked for this block size.";
-                snprintf(message,sizeof(message),
-                         "Built the shortened bitmap in memory. Reclaimed bitmap blocks: %lu.\n"
-                         "Root parent references to update: %lu.\n%s%s",
-                         (unsigned long)report.shrink_reclaimed_blocks,
-                         (unsigned long)report.shrink_root_children,
-                         report.shrink_root_outside ? "The new root replaces the out-of-range root.\n" : "",
-                         boot);
-                if(!dolly_warning_add(&results,"FFS shrink metadata preview",message,"OK"))goto done;
-                char used_after[40],free_after[40];
-                format_ffs_amount(used_after,report.target_blocks-report.shrink_preview_free,
-                                  report.block_bytes);
-                format_ffs_amount(free_after,report.shrink_preview_free,report.block_bytes);
-                snprintf(message,sizeof(message),
-                         "Used blocks (including reserved): %s.\nFree blocks: %s.",
-                         used_after,free_after);
-                if(!dolly_warning_add(&results,"FFS allocation after shrink",message,"OK"))goto done;
-            }
-        }
-    }
+    if(!dolly_ffs_review_preview(&report,add_ffs_finding,&results))goto done;
 
     if(block_bytes!=(uint64_t)target->rdb_size_block*target->rdb_sectors_per_block ||
        disk->rdb_reserved_blocks!=target->rdb_reserved_blocks ||
@@ -1327,7 +1128,7 @@ static int collect_volume_overwrite_warnings(DollyAmigaTransfer *t,const DollySu
                 strcpy(label,sfs.label);
                 strcpy(filesystem,"SmartFileSystem (SFS/2)");
             } else continue;
-            format_ffs_amount(size,part->length_bytes/disk->sector_bytes,disk->sector_bytes);
+            dolly_format_block_amount(size,part->length_bytes/disk->sector_bytes,disk->sector_bytes);
             snprintf(details,sizeof(details),
                      "Destination partition: \"%.31s\". Volume: \"%.31s\".\n"
                      "Filesystem: %s. Partition capacity: %s.",
@@ -1841,9 +1642,9 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     (uint32_t)smart_block,&direct_plan,&direct_released,&staged);
                 dolly_block_close(staged);
                 staged=NULL;
-                format_ffs_amount(reclaim,plan->recycled_blocks,(uint32_t)smart_block);
-                format_ffs_amount(current,plan->placement_minimum,(uint32_t)smart_block);
-                format_ffs_amount(smaller,plan->placement_minimum_without_recycled,(uint32_t)smart_block);
+                dolly_format_block_amount(reclaim,plan->recycled_blocks,(uint32_t)smart_block);
+                dolly_format_block_amount(current,plan->placement_minimum,(uint32_t)smart_block);
+                dolly_format_block_amount(smaller,plan->placement_minimum_without_recycled,(uint32_t)smart_block);
                 snprintf(reason,sizeof(reason),"The selected size cuts through recycled file data.\n"
                          "Recycle bin: %lu file%s, %s allocated.\nMinimum by block placement: %s with "
                          "the bin intact, %s without its file data.\n"
@@ -1877,7 +1678,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     t->sfs_resize_plan=direct_plan;
                     verify=1;
                     problem=NULL;
-                    format_ffs_amount(reclaim,sfs_released,(uint32_t)smart_block);
+                    dolly_format_block_amount(reclaim,sfs_released,(uint32_t)smart_block);
                     snprintf(reason,sizeof(reason),"Dolly will rebuild the SFS recycle-bin metadata "
                         "in memory. Released on the clone: %s. The source keeps its recycle bin.",reclaim);
                     if(!dolly_warning_add(&warnings,"Empty recycle bin on destination",reason,"OK")) {
@@ -1901,7 +1702,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                         (uint32_t)smart_block,&t->sfs_resize_plan,&sfs_released,&staged);
                     dolly_block_close(staged);
                     if(problem)goto fail;
-                    format_ffs_amount(reclaim,sfs_released,(uint32_t)smart_block);
+                    dolly_format_block_amount(reclaim,sfs_released,(uint32_t)smart_block);
                     snprintf(reason,sizeof(reason),"Verified %.255s.\nThe working image has an empty bin "
                              "and the shrink fits. Released: %s. The selected source's bin stays intact.",
                              working.path,reclaim);
@@ -1930,20 +1731,9 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 preview_only=1;
                 goto cancel;
             }
-            if(t->resize_plan.shrink_relocation_bitmap_ready) {
-                snprintf(reason,sizeof(reason),
-                         "Metadata beyond the destination boundary must move.\n"
-                         "Bitmap pages: %lu. Extension blocks: %lu.\n"
-                         "Planned destination blocks: %lu to %lu (first and last).\n"
-                         "File data keeps its partition-relative block positions.",
-                         (unsigned long)t->resize_plan.shrink_required_pages_outside,
-                         (unsigned long)t->resize_plan.shrink_required_extensions_outside,
-                         (unsigned long)t->resize_plan.shrink_first_relocation_slot,
-                         (unsigned long)t->resize_plan.shrink_last_relocation_slot);
-                if(!dolly_warning_add(&warnings,"FFS bitmap move",reason,"OK")) {
-                    problem="Cannot show the FFS bitmap relocation plan.";
-                    goto fail;
-                }
+            if(!dolly_ffs_review_relocation(&t->resize_plan,add_ffs_finding,&warnings)) {
+                problem="Cannot show the FFS bitmap relocation plan.";
+                goto fail;
             }
         } else {
             problem=read_smart_copy_plan(&t->reader,input,(uint32_t)smart_block,smart_family,
@@ -1995,9 +1785,9 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     else if(resize_family==DOLLY_ALLOCATION_PFS) {
         char from[40],to[40],free_space[40],reused[220]="";
         const DollyPfs3ResizeReport *plan=&t->pfs_resize_plan;
-        format_ffs_amount(from,plan->allocation.blocks,512u);
-        format_ffs_amount(to,plan->destination_blocks,512u);
-        format_ffs_amount(free_space,plan->destination_free,512u);
+        dolly_format_block_amount(from,plan->allocation.blocks,512u);
+        dolly_format_block_amount(to,plan->destination_blocks,512u);
+        dolly_format_block_amount(free_space,plan->destination_free,512u);
         if(pfs_cleanup)
             snprintf(reused,sizeof(reused),
                      "Proceed permanently omits %lu deleted-file entries from the clone. "
@@ -2018,12 +1808,12 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     } else if(resize_family==DOLLY_ALLOCATION_SFS) {
         char from[40],to[40],free_space[40],recycle[145]="";
         const DollyAllocationReport *plan=&t->sfs_resize_plan.allocation;
-        format_ffs_amount(from,dolly_block_size(input)/smart_block,plan->block_bytes);
-        format_ffs_amount(to,plan->blocks,plan->block_bytes);
-        format_ffs_amount(free_space,plan->blocks-plan->occupied,plan->block_bytes);
+        dolly_format_block_amount(from,dolly_block_size(input)/smart_block,plan->block_bytes);
+        dolly_format_block_amount(to,plan->blocks,plan->block_bytes);
+        dolly_format_block_amount(free_space,plan->blocks-plan->occupied,plan->block_bytes);
         if(t->sfs_resize_plan.recycled_files) {
             char amount[40];
-            format_ffs_amount(amount,t->sfs_resize_plan.recycled_blocks,plan->block_bytes);
+            dolly_format_block_amount(amount,t->sfs_resize_plan.recycled_blocks,plan->block_bytes);
             snprintf(recycle,sizeof(recycle),"Recycle bin entries: %lu. Allocated: %s.\n%s",
                      (unsigned long)t->sfs_resize_plan.recycled_files,amount,
                      t->sfs_resize_plan.shrink_tail_checked?"The selected size fits with the recycle bin intact.\n":"");
@@ -2040,8 +1830,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                  (unsigned long)t->sfs_resize_plan.destination_bitmap_block,recycle,verify?"on":"off");
     } else if(resize) {
         char from[40],to[40],root[21];
-        format_ffs_amount(from,t->resize_plan.blocks,512u);
-        format_ffs_amount(to,t->resize_plan.target_blocks,512u);
+        dolly_format_block_amount(from,t->resize_plan.blocks,512u);
+        dolly_format_block_amount(to,t->resize_plan.target_blocks,512u);
         dolly_surface_log_decimal(root,t->resize_plan.grow_added_blocks ?
                                    t->resize_plan.grow_root_block : t->resize_plan.shrink_root_block);
         snprintf(reason,sizeof(reason),"Clone and resize FFS\nSource: %.120s\nDestination: %.120s\n"
@@ -2050,8 +1840,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                  source->path,destination->path,from,to,root,verify?"on":"off");
     } else if(smart) {
         char allocated[40],skipped[40],ranges[21];
-        format_ffs_amount(allocated,smart_report.used,smart_report.block_bytes);
-        format_ffs_amount(skipped,smart_report.blocks-smart_report.used,smart_report.block_bytes);
+        dolly_format_block_amount(allocated,smart_report.used,smart_report.block_bytes);
+        dolly_format_block_amount(skipped,smart_report.blocks-smart_report.used,smart_report.block_bytes);
         dolly_surface_log_decimal(ranges,smart_report.copy_runs);
         snprintf(reason,sizeof(reason),"Smart Copy\nSource: %.125s\nDestination: %.125s\n"
                  "Write %s occupied or reserved blocks in %s ranges. Verification: %s.\n"
