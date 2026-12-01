@@ -1363,6 +1363,23 @@ The host and vamos results cover the binary module and disk structures.
 The Intuition workflow, device mount lifecycle and native filesystem
 handlers are tracked separately in the pending rows.
 
+### Destination RDB plan for filesystem-aware copy
+
+The host test stages a change from DOS/1 at 512 bytes per filesystem
+block to SFS/0 at 1024 bytes. It compares all 512 bytes of the proposed
+PART, including its checksum, and checks that different extents,
+`de_SizeBlock`, reservation settings and misaligned layouts are rejected.
+It also checks an exact PFS/3 handler lookup, an absent DosType, a cyclic
+LSEG chain and a segment outside the reserved area.
+
+In the next AmigaOS batch, select RDB partitions with mismatched
+DosTypes for Smart Copy and Clone and resize. Check Warning Review
+with a valid handler, a missing handler and a damaged LSEG chain.
+Repeat with different sectors per filesystem block and with the
+destination selected as a logical device. Close each review, confirm
+that Start is available again, then compare the entire source and
+destination HDFs with the SHA-256 baselines. This check is pending.
+
 ### Smart Copy write path
 
 Host regressions validate the exact bitmap ranges for DOS/0 and DOS/3

@@ -108,6 +108,14 @@ is accepted. After a confirmed dismount, stopping or a preparation error
 can leave the destination offline until remount or reboot. A partially
 written destination stays offline.
 
+For an eligible DosType or sectors-per-filesystem-block mismatch, Smart
+Copy and Clone and resize open a read-only **Destination RDB plan**. The
+review shows the current and proposed DosType and block size, the
+unchanged destination LBA range and the result of scanning the target
+for an exact handler. A checked RDB handler chain does not establish
+mount or boot compatibility. Close the review and prepare a matching
+destination to run the copy.
+
 For PFS and SFS layouts outside the write prototype, **Clone and resize** can open a read-only allocation review. The review shows occupied space and occupied blocks beyond the destination size. SFS includes the end root in those counts and identifies a change of absolute position separately. The source supplies the allocation map and the destination supplies its size and position. The preview ends before any destination mount changes or writes.
 
 With matching supported PFS/3 RDB partitions, the **PFS/3 resize limits**

@@ -919,6 +919,14 @@ operation summary. Keep the resize format and bounds checks mandatory.
 
 ### Adapt destination RDB partition settings before copying
 
+The read-only Destination RDB plan is available from Smart Copy and
+Clone and resize for eligible mismatches. It stages the PART sector in
+memory, keeps the selected byte extent and reports the highest-version
+exact DosType with a validated FSHD/LSEG chain. The scan inspects the
+chain and its initial HUNK tag without loading the handler. Changes to
+`de_SizeBlock`, sector origin or reservation settings remain outside
+the current plan. Applying the plan remains a separate write task.
+
 Offer an explicit option to update the selected destination PART record
 to match the source filesystem. Cover a replacement system partition
 such as copying PFS/3 onto a partition currently configured for FFS.

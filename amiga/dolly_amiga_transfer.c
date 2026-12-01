@@ -2,6 +2,7 @@
 #include "dolly_format.h"
 #include "dolly_allocation_probe.h"
 #include "dolly_restore_check.h"
+#include "dolly_rdb.h"
 #include "dolly_checksum.h"
 #include "dolly_clone_names.h"
 #include "dolly_amiga_destructive.h"
@@ -571,6 +572,93 @@ static DollyPluginRdbGeometry plugin_rdb_geometry(const DollySurfaceScan *disk) 
     return (DollyPluginRdbGeometry){disk->rdb_heads,disk->rdb_blocks_per_track,
         disk->rdb_low_cyl,disk->rdb_high_cyl,disk->rdb_size_block,
         disk->rdb_sectors_per_block,disk->rdb_sector_origin,disk->rdb_preallocated_blocks};
+}
+
+static ULONG minimum_mount_handler_version(ULONG type) {
+    if(type==UINT32_C(0x50465303))return 0x00130002u;
+    if(type==UINT32_C(0x53465300) || type==UINT32_C(0x53465302))return 0x00010117u;
+    return 0;
+}
+
+static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfaceScan *source,
+                                          const DollySurfaceScan *target) {
+    DollyWarnings review={.window_title="Dolly - Destination RDB plan",.information_only=1};
+    DollyNativePartitionMap *map=malloc(sizeof(*map));
+    DollyRdbCopyPlan plan;
+    unsigned char part[DOLLY_RDB_COPY_SECTOR_BYTES];
+    char details[620],handler_text[152],first[21],last[21];
+    const uint64_t start=start_of(target),length=length_of(target);
+    const char *error="Cannot allocate the destination RDB plan.";
+    if(!map)goto done;
+    error="The RDB plan requires two validated in-range partitions on 512-byte devices.";
+    if(source->sector_bytes!=sizeof(part) || target->sector_bytes!=sizeof(part) ||
+       target->rdb_overlaps_reserved || !smart_rdb_unchanged(source))goto done;
+    error="The source and destination ranges overlap.";
+    if(!strcasecmp(source->device.driver,target->device.driver) &&
+       source->device.unit==target->device.unit &&
+       dolly_unit_relation(start_of(source),length_of(source),start,length)
+           !=DOLLY_UNIT_RANGE_DISJOINT)goto done;
+    error="Cannot verify the destination partition and its reserved RDB area.";
+    if(!dolly_amiga_partition_scan(target->device.driver,target->device.unit,&target->geometry,map) ||
+       map->format!=DOLLY_NATIVE_PARTITION_RDB || !map->rdb_backup_blocks)goto done;
+    const DollyNativePartition *matched=NULL;
+    for(unsigned i=0;i<map->count;++i) {
+        const DollyNativePartition *entry=&map->parts[i];
+        if(!entry->outside_media && entry->start_bytes==start && entry->length_bytes==length)
+            matched=entry;
+    }
+    if(!matched || matched->dos_type!=target->rdb_dos_type ||
+       matched->fs_block_bytes!=target->rdb_size_block ||
+       matched->sectors_per_block!=target->rdb_sectors_per_block)goto done;
+    error="Cannot read the destination PART sector.";
+    if(dolly_block_read(target->source,(uint64_t)matched->descriptor_block*sizeof(part),
+                        part,sizeof(part)).status!=DOLLY_BLOCK_OK)goto done;
+    const DollyRdbCopyLayout desired={source->rdb_dos_type,source->rdb_size_block,
+        source->rdb_sectors_per_block,source->rdb_sector_origin,
+        source->rdb_reserved_blocks,source->rdb_preallocated_blocks};
+    error=dolly_rdb_plan_copy_layout(part,start,length,&desired,&plan);
+    if(error)goto done;
+    if(plan.before.dos_type!=matched->dos_type || plan.before.block_bytes!=matched->fs_block_bytes ||
+       plan.before.sectors_per_block!=matched->sectors_per_block) {
+        error="The destination PART changed while building the RDB plan.";
+        goto done;
+    }
+    DollyRdbHandler handler;
+    const DollyRdbStatus status=dolly_rdb_find_handler(target->source,map->rdb_header_block,
+                                                      desired.dos_type,&handler);
+    if(status==DOLLY_RDB_OK) {
+        const ULONG minimum=minimum_mount_handler_version(desired.dos_type);
+        snprintf(handler_text,sizeof(handler_text),
+                 "Matching RDB handler: %lu.%lu, %lu checked LSEG blocks. %s",
+                 (unsigned long)(handler.version>>16),(unsigned long)(handler.version&65535u),
+                 (unsigned long)handler.segments,
+                 handler.version<minimum?"Below Dolly's minimum for runtime mount.":
+                    "Mount and boot compatibility need verification.");
+    } else if(status==DOLLY_RDB_NOT_FOUND)
+        snprintf(handler_text,sizeof(handler_text),
+                 "No exact handler in the destination RDB. Mounting or booting would require a compatible ROM or installed handler.");
+    else
+        snprintf(handler_text,sizeof(handler_text),
+                 "Destination RDB handler could not be verified: %s.",dolly_rdb_status_name(status));
+    dolly_format_decimal(first,start/sizeof(part));
+    dolly_format_decimal(last,(start+length)/sizeof(part)-1u);
+    snprintf(details,sizeof(details),
+        "** DESTINATION **: %.100s\n"
+        "Current DosType: 0x%08lx. Filesystem block: %lu B.\n"
+        "Proposed DosType: 0x%08lx. Filesystem block: %lu B.\n"
+        "Unchanged range: LBA %s to %s (inclusive).\n%s\n"
+        "Preview only. Close this window and prepare a matching destination before copying.",
+        target->source_path,(unsigned long)plan.before.dos_type,
+        (unsigned long)(plan.before.block_bytes*plan.before.sectors_per_block),
+        (unsigned long)plan.after.dos_type,
+        (unsigned long)(plan.after.block_bytes*plan.after.sectors_per_block),first,last,handler_text);
+    error="Could not open the destination RDB plan.";
+    if(dolly_warning_add(&review,"Destination layout",details,NULL) &&
+       dolly_warnings_review(parent,&review))error=NULL;
+done:
+    dolly_warnings_clear(&review);
+    free(map);
+    return error;
 }
 
 static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
@@ -1188,6 +1276,14 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             !(smart_block&(smart_block-1u)) && !(smart_block%disk->sector_bytes) &&
             smart_block==(uint64_t)disk->rdb_size_block*disk->rdb_sectors_per_block &&
             t->reader.rdb_reserved_blocks==disk->rdb_reserved_blocks && type==disk->rdb_dos_type;
+        if(!compatible && dolly_amiga_plugin_supports(type,DOLLY_PLUGIN_COPY_SLOT) &&
+           (type!=disk->rdb_dos_type ||
+            t->reader.rdb_sectors_per_block!=disk->rdb_sectors_per_block)) {
+            problem=review_rdb_copy_layout(parent,&t->reader,disk);
+            if(problem)goto fail;
+            t->failure="Destination RDB plan reviewed. Transfer has not started.";
+            goto cancel;
+        }
         const int pfs3_geometry=type==UINT32_C(0x50465303) && compatible && smart_block==512u &&
             disk->sector_bytes==512u && t->reader.sector_bytes==512u && t->reader.rdb_reserved_blocks==2u &&
             disk->rdb_size_block==t->reader.rdb_size_block &&
@@ -2225,8 +2321,7 @@ static int fill_mount_node(struct DeviceNode *node,ULONG type) {
     struct FileSysEntry selected={0};
     int found=0,exact=0;
     const int classic=(type&UINT32_C(0xfffffffc))==UINT32_C(0x444f5300);
-    const ULONG minimum=(type==UINT32_C(0x53465300) || type==UINT32_C(0x53465302))?0x00010117u:
-                        type==UINT32_C(0x50465303)?0x00130002u:0u;
+    const ULONG minimum=minimum_mount_handler_version(type);
     if(resource) {
         Forbid();
         for(entry=(const struct FileSysEntry *)resource->fsr_FileSysEntries.lh_Head;
