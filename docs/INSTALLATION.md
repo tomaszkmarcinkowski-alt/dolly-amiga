@@ -50,9 +50,10 @@ Install optional modules in `DOLLY:Plugins/`.
 - `sfs.plugin` for SFS/0 and SFS/2 Smart Copy and Clone and resize.
 
 Dolly reads embedded descriptors at startup and loads the matching module on demand.
-OFS/FFS Smart Copy supports DOS/0 through DOS/7. Grow and shrink
-entries are available for DOS/1 and DOS/3. The built-in planner
-is used when no matching module is installed. Ambiguous matches and
+OFS/FFS Smart Copy and resize require `ffs.plugin`. Smart Copy supports
+DOS/0 through DOS/7. Writable grow and shrink support DOS/1 and DOS/3.
+Read-only resize previews also support DOS/5 and DOS/7. Dolly keeps
+built-in planners for PFS/3 and SFS. Ambiguous matches and
 load failures block the affected operation. The module supplies a
 read-only plan or staged volume view. Dolly owns device writes and
 keeps the resize module loaded until it closes the staged view. The
@@ -61,7 +62,7 @@ The matching module also produces the read-only resize preview, including
 bitmap placement and boot-area findings. When a completed resize plan
 cannot be written safely, Dolly uses that plan to display the preview
 after releasing the endpoints. This does not read the bitmap again.
-Use the ABI 10 modules built with this version of Dolly. See the [plugin API](PLUGIN_API.md).
+Use the ABI 11 modules built with this version of Dolly. See the [plugin API](PLUGIN_API.md).
 
 ### Portable M0 helper
 

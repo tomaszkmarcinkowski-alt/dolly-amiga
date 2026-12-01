@@ -32,9 +32,15 @@ static int writable_geometry(const DollyPluginRequest *request) {
            request->target_sector_bytes==512u;
 }
 
+static int writable_variant(uint32_t type) {
+    return type==UINT32_C(0x444f5301) || type==UINT32_C(0x444f5303);
+}
+
 static int review_resize(const DollyPluginRequest *request,const DollyFfsReport *report,
                          int geometry_writable) {
-    return (geometry_writable || request->finding(request->context,"FFS resize geometry",
+    return (writable_variant(report->dos_type) || request->finding(request->context,
+            "OFS/FFS resize variant","Dolly supports writable OFS/FFS resize for DOS/1 and DOS/3.")) &&
+           (geometry_writable || request->finding(request->context,"FFS resize geometry",
             "A writable OFS/FFS resize requires 512-byte filesystem blocks and 512-byte "
             "sectors on both devices. This analysis is a read-only preview.")) &&
            dolly_ffs_review_preview(report,request->finding,request->context);
@@ -77,7 +83,7 @@ static const char *resize(const DollyPluginRequest *request,DollyPluginResult *r
         free(plan);
         return NULL;
     }
-    if(request->dos_type!=0x444f5301u && request->dos_type!=0x444f5303u)
+    if(!writable_variant(request->dos_type))
         return "Invalid OFS/FFS resize request.";
     switch(request->phase) {
     case DOLLY_PLUGIN_PLAN:
@@ -127,6 +133,11 @@ const char *dolly_ffs_plugin_entry(const DollyPluginHost *services,
     dolly_plugin_host=services;
     const char *error="Unsupported OFS/FFS plugin operation.";
     switch(request->operation) {
+    case DOLLY_PLUGIN_PREVIEW_SLOT:
+        if(request->phase==DOLLY_PLUGIN_PREVIEW &&
+           (request->dos_type&UINT32_C(0xfffffff9))==UINT32_C(0x444f5301))
+            error=analyze_resize(request,result);
+        break;
     case DOLLY_PLUGIN_COPY_SLOT:
         error=copy_plan(request,result);
         break;

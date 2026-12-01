@@ -10,7 +10,7 @@ _dolly_plugin_header:
     .long 2
     .long 1
     .long 0x50465303
-    .long DOLLY_PLUGIN_CAPABILITIES
+    .long (1 << DOLLY_PLUGIN_COPY_SLOT) + (1 << DOLLY_PLUGIN_GROW_SLOT) + (1 << DOLLY_PLUGIN_SHRINK_SLOT)
     .ascii "DOPT"
     .long DOLLY_PLUGIN_TABLE_BYTES
     .long pfs_probe - _dolly_plugin_header

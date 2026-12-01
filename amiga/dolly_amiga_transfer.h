@@ -2,7 +2,6 @@
 #define DOLLY_AMIGA_TRANSFER_H
 #include "dolly_pfs3_resize.h"
 #include "dolly_amiga_surface_scan.h"
-#include "dolly_ffs_analyze.h"
 #include "dolly_amiga_restore_source.h"
 #include "dolly_amiga_write.h"
 #include "dolly_restore_transfer.h"
@@ -26,7 +25,6 @@ typedef struct DollyAmigaTransfer {
     BPTR sfs_working_parent;
     struct DollyRawOutput *sfs_export;
     char sfs_export_path[256];
-    DollyFfsReport resize_plan;
     DollyAmigaPlugin fs_plugin;
     DollyPluginRdbGeometry target_rdb;
     DollyPfs3ResizePlan pfs_resize_plan;
@@ -51,7 +49,7 @@ typedef struct DollyAmigaTransfer {
 
 int dolly_amiga_transfer_open(DollyAmigaTransfer *transfer,struct Window *parent,
                      const DollyEndpoint *source,const DollyEndpoint *destination,int restore,unsigned copy_mode,
-                     DollyFfsProgress smart_progress,void (*show_status)(const char *));
+                     DollyPluginProgress smart_progress,void (*show_status)(const char *));
 int dolly_amiga_transfer_resume(DollyAmigaTransfer *transfer,struct Window *parent,
                      const DollyDlrpTransferResume *resume,void (*show_status)(const char *));
 /* Offer optional name changes after a completed copy or restore, while

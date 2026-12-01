@@ -7,13 +7,15 @@ _dolly_plugin_header:
     .long DOLLY_PLUGIN_MANIFEST_BYTES + 8 * 8
     .long DOLLY_PLUGIN_ABI
     .long 0x444f5300
-    .long 2
+    .long 3
     .long 8
     .set dos_type,0x444f5300
     .rept 8
     .long dos_type
     .if (dos_type & 0xfffffffd) == 0x444f5301
-    .long (1 << DOLLY_PLUGIN_COPY_SLOT) + (1 << DOLLY_PLUGIN_GROW_SLOT) + (1 << DOLLY_PLUGIN_SHRINK_SLOT)
+    .long (1 << DOLLY_PLUGIN_PREVIEW_SLOT) + (1 << DOLLY_PLUGIN_COPY_SLOT) + (1 << DOLLY_PLUGIN_GROW_SLOT) + (1 << DOLLY_PLUGIN_SHRINK_SLOT)
+    .elseif (dos_type & 1)
+    .long (1 << DOLLY_PLUGIN_PREVIEW_SLOT) + (1 << DOLLY_PLUGIN_COPY_SLOT)
     .else
     .long 1 << DOLLY_PLUGIN_COPY_SLOT
     .endif
@@ -22,7 +24,7 @@ _dolly_plugin_header:
     .ascii "DOPT"
     .long DOLLY_PLUGIN_TABLE_BYTES
     .long ffs_probe - _dolly_plugin_header
-    .long 0
+    .long ffs_operation - _dolly_plugin_header
     .long ffs_operation - _dolly_plugin_header
     .long ffs_operation - _dolly_plugin_header
     .long ffs_operation - _dolly_plugin_header

@@ -1,6 +1,6 @@
 # Dolly filesystem plugin API
 
-ABI 10 defines the in-process interface for C99 modules targeting MC68000 and
+ABI 11 defines the in-process interface for C99 modules targeting MC68000 and
 AmigaOS 2.04 or later. [dolly_plugin_api.h](../include/dolly_plugin_api.h)
 defines the binary interface. [ffs.plugin](../amiga/dolly_ffs_plugin_runtime.c)
 is the reference implementation. The ABI is checked for an exact match.
@@ -31,7 +31,7 @@ big-endian 32-bit values. The code hunk starts with this manifest.
 | --- | --- |
 | Magic | ASCII `DOLP` |
 | Manifest bytes | `24 + 8 × variant_count`, excluding the operation table |
-| ABI | `10` |
+| ABI | `11` |
 | Family ID | Nonzero four-byte identifier, such as `DOS\0` for OFS/FFS |
 | Module revision | Nonzero module-defined revision |
 | Variant count | Number of DosType entries |
@@ -45,11 +45,15 @@ The mask for a variant sets bit `1u << slot` for each supplied operation.
 
 | Slot | Operation |
 | --- | --- |
+| 0 | Read-only filesystem preview |
 | 1 | Smart Copy |
 | 2 | Grow |
 | 3 | Shrink |
 
-Reserved slots 0 and 4–6 have zero offsets and zero capability bits.
+ABI 11 assigns slot 0 to a standalone read-only preview. Dolly calls
+only the `PREVIEW` phase through that slot. It can be offered for a
+DosType that has no writable grow or shrink capability. Reserved slots
+4–6 have zero offsets and zero capability bits.
 A slot used by any variant must have a valid entry offset. Modules
 advertising operations must supply a probe entry with the
 `DollyPluginProbe` signature. Its input is a byte buffer and length.
@@ -179,8 +183,10 @@ I/O contract and provides no process isolation.
 
 `ffs.plugin` implements Smart Copy for DOS/0 through DOS/7, and Grow and
 Shrink for DOS/1 and DOS/3 with 512-byte filesystem blocks and 512-byte
-sectors on both devices. Other supported filesystem block sizes can
-produce a resize preview.
+sectors on both devices. Its standalone resize preview supports DOS/1,
+DOS/3, DOS/5 and DOS/7 with supported filesystem block sizes. The main
+Dolly executable delegates OFS/FFS Smart Copy, resize and resize analysis
+to the plugin.
 
 `pfs.plugin` implements Smart Copy, Grow and Shrink for RDB DosType
 PFS/3. It requires matching 512-byte sectors and filesystem blocks
@@ -210,7 +216,11 @@ module qualifies direct omission and validates the optional offline
 purged working image. Dolly presents the recovery choices and opens the
 working file.
 
-Dolly retains the built-in OFS/FFS, PFS/3 and SFS paths when no matching
-module is installed. Endpoint safety and shared RDB compatibility
+Dolly retains the built-in PFS/3 and SFS paths when no matching module
+is installed. OFS/FFS Smart Copy and resize require a module. Dolly
+checks the DosType after resolving the live RDB endpoints and reports a
+missing module before starting filesystem analysis. Ordinary sector
+copy and imaging are available without filesystem modules.
+Endpoint safety and shared RDB compatibility
 checks remain in Dolly. Disk Vet and filesystem-specific repair actions
-have no entries in ABI 10.
+have no entries in ABI 11.
