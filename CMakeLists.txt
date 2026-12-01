@@ -243,6 +243,11 @@ if(DOLLY_NATIVE_ONLY)
     target_link_libraries(dolly-plugin-probe PRIVATE dollypaths amiga)
     add_dependencies(dolly-plugin-probe dolly-ffs-plugin dolly-pfs-plugin dolly-sfs-plugin)
 
+    # Dolly also uses this source for allocation previews and volume metadata.
+    # Split its sections so the native linker can discard the plugin-only planners.
+    set_property(SOURCE src/dolly_allocation_probe.c APPEND PROPERTY
+      COMPILE_OPTIONS -ffunction-sections -fdata-sections)
+
     # Two concurrent views share a single C99 OperationSession.
     add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c
@@ -267,7 +272,7 @@ if(DOLLY_NATIVE_ONLY)
       src/dolly_version.c)
     target_compile_options(dolly-two-window-demo PRIVATE
       -m68000 -Wall -Wextra -Wpedantic -Werror)
-    target_link_options(dolly-two-window-demo PRIVATE -m68000)
+    target_link_options(dolly-two-window-demo PRIVATE -m68000 -Wl,--gc-sections)
     target_link_libraries(dolly-two-window-demo PRIVATE
       dollyoperation dollyguimin dollyendpoint dollyamigawrite dollyrestoresource dollychecksum dollypaths amiga)
     # M1.23 independent diagnostic: enumerate without device I/O by

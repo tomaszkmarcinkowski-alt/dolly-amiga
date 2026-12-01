@@ -220,10 +220,13 @@ working file.
 
 Dolly retains basic read-only PFS and SFS allocation analysis. OFS/FFS,
 PFS/3 and SFS Smart Copy and writable resize require their matching
-modules. Dolly still owns SFS working-image export and keeps the native
-volume naming and mounting paths. Dolly checks the DosType after resolving the live RDB
-endpoints and reports a missing module before starting a writable path. Ordinary sector
-copy and imaging are available without filesystem modules.
-Endpoint safety and shared RDB compatibility
-checks remain in Dolly. Disk Vet and filesystem-specific repair actions
-have no entries in ABI 11.
+modules. Dolly checks the DosType after resolving the live RDB endpoints
+and reports a missing module before starting a writable path. Ordinary
+sector copy and imaging are available without filesystem modules.
+Dolly still owns SFS working-image export and keeps the native volume
+naming and mounting paths.
+
+The native linker drops unused PFS/3 and SFS planner sections from Dolly's
+executable. The plugin and host test builds retain the shared algorithms.
+Endpoint safety and shared RDB compatibility checks remain in Dolly.
+Disk Vet and filesystem-specific repair actions have no entries in ABI 11.
