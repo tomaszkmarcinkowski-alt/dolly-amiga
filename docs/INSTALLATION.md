@@ -39,7 +39,18 @@ DOLLY:
 
 All resource references use the assign as an absolute **logical** root; e.g. `DOLLY:Docs/Help.guide`, `DOLLY:Catalogs/dolly.catalog` and, post-MVP, `DOLLY:Plugins/GUI/ReAction.module`. **No dependence on the Shell's current directory.** The system `LIBS:`, `FONTS:`, `LOCALE:` and `DEVS:` are not redirected or replaced.
 
-For a portable program launched before installation, use an explicit bootstrap in the *program's installation directory* to establish the assign after checking it. Do not silently assign `DOLLY:` to an arbitrary working directory. If the assign is absent or points somewhere else, show a precise, helpful error and provide installation/bootstrap steps rather than guess.
+Dolly Alpha 4 checks the existing `DOLLY:` assign on startup. If it is
+missing, Dolly displays a requester and runs without plugins. Set the
+assign to the installation drawer and restart Dolly to use plugins.
+
+Install the optional OFS/FFS module as `DOLLY:Plugins/ffs.plugin`.
+Dolly reads embedded descriptors when it starts and loads the matching
+module on demand. Smart Copy supports DOS/0 through DOS/7. Grow and
+shrink entries are available for DOS/1 and DOS/3. The built-in planner
+is used when no matching module is installed. Ambiguous matches and
+load failures block the affected operation. The module supplies a
+read-only plan or staged volume view. Dolly owns device writes and
+keeps the resize module loaded until it closes the staged view.
 
 ### Portable M0 helper
 

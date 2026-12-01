@@ -4,6 +4,7 @@
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int plugin_filename(const char *name) {
@@ -66,4 +67,72 @@ BPTR dolly_amiga_plugin_open(const char *path,const DollyPluginDescriptor *descr
         return segment;
     UnLoadSeg(segment);
     return 0;
+}
+
+enum { CATALOG_MAX=16 };
+typedef struct CatalogEntry {
+    char path[128];
+    DollyPluginDescriptor descriptor;
+} CatalogEntry;
+static CatalogEntry entries[CATALOG_MAX];
+static unsigned entry_count;
+
+static int remember_plugin(void *unused,const char *path,const DollyPluginDescriptor *descriptor) {
+    (void)unused;
+    if(entry_count==CATALOG_MAX)return 0;
+    CatalogEntry *entry=&entries[entry_count++];
+    snprintf(entry->path,sizeof(entry->path),"%s",path);
+    entry->descriptor=*descriptor;
+    return 1;
+}
+
+void dolly_amiga_plugin_init(void) {
+    entry_count=0;
+    if(!dolly_amiga_plugin_scan(remember_plugin,NULL))entry_count=0;
+}
+
+const char *dolly_amiga_ffs_module_open(uint32_t dos_type,unsigned slot,DollyFfsModule *module) {
+    if(slot<DOLLY_PLUGIN_COPY_SLOT || slot>DOLLY_PLUGIN_SHRINK_SLOT)
+        return "Invalid OFS/FFS plugin operation.";
+    const CatalogEntry *found=NULL;
+    for(unsigned i=0;i<entry_count;++i) {
+        const CatalogEntry *entry=&entries[i];
+        if(!(dolly_plugin_capabilities(&entry->descriptor,dos_type)&(1u<<slot)))continue;
+        if(found)return "Multiple plugins offer this OFS/FFS operation.";
+        found=entry;
+    }
+    if(!found)return NULL;
+    BPTR segment=dolly_amiga_plugin_open(found->path,&found->descriptor);
+    if(!segment)return "Cannot load the installed OFS/FFS plugin.";
+    const unsigned char *p=found->descriptor.descriptor+found->descriptor.descriptor_bytes-
+                           DOLLY_PLUGIN_TABLE_BYTES+12u+4u*slot;
+    uint32_t offset=(uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];
+    *module=(DollyFfsModule){segment,offset};
+    return NULL;
+}
+
+void dolly_amiga_ffs_module_close(DollyFfsModule *module) {
+    if(module->segment)UnLoadSeg(module->segment);
+    *module=(DollyFfsModule){0};
+}
+
+static const DollyFfsPluginHost services={sizeof(DollyFfsPluginHost),
+    malloc,calloc,realloc,free,memcpy,memset,qsort,bsearch,
+    dolly_block_read,dolly_block_size,dolly_block_open_backend,dolly_block_close};
+
+const char *dolly_amiga_ffs_module_copy(const DollyFfsModule *module,
+    const DollyFfsPluginRequest *request,DollyFfsReport *report) {
+    typedef const char *(*Entry)(const DollyFfsPluginHost *,const DollyFfsPluginRequest *,DollyFfsReport *);
+    const unsigned char *code=(const unsigned char *)BADDR(module->segment)+sizeof(ULONG);
+    Entry entry=(Entry)(uintptr_t)(code+module->offset);
+    return entry(&services,request,report);
+}
+
+const char *dolly_amiga_ffs_module_resize(const DollyFfsModule *module,
+    const DollyFfsPluginRequest *request,uint32_t phase,DollyFfsReport *report,DollyBlockSource **view) {
+    typedef const char *(*Entry)(const DollyFfsPluginHost *,const DollyFfsPluginRequest *,uint32_t,
+                                DollyFfsReport *,DollyBlockSource **);
+    const unsigned char *code=(const unsigned char *)BADDR(module->segment)+sizeof(ULONG);
+    Entry entry=(Entry)(uintptr_t)(code+module->offset);
+    return entry(&services,request,phase,report,view);
 }

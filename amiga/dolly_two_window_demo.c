@@ -34,6 +34,7 @@
 #include <libraries/gadtools.h>
 #include <utility/tagitem.h>
 #include <proto/exec.h>
+#include <proto/dos.h>
 #include <proto/intuition.h>
 #include <proto/graphics.h>
 #include <proto/gadtools.h>
@@ -2011,6 +2012,22 @@ static int open_main_with_fallback(void) {
     }
     return 1;
 }
+static void discover_startup_plugins(void) {
+    const ULONG access=LDF_ASSIGNS|LDF_READ;
+    struct DosList *list=LockDosList(access);
+    if(!list)return;
+    const int has_assign=FindDosEntry(list,(STRPTR)"DOLLY",LDF_ASSIGNS)!=NULL;
+    UnLockDosList(access);
+    if(has_assign) {
+        dolly_amiga_plugin_init();
+        return;
+    }
+    struct EasyStruct request={sizeof(struct EasyStruct),0,(STRPTR)"Dolly - Plugins",
+        (STRPTR)"The DOLLY: assign is missing.\nDolly will run without plugins.\n"
+                "Assign DOLLY: to the installation drawer\nand restart Dolly.",(STRPTR)"OK"};
+    EasyRequestArgs(main_view.window,&request,NULL,NULL);
+}
+
 static ULONG window_signal(const struct Window *window) {
     return window && window->UserPort ? 1UL<<window->UserPort->mp_SigBit : 0;
 }
@@ -2035,6 +2052,7 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
     prefs_error=dolly_amiga_prefs_load(argc,argv);
     if(!dolly_amiga_fonts_init(public_screen) || !open_main_with_fallback())
         goto cleanup;
+    discover_startup_plugins();
     open_operation_clock();
     {
         if(prefs_error) {
