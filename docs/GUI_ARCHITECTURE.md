@@ -36,8 +36,8 @@ the separate-screen option as a requirement for the current milestone.
 Use one model for block progress and a simple ASCII `*` marker until
 the final red/white Dolly art and animations are developed.
 
-The M1.5 prototype `dolly-sheep-window` uses a public Intuition window
-and direct RastPort drawing, not yet full GadTools gadgets. It has
+The retired M1.5 prototype `dolly-sheep-window` used a public Intuition window
+and direct RastPort drawing before the GadTools integration. It used
 synthetic progress and **no physical disk reads or writes**. Fixed
 20x6 grid rendering is an experimental 640x256 baseline; adaptable
 layout/font measurements and refresh handling remain open. It should
@@ -112,7 +112,7 @@ Revalidate current screen geometry on open, activation/resize, changes in Dolly 
 
 ## M1.6 — GadTools-backed Sheep Counter, incremental grid (experimental)
 
-The default `dolly-sheep-window` prototype now uses OS 2.x GadTools:
+The historical `dolly-sheep-window` prototype introduced OS 2.x GadTools:
 two read-only `NUMBER_KIND` values (blocks processed, errors) and a
 `BUTTON_KIND` Cancel control. It retains the maximized public-screen
 window **below** `Screen.BarHeight` and obtains system pens/font from
@@ -180,10 +180,9 @@ not Cancel or Exit. The window close gadget has the same meaning.
 - Pausing, stopping, or canceling a running operation requires an explicit
   control in the operation-management UI with its own confirmation/safety
   rules, not the Sheep Counter Hide action.
-- Current `dolly-sheep-window` is a **standalone synthetic executable**;
-  hiding its sole window necessarily ends that demo process because there
-  is no main window or independent core task yet. This is **not** a tested
-  implementation of background continuation or view reopening.
+- The retired `dolly-sheep-window` prototype ended its demo process when
+  its sole window closed. The integrated Sheep Counter is the current
+  target for testing background continuation and reopening.
 
 The user confirmed the earlier M1.7 WinUAE build and that the resizable
 GadTools appearance is an acceptable minimum on MC68000, 512 KiB Chip,

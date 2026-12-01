@@ -28,9 +28,12 @@
 - [ShapeShifter and HFS feasibility research](SHAPESHIFTER_HFS_RESEARCH.md)
 
 
-## Alpha 3.7
+## Alpha 3.10
 
 The [operation guide](OPERATIONS_EN.md) documents operation summaries,
 transfer timing and resumption from DLRP checkpoints. [Device writes](DEVICE_WRITE.md)
-covers eligibility, verification and the FFS resize prototype. See the
-[test matrix](TEST_MATRIX.md) for the verified cases.
+covers eligibility and verification for resize on supported OFS/FFS, PFS/3
+and SFS layouts. The [test matrix](TEST_MATRIX.md) records the full SFS/0
+workflow and the SFS/2 recycle-bin checks in FS-UAE. The prerelease page
+links to the MC68000 executable, its checksum and a WinUAE test procedure.
+[Alpha 3.10 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.3.10)

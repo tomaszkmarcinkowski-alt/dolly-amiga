@@ -1,6 +1,14 @@
 # Installation and directory conventions — Dolly
 
-**Status:** design + portable asset-path API only; the final classic Installer script has **not** been implemented or run on AmigaOS.
+## Run Alpha 3.9 manually
+
+Download `Dolly` and `Dolly.sha256` from the prerelease page. On a host
+with GNU coreutils, run `sha256sum -c Dolly.sha256` in the download directory.
+Copy `Dolly` to an Amiga drawer and run it from an AmigaDOS Shell.
+[Alpha 3.9 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.3.9)
+
+The classic Installer script is planned. The directory conventions below
+describe the intended package and its optional resources.
 
 ## One installation root: `DOLLY:`
 

@@ -100,7 +100,7 @@ static int scan_rdb(Reader *r,DollyNativePartitionMap *out,
     ULONG block,head=RDB_END,header_block=RDB_END;
     ULONG seen[DOLLY_PART_MAX];
     ULONG reserved_lo=0,reserved_hi=0;
-    int backup_range_ok=0;
+    int backup_range_ok=0,reserved_range_ok=0;
     unsigned used=0,i,j;
     r->base_lba=base_lba;
     for(block=0;block<scan_limit;++block) {
@@ -119,10 +119,10 @@ static int scan_rdb(Reader *r,DollyNativePartitionMap *out,
             ULONG offset;
             reserved_lo=be32(r->buffer+128);
             reserved_hi=be32(r->buffer+132);
-            backup_range_ok=reserved_lo<=block && block<=reserved_hi &&
+            reserved_range_ok=reserved_lo<=block && block<=reserved_hi &&
                 reserved_hi<=0xfffffffful/BLK &&
-                ((uint64_t)reserved_hi+1u)*BLK<=r->total_bytes &&
-                be32(r->buffer+152)<=reserved_hi;
+                ((uint64_t)reserved_hi+1u)*BLK<=r->total_bytes;
+            backup_range_ok=reserved_range_ok && be32(r->buffer+152)<=reserved_hi;
             for(offset=24u;offset<=36u;offset+=4u) {
                 ULONG link=be32(r->buffer+offset);
                 if(link!=RDB_END && (link<reserved_lo || link>reserved_hi))
@@ -197,14 +197,20 @@ static int scan_rdb(Reader *r,DollyNativePartitionMap *out,
         safe_label(p->label,r->buffer+37,r->buffer[36]);
         if(!p->label[0])sprintf(p->label,"RDB %lu",(unsigned long)out->count);
         p->is_rdb=1;
+        p->rdb_overlaps_reserved=(unsigned char)(reserved_range_ok &&
+            begin<((uint64_t)reserved_hi+1u)*BLK && end>(uint64_t)reserved_lo*BLK);
         p->rdb_bootable=(unsigned char)((be32(r->buffer+20)&1u)!=0);
         p->rdb_automount=(unsigned char)((be32(r->buffer+20)&2u)==0);
         p->start_bytes=begin;p->length_bytes=length;
         p->descriptor_block=head;
         p->low_cyl=low;p->high_cyl=high;
+        p->rdb_heads=heads;
+        p->rdb_blocks_per_track=spt;
+        p->rdb_sector_origin=be32(r->buffer+136);
         p->fs_block_bytes=blockwords*4u;
         p->sectors_per_block=be32(r->buffer+144);
         p->reserved_blocks=be32(r->buffer+152);
+        p->preallocated_blocks=be32(r->buffer+156);
         p->dos_type=dos;
         /* de_TableSize is the last available DosEnvec index.
          * Never show absent optional fields as literal zeroes. */

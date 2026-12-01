@@ -29,10 +29,17 @@ void dolly_surface_close(DollySurfaceScan *scan) {
 
 static void set_rdb_metadata(DollySurfaceScan *scan,const DollyNativePartition *part) {
     scan->is_rdb_partition=1;
+    scan->rdb_overlaps_reserved=part->rdb_overlaps_reserved;
     scan->rdb_size_block=part->fs_block_bytes;
     scan->rdb_sectors_per_block=part->sectors_per_block;
     scan->rdb_reserved_blocks=part->reserved_blocks;
+    scan->rdb_preallocated_blocks=part->preallocated_blocks;
     scan->rdb_dos_type=part->dos_type;
+    scan->rdb_heads=part->rdb_heads;
+    scan->rdb_blocks_per_track=part->rdb_blocks_per_track;
+    scan->rdb_sector_origin=part->rdb_sector_origin;
+    scan->rdb_low_cyl=part->low_cyl;
+    scan->rdb_high_cyl=part->high_cyl;
     scan->rdb_io=part->io_hints;
 }
 

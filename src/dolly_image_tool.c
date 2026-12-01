@@ -2,7 +2,9 @@
 #define _POSIX_C_SOURCE 200809L
 #include "dolly_dly_reader.h"
 #include "dolly_dly_writer.h"
+#include "dolly_apple_media.h"
 #include "dolly_ffs_analyze.h"
+#include "dolly_allocation_probe.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -44,22 +46,26 @@ static int member_name(char path[PATH_CAP],const char *prefix,size_t length,uint
     return count>0 && (size_t)count<PATH_CAP-length;
 }
 
-static FILE *new_file(const char *path) {
+static FILE *open_new_file(const char *path,int readback) {
     int fd;
     FILE *file;
 #ifdef _WIN32
-    fd=_open(path,_O_WRONLY|_O_CREAT|_O_EXCL|_O_BINARY,_S_IREAD|_S_IWRITE);
+    fd=_open(path,(readback?_O_RDWR:_O_WRONLY)|_O_CREAT|_O_EXCL|_O_BINARY,_S_IREAD|_S_IWRITE);
     if(fd<0)return NULL;
-    file=_fdopen(fd,"wb");
+    file=_fdopen(fd,readback?"w+b":"wb");
     if(!file)_close(fd);
 #else
-    fd=open(path,O_WRONLY|O_CREAT|O_EXCL,0666);
+    fd=open(path,(readback?O_RDWR:O_WRONLY)|O_CREAT|O_EXCL,0666);
     if(fd<0)return NULL;
-    file=fdopen(fd,"wb");
+    file=fdopen(fd,readback?"w+b":"wb");
     if(!file)close(fd);
 #endif
     if(!file)remove(path);
     return file;
+}
+
+static FILE *new_file(const char *path) {
+    return open_new_file(path,0);
 }
 
 static int enable_sparse(FILE *file) {
@@ -367,17 +373,315 @@ done:
     return ok;
 }
 
-static int parse_sectors(const char *text,uint64_t *value) {
-    char *end;
-    if(*text<'0' || *text>'9')return 0;
-    errno=0;
-    uintmax_t sectors=strtoumax(text,&end,10);
-    if(errno || *end || sectors>UINT64_MAX/SECTOR)return 0;
-    *value=(uint64_t)sectors*SECTOR;
+static int read_sfs_geometry(DollyBlockSource *source,uint64_t start,uint32_t *type,uint32_t *width) {
+    unsigned char root[56];
+    if(dolly_block_read(source,start,root,sizeof(root)).status!=DOLLY_BLOCK_OK ||
+       memcmp(root,"SFS",3) || (root[3]!=0 && root[3]!=2) || root[52] || root[53])return 0;
+    *type=0x53465300u+root[3];
+    *width=(uint32_t)root[54]*256u+root[55];
     return 1;
 }
 
+static const char *compare_image_range(DollyBlockSource *source,DollyBlockSource *working,
+    uint64_t start,uint64_t end,char diagnostic[128]) {
+    unsigned char original[BATCH],copy[BATCH];
+    for(uint64_t at=start;at<end;) {
+        size_t bytes=end-at>BATCH?BATCH:(size_t)(end-at);
+        if(dolly_block_read(source,at,original,bytes).status!=DOLLY_BLOCK_OK ||
+           dolly_block_read(working,at,copy,bytes).status!=DOLLY_BLOCK_OK) {
+            snprintf(diagnostic,128,"Cannot read both images outside the SFS partition at LBA %" PRIu64 ".",
+                     at/SECTOR);
+            return diagnostic;
+        }
+        if(memcmp(original,copy,bytes)) {
+            size_t i=0;
+            while(original[i]==copy[i])++i;
+            snprintf(diagnostic,128,"Working image changed outside the SFS partition at LBA %" PRIu64
+                     " (byte %" PRIu64 ").",(at+i)/SECTOR,at+i);
+            return diagnostic;
+        }
+        at+=bytes;
+    }
+    return NULL;
+}
+
+static int write_raw_range(DollyBlockSource *source,uint64_t start,uint64_t bytes,
+                           const char *destination,int verify);
+
+static int resize_flat_pfs(const char *input,const char *destination,uint64_t target) {
+    DollyBlockSource *source=NULL,*view=NULL;
+    DollyPfs3ResizeReport plan;
+    const char *error="Cannot open the flat PFS/3 image.";
+    int ok=0;
+    if(dolly_block_open_file(input,&source)!=DOLLY_BLOCK_OK)goto done;
+    const uint64_t length=dolly_block_size(source);
+    error=dolly_pfs3_resize_preview(source,0,length,target,&plan,NULL);
+    if(error)goto done;
+    error="The input needs valid stored PFS/3 geometry beginning at cylinder 0.";
+    if(!(plan.issues&DOLLY_PFS3_RESIZE_STORED_GEOMETRY) ||
+       !plan.stored_geometry_valid || plan.stored_low_cyl)goto done;
+    const uint64_t cylinder=(uint64_t)plan.stored_heads*plan.stored_blocks_per_track;
+    const uint64_t sectors=target/SECTOR;
+    error="The target size must be a whole number of cylinders in the stored PFS/3 geometry.";
+    if(sectors<cylinder || sectors%cylinder || sectors/cylinder>UINT32_MAX)goto done;
+    const DollyPfs3RdbGeometry from={0,plan.stored_heads,plan.stored_blocks_per_track,0,plan.stored_high_cyl};
+    DollyPfs3RdbGeometry to=from;
+    to.high_cyl=(uint32_t)(sectors/cylinder-1u);
+    error=dolly_pfs3_preview_rdb_resize(source,0,length,target,&from,&to,&plan,&view,NULL);
+    if(error)goto done;
+    if(destination) {
+        ok=write_raw_range(view,0,target,destination,1);
+        if(ok)printf("Verified flat PFS/3 image: %" PRIu64 " sectors, HighCyl %" PRIu32 ".\n",
+                     sectors,to.high_cyl);
+    } else {
+        printf("Flat PFS/3 resize preview: %" PRIu64 " -> %" PRIu64 " sectors.\n"
+               "HighCyl: %" PRIu32 " -> %" PRIu32 ". Free blocks after resize: %" PRIu32 ".\n"
+               "Bitmap pages: %" PRIu32 " -> %" PRIu32 ".\n",
+               length/SECTOR,sectors,from.high_cyl,to.high_cyl,plan.destination_free,
+               plan.source_bitmap_pages,plan.destination_bitmap_pages);
+        ok=1;
+    }
+done:
+    if(error)fprintf(stderr,"%s\n",error);
+    dolly_block_close(view);
+    dolly_block_close(source);
+    return ok;
+}
+
+static int check_sfs_purge(const char *source_path,const char *working_path,const char *output_path,
+                           uint64_t start,uint64_t length,uint64_t target,uint64_t destination_start) {
+    DollyBlockSource *source=NULL,*working=NULL,*resized=NULL;
+    DollySfsResizeReport report;
+    uint32_t released=0;
+    uint32_t type,width;
+    int ok=0;
+    char diagnostic[128];
+    const char *error="Cannot open both SFS images for reading.";
+    if(dolly_block_open_file(source_path,&source)!=DOLLY_BLOCK_OK ||
+       dolly_block_open_file(working_path,&working)!=DOLLY_BLOCK_OK)goto done;
+    const uint64_t bytes=dolly_block_size(source);
+    const int flat=dolly_block_size(working)==length;
+    error="The source and working images have different lengths and the working image is not partition-sized.";
+    if(!flat && bytes!=dolly_block_size(working))goto done;
+    error="The SFS partition extent exceeds the raw image or the image is not sector aligned.";
+    if(bytes%SECTOR || start>bytes || length>bytes-start)goto done;
+    error="Cannot identify the SFS root at the selected source sector.";
+    if(!read_sfs_geometry(source,start,&type,&width))goto done;
+    error=dolly_sfs_open_purged_source(source,working,start,start,length,destination_start,target,
+                                      type,width,&report,&released,&resized);
+    if(!flat && !error)error=compare_image_range(source,working,0,start,diagnostic);
+    if(!flat && !error)error=compare_image_range(source,working,start+length,bytes,diagnostic);
+    if(error)goto done;
+    if(output_path) {
+        if(!write_raw_range(resized,0,target,output_path,1))goto done;
+        printf("Verified resized SFS partition: %" PRIu64 " sectors, start LBA %" PRIu64 ".\n",
+               target/SECTOR,destination_start/SECTOR);
+    }
+    printf("Verified SFS working copy: %" PRIu32 " blocks freed (%" PRIu64 " bytes).\n"
+           "Staged shrink: %" PRIu32 " blocks, %" PRIu32 " free, %" PRIu32 " bytes per block.\n",
+           released,(uint64_t)released*width,report.allocation.blocks,
+           report.allocation.blocks-report.allocation.occupied,width);
+    ok=1;
+done:
+    if(error)fprintf(stderr,"%s\n",error);
+    dolly_block_close(resized);
+    dolly_block_close(working);
+    dolly_block_close(source);
+    return ok;
+}
+
+static int parse_decimal(const char *text,uint64_t limit,uint64_t *value) {
+    char *end;
+    if(*text<'0' || *text>'9')return 0;
+    errno=0;
+    uintmax_t number=strtoumax(text,&end,10);
+    if(errno || *end || number>limit)return 0;
+    *value=(uint64_t)number;
+    return 1;
+}
+
+static int parse_sectors(const char *text,uint64_t *value) {
+    if(!parse_decimal(text,UINT64_MAX/SECTOR,value))return 0;
+    *value*=SECTOR;
+    return 1;
+}
+
+static int verify_raw_range(FILE *output,DollyBlockSource *source,uint64_t start,uint64_t bytes,
+                             unsigned char *buffer) {
+    unsigned char actual[BATCH];
+    if(fflush(output)!=0 || !seek_sparse(output,0))return 0;
+    for(uint64_t offset=0;offset<bytes;) {
+        size_t chunk=bytes-offset>BATCH?BATCH:(size_t)(bytes-offset);
+        if(dolly_block_read(source,start+offset,buffer,chunk).status!=DOLLY_BLOCK_OK ||
+           fread(actual,1,chunk,output)!=chunk || memcmp(buffer,actual,chunk))return 0;
+        offset+=chunk;
+    }
+    return fgetc(output)==EOF && !ferror(output);
+}
+
+static int write_raw_range(DollyBlockSource *source,uint64_t start,uint64_t bytes,const char *destination,
+                           int verify) {
+    FILE *output=open_new_file(destination,verify);
+    unsigned char buffer[BATCH];
+    uint64_t copied=0;
+    if(!output) {
+        fprintf(stderr,"Cannot create a new destination. Existing files are protected.\n");
+        return 0;
+    }
+    while(copied<bytes) {
+        size_t chunk=bytes-copied>BATCH?BATCH:(size_t)(bytes-copied);
+        if(dolly_block_read(source,start+copied,buffer,chunk).status!=DOLLY_BLOCK_OK ||
+           !write_bytes(output,buffer,chunk))break;
+        copied+=chunk;
+    }
+    int complete=copied==bytes;
+    if(complete && verify && !verify_raw_range(output,source,start,bytes,buffer)) {
+        fprintf(stderr,"The raw image failed read-back verification.\n");
+        complete=0;
+    }
+    if(fclose(output)==0 && complete)return 1;
+    if(copied!=bytes || complete)fprintf(stderr,"Writing the raw image failed.\n");
+    if(remove(destination)!=0)fprintf(stderr,"Could not remove %s\n",destination);
+    return 0;
+}
+
+static void print_sfs_recycle_file(const DollySfsRecycleFile *file,void *context) {
+    (void)context;
+    fputs("Recycle file \"",stdout);
+    for(const unsigned char *ch=(const unsigned char *)file->name;*ch;++ch) {
+        if(*ch=='"' || *ch=='\\')printf("\\%c",*ch);
+        else if(*ch>=127u)printf("\\x%02X",(unsigned)*ch);
+        else putchar(*ch);
+    }
+    printf("\": %" PRIu64 " bytes, %" PRIu32 " allocated blocks, %" PRIu32
+           " at or beyond the new end root.\n",file->bytes,file->allocated_blocks,file->tail_blocks);
+}
+
+static int prepare_sfs_purge(const char *source_path,const char *working_path,
+                             uint64_t start,uint64_t length,uint64_t target,int flat) {
+    DollyBlockSource *source=NULL,*partition=NULL;
+    DollySfsResizeReport report;
+    uint32_t type,width;
+    int ok=0;
+    const char *error="Cannot open the SFS source image for reading.";
+    if(dolly_block_open_file(source_path,&source)!=DOLLY_BLOCK_OK)goto done;
+    uint64_t bytes=dolly_block_size(source);
+    error="Cannot identify an SFS partition in the selected raw image.";
+    if(bytes%SECTOR || !read_sfs_geometry(source,start,&type,&width))goto done;
+    error=dolly_sfs_plan_purge(source,start,length,target,type,width,&report,print_sfs_recycle_file,NULL);
+    if(error)goto done;
+    printf("Recycle bin: %" PRIu32 " files, %" PRIu64 " allocated bytes.\n"
+           "Verified recycled data at the proposed end: %" PRIu32 " blocks.\n"
+           "Projected minimum with other allocations fixed: %" PRIu64 " bytes.\n",
+           report.recycled_files,(uint64_t)report.recycled_blocks*width,report.recycled_tail_blocks,
+           (uint64_t)report.placement_minimum_without_recycled*width);
+    if(flat) {
+        error=dolly_sfs_open_relocated_source(source,start,length,start,0,type,width,&partition);
+        if(error)goto done;
+        bytes=length;
+    }
+    ok=write_raw_range(flat?partition:source,0,bytes,working_path,1);
+    if(ok)printf("Verified %sworking image: %" PRIu64 " bytes. The recycle bin is intact.\n",
+                 flat?"flat partition ":"",bytes);
+done:
+    if(error)fprintf(stderr,"%s\n",error);
+    dolly_block_close(partition);
+    dolly_block_close(source);
+    return ok;
+}
+
+static int export_apple(const char *input,const char *destination,int whole,uint32_t entry) {
+    DollyBlockSource *source=NULL;
+    DollyAppleMap map;
+    uint64_t start=0,bytes;
+    int ok=0;
+    if(dolly_block_open_file(input,&source)!=DOLLY_BLOCK_OK) {
+        fprintf(stderr,"Cannot open the Apple disk image.\n");
+        return 0;
+    }
+    bytes=dolly_block_size(source);
+    DollyAppleMedia media=dolly_apple_media_inspect(source,0,bytes,whole?NULL:&map);
+    if(media!=DOLLY_APPLE_APM) {
+        fprintf(stderr,"Expected an Apple Partition Map disk. Detected %s.\n",
+                dolly_apple_media_name(media));
+        goto done;
+    }
+    if(!whole) {
+        const DollyAppleVolume *selection=NULL;
+        for(unsigned i=0;i<map.count;++i) {
+            if(map.volumes[i].entry==entry || (!entry && map.count==1u))
+                selection=&map.volumes[i];
+        }
+        if(!selection) {
+            if(!map.count)fprintf(stderr,"No recognized HFS-family volumes.\n");
+            else {
+                fprintf(stderr,"Select an APM entry number:\n");
+                for(unsigned i=0;i<map.count;++i) {
+                    const DollyAppleVolume *v=&map.volumes[i];
+                    fprintf(stderr,"  %" PRIu32 "  %s  %s  (%" PRIu64 " bytes)\n",
+                            v->entry,v->name,dolly_apple_media_name(v->media),v->bytes);
+                }
+            }
+            goto done;
+        }
+        if(!dolly_shapeshifter_file_fits(selection->partition_bytes)) {
+            fprintf(stderr,"The selected Macintosh partition is 2 GiB or larger.\n");
+            goto done;
+        }
+        start=selection->offset;
+        bytes=selection->bytes;
+    }
+    if(!dolly_shapeshifter_file_fits(bytes)) {
+        fprintf(stderr,"ShapeShifter export requires one RAW file smaller than 2 GiB.\n");
+        goto done;
+    }
+    ok=write_raw_range(source,start,bytes,destination,0);
+done:
+    dolly_block_close(source);
+    if(ok)printf("Exported %" PRIu64 " bytes from sector %" PRIu64 ".\n",bytes,start/SECTOR);
+    return ok;
+}
+
+static int import_apple(const char *input,const char *driver_path,const char *destination) {
+    DollyBlockSource *volume=NULL,*driver=NULL,*disk=NULL;
+    const char *error="Cannot open the FileDisk or driver template.";
+    int ok=0;
+    if(dolly_block_open_file(input,&volume)!=DOLLY_BLOCK_OK ||
+       dolly_block_open_file(driver_path,&driver)!=DOLLY_BLOCK_OK)goto done;
+    error=dolly_apple_disk_from_filedisk(volume,driver,&disk);
+    if(error)goto done;
+    uint64_t bytes=dolly_block_size(disk);
+    if(!dolly_shapeshifter_file_fits(bytes)) {
+        error="The assembled disk exceeds the single RAW file limit of 2 GiB minus one sector.";
+        goto done;
+    }
+    if(dolly_apple_media_probe(disk,0,bytes)!=DOLLY_APPLE_APM) {
+        error="The generated Apple disk layout failed verification.";
+        goto done;
+    }
+    ok=write_raw_range(disk,0,bytes,destination,0);
+    if(ok)printf("Created Apple disk of %" PRIu64 " bytes.\n",bytes);
+done:
+    if(error)fprintf(stderr,"%s\n",error);
+    dolly_block_close(disk);
+    dolly_block_close(driver);
+    dolly_block_close(volume);
+    return ok;
+}
+
 int main(int argc,char **argv) {
+    if(argc==5 && !strcmp(argv[1],"import-apple"))
+        return import_apple(argv[2],argv[3],argv[4])?0:1;
+    if((argc==4 || argc==5) && !strcmp(argv[1],"export-apple")) {
+        int whole=argc==5 && !strcmp(argv[4],"--whole");
+        uint64_t entry=0;
+        if(argc==5 && !whole &&
+           (!parse_decimal(argv[4],DOLLY_APPLE_MAP_LIMIT,&entry) || !entry)) {
+            fprintf(stderr,"Provide --whole or an Apple Partition Map entry number.\n");
+            return 2;
+        }
+        return export_apple(argv[2],argv[3],whole,(uint32_t)entry)?0:1;
+    }
     if((argc==7 || argc==8) && !strcmp(argv[1],"resize-ffs")) {
         uint64_t start,length,target,reserved=2u*SECTOR;
         if(!parse_sectors(argv[4],&start) || !parse_sectors(argv[5],&length) ||
@@ -388,6 +692,39 @@ int main(int argc,char **argv) {
             return 2;
         }
         return resize_partition(argv[2],argv[3],start,length,target,(uint32_t)(reserved/SECTOR))?0:1;
+    }
+    if(argc==5 && !strcmp(argv[1],"resize-pfs-flat")) {
+        uint64_t target;
+        if(!parse_sectors(argv[4],&target) || !target) {
+            fprintf(stderr,"Provide a nonzero decimal target sector count.\n");
+            return 2;
+        }
+        const char *destination=strcmp(argv[3],"--preview")?argv[3]:NULL;
+        return resize_flat_pfs(argv[2],destination,target)?0:1;
+    }
+    const int prepare_purge=argc>=2 && !strcmp(argv[1],"prepare-sfs-purge");
+    if((argc==7 && (prepare_purge || !strcmp(argv[1],"check-sfs-purge"))) ||
+       (argc==8 && prepare_purge && !strcmp(argv[7],"--flat"))) {
+        uint64_t start,length,target;
+        if(!parse_sectors(argv[4],&start) || !parse_sectors(argv[5],&length) ||
+           !parse_sectors(argv[6],&target) || !length || !target || target>=length) {
+            fprintf(stderr,"Provide decimal sector values and a smaller nonzero target.\n");
+            return 2;
+        }
+        int ok=prepare_purge?
+            prepare_sfs_purge(argv[2],argv[3],start,length,target,argc==8):
+            check_sfs_purge(argv[2],argv[3],NULL,start,length,target,start);
+        return ok?0:1;
+    }
+    if(argc==9 && !strcmp(argv[1],"finish-sfs-purge")) {
+        uint64_t start,length,target,destination_start;
+        if(!parse_sectors(argv[5],&start) || !parse_sectors(argv[6],&length) ||
+           !parse_sectors(argv[7],&target) || !parse_sectors(argv[8],&destination_start) ||
+           !target || target>=length || target>UINT64_MAX-destination_start) {
+            fprintf(stderr,"Provide decimal sector values, a smaller nonzero target and an in-range destination LBA.\n");
+            return 2;
+        }
+        return check_sfs_purge(argv[2],argv[3],argv[4],start,length,target,destination_start)?0:1;
     }
     if(argc>=4 && argc<=6 && !strcmp(argv[1],"split")) {
         uint32_t per_part=DEFAULT_PART;
@@ -418,6 +755,12 @@ int main(int argc,char **argv) {
                    "  dolly-image split INPUT.raw NEW_DIRECTORY [PART_SECTORS] [--fast]\n"
                    "  dolly-image verify FIRST.dly\n"
                    "  dolly-image join FIRST.dly OUTPUT.raw [--sparse]\n"
-                   "  dolly-image resize-ffs INPUT.raw NEW_PARTITION.raw START SOURCE_SECTORS TARGET_SECTORS [RESERVED]\n");
+                   "  dolly-image export-apple INPUT.raw OUTPUT.raw [--whole | APM_ENTRY]\n"
+                   "  dolly-image import-apple FILEDISK.hfv DRIVER_TEMPLATE.hda NEW_DISK.hda\n"
+                   "  dolly-image resize-ffs INPUT.raw NEW_PARTITION.raw START SOURCE_SECTORS TARGET_SECTORS [RESERVED]\n"
+                   "  dolly-image resize-pfs-flat INPUT.raw NEW_PARTITION.raw|--preview TARGET_SECTORS\n"
+                   "  dolly-image prepare-sfs-purge SOURCE.raw NEW_WORKING.raw START SOURCE_SECTORS TARGET_SECTORS [--flat]\n"
+                   "  dolly-image check-sfs-purge SOURCE.raw WORKING.raw START SOURCE_SECTORS TARGET_SECTORS\n"
+                   "  dolly-image finish-sfs-purge SOURCE.raw WORKING.raw NEW_VOLUME.raw START SOURCE_SECTORS TARGET_SECTORS DESTINATION_LBA\n");
     return 2;
 }

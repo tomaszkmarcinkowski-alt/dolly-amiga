@@ -1,0 +1,192 @@
+#ifndef DOLLY_ALLOCATION_PROBE_H
+#define DOLLY_ALLOCATION_PROBE_H
+
+#include "dolly_block_source.h"
+
+typedef enum DollyAllocationFamily {
+    DOLLY_ALLOCATION_UNKNOWN, DOLLY_ALLOCATION_PFS, DOLLY_ALLOCATION_SFS
+} DollyAllocationFamily;
+
+/* Positions are relative to the start of the volume, in filesystem blocks. */
+typedef struct DollyAllocationRange {
+    uint32_t first, blocks;
+} DollyAllocationRange;
+
+typedef struct DollyAllocationReport {
+    uint32_t block_bytes, blocks, occupied, highest_occupied;
+    uint32_t outside_destination;
+    uint32_t copy_ranges;
+    DollyAllocationRange first_range, last_range;
+    int end_root_outside;
+} DollyAllocationReport;
+
+typedef struct DollySfsVolume {
+    uint32_t object_block;
+    char label[32];
+} DollySfsVolume;
+
+enum DollyPfs3ResizeIssue {
+    DOLLY_PFS3_RESIZE_RESERVED_AREA = 1u << 0,
+    DOLLY_PFS3_RESIZE_OCCUPIED_TAIL = 1u << 1,
+    DOLLY_PFS3_RESIZE_INDEX_LIMIT   = 1u << 2,
+    DOLLY_PFS3_RESIZE_RESERVE_SHORT = 1u << 3,
+    DOLLY_PFS3_RESIZE_SPARSE_BITMAP = 1u << 4,
+    DOLLY_PFS3_RESIZE_FREE_MARGIN   = 1u << 5,
+    DOLLY_PFS3_RESIZE_RESERVE_COUNT = 1u << 6,
+    DOLLY_PFS3_RESIZE_DELETED_TAIL  = 1u << 7,
+    DOLLY_PFS3_RESIZE_DELETED_MAP   = 1u << 8,
+    DOLLY_PFS3_RESIZE_PENDING      = 1u << 9,
+    DOLLY_PFS3_RESIZE_STORED_GEOMETRY = 1u << 10,
+    DOLLY_PFS3_RESIZE_SHARED_DELETED_ANODE = 1u << 11,
+    DOLLY_PFS3_RESIZE_LIVE_DELETED_ANODE   = 1u << 12
+};
+
+enum { DOLLY_PFS3_DELDIR_BLOCK_LIMIT=32 };
+
+typedef struct DollyPfs3ResizeReport {
+    DollyAllocationReport allocation;
+    uint32_t destination_blocks,destination_free;
+    uint32_t source_bitmap_pages,destination_bitmap_pages,destination_index_blocks,index_limit;
+    uint32_t reserved_block_bytes,additional_reserved_blocks,declared_reserved_free,bitmap_reserved_free;
+    uint32_t released_reserved_blocks;
+    uint32_t deleted_entries,deleted_outside,deleted_reused;
+    /* Affected entries that passed the current read-only cleanup checks. */
+    uint32_t deleted_cleanup_candidates;
+    /* Indexed by deleted-directory block sequence; bit n represents entry n.
+     * Populated only after the preliminary audit succeeds. */
+    uint32_t deleted_cleanup_slots[DOLLY_PFS3_DELDIR_BLOCK_LIMIT];
+    uint32_t special_entries_unchecked;
+    int directory_tree_verified;
+    uint32_t stored_heads,stored_blocks_per_track,stored_low_cyl,stored_high_cyl;
+    int stored_geometry_valid;
+    uint32_t issues;
+    /* Blocks read by the audit, in read order. Staged hash is set only on success. */
+    uint32_t metadata_fingerprint,staged_metadata_fingerprint;
+} DollyPfs3ResizeReport;
+
+DollyAllocationFamily dolly_allocation_family(uint32_t dos_type);
+
+/* Returns NULL on success. No trusted allocation data is returned on failure. */
+const char *dolly_allocation_probe(DollyBlockSource *source,uint64_t start,uint64_t length,
+    uint32_t dos_type,uint32_t block_bytes,uint32_t reserved,uint64_t destination_bytes,
+    DollyAllocationReport *report,void (*progress)(unsigned));
+
+/* Relative byte ranges arrive in order. Keep them provisional until the
+ * complete bitmap and its free count have been validated. */
+typedef int (*DollyAllocationVisit)(void *context,uint64_t offset,uint64_t length);
+const char *dolly_pfs3_copy_plan(DollyBlockSource *source,uint64_t start,uint64_t length,
+    DollyAllocationReport *report,void (*progress)(unsigned),DollyAllocationVisit visit,void *context,
+    uint32_t *fingerprint);
+/* Read-only limits for supported PFS/3 layouts, including the reserved
+ * bitmap and sector references retained for deleted files. */
+const char *dolly_pfs3_resize_preview(DollyBlockSource *source,uint64_t start,uint64_t length,
+    uint64_t destination_bytes,DollyPfs3ResizeReport *report,void (*progress)(unsigned));
+/* Stage a resize of a supported PFS/3 layout as a read-only volume.
+ * The caller retains and isolates source until the view is closed.
+ * A completed preflight is returned in report even if staging is refused. */
+const char *dolly_pfs3_open_resized_source(DollyBlockSource *source,uint64_t start,uint64_t length,
+    uint64_t destination_bytes,DollyPfs3ResizeReport *report,DollyBlockSource **view,
+    void (*progress)(unsigned));
+typedef struct DollyPfs3RdbGeometry {
+    uint64_t start_bytes;
+    uint32_t heads,blocks_per_track,low_cyl,high_cyl;
+} DollyPfs3RdbGeometry;
+/* Experimental opt-in staging. Only the read-only view drops qualified
+ * deleted entries. Stored geometry requires both verified RDB endpoints.
+ * The reviewed preview and output report must be distinct. The caller
+ * retains and isolates the source. */
+const char *dolly_pfs3_stage_cleanup_resize(DollyBlockSource *source,uint64_t start,uint64_t length,
+    uint64_t destination_bytes,const DollyPfs3RdbGeometry *from,const DollyPfs3RdbGeometry *to,
+    const DollyPfs3ResizeReport *reviewed,DollyPfs3ResizeReport *report,DollyBlockSource **view);
+/* Preview-only staging of stored geometry using verified 512-byte RDB
+ * endpoints. The source reader uses absolute device offsets. */
+const char *dolly_pfs3_preview_rdb_resize(DollyBlockSource *source,uint64_t start,uint64_t length,
+    uint64_t destination_bytes,const DollyPfs3RdbGeometry *from,const DollyPfs3RdbGeometry *to,
+    DollyPfs3ResizeReport *report,DollyBlockSource **view,void (*progress)(unsigned));
+/* Verify the PFS/3 Smart Copy layout and read its volume label.
+ * The root is at relative block 2, using 512-byte blocks. */
+const char *dolly_pfs3_mount_info(DollyBlockSource *source,uint64_t start,uint64_t length,
+    char label[32]);
+/* Edit only the length-prefixed label in a verified PFS/1 root sector. */
+int dolly_pfs3_rename_volume(void *block,size_t bytes,const char *old_label,const char *new_label);
+
+/* source starts at offset zero; volume_start is its absolute disk position.
+ * Requires a clean transaction marker even when visit is NULL. */
+const char *dolly_sfs_copy_plan(DollyBlockSource *source,uint64_t volume_start,uint32_t dos_type,
+    uint32_t block_bytes,DollyAllocationReport *report,void (*progress)(unsigned),
+    DollyAllocationVisit visit,void *context,uint32_t *fingerprint);
+/* Recheck the allocation metadata read by the strict PFS/3 or SFS copy plan. */
+const char *dolly_allocation_verify_copy(DollyBlockSource *target,uint64_t start,uint64_t length,
+    uint32_t dos_type,uint32_t block_bytes,uint32_t expected_fingerprint);
+/* Validate a clean volume at an absolute offset in a whole-device reader. */
+const char *dolly_sfs_volume_info(DollyBlockSource *source,uint64_t start,uint64_t length,
+    uint32_t dos_type,uint32_t block_bytes,DollySfsVolume *volume);
+/* Edit only a verified root object block from a clean, offline volume.
+ * Failure leaves the buffer unchanged. */
+int dolly_sfs_rename_volume(void *block,uint32_t dos_type,uint32_t block_bytes,uint32_t object_block,
+    const char *old_label,const char *new_label);
+/* Read-only view with both SFS roots staged for an equal-size move. The caller
+ * retains the original source and keeps it isolated until copying finishes. */
+const char *dolly_sfs_open_relocated_source(DollyBlockSource *source,uint64_t offset,uint64_t length,
+    uint64_t from,uint64_t to,uint32_t dos_type,uint32_t block_bytes,DollyBlockSource **view);
+
+typedef struct DollySfsResizeReport {
+    DollyAllocationReport allocation;
+    uint32_t source_fingerprint,staged_fingerprint;
+    uint32_t source_bitmap_pages,destination_bitmap_pages;
+    uint32_t source_bitmap_block,destination_bitmap_block;
+    uint32_t recycled_files,recycled_blocks;
+    uint32_t shrink_tail_occupied,recycled_tail_blocks;
+    /* Block-count floors with other allocations fixed. Zero is unavailable. */
+    uint32_t placement_minimum,placement_minimum_without_recycled;
+    int shrink_tail_checked,recycled_tail_verified;
+} DollySfsResizeReport;
+
+typedef struct DollySfsRecycleFile {
+    char name[256];
+    uint64_t bytes;
+    uint32_t object_id,allocated_blocks,tail_blocks;
+} DollySfsRecycleFile;
+
+/* Read-only purge plan. Visits only after the complete plan is verified.
+ * The file record is borrowed for the duration of the callback. */
+const char *dolly_sfs_plan_purge(DollyBlockSource *source,uint64_t start,uint64_t length,
+    uint64_t target_bytes,uint32_t dos_type,uint32_t block_bytes,DollySfsResizeReport *report,
+    void (*visit)(const DollySfsRecycleFile *,void *),void *context);
+
+/* Stage a clean SFS/0 v3 or SFS/2 v4 volume at a new size and position.
+ * Growth can move the bitmap to the added area. Shrink can move it to
+ * consecutive free blocks in the retained area.
+ * A checked shrink tail and recycle-bin counts are returned even if staging
+ * fails later. The tail includes the new end root position and excludes
+ * the old end root and bitmap pages released by the plan.
+ * The caller owns and isolates the source until the read-only view is closed. */
+const char *dolly_sfs_open_resized_source(DollyBlockSource *source,uint64_t offset,uint64_t length,
+    uint64_t from,uint64_t to,uint64_t destination_bytes,uint32_t dos_type,uint32_t block_bytes,
+    DollyBlockSource **view,
+    DollySfsResizeReport *report,void (*progress)(unsigned));
+const char *dolly_sfs_verify_resize(DollyBlockSource *target,uint64_t start,uint64_t length,uint32_t dos_type,
+    const DollySfsResizeReport *report);
+
+/* Read-only check of an offline working copy at the same disk position
+ * as the source image. On success, return a verified shrink plan and
+ * the number of blocks freed by the handler. Both readers stay open. */
+const char *dolly_sfs_check_purged_copy(DollyBlockSource *source,DollyBlockSource *working,
+    uint64_t start,uint64_t length,uint64_t target_bytes,uint32_t dos_type,uint32_t block_bytes,
+    DollySfsResizeReport *report,uint32_t *released_blocks);
+/* The source reader may start at the partition, even with a nonzero
+ * absolute start. The working image keeps the volume at that absolute
+ * start, or is a partition-sized file relocated to zero. Only the
+ * volume is compared. The view borrows the offline working image. */
+const char *dolly_sfs_open_purged_source(DollyBlockSource *source,DollyBlockSource *working,
+    uint64_t source_offset,uint64_t start,uint64_t length,uint64_t destination_start,uint64_t target_bytes,
+    uint32_t dos_type,uint32_t block_bytes,DollySfsResizeReport *report,uint32_t *released_blocks,
+    DollyBlockSource **view);
+
+/* Stage a shrink with the audited recycle-bin entries removed in memory.
+ * The view owns its metadata and borrows the isolated source. */
+const char *dolly_sfs_open_without_recycled(DollyBlockSource *source,uint64_t offset,uint64_t length,
+    uint64_t start,uint64_t destination_start,uint64_t target_bytes,uint32_t dos_type,uint32_t block_bytes,
+    DollySfsResizeReport *report,uint32_t *released_blocks,DollyBlockSource **view);
+
+#endif

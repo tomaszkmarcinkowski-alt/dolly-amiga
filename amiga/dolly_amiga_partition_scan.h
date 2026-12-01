@@ -9,7 +9,8 @@ typedef struct DollyNativePartition {
     char summary[160];  /* formatted from validated on-disk fields */
     uint64_t start_bytes,length_bytes;
     ULONG descriptor_block;
-    ULONG low_cyl,high_cyl,fs_block_bytes,sectors_per_block,reserved_blocks,dos_type;
+    ULONG low_cyl,high_cyl,fs_block_bytes,sectors_per_block,reserved_blocks,preallocated_blocks,dos_type;
+    ULONG rdb_heads,rdb_blocks_per_track,rdb_sector_origin;
     ULONG max_transfer,dma_mask;
     DollyIoHints io_hints;
     int32_t boot_priority;
@@ -20,7 +21,7 @@ typedef struct DollyNativePartition {
     UBYTE mbr_active;
     UBYTE mbr_container;
     unsigned char is_rdb,outside_media;
-    unsigned char rdb_bootable,rdb_automount;
+    unsigned char rdb_bootable,rdb_automount,rdb_overlaps_reserved;
 } DollyNativePartition;
 typedef enum DollyNativePartitionFormat {
     DOLLY_NATIVE_PARTITION_NONE,
