@@ -216,21 +216,29 @@ if(DOLLY_NATIVE_ONLY)
     target_link_options(dolly-screen-smoke PRIVATE -m68000)
     target_link_libraries(dolly-screen-smoke PRIVATE amiga)
     enable_language(ASM)
-    add_executable(dolly-ffs-plugin EXCLUDE_FROM_ALL amiga/dolly_ffs_plugin.S
-      amiga/dolly_ffs_plugin_runtime.c src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c src/dolly_ffs_findings.c src/dolly_format.c)
-    set_target_properties(dolly-ffs-plugin PROPERTIES OUTPUT_NAME ffs SUFFIX ".plugin"
-      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Plugins")
-    target_include_directories(dolly-ffs-plugin PRIVATE ${PROJECT_SOURCE_DIR}/include)
-    target_compile_options(dolly-ffs-plugin PRIVATE -m68000 -ffreestanding -fno-builtin)
-    target_link_options(dolly-ffs-plugin PRIVATE -m68000 -nostdlib -Wl,-e,_dolly_plugin_header)
-    target_link_libraries(dolly-ffs-plugin PRIVATE gcc nix13)
+    function(dolly_native_plugin name)
+      set(target dolly-${name}-plugin)
+      add_executable(${target} EXCLUDE_FROM_ALL amiga/dolly_${name}_plugin.S
+        amiga/dolly_${name}_plugin_runtime.c amiga/dolly_plugin_runtime.c ${ARGN})
+      set_target_properties(${target} PROPERTIES OUTPUT_NAME ${name} SUFFIX ".plugin"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Plugins")
+      target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+      target_compile_options(${target} PRIVATE -m68000 -ffreestanding -fno-builtin)
+      target_link_options(${target} PRIVATE -m68000 -nostdlib -Wl,-e,_dolly_plugin_header)
+      target_link_libraries(${target} PRIVATE gcc nix13)
+    endfunction()
+
+    dolly_native_plugin(ffs src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c src/dolly_ffs_findings.c src/dolly_format.c)
+    dolly_native_plugin(pfs src/dolly_allocation_probe.c)
+    target_compile_options(dolly-pfs-plugin PRIVATE -Os -ffunction-sections -fdata-sections)
+    target_link_options(dolly-pfs-plugin PRIVATE -Wl,--gc-sections)
 
     add_executable(dolly-plugin-probe EXCLUDE_FROM_ALL amiga/dolly_plugin_probe.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c src/dolly_block_source.c)
     target_compile_options(dolly-plugin-probe PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-plugin-probe PRIVATE -m68000)
     target_link_libraries(dolly-plugin-probe PRIVATE dollypaths amiga)
-    add_dependencies(dolly-plugin-probe dolly-ffs-plugin)
+    add_dependencies(dolly-plugin-probe dolly-ffs-plugin dolly-pfs-plugin)
 
     # Two concurrent views share a single C99 OperationSession.
     add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c

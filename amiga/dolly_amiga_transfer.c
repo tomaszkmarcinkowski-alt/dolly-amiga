@@ -1001,7 +1001,7 @@ static const char *read_smart_copy_plan(const DollySurfaceScan *source,const Dol
     uint32_t block_bytes,DollyAllocationFamily family,SmartCopyPlan *plan,DollyFfsProgress progress,
     DollyFfsRange visit,void *context,const DollyAmigaPlugin *module) {
     uint64_t length=dolly_block_size(input);
-    if(family!=DOLLY_ALLOCATION_UNKNOWN) {
+    if(!module->segment && family!=DOLLY_ALLOCATION_UNKNOWN) {
         DollyAllocationReport report;
         uint32_t fingerprint=0;
         const char *error=family==DOLLY_ALLOCATION_PFS?
@@ -1381,7 +1381,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             (smart_block==512u || smart_block==1024u);
         const int sfs2_geometry=type==UINT32_C(0x53465302) && sfs_geometry && smart_block==512u;
         if(resize && t->target.length==length_of(&t->reader)) {
-            const int plugin=dolly_amiga_plugin_supports(type,DOLLY_PLUGIN_COPY_SLOT);
+            const int plugin=(type!=UINT32_C(0x50465303) || pfs3_geometry) &&
+                dolly_amiga_plugin_supports(type,DOLLY_PLUGIN_COPY_SLOT);
             const int preview=!plugin && ((family==DOLLY_ALLOCATION_PFS && !pfs3_geometry) ||
                               (type==UINT32_C(0x53465300) && !sfs0_geometry) ||
                               (type==UINT32_C(0x53465302) && !sfs2_geometry));
@@ -1408,13 +1409,15 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             t->failure=t->switch_to_smart_copy?"Smart Copy selected. Press Start to review.":"Transfer cancelled.";
             goto cancel;
         }
-        if(compatible) {
+        /* Preserve the native PFS/3 RDB layout checks for either Smart Copy planner.
+         * ABI 6 passes the effective block size, not the two RDB factors. */
+        if(compatible && (!smart || type!=UINT32_C(0x50465303) || pfs3_geometry)) {
             const unsigned slot=smart?DOLLY_PLUGIN_COPY_SLOT:
                 t->target.length>length_of(&t->reader)?DOLLY_PLUGIN_GROW_SLOT:DOLLY_PLUGIN_SHRINK_SLOT;
             problem=dolly_amiga_plugin_select(type,slot,&t->fs_plugin);
             if(problem)goto fail;
         }
-        if(!t->fs_plugin.segment && smart && (pfs3_geometry || sfs0_geometry || sfs2_geometry))
+        if(smart && (pfs3_geometry || (!t->fs_plugin.segment && (sfs0_geometry || sfs2_geometry))))
             smart_family=family;
         const int sfs2_resize=sfs2_geometry &&
             t->reader.rdb_preallocated_blocks<=1u && disk->rdb_preallocated_blocks<=1u;

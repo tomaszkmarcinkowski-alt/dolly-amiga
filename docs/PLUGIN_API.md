@@ -5,8 +5,8 @@ AmigaOS 2.04 or later. [dolly_plugin_api.h](../include/dolly_plugin_api.h)
 defines the binary interface. [ffs.plugin](../amiga/dolly_ffs_plugin_runtime.c)
 is the reference implementation. The ABI is checked for an exact match.
 Build and install matching versions of Dolly and its modules. The native
-CMake target `dolly-plugin-probe` builds the reference module into
-`Plugins/ffs.plugin` alongside the probe. Run the probe with `LOAD` on
+CMake target `dolly-plugin-probe` builds `Plugins/ffs.plugin` and
+`Plugins/pfs.plugin` alongside the probe. Run the probe with `LOAD` on
 AmigaOS to check discovery and loading.
 
 ## Discovery
@@ -119,8 +119,18 @@ I/O contract and provides no process isolation.
 `ffs.plugin` implements Smart Copy for DOS/0 through DOS/7, and Grow and
 Shrink for DOS/1 and DOS/3 with 512-byte filesystem blocks and 512-byte
 sectors on both devices. Other supported filesystem block sizes can
-produce a resize preview. Dolly retains its built-in OFS/FFS, PFS3 and
-SFS paths when no matching module is installed. Endpoint safety checks
+produce a resize preview.
+
+`pfs.plugin` implements Smart Copy for RDB DosType PFS/3, using matching
+equal-sized partitions with 512-byte sectors and filesystem blocks and two
+reserved sectors. The module returns the copy ranges and a metadata
+fingerprint. Dolly compares both after approval and verifies the fingerprint
+on the destination after the copy. The PFS/1 signature on disk is shared
+by PFS variants, so the module probe defers identification to the RDB.
+PFS/3 resize still uses Dolly's built-in planner.
+
+Dolly retains its built-in OFS/FFS, PFS3 and SFS paths when no matching
+module is installed. Endpoint safety checks
 and shared RDB compatibility checks remain in Dolly. Plugin Smart Copy
 describes allocation ranges. It has no entry for staged Smart Copy
 metadata such as relocated SFS roots. Disk Vet and filesystem-specific

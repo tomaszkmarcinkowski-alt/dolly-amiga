@@ -1,0 +1,27 @@
+#include "dolly_plugin_api.h"
+
+    .text
+    .globl _dolly_plugin_header
+_dolly_plugin_header:
+    .ascii "DOLP"
+    .long DOLLY_PLUGIN_MANIFEST_BYTES + 8
+    .long DOLLY_PLUGIN_ABI
+    .long 0x50465300
+    .long 1
+    .long 1
+    .long 0x50465303
+    .long 1 << DOLLY_PLUGIN_COPY_SLOT
+    .ascii "DOPT"
+    .long DOLLY_PLUGIN_TABLE_BYTES
+    .long pfs_probe - _dolly_plugin_header
+    .long 0
+    .long pfs_operation - _dolly_plugin_header
+    .long 0,0,0,0,0
+
+pfs_operation:
+    jmp _dolly_pfs_plugin_entry
+
+pfs_probe:
+    /* PFS/3 uses a PFS/1 on-disk signature. Require the exact RDB DosType. */
+    moveq #0,%d0
+    rts

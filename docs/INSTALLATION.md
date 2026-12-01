@@ -43,10 +43,11 @@ Dolly Alpha 4 checks the existing `DOLLY:` assign on startup. If it is
 missing, Dolly displays a requester and runs without plugins. Set the
 assign to the installation drawer and restart Dolly to use plugins.
 
-Install the optional OFS/FFS module as `DOLLY:Plugins/ffs.plugin`.
-Dolly reads embedded descriptors when it starts and loads the matching
-module on demand. Smart Copy supports DOS/0 through DOS/7. Grow and
-shrink entries are available for DOS/1 and DOS/3. The built-in planner
+Install optional modules as `DOLLY:Plugins/ffs.plugin` for OFS/FFS and
+`DOLLY:Plugins/pfs.plugin` for PFS/3 Smart Copy. Dolly reads embedded
+descriptors at startup and loads the matching module on demand.
+OFS/FFS Smart Copy supports DOS/0 through DOS/7. Grow and shrink
+entries are available for DOS/1 and DOS/3. The built-in planner
 is used when no matching module is installed. Ambiguous matches and
 load failures block the affected operation. The module supplies a
 read-only plan or staged volume view. Dolly owns device writes and
@@ -56,7 +57,7 @@ The matching module also produces the read-only resize preview, including
 bitmap placement and boot-area findings. When a completed resize plan
 cannot be written safely, Dolly uses that plan to display the preview
 after releasing the endpoints. This does not read the bitmap again.
-Use the ABI 6 plugin built with this version of Dolly. See the [plugin API](PLUGIN_API.md).
+Use the ABI 6 modules built with this version of Dolly. See the [plugin API](PLUGIN_API.md).
 
 ### Portable M0 helper
 

@@ -797,40 +797,53 @@ done:
     return problem;
 }
 
-static const char *probe_allocation(DollyBlockSource *source,uint64_t start,uint64_t length,
-    uint32_t dos_type,uint32_t block_bytes,uint32_t reserved,uint64_t destination_bytes,
+static const char *begin_allocation(AllocationProbe *probe,DollyBlockSource *source,
+    uint64_t start,uint64_t length,uint32_t block_bytes,uint64_t destination_bytes,
     uint64_t volume_start,DollyAllocationReport *report,void (*progress)(unsigned),
-    DollyAllocationVisit visit,void *context,int strict,DollySfsVolume *mount,
-    DollyPfs3ResizeReport *resize,uint32_t *fingerprint) {
+    DollyAllocationVisit visit,void *context,uint32_t *fingerprint) {
     memset(report,0,sizeof(*report));
-    DollyAllocationFamily family=dolly_allocation_family(dos_type);
-    if(family==DOLLY_ALLOCATION_UNKNOWN)return "Unsupported allocation bitmap family.";
     uint64_t media=dolly_block_size(source);
     if(block_bytes<512u || block_bytes>4096u || (block_bytes&(block_bytes-1u)) ||
        start%512u || length%block_bytes || length/block_bytes<2u || length/block_bytes>UINT32_MAX ||
        start>media || length>media-start || volume_start%512u || length>UINT64_MAX-volume_start)
         return "Unsupported source extent or filesystem block size.";
-    AllocationProbe probe={.source=source,.start=start,.length=length,
+    *probe=(AllocationProbe){.source=source,.start=start,.length=length,
         .destination=destination_bytes/block_bytes,.progress=progress,
-        .visit=visit,.context=context,.volume_start=volume_start,
+        .visit=visit,.context=context,.volume_start=volume_start,.metadata_fingerprint=fingerprint,
         .result={.block_bytes=block_bytes,.blocks=(uint32_t)(length/block_bytes)}};
-    if(fingerprint) {
-        *fingerprint=UINT32_C(2166136261);
-        probe.metadata_fingerprint=fingerprint;
+    if(fingerprint)*fingerprint=UINT32_C(2166136261);
+    return NULL;
+}
+
+static const char *finish_allocation(AllocationProbe *probe,DollyAllocationReport *report) {
+    emit_range(probe);
+    if(probe->range_error)return "Could not collect the Smart Copy ranges.";
+    *report=probe->result;
+    if(probe->progress)probe->progress(100);
+    return NULL;
+}
+
+static const char *probe_allocation(DollyBlockSource *source,uint64_t start,uint64_t length,
+    uint32_t dos_type,uint32_t block_bytes,uint32_t reserved,uint64_t destination_bytes,
+    uint64_t volume_start,DollyAllocationReport *report,void (*progress)(unsigned),
+    DollyAllocationVisit visit,void *context,int strict,DollySfsVolume *mount,
+    DollyPfs3ResizeReport *resize,uint32_t *fingerprint) {
+    DollyAllocationFamily family=dolly_allocation_family(dos_type);
+    if(family==DOLLY_ALLOCATION_UNKNOWN) {
+        memset(report,0,sizeof(*report));
+        return "Unsupported allocation bitmap family.";
     }
+    AllocationProbe probe;
+    const char *error=begin_allocation(&probe,source,start,length,block_bytes,destination_bytes,
+                                        volume_start,report,progress,visit,context,fingerprint);
+    if(error)return error;
     unsigned char *root=malloc(block_bytes);
     if(!root)return "Not enough memory for allocation analysis.";
     if(progress)progress(0);
-    const char *error=family==DOLLY_ALLOCATION_PFS?
+    error=family==DOLLY_ALLOCATION_PFS?
         probe_pfs(&probe,root,reserved,strict,resize):probe_sfs(&probe,root,dos_type,strict,mount);
     free(root);
-    if(!error) {
-        emit_range(&probe);
-        if(probe.range_error)return "Could not collect the Smart Copy ranges.";
-        *report=probe.result;
-        if(progress)progress(100);
-    }
-    return error;
+    return error?error:finish_allocation(&probe,report);
 }
 
 const char *dolly_allocation_probe(DollyBlockSource *source,uint64_t start,uint64_t length,
@@ -847,8 +860,16 @@ const char *dolly_pfs3_copy_plan(DollyBlockSource *source,uint64_t start,uint64_
         memset(report,0,sizeof(*report));
         return "Missing callback for the PFS3 Smart Copy ranges.";
     }
-    return probe_allocation(source,start,length,0x50465303u,512u,2u,length,start,
-                            report,progress,visit,context,1,NULL,NULL,fingerprint);
+    AllocationProbe probe;
+    const char *error=begin_allocation(&probe,source,start,length,512u,length,start,
+                                       report,progress,visit,context,fingerprint);
+    if(error)return error;
+    unsigned char *root=malloc(512u);
+    if(!root)return "Not enough memory for allocation analysis.";
+    if(progress)progress(0);
+    error=probe_pfs(&probe,root,2u,1,NULL);
+    free(root);
+    return error?error:finish_allocation(&probe,report);
 }
 
 const char *dolly_pfs3_resize_preview(DollyBlockSource *source,uint64_t start,uint64_t length,
