@@ -1,4 +1,4 @@
-#include "dolly_ffs_plugin.h"
+#include "dolly_plugin_api.h"
 
     .text
     .globl _dolly_plugin_header
@@ -13,9 +13,9 @@ _dolly_plugin_header:
     .rept 8
     .long dos_type
     .if (dos_type & 0xfffffffd) == 0x444f5301
-    .long 14 /* Smart Copy, grow, shrink */
+    .long (1 << DOLLY_PLUGIN_COPY_SLOT) + (1 << DOLLY_PLUGIN_GROW_SLOT) + (1 << DOLLY_PLUGIN_SHRINK_SLOT)
     .else
-    .long 2 /* Smart Copy */
+    .long 1 << DOLLY_PLUGIN_COPY_SLOT
     .endif
     .set dos_type,dos_type+1
     .endr
@@ -23,16 +23,13 @@ _dolly_plugin_header:
     .long DOLLY_PLUGIN_TABLE_BYTES
     .long ffs_probe - _dolly_plugin_header
     .long 0
-    .long ffs_copy - _dolly_plugin_header
-    .long ffs_resize - _dolly_plugin_header
-    .long ffs_resize - _dolly_plugin_header
+    .long ffs_operation - _dolly_plugin_header
+    .long ffs_operation - _dolly_plugin_header
+    .long ffs_operation - _dolly_plugin_header
     .long 0,0,0
 
-ffs_copy:
-    jmp _dolly_ffs_plugin_copy_entry
-
-ffs_resize:
-    jmp _dolly_ffs_plugin_resize_entry
+ffs_operation:
+    jmp _dolly_ffs_plugin_entry
 
 ffs_probe:
     moveq #0,%d0

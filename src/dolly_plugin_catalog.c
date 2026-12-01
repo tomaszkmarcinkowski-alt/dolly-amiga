@@ -32,7 +32,7 @@ int dolly_plugin_decode(const void *prefix,size_t bytes,DollyPluginDescriptor *o
     for(uint32_t i=0;i<variants;++i) {
         const unsigned char *entry=desc+DOLLY_PLUGIN_MANIFEST_BYTES+8u*i;
         uint32_t dos_type=word(entry),caps=word(entry+4);
-        if(!dos_type || (caps&~UINT32_C(127)))return 0;
+        if(!dos_type || (caps&~(uint32_t)DOLLY_PLUGIN_CAPABILITIES))return 0;
         for(uint32_t j=0;j<i;++j)
             if(word(desc+DOLLY_PLUGIN_MANIFEST_BYTES+8u*j)==dos_type)return 0;
         capabilities|=caps;

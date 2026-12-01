@@ -1,0 +1,110 @@
+# Dolly filesystem plugin API
+
+ABI 5 defines the in-process interface for C99 modules targeting MC68000 and
+AmigaOS 2.04 or later. [dolly_plugin_api.h](../include/dolly_plugin_api.h)
+defines the binary interface. [ffs.plugin](../amiga/dolly_ffs_plugin_runtime.c)
+is the reference implementation. The ABI is checked for an exact match.
+Build and install matching versions of Dolly and its modules. The native
+CMake target `dolly-plugin-probe` builds the reference module into
+`Plugins/ffs.plugin` alongside the probe. Run the probe with `LOAD` on
+AmigaOS to check discovery and loading.
+
+## Discovery
+
+Put each module in `DOLLY:Plugins/` with a name such as `ffs.plugin`.
+Dolly scans embedded descriptors at startup and selects a module by the
+exact DosType and operation. It loads the segment on demand and compares
+the loaded descriptor with the scanned descriptor before calling code.
+Duplicate matches and load failures block the operation. Dolly can use
+its built-in planner for a supported path with no matching module.
+Installation and assign behavior are described in [Installation](INSTALLATION.md).
+
+The module is an Amiga HUNK segment with a first `HUNK_CODE`. Dolly accepts
+up to 32 hunks and eight DosType entries. All descriptor fields below are
+big-endian 32-bit values. The code hunk starts with this manifest.
+
+| Field | Value |
+| --- | --- |
+| Magic | ASCII `DOLP` |
+| Manifest bytes | `24 + 8 × variant_count`, excluding the operation table |
+| ABI | `5` |
+| Family ID | Nonzero four-byte identifier, such as `DOS\0` for OFS/FFS |
+| Module revision | Nonzero module-defined revision |
+| Variant count | Number of DosType entries |
+| Variant entries | Consecutive pairs of exact nonzero DosType and capability mask |
+
+The 40-byte operation table immediately follows the manifest. It contains
+ASCII `DOPT`, the table length, the probe offset and seven operation
+offsets indexed from 0 to 6. Offsets are relative to the start of the
+code hunk and point to even-aligned entry points after the descriptor.
+The mask for a variant sets bit `1u << slot` for each supplied operation.
+
+| Slot | Operation |
+| --- | --- |
+| 1 | Smart Copy |
+| 2 | Grow |
+| 3 | Shrink |
+
+Reserved slots 0 and 4–6 have zero offsets and zero capability bits.
+A slot used by any variant must have a valid entry offset. Modules
+advertising operations must supply a probe entry with the
+`DollyPluginProbe` signature. Its input is a byte buffer and length.
+Return a recognised exact DosType or zero. The current dispatcher selects
+operations using the RDB DosType. It does not call the probe to select a module.
+
+## Calls and phases
+
+Each operation offset uses the same standard m68k C calling convention and
+`DollyPluginEntry` signature. It receives host services, a request and,
+where required, a result. Dolly provides its native pointer, integer and
+struct layouts. Compile with the same m68k toolchain and default C ABI as
+Dolly, including 32-bit `int` and pointers. The HUNK entry is a descriptor.
+Use `LoadSeg` through Dolly, rather than launching the file as a command.
+
+| Phase | Inputs and successful result |
+| --- | --- |
+| `PLAN` for Smart Copy | Read the bounded source extent. Emit sorted, nonoverlapping ranges. Return block size, DosType, total and allocated blocks, range count and an optional metadata fingerprint. |
+| `PLAN` for Grow or Shrink | Read the source and evaluate the destination byte length. Return an opaque plan, `write_ready` and optional NUL-terminated `plan_details` for Warning Review. A successful plan with `write_ready == 0` can still be displayed. |
+| `PREVIEW` | Analyze the extents and emit findings through the callback. Return no plan or staged view. |
+| `RENDER_PREVIEW` | Emit findings from the existing plan. Receives no source and performs no I/O. |
+| `STAGE` | Revalidate source data against the approved plan. Return a read-only view of exactly `target_length` bytes and retain the data needed for verification in the plan. |
+| `VERIFY` | Read the destination extent and compare filesystem metadata with the staged plan. |
+| `RELEASE` | Free the opaque plan without I/O. Dolly supplies the operation and plan only. |
+
+`start` is a byte offset within the supplied `DollyBlockSource`. The
+`start` and `length` pair describe the source for planning and staging,
+and the destination for verification. `block_bytes` and `reserved` are
+filesystem block size in bytes and the reserved block count. Reported
+copy ranges are byte offsets relative to the partition start. Progress
+is an operation-local percentage from 0 through 100.
+
+Return `NULL` for success or a borrowed diagnostic string on failure.
+Dolly consumes diagnostics before unloading. Callbacks run synchronously. Range and finding callbacks
+and return zero if Dolly cannot store a finding or range. The module
+must stop and report failure in that case. A failed operation retains
+ownership of its partial allocations and returns no new plan or view.
+Dolly discards partial findings and ranges from failed calls.
+
+## Ownership and I/O
+
+The host service table provides memory management, formatting and bounded
+read-only I/O. The plugin checks the table size before use. Source handles and
+request callbacks are borrowed. A staged view can borrow the underlying
+source until Dolly closes the view. Keep the module and its host services
+available through that close. The module owns its plan. Dolly closes the
+staged view, calls `RELEASE`, then unloads the segment, including on cancellation
+or failure. Calls are synchronous. Dolly serializes calls for a loaded operation.
+
+An entry can describe a filesystem warning and decide whether its plan is
+usable. Dolly controls Warning Review, user approval, mount isolation,
+device writes and final cleanup. Plugins run as trusted native code in
+Dolly's process. The read-only service interface constrains the supported
+I/O contract and provides no process isolation.
+
+## Current integration
+
+`ffs.plugin` implements Smart Copy for DOS/0 through DOS/7, and Grow and
+Shrink for 512-byte DOS/1 and DOS/3 layouts. Dolly currently retains OFS/FFS
+built-in fallbacks and the existing PFS3 and SFS dispatch and geometry
+rules. Disk Vet and filesystem-specific repair actions have no entries
+in ABI 5.

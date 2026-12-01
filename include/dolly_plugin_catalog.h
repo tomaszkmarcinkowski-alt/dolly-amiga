@@ -1,6 +1,6 @@
 #ifndef DOLLY_PLUGIN_CATALOG_H
 #define DOLLY_PLUGIN_CATALOG_H
-#include "dolly_ffs_plugin.h"
+#include "dolly_plugin_api.h"
 
 enum {
     DOLLY_PLUGIN_MAX_HUNKS=32, DOLLY_PLUGIN_MAX_VARIANTS=8,

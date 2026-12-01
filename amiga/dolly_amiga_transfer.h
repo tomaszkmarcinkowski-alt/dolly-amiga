@@ -27,7 +27,7 @@ typedef struct DollyAmigaTransfer {
     struct DollyRawOutput *sfs_export;
     char sfs_export_path[256];
     DollyFfsReport resize_plan;
-    DollyFfsModule ffs_module;
+    DollyAmigaPlugin fs_plugin;
     DollyPfs3ResizeReport pfs_resize_plan;
     DollySfsResizeReport sfs_resize_plan;
     void *buffer;

@@ -14,6 +14,7 @@
 
 - [MC68000 build](NATIVE_SMOKE.md) and [test matrix](TEST_MATRIX.md)
 - [GUI architecture](GUI_ARCHITECTURE.md)
+- [Filesystem plugin API](PLUGIN_API.md)
 - [IFF DOLY](IFF_FORMAT.md) and [Dolly Restore Pointer](DLRP_FORMAT.md)
 - [RDB parser](RDB_INSPECTOR.md), [nested RDB](MBR_NESTED_RDB.md),
   [MaxTransfer](MAXTRANSFER.md), [DMA safety](DMA_SAFETY.md) and

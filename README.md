@@ -69,6 +69,7 @@ ctest --test-dir build --output-on-failure
 ```
 
 See [native build instructions](docs/NATIVE_SMOKE.md) for the MC68000 toolchain.
+The [filesystem plugin API](docs/PLUGIN_API.md) documents the module format and operation lifecycle.
 
 ## Documentation
 

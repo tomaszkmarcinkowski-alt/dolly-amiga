@@ -1,11 +1,14 @@
-#include "dolly_ffs_plugin.h"
+#include "dolly_plugin_api.h"
+#include "dolly_ofs_ffs.h"
+#include "dolly_ffs_findings.h"
+#include "dolly_format.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 /* This private module has no CRT startup. Calls are synchronous. A staged
  * view keeps these imports bound until the host closes the view and unloads. */
-static const DollyFfsPluginHost *host;
+static const DollyPluginHost *host;
 
 void *malloc(size_t n) { return host->alloc(n); }
 void *calloc(size_t n,size_t size) { return host->alloc_zero(n,size); }
@@ -44,74 +47,127 @@ int snprintf(char *text,size_t capacity,const char *format,...) {
     return status;
 }
 
-static int compatible(const DollyFfsPluginHost *services) {
+static int compatible(const DollyPluginHost *services) {
     return services && services->size==sizeof(*services) &&
            services->alloc && services->alloc_zero && services->resize && services->release &&
            services->copy_bytes && services->fill_bytes && services->sort && services->find &&
            services->read && services->size_of && services->open_backend && services->close && services->format;
 }
 
-/* The host copies any error or findings before unloading. */
-const char *dolly_ffs_plugin_copy_entry(const DollyFfsPluginHost *services,
-    const DollyFfsPluginRequest *request,DollyFfsReport *report) {
-    if(host || !compatible(services) || !request || !request->source || !report)
+struct DollyPluginPlan {
+    DollyFfsReport report;
+    int staged;
+};
+
+static const char *copy_plan(const DollyPluginRequest *request,DollyPluginResult *result) {
+    DollyFfsReport report;
+    if(request->phase!=DOLLY_PLUGIN_PLAN || !request->source || !result)
         return "Invalid OFS/FFS Smart Copy request.";
-    host=services;
     const char *error=dolly_ffs_copy_plan(request->source,request->start,request->length,
-        request->block_bytes,request->reserved,request->dos_type,report,request->progress,
+        request->block_bytes,request->reserved,request->dos_type,&report,request->progress,
         request->range,request->context);
-    host=NULL;
+    if(!error) {
+        result->blocks=report.blocks;
+        result->allocated=report.used;
+        result->ranges=report.copy_runs;
+        result->block_bytes=report.block_bytes;
+        result->dos_type=report.dos_type;
+    }
     return error;
 }
 
-const char *dolly_ffs_plugin_resize_entry(const DollyFfsPluginHost *services,
-    const DollyFfsPluginRequest *request,uint32_t phase,DollyFfsReport *report,DollyBlockSource **view) {
-    if(view)*view=NULL;
-    if(!compatible(services) || (host && host!=services) || !request ||
-       (!request->source && phase!=DOLLY_FFS_RENDER_PREVIEW) ||
-       request->block_bytes!=512u || (request->dos_type!=0x444f5301u && request->dos_type!=0x444f5303u))
+static const char *analyze_resize(const DollyPluginRequest *request,DollyPluginResult *result) {
+    if(!result || !request->source)return "Incomplete OFS/FFS resize request.";
+    DollyFfsReport report;
+    const char *error=dolly_ffs_analyze_with_progress(request->source,request->start,request->length,
+        request->block_bytes,request->reserved,request->dos_type,request->target_length,&report,request->progress);
+    if(error)return error;
+    if(request->phase==DOLLY_PLUGIN_PREVIEW) {
+        if(request->finding && !dolly_ffs_review_preview(&report,request->finding,request->context))
+            return "Cannot collect the FFS analysis results.";
+        return NULL;
+    }
+    const int ready=dolly_ofs_ffs_resize_ready(&report);
+    if(ready && request->finding &&
+       !dolly_ffs_review_relocation(&report,request->finding,request->context))
+        return "Cannot collect the FFS bitmap relocation finding.";
+    DollyPluginPlan *plan=calloc(1,sizeof(*plan));
+    if(!plan)return "Not enough memory for the OFS/FFS resize plan.";
+    plan->report=report;
+    result->plan=plan;
+    result->write_ready=ready;
+    if(ready) {
+        char root[21];
+        dolly_format_decimal(root,report.grow_added_blocks?report.grow_root_block:report.shrink_root_block);
+        snprintf(result->plan_details,sizeof(result->plan_details),"New root: %s.",root);
+    }
+    return NULL;
+}
+
+static const char *resize(const DollyPluginRequest *request,DollyPluginResult *result) {
+    DollyPluginPlan *plan=request->plan;
+    if(request->phase==DOLLY_PLUGIN_RELEASE) {
+        free(plan);
+        return NULL;
+    }
+    if(request->block_bytes!=512u || (request->dos_type!=0x444f5301u && request->dos_type!=0x444f5303u))
         return "Invalid OFS/FFS resize request.";
-    const DollyFfsPluginHost *previous=host;
-    const char *error="Incomplete OFS/FFS resize request.";
-    host=services;
-    switch(phase) {
-    case DOLLY_FFS_PLAN:
-    case DOLLY_FFS_PREVIEW:
-        if(!report)break;
-        error=dolly_ffs_analyze_with_progress(request->source,request->start,request->length,512u,
-            request->reserved,request->dos_type,request->target_length,report,request->progress);
-        if(error)break;
-        if(phase==DOLLY_FFS_PLAN) {
-            const int ready=dolly_ofs_ffs_resize_ready(report);
-            if(request->write_ready)*request->write_ready=ready;
-            if(ready && request->finding &&
-               !dolly_ffs_review_relocation(report,request->finding,request->context))
-                error="Cannot collect the FFS bitmap relocation finding.";
-        } else if(request->finding &&
-                  !dolly_ffs_review_preview(report,request->finding,request->context)) {
-            error="Cannot collect the FFS analysis results.";
-        }
-        break;
-    case DOLLY_FFS_RENDER_PREVIEW:
-        if(request->reviewed && request->reviewed->dos_type==request->dos_type && request->finding)
-            error=dolly_ffs_review_preview(request->reviewed,request->finding,request->context)?
+    switch(request->phase) {
+    case DOLLY_PLUGIN_PLAN:
+    case DOLLY_PLUGIN_PREVIEW:
+        if(!request->source ||
+           (request->operation==DOLLY_PLUGIN_GROW_SLOT && request->target_length<=request->length) ||
+           (request->operation==DOLLY_PLUGIN_SHRINK_SLOT && request->target_length>=request->length))
+            break;
+        return analyze_resize(request,result);
+    case DOLLY_PLUGIN_RENDER_PREVIEW:
+        if(plan && !plan->staged && request->finding && plan->report.dos_type==request->dos_type)
+            return dolly_ffs_review_preview(&plan->report,request->finding,request->context)?
                 NULL:"Cannot collect the FFS analysis results.";
         break;
-    case DOLLY_FFS_STAGE:
-        if(!previous && request->reviewed && report && view &&
-           request->reviewed->dos_type==request->dos_type &&
-           dolly_ofs_ffs_resize_ready(request->reviewed)) {
-            error=dolly_ofs_ffs_stage_resize(request->source,request->start,request->length,
-                request->target_length,request->reviewed,report,view);
-            if(!error)return NULL;
+    case DOLLY_PLUGIN_STAGE:
+        if(plan && !plan->staged && result && request->source &&
+           plan->report.dos_type==request->dos_type && dolly_ofs_ffs_resize_ready(&plan->report)) {
+            DollyFfsReport verified;
+            const char *error=dolly_ofs_ffs_stage_resize(request->source,request->start,request->length,
+                request->target_length,&plan->report,&verified,&result->view);
+            if(!error) {
+                plan->report=verified;
+                plan->staged=1;
+            }
+            return error;
         }
         break;
-    case DOLLY_FFS_VERIFY:
-        if(request->reviewed && request->reviewed->dos_type==request->dos_type)
-            error=dolly_ofs_ffs_verify_resize(request->source,request->start,request->length,
-                request->reviewed)?NULL:"Cannot verify resized FFS metadata.";
+    case DOLLY_PLUGIN_VERIFY:
+        if(plan && plan->staged && request->source && plan->report.dos_type==request->dos_type)
+            return dolly_ofs_ffs_verify_resize(request->source,request->start,request->length,
+                &plan->report)?NULL:"Cannot verify resized FFS metadata.";
         break;
     }
+    return "Incomplete OFS/FFS resize request.";
+}
+
+/* A loaded plan is opaque to Dolly. A staged view keeps these imports
+ * bound until the host closes the view and releases the plan. */
+const char *dolly_ffs_plugin_entry(const DollyPluginHost *services,
+    const DollyPluginRequest *request,DollyPluginResult *result) {
+    if(!compatible(services) || (host && host!=services) || !request)
+        return "Invalid OFS/FFS plugin request.";
+    if(result)*result=(DollyPluginResult){0};
+    const DollyPluginHost *previous=host;
+    host=services;
+    const char *error="Unsupported OFS/FFS plugin operation.";
+    switch(request->operation) {
+    case DOLLY_PLUGIN_COPY_SLOT:
+        error=copy_plan(request,result);
+        break;
+    case DOLLY_PLUGIN_GROW_SLOT:
+    case DOLLY_PLUGIN_SHRINK_SLOT:
+        error=resize(request,result);
+        break;
+    }
+    if(!error && ((result && result->view) || request->phase==DOLLY_PLUGIN_RELEASE))
+        previous=result && result->view?services:NULL;
     host=previous;
     return error;
 }
