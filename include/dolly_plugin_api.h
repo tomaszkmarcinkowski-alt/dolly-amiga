@@ -1,7 +1,7 @@
 #ifndef DOLLY_PLUGIN_API_H
 #define DOLLY_PLUGIN_API_H
 
-#define DOLLY_PLUGIN_ABI 8
+#define DOLLY_PLUGIN_ABI 9
 #define DOLLY_PLUGIN_MANIFEST_BYTES 24
 #define DOLLY_PLUGIN_TABLE_BYTES 40
 #define DOLLY_PLUGIN_COPY_SLOT 1
@@ -45,7 +45,7 @@ enum {
 /* RDB partition fields. Zero heads means unavailable. */
 typedef struct DollyPluginRdbGeometry {
     uint32_t heads,blocks_per_track,low_cyl,high_cyl;
-    uint32_t block_bytes,sectors_per_block,sector_origin;
+    uint32_t block_bytes,sectors_per_block,sector_origin,preallocated_blocks;
 } DollyPluginRdbGeometry;
 
 enum {
@@ -69,10 +69,15 @@ typedef struct DollyPluginRequest {
     DollyPluginPlan *plan;
 } DollyPluginRequest;
 
+enum {
+    DOLLY_PLUGIN_RECOVERY_NONE,
+    DOLLY_PLUGIN_RECOVERY_SFS_RECYCLE_BIN
+};
+
 typedef struct DollyPluginResult {
     uint64_t blocks,allocated,ranges;
     uint32_t block_bytes,dos_type,fingerprint;
-    uint32_t write_ready,write_requirements;
+    uint32_t write_ready,write_requirements,recovery;
     char plan_details[96];
     DollyPluginPlan *plan;
     DollyBlockSource *view;

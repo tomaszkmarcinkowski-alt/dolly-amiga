@@ -143,6 +143,11 @@ typedef struct DollySfsResizeReport {
     int shrink_tail_checked,recycled_tail_verified;
 } DollySfsResizeReport;
 
+/* True when verified recycled file data accounts for the shrink blocker.
+ * The caller still needs to qualify and review the cleanup operation. */
+int dolly_sfs_resize_can_try_recycle(const DollySfsResizeReport *report,uint64_t target_bytes,
+                                    uint32_t block_bytes);
+
 typedef struct DollySfsRecycleFile {
     char name[256];
     uint64_t bytes;

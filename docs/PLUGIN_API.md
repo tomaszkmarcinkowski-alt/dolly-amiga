@@ -1,6 +1,6 @@
 # Dolly filesystem plugin API
 
-ABI 8 defines the in-process interface for C99 modules targeting MC68000 and
+ABI 9 defines the in-process interface for C99 modules targeting MC68000 and
 AmigaOS 2.04 or later. [dolly_plugin_api.h](../include/dolly_plugin_api.h)
 defines the binary interface. [ffs.plugin](../amiga/dolly_ffs_plugin_runtime.c)
 is the reference implementation. The ABI is checked for an exact match.
@@ -31,7 +31,7 @@ big-endian 32-bit values. The code hunk starts with this manifest.
 | --- | --- |
 | Magic | ASCII `DOLP` |
 | Manifest bytes | `24 + 8 × variant_count`, excluding the operation table |
-| ABI | `8` |
+| ABI | `9` |
 | Family ID | Nonzero four-byte identifier, such as `DOS\0` for OFS/FFS |
 | Module revision | Nonzero module-defined revision |
 | Variant count | Number of DosType entries |
@@ -94,7 +94,8 @@ plan require no device geometry.
 ABI 7 adds the `source_rdb` and `target_rdb` records to the same phases.
 Each record carries the RDB head count, blocks per track, cylinder bounds,
 block size in bytes, sectors per filesystem block and sector origin.
-Zero heads indicates unavailable geometry. Modules validate that the
+ABI 9 adds the RDB preallocated end-block count to each record. Zero
+heads indicates unavailable geometry. Modules validate that the
 geometry corresponds to the supplied partition byte range before relying
 on it.
 
@@ -121,6 +122,15 @@ flags. Dolly applies them before accepting the destructive write.
 | `DOLLY_PLUGIN_DELAY_IF_UNCONFIRMED` | Require the countdown on the write plan approval if the destination did not already receive a timed volume-overwrite warning. |
 
 These flags supplement the final filesystem verification in `VERIFY`.
+
+ABI 9 adds the optional `recovery` result for resize `PLAN`. A plan that
+cannot be written may return `DOLLY_PLUGIN_RECOVERY_SFS_RECYCLE_BIN`
+with `write_ready == 0`. Dolly releases the module plan and rechecks the
+resize in its built-in recovery workflow. Dolly owns file selection,
+working-image locks, export and approval. The recovery request grants no
+permission to omit files or write to the destination. A module should
+send a recovery request only when verified recycled file data accounts
+for the shrink blocker.
 
 Return `NULL` for success or a borrowed diagnostic string on failure.
 Dolly consumes diagnostics before unloading. Callbacks run synchronously.
@@ -171,9 +181,15 @@ filesystem blocks and SFS/2 with 512-byte blocks. Both require equal
 partition sizes and 512-byte device sectors. The module validates clean
 transaction metadata, relocates both root blocks when the physical
 offset changes, and verifies the resulting allocation fingerprint on the
-target. SFS resize still uses Dolly's built-in planner.
+target. The module also handles Grow and Shrink with the recycle bin
+intact for those block sizes. SFS/2 resize allows at most one RDB
+preallocated end block on either partition. The module reports projected
+free space and bitmap placement, restages the approved plan, and verifies
+the target. A shrink blocked by verified recycled file data goes through
+Dolly's existing recovery workflow, including direct omission and an
+offline purged working image.
 
 Dolly retains the built-in OFS/FFS, PFS/3 and SFS paths when no matching
 module is installed. Endpoint safety and shared RDB compatibility
 checks remain in Dolly. Disk Vet and filesystem-specific repair actions
-have no entries in ABI 8.
+have no entries in ABI 9.

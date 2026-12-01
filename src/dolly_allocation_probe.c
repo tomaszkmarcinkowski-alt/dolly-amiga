@@ -2127,6 +2127,14 @@ const char *dolly_sfs_open_resized_source(DollyBlockSource *source,uint64_t offs
                                    view,report,progress,NULL);
 }
 
+int dolly_sfs_resize_can_try_recycle(const DollySfsResizeReport *report,uint64_t target_bytes,
+                                    uint32_t block_bytes) {
+    return block_bytes && report->recycled_tail_verified && report->recycled_tail_blocks &&
+           report->recycled_tail_blocks==report->shrink_tail_occupied &&
+           report->placement_minimum_without_recycled &&
+           target_bytes/block_bytes>=report->placement_minimum_without_recycled;
+}
+
 const char *dolly_sfs_plan_purge(DollyBlockSource *source,uint64_t start,uint64_t length,
     uint64_t target_bytes,uint32_t dos_type,uint32_t width,DollySfsResizeReport *report,
     void (*visit)(const DollySfsRecycleFile *,void *),void *context) {
@@ -2142,9 +2150,7 @@ const char *dolly_sfs_plan_purge(DollyBlockSource *source,uint64_t start,uint64_
     if(!error) {
         error="The target already fits with the recycle bin intact.";
     } else if(report->recycled_tail_verified) {
-        if(!report->recycled_tail_blocks || report->recycled_tail_blocks!=report->shrink_tail_occupied ||
-           !report->placement_minimum_without_recycled ||
-           target_bytes/width<report->placement_minimum_without_recycled) {
+        if(!dolly_sfs_resize_can_try_recycle(report,target_bytes,width)) {
             error="The selected size still has blockers after accounting for the recycled file data.";
         } else {
             error=NULL;

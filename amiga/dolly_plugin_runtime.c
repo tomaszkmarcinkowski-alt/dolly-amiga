@@ -14,6 +14,14 @@ void free(void *ptr) { dolly_plugin_host->release(ptr); }
 void *memcpy(void *dst,const void *src,size_t n) { return dolly_plugin_host->copy_bytes(dst,src,n); }
 void *memset(void *dst,int value,size_t n) { return dolly_plugin_host->fill_bytes(dst,value,n); }
 
+int strcmp(const char *left,const char *right) {
+    while(*left && *left==*right) {
+        ++left;
+        ++right;
+    }
+    return (unsigned char)*left-(unsigned char)*right;
+}
+
 void qsort(void *base,size_t count,size_t size,int (*compare)(const void *,const void *)) {
     dolly_plugin_host->sort(base,count,size,compare);
 }

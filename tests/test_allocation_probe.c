@@ -1040,6 +1040,11 @@ static void test_sfs(DollyBlockSource *source) {
                                                 &shrunk,&resized,NULL),"occupied blocks"));
     assert(!shrunk && resized.recycled_tail_verified && resized.recycled_tail_blocks==1u);
     assert(resized.placement_minimum==20u && resized.placement_minimum_without_recycled==19u);
+    assert(dolly_sfs_resize_can_try_recycle(&resized,19u*bs,bs));
+    assert(!dolly_sfs_resize_can_try_recycle(&resized,18u*bs,bs));
+    DollySfsResizeReport mixed_tail=resized;
+    ++mixed_tail.shrink_tail_occupied;
+    assert(!dolly_sfs_resize_can_try_recycle(&mixed_tail,19u*bs,bs));
 
     unsigned char *admin=root+2u*bs;
     admin[20]=32u;
