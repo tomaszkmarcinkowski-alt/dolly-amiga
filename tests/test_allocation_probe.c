@@ -1239,6 +1239,17 @@ static void test_sfs(DollyBlockSource *source,uint32_t bs) {
     assert(strstr(dolly_allocation_probe(source,start,blocks*bs,sfs2,bs,2,16u*bs,&report,NULL),
                   "bitmap page"));
     assert(!report.blocks);
+    sign_sfs2(map,bs,0x42544d50u,8);
+    uint32_t sfs2_fingerprint;
+    assert(!dolly_sfs_copy_plan(relative,start,sfs2,bs,&report,NULL,NULL,NULL,&sfs2_fingerprint));
+    assert(!dolly_allocation_verify_copy(source,start,blocks*bs,sfs2,bs,sfs2_fingerprint));
+    for(unsigned size=19u;size<=23u;size+=4u) {
+        assert(!dolly_sfs_open_resized_source(relative,0,blocks*bs,start,0,size*bs,sfs2,bs,
+                                            &relocated,&resized,NULL));
+        assert(resized.allocation.blocks==size);
+        assert(!dolly_sfs_verify_resize(relocated,0,size*bs,sfs2,&resized));
+        dolly_block_close(relocated);
+    }
     dolly_block_close(relative);
 }
 
@@ -1821,7 +1832,7 @@ static void test_sfs_512_page_boundary(void) {
 int main(void) {
     DollyBlockSource *source=NULL;
     assert(!dolly_sfs_supported_block_size(0x53465300u,8192u));
-    assert(!dolly_sfs_supported_block_size(0x53465302u,1024u));
+    assert(!dolly_sfs_supported_block_size(0x53465302u,8192u));
     assert(dolly_block_open_backend(sizeof(image),read_memory,close_memory,image,&source)==DOLLY_BLOCK_OK);
     test_pfs(source);
     for(uint32_t width=1024u;width<=4096u;width*=2u)test_sfs(source,width);

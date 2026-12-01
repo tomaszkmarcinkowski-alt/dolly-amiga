@@ -207,9 +207,8 @@ and handles supported stored geometry and qualified deleted-file cleanup. It rec
 and verifies the destination metadata after writing. Dolly retains its
 native volume naming and mounting paths.
 
-`sfs.plugin` revision 5 implements Smart Copy for SFS/0 with
-512-, 1024-, 2048- or 4096-byte filesystem blocks and SFS/2 with
-512-byte blocks. Both require equal
+`sfs.plugin` revision 6 implements Smart Copy for SFS/0 and SFS/2 with
+512-, 1024-, 2048- or 4096-byte filesystem blocks. Both require equal
 partition sizes and 512-byte device sectors. The module validates clean
 transaction metadata, relocates both root blocks when the physical
 offset changes, and verifies the resulting allocation fingerprint on the

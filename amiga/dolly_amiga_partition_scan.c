@@ -383,8 +383,7 @@ static int scan_device(const char *driver,ULONG unit,
     if(!out)return 0;
     memset(out,0,sizeof(*out));
     strcpy(out->status,"Not scanned");
-    if(!driver || !geometry || !geometry->capacity_valid ||
-       geometry->block_bytes!=BLK || geometry->block_count<16u ||
+    if(!driver || !dolly_media_supports_512(geometry) || geometry->block_count<16u ||
        strcmp(driver,"trackdisk.device")==0) {
         strcpy(out->status,"Partition scan requires 512 B sectors");
         return 0;
@@ -547,8 +546,7 @@ static const char *update_rdb(struct Window *parent,const char *driver,ULONG uni
     const char *failure="Restore RDB requires an offline ROM scsi.device unit with 512 B sectors.";
     memset(result,0,sizeof(*result));
     if(!parent || !driver || !geometry || (!edit && (!backup || !image_lock)) || !recovery_lock || !save_recovery ||
-       !geometry->capacity_valid ||
-       geometry->block_bytes!=BLK || blocks<16 || blocks>DOLLY_RDB_RESTORE_MAX_BLOCKS ||
+       !dolly_media_supports_512(geometry) || blocks<16 || blocks>DOLLY_RDB_RESTORE_MAX_BLOCKS ||
        blocks>geometry->block_count || strcmp(driver,"scsi.device")!=0 ||
        !dolly_amiga_probe_rom_scsi(unit))return failure;
     size=blocks*BLK;
@@ -557,7 +555,7 @@ static const char *update_rdb(struct Window *parent,const char *driver,ULONG uni
     failure="Cannot verify current target capacity.";
     if(!dolly_amiga_device_query(driver,unit,unit_name,sizeof(unit_name),size_text,
                                  sizeof(size_text),&live,1,NULL,0) ||
-       !live.capacity_valid || live.block_bytes!=BLK ||
+       !dolly_media_supports_512(&live) ||
        live.block_count!=geometry->block_count ||
        live.block_count>UINT64_MAX/BLK)return failure;
     failure="Not enough memory or could not open the target.";

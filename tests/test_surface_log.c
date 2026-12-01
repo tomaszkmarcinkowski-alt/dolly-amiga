@@ -6,6 +6,23 @@
 
 int main(void) {
     {
+        DollyMediaGeometry device={.capacity_valid=1,.block_bytes=512,.physical_sector_bytes=512};
+        assert(dolly_media_supports_512(&device));
+        device.physical_sector_bytes=4096;
+        assert(!dolly_media_supports_512(&device));
+        device.block_bytes=4096;
+        assert(!dolly_media_supports_512(&device));
+        device.block_bytes=512;
+        device.physical_sector_bytes=0;
+        assert(dolly_media_supports_512(&device));
+        device.sector_size_conflict=1;
+        assert(!dolly_media_supports_512(&device));
+        assert(dolly_ata_physical_sector_bytes(0x4000u,0)==512u);
+        assert(dolly_ata_physical_sector_bytes(0x6003u,0)==4096u);
+        assert(dolly_ata_physical_sector_bytes(0x5000u,2048u)==4096u);
+        assert(!dolly_ata_physical_sector_bytes(0xffffu,0));
+    }
+    {
         DollyMediaGeometry geometry={.cylinders=100,.heads=4,.sectors_per_track=16};
         uint64_t lba;
         assert(dolly_scan_position("4294967297",&geometry,&lba) && lba==UINT64_C(4294967297));

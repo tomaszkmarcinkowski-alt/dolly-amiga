@@ -925,8 +925,7 @@ int dolly_pfs3_rename_volume(void *block,size_t bytes,const char *old_label,cons
 enum { SFS_MAX_WRITABLE_BLOCK_BYTES=4096 };
 
 int dolly_sfs_supported_block_size(uint32_t dos_type,uint64_t block_bytes) {
-    if(dos_type==UINT32_C(0x53465302))return block_bytes==512u;
-    return dos_type==UINT32_C(0x53465300) &&
+    return (dos_type==UINT32_C(0x53465300) || dos_type==UINT32_C(0x53465302)) &&
            block_bytes>=512u && block_bytes<=SFS_MAX_WRITABLE_BLOCK_BYTES &&
            !(block_bytes&(block_bytes-1u));
 }

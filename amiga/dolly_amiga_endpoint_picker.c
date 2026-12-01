@@ -501,8 +501,11 @@ static void update_disk_info(DollyEndpointPicker *p) {
            p->media_geometry.capacity_source==
            DOLLY_GEOMETRY_SCSI_CAPACITY10 ? "SCSI READ CAPACITY(10)" :
            "Unknown source";
-        sprintf(p->geometry_info_display,"%lu B/sector | %s",
-                (unsigned long)p->media_geometry.block_bytes,source);
+        if(!dolly_media_supports_512(&p->media_geometry))
+            strcpy(p->geometry_info_display,"Unsupported: requires 512 B sectors");
+        else
+            sprintf(p->geometry_info_display,"%lu B/sector | %s",
+                    (unsigned long)p->media_geometry.block_bytes,source);
     } else strcpy(p->geometry_info_display,"Unavailable");
     /* Successful Query results remain in view-owned buffers through
      * resize; changing the selection invalidates them.
@@ -897,11 +900,11 @@ static void change_enabled(DollyEndpointPicker *p) {
     if(p->choose_button) {
         int ready=(p->mode==DOLLY_MODE_PHYSICAL &&
                    physical_choice(p) && p->queried &&
-                   p->media_geometry.capacity_valid) ||
+                   dolly_media_supports_512(&p->media_geometry)) ||
                   (p->mode==DOLLY_MODE_LOGICAL && p->logical_count) ||
                   (p->mode==DOLLY_MODE_PARTITION &&
                    physical_choice(p) && p->queried &&
-                   p->media_geometry.capacity_valid &&
+                   dolly_media_supports_512(&p->media_geometry) &&
                    p->partition_scanned && p->partition_count &&
                    (!p->has_partition || !p->partition_map.parts[p->partition].outside_media ||
                     (!p->role && dolly_amiga_allow_outside_range()))) ||
@@ -1328,7 +1331,7 @@ static int commit_picker(DollyEndpointPicker *p) {
         }
     }
     if(p->mode==DOLLY_MODE_PHYSICAL && physical_choice(p) &&
-       p->queried && p->media_geometry.capacity_valid) {
+       p->queried && dolly_media_supports_512(&p->media_geometry)) {
         ok=dolly_endpoint_set_unit(&p->result,p->device,p->unit);
         if(ok)sprintf(p->result.path,"%s / Unit %lu",
                       p->physical_names[p->device],
@@ -1336,6 +1339,7 @@ static int commit_picker(DollyEndpointPicker *p) {
     }
     else if(p->mode==DOLLY_MODE_PARTITION &&
             physical_choice(p) && p->queried &&
+            dolly_media_supports_512(&p->media_geometry) &&
             p->partition_scanned && p->has_partition &&
             p->partition<p->partition_count) {
         ok=dolly_endpoint_set_partition(&p->result,p->device,

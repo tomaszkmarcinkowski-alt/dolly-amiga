@@ -15,5 +15,22 @@ typedef struct DollyMediaGeometry {
     unsigned char capacity_valid;
     unsigned char capacity_source;
     uint32_t cylinders,heads,sectors_per_track;
+    uint32_t physical_sector_bytes; /* Zero when the driver cannot report it. */
+    unsigned char sector_size_conflict;
 } DollyMediaGeometry;
+
+static inline int dolly_media_supports_512(const DollyMediaGeometry *geometry) {
+    return geometry && geometry->capacity_valid && geometry->block_bytes==512u &&
+           !geometry->sector_size_conflict &&
+           (!geometry->physical_sector_bytes || geometry->physical_sector_bytes==512u);
+}
+
+/* IDENTIFY word 106 and words 117/118. Return zero for invalid metadata. */
+static inline uint32_t dolly_ata_physical_sector_bytes(uint16_t descriptor,uint32_t words) {
+    if((descriptor&0xc000u)!=0x4000u)return 0;
+    unsigned exponent=(descriptor&0x2000u)?descriptor&15u:0u;
+    if(!(descriptor&0x1000u))words=256u;
+    if(words<256u || words>(UINT32_MAX>>(exponent+1u)))return 0;
+    return words<<(exponent+1u);
+}
 #endif

@@ -750,6 +750,12 @@ int dolly_inventory_view_open(DollyNativeInventoryView *v,
                     (unsigned long)v->geometry.block_count,
                     v->geometry.capacity_source==DOLLY_GEOMETRY_TRACKDISK?
                     "TD":"SCSI");
+            if(v->geometry.physical_sector_bytes) {
+                size_t used=strlen(v->geometry_info);
+                snprintf(v->geometry_info+used,sizeof(v->geometry_info)-used,
+                         " | %lu B physical",
+                         (unsigned long)v->geometry.physical_sector_bytes);
+            }
             if(v->geometry.cylinders || v->geometry.heads ||
                v->geometry.sectors_per_track) {
                 char cylinders[11],heads[11],spt[11];
@@ -761,8 +767,7 @@ int dolly_inventory_view_open(DollyNativeInventoryView *v,
                         v->geometry.capacity_source==DOLLY_GEOMETRY_TRACKDISK?
                         "TD":"SCSI");
             }
-            if(v->geometry.block_bytes==512ul &&
-               dolly_amiga_inventory_scan(v->driver,v->unit,
+            if(dolly_amiga_inventory_scan(v->driver,v->unit,
                                           &v->geometry,&v->map)) {
                 for(i=0;i<v->map.count && i<DOLLY_PART_MAX;++i) {
                     const DollyNativePartition *p=&v->map.parts[i];

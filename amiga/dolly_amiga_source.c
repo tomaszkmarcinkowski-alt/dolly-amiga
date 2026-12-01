@@ -264,7 +264,7 @@ DollyBlockStatus dolly_amiga_open_device(const DollyAmigaDeviceOptions *opt,
     *out=NULL;
     sector=opt->physical_block_bytes;
     transfer=opt->max_transfer_bytes;
-    if(sector<512||sector>32768||(sector&(sector-1))||
+    if(sector!=512u||
        !opt->capacity_bytes || opt->capacity_bytes%sector ||
        transfer<sector||transfer>65536||transfer%sector ||
        opt->required_read_end>opt->capacity_bytes ||

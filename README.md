@@ -18,6 +18,10 @@ Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga compu
 
 ## Alpha 3.10
 
+Native device I/O requires 512-byte sectors. Dolly rejects devices that
+report a different logical or physical sector size. Classic drivers that
+report only a 512-byte logical sector size remain usable.
+
 | Feature | Current scope |
 | --- | --- |
 | Sheep Inventory | Inspect device geometry and RDB/MBR partitions, copy details to the clipboard, export partition-table backups and restore RDB on supported offline targets. |
@@ -25,8 +29,8 @@ Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga compu
 | Create Image | Write staged RAW, HDF or IFF DOLY images, with split output available in IFF DOLY. Resume single-file images from a verified DLRP checkpoint through **Project → Resume operation...**. DOLY offers raw, Fast (PackBits) and Compact (LZSS/PackBits) modes. |
 | Restore Image | Write RAW/HDF or single-file and split IFF DOLY images to a whole device or in-range RDB partition. Size differences and layout discrepancies require explicit confirmation. **Resume operation...** also accepts Restore and sector-copy checkpoints. |
 | Sector-to-sector Copy | Copy equally sized whole devices or in-range RDB partitions, with optional read-back verification. |
-| Smart Copy | Copy allocated blocks between compatible RDB partitions with OFS/FFS, supported PFS/3, SFS/0 or SFS/2 layouts. SFS requires a clean transaction marker and equal-sized partitions. SFS/0 supports 512-, 1024-, 2048- and 4096-byte filesystem blocks, and SFS/2 version 4 supports 512-byte blocks. Partition and Logical device selections can be mixed. |
-| Clone and resize | Prototype for DOS/1, DOS/3, DOS/5, DOS/7, PFS/3 with compact or super-index bitmaps, and supported SmartFilesystem layouts. SFS/0 can grow or shrink with 512-, 1024-, 2048- and 4096-byte filesystem blocks. SFS/2 version 4 can grow or shrink with 512-byte blocks. Dolly can omit verified SFS recycle-bin files on the clone during shrink. Experimental PFS/3 cleanup can omit verified deleted entries from the clone when they block shrink, after timed confirmation. Equal-size compatible partitions offer a switch to Smart Copy. |
+| Smart Copy | Copy allocated blocks between compatible RDB partitions with OFS/FFS, supported PFS/3, SFS/0 or SFS/2 layouts. SFS requires a clean transaction marker and equal-sized partitions. SFS/0 version 3 and SFS/2 version 4 support 512-, 1024-, 2048- and 4096-byte filesystem blocks. Partition and Logical device selections can be mixed. |
+| Clone and resize | Prototype for DOS/1, DOS/3, DOS/5, DOS/7, PFS/3 with compact or super-index bitmaps, and supported SmartFilesystem layouts. SFS/0 version 3 and SFS/2 version 4 can grow or shrink with 512-, 1024-, 2048- and 4096-byte filesystem blocks. Dolly can omit verified SFS recycle-bin files on the clone during shrink. Experimental PFS/3 cleanup can omit verified deleted entries from the clone when they block shrink, after timed confirmation. Equal-size compatible partitions offer a switch to Smart Copy. |
 | ShapeShifter | Import a Macintosh FileDisk into a dedicated RDB partition with a user-supplied driver template. Export a virtual disk or eligible HFS-family volume as a single RAW file. [ShapeShifter guide](docs/SHAPESHIFTER_HFS_RESEARCH.md). |
 | Sheep Counter | Open the resizable Details window during an operation for the sector grid, block and error counts, and the log when available. Its progress bar shows the elapsed time and live transfer rate when space permits. |
 

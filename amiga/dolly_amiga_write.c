@@ -46,7 +46,8 @@ DollyBlockReadResult dolly_amiga_write_target_read(const DollyAmigaWriteTarget *
                                        uint64_t offset,void *data,size_t bytes) {
     DollyBlockReadResult result={DOLLY_BLOCK_EINVAL,0};
     DollyIoReadPlan plan;
-    if(!bytes || bytes>target->bounce_bytes || bytes>target->max_transfer ||
+    if(target->sector_bytes!=512u || !bytes ||
+       bytes>target->bounce_bytes || bytes>target->max_transfer ||
        offset>target->capacity || bytes>target->capacity-offset)return result;
     result.status=dolly_io_plan_read(offset,bytes,target->sector_bytes,
                                     target->max_transfer,target->nsd64,&plan);
@@ -87,8 +88,7 @@ DollyBlockWriteStatus dolly_amiga_write_batch(const DollyAmigaWriteTarget *targe
     DollyBlockTarget block;
     if(!target || !target->request || !target->bounce || !data || !bytes ||
        bytes>target->bounce_bytes || target->max_transfer>65536u ||
-       target->sector_bytes<512u || target->sector_bytes>32768u ||
-       (target->sector_bytes&(target->sector_bytes-1u)))
+       target->sector_bytes!=512u)
         return DOLLY_WRITE_REJECTED;
     const uintptr_t source=(uintptr_t)data,dma=(uintptr_t)target->bounce;
     if((source<dma?dma-source:source-dma)<bytes || !dma_buffer_valid(target,bytes))

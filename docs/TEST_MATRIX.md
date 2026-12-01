@@ -3126,3 +3126,17 @@ and all bytes outside the destination matched the input before mounting.
 After reboot, the native clone mounted, the retained file matched its
 source SHA-256, the old recycle entry was absent, and a new deletion
 appeared in `.recycled`.
+
+### 512-byte device geometry and wider SFS/2 blocks
+
+The host suite checks 512n, 512e, 4Kn, conflicting reports and classic
+drivers with an unknown physical size. The native device-open mock checks
+that a 4096-byte logical sector is refused before opening the device.
+
+AmiPart formatted SFS/2 version 4 fixtures with 1024-, 2048- and 4096-byte
+filesystem blocks on 512-byte sector images. The compiled MC68000
+`sfs.plugin` passed Smart Copy, growth and shrink at each width in the
+module harness. Independent checks verified both destination roots and
+their absolute offsets, checksums, bitmap free counts and source image
+immutability. A handler-level run with populated volumes and an actual
+512e/4Kn controller probe are pending for the next integration batch.

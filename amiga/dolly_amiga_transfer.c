@@ -1098,15 +1098,16 @@ static int collect_volume_overwrite_warnings(DollyAmigaTransfer *t,const DollySu
         for(unsigned i=0;i<map->count;++i) {
             const DollyNativePartition *part=&map->parts[i];
             DollySfsVolume sfs;
+            const uint64_t width=(uint64_t)part->fs_block_bytes*part->sectors_per_block;
             char label[32],size[40],details[210],filesystem[34];
             if(dolly_unit_relation(part->start_bytes,part->length_bytes,t->target.start,write_bytes)
                    !=DOLLY_UNIT_RANGE_OVERLAP)continue;
             if(destination_ffs_volume(disk,part,label))
                 snprintf(filesystem,sizeof(filesystem),"OFS/FFS (DOS/%lu)",(unsigned long)(part->dos_type&255u));
             else if(part->dos_type==UINT32_C(0x53465302) && !part->outside_media && disk->sector_bytes==512u &&
-                    (uint64_t)part->fs_block_bytes*part->sectors_per_block==512u &&
+                    dolly_sfs_supported_block_size(part->dos_type,width) &&
                     !dolly_sfs_volume_info(disk->source,part->start_bytes,part->length_bytes,
-                                           part->dos_type,512u,&sfs)) {
+                                           part->dos_type,(uint32_t)width,&sfs)) {
                 strcpy(label,sfs.label);
                 strcpy(filesystem,"SmartFileSystem (SFS/2)");
             } else continue;
@@ -1825,7 +1826,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
      * Preparation closed the temporary reader. */
     if(!dolly_amiga_device_query(t->device.driver,t->device.unit,live_name,sizeof(live_name),
                                  size,sizeof(size),&live,1,NULL,0) ||
-       !live.capacity_valid || strcmp(live_name,t->device_name) ||
+       !dolly_media_supports_512(&live) || strcmp(live_name,t->device_name) ||
        live.block_count!=t->geometry.block_count || live.block_bytes!=t->geometry.block_bytes ||
        live.cylinders!=t->geometry.cylinders || live.heads!=t->geometry.heads ||
        live.sectors_per_track!=t->geometry.sectors_per_track) {

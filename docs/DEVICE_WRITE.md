@@ -3,7 +3,12 @@
 **Copy → Sector-to-sector** copies between two whole devices or two
 in-range RDB partitions with equal byte lengths and sector sizes.
 **Restore Image** writes a RAW/HDF or single-file IFF DOLY image, or a split IFF DOLY set selected through its first part, to a whole
-device or in-range RDB partition. The write path supports 512-byte sectors.
+device or in-range RDB partition. Native device I/O requires 512-byte logical sectors and, where reported,
+512-byte physical sectors. Dolly rejects conflicting sector-size reports,
+512e when identified, and 4Kn. A classic driver that reports 512-byte
+addressing without the physical size remains usable. In that case Dolly
+cannot verify the physical sector size. Filesystem block size is a
+separate setting.
 A destination extent ending above 4 GiB requires the opened driver to
 advertise both NSD READ64 and WRITE64. Classic AmigaDOS file
 positions limit each source file to less than 2 GiB. A split set can
@@ -435,12 +440,11 @@ With blocks larger than 512 bytes, Dolly checks the entire reserved
 area for custom startup data before approving the resize.
 DOS/5 root DirCache chains are validated and updated when the root moves.
 DOS/7 keeps the existing long-name headers and comment blocks and updates
-the root allocation count from the resized bitmap. The SFS/0 subset
-supports 512-, 1024-, 2048- and 4096-byte filesystem blocks
-and can relocate the bitmap into the added space on growth or a free
-run of blocks in the retained area on shrink. SFS/2 version 4 supports
-growth and shrink with 512-byte blocks and at most one preallocated end
-block. Shrink preserves recycled files. Dolly stops before writing if
+the root allocation count from the resized bitmap. The SFS/0 version 3
+and SFS/2 version 4 subsets support 512-, 1024-, 2048- and 4096-byte
+filesystem blocks. They can relocate the bitmap into added space on
+growth or a free run of blocks in the retained area on shrink. SFS/2
+allows at most one preallocated end block. Shrink preserves recycled files. Dolly stops before writing if
 live or recycled data crosses the proposed end.
 The PFS/3 subset requires two reserved
 sectors. The destination partition sets the new size. Dolly confirms the overwrite in Warning Review and uses

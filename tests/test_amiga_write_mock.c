@@ -227,12 +227,22 @@ static void test_volume_label_write(void) {
 int main(void) {
     struct IOStdReq request;
     unsigned char input[512],crossing[1024];
+    static unsigned char large_dma[4096],large_input[4096];
+    const DollyAmigaWriteTarget large_sector={
+        &request,large_dma,sizeof(large_dma),4096,0,4096,4096,4096,0x00fffffe,2,0
+    };
     DollyAmigaWriteTarget target={
         &request,bounce,sizeof(bounce),2048,512,1024,512,512,0x00fffffe,2,0
     };
     test_reviewed_rdb_snapshot();
     test_rdb_commit();
     test_volume_label_write();
+    assert(calls==0);
+    assert(dolly_amiga_write_target_read(&large_sector,0,large_input,sizeof(large_input)).status==
+           DOLLY_BLOCK_EINVAL);
+    assert(dolly_amiga_write_batch(&large_sector,0,large_input,sizeof(large_input),1)==
+           DOLLY_WRITE_REJECTED);
+    assert(calls==0);
     memset(input,0xa5,sizeof(input));
     assert(dolly_amiga_write_batch(&target,512,input,sizeof(input),0)==DOLLY_WRITE_COMPLETE);
     assert(calls==2 && commands[0]==CMD_WRITE && commands[1]==CMD_UPDATE);
