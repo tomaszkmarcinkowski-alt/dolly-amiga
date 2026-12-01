@@ -1,0 +1,47 @@
+#include "dolly_ofs_ffs.h"
+
+int dolly_ofs_ffs_resize_ready(const DollyFfsReport *plan) {
+    return (plan->grow_preview_bitmap_pages || plan->shrink_bitmap_preview_ready ||
+            plan->shrink_relocation_bitmap_ready) &&
+        (plan->grow_added_blocks ? plan->grow_boot_payload :
+         plan->shrink_boot_payload)==DOLLY_FFS_BOOT_EMPTY;
+}
+
+const char *dolly_ofs_ffs_stage_resize(DollyBlockSource *input,uint64_t start,uint64_t source_length,
+    uint64_t target_length,const DollyFfsReport *reviewed,DollyFfsReport *verified,DollyBlockSource **view) {
+    DollyFfsReport plan;
+    const char *error=dolly_ffs_open_resized_source(input,start,source_length,
+        reviewed->reserved_blocks,target_length,1,&plan,view);
+    if(error)return error;
+    if(plan.root_block!=reviewed->root_block || plan.used!=reviewed->used ||
+       plan.grow_root_block!=reviewed->grow_root_block ||
+       plan.shrink_root_block!=reviewed->shrink_root_block ||
+       plan.shrink_root_reuses_bitmap!=reviewed->shrink_root_reuses_bitmap ||
+       plan.shrink_relocation_bitmap_ready!=reviewed->shrink_relocation_bitmap_ready ||
+       plan.shrink_relocation_slots!=reviewed->shrink_relocation_slots ||
+       plan.shrink_relocation_fingerprint!=reviewed->shrink_relocation_fingerprint ||
+       plan.dos_type!=reviewed->dos_type)
+        error="The FFS resize plan changed during confirmation.";
+    if(!error)
+        error=dolly_ffs_analyze(*view,0,target_length,512u,reviewed->reserved_blocks,
+                               plan.dos_type,target_length,verified);
+    if(!error) {
+        uint64_t root=plan.grow_added_blocks?plan.grow_root_block:plan.shrink_root_block;
+        uint64_t free_blocks=plan.grow_added_blocks?plan.grow_preview_free:plan.shrink_preview_free;
+        if(verified->root_block!=root || verified->blocks-verified->used!=free_blocks)
+            error="The resized FFS allocation does not match the plan.";
+    }
+    if(error) {
+        dolly_block_close(*view);
+        *view=NULL;
+    }
+    return error;
+}
+
+int dolly_ofs_ffs_verify_resize(DollyBlockSource *target,uint64_t start,uint64_t length,
+    const DollyFfsReport *expected) {
+    DollyFfsReport verified;
+    return !dolly_ffs_analyze(target,start,length,512u,expected->reserved_blocks,
+                            expected->dos_type,length,&verified) &&
+           verified.root_block==expected->root_block && verified.used==expected->used;
+}

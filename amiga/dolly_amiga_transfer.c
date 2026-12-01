@@ -1,4 +1,5 @@
 #include "dolly_amiga_transfer.h"
+#include "dolly_ofs_ffs.h"
 #include "dolly_allocation_probe.h"
 #include "dolly_restore_check.h"
 #include "dolly_checksum.h"
@@ -1906,10 +1907,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                        t->reader.rdb_reserved_blocks,t->reader.rdb_dos_type,t->target.length,
                        &t->resize_plan,smart_progress);
             if(problem)goto fail;
-            if((!t->resize_plan.grow_preview_bitmap_pages && !t->resize_plan.shrink_bitmap_preview_ready &&
-                !t->resize_plan.shrink_relocation_bitmap_ready) ||
-               (t->resize_plan.grow_added_blocks ? t->resize_plan.grow_boot_payload :
-                  t->resize_plan.shrink_boot_payload)!=DOLLY_FFS_BOOT_EMPTY) {
+            if(!dolly_ofs_ffs_resize_ready(&t->resize_plan)) {
                 preview_only=1;
                 goto cancel;
             }
@@ -2230,33 +2228,12 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         }
         input=t->resized_extent;
     } else if(resize) {
-        DollyFfsReport plan,verified;
+        DollyFfsReport verified;
         if(show_status)show_status("Preparing resized FFS metadata...");
-        problem=dolly_ffs_open_resized_source(input,0,dolly_block_size(input),
-                                              t->reader.rdb_reserved_blocks,
-                                              t->target.length,1,&plan,&t->resized_extent);
+        problem=dolly_ofs_ffs_stage_resize(input,0,dolly_block_size(input),t->target.length,
+                                         &t->resize_plan,&verified,&t->resized_extent);
         if(problem)goto fail;
-        if(plan.root_block!=t->resize_plan.root_block || plan.used!=t->resize_plan.used ||
-           plan.grow_root_block!=t->resize_plan.grow_root_block ||
-           plan.shrink_root_block!=t->resize_plan.shrink_root_block ||
-           plan.shrink_root_reuses_bitmap!=t->resize_plan.shrink_root_reuses_bitmap ||
-           plan.shrink_relocation_bitmap_ready!=t->resize_plan.shrink_relocation_bitmap_ready ||
-           plan.shrink_relocation_slots!=t->resize_plan.shrink_relocation_slots ||
-           plan.shrink_relocation_fingerprint!=t->resize_plan.shrink_relocation_fingerprint ||
-           plan.dos_type!=t->resize_plan.dos_type) {
-            problem="The FFS resize plan changed during confirmation.";
-            goto fail;
-        }
         input=t->resized_extent;
-        problem=dolly_ffs_analyze(input,0,t->target.length,512u,t->reader.rdb_reserved_blocks,
-                                  plan.dos_type,t->target.length,&verified);
-        if(problem)goto fail;
-        uint64_t root=plan.grow_added_blocks ? plan.grow_root_block : plan.shrink_root_block;
-        uint64_t free_blocks=plan.grow_added_blocks ? plan.grow_preview_free : plan.shrink_preview_free;
-        if(verified.root_block!=root || verified.blocks-verified.used!=free_blocks) {
-            problem="The resized FFS allocation does not match the plan.";
-            goto fail;
-        }
         t->resize_plan=verified;
     } else if(smart) {
         SmartRecheck check={t,0};
@@ -2402,11 +2379,7 @@ void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
                                                      t->target_partition_dos_type,&t->sfs_resize_plan))
                 error="Cannot verify resized SFS metadata on the destination.";
         } else {
-            DollyFfsReport verified;
-            if(!readable || dolly_ffs_analyze(target,t->target.start,t->target.length,512u,
-                                             t->resize_plan.reserved_blocks,t->resize_plan.dos_type,
-                                             t->target.length,&verified) ||
-               verified.root_block!=t->resize_plan.root_block || verified.used!=t->resize_plan.used)
+            if(!readable || !dolly_ofs_ffs_verify_resize(target,t->target.start,t->target.length,&t->resize_plan))
                 error="Cannot verify resized FFS metadata on the destination.";
         }
         dolly_block_close(target);

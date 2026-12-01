@@ -1,4 +1,4 @@
-#include "dolly_ffs_analyze.h"
+#include "dolly_ofs_ffs.h"
 #include "dolly_clone_names.h"
 #include <assert.h>
 #include <string.h>
@@ -455,6 +455,16 @@ int main(void) {
     assert(verified.root_block==r.shrink_root_block &&
            verified.blocks-verified.used==r.shrink_preview_free);
     dolly_block_close(resized);
+    DollyFfsReport reviewed;
+    assert(!dolly_ffs_analyze(source,start,length,BYTES,2,0x444f5303,target,&reviewed));
+    assert(dolly_ofs_ffs_resize_ready(&reviewed));
+    assert(!dolly_ofs_ffs_stage_resize(source,start,length,target,&reviewed,&verified,&resized));
+    assert(dolly_ofs_ffs_verify_resize(resized,0,target,&verified));
+    dolly_block_close(resized);
+    far_bitmap_page=1;
+    assert(dolly_ofs_ffs_stage_resize(source,start,length,target,&reviewed,&verified,&resized));
+    assert(!resized);
+    far_bitmap_page=2;
     sparse_fixture=0;
     empty_boot_payload=0;
     full_bitmap=1;
