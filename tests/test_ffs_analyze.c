@@ -393,16 +393,15 @@ static DollyBlockReadResult read_wide_fixture(void *context,uint64_t offset,void
     return (DollyBlockReadResult){DOLLY_BLOCK_OK,bytes};
 }
 
-static void test_larger_resize_blocks(void) {
+static void test_resize_variants_and_block_sizes(void) {
     enum { SOURCE_BLOCKS=64, ROOT=32, BITMAP=33, HEADER=6, PAYLOAD=7 };
     static unsigned char image[SOURCE_BLOCKS*4096u];
-    static const unsigned types[]={0x444f5301u,0x444f5303u,0x444f5305u,0x444f5307u};
     static const unsigned sizes[]={96,48};
-    for(unsigned width=1024u;width<=4096u;width*=2u) {
+    for(unsigned width=512u;width<=4096u;width*=2u) {
         const unsigned words=width/4u;
         const uint64_t length=SOURCE_BLOCKS*width;
-        for(unsigned v=0;v<sizeof(types)/sizeof(types[0]);++v) {
-            const unsigned type=types[v],cache=41;
+        for(unsigned v=0;v<8u;++v) {
+            const unsigned type=0x444f5300u+v,cache=41;
             unsigned char *root=image+ROOT*width,*bitmap=image+BITMAP*width;
             unsigned char *header=image+HEADER*width;
             memset(image,0,sizeof(image));
@@ -421,7 +420,7 @@ static void test_larger_resize_blocks(void) {
             put(bitmap,1,UINT32_MAX & ~(1u<<(HEADER-2u)) & ~(1u<<(PAYLOAD-2u)) &
                 ~(1u<<(ROOT-2u)) & ~(1u<<(BITMAP-2u)));
             uint32_t tail=0x3fffffffu;
-            if(type==0x444f5305u) {
+            if((v&~1u)==4u) {
                 unsigned char *entry=image+cache*width;
                 put(root,words-2u,cache);
                 put(entry,0,33);
@@ -429,7 +428,7 @@ static void test_larger_resize_blocks(void) {
                 put(entry,2,ROOT);
                 seal_block(entry,words,5);
                 tail&=~(1u<<(cache-34u));
-            } else if(type==0x444f5307u) {
+            } else if((v&~1u)==6u) {
                 put(root,words-4u,type);
                 put(root,words-11u,4);
             }
@@ -464,6 +463,20 @@ static void test_larger_resize_blocks(void) {
                 assert(dolly_ofs_ffs_stage_resize(source,0,length,target,&reviewed,&verified,&view));
                 assert(!view);
                 image[2u*width-1u]=0;
+            }
+            if(v==4u) {
+                unsigned char *entry=image+cache*width;
+                DollyFfsReport rejected;
+                put(entry,2,HEADER);
+                seal_block(entry,words,5);
+                assert(dolly_ffs_analyze(source,0,length,width,2,type,
+                                        (uint64_t)sizes[0]*width,&rejected));
+            } else if(v==6u) {
+                DollyFfsReport rejected;
+                put(root,words-11u,5);
+                seal_block(root,words,5);
+                assert(dolly_ffs_analyze(source,0,length,width,2,type,
+                                        (uint64_t)sizes[0]*width,&rejected));
             }
             dolly_block_close(source);
         }
@@ -677,7 +690,7 @@ int main(void) {
     damage=0;
     test_root_children(source,(uint64_t)BLOCKS*BYTES);
     test_newer_resize_variants(source,length);
-    test_larger_resize_blocks();
+    test_resize_variants_and_block_sizes();
     test_boot_growth();
     dolly_block_close(source);
     return 0;

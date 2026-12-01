@@ -29,7 +29,7 @@ const char *dolly_ofs_ffs_stage_resize(DollyBlockSource *input,uint64_t start,ui
         uint64_t root=plan.grow_added_blocks?plan.grow_root_block:plan.shrink_root_block;
         uint64_t free_blocks=plan.grow_added_blocks?plan.grow_preview_free:plan.shrink_preview_free;
         if(verified->root_block!=root || verified->blocks-verified->used!=free_blocks ||
-           (plan.dos_type==UINT32_C(0x444f5307) &&
+           ((plan.dos_type&~UINT32_C(1))==UINT32_C(0x444f5306) &&
             verified->lnfs_used_blocks!=verified->used-verified->reserved_blocks))
             error="The resized FFS allocation does not match the plan.";
     }

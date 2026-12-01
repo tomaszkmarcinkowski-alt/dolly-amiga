@@ -66,7 +66,7 @@ static int emit_block(const ResizeOutput *output,uint32_t block,uint32_t bytes,
 static void mark_root_valid(unsigned char *root,uint32_t words,const DollyFfsReport *report,
                             uint64_t used) {
     uint32_t sum=0;
-    if(report->dos_type==UINT32_C(0x444f5307))
+    if((report->dos_type&~UINT32_C(1))==UINT32_C(0x444f5306))
         store_word(root,words-11u,(uint32_t)(used-report->reserved_blocks));
     store_word(root,words-50u,UINT32_MAX);
     store_word(root,5,0);
@@ -151,19 +151,19 @@ done:
     return error;
 }
 
-/* DOS/5 directory lists stay at their existing blocks, but every cache
+/* DOS/4 and DOS/5 directory lists stay at their existing blocks, but every cache
  * block in the root's chain stores the root key in its header. */
 static const char *root_cache(DollyBlockSource *source,uint64_t start,const DollyFfsReport *report,
                               uint32_t block,const uint32_t *pages,const uint32_t *metadata,
                               uint32_t metadata_count,uint32_t new_root,const ResizeOutput *output) {
     uint32_t bytes=report->block_bytes,words=bytes/4u,coverage=(words-1u)*32u;
-    if(!block)return "The DOS/5 root has no directory cache.";
+    if(!block)return "The root has no directory cache.";
     unsigned char *cache=malloc(2u*bytes);
-    if(!cache)return "Not enough memory for the DOS/5 directory cache.";
+    if(!cache)return "Not enough memory for the root directory cache.";
     unsigned char *bitmap=cache+bytes;
     uint32_t cached_page=UINT32_MAX,checkpoint=block;
     uint64_t distance=0,interval=1;
-    const char *error="Invalid, unallocated or cyclic DOS/5 root directory cache.";
+    const char *error="Invalid, unallocated or cyclic root directory cache.";
     while(block) {
         if(block<report->reserved_blocks || block>=report->blocks ||
            bsearch(&block,metadata,metadata_count,sizeof(*metadata),compare_blocks))goto done;
@@ -459,11 +459,11 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
     error="Cannot read the FFS boot block.";
     if(!read_block(source,start,block_bytes,0,buffer))goto done;
     report.dos_type=word(buffer,0);
-    error=range?"Expected a supported OFS/FFS DosType matching the RDB.":
-                "Expected a supported FastFileSystem DosType matching the RDB.";
+    error="Expected a supported OFS/FFS DosType matching the RDB.";
     if((report.dos_type&UINT32_C(0xffffff00))!=UINT32_C(0x444f5300) ||
-       (!range && !(report.dos_type&1u)) || (report.dos_type&255u)>7u ||
+       (report.dos_type&255u)>7u ||
        (expected_dos_type && expected_dos_type!=report.dos_type))goto done;
+    const uint32_t layout=report.dos_type&~UINT32_C(1);
     root=word(buffer,2);
     if(root<reserved || root>=blocks)
         root=(uint32_t)(((uint64_t)blocks+reserved-1u)/2u);
@@ -475,10 +475,10 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
     if(word(buffer,words-50u)!=UINT32_MAX)goto done;
 
     uint32_t cache_root=0;
-    if(!range && target_bytes && report.dos_type==UINT32_C(0x444f5305))
+    if(!range && target_bytes && layout==UINT32_C(0x444f5304))
         cache_root=word(buffer,words-2u);
-    if(!range && target_bytes && report.dos_type==UINT32_C(0x444f5307)) {
-        error="Invalid DOS/7 root filesystem signature.";
+    if(!range && target_bytes && layout==UINT32_C(0x444f5306)) {
+        error="Invalid DOS/6 or DOS/7 root filesystem signature.";
         if(word(buffer,words-4u)!=report.dos_type)goto done;
         report.lnfs_used_blocks=word(buffer,words-11u);
     }
@@ -650,12 +650,12 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
             if(percent!=i*100u/needed)progress(percent);
         }
     }
-    if(!range && target_bytes && report.dos_type==UINT32_C(0x444f5305)) {
+    if(!range && target_bytes && layout==UINT32_C(0x444f5304)) {
         error=root_cache(source,start,&report,cache_root,pages,metadata,m,target_root,output);
         if(error)goto done;
     }
     if(report.lnfs_used_blocks && report.lnfs_used_blocks!=report.used-reserved) {
-        error="The DOS/7 root allocation count disagrees with the bitmap.";
+        error="The long-name filesystem root allocation count disagrees with the bitmap.";
         goto done;
     }
     if(report.grow_added_blocks)report.grow_root_placement=root_placement;

@@ -35,7 +35,7 @@ static int writable_geometry(const DollyPluginRequest *request) {
 }
 
 static int writable_variant(uint32_t type) {
-    return (type&UINT32_C(0xfffffff9))==UINT32_C(0x444f5301);
+    return (type&UINT32_C(0xfffffff8))==UINT32_C(0x444f5300);
 }
 
 static int review_resize(const DollyPluginRequest *request,const DollyFfsReport *report,

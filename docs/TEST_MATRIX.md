@@ -1402,6 +1402,26 @@ use formatter images. The separate AmigaOS batch still needs handler
 mount, remount, and file readback on populated RDB volumes. Use 512-byte
 device sectors with sectors-per-filesystem-block set to 4 or 8.
 
+### OFS resize with DOS/0, DOS/2, DOS/4 and DOS/6
+
+The host regression covers every DOS/0 through DOS/7 variant at 512-,
+1024-, 2048- and 4096-byte filesystem blocks. It also checks refusal of
+a DOS/4 root cache with an incorrect parent and a DOS/6 root with an
+allocation count that disagrees with the bitmap.
+
+Amitools formatted and populated flat OFS images at each width. All 32
+native plugin cases passed in vamos on the MC68000. Independent
+readback verified the nested file contents and source SHA-256, checked
+the DOS/4 root cache chain and the DOS/6 allocation count and external
+comment, then wrote and read another file on each clone. Source images
+had 512 filesystem blocks. Growth produced 1088 blocks and shrink
+produced 448.
+
+The AmigaOS batch should test both resize directions on RDB partitions
+with a handler that supports the selected DosType and block width. Check
+destination mount and file readback, including the long name and
+external comment for DOS/6.
+
 ### Destination RDB plan for filesystem-aware copy
 
 The host test stages a change from DOS/1 at 512 bytes per filesystem
