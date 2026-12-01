@@ -2,6 +2,7 @@
 #define DOLLY_AMIGA_PARTITION_SCAN_H
 #include "dolly_amiga_device_query.h"
 #include "dolly_dma_policy.h"
+#include "dolly_rdb.h"
 #include <dos/dos.h>
 #define DOLLY_PART_MAX 16u
 typedef struct DollyNativePartition {
@@ -65,4 +66,22 @@ const char *dolly_amiga_restore_rdb(struct Window *parent,const char *driver,ULO
           const DollyMediaGeometry *geometry,ULONG backup_blocks,BPTR backup,
           BPTR image_lock,BPTR recovery_lock,DollyRdbRecoverySink save_recovery,void *context,
           DollyRdbRestoreResult *result);
+typedef struct DollyNativeRdbEdit {
+    ULONG header_block,descriptor_block;
+    DollyRdbHandler handler;
+    DollyRdbCopyPlan plan;
+    UBYTE original[DOLLY_RDB_COPY_SECTOR_BYTES];
+} DollyNativeRdbEdit;
+/* Apply an explicitly authorized plan. Uses the same recovery path as Restore RDB. */
+const char *dolly_amiga_apply_rdb_layout(struct Window *parent,const char *driver,ULONG unit,
+          const DollyMediaGeometry *geometry,ULONG blocks,const DollyNativeRdbEdit *edit,
+          BPTR recovery_lock,DollyRdbRecoverySink save_recovery,void *context,
+          DollyRdbRestoreResult *result);
+int dolly_amiga_pick_rdb_file(struct Window *window,int save,char path[256]);
+BPTR dolly_amiga_lock_rdb_drawer(const char *path);
+typedef struct DollyRdbRecoveryFile {
+    BPTR drawer;
+    const char *path;
+} DollyRdbRecoveryFile;
+int dolly_amiga_save_rdb_recovery(void *context,const void *data,ULONG bytes);
 #endif

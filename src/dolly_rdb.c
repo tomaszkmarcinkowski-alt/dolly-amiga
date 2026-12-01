@@ -237,7 +237,7 @@ DollyRdbStatus dolly_rdb_find_handler(DollyBlockSource *source,uint32_t header_b
   if(status!=DOLLY_RDB_OK)return status;
   next=be32(scan.block+16);
   if(be32(scan.block+32)!=dos_type)continue;
-  DollyRdbHandler candidate={be32(scan.block+36),0};
+  DollyRdbHandler candidate={.version=be32(scan.block+36),.patch_flags=be32(scan.block+40)};
   uint32_t segment=be32(scan.block+72);
   if(segment==DOLLY_RDB_END)return DOLLY_RDB_BAD_BLOCK;
   while(segment!=DOLLY_RDB_END) {

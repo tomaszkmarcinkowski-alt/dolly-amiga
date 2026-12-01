@@ -1951,6 +1951,8 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                         } else if(transfer.switch_to_smart_copy) {
                             copy_mode=1u;
                             relayout=1;
+                        } else if(transfer.destination_reselect) {
+                            selected_target=(DollyEndpoint){0};
                         }
                         if(mode) {
                             bitmap_progress=-1;

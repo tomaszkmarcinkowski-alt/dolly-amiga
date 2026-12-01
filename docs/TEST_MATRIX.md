@@ -1371,6 +1371,8 @@ PART, including its checksum, and checks that different extents,
 `de_SizeBlock`, reservation settings and misaligned layouts are rejected.
 It also checks an exact PFS/3 handler lookup, an absent DosType, a cyclic
 LSEG chain and a segment outside the reserved area.
+The host test reverses the proposed PART change and compares all 512 bytes
+to the original, including the checksum.
 
 In the next AmigaOS batch, select RDB partitions with mismatched
 DosTypes for Smart Copy and Clone and resize. Check Warning Review
@@ -1379,6 +1381,19 @@ Repeat with different sectors per filesystem block and with the
 destination selected as a logical device. Close each review, confirm
 that Start is available again, then compare the entire source and
 destination HDFs with the SHA-256 baselines. This check is pending.
+
+On ROM scsi.device with separate test units, record the target's
+reserved RDB bytes before applying the plan. Cancel during the delay
+and in ASL, and reject a recovery path on the destination unit. Verify
+that these cases issue no writes. Confirm a second run with a recovery
+path on a different unit. Compare the backup to the original reserved
+area and check that only the selected PART checksum, DosType and
+sectors-per-block words changed. Reselect the partition and run the
+filesystem-aware copy. Check mounting and booting as applicable.
+In a separate run restore the saved RDB before starting the copy and
+verify exact recovery. Also inject failures at write, flush and
+readback, and verify the original PART or a clear rollback failure
+with the recovery path. These native tests are pending.
 
 ### Smart Copy write path
 

@@ -32,6 +32,9 @@ static void test_copy_layout(void) {
  wr32(expected+192,desired.dos_type);
  finish_sum(expected,64);
  assert(!memcmp(expected,plan.replacement,BS));
+ DollyRdbCopyPlan reverse;
+ assert(!dolly_rdb_plan_copy_layout(plan.replacement,start,length,&plan.before,&reverse));
+ assert(!memcmp(reverse.replacement,part,BS));
  assert(dolly_rdb_plan_copy_layout(part,start+BS,length,&desired,&plan));
  desired.block_bytes=1024u;
  assert(dolly_rdb_plan_copy_layout(part,start,length,&desired,&plan));
@@ -67,6 +70,7 @@ static void test_handlers(const char *path,FILE *f,uint64_t base) {
  store(f,base+BS,block);
  wr32(block+16,DOLLY_RDB_END);
  wr32(block+36,0x00140000u);
+ wr32(block+40,0x180u);
  wr32(block+72,header+5u);
  finish_sum(block,64);
  store(f,base+4u*BS,block);
@@ -83,7 +87,7 @@ static void test_handlers(const char *path,FILE *f,uint64_t base) {
  assert(!fflush(f));
  assert(dolly_block_open_file(path,&source)==DOLLY_BLOCK_OK);
  assert(dolly_rdb_find_handler(source,header,type,&handler)==DOLLY_RDB_OK);
- assert(handler.version==0x00140000u && handler.segments==1);
+ assert(handler.version==0x00140000u && handler.segments==1 && handler.patch_flags==0x180u);
  assert(dolly_rdb_find_handler(source,header,0x444f5307u,&handler)==DOLLY_RDB_NOT_FOUND);
  dolly_block_close(source);
  wr32(block+16,header+2u);

@@ -919,30 +919,23 @@ operation summary. Keep the resize format and bounds checks mandatory.
 
 ### Adapt destination RDB partition settings before copying
 
-The read-only Destination RDB plan is available from Smart Copy and
-Clone and resize for eligible mismatches. It stages the PART sector in
-memory, keeps the selected byte extent and reports the highest-version
-exact DosType with a validated FSHD/LSEG chain. The scan inspects the
-chain and its initial HUNK tag without loading the handler. Changes to
-`de_SizeBlock`, sector origin or reservation settings remain outside
-the current plan. Applying the plan remains a separate write task.
+Smart Copy and Clone and resize show an eligible layout mismatch in
+Destination RDB plan. The preview stages the PART in memory and checks
+the exact DosType handler's FSHD/LSEG chain. **Apply RDB** is available
+for supported ROM scsi.device targets on a unit separate from the
+source. It requires a ten-second approval, a verified backup and an
+offline target. The update writes and verifies the single PART sector,
+then verifies the full reserved RDB area. Dolly attempts a verified
+rollback if the write fails and the rest of the RDB and unit state
+still match. Restore RDB accepts the recovery image for the inverse
+single-PART change.
 
-Offer an explicit option to update the selected destination PART record
-to match the source filesystem. Cover a replacement system partition
-such as copying PFS/3 onto a partition currently configured for FFS.
-Show the old and proposed DosType and filesystem block size in Warning
-Review. Check whether the destination RDB contains a compatible
-filesystem handler for the proposed DosType, including the handler
-version and its loadable segments. Explain when a handler is missing
-and what that means for mounting or booting the destination.
-
-Verify that the proposed DosEnvec block settings still describe the
-same byte range and are supported by the destination device and handler.
-Preserve the partition name, boot priority and flags unless a separate
-change is approved. Save and verify an RDB recovery copy, take affected
-volumes offline, recheck the RDB before writing, and verify the written
-PART record and its checksum. Specify rollback behavior for partial
-failure. Test mount and boot on disposable RDB images.
+Qualify backup, application, rollback, mount and boot on disposable
+RDB images. Different physical block settings (`de_SizeBlock`), sector
+origin or reservations remain outside the supported plan. The user
+reselects the destination after applying the metadata change and starts
+the copy separately. The existing destination filesystem may be
+inaccessible until then.
 
 ### ShapeShifter HFS and HFS Plus media
 

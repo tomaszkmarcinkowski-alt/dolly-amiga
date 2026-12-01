@@ -11,6 +11,8 @@
 #include <exec/memory.h>
 #include <devices/trackdisk.h>
 #include <proto/exec.h>
+#include <libraries/asl.h>
+#include <proto/asl.h>
 #include <proto/dos.h>
 #include <stdio.h>
 #include <string.h>
@@ -472,8 +474,7 @@ static int restore_maps_match(const DollyNativePartitionMap *old,
         if(old->parts[i].descriptor_block!=replacement->parts[i].descriptor_block ||
            old->parts[i].start_bytes!=replacement->parts[i].start_bytes ||
            old->parts[i].length_bytes!=replacement->parts[i].length_bytes ||
-           old->parts[i].dos_type_present!=replacement->parts[i].dos_type_present ||
-           old->parts[i].dos_type!=replacement->parts[i].dos_type)return 0;
+           old->parts[i].dos_type_present!=replacement->parts[i].dos_type_present)return 0;
     return 1;
 }
 
@@ -493,10 +494,33 @@ static int restore_sector_matches(Reader *reader,ULONG block,const UBYTE *expect
     return load_sector(reader,block) && memcmp(reader->buffer,expected,BLK)==0;
 }
 
-const char *dolly_amiga_restore_rdb(struct Window *parent,const char *driver,ULONG unit,
+static DollyBlockReadResult read_rdb_snapshot(void *context,uint64_t offset,void *data,size_t bytes) {
+    const Reader *reader=context;
+    if(offset>reader->snapshot_bytes || bytes>reader->snapshot_bytes-offset)
+        return (DollyBlockReadResult){DOLLY_BLOCK_ERANGE,0};
+    memcpy(data,reader->snapshot+(size_t)offset,bytes);
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,bytes};
+}
+
+static void keep_rdb_snapshot(void *context) {(void)context;}
+
+static int snapshot_handler_matches(Reader *reader,const DollyNativeRdbEdit *edit) {
+    DollyBlockSource *snapshot;
+    DollyRdbHandler handler;
+    if(dolly_block_open_backend(reader->total_bytes,read_rdb_snapshot,keep_rdb_snapshot,
+                                reader,&snapshot)!=DOLLY_BLOCK_OK)return 0;
+    const DollyRdbStatus status=dolly_rdb_find_handler(snapshot,edit->header_block,
+                                                       edit->plan.after.dos_type,&handler);
+    dolly_block_close(snapshot);
+    if(!edit->handler.segments)return status==DOLLY_RDB_NOT_FOUND;
+    return status==DOLLY_RDB_OK && handler.version==edit->handler.version &&
+           handler.segments==edit->handler.segments && handler.patch_flags==edit->handler.patch_flags;
+}
+
+static const char *update_rdb(struct Window *parent,const char *driver,ULONG unit,
           const DollyMediaGeometry *geometry,ULONG blocks,BPTR backup,
           BPTR image_lock,BPTR recovery_lock,DollyRdbRecoverySink save_recovery,void *context,
-          DollyRdbRestoreResult *result) {
+          DollyRdbRestoreResult *result,const DollyNativeRdbEdit *edit) {
     struct MsgPort *port=NULL;
     struct IOExtTD *request=NULL;
     DollyNativePartitionMap *old=NULL,*replacement=NULL;
@@ -504,13 +528,13 @@ const char *dolly_amiga_restore_rdb(struct Window *parent,const char *driver,ULO
     DollyMediaGeometry live={0};
     Reader reader={0};
     UBYTE *bytes=NULL,*previous=NULL;
-    ULONG size,i,header=RDB_END;
+    ULONG size,i,header=RDB_END,layout_block=RDB_END,changed=0;
     unsigned pass,open_count;
-    int opened=0,changed=0;
+    int opened=0;
     char unit_name[112],size_text[48],warning[160];
     const char *failure="Restore RDB requires an offline ROM scsi.device unit with 512 B sectors.";
     memset(result,0,sizeof(*result));
-    if(!parent || !driver || !geometry || !backup || !image_lock || !recovery_lock || !save_recovery ||
+    if(!parent || !driver || !geometry || (!edit && (!backup || !image_lock)) || !recovery_lock || !save_recovery ||
        !geometry->capacity_valid ||
        geometry->block_bytes!=BLK || blocks<16 || blocks>DOLLY_RDB_RESTORE_MAX_BLOCKS ||
        blocks>geometry->block_count || strcmp(driver,"scsi.device")!=0 ||
@@ -534,20 +558,29 @@ const char *dolly_amiga_restore_rdb(struct Window *parent,const char *driver,ULO
     reader.io=request;
     reader.total_bytes=live.block_count*BLK;
     failure="Backup size or read error. Expected the complete reserved RDB area.";
-    if(Read(backup,bytes,size)!=(LONG)size || Read(backup,reader.buffer,1)!=0)goto out;
+    if(!edit && (Read(backup,bytes,size)!=(LONG)size || Read(backup,reader.buffer,1)!=0))goto out;
     failure="Cannot read current RDB sectors.";
     for(i=0;i<blocks;++i) {
         if(!load_sector(&reader,i))goto out;
         memcpy(previous+i*BLK,reader.buffer,BLK);
     }
     failure="Restore RDB cannot be used with a hybrid RDB/MBR.";
-    if(has_mbr_entries(previous) || has_mbr_entries(bytes))goto out;
+    if(has_mbr_entries(previous) || (!edit && has_mbr_entries(bytes)))goto out;
     reader.snapshot_bytes=size;
     reader.snapshot=previous;
     failure="Current RDB is invalid or exceeds the backup area.";
     if(scan_rdb(&reader,old,0,16)!=1 || old->rdb_backup_blocks!=blocks)goto out;
+    if(edit) {
+        failure="Destination RDB or PART changed since the layout plan was reviewed.";
+        if(edit->header_block!=old->rdb_header_block || edit->descriptor_block>=blocks ||
+           memcmp(previous+edit->descriptor_block*BLK,edit->original,BLK))goto out;
+        failure="The required handler could not be verified in the unchanged RDB.";
+        if(!snapshot_handler_matches(&reader,edit))goto out;
+        memcpy(bytes,previous,size);
+        memcpy(bytes+edit->descriptor_block*BLK,edit->plan.replacement,BLK);
+    }
     reader.snapshot=bytes;
-    failure="Backup RDB is invalid, or partition extents or DosTypes differ.";
+    failure="Replacement RDB is invalid, or partition extents differ.";
     if(scan_rdb(&reader,replacement,0,16)!=1 || !restore_maps_match(old,replacement))goto out;
     failure="Only existing RDSK/PART metadata may change in this build.";
     for(i=0;i<blocks;++i) {
@@ -570,17 +603,32 @@ const char *dolly_amiga_restore_rdb(struct Window *parent,const char *driver,ULO
                 if(old->parts[part].descriptor_block==i)break;
             if(part==old->count || memcmp(a,"PART",4)!=0 ||
                !checksum(a,45) || !checksum(b,45) ||
-               be32(a+16)!=be32(b+16) ||
-               memcmp(a+132,b+132,32)!=0)goto out;
+               be32(a+16)!=be32(b+16))goto out;
+            const DollyNativePartition *before=&old->parts[part],*after=&replacement->parts[part];
+            if(before->dos_type!=after->dos_type || before->sectors_per_block!=after->sectors_per_block) {
+                DollyRdbCopyPlan check;
+                const DollyRdbCopyLayout desired={after->dos_type,after->fs_block_bytes,
+                    after->sectors_per_block,after->rdb_sector_origin,after->reserved_blocks,
+                    after->preallocated_blocks};
+                failure="A layout change must be limited to one PART with an unchanged byte extent.";
+                if(layout_block!=RDB_END || !after->dos_type_present ||
+                   dolly_rdb_plan_copy_layout(a,before->start_bytes,before->length_bytes,&desired,&check) ||
+                   memcmp(b,check.replacement,BLK))goto out;
+                layout_block=i;
+            } else if(memcmp(a+132,b+132,32)!=0)goto out;
         }
-        changed=1;
+        ++changed;
     }
+    if((layout_block!=RDB_END && changed!=1u) || (edit && layout_block!=edit->descriptor_block))
+        goto out;
     if(!changed)goto success;
     snprintf(warning,sizeof(warning),"Restore RDB on %s / Unit %lu.\n"
         "Reserved range: LBA 0-%lu. Partition extents stay the same.",
         driver,(unsigned long)unit,(unsigned long)(blocks-1));
-    failure="Restore RDB cancelled.";
-    if(!dolly_amiga_confirm_destructive(parent,warning))goto out;
+    failure=edit?"Cannot take the destination unit offline.":"Restore RDB cancelled.";
+    if(!edit && !dolly_amiga_confirm_destructive(parent,layout_block==RDB_END?warning:
+        "Restore a previous partition layout. Its DosType or block size will change. "
+        "The current filesystem may become inaccessible. Confirm that the backup matches the data."))goto out;
     if(!dolly_amiga_prepare_rdb_unmount(parent,driver,unit,reader.total_bytes,
                                        image_lock,recovery_lock))goto out;
     open_count=request->iotd_Req.io_Device->dd_Library.lib_OpenCnt;
@@ -614,18 +662,31 @@ const char *dolly_amiga_restore_rdb(struct Window *parent,const char *driver,ULO
             if(!restore_unit_idle(driver,unit,&request->iotd_Req,&open_count))goto out;
             failure="RDB write or verification failed. The RDB may be partially updated.\n"
                     "Use the recovery copy from an independent recovery environment.";
-            if(dolly_amiga_write_batch(&target,(uint64_t)i*BLK,bytes+i*BLK,BLK,1)
-                    !=DOLLY_WRITE_VERIFIED)goto out;
+            const DollyBlockWriteStatus written=dolly_amiga_write_batch(&target,(uint64_t)i*BLK,
+                                                                  bytes+i*BLK,BLK,1);
+            if(written==DOLLY_WRITE_REJECTED)goto out;
+            if(written!=DOLLY_WRITE_VERIFIED)goto rollback;
             ++result->written_verified;
         }
     failure="Final RDB verification failed. Keep the recovery copy.";
     result->final_check_started=1;
     for(i=0;i<blocks;++i) {
-        if(!restore_sector_matches(&reader,i,bytes+i*BLK))goto out;
+        if(!restore_sector_matches(&reader,i,bytes+i*BLK))goto rollback;
         ++result->final_verified;
     }
 success:
     failure=NULL;
+    goto out;
+rollback:
+    if(layout_block!=RDB_END) {
+        failure="PART verification failed. Automatic rollback could not be confirmed. Keep the recovery copy.";
+        for(i=0;i<blocks;++i)
+            if(i!=layout_block && !restore_sector_matches(&reader,i,previous+i*BLK))goto out;
+        if(!restore_unit_idle(driver,unit,&request->iotd_Req,&open_count))goto out;
+        if(dolly_amiga_write_batch(&target,(uint64_t)layout_block*BLK,
+                                   previous+layout_block*BLK,BLK,1)==DOLLY_WRITE_VERIFIED)
+            failure="PART verification failed. The original PART was restored and verified.";
+    }
 out:
     if(opened)CloseDevice((struct IORequest *)request);
     if(request)DeleteIORequest((struct IORequest *)request);
@@ -633,4 +694,102 @@ out:
     if(reader.buffer)FreeMem(reader.buffer,BLK);
     free(previous);free(bytes);free(replacement);free(old);
     return failure;
+}
+
+const char *dolly_amiga_restore_rdb(struct Window *parent,const char *driver,ULONG unit,
+          const DollyMediaGeometry *geometry,ULONG blocks,BPTR backup,
+          BPTR image_lock,BPTR recovery_lock,DollyRdbRecoverySink save_recovery,void *context,
+          DollyRdbRestoreResult *result) {
+    return update_rdb(parent,driver,unit,geometry,blocks,backup,image_lock,
+                      recovery_lock,save_recovery,context,result,NULL);
+}
+
+const char *dolly_amiga_apply_rdb_layout(struct Window *parent,const char *driver,ULONG unit,
+          const DollyMediaGeometry *geometry,ULONG blocks,const DollyNativeRdbEdit *edit,
+          BPTR recovery_lock,DollyRdbRecoverySink save_recovery,void *context,
+          DollyRdbRestoreResult *result) {
+    return update_rdb(parent,driver,unit,geometry,blocks,0,0,
+                      recovery_lock,save_recovery,context,result,edit);
+}
+
+static int recovery_path_unused(STRPTR path) {
+    BPTR lock=Lock(path,ACCESS_READ);
+    if(lock) {
+        UnLock(lock);
+        return 0;
+    }
+    return IoErr()==ERROR_OBJECT_NOT_FOUND;
+}
+
+BPTR dolly_amiga_lock_rdb_drawer(const char *path) {
+    char drawer[256];
+    const size_t prefix=(size_t)((const char *)FilePart((STRPTR)path)-path);
+    if(prefix>=sizeof(drawer))return 0;
+    memcpy(drawer,path,prefix);
+    drawer[prefix]=0;
+    return Lock((STRPTR)drawer,ACCESS_READ);
+}
+
+int dolly_amiga_pick_rdb_file(struct Window *window,int save,char path[256]) {
+    if(!AslBase)return 0;
+    struct FileRequester *fr=(struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
+        ASL_FuncFlags,(ULONG)(save?FILF_SAVE:0),ASLFR_Window,(ULONG)window,
+        ASLFR_TitleText,(ULONG)(save?"Save current RDB recovery copy":"Select RDB backup"),
+        ASLFR_InitialFile,(ULONG)(save?"dolly-rdb-recovery.bin":"dolly-rdb.bin"),
+        TAG_DONE);
+    int ok=0;
+    if(!fr)return 0;
+    if(AslRequest(fr,NULL)) {
+        const char *drawer=fr->fr_Drawer?(const char *)fr->fr_Drawer:"";
+        const char *name=(const char *)fr->fr_File;
+        if(strlen(drawer)<256 && name && *name && !strpbrk(name,":/") &&
+           strcmp(name,".") && strcmp(name,"..")) {
+            strcpy(path,drawer);
+            ok=AddPart((STRPTR)path,(STRPTR)name,256)!=0;
+        }
+    }
+    FreeAslRequest(fr);
+    return ok;
+}
+static int save_rdb_recovery(const char *path,const void *data,ULONG bytes) {
+    static const char drawer[]=".dolly-rdb",temporary[]=".dolly-rdb/data";
+    BPTR lock,handle;
+    int ok=0;
+    if(!recovery_path_unused((STRPTR)path))return 0;
+    lock=CreateDir((STRPTR)drawer);
+    if(!lock)return 0;
+    UnLock(lock);
+    handle=Open((STRPTR)temporary,MODE_NEWFILE);
+    if(handle) {
+        ok=Write(handle,(APTR)data,bytes)==(LONG)bytes;
+        if(!Close(handle))ok=0;
+        if(ok) {
+            UBYTE buffer[BLK];
+            const UBYTE *expected=data;
+            handle=Open((STRPTR)temporary,MODE_OLDFILE);
+            ok=handle!=0;
+            for(ULONG off=0;ok && off<bytes;off+=BLK)
+                ok=Read(handle,buffer,BLK)==BLK && memcmp(buffer,expected+off,BLK)==0;
+            if(ok)ok=Read(handle,buffer,1)==0;
+            if(handle && !Close(handle))ok=0;
+        }
+        if(ok)ok=recovery_path_unused((STRPTR)path) &&
+                 Rename((STRPTR)temporary,(STRPTR)path);
+    }
+    if(!ok)DeleteFile((STRPTR)temporary);
+    DeleteFile((STRPTR)drawer);
+    return ok;
+}
+
+int dolly_amiga_save_rdb_recovery(void *context,const void *data,ULONG bytes) {
+    const DollyRdbRecoveryFile *file=context;
+    if(!file || !file->drawer || !file->path || !data || !bytes || bytes%BLK)return 0;
+    const char *name=(const char *)FilePart((STRPTR)file->path);
+    if(!*name || strpbrk(name,":/") || !strcmp(name,".") || !strcmp(name,".."))return 0;
+    /* Use the drawer lock checked by the mount guard, even if an assign
+     * in the original path was changed while the requester was open. */
+    BPTR previous=CurrentDir(file->drawer);
+    int ok=save_rdb_recovery(name,data,bytes);
+    (void)CurrentDir(previous);
+    return ok;
 }

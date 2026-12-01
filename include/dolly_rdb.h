@@ -58,7 +58,7 @@ const char *dolly_rdb_plan_copy_layout(const unsigned char *part,
  uint64_t start,uint64_t length,const DollyRdbCopyLayout *desired,DollyRdbCopyPlan *out);
 
 typedef struct DollyRdbHandler {
- uint32_t version, segments;
+ uint32_t version, segments, patch_flags;
 } DollyRdbHandler;
 /* Find the highest-version exact DosType with a bounded FSHD/LSEG chain.
  * The segment scan checks structure, checksums and the initial HUNK tag. */

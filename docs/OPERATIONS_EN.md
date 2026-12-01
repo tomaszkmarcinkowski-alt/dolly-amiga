@@ -109,12 +109,22 @@ can leave the destination offline until remount or reboot. A partially
 written destination stays offline.
 
 For an eligible DosType or sectors-per-filesystem-block mismatch, Smart
-Copy and Clone and resize open a read-only **Destination RDB plan**. The
+Copy and Clone and resize open **Destination RDB plan**. The
 review shows the current and proposed DosType and block size, the
 unchanged destination LBA range and the result of scanning the target
 for an exact handler. A checked RDB handler chain does not establish
-mount or boot compatibility. Close the review and prepare a matching
-destination to run the copy.
+mount or boot compatibility.
+
+On supported ROM scsi.device targets on a separate unit, **Apply RDB**
+becomes available after ten seconds. Back up the destination data first
+and save the RDB recovery image on another unit when ASL prompts. Dolly
+takes the destination unit offline, verifies the recovery image, applies
+the PART change and reads back the reserved RDB. Select the destination
+again to start the copy. The previous filesystem can become inaccessible
+after applying the change. To reverse it, use **Restore RDB** with the
+recovery image before changing other RDB sectors or replacing the old
+filesystem data. Configurations outside this write path have the
+read-only plan.
 
 For PFS and SFS layouts outside the write prototype, **Clone and resize** can open a read-only allocation review. The review shows occupied space and occupied blocks beyond the destination size. SFS includes the end root in those counts and identifies a change of absolute position separately. The source supplies the allocation map and the destination supplies its size and position. The preview ends before any destination mount changes or writes.
 
