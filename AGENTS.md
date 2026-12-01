@@ -29,6 +29,7 @@ Dolly is a classic Amiga disk imaging, cloning, recovery and diagnostics project
 6. Test host code with `cmake`/`ctest` where applicable, and cross-build the native target in the user's established Docker m68k toolchain. **Do not claim WinUAE or real-hardware success unless the user confirms it.**
 7. Flag limitations of the native partition reader (currently 512-byte sectors, bounded blocks, partial hybrid/NSD/TD64 support), and do not assume reported metadata equals active filesystem/controller settings.
 8. Preserve Dolly personality: sheep-themed `Sheep Counter` and `Sheep Inventory`, system theme pens rather than hardcoded colors, professional diagnostics.
+9. Update `docs/PLUGIN_API.md` and the installation ABI number when changing the filesystem plugin ABI. Keep the header and documentation in the same commit.
 
 ## Existing developer workflow (user machine)
 WSL repo: `/home/alt/projekty/dolly-amiga-memory`

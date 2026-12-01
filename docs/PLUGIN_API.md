@@ -1,6 +1,6 @@
 # Dolly filesystem plugin API
 
-ABI 5 defines the in-process interface for C99 modules targeting MC68000 and
+ABI 6 defines the in-process interface for C99 modules targeting MC68000 and
 AmigaOS 2.04 or later. [dolly_plugin_api.h](../include/dolly_plugin_api.h)
 defines the binary interface. [ffs.plugin](../amiga/dolly_ffs_plugin_runtime.c)
 is the reference implementation. The ABI is checked for an exact match.
@@ -13,7 +13,10 @@ AmigaOS to check discovery and loading.
 
 Put each module in `DOLLY:Plugins/` with a name such as `ffs.plugin`.
 Dolly scans embedded descriptors at startup and selects a module by the
-exact DosType and operation. It loads the segment on demand and compares
+exact DosType and operation. For compatible RDB endpoints, an advertised
+operation takes priority over a built-in planner. With equal-sized
+partitions, an advertised Smart Copy operation can trigger the offer
+to switch from Clone and resize to Smart Copy. It loads the segment on demand and compares
 the loaded descriptor with the scanned descriptor before calling code.
 Duplicate matches and load failures block the operation. Dolly can use
 its built-in planner for a supported path with no matching module.
@@ -27,7 +30,7 @@ big-endian 32-bit values. The code hunk starts with this manifest.
 | --- | --- |
 | Magic | ASCII `DOLP` |
 | Manifest bytes | `24 + 8 × variant_count`, excluding the operation table |
-| ABI | `5` |
+| ABI | `6` |
 | Family ID | Nonzero four-byte identifier, such as `DOS\0` for OFS/FFS |
 | Module revision | Nonzero module-defined revision |
 | Variant count | Number of DosType entries |
@@ -78,6 +81,16 @@ filesystem block size in bytes and the reserved block count. Reported
 copy ranges are byte offsets relative to the partition start. Progress
 is an operation-local percentage from 0 through 100.
 
+ABI 6 adds `source_disk_start` and `target_disk_start`, which are byte
+offsets relative to the start of their respective physical devices, and
+`source_sector_bytes` and `target_sector_bytes`, which are device sector
+sizes in bytes. Dolly supplies all four fields during planning, preview,
+staging and verification. They retain their source/destination meaning at
+verification, when `start` instead addresses the destination handle.
+Use `start` for BlockSource reads and the disk offsets to interpret
+absolute filesystem metadata. Rendering a saved preview and releasing a
+plan require no device geometry.
+
 Return `NULL` for success or a borrowed diagnostic string on failure.
 Dolly consumes diagnostics before unloading. Callbacks run synchronously. Range and finding callbacks
 and return zero if Dolly cannot store a finding or range. The module
@@ -104,7 +117,11 @@ I/O contract and provides no process isolation.
 ## Current integration
 
 `ffs.plugin` implements Smart Copy for DOS/0 through DOS/7, and Grow and
-Shrink for 512-byte DOS/1 and DOS/3 layouts. Dolly currently retains OFS/FFS
-built-in fallbacks and the existing PFS3 and SFS dispatch and geometry
-rules. Disk Vet and filesystem-specific repair actions have no entries
-in ABI 5.
+Shrink for DOS/1 and DOS/3 with 512-byte filesystem blocks and 512-byte
+sectors on both devices. Other supported filesystem block sizes can
+produce a resize preview. Dolly retains its built-in OFS/FFS, PFS3 and
+SFS paths when no matching module is installed. Endpoint safety checks
+and shared RDB compatibility checks remain in Dolly. Plugin Smart Copy
+describes allocation ranges. It has no entry for staged Smart Copy
+metadata such as relocated SFS roots. Disk Vet and filesystem-specific
+repair actions have no entries in ABI 6.

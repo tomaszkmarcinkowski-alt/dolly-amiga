@@ -15,6 +15,7 @@ typedef struct DollyAmigaPlugin {
 } DollyAmigaPlugin;
 
 void dolly_amiga_plugin_init(void);
+int dolly_amiga_plugin_supports(uint32_t dos_type,unsigned slot);
 const char *dolly_amiga_plugin_select(uint32_t dos_type,unsigned slot,DollyAmigaPlugin *module);
 void dolly_amiga_plugin_close(DollyAmigaPlugin *module);
 const char *dolly_amiga_plugin_call(const DollyAmigaPlugin *module,const DollyPluginRequest *request,

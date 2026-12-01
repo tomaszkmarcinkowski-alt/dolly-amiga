@@ -1,7 +1,7 @@
 #ifndef DOLLY_PLUGIN_API_H
 #define DOLLY_PLUGIN_API_H
 
-#define DOLLY_PLUGIN_ABI 5
+#define DOLLY_PLUGIN_ABI 6
 #define DOLLY_PLUGIN_MANIFEST_BYTES 24
 #define DOLLY_PLUGIN_TABLE_BYTES 40
 #define DOLLY_PLUGIN_COPY_SLOT 1
@@ -46,6 +46,8 @@ typedef struct DollyPluginRequest {
     uint32_t operation,phase; /* operation is the selected DOPT slot */
     DollyBlockSource *source;
     uint64_t start,length,target_length;
+    uint64_t source_disk_start,target_disk_start;
+    uint32_t source_sector_bytes,target_sector_bytes;
     uint32_t block_bytes,reserved,dos_type;
     DollyPluginProgress progress;
     DollyPluginRange range;
