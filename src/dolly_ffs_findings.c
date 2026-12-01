@@ -99,7 +99,8 @@ int dolly_ffs_review_preview(const DollyFfsReport *report,DollyFfsFinding emit,v
                      "Root parent references to update: %lu.%s",
                      (unsigned long)report->grow_preview_bitmap_pages,
                      (unsigned long)report->grow_root_children,
-                     report->block_bytes==512u ? "\nThe boot block preview points to the prospective root." : "");
+                     report->grow_boot_payload!=DOLLY_FFS_BOOT_UNCHECKED ?
+                     "\nThe boot block preview points to the prospective root." : "");
             if(!emit(context,"FFS metadata preview",message))return 0;
             char used_after[40],free_after[40];
             dolly_format_block_amount(used_after,report->grow_preview_used,report->block_bytes);

@@ -1363,6 +1363,28 @@ The host and vamos results cover the binary module and disk structures.
 The Intuition workflow, device mount lifecycle and native filesystem
 handlers are tracked separately in the pending rows.
 
+### FFS resize with 1024-, 2048- and 4096-byte filesystem blocks
+
+The host regression exercises growth and shrink for DOS/1, DOS/3, DOS/5
+and DOS/7 at each block size. It checks the root location, root directory
+parent references, boot-sector pointer, unchanged payload, and refusal
+when the reserved area contains a nonzero byte after the first two
+physical sectors.
+
+All 24 native plugin cases passed under vamos on the emulated MC68000.
+Amitools 0.8.1 formatted the test volumes, and independently reopened
+each clone after the plugin staged and verified it. The tests compared
+source and payload SHA-256, checked the DOS/5 root cache and DOS/7
+allocation counter and external comment, then added and read a file on
+each clone. Source images had 512 filesystem blocks and the clones had
+768 or 384. These are flat-image and plugin tests.
+
+Add these widths to the AmigaOS RDB and handler batch. Use 512-byte
+native sectors with `de_SectorsPerBlock` set to 2, 4 or 8. Check the
+live range before copying and verify mounting and filenames after the
+write. Test both 512-byte and wider filesystem blocks on the same
+controller. End-to-end RDB and handler results are pending.
+
 ### Destination RDB plan for filesystem-aware copy
 
 The host test stages a change from DOS/1 at 512 bytes per filesystem

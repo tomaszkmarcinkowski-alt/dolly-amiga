@@ -203,7 +203,7 @@ results are reported separately from copying.
 The read-only **Clone and resize** growth preview also prepares the new
 root block in memory. It preserves existing bitmap pointers, adds new
 root-level references where needed and marks the prospective bitmap as
-needing validation. For 512-byte filesystem blocks it also previews the
+needing validation. For writable filesystem block sizes it also previews the
 two boot sectors with the proposed root pointer and preserves the
 original checksum validity. When the root moves, the preview follows its
 hash chains and checks allocation, parent pointers and header checksums.
@@ -250,7 +250,7 @@ extensions are marked free in memory. The old root remains allocated.
 
 When shrinking moves the root, the preview validates its direct
 directory entries and computes their new parent references and checksums.
-For 512-byte filesystem blocks it also previews the new root pointer
+For writable filesystem block sizes it also previews the new root pointer
 in the two boot sectors, preserving the original checksum validity.
 Warning Review flags possible custom startup data.
 
@@ -264,7 +264,7 @@ separately from other occupied blocks. Only detached blocks inside the
 destination increase its free-block count.
 
 
-For 512-byte filesystem blocks, the original root may lie outside the
+For writable filesystem block sizes, the original root may lie outside the
 target. The preview verifies direct root entries and prepares the new
 root and boot pointer in memory. It counts only the new root against
 the target allocation when the original is outside.
@@ -429,7 +429,10 @@ Select two disjoint RDB partitions through Partition or Logical device.
 Each logical device must match exactly one in-range RDB partition. Both
 partitions must have a matching DosType (DOS/1, DOS/3, DOS/5, DOS/7, PFS/3,
 SFS/0 or SFS/2), 512-byte sectors and matching filesystem and reserved block
-settings. FFS requires zero sector origin and no preallocated end blocks.
+settings. FFS supports 512-, 1024-, 2048- and 4096-byte filesystem
+blocks and requires zero sector origin and no preallocated end blocks.
+With blocks larger than 512 bytes, Dolly checks the entire reserved
+area for custom startup data before approving the resize.
 DOS/5 root DirCache chains are validated and updated when the root moves.
 DOS/7 keeps the existing long-name headers and comment blocks and updates
 the root allocation count from the resized bitmap. The SFS/0 subset also supports 1024-byte filesystem blocks

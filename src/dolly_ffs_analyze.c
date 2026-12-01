@@ -383,17 +383,35 @@ static int shrink_bitmap_preview(DollyBlockSource *source,uint64_t start,
 static void build_boot_preview(uint32_t root,const unsigned char *original,
                                unsigned char *output);
 
-static int read_boot_preview(DollyBlockSource *source,uint64_t start,uint32_t dos_type,
+int dolly_ffs_writable_block_size(uint32_t bytes) {
+    return bytes>=BOOT_SECTOR_BYTES && bytes<=4096u && !(bytes&(bytes-1u));
+}
+
+static int read_boot_preview(DollyBlockSource *source,uint64_t start,const DollyFfsReport *report,
                              uint32_t root,unsigned char *buffer,DollyFfsBootPayload *payload) {
+    const uint64_t checked_bytes=report->block_bytes==BOOT_SECTOR_BYTES ? 2u*BOOT_SECTOR_BYTES :
+                                 (uint64_t)report->reserved_blocks*report->block_bytes;
     if(!read_block(source,start,BOOT_SECTOR_BYTES,0,buffer) ||
        !read_block(source,start,BOOT_SECTOR_BYTES,1,buffer+BOOT_SECTOR_BYTES) ||
-       word(buffer,0)!=dos_type)return 0;
+       word(buffer,0)!=report->dos_type)return 0;
     *payload=DOLLY_FFS_BOOT_EMPTY;
     for(uint32_t i=12u;i<2u*BOOT_SECTOR_BYTES;++i) {
         if(buffer[i]) {
             *payload=DOLLY_FFS_BOOT_NONZERO;
             break;
         }
+    }
+    /* A larger filesystem block is still made of physical 512-byte
+     * sectors. Require its reserved area to contain no custom payload. */
+    unsigned char *scratch=buffer+2u*BOOT_SECTOR_BYTES;
+    for(uint64_t pos=2u*BOOT_SECTOR_BYTES;pos<checked_bytes && *payload==DOLLY_FFS_BOOT_EMPTY;
+        pos+=BOOT_SECTOR_BYTES) {
+        if(dolly_block_read(source,start+pos,scratch,BOOT_SECTOR_BYTES).status!=DOLLY_BLOCK_OK)return 0;
+        for(unsigned i=0;i<BOOT_SECTOR_BYTES;++i)
+            if(scratch[i]) {
+                *payload=DOLLY_FFS_BOOT_NONZERO;
+                break;
+            }
     }
     build_boot_preview(root,buffer,buffer);
     return 1;
@@ -430,8 +448,10 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
                                                   words);
     if((uint64_t)(needed+ext_needed+1u)*sizeof(*metadata)>SIZE_MAX)
         return error;
-    buffer=malloc(block_bytes==BOOT_SECTOR_BYTES && target_bytes && target_bytes!=length ?
-                  2u*BOOT_SECTOR_BYTES : block_bytes);
+    uint32_t buffer_bytes=block_bytes;
+    if(target_bytes && target_bytes!=length && dolly_ffs_writable_block_size(block_bytes) &&
+       buffer_bytes<3u*BOOT_SECTOR_BYTES)buffer_bytes=3u*BOOT_SECTOR_BYTES;
+    buffer=malloc(buffer_bytes);
     int shrinking=target_blocks>reserved && target_blocks<blocks;
     pages=malloc((size_t)(needed+(shrinking?ext_needed:0u))*sizeof(*pages));
     metadata=malloc((size_t)(needed+ext_needed+1u)*sizeof(*metadata));
@@ -528,7 +548,7 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
         report.used_outside_target=reserved-report.target_blocks;
     }
     if(report.shrink_bitmap_pages) {
-        report.shrink_root_outside=block_bytes==BOOT_SECTOR_BYTES && root>=report.target_blocks;
+        report.shrink_root_outside=dolly_ffs_writable_block_size(block_bytes) && root>=report.target_blocks;
         for(i=0;i<needed+ext_needed;++i) {
             uint32_t block=pages[i];
             int is_extension=i>=needed;
@@ -638,12 +658,6 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
         error="The DOS/7 root allocation count disagrees with the bitmap.";
         goto done;
     }
-    if(output) {
-        DollyFfsBootPayload payload=DOLLY_FFS_BOOT_UNCHECKED;
-        error="Resize output requires two readable boot sectors with an empty startup payload.";
-        if(!read_boot_preview(source,start,report.dos_type,target_root,buffer,&payload) ||
-           payload!=DOLLY_FFS_BOOT_EMPTY)goto done;
-    }
     if(report.grow_added_blocks)report.grow_root_placement=root_placement;
     if(report.shrink_bitmap_pages)report.shrink_root_placement=root_placement;
     if(report.grow_added_blocks && report.grow_root_placement<=DOLLY_FFS_ROOT_NEW_SPACE &&
@@ -696,12 +710,14 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
                                         (uint32_t)report.grow_root_block,&report.grow_root_children,output);
             if(error)goto done;
         }
-        if(block_bytes==BOOT_SECTOR_BYTES &&
-           !read_boot_preview(source,start,report.dos_type,(uint32_t)report.grow_root_block,
+        if(dolly_ffs_writable_block_size(block_bytes) &&
+           !read_boot_preview(source,start,&report,(uint32_t)report.grow_root_block,
                               buffer,&report.grow_boot_payload)) {
             error="Could not build the planned FFS boot block.";
             goto done;
         }
+        error="Resize output requires an empty startup payload.";
+        if(output && report.grow_boot_payload!=DOLLY_FFS_BOOT_EMPTY)goto done;
         if(output && !emit_block(output,0,2u*BOOT_SECTOR_BYTES,buffer)) {
             error="Cannot write the new FFS boot sectors.";
             goto done;
@@ -788,8 +804,8 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
         error="Could not build the shortened FFS bitmap reference chain.";
         if(!shrink_reference_preview(source,start,&report,pages,needed,ext_needed,moves,
                                      preview_moves,buffer,output))goto done;
-        if(block_bytes==BOOT_SECTOR_BYTES &&
-           !read_boot_preview(source,start,report.dos_type,report.shrink_root_block,
+        if(dolly_ffs_writable_block_size(block_bytes) &&
+           !read_boot_preview(source,start,&report,report.shrink_root_block,
                               buffer,&report.shrink_boot_payload)) {
             error="Could not build the shortened FFS boot block.";
             goto done;
@@ -799,6 +815,8 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
         error="The selected FFS resize needs block relocation beyond this prototype.";
         int shrink_ready=report.shrink_bitmap_preview_ready || report.shrink_relocation_bitmap_ready;
         if(!report.grow_preview_bitmap_pages && !shrink_ready)goto done;
+        error="Resize output requires an empty startup payload.";
+        if(shrink_ready && report.shrink_boot_payload!=DOLLY_FFS_BOOT_EMPTY)goto done;
         if(shrink_ready &&
            !emit_block(output,0,2u*BOOT_SECTOR_BYTES,buffer)) {
             error="Cannot write the new FFS boot sectors.";
@@ -848,7 +866,7 @@ const char *dolly_ffs_analyze(DollyBlockSource *source,uint64_t start,uint64_t l
 }
 
 typedef struct FfsResizeSector {
-    uint32_t index;
+    uint64_t index;
     unsigned char data[BOOT_SECTOR_BYTES];
 } FfsResizeSector;
 
@@ -872,7 +890,7 @@ static int stage_resize_sector(void *context,uint64_t offset,const void *data,si
             resize->sectors=sectors;
         }
         FfsResizeSector *sector=&resize->sectors[resize->count++];
-        sector->index=(uint32_t)(offset/BOOT_SECTOR_BYTES);
+        sector->index=offset/BOOT_SECTOR_BYTES;
         memcpy(sector->data,buffer,BOOT_SECTOR_BYTES);
         offset+=BOOT_SECTOR_BYTES;
         buffer+=BOOT_SECTOR_BYTES;
@@ -882,8 +900,8 @@ static int stage_resize_sector(void *context,uint64_t offset,const void *data,si
 }
 
 static int compare_resize_sector(const void *a,const void *b) {
-    return compare_blocks(&((const FfsResizeSector *)a)->index,
-                          &((const FfsResizeSector *)b)->index);
+    uint64_t x=((const FfsResizeSector *)a)->index,y=((const FfsResizeSector *)b)->index;
+    return (x>y)-(x<y);
 }
 
 static DollyBlockReadResult read_resize_source(void *context,uint64_t offset,
@@ -926,12 +944,14 @@ static void close_resize_source(void *context) {
 }
 
 const char *dolly_ffs_open_resized_source(DollyBlockSource *source,uint64_t start,uint64_t length,
-                                        uint32_t reserved,uint64_t target,
+                                        uint32_t block_bytes,uint32_t reserved,uint64_t target,
                                         int allow_bitmap_relocation,DollyFfsReport *report,
                                         DollyBlockSource **resized) {
     if(!resized)return "Missing resized block source.";
     *resized=NULL;
-    if(target==length || target/BOOT_SECTOR_BYTES<=reserved)
+    if(!dolly_ffs_writable_block_size(block_bytes))
+        return "Unsupported filesystem block size for FFS resize.";
+    if(target==length || target/block_bytes<=reserved)
         return "Resize output requires a different target size with room for the filesystem.";
     FfsResizeSource *resize=calloc(1,sizeof(*resize));
     if(!resize)return "Cannot allocate FFS resize metadata.";
@@ -939,7 +959,7 @@ const char *dolly_ffs_open_resized_source(DollyBlockSource *source,uint64_t star
     resize->start=start;
     resize->length=length;
     const ResizeOutput output={stage_resize_sector,resize,allow_bitmap_relocation};
-    const char *error=analyze(source,start,length,BOOT_SECTOR_BYTES,reserved,0,target,
+    const char *error=analyze(source,start,length,block_bytes,reserved,0,target,
                               report,NULL,NULL,NULL,&output);
     if(!error) {
         qsort(resize->sectors,resize->count,sizeof(*resize->sectors),compare_resize_sector);

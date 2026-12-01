@@ -67,9 +67,10 @@ const char *dolly_ffs_copy_plan(DollyBlockSource *source,uint64_t start,uint64_t
  * The caller retains the source and must keep it open and isolated.
  * Bitmap relocation requires explicit opt-in. */
 const char *dolly_ffs_open_resized_source(DollyBlockSource *source,uint64_t start,uint64_t length,
-                                        uint32_t reserved,uint64_t target,
+                                        uint32_t block_bytes,uint32_t reserved,uint64_t target,
                                         int allow_bitmap_relocation,DollyFfsReport *report,
                                         DollyBlockSource **resized);
+int dolly_ffs_writable_block_size(uint32_t block_bytes);
 /* Map an additional bitmap page or extension to its block in the added
  * range. Blocks are assigned in order, bitmap pages first. Returns 0 if
  * the requested placement cannot be made entirely in the added range. */

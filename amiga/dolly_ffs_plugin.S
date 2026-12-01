@@ -7,7 +7,7 @@ _dolly_plugin_header:
     .long DOLLY_PLUGIN_MANIFEST_BYTES + 8 * 8
     .long DOLLY_PLUGIN_ABI
     .long 0x444f5300
-    .long 4
+    .long 5
     .long 8
     .set dos_type,0x444f5300
     .rept 8

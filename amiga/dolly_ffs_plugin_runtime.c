@@ -28,7 +28,7 @@ static const char *copy_plan(const DollyPluginRequest *request,DollyPluginResult
 }
 
 static int writable_geometry(const DollyPluginRequest *request) {
-    return request->block_bytes==512u && request->source_sector_bytes==512u &&
+    return dolly_ffs_writable_block_size(request->block_bytes) && request->source_sector_bytes==512u &&
            request->target_sector_bytes==512u &&
            !request->source_rdb.preallocated_blocks && !request->target_rdb.preallocated_blocks &&
            !request->source_rdb.sector_origin && !request->target_rdb.sector_origin;
@@ -41,7 +41,7 @@ static int writable_variant(uint32_t type) {
 static int review_resize(const DollyPluginRequest *request,const DollyFfsReport *report,
                          int geometry_writable) {
     return (geometry_writable || request->finding(request->context,"FFS resize geometry",
-            "FFS resize requires 512-byte blocks and sectors, zero sector origin and "
+            "FFS resize requires 512-byte sectors, 512 to 4096-byte filesystem blocks, zero sector origin and "
             "no preallocated end blocks on either partition. This is a read-only preview.")) &&
            dolly_ffs_review_preview(report,request->finding,request->context);
 }
@@ -100,7 +100,10 @@ static const char *resize(const DollyPluginRequest *request,DollyPluginResult *r
         break;
     case DOLLY_PLUGIN_STAGE:
         if(plan && plan->write_ready && !plan->staged && result && request->source &&
-           plan->report.dos_type==request->dos_type && writable_geometry(request)) {
+           plan->report.dos_type==request->dos_type && plan->report.block_bytes==request->block_bytes &&
+           request->length==plan->report.blocks*request->block_bytes &&
+           request->target_length==plan->report.target_blocks*request->block_bytes &&
+           writable_geometry(request)) {
             DollyFfsReport verified;
             const char *error=dolly_ofs_ffs_stage_resize(request->source,request->start,request->length,
                 request->target_length,&plan->report,&verified,&result->view);
@@ -113,6 +116,7 @@ static const char *resize(const DollyPluginRequest *request,DollyPluginResult *r
         break;
     case DOLLY_PLUGIN_VERIFY:
         if(plan && plan->staged && request->source && plan->report.dos_type==request->dos_type &&
+           plan->report.block_bytes==request->block_bytes &&
            writable_geometry(request))
             return dolly_ofs_ffs_verify_resize(request->source,request->start,request->length,
                 &plan->report)?NULL:"Cannot verify resized FFS metadata.";
