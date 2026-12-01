@@ -806,6 +806,7 @@ static void sign_sfs2(unsigned char *p,uint32_t width,uint32_t type,uint32_t sel
 
 typedef struct SfsCopyCheck {
     unsigned index;
+    uint32_t width;
     DollyBlockSource *relocated;
     unsigned char *target;
 } SfsCopyCheck;
@@ -815,15 +816,15 @@ static int check_sfs_range(void *context,uint64_t offset,uint64_t length) {
     SfsCopyCheck *check=context;
     unsigned index=check->index++;
     assert(index<sizeof(first)/sizeof(*first));
-    assert(offset==first[index]*1024u && length==count[index]*1024u);
+    assert(offset==first[index]*check->width && length==count[index]*check->width);
     if(check->target)
         assert(dolly_block_read(check->relocated,offset,check->target+(size_t)offset,
                                 (size_t)length).status==DOLLY_BLOCK_OK);
     return 1;
 }
 
-static void test_sfs(DollyBlockSource *source) {
-    const uint32_t bs=1024,start=2048,blocks=21,type=0x53465300u;
+static void test_sfs(DollyBlockSource *source,uint32_t bs) {
+    const uint32_t start=2048,blocks=21,type=0x53465300u;
     unsigned char *root=image+start,*end=root+(blocks-1u)*bs,*map=root+8u*bs,*object=root+3u*bs;
     unsigned char *transaction=root+5u*bs;
     DollyAllocationReport report;
@@ -859,7 +860,7 @@ static void test_sfs(DollyBlockSource *source) {
     DollyBlockSource *relative=NULL,*relocated=NULL;
     assert(dolly_block_open_backend(blocks*bs,read_memory,close_memory,root,&relative)==DOLLY_BLOCK_OK);
     const uint64_t moved=UINT64_C(0x100020000);
-    SfsCopyCheck check={0};
+    SfsCopyCheck check={.width=bs};
     DollySfsVolume volume;
     put(transaction+12,7);
     sign(transaction,bs,0x54524641u,5);
@@ -893,7 +894,7 @@ static void test_sfs(DollyBlockSource *source) {
     assert(!volume.object_block && !volume.label[0]);
     object[49]='T';
     sign(object,bs,0x4f424a43u,3);
-    unsigned char original[1024];
+    unsigned char original[4096];
     memcpy(original,object,bs);
     assert(!dolly_sfs_rename_volume(object,type,bs,4,"Test SFS","Copy_of_Test SFS"));
     assert(!dolly_sfs_rename_volume(object,type,bs,3,"Other","Copy_of_Test SFS"));
@@ -922,14 +923,14 @@ static void test_sfs(DollyBlockSource *source) {
     assert(dolly_sfs_rename_volume(object,type,bs,3,"Copy_of_Test SFS","Test SFS"));
     assert(check.index==6);
     assert(!dolly_sfs_open_relocated_source(source,start,blocks*bs,start,moved,0x53465300u,bs,&relocated));
-    static unsigned char copied[21u*1024u];
+    static unsigned char copied[21u*4096u];
     memset(copied,0xa5,sizeof(copied));
-    check=(SfsCopyCheck){0,relocated,copied};
+    check=(SfsCopyCheck){.width=bs,.relocated=relocated,.target=copied};
     assert(!dolly_sfs_copy_plan(relocated,moved,0x53465300u,bs,&report,NULL,check_sfs_range,&check,NULL));
     assert(report.occupied==8 && report.copy_ranges==6);
     assert(check.index==6);
     DollyBlockSource *target=NULL;
-    assert(dolly_block_open_backend(sizeof(copied),read_memory,close_memory,copied,&target)==DOLLY_BLOCK_OK);
+    assert(dolly_block_open_backend(blocks*bs,read_memory,close_memory,copied,&target)==DOLLY_BLOCK_OK);
     assert(!dolly_sfs_copy_plan(target,moved,0x53465300u,bs,&report,NULL,NULL,NULL,NULL));
     assert(report.occupied==8);
     for(unsigned n=0;n<blocks;++n) {
@@ -954,16 +955,16 @@ static void test_sfs(DollyBlockSource *source) {
     DollyBlockSource *grown=NULL,*shrunk=NULL;
     assert(!dolly_sfs_open_resized_source(source,start,blocks*bs,start,moved,23u*bs,type,bs,&grown,&resized,NULL));
     assert(resized.allocation.blocks==23 && resized.allocation.occupied==8 && resized.allocation.highest_occupied==22);
-    unsigned char cleared[1024];
+    unsigned char cleared[4096];
     assert(dolly_block_read(grown,22u*bs+14u,cleared,2).status==DOLLY_BLOCK_OK);
     assert(!cleared[0] && cleared[1]==3);
-    assert(dolly_block_read(grown,(blocks-1u)*bs,cleared,sizeof(cleared)).status==DOLLY_BLOCK_OK);
-    for(size_t i=0;i<sizeof(cleared);++i)assert(!cleared[i]);
-    assert(dolly_block_read(grown,blocks*bs,cleared,sizeof(cleared)).status==DOLLY_BLOCK_OK);
-    for(size_t i=0;i<sizeof(cleared);++i)assert(!cleared[i]);
+    assert(dolly_block_read(grown,(blocks-1u)*bs,cleared,bs).status==DOLLY_BLOCK_OK);
+    for(size_t i=0;i<bs;++i)assert(!cleared[i]);
+    assert(dolly_block_read(grown,blocks*bs,cleared,bs).status==DOLLY_BLOCK_OK);
+    for(size_t i=0;i<bs;++i)assert(!cleared[i]);
     assert(!dolly_sfs_open_resized_source(grown,0,23u*bs,moved,start,19u*bs,type,bs,&shrunk,&resized,NULL));
     assert(resized.allocation.blocks==19 && resized.allocation.occupied==8 && resized.allocation.highest_occupied==18);
-    unsigned char written[2048+19*1024];
+    static unsigned char written[2048+19*4096u];
     DollyBlockSource *verified_target=NULL;
     assert(dolly_block_read(shrunk,0,written+start,19u*bs).status==DOLLY_BLOCK_OK);
     assert(dolly_block_open_backend(sizeof(written),read_memory,close_memory,written,&verified_target)==DOLLY_BLOCK_OK);
@@ -1004,7 +1005,7 @@ static void test_sfs(DollyBlockSource *source) {
                                                 &resized,NULL),"occupied blocks"));
     assert(!shrunk);
 
-    /* SFS/0 uses 14-byte extents and 32-bit file sizes in 1024-byte blocks. */
+    /* SFS/0 uses 14-byte extents and 32-bit file sizes for all tested block sizes. */
     unsigned char *directory=root+9u*bs,*bin=root+10u*bs,*tree=root+17u*bs,*index=root+6u*bs;
     put(object+40,9u);
     put(object+bs-28u,10u);
@@ -1136,22 +1137,24 @@ static void test_sfs(DollyBlockSource *source) {
     dolly_block_close(working);
     free(purged);
 
-    /* Recycle object 103 in an NDC tree with two branch levels. */
+    /* Recycle an object in an NDC tree with two branch levels. */
+    const uint32_t slots=(bs-20u)/10u,branches=(bs-20u)/4u,units=bs/32u;
+    const uint32_t recycled_id=2u*slots,recycled_record=20u+(slots-1u)*10u;
     unsigned char *branch=root+11u*bs,*live_leaf=root+12u*bs,*recycled_leaf=root+13u*bs;
     memcpy(live_leaf,index,bs);
     put(live_leaf+50,0);
     memset(index+20,0,bs-20u);
-    put(index+16,100u*251u);
-    put(index+20,11u*32u+1u);
+    put(index+16,slots*branches);
+    put(index+20,11u*units+1u);
     put(branch+12,1u);
-    put(branch+16,100u);
-    put(branch+20,12u*32u);
-    put(branch+24,13u*32u+1u);
-    put(recycled_leaf+12,101u);
+    put(branch+16,slots);
+    put(branch+20,12u*units);
+    put(branch+24,13u*units+1u);
+    put(recycled_leaf+12,slots+1u);
     put(recycled_leaf+16,1u);
-    put(recycled_leaf+40,10u);
-    put(bin+28,103u);
-    put(tree+24,UINT32_C(0x80000067));
+    put(recycled_leaf+recycled_record,10u);
+    put(bin+28,recycled_id);
+    put(tree+24,(UINT32_C(0x80000000)|recycled_id));
     map[13]&=(unsigned char)~0x1cu;
     put(admin+28,UINT32_C(0xfff00000));
     put(object+bs-28u,7u);
@@ -1168,16 +1171,16 @@ static void test_sfs(DollyBlockSource *source) {
                                             &resized,&direct_released,&shrunk));
     assert(direct_released==1u && resized.allocation.blocks==19u);
     unsigned char branch_pointer[4];
-    put(branch_pointer,11u*32u);
+    put(branch_pointer,11u*units);
     assert(dolly_block_read(shrunk,6u*bs+20u,cleared,4).status==DOLLY_BLOCK_OK && !memcmp(cleared,branch_pointer,4));
-    put(branch_pointer,13u*32u);
+    put(branch_pointer,13u*units);
     assert(dolly_block_read(shrunk,11u*bs+24u,cleared,4).status==DOLLY_BLOCK_OK && !memcmp(cleared,branch_pointer,4));
     assert(dolly_block_read(shrunk,12u*bs,cleared,bs).status==DOLLY_BLOCK_OK && !memcmp(cleared,live_leaf,bs));
-    assert(dolly_block_read(shrunk,13u*bs+40u,cleared,10).status==DOLLY_BLOCK_OK);
+    assert(dolly_block_read(shrunk,13u*bs+recycled_record,cleared,10).status==DOLLY_BLOCK_OK);
     for(unsigned i=0;i<10u;++i)assert(!cleared[i]);
-    assert((index[23]&1u) && (branch[27]&1u) && recycled_leaf[43]==10u);
+    assert((index[23]&1u) && (branch[27]&1u) && recycled_leaf[recycled_record+3u]==10u);
     dolly_block_close(shrunk);
-    put(live_leaf+24,103u);
+    put(live_leaf+24,recycled_id);
     sign(live_leaf,bs,0x4e444320u,12);
     assert(strstr(dolly_sfs_open_without_recycled(source,start,blocks*bs,start,moved,19u*bs,type,bs,
                   &resized,&direct_released,&shrunk),"live object links to a recycled entry"));
@@ -1817,9 +1820,11 @@ static void test_sfs_512_page_boundary(void) {
 
 int main(void) {
     DollyBlockSource *source=NULL;
+    assert(!dolly_sfs_supported_block_size(0x53465300u,8192u));
+    assert(!dolly_sfs_supported_block_size(0x53465302u,1024u));
     assert(dolly_block_open_backend(sizeof(image),read_memory,close_memory,image,&source)==DOLLY_BLOCK_OK);
     test_pfs(source);
-    test_sfs(source);
+    for(uint32_t width=1024u;width<=4096u;width*=2u)test_sfs(source,width);
     dolly_block_close(source);
     test_pfs_page_boundary();
     test_pfs_super_index();

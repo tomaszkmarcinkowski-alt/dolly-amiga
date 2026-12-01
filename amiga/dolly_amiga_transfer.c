@@ -765,8 +765,8 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
         disk->rdb_reserved_blocks==target->rdb_reserved_blocks;
     const int sfs2=disk->rdb_dos_type==UINT32_C(0x53465302);
     const int sfs_resize_layout=matching_layout &&
-        (sfs2?(block_bytes==512u && disk->rdb_preallocated_blocks<=1u && target->rdb_preallocated_blocks<=1u):
-              (block_bytes==512u || block_bytes==1024u));
+        dolly_sfs_supported_block_size(disk->rdb_dos_type,block_bytes) &&
+        (!sfs2 || (disk->rdb_preallocated_blocks<=1u && target->rdb_preallocated_blocks<=1u));
     const int pfs3_resize_layout=matching_layout && block_bytes==512u && disk->rdb_reserved_blocks==2u;
     const int same_type=disk->rdb_dos_type==target->rdb_dos_type;
     const int has_preview=!smart &&
@@ -1356,12 +1356,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         const int sfs_geometry=compatible && disk->sector_bytes==512u && t->reader.sector_bytes==512u &&
             disk->rdb_size_block==t->reader.rdb_size_block &&
             disk->rdb_sectors_per_block==t->reader.rdb_sectors_per_block;
-        const int sfs0_geometry=type==UINT32_C(0x53465300) && sfs_geometry &&
-            (smart_block==512u || smart_block==1024u);
-        const int sfs2_geometry=type==UINT32_C(0x53465302) && sfs_geometry && smart_block==512u;
+        const int supported_sfs=sfs_geometry && dolly_sfs_supported_block_size(type,smart_block);
+        const int sfs2_geometry=type==UINT32_C(0x53465302) && supported_sfs;
         const int plugin_geometry=(type!=UINT32_C(0x50465303) || pfs3_geometry) &&
-            (type!=UINT32_C(0x53465300) || sfs0_geometry) &&
-            (type!=UINT32_C(0x53465302) || sfs2_geometry);
+            (family!=DOLLY_ALLOCATION_SFS || supported_sfs);
         if(resize && t->target.length==length_of(&t->reader)) {
             const int plugin=plugin_geometry &&
                 dolly_amiga_plugin_supports(type,DOLLY_PLUGIN_COPY_SLOT);
@@ -1396,7 +1394,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             problem=dolly_amiga_plugin_select(type,slot,&t->fs_plugin);
             if(problem)goto fail;
         }
-        if(smart && t->fs_plugin.segment && (pfs3_geometry || sfs0_geometry || sfs2_geometry))
+        if(smart && t->fs_plugin.segment && (pfs3_geometry || supported_sfs))
             smart_family=family;
         if(!t->fs_plugin.segment && family!=DOLLY_ALLOCATION_UNKNOWN) {
             preview_only=1;
@@ -2152,7 +2150,7 @@ static int read_allocated_clone_volume(DollyAmigaTransfer *t,uint32_t width,Clon
     DollyBlockSource *source=NULL;
     uint64_t offset=t->target.start+1024u;
     const char *error;
-    if((width!=512u && width!=1024u) || width>t->target.bounce_bytes ||
+    if(width>t->target.bounce_bytes ||
        dolly_block_open_backend(t->target.capacity,read_target,keep_reader,t,&source)!=DOLLY_BLOCK_OK)
         return 0;
     if(t->allocation_family==DOLLY_ALLOCATION_SFS) {
@@ -2179,7 +2177,7 @@ static int find_copy_volume(DollyAmigaTransfer *t,const DollyNativePartition *pa
        part->length_bytes!=t->target.length)return 0;
     if(t->allocation_family==DOLLY_ALLOCATION_SFS) {
         if(part->dos_type!=t->target_partition_dos_type ||
-           (width!=512u && (part->dos_type!=UINT32_C(0x53465300) || width!=1024u)))return 0;
+           !dolly_sfs_supported_block_size(part->dos_type,width))return 0;
     } else if(part->dos_type!=UINT32_C(0x50465303) || width!=512u || part->reserved_blocks!=2u)
         return 0;
     return read_allocated_clone_volume(t,(uint32_t)width,entry);

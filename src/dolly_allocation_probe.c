@@ -922,6 +922,15 @@ int dolly_pfs3_rename_volume(void *block,size_t bytes,const char *old_label,cons
     return 1;
 }
 
+enum { SFS_MAX_WRITABLE_BLOCK_BYTES=4096 };
+
+int dolly_sfs_supported_block_size(uint32_t dos_type,uint64_t block_bytes) {
+    if(dos_type==UINT32_C(0x53465302))return block_bytes==512u;
+    return dos_type==UINT32_C(0x53465300) &&
+           block_bytes>=512u && block_bytes<=SFS_MAX_WRITABLE_BLOCK_BYTES &&
+           !(block_bytes&(block_bytes-1u));
+}
+
 const char *dolly_sfs_copy_plan(DollyBlockSource *source,uint64_t volume_start,uint32_t dos_type,
     uint32_t block_bytes,DollyAllocationReport *report,void (*progress)(unsigned),
     DollyAllocationVisit visit,void *context,uint32_t *fingerprint) {
@@ -935,9 +944,7 @@ const char *dolly_sfs_copy_plan(DollyBlockSource *source,uint64_t volume_start,u
 const char *dolly_allocation_verify_copy(DollyBlockSource *target,uint64_t start,uint64_t length,
     uint32_t dos_type,uint32_t block_bytes,uint32_t expected_fingerprint) {
     const int pfs=dos_type==0x50465303u;
-    const int sfs0=dos_type==0x53465300u;
-    if((!pfs && !sfs0 && dos_type!=0x53465302u) ||
-       (block_bytes!=512u && !(sfs0 && block_bytes==1024u)))
+    if(pfs ? block_bytes!=512u : !dolly_sfs_supported_block_size(dos_type,block_bytes))
         return "Unsupported Smart Copy verification geometry.";
     DollyAllocationReport report;
     uint32_t fingerprint;
@@ -950,8 +957,7 @@ const char *dolly_allocation_verify_copy(DollyBlockSource *target,uint64_t start
 const char *dolly_sfs_volume_info(DollyBlockSource *source,uint64_t start,uint64_t length,
     uint32_t dos_type,uint32_t block_bytes,DollySfsVolume *volume) {
     *volume=(DollySfsVolume){0};
-    if((dos_type!=0x53465300u && dos_type!=0x53465302u) ||
-       (block_bytes!=512u && (dos_type!=0x53465300u || block_bytes!=1024u)))
+    if(!dolly_sfs_supported_block_size(dos_type,block_bytes))
         return "Unsupported SFS volume geometry.";
     DollyAllocationReport report;
     DollySfsVolume verified={0};
@@ -1405,7 +1411,7 @@ int dolly_sfs_rename_volume(void *data,uint32_t dos_type,uint32_t width,uint32_t
     char current[32];
     const int sfs2=dos_type==0x53465302u;
     if(!block || !object_block || !old_label || !new_label ||
-       (dos_type!=0x53465300u && !sfs2) || (width!=512u && (sfs2 || width!=1024u)) ||
+       !dolly_sfs_supported_block_size(dos_type,width) ||
        !sfs_header_variant(block,width,0x4f424a43u,object_block,sfs2) ||
        word(block+12) || word(block+16) || word(block+20) ||
        !sfs_volume_label(block,width,sfs2,current) || strcmp(current,old_label))return 0;
@@ -1661,7 +1667,7 @@ enum { SFS_RECYCLE_FIXED_BLOCKS=4, SFS_RECYCLE_MAX_DIR_BLOCKS=64,
        SFS_EXTENT_MAX_RECORDS=256, SFS_EXTENT_HEADER=16, SFS0_EXTENT_BYTES=14, SFS2_EXTENT_BYTES=16,
        SFS_EXTENT_BRANCH_BYTES=8, SFS_OBJECT_MAX_NODES=64, SFS_OBJECT_MAX_LEVELS=6,
        SFS_OBJECT_HEADER=20, SFS_OBJECT_RECORD_BYTES=10, SFS_OBJECT_BRANCH_BYTES=4,
-       SFS_OBJECT_MAX_SLOTS=(1024-SFS_OBJECT_HEADER)/SFS_OBJECT_RECORD_BYTES };
+       SFS_OBJECT_MAX_SLOTS=(SFS_MAX_WRITABLE_BLOCK_BYTES-SFS_OBJECT_HEADER)/SFS_OBJECT_RECORD_BYTES };
 
 typedef struct SfsExtent {
     uint32_t first,next,previous,blocks;
@@ -2082,7 +2088,7 @@ static const char *open_sfs_resized_source(DollyBlockSource *source,uint64_t off
     *view=NULL;
     *report=(DollySfsResizeReport){0};
     const int sfs2=dos_type==0x53465302u;
-    if((dos_type!=0x53465300u && !sfs2) || (width!=512u && (sfs2 || width!=1024u)) ||
+    if(!dolly_sfs_supported_block_size(dos_type,width) ||
        length%width || destination_bytes%width ||
        length/width<8u || length/width>UINT32_MAX ||
        destination_bytes/width<8u || destination_bytes/width>UINT32_MAX ||
@@ -2318,7 +2324,7 @@ static const char *open_sfs_purged_source(DollyBlockSource *source,DollyBlockSou
     *released_blocks=0;
     *view=NULL;
     const int sfs2=dos_type==0x53465302u;
-    if((dos_type!=0x53465300u && !sfs2) || (width!=512u && (sfs2 || width!=1024u)) ||
+    if(!dolly_sfs_supported_block_size(dos_type,width) ||
        !target_bytes || target_bytes>=length || target_bytes%width)
         return "Unsupported SFS working-copy shrink extent.";
     DollyAllocationReport allocation,working_allocation;
@@ -2872,7 +2878,7 @@ const char *dolly_sfs_open_without_recycled(DollyBlockSource *source,uint64_t of
     *released_blocks=0;
     *report=(DollySfsResizeReport){0};
     const int sfs2=dos_type==0x53465302u;
-    if((!sfs2 && dos_type!=0x53465300u) || (width!=512u && (sfs2 || width!=1024u)) ||
+    if(!dolly_sfs_supported_block_size(dos_type,width) ||
        !target_bytes || target_bytes>=length || length%width || target_bytes%width)
         return "Unsupported SFS extent for direct recycle-bin omission.";
     DollyAllocationReport allocation;

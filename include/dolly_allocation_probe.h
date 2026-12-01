@@ -111,6 +111,8 @@ const char *dolly_pfs3_mount_info(DollyBlockSource *source,uint64_t start,uint64
 /* Edit only the length-prefixed label in a verified PFS/1 root sector. */
 int dolly_pfs3_rename_volume(void *block,size_t bytes,const char *old_label,const char *new_label);
 
+/* Geometry supported by the SFS write planners and destination verification. */
+int dolly_sfs_supported_block_size(uint32_t dos_type,uint64_t block_bytes);
 /* source starts at offset zero; volume_start is its absolute disk position.
  * Requires a clean transaction marker even when visit is NULL. */
 const char *dolly_sfs_copy_plan(DollyBlockSource *source,uint64_t volume_start,uint32_t dos_type,

@@ -26,8 +26,7 @@ static const char *smart_copy(const DollyPluginRequest *request,DollyPluginResul
     }
     const uint32_t type=request->dos_type,width=request->block_bytes;
     const uint64_t from=request->source_disk_start,to=request->target_disk_start,length=request->length;
-    if(!request->source || (type!=UINT32_C(0x53465300) && type!=UINT32_C(0x53465302)) ||
-       (width!=512u && (type!=UINT32_C(0x53465300) || width!=1024u)) ||
+    if(!request->source || !dolly_sfs_supported_block_size(type,width) ||
        request->source_sector_bytes!=512u || request->target_sector_bytes!=512u ||
        length!=request->target_length)
         return "Unsupported SFS Smart Copy geometry.";
@@ -225,8 +224,7 @@ static const char *resize(const DollyPluginRequest *request,DollyPluginResult *r
     const uint32_t type=request->dos_type,width=request->block_bytes;
     const uint64_t from=request->source_disk_start,to=request->target_disk_start,length=request->length;
     const uint64_t target_length=request->target_length;
-    if((type!=UINT32_C(0x53465300) && type!=UINT32_C(0x53465302)) ||
-       (width!=512u && (type!=UINT32_C(0x53465300) || width!=1024u)))
+    if(!dolly_sfs_supported_block_size(type,width))
         return "Unsupported SFS resize block size or DosType.";
     if(request->phase==DOLLY_PLUGIN_RENDER_PREVIEW) {
         if(!plan || width!=plan->block_bytes || type!=plan->dos_type)

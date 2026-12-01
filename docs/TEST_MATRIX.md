@@ -1385,6 +1385,23 @@ live range before copying and verify mounting and filenames after the
 write. Test both 512-byte and wider filesystem blocks on the same
 controller. End-to-end RDB and handler results are pending.
 
+### SFS/0 with 2048- and 4096-byte filesystem blocks
+
+The host allocation regression includes Smart Copy ranges, clean
+transaction validation, relabeling, growth, shrink, bitmap expansion,
+occupied-tail refusal and recycle-bin omission at both widths. The
+recycle fixture reaches the last slot of a leaf in a multilevel object
+index and verifies that the source and retained records remain intact.
+
+AmiPart at revision `0f77f10` formatted two SFS/0 version 3 RDB
+fixtures. The MC68000 module in vamos planned, staged and verified
+Smart Copy, growth and shrink at both widths, relocating the destination
+to a different absolute offset. AmiPart SHRINKINFO accepted the output
+bitmaps, and the source HDF hashes remained identical. These six cases
+use formatter images. The separate AmigaOS batch still needs handler
+mount, remount, and file readback on populated RDB volumes. Use 512-byte
+device sectors with sectors-per-filesystem-block set to 4 or 8.
+
 ### Destination RDB plan for filesystem-aware copy
 
 The host test stages a change from DOS/1 at 512 bytes per filesystem

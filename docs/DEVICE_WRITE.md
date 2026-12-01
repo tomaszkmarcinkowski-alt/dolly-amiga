@@ -435,7 +435,8 @@ With blocks larger than 512 bytes, Dolly checks the entire reserved
 area for custom startup data before approving the resize.
 DOS/5 root DirCache chains are validated and updated when the root moves.
 DOS/7 keeps the existing long-name headers and comment blocks and updates
-the root allocation count from the resized bitmap. The SFS/0 subset also supports 1024-byte filesystem blocks
+the root allocation count from the resized bitmap. The SFS/0 subset
+supports 512-, 1024-, 2048- and 4096-byte filesystem blocks
 and can relocate the bitmap into the added space on growth or a free
 run of blocks in the retained area on shrink. SFS/2 version 4 supports
 growth and shrink with 512-byte blocks and at most one preallocated end
