@@ -181,12 +181,15 @@ I/O contract and provides no process isolation.
 
 ## Current integration
 
-`ffs.plugin` implements Smart Copy for DOS/0 through DOS/7, and Grow and
-Shrink for DOS/1 and DOS/3 with 512-byte filesystem blocks and 512-byte
-sectors on both devices. Its standalone resize preview supports DOS/1,
-DOS/3, DOS/5 and DOS/7 with supported filesystem block sizes. The main
-Dolly executable delegates OFS/FFS Smart Copy, resize and resize analysis
-to the plugin.
+`ffs.plugin` revision 4 implements Smart Copy for DOS/0 through DOS/7.
+Grow and Shrink support DOS/1, DOS/3, DOS/5 and DOS/7 with 512-byte
+filesystem blocks and sectors, zero sector origin and no preallocated
+end blocks. The standalone preview supports the same DosTypes with
+other supported filesystem block sizes. The plugin updates DOS/5 root
+directory-cache parents and regenerates the DOS/7 root allocation
+count. The [AmigaOS format documentation](https://wiki.amigaos.net/wiki/DCFS_and_LNFS_Low_Level_Data_Structures)
+describes these fields. The revision changes the advertised capabilities
+without changing ABI 11.
 
 `pfs.plugin` implements Smart Copy, Grow and Shrink for RDB DosType
 PFS/3. It requires matching 512-byte sectors and filesystem blocks

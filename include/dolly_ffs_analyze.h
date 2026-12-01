@@ -38,7 +38,7 @@ typedef struct DollyFfsReport {
     int shrink_relocation_refs_ready,shrink_relocation_bitmap_ready;
     uint64_t shrink_preview_free;
     int shrink_root_outside,shrink_root_reuses_bitmap,shrink_bitmap_preview_ready;
-    uint32_t block_bytes,reserved_blocks,dos_type;
+    uint32_t block_bytes,reserved_blocks,dos_type,lnfs_used_blocks;
 } DollyFfsReport;
 
 /* The caller supplies a stable, verified FFS partition extent. Positions in

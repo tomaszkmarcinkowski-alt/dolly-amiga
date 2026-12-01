@@ -28,7 +28,9 @@ const char *dolly_ofs_ffs_stage_resize(DollyBlockSource *input,uint64_t start,ui
     if(!error) {
         uint64_t root=plan.grow_added_blocks?plan.grow_root_block:plan.shrink_root_block;
         uint64_t free_blocks=plan.grow_added_blocks?plan.grow_preview_free:plan.shrink_preview_free;
-        if(verified->root_block!=root || verified->blocks-verified->used!=free_blocks)
+        if(verified->root_block!=root || verified->blocks-verified->used!=free_blocks ||
+           (plan.dos_type==UINT32_C(0x444f5307) &&
+            verified->lnfs_used_blocks!=verified->used-verified->reserved_blocks))
             error="The resized FFS allocation does not match the plan.";
     }
     if(error) {
@@ -43,5 +45,6 @@ int dolly_ofs_ffs_verify_resize(DollyBlockSource *target,uint64_t start,uint64_t
     DollyFfsReport verified;
     return !dolly_ffs_analyze(target,start,length,512u,expected->reserved_blocks,
                             expected->dos_type,length,&verified) &&
-           verified.root_block==expected->root_block && verified.used==expected->used;
+           verified.root_block==expected->root_block && verified.used==expected->used &&
+           verified.lnfs_used_blocks==expected->lnfs_used_blocks;
 }

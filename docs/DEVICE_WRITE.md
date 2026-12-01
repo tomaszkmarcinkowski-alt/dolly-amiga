@@ -308,7 +308,7 @@ reports the old and new sizes, HighCyl, free blocks and bitmap page
 counts without creating a file. The same command supports growth
 when the allocation bitmap and reserved space can represent it.
 
-The prototype supports DOS/1 and DOS/3 with 512-byte filesystem
+The prototype supports DOS/1, DOS/3, DOS/5 and DOS/7 with 512-byte filesystem
 blocks and an empty startup payload. It validates the source allocation
 and root entries, copies the relevant extent, updates root references
 and bitmap metadata, and reopens the result to check its size, root and
@@ -427,9 +427,12 @@ described in the [ROM Kernel Reference Manual](https://developer.amigaos3.net/si
 
 Select two disjoint RDB partitions through Partition or Logical device.
 Each logical device must match exactly one in-range RDB partition. Both
-partitions must have a matching DosType (DOS/1, DOS/3, PFS/3,
+partitions must have a matching DosType (DOS/1, DOS/3, DOS/5, DOS/7, PFS/3,
 SFS/0 or SFS/2), 512-byte sectors and matching filesystem and reserved block
-settings. The SFS/0 subset also supports 1024-byte filesystem blocks
+settings. FFS requires zero sector origin and no preallocated end blocks.
+DOS/5 root DirCache chains are validated and updated when the root moves.
+DOS/7 keeps the existing long-name headers and comment blocks and updates
+the root allocation count from the resized bitmap. The SFS/0 subset also supports 1024-byte filesystem blocks
 and can relocate the bitmap into the added space on growth or a free
 run of blocks in the retained area on shrink. SFS/2 version 4 supports
 growth and shrink with 512-byte blocks and at most one preallocated end

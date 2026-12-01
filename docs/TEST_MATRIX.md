@@ -1339,6 +1339,30 @@ new metadata reservations, final-page masks, in-place buffer reuse,
 and rejection of a damaged input checksum. The read-only preview also
 succeeded on the formatted DOS/3 fixture above 4 GiB.
 
+### DOS/5 and DOS/7 Clone and resize qualification
+
+Use disposable RDB hardfiles with matching DosTypes, zero sector origin,
+no preallocated end blocks, and 512-byte sectors and filesystem blocks.
+Keep a SHA-256 baseline for the source, RDB and bytes outside the selected
+destination. Run each write case against a clean copy of its fixture.
+
+| Layer | Scenario and acceptance | Result |
+|---|---|---|
+| Host | Grow and shrink DOS/5 and DOS/7, including bitmap extension removal and relocation. Read back the root, bitmap, parent pointers, directory-cache chain, long name and external comment. | Passed in `ffs_bitmap_analysis`. |
+| Host | Reject missing, free, cyclic or inconsistent DOS/5 cache blocks and a conflicting DOS/7 signature or allocation count. Recheck the existing boot payload, bitmap corruption and occupied-tail guards. | Passed. |
+| Native module | On emulated MC68000, discover and load ABI 11 revision 4, then plan, stage, write, reopen, verify and unload for both growth and shrink of each variant. | Passed for all four combinations using vamos. |
+| Native module | Supply 4096-byte sectors, nonzero sector origin or end preallocation. Corrupt the DOS/5 root cache checksum or the DOS/7 allocation count. No output file may be created. | Passed for both variants using vamos. |
+| Independent image checks | Format each source with amitools 0.8.1. Grow a 4,000-sector volume to 6,400 sectors and shrink a fresh copy to 3,200. Verify multiple DOS/5 root cache blocks, the DOS/7 allocation count, the external comment, file SHA-256 and source SHA-256. Add and read back a new file on each clone. | Passed for all four combinations using xdftool and an independent metadata check. |
+| AmigaOS GUI and handler | Run all four cases with a compatible native handler. Exercise both Partition and Logical device selection and a mounted destination. Cancel at Warning Review and check that all sectors match, that source Inhibit is released and that Start works on retry. Approve a second run and verify the destination extent, source, RDB and surrounding bytes. | Pending a bootable AmigaOS installation with both handlers. |
+| AmigaOS remount | Confirm the reported capacity and free space after mount, run the available filesystem checker, read the nested payload, enumerate the DOS/5 directory, inspect the DOS/7 name and comment, then create and reread a file after reboot. Exercise post-copy rename and mounting. | Pending a compatible native handler. |
+| Regression | Retest equal-size Smart Copy for DOS/1, DOS/3, DOS/5 and DOS/7. In the same emulator batch, verify startup discovery with modules present and missing, plus one Smart Copy and one resize per SFS and PFS/3 module. | Host regressions and module harnesses passed. Interactive AmigaOS batch pending. |
+
+Use AmigaOS 3.x with a directory-cache-capable handler for DOS/5 and
+AmigaOS 3.1.4 or newer with a long-name-capable handler for DOS/7.
+The host and vamos results cover the binary module and disk structures.
+The Intuition workflow, device mount lifecycle and native filesystem
+handlers are tracked separately in the pending rows.
+
 ### Smart Copy write path
 
 Host regressions validate the exact bitmap ranges for DOS/0 and DOS/3

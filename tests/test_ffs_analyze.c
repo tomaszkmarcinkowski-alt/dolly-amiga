@@ -37,6 +37,7 @@ static int full_bitmap;
 static int sparse_fixture;
 static int root_entries;
 static int empty_boot_payload;
+static int variant_damage;
 static void put(unsigned char *b,unsigned i,uint32_t x) {
     b+=i*4u;
     b[0]=(unsigned char)(x>>24); b[1]=(unsigned char)(x>>16);
@@ -81,6 +82,11 @@ static DollyBlockReadResult read_fixture(void *context,uint64_t off,void *data,s
         put(b,78,damage==1?0:UINT32_MAX);
         for(i=0;i<25;++i)put(b,79+i,far_bitmap_page && i==far_index?102901u:100+i);
         if(damage!=7)put(b,104,extension);
+        if(boot_dos_type==0x444f5305u && variant_damage!=1)put(b,126,34u);
+        if(boot_dos_type==0x444f5307u) {
+            put(b,124,variant_damage==1?0u:boot_dos_type);
+            if(variant_damage==2)put(b,117,1u);
+        }
         seal(b,5);
     } else if(root_entries && (block==32u || block==33u)) {
         put(b,0,2u);
@@ -88,6 +94,29 @@ static DollyBlockReadResult read_fixture(void *context,uint64_t off,void *data,s
         put(b,124,block==32u ? 33u : (root_entries==2 ? 32u : 0u));
         put(b,125,root_entries==4 ? 123u : 51500u);
         put(b,127,block==32u ? 2u : UINT32_MAX-2u);
+        if(boot_dos_type==0x444f5307u && block==32u) {
+            b[328]=70u;
+            memset(b+329,'L',70);
+            put(b,110,34u);
+        }
+        seal(b,5);
+    } else if(boot_dos_type==0x444f5305u && (block==34u || block==35u)) {
+        put(b,0,33u);
+        put(b,1,block);
+        put(b,2,variant_damage==2?123u:51500u);
+        put(b,3,1u);
+        put(b,4,block==34u?35u:variant_damage==3?34u:0u);
+        put(b,6,block-2u);
+        b[47]=4u;
+        memcpy(b+48,"Name",4);
+        seal(b,5);
+        if(variant_damage==4)b[48]^=1;
+    } else if(boot_dos_type==0x444f5307u && block==34u) {
+        put(b,0,64u);
+        put(b,1,block);
+        put(b,2,32u);
+        b[24]=7u;
+        memcpy(b+25,"comment",7);
         seal(b,5);
     } else if(block==extension) {
         put(b,0,damage==2?100:last_bitmap);
@@ -99,6 +128,8 @@ static DollyBlockReadResult read_fixture(void *context,uint64_t off,void *data,s
         if(damage!=7)mark(b,page,extension);
         for(i=0;i<(damage==7?25u:PAGES);++i)mark(b,page,far_bitmap_page && i==far_index?102901u:100u+i);
         mark(b,page,32);if(root_entries!=5)mark(b,page,33);
+        if(boot_dos_type==0x444f5305u || boot_dos_type==0x444f5307u)mark(b,page,34u);
+        if(boot_dos_type==0x444f5305u && variant_damage!=5)mark(b,page,35u);
         if(damage!=8) { mark(b,page,102991);mark(b,page,102999); }
         if(full_bitmap)memset(b+4,0,bytes-4);
         seal(b,0);
@@ -302,6 +333,57 @@ static void test_clone_names(void) {
     assert(!dolly_clone_read_name(DOLLY_CLONE_VOLUME_NAME,block,BYTES,name));
     memset(block,0,sizeof(block));
     assert(!dolly_clone_read_name(DOLLY_CLONE_VOLUME_NAME,block,BYTES,name));
+}
+
+static void test_newer_resize_variants(DollyBlockSource *source,uint64_t length) {
+    const uint64_t targets[]={100000u*BYTES, 120000u*BYTES, 102500u*BYTES};
+    DollyFfsReport reviewed,verified;
+    DollyBlockSource *view=NULL;
+    unsigned char before[BYTES],after[BYTES],original[BYTES];
+    root_entries=1;
+    empty_boot_payload=1;
+    sparse_fixture=1;
+    damage=8;
+    for(unsigned variant=5;variant<=7;variant+=2) {
+        boot_dos_type=0x444f5300u+variant;
+        for(unsigned i=0;i<sizeof(targets)/sizeof(targets[0]);++i) {
+            const uint64_t target=targets[i],root=target/BYTES/2u;
+            far_extension=far_bitmap_page=i==2u;
+            assert(!dolly_ffs_analyze(source,start,length,BYTES,2,boot_dos_type,target,&reviewed));
+            assert(dolly_ofs_ffs_resize_ready(&reviewed));
+            assert(!dolly_ofs_ffs_stage_resize(source,start,length,target,&reviewed,&verified,&view));
+            assert(verified.root_block==root && dolly_ofs_ffs_verify_resize(view,0,target,&verified));
+            if(i==2u)assert(reviewed.shrink_relocation_bitmap_ready);
+            assert(dolly_block_read(source,start+32u*BYTES,before,BYTES).status==DOLLY_BLOCK_OK);
+            assert(dolly_block_read(view,32u*BYTES,after,BYTES).status==DOLLY_BLOCK_OK);
+            put(before,125,(uint32_t)root);
+            put(before,5,0);
+            seal(before,5);
+            assert(!memcmp(before,after,BYTES));
+            for(unsigned block=34u;block<=(variant==5u?35u:34u);++block) {
+                assert(dolly_block_read(source,start+block*BYTES,original,BYTES).status==DOLLY_BLOCK_OK);
+                assert(dolly_block_read(view,block*BYTES,after,BYTES).status==DOLLY_BLOCK_OK);
+                memcpy(before,original,BYTES);
+                if(variant==5u) {
+                    put(before,2,(uint32_t)root);
+                    put(before,5,0);
+                    seal(before,5);
+                } else assert(verified.lnfs_used_blocks==verified.used-2u);
+                assert(!memcmp(before,after,BYTES));
+                assert(dolly_block_read(source,start+block*BYTES,after,BYTES).status==DOLLY_BLOCK_OK);
+                assert(!memcmp(original,after,BYTES));
+            }
+            dolly_block_close(view);
+        }
+        for(variant_damage=1;variant_damage<=(variant==5u?5:2);++variant_damage) {
+            assert(dolly_ffs_analyze(source,start,length,BYTES,2,boot_dos_type,targets[0],&reviewed));
+            assert(dolly_ffs_open_resized_source(source,start,length,2,targets[0],1,&reviewed,&view));
+            assert(!view);
+        }
+        variant_damage=0;
+    }
+    boot_dos_type=0x444f5303u;
+    far_extension=far_bitmap_page=root_entries=empty_boot_payload=sparse_fixture=damage=0;
 }
 
 int main(void) {
@@ -510,6 +592,7 @@ int main(void) {
     far_extension=0;
     damage=0;
     test_root_children(source,(uint64_t)BLOCKS*BYTES);
+    test_newer_resize_variants(source,length);
     test_boot_growth();
     dolly_block_close(source);
     return 0;

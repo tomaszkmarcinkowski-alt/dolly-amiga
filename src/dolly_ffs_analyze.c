@@ -63,8 +63,11 @@ static int emit_block(const ResizeOutput *output,uint32_t block,uint32_t bytes,
     return !output || output->patch(output->context,(uint64_t)block*bytes,buffer,bytes);
 }
 
-static void mark_root_valid(unsigned char *root,uint32_t words) {
+static void mark_root_valid(unsigned char *root,uint32_t words,const DollyFfsReport *report,
+                            uint64_t used) {
     uint32_t sum=0;
+    if(report->dos_type==UINT32_C(0x444f5307))
+        store_word(root,words-11u,(uint32_t)(used-report->reserved_blocks));
     store_word(root,words-50u,UINT32_MAX);
     store_word(root,5,0);
     for(uint32_t i=0;i<words;++i)sum+=word(root,i);
@@ -148,6 +151,56 @@ done:
     return error;
 }
 
+/* DOS/5 directory lists stay at their existing blocks, but every cache
+ * block in the root's chain stores the root key in its header. */
+static const char *root_cache(DollyBlockSource *source,uint64_t start,const DollyFfsReport *report,
+                              uint32_t block,const uint32_t *pages,const uint32_t *metadata,
+                              uint32_t metadata_count,uint32_t new_root,const ResizeOutput *output) {
+    uint32_t bytes=report->block_bytes,words=bytes/4u,coverage=(words-1u)*32u;
+    if(!block)return "The DOS/5 root has no directory cache.";
+    unsigned char *cache=malloc(2u*bytes);
+    if(!cache)return "Not enough memory for the DOS/5 directory cache.";
+    unsigned char *bitmap=cache+bytes;
+    uint32_t cached_page=UINT32_MAX,checkpoint=block;
+    uint64_t distance=0,interval=1;
+    const char *error="Invalid, unallocated or cyclic DOS/5 root directory cache.";
+    while(block) {
+        if(block<report->reserved_blocks || block>=report->blocks ||
+           bsearch(&block,metadata,metadata_count,sizeof(*metadata),compare_blocks))goto done;
+        uint32_t relative=block-report->reserved_blocks;
+        uint32_t page=relative/coverage,bit=relative%coverage;
+        if(page!=cached_page) {
+            if(!read_block(source,start,bytes,pages[page],bitmap) || !checksum_ok(bitmap,words))
+                goto done;
+            cached_page=page;
+        }
+        if((word(bitmap,1u+bit/32u)&(UINT32_C(1)<<(bit%32u))) ||
+           !read_block(source,start,bytes,block,cache) ||
+           word(cache,0)!=33u || word(cache,1)!=block || word(cache,2)!=report->root_block ||
+           !checksum_ok(cache,words))goto done;
+        uint32_t next=word(cache,4);
+        if(next && next==checkpoint)goto done;
+        if(++distance==interval) {
+            checkpoint=next;
+            interval*=2u;
+            distance=0;
+        }
+        if(output && new_root!=report->root_block) {
+            store_word(cache,2,new_root);
+            store_word(cache,5,word(cache,5)+(uint32_t)report->root_block-new_root);
+            if(!emit_block(output,block,bytes,cache)) {
+                error="Cannot stage the DOS/5 directory cache parent update.";
+                goto done;
+            }
+        }
+        block=next;
+    }
+    error=NULL;
+done:
+    free(cache);
+    return error;
+}
+
 static int grow_bitmap_page(const DollyFfsReport *report,uint32_t index,
                             const unsigned char *original,unsigned char *output,
                             int64_t *free_delta,int release_root);
@@ -226,7 +279,7 @@ static int shrink_reference_preview(DollyBlockSource *source,uint64_t start,
             store_word(buffer,slot+i,ref);
         }
         if(!row) {
-            if(output)mark_root_valid(buffer,words);
+            if(output)mark_root_valid(buffer,words,report,report->target_blocks-report->shrink_preview_free);
             else {
                 uint32_t sum=0;
                 store_word(buffer,words-50u,0);
@@ -250,8 +303,7 @@ static uint32_t word_range(uint64_t base,uint64_t first,uint64_t end);
 
 static int shrink_bitmap_preview(DollyBlockSource *source,uint64_t start,
                                  DollyFfsReport *report,const uint32_t *pages,
-                                 uint32_t root,uint32_t first_extension,
-                                 uint32_t last_retained_extension,unsigned char *buffer,
+                                 uint32_t root,unsigned char *buffer,
                                  const uint32_t *obsolete,uint32_t obsolete_count,
                                  const ShrinkBitmapMove *moves,uint32_t move_count,
                                  const ResizeOutput *output) {
@@ -313,43 +365,6 @@ static int shrink_bitmap_preview(DollyBlockSource *source,uint64_t start,
         if(page==last_page)boundary_pending=0;
     }
 
-    /* With relocations, shrink_reference_preview has already rebuilt
-     * the root and the complete retained extension chain. */
-    if(!move_count) {
-        if(!read_block(source,start,bytes,root,buffer) ||
-           !checksum_ok(buffer,words) || word(buffer,words-24u)!=first_extension ||
-           (report->shrink_bitmap_extensions &&
-            (first_extension<report->reserved_blocks || first_extension>=report->target_blocks ||
-             last_retained_extension<report->reserved_blocks ||
-             last_retained_extension>=report->target_blocks)))return 0;
-        for(uint32_t i=0;i<ROOT_PAGES;++i) {
-            uint32_t ref=i<=last_page ? pages[i] : 0;
-            if(ref>=report->target_blocks || (ref && word(buffer,words-49u+i)!=ref))return 0;
-            store_word(buffer,words-49u+i,ref);
-        }
-        store_word(buffer,words-24u,report->shrink_bitmap_extensions ? first_extension : 0u);
-        store_word(buffer,words-50u,0);
-        store_word(buffer,5,0);
-        uint32_t sum=0;
-        for(uint32_t i=0;i<words;++i)sum+=word(buffer,i);
-        store_word(buffer,5,0u-sum);
-        if(output) {
-            mark_root_valid(buffer,words);
-            if(!emit_block(output,report->shrink_root_block,bytes,buffer))return 0;
-        }
-
-        if(report->shrink_bitmap_extensions) {
-            uint32_t first=ROOT_PAGES+(report->shrink_bitmap_extensions-1u)*(words-1u);
-            if(!read_block(source,start,bytes,last_retained_extension,buffer))return 0;
-            for(uint32_t i=0;i<words-1u;++i) {
-                uint32_t ref=first+i<=last_page ? pages[first+i] : 0;
-                if(ref>=report->target_blocks || (ref && word(buffer,i)!=ref))return 0;
-                store_word(buffer,i,ref);
-            }
-            store_word(buffer,words-1u,0);
-            if(!emit_block(output,last_retained_extension,bytes,buffer))return 0;
-        }
-    }
     /* Detached metadata reused for the new root remains allocated. */
     uint64_t extra_used=(uint64_t)move_count+
                         (report->shrink_root_block!=root && !report->shrink_root_reuses_bitmap);
@@ -393,7 +408,7 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
     uint32_t *pages=NULL,*metadata=NULL;
     ShrinkBitmapMove *moves=NULL;
     uint32_t blocks,words,coverage,needed,extension,ext_needed,root,i,j,n=0,m=0,checked=0;
-    uint32_t first_extension,last_extension=0,last_retained_extension=0;
+    uint32_t first_extension,last_extension=0;
     uint32_t previous_used=1u; /* The reserved prefix is included in the copy. */
     uint64_t size=dolly_block_size(source),run_start=0;
     int in_run=1;
@@ -429,10 +444,6 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
     if((report.dos_type&UINT32_C(0xffffff00))!=UINT32_C(0x444f5300) ||
        (!range && !(report.dos_type&1u)) || (report.dos_type&255u)>7u ||
        (expected_dos_type && expected_dos_type!=report.dos_type))goto done;
-    if(output && (report.dos_type!=UINT32_C(0x444f5301) && report.dos_type!=UINT32_C(0x444f5303))) {
-        error="Resize output supports DOS/1 and DOS/3 only.";
-        goto done;
-    }
     root=word(buffer,2);
     if(root<reserved || root>=blocks)
         root=(uint32_t)(((uint64_t)blocks+reserved-1u)/2u);
@@ -442,6 +453,15 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
     if(word(buffer,0)!=2u || word(buffer,words-1u)!=1u || !checksum_ok(buffer,words))goto done;
     error="FFS reports that its allocation bitmap is invalid.";
     if(word(buffer,words-50u)!=UINT32_MAX)goto done;
+
+    uint32_t cache_root=0;
+    if(!range && target_bytes && report.dos_type==UINT32_C(0x444f5305))
+        cache_root=word(buffer,words-2u);
+    if(!range && target_bytes && report.dos_type==UINT32_C(0x444f5307)) {
+        error="Invalid DOS/7 root filesystem signature.";
+        if(word(buffer,words-4u)!=report.dos_type)goto done;
+        report.lnfs_used_blocks=word(buffer,words-11u);
+    }
 
     error="Invalid, duplicate or incomplete FFS bitmap references.";
     metadata[m++]=root;
@@ -455,7 +475,6 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
         if(extension<reserved || extension>=blocks)goto done;
         last_extension=extension;
         if(shrinking)pages[needed+i]=extension;
-        if(i+1u==retained_extensions)last_retained_extension=extension;
         metadata[m++]=extension;
         if(!read_block(source,start,block_bytes,extension,buffer)) {
             error="Cannot read an FFS bitmap extension block.";
@@ -611,6 +630,14 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
             if(percent!=i*100u/needed)progress(percent);
         }
     }
+    if(!range && target_bytes && report.dos_type==UINT32_C(0x444f5305)) {
+        error=root_cache(source,start,&report,cache_root,pages,metadata,m,target_root,output);
+        if(error)goto done;
+    }
+    if(report.lnfs_used_blocks && report.lnfs_used_blocks!=report.used-reserved) {
+        error="The DOS/7 root allocation count disagrees with the bitmap.";
+        goto done;
+    }
     if(output) {
         DollyFfsBootPayload payload=DOLLY_FFS_BOOT_UNCHECKED;
         error="Resize output requires two readable boot sectors with an empty startup payload.";
@@ -661,7 +688,7 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
            !preview_page_refs(&report,pages,needed,0,buffer,words-49u,ROOT_PAGES))goto done;
         if(output) {
             error="Cannot write the new FFS root.";
-            mark_root_valid(buffer,words);
+            mark_root_valid(buffer,words,&report,report.grow_preview_used);
             if(!emit_block(output,(uint32_t)report.grow_root_block,block_bytes,buffer))goto done;
         }
         if(report.grow_root_block!=report.root_block) {
@@ -714,10 +741,10 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
             if(pages[i]>=report.target_blocks)moves[assigned++].index=i;
         for(i=0;i<retained_extensions;++i)
             if(pages[needed+i]>=report.target_blocks)moves[assigned++].index=needed+i;
-        error="Could not build the relocated FFS bitmap reference chain.";
-        if(assigned!=relocation_needed ||
-           !shrink_reference_preview(source,start,&report,pages,needed,ext_needed,moves,
-                                     relocation_needed,buffer,output))goto done;
+        if(assigned!=relocation_needed) {
+            error="Could not assign the relocated FFS bitmap blocks.";
+            goto done;
+        }
         /* Identify the exact source-to-target assignments for preflight
          * revalidation, independently of the displayed first/last slots. */
         uint32_t fingerprint=UINT32_C(2166136261);
@@ -756,9 +783,11 @@ static const char *analyze(DollyBlockSource *source,uint64_t start,uint64_t leng
             metadata[obsolete_count++]=root;
         qsort(metadata,obsolete_count,sizeof(*metadata),compare_blocks);
         error="Could not build the shortened FFS allocation bitmap.";
-        if(!shrink_bitmap_preview(source,start,&report,pages,root,first_extension,
-                                  last_retained_extension,buffer,metadata,obsolete_count,
+        if(!shrink_bitmap_preview(source,start,&report,pages,root,buffer,metadata,obsolete_count,
                                   moves,preview_moves,output))goto done;
+        error="Could not build the shortened FFS bitmap reference chain.";
+        if(!shrink_reference_preview(source,start,&report,pages,needed,ext_needed,moves,
+                                     preview_moves,buffer,output))goto done;
         if(block_bytes==BOOT_SECTOR_BYTES &&
            !read_boot_preview(source,start,report.dos_type,report.shrink_root_block,
                               buffer,&report.shrink_boot_payload)) {
