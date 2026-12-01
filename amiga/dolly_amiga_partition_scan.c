@@ -487,6 +487,18 @@ static int restore_unit_idle(const char *driver,ULONG unit,const struct IOStdReq
     return 1;
 }
 
+typedef struct RdbUnitCheck {
+    const char *driver;
+    ULONG unit;
+    struct IOStdReq *request;
+    unsigned open_count;
+} RdbUnitCheck;
+
+static int rdb_unit_idle(void *context) {
+    RdbUnitCheck *check=context;
+    return restore_unit_idle(check->driver,check->unit,check->request,&check->open_count);
+}
+
 static int restore_sector_matches(Reader *reader,ULONG block,const UBYTE *expected) {
     unsigned i;
     /* A read that reports success without filling the DMA buffer must fail. */
@@ -636,6 +648,35 @@ static const char *update_rdb(struct Window *parent,const char *driver,ULONG uni
     if(!save_recovery(context,previous,size))goto out;
     result->recovery_saved=1;
     reader.snapshot=NULL;
+    target=(DollyAmigaWriteTarget){&request->iotd_Req,reader.buffer,BLK,
+        reader.total_bytes,0,size,BLK,BLK,0x00fffffe,2,0};
+    if(layout_block!=RDB_END) {
+        RdbUnitCheck check={driver,unit,&request->iotd_Req,open_count};
+        const DollyRdbCommitResult commit=dolly_amiga_commit_rdb_part(&target,previous,
+            size,layout_block,bytes+layout_block*BLK,rdb_unit_idle,&check);
+        result->written_verified=commit.part_verified;
+        result->final_check_started=commit.part_verified;
+        result->final_verified=commit.final_verified;
+        switch(commit.status) {
+        case DOLLY_RDB_COMMIT_VERIFIED: goto success;
+        case DOLLY_RDB_COMMIT_ROLLED_BACK:
+            failure="PART write or verification failed. The original RDB was restored and verified.";
+            break;
+        case DOLLY_RDB_COMMIT_RECOVERY_REQUIRED:
+            failure="PART write or verification failed. Rollback could not be confirmed. Keep the recovery copy.";
+            break;
+        case DOLLY_RDB_COMMIT_BUSY_OR_CHANGED:
+            failure="The destination became busy or its RDB changed. No RDB sectors written.";
+            break;
+        case DOLLY_RDB_COMMIT_FLUSH_UNAVAILABLE:
+            failure="The target driver did not accept CMD_UPDATE. No RDB sectors written.";
+            break;
+        default:
+            failure="The driver rejected the PART write before submission.";
+            break;
+        }
+        goto out;
+    }
     failure="Target changed or became busy. Restore stopped before writing.";
     if(!restore_unit_idle(driver,unit,&request->iotd_Req,&open_count))goto out;
     for(i=0;i<blocks;++i)
@@ -651,8 +692,6 @@ static const char *update_rdb(struct Window *parent,const char *driver,ULONG uni
     request->iotd_Req.io_Actual=0;
     failure="The target driver did not accept CMD_UPDATE. No RDB sectors written.";
     if(DoIO((struct IORequest *)request) || request->iotd_Req.io_Error)goto out;
-    target=(DollyAmigaWriteTarget){&request->iotd_Req,reader.buffer,BLK,
-        reader.total_bytes,0,size,BLK,BLK,0x00fffffe,2,0};
     for(pass=0;pass<2;++pass)
         for(i=0;i<blocks;++i) {
             if((pass==1)!=(i==header) || !memcmp(previous+i*BLK,bytes+i*BLK,BLK))
@@ -662,31 +701,18 @@ static const char *update_rdb(struct Window *parent,const char *driver,ULONG uni
             if(!restore_unit_idle(driver,unit,&request->iotd_Req,&open_count))goto out;
             failure="RDB write or verification failed. The RDB may be partially updated.\n"
                     "Use the recovery copy from an independent recovery environment.";
-            const DollyBlockWriteStatus written=dolly_amiga_write_batch(&target,(uint64_t)i*BLK,
-                                                                  bytes+i*BLK,BLK,1);
-            if(written==DOLLY_WRITE_REJECTED)goto out;
-            if(written!=DOLLY_WRITE_VERIFIED)goto rollback;
+            if(dolly_amiga_write_batch(&target,(uint64_t)i*BLK,bytes+i*BLK,BLK,1)
+                    !=DOLLY_WRITE_VERIFIED)goto out;
             ++result->written_verified;
         }
     failure="Final RDB verification failed. Keep the recovery copy.";
     result->final_check_started=1;
     for(i=0;i<blocks;++i) {
-        if(!restore_sector_matches(&reader,i,bytes+i*BLK))goto rollback;
+        if(!restore_sector_matches(&reader,i,bytes+i*BLK))goto out;
         ++result->final_verified;
     }
 success:
     failure=NULL;
-    goto out;
-rollback:
-    if(layout_block!=RDB_END) {
-        failure="PART verification failed. Automatic rollback could not be confirmed. Keep the recovery copy.";
-        for(i=0;i<blocks;++i)
-            if(i!=layout_block && !restore_sector_matches(&reader,i,previous+i*BLK))goto out;
-        if(!restore_unit_idle(driver,unit,&request->iotd_Req,&open_count))goto out;
-        if(dolly_amiga_write_batch(&target,(uint64_t)layout_block*BLK,
-                                   previous+layout_block*BLK,BLK,1)==DOLLY_WRITE_VERIFIED)
-            failure="PART verification failed. The original PART was restored and verified.";
-    }
 out:
     if(opened)CloseDevice((struct IORequest *)request);
     if(request)DeleteIORequest((struct IORequest *)request);

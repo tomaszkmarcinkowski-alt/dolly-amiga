@@ -73,25 +73,25 @@ static DollyBlockReadResult read_batch(void *opaque,uint64_t offset,void *data,
     return dolly_amiga_write_target_read(target,offset,data,bytes);
 }
 
+static int dma_buffer_valid(const DollyAmigaWriteTarget *target,size_t bytes) {
+#ifdef DOLLY_AMIGA_MOCK
+    const uint64_t address=dolly_mock_dma_address();
+#else
+    const uint64_t address=(uintptr_t)target->bounce;
+#endif
+    return dolly_dma_check_buffer(address,bytes,target->dma_mask,target->dma_alignment)==DOLLY_DMA_OK;
+}
+
 DollyBlockWriteStatus dolly_amiga_write_batch(const DollyAmigaWriteTarget *target,
                        uint64_t offset,const void *data,size_t bytes,int verify) {
     DollyBlockTarget block;
-    uintptr_t source=(uintptr_t)data,dma;
-    uint64_t dma_address;
     if(!target || !target->request || !target->bounce || !data || !bytes ||
        bytes>target->bounce_bytes || target->max_transfer>65536u ||
        target->sector_bytes<512u || target->sector_bytes>32768u ||
        (target->sector_bytes&(target->sector_bytes-1u)))
         return DOLLY_WRITE_REJECTED;
-    dma=(uintptr_t)target->bounce;
-    if((source<dma?dma-source:source-dma)<bytes)return DOLLY_WRITE_REJECTED;
-#ifdef DOLLY_AMIGA_MOCK
-    dma_address=dolly_mock_dma_address();
-#else
-    dma_address=dma;
-#endif
-    if(dolly_dma_check_buffer(dma_address,bytes,target->dma_mask,
-                              target->dma_alignment)!=DOLLY_DMA_OK)
+    const uintptr_t source=(uintptr_t)data,dma=(uintptr_t)target->bounce;
+    if((source<dma?dma-source:source-dma)<bytes || !dma_buffer_valid(target,bytes))
         return DOLLY_WRITE_REJECTED;
     block=(DollyBlockTarget){
         target->capacity,target->start,target->length,target->sector_bytes,
@@ -99,4 +99,62 @@ DollyBlockWriteStatus dolly_amiga_write_batch(const DollyAmigaWriteTarget *targe
     };
     return dolly_block_write(&block,offset,data,bytes,verify,
                              target->bounce,target->bounce_bytes);
+}
+
+static int rdb_sector_matches(const DollyAmigaWriteTarget *target,uint64_t offset,
+                              const unsigned char *expected) {
+    unsigned char *bounce=target->bounce;
+    /* Reject successful-looking reads that leave the DMA buffer unchanged. */
+    for(size_t i=0;i<target->sector_bytes;++i)bounce[i]=expected[i]^0xffu;
+    return dolly_amiga_write_target_read(target,offset,bounce,target->sector_bytes).status==DOLLY_BLOCK_OK &&
+           memcmp(bounce,expected,target->sector_bytes)==0;
+}
+
+DollyRdbCommitResult dolly_amiga_commit_rdb_part(const DollyAmigaWriteTarget *target,
+    const unsigned char *original,size_t bytes,unsigned part,const unsigned char *replacement,
+    int (*idle)(void *),void *context) {
+    enum { SECTOR=512 };
+    DollyRdbCommitResult result={.status=DOLLY_RDB_COMMIT_REJECTED};
+    if(!target || !target->request || !target->bounce || !idle || !original || !replacement ||
+       target->start || target->sector_bytes!=SECTOR || target->length!=bytes ||
+       bytes%SECTOR || bytes>target->capacity || part>=bytes/SECTOR ||
+       target->max_transfer<SECTOR || target->bounce_bytes<SECTOR || !dma_buffer_valid(target,SECTOR))
+        return result;
+    const size_t offset=(size_t)part*SECTOR;
+    result.status=DOLLY_RDB_COMMIT_BUSY_OR_CHANGED;
+    if(!idle(context))return result;
+    if(flush_batch((void *)target)!=DOLLY_BLOCK_OK) {
+        result.status=DOLLY_RDB_COMMIT_FLUSH_UNAVAILABLE;
+        return result;
+    }
+    for(size_t pos=0;pos<bytes;pos+=SECTOR)
+        if(!rdb_sector_matches(target,pos,original+pos))return result;
+    if(!idle(context))return result;
+    const DollyBlockWriteStatus write=dolly_amiga_write_batch(target,offset,replacement,SECTOR,1);
+    if(write==DOLLY_WRITE_REJECTED) {
+        result.status=DOLLY_RDB_COMMIT_REJECTED;
+        return result;
+    }
+    if(write==DOLLY_WRITE_VERIFIED) {
+        result.part_verified=1;
+        for(size_t pos=0;pos<bytes;pos+=SECTOR) {
+            if(!rdb_sector_matches(target,pos,pos==offset?replacement:original+pos))break;
+            ++result.final_verified;
+        }
+        if(result.final_verified==bytes/SECTOR) {
+            result.status=DOLLY_RDB_COMMIT_VERIFIED;
+            return result;
+        }
+    }
+    result.status=DOLLY_RDB_COMMIT_RECOVERY_REQUIRED;
+    if(!idle(context))return result;
+    for(size_t pos=0;pos<bytes;pos+=SECTOR)
+        if(pos!=offset && !rdb_sector_matches(target,pos,original+pos))return result;
+    if(!idle(context) ||
+       dolly_amiga_write_batch(target,offset,original+offset,SECTOR,1)!=DOLLY_WRITE_VERIFIED)
+        return result;
+    for(size_t pos=0;pos<bytes;pos+=SECTOR)
+        if(!rdb_sector_matches(target,pos,original+pos))return result;
+    result.status=DOLLY_RDB_COMMIT_ROLLED_BACK;
+    return result;
 }

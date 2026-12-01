@@ -1374,6 +1374,15 @@ LSEG chain and a segment outside the reserved area.
 The host test reverses the proposed PART change and compares all 512 bytes
 to the original, including the checksum.
 
+The Exec mock exercises the same single-PART commit used by Apply RDB
+and its reverse through Restore RDB. Fifteen cases cover a successful
+commit, busy or changed media before writing, an unavailable CMD_UPDATE,
+DMA rejection, short writes, failed flush or readback, a successful
+read that returns no data, a mismatch during the final verification,
+and failures that prevent or invalidate a rollback. A reported rollback
+requires a byte-for-byte reread of the entire original reserved area.
+The mock checks that no write targets an LBA other than the selected PART.
+
 In the next AmigaOS batch, select RDB partitions with mismatched
 DosTypes for Smart Copy and Clone and resize. Check Warning Review
 with a valid handler, a missing handler and a damaged LSEG chain.
@@ -1391,9 +1400,9 @@ area and check that only the selected PART checksum, DosType and
 sectors-per-block words changed. Reselect the partition and run the
 filesystem-aware copy. Check mounting and booting as applicable.
 In a separate run restore the saved RDB before starting the copy and
-verify exact recovery. Also inject failures at write, flush and
-readback, and verify the original PART or a clear rollback failure
-with the recovery path. These native tests are pending.
+verify exact recovery. Also repeat fault cases where the emulator can
+inject write, flush or readback errors. The interactive AmigaOS tests
+are pending.
 
 ### Smart Copy write path
 
