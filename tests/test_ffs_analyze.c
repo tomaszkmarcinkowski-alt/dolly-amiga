@@ -1,7 +1,16 @@
 #include "dolly_ofs_ffs.h"
+#include "dolly_ffs_findings.h"
 #include "dolly_clone_names.h"
 #include <assert.h>
 #include <string.h>
+
+static int record_relocation(void *context,const char *title,const char *details) {
+    unsigned *count=context;
+    assert(!strcmp(title,"FFS bitmap move"));
+    assert(strstr(details,"Bitmap pages: 1. Extension blocks: 1."));
+    assert(strstr(details,"2 to 3"));
+    return ++*count==1u;
+}
 
 enum { BLOCKS=103000, BYTES=512, COVERAGE=4064, PAGES=26 };
 static const uint64_t start=UINT64_C(0x100010000);
@@ -434,6 +443,10 @@ int main(void) {
     assert(r.shrink_relocation_slots==2u && r.shrink_first_relocation_slot==2u &&
            r.shrink_last_relocation_slot==3u && r.shrink_relocation_refs_ready &&
            r.shrink_relocation_bitmap_ready);
+    unsigned warnings=0;
+    assert(dolly_ffs_review_relocation(&r,record_relocation,&warnings));
+    assert(!dolly_ffs_review_relocation(&r,record_relocation,&warnings));
+    assert(warnings==2u);
     assert(r.shrink_preview_free==102500u-r.used-1u);
     uint32_t previous_fingerprint=r.shrink_relocation_fingerprint;
     /* Move a page that is neither the boundary nor the root/slot page. */

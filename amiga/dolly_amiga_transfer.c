@@ -1721,7 +1721,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             if(show_status)show_status("Checking the FFS resize plan...");
             const DollyFfsPluginRequest request={.source=input,.length=dolly_block_size(input),
                 .target_length=t->target.length,.block_bytes=512,.reserved=t->reader.rdb_reserved_blocks,
-                .dos_type=t->reader.rdb_dos_type,.progress=smart_progress};
+                .dos_type=t->reader.rdb_dos_type,.progress=smart_progress,
+                .context=&warnings,.finding=add_ffs_finding};
             problem=t->ffs_module.segment?
                 dolly_amiga_ffs_module_resize(&t->ffs_module,&request,DOLLY_FFS_PLAN,&t->resize_plan,NULL):
                 dolly_ffs_analyze_with_progress(input,0,request.length,512u,request.reserved,request.dos_type,
@@ -1731,7 +1732,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 preview_only=1;
                 goto cancel;
             }
-            if(!dolly_ffs_review_relocation(&t->resize_plan,add_ffs_finding,&warnings)) {
+            if(!t->ffs_module.segment && !dolly_ffs_review_relocation(&t->resize_plan,add_ffs_finding,&warnings)) {
                 problem="Cannot show the FFS bitmap relocation plan.";
                 goto fail;
             }

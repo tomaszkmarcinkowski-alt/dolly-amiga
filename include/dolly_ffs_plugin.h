@@ -1,12 +1,14 @@
 #ifndef DOLLY_FFS_PLUGIN_H
 #define DOLLY_FFS_PLUGIN_H
 
-#define DOLLY_PLUGIN_ABI 1
+#define DOLLY_PLUGIN_ABI 2
 #define DOLLY_PLUGIN_MANIFEST_BYTES 24
 #define DOLLY_PLUGIN_TABLE_BYTES 40
 
 #ifndef __ASSEMBLER__
 #include "dolly_ofs_ffs.h"
+#include "dolly_ffs_findings.h"
+#include <stdarg.h>
 
 /* In-process MC68000 interface. Host services outlive any staged reader.
  * Close staged readers before unloading the module. */
@@ -24,6 +26,7 @@ typedef struct DollyFfsPluginHost {
     uint64_t (*size_of)(const DollyBlockSource *);
     DollyBlockStatus (*open_backend)(uint64_t,DollyBlockReadFn,DollyBlockCloseFn,void *,DollyBlockSource **);
     void (*close)(DollyBlockSource *);
+    int (*format)(char *,size_t,const char *,va_list);
 } DollyFfsPluginHost;
 
 typedef struct DollyFfsPluginRequest {
@@ -34,6 +37,7 @@ typedef struct DollyFfsPluginRequest {
     DollyFfsRange range;
     void *context;
     const DollyFfsReport *reviewed;
+    DollyFfsFinding finding;
 } DollyFfsPluginRequest;
 
 enum { DOLLY_FFS_PLAN, DOLLY_FFS_STAGE, DOLLY_FFS_VERIFY };

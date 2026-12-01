@@ -118,7 +118,7 @@ void dolly_amiga_ffs_module_close(DollyFfsModule *module) {
 
 static const DollyFfsPluginHost services={sizeof(DollyFfsPluginHost),
     malloc,calloc,realloc,free,memcpy,memset,qsort,bsearch,
-    dolly_block_read,dolly_block_size,dolly_block_open_backend,dolly_block_close};
+    dolly_block_read,dolly_block_size,dolly_block_open_backend,dolly_block_close,vsnprintf};
 
 const char *dolly_amiga_ffs_module_copy(const DollyFfsModule *module,
     const DollyFfsPluginRequest *request,DollyFfsReport *report) {

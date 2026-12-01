@@ -50,7 +50,9 @@ shrink entries are available for DOS/1 and DOS/3. The built-in planner
 is used when no matching module is installed. Ambiguous matches and
 load failures block the affected operation. The module supplies a
 read-only plan or staged volume view. Dolly owns device writes and
-keeps the resize module loaded until it closes the staged view.
+keeps the resize module loaded until it closes the staged view. The
+resize planner reports bitmap relocation to Dolly for Warning Review.
+Use the ABI 2 plugin built with this version of Dolly.
 
 ### Portable M0 helper
 

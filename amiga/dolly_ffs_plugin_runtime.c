@@ -1,4 +1,5 @@
 #include "dolly_ffs_plugin.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -35,11 +36,19 @@ DollyBlockStatus dolly_block_open_backend(uint64_t bytes,DollyBlockReadFn read_f
 
 void dolly_block_close(DollyBlockSource *source) { host->close(source); }
 
+int snprintf(char *text,size_t capacity,const char *format,...) {
+    va_list args;
+    va_start(args,format);
+    int status=host->format(text,capacity,format,args);
+    va_end(args);
+    return status;
+}
+
 static int compatible(const DollyFfsPluginHost *services) {
     return services && services->size==sizeof(*services) &&
            services->alloc && services->alloc_zero && services->resize && services->release &&
            services->copy_bytes && services->fill_bytes && services->sort && services->find &&
-           services->read && services->size_of && services->open_backend && services->close;
+           services->read && services->size_of && services->open_backend && services->close && services->format;
 }
 
 /* The host copies any error or findings before unloading. */
@@ -66,9 +75,13 @@ const char *dolly_ffs_plugin_resize_entry(const DollyFfsPluginHost *services,
     host=services;
     switch(phase) {
     case DOLLY_FFS_PLAN:
-        if(report)
+        if(report) {
             error=dolly_ffs_analyze_with_progress(request->source,request->start,request->length,512u,
                 request->reserved,request->dos_type,request->target_length,report,request->progress);
+            if(!error && request->finding && dolly_ofs_ffs_resize_ready(report) &&
+               !dolly_ffs_review_relocation(report,request->finding,request->context))
+                error="Cannot collect the FFS bitmap relocation finding.";
+        }
         break;
     case DOLLY_FFS_STAGE:
         if(!previous && request->reviewed && report && view &&
