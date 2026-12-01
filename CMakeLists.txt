@@ -76,7 +76,7 @@ endif()
 # Endpoint roles, whole-unit/partition/file selections and safe target gating.
 add_library(dollyendpoint STATIC src/dolly_endpoint.c)
 target_include_directories(dollyendpoint PUBLIC ${PROJECT_SOURCE_DIR}/include)
-add_executable(test-endpoint tests/test_endpoint.c)
+add_executable(test-endpoint tests/test_endpoint.c src/dolly_plugin_catalog.c)
 target_link_libraries(test-endpoint PRIVATE dollyendpoint)
 add_test(NAME endpoint_selection_safety COMMAND test-endpoint)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")

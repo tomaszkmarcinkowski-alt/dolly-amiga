@@ -66,6 +66,12 @@ cannot be written safely, Dolly uses that plan to display the preview
 after releasing the endpoints. This does not read the bitmap again.
 Use the ABI 11 modules built with this version of Dolly. See the [plugin API](PLUGIN_API.md).
 
+For a selected RDB partition, the main window uses its known DosType and
+the startup plugin catalog to show whether the requested copy mode can run
+or can only open a read-only preview. With a logical device, Dolly checks
+filesystem support when Start resolves the live RDB. Dolly also checks the
+live RDB before performing any filesystem-aware operation.
+
 ### Portable M0 helper
 
 `dolly_path_resource(relative, out, cap)` produces a bounded AmigaDOS logical path beginning with `DOLLY:`. It rejects absolute paths, nested `..` traversal, `.` components, colons, backslashes and control characters. This helper **does not create any assignment and does not touch the filesystem**. It is tested on the host and included in the native-only CMake source subset for later m68k checks.

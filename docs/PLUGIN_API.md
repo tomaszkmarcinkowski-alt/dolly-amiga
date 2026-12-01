@@ -220,8 +220,12 @@ working file.
 
 Dolly retains basic read-only PFS and SFS allocation analysis. OFS/FFS,
 PFS/3 and SFS Smart Copy and writable resize require their matching
-modules. Dolly checks the DosType after resolving the live RDB endpoints
-and reports a missing module before starting a writable path. Ordinary
+modules. The main window uses the DosType learned in the partition picker to show
+missing capabilities before Start. When partition sizes are known it
+selects the corresponding grow, shrink or equal-size Smart Copy
+capability. Dolly checks the live RDB before starting and still offers
+basic read-only allocation analysis for PFS and SFS when no matching
+write module is installed. Ordinary
 sector copy and imaging are available without filesystem modules.
 Dolly still owns SFS working-image export and keeps the native volume
 naming and mounting paths.

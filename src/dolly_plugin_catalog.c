@@ -59,6 +59,16 @@ int dolly_plugin_check_loaded(const DollyPluginDescriptor *descriptor,const void
            !memcmp(descriptor->descriptor,code,descriptor->descriptor_bytes);
 }
 
+uint32_t dolly_plugin_copy_slots(int resize,uint64_t source_bytes,uint64_t target_bytes) {
+    const uint32_t copy=1u<<DOLLY_PLUGIN_COPY_SLOT;
+    const uint32_t grow=1u<<DOLLY_PLUGIN_GROW_SLOT;
+    const uint32_t shrink=1u<<DOLLY_PLUGIN_SHRINK_SLOT;
+    if(!resize)return copy;
+    if(!source_bytes || !target_bytes)return copy|grow|shrink;
+    if(source_bytes==target_bytes)return copy;
+    return target_bytes>source_bytes?grow:shrink;
+}
+
 uint32_t dolly_plugin_capabilities(const DollyPluginDescriptor *descriptor,uint32_t dos_type) {
     if(!descriptor->descriptor_bytes)return 0;
     const unsigned char *p=descriptor->descriptor;

@@ -95,11 +95,28 @@ static int offers(const CatalogEntry *entry,uint32_t dos_type,unsigned slot) {
     return (dolly_plugin_capabilities(&entry->descriptor,dos_type)&(1u<<slot))!=0;
 }
 
-int dolly_amiga_plugin_supports(uint32_t dos_type,unsigned slot) {
-    if(slot>DOLLY_PLUGIN_SHRINK_SLOT)return 0;
+uint32_t dolly_amiga_plugin_capabilities(uint32_t dos_type) {
+    uint32_t capabilities=0;
     for(unsigned i=0;i<entry_count;++i)
-        if(offers(&entries[i],dos_type,slot))return 1;
-    return 0;
+        capabilities|=dolly_plugin_capabilities(&entries[i].descriptor,dos_type);
+    return capabilities;
+}
+
+int dolly_amiga_plugin_supports(uint32_t dos_type,unsigned slot) {
+    return slot<=DOLLY_PLUGIN_SHRINK_SLOT &&
+           (dolly_amiga_plugin_capabilities(dos_type)&(1u<<slot))!=0;
+}
+
+const char *dolly_amiga_plugin_missing(uint32_t type) {
+    if(!dolly_amiga_plugin_supports(type,DOLLY_PLUGIN_COPY_SLOT)) {
+        if((type&UINT32_C(0xfffffff8))==UINT32_C(0x444f5300))
+            return "Install a compatible ffs.plugin in DOLLY:Plugins and restart Dolly.";
+        if(type==UINT32_C(0x50465303))
+            return "Install a compatible pfs.plugin in DOLLY:Plugins and restart Dolly.";
+        if(type==UINT32_C(0x53465300) || type==UINT32_C(0x53465302))
+            return "Install a compatible sfs.plugin in DOLLY:Plugins and restart Dolly.";
+    }
+    return "No filesystem plugin offers this operation for the source DosType.";
 }
 
 const char *dolly_amiga_plugin_select(uint32_t dos_type,unsigned slot,DollyAmigaPlugin *module) {

@@ -38,6 +38,7 @@ typedef struct DollyEndpoint {
     uint64_t partition_start_bytes,partition_length_bytes;
     uint64_t confirmed_capacity_bytes;
     DollyOutsideRange outside_range;
+    uint32_t selected_rdb_dos_type; /* Picker hint only. Zero until RDB is known. */
 } DollyEndpoint;
 typedef enum DollyDemoOperation {
     DOLLY_DEMO_SCAN=0,

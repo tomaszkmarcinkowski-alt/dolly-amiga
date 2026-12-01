@@ -1,4 +1,5 @@
 #include "dolly_endpoint.h"
+#include "dolly_plugin_catalog.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,8 +21,27 @@ static void test_smart_copy_selection(void) {
     assert(dolly_smart_copy_can_start(&logical,&other));
 }
 
+static void test_selected_filesystem_capabilities(void) {
+    const uint32_t copy=1u<<DOLLY_PLUGIN_COPY_SLOT;
+    const uint32_t grow=1u<<DOLLY_PLUGIN_GROW_SLOT;
+    const uint32_t shrink=1u<<DOLLY_PLUGIN_SHRINK_SLOT;
+    assert(dolly_plugin_copy_slots(0,512,1024)==copy);
+    assert(dolly_plugin_copy_slots(1,512,512)==copy);
+    assert(dolly_plugin_copy_slots(1,512,1024)==grow);
+    assert(dolly_plugin_copy_slots(1,1024,512)==shrink);
+    assert(dolly_plugin_copy_slots(1,512,0)==(copy|grow|shrink));
+    assert(dolly_plugin_copy_slots(1,0,512)==(copy|grow|shrink));
+
+    DollyEndpoint endpoint={0};
+    assert(dolly_endpoint_set_partition(&endpoint,0,0,0));
+    endpoint.selected_rdb_dos_type=UINT32_C(0x444f5303);
+    assert(dolly_endpoint_set_logical(&endpoint,0));
+    assert(!endpoint.selected_rdb_dos_type);
+}
+
 int main(void) {
     test_smart_copy_selection();
+    test_selected_filesystem_capabilities();
     assert(dolly_unit_relation(0,1024,512,512)==DOLLY_UNIT_RANGE_OVERLAP);
     assert(dolly_unit_relation(512,512,0,1024)==DOLLY_UNIT_RANGE_OVERLAP);
     assert(dolly_unit_relation(0,512,512,512)==DOLLY_UNIT_RANGE_DISJOINT);

@@ -1347,6 +1347,7 @@ static int commit_picker(DollyEndpointPicker *p) {
                     (unsigned long)p->physical_units[p->unit],part->label);
             p->result.partition_start_bytes=part->start_bytes;
             p->result.partition_length_bytes=part->length_bytes;
+            if(part->is_rdb)p->result.selected_rdb_dos_type=part->dos_type;
             p->result.outside_range=policy;
             if(policy!=DOLLY_RANGE_STRICT)
                 p->result.confirmed_capacity_bytes=p->media_geometry.block_count*

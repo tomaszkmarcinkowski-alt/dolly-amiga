@@ -18,6 +18,7 @@
 #include "dolly_amiga_io_settings.h"
 #include "dolly_operation_pointer.h"
 #include "dolly_amiga_transfer.h"
+#include "dolly_amiga_plugin_catalog.h"
 #include "dolly_version.h"
 #include <exec/types.h>
 #include <exec/libraries.h>
@@ -341,9 +342,30 @@ static void clip_main(char *value,LONG width) {
     while(len && (LONG)TextLength(rp,(STRPTR)value,len)>width)
         value[--len]='\0';
 }
+typedef enum CopyBackend {
+    COPY_BACKEND_UNRESOLVED, COPY_BACKEND_MODULE, COPY_BACKEND_PREVIEW, COPY_BACKEND_UNAVAILABLE
+} CopyBackend;
+
+static CopyBackend selected_copy_backend(void) {
+    const uint32_t type=selected_source.selected_rdb_dos_type;
+    if(!type)return COPY_BACKEND_UNRESOLVED;
+    const uint64_t source_bytes=selected_source.partition_length_bytes;
+    const uint64_t target_bytes=selected_target.partition_length_bytes;
+    const int resize=copy_mode==2u;
+    const uint32_t capabilities=dolly_amiga_plugin_capabilities(type);
+    if(capabilities&dolly_plugin_copy_slots(resize,source_bytes,target_bytes))
+        return COPY_BACKEND_MODULE;
+    if(dolly_allocation_family(type)!=DOLLY_ALLOCATION_UNKNOWN ||
+       (resize && (capabilities&(1u<<DOLLY_PLUGIN_PREVIEW_SLOT)) &&
+        (!source_bytes || !target_bytes || source_bytes!=target_bytes)))
+        return COPY_BACKEND_PREVIEW;
+    return COPY_BACKEND_UNAVAILABLE;
+}
+
 static int can_start_operation(void) {
     if(selected_operation==DOLLY_DEMO_COPY && copy_mode!=0u)
-        return dolly_smart_copy_can_start(&selected_source,&selected_target);
+        return dolly_smart_copy_can_start(&selected_source,&selected_target) &&
+               selected_copy_backend()!=COPY_BACKEND_UNAVAILABLE;
     return dolly_demo_can_start((DollyDemoOperation)selected_operation,
                                 &selected_source,&selected_target);
 }
@@ -610,10 +632,26 @@ static void update_main_status(void) {
                                     dolly_endpoint_mode(&selected_target)))
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   "Destination incompatible. Choose again.");
-    else if(selected_operation==DOLLY_DEMO_COPY && copy_mode!=0)
-        text_copy(main_view.status_label,sizeof(main_view.status_label),
-                  can_start_operation()?(copy_mode==1u?"Ready for Smart Copy.":"Ready for Clone and resize."):
-                  "Choose distinct partitions or logical devices.");
+    else if(selected_operation==DOLLY_DEMO_COPY && copy_mode!=0) {
+        const CopyBackend backend=selected_copy_backend();
+        const uint32_t type=selected_source.selected_rdb_dos_type;
+        const char *status="Choose distinct partitions or logical devices.";
+        if(dolly_smart_copy_can_start(&selected_source,&selected_target)) {
+            if(backend==COPY_BACKEND_UNAVAILABLE)
+                status=dolly_amiga_plugin_missing(type);
+            else if(backend==COPY_BACKEND_PREVIEW) {
+                if(!dolly_amiga_plugin_capabilities(type)) {
+                    snprintf(main_view.status_label,sizeof(main_view.status_label),
+                             "Read-only preview. %s",dolly_amiga_plugin_missing(type));
+                    status=NULL;
+                } else status="Read-only preview available for this DosType.";
+            } else if(backend==COPY_BACKEND_UNRESOLVED)
+                status="Start to check filesystem support.";
+            else
+                status=copy_mode==1u?"Ready for Smart Copy.":"Ready for Clone and resize.";
+        }
+        if(status)text_copy(main_view.status_label,sizeof(main_view.status_label),status);
+    }
     else if(!can)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   "Check source/destination identity or overlap.");
