@@ -7,4 +7,6 @@
 typedef int (*DollyFfsFinding)(void *context,const char *title,const char *details);
 int dolly_ffs_review_relocation(const DollyFfsReport *plan,DollyFfsFinding emit,void *context);
 
+int dolly_ffs_review_preview(const DollyFfsReport *plan,DollyFfsFinding emit,void *context);
+
 #endif

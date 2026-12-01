@@ -75,12 +75,19 @@ const char *dolly_ffs_plugin_resize_entry(const DollyFfsPluginHost *services,
     host=services;
     switch(phase) {
     case DOLLY_FFS_PLAN:
+    case DOLLY_FFS_PREVIEW:
         if(report) {
             error=dolly_ffs_analyze_with_progress(request->source,request->start,request->length,512u,
                 request->reserved,request->dos_type,request->target_length,report,request->progress);
-            if(!error && request->finding && dolly_ofs_ffs_resize_ready(report) &&
-               !dolly_ffs_review_relocation(report,request->finding,request->context))
-                error="Cannot collect the FFS bitmap relocation finding.";
+            if(!error && request->finding) {
+                if(phase==DOLLY_FFS_PREVIEW) {
+                    if(!dolly_ffs_review_preview(report,request->finding,request->context))
+                        error="Cannot collect the FFS analysis results.";
+                } else if(dolly_ofs_ffs_resize_ready(report) &&
+                          !dolly_ffs_review_relocation(report,request->finding,request->context)) {
+                    error="Cannot collect the FFS bitmap relocation finding.";
+                }
+            }
         }
         break;
     case DOLLY_FFS_STAGE:

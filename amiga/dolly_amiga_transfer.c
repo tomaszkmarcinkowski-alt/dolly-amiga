@@ -1,5 +1,6 @@
 #include "dolly_amiga_transfer.h"
-#include "dolly_amiga_ffs_review.h"
+#include "dolly_ffs_findings.h"
+#include "dolly_format.h"
 #include "dolly_ofs_ffs.h"
 #include "dolly_allocation_probe.h"
 #include "dolly_restore_check.h"
@@ -654,6 +655,7 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
     DollySurfaceScan *disk=NULL,*target=NULL;
     DollyWarnings warnings={0},results={0};
     DollyFfsReport report;
+    DollyFfsModule module={0};
     DollyAllocationFamily family=DOLLY_ALLOCATION_UNKNOWN;
     uint64_t block_bytes;
     const char *problem="Choose two in-range RDB partitions.";
@@ -689,6 +691,14 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
     problem="Unsupported source geometry or unaligned destination extent.";
     if(!disk->rdb_dos_type || block_bytes<512u || block_bytes>32768u ||
        (block_bytes&(block_bytes-1u)) || (!smart && length_of(target)%block_bytes))goto done;
+    if(family==DOLLY_ALLOCATION_UNKNOWN && block_bytes==512u &&
+       length_of(disk)!=length_of(target)) {
+        const unsigned slot=length_of(target)>length_of(disk)?
+            DOLLY_PLUGIN_GROW_SLOT:DOLLY_PLUGIN_SHRINK_SLOT;
+        /* Load the optional module before inhibiting a volume that may hold it. */
+        problem=dolly_amiga_ffs_module_open(disk->rdb_dos_type,slot,&module);
+        if(problem)goto done;
+    }
     /* The target is opened for read-only inspection. No target mount changes. */
     problem="Cannot prepare the source filesystem for bitmap analysis.";
     if(!dolly_amiga_guard_read(&disk->mount_guard,parent,&warnings,&disk->device,
@@ -909,15 +919,25 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
         problem=NULL;
         goto done;
     }
-    problem=dolly_ffs_analyze_with_progress(disk->source,start_of(disk),length_of(disk),(uint32_t)block_bytes,
-                              disk->rdb_reserved_blocks,disk->rdb_dos_type,length_of(target),&report,progress);
+    if(module.segment) {
+        const DollyFfsPluginRequest request={
+            .source=disk->source,.start=start_of(disk),.length=length_of(disk),
+            .target_length=length_of(target),.block_bytes=(uint32_t)block_bytes,
+            .reserved=disk->rdb_reserved_blocks,.dos_type=disk->rdb_dos_type,
+            .progress=progress,.context=&results,.finding=add_ffs_finding};
+        problem=dolly_amiga_ffs_module_resize(&module,&request,DOLLY_FFS_PREVIEW,&report,NULL);
+    } else {
+        problem=dolly_ffs_analyze_with_progress(disk->source,start_of(disk),length_of(disk),
+                  (uint32_t)block_bytes,disk->rdb_reserved_blocks,disk->rdb_dos_type,
+                  length_of(target),&report,progress);
+    }
     if(problem)goto done;
     if(!dolly_amiga_read_guard_isolated(disk->mount_guard)) {
         problem="The source filesystem changed during bitmap analysis.";
         goto done;
     }
     problem="Cannot collect FFS analysis results.";
-    if(!dolly_ffs_review_preview(&report,add_ffs_finding,&results))goto done;
+    if(!module.segment && !dolly_ffs_review_preview(&report,add_ffs_finding,&results))goto done;
 
     if(block_bytes!=(uint64_t)target->rdb_size_block*target->rdb_sectors_per_block ||
        disk->rdb_reserved_blocks!=target->rdb_reserved_blocks ||
@@ -943,6 +963,7 @@ done:
         if(!dolly_warning_add(&results,title,problem,"OK"))
             dolly_amiga_role_request(parent,title,problem,"OK",NULL,NULL);
     }
+    dolly_amiga_ffs_module_close(&module);
     (void)dolly_warnings_review(parent,&results);
     dolly_warnings_clear(&results);
 }

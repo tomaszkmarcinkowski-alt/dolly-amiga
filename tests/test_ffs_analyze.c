@@ -12,6 +12,22 @@ static int record_relocation(void *context,const char *title,const char *details
     return ++*count==1u;
 }
 
+static int record_preview(void *context,const char *title,const char *details) {
+    unsigned *found=context;
+    if(!strcmp(title,"FFS bitmap analysis")) {
+        assert(strstr(details,"Filesystem block: 512 B."));
+        assert(strstr(details,"MiB"));
+        *found|=1u;
+    } else if(!strcmp(title,"FFS bitmap relocation plan")) {
+        assert(strstr(details,"First and last proposed slots: 2 and 3."));
+        *found|=2u;
+    } else if(!strcmp(title,"FFS shrink metadata preview")) {
+        assert(strstr(details,"Boot pointer updated in memory."));
+        *found|=4u;
+    }
+    return 1;
+}
+
 enum { BLOCKS=103000, BYTES=512, COVERAGE=4064, PAGES=26 };
 static const uint64_t start=UINT64_C(0x100010000);
 static int damage;
@@ -447,6 +463,9 @@ int main(void) {
     assert(dolly_ffs_review_relocation(&r,record_relocation,&warnings));
     assert(!dolly_ffs_review_relocation(&r,record_relocation,&warnings));
     assert(warnings==2u);
+    unsigned findings=0;
+    assert(dolly_ffs_review_preview(&r,record_preview,&findings));
+    assert(findings==7u);
     assert(r.shrink_preview_free==102500u-r.used-1u);
     uint32_t previous_fingerprint=r.shrink_relocation_fingerprint;
     /* Move a page that is neither the boundary nor the root/slot page. */

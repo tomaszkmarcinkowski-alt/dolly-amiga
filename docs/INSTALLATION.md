@@ -52,7 +52,9 @@ load failures block the affected operation. The module supplies a
 read-only plan or staged volume view. Dolly owns device writes and
 keeps the resize module loaded until it closes the staged view. The
 resize planner reports bitmap relocation to Dolly for Warning Review.
-Use the ABI 2 plugin built with this version of Dolly.
+The matching module also produces the read-only resize preview, including
+bitmap placement and boot-area findings.
+Use the ABI 3 plugin built with this version of Dolly.
 
 ### Portable M0 helper
 

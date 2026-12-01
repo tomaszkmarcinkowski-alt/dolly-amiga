@@ -1,7 +1,7 @@
 #ifndef DOLLY_FFS_PLUGIN_H
 #define DOLLY_FFS_PLUGIN_H
 
-#define DOLLY_PLUGIN_ABI 2
+#define DOLLY_PLUGIN_ABI 3
 #define DOLLY_PLUGIN_MANIFEST_BYTES 24
 #define DOLLY_PLUGIN_TABLE_BYTES 40
 
@@ -40,6 +40,6 @@ typedef struct DollyFfsPluginRequest {
     DollyFfsFinding finding;
 } DollyFfsPluginRequest;
 
-enum { DOLLY_FFS_PLAN, DOLLY_FFS_STAGE, DOLLY_FFS_VERIFY };
+enum { DOLLY_FFS_PLAN, DOLLY_FFS_STAGE, DOLLY_FFS_VERIFY, DOLLY_FFS_PREVIEW };
 #endif
 #endif
