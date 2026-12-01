@@ -28,6 +28,7 @@ typedef struct DollyWarnings {
     int *mount_destination; /* Optional. Updated only on approval. */
     DollyWarning **choices; /* Optional caller-owned array for a single-choice review. */
     unsigned choice_capacity;
+    int information_only; /* Browsable rows with a single Close button. */
 } DollyWarnings;
 DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
                                const char *details,const char *button);

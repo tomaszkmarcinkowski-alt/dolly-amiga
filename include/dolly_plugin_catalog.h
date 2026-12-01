@@ -17,5 +17,6 @@ int dolly_plugin_decode(const void *prefix,size_t bytes,DollyPluginDescriptor *o
 int dolly_plugin_check_loaded(const DollyPluginDescriptor *descriptor,const void *code,size_t bytes);
 /* Writable slots that can satisfy the selected copy mode. Zero length is unknown. */
 uint32_t dolly_plugin_copy_slots(int resize,uint64_t source_bytes,uint64_t target_bytes);
+uint32_t dolly_plugin_revision(const DollyPluginDescriptor *descriptor);
 uint32_t dolly_plugin_capabilities(const DollyPluginDescriptor *descriptor,uint32_t dos_type);
 #endif

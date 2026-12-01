@@ -73,6 +73,7 @@ enum { CATALOG_MAX=16 };
 typedef struct CatalogEntry {
     char path[128];
     DollyPluginDescriptor descriptor;
+    unsigned loaded_segments;
 } CatalogEntry;
 static CatalogEntry entries[CATALOG_MAX];
 static unsigned entry_count;
@@ -83,12 +84,20 @@ static int remember_plugin(void *unused,const char *path,const DollyPluginDescri
     CatalogEntry *entry=&entries[entry_count++];
     snprintf(entry->path,sizeof(entry->path),"%s",path);
     entry->descriptor=*descriptor;
+    entry->loaded_segments=0;
     return 1;
 }
 
 void dolly_amiga_plugin_init(void) {
     entry_count=0;
     if(!dolly_amiga_plugin_scan(remember_plugin,NULL))entry_count=0;
+}
+
+int dolly_amiga_plugin_info(unsigned index,DollyAmigaPluginInfo *info) {
+    if(index>=entry_count)return 0;
+    const CatalogEntry *entry=&entries[index];
+    *info=(DollyAmigaPluginInfo){entry->path,dolly_plugin_revision(&entry->descriptor),entry->loaded_segments};
+    return 1;
 }
 
 static int offers(const CatalogEntry *entry,uint32_t dos_type,unsigned slot) {
@@ -122,9 +131,9 @@ const char *dolly_amiga_plugin_missing(uint32_t type) {
 const char *dolly_amiga_plugin_select(uint32_t dos_type,unsigned slot,DollyAmigaPlugin *module) {
     if(slot>DOLLY_PLUGIN_SHRINK_SLOT)
         return "Invalid filesystem plugin operation.";
-    const CatalogEntry *found=NULL;
+    CatalogEntry *found=NULL;
     for(unsigned i=0;i<entry_count;++i) {
-        const CatalogEntry *entry=&entries[i];
+        CatalogEntry *entry=&entries[i];
         if(!offers(entry,dos_type,slot))continue;
         if(found)return "Multiple plugins offer this filesystem operation.";
         found=entry;
@@ -135,7 +144,9 @@ const char *dolly_amiga_plugin_select(uint32_t dos_type,unsigned slot,DollyAmiga
     const unsigned char *p=found->descriptor.descriptor+found->descriptor.descriptor_bytes-
                            DOLLY_PLUGIN_TABLE_BYTES+12u+4u*slot;
     uint32_t offset=(uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];
-    *module=(DollyAmigaPlugin){.segment=segment,.offset=offset,.slot=slot};
+    ++found->loaded_segments;
+    *module=(DollyAmigaPlugin){.segment=segment,.offset=offset,.slot=slot,
+                              .catalog_index=(unsigned)(found-entries)};
     return NULL;
 }
 
@@ -161,6 +172,8 @@ void dolly_amiga_plugin_close(DollyAmigaPlugin *module) {
             (void)dolly_amiga_plugin_call(module,&release,NULL);
         }
         UnLoadSeg(module->segment);
+        if(module->catalog_index<entry_count && entries[module->catalog_index].loaded_segments)
+            --entries[module->catalog_index].loaded_segments;
     }
     *module=(DollyAmigaPlugin){0};
 }

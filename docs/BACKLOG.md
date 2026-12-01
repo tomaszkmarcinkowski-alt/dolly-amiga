@@ -1110,10 +1110,8 @@ size, package size and memory with each module unloaded and in use.
 
 ### About window
 
-Add an **About** item to the pull-down menu and reuse the Warning Review
-window framework for the information view. The first version shows the
-Dolly version, the detected CPU model and current free memory. List every
-discovered plugin with its module revision and whether it is currently
-loaded. Read the revision from the embedded descriptor and the loaded
-state from the live module registry so opening About does not load any
-plugins.
+Implemented under **Project > About**. The information view reuses the
+resizable Warning Review window and reports the Dolly build, detected CPU,
+free memory, and compatible plugins discovered at startup. It reports each
+plugin's embedded revision and current load state. Opening About leaves
+plugin load state unchanged.

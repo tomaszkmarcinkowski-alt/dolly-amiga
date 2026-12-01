@@ -1,5 +1,6 @@
 #include "dolly_amiga_transfer_guard.h"
 #include "dolly_amiga_fonts.h"
+#include "dolly_amiga_about.h"
 /* M1.12: responsive, two-window GadTools OperationSession demo.
  * MC68000 / AmigaOS 2.04: system pens, live window borders, aspect margins,
  * recessed 24x8 grid and incremental (not full-screen) progress painting.
@@ -127,12 +128,14 @@ static struct Screen *public_screen;
 static struct Menu *settings_menu;
 #define IO_SETTINGS_ITEM FULLMENUNUM(0,0,NOSUB)
 #define RESUME_IMAGE_ITEM FULLMENUNUM(1,0,NOSUB)
+#define ABOUT_ITEM FULLMENUNUM(1,1,NOSUB)
 
 static struct NewMenu settings_items[]={
     {NM_TITLE,(STRPTR)"Settings",NULL,0,0,NULL},
     {NM_ITEM,(STRPTR)"I/O override...",NULL,0,0,NULL},
     {NM_TITLE,(STRPTR)"Project",NULL,0,0,NULL},
     {NM_ITEM,(STRPTR)"Resume operation...",NULL,0,0,NULL},
+    {NM_ITEM,(STRPTR)"About...",NULL,0,0,NULL},
     {NM_END,NULL,NULL,0,0,NULL}
 };
 static struct DrawInfo *screen_info;
@@ -1467,6 +1470,10 @@ static void set_cycle_state(struct Gadget *g,STRPTR *labels,unsigned active,int 
                       GTCY_Active,(ULONG)(blank?0u:active),
                       GA_Disabled,(ULONG)disabled,TAG_DONE);
 }
+static int about_available(void) {
+    return operation.state!=DOLLY_OP_RUNNING && !source_picker.window && !target_picker.window;
+}
+
 static void update_main_actions(void) {
     int active=operation_active();
     if(sheep_view.window && sheep_view.pause)
@@ -1481,6 +1488,8 @@ static void update_main_actions(void) {
         else OffMenu(main_view.window,IO_SETTINGS_ITEM);
         if(io_settings_available() && AslBase)OnMenu(main_view.window,RESUME_IMAGE_ITEM);
         else OffMenu(main_view.window,RESUME_IMAGE_ITEM);
+        if(about_available())OnMenu(main_view.window,ABOUT_ITEM);
+        else OffMenu(main_view.window,ABOUT_ITEM);
     }
     if(main_view.settings)
         GT_SetGadgetAttrs(main_view.settings,main_view.window,NULL,
@@ -1972,6 +1981,9 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
         if(main_window && cls==IDCMP_MENUPICK && code==RESUME_IMAGE_ITEM &&
            io_settings_available() && AslBase)
             begin_checkpoint_resume();
+        if(main_window && cls==IDCMP_MENUPICK && code==ABOUT_ITEM && about_available() &&
+           !dolly_amiga_about(v->window))
+            dolly_amiga_role_request(v->window,"Dolly","Could not open About.","OK",NULL,NULL);
         if(!main_window && id==SHEEP_PAUSE_ID && operation_active())toggle_pause();
         if(!main_window && id==SHEEP_LOG_ID && log_available() &&
            !dolly_amiga_log_view_open(public_screen,&surface,log_outcome()))

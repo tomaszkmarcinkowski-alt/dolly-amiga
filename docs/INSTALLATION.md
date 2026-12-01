@@ -66,6 +66,10 @@ cannot be written safely, Dolly uses that plan to display the preview
 after releasing the endpoints. This does not read the bitmap again.
 Use the ABI 11 modules built with this version of Dolly. See the [plugin API](PLUGIN_API.md).
 
+Open **Project > About** while Dolly is idle or paused to see the compatible
+plugins detected at startup, their revisions, and which modules are loaded.
+The same window shows the Dolly version, CPU model, and free memory.
+
 For a selected RDB partition, the main window uses its known DosType and
 the startup plugin catalog to show whether the requested copy mode can run
 or can only open a read-only preview. With a logical device, Dolly checks

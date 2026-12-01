@@ -39,9 +39,18 @@ static void test_selected_filesystem_capabilities(void) {
     assert(!endpoint.selected_rdb_dos_type);
 }
 
+static void test_plugin_revision(void) {
+    DollyPluginDescriptor descriptor={0};
+    assert(dolly_plugin_revision(&descriptor)==0);
+    descriptor.descriptor_bytes=DOLLY_PLUGIN_MANIFEST_BYTES;
+    memcpy(descriptor.descriptor+16,"\x00\x00\x01\x02",4);
+    assert(dolly_plugin_revision(&descriptor)==258);
+}
+
 int main(void) {
     test_smart_copy_selection();
     test_selected_filesystem_capabilities();
+    test_plugin_revision();
     assert(dolly_unit_relation(0,1024,512,512)==DOLLY_UNIT_RANGE_OVERLAP);
     assert(dolly_unit_relation(512,512,0,1024)==DOLLY_UNIT_RANGE_OVERLAP);
     assert(dolly_unit_relation(0,512,512,512)==DOLLY_UNIT_RANGE_DISJOINT);

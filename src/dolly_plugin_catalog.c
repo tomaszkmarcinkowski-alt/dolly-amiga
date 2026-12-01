@@ -69,6 +69,10 @@ uint32_t dolly_plugin_copy_slots(int resize,uint64_t source_bytes,uint64_t targe
     return target_bytes>source_bytes?grow:shrink;
 }
 
+uint32_t dolly_plugin_revision(const DollyPluginDescriptor *descriptor) {
+    return descriptor->descriptor_bytes>=DOLLY_PLUGIN_MANIFEST_BYTES?word(descriptor->descriptor+16):0;
+}
+
 uint32_t dolly_plugin_capabilities(const DollyPluginDescriptor *descriptor,uint32_t dos_type) {
     if(!descriptor->descriptor_bytes)return 0;
     const unsigned char *p=descriptor->descriptor;
