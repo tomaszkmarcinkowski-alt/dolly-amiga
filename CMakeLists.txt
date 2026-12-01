@@ -225,6 +225,13 @@ if(DOLLY_NATIVE_ONLY)
     target_link_options(dolly-ffs-plugin PRIVATE -m68000 -nostdlib -Wl,-e,_dolly_plugin_header)
     target_link_libraries(dolly-ffs-plugin PRIVATE gcc nix13)
 
+    add_executable(dolly-plugin-probe EXCLUDE_FROM_ALL amiga/dolly_plugin_probe.c
+      amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c)
+    target_compile_options(dolly-plugin-probe PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
+    target_link_options(dolly-plugin-probe PRIVATE -m68000)
+    target_link_libraries(dolly-plugin-probe PRIVATE dollypaths amiga)
+    add_dependencies(dolly-plugin-probe dolly-ffs-plugin)
+
     # Two concurrent views share a single C99 OperationSession.
     add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c
       amiga/dolly_amiga_endpoint_picker.c
