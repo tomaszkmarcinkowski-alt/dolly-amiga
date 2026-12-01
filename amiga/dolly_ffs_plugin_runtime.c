@@ -67,7 +67,8 @@ const char *dolly_ffs_plugin_copy_entry(const DollyFfsPluginHost *services,
 const char *dolly_ffs_plugin_resize_entry(const DollyFfsPluginHost *services,
     const DollyFfsPluginRequest *request,uint32_t phase,DollyFfsReport *report,DollyBlockSource **view) {
     if(view)*view=NULL;
-    if(!compatible(services) || (host && host!=services) || !request || !request->source ||
+    if(!compatible(services) || (host && host!=services) || !request ||
+       (!request->source && phase!=DOLLY_FFS_RENDER_PREVIEW) ||
        request->block_bytes!=512u || (request->dos_type!=0x444f5301u && request->dos_type!=0x444f5303u))
         return "Invalid OFS/FFS resize request.";
     const DollyFfsPluginHost *previous=host;
@@ -76,19 +77,25 @@ const char *dolly_ffs_plugin_resize_entry(const DollyFfsPluginHost *services,
     switch(phase) {
     case DOLLY_FFS_PLAN:
     case DOLLY_FFS_PREVIEW:
-        if(report) {
-            error=dolly_ffs_analyze_with_progress(request->source,request->start,request->length,512u,
-                request->reserved,request->dos_type,request->target_length,report,request->progress);
-            if(!error && request->finding) {
-                if(phase==DOLLY_FFS_PREVIEW) {
-                    if(!dolly_ffs_review_preview(report,request->finding,request->context))
-                        error="Cannot collect the FFS analysis results.";
-                } else if(dolly_ofs_ffs_resize_ready(report) &&
-                          !dolly_ffs_review_relocation(report,request->finding,request->context)) {
-                    error="Cannot collect the FFS bitmap relocation finding.";
-                }
-            }
+        if(!report)break;
+        error=dolly_ffs_analyze_with_progress(request->source,request->start,request->length,512u,
+            request->reserved,request->dos_type,request->target_length,report,request->progress);
+        if(error)break;
+        if(phase==DOLLY_FFS_PLAN) {
+            const int ready=dolly_ofs_ffs_resize_ready(report);
+            if(request->write_ready)*request->write_ready=ready;
+            if(ready && request->finding &&
+               !dolly_ffs_review_relocation(report,request->finding,request->context))
+                error="Cannot collect the FFS bitmap relocation finding.";
+        } else if(request->finding &&
+                  !dolly_ffs_review_preview(report,request->finding,request->context)) {
+            error="Cannot collect the FFS analysis results.";
         }
+        break;
+    case DOLLY_FFS_RENDER_PREVIEW:
+        if(request->reviewed && request->reviewed->dos_type==request->dos_type && request->finding)
+            error=dolly_ffs_review_preview(request->reviewed,request->finding,request->context)?
+                NULL:"Cannot collect the FFS analysis results.";
         break;
     case DOLLY_FFS_STAGE:
         if(!previous && request->reviewed && report && view &&

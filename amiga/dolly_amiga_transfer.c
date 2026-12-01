@@ -1278,7 +1278,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     uint32_t sfs_released=0;
     int sfs_direct=0;
     int pfs_cleanup=0;
-    int known_driver=0,preview_only=0;
+    int known_driver=0,preview_only=0,ffs_preview_ready=0;
     DollyAllocationFamily resize_family=DOLLY_ALLOCATION_UNKNOWN;
     DollyAllocationFamily smart_family=DOLLY_ALLOCATION_UNKNOWN;
     int smart=!restore && copy_mode==1u;
@@ -1740,17 +1740,38 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             }
         } else if(resize) {
             if(show_status)show_status("Checking the FFS resize plan...");
+            int write_ready=0;
             const DollyFfsPluginRequest request={.source=input,.length=dolly_block_size(input),
                 .target_length=t->target.length,.block_bytes=512,.reserved=t->reader.rdb_reserved_blocks,
                 .dos_type=t->reader.rdb_dos_type,.progress=smart_progress,
-                .context=&warnings,.finding=add_ffs_finding};
-            problem=t->ffs_module.segment?
-                dolly_amiga_ffs_module_resize(&t->ffs_module,&request,DOLLY_FFS_PLAN,&t->resize_plan,NULL):
-                dolly_ffs_analyze_with_progress(input,0,request.length,512u,request.reserved,request.dos_type,
-                                                request.target_length,&t->resize_plan,smart_progress);
+                .context=&warnings,.finding=add_ffs_finding,.write_ready=&write_ready};
+            if(t->ffs_module.segment) {
+                problem=dolly_amiga_ffs_module_resize(&t->ffs_module,&request,DOLLY_FFS_PLAN,&t->resize_plan,NULL);
+            } else {
+                problem=dolly_ffs_analyze_with_progress(input,0,request.length,512u,request.reserved,
+                                            request.dos_type,request.target_length,&t->resize_plan,smart_progress);
+                if(!problem)write_ready=dolly_ofs_ffs_resize_ready(&t->resize_plan);
+            }
             if(problem)goto fail;
-            if(!dolly_ofs_ffs_resize_ready(&t->resize_plan)) {
-                preview_only=1;
+            if(!write_ready) {
+                if(!mounts_unchanged(t,1)) {
+                    problem="The source filesystem changed during bitmap analysis.";
+                    goto fail;
+                }
+                /* The analysis is complete. Keep only the read-only findings,
+                 * then release both endpoints before displaying the report. */
+                dolly_warnings_clear(&warnings);
+                if(t->ffs_module.segment) {
+                    const DollyFfsPluginRequest preview={
+                        .block_bytes=request.block_bytes,.dos_type=request.dos_type,
+                        .reviewed=&t->resize_plan,.finding=add_ffs_finding,.context=&warnings};
+                    problem=dolly_amiga_ffs_module_resize(&t->ffs_module,&preview,
+                                                           DOLLY_FFS_RENDER_PREVIEW,NULL,NULL);
+                } else if(!dolly_ffs_review_preview(&t->resize_plan,add_ffs_finding,&warnings)) {
+                    problem="Cannot collect the FFS analysis results.";
+                }
+                if(problem)goto fail;
+                ffs_preview_ready=preview_only=1;
                 goto cancel;
             }
             if(!t->ffs_module.segment && !dolly_ffs_review_relocation(&t->resize_plan,add_ffs_finding,&warnings)) {
@@ -2161,7 +2182,7 @@ fail:
 cancel:
     if(!preview_only && !problem && !t->failure && show_status)
         show_status("Cancelling transfer. Restoring source access...");
-    dolly_warnings_clear(&warnings);
+    if(!ffs_preview_ready)dolly_warnings_clear(&warnings);
     dolly_block_close(locked_reader);
     if(!t->failure)t->failure=problem?"Transfer blocked.":"Transfer cancelled.";
     if(disk) {
@@ -2172,7 +2193,12 @@ cancel:
     if(problem)dolly_amiga_role_request(parent,restore?"Dolly - Restore blocked":"Dolly - Copy blocked",
                                        problem,"OK",NULL,NULL);
     if(preview_only) {
-        preview_transfer(parent,source,destination,smart,smart_progress);
+        if(ffs_preview_ready) {
+            (void)dolly_warnings_review(parent,&warnings);
+            dolly_warnings_clear(&warnings);
+        } else {
+            preview_transfer(parent,source,destination,smart,smart_progress);
+        }
         t->failure=smart?"Smart Copy preview only for this layout.":"Resize analysis only for this layout.";
     }
     return 0;

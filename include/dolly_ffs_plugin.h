@@ -1,7 +1,7 @@
 #ifndef DOLLY_FFS_PLUGIN_H
 #define DOLLY_FFS_PLUGIN_H
 
-#define DOLLY_PLUGIN_ABI 3
+#define DOLLY_PLUGIN_ABI 4
 #define DOLLY_PLUGIN_MANIFEST_BYTES 24
 #define DOLLY_PLUGIN_TABLE_BYTES 40
 
@@ -38,8 +38,13 @@ typedef struct DollyFfsPluginRequest {
     void *context;
     const DollyFfsReport *reviewed;
     DollyFfsFinding finding;
+    int *write_ready; /* Optional PLAN result, valid on success. */
 } DollyFfsPluginRequest;
 
-enum { DOLLY_FFS_PLAN, DOLLY_FFS_STAGE, DOLLY_FFS_VERIFY, DOLLY_FFS_PREVIEW };
+enum {
+    DOLLY_FFS_PLAN, DOLLY_FFS_STAGE, DOLLY_FFS_VERIFY, DOLLY_FFS_PREVIEW,
+    /* Render a report returned by PLAN. Requires reviewed and finding, performs no I/O. */
+    DOLLY_FFS_RENDER_PREVIEW
+};
 #endif
 #endif

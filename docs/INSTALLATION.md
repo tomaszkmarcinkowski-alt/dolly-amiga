@@ -53,8 +53,10 @@ read-only plan or staged volume view. Dolly owns device writes and
 keeps the resize module loaded until it closes the staged view. The
 resize planner reports bitmap relocation to Dolly for Warning Review.
 The matching module also produces the read-only resize preview, including
-bitmap placement and boot-area findings.
-Use the ABI 3 plugin built with this version of Dolly.
+bitmap placement and boot-area findings. When a completed resize plan
+cannot be written safely, Dolly uses that plan to display the preview
+after releasing the endpoints. This does not read the bitmap again.
+Use the ABI 4 plugin built with this version of Dolly.
 
 ### Portable M0 helper
 
