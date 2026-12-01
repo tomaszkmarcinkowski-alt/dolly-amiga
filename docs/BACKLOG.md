@@ -1099,10 +1099,19 @@ and [anode release](https://github.com/tonioni/pfs3aio/blob/4db84fb19c7f602d3b48
 
 ### Load filesystem modules on demand
 
-Package optional native modules under `DOLLY:Plugins/` so they travel with
-the application. Prototype a private, versioned Amiga shared library in
-that directory using an explicit path, then verify load and release on
-AmigaOS 2.04 and MC68000. Compare a `LoadSeg()` module only if the library
-lifecycle fails to meet the memory goal. Keep raw I/O and write approval
-in Dolly. Measure executable size, package size and memory with each
-module unloaded and in use.
+Optional modules use `DOLLY:Plugins/*.plugin` and embedded descriptors.
+Dolly loads the selected Amiga HUNK segment with `LoadSeg()` and owns raw
+I/O and write approval. The [plugin ABI](PLUGIN_API.md) is in use by
+`ffs.plugin`. Migrate PFS3 and SFS, verify discovery and the complete
+load/release lifecycle on AmigaOS 2.04 and MC68000, and measure executable
+size, package size and memory with each module unloaded and in use.
+
+### About window
+
+Add an **About** item to the pull-down menu and reuse the Warning Review
+window framework for the information view. The first version shows the
+Dolly version, the detected CPU model and current free memory. List every
+discovered plugin with its module revision and whether it is currently
+loaded. Read the revision from the embedded descriptor and the loaded
+state from the live module registry so opening About does not load any
+plugins.
