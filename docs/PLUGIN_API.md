@@ -208,7 +208,8 @@ filesystem blocks and SFS/2 with 512-byte blocks. Both require equal
 partition sizes and 512-byte device sectors. The module validates clean
 transaction metadata, relocates both root blocks when the physical
 offset changes, and verifies the resulting allocation fingerprint on the
-target. The module also handles Grow and Shrink with the recycle bin
+target. The module advertises a standalone read-only preview in slot 0
+and handles Grow and Shrink with the recycle bin
 intact for those block sizes. SFS/2 resize allows at most one RDB
 preallocated end block on either partition. The module reports projected
 free space and bitmap placement, restages the approved plan, and verifies
@@ -217,9 +218,10 @@ module qualifies direct omission and validates the optional offline
 purged working image. Dolly presents the recovery choices and opens the
 working file.
 
-Dolly retains its built-in SFS planners and basic read-only PFS allocation
-analysis. OFS/FFS and PFS/3 Smart Copy and writable resize require their
-matching modules. Dolly checks the DosType after resolving the live RDB
+Dolly retains basic read-only PFS and SFS allocation analysis. OFS/FFS,
+PFS/3 and SFS Smart Copy and writable resize require their matching
+modules. Dolly still owns SFS working-image export and keeps the native
+volume naming and mounting paths. Dolly checks the DosType after resolving the live RDB
 endpoints and reports a missing module before starting a writable path. Ordinary sector
 copy and imaging are available without filesystem modules.
 Endpoint safety and shared RDB compatibility

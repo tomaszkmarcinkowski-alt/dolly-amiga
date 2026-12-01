@@ -216,6 +216,8 @@ static const char *plan_recovery(const DollyPluginRequest *request,DollyPluginPl
 
 static const char *resize(const DollyPluginRequest *request,DollyPluginResult *result) {
     DollyPluginPlan *plan=request->plan;
+    if(request->operation==DOLLY_PLUGIN_PREVIEW_SLOT && request->phase!=DOLLY_PLUGIN_PREVIEW)
+        return "The standalone SFS preview is read-only.";
     if(request->phase==DOLLY_PLUGIN_RELEASE) {
         free(plan);
         return NULL;
@@ -291,7 +293,7 @@ static const char *resize(const DollyPluginRequest *request,DollyPluginResult *r
 const char *dolly_sfs_plugin_entry(const DollyPluginHost *services,
     const DollyPluginRequest *request,DollyPluginResult *result) {
     if(!dolly_plugin_host_compatible(services) || (dolly_plugin_host && dolly_plugin_host!=services) ||
-       !request || request->operation<DOLLY_PLUGIN_COPY_SLOT || request->operation>DOLLY_PLUGIN_SHRINK_SLOT)
+       !request || request->operation>DOLLY_PLUGIN_SHRINK_SLOT)
         return "Invalid SFS plugin request.";
     if(result)*result=(DollyPluginResult){0};
     const DollyPluginHost *previous=dolly_plugin_host;

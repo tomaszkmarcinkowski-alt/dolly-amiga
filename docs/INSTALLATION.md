@@ -52,9 +52,10 @@ Install optional modules in `DOLLY:Plugins/`.
 Dolly reads embedded descriptors at startup and loads the matching module on demand.
 OFS/FFS Smart Copy and resize require `ffs.plugin`. Smart Copy supports
 DOS/0 through DOS/7. Writable grow and shrink support DOS/1 and DOS/3.
-Read-only resize previews also support DOS/5 and DOS/7. PFS/3 Smart
-Copy and writable resize require `pfs.plugin`. Dolly retains a basic
-read-only PFS allocation preview and the built-in SFS paths. Ambiguous matches and
+Read-only resize previews also support DOS/5 and DOS/7. PFS/3 requires
+`pfs.plugin` and SFS/0 and SFS/2 require `sfs.plugin` for Smart Copy and
+writable resize. Dolly can still show basic read-only PFS and SFS
+allocation previews. Ambiguous matches and
 load failures block the affected operation. The module supplies a
 read-only plan or staged volume view. Dolly owns device writes and
 keeps the resize module loaded until it closes the staged view. The

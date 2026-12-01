@@ -27,13 +27,12 @@ typedef struct DollyAmigaTransfer {
     char sfs_export_path[256];
     DollyAmigaPlugin fs_plugin;
     DollyPluginRdbGeometry target_rdb;
-    DollySfsResizeReport sfs_resize_plan;
     void *buffer;
     void *resume_scratch;
     DollyTransferRange *smart_ranges;
     size_t smart_range_count,smart_range_capacity;
     uint32_t source_first_crc,source_last_crc,target_first_crc,target_last_crc;
-    uint32_t target_partition_dos_type,smart_copy_block_bytes,smart_copy_fingerprint;
+    uint32_t target_partition_dos_type;
     DollyMountList source_mounts,target_mounts,observed_mounts;
     struct Window *parent;
     unsigned minimum_opens,expected_opens;
