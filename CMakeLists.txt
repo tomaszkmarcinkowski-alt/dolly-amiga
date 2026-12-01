@@ -215,6 +215,16 @@ if(DOLLY_NATIVE_ONLY)
       -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-screen-smoke PRIVATE -m68000)
     target_link_libraries(dolly-screen-smoke PRIVATE amiga)
+    enable_language(ASM)
+    add_executable(dolly-ffs-plugin EXCLUDE_FROM_ALL amiga/dolly_ffs_plugin.S
+      amiga/dolly_ffs_plugin_runtime.c src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c)
+    set_target_properties(dolly-ffs-plugin PROPERTIES OUTPUT_NAME ffs SUFFIX ".plugin"
+      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Plugins")
+    target_include_directories(dolly-ffs-plugin PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    target_compile_options(dolly-ffs-plugin PRIVATE -m68000 -ffreestanding -fno-builtin)
+    target_link_options(dolly-ffs-plugin PRIVATE -m68000 -nostdlib -Wl,-e,_dolly_plugin_header)
+    target_link_libraries(dolly-ffs-plugin PRIVATE gcc nix13)
+
     # Two concurrent views share a single C99 OperationSession.
     add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c
       amiga/dolly_amiga_endpoint_picker.c
