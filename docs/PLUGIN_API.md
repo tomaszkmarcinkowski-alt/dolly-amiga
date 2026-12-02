@@ -193,12 +193,16 @@ allocation count in DOS/6 and DOS/7. OFS data blocks retain their
 original locations and file-header references. The [AmigaOS format documentation](https://wiki.amigaos.net/wiki/DCFS_and_LNFS_Low_Level_Data_Structures)
 describes these fields. The revision adds the OFS resize variants under ABI 11.
 
-`pfs.plugin` revision 4 implements Smart Copy, Grow and Shrink for RDB DosType
+`pfs.plugin` revision 5 implements Smart Copy, Grow and Shrink for RDB DosType
 PFS/3. It requires matching 512-byte sectors and filesystem blocks
 with two reserved sectors. Smart Copy requires equal-sized partitions.
 The plugin returns a Smart Copy plan and rechecks its source fingerprint
 during `STAGE`. Dolly compares the copy ranges after approval and the
-plugin verifies the allocation fingerprint on the destination. For a
+plugin verifies the allocation fingerprint on the destination. For both
+compact and super-index layouts it validates the reserved bitmap, checks
+that bitmap indexes and pages are marked allocated, and checks for
+postponed operations in any root extension. The fingerprint includes the
+reserved bitmap and any root extension. For a
 volume with stored geometry, the module verifies both RDB endpoints,
 stages the destination geometry in the root extension, and includes the
 extension in read-back verification. The host still receives the

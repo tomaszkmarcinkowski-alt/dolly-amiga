@@ -3178,3 +3178,19 @@ reserved metadata and allocated payload were intact, the free-sector
 payload was skipped, and each source SHA-256 remained identical.
 AmigaOS mounting and file readback on populated RDB volumes remain
 in the handler test batch.
+
+### PFS/3 compact Smart Copy metadata audit
+
+The host regressions check that a compact bitmap may omit a free page
+when the free count agrees. They reject invalid reserved bitmaps, count
+disagreements, bitmap pages marked free, inconsistent extension flags
+and postponed operations. Verification detects changes to a clean root
+extension even when the ordinary allocation bitmap is unchanged.
+
+The MC68000 module in vamos copied two compact fixtures with 512-byte
+sectors, one with a clean root extension and one without an extension.
+It refused three other fixtures during planning, for a postponed
+operation, a bitmap page marked free and a reserved free count mismatch.
+The refused cases produced no target image and all five source hashes
+remained identical. Test the same cases with handler-formatted RDB
+fixtures during the AmigaOS batch.

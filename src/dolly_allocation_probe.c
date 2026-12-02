@@ -581,7 +581,7 @@ static const char *probe_pfs(AllocationProbe *probe,unsigned char *root,uint32_t
     uint32_t width=word(root+64)>>16,cluster=word(root+64)&65535u;
     uint32_t block_bytes=probe->result.block_bytes;
     const int super=(options&PFS_SUPER_INDEX)!=0;
-    const int check_reserved=resize || (strict && (super || (options&PFS_STORED_GEOMETRY)));
+    const int check_reserved=resize || strict;
     if(id!=0x50465301u && id!=0x50465302u)return "Unrecognized PFS root signature.";
     if(strict && (id!=0x50465301u || !(options&PFS_SIZE_FIELD) || (options&PFS_LARGE_FILE)))
         return "This PFS/3 operation requires a sized PFS/1 root and the standard file format.";
@@ -610,13 +610,17 @@ static const char *probe_pfs(AllocationProbe *probe,unsigned char *root,uint32_t
         if(problem)goto done;
         if(resize)resize->bitmap_reserved_free=free_reserved;
         else {
-            problem="Invalid or unreadable PFS root extension.";
-            if(!(options&PFS_ROOT_EXTENSION) ||
-               !pfs_read_metadata(probe,&reserved_map,word(root+88),index,"EX"))goto done;
-            problem="The PFS volume has a pending operation.";
-            if(word(index+28))goto done;
             problem="PFS reserved free count disagrees with the root.";
             if(free_reserved!=word(root+60))goto done;
+            const uint32_t extension=word(root+88);
+            problem="Invalid or unreadable PFS root extension.";
+            if(options&PFS_ROOT_EXTENSION) {
+                if(!pfs_read_metadata(probe,&reserved_map,extension,index,"EX"))goto done;
+                problem="The PFS volume has a pending operation.";
+                if(word(index+28))goto done;
+            } else if(extension || super || (options&(PFS_STORED_GEOMETRY|PFS_EXTENDED_DELDIR))) {
+                goto done;
+            }
         }
     }
     mark_used(probe,0,end);

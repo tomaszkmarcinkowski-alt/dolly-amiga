@@ -630,6 +630,25 @@ static void test_pfs_deleted_resize(void) {
     assert(resize.issues==DOLLY_PFS3_RESIZE_STORED_GEOMETRY && !resize.stored_geometry_valid);
     root[6]&=(unsigned char)~0x10u;
     memset(env,0,44u);
+    {
+        DollyAllocationReport copy;
+        ObservedRanges ranges={0};
+        uint32_t fingerprint;
+        const uint64_t length=(uint64_t)blocks*width;
+        assert(!dolly_pfs3_copy_plan(source,0,length,&copy,NULL,collect_range,&ranges,&fingerprint));
+        extension[31]=1;
+        ranges.count=0;
+        assert(strstr(dolly_pfs3_copy_plan(source,0,length,&copy,NULL,collect_range,&ranges,NULL),
+                      "pending operation"));
+        assert(!ranges.count && !copy.blocks);
+        assert(dolly_allocation_verify_copy(source,0,length,0x50465303u,width,fingerprint));
+        extension[31]=0;
+        extension[49]^=1u;
+        assert(strstr(dolly_allocation_verify_copy(source,0,length,0x50465303u,width,fingerprint),
+                      "differs"));
+        extension[49]^=1u;
+        assert(!dolly_allocation_verify_copy(source,0,length,0x50465303u,width,fingerprint));
+    }
     DollyBlockSource *view=NULL;
     unsigned char roving[2];
     assert(!dolly_pfs3_open_resized_source(source,0,blocks*width,30u*width,&resize,&view,NULL));
@@ -658,7 +677,7 @@ static void test_pfs_deleted_resize(void) {
 static void test_pfs_page_boundary(void) {
     const uint32_t bs=512,start=1024,type=0x50465303u;
     const uint32_t coverage=(1024u-12u)*8u,blocks=coverage+14u;
-    unsigned char *root=image+start+2u*bs,*index=image+start+4u*bs;
+    unsigned char *root=image+start+2u*bs,*index=image+start+4u*bs,*reserve=image+start+3u*bs;
     unsigned char *first=image+start+6u*bs,*second=image+start+8u*bs;
     DollyBlockSource *source=NULL;
     DollyAllocationReport report;
@@ -672,6 +691,7 @@ static void test_pfs_page_boundary(void) {
     put(root+68,blocks-12u);
     put(root+84,blocks);
     put(root+96,4);
+    memcpy(reserve,"BM",2);
     memcpy(index,"MI",2);
     put(index+12,6);
     put(index+16,8);
@@ -704,7 +724,29 @@ static void test_pfs_page_boundary(void) {
     assert(strstr(dolly_pfs3_copy_plan(source,start,(uint64_t)blocks*bs,&report,NULL,collect_range,&ranges,NULL),
                   "free count"));
     assert(!report.blocks && ranges.count==1);
-    put(root+4,16u|128u);
+    /* A missing second page represents free space in compact mode. */
+    put(index+16,0);
+    ranges.count=0;
+    assert(!dolly_pfs3_copy_plan(source,start,(uint64_t)blocks*bs,&report,NULL,collect_range,&ranges,NULL));
+    assert(report.occupied==11u && ranges.count==2u && ranges.lengths[1]==bs);
+    put(index+16,8);
+    put(root+68,blocks-12u);
+
+    put(root+60,1u);
+    ranges.count=0;
+    assert(strstr(dolly_pfs3_copy_plan(source,start,(uint64_t)blocks*bs,&report,NULL,collect_range,&ranges,NULL),
+                  "reserved free count"));
+    reserve[12]=0x20; /* The first bitmap page is incorrectly marked free. */
+    assert(strstr(dolly_pfs3_copy_plan(source,start,(uint64_t)blocks*bs,&report,NULL,collect_range,&ranges,NULL),
+                  "bitmap page"));
+    assert(!report.blocks && !ranges.count);
+    reserve[12]=0;
+    put(root+60,0);
+    put(root+88,8u); /* An extension pointer without the corresponding mode flag. */
+    assert(strstr(dolly_pfs3_copy_plan(source,start,(uint64_t)blocks*bs,&report,NULL,collect_range,&ranges,NULL),
+                  "root extension"));
+    put(root+88,0);
+    reserve[0]=0;
     ranges.count=0;
     assert(strstr(dolly_pfs3_copy_plan(source,start,(uint64_t)blocks*bs,&report,NULL,collect_range,&ranges,NULL),
                   "reserved bitmap"));

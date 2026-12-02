@@ -7,7 +7,7 @@ _dolly_plugin_header:
     .long DOLLY_PLUGIN_MANIFEST_BYTES + 8
     .long DOLLY_PLUGIN_ABI
     .long 0x50465300
-    .long 4
+    .long 5
     .long 1
     .long 0x50465303
     .long (1 << DOLLY_PLUGIN_PREVIEW_SLOT) + (1 << DOLLY_PLUGIN_COPY_SLOT) + (1 << DOLLY_PLUGIN_GROW_SLOT) + (1 << DOLLY_PLUGIN_SHRINK_SLOT)
