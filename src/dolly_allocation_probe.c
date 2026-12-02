@@ -20,6 +20,21 @@ DollyAllocationFamily dolly_allocation_family(uint32_t dos_type) {
     return DOLLY_ALLOCATION_UNKNOWN;
 }
 
+DollyBlockStatus dolly_pfs_read_root_type(DollyBlockSource *source,uint64_t start,
+    uint64_t length,uint32_t block_bytes,uint32_t reserved,uint32_t *type) {
+    unsigned char root[512];
+    if(!type)return DOLLY_BLOCK_EINVAL;
+    *type=0;
+    if(!source || start%sizeof(root) || block_bytes<sizeof(root) || block_bytes>4096u ||
+       (block_bytes&(block_bytes-1u)) || !reserved || length%block_bytes)
+        return DOLLY_BLOCK_EINVAL;
+    const uint64_t offset=(uint64_t)reserved*block_bytes,media=dolly_block_size(source);
+    if(start>media || length>media-start || offset>=length)return DOLLY_BLOCK_ERANGE;
+    const DollyBlockReadResult read=dolly_block_read(source,start+offset,root,sizeof(root));
+    if(read.status==DOLLY_BLOCK_OK)*type=word(root);
+    return read.status;
+}
+
 typedef struct AllocationProbe {
     DollyBlockSource *source;
     uint64_t start,length,destination,volume_start;
@@ -590,7 +605,7 @@ static const char *probe_pfs(AllocationProbe *probe,unsigned char *root,uint32_t
     uint32_t width=word(root+64)>>16,cluster=word(root+64)&65535u;
     uint32_t block_bytes=probe->result.block_bytes;
     const int super=(options&PFS_SUPER_INDEX)!=0;
-    const int pfs2=id==0x50465302u;
+    const int pfs2=id==DOLLY_PFS2_ROOT_TYPE;
     const int check_reserved=resize || strict || pfs2;
     if(id!=0x50465301u && !pfs2)return "Unrecognized PFS root signature.";
     if(strict && pfs2)return "The PFS/2 on-disk format supports allocation analysis only.";

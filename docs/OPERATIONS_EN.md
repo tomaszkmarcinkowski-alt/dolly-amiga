@@ -80,8 +80,11 @@ track and cylinder bounds in the copy and verifies the root extension
 after writing. Dolly stops before writing if it cannot validate either
 geometry. This path requires RDB partitions with nonzero LowCyl.
 
-For PFS partitions configured with 1024-, 2048- or 4096-byte filesystem
-blocks, Dolly can show a read-only allocation review of the PFS/2 layout.
+Smart Copy and Clone and resize show a read-only allocation review when
+the on-disk root identifies PFS/2. This applies to filesystem blocks of
+512, 1024, 2048 or 4096 bytes, including partitions whose RDB DosType is
+PFS/3. Dolly opens the review before proposing any destination RDB changes
+or preparing a write.
 The review identifies the on-disk format and the size of its reserved
 metadata blocks. It validates the stored geometry, reserved and data
 bitmaps, and the reported free counts. The device sectors are still

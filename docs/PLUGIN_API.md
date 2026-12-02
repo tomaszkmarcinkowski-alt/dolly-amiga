@@ -209,9 +209,10 @@ extension in read-back verification. The host still receives the
 original source fingerprint in PLAN and STAGE. The PFS/1 signature on disk is shared by PFS variants, so the module probe
 defers identification to the RDB.
 
-The host provides a read-only allocation review for wider PFS/2
-filesystem blocks. The PFS/3 module's write operations require the
-standard PFS/1 on-disk root.
+Dolly identifies PFS/2 from its on-disk root before selecting a write
+plugin and opens a read-only allocation review. It does this even when
+the RDB advertises PFS/3 and the filesystem blocks are 512 bytes.
+The PFS/3 module's write operations require the standard PFS/1 root.
 
 The PFS/3 module advertises a standalone resize preview in slot 0. Its
 writable resize path stages a read-only view, reports allocation limits

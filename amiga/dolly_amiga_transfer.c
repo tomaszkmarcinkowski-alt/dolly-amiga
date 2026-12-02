@@ -719,7 +719,7 @@ done:
 }
 
 static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
-                             const DollyEndpoint *destination,int smart,
+                             const DollyEndpoint *destination,int smart,int expected_pfs2,
                              DollyPluginProgress progress) {
     DollySurfaceScan *disk=NULL,*target=NULL;
     DollyWarnings warnings={0},results={0};
@@ -773,10 +773,10 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
         (disk->rdb_dos_type!=UINT32_C(0x50465303) || (same_type && pfs3_resize_layout)) &&
         (family!=DOLLY_ALLOCATION_SFS || (same_type && sfs_resize_layout)) &&
         dolly_amiga_plugin_supports(disk->rdb_dos_type,DOLLY_PLUGIN_PREVIEW_SLOT);
-    if(has_preview || (!smart && length_of(disk)!=length_of(target) &&
+    if(!expected_pfs2 && (has_preview || (!smart && length_of(disk)!=length_of(target) &&
        disk->rdb_dos_type==target->rdb_dos_type &&
        (family!=DOLLY_ALLOCATION_SFS || sfs_resize_layout) &&
-       (disk->rdb_dos_type!=UINT32_C(0x50465303) || pfs3_resize_layout))) {
+       (disk->rdb_dos_type!=UINT32_C(0x50465303) || pfs3_resize_layout)))) {
         const unsigned slot=has_preview?DOLLY_PLUGIN_PREVIEW_SLOT:
             (length_of(target)>length_of(disk)?DOLLY_PLUGIN_GROW_SLOT:DOLLY_PLUGIN_SHRINK_SLOT);
         /* Load the optional module before inhibiting a volume that may hold it. */
@@ -807,7 +807,11 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
             problem="The source filesystem changed during bitmap analysis.";
             goto done;
         }
-        const int pfs2=allocation.pfs_disk_type==UINT32_C(0x50465302);
+        const int pfs2=allocation.pfs_disk_type==DOLLY_PFS2_ROOT_TYPE;
+        if(expected_pfs2 && !pfs2) {
+            problem="The PFS/2 source layout changed before the allocation review.";
+            goto done;
+        }
         const char *name=family==DOLLY_ALLOCATION_PFS?(pfs2?"PFS/2":"PFS"):sfs2?"SFS/2":"SFS";
         char layout[64]="";
         if(pfs2)snprintf(layout,sizeof(layout),"Reserved metadata block: %lu B.\n",
@@ -1259,7 +1263,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     uint64_t transfer_bytes,smart_block=0;
     SmartCopyPlan smart_report={0};
     uint32_t plugin_requirements=0;
-    int known_driver=0,preview_only=0,resize_preview_ready=0;
+    int known_driver=0,preview_only=0,resize_preview_ready=0,pfs2_preview=0;
     DollyAllocationFamily smart_family=DOLLY_ALLOCATION_UNKNOWN;
     int smart=!restore && copy_mode==1u;
     int resize=!restore && copy_mode==2u;
@@ -1334,6 +1338,20 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         }
         const uint32_t type=t->reader.rdb_dos_type;
         const DollyAllocationFamily family=dolly_allocation_family(type);
+        if(type==UINT32_C(0x50465303) && smart_block>=512u && smart_block<=4096u &&
+           !(smart_block&(smart_block-1u))) {
+            uint32_t root_type;
+            if(dolly_pfs_read_root_type(t->reader.source,start_of(&t->reader),
+                   length_of(&t->reader),(uint32_t)smart_block,t->reader.rdb_reserved_blocks,
+                   &root_type)!=DOLLY_BLOCK_OK) {
+                problem="Cannot read the PFS root at the source partition's reserved-block position.";
+                goto fail;
+            }
+            if(root_type==DOLLY_PFS2_ROOT_TYPE) {
+                pfs2_preview=preview_only=1;
+                goto cancel;
+            }
+        }
         const int compatible=smart_block>=512u && smart_block<=32768u &&
             !(smart_block&(smart_block-1u)) && !(smart_block%disk->sector_bytes) &&
             smart_block==(uint64_t)disk->rdb_size_block*disk->rdb_sectors_per_block &&
@@ -2024,7 +2042,7 @@ cancel:
             (void)dolly_warnings_review(parent,&warnings);
             dolly_warnings_clear(&warnings);
         } else {
-            preview_transfer(parent,source,destination,smart,smart_progress);
+            preview_transfer(parent,source,destination,smart,pfs2_preview,smart_progress);
         }
         t->failure=smart?"Smart Copy preview only for this layout.":"Resize analysis only for this layout.";
     }

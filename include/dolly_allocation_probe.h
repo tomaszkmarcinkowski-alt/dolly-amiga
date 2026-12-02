@@ -7,6 +7,8 @@ typedef enum DollyAllocationFamily {
     DOLLY_ALLOCATION_UNKNOWN, DOLLY_ALLOCATION_PFS, DOLLY_ALLOCATION_SFS
 } DollyAllocationFamily;
 
+#define DOLLY_PFS2_ROOT_TYPE UINT32_C(0x50465302)
+
 /* Positions are relative to the start of the volume, in filesystem blocks. */
 typedef struct DollyAllocationRange {
     uint32_t first, blocks;
@@ -66,6 +68,11 @@ typedef struct DollyPfs3ResizeReport {
 } DollyPfs3ResizeReport;
 
 DollyAllocationFamily dolly_allocation_family(uint32_t dos_type);
+
+/* Read the signature from one sector at the RDB reserved-block position.
+ * The signature only classifies the layout. Validate it before use. */
+DollyBlockStatus dolly_pfs_read_root_type(DollyBlockSource *source,uint64_t start,
+    uint64_t length,uint32_t block_bytes,uint32_t reserved,uint32_t *type);
 
 /* Returns NULL on success. No trusted allocation data is returned on failure. */
 const char *dolly_allocation_probe(DollyBlockSource *source,uint64_t start,uint64_t length,

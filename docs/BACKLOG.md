@@ -986,8 +986,8 @@ PFS/3 resize preview to check allocation, index limits, the reserved
 bitmap and deleted-file references. PFS/3 staging adds and removes
 bitmap pages and indexes without converting between compact and
 super-index mode. Qualify Smart Copy and resize of volumes with stored geometry in the
-AmigaOS batch. PFS/2 has a read-only allocation review for wider
-filesystem blocks. Qualify it with volumes formatted by PFS3AIO 20
+AmigaOS batch. PFS/2 has a read-only allocation review with 512- to
+4096-byte filesystem blocks. Qualify it with volumes formatted by PFS3AIO 20
 before adding a PFS/2 writer. Test the optional large-file mode
 separately. PFS3AIO stores a format-time DosEnvec in the root
 extension and can import its geometry through HighCyl on a zero-LowCyl

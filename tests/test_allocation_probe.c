@@ -1937,9 +1937,18 @@ static void test_pfs2_allocation_preview(void) {
         page[14]&=0x7fu; /* Occupied logical block 26. */
         DollyBlockSource *source=NULL;
         DollyAllocationReport report;
+        uint32_t root_type;
         assert(dolly_block_open_backend(start+length+512u,read_memory,close_memory,image,&source)==DOLLY_BLOCK_OK);
+        assert(dolly_pfs_read_root_type(source,start,length,width,2,&root_type)==DOLLY_BLOCK_OK);
+        assert(root_type==DOLLY_PFS2_ROOT_TYPE && last_read_end==start+2u*width+512u);
+        assert(dolly_pfs_read_root_type(source,start,2u*width,width,2,&root_type)==DOLLY_BLOCK_ERANGE);
+        assert(!root_type);
+        put(root,0x50465301u);
+        assert(dolly_pfs_read_root_type(source,start,length,width,2,&root_type)==DOLLY_BLOCK_OK);
+        assert(root_type==0x50465301u);
+        put(root,DOLLY_PFS2_ROOT_TYPE);
         assert(!dolly_allocation_probe(source,start,length,type,width,2,20u*width,&report,NULL));
-        assert(report.pfs_disk_type==0x50465302u && report.pfs_reserved_block_bytes==metadata);
+        assert(report.pfs_disk_type==DOLLY_PFS2_ROOT_TYPE && report.pfs_reserved_block_bytes==metadata);
         assert(report.copy_ranges==2 && report.occupied==11 && report.highest_occupied==26 &&
                report.outside_destination==1);
         if(width==512u) {
@@ -1959,6 +1968,12 @@ static void test_pfs2_allocation_preview(void) {
         put(index+12,0);
         assert(strstr(dolly_allocation_probe(source,start,length,type,width,2,length,&report,NULL),
                       "bitmap page"));
+        dolly_block_close(source);
+        const UnreadableExtent failed={start+2u*width,start+2u*width+512u};
+        assert(dolly_block_open_backend(start+length,read_except_extent,close_memory,
+                                       (void *)&failed,&source)==DOLLY_BLOCK_OK);
+        assert(dolly_pfs_read_root_type(source,start,length,width,2,&root_type)==DOLLY_BLOCK_EIO);
+        assert(!root_type);
         dolly_block_close(source);
     }
 }

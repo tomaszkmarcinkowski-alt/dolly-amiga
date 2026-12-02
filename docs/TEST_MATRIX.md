@@ -3210,3 +3210,11 @@ The 512-byte fixture also verifies that the PFS/3 Smart Copy writer
 rejects a PFS/2 root even when the block sizes match. The AmigaOS batch
 still needs handler-formatted volumes and Warning Review checks.
 The same allocation regression passed in the MC68000 build under vamos.
+
+The root classification regression distinguishes PFS/1 from PFS/2
+under the same selected RDB layout, checks that a root read stays in
+the partition and covers an I/O failure at that sector. In the AmigaOS
+batch, select a 512-byte-block PFS/2 source declared as PFS/3 in the RDB,
+then run Smart Copy and Clone and resize against matching and mismatched
+destinations. Expect an allocation review without a destination RDB
+change proposal. Cancel the review and compare both disk images.
