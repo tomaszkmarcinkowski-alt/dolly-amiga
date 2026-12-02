@@ -1,5 +1,8 @@
 # Dolly — staged testing matrix
 
+Use the [filesystem qualification plan](FILESYSTEM_TEST_PLAN.md) for the
+combined OFS/FFS, PFS and SFS test batch.
+
 ## Restore Image development verification
 
 | Scenario | Result |
