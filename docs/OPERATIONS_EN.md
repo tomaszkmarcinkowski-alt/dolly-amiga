@@ -26,6 +26,12 @@ An unmounted PFS partition also gets the ten-second overwrite warning
 when Dolly recognizes its boot and root sectors. The warning shows the
 on-disk PFS/1 or PFS/2 format and the volume label when readable.
 
+Unmounted SFS/0 and SFS/2 destinations get the same timed warning when
+Dolly finds a valid start or end root that matches the selected extent.
+Dolly reads the root object for the label. An unreadable label leaves
+the partition name in the warning. Overwrite review skips the allocation
+bitmap and journal.
+
 ## Sheep Inventory
 
 1. Choose **Inventory** with **Physical device** or **Partition**. Dolly inspects the selected unit's partition table and displays its driver, unit, name, geometry, capacity and ATA IDENTIFY data when available.

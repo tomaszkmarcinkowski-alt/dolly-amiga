@@ -133,6 +133,10 @@ int dolly_pfs3_rename_volume(void *block,size_t bytes,const char *old_label,cons
 
 /* Geometry supported by the SFS write planners and destination verification. */
 int dolly_sfs_supported_block_size(uint32_t dos_type,uint64_t block_bytes);
+/* Recognize the volume from a matching root for overwrite review.
+ * The label is empty if the root object cannot supply a valid label. */
+int dolly_sfs_overwrite_info(DollyBlockSource *source,uint64_t start,uint64_t length,
+    uint32_t dos_type,uint32_t block_bytes,char label[32]);
 /* source starts at offset zero; volume_start is its absolute disk position.
  * Requires a clean transaction marker even when visit is NULL. */
 const char *dolly_sfs_copy_plan(DollyBlockSource *source,uint64_t volume_start,uint32_t dos_type,

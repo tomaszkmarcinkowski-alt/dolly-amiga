@@ -726,13 +726,18 @@ static int sfs_header_variant(const unsigned char *block,uint32_t size,uint32_t 
     return word(block)==type && word(block+8)==number && sfs_sum(block,size)==(sfs2?UINT32_MAX:0u);
 }
 
+static int sfs_root_matches_extent(const unsigned char *root,uint32_t width,
+    uint32_t blocks,uint64_t from,uint64_t length) {
+    return wide(root+32)==from && wide(root+40)==from+length &&
+           word(root+48)==blocks && word(root+52)==width;
+}
+
 static const char *validate_sfs_roots(const unsigned char *root,const unsigned char *end,
     uint32_t width,uint32_t blocks,uint64_t from,uint64_t length,uint32_t dos_type) {
     int sfs2=dos_type==UINT32_C(0x53465302);
     if(!sfs_header_variant(root,width,dos_type,0,sfs2))return "Invalid SFS start root.";
     if(root[12] || root[13]!=(sfs2?4u:3u))return "Unsupported SFS root version.";
-    if(wide(root+32)!=from || wide(root+40)!=from+length ||
-       word(root+48)!=blocks || word(root+52)!=width)
+    if(!sfs_root_matches_extent(root,width,blocks,from,length))
         return "SFS root geometry or absolute positions disagree with the RDB extent.";
     if(!sfs_header_variant(end,width,dos_type,blocks-1u,sfs2) || memcmp(root+12,end+12,2) ||
        memcmp(root+32,end+32,24) || memcmp(root+96,end+96,20))
@@ -999,6 +1004,35 @@ int dolly_sfs_supported_block_size(uint32_t dos_type,uint64_t block_bytes) {
     return (dos_type==UINT32_C(0x53465300) || dos_type==UINT32_C(0x53465302)) &&
            block_bytes>=512u && block_bytes<=SFS_MAX_WRITABLE_BLOCK_BYTES &&
            !(block_bytes&(block_bytes-1u));
+}
+
+int dolly_sfs_overwrite_info(DollyBlockSource *source,uint64_t start,uint64_t length,
+    uint32_t dos_type,uint32_t block_bytes,char label[32]) {
+    label[0]=0;
+    if(!dolly_sfs_supported_block_size(dos_type,block_bytes))return 0;
+    AllocationProbe probe;
+    DollyAllocationReport report;
+    if(begin_allocation(&probe,source,start,length,block_bytes,length,start,
+                        &report,NULL,NULL,NULL,NULL))return 0;
+    unsigned char *block=malloc(block_bytes);
+    if(!block)return 0;
+    const uint32_t last=probe.result.blocks-1u,roots[]={0,last};
+    const int sfs2=dos_type==UINT32_C(0x53465302);
+    int found=0;
+    for(unsigned i=0;i<sizeof(roots)/sizeof(*roots);++i) {
+        if(!read_extent(&probe,roots[i],block,block_bytes) ||
+           !sfs_header_variant(block,block_bytes,dos_type,roots[i],sfs2) ||
+           block[12] || block[13]!=(sfs2?4u:3u) ||
+           !sfs_root_matches_extent(block,block_bytes,probe.result.blocks,start,length))
+            continue;
+        found=1;
+        const uint32_t object=word(block+104);
+        if(object && object<last && read_extent(&probe,object,block,block_bytes) &&
+           sfs_header_variant(block,block_bytes,0x4f424a43u,object,sfs2) &&
+           sfs_volume_label(block,block_bytes,sfs2,label))break;
+    }
+    free(block);
+    return found;
 }
 
 const char *dolly_sfs_copy_plan(DollyBlockSource *source,uint64_t volume_start,uint32_t dos_type,

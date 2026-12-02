@@ -1105,7 +1105,6 @@ static int collect_volume_overwrite_warnings(DollyAmigaTransfer *t,const DollySu
         recognized_count=map->count;
         for(unsigned i=0;i<map->count;++i) {
             const DollyNativePartition *part=&map->parts[i];
-            DollySfsVolume sfs;
             uint32_t pfs_type;
             const uint64_t width=(uint64_t)part->fs_block_bytes*part->sectors_per_block;
             char label[32],size[40],details[210],filesystem[34];
@@ -1119,13 +1118,12 @@ static int collect_volume_overwrite_warnings(DollyAmigaTransfer *t,const DollySu
                         part->length_bytes,(uint32_t)width,part->reserved_blocks,label))) {
                 snprintf(filesystem,sizeof(filesystem),"Professional File System (PFS/%u)",
                          pfs_type==DOLLY_PFS2_ROOT_TYPE?2u:1u);
-            }
-            else if(part->dos_type==UINT32_C(0x53465302) && !part->outside_media && disk->sector_bytes==512u &&
+            } else if(!part->outside_media && disk->sector_bytes==512u &&
                     dolly_sfs_supported_block_size(part->dos_type,width) &&
-                    !dolly_sfs_volume_info(disk->source,part->start_bytes,part->length_bytes,
-                                           part->dos_type,(uint32_t)width,&sfs)) {
-                strcpy(label,sfs.label);
-                strcpy(filesystem,"SmartFileSystem (SFS/2)");
+                    dolly_sfs_overwrite_info(disk->source,part->start_bytes,part->length_bytes,
+                                             part->dos_type,(uint32_t)width,label)) {
+                snprintf(filesystem,sizeof(filesystem),"SmartFileSystem (SFS/%u)",
+                         (unsigned)(part->dos_type&255u));
             } else continue;
             dolly_format_block_amount(size,part->length_bytes/disk->sector_bytes,disk->sector_bytes);
             snprintf(details,sizeof(details),

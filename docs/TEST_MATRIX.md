@@ -3233,3 +3233,16 @@ PFS destination. Expect the volume name, the on-disk format and the
 ten-second delay in Warning Review. Cancel and compare the destination
 image. Repeat with an invalid label and check that Dolly identifies the
 partition in the warning.
+
+### Overwrite review for unmounted SFS destinations
+
+The host regression identifies SFS/0 v3 and SFS/2 v4 with 512-, 1024-,
+2048- and 4096-byte filesystem blocks on 512-byte sectors. It checks
+label extraction, use of the end root after a bad start-root checksum,
+refusal when both roots fail, a mismatched extent and handling of an
+invalid label. Identification still succeeds with a pending transaction
+or a damaged bitmap.
+
+In the AmigaOS batch, run a sector copy or restore into each unmounted
+SFS layout. Check that Warning Review identifies the destination and
+requires the ten-second delay. Cancel and compare the destination image.

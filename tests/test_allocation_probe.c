@@ -935,8 +935,20 @@ static void test_sfs(DollyBlockSource *source,uint32_t bs) {
     const uint64_t moved=UINT64_C(0x100020000);
     SfsCopyCheck check={.width=bs};
     DollySfsVolume volume;
+    char overwrite_label[32];
     put(transaction+12,7);
     sign(transaction,bs,0x54524641u,5);
+    assert(dolly_sfs_overwrite_info(source,start,blocks*bs,type,bs,overwrite_label));
+    assert(!strcmp(overwrite_label,"Test SFS") && last_read_end==start+4u*bs);
+    ++root[4];
+    assert(dolly_sfs_overwrite_info(source,start,blocks*bs,type,bs,overwrite_label));
+    assert(!strcmp(overwrite_label,"Test SFS"));
+    ++end[4];
+    assert(!dolly_sfs_overwrite_info(source,start,blocks*bs,type,bs,overwrite_label));
+    assert(!overwrite_label[0]);
+    --end[4];
+    --root[4];
+    assert(!dolly_sfs_overwrite_info(source,start,(blocks-1u)*bs,type,bs,overwrite_label));
     assert(strstr(dolly_sfs_copy_plan(relative,start,0x53465300u,bs,&report,NULL,check_sfs_range,&check,NULL),
                   "pending transaction"));
     assert(strstr(dolly_sfs_volume_info(source,start,blocks*bs,type,bs,&volume),"pending transaction"));
@@ -963,6 +975,8 @@ static void test_sfs(DollyBlockSource *source,uint32_t bs) {
     assert(volume.object_block==3 && !strcmp(volume.label,"Test SFS"));
     object[49]=':';
     sign(object,bs,0x4f424a43u,3);
+    assert(dolly_sfs_overwrite_info(source,start,blocks*bs,type,bs,overwrite_label));
+    assert(!overwrite_label[0]);
     assert(strstr(dolly_sfs_volume_info(source,start,blocks*bs,type,bs,&volume),"volume label"));
     assert(!volume.object_block && !volume.label[0]);
     object[49]='T';
@@ -1311,6 +1325,8 @@ static void test_sfs(DollyBlockSource *source,uint32_t bs) {
     sign(map,bs,0x42544d50u,8);
     assert(strstr(dolly_allocation_probe(source,start,blocks*bs,sfs2,bs,2,16u*bs,&report,NULL),
                   "bitmap page"));
+    assert(dolly_sfs_overwrite_info(source,start,blocks*bs,sfs2,bs,overwrite_label));
+    assert(!strcmp(overwrite_label,"SFS2") && last_read_end==start+4u*bs);
     assert(!report.blocks);
     sign_sfs2(map,bs,0x42544d50u,8);
     uint32_t sfs2_fingerprint;
@@ -2000,7 +2016,7 @@ int main(void) {
     assert(!dolly_sfs_supported_block_size(0x53465302u,8192u));
     assert(dolly_block_open_backend(sizeof(image),read_memory,close_memory,image,&source)==DOLLY_BLOCK_OK);
     test_pfs(source);
-    for(uint32_t width=1024u;width<=4096u;width*=2u)test_sfs(source,width);
+    for(uint32_t width=512u;width<=4096u;width*=2u)test_sfs(source,width);
     dolly_block_close(source);
     test_pfs_page_boundary();
     test_pfs_super_index();
