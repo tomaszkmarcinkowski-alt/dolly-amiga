@@ -22,6 +22,10 @@ This guide covers the native Dolly Alpha 3.6 prerelease for the MC68000 and Amig
 
 See [Device writes](DEVICE_WRITE.md) and [AmigaOS I/O](AMIGA_IO.md) for driver requirements.
 
+An unmounted PFS partition also gets the ten-second overwrite warning
+when Dolly recognizes its boot and root sectors. The warning shows the
+on-disk PFS/1 or PFS/2 format and the volume label when readable.
+
 ## Sheep Inventory
 
 1. Choose **Inventory** with **Physical device** or **Partition**. Dolly inspects the selected unit's partition table and displays its driver, unit, name, geometry, capacity and ATA IDENTIFY data when available.

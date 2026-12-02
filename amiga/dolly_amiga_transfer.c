@@ -1106,12 +1106,20 @@ static int collect_volume_overwrite_warnings(DollyAmigaTransfer *t,const DollySu
         for(unsigned i=0;i<map->count;++i) {
             const DollyNativePartition *part=&map->parts[i];
             DollySfsVolume sfs;
+            uint32_t pfs_type;
             const uint64_t width=(uint64_t)part->fs_block_bytes*part->sectors_per_block;
             char label[32],size[40],details[210],filesystem[34];
             if(dolly_unit_relation(part->start_bytes,part->length_bytes,t->target.start,write_bytes)
                    !=DOLLY_UNIT_RANGE_OVERLAP)continue;
             if(destination_ffs_volume(disk,part,label))
                 snprintf(filesystem,sizeof(filesystem),"OFS/FFS (DOS/%lu)",(unsigned long)(part->dos_type&255u));
+            else if(!part->outside_media && disk->sector_bytes==512u && width<=4096u &&
+                    dolly_allocation_family(part->dos_type)==DOLLY_ALLOCATION_PFS &&
+                    (pfs_type=dolly_pfs_overwrite_info(disk->source,part->start_bytes,
+                        part->length_bytes,(uint32_t)width,part->reserved_blocks,label))) {
+                snprintf(filesystem,sizeof(filesystem),"Professional File System (PFS/%u)",
+                         pfs_type==DOLLY_PFS2_ROOT_TYPE?2u:1u);
+            }
             else if(part->dos_type==UINT32_C(0x53465302) && !part->outside_media && disk->sector_bytes==512u &&
                     dolly_sfs_supported_block_size(part->dos_type,width) &&
                     !dolly_sfs_volume_info(disk->source,part->start_bytes,part->length_bytes,
@@ -1123,8 +1131,8 @@ static int collect_volume_overwrite_warnings(DollyAmigaTransfer *t,const DollySu
             snprintf(details,sizeof(details),
                      "Destination partition: \"%.31s\". Volume: \"%.31s\".\n"
                      "Filesystem: %s. Partition capacity: %s.",
-                     part->label,label,filesystem,size);
-            if(!add_volume_overwrite_warning(warnings,label,details))goto done;
+                     part->label,label[0]?label:"name unavailable",filesystem,size);
+            if(!add_volume_overwrite_warning(warnings,label[0]?label:part->label,details))goto done;
             recognized[i]=1;
         }
     }

@@ -74,6 +74,12 @@ DollyAllocationFamily dolly_allocation_family(uint32_t dos_type);
 DollyBlockStatus dolly_pfs_read_root_type(DollyBlockSource *source,uint64_t start,
     uint64_t length,uint32_t block_bytes,uint32_t reserved,uint32_t *type);
 
+/* Identify an existing volume for overwrite review from its boot and
+ * root sectors. A zero result means unrecognized. An unreadable label
+ * is empty. This does not qualify the filesystem for mounting or edits. */
+uint32_t dolly_pfs_overwrite_info(DollyBlockSource *source,uint64_t start,
+    uint64_t length,uint32_t block_bytes,uint32_t reserved,char label[32]);
+
 /* Returns NULL on success. No trusted allocation data is returned on failure. */
 const char *dolly_allocation_probe(DollyBlockSource *source,uint64_t start,uint64_t length,
     uint32_t dos_type,uint32_t block_bytes,uint32_t reserved,uint64_t destination_bytes,

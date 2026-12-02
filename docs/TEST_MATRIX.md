@@ -3218,3 +3218,18 @@ batch, select a 512-byte-block PFS/2 source declared as PFS/3 in the RDB,
 then run Smart Copy and Clone and resize against matching and mismatched
 destinations. Expect an allocation review without a destination RDB
 change proposal. Cancel the review and compare both disk images.
+
+### Overwrite review for unmounted PFS destinations
+
+The host regression identifies a PFS/1 volume and PFS/2 volumes with
+512-, 1024-, 2048- and 4096-byte blocks on 512-byte sectors. It covers
+label extraction, an invalid label, a missing boot signature, a root
+outside the selected extent and a broken allocation bitmap. An invalid
+label or bitmap still permits a warning when the boot and root sectors
+identify the layout.
+
+In the AmigaOS batch, use sector copy or restore against an unmounted
+PFS destination. Expect the volume name, the on-disk format and the
+ten-second delay in Warning Review. Cancel and compare the destination
+image. Repeat with an invalid label and check that Dolly identifies the
+partition in the warning.

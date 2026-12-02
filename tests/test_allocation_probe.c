@@ -81,6 +81,8 @@ static void test_pfs(DollyBlockSource *source) {
     assert(!label[0]);
     put(root+4,16u);
     assert(!dolly_pfs3_mount_info(source,start,blocks*bs,label) && !strcmp(label,"Work"));
+    assert(dolly_pfs_overwrite_info(source,start,blocks*bs,bs,2,label)==0x50465301u);
+    assert(!strcmp(label,"Work"));
     unsigned char original[512];
     memcpy(original,root,bs);
     assert(!dolly_pfs3_rename_volume(root,bs,"Stale","Copy_of_Work"));
@@ -1913,6 +1915,8 @@ static void test_pfs2_allocation_preview(void) {
         put(image+start,0x50465301u);
         put(root,0x50465302u);
         put(root+4,16u|32u|128u|4096u);
+        root[20]=4;
+        memcpy(root+21,"Data",4);
         put(root+52,9);
         put(root+56,2);
         put(root+64,metadata<<16|stride);
@@ -1937,10 +1941,21 @@ static void test_pfs2_allocation_preview(void) {
         page[14]&=0x7fu; /* Occupied logical block 26. */
         DollyBlockSource *source=NULL;
         DollyAllocationReport report;
+        char label[32];
         uint32_t root_type;
         assert(dolly_block_open_backend(start+length+512u,read_memory,close_memory,image,&source)==DOLLY_BLOCK_OK);
         assert(dolly_pfs_read_root_type(source,start,length,width,2,&root_type)==DOLLY_BLOCK_OK);
         assert(root_type==DOLLY_PFS2_ROOT_TYPE && last_read_end==start+2u*width+512u);
+        assert(dolly_pfs_overwrite_info(source,start,length,width,2,label)==DOLLY_PFS2_ROOT_TYPE);
+        assert(!strcmp(label,"Data"));
+        root[21]=':';
+        assert(dolly_pfs_overwrite_info(source,start,length,width,2,label)==DOLLY_PFS2_ROOT_TYPE);
+        assert(!label[0]);
+        root[21]='D';
+        assert(!dolly_pfs_overwrite_info(source,start,2u*width,width,2,label) && !label[0]);
+        image[start]=0;
+        assert(!dolly_pfs_overwrite_info(source,start,length,width,2,label) && !label[0]);
+        image[start]='P';
         assert(dolly_pfs_read_root_type(source,start,2u*width,width,2,&root_type)==DOLLY_BLOCK_ERANGE);
         assert(!root_type);
         put(root,0x50465301u);
@@ -1968,6 +1983,7 @@ static void test_pfs2_allocation_preview(void) {
         put(index+12,0);
         assert(strstr(dolly_allocation_probe(source,start,length,type,width,2,length,&report,NULL),
                       "bitmap page"));
+        assert(dolly_pfs_overwrite_info(source,start,length,width,2,label)==DOLLY_PFS2_ROOT_TYPE);
         dolly_block_close(source);
         const UnreadableExtent failed={start+2u*width,start+2u*width+512u};
         assert(dolly_block_open_backend(start+length,read_except_extent,close_memory,

@@ -20,19 +20,23 @@ DollyAllocationFamily dolly_allocation_family(uint32_t dos_type) {
     return DOLLY_ALLOCATION_UNKNOWN;
 }
 
-DollyBlockStatus dolly_pfs_read_root_type(DollyBlockSource *source,uint64_t start,
-    uint64_t length,uint32_t block_bytes,uint32_t reserved,uint32_t *type) {
-    unsigned char root[512];
-    if(!type)return DOLLY_BLOCK_EINVAL;
-    *type=0;
-    if(!source || start%sizeof(root) || block_bytes<sizeof(root) || block_bytes>4096u ||
+static DollyBlockStatus read_pfs_root(DollyBlockSource *source,uint64_t start,
+    uint64_t length,uint32_t block_bytes,uint32_t reserved,unsigned char root[512]) {
+    if(!source || start%512u || block_bytes<512u || block_bytes>4096u ||
        (block_bytes&(block_bytes-1u)) || !reserved || length%block_bytes)
         return DOLLY_BLOCK_EINVAL;
     const uint64_t offset=(uint64_t)reserved*block_bytes,media=dolly_block_size(source);
     if(start>media || length>media-start || offset>=length)return DOLLY_BLOCK_ERANGE;
-    const DollyBlockReadResult read=dolly_block_read(source,start+offset,root,sizeof(root));
-    if(read.status==DOLLY_BLOCK_OK)*type=word(root);
-    return read.status;
+    return dolly_block_read(source,start+offset,root,512u).status;
+}
+
+DollyBlockStatus dolly_pfs_read_root_type(DollyBlockSource *source,uint64_t start,
+    uint64_t length,uint32_t block_bytes,uint32_t reserved,uint32_t *type) {
+    unsigned char root[512];
+    if(!type)return DOLLY_BLOCK_EINVAL;
+    const DollyBlockStatus status=read_pfs_root(source,start,length,block_bytes,reserved,root);
+    *type=status==DOLLY_BLOCK_OK?word(root):0;
+    return status;
 }
 
 typedef struct AllocationProbe {
@@ -934,14 +938,31 @@ const char *dolly_pfs3_resize_preview(DollyBlockSource *source,uint64_t start,ui
 
 enum { PFS_LABEL_OFFSET=20, PFS_LABEL_MAX=31, PFS_MAX_NEW_LABEL=30 };
 
-static int pfs3_volume_label(const unsigned char *root,char label[32]) {
+static int pfs_volume_label(const unsigned char *root,char label[32]) {
     size_t length=root[PFS_LABEL_OFFSET];
     const unsigned char *name=root+PFS_LABEL_OFFSET+1u;
-    if(word(root)!=0x50465301u || length>PFS_LABEL_MAX || !valid_volume_label(name,length))
+    if(length>PFS_LABEL_MAX || !valid_volume_label(name,length))
         return 0;
     memcpy(label,name,length);
     label[length]=0;
     return 1;
+}
+
+uint32_t dolly_pfs_overwrite_info(DollyBlockSource *source,uint64_t start,
+    uint64_t length,uint32_t block_bytes,uint32_t reserved,char label[32]) {
+    unsigned char sector[512];
+    label[0]=0;
+    if(read_pfs_root(source,start,length,block_bytes,reserved,sector)!=DOLLY_BLOCK_OK)return 0;
+    const uint32_t type=word(sector),metadata_bytes=word(sector+64)>>16;
+    if((type!=0x50465301u && type!=DOLLY_PFS2_ROOT_TYPE) ||
+       !word(sector+4) || word(sector+56)!=reserved || word(sector+52)<reserved ||
+       metadata_bytes<block_bytes || metadata_bytes>4096u ||
+       (metadata_bytes&(metadata_bytes-1u)))return 0;
+    (void)pfs_volume_label(sector,label);
+    if(dolly_block_read(source,start,sector,sizeof(sector)).status==DOLLY_BLOCK_OK &&
+       (word(sector)==0x50465301u || word(sector)==DOLLY_PFS2_ROOT_TYPE))return type;
+    label[0]=0;
+    return 0;
 }
 
 const char *dolly_pfs3_mount_info(DollyBlockSource *source,uint64_t start,uint64_t length,
@@ -953,14 +974,16 @@ const char *dolly_pfs3_mount_info(DollyBlockSource *source,uint64_t start,uint64
                                        start,&report,NULL,NULL,NULL,1,NULL,NULL,NULL);
     if(error)return error;
     if(dolly_block_read(source,start+1024u,root,sizeof(root)).status!=DOLLY_BLOCK_OK ||
-       !pfs3_volume_label(root,label))return "Invalid or unreadable PFS/3 volume label.";
+       word(root)!=0x50465301u || !pfs_volume_label(root,label))
+        return "Invalid or unreadable PFS/3 volume label.";
     return NULL;
 }
 
 int dolly_pfs3_rename_volume(void *block,size_t bytes,const char *old_label,const char *new_label) {
     unsigned char *root=block;
     char current[32];
-    if(!root || bytes!=512u || !old_label || !new_label || !pfs3_volume_label(root,current) ||
+    if(!root || bytes!=512u || !old_label || !new_label || word(root)!=0x50465301u ||
+       !pfs_volume_label(root,current) ||
        strcmp(current,old_label))return 0;
     size_t length=strlen(new_label);
     if(length>PFS_MAX_NEW_LABEL || !valid_volume_label((const unsigned char *)new_label,length))return 0;
