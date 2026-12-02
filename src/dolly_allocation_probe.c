@@ -31,8 +31,9 @@ typedef struct AllocationProbe {
     uint32_t *metadata_fingerprint;
 } AllocationProbe;
 
-static int read_extent(const AllocationProbe *probe,uint32_t block,void *out,uint32_t bytes) {
-    uint64_t offset=(uint64_t)block*probe->result.block_bytes;
+static int read_subextent(const AllocationProbe *probe,uint32_t block,uint32_t within,
+                          void *out,uint32_t bytes) {
+    uint64_t offset=(uint64_t)block*probe->result.block_bytes+within;
     if(offset>probe->length || bytes>probe->length-offset)return 0;
     DollyBlockReadResult result=dolly_block_read(probe->source,probe->start+offset,out,bytes);
     if(result.status!=DOLLY_BLOCK_OK || result.bytes_read!=bytes)return 0;
@@ -43,6 +44,10 @@ static int read_extent(const AllocationProbe *probe,uint32_t block,void *out,uin
         *probe->metadata_fingerprint=hash;
     }
     return 1;
+}
+
+static int read_extent(const AllocationProbe *probe,uint32_t block,void *out,uint32_t bytes) {
+    return read_subextent(probe,block,0,out,bytes);
 }
 
 static void emit_range(AllocationProbe *probe) {
@@ -94,7 +99,7 @@ static uint32_t pages_for(uint32_t blocks,uint32_t coverage) {
 }
 
 typedef struct PfsReservedMap {
-    uint32_t first,end,width,cluster,bitmap_bytes;
+    uint32_t first,end,width,cluster,bitmap_bytes,stride;
     unsigned char *bitmap;
 } PfsReservedMap;
 
@@ -118,16 +123,19 @@ static int pfs_reserved_free(const PfsReservedMap *map,uint32_t slot) {
 static const char *pfs_read_reserved_map(const AllocationProbe *probe,PfsReservedMap *map,
                                          uint32_t *free_count) {
     *free_count=0;
-    uint32_t stride=map->width/512u,slots=(map->end-map->first)/stride;
+    uint32_t stride=map->stride,slots=(map->end-map->first)/stride;
     uint32_t sectors=pages_for(BITMAP_HEADER+pages_for(slots,8u),512u);
     uint32_t root_slots=pages_for(map->cluster,stride);
-    if(map->cluster%stride || sectors>=map->cluster)
+    if(map->cluster%stride || (uint64_t)(sectors+1u)*512u>
+                              (uint64_t)map->cluster*probe->result.block_bytes)
         return "The reserved bitmap does not fit an aligned PFS root cluster.";
     map->bitmap_bytes=sectors*512u;
     map->bitmap=malloc(map->bitmap_bytes);
     if(!map->bitmap)return "Not enough memory for the PFS reserved bitmap.";
-    /* The reserved bitmap follows the 512-byte root sector in its cluster. */
-    if(!read_extent(probe,map->first+1u,map->bitmap,map->bitmap_bytes) ||
+    /* The bitmap follows the fixed 512-byte root structure, which may
+     * end inside the first logical block. Keep the read sector-aligned. */
+    const uint32_t root=map->first+512u/probe->result.block_bytes;
+    if(!read_subextent(probe,root,512u%probe->result.block_bytes,map->bitmap,map->bitmap_bytes) ||
        memcmp(map->bitmap,"BM",2) || word(map->bitmap+8))
         return "Invalid or unreadable PFS reserved bitmap.";
     for(uint32_t slot=0;slot<slots;++slot) {
@@ -140,7 +148,7 @@ static const char *pfs_read_reserved_map(const AllocationProbe *probe,PfsReserve
 }
 
 static int pfs_reserved_used(const PfsReservedMap *map,uint32_t block) {
-    uint32_t stride=map->width/512u;
+    uint32_t stride=map->stride;
     return pfs_metadata_address(block,map->first,map->end,stride) &&
            block-map->first>=map->cluster && !pfs_reserved_free(map,(block-map->first)/stride);
 }
@@ -436,15 +444,16 @@ done:
 /* PFS3AIO can import these fields through HighCyl on zero-LowCyl mounts.
  * Check the stored span independently of the source reader's byte origin. */
 static void pfs_audit_stored_geometry(const unsigned char *extension,const unsigned char *root,
-                                      DollyPfs3ResizeReport *resize) {
+                                      uint32_t logical_bytes,DollyPfs3ResizeReport *resize) {
     const unsigned char *env=extension+PFS_STORED_DOSENV_OFFSET;
     const uint32_t count=word(env),blocks=word(root+84);
     if(count<10u || count>PFS_STORED_DOSENV_MAX || word(env+4)!=128u ||
-       word(env+8) || word(env+16)!=1u || word(env+24)!=word(root+56))return;
+       word(env+8) || word(env+16)!=logical_bytes/512u || word(env+24)!=word(root+56))return;
     const uint32_t heads=word(env+12),track=word(env+20),low=word(env+36),high=word(env+40);
-    if(!heads || !track || high<low || heads>blocks/track)return;
-    const uint32_t cylinder=heads*track;
-    if(blocks%cylinder || (uint64_t)high-low+1u!=blocks/cylinder)return;
+    if(!heads || !track || high<low)return;
+    const uint64_t cylinder=(uint64_t)heads*track;
+    const uint64_t sectors=(uint64_t)blocks*(logical_bytes/512u);
+    if(sectors%cylinder || (uint64_t)high-low+1u!=sectors/cylinder)return;
     resize->stored_heads=heads;
     resize->stored_blocks_per_track=track;
     resize->stored_low_cyl=low;
@@ -462,7 +471,7 @@ static void pfs_audit_resize_references(const AllocationProbe *probe,const PfsRe
     const int super=(options&PFS_SUPER_INDEX)!=0;
     if(options&PFS_ROOT_EXTENSION) {
         if(!pfs_read_metadata(probe,map,word(root+88),work,"EX"))goto invalid;
-        if(options&PFS_STORED_GEOMETRY)pfs_audit_stored_geometry(work,root,resize);
+        if(options&PFS_STORED_GEOMETRY)pfs_audit_stored_geometry(work,root,512u,resize);
         if(word(work+28))resize->issues|=DOLLY_PFS3_RESIZE_PENDING;
         if(super)
             for(uint32_t n=0;n<PFS_SUPER_ANODE_INDEXES;++n)
@@ -581,10 +590,20 @@ static const char *probe_pfs(AllocationProbe *probe,unsigned char *root,uint32_t
     uint32_t width=word(root+64)>>16,cluster=word(root+64)&65535u;
     uint32_t block_bytes=probe->result.block_bytes;
     const int super=(options&PFS_SUPER_INDEX)!=0;
-    const int check_reserved=resize || strict;
-    if(id!=0x50465301u && id!=0x50465302u)return "Unrecognized PFS root signature.";
-    if(strict && (id!=0x50465301u || !(options&PFS_SIZE_FIELD) || (options&PFS_LARGE_FILE)))
+    const int pfs2=id==0x50465302u;
+    const int check_reserved=resize || strict || pfs2;
+    if(id!=0x50465301u && !pfs2)return "Unrecognized PFS root signature.";
+    if(strict && pfs2)return "The PFS/2 on-disk format supports allocation analysis only.";
+    if(strict && (!(options&PFS_SIZE_FIELD) || (options&PFS_LARGE_FILE)))
         return "This PFS/3 operation requires a sized PFS/1 root and the standard file format.";
+    if(pfs2) {
+        unsigned char boot[512];
+        if(reserved!=2u || probe->volume_start%block_bytes || !(options&PFS_SIZE_FIELD) ||
+           !super || !(options&PFS_STORED_GEOMETRY))
+            return "Unsupported PFS/2 geometry or allocation format.";
+        if(!read_extent(probe,0,boot,sizeof(boot)) || word(boot)!=0x50465301u)
+            return "Cannot read the PFS/2 volume boot block.";
+    }
     if(strict && width>1024u)
         return "PFS/1 reserved metadata blocks larger than 1024 bytes cannot be mounted by PFS3AIO.";
     if(word(root+84)!=probe->result.blocks || end>=probe->result.blocks-1u || first!=reserved ||
@@ -601,7 +620,7 @@ static const char *probe_pfs(AllocationProbe *probe,unsigned char *root,uint32_t
     if((pages-1u)/per_index >= (super?PFS_SUPER_BITMAP_INDEXES:PFS_SMALL_BITMAP_INDEXES))
         return "PFS bitmap needs an unsupported index layout.";
     unsigned char *index=malloc(width),*bitmap=malloc(width);
-    PfsReservedMap reserved_map={.first=first,.end=end,.width=width,.cluster=cluster};
+    PfsReservedMap reserved_map={.first=first,.end=end,.width=width,.cluster=cluster,.stride=stride};
     const char *problem="Not enough memory for PFS allocation analysis.";
     if(!index || !bitmap)goto done;
     if(check_reserved) {
@@ -618,6 +637,12 @@ static const char *probe_pfs(AllocationProbe *probe,unsigned char *root,uint32_t
                 if(!pfs_read_metadata(probe,&reserved_map,extension,index,"EX"))goto done;
                 problem="The PFS volume has a pending operation.";
                 if(word(index+28))goto done;
+                if(pfs2) {
+                    DollyPfs3ResizeReport stored={0};
+                    pfs_audit_stored_geometry(index,root,block_bytes,&stored);
+                    problem="PFS/2 stored geometry disagrees with the volume size or block size.";
+                    if(!stored.stored_geometry_valid)goto done;
+                }
             } else if(extension || super || (options&(PFS_STORED_GEOMETRY|PFS_EXTENDED_DELDIR))) {
                 goto done;
             }
@@ -628,7 +653,7 @@ static const char *probe_pfs(AllocationProbe *probe,unsigned char *root,uint32_t
         uint32_t seq=base/per_index;
         uint32_t idx=word(root+PFS_BITMAP_INDEX_OFFSET+4u*seq);
         /* Keep legacy sparse-map handling. Require the full bitmap in super-index write plans. */
-        if(!idx && !(strict && super))continue;
+        if(!idx && !(super && (strict || pfs2)))continue;
         if(!pfs_metadata_address(idx,first,end,stride) || idx-first<cluster ||
            (check_reserved && !pfs_reserved_used(&reserved_map,idx)) ||
            !read_extent(probe,idx,index,width) || index[0]!='M' || index[1]!='I' || word(index+8)!=seq) {
@@ -638,7 +663,7 @@ static const char *probe_pfs(AllocationProbe *probe,unsigned char *root,uint32_t
         uint32_t count=pages-base<per_index?pages-base:per_index;
         for(uint32_t j=0;j<count;++j) {
             uint32_t page=word(index+BITMAP_HEADER+4u*j);
-            if(!page && !(strict && super))continue;
+            if(!page && !(super && (strict || pfs2)))continue;
             if(!pfs_metadata_address(page,first,end,stride) || page-first<cluster ||
                (check_reserved && !pfs_reserved_used(&reserved_map,page)) ||
                !read_extent(probe,page,bitmap,width) || bitmap[0]!='B' || bitmap[1]!='M' || word(bitmap+8)!=base+j) {
@@ -656,6 +681,10 @@ static const char *probe_pfs(AllocationProbe *probe,unsigned char *root,uint32_t
     }
     problem=probe->result.blocks-probe->result.occupied==free_blocks?NULL:
         "PFS bitmap free count disagrees with the root.";
+    if(!problem) {
+        probe->result.pfs_disk_type=id;
+        probe->result.pfs_reserved_block_bytes=width;
+    }
     if(!problem && resize) {
         pfs_resize_limits(probe,root,end,width,pages,present_pages,resize);
         pfs_audit_resize_references(probe,&reserved_map,root,index,bitmap,resize);
@@ -1077,7 +1106,8 @@ static int stage_pfs_cleanup(PfsResizeView *view,const DollyPfs3ResizeReport *re
     uint32_t width=report->reserved_block_bytes,options=word(view->root+4);
     const AllocationProbe probe={.source=view->source,.start=view->start,.length=view->length,
         .result=report->allocation};
-    PfsReservedMap map={.first=2u,.end=data_start,.width=width,.cluster=word(view->root+64)&65535u};
+    PfsReservedMap map={.first=2u,.end=data_start,.width=width,.cluster=word(view->root+64)&65535u,
+                        .stride=width/512u};
     unsigned char *work=malloc(width);
     uint32_t blocks[DOLLY_PFS3_DELDIR_BLOCK_LIMIT]={0},indexes[PFS_SUPER_ANODE_INDEXES],free_count;
     uint32_t count=1,removed=0;
@@ -1231,7 +1261,8 @@ static int stage_pfs_bitmaps(PfsResizeView *view,const DollyPfs3ResizeReport *pl
     uint32_t old=plan->source_bitmap_pages,target=plan->destination_bitmap_pages;
     uint32_t lower=old<target?old:target,upper=old<target?target:old;
     uint32_t slot=0;
-    PfsReservedMap map={.first=2,.end=data_start,.width=width,.cluster=word(view->root+64)&65535u};
+    PfsReservedMap map={.first=2,.end=data_start,.width=width,.cluster=word(view->root+64)&65535u,
+                        .stride=width/512u};
     AllocationProbe probe={.source=view->source,.start=view->start,.length=view->length,
                             .result={.block_bytes=512}};
     uint32_t free_reserved;
@@ -1298,7 +1329,7 @@ const char *dolly_pfs3_copy_geometry(DollyBlockSource *source,
        memcmp(extension,"EX",2) || word(extension+28))
         return "Invalid PFS/3 root extension for Smart Copy geometry.";
     DollyPfs3ResizeReport stored={0};
-    pfs_audit_stored_geometry(extension,root,&stored);
+    pfs_audit_stored_geometry(extension,root,512u,&stored);
     if(!pfs_geometry_extent(from,length) || !pfs_geometry_matches(from,&stored))
         return "Stored PFS/3 geometry disagrees with the selected source RDB.";
     if(!pfs_geometry_extent(to,length))
@@ -1383,7 +1414,7 @@ static const char *open_pfs3_resized_source(DollyBlockSource *source,uint64_t st
         if(flags&512u)staged->extension[48]=staged->extension[49]=0;
         if(geometry_issue) {
             DollyPfs3ResizeReport fresh={0};
-            pfs_audit_stored_geometry(staged->extension,staged->root,&fresh);
+            pfs_audit_stored_geometry(staged->extension,staged->root,512u,&fresh);
             if(!pfs_geometry_matches(from,&fresh)) {
                 error="Stored PFS/3 geometry changed during staging.";
                 goto fail;

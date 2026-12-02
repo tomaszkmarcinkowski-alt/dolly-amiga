@@ -799,7 +799,6 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
     if(!dolly_amiga_read_guard_isolated(disk->mount_guard))goto done;
     if(!module.segment && family!=DOLLY_ALLOCATION_UNKNOWN) {
         DollyAllocationReport allocation;
-        const char *name=family==DOLLY_ALLOCATION_PFS?"PFS":sfs2?"SFS/2":"SFS";
         problem=dolly_allocation_probe(disk->source,start_of(disk),length_of(disk),
             disk->rdb_dos_type,(uint32_t)block_bytes,disk->rdb_reserved_blocks,
             length_of(target),&allocation,progress);
@@ -808,23 +807,28 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
             problem="The source filesystem changed during bitmap analysis.";
             goto done;
         }
+        const int pfs2=allocation.pfs_disk_type==UINT32_C(0x50465302);
+        const char *name=family==DOLLY_ALLOCATION_PFS?(pfs2?"PFS/2":"PFS"):sfs2?"SFS/2":"SFS";
+        char layout[64]="";
+        if(pfs2)snprintf(layout,sizeof(layout),"Reserved metadata block: %lu B.\n",
+                        (unsigned long)allocation.pfs_reserved_block_bytes);
         dolly_format_block_amount(total,allocation.blocks,allocation.block_bytes);
         dolly_format_block_amount(used,allocation.occupied,allocation.block_bytes);
         dolly_format_block_amount(outside,allocation.outside_destination,allocation.block_bytes);
         dolly_surface_log_decimal(highest,allocation.highest_occupied);
         snprintf(message,sizeof(message),
-            "Read-only %s allocation analysis.\nFilesystem block: %lu B.\n"
+            "Read-only %s allocation analysis.\nFilesystem block: %lu B.\n%s"
             "Source blocks: %s total, %s occupied incl. metadata.\n"
             "Highest occupied block: %s.\nOccupied blocks beyond destination size: %s.%s\n"
             "This layout is available for analysis only.",name,(unsigned long)allocation.block_bytes,
-            total,used,highest,outside,allocation.end_root_outside?" Includes the SFS end root.":"");
+            layout,total,used,highest,outside,allocation.end_root_outside?" Includes the SFS end root.":"");
         problem="Cannot collect allocation analysis results.";
         if(!dolly_warning_add(&results,"Allocation bitmap analysis",message,"OK"))goto done;
         const uint32_t type=disk->rdb_dos_type;
         const uint32_t slots=dolly_plugin_copy_slots(!smart,length_of(disk),length_of(target));
-        if(!(dolly_amiga_plugin_capabilities(type)&slots) &&
+        if(!pfs2 && !(dolly_amiga_plugin_capabilities(type)&slots) &&
            !dolly_warning_add(&results,"Filesystem module",dolly_amiga_plugin_missing(type),"OK"))goto done;
-        if(!smart && disk->rdb_dos_type==UINT32_C(0x50465303) &&
+        if(!smart && !pfs2 && disk->rdb_dos_type==UINT32_C(0x50465303) &&
            !dolly_warning_add(&results,"PFS/3 resize requirements",
                 "Detailed PFS/3 resize analysis requires pfs.plugin and matching PFS/3 RDB "
                 "partitions with 512-byte sectors and blocks and two reserved sectors.","OK"))goto done;

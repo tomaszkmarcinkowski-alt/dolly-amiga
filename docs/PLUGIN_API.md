@@ -209,6 +209,10 @@ extension in read-back verification. The host still receives the
 original source fingerprint in PLAN and STAGE. The PFS/1 signature on disk is shared by PFS variants, so the module probe
 defers identification to the RDB.
 
+The host provides a read-only allocation review for wider PFS/2
+filesystem blocks. The PFS/3 module's write operations require the
+standard PFS/1 on-disk root.
+
 The PFS/3 module advertises a standalone resize preview in slot 0. Its
 writable resize path stages a read-only view, reports allocation limits
 and handles supported stored geometry and qualified deleted-file cleanup. It rechecks the approved plan before staging for the transfer

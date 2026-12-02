@@ -80,6 +80,13 @@ track and cylinder bounds in the copy and verifies the root extension
 after writing. Dolly stops before writing if it cannot validate either
 geometry. This path requires RDB partitions with nonzero LowCyl.
 
+For PFS partitions configured with 1024-, 2048- or 4096-byte filesystem
+blocks, Dolly can show a read-only allocation review of the PFS/2 layout.
+The review identifies the on-disk format and the size of its reserved
+metadata blocks. It validates the stored geometry, reserved and data
+bitmaps, and the reported free counts. The device sectors are still
+512 bytes. [PFS3AIO formatter](https://github.com/tonioni/pfs3aio/blob/4db84fb19c7f602d3b48f476a80fd0fc5b2fd6f0/format.c#L415-L450)
+
 The completion summary offers **Rename** or **Keep** for the PFS/3 label. Dolly revalidates the offline volume and verifies the label sector by reading it back. **Mount destination volumes** uses a resident PFS/3 handler at version 19.2 or newer when RDB automount is enabled and the destination ends within the first 4 GiB. Dolly checks for DOS name conflicts after restoring source access. It estimates the handler's cache and startup memory needs from the destination settings. If free memory falls short, Dolly reports the reason and leaves the copied volume available for mounting after restart.
 
 For SFS/0 version 3, the Smart Copy write prototype requires equal-sized RDB partitions with matching settings, 512-byte sectors and matching 512-, 1024-, 2048- or 4096-byte filesystem blocks. The source must have a valid clean transaction marker. If Dolly reports a pending transaction, mount the source with SmartFilesystem and shut it down cleanly before retrying. When the start LBAs differ, Dolly stages both SFS roots in memory with the destination byte offsets, recalculates their checksums and validates the exact allocation ranges from the staged view before writing.
@@ -165,7 +172,7 @@ the same PFS/3 label and runtime mount options as Smart Copy. Dolly
 restores source access before checking for destination name conflicts.
 Resize keeps the existing compact or super-index mode. Compact layouts
 can use up to five bitmap indexes and super-index layouts can use up to
-104. The PFS/2 large-file format remains outside the resize writer's
+104. The PFS/2 on-disk format remains outside the resize writer's
 scope. For stored geometry, the native writer requires two verified
 RDB partitions with nonzero starting cylinders. The stored source
 geometry must match its RDB, and the destination geometry must describe

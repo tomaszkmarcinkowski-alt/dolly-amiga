@@ -18,6 +18,7 @@ typedef struct DollyAllocationReport {
     uint32_t copy_ranges;
     DollyAllocationRange first_range, last_range;
     int end_root_outside;
+    uint32_t pfs_disk_type,pfs_reserved_block_bytes;
 } DollyAllocationReport;
 
 typedef struct DollySfsVolume {

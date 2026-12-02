@@ -1900,6 +1900,69 @@ static void test_sfs_512_page_boundary(void) {
     dolly_block_close(source);
 }
 
+static void test_pfs2_allocation_preview(void) {
+    const uint32_t type=0x50465303u,blocks=32u;
+    for(uint32_t width=512u;width<=4096u;width*=2u) {
+        const uint32_t start=4u*width,length=blocks*width,metadata=width>512u?width:1024u;
+        const uint32_t stride=metadata/width,ext_block=2u+stride;
+        const uint32_t idx_block=ext_block+stride,page_block=idx_block+stride;
+        unsigned char *root=image+start+2u*width,*reserve=root+512u;
+        unsigned char *ext=image+start+ext_block*width,*env=ext+272u;
+        unsigned char *index=image+start+idx_block*width,*page=image+start+page_block*width;
+        memset(image,0,start+length);
+        put(image+start,0x50465301u);
+        put(root,0x50465302u);
+        put(root+4,16u|32u|128u|4096u);
+        put(root+52,9);
+        put(root+56,2);
+        put(root+64,metadata<<16|stride);
+        put(root+68,21);
+        put(root+84,blocks);
+        put(root+88,ext_block);
+        put(root+96,idx_block);
+        memcpy(reserve,"BM",2);
+        memcpy(ext,"EX",2);
+        put(env,10);
+        put(env+4,128);
+        put(env+12,2);
+        put(env+16,width/512u);
+        put(env+20,width/256u);
+        put(env+24,2);
+        put(env+36,1);
+        put(env+40,8);
+        memcpy(index,"MI",2);
+        put(index+12,page_block);
+        memcpy(page,"BM",2);
+        memset(page+12,255,metadata-12u);
+        page[14]&=0x7fu; /* Occupied logical block 26. */
+        DollyBlockSource *source=NULL;
+        DollyAllocationReport report;
+        assert(dolly_block_open_backend(start+length+512u,read_memory,close_memory,image,&source)==DOLLY_BLOCK_OK);
+        assert(!dolly_allocation_probe(source,start,length,type,width,2,20u*width,&report,NULL));
+        assert(report.pfs_disk_type==0x50465302u && report.pfs_reserved_block_bytes==metadata);
+        assert(report.copy_ranges==2 && report.occupied==11 && report.highest_occupied==26 &&
+               report.outside_destination==1);
+        if(width==512u) {
+            ObservedRanges ranges={0};
+            assert(strstr(dolly_pfs3_copy_plan(source,start,length,&report,NULL,collect_range,&ranges,NULL),
+                          "analysis only"));
+            assert(!ranges.count);
+        }
+        put(env+16,16);
+        assert(strstr(dolly_allocation_probe(source,start,length,type,width,2,length,&report,NULL),
+                      "stored geometry"));
+        put(env+16,width/512u);
+        reserve[0]=0;
+        assert(strstr(dolly_allocation_probe(source,start,length,type,width,2,length,&report,NULL),
+                      "reserved bitmap"));
+        reserve[0]='B';
+        put(index+12,0);
+        assert(strstr(dolly_allocation_probe(source,start,length,type,width,2,length,&report,NULL),
+                      "bitmap page"));
+        dolly_block_close(source);
+    }
+}
+
 int main(void) {
     DollyBlockSource *source=NULL;
     assert(!dolly_sfs_supported_block_size(0x53465300u,8192u));
@@ -1912,6 +1975,7 @@ int main(void) {
     test_pfs_super_index();
     test_pfs_resize_index_boundary();
     test_pfs_deleted_resize();
+    test_pfs2_allocation_preview();
     test_sfs_512_page_boundary();
     return 0;
 }

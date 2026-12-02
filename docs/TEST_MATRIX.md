@@ -3194,3 +3194,19 @@ operation, a bitmap page marked free and a reserved free count mismatch.
 The refused cases produced no target image and all five source hashes
 remained identical. Test the same cases with handler-formatted RDB
 fixtures during the AmigaOS batch.
+
+### PFS/2 allocation preview with wider filesystem blocks
+
+PFS3AIO 20 writes a PFS/2 root for filesystem blocks larger than
+512 bytes. The reserved bitmap begins 512 bytes into the root
+cluster even if that location falls inside a logical block.
+[PFS3AIO formatter](https://github.com/tonioni/pfs3aio/blob/4db84fb19c7f602d3b48f476a80fd0fc5b2fd6f0/format.c#L692-L722)
+
+The allocation tests use 512-byte device sectors and PFS/2 fixtures
+with filesystem blocks of 512, 1024, 2048 and 4096 bytes. They verify
+occupied blocks and the count outside the destination, and reject
+bad stored geometry, a bad reserved bitmap and a missing bitmap page.
+The 512-byte fixture also verifies that the PFS/3 Smart Copy writer
+rejects a PFS/2 root even when the block sizes match. The AmigaOS batch
+still needs handler-formatted volumes and Warning Review checks.
+The same allocation regression passed in the MC68000 build under vamos.
