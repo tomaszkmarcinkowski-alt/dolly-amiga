@@ -581,7 +581,7 @@ static const char *probe_pfs(AllocationProbe *probe,unsigned char *root,uint32_t
     uint32_t width=word(root+64)>>16,cluster=word(root+64)&65535u;
     uint32_t block_bytes=probe->result.block_bytes;
     const int super=(options&PFS_SUPER_INDEX)!=0;
-    const int check_reserved=resize || (strict && super);
+    const int check_reserved=resize || (strict && (super || (options&PFS_STORED_GEOMETRY)));
     if(id!=0x50465301u && id!=0x50465302u)return "Unrecognized PFS root signature.";
     if(strict && (id!=0x50465301u || !(options&PFS_SIZE_FIELD) || (options&PFS_LARGE_FILE)))
         return "This PFS/3 operation requires a sized PFS/1 root and the standard file format.";
@@ -610,12 +610,12 @@ static const char *probe_pfs(AllocationProbe *probe,unsigned char *root,uint32_t
         if(problem)goto done;
         if(resize)resize->bitmap_reserved_free=free_reserved;
         else {
-            problem="Invalid or unreadable PFS super-index root extension.";
+            problem="Invalid or unreadable PFS root extension.";
             if(!(options&PFS_ROOT_EXTENSION) ||
                !pfs_read_metadata(probe,&reserved_map,word(root+88),index,"EX"))goto done;
-            problem="The PFS super-index volume has a pending operation.";
+            problem="The PFS volume has a pending operation.";
             if(word(index+28))goto done;
-            problem="PFS super-index reserved free count disagrees with the root.";
+            problem="PFS reserved free count disagrees with the root.";
             if(free_reserved!=word(root+60))goto done;
         }
     }
@@ -1266,6 +1266,62 @@ static int pfs_geometry_extent(const DollyPfs3RdbGeometry *geometry,uint64_t byt
            blocks/cylinder==(uint64_t)geometry->high_cyl-geometry->low_cyl+1u;
 }
 
+static void pfs_store_geometry(unsigned char *extension,const DollyPfs3RdbGeometry *to) {
+    unsigned char *env=extension+PFS_STORED_DOSENV_OFFSET;
+    put_word(env+12,to->heads);
+    put_word(env+20,to->blocks_per_track);
+    put_word(env+36,to->low_cyl);
+    put_word(env+40,to->high_cyl);
+}
+
+const char *dolly_pfs3_copy_geometry(DollyBlockSource *source,
+    const DollyPfs3RdbGeometry *from,const DollyPfs3RdbGeometry *to,
+    DollyBlockSource **view,uint32_t *fingerprint) {
+    unsigned char root[512],extension[512];
+    if(view)*view=NULL;
+    const uint64_t length=dolly_block_size(source);
+    if(dolly_block_read(source,1024u,root,sizeof(root)).status!=DOLLY_BLOCK_OK ||
+       word(root)!=0x50465301u || word(root+84)!=length/512u)
+        return "Cannot read the PFS/3 root for Smart Copy geometry.";
+    const uint32_t flags=word(root+4);
+    if(!(flags&PFS_STORED_GEOMETRY))return NULL;
+    const uint32_t block=word(root+88),width=word(root+64)>>16;
+    const uint32_t end=word(root+52);
+    if(!(flags&PFS_ROOT_EXTENSION) || (width!=512u && width!=1024u) ||
+       end>=length/512u || !pfs_metadata_address(block,2u,end+1u,width/512u) ||
+       block-2u<(word(root+64)&65535u) ||
+       dolly_block_read(source,(uint64_t)block*512u,extension,sizeof(extension)).status!=DOLLY_BLOCK_OK ||
+       memcmp(extension,"EX",2) || word(extension+28))
+        return "Invalid PFS/3 root extension for Smart Copy geometry.";
+    DollyPfs3ResizeReport stored={0};
+    pfs_audit_stored_geometry(extension,root,&stored);
+    if(!pfs_geometry_extent(from,length) || !pfs_geometry_matches(from,&stored))
+        return "Stored PFS/3 geometry disagrees with the selected source RDB.";
+    if(!pfs_geometry_extent(to,length))
+        return "PFS/3 destination RDB geometry disagrees with the selected extent.";
+    if(!view || pfs_geometry_matches(to,&stored))return NULL;
+    PfsResizeView *staged=calloc(1,sizeof(*staged));
+    if(!staged)return "Not enough memory to stage PFS/3 Smart Copy geometry.";
+    staged->source=source;
+    staged->length=length;
+    staged->extension_offset=(uint64_t)block*512u;
+    memcpy(staged->root,root,sizeof(root));
+    memcpy(staged->extension,extension,sizeof(extension));
+    pfs_store_geometry(staged->extension,to);
+    if(dolly_block_open_backend(length,read_pfs_resize,close_pfs_resize,staged,view)!=DOLLY_BLOCK_OK) {
+        close_pfs_resize(staged);
+        return "Cannot open the staged PFS/3 Smart Copy geometry.";
+    }
+    DollyAllocationReport report;
+    const char *error=probe_allocation(*view,0,length,0x50465303u,512u,2u,length,0,
+                                      &report,NULL,NULL,NULL,1,NULL,NULL,fingerprint);
+    if(error) {
+        dolly_block_close(*view);
+        *view=NULL;
+    }
+    return error;
+}
+
 static const char *open_pfs3_resized_source(DollyBlockSource *source,uint64_t start,uint64_t length,
     uint64_t destination_bytes,const DollyPfs3RdbGeometry *from,const DollyPfs3RdbGeometry *to,
     DollyPfs3ResizeReport *report,DollyBlockSource **view,const DollyPfs3ResizeReport *reviewed,
@@ -1328,11 +1384,7 @@ static const char *open_pfs3_resized_source(DollyBlockSource *source,uint64_t st
                 error="Stored PFS/3 geometry changed during staging.";
                 goto fail;
             }
-            unsigned char *env=staged->extension+PFS_STORED_DOSENV_OFFSET;
-            put_word(env+12,to->heads);
-            put_word(env+20,to->blocks_per_track);
-            put_word(env+36,to->low_cyl);
-            put_word(env+40,to->high_cyl);
+            pfs_store_geometry(staged->extension,to);
         }
         staged->extension_offset=offset;
     }

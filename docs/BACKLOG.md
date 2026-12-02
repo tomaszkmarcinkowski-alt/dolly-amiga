@@ -985,11 +985,11 @@ label, including labels assigned by the optional rename step. Use the
 PFS/3 resize preview to check allocation, index limits, the reserved
 bitmap and deleted-file references. PFS/3 staging adds and removes
 bitmap pages and indexes without converting between compact and
-super-index mode. Qualify stored geometry and the PFS/2 large-file
-format separately. PFS3AIO stores a format-time DosEnvec in the root
+super-index mode. Qualify Smart Copy and resize of volumes with stored geometry in the
+AmigaOS batch. Qualify the PFS/2 large-file format separately. PFS3AIO stores a format-time DosEnvec in the root
 extension and can import its geometry through HighCyl on a zero-LowCyl
-mount. A resize implementation must verify the destination DosEnvec
-and use it to update the stored geometry before testing a remount.
+mount. For nonzero-LowCyl RDB partitions, Smart Copy and resize validate the
+destination DosEnvec and update the stored geometry in the copy.
 See [PFS3AIO geometry loading](https://github.com/tonioni/pfs3aio/blob/4db84fb19c7f602d3b48f476a80fd0fc5b2fd6f0/volume.c#L1060-L1089).
 The flat-image qualification distinguishes the handlers. PFS3AIO 19.2
 required a matching Mountlist, while PFS3AIO 20.0 built from the

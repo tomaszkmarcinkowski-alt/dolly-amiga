@@ -589,6 +589,35 @@ static void test_pfs_deleted_resize(void) {
     dolly_block_close(geometry_view);
     partition_input.from.start_bytes+=width;
     assert(dolly_pfs3_plan_resize(&partition_input,&geometry_plan,NULL) && !geometry_plan.write_ready);
+    {
+        const DollyPfs3RdbGeometry copy_from={16u*width,2,4,2,5};
+        const DollyPfs3RdbGeometry copy_to={32u*width,4,4,2,3};
+        const DollyPfs3RdbGeometry bad_target={32u*width,4,4,2,4};
+        DollyAllocationReport copy;
+        ObservedRanges ranges={0};
+        uint32_t original,staged;
+        assert(!dolly_pfs3_copy_plan(source,0,blocks*width,&copy,NULL,collect_range,&ranges,&original));
+        assert(ranges.count>=1u && ranges.lengths[0]>=10u*width);
+        assert(!dolly_pfs3_copy_geometry(source,&copy_from,&copy_from,&geometry_view,&original));
+        assert(!geometry_view);
+        assert(dolly_pfs3_copy_geometry(source,&copy_from,&bad_target,&geometry_view,&staged));
+        assert(!geometry_view);
+        assert(dolly_pfs3_copy_geometry(source,&partition_input.from,&copy_to,&geometry_view,&staged));
+        assert(!geometry_view);
+        assert(!dolly_pfs3_copy_geometry(source,&copy_from,&copy_to,&geometry_view,&staged));
+        assert(geometry_view && staged!=original);
+        assert(!dolly_allocation_verify_copy(geometry_view,0,blocks*width,0x50465303u,width,staged));
+        assert(dolly_allocation_verify_copy(source,0,blocks*width,0x50465303u,width,staged));
+        assert(!dolly_pfs3_resize_preview(geometry_view,0,blocks*width,blocks*width,&geometry_check,NULL));
+        assert(geometry_check.stored_geometry_valid && geometry_check.stored_heads==4u &&
+               geometry_check.stored_low_cyl==2u && geometry_check.stored_high_cyl==3u);
+        assert(env[15]==2u && env[43]==5u);
+        dolly_block_close(geometry_view);
+        extension[31]=1;
+        ranges.count=0;
+        assert(dolly_pfs3_copy_plan(source,0,blocks*width,&copy,NULL,collect_range,&ranges,&staged));
+        extension[31]=0;
+    }
     put(env+36,0u);
     put(env+40,3u);
     ++to.start_bytes;

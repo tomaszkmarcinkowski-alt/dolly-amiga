@@ -9,9 +9,18 @@ struct DollyPluginPlan {
     DollyPfs3ResizePlan resize;
     const char *problem;
     uint64_t copy_length,copy_from,copy_to;
-    uint32_t copy_fingerprint;
+    DollyPfs3RdbGeometry copy_target_rdb;
+    uint32_t copy_fingerprint,copy_target_fingerprint;
     int staged;
 };
+
+static DollyPfs3RdbGeometry geometry(const DollyPluginRdbGeometry *rdb,uint64_t start) {
+    /* LowCyl zero can import the stored geometry. That handler path
+     * needs separate qualification before writing. */
+    if(!rdb->low_cyl || rdb->block_bytes!=512u || rdb->sectors_per_block!=1u || rdb->sector_origin)
+        return (DollyPfs3RdbGeometry){0};
+    return (DollyPfs3RdbGeometry){start,rdb->heads,rdb->blocks_per_track,rdb->low_cyl,rdb->high_cyl};
+}
 
 static const char *copy_plan(const DollyPluginRequest *request,DollyPluginResult *result) {
     DollyPluginPlan *plan=request->plan;
@@ -23,7 +32,7 @@ static const char *copy_plan(const DollyPluginRequest *request,DollyPluginResult
            to!=plan->copy_to || request->start!=to)
             return "Invalid PFS/3 Smart Copy verification request.";
         return dolly_allocation_verify_copy(request->source,request->start,length,request->dos_type,
-                                             request->block_bytes,plan->copy_fingerprint);
+                                             request->block_bytes,plan->copy_target_fingerprint);
     }
     const int staging=request->phase==DOLLY_PLUGIN_STAGE;
     if(!result || request->start || dolly_block_size(request->source)!=length || !request->range)
@@ -39,15 +48,29 @@ static const char *copy_plan(const DollyPluginRequest *request,DollyPluginResult
     const char *error=dolly_pfs3_copy_plan(request->source,request->start,request->length,
         &report,request->progress,request->range,request->context,&fingerprint);
     if(error)return error;
+    const DollyPfs3RdbGeometry source_rdb=geometry(&request->source_rdb,from);
+    const DollyPfs3RdbGeometry target_rdb=geometry(&request->target_rdb,to);
     if(staging) {
         if(fingerprint!=plan->copy_fingerprint)return "The PFS/3 allocation changed during confirmation.";
+        if(target_rdb.heads!=plan->copy_target_rdb.heads ||
+           target_rdb.blocks_per_track!=plan->copy_target_rdb.blocks_per_track ||
+           target_rdb.low_cyl!=plan->copy_target_rdb.low_cyl ||
+           target_rdb.high_cyl!=plan->copy_target_rdb.high_cyl)
+            return "The PFS/3 destination RDB changed during confirmation.";
+        plan->copy_target_fingerprint=fingerprint;
+        error=dolly_pfs3_copy_geometry(request->source,&source_rdb,&target_rdb,
+                                       &result->view,&plan->copy_target_fingerprint);
+        if(error)return error;
         plan->staged=1;
     } else {
+        error=dolly_pfs3_copy_geometry(request->source,&source_rdb,&target_rdb,NULL,NULL);
+        if(error)return error;
         plan=calloc(1,sizeof(*plan));
         if(!plan)return "Not enough memory for the PFS/3 Smart Copy plan.";
         plan->copy_length=length;
         plan->copy_from=from;
         plan->copy_to=to;
+        plan->copy_target_rdb=target_rdb;
         plan->copy_fingerprint=fingerprint;
         result->plan=plan;
     }
@@ -58,14 +81,6 @@ static const char *copy_plan(const DollyPluginRequest *request,DollyPluginResult
     result->dos_type=request->dos_type;
     result->fingerprint=fingerprint;
     return NULL;
-}
-
-static DollyPfs3RdbGeometry geometry(const DollyPluginRdbGeometry *rdb,uint64_t start) {
-    /* LowCyl zero can import the stored geometry. That handler path
-     * needs separate qualification before writing. */
-    if(!rdb->low_cyl || rdb->block_bytes!=512u || rdb->sectors_per_block!=1u || rdb->sector_origin)
-        return (DollyPfs3RdbGeometry){0};
-    return (DollyPfs3RdbGeometry){start,rdb->heads,rdb->blocks_per_track,rdb->low_cyl,rdb->high_cyl};
 }
 
 static int review_limits(const DollyPluginRequest *request,const DollyPfs3ResizeReport *report,

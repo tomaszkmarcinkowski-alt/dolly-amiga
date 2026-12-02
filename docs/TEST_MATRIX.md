@@ -3160,3 +3160,21 @@ module harness. Independent checks verified both destination roots and
 their absolute offsets, checksums, bitmap free counts and source image
 immutability. A handler-level run with populated volumes and an actual
 512e/4Kn controller probe are pending for the next integration batch.
+
+### PFS/3 Smart Copy with stored geometry
+
+The host regression checks the original and staged geometry fingerprints,
+refuses source and destination geometry that disagree with the extents,
+and refuses a pending operation. The original source fails verification
+against the staged fingerprint as expected.
+
+The MC68000 module in vamos planned, staged and verified compact and
+super-index fixtures with 512-byte sectors and equal-sized partitions
+at different physical offsets. The destination used four heads instead
+of two, and HighCyl changed from 16 to 8. A different target geometry
+submitted after planning was refused before staging. Independent readback checked
+that the root extension matched the destination geometry, the remaining
+reserved metadata and allocated payload were intact, the free-sector
+payload was skipped, and each source SHA-256 remained identical.
+AmigaOS mounting and file readback on populated RDB volumes remain
+in the handler test batch.

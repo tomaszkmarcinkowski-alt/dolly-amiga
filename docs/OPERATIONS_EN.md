@@ -73,6 +73,13 @@ See [Create Image](CREATE_IMAGE.md), [large image files](LARGE_IMAGE_FILES.md) a
 
 Smart Copy also supports matched PFS/3 RDB partitions with 512-byte sectors and filesystem blocks, two reserved blocks and a supported PFS/1 root. Both compact and super-index bitmap layouts are supported. For super-index layouts, Dolly requires a complete allocation bitmap, a valid reserved bitmap and root extension, and no postponed operation. Free blocks at the destination retain their contents, including areas the source could use for deleted-file recovery. Use sector-to-sector Copy to preserve the source's free-block contents.
 
+If a PFS/3 volume stores its geometry in the root extension, Dolly checks
+it against the selected source RDB and checks that the destination RDB
+describes the selected extent. It updates the stored heads, blocks per
+track and cylinder bounds in the copy and verifies the root extension
+after writing. Dolly stops before writing if it cannot validate either
+geometry. This path requires RDB partitions with nonzero LowCyl.
+
 The completion summary offers **Rename** or **Keep** for the PFS/3 label. Dolly revalidates the offline volume and verifies the label sector by reading it back. **Mount destination volumes** uses a resident PFS/3 handler at version 19.2 or newer when RDB automount is enabled and the destination ends within the first 4 GiB. Dolly checks for DOS name conflicts after restoring source access. It estimates the handler's cache and startup memory needs from the destination settings. If free memory falls short, Dolly reports the reason and leaves the copied volume available for mounting after restart.
 
 For SFS/0 version 3, the Smart Copy write prototype requires equal-sized RDB partitions with matching settings, 512-byte sectors and matching 512-, 1024-, 2048- or 4096-byte filesystem blocks. The source must have a valid clean transaction marker. If Dolly reports a pending transaction, mount the source with SmartFilesystem and shut it down cleanly before retrying. When the start LBAs differ, Dolly stages both SFS roots in memory with the destination byte offsets, recalculates their checksums and validates the exact allocation ranges from the staged view before writing.

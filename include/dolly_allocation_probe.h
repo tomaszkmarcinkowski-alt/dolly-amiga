@@ -91,6 +91,12 @@ typedef struct DollyPfs3RdbGeometry {
     uint64_t start_bytes;
     uint32_t heads,blocks_per_track,low_cyl,high_cyl;
 } DollyPfs3RdbGeometry;
+/* Validate stored geometry for a zero-based, bounded Smart Copy source.
+ * When view is requested, return an overlay only if the stored fields
+ * need updating. The caller retains the source until the view is closed. */
+const char *dolly_pfs3_copy_geometry(DollyBlockSource *source,
+    const DollyPfs3RdbGeometry *from,const DollyPfs3RdbGeometry *to,
+    DollyBlockSource **view,uint32_t *fingerprint);
 /* Experimental opt-in staging. Only the read-only view drops qualified
  * deleted entries. Stored geometry requires both verified RDB endpoints.
  * The reviewed preview and output report must be distinct. The caller
