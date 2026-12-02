@@ -49,35 +49,135 @@ covers the live handler, Warning Review and device I/O.
   destination whose intended metadata placement is also free. Fill
   a neighboring partition with sentinel data and record its hash.
 
-## AmigaOS cases
+## Common setup and pass criteria
 
-For each successful copy, confirm that no source data or neighboring
-partition changes, verify the destination extent and RDB settings,
-reopen or remount using the appropriate handler, compare file hashes
-and filesystem-specific metadata, and write and read back a new file.
-Use **Verify writes** for one successful case per filesystem family.
+- In the tables, `S` is the source partition and `D` is the destination.
+  Give them distinct RDB device names, such as `SRC0:` and `DST0:`.
+  Use equal lengths for Smart Copy and matching DosType, filesystem
+  block size and reserved-block settings unless the case says otherwise.
+  Block sizes in the tables refer to filesystem blocks. Device sectors
+  stay at 512 B except in the media-rejection tests.
+- A practical starting size is 64 MiB with a 96 MiB grow target and
+  a 48 MiB shrink target. Round to whole RDB cylinders. Use the actual
+  allocation layout to qualify a shrink fixture. Free space totals alone
+  do not show whether any live blocks cross the proposed boundary.
+  Create the occupied-tail fixture by choosing a cut that intersects a
+  known live file extent.
+- Prepare an unformatted target, an unmounted formatted target, an
+  eligible mounted target and a target with a neighboring partition
+  containing known data. Restore a fresh destination copy for each
+  destructive test and for each cancellation test.
+- After a successful write, save the completion status, confirm the
+  source files, neighboring partition and destination RDB are intact,
+  then remount the clone with a compatible handler. Compare directory
+  trees, file contents and filesystem-specific metadata. Create and
+  read back a new file, then remount again for the persistence check.
+- For preview, refusal and cancellation, compare the target HDF with
+  its pre-test copy byte for byte, including the reserved RDB region.
+  To avoid counting unrelated writes from handlers, take image baselines
+  after flushing and compare offline copies. For live-source cases that
+  cannot use a byte-stable HDF, record file comparisons and verify that
+  the source is accessible again after Dolly exits the review.
+- Use SHA-256 on the host or compare byte-for-byte copies. If the Amiga
+  has no checksum utility, copy the test files back to the host for
+  comparison. A directory listing and a successfully opened file are
+  partial evidence. A live handler or fixture the tester cannot obtain
+  is **Blocked**, and a combination the handler explicitly cannot
+  format or mount is **Not applicable** for that profile.
 
-| Case | Source and operation | Expected result |
-| --- | --- | --- |
-| FFS-1 | DOS/0 through DOS/7. Grow and shrink with 512 B, 1 KiB, 2 KiB and 4 KiB filesystem blocks on handlers that support the combination. Start with an empty startup payload. | Root, boot pointer and bitmap agree. OFS payloads, directory-cache entries and long names or comments survive. |
-| FFS-2 | Smart Copy on a populated legacy OFS volume and a populated long-name FFS volume. Clone and resize with a nonempty startup payload or occupied tail. | Allocated data copies. Unsupported resize stops before writing, with the reason shown. |
-| PFS-1 | Standard PFS/1 roots with RDB DosType PFS/3. Use compact and super-index bitmaps, Smart Copy, grow and shrink. Include a super-index case past 4 GiB on a capable controller. | The allocator reports the expected free space. Existing data remains accessible. A change of bitmap pages and the reserved count can be read back. |
-| PFS-2 | PFS/3 with a stored DosEnvec. Smart Copy to the same size at a different start or with a different heads/track geometry. Repeat with resize. | The copy's stored geometry matches the destination. Remount succeeds and the source geometry is unchanged. |
-| PFS-3 | PFS/2 root under an RDB DosType of PFS/3, at 512 B, 1 KiB, 2 KiB and 4 KiB where the formatter can produce this layout. Try Smart Copy and Clone and resize with matching and mismatched targets. | Warning Review shows read-only allocation analysis. The target's data and RDB are unchanged. |
-| PFS-4 | Shrink with retained, stale and boundary-crossing deleted-file entries. Repeat with malformed reserved allocation or a postponed operation. | Only qualified deleted entries can be omitted from the clone after approval. An unsupported layout or postponed operation stops before the write. |
-| SFS-1 | SFS/0 v3 and SFS/2 v4 with 512 B, 1 KiB, 2 KiB and 4 KiB filesystem blocks. Smart Copy at a different partition start and grow and shrink. | Both roots match the destination byte range. The bitmap and free count are consistent. The destination remounts and file contents match. |
-| SFS-2 | Shrink with a recycled file beyond the desired end. Exercise direct omission on a qualified layout and cancellation when the review offers a working image. | Dolly reports the limit and the recovered space. An approved omission changes the clone and preserves the source recycle directory. Cancel preserves both selected images. |
-| IO-1 | Sector copy or restore into each unmounted PFS and SFS variant, with a readable label and with a damaged label. | Warning Review names the destination, identifies the format and enables **Proceed** after ten seconds. The partition name identifies the target when the label is unavailable. Cancel preserves the destination. |
-| IO-2 | Same-sized and mismatched partitions, an overlapping selection, a busy destination, and a missing plugin. | The equal-size workflow offers Smart Copy where supported. Incompatible, overlapping or busy selections block or show the documented review. No unintended writes occur. |
-| IO-3 | Run with a mounted source and an eligible destination. Cancel once during preflight, then finish a successful copy with a label conflict and choose the mount option. | Cancel leaves the main window usable and restores source access. The successful copy resolves the chosen conflict and mounts only the intended destination. |
-| IO-4 | A controller that reports 512n, 512e or 4Kn, where available. | Dolly accepts 512n and refuses reported physical or logical sizes other than 512 B. Record cases where the driver only reports the logical size as unverified physical geometry. |
+## Installation and safety
 
-For a blocked or cancelled case, compare the destination image with its
-pre-test copy. If the test intentionally starts writing before a failure,
-also record the written range and whether Dolly leaves the target
-offline. Record the filesystem block size, endpoints, observed warnings
-and comparison result for each case. Handler support and the mounted
-GUI path must be recorded independently of module-harness results.
+| ID | Preconditions | Steps | Expected result |
+| --- | --- | --- | --- |
+| SET-01 | MC68000 with AmigaOS 2.04 or 2.05. Dolly and all three plugins from the same build. | Assign `DOLLY:`, run `dolly-plugin-probe LOAD`, then start Dolly. | Three compatible descriptors and three successful load checks. Dolly opens and remains responsive. |
+| SET-02 | Same installation, with no `DOLLY:` assign in this session. | Start Dolly, acknowledge the requester, then quit. Restore the assign and restart. | The first run explains why plugins are unavailable and opens without them. The second run discovers them. |
+| SET-03 | One plugin temporarily absent from the test installation. Two compatible partitions in that filesystem. | Restart Dolly. Select Smart Copy or Clone and resize for that filesystem. Try sector copy separately on fresh target images. | Plugin-dependent writes are unavailable. A read-only preview appears where Dolly supports one. The sector copy path remains available after approval. |
+| SAFE-01 | Unmounted, formatted SFS/0, SFS/2, PFS/1 and PFS/2 destinations. One disposable target per variant. | Start sector copy. In each overwrite entry, try **Proceed** during the countdown, then wait ten seconds. Choose **Cancel** for the operation. | The warning names the destination, volume and recognized format. **Proceed** stays disabled during the countdown. Cancel restores the idle UI and leaves the target unchanged. |
+| SAFE-02 | Same offline variants. Make the volume label unusable on a copy while retaining the identifying roots. For SFS, also prepare a case with a corrupt start root and a valid end root. | Start Restore Image with an equal-size RAW image. Inspect the overwrite entry, then cancel. | Dolly still identifies the format and shows the RDB partition name when the label is unavailable. The SFS end-root case still triggers the warning. No image bytes change. |
+| SAFE-03 | Two same-size, compatible partitions on disjoint ranges. | Select Clone and resize. Cancel the equal-size prompt, repeat and choose **Smart Copy**, then press **Start** again. | Cancel leaves Clone and resize selected. Accepting switches mode and preserves both endpoints. Copy preparation starts on the second **Start**. The mode prompt leaves the mount state and images untouched. |
+| SAFE-04 | Two partitions with different byte lengths. | Try sector copy twice, swapping source and destination between attempts. Repeat with Smart Copy. | Each write path requires equal lengths. Any read-only plan remains a preview. Neither direction starts a write. |
+| SAFE-05 | A validated partition selectable as both Partition and Logical device. | Choose it as both endpoints and start Smart Copy, then Clone and resize. | Dolly reports overlapping source and destination ranges. No destination write or RDB edit occurs. |
+| SAFE-06 | Mounted source on a disposable disk. Target mounted on another unit, with a known file. | Start the copy and cancel in Warning Review. Restart and cancel at a different review entry. | Source access is restored after each cancellation. Target remains mounted, the HDF is unchanged after flushing, and Start is usable again. |
+| SAFE-07 | A formatted destination that cannot be taken offline. For example, a known handler refuses shutdown while the destination is mounted. | Approve the pre-write review and let Dolly attempt isolation. | Dolly explains the failure and stops before writing. The destination contents remain intact. |
+| SAFE-08 | Two disjoint partitions on the same unit. The same-unit performance warning is enabled. | Open preflight, acknowledge the performance information and cancel. Repeat with the setting disabled. | The information appears in the first run and is suppressed in the second. Other applicable warnings remain visible. |
+| SAFE-09 | Source and target differ in DosType or sectors per block. Both are recognized and eligible for the RDB plan. | Start Smart Copy. Review current and proposed settings, the handler finding and LBA range. Cancel. | Dolly presents the RDB plan with the same destination range, and cancellation leaves the complete HDF unchanged. |
+| SAFE-10 | Disposable target with an eligible separate ROM `scsi.device` unit and supported handler configuration. A separate volume can hold the recovery file. | Open the plan from SAFE-09. Wait for **Apply RDB**, save the recovery image and approve the edit. Reselect the target. | The recovery image is verified, only the approved PART change is applied and verified, and the user is asked to reselect the target. The copy has not started. |
+| SAFE-11 | Controller or test adapter with known reported geometry. Prepare 512n, 512e, 4Kn and a 512 B logical-only report where available. | Query each and attempt to select or operate on it. | Dolly accepts 512n and refuses reported physical or logical sizes other than 512 B. Classic logical-only 512 B remains usable. Record that its physical size was unverified. |
+| SAFE-12 | Configure at least two warnings for one operation, for example an overwrite warning and the same-unit performance warning. | Open Warning Review, select different entries, acknowledge only one, then cancel. Repeat and acknowledge all applicable entries. | The details correspond to the selected entry. A single acknowledgment cannot start the write while a required warning remains. Cancel preserves the target. Each required approval is collected before the approved write. |
+
+## OFS and FFS
+
+| ID | Preconditions | Steps | Expected result |
+| --- | --- | --- | --- |
+| FFS-01 | Populated DOS/0 through DOS/7 fixtures. Use a compatible equal-size target with known data in a source-free range. | Run Smart Copy once per DosType. Across the cases use Partition → Partition, Logical device → Partition and Partition → Logical device. | The plan shows allocated blocks, skipped free blocks and range count. Files and metadata survive. The sampled source-free range retains the target's previous data. |
+| FFS-02 | DOS/0 through DOS/7. Repeat per supported block size 512 B, 1 KiB, 2 KiB and 4 KiB. Empty startup payload, zero sector origin, zero preallocated end blocks. Larger target. | Run Clone and resize with **Verify writes** on for one case. Inspect the plan and remount. | The root, boot pointer and bitmap agree with the new size. File hashes match and new space can be used after remount. |
+| FFS-03 | Same variants and block sizes as FFS-02. Smaller target with no live data beyond the new boundary and suitable metadata placement. | Run Clone and resize and remount. | The clone has the requested size and correct free space. Retained files survive with their original data. |
+| FFS-04 | DOS/4 and DOS/5, multiple root directory-cache blocks. DOS/6 and DOS/7, long names plus a known external comment. | During FFS-02 and FFS-03, check directory enumeration, long-name access and the exact comment after remount. Write a new entry and remount again. | Directory-cache links and parents remain usable. Long names and comments survive, and new entries persist. |
+| FFS-05 | Two separate negative fixtures. One has a custom startup payload. The other has a live extent at or above the shrink boundary. | Attempt Clone and resize for each. | Dolly identifies the unsupported payload or occupied tail, and the target remains byte-identical. |
+
+## PFS
+
+| ID | Preconditions | Steps | Expected result |
+| --- | --- | --- | --- |
+| PFS-01 | PFS/1 root, RDB DosType PFS/3, compact bitmap, 512 B filesystem blocks, two reserved blocks. Equal target. | Run Smart Copy and remount. Repeat with super-index. | Both layouts copy allocated data and verify the allocation metadata. Sampled target sectors marked free by the source are preserved. |
+| PFS-02 | Valid compact and super-index fixtures and targets that cross a bitmap-page boundary on resize. | For each layout, grow, then shrink a fresh copy. Compare free counts and the number of bitmap pages. | Dolly keeps the index mode, adjusts pages and reserved allocation, and verifies the new metadata. Remount and new-file readback succeed. |
+| PFS-03 | Super-index volume with an allocated marker beyond the 4 GiB device offset. Controller and handler support access there. | Run Smart Copy, read the marker on the target and compare against the source. Resize with a boundary that retains the marker. | The marker is preserved at the correct offset. Resize verifies the expected extent and does not wrap at 4 GiB. |
+| PFS-04 | PFS/3 volume with stored geometry. Two validated RDB extents with nonzero LowCyl, a different start and different heads or sectors per track. | Smart Copy to the equal-size target. Repeat Clone and resize against a different-size target. Inspect the destination root extension and remount. | The stored heads, sectors per track, LowCyl and HighCyl agree with the destination. Source metadata remains unchanged. |
+| PFS-05 | PFS/3 volume with stored geometry that disagrees with the source RDB, or the actual target descriptor changes after review. | Start Smart Copy or Clone and resize. Inspect the refusal. | Dolly stops before writing. Any preparation or recheck error explains the geometry or partition change. |
+| PFS-06 | Genuine PFS/2 root under RDB DosType PFS/3. Repeat with each available filesystem block width from 512 B to 4 KiB and with an equal and a mismatched target. | Run Smart Copy and Clone and resize. Close the allocation review. | Warning Review identifies PFS/2 and its reserved metadata block size. The operation has no destination-write approval or RDB edit proposal. Both images remain unchanged. |
+| PFS-07 | Three PFS/3 shrink fixtures. Deleted entries lie within the retained range, extend beyond it with a qualified cleanup plan, or extend beyond it with unqualified references. | Review each plan. For the qualified cleanup, cancel once and then approve on a fresh target. | The retained entries survive. Cancel preserves both images. An approved cleanup removes only qualified entries from the clone. Unqualified references block the write. |
+| PFS-08 | Separate compact fixtures with a pending operation, a reserved free-count mismatch, or an index/page marked free. Include one valid compact fixture with an omitted free bitmap page and consistent count. | Run Smart Copy on each. | Existing inconsistencies block the transfer before writes. The valid sparse compact fixture copies and verifies successfully. |
+| PFS-09 | PFS/3 resize fixture whose target needs unavailable reserved metadata slots, or cannot represent the new size with its index mode. | Attempt growth and read the allocation findings. | The findings report the capacity or reservation blocker. The target HDF is unchanged. |
+
+## SmartFileSystem
+
+Run each applicable case on SFS/0 v3 and SFS/2 v4 with 512 B, 1 KiB,
+2 KiB and 4 KiB filesystem blocks. Keep SFS/2 preallocated end blocks at
+zero or one during positive resize tests.
+
+| ID | Preconditions | Steps | Expected result |
+| --- | --- | --- | --- |
+| SFS-01 | Clean populated source. Equal target at a different absolute start. | Run Smart Copy and remount. Check both roots and destination allocation counts. | Both roots reference the target's absolute byte extent. File hashes and free counts are correct, including with optional batch verification disabled. |
+| SFS-02 | Clean source and growth target that requires more bitmap pages. Prepare one fixture with room after the bitmap and one where the bitmap must move to free space in the added area. | Run Clone and resize for each fixture. Read the bitmap placement in the review and compare with the clone. | Dolly extends or relocates the bitmap as required. Both roots and the free count verify and the handler can use the added space. |
+| SFS-03 | Smaller target, retained live files and optional retained recycle entries fit. Include a layout with surplus bitmap pages. | Run Clone and resize with the recycle bin intact, then remount. | Surplus pages are released. Live files and retained recycle entries stay readable, and the new end root matches the target boundary. |
+| SFS-04 | Live file extent crosses the target boundary, or the retained area has no suitable run for the bitmap. | Attempt shrink. | The review explains the occupied tail or bitmap placement blocker, and the destination is unchanged. |
+| SFS-05 | Recycled file crosses the new boundary, live data fits, and the layout qualifies for direct omission. | Compare the displayed recycle counts and estimated minimum sizes. Cancel once, then retry and choose **Omit recycle-bin files on destination**. | The review reports the space and boundary impact. Cancel changes neither image. On approval, the clone omits recycled entries and retains live files. The source recycle directory is unchanged. |
+| SFS-06 | Shrink blocked by recycled file data. A separate volume has space for a single flat working image. | Choose **Prepare a new working copy**. Check the exported image, purge the copy with a compatible handler, take it offline and choose **Select offline working copy**. | Export writes only the selected working image. Dolly accepts a verified compatible image and shows the write review. The subsequent clone mounts and the original source is unchanged. |
+| SFS-07 | Working-image route available. Prepare a working image on the source or target volume, an in-use image, and one with altered live data. | Try each image in turn. Cancel the ASL requester in a separate attempt. | Dolly rejects unsafe or inconsistent working images. Cancel returns to idle with source access restored. No destination write starts. |
+| SFS-08 | Separate fixtures with a pending transaction, bad bitmap or disagreeing roots. | Try Smart Copy and Clone and resize on each. | Writable modes refuse the damaged or pending layout. No sectors are written. |
+| SFS-09 | SFS/2 destination configuration with more than one preallocated end block. | Attempt Clone and resize. | Dolly restricts the operation to analysis or blocks the unsupported geometry. The target does not change. |
+
+## Completion, remount and write verification
+
+For an in-session mount, prepare an RDB target with automount enabled
+and an end offset at or below 4 GiB. Keep missing or incompatible
+handler cases separate from the positive test. Use a resident PFS/3
+handler at version 19.2 or newer for PFS/3. Use an exact resident SFS/0
+or SFS/2 registration at version 1.279 or newer, a 68020-class CPU or
+newer and AmigaOS 3.0 or newer for SFS. Ensure no DOS entry owns the
+target extent and no device name or volume label conflicts remain
+after the chosen rename.
+
+| ID | Preconditions | Steps | Expected result |
+| --- | --- | --- | --- |
+| FIN-01 | Compatible OFS/FFS, PFS/3 or SFS source and target. The resulting label conflicts with the mounted source. | Finish a successful copy. Record the old and proposed labels. Choose **Rename** and check **Mount destination volumes** in the completion review. | Dolly applies the verified label on the clone and preserves the source label. An eligible target mounts under its own device name and the new volume name. |
+| FIN-02 | Same label-conflict setup. Source will remain mounted. | Repeat with **Keep** and request mounting. | Dolly preserves the original label. If the conflict remains, it reports why the destination stays offline. The source remains accessible. |
+| FIN-03 | Target is otherwise eligible to mount. Run with the saved mount default both on and off. | Finish a copy in each setting. Check the checkbox default in the completion review and finish once with it unchecked. | The checkbox reflects Settings and is offered during completion. An unchecked choice leaves the clone available for later mounting. |
+| FIN-04 | For PFS/3 or SFS, use a test profile with an absent or incompatible resident handler, automount disabled, or a target beyond the current runtime mount range. | Complete a supported copy and inspect the mount result. | Dolly preserves the verified copy. It reports the reason the destination remains offline where the relevant mount path is offered. |
+| FIN-05 | Matching targets with known source files. A separate disposable fixture supports a repeatable read-back fault. | Run a successful copy with **Verify writes** per family. In the fault fixture, trigger a read-back mismatch after write starts. | Good copies complete with matching data. The mismatch is reported as a failure and the partially written target stays offline. Record the range written before failure. |
+| FIN-06 | A sufficiently long sector copy on disposable media. | Pause and resume. Repeat and use **Stop**, first selecting resume and then confirming interruption on a fresh run. | Pause and resume preserve progress. The Stop requester identifies the operation. An intentional stop releases source access and leaves a partially written destination offline. |
+| FIN-07 | Bootable RDB fixture with a known-working handler and boot setup. Equal-size target, with matching handler and boot settings for a partition-level Smart Copy. | Complete Smart Copy, shut down, disconnect the source and boot from the clone. Compare files after startup. | The clone boots using its own contents. Record boot success separately from file comparison and same-session mounting. |
+
+## Result record
+
+Record one row for each expanded combination, for example FFS-02 with
+DOS/7 and 2 KiB. Use **Pass**, **Fail**, **Blocked**, **Not applicable** or
+**Pending**. Add the warning message, screenshot or log when it helps
+reproduce a failure.
+
+| Case and variant | Result | Emulator, OS and handler | Source and destination | Observed result and evidence |
+| --- | --- | --- | --- | --- |
+| | Pending | | | |
 
 ## Latest automated batch
 
