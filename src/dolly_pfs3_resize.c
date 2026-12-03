@@ -90,14 +90,15 @@ int dolly_pfs3_review_geometry_update(const DollyPfs3ResizePlan *plan,
 
 int dolly_pfs3_review_resize_limits(const DollyPfs3ResizeReport *plan,const char *problem,
     DollyPfs3ResizeFinding emit,void *context) {
-    char message[1200],target[40],free_space[40];
+    /* Allow the full numeric summary and every applicable finding at once. */
+    char message[1536],target[40],free_space[40];
     if(problem)return emit(context,"PFS/3 resize limits",problem);
     uint32_t issues=plan->issues;
     dolly_format_block_amount(target,plan->destination_blocks,plan->allocation.block_bytes);
     if(issues&(DOLLY_PFS3_RESIZE_OCCUPIED_TAIL|DOLLY_PFS3_RESIZE_SPARSE_BITMAP))
         strcpy(free_space,"unavailable");
     else dolly_format_block_amount(free_space,plan->destination_free,plan->allocation.block_bytes);
-    snprintf(message,sizeof(message),
+    const int written=snprintf(message,sizeof(message),
         "%s to %s blocks. Projected free blocks: %s.\n"
         "Bitmap pages: %lu -> %lu. Destination index blocks: %lu (limit %lu).\n"
         "Reserved blocks needed: %lu. Released: %lu. Free in reserved bitmap: %lu; root: %lu (%lu B each).\n"
@@ -134,5 +135,7 @@ int dolly_pfs3_review_resize_limits(const DollyPfs3ResizeReport *plan,const char
             (plan->stored_geometry_valid?"Stored PFS/3 geometry matches the source size.\n":
              "Stored PFS/3 geometry is missing, unsupported, or disagrees with the source size.\n"):"",
         issues?"Preview only.":"Allocation and deleted-file references fit these limits. Preview only.");
+    if(written<0 || (size_t)written>=sizeof(message))
+        return emit(context,"PFS/3 resize limits","Resize details could not be displayed. Preview only.");
     return emit(context,"PFS/3 resize limits",message);
 }

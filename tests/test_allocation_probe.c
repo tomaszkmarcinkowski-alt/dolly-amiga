@@ -2010,6 +2010,41 @@ static void test_pfs2_allocation_preview(void) {
     }
 }
 
+static int check_resize_limit_details(void *context,const char *title,const char *details) {
+    unsigned *count=context;
+    ++*count;
+    assert(!strcmp(title,"PFS/3 resize limits"));
+    assert(strstr(details,"Projected free blocks: unavailable."));
+    assert(strstr(details,"Directory reachability could not be verified."));
+    assert(strstr(details,"Stored PFS/3 geometry is missing, unsupported, or disagrees with the source size.\n"
+                          "Preview only."));
+    return 1;
+}
+
+static void test_pfs_resize_limit_details(void) {
+    DollyPfs3ResizeReport report={
+        .allocation={.blocks=UINT32_MAX,.block_bytes=512},
+        .destination_blocks=UINT32_MAX-1u,
+        .source_bitmap_pages=UINT32_MAX,.destination_bitmap_pages=UINT32_MAX,
+        .destination_index_blocks=UINT32_MAX,.index_limit=UINT32_MAX,
+        .additional_reserved_blocks=UINT32_MAX,.released_reserved_blocks=UINT32_MAX,
+        .bitmap_reserved_free=UINT32_MAX,.declared_reserved_free=UINT32_MAX,
+        .reserved_block_bytes=UINT32_MAX,.deleted_entries=UINT32_MAX,
+        .deleted_reused=UINT32_MAX,.deleted_outside=UINT32_MAX,
+        .special_entries_unchecked=UINT32_MAX,.deleted_cleanup_candidates=UINT32_MAX,
+        .issues=DOLLY_PFS3_RESIZE_RESERVED_AREA|DOLLY_PFS3_RESIZE_OCCUPIED_TAIL|
+                DOLLY_PFS3_RESIZE_INDEX_LIMIT|DOLLY_PFS3_RESIZE_RESERVE_SHORT|
+                DOLLY_PFS3_RESIZE_SPARSE_BITMAP|DOLLY_PFS3_RESIZE_FREE_MARGIN|
+                DOLLY_PFS3_RESIZE_RESERVE_COUNT|DOLLY_PFS3_RESIZE_DELETED_TAIL|
+                DOLLY_PFS3_RESIZE_DELETED_MAP|DOLLY_PFS3_RESIZE_PENDING|
+                DOLLY_PFS3_RESIZE_STORED_GEOMETRY|DOLLY_PFS3_RESIZE_SHARED_DELETED_ANODE|
+                DOLLY_PFS3_RESIZE_LIVE_DELETED_ANODE
+    };
+    unsigned calls=0;
+    assert(dolly_pfs3_review_resize_limits(&report,NULL,check_resize_limit_details,&calls));
+    assert(calls==1);
+}
+
 int main(void) {
     DollyBlockSource *source=NULL;
     assert(!dolly_sfs_supported_block_size(0x53465300u,8192u));
@@ -2021,6 +2056,7 @@ int main(void) {
     test_pfs_page_boundary();
     test_pfs_super_index();
     test_pfs_resize_index_boundary();
+    test_pfs_resize_limit_details();
     test_pfs_deleted_resize();
     test_pfs2_allocation_preview();
     test_sfs_512_page_boundary();
