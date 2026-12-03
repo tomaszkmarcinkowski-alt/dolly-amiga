@@ -102,8 +102,30 @@ The pilot exposed a transient enabled state while GadTools rebuilt the
 button during the countdown. The review already guarded approval
 against the remaining timer value. The fix also constructs the gadget
 in the disabled state so that it stays disabled through each redraw.
-The pilot supplied the endpoints directly. The picker, successful
-copy and other filesystem variants remain separate cases.
+The pilot supplied the endpoints directly. The picker and other
+filesystem variants remain separate cases.
+
+The SFS-01 pilot used two offline 32 MiB SFS/0 partitions on separate
+`uaehf.device` units. The source started at 2 MiB and the destination
+at 3 MiB. Both used 512-byte sectors and filesystem blocks. With
+**Verify writes** enabled, the guest driver clicked **Start** and
+approved the destination overwrite after the ten-second countdown,
+then approved the Smart Copy plan. Dolly reported 54 sectors copied
+and verified (27,648 bytes). The guest chose **Keep** for the volume
+label, acknowledged the operation summary and confirmed that the
+main window returned to its idle state.
+
+An independent bitmap comparison matched the entire destination HDF
+against the expected image, including both relocated SFS roots and
+their checksums, all 65,482 skipped sectors, the RDB and the adjacent
+partition. The entire source HDF was unchanged. On a separate cold
+boot with only a copy of the destination HDF and automount enabled
+for `DST0:`, SmartFilesystem 1.279 read the 31-byte marker exactly
+and created and read back a new file. The diagnostic build supplied
+the endpoint selections and bypassed the font fallback notice on
+the minimal boot profile. This run covers SFS/0 with verification
+enabled. SFS/2, other filesystem block sizes, Dolly's in-session
+mount path and Workbench remain separate cases.
 
 ## Common setup and pass criteria
 
