@@ -174,8 +174,31 @@ same extent. Dolly reported the inconsistency with the source RDB
 before offering write approval. Closing the requester returned the
 main window to idle. Both complete images were byte-identical to
 their pre-run copies. Both PFS pilots used the diagnostic build to
-supply the endpoints. Resize, super-index and a destination change
-after approval remain separate cases.
+supply the endpoints. A destination change after approval remains a
+separate case.
+
+The PFS-02 and PFS-04 growth pilot reused the compact source and the
+same diagnostic setup. **Clone and resize** grew the volume from
+32 MiB to 36 MiB on a separate offline partition at cylinders 96–1247.
+The review showed the geometry update, bitmap growth from eight to
+nine pages and one additional reserved metadata block. The guest
+approved the write after the ten-second countdown, kept the volume
+label and closed the completion summary. Dolly reported 36 MiB
+written and read back for verification in 3:28 of active transfer
+time on this profile.
+
+Independent inspection confirmed 70,549 free sectors, the existing
+bitmap page addresses and the additional page in a previously free
+reserved block. It also checked the stored destination geometry, all
+source data sectors and zero-filled added sectors. The source HDF,
+the destination RDB and the adjacent partition remained unchanged.
+Using only a copy of the destination HDF with automount enabled,
+PFS3AIO 20.0 read both original files and wrote, flushed and
+byte-compared a new 32 MiB file. A bitmap comparison found 3,179
+newly allocated sectors beyond the old volume boundary. A second cold
+boot read all three files and verified the new file byte for byte.
+This covers compact PFS/3 growth across a bitmap-page boundary.
+Shrink and the super-index variant remain separate emulator cases.
 
 ## Common setup and pass criteria
 
