@@ -74,6 +74,20 @@ populating the volume, flushed the handler after writing, and read the
 same marker after a third boot. Use that sequence when preparing PFS
 fixtures. These are handler and profile checks.
 
+### Kickstart 3.1 A1200 profile
+
+FS-UAE 3.1.66 recognized the supplied A1200 Kickstart ROM as 3.1
+(40.068). The guest reported Exec 40.10, a 68020 and 8 MiB Fast RAM.
+An AmigaDOS startup sequence ran from a boot directory without a
+Workbench installation. The probe loaded all three Dolly plugins,
+and the guest read and byte-compared the marker files from separate
+PFS3AIO 20.0 and SmartFilesystem 1.279 RDB HDF copies. In another
+boot, a guest probe observed the `Dolly Alpha 4` window in Intuition.
+
+This verifies the ROM, startup, plugin loading and handler readback.
+Record live Workbench behavior, Warning Review and Dolly transfers
+as separate results.
+
 ## Common setup and pass criteria
 
 - In the tables, `S` is the source partition and `D` is the destination.
