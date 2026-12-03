@@ -188,8 +188,29 @@ that the recycle bin was empty. Dolly reported that occupied blocks
 would be overwritten or cut off, and offered no write approval.
 Closing the preview returned the main window to idle. Both HDFs
 remained byte-for-byte identical to their pre-run copies. Both runs
-used the diagnostic build to supply endpoints. Other filesystem
-block sizes and the recycle-bin cases remain separate emulator tests.
+used the diagnostic build to supply endpoints.
+
+The SFS-05 pilot used SmartFilesystem 1.279 to delete the 8 MiB file
+on a copy of the 10 MiB SFS/2 v4 volume with 1 KiB filesystem blocks.
+The handler exposed the deleted file in `.recycled`. The resize
+target was 6 MiB, with 2,368 recycled data blocks beyond its boundary.
+Dolly reported one recycled file, 8,192 allocated blocks and estimated
+minimums by block placement of 8.32 MiB with the bin intact and
+278 KiB without its file data. The guest selected **Omit recycle-bin
+files on destination**, then cancelled at the final write review.
+Dolly returned to idle and both images were byte-identical to their
+pre-run copies.
+
+On a fresh target the guest approved the same plan. Dolly wrote and
+read back all 12,288 destination sectors and returned to idle after
+the operation summary. The full source HDF, including its recycle
+bin, the destination RDB and the adjacent partition were unchanged.
+On cold boot with only the destination copy, SmartFilesystem read
+both retained files byte for byte, reported an empty recycle bin
+and no deleted file at its former path, and wrote and read back a
+new file. The diagnostic build supplied the endpoint selections.
+The offline working-image path and other block sizes remain separate
+emulator tests.
 
 The PFS-04 Smart Copy pilot used offline 32 MiB partitions on separate
 `uaehf.device` units and PFS3AIO 20.0. The source had a PFS/1 root,
