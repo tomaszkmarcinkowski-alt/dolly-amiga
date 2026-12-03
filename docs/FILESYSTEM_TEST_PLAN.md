@@ -124,8 +124,28 @@ for `DST0:`, SmartFilesystem 1.279 read the 31-byte marker exactly
 and created and read back a new file. The diagnostic build supplied
 the endpoint selections and bypassed the font fallback notice on
 the minimal boot profile. This run covers SFS/0 with verification
-enabled. SFS/2, other filesystem block sizes, Dolly's in-session
-mount path and Workbench remain separate cases.
+enabled.
+
+A second SFS-01 pilot used SFS/2 v4 with 1 KiB filesystem blocks on
+512-byte device sectors. The same 32 MiB partition extents and offline
+`uaehf.device` setup were used with **Verify writes** disabled. The
+guest approved the overwrite after the countdown, approved the Smart
+Copy plan, chose **Keep** for the volume label and closed the operation
+summary. The main window returned to idle. The transfer reported
+226,304 bytes written without errors.
+
+The independent bitmap comparison matched the entire destination
+image, including both relocated root blocks and their checksums,
+221 allocated filesystem blocks and 32,547 skipped blocks. The
+comparison also confirmed an unchanged destination RDB, adjacent
+partition and source image. On cold boot with only the destination
+copy and automount enabled for `DST0:`, SmartFilesystem 1.279 read
+both the 31-byte marker and a 184,320-byte payload byte for byte,
+then created and read back a new file. The diagnostic build again
+supplied the endpoint selections and bypassed the font fallback
+notice. These pilots cover two SFS-01 combinations. The remaining
+block sizes, the endpoint pickers, Dolly's in-session mount path and
+Workbench remain separate cases.
 
 ## Common setup and pass criteria
 
