@@ -568,6 +568,20 @@ automount-enabled partition and a resident handler. Dismounting an
 already mounted destination and the mount preference UI were outside
 these runs.
 
+### PFS/3 super-index growth
+
+**Pass.** A fresh copy of the validated 6 MiB PFS/1 super-index
+fixture grew to 10 MiB under PFS3AIO 20.0. The fixture used 512-byte
+filesystem blocks and sectors and 1 KiB reserved metadata blocks.
+Dolly added one bitmap page and verified all 20,480 destination
+sectors. Independent inspection confirmed 14,869 free sectors and
+unchanged source, destination RDB and adjacent partition. After
+cold boot both retained files matched and a new 5 MiB file was
+written, flushed and read back. The bitmap showed 3,563 occupied
+sectors beyond the old boundary. The diagnostic build supplied
+endpoints. Growth to a destination larger than 4 GiB was outside
+this run.
+
 ## Latest automated batch
 
 Application source revision `b261aac`. The host build was configured
