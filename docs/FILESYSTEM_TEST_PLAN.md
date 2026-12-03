@@ -241,7 +241,36 @@ source image was unchanged. After cold boot with only a copy of the
 destination and automount enabled, PFS3AIO read the 31-byte marker
 and the 184,320-byte payload byte for byte, and wrote and read back
 a new file. The diagnostic build supplied the endpoint selections.
-The super-index resize cases remain open.
+
+The PFS-02 super-index shrink pilot populated a separately formatted
+5 GiB volume with files near the beginning and chose a 6 MiB target.
+With the formatter's default free-space margin of 524,025 sectors,
+Dolly explained that the result would fall below the source margin.
+The review offered only the read-only preview. Closing it restored
+the idle window, and both HDFs were unchanged.
+
+To exercise the metadata changes on the same small target, the writable
+run used a separate fixture with only the source free-space margin
+reduced to 351 sectors. Dolly retained the PFS/1 super-index layout,
+reduced the bitmap from 1,295 pages to one and its index blocks from
+six to one, and released all 1,299 obsolete reserved blocks. The
+clone had 6,677 free sectors. Dolly wrote and verified the entire
+6 MiB partition. Independent inspection confirmed that the source,
+destination RDB, adjacent partition and retained data sectors were
+unchanged. After cold boot with only the destination copy mounted,
+PFS3AIO 20.0 read both files byte for byte and wrote and read back a
+new file. The diagnostic build supplied the endpoint selections.
+
+A follow-up grew the verified 6 MiB super-index clone to 10 MiB on a
+separate target. Dolly added one bitmap page in a previously free
+reserved block, kept the existing index block and verified all 20,480
+destination sectors. Independent inspection confirmed 14,869 free
+sectors, an unchanged source, destination RDB and adjacent partition,
+and zero-filled added sectors. After cold boot the handler read both
+original files and wrote, flushed and byte-compared a new 5 MiB file.
+The on-disk bitmap showed 3,563 occupied sectors above the previous
+6 MiB boundary. Both write cases returned to the idle window after
+the operation summary.
 
 ## Common setup and pass criteria
 
