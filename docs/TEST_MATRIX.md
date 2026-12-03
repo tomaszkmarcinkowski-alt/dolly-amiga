@@ -3249,3 +3249,26 @@ or a damaged bitmap.
 In the AmigaOS batch, run a sector copy or restore into each unmounted
 SFS layout. Check that Warning Review identifies the destination and
 requires the ten-second delay. Cancel and compare the destination image.
+
+## Disk Vet read-only development checks
+
+`disk_vet_readonly_metadata` uses synthetic OFS/FFS volumes and RDB wrappers
+to cover clean DOS/0–DOS/3, a root checksum error, a bitmap checksum
+error, an out-of-range file reference, a directory cycle, bitmap/free
+disagreement, a read failure, cancellation, a truncated HDF and a
+multi-partition HDF that must not be auto-selected. Each test checks the
+source bytes after analysis. DOS/4–DOS/7 remain partial audits.
+
+Disk Vet development build: host Release and ASan/UBSan CTest each passed
+40/40 (LeakSanitizer was disabled in the restricted host runner). The
+MC68000 Release target cross-built. Independent amitools 0.8.1 fixtures
+with nested files and file extensions checked clean on DOS/0–DOS/3;
+DOS/4–DOS/7 correctly reported partial coverage.
+
+On WinUAE with AmigaOS 3.2, the native window reported a clean FFS ADF,
+a bad root checksum, a partial DOS/7 audit, and a clean single-partition
+RDB HDF. **Stop** interrupted a larger audit and its partial log saved
+to RAM:. On AmigaOS 3.1, a clean OFS ADF and the RDB HDF passed; log
+export to the source volume was refused and export to RAM: succeeded.
+SHA-256 of all fixture input images matched before and after the
+emulator tests. These tests did not attach physical disks or test 2.04.

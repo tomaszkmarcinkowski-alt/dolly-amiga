@@ -46,7 +46,7 @@ typedef enum DollyDemoOperation {
     DOLLY_DEMO_COPY=2,
     DOLLY_DEMO_RESTORE=3,
     DOLLY_DEMO_CREATE_IMAGE=4,
-    DOLLY_DEMO_DISK_VET=5 /* DiskDoctor placeholder, source only */
+    DOLLY_DEMO_DISK_VET=5 /* Read-only filesystem audit, image only */
 } DollyDemoOperation;
 /* A mode mask is indexed by the stable DollyEndpointMode enum.
  * Berserk relaxes nonsensical combinations, never safety checks.

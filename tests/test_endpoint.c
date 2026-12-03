@@ -164,7 +164,7 @@ int main(void) {
         assert(m==DOLLY_MODE_BIT(DOLLY_MODE_FILE));
         m=dolly_allowed_modes(DOLLY_DEMO_DISK_VET,0,
                               DOLLY_ENDPOINT_NONE,0);
-        assert(dolly_mode_allowed(m,DOLLY_MODE_PARTITION));
+        assert(m==DOLLY_MODE_BIT(DOLLY_MODE_FILE));
         assert(dolly_allowed_modes(DOLLY_DEMO_DISK_VET,1,
                                    DOLLY_ENDPOINT_PARTITION,0)==0);
         assert(!dolly_demo_needs_target(DOLLY_DEMO_DISK_VET));
@@ -175,6 +175,7 @@ int main(void) {
     assert(dolly_endpoint_set_file(&src,"RAM:from.hdf"));
     assert(dolly_endpoint_set_file(&dst,"RAM:to.hdf"));
     assert(dolly_demo_can_start(DOLLY_DEMO_COPY,&src,&dst));
+    assert(dolly_demo_can_start(DOLLY_DEMO_DISK_VET,&src,&dst));
     assert(!dolly_demo_can_start(DOLLY_DEMO_CREATE_IMAGE,&src,&dst));
     assert(!dolly_demo_can_start(DOLLY_DEMO_RESTORE,&src,&dst));
     puts("endpoint selection: PASS");

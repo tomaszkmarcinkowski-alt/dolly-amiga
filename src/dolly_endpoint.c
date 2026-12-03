@@ -63,7 +63,7 @@ unsigned dolly_allowed_modes(DollyDemoOperation op,unsigned role,
         case DOLLY_DEMO_COPY:return P|L|R|F;
         case DOLLY_DEMO_RESTORE:return F;
         case DOLLY_DEMO_CREATE_IMAGE:return P|L|R;
-        case DOLLY_DEMO_DISK_VET:return P|L|R|F;
+        case DOLLY_DEMO_DISK_VET:return F;
         default:return 0;
         }
     }
@@ -123,10 +123,7 @@ int dolly_demo_can_start(DollyDemoOperation op,
     unsigned allowed;
     if((unsigned)op>DOLLY_DEMO_DISK_VET || !source ||
        source->kind==DOLLY_ENDPOINT_NONE)return 0;
-    /* Disk Vet is listed for workflow planning only. No
-     * filesystem repair backend or executable operation exists.
-     */
-    if(op==DOLLY_DEMO_DISK_VET)return 0;
+    if(op==DOLLY_DEMO_DISK_VET)return source->kind==DOLLY_ENDPOINT_FILE && source->path[0];
     source_mode=dolly_endpoint_mode(source);
     allowed=dolly_allowed_modes(op,0u,DOLLY_ENDPOINT_NONE,0u);
     if(!dolly_mode_allowed(allowed,source_mode))return 0;

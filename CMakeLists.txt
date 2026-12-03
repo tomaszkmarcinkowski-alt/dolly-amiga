@@ -249,7 +249,7 @@ if(DOLLY_NATIVE_ONLY)
       COMPILE_OPTIONS -ffunction-sections -fdata-sections)
 
     # Two concurrent views share a single C99 OperationSession.
-    add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c amiga/dolly_amiga_about.c
+    add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c amiga/dolly_amiga_about.c amiga/dolly_amiga_disk_vet.c src/dolly_disk_vet.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c
       amiga/dolly_amiga_endpoint_picker.c
       amiga/dolly_amiga_dos_devices.c
@@ -409,6 +409,13 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dollydlyreader PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 include(cmake/DollyImage.cmake)
+add_executable(test-disk-vet tests/test_disk_vet.c src/dolly_disk_vet.c)
+target_link_libraries(test-disk-vet PRIVATE dollyrdb dollyblock)
+add_test(NAME disk_vet_readonly_metadata COMMAND test-disk-vet)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-disk-vet PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+
 add_executable(test-ffs-analyze tests/test_ffs_analyze.c src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c src/dolly_ffs_findings.c src/dolly_format.c src/dolly_clone_names.c)
 target_link_libraries(test-ffs-analyze PRIVATE dollyblock)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")

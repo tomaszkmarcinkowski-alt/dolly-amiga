@@ -1,0 +1,332 @@
+#include "dolly_amiga_disk_vet.h"
+#include "dolly_amiga_fonts.h"
+#include "dolly_amiga_restore_source.h"
+#include "dolly_disk_vet.h"
+#include "dolly_surface_log.h"
+#include <dos/dos.h>
+#include <graphics/rastport.h>
+#include <graphics/text.h>
+#include <intuition/screens.h>
+#include <libraries/asl.h>
+#include <libraries/gadtools.h>
+#include <proto/asl.h>
+#include <proto/dos.h>
+#include <proto/exec.h>
+#include <proto/gadtools.h>
+#include <proto/graphics.h>
+#include <proto/intuition.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern struct Library *AslBase;
+
+enum { VET_STOP=601,VET_SAVE,VET_UP,VET_DOWN,VET_END, LOG_LINES=192,LOG_COLS=116 };
+typedef struct VetWindow {
+    struct Window *w;
+    struct Gadget *gadgets,*stop,*save;
+    struct DrawInfo *di;
+    APTR visual;
+    BPTR source_lock;
+    LONG x,right,y,log_y,log_bottom,log_right,controls,bar,h,visible;
+    unsigned count,top,omitted,polls;
+    uint64_t bytes;
+    DollyVetStage stage;
+    int running,stop_now,close_now,changed,reached_end;
+    const char *path,*result;
+    char log[LOG_LINES][LOG_COLS];
+} VetWindow;
+
+static const char *const stages[]={"Source","Root","Bitmap","Directory / files"};
+
+static unsigned last_top(const VetWindow *v) {
+    return v->count>(unsigned)v->visible ? v->count-(unsigned)v->visible : 0u;
+}
+
+static void add_line(void *ctx,DollyVetLevel level,uint32_t block,const char *s) {
+    VetWindow *v=ctx;
+    const char *tag=level==DOLLY_VET_INFO?"INFO":level==DOLLY_VET_ISSUE?"WARN":"LIMIT";
+    if(v->count==LOG_LINES) {
+        if(v->omitted!=~0u)++v->omitted;
+        v->changed=1;
+        return;
+    }
+    const int following=v->top==last_top(v);
+    char *dst=v->log[v->count++];
+    if(block==DOLLY_VET_NO_BLOCK)snprintf(dst,LOG_COLS,"[%s] %s",tag,s);
+    else snprintf(dst,LOG_COLS,"[%s] Block %lu: %s",tag,(unsigned long)block,s);
+    if(following)v->top=last_top(v);
+    v->changed=1;
+}
+
+static void line_fit(struct RastPort *rp,LONG x,LONG y,LONG width,const char *s) {
+    size_t n=strlen(s);
+    while(n && TextLength(rp,(STRPTR)s,(ULONG)n)>width)--n;
+    if(n){Move(rp,x,y+rp->TxBaseline);Text(rp,(STRPTR)s,(ULONG)n);}
+}
+
+static void draw(VetWindow *v) {
+    struct RastPort *rp=v->w->RPort;
+    const UWORD *pen=v->di->dri_Pens;
+    char info[300],count[21];
+    ULONG filled=0;
+    SetDrMd(rp,JAM1);
+    SetAPen(rp,pen[BACKGROUNDPEN]);
+    /* Do not erase the right-hand scroll buttons or the footer gadgets. */
+    RectFill(rp,v->x,v->y,v->right,v->log_y-1);
+    RectFill(rp,v->x,v->log_y,v->log_right,v->log_bottom);
+    RectFill(rp,v->x,v->controls,v->stop->LeftEdge-4,v->controls+v->h);
+    RectFill(rp,v->x,v->bar,v->right,v->bar+v->h+2);
+    SetAPen(rp,pen[SHADOWPEN]);
+    Move(rp,v->x,v->log_bottom);Draw(rp,v->x,v->log_y);Draw(rp,v->log_right,v->log_y);
+    SetAPen(rp,pen[SHINEPEN]);
+    Draw(rp,v->log_right,v->log_bottom);Draw(rp,v->x,v->log_bottom);
+    SetAPen(rp,pen[TEXTPEN]);
+    snprintf(info,sizeof(info),"Source: %s",v->path);
+    line_fit(rp,v->x+2,v->y,v->right-v->x-3,info);
+    snprintf(info,sizeof(info),"%s%s",v->running?"Stage: ":"Result: ",
+             v->running?stages[v->stage]:v->result);
+    line_fit(rp,v->x+2,v->y+v->h+1,v->right-v->x-3,info);
+    for(unsigned i=0;i<(unsigned)v->visible && v->top+i<v->count;++i)
+        line_fit(rp,v->x+4,v->log_y+3+(LONG)i*v->h,v->log_right-v->x-8,v->log[v->top+i]);
+    dolly_surface_log_decimal(count,v->bytes/512u);
+    if(v->omitted)snprintf(info,sizeof(info),"Sectors read: %s  (log capped)",count);
+    else snprintf(info,sizeof(info),"Sectors read: %s",count);
+    line_fit(rp,v->x,v->controls,v->stop->LeftEdge-v->x-5,info);
+    /* Label the completed audit stages, not the percentage of disk sectors. */
+    const LONG track_right=v->right-TextLength(rp,(STRPTR)"100%",4)-8;
+    SetAPen(rp,pen[SHADOWPEN]);
+    Move(rp,v->x,v->bar+v->h);Draw(rp,v->x,v->bar);Draw(rp,track_right,v->bar);
+    SetAPen(rp,pen[SHINEPEN]);
+    Draw(rp,track_right,v->bar+v->h);Draw(rp,v->x,v->bar+v->h);
+    if(v->stage>DOLLY_VET_SOURCE)
+        filled=(ULONG)(track_right-v->x-2)*(ULONG)v->stage/4u;
+    if(!v->running && !v->stop_now && v->reached_end)
+        filled=(ULONG)(track_right-v->x-2);
+    if(filled && v->h>3) {
+        SetAPen(rp,pen[FILLPEN]);
+        RectFill(rp,v->x+1,v->bar+1,v->x+(LONG)filled,v->bar+v->h-1);
+    }
+    SetAPen(rp,pen[TEXTPEN]);
+    line_fit(rp,track_right+4,v->bar,v->right-track_right-3,
+             v->stop_now?"Stop":(!v->running && v->reached_end)?"4/4":
+             v->stage==DOLLY_VET_SOURCE?"0/4":v->stage==DOLLY_VET_ROOT?"1/4":
+             v->stage==DOLLY_VET_BITMAP?"2/4":"3/4");
+    v->changed=0;
+}
+
+static int write_line(BPTR fh,const char *s) {
+    LONG n=(LONG)strlen(s);
+    return Write(fh,(APTR)s,n)==n && Write(fh,(APTR)"\n",1)==1;
+}
+
+static int path_unused(const char *s) {
+    BPTR lock=Lock((STRPTR)s,ACCESS_READ);
+    if(lock){UnLock(lock);return 0;}
+    return IoErr()==ERROR_OBJECT_NOT_FOUND;
+}
+
+static void save_log(VetWindow *v) {
+    struct FileRequester *f;
+    char path[256],partial[261],summary[310],count[21];
+    BPTR dest=0,fh=0;
+    int ok=0,wrote=0;
+    if(!AslBase || !v->source_lock)return;
+    f=(struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
+        ASL_FuncFlags,(ULONG)FILF_SAVE,ASLFR_Window,(ULONG)v->w,
+        ASLFR_TitleText,(ULONG)"Save Disk Vet log",
+        ASLFR_InitialFile,(ULONG)"dolly-disk-vet.txt",TAG_DONE);
+    if(!f)return;
+    if(!AslRequest(f,NULL))goto out;
+    if(!f->fr_File || !*f->fr_File || strpbrk((const char *)f->fr_File,":/"))goto out;
+    dest=Lock(f->fr_Drawer && *f->fr_Drawer?f->fr_Drawer:(STRPTR)"",ACCESS_READ);
+    if(!dest || SameLock(v->source_lock,dest)!=LOCK_DIFFERENT) {
+        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Choose another volume for the log (e.g. RAM:).");
+        goto out;
+    }
+    if(!NameFromLock(dest,(STRPTR)path,sizeof(path)) ||
+       !AddPart((STRPTR)path,f->fr_File,sizeof(path)) || !path_unused(path)) {
+        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Log target exists or its path is invalid.");
+        goto out;
+    }
+    snprintf(partial,sizeof(partial),"%s.part",path);
+    if(!path_unused(partial) || !(fh=Open((STRPTR)partial,MODE_NEWFILE)))goto out;
+    wrote=1;
+    dolly_surface_log_decimal(count,v->bytes/512u);
+    snprintf(summary,sizeof(summary),"Source: %s",v->path);
+    ok=write_line(fh,"Dolly Disk Vet (read-only metadata audit)") && write_line(fh,summary);
+    snprintf(summary,sizeof(summary),"Result: %s; sectors read: %s",v->result,count);
+    ok=ok && write_line(fh,summary);
+    for(unsigned i=0;ok && i<v->count;++i)ok=write_line(fh,v->log[i]);
+    if(ok && v->omitted) {
+        snprintf(summary,sizeof(summary),"Log truncated: %lu additional entries omitted.",(unsigned long)v->omitted);
+        ok=write_line(fh,summary);
+    }
+    if(!Close(fh))ok=0;
+    if(ok && path_unused(path))ok=Rename((STRPTR)partial,(STRPTR)path)!=0;
+    else ok=0;
+    if(!ok && wrote) (void)DeleteFile((STRPTR)partial);
+    add_line(v,ok?DOLLY_VET_INFO:DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
+             ok?"Log saved.":"Could not save the log.");
+out:
+    if(dest)UnLock(dest);
+    FreeAslRequest(f);
+}
+
+static void pump(VetWindow *v) {
+    struct IntuiMessage *m;
+    while((m=GT_GetIMsg(v->w->UserPort))!=NULL) {
+        const ULONG cls=m->Class;
+        const UWORD id=cls==IDCMP_GADGETUP && m->IAddress?
+                      ((struct Gadget *)m->IAddress)->GadgetID:0;
+        if(cls==IDCMP_REFRESHWINDOW) {
+            GT_BeginRefresh(v->w);draw(v);GT_EndRefresh(v->w,TRUE);
+        }
+        GT_ReplyIMsg(m);
+        if(cls==IDCMP_CLOSEWINDOW) {
+            if(v->running)v->stop_now=1;
+            else v->close_now=1;
+        } else if(id==VET_STOP && v->running)v->stop_now=1;
+        else if(id==VET_SAVE && !v->running)save_log(v);
+        else if(id==VET_UP && v->top){--v->top;v->changed=1;}
+        else if(id==VET_DOWN && v->top<last_top(v)){++v->top;v->changed=1;}
+        else if(id==VET_END){v->top=last_top(v);v->changed=1;}
+        if(v->close_now || (v->stop_now && v->running))break;
+    }
+}
+
+static int tick(void *ctx,DollyVetStage stage,uint64_t bytes) {
+    VetWindow *v=ctx;
+    const int phase=stage!=v->stage;
+    v->stage=stage;v->bytes=bytes;
+    if(phase || (++v->polls&31u)==0u || v->polls==1u) {
+        pump(v);
+        if(!v->stop_now)draw(v);
+        if(phase)WaitTOF();
+    }
+    return !v->stop_now;
+}
+
+static DollyBlockReadResult image_read(void *ctx,uint64_t off,void *buf,size_t n) {
+    BPTR f=*(const BPTR *)ctx;
+    DollyBlockReadResult r={DOLLY_BLOCK_EIO,0u};
+    if(off>INT32_MAX || n>INT32_MAX || Seek(f,(LONG)off,OFFSET_BEGINNING)==-1)return r;
+    LONG actual=Read(f,buf,(LONG)n);
+    if(actual<0)return r;
+    r.bytes_read=(size_t)actual;
+    r.status=r.bytes_read==n?DOLLY_BLOCK_OK:DOLLY_BLOCK_ESHORT;
+    return r;
+}
+
+static void image_close(void *ctx) {(void)ctx;} /* owned by window runner */
+
+static struct Gadget *button(struct Gadget *last,struct NewGadget *ng,
+    LONG x,LONG y,LONG width,LONG height,UWORD id,const char *s,int off) {
+    ng->ng_LeftEdge=(WORD)x;ng->ng_TopEdge=(WORD)y;ng->ng_Width=(WORD)width;
+    ng->ng_Height=(WORD)height;ng->ng_GadgetID=id;ng->ng_GadgetText=(STRPTR)s;
+    return CreateGadget(BUTTON_KIND,last,ng,GA_Disabled,(ULONG)off,TAG_DONE);
+}
+
+static int setup(VetWindow *v,struct Screen *screen) {
+    struct Gadget *last;
+    struct NewGadget ng={0};
+    v->di=GetScreenDrawInfo(screen);v->visual=GetVisualInfo(screen,TAG_DONE);
+    if(!v->di || !v->visual)return 0;
+    v->w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
+        WA_Title,(ULONG)"Dolly - Disk Vet",WA_Width,600UL,WA_Height,220UL,
+        WA_Left,8UL,WA_Top,(ULONG)screen->BarHeight+2UL,
+        WA_CloseGadget,TRUE,WA_DragBar,TRUE,WA_DepthGadget,TRUE,
+        WA_SmartRefresh,TRUE,WA_Activate,TRUE,
+        WA_IDCMP,IDCMP_GADGETUP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW,TAG_DONE);
+    if(!v->w)return 0;
+    dolly_amiga_window_font(v->w,1);
+    v->h=v->w->RPort->TxHeight;
+    if(v->h>15L || v->h<6L) {
+        dolly_amiga_window_font(v->w,0);
+        v->h=v->w->RPort->TxHeight;
+        ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    } else ng.ng_TextAttr=dolly_amiga_text_attr(1);
+    v->x=v->w->BorderLeft+4;v->right=v->w->Width-v->w->BorderRight-5;
+    v->y=v->w->BorderTop+4;v->log_y=v->y+v->h*2+4;
+    v->bar=v->w->Height-v->w->BorderBottom-v->h-5;v->controls=v->bar-v->h-9;
+    v->log_bottom=v->controls-4;v->log_right=v->right-42;
+    v->visible=(v->log_bottom-v->log_y-5)/v->h;
+    if(v->visible<3)return 0;
+    ng.ng_VisualInfo=v->visual;
+    last=CreateContext(&v->gadgets);
+    if(!last)return 0;
+    LONG width=TextLength(v->w->RPort,(STRPTR)"Save log...",11)+14;
+    if(width<76L)width=76L;
+    last=button(last,&ng,v->right-2*width-5,v->controls,width,v->h+5,VET_STOP,"Stop",0);
+    if(!last)return 0;
+    v->stop=last;
+    last=button(last,&ng,v->right-width+1,v->controls,width,v->h+5,VET_SAVE,"Save log...",1);
+    if(!last)return 0;
+    v->save=last;
+    last=button(last,&ng,v->log_right+5,v->log_y,37,v->h+5,VET_UP,"Up",0);
+    if(!last)return 0;
+    last=button(last,&ng,v->log_right+5,v->log_y+v->h+7,37,v->h+5,VET_DOWN,"Down",0);
+    if(!last)return 0;
+    last=button(last,&ng,v->log_right+5,v->log_bottom-v->h-4,37,v->h+5,VET_END,"End",0);
+    if(!last)return 0;
+    AddGList(v->w,v->gadgets,(ULONG)-1,-1,NULL);
+    RefreshGList(v->gadgets,v->w,NULL,-1);
+    GT_RefreshWindow(v->w,NULL);
+    return 1;
+}
+
+int dolly_amiga_disk_vet(struct Window *parent,const char *path) {
+    if(!parent || !path || !*path)return 0;
+    VetWindow *v=calloc(1,sizeof(*v));
+    if(!v)return 0;
+    struct Screen *screen=parent->WScreen;
+    const ULONG parent_mask=parent->IDCMPFlags;
+    BPTR f=0;
+    int ok=setup(v,screen),masked=0;
+    if(!ok)goto done;
+    masked=ModifyIDCMP(parent,IDCMP_REFRESHWINDOW)!=0;
+    if(!masked){ok=0;goto done;}
+    v->path=path;v->running=1;v->result="Not analyzed";
+    draw(v);
+    v->source_lock=Lock((STRPTR)path,ACCESS_READ);
+    if(v->source_lock) {
+        BPTR image_lock=DupLock(v->source_lock);
+        if(image_lock && !(f=OpenFromLock(image_lock)))UnLock(image_lock);
+    }
+    DollyBlockSource *source=NULL;
+    uint64_t size=0;
+    if(f && dolly_amiga_image_file_size(f,&size)==DOLLY_BLOCK_OK &&
+       dolly_block_open_backend(size,image_read,image_close,&f,&source)==DOLLY_BLOCK_OK) {
+        const DollyVetHooks hooks={v,tick,add_line};
+        const DollyVetReport r=dolly_vet_image(source,&hooks);
+        v->bytes=r.bytes_read;
+        v->reached_end=r.reached_end && r.outcome!=DOLLY_VET_INCOMPLETE;
+        switch(r.outcome) {
+        case DOLLY_VET_CHECKED:v->result="No issues in the checks performed";break;
+        case DOLLY_VET_FINDINGS:v->result=r.reached_end?"Issues found":"Issues found; checks not completed";break;
+        case DOLLY_VET_INCOMPLETE:v->result="Audit incomplete";break;
+        case DOLLY_VET_STOPPED:v->result="Stopped; partial log";break;
+        }
+        dolly_block_close(source);
+    } else add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Cannot open a bounded read-only image.");
+    if(f)Close(f);
+    v->running=0;
+    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
+    GT_SetGadgetAttrs(v->stop,v->w,NULL,GA_Disabled,TRUE,TAG_DONE);
+    GT_SetGadgetAttrs(v->save,v->w,NULL,GA_Disabled,(ULONG)(!AslBase || !v->source_lock),TAG_DONE);
+    draw(v);
+    while(!v->close_now) {
+        WaitPort(v->w->UserPort);
+        pump(v);
+        if(v->changed && !v->close_now)draw(v);
+    }
+done:
+    if(v->source_lock)UnLock(v->source_lock);
+    if(v->w)CloseWindow(v->w);
+    if(v->gadgets)FreeGadgets(v->gadgets);
+    if(v->visual)FreeVisualInfo(v->visual);
+    if(v->di)FreeScreenDrawInfo(screen,v->di);
+    if(masked)(void)ModifyIDCMP(parent,parent_mask);
+    free(v);
+    return ok;
+}

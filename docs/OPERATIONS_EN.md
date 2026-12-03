@@ -277,7 +277,26 @@ commands and working image requirements, see [Device writes](DEVICE_WRITE.md#hos
 
 ## Disk Vet
 
-The selectors offer **Analyze (read only)** and **Analyze & repair**. The second choice enables **Repair in place** or **File recovery**, with an ASL drawer selector for file recovery. This build provides the configuration controls. Filesystem analysis, repair and recovery are planned.
+Choose a RAW or ADF image containing an OFS/FFS volume, or a classic
+512-byte-sector HDF with one unambiguous in-bounds OFS/FFS RDB partition.
+Disk Vet opens only that file for reading. It does not mount images,
+access physical device units, repair metadata, or recover files.
+
+**Start** opens the Disk Vet window. It shows the source, audit stage,
+chronological findings, and the number of 512-byte sectors read (including
+repeated reads). The progress bar shows completed stages, not how much of
+the disk surface was scanned. **Up** and **Down** review earlier or later
+lines; **End** jumps to the latest messages. **Stop** keeps a partial log.
+After completion or cancellation, **Save log...** opens an ASL requester.
+Save to a different DOS volume, such as RAM:; existing files are not
+overwritten. The in-memory log retains up to 192 entries and discloses omissions.
+
+DOS/0–DOS/3 checks cover the root checksum, allocation bitmap and reachable
+directory and file block references. DOS/4–DOS/7 get root and bitmap
+checks only and are reported as incomplete. Special links, unreadable
+blocks, ambiguous partitions and unsupported geometry also prevent a
+clean result. File contents, orphan allocations and the physical disk
+surface are not checked. A clean result covers only the checks performed.
 
 ## Progress, interruption and DLRP files
 

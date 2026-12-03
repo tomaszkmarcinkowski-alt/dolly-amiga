@@ -1,6 +1,7 @@
 #include "dolly_amiga_transfer_guard.h"
 #include "dolly_amiga_fonts.h"
 #include "dolly_amiga_about.h"
+#include "dolly_amiga_disk_vet.h"
 /* M1.12: responsive, two-window GadTools OperationSession demo.
  * MC68000 / AmigaOS 2.04: system pens, live window borders, aspect margins,
  * recessed 24x8 grid and incremental (not full-screen) progress painting.
@@ -78,7 +79,6 @@ static const char hide_label[]="Hide";
 #define MAIN_COMPRESSION_ID 223u
 #define MAIN_COPY_MODE_ID 224u
 #define MAIN_VET_MODE_ID 225u
-#define MAIN_VET_REPAIR_ID 226u
 #define MAIN_STATUS_ID 211u
 #define MAIN_SOURCE_ID 212u
 #define MAIN_TARGET_ID 213u
@@ -175,7 +175,7 @@ static const char *demo_descriptions[]={
     "Copy blocks from source to destination.",
     "Restore a file image to a destination.",
     "Create an image file from a selected source.",
-    "Disk Vet: filesystem first aid (planned)."
+    "Disk Vet: read-only OFS/FFS metadata audit."
 };
 static STRPTR image_types[]={(STRPTR)"RAW image",(STRPTR)"IFF DOLY",NULL};
 static STRPTR raw_image_types[]={(STRPTR)"RAW image",NULL};
@@ -185,15 +185,9 @@ static STRPTR compression_types[]={
 static STRPTR copy_modes[]={
     (STRPTR)"Sector-to-sector",(STRPTR)"Smart Copy",(STRPTR)"Clone and resize",NULL
 };
-static STRPTR vet_modes[]={
-    (STRPTR)"Analyze (read only)",(STRPTR)"Analyze & repair",NULL
-};
-static STRPTR vet_repairs[]={
-    (STRPTR)"Repair in place",(STRPTR)"File recovery",NULL
-};
-static unsigned image_type,compression_type,copy_mode,vet_mode,vet_repair;
+static STRPTR vet_modes[]={ (STRPTR)"Analyze (read only)",NULL };
+static unsigned image_type,compression_type,copy_mode;
 static int shape_raw_only;
-static char recovery_drawer[256];
 static DollyImageFormat selected_image_format(void) {
     static const DollyImageFormat formats[]={
         DOLLY_IMAGE_IFF_DOLY,DOLLY_IMAGE_IFF_FAST,DOLLY_IMAGE_IFF_COMPACT
@@ -219,12 +213,9 @@ static unsigned destination_mode_mask(void) {
                                1u,selected_source.kind,berserk_mode);
 }
 
-static int recovery_destination(void) {
-    return selected_operation==DOLLY_DEMO_DISK_VET && vet_mode==1u && vet_repair==1u;
-}
 static int destination_button_available(void) {
-    if(recovery_destination() || selected_operation==DOLLY_DEMO_CREATE_IMAGE)
-        return AslBase && (recovery_destination() || destination_mode_mask());
+    if(selected_operation==DOLLY_DEMO_CREATE_IMAGE)
+        return AslBase && destination_mode_mask();
     return destination_mode_mask()!=0u;
 }
 
@@ -398,9 +389,8 @@ static unsigned operation_options(DollyOperationOption options[2]) {
         options[0]=(DollyOperationOption){MAIN_COPY_MODE_ID,copy_modes,copy_mode,0};
         return 1;
     case DOLLY_DEMO_DISK_VET:
-        options[0]=(DollyOperationOption){MAIN_VET_MODE_ID,vet_modes,vet_mode,0};
-        options[1]=(DollyOperationOption){MAIN_VET_REPAIR_ID,vet_repairs,vet_repair,!vet_mode};
-        return 2;
+        options[0]=(DollyOperationOption){MAIN_VET_MODE_ID,vet_modes,0u,1};
+        return 1;
     default:
         return 0;
     }
@@ -617,10 +607,7 @@ static void update_main_status(void) {
                   "Ready for read-only Inventory.");
     else if(selected_operation==DOLLY_DEMO_DISK_VET)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
-                  recovery_destination()?(recovery_drawer[0]?
-                    "Recovery drawer selected. File recovery is planned.":
-                    "Choose a destination drawer for file recovery."):
-                    "Disk Vet planned; no repairs available yet.");
+                  can?"Ready for read-only Disk Vet.":"Select a RAW, ADF or single-partition HDF image.");
     else if(!selected_source.kind)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   "Choose source.");
@@ -666,10 +653,7 @@ static void update_main_status(void) {
                   "Ready to create image.":"Ready. No disk I/O.");
     format_endpoint(main_view.source_label,sizeof(main_view.source_label),
                     &selected_source);
-    if(recovery_destination())
-        text_copy(main_view.target_label,sizeof(main_view.target_label),
-                  recovery_drawer[0]?recovery_drawer:"<not selected>");
-    else if(need)
+    if(need)
         format_endpoint(main_view.target_label,sizeof(main_view.target_label),&selected_target);
     else text_copy(main_view.target_label,sizeof(main_view.target_label),"<not required>");
     if(main_view.window) {
@@ -1825,10 +1809,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                     dolly_picker_close(&source_picker);
                 update_main_actions();
             } else if(id==MAIN_TARGET_ID && can_select && destination_button_available()) {
-                if(recovery_destination()) {
-                    if(dolly_amiga_pick_drawer(v->window,recovery_drawer))
-                        refresh_main_selection();
-                } else if(selected_operation==DOLLY_DEMO_CREATE_IMAGE) {
+                if(selected_operation==DOLLY_DEMO_CREATE_IMAGE) {
                     if(dolly_amiga_pick_file(v->window,&selected_target,1)) {
                         selected_target.image_format=selected_image_format();
                         refresh_main_selection();
@@ -1843,6 +1824,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                        id==MAIN_TARGET_MODE_ID)) {
                 if(id==MAIN_OPERATION_ID && code<6u) {
                     selected_operation=code;
+                    if(selected_operation==DOLLY_DEMO_DISK_VET)medium_modes[0]=DOLLY_MODE_FILE;
                     transfer_result=0;
                     shape_raw_only=selected_operation==DOLLY_DEMO_CREATE_IMAGE &&
                                    dolly_image_source_requires_raw(&selected_source,v->window);
@@ -1886,12 +1868,6 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                     dolly_endpoint_clear(&selected_target);
                 transfer_result=0;
                 relayout=1;
-            } else if(can_select &&
-                      selected_operation==DOLLY_DEMO_DISK_VET && code<2u &&
-                      (id==MAIN_VET_MODE_ID || (id==MAIN_VET_REPAIR_ID && vet_mode))) {
-                if(id==MAIN_VET_MODE_ID)vet_mode=code;
-                else vet_repair=code;
-                relayout=1;
             } else if(id==MAIN_START_ID && operation_active())toggle_pause();
             else if(id==MAIN_START_ID && can_select &&
                       !source_picker.changed && !target_picker.changed &&
@@ -1901,6 +1877,10 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                     if(!dolly_inventory_view_open(&inventory_view,
                                                    public_screen,&selected_source))
                         dolly_amiga_role_request(v->window,"Dolly","Could not open Sheep Inventory.","OK",NULL,NULL);
+                } else if(selected_operation==DOLLY_DEMO_DISK_VET) {
+                    if(!dolly_amiga_disk_vet(v->window,selected_source.path))
+                        dolly_amiga_role_request(v->window,"Dolly","Could not open Disk Vet.","OK",NULL,NULL);
+                    redraw=1;
                 } else {
                     uint64_t total=0;
                     scan_result=(unsigned char)(selected_operation==DOLLY_DEMO_SCAN);
