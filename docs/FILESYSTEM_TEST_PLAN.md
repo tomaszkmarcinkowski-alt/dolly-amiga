@@ -234,8 +234,23 @@ one byte in a retained file while keeping the filesystem layout intact.
 Dolly identified a changed retained block before write approval and
 returned to idle. The source, destination and working-image carrier
 were unchanged. The diagnostic build supplied both endpoint and file
-selections. The Kickstart 3.1 boot profile lacked `asl.library`, so
-the native file requester and its cancellation remain separate tests.
+selections because the minimal Kickstart 3.1 boot profile lacked
+`asl.library`.
+
+A follow-up installed `asl.library` 40.6 from the supplied Workbench
+3.1 boot disk in the test profile. The native **Select offline SFS
+working image** requester used Dolly's regular path handling. In one
+run, **Cancel** returned the main window to idle without a write
+review. The source, destination and working-image carrier matched
+their pre-run copies. In another run, the guest entered the drawer
+and filename and selected the purged image on the separate DOS/1
+volume. ASL returned both fields and Dolly presented the resize plan.
+Dolly then wrote and verified all 12,288 destination sectors. The
+source, working-image carrier, destination RDB and adjacent partition
+were unchanged. After cold boot the clone had an empty recycle bin,
+both retained files matched byte for byte and a new file could be
+written and read back. The diagnostic build supplied the partition
+selections. The native save requester was outside this follow-up.
 
 The PFS-04 Smart Copy pilot used offline 32 MiB partitions on separate
 `uaehf.device` units and PFS3AIO 20.0. The source had a PFS/1 root,
