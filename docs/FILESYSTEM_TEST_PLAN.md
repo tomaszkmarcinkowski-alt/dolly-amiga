@@ -596,6 +596,31 @@ after cold boot and a new file could be written and read back. The
 diagnostic build supplied endpoints. This run does not qualify a
 5 GiB source with the original free-space margin for a 6 MiB target.
 
+### Full host CTest
+
+**Pass in Debug.** A fresh Linux x86-64 build with GCC 14.2.0 ran
+all 39 CTest cases successfully. A fresh host Release build hit
+GCC's `-Werror=format-truncation` in `dolly_pfs3_review_resize_limits`
+in `src/dolly_pfs3_resize.c`, so the Release host suite could not
+run. The source candidate was kept unchanged for this qualification.
+
+### MC68000 Release cross-build
+
+**Pass.** A fresh CMake cross-build used the AmigaOS m68k toolchain,
+AmigaDev GCC 16.2.1b, `-m68000` and libnix (`-noixemul`). Dolly
+and all three LoadSeg plugins (`ffs.plugin`, `pfs.plugin`,
+`sfs.plugin`) matched the files in the standard GUI test installation
+byte for byte. MC68000 here refers to compiler code generation.
+The runtime qualification above used a 68020.
+
+### WinUAE launch
+
+**Blocked.** Launch attempts for `WinUAE.exe` and `winuae` returned
+exit status 127 on the current Linux host. The Wine launch check
+also returned 127. No WinUAE executable or Windows runtime was
+available for the rebuilt candidate, so application startup in
+WinUAE remains unverified.
+
 ## Latest automated batch
 
 Application source revision `b261aac`. The host build was configured
