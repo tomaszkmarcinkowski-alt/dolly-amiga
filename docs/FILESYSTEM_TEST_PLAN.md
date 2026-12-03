@@ -682,3 +682,12 @@ These checks used the same uninstrumented Alpha 4 executable and plugins
   graphics.library v39 or newer, and a Guru was observed during that
   attempt. In the clean startup check without AmiAgent and with emulator
   networking disabled, the Guru did not recur.
+
+### Final Alpha 4 package smoke test
+
+**Pass.** The exact MC68000 ZIP attached to the GitHub release draft
+(SHA-256 `53f91a6ea21dd0a1ff450a2837b85d8d797076bf0161a3ac137294ff86d4a0a2`)
+was extracted into a fresh drawer. The archive and per-file checksums
+passed, including `Dolly.info`. On AmigaOS 3.2 the application opened
+and the separate loader probe found all three compatible plugins in
+that drawer. No physical media or writable filesystem test HDF was attached.
