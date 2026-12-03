@@ -543,6 +543,17 @@ were unchanged. After cold boot the clone had an empty recycle bin,
 both retained files matched byte for byte and a new file could be
 written and read back. This run used the RDB Partition pickers.
 
+### SFS/0 same-session destination mounting
+
+**Pass.** Smart Copy used two 32 MiB SFS/0 partitions with 512-byte
+filesystem blocks and sectors. A guest fixture registered exact
+SmartFilesystem 1.279 resident metadata and enabled automount on the
+offline destination PART entry after boot, so no DOS device owned the
+range before the transfer. The diagnostic build supplied endpoints
+and checked the completion mount option by default. After keeping
+the label and acknowledging the summary, the guest read the 31-byte
+marker from `DST0:` byte for byte without rebooting.
+
 ## Latest automated batch
 
 Application source revision `b261aac`. The host build was configured
