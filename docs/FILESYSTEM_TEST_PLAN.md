@@ -88,6 +88,23 @@ This verifies the ROM, startup, plugin loading and handler readback.
 Record live Workbench behavior, Warning Review and Dolly transfers
 as separate results.
 
+The SAFE-01 pilot exercised the SFS/0 case on separate disposable
+`uaehf.device` units with the destination unmounted. A diagnostic build
+supplied the endpoints and entered the normal transfer preflight.
+The guest driver used Intuition and input.device to operate Warning
+Review. The early Proceed click was ignored. The control stayed
+disabled until the ten-second timer ended. Cancel closed the review
+both during the countdown and after it elapsed. Both attempts
+returned `Transfer cancelled.`, and both complete HDFs matched
+their pre-test copies byte for byte.
+
+The pilot exposed a transient enabled state while GadTools rebuilt the
+button during the countdown. The review already guarded approval
+against the remaining timer value. The fix also constructs the gadget
+in the disabled state so that it stays disabled through each redraw.
+The pilot supplied the endpoints directly. The picker, successful
+copy and other filesystem variants remain separate cases.
+
 ## Common setup and pass criteria
 
 - In the tables, `S` is the source partition and `D` is the destination.

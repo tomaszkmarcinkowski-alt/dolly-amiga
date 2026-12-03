@@ -316,14 +316,14 @@ typedef struct WarningView {
 } WarningView;
 
 static struct Gadget *warning_button(WarningView *v,struct Gadget *last,UWORD id,
-                                    LONG x,LONG y,LONG width,const char *label) {
+                                    LONG x,LONG y,LONG width,const char *label,int disabled) {
     struct NewGadget ng={(WORD)x,(WORD)y,(WORD)width,(WORD)v->row,(STRPTR)label,
                          dolly_amiga_text_attr(0),id,0,v->visual,NULL};
-    return CreateGadget(BUTTON_KIND,last,&ng,TAG_DONE);
+    return CreateGadget(BUTTON_KIND,last,&ng,GA_Disabled,(ULONG)disabled,TAG_DONE);
 }
 
 static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWarning *warning,
-                            unsigned remaining) {
+                            unsigned remaining,int can_act) {
     unsigned i;
     DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
     struct Gadget *last;
@@ -373,19 +373,19 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
     v->action=NULL;
     v->settings=NULL;
     if(!information) {
-        v->action=last=warning_button(v,last,WARN_ACTION,v->x+4,v->button_y,action_width,button);
+        v->action=last=warning_button(v,last,WARN_ACTION,v->x+4,v->button_y,action_width,button,!can_act);
         if(!last)return 0;
     }
     if(alternate_width) {
         v->settings=last=warning_button(v,last,warning->can_keep?WARN_KEEP:WARN_SETTINGS,
-                                       v->x+10+action_width,v->button_y,alternate_width,alternate);
+                                       v->x+10+action_width,v->button_y,alternate_width,alternate,!can_act);
         if(!last)return 0;
     }
     v->next=last=warning_button(v,last,WARN_NEXT,v->x+v->width-more_width-4,
-                               v->button_y,more_width,"More");
+                               v->button_y,more_width,"More",0);
     if(!last)return 0;
     last=warning_button(v,last,WARN_CANCEL,v->x+v->width-cancel_width,
-                         v->y+v->height+5,cancel_width,close_label);
+                         v->y+v->height+5,cancel_width,close_label,0);
     if(!last)return 0;
     if(warnings->mount_destination && warning==warnings->mount_summary) {
         ng.ng_LeftEdge=(WORD)(v->x+6);
@@ -557,8 +557,9 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
             }
             count=0;
             if(!wrap_lines(v.window->RPort,warning->text,v.width-12,lines,&count,line_capacity))break;
-            if(!warning_controls(&v,warnings,warning,remaining))break;
-            paint_warning(&v,(const char (*)[97])lines,count,can_select && !remaining,warning->can_keep);
+            const int can_act=can_select && !remaining;
+            if(!warning_controls(&v,warnings,warning,remaining,can_act))break;
+            paint_warning(&v,(const char (*)[97])lines,count,can_act,warning->can_keep);
             rebuild=0;
         }
         Wait((1UL<<v.window->UserPort->mp_SigBit) |
