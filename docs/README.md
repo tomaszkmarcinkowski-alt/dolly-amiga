@@ -1,5 +1,7 @@
 # Dolly documentation
 
+**Alpha 4 prerelease:** [Download the MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.4/Dolly-Alpha4-m68k.zip) · [Revision history](REVISION_HISTORY.md#alpha-4-prerelease) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.3.10...v0.1.0-alpha.4).
+
 ## Use Dolly
 
 - [Operation workflows, step by step](OPERATIONS_EN.md)
