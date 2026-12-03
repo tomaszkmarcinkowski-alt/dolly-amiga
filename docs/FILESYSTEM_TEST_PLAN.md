@@ -554,6 +554,20 @@ and checked the completion mount option by default. After keeping
 the label and acknowledging the summary, the guest read the 31-byte
 marker from `DST0:` byte for byte without rebooting.
 
+### SFS/2 same-session destination mounting
+
+**Pass.** The same procedure was repeated for 32 MiB SFS/2 v4 with
+1 KiB filesystem blocks and 512-byte sectors. The preflight confirmed
+that `DST0:` was absent and the exact SFS/2 handler was resident.
+Dolly mounted the clone after the completion review and the guest
+read the same marker byte for byte. The first harness attempt checked
+for idle too early. The repeat waited for mount completion. For both
+variants the source HDF, adjacent partition and destination RDB were
+unchanged from the prepared baseline. The runs cover an offline,
+automount-enabled partition and a resident handler. Dismounting an
+already mounted destination and the mount preference UI were outside
+these runs.
+
 ## Latest automated batch
 
 Application source revision `b261aac`. The host build was configured
