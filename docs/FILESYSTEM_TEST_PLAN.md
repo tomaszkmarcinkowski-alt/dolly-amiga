@@ -507,6 +507,28 @@ reproduce a failure.
 | --- | --- | --- | --- | --- |
 | | Pending | | | |
 
+## Alpha 4 release-candidate qualification
+
+Candidate source commit `efd0fb76e16d73f5e68b9ace92f6d7d29f298ed2`.
+The FS-UAE 3.1.66 profile used Kickstart 3.1 (40.068), an A1200 with
+a 68020, 2 MiB Chip RAM and 8 MiB Fast RAM, and disposable HDF copies
+on `uaehf.device`. The ASL runs used `asl.library` 40.6 from the supplied
+Workbench 3.1 boot disk. The candidate was kept local.
+
+### Native ASL export and cancellation
+
+**Pass.** The SFS/2 v4 source had 1 KiB filesystem blocks, 512-byte
+device sectors and an 8 MiB recycled file. The native save requester
+returned `WORK0:` and `working.raw`, and Dolly wrote and read back
+10 MiB. Inspection after emulator shutdown found the final file at
+the root of the separate DOS/1 carrier without a staging drawer. The
+flat image matched the previously independently verified export.
+The source and selected resize target HDFs were unchanged. On another
+copy, Cancel returned the main window to idle before any transfer and
+the source, target and carrier matched their pre-run images. The
+diagnostic build supplied partition selections and logged the ASL
+result. It used the real save requester and normal file path handling.
+
 ## Latest automated batch
 
 Application source revision `b261aac`. The host build was configured
