@@ -220,8 +220,28 @@ from the growth pilot, with 60,523 allocated sectors at or above the
 4 MiB cut-off. Warning Review reported that occupied blocks would be
 lost and offered only the read-only preview. Closing both findings
 returned the main window to idle. Both complete images matched their
-pre-test copies. The super-index variant remains a separate emulator
-case.
+pre-test copies.
+
+The PFS-01 and PFS-03 super-index Smart Copy pilot used two offline
+5 GiB partitions on separate `uaehf.device` units. PFS3AIO 20.0
+formatted the source with a PFS/1 root, RDB DosType PFS/3, a
+super-index, 512-byte sectors and 1 KiB reserved metadata blocks.
+The fixture set the allocation cursor above 4 GiB before the handler
+created the marker and payload files. Independent bitmap inspection
+found 1,295 bitmap pages and 361 allocated sectors above 4 GiB,
+including the marker data.
+
+With **Verify writes** enabled, the guest approved the Smart Copy
+plan for the blank target, kept the volume label and closed the
+completion summary. Dolly returned to idle after writing and reading
+back 5,611 sectors (2,872,832 bytes). The full sparse image comparison
+confirmed that all 10,480,149 skipped sectors, the destination RDB
+and the adjacent partition retained their previous content. The
+source image was unchanged. After cold boot with only a copy of the
+destination and automount enabled, PFS3AIO read the 31-byte marker
+and the 184,320-byte payload byte for byte, and wrote and read back
+a new file. The diagnostic build supplied the endpoint selections.
+The super-index resize cases remain open.
 
 ## Common setup and pass criteria
 
