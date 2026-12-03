@@ -6,6 +6,10 @@ Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga compu
 
 This README describes the development branch. For Alpha 4, use the documentation at its release tag.
 
+![Dolly Alpha 4 saving an SFS working image on Workbench 3.1](docs/screenshots/alpha4-sfs-working-image.png)
+
+*Dolly Alpha 4 saving an SFS working image before resizing the clone.*
+
 ![Dolly Alpha 3 displaying a sector copy with Sheep Counter open](docs/screenshots/sector-copy.png)
 
 *Sector copy in an earlier Alpha 3 build.*
