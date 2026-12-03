@@ -3256,8 +3256,12 @@ requires the ten-second delay. Cancel and compare the destination image.
 to cover clean DOS/0–DOS/3, a root checksum error, a bitmap checksum
 error, an out-of-range file reference, a directory cycle, bitmap/free
 disagreement, a read failure, cancellation, a truncated HDF and a
-multi-partition HDF that must not be auto-selected. Each test checks the
-source bytes after analysis. DOS/4–DOS/7 remain partial audits.
+multi-partition HDF that must not be auto-selected. New selection fixtures
+distinguish a healthy first partition from a corrupt second partition, and
+assert that reads stay outside the unselected partition. Other cases include
+invalid selection, cancellation before filesystem reads, omission of an
+unsupported filesystem, truncation and overlapping extents. Each test checks
+the source bytes after analysis. DOS/4–DOS/7 remain partial audits.
 
 Disk Vet development build: host Release and ASan/UBSan CTest each passed
 40/40 (LeakSanitizer was disabled in the restricted host runner). The
@@ -3272,3 +3276,14 @@ to RAM:. On AmigaOS 3.1, a clean OFS ADF and the RDB HDF passed; log
 export to the source volume was refused and export to RAM: succeeded.
 SHA-256 of all fixture input images matched before and after the
 emulator tests. These tests did not attach physical disks or test 2.04.
+
+
+Multi-partition picker follow-up: host Debug and ASan/UBSan CTest each
+passed 40/40 (LeakSanitizer disabled); the MC68000 Release target cross-built.
+Automated WinUAE QA on AmigaOS 3.1 and 3.2 used an amitools two-partition
+DOS/1 HDF: **Scan** disabled before selection, **Cancel** after reading only
+RDB metadata, first partition reported no findings, and second partition
+reported the intentionally damaged root at volume-relative block 880.
+All three logs exported to RAM: on both systems. The HDF SHA-256 matched
+before and after each run. Manual review and physical hardware qualification
+are separate; 2.04 was not part of this test.

@@ -1,5 +1,6 @@
 #include "dolly_disk_vet.h"
 #include "dolly_rdb.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -300,7 +301,105 @@ DollyVetReport dolly_vet_volume(DollyBlockSource *s,const DollyVetLayout *l,
     return finish(&v);
 }
 
-DollyVetReport dolly_vet_image(DollyBlockSource *s,const DollyVetHooks *hooks) {
+/* Reject ambiguous extents before offering any candidates. The strict parser
+ * has already verified that start + length is within the source. */
+static int rdb_unambiguous(const DollyRdb *rdb) {
+    uint64_t earliest=UINT64_MAX, metadata_end=((uint64_t)rdb->header_block+1u)*512u;
+    for(unsigned i=0;i<rdb->partition_count;++i) {
+        const DollyPartition *p=&rdb->partitions[i];
+        const uint64_t end=p->start_bytes+p->length_bytes;
+        const uint64_t descriptor_end=((uint64_t)p->descriptor_block+1u)*512u;
+        if(!p->low_cylinder || p->start_bytes<RDB_SCAN_LIMIT*512u)return 0;
+        if(p->start_bytes<earliest)earliest=p->start_bytes;
+        if(descriptor_end>metadata_end)metadata_end=descriptor_end;
+        for(unsigned j=0;j<i;++j) {
+            const DollyPartition *q=&rdb->partitions[j];
+            if(p->start_bytes<q->start_bytes+q->length_bytes && q->start_bytes<end)return 0;
+        }
+    }
+    return metadata_end<=earliest;
+}
+
+static int rdb_pick(Vet *v,uint64_t size,DollyVetPick pick,void *context) {
+    DollyRdb *rdb=malloc(sizeof(*rdb));
+    DollyBlockSource *counted=NULL;
+    DollyVetPartition *choices=NULL;
+    unsigned count=0;
+    int selected=-1,ok=0;
+    char message[100];
+    if(!rdb || dolly_block_open_backend(size,counted_read,leave_open,v,&counted)!=DOLLY_BLOCK_OK) {
+        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Could not open RDB metadata reader.");
+        goto done;
+    }
+    DollyRdbStatus result=dolly_rdb_scan(counted,0,512u,RDB_SCAN_LIMIT,rdb);
+    if(v->stopped)goto done;
+    if(result!=DOLLY_RDB_OK) {
+        snprintf(message,sizeof(message),"Not a supported OFS/FFS image; RDB: %s.",
+                 dolly_rdb_status_name(result));
+        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,message);
+        goto done;
+    }
+    if(!rdb_unambiguous(rdb)) {
+        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"RDB has overlapping partitions or overlaps its metadata.");
+        goto done;
+    }
+    if(!rdb->partition_count) {
+        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"No partitions in the RDB image.");
+        goto done;
+    }
+    if(rdb->partition_count>1u && !pick) {
+        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Select a partition before auditing this RDB image.");
+        goto done;
+    }
+    choices=calloc(rdb->partition_count,sizeof(*choices));
+    if(!choices) {
+        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Could not allocate the partition choices.");
+        goto done;
+    }
+    for(unsigned i=0;i<rdb->partition_count;++i) {
+        const DollyPartition *p=&rdb->partitions[i];
+        if(!poll(v))goto done;
+        if(p->block_size_longwords!=128u || p->sectors_per_block!=1u ||
+           p->preallocated_blocks || !ofsffs(p->dos_type) || p->reserved_blocks<2u ||
+           p->length_bytes/512u<=p->reserved_blocks || p->length_bytes/512u>BLOCK_LIMIT)continue;
+        DollyVetPartition *c=&choices[count++];
+        c->layout=(DollyVetLayout){p->start_bytes,p->length_bytes,512u,p->reserved_blocks,p->dos_type};
+        c->number=i+1u;
+        for(unsigned j=0;j<sizeof(c->name)-1u && p->name[j];++j) {
+            unsigned char ch=(unsigned char)p->name[j];
+            c->name[j]=(ch<32u || ch==127u || (ch>=128u && ch<160u))?'?':p->name[j];
+        }
+    }
+    if(!count) {
+        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"No supported OFS/FFS partition in the RDB image.");
+        goto done;
+    }
+    if(rdb->partition_count==1u)selected=0;
+    else {
+        if(count<rdb->partition_count)
+            emit(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Unsupported RDB partitions are not offered.");
+        selected=pick(context,choices,count);
+        if(selected==-1){v->stopped=1;goto done;}
+    }
+    if(selected<0 || (unsigned)selected>=count) {
+        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"No valid partition selection was returned.");
+        goto done;
+    }
+    if(!poll(v))goto done;
+    const DollyVetPartition *p=&choices[selected];
+    v->layout=p->layout;
+    snprintf(message,sizeof(message),"RDB partition #%u %s (DOS/%u).",
+             p->number,p->name[0]?p->name:"(unnamed)",(unsigned)(p->layout.dos_type-DOS0));
+    emit(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,message);
+    ok=1;
+done:
+    if(counted)dolly_block_close(counted);
+    free(choices);free(rdb);
+    return ok;
+}
+
+DollyVetReport dolly_vet_image_pick(DollyBlockSource *s,const DollyVetHooks *hooks,
+                                   DollyVetPick pick,void *context) {
     Vet v={0};
     unsigned char first[512];
     const uint64_t size=dolly_block_size(s);
@@ -310,37 +409,12 @@ DollyVetReport dolly_vet_image(DollyBlockSource *s,const DollyVetHooks *hooks) {
         return finish(&v);
     }
     if(!read_at(&v,0,first,sizeof(first),DOLLY_VET_NO_BLOCK))return finish(&v);
-    if(ofsffs(word(first,0))) {
-        v.layout=(DollyVetLayout){0,size,512u,2u,word(first,0)};
-    } else {
-        DollyRdb *rdb=malloc(sizeof(*rdb));
-        DollyBlockSource *counted=NULL;
-        if(!rdb || dolly_block_open_backend(size,counted_read,leave_open,&v,&counted)!=DOLLY_BLOCK_OK) {
-            free(rdb);
-            emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Could not open RDB metadata reader.");
-            return finish(&v);
-        }
-        const DollyRdbStatus result=dolly_rdb_scan(counted,0,512u,RDB_SCAN_LIMIT,rdb);
-        if(result==DOLLY_RDB_OK && rdb->partition_count==1u) {
-            const DollyPartition *p=&rdb->partitions[0];
-            /* Only canonical 512-byte RDB geometry until the native picker
-             * can provide an explicitly resolved filesystem extent. */
-            if(p->low_cylinder>0u && p->start_bytes>=RDB_SCAN_LIMIT*512u &&
-               ((uint64_t)rdb->header_block+1u)*512u<=p->start_bytes &&
-               ((uint64_t)p->descriptor_block+1u)*512u<=p->start_bytes &&
-               p->block_size_longwords==128u && p->sectors_per_block==1u &&
-               !p->preallocated_blocks && ofsffs(p->dos_type))
-                v.layout=(DollyVetLayout){p->start_bytes,p->length_bytes,512u,p->reserved_blocks,p->dos_type};
-        }
-        dolly_block_close(counted);
-        free(rdb);
-        if(!v.layout.length) {
-            if(!v.stopped)emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
-                "Expected a raw OFS/FFS image or an unambiguous single-partition OFS/FFS RDB image.");
-            return finish(&v);
-        }
-        emit(&v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Selected the only partition in the RDB image.");
-    }
+    if(ofsffs(word(first,0)))v.layout=(DollyVetLayout){0,size,512u,2u,word(first,0)};
+    else if(!rdb_pick(&v,size,pick,context))return finish(&v);
     if(!v.stopped)audit(&v);
     return finish(&v);
+}
+
+DollyVetReport dolly_vet_image(DollyBlockSource *s,const DollyVetHooks *hooks) {
+    return dolly_vet_image_pick(s,hooks,NULL,NULL);
 }

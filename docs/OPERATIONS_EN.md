@@ -278,11 +278,18 @@ commands and working image requirements, see [Device writes](DEVICE_WRITE.md#hos
 ## Disk Vet
 
 Choose a RAW or ADF image containing an OFS/FFS volume, or a classic
-512-byte-sector HDF with one unambiguous in-bounds OFS/FFS RDB partition.
-Disk Vet opens only that file for reading. It does not mount images,
-access physical device units, repair metadata, or recover files.
+512-byte-sector RDB HDF. Disk Vet opens only that file for reading. It does
+not mount images, access physical device units, repair metadata, or recover files.
 
-**Start** opens the Disk Vet window. It shows the source, audit stage,
+**Start** opens the Disk Vet window. A single supported partition is used
+automatically. If the HDF contains multiple partitions, choose an eligible
+OFS/FFS entry by its RDB number, name, DOS type and size, then select **Scan**.
+Unsupported entries are omitted; a truncated image or overlapping extents
+are refused. **Cancel** exits the picker without reading filesystem blocks.
+The log identifies the selected partition, and block numbers in findings
+are relative to that partition, not the disk.
+
+The Disk Vet window shows the source, audit stage,
 chronological findings, and the number of 512-byte sectors read (including
 repeated reads). The progress bar shows completed stages, not how much of
 the disk surface was scanned. **Up** and **Down** review earlier or later

@@ -32,9 +32,19 @@ typedef struct DollyVetHooks {
     void (*line)(void *, DollyVetLevel, uint32_t block, const char *message);
 } DollyVetHooks;
 
-/* Probe raw OFS/FFS, or a vanilla 512-byte-sector RDB image with exactly one
- * unambiguous in-bounds partition. Multiple partitions are not auto-selected.
- * No mounts, write targets, retries, or writes are involved. */
+typedef struct DollyVetPartition {
+    DollyVetLayout layout;
+    char name[32]; /* Display-safe PART name. */
+    unsigned number; /* One-based position in the RDB chain. */
+} DollyVetPartition;
+/* Called for multi-partition images with the supported partitions only.
+ * Return a zero-based index into choices, or -1 to stop without reading a
+ * filesystem. The array lives only for the call. Coordinates are read-only. */
+typedef int (*DollyVetPick)(void *context, const DollyVetPartition *choices,
+                            unsigned count);
+DollyVetReport dolly_vet_image_pick(DollyBlockSource *, const DollyVetHooks *,
+                                   DollyVetPick, void *pick_context);
+/* Raw OFS/FFS or an unambiguous single-partition OFS/FFS RDB. */
 DollyVetReport dolly_vet_image(DollyBlockSource *, const DollyVetHooks *);
 DollyVetReport dolly_vet_volume(DollyBlockSource *, const DollyVetLayout *,
                                const DollyVetHooks *);

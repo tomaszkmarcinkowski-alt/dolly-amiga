@@ -3,20 +3,24 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { BS=512, NB=128, ROOT=64, MAP=65, DIR=66, FILEHDR=67, PAYLOAD=68, START=16 };
+enum { BS=512, NB=128, ROOT=64, MAP=65, DIR=66, FILEHDR=67, PAYLOAD=68, START=16, SECOND=NB+START, BOTH=SECOND+NB };
 #define DOS0 UINT32_C(0x444f5300)
-static unsigned char data[(NB+START)*BS], original[sizeof(data)];
+static unsigned char data[BOTH*BS], original[sizeof(data)];
 typedef struct Fixture {
     size_t bytes;
     unsigned reads,lines,issues,limits;
     uint32_t bad_block, last_issue;
     uint64_t cancel_after;
+    unsigned forbid_start,forbid_end,picks,choice_count,first_choice_number;
+    int selection;
 } Fixture;
 
 static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
     Fixture *f=p;
     assert(off<=f->bytes && bytes<=f->bytes-off);
     ++f->reads;
+    if(f->forbid_end)assert(off+bytes<=(uint64_t)f->forbid_start*BS ||
+                            off>=(uint64_t)f->forbid_end*BS);
     if(f->bad_block!=UINT32_MAX && off/BS==f->bad_block)
         return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
     memcpy(dst,data+(size_t)off,bytes);
@@ -79,17 +83,41 @@ static void rdb(unsigned next) {
     put(p,32,16);put(p,33,128);put(p,35,1);put(p,36,1);put(p,37,16);
     put(p,38,2);put(p,41,1);put(p,42,8);put(p,48,DOS0+1u);sum(p,2,64);
 }
-static DollyVetReport run(Fixture *f) {
+static void two_parts(void) {
+    fixture(START,DOS0+1u);
+    memcpy(block(SECOND),block(START),NB*BS);
+    block(SECOND+ROOT)[17]^=1; /* The other filesystem has a bad root checksum. */
+    rdb(2);
+    memcpy(block(2),block(1),BS);
+    memcpy(block(2)+37,"DH1",3);
+    put(block(2),4,UINT32_MAX);
+    put(block(2),41,SECOND/16u);
+    put(block(2),42,BOTH/16u-1u);
+    sum(block(2),2,64);
+    put(block(0),16,BOTH/16u);sum(block(0),2,64);
+}
+static int choose(void *ctx,const DollyVetPartition *choices,unsigned count) {
+    Fixture *f=ctx;
+    ++f->picks;
+    f->choice_count=count;
+    f->first_choice_number=choices[0].number;
+    assert(choices[0].layout.length==NB*BS);
+    assert(strcmp(choices[0].name,choices[0].number==1?"DH0":"DH1")==0);
+    if(count==2)assert(strcmp(choices[1].name,"DH1")==0 && choices[1].number==2);
+    return f->selection;
+}
+static DollyVetReport run_with(Fixture *f,DollyVetPick pick) {
     DollyBlockSource *s=NULL;
     const DollyVetHooks h={f,poll,line};
     memcpy(original,data,sizeof(data));
     assert(dolly_block_open_backend(f->bytes,get,close_noop,f,&s)==DOLLY_BLOCK_OK);
-    DollyVetReport r=dolly_vet_image(s,&h);
+    DollyVetReport r=pick?dolly_vet_image_pick(s,&h,pick,f):dolly_vet_image(s,&h);
     dolly_block_close(s);
     assert(memcmp(data,original,sizeof(data))==0);
     assert(r.issues==f->issues);
     return r;
 }
+static DollyVetReport run(Fixture *f){return run_with(f,NULL);}
 static Fixture init(unsigned blocks) {
     Fixture f={0};f.bytes=blocks*BS;f.bad_block=UINT32_MAX;return f;
 }
@@ -125,6 +153,25 @@ int main(void) {
     f=init(NB+START);r=run(&f);assert(r.outcome==DOLLY_VET_INCOMPLETE);
     fixture(START,DOS0+1u);rdb(UINT32_MAX);f=init(NB+START-1);r=run(&f);
     assert(r.outcome==DOLLY_VET_INCOMPLETE);
+    two_parts();
+    f=init(BOTH);f.forbid_start=SECOND;f.forbid_end=BOTH;r=run_with(&f,choose);
+    assert(r.outcome==DOLLY_VET_CHECKED && f.picks==1 && f.choice_count==2);
+    f=init(BOTH);f.selection=1;f.forbid_start=START;f.forbid_end=SECOND;r=run_with(&f,choose);
+    assert(r.outcome==DOLLY_VET_FINDINGS && f.last_issue==ROOT && f.picks==1);
+    f=init(BOTH);f.selection=-1;f.forbid_start=START;f.forbid_end=BOTH;r=run_with(&f,choose);
+    assert(r.outcome==DOLLY_VET_STOPPED && f.picks==1);
+    f=init(BOTH);f.selection=2;f.forbid_start=START;f.forbid_end=BOTH;r=run_with(&f,choose);
+    assert(r.outcome==DOLLY_VET_INCOMPLETE && f.picks==1);
+    f=init(BOTH);f.cancel_after=2*BS;r=run_with(&f,choose);
+    assert(r.outcome==DOLLY_VET_STOPPED && !f.picks);
+    put(block(1),48,UINT32_C(0x53465300));sum(block(1),2,64);
+    f=init(BOTH);f.forbid_start=START;f.forbid_end=SECOND;r=run_with(&f,choose);
+    assert(r.outcome==DOLLY_VET_FINDINGS && f.choice_count==1 && f.first_choice_number==2);
+    f=init(BOTH-1);f.forbid_start=START;f.forbid_end=BOTH;r=run_with(&f,choose);
+    assert(r.outcome==DOLLY_VET_INCOMPLETE && !f.picks);
+    two_parts();put(block(2),41,SECOND/16u-1u);sum(block(2),2,64);
+    f=init(BOTH);f.forbid_start=START;f.forbid_end=BOTH;r=run_with(&f,choose);
+    assert(r.outcome==DOLLY_VET_INCOMPLETE && !f.picks);
     assert(dolly_vet_image(0,0).outcome==DOLLY_VET_INCOMPLETE);
     puts("Disk Vet read-only metadata fixtures passed");
     return 0;

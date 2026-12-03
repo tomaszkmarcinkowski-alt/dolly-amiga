@@ -12,6 +12,7 @@
 #include <proto/asl.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
+#include <clib/alib_protos.h>
 #include <proto/gadtools.h>
 #include <proto/graphics.h>
 #include <proto/intuition.h>
@@ -21,7 +22,7 @@
 
 extern struct Library *AslBase;
 
-enum { VET_STOP=601,VET_SAVE,VET_UP,VET_DOWN,VET_END, LOG_LINES=192,LOG_COLS=116 };
+enum { VET_STOP=601,VET_SAVE,VET_UP,VET_DOWN,VET_END,VET_PARTITIONS,VET_SCAN,VET_CANCEL, LOG_LINES=192,LOG_COLS=116 };
 typedef struct VetWindow {
     struct Window *w;
     struct Gadget *gadgets,*stop,*save;
@@ -227,6 +228,86 @@ static struct Gadget *button(struct Gadget *last,struct NewGadget *ng,
     return CreateGadget(BUTTON_KIND,last,ng,GA_Disabled,(ULONG)off,TAG_DONE);
 }
 
+typedef struct VetPartitionRow {
+    struct Node node;
+    char text[100];
+} VetPartitionRow;
+
+static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned count) {
+    VetWindow *v=ctx;
+    struct Window *w=NULL;
+    struct Gadget *gadgets=NULL,*last,*scan;
+    struct NewGadget ng={0};
+    struct List rows;
+    VetPartitionRow *items=calloc(count,sizeof(*items));
+    int result=-2,selected=-1,done=0;
+    pump(v);
+    if(v->stop_now){result=-1;goto out;}
+    if(!items)goto out;
+    draw(v);
+    NewList(&rows);
+    for(unsigned i=0;i<count;++i) {
+        char sectors[21];
+        dolly_surface_log_decimal(sectors,choices[i].layout.length/512u);
+        snprintf(items[i].text,sizeof(items[i].text),"#%u %s  DOS/%u  %s sect.",
+                 choices[i].number,choices[i].name[0]?choices[i].name:"(unnamed)",
+                 (unsigned)(choices[i].layout.dos_type&255u),sectors);
+        items[i].node.ln_Name=items[i].text;
+        AddTail(&rows,&items[i].node);
+    }
+    w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)v->w->WScreen,
+        WA_Title,(ULONG)"Select OFS/FFS partition",WA_Width,520UL,WA_Height,156UL,
+        WA_Left,36UL,WA_Top,(ULONG)v->w->WScreen->BarHeight+18UL,
+        WA_CloseGadget,TRUE,WA_DragBar,TRUE,WA_SmartRefresh,TRUE,WA_Activate,TRUE,
+        WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW,TAG_DONE);
+    if(!w)goto out;
+    last=CreateContext(&gadgets);
+    if(!last)goto out;
+    ng.ng_VisualInfo=v->visual;ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    const LONG left=w->BorderLeft+6,right=w->Width-w->BorderRight-6;
+    const LONG top=w->BorderTop+4,footer=w->Height-w->BorderBottom-21;
+    ng.ng_LeftEdge=(WORD)left;ng.ng_TopEdge=(WORD)top;
+    ng.ng_Width=(WORD)(right-left);ng.ng_Height=(WORD)(footer-top-5);
+    ng.ng_GadgetID=VET_PARTITIONS;
+    last=CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&rows,
+        GTLV_ShowSelected,(ULONG)NULL,GTLV_Selected,(ULONG)~0UL,TAG_DONE);
+    if(!last)goto out;
+    last=button(last,&ng,right-157,footer,76,15,VET_SCAN,"Scan",1);
+    if(!last)goto out;
+    scan=last;
+    last=button(last,&ng,right-75,footer,76,15,VET_CANCEL,"Cancel",0);
+    if(!last)goto out;
+    AddGList(w,gadgets,(ULONG)-1,-1,NULL);
+    RefreshGList(gadgets,w,NULL,-1);
+    GT_RefreshWindow(w,NULL);
+    while(!done) {
+        struct IntuiMessage *m;
+        Wait((1UL<<w->UserPort->mp_SigBit)|(1UL<<v->w->UserPort->mp_SigBit));
+        pump(v);
+        if(v->stop_now){result=-1;break;}
+        while(!done && (m=GT_GetIMsg(w->UserPort))!=NULL) {
+            const ULONG cls=m->Class;
+            const UWORD id=cls==IDCMP_GADGETUP && m->IAddress?
+                ((struct Gadget *)m->IAddress)->GadgetID:0;
+            const UWORD code=m->Code;
+            if(cls==IDCMP_REFRESHWINDOW){GT_BeginRefresh(w);GT_EndRefresh(w,TRUE);}
+            GT_ReplyIMsg(m);
+            if(cls==IDCMP_CLOSEWINDOW || id==VET_CANCEL){result=-1;done=1;}
+            else if(id==VET_PARTITIONS && (unsigned)code<count) {
+                selected=(int)code;
+                GT_SetGadgetAttrs(scan,w,NULL,GA_Disabled,FALSE,TAG_DONE);
+            } else if(id==VET_SCAN && selected>=0){result=selected;done=1;}
+        }
+    }
+out:
+    if(w)CloseWindow(w);
+    if(gadgets)FreeGadgets(gadgets);
+    free(items);
+    if(result==-1)v->stop_now=1;
+    if(result==-2)add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Cannot open the partition picker.");
+    return result;
+}
+
 static int setup(VetWindow *v,struct Screen *screen) {
     struct Gadget *last;
     struct NewGadget ng={0};
@@ -298,7 +379,7 @@ int dolly_amiga_disk_vet(struct Window *parent,const char *path) {
     if(f && dolly_amiga_image_file_size(f,&size)==DOLLY_BLOCK_OK &&
        dolly_block_open_backend(size,image_read,image_close,&f,&source)==DOLLY_BLOCK_OK) {
         const DollyVetHooks hooks={v,tick,add_line};
-        const DollyVetReport r=dolly_vet_image(source,&hooks);
+        const DollyVetReport r=dolly_vet_image_pick(source,&hooks,pick_partition,v);
         v->bytes=r.bytes_read;
         v->reached_end=r.reached_end && r.outcome!=DOLLY_VET_INCOMPLETE;
         switch(r.outcome) {
