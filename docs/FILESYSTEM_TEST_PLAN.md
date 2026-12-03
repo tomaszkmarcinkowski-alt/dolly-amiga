@@ -167,8 +167,29 @@ Each destination copy booted without the source attached. SmartFilesystem
 1.279 read both retained files byte for byte, then wrote, flushed and
 read back a new 8 MiB file. The allocation bitmap showed that the new
 file used space beyond the former 6 MiB boundary in both cases.
-The diagnostic build supplied the endpoint selections. Shrink and
-the other SFS filesystem block sizes remain separate emulator cases.
+The diagnostic build supplied the endpoint selections.
+
+The SFS-03 and SFS-04 pilots used copies of the 10 MiB SFS/2 v4 clone
+whose bitmap started at block 6,144. The new partition ended before
+that bitmap. With the original two files and a free data tail, Dolly
+moved the bitmap to block 34, reduced it from two pages to one and
+reported 5,927 free 1 KiB blocks. Dolly wrote and verified all 12,288
+destination sectors, then returned to idle after the operation
+summary. Independent inspection confirmed both root checksums, the
+bitmap, the free count and unchanged retained data. The source HDF,
+destination RDB and adjacent partition were unchanged. On cold boot
+with only a destination copy attached, SmartFilesystem 1.279 read
+both retained files byte for byte and wrote and read back a new file.
+
+The second source included the 8 MiB file created in the growth pilot.
+Independent inspection found 2,368 occupied blocks at or beyond the
+shrink boundary after excluding the roots and bitmap, and confirmed
+that the recycle bin was empty. Dolly reported that occupied blocks
+would be overwritten or cut off, and offered no write approval.
+Closing the preview returned the main window to idle. Both HDFs
+remained byte-for-byte identical to their pre-run copies. Both runs
+used the diagnostic build to supply endpoints. Other filesystem
+block sizes and the recycle-bin cases remain separate emulator tests.
 
 The PFS-04 Smart Copy pilot used offline 32 MiB partitions on separate
 `uaehf.device` units and PFS3AIO 20.0. The source had a PFS/1 root,
