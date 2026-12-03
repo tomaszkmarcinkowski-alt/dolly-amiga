@@ -1,5 +1,22 @@
 # Installation and directory conventions — Dolly
 
+## Run the Alpha 4 release candidate manually
+
+Transfer the tested executable together with its matching `Plugins/` contents.
+Keep `Dolly` and the `Plugins` drawer under the same Amiga installation drawer.
+Verify the checksums shipped with the build before transferring the files.
+If needed, assign `DOLLY:` to that drawer before launching from AmigaDOS:
+
+```text
+Assign DOLLY: DH0:Dolly
+DOLLY:Dolly
+```
+
+Use the filesystem handlers appropriate for the target Amiga. The native
+SFS/0 and SFS/2 runtime-mount path was qualified with a 68020, AmigaOS 3.1
+and SmartFilesystem 1.279. The MC68000 startup test does not qualify SFS
+operations on a 68000.
+
 ## Run Alpha 3.9 manually
 
 Download `Dolly` and `Dolly.sha256` from the prerelease page. On a host
