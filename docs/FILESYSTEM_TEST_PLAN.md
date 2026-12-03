@@ -147,6 +147,29 @@ notice. These pilots cover two SFS-01 combinations. The remaining
 block sizes, the endpoint pickers, Dolly's in-session mount path and
 Workbench remain separate cases.
 
+The SFS-02 pilot grew two SFS/2 v4 fixtures from 6 MiB to 10 MiB on
+offline `uaehf.device` units with 512-byte sectors and 1 KiB filesystem
+blocks. The guest approved each plan, kept the volume label and
+returned to the idle window after Dolly wrote and verified all 20,480
+destination sectors. Both variants grew the bitmap from one page to
+two and increased free space from 5,927 to 10,022 filesystem blocks.
+
+In the first run, the bitmap stayed at block 34. To cover relocation,
+the second source fixture moved its bitmap to free block 95 beside
+occupied block 96, updating both roots and the allocation bits.
+Dolly relocated both pages to the added area starting at block 6,144.
+Independent inspection checked both root extents and their checksums,
+the bitmap, the free count, unchanged retained data and the cleared
+old end root. In each run the source image, destination RDB and
+adjacent partition remained unchanged.
+
+Each destination copy booted without the source attached. SmartFilesystem
+1.279 read both retained files byte for byte, then wrote, flushed and
+read back a new 8 MiB file. The allocation bitmap showed that the new
+file used space beyond the former 6 MiB boundary in both cases.
+The diagnostic build supplied the endpoint selections. Shrink and
+the other SFS filesystem block sizes remain separate emulator cases.
+
 The PFS-04 Smart Copy pilot used offline 32 MiB partitions on separate
 `uaehf.device` units and PFS3AIO 20.0. The source had a PFS/1 root,
 RDB DosType PFS/3, a compact bitmap, 512-byte blocks and two reserved
