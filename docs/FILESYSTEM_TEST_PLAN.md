@@ -636,3 +636,24 @@ descriptors and loaded each module under vamos from amitools 0.8.1.
 | PFS/3 | 7 | Two Smart Copy runs with a stored geometry change, two valid compact layouts, and three compact layouts rejected before output creation. Checked stored geometry and allocated ranges in the written copies and unchanged source hashes. |
 
 The AmigaOS cases remain pending for this batch.
+
+## WinUAE qualification of the Alpha 4 release candidate
+
+Tested code: `67dbb5b36590675025619d37015f2031730bfb1f`. The uninstrumented
+MC68000 Release executable SHA-256 was
+`bfe9f5c807de2d5d6e35eca05eeb1a1e52003f57e07ef0fb789ef94406516da1`.
+WinUAE 6.0.3 used Workbench/Kickstart 3.1 and disposable HDFs. The
+filesystem operations used a 68020; a separate 68000 run covered startup,
+loading all three matching plugins and cancelling the native ASL requester.
+Host CTest passed 39/39 in Release and under sanitizers.
+
+| Case | Result and independent checks |
+| --- | --- |
+| SFS/2 native ASL export and cancel | With `asl.library` 40.6, exported 10 MiB to `WORK0:working.raw` and read back 20,480 sectors. The image matched the expected partition bytes with only the two relocated SFS roots adjusted. Source and resize target were unchanged. On the separate cancel run, the selected carrier did not gain a working image. |
+| SFS/2 shrink with offline purged working image | On 68020, the 10 → 6 MiB clone completed all 12,288 sectors. Cold mounting found an empty recycle directory and both retained files matched. A new small file could be written and read back. The source and working image data were unchanged. An already mounted target whose handler refused shutdown was correctly blocked without altering either HDF. |
+| SFS/0 and SFS/2 same-session mount | On 32 MiB fixtures, SmartFilesystem 1.279, 512-byte sectors and 512/1024-byte filesystem blocks respectively, each target was DOS-absent before the copy. A fixture enabled RDB automount after startup. **Rename** and **Mount destination volumes** produced a unique label and a matched 39-byte marker from each target without reboot. Source images and adjacent ranges were unchanged; target RDB differences were limited to the fixture's automount flag and checksum. SFS/0 **Keep** correctly kept the clone offline on a duplicate-label conflict. |
+| PFS/3 super-index shrink | With PFS3AIO 20.0, 512-byte sectors and a separately prepared 351-sector free-space margin, 5 GiB → 6 MiB preserved the PFS/1 on-disk signature and super-index mode. The bitmap changed from 1,295 to one page and released 1,299 reserved blocks. Dolly completed 12,288 sectors, and an independent read found 6,140 free sectors. On a cold-mounted copy, both retained files matched and a new file could be written/read. The read-only source, target RDB and adjacent range were unchanged. In a negative control the default margin blocked the shrink before any target write. |
+| PFS/3 super-index growth | 6 → 10 MiB preserved super-index mode, expanded the bitmap from one to two pages, and completed 20,480 sectors. Independent inspection found 14,332 free sectors and no changes to the source, target RDB or adjacent range. The cold-mounted clone retained both files and supported a new bit-identical 5 MiB write/readback, exceeding the usable capacity before growth. |
+
+These runs qualify the listed candidate scenarios, not every combination
+in the general test plan or operation on physical media.
