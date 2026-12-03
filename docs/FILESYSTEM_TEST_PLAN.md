@@ -529,6 +529,20 @@ the source, target and carrier matched their pre-run images. The
 diagnostic build supplied partition selections and logged the ASL
 result. It used the real save requester and normal file path handling.
 
+### Standard build with both partitions selected in the GUI
+
+**Pass.** The standard MC68000 Release binary, with SHA-256
+`2f473e1ca7152aa30997c089dcc669b6b56c0cfed993bbda4f6405e2a599b847`,
+ran without application instrumentation. Guest input selected Clone
+and resize, then queried and selected the SFS/2 partitions on units 1
+and 2 in the native Source and Destination windows. ASL selected the
+purged 10 MiB working image, the guest approved the resize review,
+and Dolly returned to idle. The full 6 MiB clone matched the earlier
+independently verified ASL result. The source and working-image HDFs
+were unchanged. After cold boot the clone had an empty recycle bin,
+both retained files matched byte for byte and a new file could be
+written and read back. This run used the RDB Partition pickers.
+
 ## Latest automated batch
 
 Application source revision `b261aac`. The host build was configured
