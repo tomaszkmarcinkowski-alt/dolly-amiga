@@ -657,3 +657,28 @@ Host CTest passed 39/39 in Release and under sanitizers.
 
 These runs qualify the listed candidate scenarios, not every combination
 in the general test plan or operation on physical media.
+
+### Additional native compatibility checks
+
+These checks used the same uninstrumented Alpha 4 executable and plugins
+(`67dbb5b`) in WinUAE 6.0.3. No physical media were attached.
+
+- **AmigaOS 3.2, 68020: Pass.** Kickstart 47.115, Workbench 47.2 and
+  `asl.library` 47.9. The GUI started and the native file requester
+  cancelled without starting a transfer. The plugin-loader probe reported
+  all three compatible descriptors. SFS/2 Smart Copy mounted the 32 MiB
+  destination in the same session and returned the same 39-byte marker
+  from source and clone. Independent comparison confirmed that the
+  source and adjacent areas were unchanged. The only RDB change was the
+  fixture's deliberate automount flag and checksum preparation.
+- **Kickstart 2.04 / Workbench 2.1, 68000: Startup pass.** Kickstart
+  37.175, Workbench 38.36 and Intuition 37. Startup passed with both
+  2 MiB and 512 KiB of configured Chip RAM, each with 8 MiB Fast RAM.
+  An independent native check
+  observed the active Dolly window with its expected gadgets at two
+  points after startup. The plugin loader reported three compatible
+  descriptors. No filesystem operation was tested on this OS.
+  The initial automation attempt reported that its UI inspection needed
+  graphics.library v39 or newer, and a Guru was observed during that
+  attempt. In the clean startup check without AmiAgent and with emulator
+  networking disabled, the Guru did not recur.
