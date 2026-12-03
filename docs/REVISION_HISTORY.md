@@ -3,6 +3,17 @@
 Each entry covers the changes since the preceding public release. Test builds
 are included in the public revision that first ships their changes.
 
+## Alpha 4 release candidate
+
+- Rechecked the standard MC68000 release executable and all three matching
+  filesystem plugins. Release and sanitizer host suites passed.
+- Native WinUAE qualification covers SFS/2 working-image export and
+  cancellation, SFS/2 resize, SFS/0 and SFS/2 same-session mounting, and
+  PFS/3 super-index resize in both directions. See the
+  [qualification results](FILESYSTEM_TEST_PLAN.md#winuae-qualification-of-the-alpha-4-release-candidate).
+- Fixed a host Release build failure in PFS/3 resize review formatting and
+  added a regression check for the long review text.
+
 ## Alpha 3.10 prerelease — 2026-12-01
 
 [GitHub prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.3.10)
