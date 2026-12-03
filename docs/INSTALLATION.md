@@ -1,11 +1,15 @@
 # Installation and directory conventions — Dolly
 
-## Run the Alpha 4 release candidate manually
+## Install Dolly Alpha 4
 
-Transfer the tested executable together with its matching `Plugins/` contents.
-Keep `Dolly` and the `Plugins` drawer under the same Amiga installation drawer.
-Verify the checksums shipped with the build before transferring the files.
-If needed, assign `DOLLY:` to that drawer before launching from AmigaDOS:
+1. Download [Dolly-Alpha4-m68k.zip](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.4/Dolly-Alpha4-m68k.zip) and its
+   [SHA-256 file](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.4/Dolly-Alpha4-m68k.zip.sha256). On a host with GNU coreutils, run
+   `sha256sum -c Dolly-Alpha4-m68k.zip.sha256`. After extraction, the
+   included `SHA256SUMS.txt` also verifies the individual files.
+2. Extract into a fresh drawer. Keep `Dolly.info` next to `Dolly` and
+   the three matching filesystem plugins in the `Plugins/` drawer.
+3. Launch Dolly using its icon from Workbench or from AmigaDOS. For a
+   manual assignment, replace the example drawer with the actual one:
 
 ```text
 Assign DOLLY: DH0:Dolly
