@@ -198,7 +198,30 @@ byte-compared a new 32 MiB file. A bitmap comparison found 3,179
 newly allocated sectors beyond the old volume boundary. A second cold
 boot read all three files and verified the new file byte for byte.
 This covers compact PFS/3 growth across a bitmap-page boundary.
-Shrink and the super-index variant remain separate emulator cases.
+
+The compact shrink pilot used the same 32 MiB source and an offline
+4 MiB target at cylinders 96–223. Warning Review reported that the
+bitmap would shrink from eight pages to one and release seven reserved
+metadata blocks. The guest accepted the plan after the ten-second
+countdown. Dolly wrote and verified all 8,192 destination sectors.
+The guest kept the volume label, closed the completion summary and
+confirmed that the main window returned to idle.
+
+Independent inspection confirmed 5,013 free sectors, the seven
+released blocks in the reserved bitmap and cleared index references.
+The stored geometry matched the destination RDB and all retained data
+sectors matched the source. The complete source, destination RDB and
+adjacent partition remained unchanged. After cold boot with only the
+destination copy and automount enabled, PFS3AIO 20.0 read both files
+byte for byte and wrote and read back a new file.
+
+The occupied-tail check used a copy of the populated 36 MiB volume
+from the growth pilot, with 60,523 allocated sectors at or above the
+4 MiB cut-off. Warning Review reported that occupied blocks would be
+lost and offered only the read-only preview. Closing both findings
+returned the main window to idle. Both complete images matched their
+pre-test copies. The super-index variant remains a separate emulator
+case.
 
 ## Common setup and pass criteria
 
