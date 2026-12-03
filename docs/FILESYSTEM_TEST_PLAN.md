@@ -147,6 +147,36 @@ notice. These pilots cover two SFS-01 combinations. The remaining
 block sizes, the endpoint pickers, Dolly's in-session mount path and
 Workbench remain separate cases.
 
+The PFS-04 Smart Copy pilot used offline 32 MiB partitions on separate
+`uaehf.device` units and PFS3AIO 20.0. The source had a PFS/1 root,
+RDB DosType PFS/3, a compact bitmap, 512-byte blocks and two reserved
+blocks. The handler wrote the files used for readback. The fixture
+enabled the stored geometry flag in the source root to exercise the
+geometry update with a nonzero LowCyl. The source and destination
+RDBs used 1 head and 128 sectors per track at cylinders 32–543, and
+2 heads and 32 sectors per track at cylinders 96–1119, respectively.
+
+With **Verify writes** enabled, the guest approved the overwrite and
+Smart Copy plan, kept the volume label and closed the operation
+summary. The main window returned to idle. The full image comparison
+confirmed that Dolly copied and verified 3,179 sectors (1,627,648
+bytes), skipped 62,357 sectors and changed the four stored geometry
+fields in the destination root extension to match the destination
+RDB. The source image, destination RDB and adjacent partition were
+unchanged. After cold boot with only the destination copy and
+automount enabled, the handler read the 31-byte marker and a
+184,320-byte payload byte for byte and wrote and read back a new file.
+
+The PFS-05 Smart Copy pilot used a separate source copy with stored
+geometry of 2 heads and 64 sectors per track, while its RDB still
+specified 1 head and 128 sectors per track. The geometry covered the
+same extent. Dolly reported the inconsistency with the source RDB
+before offering write approval. Closing the requester returned the
+main window to idle. Both complete images were byte-identical to
+their pre-run copies. Both PFS pilots used the diagnostic build to
+supply the endpoints. Resize, super-index and a destination change
+after approval remain separate cases.
+
 ## Common setup and pass criteria
 
 - In the tables, `S` is the source partition and `D` is the destination.
