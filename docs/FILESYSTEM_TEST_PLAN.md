@@ -582,6 +582,20 @@ sectors beyond the old boundary. The diagnostic build supplied
 endpoints. Growth to a destination larger than 4 GiB was outside
 this run.
 
+### PFS/3 super-index shrink
+
+**Pass.** A fresh copy of the handler-formatted 5 GiB fixture shrank
+to 6 MiB using PFS3AIO 20.0. This test fixture has the previously
+adjusted free-space margin of 351 sectors and puts retained data near
+the beginning. Dolly kept super-index mode, reduced the bitmap from
+1,295 to one page and the indexes from six to one, and released 1,299
+reserved blocks. All 12,288 destination sectors were verified. An
+independent comparison confirmed 6,677 free sectors and unchanged
+source data, destination RDB and adjacent partition. Both files matched
+after cold boot and a new file could be written and read back. The
+diagnostic build supplied endpoints. This run does not qualify a
+5 GiB source with the original free-space margin for a 6 MiB target.
+
 ## Latest automated batch
 
 Application source revision `b261aac`. The host build was configured
