@@ -49,6 +49,31 @@ covers the live handler, Warning Review and device I/O.
   destination whose intended metadata placement is also free. Fill
   a neighboring partition with sentinel data and record its hash.
 
+### AROS m68k automation profile
+
+The shared test environment uses FS-UAE 3.1.66 and its bundled AROS m68k
+ROM with an A1200 profile, a 68020, 2 MiB Chip RAM and 8 MiB Zorro II
+Fast RAM. Attach a boot directory and separate RDB HDF copies through
+UAE hardfile emulation. This profile qualifies the automated runs under
+AROS. Record AmigaOS 3.2 and WinUAE results under their own profiles.
+
+Use the standard m68k PFS3AIO 20.0 build from upstream revision
+`4db84fb19c7f602d3b48f476a80fd0fc5b2fd6f0` and the AmigaOS m68k
+SmartFilesystem 1.279 handler from Aminet. Record the version and
+revision for any handler substitution. [PFS3AIO source](https://github.com/tonioni/pfs3aio/tree/4db84fb19c7f602d3b48f476a80fd0fc5b2fd6f0), [SmartFilesystem distribution](https://aminet.net/package/disk/misc/SFS)
+
+The profile smoke test verified the CPU and Fast RAM in the guest,
+loaded all three Dolly plugins and mounted two disposable 32 MiB
+RDB partitions with 512-byte sectors. PFS3AIO formatted its test
+partition with its own format action. SFS wrote and read back a marker
+file and retained it after a cold boot. In the first PFS trial, the
+marker written in the formatting session was absent from the mounted
+volume after reboot, although the host found its bytes in the HDF.
+The successful PFS sequence used separate boots for formatting and
+populating the volume, flushed the handler after writing, and read the
+same marker after a third boot. Use that sequence when preparing PFS
+fixtures. These are handler and profile checks.
+
 ## Common setup and pass criteria
 
 - In the tables, `S` is the source partition and `D` is the destination.
