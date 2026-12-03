@@ -3,16 +3,27 @@
 Each entry covers the changes since the preceding public release. Test builds
 are included in the public revision that first ships their changes.
 
-## Alpha 4 release candidate
+## Alpha 4 prerelease
 
-- Rechecked the standard MC68000 release executable and all three matching
-  filesystem plugins. Release and sanitizer host suites passed.
-- Native WinUAE qualification covers SFS/2 working-image export and
-  cancellation, SFS/2 resize, SFS/0 and SFS/2 same-session mounting, and
-  PFS/3 super-index resize in both directions. See the
+[GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.4) · [Full change list since Alpha 3.10](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.3.10...v0.1.0-alpha.4)
+
+- Split native filesystem support into matching LoadSeg plugins for
+  OFS/FFS, PFS and SFS. The MC68000 ZIP ships the executable, all three
+  plugins and the `Dolly.info` Workbench icon.
+- Expanded **Smart Copy** and **Clone and resize** for supported RDB
+  layouts. OFS/FFS preserves directory caches, long names and comments
+  where the relevant DOS variant supports them. PFS/3 supports qualified
+  super-index growth and shrink; SFS/0 and SFS/2 can mount a verified
+  destination in the same session when the handler and partition allow it.
+- SFS/2 can export an offline working image for a shrink blocked by the
+  recycle bin. The native ASL requester supports both selection and
+  cancellation. These are clone operations, not in-place repartitioning.
+- Added and extended allocation and metadata checks before writing,
+  verification after copying and the resize review. Fixed a host Release
+  compilation failure caused by the long PFS/3 review text.
+- Qualified on WinUAE with AmigaOS 3.1 and 3.2, plus a separate 68000
+  startup check on Kickstart 2.04 and Workbench 2.1. See the
   [qualification results](FILESYSTEM_TEST_PLAN.md#winuae-qualification-of-the-alpha-4-release-candidate).
-- Fixed a host Release build failure in PFS/3 resize review formatting and
-  added a regression check for the long review text.
 
 ## Alpha 3.10 prerelease — 2026-12-01
 
