@@ -209,8 +209,33 @@ On cold boot with only the destination copy, SmartFilesystem read
 both retained files byte for byte, reported an empty recycle bin
 and no deleted file at its former path, and wrote and read back a
 new file. The diagnostic build supplied the endpoint selections.
-The offline working-image path and other block sizes remain separate
-emulator tests.
+
+The SFS-06 pilot used the same SFS/2 v4 volume and selected **Prepare
+a new working copy**. Dolly exported and read back a 10 MiB flat image
+on a separate OFS/FFS-family volume formatted as DOS/1. After emulator
+shutdown the file was present under its final name and the staging
+drawer was gone. Its contents matched the source partition byte for
+byte after independently relocating the two SFS roots to byte zero.
+The selected source and destination HDFs were unchanged by export.
+
+For cleanup, a disposable RDB wrapper mounted the exported bytes with
+SmartFilesystem 1.279. The test relocated the roots to the temporary
+partition offset and restored them to byte zero after the handler
+deleted the entry from `.recycled`. The unmounted flat image was then
+returned to the separate DOS/1 volume. Dolly accepted the working
+copy and verified all 12,288 destination sectors of the 6 MiB clone.
+The source HDF, the working-image carrier, the destination RDB and
+the adjacent partition were unchanged. After cold boot the clone had
+an empty recycle bin, both retained files matched byte for byte, and
+the handler wrote and read back a new file.
+
+For the altered-data case of SFS-07, a separate working image changed
+one byte in a retained file while keeping the filesystem layout intact.
+Dolly identified a changed retained block before write approval and
+returned to idle. The source, destination and working-image carrier
+were unchanged. The diagnostic build supplied both endpoint and file
+selections. The Kickstart 3.1 boot profile lacked `asl.library`, so
+the native file requester and its cancellation remain separate tests.
 
 The PFS-04 Smart Copy pilot used offline 32 MiB partitions on separate
 `uaehf.device` units and PFS3AIO 20.0. The source had a PFS/1 root,
