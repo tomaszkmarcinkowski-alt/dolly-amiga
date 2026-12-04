@@ -291,8 +291,9 @@ are relative to that partition, not the disk.
 
 The Disk Vet window shows the source, audit stage,
 chronological findings, and the number of 512-byte sectors read (including
-repeated reads). The progress bar shows completed stages, not how much of
-the disk surface was scanned. **Up** and **Down** review earlier or later
+repeated reads). The recessed progress bar fills behind its centred stage
+caption. It shows completed stages, not how much of the disk surface was
+scanned. **Up** and **Down** review earlier or later
 lines; **End** jumps to the latest messages. **Stop** keeps a partial log.
 After completion or cancellation, **Save log...** opens an ASL requester.
 Save to a different DOS volume, such as RAM:; existing files are not
@@ -340,8 +341,8 @@ Disk Vet does not claim which one occurred from that evidence alone.
   decoded IFF DOLY bytes validated before writing, when applicable.
   Successful writes show the summary alongside any available
   rename and mount choices.
-- The progress bar fills across the entire well, with the caption
-  drawn over it. Dolly measures the caption in the current GUI font
+- The main window and Sheep Counter centre the caption over the filling
+  progress bar. Dolly measures the caption in the current GUI font
   and drops the rate, then the elapsed time, as space gets tighter.
   The summary reports elapsed time from **Start**
   to the data result and the time spent actively transferring. Pauses,

@@ -9,6 +9,7 @@
  */
 #include "dolly_operation_session.h"
 #include "dolly_gui_minimum.h"
+#include "dolly_amiga_progress.h"
 #include "dolly_endpoint.h"
 #include "dolly_amiga_endpoint_picker.h"
 #include "dolly_amiga_device_query.h"
@@ -92,7 +93,7 @@ typedef struct DemoLayout {
     LONG left, right, top, bottom;
     LONG endpoint_button_y,endpoint_frame_y,main_operation_y;
     LONG main_desc_y, main_status_y, main_progress_y;
-    LONG progress_x, progress_percent_w, details_x, details_w;
+    LONG progress_x, details_x, details_w;
     LONG selector_x[3],selector_w[3],selector_y,selector_h;
     LONG pad_x, pad_y;
     LONG controls_y, bar_y, grid_top, grid_bottom;
@@ -114,13 +115,12 @@ typedef struct DollyDemoView {
     char source_label[72],target_label[72],desc_label[96];
     char status_label[64];
     char block_label[48];
-    char percent_label[8];
     APTR visual;
     unsigned char gadgets_detached;
     unsigned counter_steps;
     ULONG displayed_percent,displayed_errors;
     unsigned displayed_timing;
-    LONG bar_filled,bar_timing_width;
+    LONG bar_filled;
     DemoLayout l;
 } DollyDemoView;
 
@@ -817,7 +817,6 @@ static int calculate_layout(DollyDemoView *v,int main_window) {
     avail_w=d.right-d.left+1;
     avail_h=d.bottom-d.top+1;
     d.selector_h=selector_height(w->RPort->Font);
-    d.progress_percent_w=3*digit_width(w->RPort)+TextLength(w->RPort,(STRPTR)"%",1);
     if(main_window) {
         LONG column_width=(avail_w-2*MAIN_COLUMN_GAP)/3;
         unsigned column;
@@ -1227,67 +1226,35 @@ static void draw_endpoint_frames(void) {
                         busy || (!destination_mode_mask() && !destination_button_available()));
 }
 
-/* The fill spans the well, including the area behind the caption.
- * Repaint that area when the text or the fill beneath it changes. */
+/* Keep the timing text and percentage centred as a group. On a narrow
+ * well, prefer elapsed time alone, then fall back to just the percentage. */
 static void draw_progress_well(DollyDemoView *v,LONG left,LONG y,LONG right,int full) {
-    struct Window *w=v->window;
-    struct RastPort *rp=w->RPort;
-    LONG h=v->l.selector_h;
-    LONG inner_left=left+2,inner_right=right-2;
-    LONG caption_x=right-v->l.progress_percent_w-5;
-    LONG caption_space=caption_x-left-8,timing_width=0;
-    const char *caption=NULL;
-    if(caption_space>0 && operation_active() && timing_caption[0]) {
-        LONG full_width=TextLength(rp,(STRPTR)timing_caption,strlen(timing_caption))+8;
-        LONG elapsed_width=TextLength(rp,(STRPTR)elapsed_caption,strlen(elapsed_caption))+8;
-        timing_width=(LONG)dolly_gui_progress_caption_width((uint32_t)caption_space,
-                                               (uint32_t)full_width,(uint32_t)elapsed_width);
-        if(timing_width)caption=timing_width==full_width?timing_caption:elapsed_caption;
+    struct RastPort *rp=v->window->RPort;
+    const LONG span=dolly_amiga_progress_span(left,right);
+    if(!span)return;
+    const ULONG filled=progress_units((ULONG)span),percent=progress_units(100);
+    if(!full && filled==(ULONG)v->bar_filled && percent==v->displayed_percent &&
+       timing_revision==v->displayed_timing)return;
+    char pct[8],text[sizeof(timing_caption)+sizeof(pct)+2];
+    char *end=pct;
+    append_u32(&end,pct+sizeof(pct)-2,percent);
+    *end++='%';
+    *end='\0';
+    const LONG space=span-TextLength(rp,(STRPTR)pct,end-pct);
+    const char *timing=NULL;
+    if(space>0 && operation_active() && timing_caption[0]) {
+        const LONG gap=TextLength(rp,(STRPTR)"  ",2);
+        const uint32_t full_width=(uint32_t)(TextLength(rp,(STRPTR)timing_caption,strlen(timing_caption))+gap);
+        const uint32_t elapsed_width=(uint32_t)(TextLength(rp,(STRPTR)elapsed_caption,strlen(elapsed_caption))+gap);
+        const uint32_t chosen=dolly_gui_progress_caption_width((uint32_t)space,full_width,elapsed_width);
+        if(chosen)timing=chosen==full_width?timing_caption:elapsed_caption;
     }
-    caption_x-=timing_width;
-    LONG filled=(LONG)progress_units((ULONG)(inner_right-inner_left+1));
-    LONG previous=v->bar_filled;
-    LONG fill_end=inner_left+filled;
-    LONG changed_left=inner_left+(filled<previous?filled:previous);
-    LONG changed_right=inner_left+(filled>previous?filled:previous)-1;
-    ULONG percent=progress_units(100);
-    int redraw_caption=full || timing_width!=v->bar_timing_width ||
-        percent!=v->displayed_percent || timing_revision!=v->displayed_timing ||
-        (filled!=previous && changed_right>=caption_x);
-    SetDrMd(rp,JAM1);
-    if(full) {
-        struct TagItem tags[]={
-            {GT_VisualInfo,(ULONG)v->visual},
-            {GTBB_Recessed,TRUE},
-            {TAG_DONE,0}
-        };
-        DrawBevelBoxA(rp,left,y,right-left+1,h,tags);
-        changed_left=inner_left;
-    }
-    if(redraw_caption) {
-        char *end=v->percent_label;
-        LONG width,baseline=y+(h-rp->TxHeight)/2+rp->TxBaseline;
-        LONG repaint_x=caption_x;
-        if(!full && timing_width<v->bar_timing_width)
-            repaint_x-=v->bar_timing_width-timing_width;
-        if(changed_left>repaint_x || (!full && filled==previous))changed_left=repaint_x;
-        fill(rp,system_pen(FILLPEN),changed_left,y+2,fill_end-1,y+h-3);
-        fill(rp,system_pen(BACKGROUNDPEN),changed_left>fill_end?changed_left:fill_end,
-             y+2,inner_right,y+h-3);
-        append_u32(&end,v->percent_label+sizeof(v->percent_label)-2,percent);
-        *end++='%';
-        *end='\0';
-        width=TextLength(rp,(STRPTR)v->percent_label,end-v->percent_label);
-        if(caption)label(w,caption_x+2,baseline,caption);
-        label(w,right-width-5,baseline,v->percent_label);
-    } else if(filled!=previous) {
-        fill(rp,system_pen(filled>previous?FILLPEN:BACKGROUNDPEN),
-             changed_left,y+2,changed_right,y+h-3);
-    }
+    if(timing && *timing)snprintf(text,sizeof(text),"%s  %s",timing,pct);
+    dolly_amiga_draw_progress(rp,v->visual,screen_info->dri_Pens,left,y,right,
+                              v->l.selector_h,filled,timing && *timing?text:pct,full);
     v->displayed_percent=percent;
     v->displayed_timing=timing_revision;
-    v->bar_filled=filled;
-    v->bar_timing_width=timing_width;
+    v->bar_filled=(LONG)filled;
 }
 static void draw_main_progress(void) {
     DemoLayout *d=&main_view.l;

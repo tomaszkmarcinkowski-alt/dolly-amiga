@@ -1,5 +1,6 @@
 #include "dolly_amiga_disk_vet.h"
 #include "dolly_amiga_fonts.h"
+#include "dolly_amiga_progress.h"
 #include "dolly_amiga_restore_source.h"
 #include "dolly_disk_vet.h"
 #include "dolly_rdb_review.h"
@@ -86,7 +87,6 @@ static void draw(VetWindow *v) {
     RectFill(rp,v->x,v->y,v->right,v->log_y-1);
     RectFill(rp,v->x,v->log_y,v->log_right,v->log_bottom);
     RectFill(rp,v->x,v->controls,v->stop->LeftEdge-4,v->controls+v->h);
-    RectFill(rp,v->x,v->bar,v->right,v->bar+v->h+2);
     SetAPen(rp,pen[SHADOWPEN]);
     Move(rp,v->x,v->log_bottom);Draw(rp,v->x,v->log_y);Draw(rp,v->log_right,v->log_y);
     SetAPen(rp,pen[SHINEPEN]);
@@ -103,31 +103,28 @@ static void draw(VetWindow *v) {
     snprintf(info,sizeof(info),"%s: %s%s",v->recovery?"Sectors scanned":"Sectors read",
              count,v->omitted?"  (log capped)":"");
     line_fit(rp,v->x,v->controls,v->stop->LeftEdge-v->x-5,info);
-    /* Label the completed audit stages, not the percentage of disk sectors. */
-    const LONG track_right=v->right-TextLength(rp,(STRPTR)"100%",4)-8;
-    SetAPen(rp,pen[SHADOWPEN]);
-    Move(rp,v->x,v->bar+v->h);Draw(rp,v->x,v->bar);Draw(rp,track_right,v->bar);
-    SetAPen(rp,pen[SHINEPEN]);
-    Draw(rp,track_right,v->bar+v->h);Draw(rp,v->x,v->bar+v->h);
-    if(v->recovery && v->total_sectors)
-        filled=(ULONG)((v->bytes/512u)*(uint64_t)(track_right-v->x-2)/v->total_sectors);
-    else if(v->stage>DOLLY_VET_SOURCE)
-        filled=(ULONG)(track_right-v->x-2)*(ULONG)v->stage/4u;
-    if(!v->running && !v->stop_now && v->reached_end)
-        filled=(ULONG)(track_right-v->x-2);
-    if(filled && v->h>3) {
-        SetAPen(rp,pen[FILLPEN]);
-        RectFill(rp,v->x+1,v->bar+1,v->x+(LONG)filled,v->bar+v->h-1);
-    }
-    SetAPen(rp,pen[TEXTPEN]);
+    /* Disk Vet tracks completed audit stages, not the fraction of all
+     * sectors. RDB Recovery keeps its sector percentage. */
+    const ULONG span=(ULONG)dolly_amiga_progress_span(v->x,v->right);
+    const char *caption;
     if(v->recovery) {
-        const ULONG percent=v->total_sectors?(ULONG)((v->bytes/512u)*100u/v->total_sectors):0;
-        snprintf(progress,sizeof(progress),"%lu%%",(unsigned long)percent);
-        line_fit(rp,track_right+4,v->bar,v->right-track_right-3,v->stop_now?"Stop":progress);
-    } else line_fit(rp,track_right+4,v->bar,v->right-track_right-3,
-                   v->stop_now?"Stop":(!v->running && v->reached_end)?"4/4":
-                   v->stage==DOLLY_VET_SOURCE?"0/4":v->stage==DOLLY_VET_ROOT?"1/4":
-                   v->stage==DOLLY_VET_BITMAP?"2/4":"3/4");
+        uint64_t sectors=v->bytes/512u,total=v->total_sectors;
+        if(sectors>total)sectors=total;
+        /* Both products must fit even for the widest representable image. */
+        while(span>100u && total>UINT64_MAX/span){total>>=1;sectors>>=1;}
+        filled=total?(ULONG)(sectors*span/total):0;
+        snprintf(progress,sizeof(progress),"%lu%%",
+                 (unsigned long)(total?sectors*100u/total:0));
+        caption=progress;
+    } else {
+        const unsigned stage=(!v->running && !v->stop_now && v->reached_end)?4u:(unsigned)v->stage;
+        static const char *const labels[]={"0/4","1/4","2/4","3/4","4/4"};
+        filled=span*stage/4u;
+        caption=labels[stage];
+    }
+    if(!v->running && !v->stop_now && v->reached_end)filled=span;
+    dolly_amiga_draw_progress(rp,v->visual,pen,v->x,v->bar,v->right,v->h+3,
+                              filled,v->stop_now?"Stop":caption,1);
     v->changed=0;
 }
 
