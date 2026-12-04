@@ -168,14 +168,22 @@ int main(void) {
         assert(dolly_allowed_modes(DOLLY_DEMO_DISK_VET,1,
                                    DOLLY_ENDPOINT_PARTITION,0)==0);
         assert(!dolly_demo_needs_target(DOLLY_DEMO_DISK_VET));
+        assert(dolly_allowed_modes(DOLLY_DEMO_RDB_RECOVERY,0,DOLLY_ENDPOINT_NONE,0)==
+               DOLLY_MODE_BIT(DOLLY_MODE_FILE));
+        assert(dolly_allowed_modes(DOLLY_DEMO_RDB_RECOVERY,1,DOLLY_ENDPOINT_FILE,1)==0);
+        assert(!dolly_demo_needs_target(DOLLY_DEMO_RDB_RECOVERY));
         assert(!dolly_mode_allowed(0,(DollyEndpointMode)4));
     }
     assert(dolly_endpoint_set_partition(&src,0,0,0));
     assert(!dolly_demo_can_start(DOLLY_DEMO_DISK_VET,&src,&dst));
+    assert(!dolly_demo_can_start(DOLLY_DEMO_RDB_RECOVERY,&src,&dst));
     assert(dolly_endpoint_set_file(&src,"RAM:from.hdf"));
     assert(dolly_endpoint_set_file(&dst,"RAM:to.hdf"));
     assert(dolly_demo_can_start(DOLLY_DEMO_COPY,&src,&dst));
     assert(dolly_demo_can_start(DOLLY_DEMO_DISK_VET,&src,&dst));
+    assert(dolly_demo_can_start(DOLLY_DEMO_RDB_RECOVERY,&src,NULL));
+    src.image_format=DOLLY_IMAGE_IFF_DOLY;
+    assert(!dolly_demo_can_start(DOLLY_DEMO_RDB_RECOVERY,&src,NULL));
     assert(!dolly_demo_can_start(DOLLY_DEMO_CREATE_IMAGE,&src,&dst));
     assert(!dolly_demo_can_start(DOLLY_DEMO_RESTORE,&src,&dst));
     puts("endpoint selection: PASS");

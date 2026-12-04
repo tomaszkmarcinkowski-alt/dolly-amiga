@@ -167,7 +167,7 @@ static STRPTR demo_operations[]={
     (STRPTR)"Copy",
     (STRPTR)"Restore Image",
     (STRPTR)"Create Image",
-    (STRPTR)"Disk Vet",NULL
+    (STRPTR)"Disk Vet",(STRPTR)"RDB Recovery",NULL
 };
 static const char *demo_descriptions[]={
     "Read-only scan of source blocks.",
@@ -175,7 +175,8 @@ static const char *demo_descriptions[]={
     "Copy blocks from source to destination.",
     "Restore a file image to a destination.",
     "Create an image file from a selected source.",
-    "Disk Vet: read-only OFS/FFS metadata audit."
+    "Disk Vet: read-only OFS/FFS metadata audit.",
+    "RDB Recovery: review surviving PART evidence without writing."
 };
 static STRPTR image_types[]={(STRPTR)"RAW image",(STRPTR)"IFF DOLY",NULL};
 static STRPTR raw_image_types[]={(STRPTR)"RAW image",NULL};
@@ -608,6 +609,9 @@ static void update_main_status(void) {
     else if(selected_operation==DOLLY_DEMO_DISK_VET)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   can?"Ready for read-only Disk Vet.":"Select a RAW, ADF or single-partition HDF image.");
+    else if(selected_operation==DOLLY_DEMO_RDB_RECOVERY)
+        text_copy(main_view.status_label,sizeof(main_view.status_label),
+                  can?"Ready for read-only RDB Recovery.":"Select a plain RAW or HDF image.");
     else if(!selected_source.kind)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   "Choose source.");
@@ -1822,9 +1826,10 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
             } else if(cls==IDCMP_GADGETUP && can_select &&
                       (id==MAIN_OPERATION_ID || id==MAIN_SOURCE_MODE_ID ||
                        id==MAIN_TARGET_MODE_ID)) {
-                if(id==MAIN_OPERATION_ID && code<6u) {
+                if(id==MAIN_OPERATION_ID && code<=DOLLY_DEMO_RDB_RECOVERY) {
                     selected_operation=code;
-                    if(selected_operation==DOLLY_DEMO_DISK_VET)medium_modes[0]=DOLLY_MODE_FILE;
+                    if(selected_operation==DOLLY_DEMO_DISK_VET ||
+                       selected_operation==DOLLY_DEMO_RDB_RECOVERY)medium_modes[0]=DOLLY_MODE_FILE;
                     transfer_result=0;
                     shape_raw_only=selected_operation==DOLLY_DEMO_CREATE_IMAGE &&
                                    dolly_image_source_requires_raw(&selected_source,v->window);
@@ -1880,6 +1885,10 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                 } else if(selected_operation==DOLLY_DEMO_DISK_VET) {
                     if(!dolly_amiga_disk_vet(v->window,selected_source.path))
                         dolly_amiga_role_request(v->window,"Dolly","Could not open Disk Vet.","OK",NULL,NULL);
+                    redraw=1;
+                } else if(selected_operation==DOLLY_DEMO_RDB_RECOVERY) {
+                    if(!dolly_amiga_rdb_recovery(v->window,selected_source.path))
+                        dolly_amiga_role_request(v->window,"Dolly","Could not open RDB Recovery.","OK",NULL,NULL);
                     redraw=1;
                 } else {
                     uint64_t total=0;

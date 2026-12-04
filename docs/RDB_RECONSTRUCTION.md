@@ -174,6 +174,32 @@ PART, a trailing partial sector and a nested image. With only RDSK
 erased on the independent DOS/7 HDF, the plan matched the original
 LBA 88–1847 and 4 × 11 geometry; the image SHA-256 stayed unchanged.
 
+## AmigaOS: Warning before using PART evidence
+
+Choose **RDB Recovery** in Dolly, select a plain disk image and click
+**Start**. No destination is shown. The recovery window logs the scan
+and reuses the visible Stop and Save log controls. The native reader
+still requires an image below 2 GiB and never attaches a physical drive.
+
+When the completed scan yields a consistent plan, **Dolly - Warning:
+Surviving PART** lists the descriptor LBA, partition bounds and
+geometry, boot and mount flags, buffer and transfer values, and any
+recorded optional fields. **Use in draft** explicitly accepts that
+record for the current read-only draft. **Do not use**, Esc, closing
+the requester, or failure to open it all reject. Every selected PART
+needs approval; refusing any record discards the entire draft. Closing
+the recovery window loses the draft and no permission is remembered.
+
+Conflicting PARTs get an informational Warning and no use button.
+Nested candidates are logged, never offered as partition rows.
+A valid consent step does not authorize or perform any disk/image
+write. No on-disk RDB is generated, and an unresolved placement remains
+blocked. Only the optional text log is saved, to a separate volume.
+
+Host tests exercise the approval gate, including accept, reject, close,
+and conflicting/incomplete input. The MC68000 GUI cross-build succeeds;
+WinUAE interaction and rendering are not yet verified.
+
 ## Next stages
 
 1. Extend the start/end evidence with additional filesystem structures

@@ -2,6 +2,8 @@
 #include "dolly_amiga_fonts.h"
 #include "dolly_amiga_restore_source.h"
 #include "dolly_disk_vet.h"
+#include "dolly_rdb_review.h"
+#include "dolly_amiga_destructive.h"
 #include "dolly_surface_log.h"
 #include <dos/dos.h>
 #include <graphics/rastport.h>
@@ -31,7 +33,8 @@ typedef struct VetWindow {
     BPTR source_lock;
     LONG x,right,y,log_y,log_bottom,log_right,controls,bar,h,visible;
     unsigned count,top,omitted,polls;
-    uint64_t bytes;
+    uint64_t bytes,total_sectors;
+    int recovery;
     DollyVetStage stage;
     int running,stop_now,close_now,changed,reached_end;
     const char *path,*result;
@@ -54,8 +57,14 @@ static void add_line(void *ctx,DollyVetLevel level,uint32_t block,const char *s)
     }
     const int following=v->top==last_top(v);
     char *dst=v->log[v->count++];
-    if(block==DOLLY_VET_NO_BLOCK)snprintf(dst,LOG_COLS,"[%s] %s",tag,s);
-    else snprintf(dst,LOG_COLS,"[%s] Block %lu: %s",tag,(unsigned long)block,s);
+    int prefix=block==DOLLY_VET_NO_BLOCK?snprintf(dst,LOG_COLS,"[%s] ",tag):
+                 snprintf(dst,LOG_COLS,"[%s] Block %lu: ",tag,(unsigned long)block);
+    if(prefix>=0 && (size_t)prefix<LOG_COLS) {
+        size_t text_n=strlen(s),room=LOG_COLS-1u-(size_t)prefix;
+        if(text_n>room)text_n=room;
+        memcpy(dst+prefix,s,text_n);
+        dst[(size_t)prefix+text_n]=0;
+    } else dst[0]=0;
     if(following)v->top=last_top(v);
     v->changed=1;
 }
@@ -69,7 +78,7 @@ static void line_fit(struct RastPort *rp,LONG x,LONG y,LONG width,const char *s)
 static void draw(VetWindow *v) {
     struct RastPort *rp=v->w->RPort;
     const UWORD *pen=v->di->dri_Pens;
-    char info[300],count[21];
+    char info[300],count[21],progress[12];
     ULONG filled=0;
     SetDrMd(rp,JAM1);
     SetAPen(rp,pen[BACKGROUNDPEN]);
@@ -86,13 +95,13 @@ static void draw(VetWindow *v) {
     snprintf(info,sizeof(info),"Source: %s",v->path);
     line_fit(rp,v->x+2,v->y,v->right-v->x-3,info);
     snprintf(info,sizeof(info),"%s%s",v->running?"Stage: ":"Result: ",
-             v->running?stages[v->stage]:v->result);
+             v->running?(v->recovery?v->result:stages[v->stage]):v->result);
     line_fit(rp,v->x+2,v->y+v->h+1,v->right-v->x-3,info);
     for(unsigned i=0;i<(unsigned)v->visible && v->top+i<v->count;++i)
         line_fit(rp,v->x+4,v->log_y+3+(LONG)i*v->h,v->log_right-v->x-8,v->log[v->top+i]);
     dolly_surface_log_decimal(count,v->bytes/512u);
-    if(v->omitted)snprintf(info,sizeof(info),"Sectors read: %s  (log capped)",count);
-    else snprintf(info,sizeof(info),"Sectors read: %s",count);
+    snprintf(info,sizeof(info),"%s: %s%s",v->recovery?"Sectors scanned":"Sectors read",
+             count,v->omitted?"  (log capped)":"");
     line_fit(rp,v->x,v->controls,v->stop->LeftEdge-v->x-5,info);
     /* Label the completed audit stages, not the percentage of disk sectors. */
     const LONG track_right=v->right-TextLength(rp,(STRPTR)"100%",4)-8;
@@ -100,7 +109,9 @@ static void draw(VetWindow *v) {
     Move(rp,v->x,v->bar+v->h);Draw(rp,v->x,v->bar);Draw(rp,track_right,v->bar);
     SetAPen(rp,pen[SHINEPEN]);
     Draw(rp,track_right,v->bar+v->h);Draw(rp,v->x,v->bar+v->h);
-    if(v->stage>DOLLY_VET_SOURCE)
+    if(v->recovery && v->total_sectors)
+        filled=(ULONG)((v->bytes/512u)*(uint64_t)(track_right-v->x-2)/v->total_sectors);
+    else if(v->stage>DOLLY_VET_SOURCE)
         filled=(ULONG)(track_right-v->x-2)*(ULONG)v->stage/4u;
     if(!v->running && !v->stop_now && v->reached_end)
         filled=(ULONG)(track_right-v->x-2);
@@ -109,10 +120,14 @@ static void draw(VetWindow *v) {
         RectFill(rp,v->x+1,v->bar+1,v->x+(LONG)filled,v->bar+v->h-1);
     }
     SetAPen(rp,pen[TEXTPEN]);
-    line_fit(rp,track_right+4,v->bar,v->right-track_right-3,
-             v->stop_now?"Stop":(!v->running && v->reached_end)?"4/4":
-             v->stage==DOLLY_VET_SOURCE?"0/4":v->stage==DOLLY_VET_ROOT?"1/4":
-             v->stage==DOLLY_VET_BITMAP?"2/4":"3/4");
+    if(v->recovery) {
+        const ULONG percent=v->total_sectors?(ULONG)((v->bytes/512u)*100u/v->total_sectors):0;
+        snprintf(progress,sizeof(progress),"%lu%%",(unsigned long)percent);
+        line_fit(rp,track_right+4,v->bar,v->right-track_right-3,v->stop_now?"Stop":progress);
+    } else line_fit(rp,track_right+4,v->bar,v->right-track_right-3,
+                   v->stop_now?"Stop":(!v->running && v->reached_end)?"4/4":
+                   v->stage==DOLLY_VET_SOURCE?"0/4":v->stage==DOLLY_VET_ROOT?"1/4":
+                   v->stage==DOLLY_VET_BITMAP?"2/4":"3/4");
     v->changed=0;
 }
 
@@ -135,8 +150,8 @@ static void save_log(VetWindow *v) {
     if(!AslBase || !v->source_lock)return;
     f=(struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
         ASL_FuncFlags,(ULONG)FILF_SAVE,ASLFR_Window,(ULONG)v->w,
-        ASLFR_TitleText,(ULONG)"Save Disk Vet log",
-        ASLFR_InitialFile,(ULONG)"dolly-disk-vet.txt",TAG_DONE);
+        ASLFR_TitleText,(ULONG)(v->recovery?"Save RDB Recovery log":"Save Disk Vet log"),
+        ASLFR_InitialFile,(ULONG)(v->recovery?"dolly-rdb-recovery.txt":"dolly-disk-vet.txt"),TAG_DONE);
     if(!f)return;
     if(!AslRequest(f,NULL))goto out;
     if(!f->fr_File || !*f->fr_File || strpbrk((const char *)f->fr_File,":/"))goto out;
@@ -155,8 +170,10 @@ static void save_log(VetWindow *v) {
     wrote=1;
     dolly_surface_log_decimal(count,v->bytes/512u);
     snprintf(summary,sizeof(summary),"Source: %s",v->path);
-    ok=write_line(fh,"Dolly Disk Vet (read-only metadata audit)") && write_line(fh,summary);
-    snprintf(summary,sizeof(summary),"Result: %s; sectors read: %s",v->result,count);
+    ok=write_line(fh,v->recovery?"Dolly RDB Recovery (read-only draft)":
+                  "Dolly Disk Vet (read-only metadata audit)") && write_line(fh,summary);
+    snprintf(summary,sizeof(summary),"Result: %s; %s: %s",v->result,
+             v->recovery?"sectors scanned":"sectors read",count);
     ok=ok && write_line(fh,summary);
     for(unsigned i=0;ok && i<v->count;++i)ok=write_line(fh,v->log[i]);
     if(ok && v->omitted) {
@@ -314,7 +331,7 @@ static int setup(VetWindow *v,struct Screen *screen) {
     v->di=GetScreenDrawInfo(screen);v->visual=GetVisualInfo(screen,TAG_DONE);
     if(!v->di || !v->visual)return 0;
     v->w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
-        WA_Title,(ULONG)"Dolly - Disk Vet",WA_Width,600UL,WA_Height,220UL,
+        WA_Title,(ULONG)(v->recovery?"Dolly - RDB Recovery":"Dolly - Disk Vet"),WA_Width,600UL,WA_Height,220UL,
         WA_Left,8UL,WA_Top,(ULONG)screen->BarHeight+2UL,
         WA_CloseGadget,TRUE,WA_DragBar,TRUE,WA_DepthGadget,TRUE,
         WA_SmartRefresh,TRUE,WA_Activate,TRUE,
@@ -356,13 +373,179 @@ static int setup(VetWindow *v,struct Screen *screen) {
     return 1;
 }
 
-int dolly_amiga_disk_vet(struct Window *parent,const char *path) {
+typedef struct RecoveryReview {
+    VetWindow *view;
+    DollyRdbCandidate *rows;
+    unsigned count;
+    int overflow;
+    char conflict[220];
+} RecoveryReview;
+
+static int survey_tick(void *context,uint64_t scanned) {
+    RecoveryReview *review=context;
+    VetWindow *v=review->view;
+    v->bytes=scanned*512u;
+    if((++v->polls&31u)==0u || v->polls==1u) {
+        pump(v);
+        if(!v->stop_now)draw(v);
+    }
+    return !v->stop_now;
+}
+
+static void log_recovery_candidate(void *context,const DollyRdbCandidate *c) {
+    RecoveryReview *review=context;
+    VetWindow *v=review->view;
+    char start[21],minimum[21],maximum[21],parent[21],line[LOG_COLS];
+    dolly_surface_log_decimal(start,c->start_lba);
+    dolly_surface_log_decimal(minimum,c->start_lba+c->min_blocks-1u);
+    dolly_surface_log_decimal(maximum,c->start_lba+c->max_blocks-1u);
+    snprintf(line,sizeof(line),"DOS/%u start LBA %s, last LBA %s..%s",
+             (unsigned)(c->dos_type&255u),start,minimum,maximum);
+    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
+    if(c->relation==DOLLY_CANDIDATE_CONTAINED ||
+       c->relation==DOLLY_CANDIDATE_START_INSIDE ||
+       c->relation==DOLLY_CANDIDATE_POSSIBLE_OVERLAP) {
+        dolly_surface_log_decimal(parent,c->enclosing_lba);
+        snprintf(line,sizeof(line),"%s at LBA %s.",
+                 c->relation==DOLLY_CANDIDATE_CONTAINED?"Nested in candidate":
+                 c->relation==DOLLY_CANDIDATE_START_INSIDE?"Start inside candidate":
+                 "Possible overlap with candidate",parent);
+        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,line);
+    }
+    const DollyRdbPartEvidence *e=&c->part;
+    if(e->status==DOLLY_PART_CORROBORATES) {
+        snprintf(line,sizeof(line),"Surviving PART LBA %lu: %.31s, %lu sectors.",
+                 (unsigned long)e->descriptor_lba,e->device[0]?e->device:"(unnamed)",
+                 (unsigned long)e->blocks);
+        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
+    }
+    if(e->settings_conflict || e->status==DOLLY_PART_CONFLICT) {
+        if(e->settings_conflict)snprintf(review->conflict,sizeof(review->conflict),
+            "Surviving PART at LBA %lu conflicts with settings at LBA %lu for volume LBA %s.",
+            (unsigned long)e->descriptor_lba,(unsigned long)e->conflicting_settings_lba,start);
+        else snprintf(review->conflict,sizeof(review->conflict),
+            "Surviving PART at LBA %lu conflicts with the geometry or DosType for volume LBA %s.",
+            (unsigned long)e->descriptor_lba,start);
+        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,review->conflict);
+    }
+    if(dolly_rdb_candidate_plan_member(c)) {
+        if(review->count<DOLLY_RDB_PLACEMENT_MAX_SECTORS)
+            review->rows[review->count++]=*c;
+        else review->overflow=1;
+    }
+}
+
+static int ask_part(void *context,const DollyRdbCandidate *c) {
+    VetWindow *v=context;
+    const DollyRdbPartEvidence *e=&c->part;
+    const DollyRdbPartSettings *s=&e->settings;
+    char start[21],end[21],boot[24],baud[24],control[24],body[672];
+    dolly_surface_log_decimal(start,c->start_lba);
+    dolly_surface_log_decimal(end,c->start_lba+e->blocks-1u);
+    if(s->env_last>=19u)snprintf(boot,sizeof(boot),"%lu",(unsigned long)s->boot_blocks);
+    else strcpy(boot,"not recorded");
+    if(s->env_last>=17u)snprintf(baud,sizeof(baud),"%lu",(unsigned long)s->baud);
+    else strcpy(baud,"not recorded");
+    if(s->env_last>=18u)snprintf(control,sizeof(control),"$%08lX",(unsigned long)s->control);
+    else strcpy(control,"not recorded");
+    int n=snprintf(body,sizeof(body),
+        "Surviving PART at LBA %lu: %.31s (DOS/%u)\n"
+        "Partition LBA %s to %s; cylinders %lu to %lu\n"
+        "Geometry: %lu heads x %lu blocks per track\n"
+        "Bootable: %s   Automount: %s   BootPri: %ld\n"
+        "MaxTransfer: $%08lX   Mask: $%08lX\n"
+        "Buffers: %lu   BufMemType: $%08lX   Interleave: %lu\n"
+        "Flags: $%08lX   HostID: %lu   DevFlags: $%08lX\n"
+        "BootBlocks: %s   Baud: %s   Control: %s\n"
+        "%sUse these recorded values in the read-only draft?\n"
+        "No disk or image will be changed.",
+        (unsigned long)e->descriptor_lba,e->device[0]?e->device:"(unnamed)",
+        (unsigned)(c->dos_type&255u),start,end,(unsigned long)e->low_cylinder,
+        (unsigned long)e->high_cylinder,(unsigned long)e->heads,(unsigned long)e->blocks_per_track,
+        (s->part_flags&1u)?"yes":"no",(s->part_flags&2u)?"no":"yes",(long)s->boot_priority,
+        (unsigned long)s->max_transfer,(unsigned long)s->mask,(unsigned long)s->buffers,
+        (unsigned long)s->buffer_memory,(unsigned long)s->interleave,(unsigned long)s->part_flags,
+        (unsigned long)s->host_id,(unsigned long)s->device_flags,boot,baud,control,
+        (s->env_last>19u || (s->part_flags&~UINT32_C(3)))?"Additional fields/flags are not interpreted.\n":"");
+    if(n<0 || (size_t)n>=sizeof(body))return 0;
+    pump(v);
+    if(v->stop_now)return 0;
+    draw(v);
+    const int choice=dolly_amiga_role_request(v->w,"Dolly - Warning: Surviving PART",body,
+                                            "Use in draft","Do not use",NULL);
+    pump(v);
+    return choice==1 && !v->stop_now;
+}
+
+static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
+    unsigned char head[12];
+    const DollyBlockReadResult first=dolly_block_read(source,0,head,sizeof(head));
+    if(first.status!=DOLLY_BLOCK_OK || first.bytes_read!=sizeof(head)) {
+        v->result="Cannot read the image header";return;
+    }
+    if(memcmp(head,"FORM",4)==0 && memcmp(head+8,"DOLY",4)==0) {
+        v->result="RDB Recovery needs a plain disk image";return;
+    }
+    RecoveryReview review={.view=v};
+    review.rows=calloc(DOLLY_RDB_PLACEMENT_MAX_SECTORS,sizeof(*review.rows));
+    if(!review.rows){v->result="Not enough memory to review PART evidence";return;}
+    v->total_sectors=size/512u;
+    v->result="Scanning sectors for filesystem metadata";
+    const DollyRdbSurveyHooks hooks={&review,survey_tick,log_recovery_candidate};
+    const DollyRdbSurveyReport r=dolly_rdb_survey(source,0,v->total_sectors,&hooks);
+    v->bytes=r.sectors_scanned*512u;
+    v->reached_end=r.relationships_checked;
+    pump(v);
+    if(r.status==DOLLY_SURVEY_STOPPED || v->stop_now) {
+        v->result="Stopped; no recovery draft";
+    } else if(r.status!=DOLLY_SURVEY_COMPLETE || !r.relationships_checked) {
+        v->result="Incomplete survey; no recovery draft";
+    } else if(r.plan.flags || review.overflow) {
+        v->result="Unresolved evidence; no recovery draft";
+        if(r.part_matches || review.conflict[0]) {
+            char notice[360];
+            snprintf(notice,sizeof(notice),"%s%sSurviving PART evidence cannot be used in a draft. "
+                "The full plan has conflicts or missing evidence. See the scan log.",
+                review.conflict,review.conflict[0]?"\n\n":"");
+            (void)dolly_amiga_role_request(v->w,"Dolly - Warning: Surviving PART",notice,"OK",NULL,NULL);
+        }
+    } else {
+        v->result="Review surviving PART evidence";
+        const DollyRdbReviewResult used=dolly_rdb_review_parts(&r,review.rows,review.count,ask_part,v);
+        if(used==DOLLY_RDB_REVIEW_APPROVED) {
+            v->result=r.plan.placement.flags?"Draft accepted; placement blocked":
+                                             "Recovery draft accepted (read-only)";
+            for(unsigned i=0;i<review.count;++i) {
+                const DollyRdbPartEvidence *e=&review.rows[i].part;
+                char line[LOG_COLS];
+                snprintf(line,sizeof(line),"Draft uses PART LBA %lu: %.31s, MaxTransfer $%08lX, Mask $%08lX.",
+                         (unsigned long)e->descriptor_lba,e->device,
+                         (unsigned long)e->settings.max_transfer,(unsigned long)e->settings.mask);
+                add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
+            }
+            if(r.plan.placement.flags)
+                add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Draft has no approved metadata placement.");
+            else {
+                char line[LOG_COLS];
+                for(unsigned i=0;i<r.plan.placement.count;++i) {
+                    snprintf(line,sizeof(line),"Proposed %s sector LBA %u (not written).",
+                             i?"new PART":"RDSK",r.plan.placement.sector[i]);
+                    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
+                }
+            }
+        } else v->result=used==DOLLY_RDB_REVIEW_DECLINED?"PART not used; no draft":"PART review unavailable";
+    }
+    free(review.rows);
+}
+
+static int disk_metadata_window(struct Window *parent,const char *path,int recovery) {
     if(!parent || !path || !*path)return 0;
     VetWindow *v=calloc(1,sizeof(*v));
     if(!v)return 0;
     struct Screen *screen=parent->WScreen;
     const ULONG parent_mask=parent->IDCMPFlags;
     BPTR f=0;
+    v->recovery=recovery;
     int ok=setup(v,screen),masked=0;
     if(!ok)goto done;
     masked=ModifyIDCMP(parent,IDCMP_REFRESHWINDOW)!=0;
@@ -379,7 +562,10 @@ int dolly_amiga_disk_vet(struct Window *parent,const char *path) {
     DollyBlockStatus status=f?dolly_amiga_image_file_size(f,&size):DOLLY_BLOCK_EIO;
     if(status==DOLLY_BLOCK_OK)
         status=dolly_block_open_backend(size,image_read,image_close,&f,&source);
-    if(status==DOLLY_BLOCK_OK) {
+    if(status==DOLLY_BLOCK_OK && v->recovery) {
+        run_recovery(v,source,size);
+        dolly_block_close(source);
+    } else if(status==DOLLY_BLOCK_OK) {
         const DollyVetHooks hooks={v,tick,add_line};
         const DollyVetReport r=dolly_vet_image_pick(source,&hooks,pick_partition,v);
         v->bytes=r.bytes_read;
@@ -397,7 +583,7 @@ int dolly_amiga_disk_vet(struct Window *parent,const char *path) {
             status==DOLLY_BLOCK_ENOMEM?"Not enough memory to open the image reader.":
             "Cannot read the source file information.";
         add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
-        v->result="Audit incomplete";
+        v->result=v->recovery?"Recovery survey incomplete":"Audit incomplete";
     }
     if(f)Close(f);
     v->running=0;
@@ -419,4 +605,12 @@ done:
     if(masked)(void)ModifyIDCMP(parent,parent_mask);
     free(v);
     return ok;
+}
+
+int dolly_amiga_disk_vet(struct Window *parent,const char *path) {
+    return disk_metadata_window(parent,path,0);
+}
+
+int dolly_amiga_rdb_recovery(struct Window *parent,const char *path) {
+    return disk_metadata_window(parent,path,1);
 }

@@ -258,6 +258,7 @@ if(DOLLY_NATIVE_ONLY)
 
     # Two concurrent views share a single C99 OperationSession.
     add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c amiga/dolly_amiga_about.c amiga/dolly_amiga_disk_vet.c src/dolly_disk_vet.c
+      src/dolly_rdb_survey.c src/dolly_rdb_review.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c
       amiga/dolly_amiga_endpoint_picker.c
       amiga/dolly_amiga_dos_devices.c
@@ -353,6 +354,12 @@ target_link_libraries(dolly-rdb PRIVATE dollydosargs dollyrdb)
 add_executable(test-rdb-survey tests/test_rdb_survey.c src/dolly_rdb_survey.c)
 target_link_libraries(test-rdb-survey PRIVATE dollyblock)
 add_test(NAME rdb_survey_core_read_only COMMAND test-rdb-survey)
+add_executable(test-rdb-review tests/test_rdb_review.c src/dolly_rdb_survey.c src/dolly_rdb_review.c)
+target_link_libraries(test-rdb-review PRIVATE dollyblock)
+add_test(NAME rdb_part_review_requires_explicit_consent COMMAND test-rdb-review)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-rdb-review PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-rdb-survey PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 endif()
