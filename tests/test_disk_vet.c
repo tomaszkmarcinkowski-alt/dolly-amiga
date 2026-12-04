@@ -21,7 +21,8 @@ typedef struct Fixture {
     PollSnapshot *trace;
     unsigned poll_count, stop_at_poll;
     unsigned forbid_start,forbid_end,picks,choice_count,first_choice_number;
-    int selection, stop_in_cache, read_cache;
+    int selection, stop_in_cache, read_cache, history, stop_in_history;
+    unsigned history_polls;
     unsigned selected_start, selected_end, selected_reads, forbidden_reads;
     DollyBlockStatus bad_status;
     unsigned partial_bytes;
@@ -65,7 +66,11 @@ static void line(void *p,DollyVetLevel severity,uint32_t block,const char *s) {
 }
 static int poll(void *p,DollyVetStage stage,uint64_t bytes) {
     Fixture *f=p;
-    assert(stage<=DOLLY_VET_ENTRIES);
+    assert(stage<=(f->history?DOLLY_VET_HISTORY:DOLLY_VET_ENTRIES));
+    if(stage==DOLLY_VET_HISTORY) {
+        ++f->history_polls;
+        if(f->stop_in_history)return 0;
+    }
     if(f->trace) {
         assert(f->poll_count<MAX_CANCEL_POLLS);
         f->trace[f->poll_count++]=(PollSnapshot){stage,bytes,f->reads,f->lines,
@@ -577,6 +582,7 @@ static void orphan(unsigned b,uint32_t bytes,const unsigned *data_blocks,unsigne
 }
 
 static DollyVetHistoryReport run_history(Fixture *f,Evidence *e) {
+    f->history=1;
     const DollyVetHooks hooks={f,poll,line};
     DollyBlockSource *s=NULL;
     memcpy(original,data,sizeof(data));
@@ -600,6 +606,7 @@ static void verify_vet_history(void) {
     Fixture f=init(NB);
     DollyVetHistoryReport r=run_history(&f,&e);
     assert(r.complete && r.current.outcome==DOLLY_VET_CHECKED && e.count==1 && r.candidates==1);
+    assert(f.history_polls>r.free_scanned && r.free_scanned>0);
     assert(e.found.header==80 && e.found.parent==ROOT && !strcmp(e.found.name,"oldfile"));
     assert(e.found.current_metadata==1 && e.found.current_data==1 &&
            e.found.allocated_unattributed==1 && e.found.free_blocks==1 && !e.found.ofs_verified);
@@ -621,7 +628,11 @@ static void verify_vet_history(void) {
     used(FILEHDR,0);
     f=init(NB);e=(Evidence){0};r=run_history(&f,&e);
     assert(!r.complete && !r.free_scanned && !e.count && r.current.outcome==DOLLY_VET_FINDINGS);
+    assert(f.history_polls==0);
     used(FILEHDR,1);
+    f=init(NB);f.stop_in_history=1;e=(Evidence){0};r=run_history(&f,&e);
+    assert(r.stopped && !r.complete && r.current.outcome==DOLLY_VET_CHECKED);
+    assert(f.history_polls && !r.free_scanned && !e.count);
     f=init(NB);f.cancel_after=30u*BS;e=(Evidence){0};r=run_history(&f,&e);
     assert(!r.complete && r.stopped && r.free_scanned>0 && !e.count &&
            r.current.outcome==DOLLY_VET_CHECKED);

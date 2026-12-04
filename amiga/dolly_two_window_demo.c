@@ -186,7 +186,9 @@ static STRPTR compression_types[]={
 static STRPTR copy_modes[]={
     (STRPTR)"Sector-to-sector",(STRPTR)"Smart Copy",(STRPTR)"Clone and resize",NULL
 };
-static STRPTR vet_modes[]={(STRPTR)"Filesystem audit",(STRPTR)"RDB Recovery",NULL};
+enum { VET_AUDIT_MODE, VET_RDB_MODE, VET_HISTORY_MODE, VET_MODE_COUNT };
+static STRPTR vet_modes[]={(STRPTR)"Filesystem audit",(STRPTR)"RDB Recovery",(STRPTR)"File history",NULL};
+static unsigned vet_mode;
 static unsigned image_type,compression_type,copy_mode;
 static int shape_raw_only;
 static DollyImageFormat selected_image_format(void) {
@@ -405,7 +407,7 @@ static unsigned operation_options(DollyOperationOption options[2]) {
     case DOLLY_DEMO_DISK_VET:
     case DOLLY_DEMO_RDB_RECOVERY:
         options[0]=(DollyOperationOption){MAIN_VET_MODE_ID,vet_modes,
-             selected_operation==DOLLY_DEMO_RDB_RECOVERY,0};
+             vet_mode,0};
         return 1;
     default:
         return 0;
@@ -623,7 +625,8 @@ static void update_main_status(void) {
                   "Ready for read-only Inventory.");
     else if(selected_operation==DOLLY_DEMO_DISK_VET)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
-                  can?"Ready for read-only filesystem audit.":"Select a RAW, ADF or RDB HDF image.");
+                  can?(vet_mode==VET_HISTORY_MODE?"Ready for read-only file history.":
+                       "Ready for read-only filesystem audit."):"Select a RAW, ADF or RDB HDF image.");
     else if(selected_operation==DOLLY_DEMO_RDB_RECOVERY)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   can?"Ready for read-only RDB Recovery.":"Select a plain RAW or HDF image.");
@@ -1829,7 +1832,10 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                        id==MAIN_TARGET_MODE_ID)) {
                 if(id==MAIN_OPERATION_ID && code<=DOLLY_DEMO_DISK_VET) {
                     selected_operation=code;
-                    if(selected_operation==DOLLY_DEMO_DISK_VET)medium_modes[0]=DOLLY_MODE_FILE;
+                    if(selected_operation==DOLLY_DEMO_DISK_VET) {
+                        vet_mode=VET_AUDIT_MODE;
+                        medium_modes[0]=DOLLY_MODE_FILE;
+                    }
                     transfer_result=0;
                     shape_raw_only=selected_operation==DOLLY_DEMO_CREATE_IMAGE &&
                                    dolly_image_source_requires_raw(&selected_source,v->window);
@@ -1862,9 +1868,10 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                 else compression_type=code;
                 selected_target.image_format=selected_image_format();
                 refresh_main_selection();
-            } else if(id==MAIN_VET_MODE_ID && code<2u && can_select &&
+            } else if(id==MAIN_VET_MODE_ID && code<VET_MODE_COUNT && can_select &&
                       primary_operation()==DOLLY_DEMO_DISK_VET) {
-                selected_operation=code?DOLLY_DEMO_RDB_RECOVERY:DOLLY_DEMO_DISK_VET;
+                vet_mode=code;
+                selected_operation=code==VET_RDB_MODE?DOLLY_DEMO_RDB_RECOVERY:DOLLY_DEMO_DISK_VET;
                 refresh_main_selection();
             } else if(id==MAIN_COPY_MODE_ID && code<3u && can_select &&
                       selected_operation==DOLLY_DEMO_COPY) {
@@ -1887,8 +1894,12 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                                                    public_screen,&selected_source))
                         dolly_amiga_role_request(v->window,"Dolly","Could not open Sheep Inventory.","OK",NULL,NULL);
                 } else if(selected_operation==DOLLY_DEMO_DISK_VET) {
-                    if(!dolly_amiga_disk_vet(v->window,selected_source.path,MAIN_DETAILS_ID,MAIN_STOP_ID,
-                                           show_diagnostic_progress,v))
+                    const int opened=vet_mode==VET_HISTORY_MODE?
+                        dolly_amiga_disk_vet_history(v->window,selected_source.path,MAIN_DETAILS_ID,MAIN_STOP_ID,
+                                                   show_diagnostic_progress,v):
+                        dolly_amiga_disk_vet(v->window,selected_source.path,MAIN_DETAILS_ID,MAIN_STOP_ID,
+                                           show_diagnostic_progress,v);
+                    if(!opened)
                         dolly_amiga_role_request(v->window,"Dolly","Could not open Disk Vet.","OK",NULL,NULL);
                     redraw=1;
                 } else if(selected_operation==DOLLY_DEMO_RDB_RECOVERY) {

@@ -39,6 +39,8 @@ typedef struct VetPaint {
     char caption[12];
 } VetPaint;
 
+typedef enum VetMode { VET_AUDIT, VET_RDB, VET_HISTORY } VetMode;
+
 typedef struct VetWindow {
     struct Window *w,*parent;
     struct Gadget *gadgets,*stop,*save,*scroll;
@@ -54,7 +56,9 @@ typedef struct VetWindow {
     LONG x,right,y,log_y,log_bottom,log_right,controls,bar,bar_h,h,visible,pad;
     unsigned count,top,omitted,polls;
     uint64_t bytes,total_sectors;
-    int recovery;
+    VetMode mode;
+    unsigned history_logged;
+    char history_result[80];
     DollyVetStage stage;
     int running,paused,stop_now,close_now,changed,reached_end;
     const char *path,*result;
@@ -66,7 +70,7 @@ static int setup(VetWindow *,struct Screen *);
 static int layout(VetWindow *);
 static void close_view(VetWindow *);
 
-static const char *const stages[]={"Source","Root","Bitmap","Directory / files"};
+static const char *const stages[]={"Source","Root","Bitmap","Directory / files","Scanning free blocks"};
 
 static unsigned last_top(const VetWindow *v) {
     return v->count>(unsigned)v->visible ? v->count-(unsigned)v->visible : 0u;
@@ -139,12 +143,16 @@ static void paint_log(VetWindow *v,struct RastPort *rp,const UWORD *pen,int full
     p->top=v->top;p->count=v->count;
 }
 
+static unsigned audit_total(const VetWindow *v) {
+    return v->mode==VET_HISTORY?5u:4u;
+}
+
 static unsigned audit_progress(const VetWindow *v) {
-    return (!v->running && !v->stop_now && v->reached_end)?4u:(unsigned)v->stage;
+    return (!v->running && !v->stop_now && v->reached_end)?audit_total(v):(unsigned)v->stage;
 }
 
 static const char *view_status(const VetWindow *v) {
-    if(!v->running || v->recovery)return v->paused?"Paused":v->result;
+    if(!v->running || (v->mode==VET_RDB))return v->paused?"Paused":v->result;
     return stages[v->stage];
 }
 
@@ -190,7 +198,7 @@ static void draw(VetWindow *v,int refresh) {
     if(full || p->sectors!=sector_count || p->capped!=capped) {
         char count[21];
         dolly_surface_log_decimal(count,sector_count);
-        snprintf(info,sizeof(info),"%s: %s%s",v->recovery?"Sectors scanned":"Sectors read",
+        snprintf(info,sizeof(info),"%s: %s%s",(v->mode==VET_RDB)?"Sectors scanned":"Sectors read",
                  count,capped?"  (log capped)":"");
         paint_line(rp,pen,v->x,v->count_y,v->count_right-v->x+1,info);
         p->sectors=sector_count;p->capped=capped;
@@ -202,7 +210,7 @@ static void draw(VetWindow *v,int refresh) {
      * sectors. RDB Recovery keeps its sector percentage. */
     const ULONG span=(ULONG)dolly_amiga_progress_span(v->x,v->right);
     const char *caption;
-    if(v->recovery) {
+    if((v->mode==VET_RDB)) {
         uint64_t sectors=v->bytes/512u,total=v->total_sectors;
         if(sectors>total)sectors=total;
         /* Both products must fit even for the widest representable image. */
@@ -213,9 +221,10 @@ static void draw(VetWindow *v,int refresh) {
         caption=progress;
     } else {
         const unsigned stage=audit_progress(v);
-        static const char *const labels[]={"0/4","1/4","2/4","3/4","4/4"};
-        filled=span*stage/4u;
-        caption=labels[stage];
+        const unsigned total=audit_total(v);
+        filled=span*stage/total;
+        snprintf(progress,sizeof(progress),"%u/%u",stage,total);
+        caption=progress;
     }
     if(!v->running && !v->stop_now && v->reached_end)filled=span;
     if(v->stop_now)caption="Stop";
@@ -246,8 +255,8 @@ static void save_log(VetWindow *v) {
     if(!AslBase || !v->source_lock)return;
     f=(struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
         ASL_FuncFlags,(ULONG)FILF_SAVE,ASLFR_Window,(ULONG)v->w,
-        ASLFR_TitleText,(ULONG)(v->recovery?"Save RDB Recovery log":"Save Disk Vet log"),
-        ASLFR_InitialFile,(ULONG)(v->recovery?"dolly-rdb-recovery.txt":"dolly-disk-vet.txt"),TAG_DONE);
+        ASLFR_TitleText,(ULONG)((v->mode==VET_RDB)?"Save RDB Recovery log":"Save Disk Vet log"),
+        ASLFR_InitialFile,(ULONG)((v->mode==VET_RDB)?"dolly-rdb-recovery.txt":"dolly-disk-vet.txt"),TAG_DONE);
     if(!f)return;
     if(!AslRequest(f,NULL))goto out;
     if(!f->fr_File || !*f->fr_File || strpbrk((const char *)f->fr_File,":/"))goto out;
@@ -266,10 +275,11 @@ static void save_log(VetWindow *v) {
     wrote=1;
     dolly_surface_log_decimal(count,v->bytes/512u);
     snprintf(summary,sizeof(summary),"Source: %s",v->path);
-    ok=write_line(fh,v->recovery?"Dolly RDB Recovery (read-only draft)":
+    ok=write_line(fh,(v->mode==VET_RDB)?"Dolly RDB Recovery (read-only draft)":
+                  v->mode==VET_HISTORY?"Dolly Disk Vet (read-only file history)":
                   "Dolly Disk Vet (read-only metadata audit)") && write_line(fh,summary);
     snprintf(summary,sizeof(summary),"Result: %s; %s: %s",v->result,
-             v->recovery?"sectors scanned":"sectors read",count);
+             (v->mode==VET_RDB)?"sectors scanned":"sectors read",count);
     ok=ok && write_line(fh,summary);
     for(unsigned i=0;ok && i<v->count;++i)ok=write_line(fh,v->log[i]);
     if(ok && v->omitted) {
@@ -289,8 +299,8 @@ out:
 
 static void notify_parent(VetWindow *v,int refresh) {
     if(v->update)v->update(v->update_context,v->w?DOLLY_DIAGNOSTIC_VIEW_VISIBLE:
-        DOLLY_DIAGNOSTIC_VIEW_HIDDEN,v->recovery?v->bytes/512u:audit_progress(v),
-        v->recovery?v->total_sectors:4u,view_status(v),v->running,refresh);
+        DOLLY_DIAGNOSTIC_VIEW_HIDDEN,(v->mode==VET_RDB)?v->bytes/512u:audit_progress(v),
+        (v->mode==VET_RDB)?v->total_sectors:audit_total(v),view_status(v),v->running,refresh);
 }
 
 static void sync_scroll(VetWindow *v) {
@@ -354,7 +364,7 @@ static void pump(VetWindow *v) {
             close_view(v);
             break;
         } else if(cls==IDCMP_GADGETUP && id==VET_STOP && v->running) {
-            if(v->recovery){v->paused=!v->paused;resize=1;}
+            if((v->mode==VET_RDB)){v->paused=!v->paused;resize=1;}
             else v->stop_now=1;
         } else if(cls==IDCMP_GADGETUP && id==VET_SAVE && !v->running)save_log(v);
         else if(!resize && id==VET_SCROLL && !v->detached) {
@@ -367,7 +377,7 @@ static void pump(VetWindow *v) {
     }
     if(v->w && resize && !v->close_now) {
         if(!layout(v)) {
-            if(!v->recovery){v->stop_now=1;v->close_now=1;}
+            if((v->mode!=VET_RDB)){v->stop_now=1;v->close_now=1;}
             close_view(v);
         } else v->changed=1;
     }
@@ -547,9 +557,9 @@ static int layout(VetWindow *v) {
         const LONG measured=TextLength(rp,&d,1);
         if(measured>digit_width)digit_width=measured;
     }
-    const char *label=v->recovery?"Sectors scanned: ":"Sectors read: ";
-    LONG digits=v->recovery?7:9;
-    if(v->recovery)
+    const char *label=(v->mode==VET_RDB)?"Sectors scanned: ":"Sectors read: ";
+    LONG digits=(v->mode==VET_RDB)?7:9;
+    if((v->mode==VET_RDB))
         for(uint64_t n=v->total_sectors;n>=UINT64_C(10000000);n/=10)++digits;
     const LONG counter=TextLength(rp,(STRPTR)label,(ULONG)strlen(label))+digits*digit_width;
     const LONG min_width=v->w->Width-footer.action_x+v->x+counter+v->pad;
@@ -569,7 +579,7 @@ static int layout(VetWindow *v) {
     ng.ng_VisualInfo=v->visual;
     last=CreateContext(&v->gadgets);
     if(!last)return 0;
-    last=button(last,&ng,footer.action_x,v->controls,footer.action_w,footer.controls_h,VET_STOP,v->recovery?(v->paused?"Resume":"Pause"):"Stop",!v->running);
+    last=button(last,&ng,footer.action_x,v->controls,footer.action_w,footer.controls_h,VET_STOP,(v->mode==VET_RDB)?(v->paused?"Resume":"Pause"):"Stop",!v->running);
     if(!last)return 0;
     v->stop=last;
     last=button(last,&ng,footer.log_x,v->controls,footer.action_w,footer.controls_h,VET_SAVE,"Save log...",
@@ -622,7 +632,8 @@ static int setup(VetWindow *v,struct Screen *screen) {
     const ULONG idcmp=IDCMP_GADGETUP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
         SCROLLERIDCMP|IDCMP_SIZEVERIFY|IDCMP_NEWSIZE;
     v->w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
-        WA_Title,(ULONG)(v->recovery?"Dolly - RDB Recovery":"Dolly - Disk Vet"),
+        WA_Title,(ULONG)((v->mode==VET_RDB)?"Dolly - RDB Recovery":
+                        v->mode==VET_HISTORY?"Dolly - Disk Vet File History":"Dolly - Disk Vet"),
         WA_Width,(ULONG)width,WA_Height,(ULONG)height,WA_Left,(ULONG)left,WA_Top,(ULONG)y,
         WA_CloseGadget,TRUE,WA_DragBar,TRUE,WA_DepthGadget,TRUE,
         WA_SizeGadget,TRUE,WA_SizeBBottom,TRUE,
@@ -810,7 +821,42 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
     free(review.rows);
 }
 
-static int disk_metadata_window(struct Window *parent,const char *path,int recovery,
+static void history_candidate(void *ctx,const DollyVetHistoryCandidate *c) {
+    VetWindow *v=ctx;
+    char line[LOG_COLS];
+    /* Keep candidate rows together and reserve room for the final summary. */
+    if(v->count>LOG_LINES-5u)return;
+    ++v->history_logged;
+    snprintf(line,sizeof(line),"File lead: \"%s\" (%lu bytes)",c->name,(unsigned long)c->size);
+    add_line(v,DOLLY_VET_INFO,c->header,line);
+    snprintf(line,sizeof(line),"  Current: %lu metadata, %lu live data, %lu other allocated",
+             (unsigned long)c->current_metadata,(unsigned long)c->current_data,
+             (unsigned long)c->allocated_unattributed);
+    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
+    snprintf(line,sizeof(line),"  Free: %lu OFS match, %lu unverified",
+             (unsigned long)c->ofs_verified,(unsigned long)(c->free_blocks-c->ofs_verified));
+    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
+}
+
+static void run_history(VetWindow *v,DollyBlockSource *source) {
+    const DollyVetHooks hooks={v,tick,add_line};
+    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Read-only: unlinked file headers, not proof of a quick format.");
+    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"OFS matches confirm structure only; original contents are not verified.");
+    const DollyVetHistoryReport r=dolly_vet_history_image_pick(source,&hooks,pick_partition,v,
+                                                             history_candidate,v);
+    v->reached_end=r.complete;
+    const char *outcome=r.stopped?"Stopped":r.complete?"Complete":"Incomplete";
+    snprintf(v->history_result,sizeof(v->history_result),"%s: %lu file leads",outcome,(unsigned long)r.candidates);
+    v->result=v->history_result;
+    if(r.candidates>v->history_logged) {
+        char line[LOG_COLS];
+        snprintf(line,sizeof(line),"Details omitted for %lu file leads.",
+                 (unsigned long)(r.candidates-v->history_logged));
+        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,line);
+    }
+}
+
+static int disk_metadata_window(struct Window *parent,const char *path,VetMode mode,
                                 unsigned details_id,unsigned stop_id,DollyDiagnosticViewUpdate update,void *context) {
     if(!parent || !path || !*path)return 0;
     VetWindow *v=calloc(1,sizeof(*v));
@@ -818,7 +864,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,int recov
     struct Screen *screen=parent->WScreen;
     const ULONG parent_mask=parent->IDCMPFlags;
     BPTR f=0;
-    v->recovery=recovery;v->parent=parent;
+    v->mode=mode;v->parent=parent;
     v->details_id=details_id;v->stop_id=stop_id;v->update=update;v->update_context=context;
     v->path=path;v->running=1;v->result="Not analyzed";
     int ok=setup(v,screen),masked=0;
@@ -836,8 +882,11 @@ static int disk_metadata_window(struct Window *parent,const char *path,int recov
     uint64_t size=0;
     DollyAmigaDiagnosticFile reader={0};
     DollyBlockStatus status=f?dolly_amiga_diagnostic_open(&reader,f,&source,&size):DOLLY_BLOCK_EIO;
-    if(status==DOLLY_BLOCK_OK && v->recovery) {
+    if(status==DOLLY_BLOCK_OK && (v->mode==VET_RDB)) {
         run_recovery(v,source,size);
+        dolly_block_close(source);
+    } else if(status==DOLLY_BLOCK_OK && mode==VET_HISTORY) {
+        run_history(v,source);
         dolly_block_close(source);
     } else if(status==DOLLY_BLOCK_OK) {
         const DollyVetHooks hooks={v,tick,add_line};
@@ -857,7 +906,8 @@ static int disk_metadata_window(struct Window *parent,const char *path,int recov
             status==DOLLY_BLOCK_ENOMEM?"Not enough memory to open the image reader.":
             "Cannot read the source file information.";
         add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
-        v->result=v->recovery?"Recovery survey incomplete":"Audit incomplete";
+        v->result=(v->mode==VET_RDB)?"Recovery survey incomplete":
+                  mode==VET_HISTORY?"File history incomplete":"Audit incomplete";
     }
     dolly_amiga_diagnostic_dispose(&reader);
     if(f)Close(f);
@@ -888,10 +938,15 @@ done:
 
 int dolly_amiga_disk_vet(struct Window *parent,const char *path,unsigned details_id,unsigned stop_id,
                         DollyDiagnosticViewUpdate update,void *context) {
-    return disk_metadata_window(parent,path,0,details_id,stop_id,update,context);
+    return disk_metadata_window(parent,path,VET_AUDIT,details_id,stop_id,update,context);
+}
+
+int dolly_amiga_disk_vet_history(struct Window *parent,const char *path,unsigned details_id,unsigned stop_id,
+                                DollyDiagnosticViewUpdate update,void *context) {
+    return disk_metadata_window(parent,path,VET_HISTORY,details_id,stop_id,update,context);
 }
 
 int dolly_amiga_rdb_recovery(struct Window *parent,const char *path,unsigned details_id,unsigned stop_id,
                             DollyDiagnosticViewUpdate update,void *context) {
-    return disk_metadata_window(parent,path,1,details_id,stop_id,update,context);
+    return disk_metadata_window(parent,path,VET_RDB,details_id,stop_id,update,context);
 }

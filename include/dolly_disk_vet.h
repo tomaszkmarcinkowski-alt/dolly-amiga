@@ -3,7 +3,8 @@
 #include "dolly_block_source.h"
 
 typedef enum DollyVetStage {
-    DOLLY_VET_SOURCE, DOLLY_VET_ROOT, DOLLY_VET_BITMAP, DOLLY_VET_ENTRIES
+    DOLLY_VET_SOURCE, DOLLY_VET_ROOT, DOLLY_VET_BITMAP, DOLLY_VET_ENTRIES,
+    DOLLY_VET_HISTORY /* History scans only, after validating the current filesystem. */
 } DollyVetStage;
 typedef enum DollyVetLevel {
     DOLLY_VET_INFO, DOLLY_VET_ISSUE, DOLLY_VET_LIMIT

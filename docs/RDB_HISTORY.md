@@ -105,8 +105,9 @@ pointer and checksum; free FFS blocks have no corresponding ownership
 marker. See the [ADFlib format reference](https://adflib.github.io/FAQ/adf_info.html)
 for the OFS and FFS data block distinction. Even a free block with
 matching OFS structure does not prove the original payload is intact.
-The report does not recover or export data, and this entry point is not
-yet wired into the Amiga GUI.
+In the Amiga GUI, choose **Disk Vet → File history** for counts per
+lead and a saveable log. The host command lists individual block
+references. Neither entry point recovers or exports data.
 
 ### AmigaOS 3.2 Quick Format validation
 
@@ -136,3 +137,9 @@ immediately after format, and in the remaining five after reuse. FFS
 only reported the remaining references as free and unverified, even
 though the independent snapshot comparison showed unchanged bytes
 there. All six SHA-256 digests were unchanged by Dolly.
+
+The **File history** window reproduced all six results on AmigaOS 3.2 and
+showed a fifth progress stage during the free-block pass. The final logs
+were saved to RAM:. Hide and Details preserved the completed result.
+The default Filesystem audit and the RDB Recovery option still opened
+and produced their own logs. All six source SHA-256 digests stayed unchanged.

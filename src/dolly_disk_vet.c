@@ -703,6 +703,7 @@ DollyVetHistoryReport dolly_vet_history_image_pick(DollyBlockSource *s,const Dol
             emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
                 "History needs enough memory and a classic DOS/0-3 volume with 512-byte blocks.");
         } else {
+            v.stage=DOLLY_VET_HISTORY;
             emit(&v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Scanning free blocks for unlinked file headers.");
             uint32_t b=v.layout.reserved;
             for(;b<v.report.blocks;++b) {

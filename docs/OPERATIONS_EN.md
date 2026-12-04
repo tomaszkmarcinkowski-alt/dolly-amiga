@@ -278,7 +278,7 @@ commands and working image requirements, see [Device writes](DEVICE_WRITE.md#hos
 ## Disk Vet
 
 Select **Disk Vet**, then **Filesystem audit** (the default).
-**RDB Recovery** is the other option in the same Cycle.
+The same Cycle also offers **RDB Recovery** and **File history**.
 
 Choose a RAW or ADF image containing an OFS/FFS volume, or a classic
 512-byte-sector RDB HDF. Disk Vet opens only that file for reading. It does
@@ -306,6 +306,24 @@ window when the audit is hidden. Close an idle log window to dismiss it.
 After completion or cancellation, **Save log...** opens an ASL requester.
 Save to a different DOS volume, such as RAM:; existing files are not
 overwritten. The in-memory log retains up to 192 entries and discloses omissions.
+
+### File history (experimental)
+
+Select **Disk Vet → File history** to look for remnants of small files in
+an OFS/FFS image. The first four stages audit the current volume; the fifth
+scans free blocks only if the current audit finishes without issues. History
+supports classic DOS/0–3 with 512-byte blocks and files with inline block
+pointers (no extension blocks). The log lists possible old file headers,
+their size, and counts of referenced blocks now used by current metadata or
+live files, otherwise allocated, or free. Free OFS blocks may structurally
+match the old header; free FFS blocks cannot be verified in this way.
+
+These are leads, not proof of a quick format or of recoverable original
+contents. A completely overwritten header can leave no lead at all. The
+result distinguishes complete, incomplete, and stopped scans and counts
+all detected leads even when log detail is capped. No data are extracted
+or written to the source. **Hide**, **Details**, **Stop**, and **Save log...**
+work as in the regular audit.
 
 DOS/0–DOS/7 checks cover the root checksum, allocation bitmap and reachable
 directory and file block references. On DOS/4 and DOS/5, Disk Vet also checks
