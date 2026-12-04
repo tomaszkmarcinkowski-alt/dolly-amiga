@@ -3376,14 +3376,16 @@ cases are incomplete, without offering the partition picker or reading
 either filesystem. Host Debug and ASan/UBSan CTest passed 40/40; the
 MC68000 GUI cross-built. WinUAE verification is still pending.
 
-### Proportional font picker and Sheep Counter log
+### Font picker and Sheep Counter log
 
-Verified in WinUAE on AmigaOS 3.2 at 710×566. The interface font
-requester lists fixed-width fonts such as Courier and LetterGothic;
-the log font requester excludes them while retaining Helvetica and
-Times. Manually entering Topaz did not save Topaz as the log font.
+Regression cases for the fixed-width policy: the interface requester
+continues to show both Courier and Helvetica; the log requester excludes
+Helvetica and Times. Explicitly entering a proportional font must not apply
+that font. Loading a saved proportional log font must use a fixed-width
+fallback, leaving the preference file untouched.
 
-Surface Scan on the read-only synthetic VETGOOD: partition processed
+Earlier baseline in WinUAE 3.2: Surface Scan on the read-only synthetic
+VETGOOD: partition processed
 1760 of 1760 sectors (LBA 88–1847) with no errors or retries. The source
 HDF SHA-256 was unchanged. Sheep Counter showed 100%, disabled Pause
 and offered Close. Show Log opened the completed log; the body used the

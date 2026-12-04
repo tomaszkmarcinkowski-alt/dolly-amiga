@@ -391,15 +391,17 @@ Disk Vet does not claim which one occurred from that evidence alone.
 - In **Settings**, **Interface font...** controls labels, selectors and
   progress captions. **Set default** on that row restores the public screen
   font, shown as `<screen font>`.
-  **Log font...** lists only proportional fonts, for the scrolling logs
+  **Log font...** lists only fixed-width fonts, for the scrolling logs
   in Disk Vet, RDB Recovery, Undelete and Sheep Counter's Surface Scan Log.
-  Manually typed fixed-width font names cannot be saved as the log font.
+  Proportional fonts cannot be used even if entered manually. A saved log
+  font that is proportional or unavailable reverts to the default without
+  rewriting the preferences file.
 - **Surface Scan Log** can be resized using the lower-right corner.
   The list uses the extra space while the status and buttons stay at
   the bottom. Resizing keeps the current log page.
-- **Set default** on the log row shows `<system font>`: Dolly uses a
-  proportional screen or system font if available, otherwise the interface
-  font. A missing custom interface font falls back to the screen font;
+- **Set default** on the log row shows `<system font>`: Dolly uses the
+  public screen font if fixed-width, then the system font if fixed-width,
+  and otherwise Topaz 8. A missing custom interface font falls back to the screen font;
   Topaz 8 is the last resort for an interface that does not fit.
   Preferences version 9 saves both font choices. Older
   preference files are not loaded or migrated: Dolly warns and starts with
