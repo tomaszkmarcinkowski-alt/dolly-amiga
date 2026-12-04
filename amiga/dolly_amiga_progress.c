@@ -14,7 +14,7 @@ static LONG footer_button_width(struct RastPort *rp,const char *label) {
 }
 
 DollyAmigaProgressFooter dolly_amiga_progress_footer(struct RastPort *rp,
-    LONG right,LONG bottom,LONG bar_h) {
+    LONG right,LONG bottom,LONG bar_h,int label_row) {
     DollyAmigaProgressFooter f;
     LONG action_w=footer_button_width(rp,"Save log...");
     const LONG show=footer_button_width(rp,"Show Log");
@@ -29,7 +29,9 @@ DollyAmigaProgressFooter dolly_amiga_progress_footer(struct RastPort *rp,
     f.controls_h=rp->TxHeight+4;
     if(f.controls_h<15)f.controls_h=15;
     f.controls_y=bottom-f.controls_h+1;
-    f.bar_y=f.controls_y-rp->TxHeight-8-bar_h;
+    /* The Sheep Counter has separate labels over its number gadgets.
+     * Inline counters do not need that otherwise-empty font-height row. */
+    f.bar_y=f.controls_y-8-bar_h-(label_row?rp->TxHeight:0);
     return f;
 }
 

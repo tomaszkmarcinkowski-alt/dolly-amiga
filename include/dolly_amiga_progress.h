@@ -9,7 +9,7 @@ typedef struct DollyAmigaProgressFooter {
     LONG action_x,log_x,hide_x,action_w,hide_w,controls_y,controls_h,bar_y;
 } DollyAmigaProgressFooter;
 DollyAmigaProgressFooter dolly_amiga_progress_footer(struct RastPort *rp,
-    LONG right,LONG bottom,LONG bar_h);
+    LONG right,LONG bottom,LONG bar_h,int label_row);
 
 /* All progress windows use the same recessed well. Coordinates are inclusive
  * horizontally; height is the entire frame, not the height of the text. */

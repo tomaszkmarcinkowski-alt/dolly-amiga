@@ -26,6 +26,9 @@
 
 extern struct Library *AslBase;
 
+/* Default rail and arrow dimensions of the GadTools LISTVIEW used by
+ * the device picker. The font still determines the visible row count. */
+enum { VET_LIST_RAIL_WIDTH=16,VET_LIST_ARROW_HEIGHT=8 };
 enum { VET_STOP=601,VET_SAVE,VET_UP,VET_DOWN,VET_END,VET_PARTITIONS,VET_SCAN,VET_CANCEL,VET_SCROLL,VET_HIDE, LOG_LINES=192,LOG_COLS=116 };
 typedef struct VetWindow {
     struct Window *w,*parent;
@@ -454,7 +457,7 @@ static int layout(VetWindow *v) {
     if(width<76L)width=76L;
     if(v->recovery) {
         const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(v->w->RPort,
-            v->right,v->w->Height-v->w->BorderBottom-3,v->bar_h);
+            v->right,v->w->Height-v->w->BorderBottom-3,v->bar_h,0);
         stop_x=footer.action_x;save_x=footer.log_x;hide_x=footer.hide_x;
         width=footer.action_w;hide_width=footer.hide_w;
         controls_h=footer.controls_h;v->controls=footer.controls_y;v->bar=footer.bar_y;
@@ -464,26 +467,27 @@ static int layout(VetWindow *v) {
         v->controls=v->bar-controls_h-4;
         stop_x=v->right-2*width-5;save_x=stop_x+width+6;
     }
-    v->count_y=v->controls;
+    v->count_y=v->controls+(v->recovery?(controls_h-v->h)/2:0);
     v->count_right=stop_x-v->pad;
-    const int extra_row=v->recovery && v->count_right-v->x+1<
-        TextLength(v->w->RPort,(STRPTR)"Sectors scanned: 0000000",24);
-    if(extra_row) {
-        v->count_y=v->bar-v->h-v->pad;
-        v->count_right=v->right;
-    }
-    const LONG scroller_w=v->recovery?
-        TextLength(v->w->RPort,(STRPTR)"00",2)+v->pad+3:39;
-    v->log_bottom=(v->recovery && !extra_row?v->bar:v->count_y)-v->pad;
-    v->log_right=v->right-(v->recovery?scroller_w+1:42);
+    v->log_bottom=v->recovery?v->bar-v->pad-1:v->controls-4;
+    v->log_right=v->right-(v->recovery?VET_LIST_RAIL_WIDTH+1:42);
     v->visible=(v->log_bottom-v->log_y-(v->recovery?2*v->pad:5))/v->h;
     if(v->visible<(v->recovery?2:3))return 0;
     if(v->recovery) {
         struct Screen *s=v->w->WScreen;
         const LONG min_height=v->w->Height-(v->log_bottom-v->log_y)+
-            2*v->h+2*v->pad+(extra_row?0:v->h+v->pad);
+            2*v->h+2*v->pad;
+        struct RastPort *rp=v->w->RPort;
+        LONG digit_width=0;
+        for(char d='0';d<='9';++d) {
+            const LONG measured=TextLength(rp,&d,1);
+            if(measured>digit_width)digit_width=measured;
+        }
+        /* The native reader is limited to <2 GiB: seven decimal digits
+         * are enough for every scan, without moving the count off the row. */
+        const LONG counter=TextLength(rp,(STRPTR)"Sectors scanned: ",17)+7*digit_width;
         const LONG min_width=2*width+hide_width+12+2*pad_x+
-            v->w->BorderLeft+v->w->BorderRight+3;
+            v->w->BorderLeft+v->w->BorderRight+counter+v->pad;
         const LONG max_h=(LONG)s->Height-((LONG)s->BarHeight+2);
         if(min_height>max_h || min_width>s->Width ||
            !WindowLimits(v->w,min_width>440?min_width:440,
@@ -521,7 +525,7 @@ static int layout(VetWindow *v) {
         v->scroll_total=v->count>v->scroll_visible?v->count:v->scroll_visible;
         v->scroll_top=v->top;
         last=CreateGadget(SCROLLER_KIND,last,&ng,PGA_Freedom,LORIENT_VERT,
-                         GA_Immediate,TRUE,GA_RelVerify,TRUE,GTSC_Arrows,(ULONG)(v->h+v->pad),
+                         GA_Immediate,TRUE,GA_RelVerify,TRUE,GTSC_Arrows,(ULONG)VET_LIST_ARROW_HEIGHT,
                          GTSC_Total,(ULONG)v->scroll_total,GTSC_Top,(ULONG)v->top,
                          GTSC_Visible,(ULONG)v->scroll_visible,TAG_DONE);
         if(!last)return 0;
