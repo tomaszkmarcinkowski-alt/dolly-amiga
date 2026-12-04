@@ -65,7 +65,11 @@ static int read_at(Vet *v,uint64_t offset,void *buf,size_t n,uint32_t block) {
     DollyBlockReadResult r=counted_read(v,offset,buf,n);
     if(v->stopped)return 0;
     if(r.status==DOLLY_BLOCK_OK && r.bytes_read==n)return 1;
-    emit(v,DOLLY_VET_LIMIT,block,"Unreadable or truncated block.");
+    const char *why=r.status==DOLLY_BLOCK_ESHORT?"Short block read; the image may be truncated.":
+        r.status==DOLLY_BLOCK_EUNSUPPORTED?"The source does not support this read.":
+        r.status==DOLLY_BLOCK_ENOMEM?"Not enough memory to read this block.":
+        "I/O error while reading this block.";
+    emit(v,DOLLY_VET_LIMIT,block,why);
     return 0;
 }
 
@@ -118,9 +122,13 @@ static int push(Vet *v,uint32_t b,uint32_t parent) {
     if(!mark(v,b,parent))return 0;
     if(v->pending==v->capacity) {
         const unsigned cap=v->capacity?2u*v->capacity:32u;
-        VetEntry *q=cap>QUEUE_LIMIT?NULL:realloc(v->queue,cap*sizeof(*q));
+        if(cap>QUEUE_LIMIT) {
+            emit(v,DOLLY_VET_LIMIT,parent,"Directory queue limit: 4096 pending entries.");
+            return 0;
+        }
+        VetEntry *q=realloc(v->queue,cap*sizeof(*q));
         if(!q) {
-            emit(v,DOLLY_VET_LIMIT,parent,"Directory traversal queue limit reached.");
+            emit(v,DOLLY_VET_LIMIT,parent,"Not enough memory to grow the directory queue.");
             return 0;
         }
         v->queue=q;v->capacity=cap;
@@ -317,10 +325,17 @@ static void audit(Vet *v) {
     uint32_t root, ext, n=0, coverage;
     if(l->block_bytes<512u || l->block_bytes>4096u ||
        (l->block_bytes&(l->block_bytes-1u)) || l->start%512u ||
-       l->start>cap || l->length>cap-l->start || l->length%l->block_bytes ||
-       l->reserved<2u || l->length/l->block_bytes<=l->reserved ||
-       l->length/l->block_bytes>BLOCK_LIMIT) {
-        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Unsupported volume geometry or audit size limit.");
+       l->length%l->block_bytes || l->reserved<2u ||
+       l->length/l->block_bytes<=l->reserved) {
+        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Unsupported volume geometry.");
+        return;
+    }
+    if(l->start>cap || l->length>cap-l->start) {
+        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Volume extends beyond the source; check the image length.");
+        return;
+    }
+    if(l->length/l->block_bytes>BLOCK_LIMIT) {
+        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Volume exceeds the 2097152-block audit limit.");
         return;
     }
     v->report.blocks=(uint32_t)(l->length/l->block_bytes);
@@ -468,18 +483,19 @@ static int rdb_pick(Vet *v,uint64_t size,DollyVetPick pick,void *context) {
     DollyRdb *rdb=malloc(sizeof(*rdb));
     DollyBlockSource *counted=NULL;
     DollyVetPartition *choices=NULL;
-    unsigned count=0;
+    unsigned count=0,oversized=0;
     int selected=-1,ok=0;
     char message[100];
     if(!rdb || dolly_block_open_backend(size,counted_read,leave_open,v,&counted)!=DOLLY_BLOCK_OK) {
-        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Could not open RDB metadata reader.");
+        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Not enough memory for the RDB metadata reader.");
         goto done;
     }
     DollyRdbStatus result=dolly_rdb_scan(counted,0,512u,RDB_SCAN_LIMIT,rdb);
     if(v->stopped)goto done;
     if(result!=DOLLY_RDB_OK) {
-        snprintf(message,sizeof(message),"Not a supported OFS/FFS image; RDB: %s.",
-                 dolly_rdb_status_name(result));
+        if(result==DOLLY_RDB_OUT_OF_RANGE)
+            snprintf(message,sizeof(message),"RDB points beyond the image; check truncation or damaged metadata.");
+        else snprintf(message,sizeof(message),"RDB scan failed: %s.",dolly_rdb_status_name(result));
         emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,message);
         goto done;
     }
@@ -505,7 +521,8 @@ static int rdb_pick(Vet *v,uint64_t size,DollyVetPick pick,void *context) {
         if(!poll(v))goto done;
         if(p->block_size_longwords!=128u || p->sectors_per_block!=1u ||
            p->preallocated_blocks || !ofsffs(p->dos_type) || p->reserved_blocks<2u ||
-           p->length_bytes/512u<=p->reserved_blocks || p->length_bytes/512u>BLOCK_LIMIT)continue;
+           p->length_bytes/512u<=p->reserved_blocks)continue;
+        if(p->length_bytes/512u>BLOCK_LIMIT){++oversized;continue;}
         DollyVetPartition *c=&choices[count++];
         c->layout=(DollyVetLayout){p->start_bytes,p->length_bytes,512u,p->reserved_blocks,p->dos_type};
         c->number=i+1u;
@@ -515,12 +532,16 @@ static int rdb_pick(Vet *v,uint64_t size,DollyVetPick pick,void *context) {
         }
     }
     if(!count) {
-        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"No supported OFS/FFS partition in the RDB image.");
+        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,oversized?
+             "No eligible partition: OFS/FFS candidate exceeds the 2097152-block limit.":
+             "No supported OFS/FFS partition in the RDB image.");
         goto done;
     }
     if(rdb->partition_count==1u)selected=0;
     else {
-        if(count<rdb->partition_count)
+        if(oversized)
+            emit(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Partitions above the 2097152-block limit are omitted.");
+        if(count+oversized<rdb->partition_count)
             emit(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Unsupported RDB partitions are not offered.");
         selected=pick(context,choices,count);
         if(selected==-1){v->stopped=1;goto done;}

@@ -323,6 +323,10 @@ portable scanner's limit of 2,097,152 filesystem blocks per audit
 (1 GiB at 512 bytes per block) and 4,096 pending directory entries.
 A scan that exceeds either scanner limit is reported as incomplete,
 not clean.
+The diagnostic log distinguishes size and queue limits, memory
+allocation failures, and inaccessible or short reads. An RDB extent past
+the known end of the image may indicate a truncated image or damaged RDB;
+Disk Vet does not claim which one occurred from that evidence alone.
 
 ## Progress, interruption and DLRP files
 

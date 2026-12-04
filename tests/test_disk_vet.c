@@ -13,6 +13,8 @@ typedef struct Fixture {
     uint64_t cancel_after;
     unsigned forbid_start,forbid_end,picks,choice_count,first_choice_number;
     int selection, stop_in_cache, read_cache;
+    DollyBlockStatus bad_status;
+    char last_limit[128];
 } Fixture;
 
 static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
@@ -23,7 +25,7 @@ static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
     if(f->forbid_end)assert(off+bytes<=(uint64_t)f->forbid_start*BS ||
                             off>=(uint64_t)f->forbid_end*BS);
     if(f->bad_block!=UINT32_MAX && off/BS==f->bad_block)
-        return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+        return (DollyBlockReadResult){f->bad_status?f->bad_status:DOLLY_BLOCK_EIO,0};
     memcpy(dst,data+(size_t)off,bytes);
     return (DollyBlockReadResult){DOLLY_BLOCK_OK,bytes};
 }
@@ -33,7 +35,10 @@ static void line(void *p,DollyVetLevel severity,uint32_t block,const char *s) {
     assert(s && *s);
     ++f->lines;
     if(severity==DOLLY_VET_ISSUE){++f->issues;f->last_issue=block;}
-    if(severity==DOLLY_VET_LIMIT)++f->limits;
+    if(severity==DOLLY_VET_LIMIT) {
+        ++f->limits;
+        snprintf(f->last_limit,sizeof(f->last_limit),"%s",s);
+    }
 }
 static int poll(void *p,DollyVetStage stage,uint64_t bytes) {
     const Fixture *f=p;
@@ -351,7 +356,14 @@ static void verify_limits(void) {
     assert(r.outcome==DOLLY_VET_CHECKED && r.blocks==NB && f.highest_offset>LARGE_OFFSET);
     f=(SparseFixture){.size=LARGE_OFFSET+NB*BS-1u,.high_rdb=1};r=run_sparse(&f);
     assert(r.outcome==DOLLY_VET_INCOMPLETE && f.highest_offset==BS && f.log.limits==1);
+    assert(strstr(f.log.last_limit,"truncation or damaged metadata"));
     assert(memcmp(data,original,sizeof(data))==0);
+    const uint32_t wide=(uint32_t)(AUDIT_LIMIT/NB)+1u;
+    put(block(0),16,cyl+wide);sum(block(0),2,64);
+    put(block(1),42,cyl+wide-1u);sum(block(1),2,64);
+    f=(SparseFixture){.size=LARGE_OFFSET+(uint64_t)wide*NB*BS,.high_rdb=1};r=run_sparse(&f);
+    assert(r.outcome==DOLLY_VET_INCOMPLETE && f.highest_offset==BS &&
+           strstr(f.log.last_limit,"candidate exceeds the 2097152-block limit"));
     f=(SparseFixture){.size=(uint64_t)AUDIT_LIMIT*BS,.blocks=AUDIT_LIMIT};r=run_sparse(&f);
     assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && r.blocks==AUDIT_LIMIT);
     assert(f.log.reads>500u && f.log.reads<600u);
@@ -360,6 +372,7 @@ static void verify_limits(void) {
     assert(r.outcome==DOLLY_VET_STOPPED && r.bytes_read<=17u*BS);
     f=(SparseFixture){.size=((uint64_t)AUDIT_LIMIT+1u)*BS,.blocks=AUDIT_LIMIT+1u};r=run_sparse(&f);
     assert(r.outcome==DOLLY_VET_INCOMPLETE && f.log.limits==1 && f.log.reads==1u);
+    assert(strstr(f.log.last_limit,"2097152-block audit limit"));
     f=(SparseFixture){.size=QUEUE_BLOCKS*BS,.blocks=QUEUE_BLOCKS,.entries=QUEUE_LIMIT_TEST};
     r=run_sparse(&f);
     assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && f.highest_offset>=FIRST_CACHE*BS);
@@ -367,6 +380,7 @@ static void verify_limits(void) {
     r=run_sparse(&f);
     assert(r.outcome==DOLLY_VET_INCOMPLETE && !r.reached_end && f.log.limits==1 &&
            f.highest_offset<FIRST_CACHE*BS);
+    assert(strstr(f.log.last_limit,"4096 pending entries"));
 }
 
 int main(void) {
@@ -390,6 +404,11 @@ int main(void) {
     f=init(NB);r=run(&f);assert(r.outcome==DOLLY_VET_FINDINGS && f.last_issue==PAYLOAD);
     fixture(0,DOS0+1u);f=init(NB);f.bad_block=FILEHDR;r=run(&f);
     assert(r.outcome==DOLLY_VET_INCOMPLETE && f.limits==1);
+    assert(strstr(f.last_limit,"I/O error"));
+    fixture(0,DOS0+1u);f=init(NB);f.bad_block=FILEHDR;f.bad_status=DOLLY_BLOCK_ESHORT;r=run(&f);
+    assert(r.outcome==DOLLY_VET_INCOMPLETE && strstr(f.last_limit,"truncated"));
+    fixture(0,DOS0+1u);f=init(NB);f.bad_block=FILEHDR;f.bad_status=DOLLY_BLOCK_ENOMEM;r=run(&f);
+    assert(r.outcome==DOLLY_VET_INCOMPLETE && strstr(f.last_limit,"Not enough memory"));
     fixture(0,DOS0+1u);f=init(NB);f.cancel_after=BS;r=run(&f);
     assert(r.outcome==DOLLY_VET_STOPPED && r.bytes_read<=2u*BS);
     fixture(START,DOS0+1u);rdb(UINT32_MAX);f=init(NB+START);r=run(&f);

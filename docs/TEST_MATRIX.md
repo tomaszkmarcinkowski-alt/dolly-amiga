@@ -3341,3 +3341,12 @@ injection on DOS/5 ADF and DOS/7 HDF, each of seven allocations per
 fixture produced an incomplete result and all tracked allocations were
 released. This is host-side evidence, not a WinUAE run or an extension of
 the native signed 32-bit file-size limit.
+
+
+Disk Vet diagnostic-only follow-up: assert different log reasons for a
+directory queue cap, volume block cap, failed allocation in a source read,
+short reads, I/O errors, and RDB extents beyond the known image length.
+These refusals remain incomplete. The native open-failure path reports
+incomplete rather than not analyzed, retaining the native 2 GiB limit.
+Host Debug and ASan/UBSan CTest passed 40/40; the MC68000 GUI cross-built.
+Actual GUI log behavior is still pending on WinUAE.

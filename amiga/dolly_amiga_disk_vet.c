@@ -376,8 +376,10 @@ int dolly_amiga_disk_vet(struct Window *parent,const char *path) {
     }
     DollyBlockSource *source=NULL;
     uint64_t size=0;
-    if(f && dolly_amiga_image_file_size(f,&size)==DOLLY_BLOCK_OK &&
-       dolly_block_open_backend(size,image_read,image_close,&f,&source)==DOLLY_BLOCK_OK) {
+    DollyBlockStatus status=f?dolly_amiga_image_file_size(f,&size):DOLLY_BLOCK_EIO;
+    if(status==DOLLY_BLOCK_OK)
+        status=dolly_block_open_backend(size,image_read,image_close,&f,&source);
+    if(status==DOLLY_BLOCK_OK) {
         const DollyVetHooks hooks={v,tick,add_line};
         const DollyVetReport r=dolly_vet_image_pick(source,&hooks,pick_partition,v);
         v->bytes=r.bytes_read;
@@ -389,7 +391,14 @@ int dolly_amiga_disk_vet(struct Window *parent,const char *path) {
         case DOLLY_VET_STOPPED:v->result="Stopped; partial log";break;
         }
         dolly_block_close(source);
-    } else add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Cannot open a bounded read-only image.");
+    } else {
+        const char *why=!f?"Cannot open the source image for reading.":
+            status==DOLLY_BLOCK_EUNSUPPORTED?"Cannot verify file size with this reader (limit: below 2 GiB).":
+            status==DOLLY_BLOCK_ENOMEM?"Not enough memory to open the image reader.":
+            "Cannot read the source file information.";
+        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
+        v->result="Audit incomplete";
+    }
     if(f)Close(f);
     v->running=0;
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
