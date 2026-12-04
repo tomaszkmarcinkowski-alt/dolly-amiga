@@ -21,11 +21,22 @@ typedef enum DollyRdbPartStatus {
     DOLLY_PART_NO_EVIDENCE, DOLLY_PART_CORROBORATES, DOLLY_PART_CONFLICT
 } DollyRdbPartStatus;
 
+typedef struct DollyRdbPartSettings {
+    uint32_t host_id, part_flags, device_flags, env_last;
+    uint32_t buffers, buffer_memory, interleave, max_transfer, mask;
+    int32_t boot_priority;
+    /* Optional on disk. Check env_last before using these values. */
+    uint32_t baud, control, boot_blocks;
+} DollyRdbPartSettings;
+
 typedef struct DollyRdbPartEvidence {
     DollyRdbPartStatus status;
     uint32_t descriptor_lba, blocks, heads, blocks_per_track;
     uint32_t low_cylinder, high_cylinder;
     char device[32];
+    DollyRdbPartSettings settings;
+    int settings_conflict;
+    uint32_t conflicting_settings_lba;
 } DollyRdbPartEvidence;
 
 typedef struct DollyRdbCandidate {
@@ -48,7 +59,8 @@ typedef enum DollyRdbPlanFlag {
     DOLLY_RDB_PLAN_GEOMETRY_CONFLICT=1u<<3,
     DOLLY_RDB_PLAN_EXTENT_OVERLAP=1u<<4,
     DOLLY_RDB_PLAN_UNMATCHED_PART=1u<<5,
-    DOLLY_RDB_PLAN_UNUSABLE_PART=1u<<6
+    DOLLY_RDB_PLAN_UNUSABLE_PART=1u<<6,
+    DOLLY_RDB_PLAN_SETTINGS_CONFLICT=1u<<7
 } DollyRdbPlanFlag;
 
 typedef enum DollyRdbPlacementFlag {
@@ -71,6 +83,7 @@ typedef struct DollyRdbPlacement {
 /* A flag-free layout is ready for human review, never for direct writes. */
 typedef struct DollyRdbSurveyPlan {
     unsigned flags, exact_entries, undecided, unmatched_parts, unusable_parts;
+    unsigned settings_conflicts;
     uint32_t heads, blocks_per_track, image_cylinders;
     DollyRdbPlacement placement;
 } DollyRdbSurveyPlan;

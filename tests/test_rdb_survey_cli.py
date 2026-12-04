@@ -151,9 +151,63 @@ def main():
         assert "Proposed RDSK sector: LBA 0." in out
         assert "Proposed new PART 1 sector: LBA 3." in out
         assert "Proposed new PART 2 sector: LBA 4." in out
-        assert "MaxTransfer, Mask, buffers and filesystem driver records" in out
+        assert "BootBlocks=not recorded, Baud=not recorded, Control=not recorded" in out
+        assert "Not established by this plan: filesystem driver records" in out
         assert hashlib.sha256(path.read_bytes()).digest() == digest
         command(path, 0, expected=20, mode="--plan")
+
+        # Read all declared values, distinguishing absent extension words
+        # from explicit zero and printing BootPri as a signed LONG.
+        configured = bytearray(part)
+        for word_index, value in ((3, 7), (5, 7), (8, 0x12), (32, 19), (40, 1),
+                                  (43, 32), (44, 2), (45, 0x1FE00), (46, 0x00FFFFFE),
+                                  (47, 0xFFFFFFFB), (49, 9600), (50, 0x1234)):
+            put(configured, word_index, value)
+        checked(configured, 2)
+        write_parts(path, 320, [(0, {1: configured}), filesystem])
+        digest = hashlib.sha256(path.read_bytes()).digest()
+        out = command(path, expected=0, mode="--plan")
+        assert "Bootable=yes, Automount=no, BootPri=-5" in out
+        assert "Flags=0x00000007, HostID=7, DevFlags=0x00000012" in out
+        assert "MaxTransfer=0x0001FE00" in out and "Mask=0x00FFFFFE" in out
+        assert "Buffers=32, BufMemType=0x00000002, Interleave=1" in out
+        assert "BootBlocks=0, Baud=9600, Control=0x00001234" in out
+        assert "Additional PART flag bits are not interpreted" in out
+        assert hashlib.sha256(path.read_bytes()).digest() == digest
+
+        minimum = bytearray(configured)
+        put(minimum, 47, 0x80000000)
+        write_parts(path, 320, [(0, {1: checked(minimum, 2)}), filesystem])
+        assert "BootPri=-2147483648" in command(path, expected=0, mode="--plan")
+
+        # A redundant PART may live at another LBA and have a different
+        # old Next link; agreement is about settings, not chain position.
+        moved = bytearray(configured)
+        put(moved, 4, 9)
+        write_parts(path, 320, [(0, {1: configured, 2: checked(moved, 2)}), filesystem])
+        assert "BootPri=-5" in command(path, expected=0, mode="--plan")
+
+        for idx, value in ((3, 6), (5, 1), (8, 0), (32, 16), (43, 64),
+                           (45, 0x1FFFE), (46, 0xFFFFFFFE), (47, 3), (51, 2)):
+            changed = bytearray(configured)
+            put(changed, idx, value)
+            write_parts(path, 320, [(0, {1: configured, 2: checked(changed, 2)}), filesystem])
+            out = command(path, expected=6, mode="--plan")
+            assert "PART settings conflict: LBA 1 and LBA 2" in out
+            assert "Conflicting PART settings need review for 1 partition(s)" in out
+            assert "Preserved PART values" not in out and "Proposed RDSK" not in out
+
+        extended = bytearray(configured)
+        put(extended, 32, 21)
+        put(extended, 53, 7)
+        checked(extended, 2)
+        write_parts(path, 320, [(0, {1: extended}), filesystem])
+        assert "Additional checksummed DosEnvec fields are not interpreted" in command(path, expected=0, mode="--plan")
+        changed = bytearray(extended)
+        put(changed, 53, 8)
+        write_parts(path, 320, [(0, {1: extended, 2: checked(changed, 2)}), filesystem])
+        assert "PART settings conflict" in command(path, expected=6, mode="--plan")
+
 
         unsupported = orphan_part(18, 19, 0, b"DH2")
         put(unsupported, 33, 256)

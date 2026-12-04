@@ -73,6 +73,10 @@ static void show_candidate(void *context,const DollyRdbCandidate *c){
          e.descriptor_lba,e.low_cylinder,e.high_cylinder,e.heads,e.blocks_per_track,e.device);
   printf("  PART extent: LBA %" PRIu64 "..%" PRIu64 " (%" PRIu32 " sectors; evidence, not proof).\n",
          c->start_lba,c->start_lba+e.blocks-1u,e.blocks);
+  if(e.settings_conflict)
+   printf("  PART settings conflict: LBA %" PRIu32 " and LBA %" PRIu32
+          "; geometry agrees, settings not selected.\n",e.descriptor_lba,e.conflicting_settings_lba);
+
  }else if(e.status==DOLLY_PART_CONFLICT)
   printf("  Conflicting PART evidence at LBA %" PRIu32 "; exclude from recovery shortlist.\n",e.descriptor_lba);
 
@@ -81,6 +85,27 @@ static void show_candidate(void *context,const DollyRdbCandidate *c){
       e.status==DOLLY_PART_CORROBORATES?e.blocks:0};
  if(dolly_rdb_candidate_plan_member(c) && out->plan_count<DOLLY_RDB_SURVEY_MAX_CANDIDATES)
   out->plan[out->plan_count++]=(PlanEntry){c->start_lba,c->dos_type,e};
+}
+
+static void show_part_settings(const DollyRdbPartSettings *s){
+ const DollyMaxTransferClass advisory=dolly_maxtransfer_classify(s->max_transfer,1);
+ printf("    Preserved PART values: Bootable=%s, Automount=%s, BootPri=%" PRId32
+        ", Flags=0x%08" PRIX32 ", HostID=%" PRIu32 ", DevFlags=0x%08" PRIX32 ".\n",
+        (s->part_flags&1u)?"yes":"no",(s->part_flags&2u)?"no":"yes",
+        s->boot_priority,s->part_flags,s->host_id,s->device_flags);
+ printf("    MaxTransfer=0x%08" PRIX32 " [%s], Mask=0x%08" PRIX32
+        ", Buffers=%" PRIu32 ", BufMemType=0x%08" PRIX32 ", Interleave=%" PRIu32 ".\n",
+        s->max_transfer,dolly_maxtransfer_class_name(advisory),s->mask,
+        s->buffers,s->buffer_memory,s->interleave);
+ fputs("    BootBlocks=",stdout);
+ if(s->env_last>=19u)printf("%" PRIu32,s->boot_blocks);else fputs("not recorded",stdout);
+ fputs(", Baud=",stdout);
+ if(s->env_last>=17u)printf("%" PRIu32,s->baud);else fputs("not recorded",stdout);
+ fputs(", Control=",stdout);
+ if(s->env_last>=18u)printf("0x%08" PRIX32,s->control);else fputs("not recorded",stdout);
+ printf(" (DosEnvec last index=%" PRIu32 ").\n",s->env_last);
+ if(s->env_last>19u)puts("    Additional checksummed DosEnvec fields are not interpreted.");
+ if(s->part_flags&~UINT32_C(3))puts("    Additional PART flag bits are not interpreted.");
 }
 
 static int show_plan(const DollyRdbSurveyPlan *p,const SurveyOutput *out){
@@ -102,6 +127,9 @@ static int show_plan(const DollyRdbSurveyPlan *p,const SurveyOutput *out){
   if(p->flags&DOLLY_RDB_PLAN_UNUSABLE_PART)
    printf("  Checksummed PART descriptors with unsupported geometry or invalid extents: %u.\n",
           p->unusable_parts);
+  if(p->flags&DOLLY_RDB_PLAN_SETTINGS_CONFLICT)
+   printf("  Conflicting PART settings need review for %u partition(s).\n",p->settings_conflicts);
+
   return 6;
  }
  puts("  For human review only. Unsupported or destroyed volumes may be absent.");
@@ -115,6 +143,7 @@ static int show_plan(const DollyRdbSurveyPlan *p,const SurveyOutput *out){
          ", cylinders %" PRIu32 "..%" PRIu32 ", PART at LBA %" PRIu32 ", device \"%s\".\n",
          i+1u,e->start_lba,e->start_lba+b.blocks-1u,b.blocks,(unsigned)(e->dos_type&0xffu),
          b.low_cylinder,b.high_cylinder,b.descriptor_lba,b.device[0]?b.device:"unknown");
+  show_part_settings(&b.settings);
  }
  const DollyRdbPlacement *m=&p->placement;
  printf("  Placement review: %u blank of %u prefix sectors; requires %u (RDSK + new PARTs).\n",
@@ -138,8 +167,8 @@ static int show_plan(const DollyRdbSurveyPlan *p,const SurveyOutput *out){
   puts("  All nonzero sectors, including the surviving PARTs, are excluded.");
   puts("  Zero-filled slots are evidence, not proof; review on a disposable copy only.");
  }
- puts("  Not established by this plan: boot flags/priority,"
-      " MaxTransfer, Mask, buffers and filesystem driver records.");
+ puts("  Recorded values are not a recommendation for the current controller.");
+ puts("  Not established by this plan: filesystem driver records and device-wide RDB settings.");
  return m->flags?6:0;
 }
 

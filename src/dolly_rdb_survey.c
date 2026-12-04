@@ -12,6 +12,10 @@ typedef struct PartClue {
     uint64_t start_lba;
     uint32_t dos_type;
     DollyRdbPartEvidence part;
+    unsigned char name_bytes[32];
+    /* Whole checksummed DosEnvec for byte-exact duplicate comparison,
+     * including unknown extensions, not just displayed fields. */
+    unsigned char env_bytes[(WORDS-32u)*4u];
 } PartClue;
 
 enum { PREFIX_BLANK=1u, PREFIX_RDSK=2u, PREFIX_FOREIGN=4u, PREFIX_AUX=8u };
@@ -62,6 +66,10 @@ static int checksum_words(const unsigned char *p,unsigned words) {
     return sum==0;
 }
 
+static int32_t signed_word(uint32_t n) {
+    return n<=INT32_MAX?(int32_t)n:-1-(int32_t)(UINT32_MAX-n);
+}
+
 /* Treat an orphan PART as evidence, never as a partition by itself.
  * Require that the summed area covers the complete declared DosEnvec. */
 static void remember_part(Survey *s,const unsigned char *p,uint64_t lba,uint64_t total) {
@@ -81,10 +89,19 @@ static void remember_part(Survey *s,const unsigned char *p,uint64_t lba,uint64_t
     const uint64_t first=(uint64_t)low*cyl,last=((uint64_t)high+1u)*cyl;
     if(lba>=first || last-first>UINT32_MAX)return;
     c->start_lba=first;c->dos_type=word(p,48);
-    c->part=(DollyRdbPartEvidence){DOLLY_PART_CORROBORATES,(uint32_t)lba,
-        (uint32_t)(last-first),heads,bpt,low,high,{0}};
+    c->part=(DollyRdbPartEvidence){.status=DOLLY_PART_CORROBORATES,.descriptor_lba=(uint32_t)lba,
+        .blocks=(uint32_t)(last-first),.heads=heads,.blocks_per_track=bpt,
+        .low_cylinder=low,.high_cylinder=high};
+    c->part.settings=(DollyRdbPartSettings){
+        .host_id=word(p,3),.part_flags=word(p,5),.device_flags=word(p,8),.env_last=env,
+        .buffers=word(p,43),.buffer_memory=word(p,44),.interleave=word(p,40),
+        .max_transfer=word(p,45),.mask=word(p,46),.boot_priority=signed_word(word(p,47)),
+        .baud=env>=17u?word(p,49):0,.control=env>=18u?word(p,50):0,
+        .boot_blocks=env>=19u?word(p,51):0};
+    memcpy(c->env_bytes,p+32u*4u,(env+1u)*4u);
     unsigned len=p[36];
     if(len>31u)len=31u;
+    memcpy(c->name_bytes,p+36,1u+len);
     for(unsigned i=0;i<len;++i){
         const unsigned char ch=p[37u+i];
         c->part.device[i]=(ch<32u || (ch>=127u && ch<160u) || ch=='"' || ch=='\\')?'?':(char)ch;
@@ -202,11 +219,16 @@ static void remember_candidate(Survey *s,const DollyRdbCandidate *c) {
     s->candidates[s->candidate_count++]=*c;
 }
 
-/* Midpoint estimates are not proven extents. Use only the broader
- * metadata bounds, in half-open sector intervals. For two starts A < B,
- * B must be within A even at their extreme lengths before we say so. */
+static int same_part_settings(const PartClue *a,const PartClue *b) {
+    const DollyRdbPartSettings *x=&a->part.settings,*y=&b->part.settings;
+    return x->host_id==y->host_id && x->part_flags==y->part_flags &&
+           x->device_flags==y->device_flags && x->env_last==y->env_last &&
+           memcmp(a->env_bytes,b->env_bytes,(x->env_last+1u)*4u)==0;
+}
+
 static void correlate_part(const Survey *s,DollyRdbCandidate *c) {
     const uint64_t first_filesystem=s->candidates[0].start_lba;
+    const PartClue *primary=NULL;
     for(unsigned j=0;j<s->part_count;++j) {
         const PartClue *p=&s->part[j];
         const DollyRdbPartEvidence e=p->part;
@@ -217,18 +239,25 @@ static void correlate_part(const Survey *s,DollyRdbCandidate *c) {
             (e.blocks!=c->part.blocks || e.heads!=c->part.heads ||
              e.blocks_per_track!=c->part.blocks_per_track ||
              e.low_cylinder!=c->part.low_cylinder || e.high_cylinder!=c->part.high_cylinder ||
-             strcmp(e.device,c->part.device)!=0))) {
+             (primary && memcmp(p->name_bytes,primary->name_bytes,sizeof(p->name_bytes))!=0)))) {
             c->part=e;c->part.status=DOLLY_PART_CONFLICT;return;
         }
-        if(c->part.status==DOLLY_PART_NO_EVIDENCE)c->part=e;
+        if(!primary){c->part=e;primary=p;}
+        else if(!c->part.settings_conflict && !same_part_settings(primary,p)) {
+            c->part.settings_conflict=1;
+            c->part.conflicting_settings_lba=e.descriptor_lba;
+        }
     }
 }
 
 int dolly_rdb_candidate_shortlisted(const DollyRdbCandidate *c) {
     return c && c->relation==DOLLY_CANDIDATE_NO_EARLIER_OVERLAP &&
-           !c->later_conflict && c->part.status!=DOLLY_PART_CONFLICT;
+           !c->later_conflict && c->part.status!=DOLLY_PART_CONFLICT && !c->part.settings_conflict;
 }
 
+/* Midpoint estimates are not proven extents. Use only the broader
+ * metadata bounds, in half-open sector intervals. For two starts A < B,
+ * B must be within A even at their extreme lengths before we say so. */
 static void check_relationships(Survey *s) {
     unsigned contained=0,starts_inside=0,possible=0,shortlist=0,matches=0,conflicts=0;
     for(unsigned i=0;i<s->candidate_count;++i) {
@@ -325,6 +354,7 @@ static void derive_plan(Survey *s,uint64_t sectors) {
             continue;
         }
         const DollyRdbPartEvidence e=c->part;
+        if(e.settings_conflict)++p.settings_conflicts;
         ++p.exact_entries;
         if(!p.heads){
             p.heads=e.heads;p.blocks_per_track=e.blocks_per_track;
@@ -355,6 +385,7 @@ static void derive_plan(Survey *s,uint64_t sectors) {
     if(p.undecided)p.flags|=DOLLY_RDB_PLAN_UNSUPPORTED_EXTENT;
     if(p.unmatched_parts)p.flags|=DOLLY_RDB_PLAN_UNMATCHED_PART;
     if(p.unusable_parts)p.flags|=DOLLY_RDB_PLAN_UNUSABLE_PART;
+    if(p.settings_conflicts)p.flags|=DOLLY_RDB_PLAN_SETTINGS_CONFLICT;
     derive_placement(s,&p,cyl);
     s->report.plan=p;
 }

@@ -70,7 +70,10 @@ layout. It does not relax the independent exclusion of nested hits or
 uncertain overlaps and does not authorize writing an RDB.
 
 An independent DOS/7 HDF with only its RDSK sector erased gave LBA 88
-through 1847, matching the intact image's 1,760-sector partition. The
+through 1847, matching the intact image's 1,760-sector partition.
+The settings matched the bytes of its PART (30 buffers, MaxTransfer
+0x00FFFFFF, Mask 0x7FFFFFFE, no recorded BootBlocks); MaxTransfer was
+flagged above the conservative reference rather than changed. The
 complete HDF SHA-256 stayed unchanged during the survey.
 
 ## Nested images and overlaps
@@ -119,10 +122,26 @@ not that the entire original disk layout is known. Unsupported or
 completely destroyed filesystems may not be visible.
 
 The report lists each surviving device name, DosType, cylinder range,
-LBA range and source descriptor. It leaves boot flags/priority,
-MaxTransfer, Mask, buffers and filesystem driver records
-unestablished. It creates no sidecar or replacement RDB and does not
-change the source.
+LBA range and source descriptor. From that checksummed PART it
+reports the recorded bootable/automount flags, signed BootPri, HostID,
+OpenDevice flags, MaxTransfer, Mask, buffers, buffer memory type and
+interleave. Optional BootBlocks, Baud and Control are reported only
+when their indexes are present in DosEnvec: a stored zero is distinct
+from a missing field. Additional flag bits and environment fields
+are identified as not interpreted. The recorded values are evidence,
+not a controller recommendation, and filesystem driver records and
+device-wide RDB settings are not established by this plan.
+
+When two credible PART descriptors agree on geometry but disagree
+on settings, the survey logs both descriptor LBAs. Neither is picked
+for the plan and no placement is proposed. Comparison includes the
+declared DosEnvec bytes, including optional and unknown extension
+words, plus the header's HostID and flag fields. Old Next pointers
+may differ; they are not partition settings. This follows the
+[AmigaOS hardblocks definitions](https://wiki.amigaos.net/wiki/SCSI_Device).
+
+The plan creates no sidecar or replacement RDB and does not change
+the source.
 
 ### Placement review
 
