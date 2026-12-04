@@ -40,9 +40,17 @@ Dolly opened from this exact extracted ZIP in WinUAE on AmigaOS 3.1 and
 On 3.1, **Do not use** left no draft. On 3.2, **Use in draft** proposed
 RDSK LBA 0 and a new PART at LBA 2 without writing. Both logs saved to
 RAM:, and both source images retained their original SHA-256.
-This verifies startup and the named RDB cases, not module loading or a
-complete native regression. The wording review is pending. No new
-AmigaOS 2.x execution or public release was performed.
+On both AmigaOS 3.1 and 3.2, **Project → About** listed
+`ffs.plugin` (revision 6), `pfs.plugin` (5) and `sfs.plugin` (6) from
+`PROGDIR:Plugins`. All three were catalogued, not loaded at idle.
+The byte-identical Dolly executable in a separate drawer with no plugins
+also opened on both systems. With no compatible modules detected, Disk Vet
+completed the DOS/7 HDF metadata audit; the fixture SHA-256 stayed unchanged.
+This checks discovery and operation of the tested read-only core path without
+modules, not the execution of plugin-dependent copy or resize paths.
+
+The wording review is pending. No new AmigaOS 2.x execution or public
+release was performed.
 
 ## Restore Image development verification
 
