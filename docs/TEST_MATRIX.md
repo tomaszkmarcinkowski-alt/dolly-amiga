@@ -16,7 +16,7 @@ are retained as historical evidence.
 | Build and host | MC68000 GUI cross-build and 45/45 host CTest checks passed. [GitHub host checks](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/actions/runs/47434978979) also passed at this revision. | Neither a cross-build nor host CI verifies AmigaOS runtime behavior. |
 | Disk Vet | Earlier WinUAE 3.1/3.2 runs distinguished clean and damaged OFS/FFS partitions in an HDF; picker cancellation, log export and unchanged source hashes were checked. Earlier WinUAE 3.1/3.2 logs also record nine DOS/4–7 fixture cases per profile, including invalid cache, comment, RDB and truncated-image cases. Independent images also have host coverage. | Run a focused native GUI regression on the release build for DOS/4–5 directory caches, DOS/6–7 long names, and Stop/Save log. |
 | Undelete (experimental) | WinUAE 3.2 recovered four known OFS files across two HDF partitions and preserved their paths. Overwritten/stale data was refused or skipped, intact files matched byte-for-byte, and existing destination content was preserved. WinUAE 3.1 covered ASL Cancel, same-volume rejection, recovery to another volume and moving items both ways between the lists; only selected files were recovered in the selective run. Input HDF hashes were unchanged. | Recoverable scope is small classic OFS files with intact inline data references and 512-byte blocks, not general OFS recovery. FFS entries are evidence only. See [Undelete](OPERATIONS_EN.md#undelete-experimental) for the limits. |
-| Surface Scan Log | Earlier WinUAE 3.2 run produced a real scan log. At this revision a native WinUAE 3.1 harness exercised the shared scroll view with synthetic entries: arrows, thumb drag, resize, page changes, and selection of the correct row for copying. | Repeat with a real scan in the final GUI on 3.1/3.2, including clipboard output. The harness intercepted the copy rather than writing to the clipboard. |
+| Surface Scan Log | The `ffb0a17` package completed real read-only WinUAE scans on 3.1/3.2, resized the resulting log in both directions and pasted the clicked row into a guest Shell using the actual Amiga clipboard. A separate native 3.1 harness exercised arrows, thumb drag, page changes and row selection with synthetic multi-entry logs. | The clean device scans had no retry/read-error events; multi-entry and page-boundary behavior was checked with the harness, not a fault-injected device scan. |
 | RDB Recovery | Host fixtures cover nesting, conflicting extents and cancellation. Earlier WinUAE 3.1/3.2 QA builds recorded accept, decline, Esc, window close and conflicting PART cases. A later full GUI development build on 3.1 explicitly accepted and declined the same 1,936-sector synthetic HDF: acceptance proposed metadata positions without writing, refusal left no draft, and the input SHA-256 matched after both runs. [Quick Format evidence](RDB_HISTORY.md) is a separate host analysis of AmigaOS-formatted ADFs. | Recheck the native warning and discard paths on the release build. Compile the in-window labels for maintainer review. [RDB Recovery](RDB_RECONSTRUCTION.md#amigaos-warning-before-using-part-evidence) proposes a read-only draft; it does not rebuild or write a disk. |
 | Large HDFs | Host fixtures reach a partition beyond 4 GiB and reject its truncated copy. The native diagnostic reader can request 64-bit positioning from the file handler; the legacy path remains below 2 GiB. | Record a complete native run beyond 4 GiB on a supported handler, truncation refusal, and unchanged input hashes. Do not claim blanket large-HDF support. |
 | AmigaOS 2.x | Static GadTools/ASL review, pre-V39 Undelete list mocks and V37 ASL mocks. The Surface Scan Log shares the tested renderer and avoids V39-only calls. | Runtime testing is explicitly deferred. This is not a new AmigaOS 2.x compatibility result; retain the project target without certifying this build on 2.x. |
@@ -48,6 +48,16 @@ also opened on both systems. With no compatible modules detected, Disk Vet
 completed the DOS/7 HDF metadata audit; the fixture SHA-256 stayed unchanged.
 This checks discovery and operation of the tested read-only core path without
 modules, not the execution of plugin-dependent copy or resize paths.
+
+Using the same ZIP, WinUAE Surface Scan completed 8,192 sectors on
+AmigaOS 3.1 (LBA 0–8191) and 65,536 sectors on 3.2 (LBA 0–65535), with
+zero retries or read errors on both. The 32 MiB fixture was attached
+read-only and its SHA-256 stayed unchanged. **Show Log** opened the result
+from Sheep Counter. Both windows resized 600×190 → 455×132 → 538×172;
+the row stayed visible and clicking it copied `No retry or read error events.`
+to the guest clipboard. The text was pasted into a test Shell without
+executing it or sharing the Windows clipboard. Multi-entry scrolling was
+covered by the separate native harness, not by these clean scans.
 
 The wording review is pending. No new AmigaOS 2.x execution or public
 release was performed.
