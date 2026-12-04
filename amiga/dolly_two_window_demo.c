@@ -367,8 +367,13 @@ static int can_start_operation(void) {
 static int operation_active(void) {
     return operation.state==DOLLY_OP_RUNNING || operation.state==DOLLY_OP_PAUSED;
 }
+static DollyRecoveryViewState recovery_view;
+static int recovery_running;
+static uint64_t recovery_scanned,recovery_total;
+
 static int main_controls_busy(void) {
-    return operation_active() || source_picker.window || target_picker.window;
+    return operation_active() || recovery_view!=DOLLY_RECOVERY_VIEW_CLOSED ||
+           source_picker.window || target_picker.window;
 }
 
 typedef struct DollyOperationOption {
@@ -698,7 +703,10 @@ static int bitmap_progress=-1;
 static void progress_counts(uint64_t *current,uint64_t *total) {
     *current=operation.completed_blocks;
     *total=operation.total_blocks;
-    if(bitmap_progress>=0) {
+    if(recovery_view!=DOLLY_RECOVERY_VIEW_CLOSED) {
+        *total=recovery_total;
+        *current=recovery_scanned<recovery_total?recovery_scanned:recovery_total;
+    } else if(bitmap_progress>=0) {
         *current=(unsigned)bitmap_progress;
         *total=100u;
     } else if(validating_restore()) {
@@ -749,10 +757,6 @@ static LONG grid_gap(LONG pixel,LONG other_pixel) {
     LONG larger=pixel>other_pixel?pixel:other_pixel;
     return (larger+pixel/2)/pixel;
 }
-static LONG sheep_button_width(struct RastPort *rp,const char *label) {
-    LONG width=(LONG)TextLength(rp,(STRPTR)label,(ULONG)strlen(label))+12;
-    return width>76?width:76;
-}
 static LONG digit_width(struct RastPort *rp) {
     LONG widest=0;
     char digit;
@@ -761,11 +765,6 @@ static LONG digit_width(struct RastPort *rp) {
         if(width>widest)widest=width;
     }
     return widest;
-}
-static LONG sheep_action_width(struct RastPort *rp) {
-    LONG log=sheep_button_width(rp,show_log_label);
-    LONG resume=sheep_button_width(rp,"Resume");
-    return log>resume?log:resume;
 }
 static LONG sheep_number_width(struct RastPort *rp) {
     LONG width=6*digit_width(rp)+TextLength(rp,(STRPTR)" / ",3)+12;
@@ -831,13 +830,11 @@ static int calculate_layout(DollyDemoView *v,int main_window) {
         d.progress_x=d.left+TextLength(w->RPort,(STRPTR)"Progress:",9)+8;
     } else {
         if(avail_w<248 || avail_h<140)return 0;
-        d.hide_w=sheep_button_width(w->RPort,hide_label);
-        d.hide_x=d.right-d.hide_w+1;
-        d.log_w=sheep_action_width(w->RPort);
-        d.log_x=d.hide_x-d.log_w-6;
-        d.pause_x=d.log_x-d.log_w-6;
-        d.controls_y=d.bottom-d.selector_h+1;
-        d.bar_y=d.controls_y-w->RPort->TxHeight-8-d.selector_h;
+        const DollyAmigaProgressFooter footer=
+            dolly_amiga_progress_footer(w->RPort,d.right,d.bottom,d.selector_h);
+        d.hide_w=footer.hide_w;d.hide_x=footer.hide_x;
+        d.log_w=footer.action_w;d.log_x=footer.log_x;d.pause_x=footer.action_x;
+        d.controls_y=footer.controls_y;d.bar_y=footer.bar_y;
         d.grid_top=d.top+w->RPort->TxHeight+5;
         d.grid_bottom=d.bar_y-5;
         if(!fit_grid(&d,avail_w-4,d.grid_bottom-d.grid_top-3))return 0;
@@ -913,7 +910,8 @@ static struct Gadget *make_selector(struct Gadget *last,DollyDemoView *v,
                                     unsigned active,int unavailable) {
     struct NewGadget ng={0};
     int disabled=unavailable || main_controls_busy();
-    int blank=unavailable || (disabled && !operation_active());
+    int blank=unavailable || (disabled && !operation_active() &&
+                               recovery_view==DOLLY_RECOVERY_VIEW_CLOSED);
     LONG x=v->l.selector_x[column];
     ng.ng_VisualInfo=v->visual;
     ng.ng_TextAttr=dolly_amiga_text_attr(0);
@@ -1105,8 +1103,8 @@ static int set_content_minimum(DollyDemoView *v,int main_window) {
                 (STRPTR)show_log_label,sizeof(show_log_label)-1);
     }
     {
-        ULONG footer_width=2*sheep_number_width(rp)+24+
-                          2*sheep_action_width(rp)+sheep_button_width(rp,hide_label);
+        const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(rp,0,0,selector_height(rp->Font));
+        ULONG footer_width=2*sheep_number_width(rp)+24+2*footer.action_w+footer.hide_w;
         if(m.heading_width<footer_width)m.heading_width=footer_width;
     }
     minimum=dolly_gui_measure_minimum(DOLLY_GUI_WINDOW_SHEEP,m);
@@ -1267,7 +1265,8 @@ static void draw_main_progress(void) {
     fill(rp,system_pen(BACKGROUNDPEN),d->left,y,right,y+h-1);
     label(w,d->left,y+(h-rp->TxHeight)/2+rp->TxBaseline,"Progress:");
     draw_progress_well(&main_view,d->progress_x,y,right,1);
-    if(!operation_active() && bitmap_progress<0)ghost_area(rp,d->left,y,right,y+h-1);
+    if(!operation_active() && bitmap_progress<0 &&
+       recovery_view==DOLLY_RECOVERY_VIEW_CLOSED)ghost_area(rp,d->left,y,right,y+h-1);
 }
 
 
@@ -1414,7 +1413,8 @@ static int io_settings_available(void) {
 }
 static void set_cycle_state(struct Gadget *g,STRPTR *labels,unsigned active,int unavailable) {
     int disabled=unavailable || main_controls_busy();
-    int blank=unavailable || (disabled && !operation_active());
+    int blank=unavailable || (disabled && !operation_active() &&
+                               recovery_view==DOLLY_RECOVERY_VIEW_CLOSED);
     if(!g || ((g->Flags&GFLG_DISABLED)!=0)==disabled)return;
     if(GadToolsBase->lib_Version<37u) {
         main_cycle_rebuild=1;
@@ -1426,11 +1426,13 @@ static void set_cycle_state(struct Gadget *g,STRPTR *labels,unsigned active,int 
                       GA_Disabled,(ULONG)disabled,TAG_DONE);
 }
 static int about_available(void) {
-    return operation.state!=DOLLY_OP_RUNNING && !source_picker.window && !target_picker.window;
+    return operation.state!=DOLLY_OP_RUNNING && recovery_view==DOLLY_RECOVERY_VIEW_CLOSED &&
+           !source_picker.window && !target_picker.window;
 }
 
 static void update_main_actions(void) {
     int active=operation_active();
+    int recovery=recovery_view!=DOLLY_RECOVERY_VIEW_CLOSED;
     if(sheep_view.window && sheep_view.pause)
         GT_SetGadgetAttrs(sheep_view.pause,sheep_view.window,NULL,
                           GA_Disabled,(ULONG)!active,TAG_DONE);
@@ -1451,21 +1453,21 @@ static void update_main_actions(void) {
                           GA_Disabled,(ULONG)!io_settings_available(),TAG_DONE);
     if(main_view.stop)
         GT_SetGadgetAttrs(main_view.stop,main_view.window,NULL,
-                          GA_Disabled,(ULONG)!active,TAG_DONE);
+                          GA_Disabled,(ULONG)(!active && !recovery_running),TAG_DONE);
     if(main_view.details)
         GT_SetGadgetAttrs(main_view.details,main_view.window,NULL,
-                          GA_Disabled,(ULONG)!active,TAG_DONE);
+                          GA_Disabled,(ULONG)(!active && recovery_view!=DOLLY_RECOVERY_VIEW_HIDDEN),TAG_DONE);
     if(main_view.start)
         GT_SetGadgetAttrs(main_view.start,main_view.window,NULL,
-                          GA_Disabled,(ULONG)(!active && (source_picker.window || target_picker.window ||
-                          !can_start_operation())),TAG_DONE);
+                          GA_Disabled,(ULONG)(recovery || (!active && (source_picker.window || target_picker.window ||
+                          !can_start_operation()))),TAG_DONE);
     if(main_view.device)
         GT_SetGadgetAttrs(main_view.device,main_view.window,NULL,
-                          GA_Disabled,(ULONG)(active || !source_mode_mask() ||
+                          GA_Disabled,(ULONG)(recovery || active || !source_mode_mask() ||
                           source_picker.window || target_picker.window),TAG_DONE);
     if(main_view.target_button)
         GT_SetGadgetAttrs(main_view.target_button,main_view.window,NULL,
-                          GA_Disabled,(ULONG)(active || !destination_button_available() ||
+                          GA_Disabled,(ULONG)(recovery || active || !destination_button_available() ||
                           source_picker.window || target_picker.window),TAG_DONE);
     {
         unsigned role;
@@ -1736,6 +1738,27 @@ static void begin_checkpoint_resume(void) {
     refresh_main_selection();
 }
 
+static void show_recovery_progress(void *context,DollyRecoveryViewState state,
+                                   uint64_t scanned,uint64_t total,const char *status,int running,int refresh) {
+    DollyDemoView *view=context;
+    if(refresh) {
+        draw_full(view,1);
+        return;
+    }
+    const int changed=state!=recovery_view || running!=recovery_running;
+    recovery_running=running;
+    recovery_view=state;
+    recovery_scanned=scanned;
+    recovery_total=total;
+    if(changed)update_main_actions();
+    if(state==DOLLY_RECOVERY_VIEW_CLOSED) {
+        refresh_main_selection();
+        return;
+    }
+    if(status && strcmp(view->status_label,status))show_analysis_status(status);
+    if(progress_units(100)!=view->displayed_percent)draw_main_progress();
+}
+
 static void process_view(DollyDemoView *v,int main_window,int *quit) {
     struct IntuiMessage *msg;
     int relayout=0,redraw=0,hide=0;
@@ -1854,7 +1877,8 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                         dolly_amiga_role_request(v->window,"Dolly","Could not open Disk Vet.","OK",NULL,NULL);
                     redraw=1;
                 } else if(selected_operation==DOLLY_DEMO_RDB_RECOVERY) {
-                    if(!dolly_amiga_rdb_recovery(v->window,selected_source.path))
+                    if(!dolly_amiga_rdb_recovery(v->window,selected_source.path,MAIN_DETAILS_ID,MAIN_STOP_ID,
+                                                show_recovery_progress,v))
                         dolly_amiga_role_request(v->window,"Dolly","Could not open RDB Recovery.","OK",NULL,NULL);
                     redraw=1;
                 } else {

@@ -8,6 +8,31 @@
 #include <utility/tagitem.h>
 #include <string.h>
 
+static LONG footer_button_width(struct RastPort *rp,const char *label) {
+    const LONG width=TextLength(rp,(STRPTR)label,(ULONG)strlen(label))+12;
+    return width>76?width:76;
+}
+
+DollyAmigaProgressFooter dolly_amiga_progress_footer(struct RastPort *rp,
+    LONG right,LONG bottom,LONG bar_h) {
+    DollyAmigaProgressFooter f;
+    LONG action_w=footer_button_width(rp,"Save log...");
+    const LONG show=footer_button_width(rp,"Show Log");
+    const LONG resume=footer_button_width(rp,"Resume");
+    if(action_w<show)action_w=show;
+    if(action_w<resume)action_w=resume;
+    f.hide_w=footer_button_width(rp,"Hide");
+    f.action_w=action_w;
+    f.hide_x=right-f.hide_w+1;
+    f.log_x=f.hide_x-f.action_w-6;
+    f.action_x=f.log_x-f.action_w-6;
+    f.controls_h=rp->TxHeight+4;
+    if(f.controls_h<15)f.controls_h=15;
+    f.controls_y=bottom-f.controls_h+1;
+    f.bar_y=f.controls_y-rp->TxHeight-8-bar_h;
+    return f;
+}
+
 LONG dolly_amiga_progress_span(LONG left,LONG right) {
     return right-left>3?right-left-3:0;
 }

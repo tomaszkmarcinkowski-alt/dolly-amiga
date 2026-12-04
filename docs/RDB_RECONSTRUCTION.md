@@ -179,9 +179,19 @@ LBA 88–1847 and 4 × 11 geometry; the image SHA-256 stayed unchanged.
 ## AmigaOS: Warning before using PART evidence
 
 Choose **RDB Recovery** in Dolly, select a plain disk image and click
-**Start**. No destination is shown. The recovery window logs the scan
-and reuses the visible Stop and Save log controls. The native reader
-still requires an image below 2 GiB and never attaches a physical drive.
+**Start**. No destination is shown. The recovery window has a resizable
+log with a vertical scrollbar and arrow controls. It follows new entries
+while at the bottom, or keeps the current place when you scroll up.
+The progress percentage is centred over the fill. **Hide** keeps the
+scan or result in memory and shows progress in the main window;
+**Details** restores the log window and its scroll position. A warning
+that needs a decision can still appear while the log is hidden.
+The percentage bar is above the right-aligned **Pause**, **Save log...**
+and **Hide** row, as in Sheep Counter. **Pause** keeps the current scan
+position until **Resume**; the main window's **Stop** ends the scan
+without accepting a draft. Closing the scan window while it is running
+hides it. **Save log...** remains available after completion or cancellation. The native reader still
+requires an image below 2 GiB and never attaches a physical drive.
 
 When the completed scan yields a consistent plan, **Dolly - Warning:
 Surviving PART** lists the descriptor LBA, partition bounds and

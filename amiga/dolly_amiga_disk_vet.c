@@ -10,6 +10,7 @@
 #include <graphics/rastport.h>
 #include <graphics/text.h>
 #include <intuition/screens.h>
+#include <intuition/gadgetclass.h>
 #include <libraries/asl.h>
 #include <libraries/gadtools.h>
 #include <proto/asl.h>
@@ -25,22 +26,32 @@
 
 extern struct Library *AslBase;
 
-enum { VET_STOP=601,VET_SAVE,VET_UP,VET_DOWN,VET_END,VET_PARTITIONS,VET_SCAN,VET_CANCEL, LOG_LINES=192,LOG_COLS=116 };
+enum { VET_STOP=601,VET_SAVE,VET_UP,VET_DOWN,VET_END,VET_PARTITIONS,VET_SCAN,VET_CANCEL,VET_SCROLL,VET_HIDE, LOG_LINES=192,LOG_COLS=116 };
 typedef struct VetWindow {
-    struct Window *w;
-    struct Gadget *gadgets,*stop,*save;
+    struct Window *w,*parent;
+    struct Gadget *gadgets,*stop,*save,*scroll;
+    unsigned details_id,stop_id;
+    DollyRecoveryViewUpdate update;
+    void *update_context;
+    LONG saved_x,saved_y,saved_width,saved_height,count_y,count_right;
+    unsigned scroll_top,scroll_total,scroll_visible;
+    int detached;
     struct DrawInfo *di;
     APTR visual;
     BPTR source_lock;
-    LONG x,right,y,log_y,log_bottom,log_right,controls,bar,h,visible;
+    LONG x,right,y,log_y,log_bottom,log_right,controls,bar,bar_h,h,visible,pad;
     unsigned count,top,omitted,polls;
     uint64_t bytes,total_sectors;
     int recovery;
     DollyVetStage stage;
-    int running,stop_now,close_now,changed,reached_end;
+    int running,paused,stop_now,close_now,changed,reached_end;
     const char *path,*result;
     char log[LOG_LINES][LOG_COLS];
 } VetWindow;
+
+static int setup(VetWindow *,struct Screen *);
+static int layout(VetWindow *);
+static void close_view(VetWindow *);
 
 static const char *const stages[]={"Source","Root","Bitmap","Directory / files"};
 
@@ -77,6 +88,7 @@ static void line_fit(struct RastPort *rp,LONG x,LONG y,LONG width,const char *s)
 }
 
 static void draw(VetWindow *v) {
+    if(!v->w || v->detached || !v->gadgets)return;
     struct RastPort *rp=v->w->RPort;
     const UWORD *pen=v->di->dri_Pens;
     char info[300],count[21],progress[12];
@@ -86,7 +98,7 @@ static void draw(VetWindow *v) {
     /* Do not erase the right-hand scroll buttons or the footer gadgets. */
     RectFill(rp,v->x,v->y,v->right,v->log_y-1);
     RectFill(rp,v->x,v->log_y,v->log_right,v->log_bottom);
-    RectFill(rp,v->x,v->controls,v->stop->LeftEdge-4,v->controls+v->h);
+    RectFill(rp,v->x,v->count_y,v->count_right,v->count_y+v->h);
     SetAPen(rp,pen[SHADOWPEN]);
     Move(rp,v->x,v->log_bottom);Draw(rp,v->x,v->log_y);Draw(rp,v->log_right,v->log_y);
     SetAPen(rp,pen[SHINEPEN]);
@@ -95,14 +107,14 @@ static void draw(VetWindow *v) {
     snprintf(info,sizeof(info),"Source: %s",v->path);
     line_fit(rp,v->x+2,v->y,v->right-v->x-3,info);
     snprintf(info,sizeof(info),"%s%s",v->running?"Stage: ":"Result: ",
-             v->running?(v->recovery?v->result:stages[v->stage]):v->result);
+             v->running?(v->paused?"Paused":v->recovery?v->result:stages[v->stage]):v->result);
     line_fit(rp,v->x+2,v->y+v->h+1,v->right-v->x-3,info);
     for(unsigned i=0;i<(unsigned)v->visible && v->top+i<v->count;++i)
-        line_fit(rp,v->x+4,v->log_y+3+(LONG)i*v->h,v->log_right-v->x-8,v->log[v->top+i]);
+        line_fit(rp,v->x+v->pad,v->log_y+(v->recovery?v->pad:3)+(LONG)i*v->h,v->log_right-v->x-2*v->pad,v->log[v->top+i]);
     dolly_surface_log_decimal(count,v->bytes/512u);
     snprintf(info,sizeof(info),"%s: %s%s",v->recovery?"Sectors scanned":"Sectors read",
              count,v->omitted?"  (log capped)":"");
-    line_fit(rp,v->x,v->controls,v->stop->LeftEdge-v->x-5,info);
+    line_fit(rp,v->x,v->count_y,v->count_right-v->x+1,info);
     /* Disk Vet tracks completed audit stages, not the fraction of all
      * sectors. RDB Recovery keeps its sector percentage. */
     const ULONG span=(ULONG)dolly_amiga_progress_span(v->x,v->right);
@@ -123,7 +135,7 @@ static void draw(VetWindow *v) {
         caption=labels[stage];
     }
     if(!v->running && !v->stop_now && v->reached_end)filled=span;
-    dolly_amiga_draw_progress(rp,v->visual,pen,v->x,v->bar,v->right,v->h+3,
+    dolly_amiga_draw_progress(rp,v->visual,pen,v->x,v->bar,v->right,v->bar_h,
                               filled,v->stop_now?"Stop":caption,1);
     v->changed=0;
 }
@@ -188,25 +200,107 @@ out:
     FreeAslRequest(f);
 }
 
-static void pump(VetWindow *v) {
+static void notify_parent(VetWindow *v,int refresh) {
+    if(v->update)v->update(v->update_context,v->w?DOLLY_RECOVERY_VIEW_VISIBLE:
+        DOLLY_RECOVERY_VIEW_HIDDEN,v->bytes/512u,v->total_sectors,v->paused?"Paused":v->result,v->running,refresh);
+}
+
+static void sync_scroll(VetWindow *v) {
+    if(!v->w || v->detached || !v->scroll)return;
+    const unsigned visible=(unsigned)v->visible;
+    const unsigned total=v->count>visible?v->count:visible;
+    if(v->scroll_top==v->top && v->scroll_total==total && v->scroll_visible==visible)return;
+    GT_SetGadgetAttrs(v->scroll,v->w,NULL,GTSC_Top,(ULONG)v->top,
+                     GTSC_Total,(ULONG)total,GTSC_Visible,(ULONG)visible,TAG_DONE);
+    v->scroll_top=v->top;
+    v->scroll_total=total;
+    v->scroll_visible=visible;
+}
+
+static void pump_parent(VetWindow *v) {
+    if(!v->recovery)return;
     struct IntuiMessage *m;
-    while((m=GT_GetIMsg(v->w->UserPort))!=NULL) {
+    int details=0;
+    while((m=GT_GetIMsg(v->parent->UserPort))!=NULL) {
         const ULONG cls=m->Class;
         const UWORD id=cls==IDCMP_GADGETUP && m->IAddress?
-                      ((struct Gadget *)m->IAddress)->GadgetID:0;
+            ((struct Gadget *)m->IAddress)->GadgetID:0;
         if(cls==IDCMP_REFRESHWINDOW) {
-            GT_BeginRefresh(v->w);draw(v);GT_EndRefresh(v->w,TRUE);
+            GT_BeginRefresh(v->parent);
+            notify_parent(v,1);
+            GT_EndRefresh(v->parent,TRUE);
+        }
+        GT_ReplyIMsg(m);
+        if(id==v->details_id)details=1;
+        if(id==v->stop_id && v->running){v->stop_now=1;v->paused=0;}
+    }
+    if(details && !v->w && !v->close_now) {
+        if(setup(v,v->parent->WScreen))draw(v);
+        else close_view(v); /* Details stays enabled so the user can retry. */
+    }
+}
+
+static void pump(VetWindow *v) {
+    struct IntuiMessage *m;
+    int resize=0;
+    while(v->w && (m=GT_GetIMsg(v->w->UserPort))!=NULL) {
+        const ULONG cls=m->Class;
+        const UWORD id=(cls==IDCMP_GADGETUP || cls==IDCMP_GADGETDOWN) && m->IAddress?
+                      ((struct Gadget *)m->IAddress)->GadgetID:
+                      cls==IDCMP_MOUSEMOVE && v->scroll && m->IAddress==v->scroll?VET_SCROLL:0;
+        const UWORD code=m->Code;
+        if(cls==IDCMP_SIZEVERIFY && v->gadgets && !v->detached) {
+            RemoveGList(v->w,v->gadgets,-1);
+            v->detached=1;
+        }
+        if(cls==IDCMP_NEWSIZE)resize=1;
+        if(cls==IDCMP_REFRESHWINDOW) {
+            GT_BeginRefresh(v->w);
+            if(!resize)draw(v);
+            GT_EndRefresh(v->w,TRUE);
         }
         GT_ReplyIMsg(m);
         if(cls==IDCMP_CLOSEWINDOW) {
+            if(v->running && v->recovery){close_view(v);break;}
             if(v->running)v->stop_now=1;
             else v->close_now=1;
-        } else if(id==VET_STOP && v->running)v->stop_now=1;
-        else if(id==VET_SAVE && !v->running)save_log(v);
-        else if(id==VET_UP && v->top){--v->top;v->changed=1;}
+        } else if(cls==IDCMP_GADGETUP && id==VET_HIDE) {
+            close_view(v);
+            break;
+        } else if(cls==IDCMP_GADGETUP && id==VET_STOP && v->running) {
+            if(v->recovery){v->paused=!v->paused;resize=1;}
+            else v->stop_now=1;
+        } else if(cls==IDCMP_GADGETUP && id==VET_SAVE && !v->running)save_log(v);
+        else if(!resize && id==VET_SCROLL && !v->detached) {
+            const unsigned last=last_top(v);
+            v->top=code>last?last:code;
+            v->scroll_top=v->top;
+            v->changed=1;
+        } else if(id==VET_UP && v->top){--v->top;v->changed=1;}
         else if(id==VET_DOWN && v->top<last_top(v)){++v->top;v->changed=1;}
         else if(id==VET_END){v->top=last_top(v);v->changed=1;}
         if(v->close_now || (v->stop_now && v->running))break;
+    }
+    if(v->w && resize && !v->close_now) {
+        if(!layout(v))close_view(v);
+        else v->changed=1;
+    }
+    pump_parent(v);
+    sync_scroll(v);
+    notify_parent(v,0);
+}
+
+static ULONG view_signals(VetWindow *v) {
+    ULONG mask=v->recovery?(1UL<<v->parent->UserPort->mp_SigBit):0;
+    if(v->w)mask|=1UL<<v->w->UserPort->mp_SigBit;
+    return mask;
+}
+
+static void wait_if_paused(VetWindow *v) {
+    while(v->paused && !v->stop_now) {
+        draw(v);
+        Wait(view_signals(v));
+        pump(v);
     }
 }
 
@@ -322,18 +416,24 @@ out:
     return result;
 }
 
-static int setup(VetWindow *v,struct Screen *screen) {
-    struct Gadget *last;
+static void close_view(VetWindow *v) {
+    if(v->w) {
+        v->saved_x=v->w->LeftEdge;v->saved_y=v->w->TopEdge;
+        v->saved_width=v->w->Width;v->saved_height=v->w->Height;
+        CloseWindow(v->w);
+        v->w=NULL;
+    }
+    if(v->gadgets)FreeGadgets(v->gadgets);
+    if(v->visual)FreeVisualInfo(v->visual);
+    if(v->di)FreeScreenDrawInfo(v->parent->WScreen,v->di);
+    v->gadgets=v->stop=v->save=v->scroll=NULL;
+    v->visual=NULL;v->di=NULL;v->detached=0;
+}
+
+static int layout(VetWindow *v) {
     struct NewGadget ng={0};
-    v->di=GetScreenDrawInfo(screen);v->visual=GetVisualInfo(screen,TAG_DONE);
-    if(!v->di || !v->visual)return 0;
-    v->w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
-        WA_Title,(ULONG)(v->recovery?"Dolly - RDB Recovery":"Dolly - Disk Vet"),WA_Width,600UL,WA_Height,220UL,
-        WA_Left,8UL,WA_Top,(ULONG)screen->BarHeight+2UL,
-        WA_CloseGadget,TRUE,WA_DragBar,TRUE,WA_DepthGadget,TRUE,
-        WA_SmartRefresh,TRUE,WA_Activate,TRUE,
-        WA_IDCMP,IDCMP_GADGETUP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW,TAG_DONE);
-    if(!v->w)return 0;
+    struct Gadget *last;
+    const int following=v->top==last_top(v);
     dolly_amiga_window_font(v->w,1);
     v->h=v->w->RPort->TxHeight;
     if(v->h>15L || v->h<6L) {
@@ -341,33 +441,136 @@ static int setup(VetWindow *v,struct Screen *screen) {
         v->h=v->w->RPort->TxHeight;
         ng.ng_TextAttr=dolly_amiga_text_attr(0);
     } else ng.ng_TextAttr=dolly_amiga_text_attr(1);
-    v->x=v->w->BorderLeft+4;v->right=v->w->Width-v->w->BorderRight-5;
-    v->y=v->w->BorderTop+4;v->log_y=v->y+v->h*2+4;
-    v->bar=v->w->Height-v->w->BorderBottom-v->h-5;v->controls=v->bar-v->h-9;
-    v->log_bottom=v->controls-4;v->log_right=v->right-42;
-    v->visible=(v->log_bottom-v->log_y-5)/v->h;
-    if(v->visible<3)return 0;
+    v->pad=v->recovery?(v->h+1)/2:4;
+    if(v->pad<3)v->pad=3;
+    const LONG pad_x=v->di->dri_Resolution.X==v->di->dri_Resolution.Y?2:4;
+    v->x=v->w->BorderLeft+(v->recovery?pad_x:4);
+    v->right=v->w->Width-v->w->BorderRight-(v->recovery?pad_x+1:5);
+    v->y=v->w->BorderTop+v->pad;
+    v->log_y=v->y+v->h*2+v->pad;
+    v->bar_h=v->recovery?v->h+2*v->pad+2:v->h+3;
+    LONG stop_x,save_x,hide_x=0,hide_width=0,controls_h;
+    LONG width=TextLength(v->w->RPort,(STRPTR)"Save log...",11)+14;
+    if(width<76L)width=76L;
+    if(v->recovery) {
+        const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(v->w->RPort,
+            v->right,v->w->Height-v->w->BorderBottom-3,v->bar_h);
+        stop_x=footer.action_x;save_x=footer.log_x;hide_x=footer.hide_x;
+        width=footer.action_w;hide_width=footer.hide_w;
+        controls_h=footer.controls_h;v->controls=footer.controls_y;v->bar=footer.bar_y;
+    } else {
+        controls_h=v->h+5;
+        v->bar=v->w->Height-v->w->BorderBottom-v->bar_h-2;
+        v->controls=v->bar-controls_h-4;
+        stop_x=v->right-2*width-5;save_x=stop_x+width+6;
+    }
+    v->count_y=v->controls;
+    v->count_right=stop_x-v->pad;
+    const int extra_row=v->recovery && v->count_right-v->x+1<
+        TextLength(v->w->RPort,(STRPTR)"Sectors scanned: 0000000",24);
+    if(extra_row) {
+        v->count_y=v->bar-v->h-v->pad;
+        v->count_right=v->right;
+    }
+    const LONG scroller_w=v->recovery?
+        TextLength(v->w->RPort,(STRPTR)"00",2)+v->pad+3:39;
+    v->log_bottom=(v->recovery && !extra_row?v->bar:v->count_y)-v->pad;
+    v->log_right=v->right-(v->recovery?scroller_w+1:42);
+    v->visible=(v->log_bottom-v->log_y-(v->recovery?2*v->pad:5))/v->h;
+    if(v->visible<(v->recovery?2:3))return 0;
+    if(v->recovery) {
+        struct Screen *s=v->w->WScreen;
+        const LONG min_height=v->w->Height-(v->log_bottom-v->log_y)+
+            2*v->h+2*v->pad+(extra_row?0:v->h+v->pad);
+        const LONG min_width=2*width+hide_width+12+2*pad_x+
+            v->w->BorderLeft+v->w->BorderRight+3;
+        const LONG max_h=(LONG)s->Height-((LONG)s->BarHeight+2);
+        if(min_height>max_h || min_width>s->Width ||
+           !WindowLimits(v->w,min_width>440?min_width:440,
+                         min_height>165?min_height:165,s->Width,max_h))
+            return 0;
+    }
+    if(following || v->top>last_top(v))v->top=last_top(v);
+    if(v->gadgets) {
+        if(!v->detached)RemoveGList(v->w,v->gadgets,-1);
+        FreeGadgets(v->gadgets);
+        v->gadgets=NULL;
+    }
+    v->detached=1;
+    v->stop=v->save=v->scroll=NULL;
     ng.ng_VisualInfo=v->visual;
     last=CreateContext(&v->gadgets);
     if(!last)return 0;
-    LONG width=TextLength(v->w->RPort,(STRPTR)"Save log...",11)+14;
-    if(width<76L)width=76L;
-    last=button(last,&ng,v->right-2*width-5,v->controls,width,v->h+5,VET_STOP,"Stop",0);
+    last=button(last,&ng,stop_x,v->controls,width,controls_h,VET_STOP,v->recovery?(v->paused?"Resume":"Pause"):"Stop",!v->running);
     if(!last)return 0;
     v->stop=last;
-    last=button(last,&ng,v->right-width+1,v->controls,width,v->h+5,VET_SAVE,"Save log...",1);
+    last=button(last,&ng,save_x,v->controls,width,controls_h,VET_SAVE,"Save log...",
+                 v->running || !AslBase || !v->source_lock);
     if(!last)return 0;
     v->save=last;
-    last=button(last,&ng,v->log_right+5,v->log_y,37,v->h+5,VET_UP,"Up",0);
-    if(!last)return 0;
-    last=button(last,&ng,v->log_right+5,v->log_y+v->h+7,37,v->h+5,VET_DOWN,"Down",0);
-    if(!last)return 0;
-    last=button(last,&ng,v->log_right+5,v->log_bottom-v->h-4,37,v->h+5,VET_END,"End",0);
-    if(!last)return 0;
+    if(v->recovery) {
+        last=button(last,&ng,hide_x,v->controls,hide_width,controls_h,VET_HIDE,"Hide",0);
+        if(!last)return 0;
+        ng.ng_LeftEdge=(WORD)(v->log_right+2);
+        ng.ng_TopEdge=(WORD)v->log_y;
+        ng.ng_Width=(WORD)(v->right-v->log_right-1);
+        ng.ng_Height=(WORD)(v->log_bottom-v->log_y+1);
+        ng.ng_GadgetID=VET_SCROLL;
+        ng.ng_GadgetText=NULL;
+        v->scroll_visible=(unsigned)v->visible;
+        v->scroll_total=v->count>v->scroll_visible?v->count:v->scroll_visible;
+        v->scroll_top=v->top;
+        last=CreateGadget(SCROLLER_KIND,last,&ng,PGA_Freedom,LORIENT_VERT,
+                         GA_Immediate,TRUE,GA_RelVerify,TRUE,GTSC_Arrows,(ULONG)(v->h+v->pad),
+                         GTSC_Total,(ULONG)v->scroll_total,GTSC_Top,(ULONG)v->top,
+                         GTSC_Visible,(ULONG)v->scroll_visible,TAG_DONE);
+        if(!last)return 0;
+        v->scroll=last;
+    } else {
+        last=button(last,&ng,v->log_right+5,v->log_y,37,v->h+5,VET_UP,"Up",0);
+        if(last)last=button(last,&ng,v->log_right+5,v->log_y+v->h+7,37,v->h+5,VET_DOWN,"Down",0);
+        if(last)last=button(last,&ng,v->log_right+5,v->log_bottom-v->h-4,37,v->h+5,VET_END,"End",0);
+        if(!last)return 0;
+    }
+    if(v->recovery) {
+        struct RastPort *rp=v->w->RPort;
+        SetDrMd(rp,JAM1);
+        SetAPen(rp,v->di->dri_Pens[BACKGROUNDPEN]);
+        RectFill(rp,v->w->BorderLeft,v->w->BorderTop,
+                 v->w->Width-v->w->BorderRight-1,v->w->Height-v->w->BorderBottom-1);
+    }
     AddGList(v->w,v->gadgets,(ULONG)-1,-1,NULL);
+    v->detached=0;
     RefreshGList(v->gadgets,v->w,NULL,-1);
     GT_RefreshWindow(v->w,NULL);
     return 1;
+}
+
+static int setup(VetWindow *v,struct Screen *screen) {
+    const LONG top=(LONG)screen->BarHeight+2;
+    const LONG usable=(LONG)screen->Height-top;
+    LONG width=v->saved_width?v->saved_width:600;
+    LONG height=v->saved_height?v->saved_height:220;
+    LONG left=v->saved_width?v->saved_x:8;
+    LONG y=v->saved_height?v->saved_y:top;
+    if(width>screen->Width)width=screen->Width;
+    if(height>usable)height=usable;
+    if(left<0 || left+width>screen->Width)left=screen->Width-width;
+    if(y<top || y+height>screen->Height)y=top;
+    if(v->recovery && (width<440 || height<165))return 0;
+    v->di=GetScreenDrawInfo(screen);v->visual=GetVisualInfo(screen,TAG_DONE);
+    if(!v->di || !v->visual)return 0;
+    ULONG idcmp=IDCMP_GADGETUP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW;
+    if(v->recovery)idcmp|=SCROLLERIDCMP|IDCMP_SIZEVERIFY|IDCMP_NEWSIZE;
+    v->w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
+        WA_Title,(ULONG)(v->recovery?"Dolly - RDB Recovery":"Dolly - Disk Vet"),
+        WA_Width,(ULONG)width,WA_Height,(ULONG)height,WA_Left,(ULONG)left,WA_Top,(ULONG)y,
+        WA_CloseGadget,TRUE,WA_DragBar,TRUE,WA_DepthGadget,TRUE,
+        WA_SizeGadget,(ULONG)v->recovery,WA_SizeBBottom,(ULONG)v->recovery,
+        WA_MinWidth,440UL,WA_MinHeight,165UL,
+        WA_MaxWidth,(ULONG)screen->Width,WA_MaxHeight,(ULONG)usable,
+        WA_SmartRefresh,TRUE,WA_Activate,TRUE,WA_IDCMP,idcmp,TAG_DONE);
+    return v->w && layout(v);
 }
 
 typedef struct RecoveryReview {
@@ -384,6 +587,7 @@ static int survey_tick(void *context,uint64_t scanned) {
     v->bytes=scanned*512u;
     if((++v->polls&31u)==0u || v->polls==1u) {
         pump(v);
+        wait_if_paused(v);
         if(!v->stop_now)draw(v);
     }
     return !v->stop_now;
@@ -466,9 +670,10 @@ static int ask_part(void *context,const DollyRdbCandidate *c) {
         (s->env_last>19u || (s->part_flags&~UINT32_C(3)))?"Additional fields/flags are not interpreted.\n":"");
     if(n<0 || (size_t)n>=sizeof(body))return 0;
     pump(v);
+    wait_if_paused(v);
     if(v->stop_now)return 0;
     draw(v);
-    const int choice=dolly_amiga_role_request(v->w,"Dolly - Warning: Surviving PART",body,
+    const int choice=dolly_amiga_role_request(v->w?v->w:v->parent,"Dolly - Warning: Surviving PART",body,
                                             "Use in draft","Do not use",NULL);
     pump(v);
     return choice==1 && !v->stop_now;
@@ -493,6 +698,7 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
     v->bytes=r.sectors_scanned*512u;
     v->reached_end=r.relationships_checked;
     pump(v);
+    wait_if_paused(v);
     if(r.status==DOLLY_SURVEY_STOPPED || v->stop_now) {
         v->result="Stopped; no recovery draft";
     } else if(r.status!=DOLLY_SURVEY_COMPLETE || !r.relationships_checked) {
@@ -504,7 +710,7 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
             snprintf(notice,sizeof(notice),"%s%sSurviving PART evidence cannot be used in a draft. "
                 "The full plan has conflicts or missing evidence. See the scan log.",
                 review.conflict,review.conflict[0]?"\n\n":"");
-            (void)dolly_amiga_role_request(v->w,"Dolly - Warning: Surviving PART",notice,"OK",NULL,NULL);
+            (void)dolly_amiga_role_request(v->w?v->w:v->parent,"Dolly - Warning: Surviving PART",notice,"OK",NULL,NULL);
         }
     } else {
         v->result="Review surviving PART evidence";
@@ -535,19 +741,22 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
     free(review.rows);
 }
 
-static int disk_metadata_window(struct Window *parent,const char *path,int recovery) {
+static int disk_metadata_window(struct Window *parent,const char *path,int recovery,
+                                unsigned details_id,unsigned stop_id,DollyRecoveryViewUpdate update,void *context) {
     if(!parent || !path || !*path)return 0;
     VetWindow *v=calloc(1,sizeof(*v));
     if(!v)return 0;
     struct Screen *screen=parent->WScreen;
     const ULONG parent_mask=parent->IDCMPFlags;
     BPTR f=0;
-    v->recovery=recovery;
+    v->recovery=recovery;v->parent=parent;
+    v->details_id=details_id;v->stop_id=stop_id;v->update=update;v->update_context=context;
+    v->path=path;v->running=1;v->result="Not analyzed";
     int ok=setup(v,screen),masked=0;
     if(!ok)goto done;
-    masked=ModifyIDCMP(parent,IDCMP_REFRESHWINDOW)!=0;
+    masked=ModifyIDCMP(parent,IDCMP_REFRESHWINDOW|(recovery?IDCMP_GADGETUP:0))!=0;
     if(!masked){ok=0;goto done;}
-    v->path=path;v->running=1;v->result="Not analyzed";
+    notify_parent(v,0);
     draw(v);
     v->source_lock=Lock((STRPTR)path,ACCESS_READ);
     if(v->source_lock) {
@@ -583,31 +792,36 @@ static int disk_metadata_window(struct Window *parent,const char *path,int recov
         v->result=v->recovery?"Recovery survey incomplete":"Audit incomplete";
     }
     if(f)Close(f);
-    v->running=0;
+    v->running=0;v->paused=0;
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
-    GT_SetGadgetAttrs(v->stop,v->w,NULL,GA_Disabled,TRUE,TAG_DONE);
-    GT_SetGadgetAttrs(v->save,v->w,NULL,GA_Disabled,(ULONG)(!AslBase || !v->source_lock),TAG_DONE);
+    if(v->w && !v->detached) {
+        GT_SetGadgetAttrs(v->stop,v->w,NULL,GA_Disabled,TRUE,TAG_DONE);
+        GT_SetGadgetAttrs(v->save,v->w,NULL,GA_Disabled,(ULONG)(!AslBase || !v->source_lock),TAG_DONE);
+    }
+    sync_scroll(v);
     draw(v);
+    notify_parent(v,0);
     while(!v->close_now) {
-        WaitPort(v->w->UserPort);
+        ULONG mask=view_signals(v);
+        if(!mask)break;
+        Wait(mask);
         pump(v);
         if(v->changed && !v->close_now)draw(v);
     }
 done:
     if(v->source_lock)UnLock(v->source_lock);
-    if(v->w)CloseWindow(v->w);
-    if(v->gadgets)FreeGadgets(v->gadgets);
-    if(v->visual)FreeVisualInfo(v->visual);
-    if(v->di)FreeScreenDrawInfo(screen,v->di);
+    close_view(v);
     if(masked)(void)ModifyIDCMP(parent,parent_mask);
+    if(update && masked)update(context,DOLLY_RECOVERY_VIEW_CLOSED,0,0,NULL,0,0);
     free(v);
     return ok;
 }
 
 int dolly_amiga_disk_vet(struct Window *parent,const char *path) {
-    return disk_metadata_window(parent,path,0);
+    return disk_metadata_window(parent,path,0,0,0,NULL,NULL);
 }
 
-int dolly_amiga_rdb_recovery(struct Window *parent,const char *path) {
-    return disk_metadata_window(parent,path,1);
+int dolly_amiga_rdb_recovery(struct Window *parent,const char *path,unsigned details_id,unsigned stop_id,
+                            DollyRecoveryViewUpdate update,void *context) {
+    return disk_metadata_window(parent,path,1,details_id,stop_id,update,context);
 }
