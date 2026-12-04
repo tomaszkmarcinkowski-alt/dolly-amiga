@@ -298,12 +298,19 @@ After completion or cancellation, **Save log...** opens an ASL requester.
 Save to a different DOS volume, such as RAM:; existing files are not
 overwritten. The in-memory log retains up to 192 entries and discloses omissions.
 
-DOS/0–DOS/3 checks cover the root checksum, allocation bitmap and reachable
-directory and file block references. DOS/4–DOS/7 get root and bitmap
-checks only and are reported as incomplete. Special links, unreadable
-blocks, ambiguous partitions and unsupported geometry also prevent a
-clean result. File contents, orphan allocations and the physical disk
-surface are not checked. A clean result covers only the checks performed.
+DOS/0–DOS/5 checks cover the root checksum, allocation bitmap and reachable
+directory and file block references. On DOS/4 and DOS/5, Disk Vet also checks
+directory-cache chains for bounds, allocation, checksums and ownership, and
+matches their records to the authoritative directory hash chains. For
+ordinary files and directories it compares type, name, and size (file size
+only; a directory cache record has zero size). It does not compare the
+cached timestamps, comments, protection bits, or owner IDs.
+
+DOS/6 and DOS/7 get root and bitmap checks only and are reported as
+incomplete. Special links, unreadable blocks, ambiguous partitions and
+unsupported geometry also prevent a clean result. File contents, orphan
+allocations and the physical disk surface are not checked. A clean result
+covers only the checks performed.
 
 ## Progress, interruption and DLRP files
 

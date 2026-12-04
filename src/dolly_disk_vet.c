@@ -18,7 +18,7 @@ typedef struct Vet {
     DollyVetLayout layout;
     DollyVetStage stage;
     uint32_t words, pages_count, cached_page;
-    unsigned char *buf, *bitmap, *claimed;
+    unsigned char *buf, *bitmap, *claimed, *dircache;
     uint32_t *pages;
     VetEntry *queue;
     unsigned pending, capacity;
@@ -129,7 +129,115 @@ static int push(Vet *v,uint32_t b,uint32_t parent) {
     return 1;
 }
 
+static int read_entry(Vet *v,uint32_t block,uint32_t parent) {
+    if(!read_block(v,block,v->buf))return 0;
+    if(word(v->buf,0)==2u && word(v->buf,1u)==block &&
+       word(v->buf,v->words-3u)==parent && valid_checksum(v->buf,v->words))return 1;
+    emit(v,DOLLY_VET_ISSUE,block,"Invalid directory entry header, checksum, or parent link.");
+    return 0;
+}
+
+static int entry_order(const void *a,const void *b) {
+    const uint32_t x=((const VetEntry *)a)->block,y=((const VetEntry *)b)->block;
+    return x<y?-1:x>y?1:0;
+}
+
+static VetEntry *find_entry(Vet *v,unsigned lo,uint32_t block) {
+    unsigned hi=v->pending;
+    while(lo<hi) {
+        const unsigned mid=lo+(hi-lo)/2u;
+        if(v->queue[mid].block==block)return &v->queue[mid];
+        if(v->queue[mid].block<block)lo=mid+1u;
+        else hi=mid;
+    }
+    return NULL;
+}
+
+static int check_cache_record(Vet *v,const unsigned char *r,uint32_t name_len,
+                              uint32_t dir,uint32_t cache,unsigned first) {
+    const uint32_t block=word(r,0);
+    VetEntry *entry=find_entry(v,first,block);
+    if(!entry || !entry->parent) {
+        emit(v,DOLLY_VET_ISSUE,cache,"Directory cache entry is duplicated or not in this directory.");
+        return 0;
+    }
+    /* The authoritative hash chain has already bounded the block number.
+     * Never follow a cache-only pointer. Compare only ordinary files and
+     * directories; the main walk flags special entries as unsupported. */
+    if(!read_entry(v,block,dir))return 0;
+    const uint32_t kind=word(v->buf,v->words-1u);
+    const unsigned char *name=v->buf+4u*(v->words-20u);
+    if((kind==2u || kind==UINT32_MAX-2u) &&
+       (r[22]!=(unsigned char)kind || name[0]!=name_len ||
+        memcmp(name+1u,r+24u,name_len)!=0 ||
+        word(r,1)!=(kind==2u?0u:word(v->buf,v->words-47u)))) {
+        emit(v,DOLLY_VET_ISSUE,cache,"Directory cache type, name, or size disagrees with the entry.");
+        return 0;
+    }
+    /* Block zero cannot be a directory. Mark the match without a second
+     * volume-sized bitmap or changing the traversal queue's memory bound. */
+    entry->parent=0;
+    return 1;
+}
+
+static int check_cache(Vet *v,uint32_t dir,uint32_t b,unsigned first) {
+    const uint32_t bytes=v->layout.block_bytes;
+    unsigned char *cache=v->dircache;
+    while(b) {
+        if(!mark(v,b,dir) || !expect_used(v,b) || !read_block(v,b,cache))return 0;
+        const uint32_t n=word(cache,3), next=word(cache,4);
+        if(word(cache,0)!=33u || word(cache,1)!=b || word(cache,2)!=dir ||
+           !valid_checksum(cache,v->words) || n>(bytes-24u)/26u) {
+            emit(v,DOLLY_VET_ISSUE,b,"Invalid directory cache header, checksum, or record count.");
+            return 0;
+        }
+        uint32_t off=24u;
+        for(uint32_t i=0;i<n;++i) {
+            const unsigned char *r=cache+off;
+            const uint32_t left=bytes-off;
+            if(!poll(v))return 0;
+            if(left<25u)goto invalid_record;
+            const uint32_t name_len=r[23];
+            if(!name_len || name_len>30u || 25u+name_len>left)goto invalid_record;
+            const uint32_t len=(25u+name_len+r[24u+name_len]+1u)&~1u;
+            if(len>left)goto invalid_record;
+            if(!check_cache_record(v,r,name_len,dir,b,first))return 0;
+            off+=len;
+            continue;
+invalid_record:
+            emit(v,DOLLY_VET_ISSUE,b,"Directory cache record exceeds its block or has an invalid name length.");
+            return 0;
+        }
+        b=next;
+    }
+    for(unsigned i=first;i<v->pending;++i) {
+        if(v->queue[i].parent) {
+            emit(v,DOLLY_VET_ISSUE,dir,"Directory cache is missing a hash-chain entry.");
+            return 0;
+        }
+        v->queue[i].parent=dir;
+    }
+    return 1;
+}
+
+static int cached_directory(Vet *v,uint32_t dir) {
+    const uint32_t cache=word(v->buf,v->words-2u);
+    const unsigned first=v->pending;
+    memcpy(v->dircache,v->buf,v->layout.block_bytes);
+    for(uint32_t i=6u;i<v->words-50u;++i) {
+        uint32_t entry=word(v->dircache,i);
+        while(entry) {
+            if(!push(v,entry,dir) || !read_entry(v,entry,dir))return 0;
+            entry=word(v->buf,v->words-4u);
+        }
+    }
+    if(v->pending-first>1u)
+        qsort(v->queue+first,v->pending-first,sizeof(*v->queue),entry_order);
+    return check_cache(v,dir,cache,first);
+}
+
 static int directory(Vet *v,uint32_t dir) {
+    if(v->dircache)return cached_directory(v,dir);
     for(uint32_t i=6u;i<v->words-50u;++i)
         if(!push(v,word(v->buf,i),dir))return 0;
     return 1;
@@ -256,23 +364,25 @@ static void audit(Vet *v) {
             if((found&1u) && !expect_used(v,i*8u+j))return;
     }
     emit(v,DOLLY_VET_INFO,root,"Allocation bitmap checks complete.");
-    if(v->report.dos_type>=DOS0+4u) {
-        emit(v,DOLLY_VET_LIMIT,root,"Directory-cache and long-name variants are bitmap-only in this audit.");
+    if(v->report.dos_type>=DOS0+6u) {
+        emit(v,DOLLY_VET_LIMIT,root,"Long-name variants are bitmap-only in this audit.");
         return;
     }
     v->stage=DOLLY_VET_ENTRIES;
-    emit(v,DOLLY_VET_INFO,root,"Checking directory links and file block references.");
+    if(v->report.dos_type>=DOS0+4u) {
+        v->dircache=malloc(l->block_bytes);
+        if(!v->dircache) {
+            emit(v,DOLLY_VET_LIMIT,root,"Could not allocate the directory cache reader.");
+            return;
+        }
+        emit(v,DOLLY_VET_INFO,root,"Checking directory links, directory cache, and file block references.");
+    } else emit(v,DOLLY_VET_INFO,root,"Checking directory links and file block references.");
     if(!read_block(v,root,v->buf) || !directory(v,root))return;
     while(v->pending) {
         const VetEntry e=v->queue[--v->pending];
-        if(!expect_used(v,e.block) || !read_block(v,e.block,v->buf))return;
-        if(word(v->buf,0)!=2u || word(v->buf,1u)!=e.block ||
-           word(v->buf,v->words-3u)!=e.parent || !valid_checksum(v->buf,v->words)) {
-            emit(v,DOLLY_VET_ISSUE,e.block,"Invalid directory entry header, checksum, or parent link.");
-            return;
-        }
+        if(!expect_used(v,e.block) || !read_entry(v,e.block,e.parent))return;
         const uint32_t kind=word(v->buf,v->words-1u);
-        if(!push(v,word(v->buf,v->words-4u),e.parent))return;
+        if(!v->dircache && !push(v,word(v->buf,v->words-4u),e.parent))return;
         if(kind==2u) {
             if(!directory(v,e.block))return;
         } else if(kind==UINT32_MAX-2u) {
@@ -282,6 +392,7 @@ static void audit(Vet *v) {
         }
     }
     v->report.reached_end=1;
+    if(v->dircache)emit(v,DOLLY_VET_INFO,root,"Directory cache records matched the reachable entries.");
     emit(v,DOLLY_VET_INFO,root,"Reachable directory and file references checked; file contents were not checked.");
 }
 
@@ -289,7 +400,7 @@ static DollyVetReport finish(Vet *v) {
     (void)poll(v);
     v->report.outcome=v->stopped?DOLLY_VET_STOPPED:v->incomplete?DOLLY_VET_INCOMPLETE:
                       v->report.issues?DOLLY_VET_FINDINGS:DOLLY_VET_CHECKED;
-    free(v->buf);free(v->bitmap);free(v->claimed);free(v->pages);free(v->queue);
+    free(v->buf);free(v->bitmap);free(v->claimed);free(v->pages);free(v->queue);free(v->dircache);
     return v->report;
 }
 

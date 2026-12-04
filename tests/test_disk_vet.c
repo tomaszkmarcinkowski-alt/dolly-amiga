@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { BS=512, NB=128, ROOT=64, MAP=65, DIR=66, FILEHDR=67, PAYLOAD=68, START=16, SECOND=NB+START, BOTH=SECOND+NB };
+enum { BS=512, NB=128, ROOT=64, MAP=65, DIR=66, FILEHDR=67, PAYLOAD=68, ROOTCACHE=69, DIRCACHE=70, TAILCACHE=71, START=16, SECOND=NB+START, BOTH=SECOND+NB };
 #define DOS0 UINT32_C(0x444f5300)
 static unsigned char data[BOTH*BS], original[sizeof(data)];
 typedef struct Fixture {
@@ -12,13 +12,14 @@ typedef struct Fixture {
     uint32_t bad_block, last_issue;
     uint64_t cancel_after;
     unsigned forbid_start,forbid_end,picks,choice_count,first_choice_number;
-    int selection;
+    int selection, stop_in_cache, read_cache;
 } Fixture;
 
 static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
     Fixture *f=p;
     assert(off<=f->bytes && bytes<=f->bytes-off);
     ++f->reads;
+    if(off==ROOTCACHE*BS)f->read_cache=1;
     if(f->forbid_end)assert(off+bytes<=(uint64_t)f->forbid_start*BS ||
                             off>=(uint64_t)f->forbid_end*BS);
     if(f->bad_block!=UINT32_MAX && off/BS==f->bad_block)
@@ -37,7 +38,7 @@ static void line(void *p,DollyVetLevel severity,uint32_t block,const char *s) {
 static int poll(void *p,DollyVetStage stage,uint64_t bytes) {
     const Fixture *f=p;
     assert(stage<=DOLLY_VET_ENTRIES);
-    return !f->cancel_after || bytes<f->cancel_after;
+    return !(f->stop_in_cache && f->read_cache) && (!f->cancel_after || bytes<f->cancel_after);
 }
 static unsigned char *block(unsigned b){return data+b*BS;}
 static unsigned char *fs(unsigned offset,unsigned b){return block(offset+b);}
@@ -73,6 +74,39 @@ static void fixture(unsigned off,uint32_t type) {
     unsigned char *f=fs(off,FILEHDR);
     put(f,0,2);put(f,1,FILEHDR);put(f,2,1);put(f,4,PAYLOAD);put(f,77,PAYLOAD);
     put(f,81,1);put(f,125,DIR);put(f,127,UINT32_MAX-2u);sum(f,5,128);
+}
+static void used(unsigned b,int state) {
+    unsigned char *map=block(MAP);
+    const unsigned bit=b-2u, w=1u+bit/32u;
+    const uint32_t mask=UINT32_C(1)<<(bit%32u);
+    put(map,w,state?word(map,w)&~mask:word(map,w)|mask);
+    sum(map,0,128);
+}
+static void cache_header(unsigned b,unsigned dir,unsigned n,unsigned next) {
+    unsigned char *c=block(b);
+    put(c,0,33);put(c,1,b);put(c,2,dir);put(c,3,n);put(c,4,next);
+    used(b,1);
+}
+static void record(unsigned char *p,unsigned entry,unsigned type,unsigned size,const char *name) {
+    const size_t n=strlen(name);
+    put(p,0,entry);put(p,1,size);
+    p[22]=(unsigned char)type;p[23]=(unsigned char)n;
+    memcpy(p+24,name,n);p[24+n]=0;
+}
+static void fixture_cache(uint32_t type) {
+    fixture(0,type);
+    put(block(ROOT),126,ROOTCACHE);sum(block(ROOT),5,128);
+    memcpy(block(DIR)+432,"\003dir",4);
+    put(block(DIR),126,DIRCACHE);sum(block(DIR),5,128);
+    memcpy(block(FILEHDR)+432,"\004file",5);sum(block(FILEHDR),5,128);
+    cache_header(ROOTCACHE,ROOT,1,TAILCACHE);
+    record(block(ROOTCACHE)+24,DIR,2,0,"dir");
+    sum(block(ROOTCACHE),5,128);
+    cache_header(TAILCACHE,ROOT,0,0);
+    sum(block(TAILCACHE),5,128);
+    cache_header(DIRCACHE,DIR,1,0);
+    record(block(DIRCACHE)+24,FILEHDR,253,1,"file");
+    sum(block(DIRCACHE),5,128);
 }
 static void rdb(unsigned next) {
     unsigned char *h=block(0),*p=block(1);
@@ -120,6 +154,47 @@ static DollyVetReport run_with(Fixture *f,DollyVetPick pick) {
 static DollyVetReport run(Fixture *f){return run_with(f,NULL);}
 static Fixture init(unsigned blocks) {
     Fixture f={0};f.bytes=blocks*BS;f.bad_block=UINT32_MAX;return f;
+}
+static void verify_cache(void) {
+    const uint32_t ffs=DOS0+5u;
+    for(uint32_t type=DOS0+4u;type<=ffs;++type) {
+        fixture_cache(type);
+        Fixture f=init(NB);
+        DollyVetReport r=run(&f);
+        assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && r.dos_type==type && f.read_cache);
+    }
+    fixture_cache(ffs);Fixture f=init(NB);f.stop_in_cache=1;
+    assert(run(&f).outcome==DOLLY_VET_STOPPED && f.read_cache);
+    fixture_cache(ffs);f=init(NB);f.bad_block=DIRCACHE;
+    assert(run(&f).outcome==DOLLY_VET_INCOMPLETE && f.limits==1);
+    fixture_cache(ffs);block(DIRCACHE)[511]^=1;f=init(NB);
+    assert(run(&f).outcome==DOLLY_VET_FINDINGS && f.last_issue==DIRCACHE);
+    fixture_cache(ffs);put(block(DIRCACHE),2,ROOT);sum(block(DIRCACHE),5,128);f=init(NB);
+    assert(run(&f).outcome==DOLLY_VET_FINDINGS && f.last_issue==DIRCACHE);
+    fixture_cache(ffs);used(TAILCACHE,0);f=init(NB);
+    assert(run(&f).outcome==DOLLY_VET_FINDINGS && f.last_issue==TAILCACHE);
+    fixture_cache(ffs);put(block(TAILCACHE),4,ROOTCACHE);sum(block(TAILCACHE),5,128);f=init(NB);
+    assert(run(&f).outcome==DOLLY_VET_FINDINGS && f.last_issue==ROOTCACHE);
+    fixture_cache(ffs);put(block(ROOTCACHE),3,0);sum(block(ROOTCACHE),5,128);f=init(NB);
+    assert(run(&f).outcome==DOLLY_VET_FINDINGS && f.last_issue==ROOT);
+    fixture_cache(ffs);put(block(ROOTCACHE),3,2);
+    memcpy(block(ROOTCACHE)+52,block(ROOTCACHE)+24,28);sum(block(ROOTCACHE),5,128);f=init(NB);
+    assert(run(&f).outcome==DOLLY_VET_FINDINGS && f.last_issue==ROOTCACHE);
+    fixture_cache(ffs);put(block(ROOTCACHE)+24,0,72);sum(block(ROOTCACHE),5,128);
+    f=init(NB);f.forbid_start=72;f.forbid_end=73;
+    assert(run(&f).outcome==DOLLY_VET_FINDINGS && f.last_issue==ROOTCACHE);
+    fixture_cache(ffs);block(DIRCACHE)[24+24]='F';sum(block(DIRCACHE),5,128);f=init(NB);
+    assert(run(&f).outcome==DOLLY_VET_FINDINGS && f.last_issue==DIRCACHE);
+    fixture_cache(ffs);block(DIRCACHE)[24+22]=2;sum(block(DIRCACHE),5,128);f=init(NB);
+    assert(run(&f).outcome==DOLLY_VET_FINDINGS && f.last_issue==DIRCACHE);
+    fixture_cache(ffs);put(block(DIRCACHE)+24,1,32);sum(block(DIRCACHE),5,128);f=init(NB);
+    assert(run(&f).outcome==DOLLY_VET_FINDINGS && f.last_issue==DIRCACHE);
+    fixture_cache(ffs);block(DIRCACHE)[24+23]=255;sum(block(DIRCACHE),5,128);f=init(NB);
+    assert(run(&f).outcome==DOLLY_VET_FINDINGS && f.last_issue==DIRCACHE);
+    fixture_cache(ffs);put(block(DIRCACHE),3,19);sum(block(DIRCACHE),5,128);f=init(NB);
+    assert(run(&f).outcome==DOLLY_VET_FINDINGS && f.last_issue==DIRCACHE);
+    fixture_cache(ffs);put(block(ROOT),6,0);put(block(ROOT),126,0);sum(block(ROOT),5,128);f=init(NB);
+    assert(run(&f).outcome==DOLLY_VET_CHECKED); /* No cache is needed for an empty directory. */
 }
 int main(void) {
     DollyVetReport r;
@@ -173,6 +248,7 @@ int main(void) {
     f=init(BOTH);f.forbid_start=START;f.forbid_end=BOTH;r=run_with(&f,choose);
     assert(r.outcome==DOLLY_VET_INCOMPLETE && !f.picks);
     assert(dolly_vet_image(0,0).outcome==DOLLY_VET_INCOMPLETE);
+    verify_cache();
     puts("Disk Vet read-only metadata fixtures passed");
     return 0;
 }

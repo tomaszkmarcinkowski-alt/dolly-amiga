@@ -3261,7 +3261,8 @@ distinguish a healthy first partition from a corrupt second partition, and
 assert that reads stay outside the unselected partition. Other cases include
 invalid selection, cancellation before filesystem reads, omission of an
 unsupported filesystem, truncation and overlapping extents. Each test checks
-the source bytes after analysis. DOS/4–DOS/7 remain partial audits.
+the source bytes after analysis. In the initial build DOS/4–DOS/7 were
+partial audits; see the DOS/4–DOS/5 follow-up below.
 
 Disk Vet development build: host Release and ASan/UBSan CTest each passed
 40/40 (LeakSanitizer was disabled in the restricted host runner). The
@@ -3287,3 +3288,20 @@ reported the intentionally damaged root at volume-relative block 880.
 All three logs exported to RAM: on both systems. The HDF SHA-256 matched
 before and after each run. Manual review and physical hardware qualification
 are separate; 2.04 was not part of this test.
+
+
+DOS/4–DOS/5 follow-up (layout: [ADFlib format reference](https://adflib.github.io/FAQ/adf_info.html)):
+synthetic cases cover nested and chained caches,
+a bad checksum, invalid owner and record framing, a free cache block,
+a cache cycle, an unreadable cache block, missing and duplicate records,
+mismatched type/name/size, and cancellation mid-cache. A cache-only pointer
+does not trigger a block read. Source bytes are compared after each case.
+
+Independent images generated with [amitools 0.9.0](https://github.com/cnvogelg/amitools/releases/tag/v0.9.0)
+exercise both DOS/4 and DOS/5 with nested and empty directories, multiple
+cache blocks in a directory, and an 83,583-byte file with extension blocks.
+The host checks traversed both healthy images; a separate DOS/5 copy with a
+stale cached name and an intact checksum reported a mismatch. SHA-256
+matched for all three inputs before and after the checks. Debug and
+ASan/UBSan CTest each passed 40/40 (LeakSanitizer disabled); the MC68000
+Release target cross-built. This change still needs WinUAE 3.1/3.2 GUI QA.
