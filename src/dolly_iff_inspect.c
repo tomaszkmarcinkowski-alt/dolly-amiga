@@ -1,3 +1,4 @@
+#include "dolly_dos_args.h"
 #include "dolly_iff.h"
 #include <stdio.h>
 #include <inttypes.h>
@@ -9,9 +10,13 @@ static int print_chunk(void *ignored,const DollyIffChunk *ch){
 }
 int main(int argc,char **argv){
  DollyBlockSource *source=NULL;DollyIffSummary s;DollyIffStatus status;
- if(argc!=2){fprintf(stderr,"Usage: dolly-iff image.dly\n");return 20;}
- if(dolly_block_open_file(argv[1],&source)!=DOLLY_BLOCK_OK){
-  fprintf(stderr,"Could not open %s\n",argv[1]);return 20;
+ static const DollyDosArg spec[]={{"FROM",DOLLY_ARG_REQUIRED}};
+ const char *args[1];
+ if(dolly_dos_is_help(argc-1,argv+1)){puts("FROM/A");return 0;}
+ const char *problem=dolly_dos_parse(argc-1,argv+1,spec,1,args);
+ if(problem){fprintf(stderr,"%s Template: FROM/A\n",problem);return 20;}
+ if(dolly_block_open_file(args[0],&source)!=DOLLY_BLOCK_OK){
+  fprintf(stderr,"Could not open %s\n",args[0]);return 20;
  }
  status=dolly_iff_scan(source,print_chunk,NULL,&s);
  dolly_block_close(source);

@@ -11,6 +11,14 @@ option(DOLLY_NATIVE_M68000 "Pass -m68000 for classic Motorola 68000" OFF)
 # This does not yet create a working GadTools event loop or plugin loader.
 option(DOLLY_NATIVE_GUI_WATCH "Compile AmigaDOS screen/font notify adapter (NDK required)" OFF)
 option(DOLLY_IMAGE_ONLY "Build only the desktop image command-line tool" OFF)
+add_library(dollydosargs STATIC src/dolly_dos_args.c)
+target_include_directories(dollydosargs PUBLIC ${PROJECT_SOURCE_DIR}/include)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(dollydosargs PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  if(DOLLY_NATIVE_M68000)
+    target_compile_options(dollydosargs PRIVATE -m68000)
+  endif()
+endif()
 if(DOLLY_IMAGE_ONLY)
   if(DOLLY_NATIVE_ONLY OR DOLLY_NATIVE_M68000)
     message(FATAL_ERROR "DOLLY_IMAGE_ONLY requires a desktop toolchain")
@@ -192,7 +200,7 @@ if(DOLLY_NATIVE_ONLY)
     src/dolly_block_source.c src/dolly_rdb.c src/dolly_rdb_audit.c
     src/dolly_inventory.c src/dolly_io_plan.c src/dolly_maxtransfer.c
     src/dolly_dma_policy.c src/dolly_dma_advice.c)
-  target_link_libraries(dolly-native-smoke PRIVATE dollypaths dollyselfcheck)
+  target_link_libraries(dolly-native-smoke PRIVATE dollydosargs dollypaths dollyselfcheck)
   target_include_directories(dolly-native-smoke PRIVATE
     ${PROJECT_SOURCE_DIR}/include)
   if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -240,7 +248,7 @@ if(DOLLY_NATIVE_ONLY)
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c src/dolly_block_source.c)
     target_compile_options(dolly-plugin-probe PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-plugin-probe PRIVATE -m68000)
-    target_link_libraries(dolly-plugin-probe PRIVATE dollypaths amiga)
+    target_link_libraries(dolly-plugin-probe PRIVATE dollydosargs dollypaths amiga)
     add_dependencies(dolly-plugin-probe dolly-ffs-plugin dolly-pfs-plugin dolly-sfs-plugin)
 
     # Dolly also uses this source for allocation previews and volume metadata.
@@ -281,11 +289,12 @@ if(DOLLY_NATIVE_ONLY)
     target_compile_options(dolly-physical-probe PRIVATE
       -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-physical-probe PRIVATE -m68000)
-    target_link_libraries(dolly-physical-probe PRIVATE amiga)
+    target_link_libraries(dolly-physical-probe PRIVATE dollydosargs amiga)
   endif()
   # Portable diagnostic helper: can also be cross-built for AmigaOS.
   add_executable(dolly-dma-advice
     src/dolly_dma_advice_cli.c src/dolly_dma_advice.c src/dolly_dma_policy.c)
+  target_link_libraries(dolly-dma-advice PRIVATE dollydosargs)
   target_include_directories(dolly-dma-advice PRIVATE ${PROJECT_SOURCE_DIR}/include)
   if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(dolly-dma-advice PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -313,7 +322,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dollyprobe PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 add_executable(dolly-inspect src/dolly_inspect.c)
-target_link_libraries(dolly-inspect PRIVATE dollyprobe)
+target_link_libraries(dolly-inspect PRIVATE dollydosargs dollyprobe)
 enable_testing()
 add_executable(test-probe tests/test_probe.c)
 target_link_libraries(test-probe PRIVATE dollyprobe)
@@ -340,7 +349,7 @@ add_executable(test-rdb tests/test_rdb.c)
 target_link_libraries(test-rdb PRIVATE dollyrdb)
 add_test(NAME rdb_read_only COMMAND test-rdb)
 add_executable(dolly-rdb src/dolly_rdb_inspect.c src/dolly_rdb_survey.c)
-target_link_libraries(dolly-rdb PRIVATE dollyrdb)
+target_link_libraries(dolly-rdb PRIVATE dollydosargs dollyrdb)
 add_executable(test-rdb-survey tests/test_rdb_survey.c src/dolly_rdb_survey.c)
 target_link_libraries(test-rdb-survey PRIVATE dollyblock)
 add_test(NAME rdb_survey_core_read_only COMMAND test-rdb-survey)
@@ -440,11 +449,11 @@ add_executable(test-iff tests/test_iff.c src/dolly_dly_writer.c)
 target_link_libraries(test-iff PRIVATE dollyiff dollydlyreader dollychecksum dollyrestoresource)
 add_test(NAME iff_form_doly COMMAND test-iff)
 add_executable(dolly-iff src/dolly_iff_inspect.c)
-target_link_libraries(dolly-iff PRIVATE dollyiff)
+target_link_libraries(dolly-iff PRIVATE dollydosargs dollyiff)
 
 # Read-only host CLI for both MBR and nested RDB.
 add_executable(dolly-layout src/dolly_layout.c)
-target_link_libraries(dolly-layout PRIVATE dollymap)
+target_link_libraries(dolly-layout PRIVATE dollydosargs dollymap)
 
 # Optional Python integration test constructs synthetic files on demand.
 find_package(Python3 COMPONENTS Interpreter QUIET)
@@ -454,7 +463,7 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME cli_synthetic_smoke
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/test_cli_smoke.py
       $<TARGET_FILE:dolly-layout> $<TARGET_FILE:dolly-iff>
-      $<TARGET_FILE:dolly-inventory>)
+      $<TARGET_FILE:dolly-inventory> $<TARGET_FILE:dolly-inspect>)
 endif()
 
 # Read-only analysis of filesystem de_MaxTransfer (not raw device transfer limit).
@@ -511,7 +520,7 @@ endif()
 
 # Host-only Sheep Inventory CLI prototype. Later GadTools UI consumes same field stream.
 add_executable(dolly-inventory src/dolly_inventory_inspect.c)
-target_link_libraries(dolly-inventory PRIVATE dollyinventory dollymap dollymaxtransfer)
+target_link_libraries(dolly-inventory PRIVATE dollydosargs dollyinventory dollymap dollymaxtransfer)
 
 # Unified non-destructive notices used by future Sheep Inventory UI.
 add_library(dollyinventorynotices STATIC src/dolly_inventory_notices.c)
@@ -546,7 +555,7 @@ add_executable(test-dma-advice tests/test_dma_advice.c)
 target_link_libraries(test-dma-advice PRIVATE dollydma)
 add_test(NAME dma_troubleshooting_catalog COMMAND test-dma-advice)
 add_executable(dolly-dma-advice src/dolly_dma_advice_cli.c)
-target_link_libraries(dolly-dma-advice PRIVATE dollydma)
+target_link_libraries(dolly-dma-advice PRIVATE dollydosargs dollydma)
 if(Python3_Interpreter_FOUND)
   add_test(NAME dma_advice_cli_smoke
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/test_dma_advice_cli.py

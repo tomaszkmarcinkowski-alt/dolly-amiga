@@ -57,7 +57,7 @@ def image_file(path):
         out.write(part)
         out.truncate(8192 * BLOCK)
 
-def main(layout, iff, inventory):
+def main(layout, iff, inventory, inspect):
     with tempfile.TemporaryDirectory(prefix='dolly-cli-') as directory:
         disk = Path(directory) / 'sd.img'
         archive = Path(directory) / 'test.dly'
@@ -83,6 +83,16 @@ def main(layout, iff, inventory):
         assert 'MAXTRANSFER_ABOVE_REFERENCE' in result.stdout
         assert 'Suggested check:' in result.stdout
         assert 'Identify the controller and driver' in result.stdout
+        for exe in (layout, inventory):
+            previous = subprocess.run([exe, str(disk)], capture_output=True)
+            named = subprocess.run([exe, "BLOCKSIZE=512", "fRoM", str(disk)], capture_output=True)
+            assert named.returncode == previous.returncode == 0 and named.stdout == previous.stdout
+        for exe in (layout, inventory, iff, inspect):
+            help_run = subprocess.run([exe, "?"], capture_output=True)
+            assert help_run.returncode == 0 and b"FROM/A" in help_run.stdout
+            invalid = subprocess.run([exe, f"FROM={disk}", "FROM=elsewhere"], capture_output=True)
+            assert invalid.returncode == 20 and b"more than once" in invalid.stderr
+
 
 
 
@@ -92,6 +102,11 @@ def main(layout, iff, inventory):
         result = subprocess.run([iff, str(archive)], capture_output=True, text=True)
         assert result.returncode == 0, (result.stdout, result.stderr)
         assert 'ANNO' in result.stdout and 'envelope valid' in result.stdout
+        for exe in (iff, inspect):
+            previous = subprocess.run([exe, str(archive)], capture_output=True)
+            named = subprocess.run([exe, f"FROM={archive}"], capture_output=True)
+            assert named.returncode == previous.returncode == 0 and named.stdout == previous.stdout
+
         archive.write_bytes(b'FORM' + struct.pack('>I', 16) + b'DOLY' +
                             b'ANNO' + struct.pack('>I', 65536) + anno + b'\x00')
         result = subprocess.run([iff, str(archive)], capture_output=True, text=True)
@@ -99,6 +114,6 @@ def main(layout, iff, inventory):
     print('Synthetic layout, inventory and IFF CLI smoke tests passed')
 
 if __name__ == '__main__':
-    if len(sys.argv) != 4:
-        sys.exit('Usage: test_cli_smoke.py DOLLY_LAYOUT DOLLY_IFF DOLLY_INVENTORY')
+    if len(sys.argv) != 5:
+        sys.exit('Usage: test_cli_smoke.py DOLLY_LAYOUT DOLLY_IFF DOLLY_INVENTORY DOLLY_INSPECT')
     main(*sys.argv[1:])

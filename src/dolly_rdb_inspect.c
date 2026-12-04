@@ -1,3 +1,4 @@
+#include "dolly_dos_args.h"
 /* Host-only read-only RDB inspector. */
 #include "dolly_rdb.h"
 #include "dolly_rdb_survey.h"
@@ -188,9 +189,7 @@ static int survey_cli(int argc,char **argv,int plan_mode){
  if(plan_mode)return show_plan(&r.plan,&out);
  return r.candidates?0:5;
 }
-int main(int argc,char **argv){
- if(argc>=2 && strcmp(argv[1],"--survey")==0)return survey_cli(argc,argv,0);
- if(argc>=2 && strcmp(argv[1],"--plan")==0)return survey_cli(argc,argv,1);
+static int rdb_inspect(int argc,char **argv){
  DollyBlockSource *source=NULL;DollyRdb r;DollyRdbStatus s;
  uint64_t base=0,bs=512;unsigned i;
  if(argc<2||argc>4|| (argc>=3&&!parse_u64(argv[2],&base)) ||
@@ -256,4 +255,38 @@ int main(int argc,char **argv){
   }
  }
  dolly_block_close(source);return 0;
+}
+
+
+int main(int argc,char **argv){
+ enum { FROM, OFFSET, BLOCKSIZE, SURVEY, PLAN, FIRSTLBA, SECTORS, N };
+ static const DollyDosArg spec[N]={
+  {"FROM",DOLLY_ARG_REQUIRED},{"OFFSET",0},{"BLOCKSIZE",0},{"SURVEY",DOLLY_ARG_SWITCH},
+  {"PLAN",DOLLY_ARG_SWITCH},{"FIRSTLBA",DOLLY_ARG_KEYWORD},{"SECTORS",DOLLY_ARG_KEYWORD}
+ };
+ static const char template[]="FROM/A,OFFSET,BLOCKSIZE/N,SURVEY/S,PLAN/S,FIRSTLBA/K,SECTORS/K";
+ if(dolly_dos_is_help(argc-1,argv+1)){puts(template);return 0;}
+ if(argc>1 && (!strcmp(argv[1],"--survey") || !strcmp(argv[1],"--plan")))
+  return survey_cli(argc,argv,!strcmp(argv[1],"--plan"));
+ const char *v[N];
+ const char *problem=dolly_dos_parse(argc-1,argv+1,spec,N,v);
+ if(problem || (v[SURVEY] && v[PLAN]) ||
+    ((v[SURVEY] || v[PLAN]) && (v[OFFSET] || v[BLOCKSIZE])) ||
+    (!v[SURVEY] && (v[FIRSTLBA] || v[SECTORS]))) {
+  fprintf(stderr,"%s Template: %s\n",problem?problem:"Incompatible arguments.",template);
+  return 20;
+ }
+ /* The legacy dispatcher never writes to the strings. */
+ char *old[5]={argv[0],NULL,NULL,NULL,NULL};
+ int count;
+ if(v[SURVEY] || v[PLAN]){
+  old[1]=v[SURVEY]?"--survey":"--plan";old[2]=(char *)v[FROM];count=3;
+  if(v[FIRSTLBA] || v[SECTORS])old[count++]=v[FIRSTLBA]?(char *)v[FIRSTLBA]:"0";
+  if(v[SECTORS])old[count++]=(char *)v[SECTORS];
+ }else{
+  old[1]=(char *)v[FROM];count=2;
+  if(v[OFFSET] || v[BLOCKSIZE])old[count++]=v[OFFSET]?(char *)v[OFFSET]:"0";
+  if(v[BLOCKSIZE])old[count++]=(char *)v[BLOCKSIZE];
+ }
+ return (v[SURVEY] || v[PLAN])?survey_cli(count,old,v[PLAN]!=NULL):rdb_inspect(count,old);
 }

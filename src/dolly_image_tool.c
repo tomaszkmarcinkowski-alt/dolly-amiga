@@ -1,3 +1,4 @@
+#include "dolly_dos_args.h"
 #define _FILE_OFFSET_BITS 64
 #define _POSIX_C_SOURCE 200809L
 #include "dolly_dly_reader.h"
@@ -669,7 +670,7 @@ done:
     return ok;
 }
 
-int main(int argc,char **argv) {
+static int image_legacy(int argc,char **argv) {
     if(argc==5 && !strcmp(argv[1],"import-apple"))
         return import_apple(argv[2],argv[3],argv[4])?0:1;
     if((argc==4 || argc==5) && !strcmp(argv[1],"export-apple")) {
@@ -763,4 +764,94 @@ int main(int argc,char **argv) {
                    "  dolly-image check-sfs-purge SOURCE.raw WORKING.raw START SOURCE_SECTORS TARGET_SECTORS\n"
                    "  dolly-image finish-sfs-purge SOURCE.raw WORKING.raw NEW_VOLUME.raw START SOURCE_SECTORS TARGET_SECTORS DESTINATION_LBA\n");
     return 2;
+}
+
+#define AR(name) {name,DOLLY_ARG_REQUIRED}
+#define OPT(name) {name,0}
+#define SW(name) {name,DOLLY_ARG_SWITCH}
+static const DollyDosArg split_args[]={AR("FROM"),AR("TO"),OPT("PARTSECTORS"),SW("FAST")};
+static const DollyDosArg verify_args[]={AR("FROM")};
+static const DollyDosArg join_args[]={AR("FROM"),AR("TO"),SW("SPARSE")};
+static const DollyDosArg export_args[]={AR("FROM"),AR("TO"),OPT("ENTRY"),SW("WHOLE")};
+static const DollyDosArg import_args[]={AR("FROM"),AR("DRIVER"),AR("TO")};
+static const DollyDosArg resize_ffs_args[]={AR("FROM"),AR("TO"),AR("START"),
+    AR("SOURCESECTORS"),AR("TARGETSECTORS"),OPT("RESERVED")};
+static const DollyDosArg resize_pfs_args[]={AR("FROM"),OPT("TO"),AR("TARGETSECTORS"),SW("PREVIEW")};
+static const DollyDosArg prepare_args[]={AR("FROM"),AR("TO"),AR("START"),
+    AR("SOURCESECTORS"),AR("TARGETSECTORS"),SW("FLAT")};
+static const DollyDosArg check_args[]={AR("FROM"),AR("WORKING"),AR("START"),
+    AR("SOURCESECTORS"),AR("TARGETSECTORS")};
+static const DollyDosArg finish_args[]={AR("FROM"),AR("WORKING"),AR("TO"),AR("START"),
+    AR("SOURCESECTORS"),AR("TARGETSECTORS"),AR("DESTINATIONLBA")};
+#undef AR
+#undef OPT
+#undef SW
+
+typedef struct ImageArgs {
+    const char *verb;
+    char *legacy;
+    const char *template;
+    const DollyDosArg *spec;
+    size_t size;
+    char *legacy_switch;
+} ImageArgs;
+
+#define CMD(verb,legacy,templ,args,sw) {verb,legacy,templ,args,sizeof(args)/sizeof((args)[0]),sw}
+static const ImageArgs commands[]={
+    CMD("SPLIT","split","FROM/A,TO/A,PARTSECTORS/N,FAST/S",split_args,"--fast"),
+    CMD("VERIFY","verify","FROM/A",verify_args,NULL),
+    CMD("JOIN","join","FROM/A,TO/A,SPARSE/S",join_args,"--sparse"),
+    CMD("EXPORTAPPLE","export-apple","FROM/A,TO/A,ENTRY/N,WHOLE/S",export_args,"--whole"),
+    CMD("IMPORTAPPLE","import-apple","FROM/A,DRIVER/A,TO/A",import_args,NULL),
+    CMD("RESIZEFFS","resize-ffs","FROM/A,TO/A,START/A,SOURCESECTORS/A,TARGETSECTORS/A,RESERVED/N",
+        resize_ffs_args,NULL),
+    CMD("RESIZEPFS","resize-pfs-flat","FROM/A,TO,TARGETSECTORS/A,PREVIEW/S",resize_pfs_args,NULL),
+    CMD("PREPARESFS","prepare-sfs-purge","FROM/A,TO/A,START/A,SOURCESECTORS/A,TARGETSECTORS/A,FLAT/S",
+        prepare_args,"--flat"),
+    CMD("CHECKSFS","check-sfs-purge","FROM/A,WORKING/A,START/A,SOURCESECTORS/A,TARGETSECTORS/A",
+        check_args,NULL),
+    CMD("FINISHSFS","finish-sfs-purge",
+        "FROM/A,WORKING/A,TO/A,START/A,SOURCESECTORS/A,TARGETSECTORS/A,DESTINATIONLBA/A",
+        finish_args,NULL)
+};
+#undef CMD
+
+static void image_help(FILE *stream) {
+    for(size_t i=0;i<sizeof(commands)/sizeof(commands[0]);++i)
+        fprintf(stream,"%s %s\n",commands[i].verb,commands[i].template);
+}
+
+int main(int argc,char **argv) {
+    if(dolly_dos_is_help(argc-1,argv+1)){image_help(stdout);return 0;}
+    const ImageArgs *cmd=NULL;
+    for(size_t i=0;argc>1 && i<sizeof(commands)/sizeof(commands[0]);++i) {
+        if(dolly_dos_equal(argv[1],commands[i].verb) || dolly_dos_equal(argv[1],commands[i].legacy)){
+            cmd=&commands[i];break;
+        }
+    }
+    if(!cmd){fputs("Specify a command. Templates:\n",stderr);image_help(stderr);return 2;}
+    if(dolly_dos_is_help(argc-2,argv+2)){puts(cmd->template);return 0;}
+    if(!strcmp(argv[1],cmd->legacy) &&
+       !dolly_dos_has_keywords(argc-2,argv+2,cmd->spec,cmd->size))
+        return image_legacy(argc,argv);
+    const char *v[7];
+    const char *problem=dolly_dos_parse(argc-2,argv+2,cmd->spec,cmd->size,v);
+    if(!problem && cmd->spec==export_args && v[2] && v[3])problem="Choose ENTRY or WHOLE, not both.";
+    if(!problem && cmd->spec==resize_pfs_args &&
+       ((!v[1])==(!v[3]) || (v[1] && !strcmp(v[1],"--preview"))))
+        problem="Choose TO or PREVIEW, not both.";
+    if(problem){fprintf(stderr,"%s Template: %s %s\n",problem,cmd->verb,cmd->template);return 2;}
+    char *old[9]={argv[0],cmd->legacy};
+    int used=2;
+    if(cmd->spec==resize_pfs_args) {
+        old[used++]=(char *)v[0];
+        old[used++]=v[3]?"--preview":(char *)v[1];
+        old[used++]=(char *)v[2];
+    }else{
+        /* Normalize into the unchanged operation dispatcher. It only
+         * reads the strings and retains all preflight and write guards. */
+        for(size_t i=0;i<cmd->size;++i)if(v[i])
+            old[used++]=(cmd->spec[i].flags&DOLLY_ARG_SWITCH)?cmd->legacy_switch:(char *)v[i];
+    }
+    return image_legacy(used,old);
 }

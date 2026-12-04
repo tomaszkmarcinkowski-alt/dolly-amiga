@@ -1,3 +1,4 @@
+#include "dolly_dos_args.h"
 #include "dolly_probe.h"
 #include <inttypes.h>
 #include <stdio.h>
@@ -5,12 +6,13 @@ int main(int argc, char **argv) {
     DollyProbeResult result;
     DollyProbeError error;
     FILE *file;
-    if (argc != 2) {
-        fprintf(stderr, "Usage: dolly-inspect <image.adf|image.hdf|image.dly>\n");
-        return 20;
-    }
-    file = fopen(argv[1], "rb");
-    if (!file) { perror(argv[1]); return 20; }
+    static const DollyDosArg spec[]={{"FROM",DOLLY_ARG_REQUIRED}};
+    const char *args[1];
+    if(dolly_dos_is_help(argc-1,argv+1)){puts("FROM/A");return 0;}
+    const char *problem=dolly_dos_parse(argc-1,argv+1,spec,1,args);
+    if(problem){fprintf(stderr,"%s Template: FROM/A\n",problem);return 20;}
+    file = fopen(args[0], "rb");
+    if (!file) { perror(args[0]); return 20; }
     error = dolly_probe_stream(file, &result);
     if (fclose(file) != 0) { perror("close"); return 20; }
     if (error != DOLLY_PROBE_OK) {

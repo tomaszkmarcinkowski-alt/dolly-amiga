@@ -82,6 +82,7 @@ The [filesystem plugin API](docs/PLUGIN_API.md) documents the module format and 
 - [Operation workflows, step by step](docs/OPERATIONS_EN.md)
 - [Filesystem copy and resize test plan](docs/FILESYSTEM_TEST_PLAN.md)
 - [User and developer documentation](docs/README.md)
+- [AmigaDOS-style syntax for the auxiliary commands](docs/AMIGADOS_CLI.md)
 - [Roadmap](docs/ROADMAP.md), [backlog](docs/BACKLOG.md) and [GitHub Issues](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/issues)
 - [Contributing](CONTRIBUTING.md) and [MIT License](LICENSE)
 

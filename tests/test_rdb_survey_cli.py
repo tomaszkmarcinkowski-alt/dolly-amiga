@@ -230,6 +230,15 @@ def main():
         assert "Relationships: contained=1 starts_inside=1 possible_overlap=1 shortlist=1" in out
         shortlist = out.split("Recovery shortlist", 1)[1]
         assert "Start LBA=16000," in shortlist and shortlist.count("Start LBA=")==1
+        named = subprocess.run([TOOL, "from", str(path), "SuRVeY",
+                                "FIRSTLBA=252", "SECTORS", "1"], capture_output=True)
+        assert named.returncode == 0 and b"Scanned=1 DosType hits=1 candidates=1" in named.stdout
+        plan = subprocess.run([TOOL, f"FROM={path}", "PLAN"], capture_output=True)
+        assert plan.returncode == 6 and b"BLOCKED" in plan.stdout
+        bad_mode = subprocess.run([TOOL, f"FROM={path}", "PLAN", "SURVEY"], capture_output=True)
+        assert bad_mode.returncode == 20 and b"Incompatible arguments" in bad_mode.stderr
+        template = subprocess.run([TOOL, "?"], capture_output=True)
+        assert template.returncode == 0 and b"FROM/A" in template.stdout and b"PLAN/S" in template.stdout
         partial = command(path, outer_start + inner_start, 1, expected=0)
         assert "Relationships not reconciled." in partial
         assert "exclude from recovery plan." not in partial

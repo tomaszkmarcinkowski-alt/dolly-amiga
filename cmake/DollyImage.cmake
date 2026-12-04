@@ -7,6 +7,7 @@ add_executable(dolly-image
   "${PROJECT_SOURCE_DIR}/src/dolly_ffs_analyze.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_dly_writer.c")
 target_include_directories(dolly-image PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(dolly-image PRIVATE dollydosargs)
 if(TARGET dollydlyreader)
   target_link_libraries(dolly-image PRIVATE dollydlyreader dollychecksum)
 else()
@@ -32,4 +33,7 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME image_tool_round_trip
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_image_tool.py"
       $<TARGET_FILE:dolly-image>)
+  add_test(NAME image_tool_amigados_round_trip
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_image_tool.py"
+      $<TARGET_FILE:dolly-image> AMIGADOS)
 endif()

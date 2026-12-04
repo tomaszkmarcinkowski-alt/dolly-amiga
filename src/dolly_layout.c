@@ -1,3 +1,4 @@
+#include "dolly_dos_args.h"
 /* Read-only host CLI for primary MBR and nested Amiga RDB inspection. */
 #include "dolly_partition_map.h"
 #include "dolly_rdb_audit.h"
@@ -73,12 +74,17 @@ static void show_rdb(const DollyRdb *r,const char *indent,
 int main(int argc,char **argv){
  DollyBlockSource *src=NULL;DollyPartitionMap *map;DollyMapStatus status;
  uint32_t sector=512;unsigned i;
- if(argc<2||argc>3||(argc==3&&!parse_sector(argv[2],&sector))){
-  fprintf(stderr,"Usage: dolly-layout disk.img [DEVICE_SECTOR_BYTES]\n");
-  return 20;
- }
- if(dolly_block_open_file(argv[1],&src)!=DOLLY_BLOCK_OK){
-  fprintf(stderr,"Cannot open %s read-only\n",argv[1]);return 20;
+ static const DollyDosArg spec[]={{"FROM",DOLLY_ARG_REQUIRED},{"BLOCKSIZE",0}};
+    const char *args[2];
+    if(dolly_dos_is_help(argc-1,argv+1)){puts("FROM/A,BLOCKSIZE/N");return 0;}
+    const char *problem=dolly_dos_parse(argc-1,argv+1,spec,2,args);
+    if(problem || (args[1] && !parse_sector(args[1],&sector))) {
+        fprintf(stderr,"%s Template: FROM/A,BLOCKSIZE/N\n",
+                problem?problem:"Invalid block size.");
+        return 20;
+    }
+    if(dolly_block_open_file(args[0],&src)!=DOLLY_BLOCK_OK){
+  fprintf(stderr,"Cannot open %s read-only\n",args[0]);return 20;
  }
  /* Do not place large RDB result arrays on small Amiga-like stacks. */
  map=(DollyPartitionMap *)calloc(1,sizeof(*map));

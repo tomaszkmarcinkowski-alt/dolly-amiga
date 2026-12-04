@@ -1,3 +1,4 @@
+#include "dolly_dos_args.h"
 /* Dolly M1.23: diagnostic-only bridge from registered AmigaDOS
  * filesystem startup records to physical driver/unit pairs.
  *
@@ -429,7 +430,7 @@ static int parse_unit(const char *arg,ULONG *unit) {
     *unit=value;
     return 1;
 }
-int main(int argc,char **argv) {
+static int physical_legacy(int argc,char **argv) {
     unsigned i,selected=MAX_CANDIDATES;
     int perform=0,by_name=0;
     ULONG requested_unit=0;
@@ -483,8 +484,34 @@ int main(int argc,char **argv) {
              " no device opened.");
         return 5;
     } else {
-        puts("No device opened. Prefer --probe-driver NAME.device UNIT"
+        puts("No device opened. Prefer DRIVER NAME.device UNIT number"
              " for read-only queries.");
     }
     return 0;
+}
+
+
+int main(int argc,char **argv) {
+    enum { INSPECT, PROBE, DRIVER, UNIT, N };
+    static const DollyDosArg spec[N]={{"INSPECT",DOLLY_ARG_SWITCH},
+        {"PROBE",DOLLY_ARG_KEYWORD},{"DRIVER",DOLLY_ARG_KEYWORD},{"UNIT",DOLLY_ARG_KEYWORD}};
+    static const char template[]="INSPECT/S,PROBE/K/N,DRIVER/K,UNIT/K/N";
+    if(dolly_dos_is_help(argc-1,argv+1)){puts(template);return 0;}
+    if(argc>1 && argv[1][0]=='-' && argv[1][1]=='-')
+        return physical_legacy(argc,argv);
+    const char *v[N];
+    const char *problem=dolly_dos_parse(argc-1,argv+1,spec,N,v);
+    if(problem || (v[INSPECT] && (v[PROBE] || v[DRIVER] || v[UNIT])) ||
+       (v[PROBE] && (v[DRIVER] || v[UNIT])) || ((!v[DRIVER])!=(!v[UNIT]))) {
+        printf("%s No device opened. Template: %s\n",problem?problem:"Incompatible arguments.",template);
+        return 5;
+    }
+    char *old[4]={argv[0],NULL,NULL,NULL};
+    if(v[INSPECT]){old[1]="--inspect";return physical_legacy(2,old);}
+    if(v[PROBE]){old[1]="--probe";old[2]=(char *)v[PROBE];return physical_legacy(3,old);}
+    if(v[DRIVER]){
+        old[1]="--probe-driver";old[2]=(char *)v[DRIVER];old[3]=(char *)v[UNIT];
+        return physical_legacy(4,old);
+    }
+    return physical_legacy(1,old);
 }

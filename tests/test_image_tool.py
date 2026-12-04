@@ -5,8 +5,43 @@ import sys
 import tempfile
 
 
+AMIGADOS = len(sys.argv)>2 and sys.argv[2]=="AMIGADOS"
+COMMANDS = {
+    "split": ("SPLIT", "FROM TO PARTSECTORS"),
+    "verify": ("VERIFY", "FROM"),
+    "join": ("JOIN", "FROM TO"),
+    "export-apple": ("EXPORTAPPLE", "FROM TO ENTRY"),
+    "import-apple": ("IMPORTAPPLE", "FROM DRIVER TO"),
+    "resize-ffs": ("RESIZEFFS", "FROM TO START SOURCESECTORS TARGETSECTORS RESERVED"),
+    "resize-pfs-flat": ("RESIZEPFS", "FROM TO TARGETSECTORS"),
+    "prepare-sfs-purge": ("PREPARESFS", "FROM TO START SOURCESECTORS TARGETSECTORS"),
+    "check-sfs-purge": ("CHECKSFS", "FROM WORKING START SOURCESECTORS TARGETSECTORS"),
+    "finish-sfs-purge": ("FINISHSFS", "FROM WORKING TO START SOURCESECTORS TARGETSECTORS DESTINATIONLBA"),
+}
+
+
+def named_args(args):
+    verb, keys = COMMANDS[args[0]]
+    keys = iter(keys.split())
+    pairs = []
+    position = 0
+    for value in args[1:]:
+        if value == "--preview":
+            assert verb == "RESIZEPFS" and position == 1
+            next(keys)
+            position += 1
+        if isinstance(value, str) and value.startswith("--"):
+            pairs.append([value[2:].upper()])
+        else:
+            key = next(keys)
+            pairs.append([key.lower(), str(value)] if position % 2 else [f"{key}={value}"])
+            position += 1
+    return [verb, *(token for pair in reversed(pairs) for token in pair)]
+
+
 def run(tool, *args, success=True):
-    result = subprocess.run([tool, *map(str, args)], capture_output=True)
+    invocation = named_args(args) if AMIGADOS else list(map(str, args))
+    result = subprocess.run([tool, *invocation], capture_output=True)
     assert (result.returncode == 0) == success, (
         result.args, result.stdout, result.stderr
     )
@@ -410,6 +445,19 @@ def main(tool):
         test_prepare_sfs_purge(tool, root)
         test_apple_export(tool, root)
         test_apple_import(tool, root)
+        if AMIGADOS:
+            help_run = subprocess.run([tool, "sPLiT", "?"], capture_output=True, check=True)
+            assert b"FROM/A,TO/A,PARTSECTORS/N,FAST/S" in help_run.stdout
+            output = root / "Must not exist"
+            for invalid in (
+                ["SPLIT", "FROM=disk.raw", "FROM=other.raw", f"TO={output}"],
+                ["SPLIT", "FROM", "TO", str(output)],
+                ["SPLIT", "FROM=disk.raw", f"TO={output}", "FAST=1"],
+                ["RESIZEPFS", "FROM=disk.raw", f"TO={output}", "TARGETSECTORS=40", "PREVIEW"],
+                ["EXPORTAPPLE", "FROM=disk.raw", f"TO={output}", "WHOLE", "ENTRY=1"],
+            ):
+                p = subprocess.run([tool, *invalid], capture_output=True)
+                assert p.returncode == 2 and b"Template:" in p.stderr and not output.exists()
         source = root / "disk.raw"
         payload = b"".join(bytes([i]) * 512 for i in range(9))
         source.write_bytes(payload)

@@ -5,12 +5,12 @@ In a full host build, use:
 ```sh
 cmake -S . -B build
 cmake --build build --target dolly-rdb
-build/dolly-rdb --survey copy-of-disk.hdf
-build/dolly-rdb --survey copy-of-disk.hdf 88 1
-build/dolly-rdb --plan copy-of-disk.hdf
+build/dolly-rdb FROM=copy-of-disk.hdf SURVEY
+build/dolly-rdb FROM=copy-of-disk.hdf SURVEY FIRSTLBA=88 SECTORS=1
+build/dolly-rdb FROM=copy-of-disk.hdf PLAN
 ```
 
-The optional numbers are the first absolute LBA and how many candidate
+See the [command templates](AMIGADOS_CLI.md). The optional numbers are the first absolute LBA and how many candidate
 starts to examine, in 512-byte sectors. Validation may read supporting
 metadata outside that search range but never outside the image. Ctrl-C
 keeps already found candidates in the diagnostic output but marks the

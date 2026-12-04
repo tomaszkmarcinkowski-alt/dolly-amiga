@@ -1,3 +1,4 @@
+#include "dolly_dos_args.h"
 #include "dolly_amiga_plugin_catalog.h"
 #include <proto/dos.h>
 #include <stdio.h>
@@ -20,7 +21,12 @@ static int report_plugin(void *context,const char *path,const DollyPluginDescrip
 }
 
 int main(int argc,char **argv) {
-    Probe probe={.load=argc==2 && !strcmp(argv[1],"LOAD")};
+    static const DollyDosArg spec[]={{"LOAD",DOLLY_ARG_SWITCH}};
+    const char *opt[1];
+    if(dolly_dos_is_help(argc-1,argv+1)){puts("LOAD/S");return RETURN_OK;}
+    const char *problem=dolly_dos_parse(argc-1,argv+1,spec,1,opt);
+    if(problem){printf("%s Template: LOAD/S\n",problem);return RETURN_ERROR;}
+    Probe probe={.load=opt[0]!=NULL};
     if(!dolly_amiga_plugin_scan(report_plugin,&probe)) {
         puts("Cannot complete the scan of DOLLY:Plugins.");
         return RETURN_FAIL;
