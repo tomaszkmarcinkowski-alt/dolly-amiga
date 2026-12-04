@@ -343,6 +343,11 @@ Classic OFS files whose inline data blocks all still match their old
 header can be selected. FFS and incomplete OFS entries marked `[-]`
 are scan results only.
 
+**Abort**, to the left of **Undelete**, asks for confirmation before
+discarding the results. **Yes** returns to the main window, ready to
+start again with the same source. **No** leaves both lists and the
+selection unchanged. Closing the selection window asks the same question.
+
 **Undelete** opens a directory-only ASL requester. Choose an existing
 directory on another AmigaDOS volume. Cancel returns to both lists
 unchanged; you can edit the selection and retry. After accepting the

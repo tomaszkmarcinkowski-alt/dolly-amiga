@@ -31,7 +31,7 @@ extern struct Library *AslBase;
 /* Default rail and arrow dimensions of the GadTools LISTVIEW used by
  * the device picker. The font still determines the visible row count. */
 enum { VET_LIST_RAIL_WIDTH=16,VET_LIST_ARROW_HEIGHT=8 };
-enum { VET_STOP=601,VET_SAVE,VET_PARTITIONS=606,VET_SCAN,VET_CANCEL,VET_SCROLL,VET_HIDE,VET_FOUND,VET_UNDELETE,VET_SELECTED, LOG_LINES=192,LOG_COLS=116 };
+enum { VET_STOP=601,VET_SAVE,VET_PARTITIONS=606,VET_SCAN,VET_CANCEL,VET_SCROLL,VET_HIDE,VET_FOUND,VET_UNDELETE,VET_SELECTED,VET_ABORT, LOG_LINES=192,LOG_COLS=116 };
 typedef struct VetPaint {
     const char *status;
     uint64_t sectors;
@@ -514,7 +514,15 @@ static void pump(VetWindow *v) {
             GT_EndRefresh(v->w,TRUE);
         }
         GT_ReplyIMsg(m);
-        if(cls==IDCMP_CLOSEWINDOW || (cls==IDCMP_GADGETUP && id==VET_HIDE)) {
+        if(selecting_files(v) && (cls==IDCMP_CLOSEWINDOW ||
+            (!resize && !v->detached && cls==IDCMP_GADGETUP && id==VET_ABORT))) {
+            if(dolly_amiga_role_request(v->w,"Dolly - Abort Undelete",
+                "Abort Undelete and discard these scan results?\nNo files will be recovered.",
+                "Yes","No",NULL)==1) {
+                v->close_now=1;
+                break;
+            }
+        } else if(cls==IDCMP_CLOSEWINDOW || (cls==IDCMP_GADGETUP && id==VET_HIDE)) {
             if(v->running)close_view(v);
             else v->close_now=1;
             break;
@@ -708,7 +716,15 @@ static int layout(VetWindow *v) {
         v->controls=v->bar-8-footer.controls_h;
     }
     v->count_y=v->controls+(footer.controls_h-v->h)/2;
-    const LONG left_button=selecting?v->right-footer.action_w+1:footer.action_x;
+    LONG selection_button_w=footer.action_w;
+    if(selecting) {
+        const LONG recover_w=TextLength(v->w->RPort,(STRPTR)"Undelete",8)+12;
+        const LONG abort_w=TextLength(v->w->RPort,(STRPTR)"Abort",5)+12;
+        if(selection_button_w<recover_w)selection_button_w=recover_w;
+        if(selection_button_w<abort_w)selection_button_w=abort_w;
+    }
+    const LONG recover_x=v->right-selection_button_w+1;
+    const LONG left_button=selecting?recover_x-selection_button_w-6:footer.action_x;
     v->count_right=left_button-v->pad;
     v->log_bottom=(selecting?v->controls:v->bar)-v->pad-1;
     v->log_right=v->right-VET_LIST_RAIL_WIDTH-1;
@@ -775,7 +791,10 @@ static int layout(VetWindow *v) {
             v->pick_list[i]=last;
         }
         ng.ng_Flags=0;
-        last=button(last,&ng,left_button,v->controls,footer.action_w,footer.controls_h,
+        last=button(last,&ng,left_button,v->controls,selection_button_w,footer.controls_h,
+                    VET_ABORT,"Abort",0);
+        if(!last)return 0;
+        last=button(last,&ng,recover_x,v->controls,selection_button_w,footer.controls_h,
                     VET_UNDELETE,"Undelete",!v->selected || !AslBase || !v->source_lock);
         if(!last)return 0;
         v->recover=last;
