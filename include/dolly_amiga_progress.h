@@ -17,5 +17,5 @@ DollyAmigaProgressFooter dolly_amiga_progress_footer(struct RastPort *rp,
 LONG dolly_amiga_progress_span(LONG left,LONG right);
 void dolly_amiga_draw_progress(struct RastPort *rp,APTR visual,const UWORD *pens,
                                LONG left,LONG top,LONG right,LONG height,
-                               ULONG filled,const char *caption,int frame);
+                               ULONG filled,const char *caption,int frame,int disabled);
 #endif

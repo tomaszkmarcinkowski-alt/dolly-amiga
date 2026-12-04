@@ -9,7 +9,8 @@
 
 struct Library *IconBase;
 
-#define PREFS_VERSION 7u
+#define PREFS_VERSION 8u
+#define PREFS_PREVIOUS_VERSION 7u
 #define PREFS_MOUNT_DESTINATION_DEFAULT 32u
 #define PREFS_FONT_PAYLOAD (DOLLY_FONT_NAME_BYTES+8u)
 #define PREFS_FONT_CHUNK (8u+PREFS_FONT_PAYLOAD)
@@ -82,8 +83,32 @@ static int select_path(int argc,char **argv) {
     return 1;
 }
 
+static int read_font(BPTR f,const char *id,DollyFontChoice *out) {
+    unsigned char chunk[PREFS_FONT_CHUNK];
+    if(Read(f,chunk,sizeof(chunk))!=(LONG)sizeof(chunk) ||
+       memcmp(chunk,id,4) || get32(chunk+4)!=PREFS_FONT_PAYLOAD ||
+       !memchr(chunk+8,0,DOLLY_FONT_NAME_BYTES) ||
+       get32(chunk+8+DOLLY_FONT_NAME_BYTES)>65535u ||
+       get32(chunk+12+DOLLY_FONT_NAME_BYTES)>255u ||
+       (!!chunk[8] != !!get32(chunk+8+DOLLY_FONT_NAME_BYTES)))return 0;
+    memcpy(out->name,chunk+8,DOLLY_FONT_NAME_BYTES);
+    out->size=(UWORD)get32(chunk+8+DOLLY_FONT_NAME_BYTES);
+    out->style=(UBYTE)get32(chunk+12+DOLLY_FONT_NAME_BYTES);
+    return 1;
+}
+static int write_font(BPTR f,const char *id,const DollyFontChoice *font) {
+    unsigned char chunk[PREFS_FONT_CHUNK]={0};
+    memcpy(chunk,id,4);
+    put32(chunk+4,PREFS_FONT_PAYLOAD);
+    memcpy(chunk+8,font->name,strlen(font->name));
+    put32(chunk+8+DOLLY_FONT_NAME_BYTES,font->size);
+    put32(chunk+12+DOLLY_FONT_NAME_BYTES,font->style);
+    return Write(f,chunk,sizeof(chunk))==(LONG)sizeof(chunk);
+}
+
 const char *dolly_amiga_prefs_load(int argc,char **argv) {
-    unsigned char header[42],record[PREFS_RECORD],font[PREFS_FONT_CHUNK],extra;
+    unsigned char header[42],record[PREFS_RECORD],extra;
+    DollyFontChoice gui={0},log={0};
     uint32_t bytes,flags;
     BPTR f;
     const char *error="Dolly could not read the preferences. Defaults will be used.";
@@ -95,13 +120,14 @@ const char *dolly_amiga_prefs_load(int argc,char **argv) {
     if(!f)return IoErr()==ERROR_OBJECT_NOT_FOUND?NULL:error;
     if(Read(f,header,26)!=26 || memcmp(header,"FORM",4) ||
        memcmp(header+8,"PREFPRHD",8) || get32(header+16)!=6)goto finish;
-    if(header[20]!=PREFS_VERSION) {
+    if(header[20]!=PREFS_VERSION && header[20]!=PREFS_PREVIOUS_VERSION) {
         error="The preferences file version is incompatible.\nDefaults will be used.";
         goto finish;
     }
+    const int has_log=header[20]==PREFS_VERSION;
     if(Read(f,header+26,16)!=16 || memcmp(header+26,"DOIO",4) ||
        (bytes=get32(header+30))<8 || bytes>8u+PREFS_RECORD*DOLLY_PREFS_MAX ||
-       (bytes-8)%PREFS_RECORD || get32(header+4)!=26u+bytes+PREFS_FONT_CHUNK ||
+       (bytes-8)%PREFS_RECORD || get32(header+4)!=26u+bytes+(has_log?2u:1u)*PREFS_FONT_CHUNK ||
        get32(header+38)!=(bytes-8)/PREFS_RECORD)goto finish;
     flags=get32(header+34);
     if(flags&~(PREFS_LEGACY_LIMIT|PREFS_VERIFY_WRITES|PREFS_SUPPRESS_SAME_UNIT_WARNING|PREFS_RETIRED_RESTORE_MISMATCH|PREFS_ALLOW_OUTSIDE_RANGE|PREFS_MOUNT_DESTINATION_DEFAULT))goto finish;
@@ -124,16 +150,10 @@ const char *dolly_amiga_prefs_load(int argc,char **argv) {
            !dolly_amiga_io_store(&device,hints))goto finish;
         bytes-=PREFS_RECORD;
     }
-    if(Read(f,font,sizeof(font))!=(LONG)sizeof(font) ||
-       memcmp(font,"DFNT",4) || get32(font+4)!=PREFS_FONT_PAYLOAD ||
-       !memchr(font+8,0,DOLLY_FONT_NAME_BYTES) ||
-       get32(font+8+DOLLY_FONT_NAME_BYTES)>65535u ||
-       get32(font+12+DOLLY_FONT_NAME_BYTES)>255u ||
-       (!!font[8] != !!get32(font+8+DOLLY_FONT_NAME_BYTES)) ||
+    if(!read_font(f,"DFNT",&gui) || (has_log && !read_font(f,"DLFT",&log)) ||
        Read(f,&extra,1)!=0)goto finish;
-    memcpy(dolly_amiga_font_choice.name,font+8,DOLLY_FONT_NAME_BYTES);
-    dolly_amiga_font_choice.size=(UWORD)get32(font+8+DOLLY_FONT_NAME_BYTES);
-    dolly_amiga_font_choice.style=(UBYTE)get32(font+12+DOLLY_FONT_NAME_BYTES);
+    dolly_amiga_font_choice=gui;
+    dolly_amiga_log_font_choice=log;
     dolly_amiga_set_legacy_override((flags&PREFS_LEGACY_LIMIT)!=0);
     dolly_amiga_set_verify_writes((flags&PREFS_VERIFY_WRITES)!=0);
     dolly_amiga_set_suppress_same_unit_warning((flags&PREFS_SUPPRESS_SAME_UNIT_WARNING)!=0);
@@ -147,7 +167,7 @@ finish:
 }
 
 int dolly_amiga_prefs_save(void) {
-    unsigned char header[42]={0},record[PREFS_RECORD],font[PREFS_FONT_CHUNK]={0};
+    unsigned char header[42]={0},record[PREFS_RECORD];
     char drawer[sizeof(prefs_path)+12];
     char temp[sizeof(drawer)+5],backup[sizeof(drawer)+5];
     DollyPhysicalEntry device;
@@ -158,7 +178,7 @@ int dolly_amiga_prefs_save(void) {
     int ok,existing;
     for(i=0;dolly_amiga_io_entry(i,&device,&hints);++i)++count;
     bytes=8u+count*PREFS_RECORD;
-    memcpy(header,"FORM",4);put32(header+4,26u+bytes+PREFS_FONT_CHUNK);
+    memcpy(header,"FORM",4);put32(header+4,26u+bytes+2u*PREFS_FONT_CHUNK);
     memcpy(header+8,"PREFPRHD",8);put32(header+16,6);
     header[20]=PREFS_VERSION;
     memcpy(header+26,"DOIO",4);put32(header+30,bytes);
@@ -192,12 +212,8 @@ int dolly_amiga_prefs_save(void) {
         put32(record+DOLLY_PHYS_DRIVER_LEN+16,hints.max_transfer);
         ok=Write(f,record,sizeof(record))==(LONG)sizeof(record);
     }
-    memcpy(font,"DFNT",4);
-    put32(font+4,PREFS_FONT_PAYLOAD);
-    memcpy(font+8,dolly_amiga_font_choice.name,strlen(dolly_amiga_font_choice.name));
-    put32(font+8+DOLLY_FONT_NAME_BYTES,dolly_amiga_font_choice.size);
-    put32(font+12+DOLLY_FONT_NAME_BYTES,dolly_amiga_font_choice.style);
-    if(ok)ok=Write(f,font,sizeof(font))==(LONG)sizeof(font);
+    if(ok)ok=write_font(f,"DFNT",&dolly_amiga_font_choice) &&
+             write_font(f,"DLFT",&dolly_amiga_log_font_choice);
     if(!Close(f))ok=0;
     if(ok) {
         lock=Lock(prefs_path,ACCESS_READ);

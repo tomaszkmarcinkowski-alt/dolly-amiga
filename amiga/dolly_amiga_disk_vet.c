@@ -61,7 +61,7 @@ typedef struct VetWindow {
     struct DrawInfo *di;
     APTR visual;
     BPTR source_lock,target_lock;
-    LONG x,right,y,log_y,log_bottom,log_right,controls,bar,bar_h,h,visible,pad;
+    LONG x,right,y,log_y,log_bottom,log_right,controls,bar,bar_h,h,log_row,visible,pad;
     unsigned count,top,omitted,polls;
     uint64_t bytes,total_sectors;
     VetMode mode;
@@ -178,14 +178,16 @@ static void paint_log(VetWindow *v,struct RastPort *rp,const UWORD *pen,int full
     if(!full && p->top==v->top && p->count==count)return;
     const LONG x=v->x+v->pad,width=v->log_right-v->x-2*v->pad;
     const LONG y=v->log_y+v->pad;
+    dolly_amiga_window_font(v->w,1);
     for(unsigned i=0;i<(unsigned)v->visible;++i) {
         const unsigned row=v->top+i,old_row=p->top+i;
         const int present=row<count,was_present=old_row<p->count;
         if(full ? present : present!=was_present || (present && row!=old_row)) {
             char buf[LOG_COLS];
-            paint_line(rp,pen,x,y+(LONG)i*v->h,width,present?view_line(v,row,buf):"");
+            paint_line(rp,pen,x,y+(LONG)i*v->log_row,width,present?view_line(v,row,buf):"");
         }
     }
+    dolly_amiga_window_font(v->w,0);
     p->top=v->top;p->count=count;
 }
 
@@ -227,22 +229,7 @@ static void draw_selection(VetWindow *v,int full) {
         paint_line(rp,pen,v->x+2,v->y,v->right-v->x-3,line);
         paint_line(rp,pen,v->x+2,v->y+v->h+1,v->right-v->x-3,
                    "Double-click to move files. [-] Not recoverable.");
-        UWORD dim[NUMDRIPENS]={0};
-        dim[BACKGROUNDPEN]=pen[BACKGROUNDPEN];
-        dim[FILLPEN]=pen[FILLPEN];
-        dim[TEXTPEN]=pen[SHADOWPEN];
-        dolly_amiga_draw_progress(rp,v->visual,dim,v->x,v->bar,v->right,v->bar_h,0,"0%",1);
-        /* Disabled, like a GadTools control. Stipple only the inside,
-         * then restore the RastPort pattern for the common monitor. */
-        SetAPen(rp,pen[SHINEPEN]);
-        const LONG mid=(v->x+v->right)/2;
-        const LONG label=TextLength(rp,(STRPTR)"0%",2)/2+3;
-        for(LONG y=v->bar+2;y<=v->bar+v->bar_h-3;++y) {
-            SetDrPt(rp,(UWORD)((y&1)?0x8888:0x2222));
-            Move(rp,v->x+2,y);Draw(rp,mid-label,y);
-            Move(rp,mid+label,y);Draw(rp,v->right-2,y);
-        }
-        SetDrPt(rp,0xffffu);
+        dolly_amiga_draw_progress(rp,v->visual,pen,v->x,v->bar,v->right,v->bar_h,0,"0%",1,1);
     }
     if(full || p->sectors!=v->selected) {
         selected_label(line,sizeof(line),v->selected,v->selected_bytes);
@@ -332,7 +319,7 @@ static void draw(VetWindow *v,int refresh) {
     if(v->stop_now)caption="Stop";
     if(full || p->fill!=filled || strcmp(p->caption,caption)!=0) {
         dolly_amiga_draw_progress(rp,v->visual,pen,v->x,v->bar,v->right,v->bar_h,
-                                  filled,caption,1);
+                                  filled,caption,1,0);
         p->fill=filled;
         snprintf(p->caption,sizeof(p->caption),"%s",caption);
     }
@@ -701,16 +688,10 @@ static int layout(VetWindow *v) {
     struct Gadget *last;
     const int following=v->top==last_top(v);
     const int selecting=selecting_files(v);
-    /* Keep the default console font for the log, but respect an explicit
-     * interface font in both states. The native lists always use the UI font. */
-    const int log_font=!selecting && !dolly_amiga_font_choice.name[0];
-    dolly_amiga_window_font(v->w,log_font);
+    dolly_amiga_window_font(v->w,0);
     v->h=v->w->RPort->TxHeight;
-    if(v->h>15L || v->h<6L) {
-        dolly_amiga_window_font(v->w,0);
-        v->h=v->w->RPort->TxHeight;
-        ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    } else ng.ng_TextAttr=dolly_amiga_text_attr(log_font);
+    v->log_row=selecting?v->h:dolly_amiga_font(1)->tf_YSize;
+    ng.ng_TextAttr=dolly_amiga_text_attr(0);
     v->pad=(v->h+1)/2;
     if(v->pad<3)v->pad=3;
     const LONG pad_x=v->di->dri_Resolution.X==v->di->dri_Resolution.Y?2:4;
@@ -731,12 +712,12 @@ static int layout(VetWindow *v) {
     v->count_right=left_button-v->pad;
     v->log_bottom=(selecting?v->controls:v->bar)-v->pad-1;
     v->log_right=v->right-VET_LIST_RAIL_WIDTH-1;
-    v->visible=(v->log_bottom-v->log_y-2*v->pad)/v->h;
+    v->visible=(v->log_bottom-v->log_y-2*v->pad)/v->log_row;
     if(v->visible<2)return 0;
 
     struct Screen *s=v->w->WScreen;
     const LONG min_height=v->w->Height-(v->log_bottom-v->log_y)+
-                          (selecting?3*v->h+5:2*v->h+2*v->pad);
+                          (selecting?3*v->h+5:2*v->log_row+2*v->pad);
     struct RastPort *rp=v->w->RPort;
     LONG digit_width=0;
     for(char d='0';d<='9';++d) {

@@ -1239,7 +1239,7 @@ static void draw_endpoint_frames(void) {
 
 /* Keep the timing text and percentage centred as a group. On a narrow
  * well, prefer elapsed time alone, then fall back to just the percentage. */
-static void draw_progress_well(DollyDemoView *v,LONG left,LONG y,LONG right,int full) {
+static void draw_progress_well(DollyDemoView *v,LONG left,LONG y,LONG right,int full,int disabled) {
     struct RastPort *rp=v->window->RPort;
     const LONG span=dolly_amiga_progress_span(left,right);
     if(!span)return;
@@ -1262,7 +1262,7 @@ static void draw_progress_well(DollyDemoView *v,LONG left,LONG y,LONG right,int 
     }
     if(timing && *timing)snprintf(text,sizeof(text),"%s  %s",timing,pct);
     dolly_amiga_draw_progress(rp,v->visual,screen_info->dri_Pens,left,y,right,
-                              v->l.selector_h,filled,timing && *timing?text:pct,full);
+                              v->l.selector_h,filled,timing && *timing?text:pct,full,disabled);
     v->displayed_percent=percent;
     v->displayed_timing=timing_revision;
     v->bar_filled=(LONG)filled;
@@ -1277,9 +1277,10 @@ static void draw_main_progress(void) {
     SetDrMd(rp,JAM1);
     fill(rp,system_pen(BACKGROUNDPEN),d->left,y,right,y+h-1);
     label(w,d->left,y+(h-rp->TxHeight)/2+rp->TxBaseline,"Progress:");
-    draw_progress_well(&main_view,d->progress_x,y,right,1);
-    if(!operation_active() && bitmap_progress<0 &&
-       diagnostic_view==DOLLY_DIAGNOSTIC_VIEW_CLOSED)ghost_area(rp,d->left,y,right,y+h-1);
+    const int disabled=!operation_active() && bitmap_progress<0 &&
+                       diagnostic_view==DOLLY_DIAGNOSTIC_VIEW_CLOSED;
+    draw_progress_well(&main_view,d->progress_x,y,right,1,disabled);
+    if(disabled)ghost_area(rp,d->left,y,d->progress_x-1,y+h-1);
 }
 
 
@@ -1390,7 +1391,7 @@ static void draw_sheep_static(void) {
                   d->right-d->left+1,d->grid_bottom-d->grid_top+1,tags);
     for(i=0;i<GRID_TOTAL;++i)
         draw_cell(i,completed,operation.state==DOLLY_OP_RUNNING);
-    draw_progress_well(&sheep_view,d->left,d->bar_y,d->right,1);
+    draw_progress_well(&sheep_view,d->left,d->bar_y,d->right,1,0);
     label(sheep_view.window,d->left,d->controls_y-3,"Blocks:");
     label(sheep_view.window,d->error_x,d->controls_y-3,"Errors:");
 }
@@ -1549,7 +1550,7 @@ static void progress_view_update(unsigned old,int cell_changed) {
        (ULONG)operation.errors!=sheep_view.displayed_errors || !running) {
         DemoLayout *d=&sheep_view.l;
         if(!sheep_view.gadgets_detached)
-            draw_progress_well(&sheep_view,d->left,d->bar_y,d->right,0);
+            draw_progress_well(&sheep_view,d->left,d->bar_y,d->right,0,0);
         update_numbers(&sheep_view);
     }
 }
@@ -2272,11 +2273,14 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
         }
         if(!quit && dolly_amiga_fonts_changed()) {
             int counter_open=sheep_view.window!=NULL;
+            const int log_open=dolly_amiga_log_view_signal()!=0;
+            if(log_open)dolly_amiga_log_view_close();
             hide_sheep();
             close_main_window();
             dolly_amiga_fonts_apply();
             if(!open_main_with_fallback())goto cleanup;
             if(counter_open)show_sheep();
+            if(log_open)dolly_amiga_log_view_open(public_screen,&surface,log_outcome());
             dolly_picker_refresh_font(&source_picker);
             dolly_picker_refresh_font(&target_picker);
             dolly_inventory_view_refresh_font(&inventory_view);

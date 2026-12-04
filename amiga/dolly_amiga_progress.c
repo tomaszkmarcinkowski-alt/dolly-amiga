@@ -1,6 +1,7 @@
 #include "dolly_amiga_progress.h"
 #include "dolly_gui_minimum.h"
 #include <graphics/rastport.h>
+#include <graphics/gfxmacros.h>
 #include <intuition/screens.h>
 #include <libraries/gadtools.h>
 #include <proto/gadtools.h>
@@ -47,7 +48,7 @@ LONG dolly_amiga_progress_span(LONG left,LONG right) {
 
 void dolly_amiga_draw_progress(struct RastPort *rp,APTR visual,const UWORD *pens,
                                LONG left,LONG top,LONG right,LONG height,
-                               ULONG filled,const char *caption,int frame) {
+                               ULONG filled,const char *caption,int frame,int disabled) {
     const LONG span=dolly_amiga_progress_span(left,right);
     if(!span || height<5)return;
     const LONG inner=left+2, bottom=top+height-3;
@@ -80,5 +81,13 @@ void dolly_amiga_draw_progress(struct RastPort *rp,APTR visual,const UWORD *pens
         SetAPen(rp,pens[TEXTPEN]);
         Move(rp,x,baseline);
         Text(rp,(STRPTR)caption,length);
+    }
+    if(disabled) {
+        /* Ghost the complete control after painting the caption, as GadTools does. */
+        static UWORD pattern[]={0xaaaa,0x5555};
+        SetAPen(rp,pens[BACKGROUNDPEN]);
+        SetAfPt(rp,pattern,1);
+        RectFill(rp,left,top,right,top+height-1);
+        SetAfPt(rp,NULL,0);
     }
 }
