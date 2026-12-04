@@ -7,6 +7,7 @@ cmake -S . -B build
 cmake --build build --target dolly-rdb
 build/dolly-rdb --survey copy-of-disk.hdf
 build/dolly-rdb --survey copy-of-disk.hdf 88 1
+build/dolly-rdb --plan copy-of-disk.hdf
 ```
 
 The optional numbers are the first absolute LBA and how many candidate
@@ -99,13 +100,44 @@ finished reconstruction.
 Exit codes: 0 completed with candidates, 5 completed without candidates,
 10 partial (cancelled, candidate cap, or read failure), 20 input or setup error.
 
+## Reviewable reconstruction plan
+
+`--plan` requires a whole-image scan and prints a separate read-only
+table after the survey log. A plan uses only exact intervals from
+compatible surviving PART descriptors. It omits proved nested
+images. If broad bitmap bounds seemed to overlap but corroborated
+exact PART extents are disjoint, those extents can appear together.
+Two extents that only touch at a boundary are allowed.
+
+The table is withheld if any remaining volume lacks corroborated
+bounds, exact extents overlap, PART geometry is inconsistent or does
+not tile the image, or a credible descriptor in the metadata prefix
+has no supported match or unusable geometry. For a withheld plan
+`--plan` returns 6; existing scan error/partial codes still apply.
+Exit code 0 means the geometry table is available for human review,
+not that the entire original disk layout is known. Unsupported or
+completely destroyed filesystems may not be visible.
+
+The report lists each surviving device name, DosType, cylinder range,
+LBA range and source descriptor. It explicitly leaves RDB storage
+placement, boot flags/priority, MaxTransfer, Mask, buffers and
+filesystem driver records unestablished. It creates no sidecar or
+replacement RDB and does not change the source.
+
+Host regressions cover adjacent validated PARTs, conflicting geometry,
+an exact overlap, an unresolved candidate, an unmatched or unsupported
+PART, a trailing partial sector and a nested image. With only RDSK
+erased on the independent DOS/7 HDF, the plan matched the original
+LBA 88–1847 and 4 × 11 geometry; the image SHA-256 stayed unchanged.
+
 ## Next stages
 
 1. Extend the start/end evidence with additional filesystem structures
    and externally known geometry. Keep corroborating evidence, unknown
    settings and guesses separate before re-evaluating overlaps.
-2. Generate a reviewable reconstruction plan. Only verified geometry
-   and non-overlapping extents are eligible for a reconstructed RDB.
+2. Validate storage placement, choose whether to preserve or override
+   settings, and establish sufficient evidence for any additional
+   filesystems. Do not silently fill missing settings.
 3. Build and independently re-read an RDB in a **new disposable image**,
    validating source versus candidate data and then testing the copy in
    WinUAE. The current tool has no image writes, no mount and no restore

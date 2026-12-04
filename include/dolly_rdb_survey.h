@@ -40,6 +40,22 @@ typedef struct DollyRdbCandidate {
     char volume[31];             /* Display-safe volume label, not a PART name */
 } DollyRdbCandidate;
 
+typedef enum DollyRdbPlanFlag {
+    DOLLY_RDB_PLAN_INCOMPLETE=1u<<0,
+    DOLLY_RDB_PLAN_NO_PARTITIONS=1u<<1,
+    DOLLY_RDB_PLAN_UNSUPPORTED_EXTENT=1u<<2,
+    DOLLY_RDB_PLAN_GEOMETRY_CONFLICT=1u<<3,
+    DOLLY_RDB_PLAN_EXTENT_OVERLAP=1u<<4,
+    DOLLY_RDB_PLAN_UNMATCHED_PART=1u<<5,
+    DOLLY_RDB_PLAN_UNUSABLE_PART=1u<<6
+} DollyRdbPlanFlag;
+
+/* A flag-free layout is ready for human review, never for direct writes. */
+typedef struct DollyRdbSurveyPlan {
+    unsigned flags, exact_entries, undecided, unmatched_parts, unusable_parts;
+    uint32_t heads, blocks_per_track, image_cylinders;
+} DollyRdbSurveyPlan;
+
 typedef struct DollyRdbSurveyReport {
     uint64_t sectors_scanned, signature_hits, candidates, zero_root_pointers;
     uint64_t failed_lba;
@@ -48,6 +64,7 @@ typedef struct DollyRdbSurveyReport {
     unsigned part_matches, part_conflicts;
     int relationships_checked;
     unsigned contained, starts_inside, possible_overlap, shortlist;
+    DollyRdbSurveyPlan plan;
 } DollyRdbSurveyReport;
 
 typedef struct DollyRdbSurveyHooks {
@@ -60,6 +77,8 @@ typedef struct DollyRdbSurveyHooks {
 
 /* May enter a review shortlist, not a reconstruction writer. */
 int dolly_rdb_candidate_shortlisted(const DollyRdbCandidate *);
+/* Use exact-evidence rows only when the complete report has zero plan flags. */
+int dolly_rdb_candidate_plan_member(const DollyRdbCandidate *);
 
 /* Probe each boot-sector start in the specified range; follow metadata within
  * the image, including beyond the search range. Never opens a write handle. */

@@ -44,6 +44,10 @@ static void remember_part(Survey *s,const unsigned char *p,uint64_t lba,uint64_t
     if(lba>=PART_PREFIX || s->part_count>=PART_PREFIX ||
        env<16u || env>=WORDS-32u || words<33u+env || words>WORDS ||
        !checksum_words(p,words))return;
+    /* A checksummed descriptor with unusable geometry is still a clue
+     * that a plan might otherwise omit an unsupported partition. */
+    PartClue *c=&s->part[s->part_count++];
+    c->part.descriptor_lba=(uint32_t)lba;
     if(word(p,33)!=128u || word(p,34)!=0u || word(p,36)!=1u ||
        word(p,38)!=RESERVED || word(p,39)!=0u)return;
     const uint32_t heads=word(p,35),bpt=word(p,37),low=word(p,41),high=word(p,42);
@@ -51,7 +55,6 @@ static void remember_part(Survey *s,const unsigned char *p,uint64_t lba,uint64_t
     if(!low || high<low || !cyl || (uint64_t)high+1u>total/cyl)return;
     const uint64_t first=(uint64_t)low*cyl,last=((uint64_t)high+1u)*cyl;
     if(lba>=first || last-first>UINT32_MAX)return;
-    PartClue *c=&s->part[s->part_count++];
     c->start_lba=first;c->dos_type=word(p,48);
     c->part=(DollyRdbPartEvidence){DOLLY_PART_CORROBORATES,(uint32_t)lba,
         (uint32_t)(last-first),heads,bpt,low,high,{0}};
@@ -182,7 +185,8 @@ static void correlate_part(const Survey *s,DollyRdbCandidate *c) {
     for(unsigned j=0;j<s->part_count;++j) {
         const PartClue *p=&s->part[j];
         const DollyRdbPartEvidence e=p->part;
-        if(e.descriptor_lba>=first_filesystem || p->start_lba!=c->start_lba)continue;
+        if(e.status!=DOLLY_PART_CORROBORATES || e.descriptor_lba>=first_filesystem ||
+           p->start_lba!=c->start_lba)continue;
         if(p->dos_type!=c->dos_type || e.blocks<c->min_blocks || e.blocks>c->max_blocks ||
            (c->part.status==DOLLY_PART_CORROBORATES &&
             (e.blocks!=c->part.blocks || e.heads!=c->part.heads ||
@@ -245,16 +249,71 @@ static void check_relationships(Survey *s) {
     s->report.possible_overlap=possible;
 }
 
+int dolly_rdb_candidate_plan_member(const DollyRdbCandidate *c) {
+    return c && c->relation!=DOLLY_CANDIDATE_UNASSESSED &&
+           c->relation!=DOLLY_CANDIDATE_CONTAINED && c->part.status==DOLLY_PART_CORROBORATES;
+}
+
+/* Midpoint estimates and broad bitmap bounds are not exact extents.
+ * Reconcile again with exact, compatible PART extents when every
+ * non-embedded candidate has that evidence. Never rehabilitate a
+ * conclusively contained candidate. */
+static void derive_plan(Survey *s,uint64_t sectors) {
+    DollyRdbSurveyPlan p={0};
+    uint64_t previous_end=0;
+    for(unsigned i=0;i<s->candidate_count;++i) {
+        const DollyRdbCandidate *c=&s->candidates[i];
+        if(!dolly_rdb_candidate_plan_member(c)) {
+            if(c->relation!=DOLLY_CANDIDATE_CONTAINED || c->part.status!=DOLLY_PART_NO_EVIDENCE)
+                ++p.undecided;
+            continue;
+        }
+        const DollyRdbPartEvidence e=c->part;
+        ++p.exact_entries;
+        if(!p.heads){
+            p.heads=e.heads;p.blocks_per_track=e.blocks_per_track;
+        }else if(p.heads!=e.heads || p.blocks_per_track!=e.blocks_per_track)
+            p.flags|=DOLLY_RDB_PLAN_GEOMETRY_CONFLICT;
+        if(c->start_lba<previous_end)p.flags|=DOLLY_RDB_PLAN_EXTENT_OVERLAP;
+        const uint64_t end=c->start_lba+e.blocks;
+        if(end>previous_end)previous_end=end;
+    }
+    const uint64_t cyl=(uint64_t)p.heads*p.blocks_per_track;
+    if(cyl) {
+        const uint64_t count=sectors/cyl;
+        if(sectors%cyl || count>UINT32_MAX)
+            p.flags|=DOLLY_RDB_PLAN_GEOMETRY_CONFLICT;
+        else p.image_cylinders=(uint32_t)count;
+    }
+    for(unsigned j=0;s->candidate_count && j<s->part_count;++j) {
+        const PartClue *part=&s->part[j];
+        if(part->part.descriptor_lba>=s->candidates[0].start_lba)continue;
+        if(part->part.status!=DOLLY_PART_CORROBORATES){++p.unusable_parts;continue;}
+        int found=0;
+        for(unsigned i=0;i<s->candidate_count;++i) {
+            if(part->start_lba==s->candidates[i].start_lba){found=1;break;}
+        }
+        if(!found)++p.unmatched_parts;
+    }
+    if(!p.exact_entries)p.flags|=DOLLY_RDB_PLAN_NO_PARTITIONS;
+    if(p.undecided)p.flags|=DOLLY_RDB_PLAN_UNSUPPORTED_EXTENT;
+    if(p.unmatched_parts)p.flags|=DOLLY_RDB_PLAN_UNMATCHED_PART;
+    if(p.unusable_parts)p.flags|=DOLLY_RDB_PLAN_UNUSABLE_PART;
+    s->report.plan=p;
+}
+
 DollyRdbSurveyReport dolly_rdb_survey(DollyBlockSource *source,uint64_t first,
                                      uint64_t count,const DollyRdbSurveyHooks *hooks) {
     const uint64_t total=dolly_block_size(source)/SECTOR;
     DollyRdbSurveyReport r={0};
+    r.plan.flags=DOLLY_RDB_PLAN_INCOMPLETE;
     if(!source || first>total || !count || count>total-first) {
         r.status=DOLLY_SURVEY_INVALID_RANGE;return r;
     }
     Survey *s=calloc(1,sizeof(*s));
     if(!s){r.status=DOLLY_SURVEY_NO_MEMORY;return r;}
     s->source=source;s->hooks=hooks;
+    s->report.plan.flags=DOLLY_RDB_PLAN_INCOMPLETE;
     for(uint64_t pos=0;pos<count;) {
         const unsigned len=count-pos>BATCH?BATCH:(unsigned)(count-pos);
         if(!read_sectors(s,first+pos,s->batch,len))break;
@@ -279,6 +338,7 @@ DollyRdbSurveyReport dolly_rdb_survey(DollyBlockSource *source,uint64_t first,
     s->report.candidates=s->candidate_count;
     if(s->report.status==DOLLY_SURVEY_COMPLETE && first==0 && count==total &&
        dolly_block_size(source)%SECTOR==0)check_relationships(s);
+    if(s->report.relationships_checked)derive_plan(s,total);
     if(hooks && hooks->candidate)for(unsigned i=0;i<s->candidate_count;++i) {
         DollyRdbCandidate *c=&s->candidates[i];
         if(!s->report.relationships_checked) {

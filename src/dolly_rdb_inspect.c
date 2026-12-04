@@ -28,9 +28,15 @@ typedef struct ShortlistEntry {
  uint64_t start_lba;
  uint32_t min_blocks,max_blocks,part_blocks;
 } ShortlistEntry;
+typedef struct PlanEntry {
+ uint64_t start_lba;
+ uint32_t dos_type;
+ DollyRdbPartEvidence part;
+} PlanEntry;
 typedef struct SurveyOutput {
  ShortlistEntry list[DOLLY_RDB_SURVEY_MAX_CANDIDATES];
- unsigned count;
+ PlanEntry plan[DOLLY_RDB_SURVEY_MAX_CANDIDATES];
+ unsigned count, plan_count;
 } SurveyOutput;
 static void show_candidate(void *context,const DollyRdbCandidate *c){
  SurveyOutput *out=context;
@@ -72,8 +78,48 @@ static void show_candidate(void *context,const DollyRdbCandidate *c){
  if(dolly_rdb_candidate_shortlisted(c) && out->count<DOLLY_RDB_SURVEY_MAX_CANDIDATES)
   out->list[out->count++]=(ShortlistEntry){c->start_lba,c->min_blocks,c->max_blocks,
       e.status==DOLLY_PART_CORROBORATES?e.blocks:0};
-
+ if(dolly_rdb_candidate_plan_member(c) && out->plan_count<DOLLY_RDB_SURVEY_MAX_CANDIDATES)
+  out->plan[out->plan_count++]=(PlanEntry){c->start_lba,c->dos_type,e};
 }
+
+static int show_plan(const DollyRdbSurveyPlan *p,const SurveyOutput *out){
+ puts("Reconstruction plan (read-only; no RDB is written):");
+ if(p->flags || !out->plan_count || out->plan_count!=p->exact_entries){
+  puts("  BLOCKED. No partition rows proposed.");
+  if(p->flags&DOLLY_RDB_PLAN_INCOMPLETE)
+   puts("  Requires a complete whole-image survey.");
+  if(p->flags&DOLLY_RDB_PLAN_NO_PARTITIONS)
+   puts("  No non-nested candidate with corroborating PART evidence.");
+  if(p->flags&DOLLY_RDB_PLAN_UNSUPPORTED_EXTENT)
+   printf("  Non-nested or contradictory candidates without a safe exact extent: %u.\n",p->undecided);
+  if(p->flags&DOLLY_RDB_PLAN_GEOMETRY_CONFLICT)
+   puts("  PART geometry disagrees or does not tile the image with whole cylinders.");
+  if(p->flags&DOLLY_RDB_PLAN_EXTENT_OVERLAP)
+   puts("  Exact PART extents overlap.");
+  if(p->flags&DOLLY_RDB_PLAN_UNMATCHED_PART)
+   printf("  Surviving PART descriptors without a supported filesystem match: %u.\n",p->unmatched_parts);
+  if(p->flags&DOLLY_RDB_PLAN_UNUSABLE_PART)
+   printf("  Checksummed PART descriptors with unsupported geometry or invalid extents: %u.\n",
+          p->unusable_parts);
+  return 6;
+ }
+ puts("  For human review only. Unsupported or destroyed volumes may be absent.");
+ printf("  Common PART geometry: %" PRIu32 " heads x %" PRIu32 " blocks/track;"
+        " image implies %" PRIu32 " cylinders at 512 bytes/sector.\n",
+        p->heads,p->blocks_per_track,p->image_cylinders);
+ for(unsigned i=0;i<out->plan_count;++i){
+  const PlanEntry *e=&out->plan[i];
+  const DollyRdbPartEvidence b=e->part;
+  printf("  Partition %u: LBA %" PRIu64 "..%" PRIu64 " (%" PRIu32 " sectors), DOS/%u"
+         ", cylinders %" PRIu32 "..%" PRIu32 ", PART at LBA %" PRIu32 ", device \"%s\".\n",
+         i+1u,e->start_lba,e->start_lba+b.blocks-1u,b.blocks,(unsigned)(e->dos_type&0xffu),
+         b.low_cylinder,b.high_cylinder,b.descriptor_lba,b.device[0]?b.device:"unknown");
+ }
+ puts("  Not established by this plan: safe RDB storage region, boot flags/priority,"
+      " MaxTransfer, Mask, buffers and filesystem driver records.");
+ return 0;
+}
+
 static int is_regular_image(const char *path){
 #ifdef _WIN32
  struct _stat64 st;
@@ -83,12 +129,12 @@ static int is_regular_image(const char *path){
  return stat(path,&st)==0 && S_ISREG(st.st_mode);
 #endif
 }
-static int survey_cli(int argc,char **argv){
+static int survey_cli(int argc,char **argv,int plan_mode){
  DollyBlockSource *source=NULL;
  uint64_t first=0,count=0;
- if(argc<3 || argc>5 || (argc>=4 && !parse_u64(argv[3],&first)) ||
+ if(argc<3 || argc>5 || (plan_mode && argc!=3) || (argc>=4 && !parse_u64(argv[3],&first)) ||
     (argc>=5 && (!parse_u64(argv[4],&count) || !count))){
-  fputs("Usage: dolly-rdb --survey IMAGE [FIRST_LBA [SECTOR_COUNT]]\n",stderr);
+  fputs("Usage: dolly-rdb --survey IMAGE [FIRST_LBA [SECTOR_COUNT]]\n       dolly-rdb --plan IMAGE\n",stderr);
   return 20;
  }
  if(!is_regular_image(argv[2]) || dolly_block_open_file(argv[2],&source)!=DOLLY_BLOCK_OK){
@@ -139,15 +185,17 @@ static int survey_cli(int argc,char **argv){
  if(r.status!=DOLLY_SURVEY_COMPLETE){
   fputs("Survey incomplete: insufficient memory or invalid range.\n",stderr);return 20;
  }
+ if(plan_mode)return show_plan(&r.plan,&out);
  return r.candidates?0:5;
 }
 int main(int argc,char **argv){
- if(argc>=2 && strcmp(argv[1],"--survey")==0)return survey_cli(argc,argv);
+ if(argc>=2 && strcmp(argv[1],"--survey")==0)return survey_cli(argc,argv,0);
+ if(argc>=2 && strcmp(argv[1],"--plan")==0)return survey_cli(argc,argv,1);
  DollyBlockSource *source=NULL;DollyRdb r;DollyRdbStatus s;
  uint64_t base=0,bs=512;unsigned i;
  if(argc<2||argc>4|| (argc>=3&&!parse_u64(argv[2],&base)) ||
     (argc>=4&&!parse_u64(argv[3],&bs)) || bs>UINT32_MAX){
-  fprintf(stderr,"Usage: dolly-rdb IMAGE [BASE_OFFSET_BYTES] [DEVICE_BLOCK_BYTES]\n       dolly-rdb --survey IMAGE [FIRST_LBA [SECTOR_COUNT]]\n");return 20;
+  fprintf(stderr,"Usage: dolly-rdb IMAGE [BASE_OFFSET_BYTES] [DEVICE_BLOCK_BYTES]\n       dolly-rdb --survey IMAGE [FIRST_LBA [SECTOR_COUNT]]\n       dolly-rdb --plan IMAGE\n");return 20;
  }
  if(dolly_block_open_file(argv[1],&source)!=DOLLY_BLOCK_OK){
   fprintf(stderr,"Cannot open image read-only: %s\n",argv[1]);return 20;

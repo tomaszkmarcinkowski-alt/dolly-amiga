@@ -60,8 +60,8 @@ def write_parts(path, total, parts):
                 file.write(value)
 
 
-def command(*args, expected):
-    got = subprocess.run([TOOL, "--survey", *map(str, args)], capture_output=True, check=False)
+def command(*args, expected, mode="--survey"):
+    got = subprocess.run([TOOL, mode, *map(str, args)], capture_output=True, check=False)
     assert got.returncode == expected, (got.returncode, got.stdout, got.stderr)
     return got.stdout.decode("ascii")
 
@@ -137,6 +137,43 @@ def main():
                                 (256, volume(64, 1, b"Second", [65]))])
         assert "matches=0 conflicts=0" in command(path, expected=0)
 
+        path = Path(work) / "plan.hdf"
+        adjacent = (160, volume(64, 1, b"Another", [65]))
+        second = orphan_part(10, 17, 1, b"DH1")
+        write_parts(path, 320, [(0, {1: part, 2: second}), filesystem, adjacent])
+        digest = hashlib.sha256(path.read_bytes()).digest()
+        out = command(path, expected=0, mode="--plan")
+        assert "shortlist=0" in out  # broad scan ranges appeared to overlap
+        assert "Common PART geometry: 4 heads x 4 blocks/track; image implies 20 cylinders" in out
+        assert "Partition 1: LBA 32..159 (128 sectors)" in out
+        assert "Partition 2: LBA 160..287 (128 sectors)" in out
+        assert "MaxTransfer, Mask, buffers and filesystem driver records" in out
+        assert hashlib.sha256(path.read_bytes()).digest() == digest
+        command(path, 0, expected=20, mode="--plan")
+
+        unsupported = orphan_part(18, 19, 0, b"DH2")
+        put(unsupported, 33, 256)
+        checked(unsupported, 2)
+        for cases, message in (
+            ({1: part}, "without a safe exact extent"),
+            ({1: part, 2: second, 3: unsupported}, "PART descriptors with unsupported geometry"),
+            ({1: part, 2: orphan_part(10, 17, 1, b"DH1", heads=8, track=2)}, "PART geometry disagrees"),
+            ({1: orphan_part(2, 13, 1), 2: second}, "Exact PART extents overlap"),
+            ({1: part, 2: second, 3: orphan_part(18, 19, 0, b"DH2")},
+             "Surviving PART descriptors without a supported filesystem match"),
+            ({1: part, 2: second, 3: orphan_part(10, 16, 1, b"DH1")}, "without a safe exact extent"),
+        ):
+            write_parts(path, 320, [(0, cases), filesystem, adjacent])
+            out = command(path, expected=6, mode="--plan")
+            assert "BLOCKED. No partition rows proposed." in out and message in out, out
+            assert "Partition 1:" not in out
+        write_parts(path, 321, [(0, {1: part, 2: second}), filesystem, adjacent])
+        assert "whole cylinders" in command(path, expected=6, mode="--plan")
+        with path.open("ab") as file:
+            file.write(b"x")
+        out = command(path, expected=6, mode="--plan")
+        assert "Requires a complete whole-image survey" in out and "Partition 1:" not in out
+
         path = Path(work) / "embedded.hdf"
         outer_start, inner_start = 32, 220
         root, file_header = 6000, 6050
@@ -168,6 +205,15 @@ def main():
         assert "Start LBA=32," in shortlist and "Start LBA=16000," in shortlist
         assert "Start LBA=252," not in shortlist
         assert "Sector range: 252..269 (last sector could be 4317)" in embedded_result
+
+        write_parts(path, 21008, [(0, {1: orphan_part(2, 751, 1),
+                                       2: orphan_part(1000, 1007, 1, b"DH1")}),
+                                  (outer_start, outer), separate])
+        planned = command(path, expected=0, mode="--plan")
+        assert "Fully contained by candidate at LBA 32" in planned
+        plan = planned.split("Reconstruction plan (read-only", 1)[1]
+        assert "Partition 1: LBA 32..12031" in plan and "Partition 2: LBA 16000..16127" in plan
+        assert "252.." not in plan and "Partition 3:" not in plan
 
         write_parts(path, 21000, [(outer_start, outer),
                                   (8000, volume(40, 5, b"Start inside", [41])),
