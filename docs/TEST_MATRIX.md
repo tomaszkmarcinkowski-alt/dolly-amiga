@@ -26,6 +26,24 @@ package (including plugin discovery and launch), settle the RDB Recovery
 wording review, and repeat the large-HDF check on the release build before advertising it. Earlier WinUAE 3.2 evidence on the mapped-folder handler records a full 8,390,448-sector RDB Recovery survey, a recognized DOS/7 partition beyond 4 GiB, and no draft after refusing PART evidence. Disk Vet audited that partition; a separately truncated image was rejected by both modes. This does not qualify other file handlers.
 AmigaOS 2.x execution is deferred, not a pending step in this test batch.
 
+### Internal MC68000 ZIP smoke: `ffb0a17`
+
+The private QA ZIP was built from the full verified tree at
+[`ffb0a17`](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/commit/ffb0a17413a4dce4519f1d7feb6e793c41bf51c2).
+It contains the MC68000 GUI, matching OFS/FFS, PFS and SFS modules, and
+the existing `Dolly.info`. Host Release passed 45/45 CTest cases.
+The ZIP and every listed file were verified by SHA-256 after extraction.
+ZIP SHA-256: `fd4722eb08daae63ed252d70dca398b65cf4e70bc488bace56c2843f985ee1a2`.
+
+Dolly opened from this exact extracted ZIP in WinUAE on AmigaOS 3.1 and
+3.2. The 1,936-sector synthetic HDF reached the surviving-PART warning.
+On 3.1, **Do not use** left no draft. On 3.2, **Use in draft** proposed
+RDSK LBA 0 and a new PART at LBA 2 without writing. Both logs saved to
+RAM:, and both source images retained their original SHA-256.
+This verifies startup and the named RDB cases, not module loading or a
+complete native regression. The wording review is pending. No new
+AmigaOS 2.x execution or public release was performed.
+
 ## Restore Image development verification
 
 | Scenario | Result |
