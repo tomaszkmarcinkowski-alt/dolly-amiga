@@ -30,6 +30,15 @@ extern struct Library *AslBase;
  * the device picker. The font still determines the visible row count. */
 enum { VET_LIST_RAIL_WIDTH=16,VET_LIST_ARROW_HEIGHT=8 };
 enum { VET_STOP=601,VET_SAVE,VET_UP,VET_DOWN,VET_END,VET_PARTITIONS,VET_SCAN,VET_CANCEL,VET_SCROLL,VET_HIDE, LOG_LINES=192,LOG_COLS=116 };
+typedef struct VetPaint {
+    const char *status;
+    uint64_t sectors;
+    ULONG seconds,micros,fill;
+    unsigned top,count;
+    int valid,running,capped;
+    char caption[12];
+} VetPaint;
+
 typedef struct VetWindow {
     struct Window *w,*parent;
     struct Gadget *gadgets,*stop,*save,*scroll;
@@ -49,6 +58,7 @@ typedef struct VetWindow {
     DollyVetStage stage;
     int running,paused,stop_now,close_now,changed,reached_end;
     const char *path,*result;
+    VetPaint paint;
     char log[LOG_LINES][LOG_COLS];
 } VetWindow;
 
@@ -84,40 +94,101 @@ static void add_line(void *ctx,DollyVetLevel level,uint32_t block,const char *s)
     v->changed=1;
 }
 
-static void line_fit(struct RastPort *rp,LONG x,LONG y,LONG width,const char *s) {
+/* JAM2 replaces glyphs and their backgrounds in the same pass.
+ * Clear only the tail, after painting the text, so no frame of blank
+ * text is shown before the replacement. */
+static void paint_line(struct RastPort *rp,const UWORD *pen,LONG x,LONG y,
+                       LONG width,const char *s) {
+    if(width<=0)return;
     size_t n=strlen(s);
-    while(n && TextLength(rp,(STRPTR)s,(ULONG)n)>width)--n;
-    if(n){Move(rp,x,y+rp->TxBaseline);Text(rp,(STRPTR)s,(ULONG)n);}
+    LONG used=0;
+    while(n && (used=TextLength(rp,(STRPTR)s,(ULONG)n))>width)--n;
+    if(n) {
+        SetAPen(rp,pen[TEXTPEN]);SetBPen(rp,pen[BACKGROUNDPEN]);SetDrMd(rp,JAM2);
+        Move(rp,x,y+rp->TxBaseline);Text(rp,(STRPTR)s,(ULONG)n);
+    } else used=0;
+    SetDrMd(rp,JAM1);
+    if(used<width) {
+        SetAPen(rp,pen[BACKGROUNDPEN]);
+        RectFill(rp,x+used,y,x+width-1,y+rp->TxHeight-1);
+    }
 }
 
-static void draw(VetWindow *v) {
+static int footer_due(const VetPaint *p,ULONG now_s,ULONG now_us) {
+    const ULONG delta=now_s-p->seconds;
+    /* At most eight updates per second during a scan. A wall clock
+     * adjustment must not stall publication of progress. */
+    if(delta==0u)
+        return now_us<p->micros || now_us-p->micros>=125000u;
+    if(delta==1u)return 1000000u-p->micros+now_us>=125000u;
+    return 1;
+}
+
+static void paint_log(VetWindow *v,struct RastPort *rp,const UWORD *pen,int full) {
+    VetPaint *p=&v->paint;
+    if(!full && p->top==v->top && p->count==v->count)return;
+    const LONG x=v->x+v->pad,width=v->log_right-v->x-2*v->pad;
+    const LONG y=v->log_y+(v->recovery?v->pad:3);
+    for(unsigned i=0;i<(unsigned)v->visible;++i) {
+        const unsigned row=v->top+i,old_row=p->top+i;
+        const char *line=row<v->count?v->log[row]:NULL;
+        const char *old=old_row<p->count?v->log[old_row]:NULL;
+        if(full ? line!=NULL : line!=old)
+            paint_line(rp,pen,x,y+(LONG)i*v->h,width,line?line:"");
+    }
+    p->top=v->top;p->count=v->count;
+}
+
+static void draw(VetWindow *v,int refresh) {
     if(!v->w || v->detached || !v->gadgets)return;
     struct RastPort *rp=v->w->RPort;
     const UWORD *pen=v->di->dri_Pens;
-    char info[300],count[21],progress[12];
+    VetPaint *p=&v->paint;
+    const int full=refresh || !p->valid;
+    const char *status=v->running?(v->paused?"Paused":v->recovery?v->result:stages[v->stage]):v->result;
+    const int status_changed=full || p->running!=v->running || p->status!=status;
+    char info[300];
+    if(full) {
+        SetDrMd(rp,JAM1);
+        SetAPen(rp,pen[BACKGROUNDPEN]);
+        /* The frame and the space between lines only change on layout
+         * or actual damage. Never blank the log during a scan tick. */
+        RectFill(rp,v->x,v->y,v->right,v->log_y-1);
+        RectFill(rp,v->x,v->log_y,v->log_right,v->log_bottom);
+        RectFill(rp,v->x,v->count_y,v->count_right,v->count_y+v->h);
+        SetAPen(rp,pen[SHADOWPEN]);
+        Move(rp,v->x,v->log_bottom);Draw(rp,v->x,v->log_y);Draw(rp,v->log_right,v->log_y);
+        SetAPen(rp,pen[SHINEPEN]);
+        Draw(rp,v->log_right,v->log_bottom);Draw(rp,v->x,v->log_bottom);
+        snprintf(info,sizeof(info),"Source: %s",v->path);
+        paint_line(rp,pen,v->x+2,v->y,v->right-v->x-3,info);
+    }
+    if(status_changed) {
+        snprintf(info,sizeof(info),"%s%s",v->running?"Stage: ":"Result: ",status);
+        paint_line(rp,pen,v->x+2,v->y+v->h+1,v->right-v->x-3,info);
+        p->running=v->running;p->status=status;
+    }
+    paint_log(v,rp,pen,full);
+    p->valid=1;
+    v->changed=0;
+
+    const uint64_t sector_count=v->bytes/512u;
+    const int capped=v->omitted!=0;
+    if(!status_changed && p->sectors==sector_count && p->capped==capped)return;
+    ULONG now_s,now_us;
+    CurrentTime(&now_s,&now_us);
+    if(!status_changed && v->running && !v->stop_now && !footer_due(p,now_s,now_us))return;
+    if(full || p->sectors!=sector_count || p->capped!=capped) {
+        char count[21];
+        dolly_surface_log_decimal(count,sector_count);
+        snprintf(info,sizeof(info),"%s: %s%s",v->recovery?"Sectors scanned":"Sectors read",
+                 count,capped?"  (log capped)":"");
+        paint_line(rp,pen,v->x,v->count_y,v->count_right-v->x+1,info);
+        p->sectors=sector_count;p->capped=capped;
+    }
+    p->seconds=now_s;p->micros=now_us;
     ULONG filled=0;
-    SetDrMd(rp,JAM1);
-    SetAPen(rp,pen[BACKGROUNDPEN]);
-    /* Do not erase the right-hand scroll buttons or the footer gadgets. */
-    RectFill(rp,v->x,v->y,v->right,v->log_y-1);
-    RectFill(rp,v->x,v->log_y,v->log_right,v->log_bottom);
-    RectFill(rp,v->x,v->count_y,v->count_right,v->count_y+v->h);
-    SetAPen(rp,pen[SHADOWPEN]);
-    Move(rp,v->x,v->log_bottom);Draw(rp,v->x,v->log_y);Draw(rp,v->log_right,v->log_y);
-    SetAPen(rp,pen[SHINEPEN]);
-    Draw(rp,v->log_right,v->log_bottom);Draw(rp,v->x,v->log_bottom);
-    SetAPen(rp,pen[TEXTPEN]);
-    snprintf(info,sizeof(info),"Source: %s",v->path);
-    line_fit(rp,v->x+2,v->y,v->right-v->x-3,info);
-    snprintf(info,sizeof(info),"%s%s",v->running?"Stage: ":"Result: ",
-             v->running?(v->paused?"Paused":v->recovery?v->result:stages[v->stage]):v->result);
-    line_fit(rp,v->x+2,v->y+v->h+1,v->right-v->x-3,info);
-    for(unsigned i=0;i<(unsigned)v->visible && v->top+i<v->count;++i)
-        line_fit(rp,v->x+v->pad,v->log_y+(v->recovery?v->pad:3)+(LONG)i*v->h,v->log_right-v->x-2*v->pad,v->log[v->top+i]);
-    dolly_surface_log_decimal(count,v->bytes/512u);
-    snprintf(info,sizeof(info),"%s: %s%s",v->recovery?"Sectors scanned":"Sectors read",
-             count,v->omitted?"  (log capped)":"");
-    line_fit(rp,v->x,v->count_y,v->count_right-v->x+1,info);
+    char progress[12];
     /* Disk Vet tracks completed audit stages, not the fraction of all
      * sectors. RDB Recovery keeps its sector percentage. */
     const ULONG span=(ULONG)dolly_amiga_progress_span(v->x,v->right);
@@ -138,9 +209,13 @@ static void draw(VetWindow *v) {
         caption=labels[stage];
     }
     if(!v->running && !v->stop_now && v->reached_end)filled=span;
-    dolly_amiga_draw_progress(rp,v->visual,pen,v->x,v->bar,v->right,v->bar_h,
-                              filled,v->stop_now?"Stop":caption,1);
-    v->changed=0;
+    if(v->stop_now)caption="Stop";
+    if(full || p->fill!=filled || strcmp(p->caption,caption)!=0) {
+        dolly_amiga_draw_progress(rp,v->visual,pen,v->x,v->bar,v->right,v->bar_h,
+                                  filled,caption,1);
+        p->fill=filled;
+        snprintf(p->caption,sizeof(p->caption),"%s",caption);
+    }
 }
 
 static int write_line(BPTR fh,const char *s) {
@@ -238,7 +313,7 @@ static void pump_parent(VetWindow *v) {
         if(id==v->stop_id && v->running){v->stop_now=1;v->paused=0;}
     }
     if(details && !v->w && !v->close_now) {
-        if(setup(v,v->parent->WScreen))draw(v);
+        if(setup(v,v->parent->WScreen))draw(v,0);
         else close_view(v); /* Details stays enabled so the user can retry. */
     }
 }
@@ -259,7 +334,7 @@ static void pump(VetWindow *v) {
         if(cls==IDCMP_NEWSIZE)resize=1;
         if(cls==IDCMP_REFRESHWINDOW) {
             GT_BeginRefresh(v->w);
-            if(!resize)draw(v);
+            if(!resize)draw(v,1);
             GT_EndRefresh(v->w,TRUE);
         }
         GT_ReplyIMsg(m);
@@ -301,7 +376,7 @@ static ULONG view_signals(VetWindow *v) {
 
 static void wait_if_paused(VetWindow *v) {
     while(v->paused && !v->stop_now) {
-        draw(v);
+        draw(v,0);
         Wait(view_signals(v));
         pump(v);
     }
@@ -313,7 +388,7 @@ static int tick(void *ctx,DollyVetStage stage,uint64_t bytes) {
     v->stage=stage;v->bytes=bytes;
     if(phase || (++v->polls&31u)==0u || v->polls==1u) {
         pump(v);
-        if(!v->stop_now)draw(v);
+        if(!v->stop_now)draw(v,0);
         if(phase)WaitTOF();
     }
     return !v->stop_now;
@@ -342,7 +417,7 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
     pump(v);
     if(v->stop_now){result=-1;goto out;}
     if(!items)goto out;
-    draw(v);
+    draw(v,0);
     NewList(&rows);
     for(unsigned i=0;i<count;++i) {
         char sectors[21];
@@ -532,6 +607,7 @@ static int layout(VetWindow *v) {
     }
     AddGList(v->w,v->gadgets,(ULONG)-1,-1,NULL);
     v->detached=0;
+    v->paint.valid=0;
     RefreshGList(v->gadgets,v->w,NULL,-1);
     GT_RefreshWindow(v->w,NULL);
     return 1;
@@ -579,7 +655,7 @@ static int survey_tick(void *context,uint64_t scanned) {
     if((++v->polls&31u)==0u || v->polls==1u) {
         pump(v);
         wait_if_paused(v);
-        if(!v->stop_now)draw(v);
+        if(!v->stop_now)draw(v,0);
     }
     return !v->stop_now;
 }
@@ -663,7 +739,7 @@ static int ask_part(void *context,const DollyRdbCandidate *c) {
     pump(v);
     wait_if_paused(v);
     if(v->stop_now)return 0;
-    draw(v);
+    draw(v,0);
     const int choice=dolly_amiga_role_request(v->w?v->w:v->parent,"Dolly - Warning: Surviving PART",body,
                                             "Use in draft","Do not use",NULL);
     pump(v);
@@ -758,7 +834,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,int recov
     masked=ModifyIDCMP(parent,IDCMP_REFRESHWINDOW|(recovery?IDCMP_GADGETUP:0))!=0;
     if(!masked){ok=0;goto done;}
     notify_parent(v,0);
-    draw(v);
+    draw(v,0);
     v->source_lock=Lock((STRPTR)path,ACCESS_READ);
     if(v->source_lock) {
         BPTR image_lock=DupLock(v->source_lock);
@@ -800,14 +876,14 @@ static int disk_metadata_window(struct Window *parent,const char *path,int recov
         GT_SetGadgetAttrs(v->save,v->w,NULL,GA_Disabled,(ULONG)(!AslBase || !v->source_lock),TAG_DONE);
     }
     sync_scroll(v);
-    draw(v);
+    draw(v,0);
     notify_parent(v,0);
     while(!v->close_now) {
         ULONG mask=view_signals(v);
         if(!mask)break;
         Wait(mask);
         pump(v);
-        if(v->changed && !v->close_now)draw(v);
+        if(v->changed && !v->close_now)draw(v,0);
     }
 done:
     if(v->source_lock)UnLock(v->source_lock);
