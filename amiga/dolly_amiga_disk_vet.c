@@ -29,7 +29,7 @@ extern struct Library *AslBase;
 /* Default rail and arrow dimensions of the GadTools LISTVIEW used by
  * the device picker. The font still determines the visible row count. */
 enum { VET_LIST_RAIL_WIDTH=16,VET_LIST_ARROW_HEIGHT=8 };
-enum { VET_STOP=601,VET_SAVE,VET_UP,VET_DOWN,VET_END,VET_PARTITIONS,VET_SCAN,VET_CANCEL,VET_SCROLL,VET_HIDE, LOG_LINES=192,LOG_COLS=116 };
+enum { VET_STOP=601,VET_SAVE,VET_PARTITIONS=606,VET_SCAN,VET_CANCEL,VET_SCROLL,VET_HIDE, LOG_LINES=192,LOG_COLS=116 };
 typedef struct VetPaint {
     const char *status;
     uint64_t sectors;
@@ -128,7 +128,7 @@ static void paint_log(VetWindow *v,struct RastPort *rp,const UWORD *pen,int full
     VetPaint *p=&v->paint;
     if(!full && p->top==v->top && p->count==v->count)return;
     const LONG x=v->x+v->pad,width=v->log_right-v->x-2*v->pad;
-    const LONG y=v->log_y+(v->recovery?v->pad:3);
+    const LONG y=v->log_y+v->pad;
     for(unsigned i=0;i<(unsigned)v->visible;++i) {
         const unsigned row=v->top+i,old_row=p->top+i;
         const char *line=row<v->count?v->log[row]:NULL;
@@ -354,14 +354,14 @@ static void pump(VetWindow *v) {
             v->top=code>last?last:code;
             v->scroll_top=v->top;
             v->changed=1;
-        } else if(id==VET_UP && v->top){--v->top;v->changed=1;}
-        else if(id==VET_DOWN && v->top<last_top(v)){++v->top;v->changed=1;}
-        else if(id==VET_END){v->top=last_top(v);v->changed=1;}
+        }
         if(v->close_now || (v->stop_now && v->running))break;
     }
     if(v->w && resize && !v->close_now) {
-        if(!layout(v))close_view(v);
-        else v->changed=1;
+        if(!layout(v)) {
+            if(!v->recovery){v->stop_now=1;v->close_now=1;}
+            close_view(v);
+        } else v->changed=1;
     }
     pump_parent(v);
     sync_scroll(v);
@@ -457,7 +457,8 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
         struct IntuiMessage *m;
         Wait((1UL<<w->UserPort->mp_SigBit)|(1UL<<v->w->UserPort->mp_SigBit));
         pump(v);
-        if(v->stop_now){result=-1;break;}
+        if(v->stop_now || !v->w){result=-1;break;}
+        if(v->changed)draw(v,0);
         while(!done && (m=GT_GetIMsg(w->UserPort))!=NULL) {
             const ULONG cls=m->Class;
             const UWORD id=cls==IDCMP_GADGETUP && m->IAddress?
@@ -506,56 +507,43 @@ static int layout(VetWindow *v) {
         v->h=v->w->RPort->TxHeight;
         ng.ng_TextAttr=dolly_amiga_text_attr(0);
     } else ng.ng_TextAttr=dolly_amiga_text_attr(1);
-    v->pad=v->recovery?(v->h+1)/2:4;
+    v->pad=(v->h+1)/2;
     if(v->pad<3)v->pad=3;
     const LONG pad_x=v->di->dri_Resolution.X==v->di->dri_Resolution.Y?2:4;
-    v->x=v->w->BorderLeft+(v->recovery?pad_x:4);
-    v->right=v->w->Width-v->w->BorderRight-(v->recovery?pad_x+1:5);
+    v->x=v->w->BorderLeft+pad_x;
+    v->right=v->w->Width-v->w->BorderRight-pad_x-1;
     v->y=v->w->BorderTop+v->pad;
     v->log_y=v->y+v->h*2+v->pad;
-    v->bar_h=v->recovery?v->h+2*v->pad+2:v->h+3;
-    LONG stop_x,save_x,hide_x=0,hide_width=0,controls_h;
-    LONG width=TextLength(v->w->RPort,(STRPTR)"Save log...",11)+14;
-    if(width<76L)width=76L;
-    if(v->recovery) {
-        const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(v->w->RPort,
-            v->right,v->w->Height-v->w->BorderBottom-3,v->bar_h,0);
-        stop_x=footer.action_x;save_x=footer.log_x;hide_x=footer.hide_x;
-        width=footer.action_w;hide_width=footer.hide_w;
-        controls_h=footer.controls_h;v->controls=footer.controls_y;v->bar=footer.bar_y;
-    } else {
-        controls_h=v->h+5;
-        v->bar=v->w->Height-v->w->BorderBottom-v->bar_h-2;
-        v->controls=v->bar-controls_h-4;
-        stop_x=v->right-2*width-5;save_x=stop_x+width+6;
+    v->bar_h=v->h+2*v->pad+2;
+    const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(v->w->RPort,
+        v->right,v->w->Height-v->w->BorderBottom-3,v->bar_h,0,v->recovery);
+    v->controls=footer.controls_y;v->bar=footer.bar_y;
+    v->count_y=v->controls+(footer.controls_h-v->h)/2;
+    v->count_right=footer.action_x-v->pad;
+    v->log_bottom=v->bar-v->pad-1;
+    v->log_right=v->right-VET_LIST_RAIL_WIDTH-1;
+    v->visible=(v->log_bottom-v->log_y-2*v->pad)/v->h;
+    if(v->visible<2)return 0;
+
+    struct Screen *s=v->w->WScreen;
+    const LONG min_height=v->w->Height-(v->log_bottom-v->log_y)+2*v->h+2*v->pad;
+    struct RastPort *rp=v->w->RPort;
+    LONG digit_width=0;
+    for(char d='0';d<='9';++d) {
+        const LONG measured=TextLength(rp,&d,1);
+        if(measured>digit_width)digit_width=measured;
     }
-    v->count_y=v->controls+(v->recovery?(controls_h-v->h)/2:0);
-    v->count_right=stop_x-v->pad;
-    v->log_bottom=v->recovery?v->bar-v->pad-1:v->controls-4;
-    v->log_right=v->right-(v->recovery?VET_LIST_RAIL_WIDTH+1:42);
-    v->visible=(v->log_bottom-v->log_y-(v->recovery?2*v->pad:5))/v->h;
-    if(v->visible<(v->recovery?2:3))return 0;
-    if(v->recovery) {
-        struct Screen *s=v->w->WScreen;
-        const LONG min_height=v->w->Height-(v->log_bottom-v->log_y)+
-            2*v->h+2*v->pad;
-        struct RastPort *rp=v->w->RPort;
-        LONG digit_width=0;
-        for(char d='0';d<='9';++d) {
-            const LONG measured=TextLength(rp,&d,1);
-            if(measured>digit_width)digit_width=measured;
-        }
-        LONG digits=7;
+    const char *label=v->recovery?"Sectors scanned: ":"Sectors read: ";
+    LONG digits=v->recovery?7:9;
+    if(v->recovery)
         for(uint64_t n=v->total_sectors;n>=UINT64_C(10000000);n/=10)++digits;
-        const LONG counter=TextLength(rp,(STRPTR)"Sectors scanned: ",17)+digits*digit_width;
-        const LONG min_width=2*width+hide_width+12+2*pad_x+
-            v->w->BorderLeft+v->w->BorderRight+counter+v->pad;
-        const LONG max_h=(LONG)s->Height-((LONG)s->BarHeight+2);
-        if(min_height>max_h || min_width>s->Width ||
-           !WindowLimits(v->w,min_width>440?min_width:440,
-                         min_height>165?min_height:165,s->Width,max_h))
-            return 0;
-    }
+    const LONG counter=TextLength(rp,(STRPTR)label,(ULONG)strlen(label))+digits*digit_width;
+    const LONG min_width=v->w->Width-footer.action_x+v->x+counter+v->pad;
+    const LONG max_h=(LONG)s->Height-((LONG)s->BarHeight+2);
+    if(min_height>max_h || min_width>s->Width ||
+       !WindowLimits(v->w,min_width>440?min_width:440,
+                     min_height>165?min_height:165,s->Width,max_h))
+        return 0;
     if(following || v->top>last_top(v))v->top=last_top(v);
     if(v->gadgets) {
         if(!v->detached)RemoveGList(v->w,v->gadgets,-1);
@@ -567,44 +555,36 @@ static int layout(VetWindow *v) {
     ng.ng_VisualInfo=v->visual;
     last=CreateContext(&v->gadgets);
     if(!last)return 0;
-    last=button(last,&ng,stop_x,v->controls,width,controls_h,VET_STOP,v->recovery?(v->paused?"Resume":"Pause"):"Stop",!v->running);
+    last=button(last,&ng,footer.action_x,v->controls,footer.action_w,footer.controls_h,VET_STOP,v->recovery?(v->paused?"Resume":"Pause"):"Stop",!v->running);
     if(!last)return 0;
     v->stop=last;
-    last=button(last,&ng,save_x,v->controls,width,controls_h,VET_SAVE,"Save log...",
+    last=button(last,&ng,footer.log_x,v->controls,footer.action_w,footer.controls_h,VET_SAVE,"Save log...",
                  v->running || !AslBase || !v->source_lock);
     if(!last)return 0;
     v->save=last;
     if(v->recovery) {
-        last=button(last,&ng,hide_x,v->controls,hide_width,controls_h,VET_HIDE,"Hide",0);
-        if(!last)return 0;
-        ng.ng_LeftEdge=(WORD)(v->log_right+2);
-        ng.ng_TopEdge=(WORD)v->log_y;
-        ng.ng_Width=(WORD)(v->right-v->log_right-1);
-        ng.ng_Height=(WORD)(v->log_bottom-v->log_y+1);
-        ng.ng_GadgetID=VET_SCROLL;
-        ng.ng_GadgetText=NULL;
-        v->scroll_visible=(unsigned)v->visible;
-        v->scroll_total=v->count>v->scroll_visible?v->count:v->scroll_visible;
-        v->scroll_top=v->top;
-        last=CreateGadget(SCROLLER_KIND,last,&ng,PGA_Freedom,LORIENT_VERT,
-                         GA_Immediate,TRUE,GA_RelVerify,TRUE,GTSC_Arrows,(ULONG)VET_LIST_ARROW_HEIGHT,
-                         GTSC_Total,(ULONG)v->scroll_total,GTSC_Top,(ULONG)v->top,
-                         GTSC_Visible,(ULONG)v->scroll_visible,TAG_DONE);
-        if(!last)return 0;
-        v->scroll=last;
-    } else {
-        last=button(last,&ng,v->log_right+5,v->log_y,37,v->h+5,VET_UP,"Up",0);
-        if(last)last=button(last,&ng,v->log_right+5,v->log_y+v->h+7,37,v->h+5,VET_DOWN,"Down",0);
-        if(last)last=button(last,&ng,v->log_right+5,v->log_bottom-v->h-4,37,v->h+5,VET_END,"End",0);
+        last=button(last,&ng,footer.hide_x,v->controls,footer.hide_w,footer.controls_h,VET_HIDE,"Hide",0);
         if(!last)return 0;
     }
-    if(v->recovery) {
-        struct RastPort *rp=v->w->RPort;
-        SetDrMd(rp,JAM1);
-        SetAPen(rp,v->di->dri_Pens[BACKGROUNDPEN]);
-        RectFill(rp,v->w->BorderLeft,v->w->BorderTop,
-                 v->w->Width-v->w->BorderRight-1,v->w->Height-v->w->BorderBottom-1);
-    }
+    ng.ng_LeftEdge=(WORD)(v->log_right+2);
+    ng.ng_TopEdge=(WORD)v->log_y;
+    ng.ng_Width=(WORD)(v->right-v->log_right-1);
+    ng.ng_Height=(WORD)(v->log_bottom-v->log_y+1);
+    ng.ng_GadgetID=VET_SCROLL;
+    ng.ng_GadgetText=NULL;
+    v->scroll_visible=(unsigned)v->visible;
+    v->scroll_total=v->count>v->scroll_visible?v->count:v->scroll_visible;
+    v->scroll_top=v->top;
+    v->scroll=CreateGadget(SCROLLER_KIND,last,&ng,PGA_Freedom,LORIENT_VERT,
+                           GA_Immediate,TRUE,GA_RelVerify,TRUE,GTSC_Arrows,(ULONG)VET_LIST_ARROW_HEIGHT,
+                           GTSC_Total,(ULONG)v->scroll_total,GTSC_Top,(ULONG)v->top,
+                           GTSC_Visible,(ULONG)v->scroll_visible,TAG_DONE);
+    if(!v->scroll)return 0;
+
+    SetDrMd(rp,JAM1);
+    SetAPen(rp,v->di->dri_Pens[BACKGROUNDPEN]);
+    RectFill(rp,v->w->BorderLeft,v->w->BorderTop,
+             v->w->Width-v->w->BorderRight-1,v->w->Height-v->w->BorderBottom-1);
     AddGList(v->w,v->gadgets,(ULONG)-1,-1,NULL);
     v->detached=0;
     v->paint.valid=0;
@@ -624,16 +604,16 @@ static int setup(VetWindow *v,struct Screen *screen) {
     if(height>usable)height=usable;
     if(left<0 || left+width>screen->Width)left=screen->Width-width;
     if(y<top || y+height>screen->Height)y=top;
-    if(v->recovery && (width<440 || height<165))return 0;
+    if(width<440 || height<165)return 0;
     v->di=GetScreenDrawInfo(screen);v->visual=GetVisualInfo(screen,TAG_DONE);
     if(!v->di || !v->visual)return 0;
-    ULONG idcmp=IDCMP_GADGETUP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW;
-    if(v->recovery)idcmp|=SCROLLERIDCMP|IDCMP_SIZEVERIFY|IDCMP_NEWSIZE;
+    const ULONG idcmp=IDCMP_GADGETUP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
+        SCROLLERIDCMP|IDCMP_SIZEVERIFY|IDCMP_NEWSIZE;
     v->w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
         WA_Title,(ULONG)(v->recovery?"Dolly - RDB Recovery":"Dolly - Disk Vet"),
         WA_Width,(ULONG)width,WA_Height,(ULONG)height,WA_Left,(ULONG)left,WA_Top,(ULONG)y,
         WA_CloseGadget,TRUE,WA_DragBar,TRUE,WA_DepthGadget,TRUE,
-        WA_SizeGadget,(ULONG)v->recovery,WA_SizeBBottom,(ULONG)v->recovery,
+        WA_SizeGadget,TRUE,WA_SizeBBottom,TRUE,
         WA_MinWidth,440UL,WA_MinHeight,165UL,
         WA_MaxWidth,(ULONG)screen->Width,WA_MaxHeight,(ULONG)usable,
         WA_SmartRefresh,TRUE,WA_Activate,TRUE,WA_IDCMP,idcmp,TAG_DONE);

@@ -290,11 +290,13 @@ The log identifies the selected partition, and block numbers in findings
 are relative to that partition, not the disk.
 
 The Disk Vet window shows the source, audit stage,
-chronological findings, and the number of 512-byte sectors read (including
+a resizable chronological log with a vertical scrollbar, and the number
+of 512-byte sectors read (including
 repeated reads). The recessed progress bar fills behind its centred stage
 caption. It shows completed stages, not how much of the disk surface was
-scanned. **Up** and **Down** review earlier or later
-lines; **End** jumps to the latest messages. **Stop** keeps a partial log.
+scanned. Use the scrollbar or its arrows to review earlier messages.
+The view follows new entries when it is already at the bottom. **Stop**
+keeps a partial log.
 After completion or cancellation, **Save log...** opens an ASL requester.
 Save to a different DOS volume, such as RAM:; existing files are not
 overwritten. The in-memory log retains up to 192 entries and discloses omissions.

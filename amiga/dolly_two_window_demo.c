@@ -831,7 +831,7 @@ static int calculate_layout(DollyDemoView *v,int main_window) {
     } else {
         if(avail_w<248 || avail_h<140)return 0;
         const DollyAmigaProgressFooter footer=
-            dolly_amiga_progress_footer(w->RPort,d.right,d.bottom,d.selector_h,1);
+            dolly_amiga_progress_footer(w->RPort,d.right,d.bottom,d.selector_h,1,1);
         d.hide_w=footer.hide_w;d.hide_x=footer.hide_x;
         d.log_w=footer.action_w;d.log_x=footer.log_x;d.pause_x=footer.action_x;
         d.controls_y=footer.controls_y;d.bar_y=footer.bar_y;
@@ -1103,7 +1103,7 @@ static int set_content_minimum(DollyDemoView *v,int main_window) {
                 (STRPTR)show_log_label,sizeof(show_log_label)-1);
     }
     {
-        const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(rp,0,0,selector_height(rp->Font),1);
+        const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(rp,0,0,selector_height(rp->Font),1,1);
         ULONG footer_width=2*sheep_number_width(rp)+24+2*footer.action_w+footer.hide_w;
         if(m.heading_width<footer_width)m.heading_width=footer_width;
     }
