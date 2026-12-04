@@ -119,10 +119,35 @@ not that the entire original disk layout is known. Unsupported or
 completely destroyed filesystems may not be visible.
 
 The report lists each surviving device name, DosType, cylinder range,
-LBA range and source descriptor. It explicitly leaves RDB storage
-placement, boot flags/priority, MaxTransfer, Mask, buffers and
-filesystem driver records unestablished. It creates no sidecar or
-replacement RDB and does not change the source.
+LBA range and source descriptor. It leaves boot flags/priority,
+MaxTransfer, Mask, buffers and filesystem driver records
+unestablished. It creates no sidecar or replacement RDB and does not
+change the source.
+
+### Placement review
+
+After a valid geometry plan, Dolly looks for zero-filled sectors
+inside the first cylinder, no farther than the first 256 sectors,
+and strictly before the first recognized filesystem. The RDSK
+candidate must also be in the first 16 sectors, per the
+[AmigaOS hardblocks specification](https://wiki.amigaos.net/wiki/Expansion_Library).
+Each new PART needs its own slot. Original nonzero sectors, including
+the surviving PART descriptors, are never proposed for replacement.
+
+If that prefix contains an RDSK or FSHD/LSEG/BADB, the reviewed image
+does not get a placement proposal. A possible MBR/GPT also blocks
+placement. Missing slots or no blank RDSK sector in the first 16
+block it even when the partition geometry is usable.
+`PLAN` returns 6 on a placement blocker, retaining the validated
+geometry report for review. A zero-filled sector may still be reserved
+by metadata that the scan cannot see. This evidence is only for
+proposing an isolated test copy, not permission to write an existing
+image or a device.
+
+On the DOS/7 HDF with the RDSK sector erased, Dolly proposed RDSK
+at LBA 0 and a new PART at LBA 2, preserving the existing PART
+at LBA 1 and the first partition at LBA 88. SHA-256 stayed unchanged.
+The intact HDF was explicitly blocked due to the existing RDSK.
 
 Host regressions cover adjacent validated PARTs, conflicting geometry,
 an exact overlap, an unresolved candidate, an unmatched or unsupported

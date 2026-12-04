@@ -3,7 +3,7 @@
 #include <string.h>
 
 enum {
-    PART_PREFIX=256, SECTOR=512, WORDS=128, RESERVED=2, COVERAGE=127*32, BATCH=32, ROOT_PAGES=25,
+    PART_PREFIX=DOLLY_RDB_PLACEMENT_MAX_SECTORS, RDSK_SEARCH=16, SECTOR=512, WORDS=128, RESERVED=2, COVERAGE=127*32, BATCH=32, ROOT_PAGES=25,
     MAX_BLOCKS=8388608, MAX_PAGES=(MAX_BLOCKS-RESERVED+COVERAGE-1)/COVERAGE,
     MAX_METADATA=MAX_PAGES+1+(MAX_PAGES-ROOT_PAGES+126)/127
 };
@@ -14,6 +14,8 @@ typedef struct PartClue {
     DollyRdbPartEvidence part;
 } PartClue;
 
+enum { PREFIX_BLANK=1u, PREFIX_RDSK=2u, PREFIX_FOREIGN=4u, PREFIX_AUX=8u };
+
 typedef struct Survey {
     DollyBlockSource *source;
     const DollyRdbSurveyHooks *hooks;
@@ -21,6 +23,7 @@ typedef struct Survey {
     DollyRdbCandidate *candidates;
     unsigned candidate_count, candidate_capacity, part_count;
     PartClue part[PART_PREFIX];
+    unsigned char prefix_flags[PART_PREFIX];
     unsigned char batch[BATCH*SECTOR], block[SECTOR];
     uint32_t pages[MAX_PAGES], metadata[MAX_METADATA];
     unsigned page_count, metadata_count;
@@ -29,6 +32,28 @@ typedef struct Survey {
 static uint32_t word(const unsigned char *p,unsigned i) {
     p+=4u*i;
     return ((uint32_t)p[0]<<24)|((uint32_t)p[1]<<16)|((uint32_t)p[2]<<8)|p[3];
+}
+
+static int looks_like_mbr(const unsigned char *p) {
+    if(p[510]!=0x55u || p[511]!=0xaau)return 0;
+    for(unsigned i=446;i<510;i+=16)
+        if((p[i]==0 || p[i]==0x80u) && p[i+4] && word(p+i,3))return 1;
+    return 0;
+}
+
+static void record_prefix(Survey *s,uint64_t lba,const unsigned char *p) {
+    if(lba>=PART_PREFIX)return;
+    const uint32_t tag=word(p,0);
+    unsigned flags=0;
+    unsigned i=0;
+    while(i<WORDS && word(p,i)==0)++i;
+    if(i==WORDS)flags|=PREFIX_BLANK;
+    if(tag==UINT32_C(0x5244534b))flags|=PREFIX_RDSK; /* RDSK */
+    if((lba==0 && looks_like_mbr(p)) ||
+       (lba==1 && memcmp(p,"EFI PART",8)==0))flags|=PREFIX_FOREIGN;
+    if(tag==UINT32_C(0x46534844) || tag==UINT32_C(0x4c534547) ||
+       tag==UINT32_C(0x42414442))flags|=PREFIX_AUX; /* FSHD, LSEG, BADB */
+    s->prefix_flags[lba]=(unsigned char)flags;
 }
 
 static int checksum_words(const unsigned char *p,unsigned words) {
@@ -258,6 +283,37 @@ int dolly_rdb_candidate_plan_member(const DollyRdbCandidate *c) {
  * Reconcile again with exact, compatible PART extents when every
  * non-embedded candidate has that evidence. Never rehabilitate a
  * conclusively contained candidate. */
+/* Limit candidate writes to the first cylinder and the scanned metadata
+ * prefix. Keep every nonblank sector, including the original PARTs.
+ * Empty bytes are not proof that the original owner did not reserve them;
+ * this is a proposal for a disposable reconstruction copy only. */
+static void derive_placement(const Survey *s,DollyRdbSurveyPlan *p,uint64_t cyl) {
+    DollyRdbPlacement *m=&p->placement;
+    m->flags=DOLLY_RDB_PLACE_NOT_CHECKED;
+    if(p->flags || !s->candidate_count || !cyl)return;
+    m->flags=0;m->required=p->exact_entries+1u;
+    const uint64_t first=s->candidates[0].start_lba;
+    const unsigned prefix=first<PART_PREFIX?(unsigned)first:PART_PREFIX;
+    m->prefix_sectors=cyl<prefix?(unsigned)cyl:prefix;
+    unsigned header=PART_PREFIX;
+    for(unsigned lba=0;lba<prefix;++lba) {
+        const unsigned f=s->prefix_flags[lba];
+        if(f&PREFIX_RDSK)m->flags|=DOLLY_RDB_PLACE_EXISTING_RDSK;
+        if(f&PREFIX_FOREIGN)m->flags|=DOLLY_RDB_PLACE_FOREIGN_MAP;
+        if(f&PREFIX_AUX)m->flags|=DOLLY_RDB_PLACE_AUXILIARY;
+        if(lba<m->prefix_sectors && (f&PREFIX_BLANK)) {
+            ++m->blank_sectors;
+            if(lba<RDSK_SEARCH && header==PART_PREFIX)header=lba;
+        }
+    }
+    if(header==PART_PREFIX)m->flags|=DOLLY_RDB_PLACE_NO_HEADER;
+    if(m->blank_sectors<m->required)m->flags|=DOLLY_RDB_PLACE_NO_ROOM;
+    if(m->flags)return;
+    m->sector[m->count++]=header;
+    for(unsigned lba=0;lba<m->prefix_sectors && m->count<m->required;++lba)
+        if(lba!=header && (s->prefix_flags[lba]&PREFIX_BLANK))m->sector[m->count++]=lba;
+}
+
 static void derive_plan(Survey *s,uint64_t sectors) {
     DollyRdbSurveyPlan p={0};
     uint64_t previous_end=0;
@@ -299,6 +355,7 @@ static void derive_plan(Survey *s,uint64_t sectors) {
     if(p.undecided)p.flags|=DOLLY_RDB_PLAN_UNSUPPORTED_EXTENT;
     if(p.unmatched_parts)p.flags|=DOLLY_RDB_PLAN_UNMATCHED_PART;
     if(p.unusable_parts)p.flags|=DOLLY_RDB_PLAN_UNUSABLE_PART;
+    derive_placement(s,&p,cyl);
     s->report.plan=p;
 }
 
@@ -307,13 +364,14 @@ DollyRdbSurveyReport dolly_rdb_survey(DollyBlockSource *source,uint64_t first,
     const uint64_t total=dolly_block_size(source)/SECTOR;
     DollyRdbSurveyReport r={0};
     r.plan.flags=DOLLY_RDB_PLAN_INCOMPLETE;
+    r.plan.placement.flags=DOLLY_RDB_PLACE_NOT_CHECKED;
     if(!source || first>total || !count || count>total-first) {
         r.status=DOLLY_SURVEY_INVALID_RANGE;return r;
     }
     Survey *s=calloc(1,sizeof(*s));
     if(!s){r.status=DOLLY_SURVEY_NO_MEMORY;return r;}
     s->source=source;s->hooks=hooks;
-    s->report.plan.flags=DOLLY_RDB_PLAN_INCOMPLETE;
+    s->report.plan=r.plan;
     for(uint64_t pos=0;pos<count;) {
         const unsigned len=count-pos>BATCH?BATCH:(unsigned)(count-pos);
         if(!read_sectors(s,first+pos,s->batch,len))break;
@@ -321,6 +379,7 @@ DollyRdbSurveyReport dolly_rdb_survey(DollyBlockSource *source,uint64_t first,
             const unsigned char *p=s->batch+i*SECTOR;
             const uint32_t dos=word(p,0);
             ++s->report.sectors_scanned;
+            record_prefix(s,first+pos+i,p);
             if(dos==UINT32_C(0x50415254))remember_part(s,p,first+pos+i,total);
             if(dos<UINT32_C(0x444f5300) || dos>UINT32_C(0x444f5307))continue;
             ++s->report.signature_hits;

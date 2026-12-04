@@ -116,9 +116,31 @@ static int show_plan(const DollyRdbSurveyPlan *p,const SurveyOutput *out){
          i+1u,e->start_lba,e->start_lba+b.blocks-1u,b.blocks,(unsigned)(e->dos_type&0xffu),
          b.low_cylinder,b.high_cylinder,b.descriptor_lba,b.device[0]?b.device:"unknown");
  }
- puts("  Not established by this plan: safe RDB storage region, boot flags/priority,"
+ const DollyRdbPlacement *m=&p->placement;
+ printf("  Placement review: %u blank of %u prefix sectors; requires %u (RDSK + new PARTs).\n",
+        m->blank_sectors,m->prefix_sectors,m->required);
+ if(m->flags){
+  puts("  Placement BLOCKED. No metadata sectors proposed.");
+  if(m->flags&DOLLY_RDB_PLACE_EXISTING_RDSK)
+   puts("  An existing RDSK signature must be reconciled first.");
+  if(m->flags&DOLLY_RDB_PLACE_FOREIGN_MAP)
+   puts("  A possible MBR/GPT map must be reconciled first.");
+  if(m->flags&DOLLY_RDB_PLACE_AUXILIARY)
+   puts("  Existing FSHD/LSEG/BADB metadata needs separate review.");
+  if(m->flags&DOLLY_RDB_PLACE_NO_HEADER)
+   puts("  No blank RDSK slot within the first 16 sectors of the allowed prefix.");
+  if(m->flags&DOLLY_RDB_PLACE_NO_ROOM)
+   puts("  Not enough zero-filled sectors for a new independent chain.");
+ }else{
+  printf("  Proposed RDSK sector: LBA %u.\n",m->sector[0]);
+  for(unsigned i=1;i<m->count;++i)
+   printf("  Proposed new PART %u sector: LBA %u.\n",i,m->sector[i]);
+  puts("  All nonzero sectors, including the surviving PARTs, are excluded.");
+  puts("  Zero-filled slots are evidence, not proof; review on a disposable copy only.");
+ }
+ puts("  Not established by this plan: boot flags/priority,"
       " MaxTransfer, Mask, buffers and filesystem driver records.");
- return 0;
+ return m->flags?6:0;
 }
 
 static int is_regular_image(const char *path){

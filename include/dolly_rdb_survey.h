@@ -4,6 +4,7 @@
 #include "dolly_block_source.h"
 
 #define DOLLY_RDB_SURVEY_MAX_CANDIDATES 1024u
+#define DOLLY_RDB_PLACEMENT_MAX_SECTORS 256u
 
 typedef enum DollyRdbSurveyStatus {
     DOLLY_SURVEY_COMPLETE, DOLLY_SURVEY_STOPPED, DOLLY_SURVEY_READ_FAILED,
@@ -35,7 +36,7 @@ typedef struct DollyRdbCandidate {
     uint32_t min_blocks, max_blocks, midpoint_min, midpoint_max;
     DollyRdbCandidateRelation relation;
     uint64_t enclosing_lba; /* One earlier candidate supporting relation. */
-    int later_conflict;     /* An unresolved collision with a later start. */      /* one earlier candidate supporting the classification */
+    int later_conflict;     /* An unresolved collision with a later start. */
     DollyRdbPartEvidence part;
     char volume[31];             /* Display-safe volume label, not a PART name */
 } DollyRdbCandidate;
@@ -50,10 +51,28 @@ typedef enum DollyRdbPlanFlag {
     DOLLY_RDB_PLAN_UNUSABLE_PART=1u<<6
 } DollyRdbPlanFlag;
 
+typedef enum DollyRdbPlacementFlag {
+    DOLLY_RDB_PLACE_NOT_CHECKED=1u<<0,
+    DOLLY_RDB_PLACE_EXISTING_RDSK=1u<<1,
+    DOLLY_RDB_PLACE_FOREIGN_MAP=1u<<2,
+    DOLLY_RDB_PLACE_AUXILIARY=1u<<3,
+    DOLLY_RDB_PLACE_NO_HEADER=1u<<4,
+    DOLLY_RDB_PLACE_NO_ROOM=1u<<5
+} DollyRdbPlacementFlag;
+
+/* Only populated for a completely validated read-only placement plan.
+ * The header is sector[0]; following entries are new PART locations
+ * in the same order as the candidate plan rows. */
+typedef struct DollyRdbPlacement {
+    unsigned flags, prefix_sectors, blank_sectors, required, count;
+    unsigned sector[DOLLY_RDB_PLACEMENT_MAX_SECTORS];
+} DollyRdbPlacement;
+
 /* A flag-free layout is ready for human review, never for direct writes. */
 typedef struct DollyRdbSurveyPlan {
     unsigned flags, exact_entries, undecided, unmatched_parts, unusable_parts;
     uint32_t heads, blocks_per_track, image_cylinders;
+    DollyRdbPlacement placement;
 } DollyRdbSurveyPlan;
 
 typedef struct DollyRdbSurveyReport {

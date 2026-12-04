@@ -147,6 +147,10 @@ def main():
         assert "Common PART geometry: 4 heads x 4 blocks/track; image implies 20 cylinders" in out
         assert "Partition 1: LBA 32..159 (128 sectors)" in out
         assert "Partition 2: LBA 160..287 (128 sectors)" in out
+        assert "14 blank of 16 prefix sectors; requires 3" in out
+        assert "Proposed RDSK sector: LBA 0." in out
+        assert "Proposed new PART 1 sector: LBA 3." in out
+        assert "Proposed new PART 2 sector: LBA 4." in out
         assert "MaxTransfer, Mask, buffers and filesystem driver records" in out
         assert hashlib.sha256(path.read_bytes()).digest() == digest
         command(path, 0, expected=20, mode="--plan")
@@ -154,6 +158,44 @@ def main():
         unsupported = orphan_part(18, 19, 0, b"DH2")
         put(unsupported, 33, 256)
         checked(unsupported, 2)
+        # Occupied sectors are never chosen, even if they are not recognized.
+        occupied = b"KEEP" + bytes(SECTOR-4)
+        write_parts(path, 320, [(0, {0: occupied, 1: part, 2: second, 4: occupied}),
+                                filesystem, adjacent])
+        planned = command(path, expected=0, mode="--plan")
+        assert "Proposed RDSK sector: LBA 3." in planned
+        assert "Proposed new PART 1 sector: LBA 5." in planned
+        assert "Proposed new PART 2 sector: LBA 6." in planned
+
+        # Known foreign/auxiliary headers stay intact; no layout is
+        # emitted as writable merely because other sectors are zero.
+        mbr = bytearray(SECTOR)
+        mbr[450] = 0xEE
+        struct.pack_into("<II", mbr, 454, 1, 319)
+        mbr[510:512] = b"\x55\xaa"
+        for refresh, message in (
+            ({3: b"RDSK" + bytes(SECTOR-4)}, "existing RDSK signature"),
+            ({0: mbr}, "possible MBR/GPT map"),
+            ({1: b"EFI PART" + bytes(SECTOR-8), 3: part}, "possible MBR/GPT map"),
+            ({3: b"FSHD" + bytes(SECTOR-4)}, "FSHD/LSEG/BADB metadata"),
+            ({3: b"LSEG" + bytes(SECTOR-4)}, "FSHD/LSEG/BADB metadata"),
+            ({3: b"BADB" + bytes(SECTOR-4)}, "FSHD/LSEG/BADB metadata"),
+        ):
+            write_parts(path, 320, [(0, {1: part, 2: second, **refresh}), filesystem, adjacent])
+            out = command(path, expected=6, mode="--plan")
+            assert "Placement BLOCKED" in out and message in out and "Proposed RDSK" not in out
+        used = {i: occupied for i in range(1, 16)}
+        used.update({1: part, 2: second})
+        write_parts(path, 320, [(0, used), filesystem, adjacent])
+        out = command(path, expected=6, mode="--plan")
+        assert "1 blank of 16" in out and "Not enough zero-filled sectors" in out
+
+        used = {i: occupied for i in range(16)}
+        used[1] = orphan_part(1, 4, 1, track=8)
+        write_parts(path, 320, [(0, used), filesystem])
+        out = command(path, expected=6, mode="--plan")
+        assert "16 blank of 32" in out and "No blank RDSK slot within the first 16" in out
+
         for cases, message in (
             ({1: part}, "without a safe exact extent"),
             ({1: part, 2: second, 3: unsupported}, "PART descriptors with unsupported geometry"),
