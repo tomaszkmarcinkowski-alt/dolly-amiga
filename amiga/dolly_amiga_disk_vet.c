@@ -494,9 +494,10 @@ static void pick_click(VetWindow *v,unsigned pane,unsigned index,ULONG sec,ULONG
     if(row->picked){++v->selected;v->selected_bytes+=row->item->size;}
     else {--v->selected;v->selected_bytes-=row->item->size;}
     build_pick_lists(v);
+    const Tag clear_highlight=GadToolsBase->lib_Version>=39?GTLV_Selected:TAG_IGNORE;
     for(unsigned i=0;i<2;++i)
         GT_SetGadgetAttrs(v->pick_list[i],v->w,NULL,GTLV_Labels,(ULONG)&v->pick_rows[i],
-                          GTLV_Selected,(ULONG)~0UL,TAG_DONE);
+                          clear_highlight,(ULONG)~0UL,TAG_DONE);
     GT_SetGadgetAttrs(v->recover,v->w,NULL,GA_Disabled,(ULONG)(!v->selected || !AslBase),TAG_DONE);
     v->changed=1;
 }
@@ -785,6 +786,10 @@ static int layout(VetWindow *v) {
         const LONG y=v->log_y+v->h+2;
         const LONG height=v->log_bottom-y+1;
         if(height<2*v->h+4)return 0;
+        /* Before V39, ShowSelected adds a separate display under each list
+         * and the current row cannot be explicitly deselected after a move.
+         * Leave it off: the lists still report clicks and allow scrolling. */
+        const Tag show_highlight=GadToolsBase->lib_Version>=39?GTLV_ShowSelected:TAG_IGNORE;
         for(unsigned i=0;i<2;++i) {
             ng.ng_LeftEdge=(WORD)(v->x+(i?width:0));
             ng.ng_TopEdge=(WORD)y;
@@ -794,7 +799,7 @@ static int layout(VetWindow *v) {
             ng.ng_GadgetText=(STRPTR)(i?"Selected for recovery":"Items found");
             ng.ng_Flags=PLACETEXT_ABOVE;
             last=CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&v->pick_rows[i],
-                GTLV_ShowSelected,(ULONG)NULL,GTLV_Selected,(ULONG)~0UL,TAG_DONE);
+                show_highlight,(ULONG)NULL,TAG_DONE);
             if(!last)return 0;
             v->pick_list[i]=last;
         }
