@@ -110,6 +110,13 @@ struct TextAttr *dolly_amiga_text_attr(int log_view) {
 void dolly_amiga_window_font(struct Window *window,int log_view) {
     SetFont(window->RPort,dolly_amiga_font(log_view));
 }
+/* The legacy ASL font hook works with the V36 minimum as well as newer
+ * ASL versions. TextAttr is the common prefix of V46+ TTextAttr. */
+static ULONG proportional_font_filter(ULONG kind,const struct TextAttr *font,
+                                      const struct FontRequester *request) {
+    (void)request;
+    return kind==FONF_DOWILDFUNC && font && (font->ta_Flags&FPF_PROPORTIONAL)!=0;
+}
 int dolly_amiga_choose_font(struct Window *parent,DollyFontChoice *choice,int log_view) {
     struct FontRequester *request;
     DollyFontChoice selected={0};
@@ -125,7 +132,9 @@ int dolly_amiga_choose_font(struct Window *parent,DollyFontChoice *choice,int lo
         ASLFO_TitleText,(ULONG)(log_view?"Dolly - Choose proportional log font":"Dolly - Choose interface font"),
         ASLFO_InitialName,(ULONG)(choice->name[0]?(STRPTR)choice->name:initial->ta_Name),
         ASLFO_InitialSize,(ULONG)(choice->name[0]?choice->size:initial->ta_YSize),
-        ASLFO_MinHeight,6UL,ASLFO_MaxHeight,(ULONG)max_height,TAG_DONE);
+        ASLFO_MinHeight,6UL,ASLFO_MaxHeight,(ULONG)max_height,
+        log_view?ASLFO_Flags:TAG_IGNORE,(ULONG)FONF_DOWILDFUNC,
+        log_view?ASLFO_HookFunc:TAG_IGNORE,(ULONG)proportional_font_filter,TAG_DONE);
     if(!request)return 0;
     if(AslRequest(request,NULL) && request->fo_Attr.ta_Name &&
        strlen((const char *)request->fo_Attr.ta_Name)<sizeof(selected.name) &&
@@ -134,6 +143,7 @@ int dolly_amiga_choose_font(struct Window *parent,DollyFontChoice *choice,int lo
         strcpy(selected.name,(const char *)request->fo_Attr.ta_Name);
         selected.size=request->fo_Attr.ta_YSize;
         selected.style=request->fo_Attr.ta_Style;
+        /* Validate the real font even if a name was typed manually. */
         font=load_choice(&selected,log_view);
         if(font) {
             CloseFont(font);
