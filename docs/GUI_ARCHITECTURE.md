@@ -1591,13 +1591,12 @@ Copy or Clone and resize. Sector-to-sector uses the existing preflight.
 The two planned modes disable Start.
 
 
-For Disk Vet, the Operation column offers Analyze (read only) or Analyze
-& repair. The latter enables Repair in place and File recovery. In File
-recovery, Destination opens the ASL drawer requester and displays the
-chosen drawer. The destination medium Cycle remains disabled. The
-recovery drawer is kept separately from Copy and Create Image
-destinations. Disk Vet execution is still planned.
-
+For Disk Vet, the second Cycle in the Operation column selects
+**Filesystem audit** (the default) or **RDB Recovery**. Both accept
+an image as the source, without a destination. Switching modes retains
+the selected source. Filesystem audit checks OFS/FFS metadata;
+RDB Recovery surveys a plain image for partitions and drafts metadata
+for review. Neither mode writes to the source.
 
 Disabled Cycle controls normally display no choice. During a running
 or paused operation, applicable controls keep their selected labels

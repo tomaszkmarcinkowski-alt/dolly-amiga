@@ -277,6 +277,9 @@ commands and working image requirements, see [Device writes](DEVICE_WRITE.md#hos
 
 ## Disk Vet
 
+Select **Disk Vet**, then **Filesystem audit** (the default).
+**RDB Recovery** is the other option in the same Cycle.
+
 Choose a RAW or ADF image containing an OFS/FFS volume, or a classic
 512-byte-sector RDB HDF. Disk Vet opens only that file for reading. It does
 not mount images, access physical device units, repair metadata, or recover files.

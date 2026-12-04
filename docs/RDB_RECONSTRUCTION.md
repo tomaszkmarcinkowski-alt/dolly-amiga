@@ -178,8 +178,8 @@ LBA 88–1847 and 4 × 11 geometry; the image SHA-256 stayed unchanged.
 
 ## AmigaOS: Warning before using PART evidence
 
-Choose **RDB Recovery** in Dolly, select a plain disk image and click
-**Start**. No destination is shown. The recovery window has a resizable
+Choose **Disk Vet** in Dolly, then **RDB Recovery** in the second Cycle.
+Select a plain disk image and click **Start**. No destination is shown. The recovery window has a resizable
 log with a vertical scrollbar and arrow controls. It follows new entries
 while at the bottom, or keeps the current place when you scroll up.
 The progress percentage is centred over the fill. **Hide** keeps the

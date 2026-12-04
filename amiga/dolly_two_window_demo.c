@@ -167,7 +167,7 @@ static STRPTR demo_operations[]={
     (STRPTR)"Copy",
     (STRPTR)"Restore Image",
     (STRPTR)"Create Image",
-    (STRPTR)"Disk Vet",(STRPTR)"RDB Recovery",NULL
+    (STRPTR)"Disk Vet",NULL
 };
 static const char *demo_descriptions[]={
     "Read-only scan of source blocks.",
@@ -186,7 +186,7 @@ static STRPTR compression_types[]={
 static STRPTR copy_modes[]={
     (STRPTR)"Sector-to-sector",(STRPTR)"Smart Copy",(STRPTR)"Clone and resize",NULL
 };
-static STRPTR vet_modes[]={ (STRPTR)"Analyze (read only)",NULL };
+static STRPTR vet_modes[]={(STRPTR)"Filesystem audit",(STRPTR)"RDB Recovery",NULL};
 static unsigned image_type,compression_type,copy_mode;
 static int shape_raw_only;
 static DollyImageFormat selected_image_format(void) {
@@ -195,7 +195,12 @@ static DollyImageFormat selected_image_format(void) {
     };
     return image_type && !shape_raw_only?formats[compression_type]:DOLLY_IMAGE_RAW;
 }
+/* Only the primary Cycle groups these operations. The active action
+ * still owns source validation, status, and its own read-only engine. */
 static UWORD selected_operation=0;
+static UWORD primary_operation(void) {
+    return selected_operation==DOLLY_DEMO_RDB_RECOVERY?DOLLY_DEMO_DISK_VET:selected_operation;
+}
 static unsigned berserk_mode=0; /* Future explicit opt-in; NORMAL only for now. */
 static unsigned source_mode_mask(void) {
     if(selected_operation==DOLLY_DEMO_COPY && copy_mode!=0u)
@@ -274,8 +279,7 @@ static LONG main_selector_width(struct RastPort *rp) {
     unsigned i;
     static const char *const extra_labels[]={
         "<not required>","Destination...",
-        "Sector-to-sector","Clone and resize","Not compressed",
-        "Analyze (read only)","Analyze & repair","Repair in place","File recovery"
+        "Sector-to-sector","Clone and resize","Not compressed"
     };
     for(i=0;i<sizeof(extra_labels)/sizeof(extra_labels[0]);++i) {
         LONG label=TextLength(rp,(STRPTR)extra_labels[i],strlen(extra_labels[i]));
@@ -287,6 +291,10 @@ static LONG main_selector_width(struct RastPort *rp) {
     }
     for(i=0;demo_operations[i];++i) {
         LONG label=TextLength(rp,demo_operations[i],strlen((const char *)demo_operations[i]));
+        if(label>width)width=label;
+    }
+    for(i=0;vet_modes[i];++i) {
+        LONG label=TextLength(rp,vet_modes[i],strlen((const char *)vet_modes[i]));
         if(label>width)width=label;
     }
     {
@@ -395,7 +403,9 @@ static unsigned operation_options(DollyOperationOption options[2]) {
         options[0]=(DollyOperationOption){MAIN_COPY_MODE_ID,copy_modes,copy_mode,0};
         return 1;
     case DOLLY_DEMO_DISK_VET:
-        options[0]=(DollyOperationOption){MAIN_VET_MODE_ID,vet_modes,0u,1};
+    case DOLLY_DEMO_RDB_RECOVERY:
+        options[0]=(DollyOperationOption){MAIN_VET_MODE_ID,vet_modes,
+             selected_operation==DOLLY_DEMO_RDB_RECOVERY,0};
         return 1;
     default:
         return 0;
@@ -613,7 +623,7 @@ static void update_main_status(void) {
                   "Ready for read-only Inventory.");
     else if(selected_operation==DOLLY_DEMO_DISK_VET)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
-                  can?"Ready for read-only Disk Vet.":"Select a RAW, ADF or single-partition HDF image.");
+                  can?"Ready for read-only filesystem audit.":"Select a RAW, ADF or RDB HDF image.");
     else if(selected_operation==DOLLY_DEMO_RDB_RECOVERY)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   can?"Ready for read-only RDB Recovery.":"Select a plain RAW or HDF image.");
@@ -967,7 +977,7 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
         if(!last)return 0;
         v->target_button=last;
         last=make_selector(last,v,MAIN_OPERATION_ID,0,d->selector_y,
-                           demo_operations,selected_operation,0);
+                           demo_operations,primary_operation(),0);
         if(!last)return 0;
         v->selectors[0]=last;
         for(role=0;role<2u;++role) {
@@ -1471,7 +1481,7 @@ static void update_main_actions(void) {
                           source_picker.window || target_picker.window),TAG_DONE);
     {
         unsigned role;
-        set_cycle_state(main_view.selectors[0],demo_operations,selected_operation,0);
+        set_cycle_state(main_view.selectors[0],demo_operations,primary_operation(),0);
         for(role=0;role<2u;++role)
             set_cycle_state(main_view.selectors[role+1u],main_view.mode_labels[role],
                             main_view.mode_active[role],!main_view.mode_count[role]);
@@ -1557,7 +1567,8 @@ static void format_operation_summary(char text[OPERATION_SUMMARY_SIZE],const cha
     const char *source=selected_source.path;
     const char *target=scan_result?"None (read only)":
                        transfer_result && transfer.sfs_export_path[0]?transfer.sfs_export_path:selected_target.path;
-    const char *name=(const char *)demo_operations[selected_operation];
+    const char *name=selected_operation==DOLLY_DEMO_RDB_RECOVERY?
+                     (const char *)vet_modes[1]:(const char *)demo_operations[primary_operation()];
     const char *amount=scan_result?"Range bytes checked":image_result?"Input bytes imaged":"Bytes copied";
     uint32_t sector=scan_result?surface.sector_bytes:image_result?image.reader.sector_bytes:
                                                             transfer.target.sector_bytes;
@@ -1816,10 +1827,9 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
             } else if(cls==IDCMP_GADGETUP && can_select &&
                       (id==MAIN_OPERATION_ID || id==MAIN_SOURCE_MODE_ID ||
                        id==MAIN_TARGET_MODE_ID)) {
-                if(id==MAIN_OPERATION_ID && code<=DOLLY_DEMO_RDB_RECOVERY) {
+                if(id==MAIN_OPERATION_ID && code<=DOLLY_DEMO_DISK_VET) {
                     selected_operation=code;
-                    if(selected_operation==DOLLY_DEMO_DISK_VET ||
-                       selected_operation==DOLLY_DEMO_RDB_RECOVERY)medium_modes[0]=DOLLY_MODE_FILE;
+                    if(selected_operation==DOLLY_DEMO_DISK_VET)medium_modes[0]=DOLLY_MODE_FILE;
                     transfer_result=0;
                     shape_raw_only=selected_operation==DOLLY_DEMO_CREATE_IMAGE &&
                                    dolly_image_source_requires_raw(&selected_source,v->window);
@@ -1851,6 +1861,10 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                 if(id==MAIN_IMAGE_FORMAT_ID)image_type=code;
                 else compression_type=code;
                 selected_target.image_format=selected_image_format();
+                refresh_main_selection();
+            } else if(id==MAIN_VET_MODE_ID && code<2u && can_select &&
+                      primary_operation()==DOLLY_DEMO_DISK_VET) {
+                selected_operation=code?DOLLY_DEMO_RDB_RECOVERY:DOLLY_DEMO_DISK_VET;
                 refresh_main_selection();
             } else if(id==MAIN_COPY_MODE_ID && code<3u && can_select &&
                       selected_operation==DOLLY_DEMO_COPY) {
