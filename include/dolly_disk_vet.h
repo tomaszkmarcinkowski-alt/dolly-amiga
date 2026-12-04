@@ -48,4 +48,33 @@ DollyVetReport dolly_vet_image_pick(DollyBlockSource *, const DollyVetHooks *,
 DollyVetReport dolly_vet_image(DollyBlockSource *, const DollyVetHooks *);
 DollyVetReport dolly_vet_volume(DollyBlockSource *, const DollyVetLayout *,
                                const DollyVetHooks *);
+/* Experimental, read-only scan of a successfully audited current volume.
+ * Counts classify old references according to current allocation/ownership;
+ * they do not prove historical content or that a quick format happened. */
+enum { DOLLY_VET_HISTORY_INLINE_MAX=72 };
+typedef enum DollyVetHistoryRole {
+    DOLLY_VET_HISTORY_METADATA, DOLLY_VET_HISTORY_LIVE_DATA,
+    DOLLY_VET_HISTORY_ALLOCATED, DOLLY_VET_HISTORY_FREE,
+    DOLLY_VET_HISTORY_OFS_MATCH
+} DollyVetHistoryRole;
+typedef struct DollyVetHistoryReference {
+    uint32_t block; /* relative to the selected volume */
+    DollyVetHistoryRole role;
+} DollyVetHistoryReference;
+typedef struct DollyVetHistoryCandidate {
+    uint32_t header,parent,size,data_blocks;
+    uint32_t current_metadata,current_data,allocated_unattributed,free_blocks;
+    uint32_t ofs_verified; /* subset of free_blocks; structural agreement only */
+    char name[31];
+    DollyVetHistoryReference references[DOLLY_VET_HISTORY_INLINE_MAX];
+} DollyVetHistoryCandidate;
+typedef void (*DollyVetHistoryFound)(void *,const DollyVetHistoryCandidate *);
+typedef struct DollyVetHistoryReport {
+    DollyVetReport current;
+    uint32_t free_scanned,candidates,omitted;
+    int complete,stopped;
+} DollyVetHistoryReport;
+DollyVetHistoryReport dolly_vet_history_image_pick(DollyBlockSource *,const DollyVetHooks *,
+    DollyVetPick,void *pick_context,DollyVetHistoryFound,void *found_context);
+
 #endif

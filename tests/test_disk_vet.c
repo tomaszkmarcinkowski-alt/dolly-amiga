@@ -555,7 +555,83 @@ static void verify_rdb_diagnostics(void) {
     assert(r.bytes_read==4u*BS && strstr(f.last_limit,"RDB points beyond the image"));
 }
 
+typedef struct Evidence {
+    DollyVetHistoryCandidate found;
+    unsigned count;
+} Evidence;
+
+static void remember_evidence(void *ctx,const DollyVetHistoryCandidate *candidate) {
+    Evidence *e=ctx;
+    e->found=*candidate;
+    ++e->count;
+}
+
+static void orphan(unsigned b,uint32_t bytes,const unsigned *data_blocks,unsigned count) {
+    unsigned char *p=block(b);
+    memset(p,0,BS);
+    put(p,0,2);put(p,1,b);put(p,2,count);
+    put(p,4,data_blocks[0]);put(p,81,bytes);put(p,125,ROOT);put(p,127,UINT32_MAX-2u);
+    memcpy(p+432,"\007oldfile",8);
+    for(unsigned i=0;i<count;++i)put(p,77u-i,data_blocks[i]);
+    sum(p,5,128);
+}
+
+static DollyVetHistoryReport run_history(Fixture *f,Evidence *e) {
+    const DollyVetHooks hooks={f,poll,line};
+    DollyBlockSource *s=NULL;
+    memcpy(original,data,sizeof(data));
+    assert(dolly_block_open_backend(f->bytes,get,close_noop,f,&s)==DOLLY_BLOCK_OK);
+    DollyVetHistoryReport r=dolly_vet_history_image_pick(s,&hooks,NULL,NULL,remember_evidence,e);
+    dolly_block_close(s);
+    assert(memcmp(original,data,sizeof(data))==0);
+    return r;
+}
+
+static void verify_vet_history(void) {
+    const unsigned ffs_data[]={MAP,PAYLOAD,85,84},duplicate[]={86,86};
+    Evidence e={0};
+    fixture(0,DOS0+1u);
+    used(85,1); /* Occupied, but not reachable from the current root. */
+    orphan(80,4u*BS,ffs_data,4);
+    orphan(81,2u*BS,duplicate,2);
+    memcpy(block(82),block(80),BS); /* Checksum valid, self key at wrong LBA. */
+    orphan(83,4u*BS,ffs_data,4);
+    used(83,1); /* Allocated unlinked header is not a free-block lead. */
+    Fixture f=init(NB);
+    DollyVetHistoryReport r=run_history(&f,&e);
+    assert(r.complete && r.current.outcome==DOLLY_VET_CHECKED && e.count==1 && r.candidates==1);
+    assert(e.found.header==80 && e.found.parent==ROOT && !strcmp(e.found.name,"oldfile"));
+    assert(e.found.current_metadata==1 && e.found.current_data==1 &&
+           e.found.allocated_unattributed==1 && e.found.free_blocks==1 && !e.found.ofs_verified);
+
+    /* OFS: valid structural ownership is stronger than unmarked FFS data,
+     * but a valid checksum for another owner is not evidence for this file. */
+    const unsigned ofs_data[]={84,85};
+    fixture(0,DOS0);orphan(80,500,ofs_data,2);
+    unsigned char *p=block(84);
+    put(p,0,8);put(p,1,80);put(p,2,1);put(p,3,488);put(p,4,85);sum(p,5,128);
+    p=block(85);
+    put(p,0,8);put(p,1,79);put(p,2,2);put(p,3,12);sum(p,5,128);
+    f=init(NB);e=(Evidence){0};r=run_history(&f,&e);
+    assert(r.complete && e.count==1 && e.found.free_blocks==2 && e.found.ofs_verified==1);
+    assert(e.found.references[0].block==84 && e.found.references[0].role==DOLLY_VET_HISTORY_OFS_MATCH);
+    assert(e.found.references[1].block==85 && e.found.references[1].role==DOLLY_VET_HISTORY_FREE);
+
+    /* An inconsistent current allocation map cannot ground classification. */
+    used(FILEHDR,0);
+    f=init(NB);e=(Evidence){0};r=run_history(&f,&e);
+    assert(!r.complete && !r.free_scanned && !e.count && r.current.outcome==DOLLY_VET_FINDINGS);
+    used(FILEHDR,1);
+    f=init(NB);f.cancel_after=30u*BS;e=(Evidence){0};r=run_history(&f,&e);
+    assert(!r.complete && r.stopped && r.free_scanned>0 && !e.count &&
+           r.current.outcome==DOLLY_VET_CHECKED);
+    f=init(NB);f.bad_block=20;e=(Evidence){0};r=run_history(&f,&e);
+    assert(!r.complete && !r.stopped && r.free_scanned>0 && !e.count &&
+           r.current.outcome==DOLLY_VET_CHECKED);
+}
+
 int main(void) {
+    verify_vet_history();
     DollyVetReport r;
     Fixture f;
     for(uint32_t type=DOS0;type<DOS0+4u;++type) {

@@ -256,6 +256,11 @@ if(DOLLY_NATIVE_ONLY)
     set_property(SOURCE src/dolly_allocation_probe.c APPEND PROPERTY
       COMPILE_OPTIONS -ffunction-sections -fdata-sections)
 
+    # Do not keep host-only history reporting in the native GUI binary
+    # until that mode has an Amiga entry point.
+    set_property(SOURCE src/dolly_disk_vet.c APPEND PROPERTY
+      COMPILE_OPTIONS -ffunction-sections -fdata-sections)
+
     # Two concurrent views share a single C99 OperationSession.
     add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c amiga/dolly_amiga_about.c amiga/dolly_amiga_progress.c amiga/dolly_amiga_disk_vet.c
       amiga/dolly_amiga_diagnostic_file.c src/dolly_disk_vet.c
@@ -433,6 +438,11 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dollydlyreader PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 include(cmake/DollyImage.cmake)
+add_executable(dolly-vet src/dolly_vet_inspect.c src/dolly_disk_vet.c)
+target_link_libraries(dolly-vet PRIVATE dollydosargs dollyrdb dollyblock)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(dolly-vet PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
 add_executable(test-disk-vet tests/test_disk_vet.c src/dolly_disk_vet.c)
 target_link_libraries(test-disk-vet PRIVATE dollyrdb dollyblock)
 add_test(NAME disk_vet_readonly_metadata COMMAND test-disk-vet)
@@ -466,6 +476,8 @@ target_link_libraries(dolly-layout PRIVATE dollydosargs dollymap)
 # Optional Python integration test constructs synthetic files on demand.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+  add_test(NAME disk_vet_history_cli COMMAND ${Python3_EXECUTABLE}
+    ${PROJECT_SOURCE_DIR}/tests/test_vet_history_cli.py $<TARGET_FILE:dolly-vet>)
   add_test(NAME rdb_survey_cli COMMAND ${Python3_EXECUTABLE}
     ${PROJECT_SOURCE_DIR}/tests/test_rdb_survey_cli.py $<TARGET_FILE:dolly-rdb>)
   add_test(NAME cli_synthetic_smoke

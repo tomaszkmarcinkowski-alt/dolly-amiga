@@ -25,6 +25,7 @@ dolly-plugin-probe LOAD
 | --- | --- |
 | `dolly-inspect` / `dolly-iff` | `FROM/A` |
 | `dolly-layout` / `dolly-inventory` | `FROM/A,BLOCKSIZE/N` |
+| `dolly-vet` | `FROM/A,HISTORY/S` (experimental, read-only host tool) |
 | `dolly-rdb` | `FROM/A,OFFSET,BLOCKSIZE/N,SURVEY/S,PLAN/S,CHECK/S,HISTORY/S,FIRSTLBA/K,SECTORS/K` |
 | `dolly-dma-advice` | `CODE/A,LANGUAGE` |
 | `dolly-physical-probe` (Amiga) | `INSPECT/S,PROBE/K/N,DRIVER/K,UNIT/K/N` |

@@ -77,3 +77,33 @@ CHECK sees a structurally consistent new map; HISTORY suppresses its
 matched partition and retains the older-layout lead with an overlap
 warning. Missing, damaged, conflicting and unsupported maps are tested
 independently, and the fixture remains byte-identical across the scan.
+
+
+## Follow up with OFS/FFS file evidence
+
+The experimental host command `dolly-vet FROM="Disk copy.adf" HISTORY`
+first checks the current filesystem and only then scans blocks its
+bitmap marks free. It supports classic DOS/0 through DOS/3, a 512-byte
+block size, and a plain volume or a supported single-partition RDB HDF.
+It assumes a prior file used the same block size and OFS/FFS data
+layout. It does not mount the image or write anything.
+
+A candidate needs a checksummed, unlinked file header with the correct
+physical block key, a plausible name and parent, and a complete set
+of distinct in-range inline data pointers. Only nonempty files with
+no extension block are considered in this first pass. Orphaned current
+files and older remnants cannot always be distinguished solely by
+those checks; the candidate is not proof of a quick format.
+
+The report lists each candidate's data references in file order, with
+volume-relative block numbers. It separates blocks occupied by verified current
+metadata from references to reachable current file data, allocated blocks
+with no known owner, and currently free blocks. Current metadata is a
+verified structural conflict, not a byte-for-byte comparison with a prior
+image. For free OFS blocks it validates owner key, sequence, size, next
+pointer and checksum; free FFS blocks have no corresponding ownership
+marker. See the [ADFlib format reference](https://adflib.github.io/FAQ/adf_info.html)
+for the OFS and FFS data block distinction. Even a free block with
+matching OFS structure does not prove the original payload is intact.
+The report does not recover or export data, and this entry point is not
+yet wired into the Amiga GUI.

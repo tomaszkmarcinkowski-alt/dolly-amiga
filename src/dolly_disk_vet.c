@@ -19,11 +19,11 @@ typedef struct Vet {
     DollyVetStage stage;
     DollyBlockStatus last_read_status;
     uint32_t words, pages_count, cached_page;
-    unsigned char *buf, *bitmap, *claimed, *dircache;
+    unsigned char *buf, *bitmap, *claimed, *dircache,*current_metadata;
     uint32_t *pages;
     VetEntry *queue;
     unsigned pending, capacity;
-    int incomplete, stopped;
+    int incomplete, stopped,history_mode;
 } Vet;
 
 static uint32_t word(const unsigned char *p, uint32_t i) {
@@ -98,6 +98,17 @@ static int mark(Vet *v,uint32_t block,uint32_t owner) {
     return 1;
 }
 
+static void record_metadata(Vet *v,uint32_t block) {
+    if(v->current_metadata)
+        v->current_metadata[block/8u]|=(unsigned char)(1u<<(block&7u));
+}
+
+static int mark_metadata(Vet *v,uint32_t block,uint32_t owner) {
+    if(!mark(v,block,owner))return 0;
+    record_metadata(v,block);
+    return 1;
+}
+
 static int load_page(Vet *v,uint32_t i) {
     if(v->cached_page==i)return 1;
     if(!read_block(v,v->pages[i],v->bitmap))return 0;
@@ -142,7 +153,10 @@ static int push(Vet *v,uint32_t b,uint32_t parent) {
 static int read_entry(Vet *v,uint32_t block,uint32_t parent) {
     if(!read_block(v,block,v->buf))return 0;
     if(word(v->buf,0)==2u && word(v->buf,1u)==block &&
-       word(v->buf,v->words-3u)==parent && valid_checksum(v->buf,v->words))return 1;
+       word(v->buf,v->words-3u)==parent && valid_checksum(v->buf,v->words)) {
+        record_metadata(v,block);
+        return 1;
+    }
     emit(v,DOLLY_VET_ISSUE,block,"Invalid directory entry header, checksum, or parent link.");
     return 0;
 }
@@ -309,7 +323,7 @@ static int file_blocks(Vet *v,uint32_t header) {
             emit(v,DOLLY_VET_ISSUE,current,"File is missing data block references.");
             return 0;
         }
-        if(!mark(v,next,current) || !expect_used(v,next) || !read_block(v,next,v->buf))return 0;
+        if(!mark_metadata(v,next,current) || !expect_used(v,next) || !read_block(v,next,v->buf))return 0;
         current=next;
         if(word(v->buf,0)!=16u || word(v->buf,v->words-1u)!=UINT32_MAX-2u ||
            word(v->buf,1u)!=current || word(v->buf,v->words-3u)!=header ||
@@ -357,6 +371,8 @@ static void audit(Vet *v) {
     v->bitmap=malloc(l->block_bytes);
     v->pages=calloc(v->pages_count,sizeof(*v->pages));
     v->claimed=calloc((v->report.blocks+7u)/8u,1u);
+    if(v->history_mode && l->block_bytes==512u && v->report.dos_type<=DOS0+3u)
+        v->current_metadata=calloc((v->report.blocks+7u)/8u,1u);
     if(!v->buf || !v->bitmap || !v->pages || !v->claimed) {
         emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Insufficient memory for the read-only audit.");
         return;
@@ -364,7 +380,7 @@ static void audit(Vet *v) {
     if(!read_block(v,0,v->buf))return;
     root=word(v->buf,2u);
     if(!root)root=(v->report.blocks+l->reserved-1u)/2u;
-    if(!mark(v,root,0) || !read_block(v,root,v->buf))return;
+    if(!mark_metadata(v,root,0) || !read_block(v,root,v->buf))return;
     if(word(v->buf,0)!=2u || word(v->buf,v->words-1u)!=1u ||
        word(v->buf,3u)!=v->words-56u || !valid_checksum(v->buf,v->words)) {
         emit(v,DOLLY_VET_ISSUE,root,"Invalid root block type, hash size, or checksum.");
@@ -379,7 +395,7 @@ static void audit(Vet *v) {
     for(uint32_t i=0;i<ROOT_PAGES;++i) {
         uint32_t b=word(v->buf,v->words-49u+i);
         if(n<v->pages_count) {
-            if(!mark(v,b,root))return;
+            if(!mark_metadata(v,b,root))return;
             v->pages[n++]=b;
         } else if(b) {
             emit(v,DOLLY_VET_ISSUE,root,"Unexpected allocation bitmap page reference.");
@@ -388,11 +404,11 @@ static void audit(Vet *v) {
     }
     ext=word(v->buf,v->words-24u);
     while(n<v->pages_count) {
-        if(!mark(v,ext,root) || !read_block(v,ext,v->buf))return;
+        if(!mark_metadata(v,ext,root) || !read_block(v,ext,v->buf))return;
         for(uint32_t i=0;i<v->words-1u;++i) {
             uint32_t b=word(v->buf,i);
             if(n<v->pages_count) {
-                if(!mark(v,b,ext))return;
+                if(!mark_metadata(v,b,ext))return;
                 v->pages[n++]=b;
             } else if(b) {
                 emit(v,DOLLY_VET_ISSUE,ext,"Unexpected bitmap extension entry.");
@@ -451,6 +467,7 @@ static DollyVetReport finish(Vet *v) {
     v->report.outcome=v->stopped?DOLLY_VET_STOPPED:v->incomplete?DOLLY_VET_INCOMPLETE:
                       v->report.issues?DOLLY_VET_FINDINGS:DOLLY_VET_CHECKED;
     free(v->buf);free(v->bitmap);free(v->claimed);free(v->pages);free(v->queue);free(v->dircache);
+    free(v->current_metadata);
     return v->report;
 }
 
@@ -574,23 +591,141 @@ done:
     return ok;
 }
 
+static int prepare_image(Vet *v,DollyVetPick pick,void *context) {
+    unsigned char first[512];
+    const uint64_t size=dolly_block_size(v->source);
+    if(!v->source) {
+        emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"No valid read-only source.");
+        return 0;
+    }
+    if(!read_at(v,0,first,sizeof(first),DOLLY_VET_NO_BLOCK))return 0;
+    if(ofsffs(word(first,0)))v->layout=(DollyVetLayout){0,size,512u,2u,word(first,0)};
+    else if(!rdb_pick(v,size,pick,context))return 0;
+    return !v->stopped;
+}
+
 DollyVetReport dolly_vet_image_pick(DollyBlockSource *s,const DollyVetHooks *hooks,
                                    DollyVetPick pick,void *context) {
-    Vet v={0};
-    unsigned char first[512];
-    const uint64_t size=dolly_block_size(s);
-    v.source=s;v.hooks=hooks;
-    if(!s) {
-        emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"No valid read-only source.");
-        return finish(&v);
-    }
-    if(!read_at(&v,0,first,sizeof(first),DOLLY_VET_NO_BLOCK))return finish(&v);
-    if(ofsffs(word(first,0)))v.layout=(DollyVetLayout){0,size,512u,2u,word(first,0)};
-    else if(!rdb_pick(&v,size,pick,context))return finish(&v);
-    if(!v.stopped)audit(&v);
+    Vet v={.source=s,.hooks=hooks};
+    if(prepare_image(&v,pick,context))audit(&v);
     return finish(&v);
 }
 
 DollyVetReport dolly_vet_image(DollyBlockSource *s,const DollyVetHooks *hooks) {
     return dolly_vet_image_pick(s,hooks,NULL,NULL);
+}
+
+static int map_contains(const unsigned char *map,uint32_t block) {
+    return (map[block/8u]&(1u<<(block&7u)))!=0u;
+}
+
+static int block_free(Vet *v,uint32_t block,int *is_free) {
+    const uint32_t bit=block-v->layout.reserved;
+    const uint32_t page=bit/4064u,index=bit%4064u;
+    if(!load_page(v,page))return 0;
+    *is_free=(word(v->bitmap,1u+index/32u)&(UINT32_C(1)<<(index&31u)))!=0u;
+    return 1;
+}
+
+/* Return 1 for a candidate, 0 for an uncorroborated block, -1 for I/O/stop.
+ * No links are followed beyond one bounded classic file header. */
+static int history_candidate(Vet *v,uint32_t block,DollyVetHistoryCandidate *c) {
+    const unsigned char *p=v->buf;
+    if(!read_block(v,block,v->buf))return -1;
+    if(word(p,0)!=2u || word(p,1)!=block || word(p,127)!=UINT32_MAX-2u ||
+       word(p,126) || !valid_checksum(p,128u))return 0;
+    const int ofs=(v->report.dos_type&1u)==0;
+    const uint32_t payload=ofs?488u:512u;
+    const uint32_t len=word(p,81), n=word(p,2), parent=word(p,125);
+    const uint32_t sibling=word(p,124);
+    if(!n || n>DOLLY_VET_HISTORY_INLINE_MAX || n!=len/payload+(len%payload!=0u) ||
+       !block_valid(v,parent) || parent==block ||
+       (sibling && (!block_valid(v,sibling) || sibling==block)))return 0;
+    const unsigned name_len=p[432];
+    if(!name_len || name_len>30u)return 0;
+    for(unsigned i=0;i<name_len;++i) {
+        const unsigned char ch=p[433+i];
+        if(ch<32u || (ch>=127u && ch<160u) || ch==':' || ch=='/')return 0;
+        c->name[i]=(char)ch;
+    }
+
+    /* Read the pointers before any candidate data can replace v->buf. */
+    for(uint32_t i=0;i<n;++i) {
+        const uint32_t b=word(p,77u-i);
+        if(!block_valid(v,b) || b==block || b==parent)return 0;
+        for(uint32_t j=0;j<i;++j)if(c->references[j].block==b)return 0;
+        c->references[i].block=b;
+    }
+    if((ofs || word(p,4)) && word(p,4)!=c->references[0].block)return 0;
+
+    c->header=block;c->parent=parent;c->size=len;c->data_blocks=n;
+    for(uint32_t i=0;i<n;++i) {
+        DollyVetHistoryReference *ref=&c->references[i];
+        const uint32_t b=ref->block;
+        if(!poll(v))return -1;
+        if(map_contains(v->current_metadata,b)) {
+            ++c->current_metadata;ref->role=DOLLY_VET_HISTORY_METADATA;continue;
+        }
+        if(map_contains(v->claimed,b)) {
+            ++c->current_data;ref->role=DOLLY_VET_HISTORY_LIVE_DATA;continue;
+        }
+        int free_now;
+        if(!block_free(v,b,&free_now))return -1;
+        if(!free_now) {
+            ++c->allocated_unattributed;ref->role=DOLLY_VET_HISTORY_ALLOCATED;continue;
+        }
+        ++c->free_blocks;ref->role=DOLLY_VET_HISTORY_FREE;
+        if(ofs) {
+            if(!read_block(v,b,v->buf))return -1;
+            const uint32_t used=i+1u<n?payload:len-i*payload;
+            if(word(p,0)==8u && word(p,1)==block && word(p,2)==i+1u &&
+               word(p,3)==used && word(p,4)==(i+1u<n?c->references[i+1u].block:0u) &&
+               valid_checksum(p,128u)) {
+                ++c->ofs_verified;ref->role=DOLLY_VET_HISTORY_OFS_MATCH;
+            }
+        }
+    }
+    return 1;
+}
+
+DollyVetHistoryReport dolly_vet_history_image_pick(DollyBlockSource *s,const DollyVetHooks *hooks,
+    DollyVetPick pick,void *pick_context,DollyVetHistoryFound found,void *found_context) {
+    enum { DISPLAY_LIMIT=128 };
+    Vet v={.source=s,.hooks=hooks,.history_mode=1};
+    DollyVetHistoryReport out={0};
+    if(prepare_image(&v,pick,pick_context))audit(&v);
+    (void)poll(&v);
+    v.report.outcome=v.stopped?DOLLY_VET_STOPPED:v.incomplete?DOLLY_VET_INCOMPLETE:
+                     v.report.issues?DOLLY_VET_FINDINGS:DOLLY_VET_CHECKED;
+    out.current=v.report;
+    if(v.report.outcome==DOLLY_VET_CHECKED && v.report.reached_end) {
+        if(!v.current_metadata) {
+            emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
+                "History needs enough memory and a classic DOS/0-3 volume with 512-byte blocks.");
+        } else {
+            emit(&v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Scanning free blocks for unlinked file headers.");
+            uint32_t b=v.layout.reserved;
+            for(;b<v.report.blocks;++b) {
+                int free_now;
+                if(!poll(&v) || !block_free(&v,b,&free_now))break;
+                if(!free_now)continue;
+                DollyVetHistoryCandidate c={0};
+                const int match=history_candidate(&v,b,&c);
+                if(match<0)break;
+                ++out.free_scanned;
+                if(match>0) {
+                    if(++out.candidates>DISPLAY_LIMIT)++out.omitted;
+                    else if(found)found(found_context,&c);
+                }
+            }
+            out.complete=b==v.report.blocks;
+        }
+    } else if(!v.stopped) {
+        emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
+             "History requires a completed, consistent current filesystem audit.");
+    }
+    const DollyVetReport end=finish(&v);
+    out.stopped=end.outcome==DOLLY_VET_STOPPED;
+    if(out.stopped)out.complete=0;
+    return out;
 }
