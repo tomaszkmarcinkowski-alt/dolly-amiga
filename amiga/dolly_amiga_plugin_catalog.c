@@ -1,5 +1,4 @@
 #include "dolly_amiga_plugin_catalog.h"
-#include "dolly_paths.h"
 #include <dos/dosextens.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
@@ -18,14 +17,15 @@ static int plugin_filename(const char *name) {
     return 1;
 }
 
-int dolly_amiga_plugin_scan(DollyPluginDiscovered visit,void *context) {
-    char folder[64];
-    if(!visit || dolly_path_resource("Plugins",folder,sizeof(folder))!=DOLLY_PATH_OK)return 0;
-    struct Process *process=(struct Process *)FindTask(NULL);
-    APTR old_window=process->pr_WindowPtr;
-    process->pr_WindowPtr=(APTR)-1;
-    BPTR lock=Lock(folder,ACCESS_READ);
+static int scan_folder(const char *folder,DollyPluginDiscovered visit,void *context,
+                       unsigned *found) {
+    BPTR lock=Lock((STRPTR)folder,ACCESS_READ);
     int complete=0;
+    if(!lock) {
+        const LONG error=IoErr();
+        return error==ERROR_OBJECT_NOT_FOUND || error==ERROR_DIR_NOT_FOUND ||
+               error==ERROR_DEVICE_NOT_MOUNTED;
+    }
     if(lock) {
         struct FileInfoBlock *info=AllocDosObject(DOS_FIB,NULL);
         if(info && Examine(lock,info) && info->fib_DirEntryType>0) {
@@ -47,12 +47,30 @@ int dolly_amiga_plugin_scan(DollyPluginDiscovered visit,void *context) {
                 LONG bytes=Read(file,prefix,sizeof(prefix));
                 Close(file);
                 DollyPluginDescriptor descriptor;
-                if(bytes>=0 && dolly_plugin_decode(prefix,(size_t)bytes,&descriptor) &&
-                   !visit(context,path,&descriptor))break;
+                if(bytes>=0 && dolly_plugin_decode(prefix,(size_t)bytes,&descriptor)) {
+                    ++*found;
+                    if(!visit(context,path,&descriptor))break;
+                }
             }
         }
         if(info)FreeDosObject(DOS_FIB,info);
         UnLock(lock);
+    }
+    return complete;
+}
+
+int dolly_amiga_plugin_scan(DollyPluginDiscovered visit,void *context) {
+    if(!visit)return 0;
+    struct Process *process=(struct Process *)FindTask(NULL);
+    APTR old_window=process->pr_WindowPtr;
+    process->pr_WindowPtr=(APTR)-1;
+    unsigned found=0;
+    int complete=scan_folder("PROGDIR:Plugins",visit,context,&found);
+    /* Pick one catalogue. Do not mix files from different installations,
+     * or replace a partial local catalogue with a different release. */
+    if(!found) {
+        const int fallback=scan_folder("DOLLY:Plugins",visit,context,&found);
+        complete=fallback && (found || complete);
     }
     process->pr_WindowPtr=old_window;
     return complete;
@@ -119,11 +137,11 @@ int dolly_amiga_plugin_supports(uint32_t dos_type,unsigned slot) {
 const char *dolly_amiga_plugin_missing(uint32_t type) {
     if(!dolly_amiga_plugin_supports(type,DOLLY_PLUGIN_COPY_SLOT)) {
         if((type&UINT32_C(0xfffffff8))==UINT32_C(0x444f5300))
-            return "Install a compatible ffs.plugin in DOLLY:Plugins and restart Dolly.";
+            return "Install a compatible ffs.plugin in Plugins next to Dolly.";
         if(type==UINT32_C(0x50465303))
-            return "Install a compatible pfs.plugin in DOLLY:Plugins and restart Dolly.";
+            return "Install a compatible pfs.plugin in Plugins next to Dolly.";
         if(type==UINT32_C(0x53465300) || type==UINT32_C(0x53465302))
-            return "Install a compatible sfs.plugin in DOLLY:Plugins and restart Dolly.";
+            return "Install a compatible sfs.plugin in Plugins next to Dolly.";
     }
     return "No filesystem plugin offers this operation for the source DosType.";
 }

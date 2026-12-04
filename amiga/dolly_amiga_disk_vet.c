@@ -527,11 +527,9 @@ static void pump(VetWindow *v) {
             GT_EndRefresh(v->w,TRUE);
         }
         GT_ReplyIMsg(m);
-        if(cls==IDCMP_CLOSEWINDOW) {
-            if(v->running){close_view(v);break;}
-            v->close_now=1;
-        } else if(cls==IDCMP_GADGETUP && id==VET_HIDE) {
-            close_view(v);
+        if(cls==IDCMP_CLOSEWINDOW || (cls==IDCMP_GADGETUP && id==VET_HIDE)) {
+            if(v->running)close_view(v);
+            else v->close_now=1;
             break;
         } else if(cls==IDCMP_GADGETUP && id==VET_STOP && v->running) {
             if((v->mode==VET_RDB)){v->paused=!v->paused;resize=1;}
@@ -702,13 +700,17 @@ static int layout(VetWindow *v) {
     struct NewGadget ng={0};
     struct Gadget *last;
     const int following=v->top==last_top(v);
-    dolly_amiga_window_font(v->w,1);
+    const int selecting=selecting_files(v);
+    /* Keep the default console font for the log, but respect an explicit
+     * interface font in both states. The native lists always use the UI font. */
+    const int log_font=!selecting && !dolly_amiga_font_choice.name[0];
+    dolly_amiga_window_font(v->w,log_font);
     v->h=v->w->RPort->TxHeight;
     if(v->h>15L || v->h<6L) {
         dolly_amiga_window_font(v->w,0);
         v->h=v->w->RPort->TxHeight;
         ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    } else ng.ng_TextAttr=dolly_amiga_text_attr(1);
+    } else ng.ng_TextAttr=dolly_amiga_text_attr(log_font);
     v->pad=(v->h+1)/2;
     if(v->pad<3)v->pad=3;
     const LONG pad_x=v->di->dri_Resolution.X==v->di->dri_Resolution.Y?2:4;
@@ -719,7 +721,6 @@ static int layout(VetWindow *v) {
     v->bar_h=v->h+2*v->pad+2;
     const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(v->w->RPort,
         v->right,v->w->Height-v->w->BorderBottom-3,v->bar_h,0);
-    const int selecting=selecting_files(v);
     v->controls=footer.controls_y;v->bar=footer.bar_y;
     if(selecting) {
         v->bar=v->w->Height-v->w->BorderBottom-2-v->bar_h;
@@ -748,7 +749,13 @@ static int layout(VetWindow *v) {
     if((v->mode==VET_RDB))
         for(uint64_t n=v->total_sectors;n>=UINT64_C(10000000);n/=10)++digits;
     const LONG counter=TextLength(rp,(STRPTR)label,(ULONG)strlen(label))+digits*digit_width;
-    const LONG min_width=v->w->Width-left_button+v->x+counter+v->pad;
+    LONG min_width=v->w->Width-left_button+v->x+counter+v->pad;
+    if(selecting) {
+        const char *title="Selected for recovery";
+        const LONG list_min=2*(TextLength(rp,(STRPTR)title,strlen(title))+2*v->pad)+
+                            v->w->Width-(v->right-v->x+1);
+        if(min_width<list_min)min_width=list_min;
+    }
     const LONG max_h=(LONG)s->Height-((LONG)s->BarHeight+2);
     if(min_height>max_h || min_width>s->Width ||
        !WindowLimits(v->w,min_width>440?min_width:440,
@@ -767,16 +774,16 @@ static int layout(VetWindow *v) {
     last=CreateContext(&v->gadgets);
     if(!last)return 0;
     if(selecting) {
-        const LONG gap=2*v->pad,span=v->right-v->x+1;
-        const LONG width=(span-gap)/2;
+        const LONG span=v->right-v->x+1;
+        const LONG width=span/2;
         /* Leave a font-height line for headings above the listviews. */
         const LONG y=v->log_y+v->h+2;
         const LONG height=v->log_bottom-y+1;
         if(height<2*v->h+4)return 0;
         for(unsigned i=0;i<2;++i) {
-            ng.ng_LeftEdge=(WORD)(v->x+(i?width+gap:0));
+            ng.ng_LeftEdge=(WORD)(v->x+(i?width:0));
             ng.ng_TopEdge=(WORD)y;
-            ng.ng_Width=(WORD)(i?span-gap-width:width);
+            ng.ng_Width=(WORD)(i?span-width:width);
             ng.ng_Height=(WORD)height;
             ng.ng_GadgetID=i?VET_SELECTED:VET_FOUND;
             ng.ng_GadgetText=(STRPTR)(i?"Selected for recovery":"Items found");
@@ -800,7 +807,8 @@ static int layout(VetWindow *v) {
                      v->running || !AslBase || !v->source_lock);
         if(!last)return 0;
         v->save=last;
-        last=button(last,&ng,footer.hide_x,v->controls,footer.hide_w,footer.controls_h,VET_HIDE,"Hide",0);
+        last=button(last,&ng,footer.hide_x,v->controls,footer.hide_w,footer.controls_h,VET_HIDE,
+                    dolly_amiga_progress_dismiss_label(v->running),0);
         if(!last)return 0;
         ng.ng_LeftEdge=(WORD)(v->log_right+2);
         ng.ng_TopEdge=(WORD)v->log_y;
@@ -1126,6 +1134,24 @@ static void run_history(VetWindow *v,DollyBlockSource *source) {
     }
 }
 
+/* Build the idle footer once: GadTools button labels are set at
+ * creation, and reopening through Details must use the same state. */
+static void finish_diagnostic_view(VetWindow *v) {
+    v->running=0;v->paused=0;
+    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
+    if(v->tree_visible)v->top=0;
+    if(v->w && !layout(v)) {
+        if(selecting_files(v)) {
+            if(v->gadgets && v->detached){FreeGadgets(v->gadgets);v->gadgets=NULL;}
+            free_pick_rows(v);
+            if(!layout(v))close_view(v);
+        } else close_view(v);
+    }
+    sync_scroll(v);
+    draw(v,0);
+    notify_parent(v,0);
+}
+
 typedef struct ExportDir {
     struct ExportDir *next;
     const DollyVetUndeleteRow *row;
@@ -1265,19 +1291,12 @@ static void run_undelete_export(VetWindow *v) {
     if(f)Close(f);
     if(e.root_lock)UnLock(e.root_lock);
     while(e.dirs){ExportDir *next=e.dirs->next;free(e.dirs);e.dirs=next;}
-    v->running=0;v->reached_end=v->processed==n;
+    v->reached_end=v->processed==n;
     snprintf(v->history_result,sizeof(v->history_result),"%s: recovered %u of %u",
              v->stop_now?"Stopped":result.outcome==DOLLY_VET_CHECKED && v->processed==n?
              "Finished":"Incomplete",v->recovered,n);
     v->result=v->history_result;
-    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
-    if(v->w && !v->detached) {
-        GT_SetGadgetAttrs(v->stop,v->w,NULL,GA_Disabled,TRUE,TAG_DONE);
-        GT_SetGadgetAttrs(v->save,v->w,NULL,GA_Disabled,(ULONG)!AslBase,TAG_DONE);
-    }
-    sync_scroll(v);
-    draw(v,0);
-    notify_parent(v,0);
+    finish_diagnostic_view(v);
     char summary[320];
     snprintf(summary,sizeof(summary),"%s.\nSkipped: %u. Not processed: %u.%s%.250s",
         v->result,v->processed-v->recovered,n-v->processed,e.root_lock?"\nTarget: ":"",
@@ -1340,21 +1359,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
     }
     dolly_amiga_diagnostic_dispose(&reader);
     if(f)Close(f);
-    v->running=0;v->paused=0;
-    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
-    if(v->tree_visible)v->top=0;
-    if(v->files && v->w && !layout(v)) {
-        if(v->gadgets && v->detached){FreeGadgets(v->gadgets);v->gadgets=NULL;}
-        free_pick_rows(v);
-        if(!layout(v))close_view(v);
-    }
-    if(v->w && !v->detached) {
-        if(v->stop)GT_SetGadgetAttrs(v->stop,v->w,NULL,GA_Disabled,TRUE,TAG_DONE);
-        if(v->save)GT_SetGadgetAttrs(v->save,v->w,NULL,GA_Disabled,(ULONG)(!AslBase || !v->source_lock),TAG_DONE);
-    }
-    sync_scroll(v);
-    draw(v,0);
-    notify_parent(v,0);
+    finish_diagnostic_view(v);
     while(!v->close_now) {
         ULONG mask=view_signals(v);
         if(!mask)break;

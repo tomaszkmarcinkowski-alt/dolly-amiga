@@ -46,7 +46,7 @@ See [Sheep Inventory](SHEEP_INVENTORY.md).
 1. Select a device, partition or logical device. The default scan range covers the selected object. Set the first and last LBA or CHS and the retry count to narrow the scan or change how it handles errors.
 2. Dolly validates the range and prepares the source. It reads sequential batches. If a batch fails, Dolly reads its sectors individually and applies the selected retry limit.
 3. The main window shows progress. **Details** opens Sheep Counter. On its grid, **R** marks a sector recovered after a retry. **X** marks a tile with at least one unreadable sector.
-4. After the scan, **Show Log** lists the device, geometry and events with absolute LBA and CHS where CHS can be derived. **Save Log** exports the text through ASL.
+4. While the scan runs, **Hide** returns to the main window without stopping it. After the scan, the monitor offers **Close** and disables **Pause**; **Show Log** lists the device, geometry and events with absolute LBA and CHS where CHS can be derived. **Save Log** exports the text through ASL.
 
 See [Surface Scan](SURFACE_SCAN.md).
 
@@ -302,7 +302,8 @@ the audit running and shows stage progress in the main window. **Details**
 brings back the same log, size, and scroll position. Use the scrollbar or its
 arrows to review earlier messages; it follows new entries when already at
 the bottom. **Stop** keeps a partial log and is also available in the main
-window when the audit is hidden. Close an idle log window to dismiss it.
+window when the audit is hidden. Once the audit ends, **Stop** is disabled
+and **Hide** becomes **Close**, which dismisses the result.
 After completion or cancellation, **Save log...** opens an ASL requester.
 Save to a different DOS volume, such as RAM:; existing files are not
 overwritten. The in-memory log retains up to 192 entries and discloses omissions.
@@ -319,7 +320,7 @@ live files, otherwise allocated, or free. Free OFS blocks may structurally
 match the old header; free FFS blocks cannot be verified in this way.
 
 After a complete scan with results, the scan log gives way to two
-lists of files. Paths retain the nesting of surviving directory metadata.
+adjoining file lists that resize with the window. Paths retain the nesting of surviving directory metadata.
 Leads whose paths cannot be traced to the root are grouped by their
 missing ancestor in synthetic directories named `unknowndir-0000`,
 `unknowndir-0001`, and so on. If part of the path survives, it is shown
@@ -349,7 +350,8 @@ directory, Dolly rechecks the source and copies only selected files
 into a new `Dolly-Undelete-NNNN` subdirectory, preserving existing
 target files and folders. The selection view gives way to the scrolling
 recovery log and live progress. At the end, **Warning** summarizes
-recovered, skipped and unprocessed items. Interrupted runs keep copies
+recovered, skipped and unprocessed items. The completed log disables
+**Stop** and replaces **Hide** with **Close**. Interrupted runs keep copies
 already completed.
 The source is never modified, and matching OFS structure is not an
 independent guarantee that the original file contents survived.

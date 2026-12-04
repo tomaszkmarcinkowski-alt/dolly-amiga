@@ -12,7 +12,9 @@ AmigaOS to check discovery and loading.
 
 ## Discovery
 
-Put each module in `DOLLY:Plugins/` with a name such as `ffs.plugin`.
+Put each module in `PROGDIR:Plugins/` with a name such as `ffs.plugin`.
+Only when there are no compatible descriptors there does Dolly try
+`DOLLY:Plugins/` as a separate fallback catalogue.
 Dolly scans embedded descriptors at startup and selects a module by the
 exact DosType and operation. For compatible RDB endpoints, an advertised
 operation takes priority over a built-in planner. With equal-sized

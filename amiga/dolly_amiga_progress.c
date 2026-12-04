@@ -13,6 +13,10 @@ static LONG footer_button_width(struct RastPort *rp,const char *label) {
     return width>76?width:76;
 }
 
+const char *dolly_amiga_progress_dismiss_label(int active) {
+    return active?"Hide":"Close";
+}
+
 DollyAmigaProgressFooter dolly_amiga_progress_footer(struct RastPort *rp,
     LONG right,LONG bottom,LONG bar_h,int label_row) {
     DollyAmigaProgressFooter f;
@@ -21,7 +25,9 @@ DollyAmigaProgressFooter dolly_amiga_progress_footer(struct RastPort *rp,
     const LONG resume=footer_button_width(rp,"Resume");
     if(action_w<show)action_w=show;
     if(action_w<resume)action_w=resume;
-    f.hide_w=footer_button_width(rp,"Hide");
+    f.hide_w=footer_button_width(rp,dolly_amiga_progress_dismiss_label(0));
+    const LONG hide=footer_button_width(rp,dolly_amiga_progress_dismiss_label(1));
+    if(f.hide_w<hide)f.hide_w=hide;
     f.action_w=action_w;
     f.hide_x=right-f.hide_w+1;
     f.log_x=f.hide_x-f.action_w-6;

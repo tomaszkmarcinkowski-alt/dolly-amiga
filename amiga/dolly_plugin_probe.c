@@ -28,7 +28,7 @@ int main(int argc,char **argv) {
     if(problem){printf("%s Template: LOAD/S\n",problem);return RETURN_ERROR;}
     Probe probe={.load=opt[0]!=NULL};
     if(!dolly_amiga_plugin_scan(report_plugin,&probe)) {
-        puts("Cannot complete the scan of DOLLY:Plugins.");
+        puts("Cannot complete plugin discovery.");
         return RETURN_FAIL;
     }
     printf("%u compatible plugin descriptors.\n",probe.count);

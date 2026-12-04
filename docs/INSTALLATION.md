@@ -58,13 +58,16 @@ DOLLY:
         Compression/  ; future codecs
 ```
 
-All resource references use the assign as an absolute **logical** root; e.g. `DOLLY:Docs/Help.guide`, `DOLLY:Catalogs/dolly.catalog` and, post-MVP, `DOLLY:Plugins/GUI/ReAction.module`. **No dependence on the Shell's current directory.** The system `LIBS:`, `FONTS:`, `LOCALE:` and `DEVS:` are not redirected or replaced.
+Resources that use an assign use it as an absolute **logical** root, for
+example `DOLLY:Docs/Help.guide` or `DOLLY:Catalogs/dolly.catalog`.
+The system `LIBS:`, `FONTS:`, `LOCALE:` and `DEVS:` are not redirected.
 
-Dolly Alpha 4 checks the existing `DOLLY:` assign on startup. If it is
-missing, Dolly displays a requester and runs without plugins. Set the
-assign to the installation drawer and restart Dolly to use plugins.
-
-Install optional modules in `DOLLY:Plugins/`.
+Put optional filesystem modules in the **Plugins** drawer next to Dolly
+(`PROGDIR:Plugins`). Dolly uses that catalogue if it finds any compatible
+module there. Only when it finds none does it try `DOLLY:Plugins`, if an
+assign exists. It never mixes the two drawers or uses the Shell's current
+directory. No assign is required; Dolly starts without modules if neither
+drawer supplies compatible ones.
 
 - `ffs.plugin` for OFS/FFS Smart Copy and Clone and resize.
 - `pfs.plugin` for PFS/3 Smart Copy and Clone and resize.

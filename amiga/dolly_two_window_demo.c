@@ -65,7 +65,6 @@ static const char image_heading[]="Create Image - Sheep Counter";
 static const char grid_legend_prefix[]="1 grid = ";
 static const char grid_legend_suffix[]=" sectors";
 static const char show_log_label[]="Show Log";
-static const char hide_label[]="Hide";
 #define MAIN_DETAILS_ID 201u
 #define SHEEP_HIDE_ID 203u
 #define SHEEP_COUNT_ID 205u
@@ -106,7 +105,7 @@ typedef struct DollyDemoView {
     struct Gadget *gadgets;
     struct Gadget *details, *settings, *stop;
     struct Gadget *start, *hide, *log, *pause, *count, *errors;
-    const char *action_label;
+    const char *action_label,*dismiss_label;
     struct Gadget *device,*target_button;
     struct Gadget *description,*selectors[3],*operation_options[2],*status;
     STRPTR mode_labels[2][5];
@@ -1045,7 +1044,7 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
         if(!last)return 0;
         v->log=last;
         last=make_button(last,v,SHEEP_HIDE_ID,d->hide_x,d->controls_y,
-                         d->hide_w,hide_label);
+                         d->hide_w,dolly_amiga_progress_dismiss_label(operation_active()));
         if(!last)return 0;
         v->hide=last;
     }
@@ -1054,6 +1053,7 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
     RefreshGList(v->gadgets,v->window,NULL,-1);
     GT_RefreshWindow(v->window,NULL);
     v->action_label=action_label(main_window);
+    v->dismiss_label=dolly_amiga_progress_dismiss_label(operation_active());
     return 1;
 }
 static void destroy_view(DollyDemoView *v) {
@@ -1110,8 +1110,8 @@ static int set_content_minimum(DollyDemoView *v,int main_window) {
                 sizeof(grid_legend_prefix)-1)+
                 (ULONG)TextLength(rp,(STRPTR)grid_legend_suffix,
                 sizeof(grid_legend_suffix)-1);
-        m.hide_button_text_width=(ULONG)TextLength(rp,
-                (STRPTR)hide_label,sizeof(hide_label)-1);
+        const char *dismiss=dolly_amiga_progress_dismiss_label(0);
+        m.hide_button_text_width=(ULONG)TextLength(rp,(STRPTR)dismiss,strlen(dismiss));
         m.log_button_text_width=(ULONG)TextLength(rp,
                 (STRPTR)show_log_label,sizeof(show_log_label)-1);
     }
@@ -1511,7 +1511,8 @@ static void sync_action_labels(void) {
         changed=1;
     }
     if(sheep_view.window && !sheep_view.gadgets_detached &&
-       sheep_view.action_label && strcmp(sheep_view.action_label,action_label(0)) &&
+       ((sheep_view.action_label && strcmp(sheep_view.action_label,action_label(0))) ||
+        sheep_view.dismiss_label!=dolly_amiga_progress_dismiss_label(operation_active())) &&
        rebuild_gadgets(&sheep_view,0)) {
         draw_full(&sheep_view,0);
         changed=1;
@@ -2070,22 +2071,6 @@ static int open_main_with_fallback(void) {
     }
     return 1;
 }
-static void discover_startup_plugins(void) {
-    const ULONG access=LDF_ASSIGNS|LDF_READ;
-    struct DosList *list=LockDosList(access);
-    if(!list)return;
-    const int has_assign=FindDosEntry(list,(STRPTR)"DOLLY",LDF_ASSIGNS)!=NULL;
-    UnLockDosList(access);
-    if(has_assign) {
-        dolly_amiga_plugin_init();
-        return;
-    }
-    struct EasyStruct request={sizeof(struct EasyStruct),0,(STRPTR)"Dolly - Plugins",
-        (STRPTR)"The DOLLY: assign is missing.\nDolly will run without plugins.\n"
-                "Assign DOLLY: to the installation drawer\nand restart Dolly.",(STRPTR)"OK"};
-    EasyRequestArgs(main_view.window,&request,NULL,NULL);
-}
-
 static ULONG window_signal(const struct Window *window) {
     return window && window->UserPort ? 1UL<<window->UserPort->mp_SigBit : 0;
 }
@@ -2110,7 +2095,7 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
     prefs_error=dolly_amiga_prefs_load(argc,argv);
     if(!dolly_amiga_fonts_init(public_screen) || !open_main_with_fallback())
         goto cleanup;
-    discover_startup_plugins();
+    dolly_amiga_plugin_init();
     open_operation_clock();
     {
         if(prefs_error) {
