@@ -25,7 +25,7 @@ dolly-plugin-probe LOAD
 | --- | --- |
 | `dolly-inspect` / `dolly-iff` | `FROM/A` |
 | `dolly-layout` / `dolly-inventory` | `FROM/A,BLOCKSIZE/N` |
-| `dolly-rdb` | `FROM/A,OFFSET,BLOCKSIZE/N,SURVEY/S,PLAN/S,FIRSTLBA/K,SECTORS/K` |
+| `dolly-rdb` | `FROM/A,OFFSET,BLOCKSIZE/N,SURVEY/S,PLAN/S,CHECK/S,HISTORY/S,FIRSTLBA/K,SECTORS/K` |
 | `dolly-dma-advice` | `CODE/A,LANGUAGE` |
 | `dolly-physical-probe` (Amiga) | `INSPECT/S,PROBE/K/N,DRIVER/K,UNIT/K/N` |
 | `dolly-plugin-probe` (Amiga) | `LOAD/S` |
@@ -42,7 +42,7 @@ The desktop image tool prints its ten operation templates with
 `dolly-image ?`: SPLIT, VERIFY, JOIN, EXPORTAPPLE, IMPORTAPPLE,
 RESIZEFFS, RESIZEPFS, PREPARESFS, CHECKSFS and FINISHSFS. In RESIZEPFS
 choose either TO or PREVIEW; in EXPORTAPPLE ENTRY and WHOLE are mutually
-exclusive. RDB PLAN and SURVEY are mutually exclusive. Physical probe
+exclusive. RDB PLAN, SURVEY, CHECK and HISTORY are mutually exclusive. Physical probe
 DRIVER requires UNIT; with no arguments the probe only enumerates
 validated candidates without opening a device.
 

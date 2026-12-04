@@ -1,0 +1,79 @@
+# RDB History: repartition and quick-format recovery
+
+Work on a copy of the full disk image, kept offline/read-only. Do not
+initialize, reformat, mount writable or restore RDB on the original.
+Prefer a different physical medium for recovered files.
+
+```text
+dolly-rdb FROM image-copy.hdf CHECK
+dolly-rdb FROM image-copy.hdf HISTORY
+```
+
+## Current RDB versus an earlier layout
+
+`CHECK` examines a plain 512-byte-sector image. It distinguishes:
+
+- **Structurally consistent:** a supported RDSK and its active PART chain
+  pass checksum, range, geometry and collision checks.
+- **Damaged or inconsistent:** for example, bad checksum, broken chain,
+  overlapping PARTs or an extent beyond the image. Truncation can
+  resemble damage.
+- **Not found, ambiguous, or not verified:** no RDSK in the standard
+  search window, competing headers, unsupported block size, or
+  incomplete baseline evidence. No current map is trusted in these cases.
+
+A consistent RDB can still be a *new* map made by an accidental
+repartition. CHECK does not certify the contents, file system, device-
+specific settings, or ancillary driver/bad-block chains. Return codes:
+0 consistent, 5 not found, 6 not usable as a trusted reference, 10 read
+failure. Unsupported or incomplete data are not treated as damaged disks.
+
+`HISTORY` is the explicit non-destructive way to **ignore the current
+layout as a recovery candidate**. It preserves current RDSK/PART bytes
+and uses the validated map only for comparison; it never creates a
+reconstruction or a mount. Only a complete sweep decides which finds
+match the current start, DosType and supported length range. It reports
+unlisted candidates separately. A shared start with an incompatible
+DosType or range is unresolved, not evidence of which generation came
+first. Unlisted signatures may represent stale or embedded disk images.
+An address overlap is a reason to run Disk Vet, never proof that an
+old file was overwritten. If the current map isn't trustworthy, raw
+leads remain unclassified.
+
+The prototype finds OFS/FFS boot signatures with surviving root and
+bitmap evidence. It does not yet search for an orphaned old root at
+the same start after the boot sector was replaced. Nor can it date two
+same-start filesystems with indistinguishable geometry. HISTORY does not
+write anything and does not export recovered files.
+
+## Disk Vet follow-up and export
+
+1. Preserve old and new metadata as two evidence sets with absolute
+   LBA and provenance. Search for old root, directory, file-header and
+   bitmap fragments whose checksums, types, ownership and links agree.
+   Extend the detector with SFS/PFS-specific rules separately.
+2. Compare the old file block references with verified current
+   metadata and current allocation. Distinguish:
+   - **Confirmed changed:** known earlier bytes/hash differ, or a
+     validated old structure expected at a sector cannot be the
+     verified new structure now there. State what is known to have
+     changed, rather than assuming an entire file was overwritten.
+   - **At risk:** an old reference intersects a current allocation or
+     mapped extent, without an earlier byte-level reference.
+   - **Readable, unverified, or unavailable:** correct ownership/links
+     may allow extraction, but readable file payload alone does not
+     prove it is original. A block marked free after quick format does
+     not prove anything about its content.
+3. Export to a separate volume, preferably on another device. Refuse
+   existing destinations and aliases of the source. Keep a manifest
+   with original paths, source block intervals and unreadable/missing
+   ranges; any partial files must be explicit, not silently filled or
+   reported as recovered intact. Never mount or modify the source to
+   make a rescue possible.
+
+The host regression first creates an older filesystem, then overlays
+only a new RDB and quick-format metadata for a partition that covers it.
+CHECK sees a structurally consistent new map; HISTORY suppresses its
+matched partition and retains the older-layout lead with an overlap
+warning. Missing, damaged, conflicting and unsupported maps are tested
+independently, and the fixture remains byte-identical across the scan.

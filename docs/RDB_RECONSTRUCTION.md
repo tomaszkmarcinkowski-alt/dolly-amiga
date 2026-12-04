@@ -18,6 +18,8 @@ result incomplete. The survey stores at most 1,024 candidates. If a
 further candidate is found, the result is incomplete, not resolved. The
 ordinary `dolly-rdb IMAGE` inspection still reads the existing RDB.
 
+For accidental repartition or quick format, see [RDB History](RDB_HISTORY.md).
+
 ## What counts as evidence
 
 The survey does not use or require an existing RDSK or PART. It checks

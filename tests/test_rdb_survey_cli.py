@@ -40,6 +40,16 @@ def volume(root, variant, label, bitmap, ext=0):
     return out
 
 
+def rdsk(total_cylinders, *, head=1, heads=4, track=4, sector=512):
+    b = bytearray(SECTOR)
+    b[:4] = b"RDSK"
+    for i, v in ((1, 64), (4, sector), (6, 0xFFFFFFFF), (7, head),
+                 (8, 0xFFFFFFFF), (9, 0xFFFFFFFF), (16, total_cylinders),
+                 (17, track), (18, heads)):
+        put(b, i, v)
+    return checked(b, 2)
+
+
 def orphan_part(low, high, variant, label=b"DH0", heads=4, track=4):
     p = bytearray(SECTOR)
     p[:4] = b"PART"
@@ -66,8 +76,63 @@ def command(*args, expected, mode="--survey"):
     return got.stdout.decode("ascii")
 
 
+def check_current_and_history(path):
+    def run(mode, expected):
+        p = subprocess.run([TOOL, f"FROM={path}", mode], capture_output=True)
+        assert p.returncode == expected, (p.returncode, p.stdout, p.stderr)
+        return p.stdout.decode("ascii")
+
+    old = volume(64, 1, b"Old Volume", [65])
+    fresh = volume(192, 1, b"Quick format", [193])
+    current_part = orphan_part(2, 25, 1)
+    header = rdsk(32)
+    write_parts(path, 512, [(96, old)])
+    # Overlay only the new bootstrap/root/bitmap and partition map, as
+    # a quick format and repartition can do to a previous disk image.
+    with path.open("r+b") as dst:
+        for index, value in [(0, header), (1, current_part), *((32+i, b) for i, b in fresh.items())]:
+            dst.seek(index*SECTOR)
+            dst.write(value)
+    digest = hashlib.sha256(path.read_bytes()).digest()
+    checked_map = run("CHECK", 0)
+    assert "Current RDB: structurally consistent." in checked_map
+    assert "Current PART 1: LBA 32..415" in checked_map
+    history = run("HISTORY", 0)
+    assert "Matches current PART 1; excluded from historical candidates. Age not established." in history
+    assert "Evidence at LBA 96" in history and "Candidate footprint intersects a current PART." in history
+    assert "Overwrite risk, not proof: use Disk Vet on a copy" in history
+    assert "History: current=1 unlisted=1 possible overwrite=1 unclassified=0 shared start=0." in history
+    assert "Recovery shortlist" not in history and hashlib.sha256(path.read_bytes()).digest() == digest
+
+    write_parts(path, 512, [(0, {0: header, 1: orphan_part(2, 25, 0)}), (32, fresh)])
+    history = run("HISTORY", 0)
+    assert "Shares start with current PART 1" in history
+    assert "shared start=1" in history and "No overwritten files identified" in history
+
+    write_parts(path, 512, [(32, fresh), (96, old)])
+    assert "Current RDB: not found." in run("CHECK", 5)
+    assert "unclassified=2" in run("HISTORY", 0)
+    damaged = bytearray(header);damaged[11] ^= 1
+    write_parts(path, 512, [(0, {0: damaged, 1: current_part}), (32, fresh), (96, old)])
+    assert "Current RDB: damaged or inconsistent." in run("CHECK", 6)
+    assert "unclassified=2" in run("HISTORY", 0)
+    damaged = bytearray(current_part);damaged[11] ^= 1
+    write_parts(path, 512, [(0, {0: header, 1: damaged})])
+    assert "Parser status: Checksum mismatch." in run("CHECK", 6)
+    write_parts(path, 512, [(0, {0: header, 1: current_part, 4: header})])
+    assert "Current RDB: ambiguous" in run("CHECK", 6)
+    write_parts(path, 512, [(0, {0: rdsk(32, sector=1024), 1: current_part})])
+    assert "unsupported sector size=1" in run("CHECK", 6)
+    assert "not verified" in run("CHECK", 6)
+    overlap = bytearray(current_part)
+    put(overlap, 4, 2)
+    write_parts(path, 512, [(0, {0: header, 1: checked(overlap, 2), 2: orphan_part(4, 8, 1)})])
+    assert "RDB overlaps or invalid metadata locations" in run("CHECK", 6)
+
+
 def main():
     with tempfile.TemporaryDirectory() as work:
+        check_current_and_history(Path(work) / "repartitioned.hdf")
         path = Path(work) / "missing-rdb.hdf"
         first = volume(64, 0, b"OFS", [65])
         second = volume(80, 7, b"Long names", [81])
