@@ -40,6 +40,17 @@ def volume(root, variant, label, bitmap, ext=0):
     return out
 
 
+def orphan_part(low, high, variant, label=b"DH0", heads=4, track=4):
+    p = bytearray(SECTOR)
+    p[:4] = b"PART"
+    p[36:37+len(label)] = bytes([len(label)]) + label
+    for i, v in ((1, 64), (4, 0xFFFFFFFF), (32, 16), (33, 128),
+                 (35, heads), (36, 1), (37, track), (38, 2), (41, low),
+                 (42, high), (48, 0x444F5300+variant)):
+        put(p, i, v)
+    return checked(p, 2)
+
+
 def write_parts(path, total, parts):
     with path.open("wb") as file:
         file.truncate(total * SECTOR)
@@ -83,6 +94,48 @@ def main():
         command(path, 0, 0, expected=20)
         command(Path(work), 0, 1, expected=20)
         assert hashlib.sha256(path.read_bytes()).digest() == original
+
+        path = Path(work) / "surviving-part.hdf"
+        filesystem = (32, volume(64, 1, b"Data", [65]))
+        part = orphan_part(2, 9, 1)
+        write_parts(path, 256, [(0, {1: part}), filesystem])
+        digest = hashlib.sha256(path.read_bytes()).digest()
+        out = command(path, expected=0)
+        assert "Surviving PART at LBA 1 corroborates 2..9 cylinders" in out
+        assert "PART extent: LBA 32..159 (128 sectors; evidence, not proof)." in out
+        assert "surviving PART suggests 128 sectors" in out
+        assert "matches=1 conflicts=0" in out
+        focused = command(path, 32, 1, expected=0)
+        assert "PART extent:" not in focused
+        assert hashlib.sha256(path.read_bytes()).digest() == digest
+
+        # A duplicate with the same geometry is not contradictory; a
+        # different length or DosType for the same start is.
+        write_parts(path, 256, [(0, {1: part, 2: part}), filesystem])
+        assert "matches=1 conflicts=0" in command(path, expected=0)
+        for changed in (orphan_part(2, 8, 1), orphan_part(2, 9, 0),
+                        orphan_part(2, 4, 1), orphan_part(2, 9, 1, b"Other")):
+            write_parts(path, 256, [(0, {1: part, 2: changed}), filesystem])
+            out = command(path, expected=0)
+            assert "Conflicting PART evidence at LBA 2" in out
+            assert "matches=0 conflicts=1" in out and "shortlist=0" in out
+        damaged_part = bytearray(part)
+        damaged_part[100] ^= 1
+        too_short = bytearray(part)
+        put(too_short, 1, 32)  # Semantically truncated, but checksum-adjusted.
+        put(too_short, 2, 0)
+        put(too_short, 2, (-sum(struct.unpack(">32I", too_short[:128]))) & 0xFFFFFFFF)
+        write_parts(path, 256, [(0, {1: damaged_part, 2: too_short,
+                                   3: orphan_part(2, 50, 1),
+                                   4: orphan_part(2, 9, 1, heads=0xFFFFFFFF, track=0xFFFFFFFF)}),
+                                filesystem])
+        assert "matches=0 conflicts=0" in command(path, expected=0)
+
+        # A PART-looking sector after the first filesystem start is not
+        # evidence for another volume later in the same disk.
+        write_parts(path, 512, [filesystem, (180, {0: orphan_part(16, 23, 1)}),
+                                (256, volume(64, 1, b"Second", [65]))])
+        assert "matches=0 conflicts=0" in command(path, expected=0)
 
         path = Path(work) / "embedded.hdf"
         outer_start, inner_start = 32, 220

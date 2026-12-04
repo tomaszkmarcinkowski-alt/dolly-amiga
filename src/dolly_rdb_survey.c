@@ -1,18 +1,26 @@
 #include "dolly_rdb_survey.h"
 #include <stdlib.h>
+#include <string.h>
 
 enum {
-    SECTOR=512, WORDS=128, RESERVED=2, COVERAGE=127*32, BATCH=32, ROOT_PAGES=25,
+    PART_PREFIX=256, SECTOR=512, WORDS=128, RESERVED=2, COVERAGE=127*32, BATCH=32, ROOT_PAGES=25,
     MAX_BLOCKS=8388608, MAX_PAGES=(MAX_BLOCKS-RESERVED+COVERAGE-1)/COVERAGE,
     MAX_METADATA=MAX_PAGES+1+(MAX_PAGES-ROOT_PAGES+126)/127
 };
+
+typedef struct PartClue {
+    uint64_t start_lba;
+    uint32_t dos_type;
+    DollyRdbPartEvidence part;
+} PartClue;
 
 typedef struct Survey {
     DollyBlockSource *source;
     const DollyRdbSurveyHooks *hooks;
     DollyRdbSurveyReport report;
     DollyRdbCandidate *candidates;
-    unsigned candidate_count, candidate_capacity;
+    unsigned candidate_count, candidate_capacity, part_count;
+    PartClue part[PART_PREFIX];
     unsigned char batch[BATCH*SECTOR], block[SECTOR];
     uint32_t pages[MAX_PAGES], metadata[MAX_METADATA];
     unsigned page_count, metadata_count;
@@ -23,10 +31,36 @@ static uint32_t word(const unsigned char *p,unsigned i) {
     return ((uint32_t)p[0]<<24)|((uint32_t)p[1]<<16)|((uint32_t)p[2]<<8)|p[3];
 }
 
-static int checksum(const unsigned char *p) {
+static int checksum_words(const unsigned char *p,unsigned words) {
     uint32_t sum=0;
-    for(unsigned i=0;i<WORDS;++i)sum+=word(p,i);
+    for(unsigned i=0;i<words;++i)sum+=word(p,i);
     return sum==0;
+}
+
+/* Treat an orphan PART as evidence, never as a partition by itself.
+ * Require that the summed area covers the complete declared DosEnvec. */
+static void remember_part(Survey *s,const unsigned char *p,uint64_t lba,uint64_t total) {
+    const uint32_t words=word(p,1),env=word(p,32);
+    if(lba>=PART_PREFIX || s->part_count>=PART_PREFIX ||
+       env<16u || env>=WORDS-32u || words<33u+env || words>WORDS ||
+       !checksum_words(p,words))return;
+    if(word(p,33)!=128u || word(p,34)!=0u || word(p,36)!=1u ||
+       word(p,38)!=RESERVED || word(p,39)!=0u)return;
+    const uint32_t heads=word(p,35),bpt=word(p,37),low=word(p,41),high=word(p,42);
+    const uint64_t cyl=(uint64_t)heads*bpt;
+    if(!low || high<low || !cyl || (uint64_t)high+1u>total/cyl)return;
+    const uint64_t first=(uint64_t)low*cyl,last=((uint64_t)high+1u)*cyl;
+    if(lba>=first || last-first>UINT32_MAX)return;
+    PartClue *c=&s->part[s->part_count++];
+    c->start_lba=first;c->dos_type=word(p,48);
+    c->part=(DollyRdbPartEvidence){DOLLY_PART_CORROBORATES,(uint32_t)lba,
+        (uint32_t)(last-first),heads,bpt,low,high,{0}};
+    unsigned len=p[36];
+    if(len>31u)len=31u;
+    for(unsigned i=0;i<len;++i){
+        const unsigned char ch=p[37u+i];
+        c->part.device[i]=(ch<32u || (ch>=127u && ch<160u) || ch=='"' || ch=='\\')?'?':(char)ch;
+    }
 }
 
 static int keep_going(Survey *s) {
@@ -76,7 +110,7 @@ static int verify_candidate(Survey *s,DollyRdbCandidate *c,uint32_t max) {
     if(!mark(s,c->root_block,max) ||
        !read_sectors(s,c->start_lba+c->root_block,b,1))return 0;
     if(word(b,0)!=2u || word(b,1)!=0 || word(b,3)!=72u ||
-       word(b,78)!=UINT32_MAX || word(b,127)!=1u || !checksum(b))return 0;
+       word(b,78)!=UINT32_MAX || word(b,127)!=1u || !checksum_words(b,WORDS))return 0;
     unsigned name_len=b[432];
     if(!name_len || name_len>=sizeof(c->volume))return 0;
     for(unsigned i=0;i<name_len;++i) {
@@ -109,7 +143,7 @@ static int verify_candidate(Survey *s,DollyRdbCandidate *c,uint32_t max) {
 
     unsigned i=0;
     for(unsigned page=0;page<s->page_count;++page) {
-        if(!read_sectors(s,c->start_lba+s->pages[page],b,1) || !checksum(b))return 0;
+        if(!read_sectors(s,c->start_lba+s->pages[page],b,1) || !checksum_words(b,WORDS))return 0;
         const uint32_t start=RESERVED+page*COVERAGE;
         while(i<s->metadata_count && s->metadata[i]<start+COVERAGE) {
             const uint32_t bit=s->metadata[i++]-start;
@@ -143,15 +177,37 @@ static void remember_candidate(Survey *s,const DollyRdbCandidate *c) {
 /* Midpoint estimates are not proven extents. Use only the broader
  * metadata bounds, in half-open sector intervals. For two starts A < B,
  * B must be within A even at their extreme lengths before we say so. */
+static void correlate_part(const Survey *s,DollyRdbCandidate *c) {
+    const uint64_t first_filesystem=s->candidates[0].start_lba;
+    for(unsigned j=0;j<s->part_count;++j) {
+        const PartClue *p=&s->part[j];
+        const DollyRdbPartEvidence e=p->part;
+        if(e.descriptor_lba>=first_filesystem || p->start_lba!=c->start_lba)continue;
+        if(p->dos_type!=c->dos_type || e.blocks<c->min_blocks || e.blocks>c->max_blocks ||
+           (c->part.status==DOLLY_PART_CORROBORATES &&
+            (e.blocks!=c->part.blocks || e.heads!=c->part.heads ||
+             e.blocks_per_track!=c->part.blocks_per_track ||
+             e.low_cylinder!=c->part.low_cylinder || e.high_cylinder!=c->part.high_cylinder ||
+             strcmp(e.device,c->part.device)!=0))) {
+            c->part=e;c->part.status=DOLLY_PART_CONFLICT;return;
+        }
+        if(c->part.status==DOLLY_PART_NO_EVIDENCE)c->part=e;
+    }
+}
+
 int dolly_rdb_candidate_shortlisted(const DollyRdbCandidate *c) {
-    return c && c->relation==DOLLY_CANDIDATE_NO_EARLIER_OVERLAP && !c->later_conflict;
+    return c && c->relation==DOLLY_CANDIDATE_NO_EARLIER_OVERLAP &&
+           !c->later_conflict && c->part.status!=DOLLY_PART_CONFLICT;
 }
 
 static void check_relationships(Survey *s) {
-    unsigned contained=0,starts_inside=0,possible=0,shortlist=0;
+    unsigned contained=0,starts_inside=0,possible=0,shortlist=0,matches=0,conflicts=0;
     for(unsigned i=0;i<s->candidate_count;++i) {
         if(!keep_going(s))return;
         DollyRdbCandidate *c=&s->candidates[i];
+        correlate_part(s,c);
+        if(c->part.status==DOLLY_PART_CORROBORATES)++matches;
+        if(c->part.status==DOLLY_PART_CONFLICT)++conflicts;
         c->relation=DOLLY_CANDIDATE_NO_EARLIER_OVERLAP;
         for(unsigned j=0;j<i;++j) {
             const DollyRdbCandidate *earlier=&s->candidates[j];
@@ -183,7 +239,7 @@ static void check_relationships(Survey *s) {
     }
     for(unsigned i=0;i<s->candidate_count;++i)
         if(dolly_rdb_candidate_shortlisted(&s->candidates[i]))++shortlist;
-    s->report.shortlist=shortlist;
+    s->report.shortlist=shortlist;s->report.part_matches=matches;s->report.part_conflicts=conflicts;
     s->report.relationships_checked=1;
     s->report.contained=contained;s->report.starts_inside=starts_inside;
     s->report.possible_overlap=possible;
@@ -206,6 +262,7 @@ DollyRdbSurveyReport dolly_rdb_survey(DollyBlockSource *source,uint64_t first,
             const unsigned char *p=s->batch+i*SECTOR;
             const uint32_t dos=word(p,0);
             ++s->report.sectors_scanned;
+            if(dos==UINT32_C(0x50415254))remember_part(s,p,first+pos+i,total);
             if(dos<UINT32_C(0x444f5300) || dos>UINT32_C(0x444f5307))continue;
             ++s->report.signature_hits;
             DollyRdbCandidate c={0};
@@ -224,7 +281,10 @@ DollyRdbSurveyReport dolly_rdb_survey(DollyBlockSource *source,uint64_t first,
        dolly_block_size(source)%SECTOR==0)check_relationships(s);
     if(hooks && hooks->candidate)for(unsigned i=0;i<s->candidate_count;++i) {
         DollyRdbCandidate *c=&s->candidates[i];
-        if(!s->report.relationships_checked){c->relation=DOLLY_CANDIDATE_UNASSESSED;c->enclosing_lba=0;c->later_conflict=0;}
+        if(!s->report.relationships_checked) {
+            c->relation=DOLLY_CANDIDATE_UNASSESSED;c->enclosing_lba=0;c->later_conflict=0;
+            c->part=(DollyRdbPartEvidence){0};
+        }
         hooks->candidate(hooks->context,c);
     }
     r=s->report;free(s->candidates);free(s);return r;

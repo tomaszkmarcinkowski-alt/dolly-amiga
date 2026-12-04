@@ -26,7 +26,7 @@ static int survey_poll(void *context,uint64_t scanned){
 }
 typedef struct ShortlistEntry {
  uint64_t start_lba;
- uint32_t min_blocks,max_blocks;
+ uint32_t min_blocks,max_blocks,part_blocks;
 } ShortlistEntry;
 typedef struct SurveyOutput {
  ShortlistEntry list[DOLLY_RDB_SURVEY_MAX_CANDIDATES];
@@ -59,8 +59,19 @@ static void show_candidate(void *context,const DollyRdbCandidate *c){
  }
  if(c->later_conflict)
   puts("  An unresolved overlap with a later start also blocks the shortlist.");
+ const DollyRdbPartEvidence e=c->part;
+ if(e.status==DOLLY_PART_CORROBORATES){
+  printf("  Surviving PART at LBA %" PRIu32 " corroborates %" PRIu32 "..%" PRIu32
+         " cylinders, %" PRIu32 " heads x %" PRIu32 " blocks/track, device \"%s\".\n",
+         e.descriptor_lba,e.low_cylinder,e.high_cylinder,e.heads,e.blocks_per_track,e.device);
+  printf("  PART extent: LBA %" PRIu64 "..%" PRIu64 " (%" PRIu32 " sectors; evidence, not proof).\n",
+         c->start_lba,c->start_lba+e.blocks-1u,e.blocks);
+ }else if(e.status==DOLLY_PART_CONFLICT)
+  printf("  Conflicting PART evidence at LBA %" PRIu32 "; exclude from recovery shortlist.\n",e.descriptor_lba);
+
  if(dolly_rdb_candidate_shortlisted(c) && out->count<DOLLY_RDB_SURVEY_MAX_CANDIDATES)
-  out->list[out->count++]=(ShortlistEntry){c->start_lba,c->min_blocks,c->max_blocks};
+  out->list[out->count++]=(ShortlistEntry){c->start_lba,c->min_blocks,c->max_blocks,
+      e.status==DOLLY_PART_CORROBORATES?e.blocks:0};
 
 }
 static int is_regular_image(const char *path){
@@ -105,11 +116,14 @@ static int survey_cli(int argc,char **argv){
  if(r.relationships_checked){
   printf("Relationships: contained=%u starts_inside=%u possible_overlap=%u shortlist=%u\n",
          r.contained,r.starts_inside,r.possible_overlap,r.shortlist);
+  printf("Surviving PART evidence: matches=%u conflicts=%u\n",r.part_matches,r.part_conflicts);
   puts("Recovery shortlist (for boundary review, not a rebuilt RDB):");
   for(unsigned i=0;i<out.count;++i){
    const ShortlistEntry e=out.list[i];
-   printf("  Start LBA=%" PRIu64 ", length candidates %" PRIu32 "..%" PRIu32 " sectors.\n",
+   printf("  Start LBA=%" PRIu64 ", length candidates %" PRIu32 "..%" PRIu32 " sectors",
           e.start_lba,e.min_blocks,e.max_blocks);
+   if(e.part_blocks)printf("; surviving PART suggests %" PRIu32 " sectors",e.part_blocks);
+   puts(".");
   }
   if(!out.count)puts("  None.");
  }else puts("Relationships not reconciled. No shortlist produced.");

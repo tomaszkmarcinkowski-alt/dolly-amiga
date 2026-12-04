@@ -49,6 +49,29 @@ filesystem driver records are not reconstructed by this survey.
 References: [AmigaOS on disk DCFS/LNFS structures](https://wiki.amigaos.net/wiki/DCFS_and_LNFS_Low_Level_Data_Structures),
 [amitools bootblock implementation](https://github.com/cnvogelg/amitools/blob/main/amitools/fs/block/BootBlock.py).
 
+## Surviving PART descriptors
+
+For a completed whole-image scan, Dolly can match a checksummed orphan
+`PART` against a filesystem candidate even if `RDSK` is missing. It
+only considers the first 256 sectors and stops trusting the metadata
+area at the earliest candidate filesystem start. The descriptor needs a
+fully checksummed DosEnvec, supported 512-byte geometry with two
+reserved blocks, and an extent within the file. The proposed start,
+DosType and length must agree with the filesystem evidence; competing
+descriptors with different geometry, length or device name, or a
+matching start with a contradictory DosType or length, block the
+shortlist. A bare or corrupt descriptor is not a partition candidate.
+
+The report shows the surviving name, cylinder geometry and exact
+length claimed by the matching descriptor. A surviving descriptor can
+be stale, so this is corroboration rather than proof of the original
+layout. It does not relax the independent exclusion of nested hits or
+uncertain overlaps and does not authorize writing an RDB.
+
+An independent DOS/7 HDF with only its RDSK sector erased gave LBA 88
+through 1847, matching the intact image's 1,760-sector partition. The
+complete HDF SHA-256 stayed unchanged during the survey.
+
 ## Nested images and overlaps
 
 Only after a successful whole-image scan does Dolly compare the candidates.
@@ -78,10 +101,9 @@ Exit codes: 0 completed with candidates, 5 completed without candidates,
 
 ## Next stages
 
-1. Recover independently corroborated start/end evidence from surviving
-   PART blocks, bitmap details, known disk geometry, and other filesystem
-   structures. Re-evaluate the diagnostic overlaps against this evidence. Keep known
-   facts and guesses separate.
+1. Extend the start/end evidence with additional filesystem structures
+   and externally known geometry. Keep corroborating evidence, unknown
+   settings and guesses separate before re-evaluating overlaps.
 2. Generate a reviewable reconstruction plan. Only verified geometry
    and non-overlapping extents are eligible for a reconstructed RDB.
 3. Build and independently re-read an RDB in a **new disposable image**,

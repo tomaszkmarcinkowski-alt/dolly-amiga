@@ -16,6 +16,17 @@ typedef enum DollyRdbCandidateRelation {
     DOLLY_CANDIDATE_CONTAINED
 } DollyRdbCandidateRelation;
 
+typedef enum DollyRdbPartStatus {
+    DOLLY_PART_NO_EVIDENCE, DOLLY_PART_CORROBORATES, DOLLY_PART_CONFLICT
+} DollyRdbPartStatus;
+
+typedef struct DollyRdbPartEvidence {
+    DollyRdbPartStatus status;
+    uint32_t descriptor_lba, blocks, heads, blocks_per_track;
+    uint32_t low_cylinder, high_cylinder;
+    char device[32];
+} DollyRdbPartEvidence;
+
 typedef struct DollyRdbCandidate {
     uint64_t start_lba;          /* sectors of 512 bytes, absolute */
     uint32_t dos_type, root_block, bitmap_pages;
@@ -25,6 +36,7 @@ typedef struct DollyRdbCandidate {
     DollyRdbCandidateRelation relation;
     uint64_t enclosing_lba; /* One earlier candidate supporting relation. */
     int later_conflict;     /* An unresolved collision with a later start. */      /* one earlier candidate supporting the classification */
+    DollyRdbPartEvidence part;
     char volume[31];             /* Display-safe volume label, not a PART name */
 } DollyRdbCandidate;
 
@@ -33,6 +45,7 @@ typedef struct DollyRdbSurveyReport {
     uint64_t failed_lba;
     DollyBlockStatus source_status;
     DollyRdbSurveyStatus status;
+    unsigned part_matches, part_conflicts;
     int relationships_checked;
     unsigned contained, starts_inside, possible_overlap, shortlist;
 } DollyRdbSurveyReport;
