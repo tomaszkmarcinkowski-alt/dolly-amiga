@@ -5,7 +5,7 @@
 
 enum { BS=512, NB=128, ROOT=64, MAP=65, DIR=66, FILEHDR=67, PAYLOAD=68, ROOTCACHE=69, DIRCACHE=70, TAILCACHE=71, START=16, SECOND=NB+START, BOTH=SECOND+NB };
 #define DOS0 UINT32_C(0x444f5300)
-static unsigned char data[BOTH*BS], original[sizeof(data)];
+static unsigned char data[(BOTH+NB)*BS], original[sizeof(data)];
 enum { MAX_CANCEL_POLLS=128 };
 typedef struct PollSnapshot {
     DollyVetStage stage;
@@ -22,6 +22,7 @@ typedef struct Fixture {
     unsigned poll_count, stop_at_poll;
     unsigned forbid_start,forbid_end,picks,choice_count,first_choice_number;
     int selection, stop_in_cache, read_cache;
+    unsigned selected_start, selected_end, selected_reads, forbidden_reads;
     DollyBlockStatus bad_status;
     char last_limit[128];
 } Fixture;
@@ -30,6 +31,15 @@ static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
     Fixture *f=p;
     assert(off<=f->bytes && bytes<=f->bytes-off);
     ++f->reads;
+    /* In fenced tests, permit only the three known RDB metadata sectors
+     * and the exact selected partition, including the end of each read. */
+    if(f->selected_end && off+bytes>3u*BS) {
+        if(off<(uint64_t)f->selected_start*BS || off+bytes>(uint64_t)f->selected_end*BS) {
+            ++f->forbidden_reads;
+            return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+        }
+        ++f->selected_reads;
+    }
     if(off==ROOTCACHE*BS)f->read_cache=1;
     if(f->forbid_end)assert(off+bytes<=(uint64_t)f->forbid_start*BS ||
                             off>=(uint64_t)f->forbid_end*BS);
@@ -137,11 +147,9 @@ static void rdb(unsigned next) {
     put(p,32,16);put(p,33,128);put(p,35,1);put(p,36,1);put(p,37,16);
     put(p,38,2);put(p,41,1);put(p,42,8);put(p,48,DOS0+1u);sum(p,2,64);
 }
-static void two_parts(void) {
-    fixture(START,DOS0+1u);
-    memcpy(block(SECOND),block(START),NB*BS);
-    block(SECOND+ROOT)[17]^=1; /* The other filesystem has a bad root checksum. */
+static void two_part_rdb(uint32_t type) {
     rdb(2);
+    put(block(1),48,type);sum(block(1),2,64);
     memcpy(block(2),block(1),BS);
     memcpy(block(2)+37,"DH1",3);
     put(block(2),4,UINT32_MAX);
@@ -149,6 +157,12 @@ static void two_parts(void) {
     put(block(2),42,BOTH/16u-1u);
     sum(block(2),2,64);
     put(block(0),16,BOTH/16u);sum(block(0),2,64);
+}
+static void two_parts(void) {
+    fixture(START,DOS0+1u);
+    memcpy(block(SECOND),block(START),NB*BS);
+    block(SECOND+ROOT)[17]^=1; /* The other filesystem has a bad root checksum. */
+    two_part_rdb(DOS0+1u);
 }
 static int choose(void *ctx,const DollyVetPartition *choices,unsigned count) {
     Fixture *f=ctx;
@@ -453,6 +467,53 @@ static void verify_cancellation(void) {
     printf("Disk Vet cancellation checked at %u poll points\n",count);
 }
 
+static void verify_partition_read_fence(void) {
+    const struct FenceCase {
+        unsigned variant,block,field,checksum,owner;
+        uint32_t reference;
+    } cases[]={
+        {5,0,2,0,0,NB},                       /* boot root pointer */
+        {5,ROOT,79,5,ROOT,NB+MAP},              /* allocation bitmap */
+        {5,ROOT,6,5,ROOT,NB+DIR},               /* directory hash chain */
+        {5,ROOT,126,5,ROOT,NB+ROOTCACHE},       /* directory cache */
+        {5,ROOTCACHE,6,5,ROOTCACHE,NB+DIR},     /* cache-only entry, not authoritative */
+        {5,FILEHDR,77,5,FILEHDR,UINT32_MAX},    /* data pointer, very large index */
+        {7,FILEHDR,COMMENT_PTR,5,FILEHDR,NB},   /* external comment */
+        {7,FILEHDR,COMMENT_PTR,5,FILEHDR,1}     /* reserved sector */
+    };
+    unsigned tested=0;
+    for(unsigned selection=0;selection<2u;++selection) {
+        const unsigned start=selection?SECOND:START;
+        for(unsigned i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
+            const struct FenceCase c=cases[i];
+            const uint32_t type=DOS0+c.variant;
+            if(c.variant==5u)fixture_cache(type);
+            else fixture_long(type,FILEHDR);
+            memmove(block(START),block(0),NB*BS);
+            memcpy(block(SECOND),block(START),NB*BS);
+            two_part_rdb(type);
+            Fixture f=init(BOTH+NB);
+            f.selection=(int)selection;
+            f.selected_start=start;f.selected_end=start+NB;
+            DollyVetReport r=run_with(&f,choose);
+            assert(r.outcome==DOLLY_VET_CHECKED && f.selected_reads && !f.forbidden_reads);
+
+            unsigned char *p=fs(start,c.block);
+            put(p,c.field,c.reference);
+            if(c.block)sum(p,c.checksum,128);
+            f=init(BOTH+NB);
+            f.selection=(int)selection;
+            f.selected_start=start;f.selected_end=start+NB;
+            r=run_with(&f,choose);
+            assert(r.outcome==DOLLY_VET_FINDINGS && !r.reached_end);
+            assert(f.issues==1u && f.last_issue==c.owner && !f.limits);
+            assert(f.picks==1u && f.selected_reads && !f.forbidden_reads);
+            ++tested;
+        }
+    }
+    printf("Disk Vet partition read fence checked with %u malformed layouts\n",tested);
+}
+
 int main(void) {
     DollyVetReport r;
     Fixture f;
@@ -512,6 +573,7 @@ int main(void) {
     verify_long();
     verify_limits();
     verify_cancellation();
+    verify_partition_read_fence();
     puts("Disk Vet read-only metadata fixtures passed");
     return 0;
 }

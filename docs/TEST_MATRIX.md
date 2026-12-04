@@ -3359,3 +3359,11 @@ diagnostic counts and picker calls. No further source reads or log
 entries are allowed after cancellation; all fixture bytes stay unchanged.
 This checks the audit core; the window's Stop button and Save log still
 require WinUAE verification for the current candidate.
+
+Disk Vet partition-isolation regression: a synthetic two-partition HDF
+with extra trailing sectors allows reads only from the known RDB
+metadata sectors and the chosen partition. For each partition, healthy
+DOS/5 and DOS/7 images complete and eight out-of-range or reserved
+references are rejected, including a cache-only entry. Assertions check
+the specific finding, zero attempted out-of-range reads and unchanged
+image bytes. No change to the executable or claim of WinUAE coverage.
