@@ -14,17 +14,17 @@ static LONG footer_button_width(struct RastPort *rp,const char *label) {
 }
 
 DollyAmigaProgressFooter dolly_amiga_progress_footer(struct RastPort *rp,
-    LONG right,LONG bottom,LONG bar_h,int label_row,int has_hide) {
+    LONG right,LONG bottom,LONG bar_h,int label_row) {
     DollyAmigaProgressFooter f;
     LONG action_w=footer_button_width(rp,"Save log...");
     const LONG show=footer_button_width(rp,"Show Log");
     const LONG resume=footer_button_width(rp,"Resume");
     if(action_w<show)action_w=show;
     if(action_w<resume)action_w=resume;
-    f.hide_w=has_hide?footer_button_width(rp,"Hide"):0;
+    f.hide_w=footer_button_width(rp,"Hide");
     f.action_w=action_w;
     f.hide_x=right-f.hide_w+1;
-    f.log_x=f.hide_x-f.action_w-(has_hide?6:0);
+    f.log_x=f.hide_x-f.action_w-6;
     f.action_x=f.log_x-f.action_w-6;
     f.controls_h=rp->TxHeight+4;
     if(f.controls_h<15)f.controls_h=15;

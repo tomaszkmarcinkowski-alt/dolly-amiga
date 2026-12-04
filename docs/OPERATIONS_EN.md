@@ -294,9 +294,12 @@ a resizable chronological log with a vertical scrollbar, and the number
 of 512-byte sectors read (including
 repeated reads). The recessed progress bar fills behind its centred stage
 caption. It shows completed stages, not how much of the disk surface was
-scanned. Use the scrollbar or its arrows to review earlier messages.
-The view follows new entries when it is already at the bottom. **Stop**
-keeps a partial log.
+scanned. **Hide** (or the window close gadget during an audit) keeps
+the audit running and shows stage progress in the main window. **Details**
+brings back the same log, size, and scroll position. Use the scrollbar or its
+arrows to review earlier messages; it follows new entries when already at
+the bottom. **Stop** keeps a partial log and is also available in the main
+window when the audit is hidden. Close an idle log window to dismiss it.
 After completion or cancellation, **Save log...** opens an ASL requester.
 Save to a different DOS volume, such as RAM:; existing files are not
 overwritten. The in-memory log retains up to 192 entries and discloses omissions.

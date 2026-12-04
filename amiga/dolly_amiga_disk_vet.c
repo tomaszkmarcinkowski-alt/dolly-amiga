@@ -43,7 +43,7 @@ typedef struct VetWindow {
     struct Window *w,*parent;
     struct Gadget *gadgets,*stop,*save,*scroll;
     unsigned details_id,stop_id;
-    DollyRecoveryViewUpdate update;
+    DollyDiagnosticViewUpdate update;
     void *update_context;
     LONG saved_x,saved_y,saved_width,saved_height,count_y,count_right;
     unsigned scroll_top,scroll_total,scroll_visible;
@@ -139,13 +139,22 @@ static void paint_log(VetWindow *v,struct RastPort *rp,const UWORD *pen,int full
     p->top=v->top;p->count=v->count;
 }
 
+static unsigned audit_progress(const VetWindow *v) {
+    return (!v->running && !v->stop_now && v->reached_end)?4u:(unsigned)v->stage;
+}
+
+static const char *view_status(const VetWindow *v) {
+    if(!v->running || v->recovery)return v->paused?"Paused":v->result;
+    return stages[v->stage];
+}
+
 static void draw(VetWindow *v,int refresh) {
     if(!v->w || v->detached || !v->gadgets)return;
     struct RastPort *rp=v->w->RPort;
     const UWORD *pen=v->di->dri_Pens;
     VetPaint *p=&v->paint;
     const int full=refresh || !p->valid;
-    const char *status=v->running?(v->paused?"Paused":v->recovery?v->result:stages[v->stage]):v->result;
+    const char *status=view_status(v);
     const int status_changed=full || p->running!=v->running || p->status!=status;
     char info[300];
     if(full) {
@@ -203,7 +212,7 @@ static void draw(VetWindow *v,int refresh) {
                  (unsigned long)(total?sectors*100u/total:0));
         caption=progress;
     } else {
-        const unsigned stage=(!v->running && !v->stop_now && v->reached_end)?4u:(unsigned)v->stage;
+        const unsigned stage=audit_progress(v);
         static const char *const labels[]={"0/4","1/4","2/4","3/4","4/4"};
         filled=span*stage/4u;
         caption=labels[stage];
@@ -279,8 +288,9 @@ out:
 }
 
 static void notify_parent(VetWindow *v,int refresh) {
-    if(v->update)v->update(v->update_context,v->w?DOLLY_RECOVERY_VIEW_VISIBLE:
-        DOLLY_RECOVERY_VIEW_HIDDEN,v->bytes/512u,v->total_sectors,v->paused?"Paused":v->result,v->running,refresh);
+    if(v->update)v->update(v->update_context,v->w?DOLLY_DIAGNOSTIC_VIEW_VISIBLE:
+        DOLLY_DIAGNOSTIC_VIEW_HIDDEN,v->recovery?v->bytes/512u:audit_progress(v),
+        v->recovery?v->total_sectors:4u,view_status(v),v->running,refresh);
 }
 
 static void sync_scroll(VetWindow *v) {
@@ -296,7 +306,6 @@ static void sync_scroll(VetWindow *v) {
 }
 
 static void pump_parent(VetWindow *v) {
-    if(!v->recovery)return;
     struct IntuiMessage *m;
     int details=0;
     while((m=GT_GetIMsg(v->parent->UserPort))!=NULL) {
@@ -339,9 +348,8 @@ static void pump(VetWindow *v) {
         }
         GT_ReplyIMsg(m);
         if(cls==IDCMP_CLOSEWINDOW) {
-            if(v->running && v->recovery){close_view(v);break;}
-            if(v->running)v->stop_now=1;
-            else v->close_now=1;
+            if(v->running){close_view(v);break;}
+            v->close_now=1;
         } else if(cls==IDCMP_GADGETUP && id==VET_HIDE) {
             close_view(v);
             break;
@@ -369,7 +377,7 @@ static void pump(VetWindow *v) {
 }
 
 static ULONG view_signals(VetWindow *v) {
-    ULONG mask=v->recovery?(1UL<<v->parent->UserPort->mp_SigBit):0;
+    ULONG mask=1UL<<v->parent->UserPort->mp_SigBit;
     if(v->w)mask|=1UL<<v->w->UserPort->mp_SigBit;
     return mask;
 }
@@ -410,6 +418,7 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
     VetWindow *v=ctx;
     struct Window *w=NULL;
     struct Gadget *gadgets=NULL,*last,*scan;
+    APTR visual=NULL;
     struct NewGadget ng={0};
     struct List rows;
     VetPartitionRow *items=calloc(count,sizeof(*items));
@@ -428,15 +437,19 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
         items[i].node.ln_Name=items[i].text;
         AddTail(&rows,&items[i].node);
     }
-    w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)v->w->WScreen,
+    struct Screen *screen=v->parent->WScreen;
+    /* The log can be hidden while this modal picker remains open. */
+    visual=GetVisualInfo(screen,TAG_DONE);
+    if(!visual)goto out;
+    w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
         WA_Title,(ULONG)"Select OFS/FFS partition",WA_Width,520UL,WA_Height,156UL,
-        WA_Left,36UL,WA_Top,(ULONG)v->w->WScreen->BarHeight+18UL,
+        WA_Left,36UL,WA_Top,(ULONG)screen->BarHeight+18UL,
         WA_CloseGadget,TRUE,WA_DragBar,TRUE,WA_SmartRefresh,TRUE,WA_Activate,TRUE,
         WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW,TAG_DONE);
     if(!w)goto out;
     last=CreateContext(&gadgets);
     if(!last)goto out;
-    ng.ng_VisualInfo=v->visual;ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    ng.ng_VisualInfo=visual;ng.ng_TextAttr=dolly_amiga_text_attr(0);
     const LONG left=w->BorderLeft+6,right=w->Width-w->BorderRight-6;
     const LONG top=w->BorderTop+4,footer=w->Height-w->BorderBottom-21;
     ng.ng_LeftEdge=(WORD)left;ng.ng_TopEdge=(WORD)top;
@@ -455,9 +468,9 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
     GT_RefreshWindow(w,NULL);
     while(!done) {
         struct IntuiMessage *m;
-        Wait((1UL<<w->UserPort->mp_SigBit)|(1UL<<v->w->UserPort->mp_SigBit));
+        Wait((1UL<<w->UserPort->mp_SigBit)|view_signals(v));
         pump(v);
-        if(v->stop_now || !v->w){result=-1;break;}
+        if(v->stop_now){result=-1;break;}
         if(v->changed)draw(v,0);
         while(!done && (m=GT_GetIMsg(w->UserPort))!=NULL) {
             const ULONG cls=m->Class;
@@ -476,6 +489,7 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
 out:
     if(w)CloseWindow(w);
     if(gadgets)FreeGadgets(gadgets);
+    if(visual)FreeVisualInfo(visual);
     free(items);
     if(result==-1)v->stop_now=1;
     if(result==-2)add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Cannot open the partition picker.");
@@ -516,7 +530,7 @@ static int layout(VetWindow *v) {
     v->log_y=v->y+v->h*2+v->pad;
     v->bar_h=v->h+2*v->pad+2;
     const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(v->w->RPort,
-        v->right,v->w->Height-v->w->BorderBottom-3,v->bar_h,0,v->recovery);
+        v->right,v->w->Height-v->w->BorderBottom-3,v->bar_h,0);
     v->controls=footer.controls_y;v->bar=footer.bar_y;
     v->count_y=v->controls+(footer.controls_h-v->h)/2;
     v->count_right=footer.action_x-v->pad;
@@ -562,10 +576,8 @@ static int layout(VetWindow *v) {
                  v->running || !AslBase || !v->source_lock);
     if(!last)return 0;
     v->save=last;
-    if(v->recovery) {
-        last=button(last,&ng,footer.hide_x,v->controls,footer.hide_w,footer.controls_h,VET_HIDE,"Hide",0);
-        if(!last)return 0;
-    }
+    last=button(last,&ng,footer.hide_x,v->controls,footer.hide_w,footer.controls_h,VET_HIDE,"Hide",0);
+    if(!last)return 0;
     ng.ng_LeftEdge=(WORD)(v->log_right+2);
     ng.ng_TopEdge=(WORD)v->log_y;
     ng.ng_Width=(WORD)(v->right-v->log_right-1);
@@ -799,7 +811,7 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
 }
 
 static int disk_metadata_window(struct Window *parent,const char *path,int recovery,
-                                unsigned details_id,unsigned stop_id,DollyRecoveryViewUpdate update,void *context) {
+                                unsigned details_id,unsigned stop_id,DollyDiagnosticViewUpdate update,void *context) {
     if(!parent || !path || !*path)return 0;
     VetWindow *v=calloc(1,sizeof(*v));
     if(!v)return 0;
@@ -811,7 +823,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,int recov
     v->path=path;v->running=1;v->result="Not analyzed";
     int ok=setup(v,screen),masked=0;
     if(!ok)goto done;
-    masked=ModifyIDCMP(parent,IDCMP_REFRESHWINDOW|(recovery?IDCMP_GADGETUP:0))!=0;
+    masked=ModifyIDCMP(parent,IDCMP_REFRESHWINDOW|IDCMP_GADGETUP)!=0;
     if(!masked){ok=0;goto done;}
     notify_parent(v,0);
     draw(v,0);
@@ -869,16 +881,17 @@ done:
     if(v->source_lock)UnLock(v->source_lock);
     close_view(v);
     if(masked)(void)ModifyIDCMP(parent,parent_mask);
-    if(update && masked)update(context,DOLLY_RECOVERY_VIEW_CLOSED,0,0,NULL,0,0);
+    if(update && masked)update(context,DOLLY_DIAGNOSTIC_VIEW_CLOSED,0,0,NULL,0,0);
     free(v);
     return ok;
 }
 
-int dolly_amiga_disk_vet(struct Window *parent,const char *path) {
-    return disk_metadata_window(parent,path,0,0,0,NULL,NULL);
+int dolly_amiga_disk_vet(struct Window *parent,const char *path,unsigned details_id,unsigned stop_id,
+                        DollyDiagnosticViewUpdate update,void *context) {
+    return disk_metadata_window(parent,path,0,details_id,stop_id,update,context);
 }
 
 int dolly_amiga_rdb_recovery(struct Window *parent,const char *path,unsigned details_id,unsigned stop_id,
-                            DollyRecoveryViewUpdate update,void *context) {
+                            DollyDiagnosticViewUpdate update,void *context) {
     return disk_metadata_window(parent,path,1,details_id,stop_id,update,context);
 }
