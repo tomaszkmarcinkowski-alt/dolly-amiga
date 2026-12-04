@@ -3324,3 +3324,20 @@ the three independent DOS/4–DOS/5 cases above. SHA-256 remained unchanged
 for all seven images. Debug and ASan/UBSan CTest each passed 40/40
 (LeakSanitizer disabled); the MC68000 Release target cross-built.
 The GUI run in WinUAE 3.1/3.2 is still pending.
+
+
+Disk Vet boundary regression: a synthetic RDB partition starts at the 4 GiB
+offset; the portable reader reaches it correctly and refuses the same
+source with its last byte missing, without reading that partition. Sparse
+fixtures exercise the 2,097,152-block audit cap, the allocation bitmap
+extension chain and cancellation in that chain. A DOS/5 directory with
+4,096 pending entries completes; entry 4,097 produces an explicit incomplete
+result. Host Debug and ASan/UBSan CTest each passed 40/40.
+
+A separate host run used actual sparse HDF files through the POSIX adapter:
+the volume beyond 4 GiB passed, its one-byte-truncated copy was refused,
+and the SHA-256 of both was unchanged. With temporary allocation-failure
+injection on DOS/5 ADF and DOS/7 HDF, each of seven allocations per
+fixture produced an incomplete result and all tracked allocations were
+released. This is host-side evidence, not a WinUAE run or an extension of
+the native signed 32-bit file-size limit.

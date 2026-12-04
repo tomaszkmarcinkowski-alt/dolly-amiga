@@ -317,6 +317,13 @@ geometry also prevent a clean result. File contents, orphan allocations
 and the physical disk surface are not checked. A clean result covers only
 the checks performed.
 
+The Amiga GUI uses legacy signed 32-bit file positions and accepts only
+images whose size it can verify below 2 GiB. This is separate from the
+portable scanner's limit of 2,097,152 filesystem blocks per audit
+(1 GiB at 512 bytes per block) and 4,096 pending directory entries.
+A scan that exceeds either scanner limit is reported as incomplete,
+not clean.
+
 ## Progress, interruption and DLRP files
 
 - After a started Surface Scan, Create Image, Copy or Restore Image

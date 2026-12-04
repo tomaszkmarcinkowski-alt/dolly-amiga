@@ -256,6 +256,119 @@ static void verify_long(void) {
     fixture_long(ffs,DIR);put(block(FILEHDR),127,3);sum(block(FILEHDR),5,128);f=init(NB);
     assert(run(&f).outcome==DOLLY_VET_INCOMPLETE && f.limits==1);
 }
+enum { AUDIT_LIMIT=2097152, QUEUE_LIMIT_TEST=4096, QUEUE_BLOCKS=5000,
+       FIRST_ENTRY=128, FIRST_CACHE=4300, PER_CACHE=16, COVERAGE=127*32,
+       FIRST_EXTENSION=80, FIRST_PAGE=100 };
+#define LARGE_OFFSET (UINT64_C(1)<<32)
+
+typedef struct SparseFixture {
+    Fixture log;
+    uint64_t size, highest_offset;
+    uint32_t blocks, entries;
+    int high_rdb;
+} SparseFixture;
+
+static DollyBlockReadResult sparse_get(void *ctx,uint64_t offset,void *dst,size_t bytes) {
+    SparseFixture *f=ctx;
+    assert(offset<=f->size && bytes<=f->size-offset);
+    assert(offset%BS==0 && (bytes==4 || bytes==BS));
+    ++f->log.reads;
+    if(offset>f->highest_offset)f->highest_offset=offset;
+    unsigned char b[BS]={0};
+    if(f->high_rdb) {
+        if(offset<2u*BS)memcpy(b,block((unsigned)(offset/BS)),BS);
+        else {
+            assert(offset>=LARGE_OFFSET && offset-LARGE_OFFSET<NB*BS);
+            memcpy(b,block(START+(unsigned)((offset-LARGE_OFFSET)/BS)),BS);
+        }
+    } else {
+        const uint32_t n=(uint32_t)(offset/BS);
+        const uint32_t pages=(f->blocks-3u)/COVERAGE+1u;
+        assert(n<f->blocks);
+        if(n==0) {
+            put(b,0,DOS0+(f->entries?5u:1u));put(b,2,ROOT);
+        } else if(n==ROOT) {
+            put(b,0,2);put(b,3,72);put(b,78,UINT32_MAX);put(b,127,1);
+            for(unsigned i=0;i<pages && i<25;++i)put(b,79u+i,FIRST_PAGE+i);
+            if(pages>25)put(b,104,FIRST_EXTENSION);
+            if(f->entries){put(b,6,FIRST_ENTRY);put(b,126,FIRST_CACHE);}
+            sum(b,5,128);
+        } else if(n>=FIRST_EXTENSION && n<FIRST_PAGE && pages>25) {
+            const uint32_t first=25u+(n-FIRST_EXTENSION)*127u;
+            assert(first<pages);
+            for(unsigned i=0;i<127 && first+i<pages;++i)put(b,i,FIRST_PAGE+first+i);
+            if(first+127<pages)put(b,127,n+1);
+        } else if(f->entries && n>=FIRST_ENTRY && n-FIRST_ENTRY<f->entries) {
+            char name[5];
+            const unsigned i=(unsigned)(n-FIRST_ENTRY);
+            assert(snprintf(name,sizeof(name),"%04x",i)==4);
+            put(b,0,2);put(b,1,n);put(b,125,ROOT);put(b,127,UINT32_MAX-2u);
+            if(i+1u<f->entries)put(b,124,n+1);
+            b[432]=4;memcpy(b+433,name,4);sum(b,5,128);
+        } else if(f->entries && n>=FIRST_CACHE &&
+                  (n-FIRST_CACHE)*PER_CACHE<f->entries) {
+            const unsigned first=(unsigned)(n-FIRST_CACHE)*PER_CACHE;
+            unsigned count=f->entries-first;
+            if(count>PER_CACHE)count=PER_CACHE;
+            put(b,0,33);put(b,1,n);put(b,2,ROOT);put(b,3,count);
+            if(first+count<f->entries)put(b,4,n+1);
+            for(unsigned i=0;i<count;++i) {
+                char name[5];
+                assert(snprintf(name,sizeof(name),"%04x",first+i)==4);
+                record(b+24u+i*30u,FIRST_ENTRY+first+i,253,0,name);
+            }
+            sum(b,5,128);
+        } else {
+            /* The zero-filled bitmap pages mark every block allocated.
+             * Disk Vet validates references, not orphan allocations. */
+            assert(n>=FIRST_PAGE && n-FIRST_PAGE<pages);
+        }
+    }
+    memcpy(dst,b,bytes);
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,bytes};
+}
+
+static DollyVetReport run_sparse(SparseFixture *f) {
+    DollyBlockSource *s=NULL;
+    const DollyVetHooks h={&f->log,poll,line};
+    assert(dolly_block_open_backend(f->size,sparse_get,close_noop,f,&s)==DOLLY_BLOCK_OK);
+    DollyVetReport r=dolly_vet_image(s,&h);
+    dolly_block_close(s);
+    assert(r.issues==f->log.issues);
+    return r;
+}
+
+static void verify_limits(void) {
+    /* Only the RDB and its far-away partition are readable in this fixture;
+     * a wrapped/truncated pointer or a read into the hole fails immediately. */
+    fixture(START,DOS0+1u);rdb(UINT32_MAX);
+    const uint32_t cyl=(uint32_t)(LARGE_OFFSET/(NB*BS));
+    put(block(0),16,cyl+1);put(block(0),17,NB);sum(block(0),2,64);
+    put(block(1),37,NB);put(block(1),41,cyl);put(block(1),42,cyl);sum(block(1),2,64);
+    memcpy(original,data,sizeof(data));
+    SparseFixture f={.size=LARGE_OFFSET+NB*BS,.high_rdb=1};
+    DollyVetReport r=run_sparse(&f);
+    assert(r.outcome==DOLLY_VET_CHECKED && r.blocks==NB && f.highest_offset>LARGE_OFFSET);
+    f=(SparseFixture){.size=LARGE_OFFSET+NB*BS-1u,.high_rdb=1};r=run_sparse(&f);
+    assert(r.outcome==DOLLY_VET_INCOMPLETE && f.highest_offset==BS && f.log.limits==1);
+    assert(memcmp(data,original,sizeof(data))==0);
+    f=(SparseFixture){.size=(uint64_t)AUDIT_LIMIT*BS,.blocks=AUDIT_LIMIT};r=run_sparse(&f);
+    assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && r.blocks==AUDIT_LIMIT);
+    assert(f.log.reads>500u && f.log.reads<600u);
+    f=(SparseFixture){.log={.cancel_after=16u*BS},.size=(uint64_t)AUDIT_LIMIT*BS,.blocks=AUDIT_LIMIT};
+    r=run_sparse(&f);
+    assert(r.outcome==DOLLY_VET_STOPPED && r.bytes_read<=17u*BS);
+    f=(SparseFixture){.size=((uint64_t)AUDIT_LIMIT+1u)*BS,.blocks=AUDIT_LIMIT+1u};r=run_sparse(&f);
+    assert(r.outcome==DOLLY_VET_INCOMPLETE && f.log.limits==1 && f.log.reads==1u);
+    f=(SparseFixture){.size=QUEUE_BLOCKS*BS,.blocks=QUEUE_BLOCKS,.entries=QUEUE_LIMIT_TEST};
+    r=run_sparse(&f);
+    assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && f.highest_offset>=FIRST_CACHE*BS);
+    f=(SparseFixture){.size=QUEUE_BLOCKS*BS,.blocks=QUEUE_BLOCKS,.entries=QUEUE_LIMIT_TEST+1u};
+    r=run_sparse(&f);
+    assert(r.outcome==DOLLY_VET_INCOMPLETE && !r.reached_end && f.log.limits==1 &&
+           f.highest_offset<FIRST_CACHE*BS);
+}
+
 int main(void) {
     DollyVetReport r;
     Fixture f;
@@ -308,6 +421,7 @@ int main(void) {
     assert(dolly_vet_image(0,0).outcome==DOLLY_VET_INCOMPLETE);
     verify_cache();
     verify_long();
+    verify_limits();
     puts("Disk Vet read-only metadata fixtures passed");
     return 0;
 }
