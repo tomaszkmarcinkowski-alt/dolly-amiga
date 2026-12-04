@@ -167,9 +167,11 @@ static const char *settings_help(const SettingsHelpArea *areas,WORD x,WORD y) {
     return NULL;
 }
 
+static const char *const default_font_labels[]={"<screen font>","<system font>"};
+
 static void format_font(char *label,size_t size,const DollyFontChoice *font,int log_view) {
     if(font->name[0])snprintf(label,size,"%.*s / %u",DOLLY_FONT_NAME_BYTES-1,font->name,(unsigned)font->size);
-    else snprintf(label,size,"%s",log_view?"Automatic":"Screen font");
+    else snprintf(label,size,"%s",default_font_labels[log_view]);
 }
 
 void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint) {
@@ -189,8 +191,8 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
     unsigned i;
     char title[94],initial[3][11],font_label[2][DOLLY_FONT_NAME_BYTES+20];
     DollyFontChoice fonts[]={dolly_amiga_font_choice,dolly_amiga_log_font_choice};
-    static const char *const font_buttons[]={"Interface font...", "Screen font",
-                                            "Log font...", "Auto log font"};
+    static const char *const font_buttons[]={"Interface font...", "Set default",
+                                            "Log font...", "Set default"};
     LONG font_button_width=widest(screen,font_buttons,4)+18;
     uint32_t values[3];
     int done=0,has_device=0,legacy=legacy_override;
@@ -220,8 +222,8 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
     if(content_width<check_width)content_width=check_width;
     if(content_width<label_width+12+field_width)content_width=label_width+12+field_width;
     if(content_width<3*button_width+12)content_width=3*button_width+12;
-    if(content_width<2*font_button_width+12+text_width(screen,"Screen font"))
-        content_width=2*font_button_width+12+text_width(screen,"Screen font");
+    const LONG font_row_width=2*font_button_width+22+widest(screen,default_font_labels,2);
+    if(content_width<font_row_width)content_width=font_row_width;
     for(i=0;i<2;++i)format_font(font_label[i],sizeof(font_label[i]),&fonts[i],i);
     if(content_width>(LONG)screen->Width-36)content_width=(LONG)screen->Width-36;
     client_width=content_width+12;
@@ -293,7 +295,7 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
         ng.ng_Width=(WORD)(content_width-2*(font_button_width+6));
         ng.ng_GadgetText=NULL;ng.ng_GadgetID=0;
         font_display[i]=last=CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)font_label[i],
-            GTTX_Clipped,TRUE,TAG_DONE);
+            GTTX_Border,TRUE,GTTX_Clipped,TRUE,TAG_DONE);
         if(!last)goto cleanup;
         y+=row_height+gap;
     }

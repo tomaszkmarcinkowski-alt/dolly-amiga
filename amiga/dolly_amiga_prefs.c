@@ -9,8 +9,7 @@
 
 struct Library *IconBase;
 
-#define PREFS_VERSION 8u
-#define PREFS_PREVIOUS_VERSION 7u
+#define PREFS_VERSION 9u
 #define PREFS_MOUNT_DESTINATION_DEFAULT 32u
 #define PREFS_FONT_PAYLOAD (DOLLY_FONT_NAME_BYTES+8u)
 #define PREFS_FONT_CHUNK (8u+PREFS_FONT_PAYLOAD)
@@ -120,14 +119,13 @@ const char *dolly_amiga_prefs_load(int argc,char **argv) {
     if(!f)return IoErr()==ERROR_OBJECT_NOT_FOUND?NULL:error;
     if(Read(f,header,26)!=26 || memcmp(header,"FORM",4) ||
        memcmp(header+8,"PREFPRHD",8) || get32(header+16)!=6)goto finish;
-    if(header[20]!=PREFS_VERSION && header[20]!=PREFS_PREVIOUS_VERSION) {
+    if(header[20]!=PREFS_VERSION) {
         error="The preferences file version is incompatible.\nDefaults will be used.";
         goto finish;
     }
-    const int has_log=header[20]==PREFS_VERSION;
     if(Read(f,header+26,16)!=16 || memcmp(header+26,"DOIO",4) ||
        (bytes=get32(header+30))<8 || bytes>8u+PREFS_RECORD*DOLLY_PREFS_MAX ||
-       (bytes-8)%PREFS_RECORD || get32(header+4)!=26u+bytes+(has_log?2u:1u)*PREFS_FONT_CHUNK ||
+       (bytes-8)%PREFS_RECORD || get32(header+4)!=26u+bytes+2u*PREFS_FONT_CHUNK ||
        get32(header+38)!=(bytes-8)/PREFS_RECORD)goto finish;
     flags=get32(header+34);
     if(flags&~(PREFS_LEGACY_LIMIT|PREFS_VERIFY_WRITES|PREFS_SUPPRESS_SAME_UNIT_WARNING|PREFS_RETIRED_RESTORE_MISMATCH|PREFS_ALLOW_OUTSIDE_RANGE|PREFS_MOUNT_DESTINATION_DEFAULT))goto finish;
@@ -150,7 +148,7 @@ const char *dolly_amiga_prefs_load(int argc,char **argv) {
            !dolly_amiga_io_store(&device,hints))goto finish;
         bytes-=PREFS_RECORD;
     }
-    if(!read_font(f,"DFNT",&gui) || (has_log && !read_font(f,"DLFT",&log)) ||
+    if(!read_font(f,"DFNT",&gui) || !read_font(f,"DLFT",&log) ||
        Read(f,&extra,1)!=0)goto finish;
     dolly_amiga_font_choice=gui;
     dolly_amiga_log_font_choice=log;

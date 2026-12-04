@@ -389,14 +389,17 @@ Disk Vet does not claim which one occurred from that evidence alone.
 ## Progress, interruption and DLRP files
 
 - In **Settings**, **Interface font...** controls labels, selectors and
-  progress captions. **Screen font** restores the public screen font.
+  progress captions. **Set default** on that row restores the public screen
+  font, shown as `<screen font>`.
   **Log font...** selects a proportional font just for the scrolling logs
   in Disk Vet, RDB Recovery, Undelete and Sheep Counter's Surface Scan Log.
-  **Auto log font** uses a proportional screen or system font if available
-  and otherwise uses the interface font. A missing custom interface font
-  falls back to the screen font; Topaz 8 is the last resort for an interface
-  that does not fit. Existing preference files keep their interface font
-  and use the automatic log font until a log font is saved.
+  **Set default** on the log row shows `<system font>`: Dolly uses a
+  proportional screen or system font if available, otherwise the interface
+  font. A missing custom interface font falls back to the screen font;
+  Topaz 8 is the last resort for an interface that does not fit.
+  Preferences version 9 saves both font choices. Older
+  preference files are not loaded or migrated: Dolly warns and starts with
+  defaults. Saving settings writes a new version 9 file.
 
 - After a started Surface Scan, Create Image, Copy or Restore Image
   ends, **Operation summary** shows the outcome, endpoints and processed
