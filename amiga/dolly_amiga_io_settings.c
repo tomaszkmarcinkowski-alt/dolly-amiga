@@ -191,9 +191,10 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
     unsigned i;
     char title[94],initial[3][11],font_label[2][DOLLY_FONT_NAME_BYTES+20];
     DollyFontChoice fonts[]={dolly_amiga_font_choice,dolly_amiga_log_font_choice};
-    static const char *const font_buttons[]={"Interface font...", "Set default",
-                                            "Log font...", "Set default"};
-    LONG font_button_width=widest(screen,font_buttons,4)+18;
+    static const char *const font_buttons[]={"Interface font...", "Log font..."};
+    static const char reset_font_label[]="Set default";
+    const LONG font_button_width=widest(screen,font_buttons,2)+18;
+    const LONG reset_font_width=text_width(screen,reset_font_label)+18;
     uint32_t values[3];
     int done=0,has_device=0,legacy=legacy_override;
     int verify=verify_writes,suppress_warning=suppress_same_unit_warning;
@@ -222,7 +223,7 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
     if(content_width<check_width)content_width=check_width;
     if(content_width<label_width+12+field_width)content_width=label_width+12+field_width;
     if(content_width<3*button_width+12)content_width=3*button_width+12;
-    const LONG font_row_width=2*font_button_width+22+widest(screen,default_font_labels,2);
+    const LONG font_row_width=font_button_width+reset_font_width+22+widest(screen,default_font_labels,2);
     if(content_width<font_row_width)content_width=font_row_width;
     for(i=0;i<2;++i)format_font(font_label[i],sizeof(font_label[i]),&fonts[i],i);
     if(content_width>(LONG)screen->Width-36)content_width=(LONG)screen->Width-36;
@@ -284,22 +285,27 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
     ng.ng_GadgetText=NULL;ng.ng_Flags=0;ng.ng_GadgetID=0;
     for(i=0;i<2;++i) {
         ng.ng_TopEdge=(WORD)y;
-        for(unsigned j=0;j<2;++j) {
-            ng.ng_LeftEdge=(WORD)(left+(LONG)j*(font_button_width+6));
-            ng.ng_Width=(WORD)font_button_width;
-            ng.ng_GadgetText=(STRPTR)font_buttons[2*i+j];ng.ng_GadgetID=(UWORD)(30+2*i+j);
-            last=CreateGadget(BUTTON_KIND,last,&ng,TAG_DONE);
-            if(!last)goto cleanup;
-        }
-        ng.ng_LeftEdge=(WORD)(left+2*(font_button_width+6));
-        ng.ng_Width=(WORD)(content_width-2*(font_button_width+6));
+        ng.ng_LeftEdge=(WORD)left;ng.ng_Width=(WORD)font_button_width;
+        ng.ng_GadgetText=(STRPTR)font_buttons[i];ng.ng_GadgetID=(UWORD)(30+2*i);
+        last=CreateGadget(BUTTON_KIND,last,&ng,TAG_DONE);
+        if(!last)goto cleanup;
+
+        ng.ng_LeftEdge=(WORD)(left+font_button_width+6);
+        ng.ng_Width=(WORD)(content_width-font_button_width-reset_font_width-12);
         ng.ng_GadgetText=NULL;ng.ng_GadgetID=0;
         font_display[i]=last=CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)font_label[i],
             GTTX_Border,TRUE,GTTX_Clipped,TRUE,TAG_DONE);
         if(!last)goto cleanup;
+
+        ng.ng_LeftEdge=(WORD)(left+content_width-reset_font_width);
+        ng.ng_Width=(WORD)reset_font_width;
+        ng.ng_GadgetText=(STRPTR)reset_font_label;ng.ng_GadgetID=(UWORD)(31+2*i);
+        last=CreateGadget(BUTTON_KIND,last,&ng,TAG_DONE);
+        if(!last)goto cleanup;
         y+=row_height+gap;
     }
     ng.ng_LeftEdge=(WORD)left;ng.ng_TopEdge=(WORD)y;ng.ng_Width=(WORD)content_width;
+    ng.ng_GadgetText=NULL;ng.ng_GadgetID=0;
     status=last=CreateGadget(TEXT_KIND,last,&ng,
         GTTX_Text,(ULONG)help_default,GTTX_Border,TRUE,GTTX_Clipped,TRUE,TAG_DONE);
     if(!last)goto cleanup;
