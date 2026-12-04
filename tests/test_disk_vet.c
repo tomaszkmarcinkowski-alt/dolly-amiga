@@ -6,11 +6,20 @@
 enum { BS=512, NB=128, ROOT=64, MAP=65, DIR=66, FILEHDR=67, PAYLOAD=68, ROOTCACHE=69, DIRCACHE=70, TAILCACHE=71, START=16, SECOND=NB+START, BOTH=SECOND+NB };
 #define DOS0 UINT32_C(0x444f5300)
 static unsigned char data[BOTH*BS], original[sizeof(data)];
+enum { MAX_CANCEL_POLLS=128 };
+typedef struct PollSnapshot {
+    DollyVetStage stage;
+    uint64_t bytes;
+    unsigned reads,lines,issues,limits,picks;
+} PollSnapshot;
+
 typedef struct Fixture {
     size_t bytes;
     unsigned reads,lines,issues,limits;
     uint32_t bad_block, last_issue;
     uint64_t cancel_after;
+    PollSnapshot *trace;
+    unsigned poll_count, stop_at_poll;
     unsigned forbid_start,forbid_end,picks,choice_count,first_choice_number;
     int selection, stop_in_cache, read_cache;
     DollyBlockStatus bad_status;
@@ -41,8 +50,14 @@ static void line(void *p,DollyVetLevel severity,uint32_t block,const char *s) {
     }
 }
 static int poll(void *p,DollyVetStage stage,uint64_t bytes) {
-    const Fixture *f=p;
+    Fixture *f=p;
     assert(stage<=DOLLY_VET_ENTRIES);
+    if(f->trace) {
+        assert(f->poll_count<MAX_CANCEL_POLLS);
+        f->trace[f->poll_count++]=(PollSnapshot){stage,bytes,f->reads,f->lines,
+                                              f->issues,f->limits,f->picks};
+        if(f->poll_count==f->stop_at_poll)return 0;
+    }
     return !(f->stop_in_cache && f->read_cache) && (!f->cancel_after || bytes<f->cancel_after);
 }
 static unsigned char *block(unsigned b){return data+b*BS;}
@@ -383,6 +398,61 @@ static void verify_limits(void) {
     assert(strstr(f.log.last_limit,"4096 pending entries"));
 }
 
+/* Cancel at each poll the same scan would visit, including non-read polls.
+ * A stop must preserve the partial findings without reporting an I/O failure
+ * or reaching the backend or partition picker again. */
+static unsigned verify_stop_prefix(Fixture initial,DollyVetPick pick,DollyVetOutcome expected) {
+    PollSnapshot full[MAX_CANCEL_POLLS], stopped[MAX_CANCEL_POLLS];
+    Fixture f=initial;
+    f.trace=full;
+    const DollyVetReport baseline=run_with(&f,pick);
+    const unsigned count=f.poll_count;
+    assert(baseline.outcome==expected && count>1u);
+    assert(full[0].stage==DOLLY_VET_SOURCE && !full[0].bytes && !full[0].reads);
+    assert(full[count-1u].bytes==baseline.bytes_read);
+    unsigned stages=0;
+    for(unsigned i=0;i<count;++i) {
+        const PollSnapshot p=full[i];
+        stages|=1u<<p.stage;
+        f=initial;
+        f.trace=stopped;
+        f.stop_at_poll=i+1u;
+        const DollyVetReport r=run_with(&f,pick);
+        assert(f.poll_count==i+1u);
+        for(unsigned j=0;j<=i;++j) {
+            const PollSnapshot a=full[j], b=stopped[j];
+            assert(a.stage==b.stage && a.bytes==b.bytes && a.reads==b.reads &&
+                   a.lines==b.lines && a.issues==b.issues && a.limits==b.limits &&
+                   a.picks==b.picks);
+        }
+        assert(r.outcome==DOLLY_VET_STOPPED && r.bytes_read==p.bytes);
+        assert(f.reads==p.reads && f.lines==p.lines && f.issues==p.issues &&
+               f.limits==p.limits && f.picks==p.picks);
+        assert(r.reached_end==(baseline.reached_end && i+1u==count));
+    }
+    assert(stages==((1u<<(DOLLY_VET_ENTRIES+1u))-1u));
+    return count;
+}
+
+static void verify_cancellation(void) {
+    unsigned count=0;
+    fixture_cache(DOS0+5u);
+    count+=verify_stop_prefix(init(NB),NULL,DOLLY_VET_CHECKED);
+
+    fixture_long(DOS0+7u,FILEHDR);
+    put(block(LN_COMMENT),2,DIR);sum(block(LN_COMMENT),5,128);
+    count+=verify_stop_prefix(init(NB),NULL,DOLLY_VET_FINDINGS);
+
+    Fixture f=init(NB);
+    f.bad_block=LN_COMMENT;
+    count+=verify_stop_prefix(f,NULL,DOLLY_VET_INCOMPLETE);
+
+    two_parts();
+    f=init(BOTH);f.forbid_start=SECOND;f.forbid_end=BOTH;
+    count+=verify_stop_prefix(f,choose,DOLLY_VET_CHECKED);
+    printf("Disk Vet cancellation checked at %u poll points\n",count);
+}
+
 int main(void) {
     DollyVetReport r;
     Fixture f;
@@ -441,6 +511,7 @@ int main(void) {
     verify_cache();
     verify_long();
     verify_limits();
+    verify_cancellation();
     puts("Disk Vet read-only metadata fixtures passed");
     return 0;
 }

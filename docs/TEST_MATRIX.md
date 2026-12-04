@@ -3350,3 +3350,12 @@ These refusals remain incomplete. The native open-failure path reports
 incomplete rather than not analyzed, retaining the native 2 GiB limit.
 Host Debug and ASan/UBSan CTest passed 40/40; the MC68000 GUI cross-built.
 Actual GUI log behavior is still pending on WinUAE.
+
+Disk Vet Stop regression on the host: cancel at each of 59 stop checks
+across a healthy DOS/5 cache ADF, a DOS/7 long-comment ADF with bad
+ownership or a read failure, and a multi-partition HDF. Compare with
+the uninterrupted scan up to that point: exact bytes read, findings,
+diagnostic counts and picker calls. No further source reads or log
+entries are allowed after cancellation; all fixture bytes stay unchanged.
+This checks the audit core; the window's Stop button and Save log still
+require WinUAE verification for the current candidate.
