@@ -1,5 +1,6 @@
 /* Host-only read-only RDB inspector. */
 #include "dolly_rdb.h"
+#include "dolly_rdb_survey.h"
 #include "dolly_rdb_audit.h"
 #include "dolly_capacity_audit.h"
 #include "dolly_maxtransfer.h"
@@ -8,6 +9,9 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <stdint.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/stat.h>
 static int parse_u64(const char *s,uint64_t *v){
  char *end;unsigned long long n;
  if(!s||!*s||*s=='-')return 0;
@@ -15,12 +19,78 @@ static int parse_u64(const char *s,uint64_t *v){
  if(errno||*end!='\0')return 0;
  *v=(uint64_t)n;return 1;
 }
+static volatile sig_atomic_t stopped;
+static void stop_survey(int signo){(void)signo;stopped=1;}
+static int survey_poll(void *context,uint64_t scanned){
+ (void)context;(void)scanned;return !stopped;
+}
+static void show_candidate(void *context,const DollyRdbCandidate *c){
+ (void)context;
+ printf("Candidate: start LBA=%" PRIu64 " byte=%" PRIu64 " DOS/%u root=%" PRIu32
+        " bitmap_pages=%" PRIu32 " volume=\"%s\"\n",
+        c->start_lba,c->start_lba*512u,(unsigned)(c->dos_type&0xffu),
+        c->root_block,c->bitmap_pages,c->volume);
+ printf("  Bitmap-compatible length: %" PRIu32 "..%" PRIu32
+        " sectors (not an exact partition end)\n",c->min_blocks,c->max_blocks);
+ if(c->midpoint_min)
+  printf("  Length if root is central: %" PRIu32 "..%" PRIu32 " sectors (hint only)\n",
+         c->midpoint_min,c->midpoint_max);
+ else puts("  No compatible midpoint length.");
+}
+static int is_regular_image(const char *path){
+#ifdef _WIN32
+ struct _stat64 st;
+ return _stat64(path,&st)==0 && (st.st_mode&_S_IFMT)==_S_IFREG;
+#else
+ struct stat st;
+ return stat(path,&st)==0 && S_ISREG(st.st_mode);
+#endif
+}
+static int survey_cli(int argc,char **argv){
+ DollyBlockSource *source=NULL;
+ uint64_t first=0,count=0;
+ if(argc<3 || argc>5 || (argc>=4 && !parse_u64(argv[3],&first)) ||
+    (argc>=5 && (!parse_u64(argv[4],&count) || !count))){
+  fputs("Usage: dolly-rdb --survey IMAGE [FIRST_LBA [SECTOR_COUNT]]\n",stderr);
+  return 20;
+ }
+ if(!is_regular_image(argv[2]) || dolly_block_open_file(argv[2],&source)!=DOLLY_BLOCK_OK){
+  fprintf(stderr,"Cannot open a regular image file read-only: %s\n",argv[2]);return 20;
+ }
+ const uint64_t bytes=dolly_block_size(source),sectors=bytes/512u;
+ if(first>=sectors || count>sectors-first){
+  fputs("Survey range is outside the complete sectors of the image.\n",stderr);
+  dolly_block_close(source);return 20;
+ }
+ if(!count)count=sectors-first;
+ if(bytes%512u)fputs("Warning: the incomplete final sector is ignored.\n",stderr);
+ puts("Dolly RDB Survey [read-only, experimental; no reconstruction is written]");
+ printf("Searching %" PRIu64 " sectors from LBA %" PRIu64 ".\n",count,first);
+ const DollyRdbSurveyHooks hooks={NULL,survey_poll,show_candidate};
+ if(signal(SIGINT,stop_survey)==SIG_ERR)
+  fputs("Warning: could not install a graceful Ctrl-C handler.\n",stderr);
+ const DollyRdbSurveyReport r=dolly_rdb_survey(source,first,count,&hooks);
+ dolly_block_close(source);
+ printf("Scanned=%" PRIu64 " DosType hits=%" PRIu64 " candidates=%" PRIu64
+        " zero root pointers=%" PRIu64 "\n",r.sectors_scanned,r.signature_hits,
+        r.candidates,r.zero_root_pointers);
+ if(r.status==DOLLY_SURVEY_STOPPED){fputs("Survey stopped; results are partial.\n",stderr);return 10;}
+ if(r.status==DOLLY_SURVEY_READ_FAILED){
+  fprintf(stderr,"Survey incomplete: read failure at/near LBA %" PRIu64 ": %s.\n",
+          r.failed_lba,dolly_block_status_name(r.source_status));return 10;
+ }
+ if(r.status!=DOLLY_SURVEY_COMPLETE){
+  fputs("Survey incomplete: insufficient memory or invalid range.\n",stderr);return 20;
+ }
+ return r.candidates?0:5;
+}
 int main(int argc,char **argv){
+ if(argc>=2 && strcmp(argv[1],"--survey")==0)return survey_cli(argc,argv);
  DollyBlockSource *source=NULL;DollyRdb r;DollyRdbStatus s;
  uint64_t base=0,bs=512;unsigned i;
  if(argc<2||argc>4|| (argc>=3&&!parse_u64(argv[2],&base)) ||
     (argc>=4&&!parse_u64(argv[3],&bs)) || bs>UINT32_MAX){
-  fprintf(stderr,"Usage: dolly-rdb IMAGE [BASE_OFFSET_BYTES] [DEVICE_BLOCK_BYTES]\n");return 20;
+  fprintf(stderr,"Usage: dolly-rdb IMAGE [BASE_OFFSET_BYTES] [DEVICE_BLOCK_BYTES]\n       dolly-rdb --survey IMAGE [FIRST_LBA [SECTOR_COUNT]]\n");return 20;
  }
  if(dolly_block_open_file(argv[1],&source)!=DOLLY_BLOCK_OK){
   fprintf(stderr,"Cannot open image read-only: %s\n",argv[1]);return 20;

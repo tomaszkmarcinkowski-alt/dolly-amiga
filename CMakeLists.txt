@@ -339,8 +339,15 @@ endif()
 add_executable(test-rdb tests/test_rdb.c)
 target_link_libraries(test-rdb PRIVATE dollyrdb)
 add_test(NAME rdb_read_only COMMAND test-rdb)
-add_executable(dolly-rdb src/dolly_rdb_inspect.c)
+add_executable(dolly-rdb src/dolly_rdb_inspect.c src/dolly_rdb_survey.c)
 target_link_libraries(dolly-rdb PRIVATE dollyrdb)
+add_executable(test-rdb-survey tests/test_rdb_survey.c src/dolly_rdb_survey.c)
+target_link_libraries(test-rdb-survey PRIVATE dollyblock)
+add_test(NAME rdb_survey_core_read_only COMMAND test-rdb-survey)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-rdb-survey PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+
 
 # Safe, read-only MBR primary partition scan and nested 0x76 RDB discovery.
 add_library(dollymap STATIC src/dolly_partition_map.c)
@@ -442,6 +449,8 @@ target_link_libraries(dolly-layout PRIVATE dollymap)
 # Optional Python integration test constructs synthetic files on demand.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+  add_test(NAME rdb_survey_cli COMMAND ${Python3_EXECUTABLE}
+    ${PROJECT_SOURCE_DIR}/tests/test_rdb_survey_cli.py $<TARGET_FILE:dolly-rdb>)
   add_test(NAME cli_synthetic_smoke
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/test_cli_smoke.py
       $<TARGET_FILE:dolly-layout> $<TARGET_FILE:dolly-iff>
