@@ -278,7 +278,7 @@ commands and working image requirements, see [Device writes](DEVICE_WRITE.md#hos
 ## Disk Vet
 
 Select **Disk Vet**, then **Filesystem audit** (the default).
-The same Cycle also offers **RDB Recovery** and **File history**.
+The same Cycle also offers **RDB Recovery** and **Undelete**.
 
 Choose a RAW or ADF image containing an OFS/FFS volume, or a classic
 512-byte-sector RDB HDF. Disk Vet opens only that file for reading. It does
@@ -307,9 +307,9 @@ After completion or cancellation, **Save log...** opens an ASL requester.
 Save to a different DOS volume, such as RAM:; existing files are not
 overwritten. The in-memory log retains up to 192 entries and discloses omissions.
 
-### File history (experimental)
+### Undelete (experimental)
 
-Select **Disk Vet → File history** to look for remnants of small files in
+Select **Disk Vet → Undelete** to look for remnants of small files in
 an OFS/FFS image. The first four stages audit the current volume; the fifth
 scans free blocks only if the current audit finishes without issues. History
 supports classic DOS/0–3 with 512-byte blocks and files with inline block
@@ -318,12 +318,34 @@ their size, and counts of referenced blocks now used by current metadata or
 live files, otherwise allocated, or free. Free OFS blocks may structurally
 match the old header; free FFS blocks cannot be verified in this way.
 
-These are leads, not proof of a quick format or of recoverable original
+When the scan ends, the window opens at the results tree above the
+scan log. Directories with surviving, valid metadata retain their nesting.
+Leads whose paths cannot be traced to the root are grouped by their
+missing ancestor in synthetic directories named `unknowndir-0000`,
+`unknowndir-0001`, and so on. If part of the path survives, it is shown
+inside that group. The names are for display only; no directories are
+created. An apparent path is a lead, not proof of the historical path
+if a parent sector was reused.
+
+The results are not proof of a quick format or of recoverable original
 contents. A completely overwritten header can leave no lead at all. The
 result distinguishes complete, incomplete, and stopped scans and counts
-all detected leads even when log detail is capped. No data are extracted
-or written to the source. **Hide**, **Details**, **Stop**, and **Save log...**
+all detected leads even when log detail is capped. Scanning never
+writes to the source. **Hide**, **Details**, **Stop**, and **Save log...**
 work as in the regular audit.
+
+After a complete scan, click a selectable file row to toggle `[ ]` / `[x]`.
+The first recovery pass supports classic OFS files whose inline data
+blocks all still match their old header. FFS and incomplete OFS
+candidates are shown as `[-]` and cannot be selected. **Target dir...**
+uses a directory-only ASL requester; choose an existing directory on
+another AmigaDOS volume. **Undelete** rechecks the source and copies only
+selected files into a new `Dolly-Undelete-NNNN` subdirectory of that
+directory. This preserves existing files and folders at the target.
+The result tree becomes the usual scrolling log, with a file counter and
+a progress bar; interrupted runs keep copies already completed.
+The source is never modified, and matching OFS structure is not an
+independent guarantee that the original file contents survived.
 
 DOS/0–DOS/7 checks cover the root checksum, allocation bitmap and reachable
 directory and file block references. On DOS/4 and DOS/5, Disk Vet also checks

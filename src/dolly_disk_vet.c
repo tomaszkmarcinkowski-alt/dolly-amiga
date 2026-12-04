@@ -18,7 +18,7 @@ typedef struct Vet {
     DollyVetLayout layout;
     DollyVetStage stage;
     DollyBlockStatus last_read_status;
-    uint32_t words, pages_count, cached_page;
+    uint32_t words, pages_count, cached_page, root;
     unsigned char *buf, *bitmap, *claimed, *dircache,*current_metadata;
     uint32_t *pages;
     VetEntry *queue;
@@ -386,6 +386,7 @@ static void audit(Vet *v) {
         emit(v,DOLLY_VET_ISSUE,root,"Invalid root block type, hash size, or checksum.");
         return;
     }
+    v->root=root;
     emit(v,DOLLY_VET_INFO,root,"Root header and checksum verified.");
     v->stage=DOLLY_VET_BITMAP;
     if(word(v->buf,v->words-50u)!=UINT32_MAX) {
@@ -627,9 +628,67 @@ static int block_free(Vet *v,uint32_t block,int *is_free) {
     return 1;
 }
 
+static int history_name(const unsigned char *p,char name[31]) {
+    const unsigned n=p[432];
+    if(!n || n>30u)return 0;
+    for(unsigned i=0;i<n;++i) {
+        const unsigned char ch=p[433+i];
+        if(ch<32u || (ch>=127u && ch<160u) || ch==':' || ch=='/')return 0;
+        name[i]=(char)ch;
+    }
+    name[n]=0;
+    return 1;
+}
+
+/* Follow candidate parent keys only through verified classic directory
+ * headers. Allocated sectors must already have been validated as current
+ * metadata; free sectors may contain an old directory. Names are leads,
+ * not proof that a directory at a reused sector is the historical one. */
+static uint32_t history_mix(uint32_t stamp,uint32_t word_value) {
+    return (stamp^word_value)*UINT32_C(16777619);
+}
+
+static void history_path(Vet *v,DollyVetHistoryCandidate *c) {
+    DollyVetHistoryPath *path=&c->path;
+    uint32_t b=c->parent;
+    while(b!=v->root) {
+        if(b==c->header || path->depth==DOLLY_VET_HISTORY_DEPTH_MAX)goto invalid_chain;
+        for(unsigned i=0;i<path->depth;++i)if(path->dir[i].block==b)goto invalid_chain;
+        int free_now=0;
+        if(!block_valid(v,b) || !block_free(v,b,&free_now) ||
+           (!free_now && !map_contains(v->current_metadata,b)) ||
+           !read_block(v,b,v->buf))break;
+        const unsigned char *p=v->buf;
+        if(word(p,0)!=2u || word(p,1)!=b || word(p,127)!=2u || word(p,126) ||
+           !valid_checksum(p,128u) || !history_name(p,path->dir[path->depth].name))break;
+        path->dir[path->depth++].block=b;
+        b=word(p,125);
+    }
+    path->unresolved=b!=v->root;
+    path->unknown_block=b;
+    for(unsigned i=0;i<path->depth/2u;++i) {
+        const unsigned j=path->depth-1u-i;
+        const DollyVetHistoryDirectory item=path->dir[i];
+        path->dir[i]=path->dir[j];path->dir[j]=item;
+    }
+    goto stamp;
+invalid_chain:
+    path->depth=0;
+    path->unresolved=1;
+    path->unknown_block=c->parent;
+stamp:
+    c->stamp=history_mix(c->stamp,path->unresolved?path->unknown_block:v->root);
+    c->stamp=history_mix(c->stamp,path->depth+(path->unresolved?32u:0u));
+    for(unsigned i=0;i<path->depth;++i) {
+        c->stamp=history_mix(c->stamp,path->dir[i].block);
+        for(unsigned j=0;path->dir[i].name[j];++j)
+            c->stamp=history_mix(c->stamp,(unsigned char)path->dir[i].name[j]);
+    }
+}
+
 /* Return 1 for a candidate, 0 for an uncorroborated block, -1 for I/O/stop.
  * No links are followed beyond one bounded classic file header. */
-static int history_candidate(Vet *v,uint32_t block,DollyVetHistoryCandidate *c) {
+static int history_candidate(Vet *v,uint32_t block,DollyVetHistoryCandidate *c,unsigned char *bytes) {
     const unsigned char *p=v->buf;
     if(!read_block(v,block,v->buf))return -1;
     if(word(p,0)!=2u || word(p,1)!=block || word(p,127)!=UINT32_MAX-2u ||
@@ -641,13 +700,7 @@ static int history_candidate(Vet *v,uint32_t block,DollyVetHistoryCandidate *c) 
     if(!n || n>DOLLY_VET_HISTORY_INLINE_MAX || n!=len/payload+(len%payload!=0u) ||
        !block_valid(v,parent) || parent==block ||
        (sibling && (!block_valid(v,sibling) || sibling==block)))return 0;
-    const unsigned name_len=p[432];
-    if(!name_len || name_len>30u)return 0;
-    for(unsigned i=0;i<name_len;++i) {
-        const unsigned char ch=p[433+i];
-        if(ch<32u || (ch>=127u && ch<160u) || ch==':' || ch=='/')return 0;
-        c->name[i]=(char)ch;
-    }
+    if(!history_name(p,c->name))return 0;
 
     /* Read the pointers before any candidate data can replace v->buf. */
     for(uint32_t i=0;i<n;++i) {
@@ -659,6 +712,7 @@ static int history_candidate(Vet *v,uint32_t block,DollyVetHistoryCandidate *c) 
     if((ofs || word(p,4)) && word(p,4)!=c->references[0].block)return 0;
 
     c->header=block;c->parent=parent;c->size=len;c->data_blocks=n;
+    c->stamp=history_mix(word(p,5),block);
     for(uint32_t i=0;i<n;++i) {
         DollyVetHistoryReference *ref=&c->references[i];
         const uint32_t b=ref->block;
@@ -682,6 +736,8 @@ static int history_candidate(Vet *v,uint32_t block,DollyVetHistoryCandidate *c) 
                word(p,3)==used && word(p,4)==(i+1u<n?c->references[i+1u].block:0u) &&
                valid_checksum(p,128u)) {
                 ++c->ofs_verified;ref->role=DOLLY_VET_HISTORY_OFS_MATCH;
+                c->stamp=history_mix(c->stamp,word(p,5));
+                if(bytes)memcpy(bytes+i*payload,p+24u,used);
             }
         }
     }
@@ -697,7 +753,7 @@ DollyVetHistoryReport dolly_vet_history_image_pick(DollyBlockSource *s,const Dol
     (void)poll(&v);
     v.report.outcome=v.stopped?DOLLY_VET_STOPPED:v.incomplete?DOLLY_VET_INCOMPLETE:
                      v.report.issues?DOLLY_VET_FINDINGS:DOLLY_VET_CHECKED;
-    out.current=v.report;
+    out.current=v.report;out.layout=v.layout;
     if(v.report.outcome==DOLLY_VET_CHECKED && v.report.reached_end) {
         if(!v.current_metadata) {
             emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
@@ -711,12 +767,16 @@ DollyVetHistoryReport dolly_vet_history_image_pick(DollyBlockSource *s,const Dol
                 if(!poll(&v) || !block_free(&v,b,&free_now))break;
                 if(!free_now)continue;
                 DollyVetHistoryCandidate c={0};
-                const int match=history_candidate(&v,b,&c);
+                const int match=history_candidate(&v,b,&c,NULL);
                 if(match<0)break;
                 ++out.free_scanned;
                 if(match>0) {
                     if(++out.candidates>DISPLAY_LIMIT)++out.omitted;
-                    else if(found)found(found_context,&c);
+                    else if(found) {
+                        history_path(&v,&c);
+                        if(!v.stopped)found(found_context,&c);
+                        if(v.stopped || v.incomplete)break;
+                    }
                 }
             }
             out.complete=b==v.report.blocks;
@@ -729,4 +789,146 @@ DollyVetHistoryReport dolly_vet_history_image_pick(DollyBlockSource *s,const Dol
     out.stopped=end.outcome==DOLLY_VET_STOPPED;
     if(out.stopped)out.complete=0;
     return out;
+}
+
+typedef struct UndeleteNode {
+    struct UndeleteNode *next,*child;
+    DollyVetUndeleteRow row;
+} UndeleteNode;
+
+struct DollyVetUndeleteTree {
+    UndeleteNode *root;
+    const DollyVetUndeleteRow **rows;
+    unsigned total,unknown_count,files;
+    int sealed;
+};
+
+DollyVetUndeleteTree *dolly_vet_undelete_tree_open(void) {
+    return calloc(1,sizeof(DollyVetUndeleteTree));
+}
+
+static void undelete_free_nodes(UndeleteNode *node) {
+    while(node) {
+        UndeleteNode *next=node->next;
+        undelete_free_nodes(node->child);
+        free(node);
+        node=next;
+    }
+}
+
+int dolly_vet_undelete_tree_add(DollyVetUndeleteTree *t,const DollyVetHistoryCandidate *c) {
+    if(!t || !c || t->sealed || t->files>=10000u || c->path.depth>DOLLY_VET_HISTORY_DEPTH_MAX)return 0;
+    UndeleteNode **link=&t->root,**created=NULL;
+    const DollyVetUndeleteRow *parent=NULL;
+    const unsigned unknown=c->path.unresolved?1u:0u,n=unknown+c->path.depth;
+    const unsigned saved_total=t->total,saved_unknown=t->unknown_count;
+    for(unsigned depth=0;depth<=n;++depth) {
+        const DollyVetUndeleteKind kind=depth==n?DOLLY_VET_UNDELETE_FILE:
+            unknown && !depth?DOLLY_VET_UNDELETE_UNKNOWN:DOLLY_VET_UNDELETE_DIRECTORY;
+        const DollyVetHistoryDirectory *dir=kind==DOLLY_VET_UNDELETE_DIRECTORY?
+            &c->path.dir[depth-unknown]:NULL;
+        const uint32_t block=dir?dir->block:kind==DOLLY_VET_UNDELETE_FILE?c->header:c->path.unknown_block;
+        while(*link && ((*link)->row.block!=block || (*link)->row.kind!=kind))link=&(*link)->next;
+        if(!*link) {
+            UndeleteNode *node=calloc(1,sizeof(*node));
+            if(!node)goto fail;
+            if(!created)created=link;
+            *link=node;++t->total;
+            node->row.kind=kind;node->row.depth=depth;node->row.block=block;node->row.parent=parent;
+            if(kind==DOLLY_VET_UNDELETE_UNKNOWN) {
+                if(t->unknown_count>=10000u)goto fail;
+                snprintf(node->row.name,sizeof(node->row.name),"unknowndir-%04u",t->unknown_count++);
+            } else {
+                const char *name=dir?dir->name:c->name;
+                memcpy(node->row.name,name,sizeof(node->row.name)-1u);
+                if(kind==DOLLY_VET_UNDELETE_FILE) {
+                    node->row.size=c->size;node->row.stamp=c->stamp;
+                    node->row.recoverable=c->data_blocks && c->ofs_verified==c->data_blocks;
+                    ++t->files;
+                }
+            }
+        }
+        parent=&(*link)->row;link=&(*link)->child;
+    }
+    return 1;
+fail:
+    if(created){undelete_free_nodes(*created);*created=NULL;}
+    t->total=saved_total;t->unknown_count=saved_unknown;
+    return 0;
+}
+
+static void undelete_preorder(const UndeleteNode *node,const DollyVetUndeleteRow **rows,unsigned *pos) {
+    for(;node;node=node->next) {
+        rows[(*pos)++]=&node->row;
+        undelete_preorder(node->child,rows,pos);
+    }
+}
+
+int dolly_vet_undelete_tree_seal(DollyVetUndeleteTree *t) {
+    if(!t)return 0;
+    if(t->sealed)return 1;
+    if(t->total) {
+        t->rows=calloc(t->total,sizeof(*t->rows));
+        if(!t->rows)return 0;
+        unsigned pos=0;
+        undelete_preorder(t->root,t->rows,&pos);
+    }
+    t->sealed=1;
+    return 1;
+}
+
+unsigned dolly_vet_undelete_tree_rows(const DollyVetUndeleteTree *t) {
+    return t && t->sealed?t->total:0u;
+}
+
+const DollyVetUndeleteRow *dolly_vet_undelete_tree_row(const DollyVetUndeleteTree *t,unsigned i) {
+    return i<dolly_vet_undelete_tree_rows(t)?t->rows[i]:NULL;
+}
+
+void dolly_vet_undelete_tree_close(DollyVetUndeleteTree *t) {
+    if(t){undelete_free_nodes(t->root);free(t->rows);free(t);}
+}
+
+
+DollyVetReport dolly_vet_undelete_read(DollyBlockSource *s,const DollyVetLayout *layout,
+    const DollyVetHooks *hooks,const DollyVetUndeleteRequest *requests,unsigned count,
+    DollyVetUndeleteDeliver deliver,void *ctx) {
+    Vet v={.source=s,.hooks=hooks,.history_mode=1};
+    if(!s || !layout || !requests || !deliver || !count || count>128u) {
+        emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"No valid recovery selection.");
+        return finish(&v);
+    }
+    v.layout=*layout;
+    audit(&v);
+    if(!poll(&v) || !v.report.reached_end || v.incomplete || v.report.issues)return finish(&v);
+    if(!v.current_metadata || (v.report.dos_type&1u)) {
+        emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Recovery requires classic OFS and 512-byte blocks.");
+        return finish(&v);
+    }
+    unsigned char *payload=malloc(DOLLY_VET_HISTORY_INLINE_MAX*488u);
+    if(!payload) {
+        emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Not enough memory to verify a recovered file.");
+        return finish(&v);
+    }
+    v.stage=DOLLY_VET_HISTORY;
+    for(unsigned i=0;i<count && poll(&v);++i) {
+        const uint32_t b=requests[i].header;
+        DollyVetHistoryCandidate c={0};
+        int free_now=0,match=0;
+        if(block_valid(&v,b)) {
+            if(!block_free(&v,b,&free_now))break;
+            if(free_now)match=history_candidate(&v,b,&c,payload);
+        }
+        if(match<0)break;
+        if(match>0 && c.ofs_verified==c.data_blocks) {
+            history_path(&v,&c);
+            if(v.stopped || v.incomplete)break;
+        }
+        if(!poll(&v))break;
+        if(match>0 && c.ofs_verified==c.data_blocks && c.stamp==requests[i].stamp)
+            deliver(ctx,i,payload,c.size);
+        else deliver(ctx,i,NULL,0);
+    }
+    free(payload);
+    return finish(&v);
 }

@@ -46,9 +46,9 @@ def file_header(image, header, name, pointers):
     put(image, header, fields, name=name)
 
 
-def read_cmd(executable, image):
+def read_cmd(executable, image, mode="UNDELETE"):
     before = hashlib.sha256(image.read_bytes()).digest()
-    p = subprocess.run([executable, f"FROM={image}", "HISTORY"], capture_output=True,
+    p = subprocess.run([executable, f"FROM={image}", mode], capture_output=True,
                        text=True, timeout=15)
     assert hashlib.sha256(image.read_bytes()).digest() == before
     return p
@@ -87,6 +87,9 @@ def main():
                       "Data #4: volume block 85 = allocated, no verified owner"):
             assert entry in new_run.stdout, new_run
         assert "Historical payload bytes are not verified." in new_run.stdout
+        assert "Undelete results (inferred paths; nothing written):\nold-file (2048 bytes; block 80)" in new_run.stdout
+        legacy = read_cmd(sys.argv[1], new, "HISTORY")
+        assert legacy.returncode == 0 and legacy.stdout == new_run.stdout
         print(new_run.stdout, end="")
 
 

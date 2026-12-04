@@ -187,7 +187,7 @@ static STRPTR copy_modes[]={
     (STRPTR)"Sector-to-sector",(STRPTR)"Smart Copy",(STRPTR)"Clone and resize",NULL
 };
 enum { VET_AUDIT_MODE, VET_RDB_MODE, VET_HISTORY_MODE, VET_MODE_COUNT };
-static STRPTR vet_modes[]={(STRPTR)"Filesystem audit",(STRPTR)"RDB Recovery",(STRPTR)"File history",NULL};
+static STRPTR vet_modes[]={(STRPTR)"Filesystem audit",(STRPTR)"RDB Recovery",(STRPTR)"Undelete",NULL};
 static unsigned vet_mode;
 static unsigned image_type,compression_type,copy_mode;
 static int shape_raw_only;
@@ -625,7 +625,7 @@ static void update_main_status(void) {
                   "Ready for read-only Inventory.");
     else if(selected_operation==DOLLY_DEMO_DISK_VET)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
-                  can?(vet_mode==VET_HISTORY_MODE?"Ready for read-only file history.":
+                  can?(vet_mode==VET_HISTORY_MODE?"Ready to scan for deleted files (read-only).":
                        "Ready for read-only filesystem audit."):"Select a RAW, ADF or RDB HDF image.");
     else if(selected_operation==DOLLY_DEMO_RDB_RECOVERY)
         text_copy(main_view.status_label,sizeof(main_view.status_label),

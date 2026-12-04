@@ -563,12 +563,14 @@ static void verify_rdb_diagnostics(void) {
 typedef struct Evidence {
     DollyVetHistoryCandidate found;
     unsigned count;
+    DollyVetUndeleteTree *tree;
 } Evidence;
 
 static void remember_evidence(void *ctx,const DollyVetHistoryCandidate *candidate) {
     Evidence *e=ctx;
     e->found=*candidate;
     ++e->count;
+    if(e->tree)assert(dolly_vet_undelete_tree_add(e->tree,candidate));
 }
 
 static void orphan(unsigned b,uint32_t bytes,const unsigned *data_blocks,unsigned count) {
@@ -641,8 +643,137 @@ static void verify_vet_history(void) {
            r.current.outcome==DOLLY_VET_CHECKED);
 }
 
+static void historic_dir(unsigned b,unsigned parent,const char *name) {
+    unsigned char *p=block(b);
+    memset(p,0,BS);put(p,0,2);put(p,1,b);put(p,125,parent);put(p,127,2);
+    p[432]=(unsigned char)strlen(name);
+    assert(p[432]<=30u);
+    memcpy(p+433,name,p[432]);sum(p,5,128);
+}
+
+static void file_in(unsigned header,unsigned parent,const char *name) {
+    const unsigned refs[]={120};
+    orphan(header,BS,refs,1);
+    unsigned char *p=block(header);
+    put(p,125,parent);
+    p[432]=(unsigned char)strlen(name);
+    assert(p[432]<=30u);
+    memcpy(p+433,name,p[432]);sum(p,5,128);
+}
+
+static void verify_undelete_paths(void) {
+    fixture(0,DOS0+1u);
+    memcpy(block(DIR)+432,"\003Now",4);sum(block(DIR),5,128);
+    historic_dir(70,ROOT,"Archive");historic_dir(71,70,"Letters");
+    /* Two deleted files sharing the same nested path; root file; current dir. */
+    file_in(80,71,"first");file_in(81,71,"second");file_in(82,ROOT,"root-file");file_in(83,DIR,"live-dir-file");
+    /* One unknown ancestor shared by a surviving suffix and a bare lead. */
+    historic_dir(72,90,"Photos");
+    file_in(84,72,"old-photo");file_in(85,90,"lost-file");file_in(86,91,"other-lost");
+    historic_dir(73,74,"Loop-A");historic_dir(74,73,"Loop-B");
+    file_in(87,73,"cycle-file");
+    historic_dir(75,ROOT,"Reused");used(75,1);
+    file_in(88,75,"allocated-parent");
+    historic_dir(76,ROOT,"BadChecksum");block(76)[17]^=1;
+    file_in(89,76,"bad-dir-file");
+    Fixture f=init(NB);
+    Evidence e={.tree=dolly_vet_undelete_tree_open()};
+    assert(e.tree);
+    DollyVetHistoryReport r=run_history(&f,&e);
+    assert(r.complete && r.candidates==10 && e.count==10);
+    assert(dolly_vet_undelete_tree_rows(e.tree)==0 && dolly_vet_undelete_tree_seal(e.tree));
+    struct {const char *name; uint32_t b; unsigned depth; DollyVetUndeleteKind kind;} expected[]={
+        {"Archive",70,0,DOLLY_VET_UNDELETE_DIRECTORY},
+        {"Letters",71,1,DOLLY_VET_UNDELETE_DIRECTORY},
+        {"first",80,2,DOLLY_VET_UNDELETE_FILE},{"second",81,2,DOLLY_VET_UNDELETE_FILE},
+        {"root-file",82,0,DOLLY_VET_UNDELETE_FILE},
+        {"Now",DIR,0,DOLLY_VET_UNDELETE_DIRECTORY},{"live-dir-file",83,1,DOLLY_VET_UNDELETE_FILE},
+        {"unknowndir-0000",90,0,DOLLY_VET_UNDELETE_UNKNOWN},
+        {"Photos",72,1,DOLLY_VET_UNDELETE_DIRECTORY},{"old-photo",84,2,DOLLY_VET_UNDELETE_FILE},
+        {"lost-file",85,1,DOLLY_VET_UNDELETE_FILE},
+        {"unknowndir-0001",91,0,DOLLY_VET_UNDELETE_UNKNOWN},{"other-lost",86,1,DOLLY_VET_UNDELETE_FILE},
+        {"unknowndir-0002",73,0,DOLLY_VET_UNDELETE_UNKNOWN},{"cycle-file",87,1,DOLLY_VET_UNDELETE_FILE},
+        {"unknowndir-0003",75,0,DOLLY_VET_UNDELETE_UNKNOWN},{"allocated-parent",88,1,DOLLY_VET_UNDELETE_FILE},
+        {"unknowndir-0004",76,0,DOLLY_VET_UNDELETE_UNKNOWN},{"bad-dir-file",89,1,DOLLY_VET_UNDELETE_FILE}
+    };
+    const unsigned n=sizeof(expected)/sizeof(*expected);
+    assert(dolly_vet_undelete_tree_rows(e.tree)==n);
+    for(unsigned i=0;i<n;++i) {
+        const DollyVetUndeleteRow *row=dolly_vet_undelete_tree_row(e.tree,i);
+        assert(row && !strcmp(row->name,expected[i].name) &&
+               row->block==expected[i].b && row->depth==expected[i].depth && row->kind==expected[i].kind);
+    }
+    assert(!dolly_vet_undelete_tree_row(e.tree,n) && !dolly_vet_undelete_tree_add(e.tree,&e.found));
+    dolly_vet_undelete_tree_close(e.tree);
+}
+
+typedef struct Delivered {
+    unsigned called, valid;
+    unsigned char payload[500];
+} Delivered;
+
+static void collect_recovery(void *ctx,unsigned i,const unsigned char *p,uint32_t n) {
+    Delivered *d=ctx;
+    assert(i==d->called++);
+    if(p){assert(n==sizeof(d->payload));memcpy(d->payload,p,n);++d->valid;}
+    else assert(n==0);
+}
+
+static DollyVetReport recover_fixture(Fixture *f,const DollyVetLayout *layout,
+                                      const DollyVetUndeleteRequest *q,unsigned n,Delivered *d) {
+    f->history=1;
+    const DollyVetHooks h={f,poll,line};
+    DollyBlockSource *source=NULL;
+    memcpy(original,data,sizeof(data));
+    assert(dolly_block_open_backend(f->bytes,get,close_noop,f,&source)==DOLLY_BLOCK_OK);
+    DollyVetReport r=dolly_vet_undelete_read(source,layout,&h,q,n,collect_recovery,d);
+    dolly_block_close(source);
+    assert(memcmp(original,data,sizeof(data))==0);
+    return r;
+}
+
+static void verify_undelete_read(void) {
+    fixture(0,DOS0);
+    historic_dir(74,ROOT,"Archive");
+    const unsigned refs[]={84,85};
+    orphan(80,500,refs,2);put(block(80),125,74);sum(block(80),5,128);
+    unsigned char *p=block(84);
+    put(p,0,8);put(p,1,80);put(p,2,1);put(p,3,488);put(p,4,85);
+    memset(p+24,'X',488);sum(p,5,128);
+    p=block(85);
+    put(p,0,8);put(p,1,80);put(p,2,2);put(p,3,12);
+    memset(p+24,'Y',12);sum(p,5,128);
+    Fixture f=init(NB);Evidence e={0};
+    const DollyVetHistoryReport history=run_history(&f,&e);
+    assert(history.complete && e.count==1 && e.found.ofs_verified==2);
+    const DollyVetUndeleteRequest q[]={{80,e.found.stamp},{80,e.found.stamp^1u}};
+    f=init(NB);Delivered d={0};
+    DollyVetReport r=recover_fixture(&f,&history.layout,q,2,&d);
+    assert(r.outcome==DOLLY_VET_CHECKED && d.called==2 && d.valid==1);
+    for(unsigned i=0;i<500;++i)assert(d.payload[i]==(i<488?'X':'Y'));
+
+    /* Even structurally valid but changed source bytes or directory
+     * metadata from after selection must not be copied. */
+    block(85)[24]='Z';sum(block(85),5,128);
+    f=init(NB);d=(Delivered){0};r=recover_fixture(&f,&history.layout,q,1,&d);
+    assert(r.outcome==DOLLY_VET_CHECKED && d.called==1 && !d.valid);
+    block(85)[24]='Y';sum(block(85),5,128);
+    historic_dir(74,ROOT,"Renamed");
+    f=init(NB);d=(Delivered){0};r=recover_fixture(&f,&history.layout,q,1,&d);
+    assert(r.outcome==DOLLY_VET_CHECKED && d.called==1 && !d.valid);
+    historic_dir(74,ROOT,"Archive");
+    used(85,1);
+    f=init(NB);d=(Delivered){0};r=recover_fixture(&f,&history.layout,q,1,&d);
+    assert(r.outcome==DOLLY_VET_CHECKED && d.called==1 && !d.valid);
+    used(85,0);
+    f=init(NB);f.stop_in_history=1;d=(Delivered){0};r=recover_fixture(&f,&history.layout,q,1,&d);
+    assert(r.outcome==DOLLY_VET_STOPPED && !d.called);
+}
+
 int main(void) {
     verify_vet_history();
+    verify_undelete_paths();
+    verify_undelete_read();
     DollyVetReport r;
     Fixture f;
     for(uint32_t type=DOS0;type<DOS0+4u;++type) {

@@ -81,7 +81,7 @@ independently, and the fixture remains byte-identical across the scan.
 
 ## Follow up with OFS/FFS file evidence
 
-The experimental host command `dolly-vet FROM="Disk copy.adf" HISTORY`
+The experimental host command `dolly-vet FROM="Disk copy.adf" UNDELETE`
 first checks the current filesystem and only then scans blocks its
 bitmap marks free. It supports classic DOS/0 through DOS/3, a 512-byte
 block size, and a plain volume or a supported single-partition RDB HDF.
@@ -105,9 +105,21 @@ pointer and checksum; free FFS blocks have no corresponding ownership
 marker. See the [ADFlib format reference](https://adflib.github.io/FAQ/adf_info.html)
 for the OFS and FFS data block distinction. Even a free block with
 matching OFS structure does not prove the original payload is intact.
-In the Amiga GUI, choose **Disk Vet → File history** for counts per
-lead and a saveable log. The host command lists individual block
-references. Neither entry point recovers or exports data.
+In the Amiga GUI, choose **Disk Vet → Undelete** for the post-scan tree,
+counts per lead, and a saveable log. The host command prints the same
+tree plus individual block references; it still accepts the old
+`HISTORY` switch and never exports files. The Amiga GUI can recover
+selected, structurally intact classic OFS files to another volume.
+It revalidates the image and never writes to the source.
+
+The tree follows checksummed classic directory headers with the correct
+block keys, beginning at each file candidate's parent. Current allocated
+directory headers must also belong to audited metadata. Known components
+remain nested; missing or invalid ancestors get stable, scan-order
+`unknowndir-0000` groups. These groups are distinct even if a real
+directory has the same display name. Cycles or over-deep chains fall
+back to the immediate parent key without inventing a path. Directory
+identity and original contents cannot be proved from a reused sector.
 
 ### AmigaOS 3.2 Quick Format validation
 
@@ -138,8 +150,25 @@ only reported the remaining references as free and unverified, even
 though the independent snapshot comparison showed unchanged bytes
 there. All six SHA-256 digests were unchanged by Dolly.
 
-The **File history** window reproduced all six results on AmigaOS 3.2 and
+The original **File history** preview reproduced all six results on AmigaOS 3.2 and
 showed a fifth progress stage during the free-block pass. The final logs
 were saved to RAM:. Hide and Details preserved the completed result.
 The default Filesystem audit and the RDB Recovery option still opened
 and produced their own logs. All six source SHA-256 digests stayed unchanged.
+
+
+### Undelete tree and selection in WinUAE
+
+The AmigaOS 3.2 `Delete` command was exercised on a disposable OFS ADF.
+Dolly showed no deleted files before deletion, then found the former
+`Archive/Letters/deleted-letter.bin` and `Gone/deleted-photo.bin`,
+although the `Gone` directory had also been removed. On a separate
+synthetic image, the result tree grouped common unresolved ancestors
+under `unknowndir-0000` and kept a different ancestor under
+`unknowndir-0001`. The real and synthetic source hashes remained unchanged.
+
+The Amiga GUI tested per-file toggling, ASL directory selection,
+rejection of the source volume, and transition from the result tree
+to the recovery log. Selecting only `deleted-letter.bin` produced
+a recovery log for one file in a new directory on RAM:, leaving the
+pre-existing numbered target directory outside that recovery.
