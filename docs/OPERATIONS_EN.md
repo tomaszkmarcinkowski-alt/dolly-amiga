@@ -404,7 +404,8 @@ Disk Vet does not claim which one occurred from that evidence alone.
   rewriting the preferences file.
 - **Surface Scan Log** can be resized using the lower-right corner.
   The list uses the extra space while the status and buttons stay at
-  the bottom. Resizing keeps the current log page.
+  the bottom. Resizing keeps the current page and as much of the scroll
+  position as the new window size allows. Click a line to copy it.
 - **Set default** on the log row shows `<system font>`: Dolly uses the
   public screen font if fixed-width, then the system font if fixed-width,
   and otherwise Topaz 8. A missing custom interface font falls back to the screen font;
