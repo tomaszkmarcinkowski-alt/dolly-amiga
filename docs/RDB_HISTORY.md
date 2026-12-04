@@ -107,3 +107,32 @@ for the OFS and FFS data block distinction. Even a free block with
 matching OFS structure does not prove the original payload is intact.
 The report does not recover or export data, and this entry point is not
 yet wired into the Amiga GUI.
+
+### AmigaOS 3.2 Quick Format validation
+
+In WinUAE 6.0.3, two disposable 880 KiB ADFs (DOS/0 and DOS/1) each
+received three synthetic files. We captured each disk before the
+[system Format QUICK](https://wiki.amigaos.net/wiki/AmigaOS_Manual%3A_AmigaDOS_Workbench-Related_Command_Reference),
+immediately after it, and after copying a new file to the formatted
+volume. The host command ran read-only on all six snapshots.
+
+| Snapshot | DOS/0 candidates | DOS/1 candidates |
+| --- | ---: | ---: |
+| Before formatting | 0 | 0 |
+| Immediately after format | 3 | 3 |
+| After copying the new file | 2 | 2 |
+
+In these fixtures QUICK changed the boot block, root and bitmap
+(sectors 0, 880 and 881); all three old headers and their payload sectors
+were unchanged. The new file then reused the first old file's header at
+882 and its five data blocks at 883–887. Byte comparison against the
+before snapshot confirmed that reuse. The history scanner did not see
+that overwritten file in the final snapshot, because its header no
+longer survived. This is a blind spot of a single-image scan, not evidence
+that the file never existed.
+
+The OFS scan found matching structure in all ten candidate data blocks
+immediately after format, and in the remaining five after reuse. FFS
+only reported the remaining references as free and unverified, even
+though the independent snapshot comparison showed unchanged bytes
+there. All six SHA-256 digests were unchanged by Dolly.
