@@ -3,6 +3,7 @@
 #include "dolly_amiga_clipboard.h"
 #include <dos/dos.h>
 #include <exec/lists.h>
+#include <exec/libraries.h>
 #include <intuition/intuition.h>
 #include <intuition/screens.h>
 #include <libraries/asl.h>
@@ -17,7 +18,7 @@
 #include <stdio.h>
 #include <string.h>
 
-extern struct Library *AslBase;
+extern struct Library *AslBase,*GadToolsBase;
 enum { LOG_LIST=1, LOG_PREVIOUS, LOG_NEXT, LOG_SAVE, LOG_CLOSE };
 
 static struct {
@@ -32,6 +33,8 @@ static struct {
     char lines[DOLLY_LOG_PAGE_SIZE][DOLLY_LOG_LINE_SIZE];
     char status_text[96];
     unsigned long page_number;
+    ULONG list_top;
+    WORD row_height,button_width;
 } view;
 
 static void init_rows(void) {
@@ -163,9 +166,8 @@ static void save_log(void) {
     save_log_file(path);
 }
 
-static void show_page(void) {
+static void load_page(void) {
     unsigned i,count=view.page?view.page->count:0;
-    GT_SetGadgetAttrs(view.list,view.window,NULL,GTLV_Labels,~0UL,TAG_DONE);
     init_rows();
     if(!count) {
         snprintf(view.lines[0],sizeof(view.lines[0]),"%s",view.scan->log.omitted?
@@ -178,14 +180,19 @@ static void show_page(void) {
         view.nodes[i].ln_Name=view.lines[i];
         AddTail(&view.rows,&view.nodes[i]);
     }
+    snprintf(view.status_text,sizeof(view.status_text),"Page %lu  |  %s",
+             view.page_number,view.scan->log.omitted?"Incomplete log (out of memory)":view.outcome);
+}
+static void show_page(void) {
+    GT_SetGadgetAttrs(view.list,view.window,NULL,GTLV_Labels,~0UL,TAG_DONE);
+    load_page();
+    view.list_top=0;
     GT_SetGadgetAttrs(view.list,view.window,NULL,
         GTLV_Labels,(ULONG)&view.rows,GTLV_Top,0UL,GTLV_Selected,~0UL,TAG_DONE);
     GT_SetGadgetAttrs(view.previous,view.window,NULL,
         GA_Disabled,(ULONG)(!view.page || !view.page->previous),TAG_DONE);
     GT_SetGadgetAttrs(view.next,view.window,NULL,
         GA_Disabled,(ULONG)(!view.page || !view.page->next),TAG_DONE);
-    snprintf(view.status_text,sizeof(view.status_text),"Page %lu  |  %s",
-             view.page_number,view.scan->log.omitted?"Incomplete log (out of memory)":view.outcome);
     GT_SetGadgetAttrs(view.status,view.window,NULL,
                       GTTX_Text,(ULONG)view.status_text,TAG_DONE);
 }
@@ -202,11 +209,76 @@ void dolly_amiga_log_view_close(void) {
     if(view.visual)FreeVisualInfo(view.visual);
     memset(&view,0,sizeof(view));
 }
-int dolly_amiga_log_view_open(struct Screen *screen,const DollySurfaceScan *scan,
-                              const char *outcome) {
+static void detach_gadgets(void) {
+    if(!view.gadgets)return;
+    if(GadToolsBase->lib_Version>=39)
+        GT_GetGadgetAttrs(view.list,view.window,NULL,GTLV_Top,(ULONG)&view.list_top,TAG_DONE);
+    RemoveGList(view.window,view.gadgets,-1);
+}
+static WORD minimum_list_height(void) {
+    return (WORD)(2*dolly_amiga_font(1)->tf_YSize+6);
+}
+static int layout(void) {
+    struct Window *w=view.window;
     struct NewGadget ng={0};
     struct Gadget *last;
-    WORD left,top,width,height,row,button_width;
+    const WORD left=w->BorderLeft+4,top=w->BorderTop+4;
+    const WORD width=w->Width-w->BorderRight-4-left;
+    const WORD height=w->Height-w->BorderBottom-4-top;
+    const WORD row=view.row_height,button_width=view.button_width;
+    if(4*button_width+18>width || height-2*row-8<minimum_list_height())return 0;
+    detach_gadgets();
+    if(view.gadgets)FreeGadgets(view.gadgets);
+    view.gadgets=view.list=view.previous=view.next=view.status=NULL;
+    last=CreateContext(&view.gadgets);
+    if(!last)return 0;
+    ng.ng_VisualInfo=view.visual;
+    dolly_amiga_window_font(view.window,0);
+    ng.ng_TextAttr=dolly_amiga_text_attr(1);
+    ng.ng_LeftEdge=left;
+    ng.ng_TopEdge=top;
+    ng.ng_Width=width;
+    ng.ng_Height=height-2*row-8;
+    ng.ng_GadgetID=LOG_LIST;
+    last=CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&view.rows,
+                      GTLV_Top,view.list_top,TAG_DONE);
+    if(!last)return 0;
+    view.list=last;
+    ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    ng.ng_TopEdge=top+height-2*row-4;
+    ng.ng_Height=row;
+    ng.ng_GadgetID=0;
+    last=CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)view.status_text,
+                      GTTX_Border,TRUE,GTTX_Clipped,TRUE,TAG_DONE);
+    if(!last)return 0;
+    view.status=last;
+    ng.ng_TopEdge=top+height-row;
+    ng.ng_Height=row;
+    ng.ng_Width=button_width;
+    last=button(last,&ng,left,LOG_PREVIOUS,"Previous",!view.page || !view.page->previous);
+    if(!last)return 0;
+    view.previous=last;
+    last=button(last,&ng,left+button_width+6,LOG_NEXT,"Next",!view.page || !view.page->next);
+    if(!last)return 0;
+    view.next=last;
+    last=button(last,&ng,left+2*(button_width+6),LOG_SAVE,"Save Log",!AslBase);
+    if(!last)return 0;
+    last=button(last,&ng,left+width-button_width,LOG_CLOSE,"Close",0);
+    if(!last)return 0;
+    /* Intuition can retain pixels from the old client in a shrunken border. */
+    RefreshWindowFrame(w);
+    EraseRect(w->RPort,w->BorderLeft,w->BorderTop,
+              w->Width-w->BorderRight-1,w->Height-w->BorderBottom-1);
+    AddGList(view.window,view.gadgets,(ULONG)-1,-1,NULL);
+    RefreshGList(view.gadgets,view.window,NULL,-1);
+    GT_RefreshWindow(view.window,NULL);
+    return 1;
+}
+int dolly_amiga_log_view_open(struct Screen *screen,const DollySurfaceScan *scan,
+                              const char *outcome) {
+    static const char *const labels[]={"Previous","Next","Save Log","Close"};
+    WORD min_w,min_h;
+    const WORD max_h=screen->Height-screen->BarHeight-2;
     if(view.window) {
         WindowToFront(view.window);
         ActivateWindow(view.window);
@@ -221,57 +293,28 @@ int dolly_amiga_log_view_open(struct Screen *screen,const DollySurfaceScan *scan
     view.window=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
         WA_Title,(ULONG)"Dolly - Surface Scan Log",
         WA_Width,600UL,WA_Height,190UL,
+        WA_MinWidth,100UL,WA_MinHeight,80UL,
+        WA_MaxWidth,(ULONG)screen->Width,WA_MaxHeight,(ULONG)max_h,
         WA_DragBar,TRUE,WA_DepthGadget,TRUE,WA_CloseGadget,TRUE,
+        WA_SizeGadget,TRUE,WA_SizeBBottom,TRUE,
         WA_SmartRefresh,TRUE,WA_Activate,TRUE,
-        WA_IDCMP,IDCMP_CLOSEWINDOW|IDCMP_GADGETUP|IDCMP_REFRESHWINDOW,TAG_DONE);
+        WA_IDCMP,IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|LISTVIEWIDCMP|
+                 IDCMP_NEWSIZE,TAG_DONE);
     if(!view.window)goto fail;
-    left=view.window->BorderLeft+4;
-    top=view.window->BorderTop+4;
-    width=view.window->Width-view.window->BorderRight-4-left;
-    height=view.window->Height-view.window->BorderBottom-4-top;
-    last=CreateContext(&view.gadgets);
-    if(!last)goto fail;
-    init_rows();
-    ng.ng_VisualInfo=view.visual;
     dolly_amiga_window_font(view.window,0);
-    ng.ng_TextAttr=dolly_amiga_text_attr(1);
-    ng.ng_LeftEdge=left;
-    ng.ng_TopEdge=top;
-    ng.ng_Width=width;
-    row=(WORD)(dolly_amiga_font(0)->tf_YSize+6);
-    button_width=(WORD)(TextLength(view.window->RPort,(STRPTR)"Previous",8)+20);
-    if(button_width<76)button_width=76;
-    if(4*button_width+18>width || height-2*row-8<2*dolly_amiga_font(1)->tf_YSize+6)goto fail;
-    ng.ng_Height=height-2*row-8;
-    ng.ng_GadgetID=LOG_LIST;
-    last=CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&view.rows,TAG_DONE);
-    if(!last)goto fail;
-    view.list=last;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_TopEdge=top+height-2*row-4;
-    ng.ng_Height=row;
-    ng.ng_GadgetID=0;
-    last=CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)view.status_text,
-                      GTTX_Border,TRUE,TAG_DONE);
-    if(!last)goto fail;
-    view.status=last;
-    ng.ng_TopEdge=top+height-row;
-    ng.ng_Height=row;
-    ng.ng_Width=button_width;
-    last=button(last,&ng,left,LOG_PREVIOUS,"Previous",1);
-    if(!last)goto fail;
-    view.previous=last;
-    last=button(last,&ng,left+button_width+6,LOG_NEXT,"Next",1);
-    if(!last)goto fail;
-    view.next=last;
-    last=button(last,&ng,left+2*(button_width+6),LOG_SAVE,"Save Log",!AslBase);
-    if(!last)goto fail;
-    last=button(last,&ng,left+width-button_width,LOG_CLOSE,"Close",0);
-    if(!last)goto fail;
-    AddGList(view.window,view.gadgets,(ULONG)-1,-1,NULL);
-    RefreshGList(view.gadgets,view.window,NULL,-1);
-    GT_RefreshWindow(view.window,NULL);
-    show_page();
+    view.row_height=(WORD)(dolly_amiga_font(0)->tf_YSize+6);
+    view.button_width=76;
+    for(unsigned i=0;i<sizeof(labels)/sizeof(labels[0]);++i) {
+        const WORD width=TextLength(view.window->RPort,(STRPTR)labels[i],strlen(labels[i]))+20;
+        if(width>view.button_width)view.button_width=width;
+    }
+    min_w=view.window->BorderLeft+view.window->BorderRight+26+4*view.button_width;
+    min_h=view.window->BorderTop+view.window->BorderBottom+
+          16+2*view.row_height+minimum_list_height();
+    if(min_w>view.window->Width || min_h>view.window->Height ||
+       !WindowLimits(view.window,min_w,min_h,screen->Width,max_h))goto fail;
+    load_page();
+    if(!layout())goto fail;
     return 1;
 fail:
     dolly_amiga_log_view_close();
@@ -294,6 +337,10 @@ void dolly_amiga_log_view_pump(void) {
             GT_EndRefresh(view.window,TRUE);
         }
         GT_ReplyIMsg(msg);
+        if(cls==IDCMP_NEWSIZE) {
+            if(!layout())dolly_amiga_log_view_close();
+            return;
+        }
         if(cls==IDCMP_CLOSEWINDOW || id==LOG_CLOSE) {
             dolly_amiga_log_view_close();
             return;
