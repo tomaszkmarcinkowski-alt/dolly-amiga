@@ -9,6 +9,7 @@
 #include <dos/dos.h>
 #include <dos/dosextens.h>
 #include <graphics/rastport.h>
+#include <graphics/gfxmacros.h>
 #include <graphics/text.h>
 #include <intuition/screens.h>
 #include <intuition/gadgetclass.h>
@@ -30,7 +31,7 @@ extern struct Library *AslBase;
 /* Default rail and arrow dimensions of the GadTools LISTVIEW used by
  * the device picker. The font still determines the visible row count. */
 enum { VET_LIST_RAIL_WIDTH=16,VET_LIST_ARROW_HEIGHT=8 };
-enum { VET_STOP=601,VET_SAVE,VET_PARTITIONS=606,VET_SCAN,VET_CANCEL,VET_SCROLL,VET_HIDE,VET_TARGET,VET_UNDELETE, LOG_LINES=192,LOG_COLS=116 };
+enum { VET_STOP=601,VET_SAVE,VET_PARTITIONS=606,VET_SCAN,VET_CANCEL,VET_SCROLL,VET_HIDE,VET_FOUND,VET_UNDELETE,VET_SELECTED, LOG_LINES=192,LOG_COLS=116 };
 typedef struct VetPaint {
     const char *status;
     uint64_t sectors;
@@ -42,9 +43,15 @@ typedef struct VetPaint {
 
 typedef enum VetMode { VET_AUDIT, VET_RDB, VET_HISTORY } VetMode;
 
+typedef struct VetPickRow {
+    struct Node node;
+    const DollyVetUndeleteRow *item;
+    unsigned picked;
+} VetPickRow;
+
 typedef struct VetWindow {
     struct Window *w,*parent;
-    struct Gadget *gadgets,*stop,*save,*scroll,*recover;
+    struct Gadget *gadgets,*stop,*save,*scroll,*recover,*pick_list[2];
     unsigned details_id,stop_id;
     DollyDiagnosticViewUpdate update;
     void *update_context;
@@ -61,7 +68,11 @@ typedef struct VetWindow {
     unsigned history_logged,tree_missing;
     DollyVetUndeleteTree *tree;
     int tree_visible,export_requested,export_mode;
-    unsigned char *selection;
+    VetPickRow *files,*last_clicked;
+    unsigned file_count,last_list;
+    ULONG click_seconds,click_micros;
+    struct List pick_rows[2];
+    uint64_t selected_bytes;
     unsigned selected,processed,recovered;
     DollyVetLayout history_layout;
     char target_path[256];
@@ -88,17 +99,14 @@ static unsigned view_count(const VetWindow *v) {
     return tree_lines(v)+v->count;
 }
 
-static const char *view_line(const VetWindow *v,unsigned row,char buf[LOG_COLS],int decorate) {
+static const char *view_line(const VetWindow *v,unsigned row,char buf[LOG_COLS]) {
     const unsigned lines=tree_lines(v);
     if(row>=lines)return v->log[row-lines];
-    if(!row)return decorate && v->selection?"Select files to recover (inferred paths)":
-                                          "Undelete results (inferred paths; nothing written)";
+    if(!row)return "Undelete results (inferred paths; nothing written)";
     if(row==lines-1u)return "--- Scan log ---";
     const DollyVetUndeleteRow *r=dolly_vet_undelete_tree_row(v->tree,row-1u);
     if(r->kind==DOLLY_VET_UNDELETE_FILE) {
-        const char *box=!decorate?"":!r->recoverable?"[-] ":
-            v->selection && v->selection[row-1u]?"[x] ":"[ ] ";
-        snprintf(buf,LOG_COLS,"%*s%s%s (%lu bytes; block %lu)",(int)(2u*r->depth),"",box,
+        snprintf(buf,LOG_COLS,"%*s%s (%lu bytes; block %lu)",(int)(2u*r->depth),"",
                  r->name,(unsigned long)r->size,(unsigned long)r->block);
     }
     else
@@ -175,7 +183,7 @@ static void paint_log(VetWindow *v,struct RastPort *rp,const UWORD *pen,int full
         const int present=row<count,was_present=old_row<p->count;
         if(full ? present : present!=was_present || (present && row!=old_row)) {
             char buf[LOG_COLS];
-            paint_line(rp,pen,x,y+(LONG)i*v->h,width,present?view_line(v,row,buf,1):"");
+            paint_line(rp,pen,x,y+(LONG)i*v->h,width,present?view_line(v,row,buf):"");
         }
     }
     p->top=v->top;p->count=count;
@@ -195,12 +203,62 @@ static const char *view_status(const VetWindow *v) {
     return stages[v->stage];
 }
 
+static int selecting_files(const VetWindow *v) {
+    return v->files && !v->running && !v->export_mode;
+}
+
+static void selected_label(char *buf,size_t cap,unsigned n,uint64_t bytes) {
+    const uint64_t unit=bytes>=UINT64_C(1073741824)?UINT64_C(1073741824):
+                        bytes>=UINT64_C(1048576)?UINT64_C(1048576):1000u;
+    const char *name=unit==1000u?"kB":unit==UINT64_C(1048576)?"MiB":"GiB";
+    const uint64_t tenths=(bytes/unit)*10u+((bytes%unit)*10u+unit/2u)/unit;
+    char whole[21];
+    dolly_surface_log_decimal(whole,tenths/10u);
+    snprintf(buf,cap,"Selected files: %u (%s.%u %s)",n,whole,(unsigned)(tenths%10u),name);
+}
+
+static void draw_selection(VetWindow *v,int full) {
+    VetPaint *p=&v->paint;
+    struct RastPort *rp=v->w->RPort;
+    const UWORD *pen=v->di->dri_Pens;
+    char line[270];
+    if(full) {
+        snprintf(line,sizeof(line),"Source: %s",v->path);
+        paint_line(rp,pen,v->x+2,v->y,v->right-v->x-3,line);
+        paint_line(rp,pen,v->x+2,v->y+v->h+1,v->right-v->x-3,
+                   "Double-click to move files. [-] Not recoverable.");
+        UWORD dim[NUMDRIPENS]={0};
+        dim[BACKGROUNDPEN]=pen[BACKGROUNDPEN];
+        dim[FILLPEN]=pen[FILLPEN];
+        dim[TEXTPEN]=pen[SHADOWPEN];
+        dolly_amiga_draw_progress(rp,v->visual,dim,v->x,v->bar,v->right,v->bar_h,0,"0%",1);
+        /* Disabled, like a GadTools control. Stipple only the inside,
+         * then restore the RastPort pattern for the common monitor. */
+        SetAPen(rp,pen[SHINEPEN]);
+        const LONG mid=(v->x+v->right)/2;
+        const LONG label=TextLength(rp,(STRPTR)"0%",2)/2+3;
+        for(LONG y=v->bar+2;y<=v->bar+v->bar_h-3;++y) {
+            SetDrPt(rp,(UWORD)((y&1)?0x8888:0x2222));
+            Move(rp,v->x+2,y);Draw(rp,mid-label,y);
+            Move(rp,mid+label,y);Draw(rp,v->right-2,y);
+        }
+        SetDrPt(rp,0xffffu);
+    }
+    if(full || p->sectors!=v->selected) {
+        selected_label(line,sizeof(line),v->selected,v->selected_bytes);
+        paint_line(rp,pen,v->x,v->count_y,v->count_right-v->x+1,line);
+        p->sectors=v->selected;
+    }
+    p->valid=1;v->changed=0;
+}
+
 static void draw(VetWindow *v,int refresh) {
     if(!v->w || v->detached || !v->gadgets)return;
     struct RastPort *rp=v->w->RPort;
     const UWORD *pen=v->di->dri_Pens;
     VetPaint *p=&v->paint;
     const int full=refresh || !p->valid;
+    if(selecting_files(v)){draw_selection(v,full);return;}
     const char *status=view_status(v);
     const int status_changed=full || p->running!=v->running || p->status!=status;
     char info[300];
@@ -220,9 +278,7 @@ static void draw(VetWindow *v,int refresh) {
         paint_line(rp,pen,v->x+2,v->y,v->right-v->x-3,info);
     }
     if(status_changed) {
-        if(v->selection && !v->export_mode)
-            snprintf(info,sizeof(info),"Target: %s",v->target_lock?v->target_path:"Choose a different volume");
-        else snprintf(info,sizeof(info),"%s%s",v->running?"Stage: ":"Result: ",status);
+        snprintf(info,sizeof(info),"%s%s",v->running?"Stage: ":"Result: ",status);
         paint_line(rp,pen,v->x+2,v->y+v->h+1,v->right-v->x-3,info);
         p->running=v->running;p->status=status;
     }
@@ -230,7 +286,7 @@ static void draw(VetWindow *v,int refresh) {
     p->valid=1;
     v->changed=0;
 
-    const uint64_t sector_count=v->export_mode?v->processed:v->selection?v->selected:v->bytes/512u;
+    const uint64_t sector_count=v->export_mode?v->processed:v->bytes/512u;
     const int capped=v->omitted!=0;
     if(!status_changed && p->sectors==sector_count && p->capped==capped)return;
     ULONG now_s,now_us;
@@ -240,7 +296,6 @@ static void draw(VetWindow *v,int refresh) {
         char count[21];
         dolly_surface_log_decimal(count,sector_count);
         if(v->export_mode)snprintf(info,sizeof(info),"Files: %u/%u",v->processed,v->selected);
-        else if(v->selection)snprintf(info,sizeof(info),"Selected: %u",v->selected);
         else snprintf(info,sizeof(info),"%s: %s%s",(v->mode==VET_RDB)?"Sectors scanned":"Sectors read",
                       count,capped?"  (log capped)":"");
         paint_line(rp,pen,v->x,v->count_y,v->count_right-v->x+1,info);
@@ -332,7 +387,7 @@ static void save_log(VetWindow *v) {
     ok=ok && write_line(fh,summary);
     for(unsigned i=0;ok && i<view_count(v);++i) {
         char buf[LOG_COLS];
-        ok=write_line(fh,view_line(v,i,buf,0));
+        ok=write_line(fh,view_line(v,i,buf));
     }
     if(ok && v->omitted) {
         snprintf(summary,sizeof(summary),"Log truncated: %lu additional entries omitted.",(unsigned long)v->omitted);
@@ -351,7 +406,7 @@ out:
 
 static void notify_parent(VetWindow *v,int refresh) {
     if(v->update)v->update(v->update_context,v->w?DOLLY_DIAGNOSTIC_VIEW_VISIBLE:
-        DOLLY_DIAGNOSTIC_VIEW_HIDDEN,v->export_mode?v->processed:(v->mode==VET_RDB)?v->bytes/512u:audit_progress(v),
+        DOLLY_DIAGNOSTIC_VIEW_HIDDEN,v->export_mode?v->processed:selecting_files(v)?0u:(v->mode==VET_RDB)?v->bytes/512u:audit_progress(v),
         v->export_mode?v->selected:(v->mode==VET_RDB)?v->total_sectors:audit_total(v),view_status(v),v->running,refresh);
 }
 
@@ -393,6 +448,7 @@ static int choose_target(VetWindow *v) {
     if(!v->w || !AslBase || !v->source_lock)return 0;
     struct FileRequester *f=AllocAslRequestTags(ASL_FileRequest,TAG_DONE);
     if(!f)return 0;
+    int accepted=0;
     const int ok=AslRequestTags(f,ASLFR_Window,(ULONG)v->w,
         ASLFR_TitleText,(ULONG)"Select Undelete target directory",ASLFR_DrawersOnly,TRUE,
         ASLFR_DoSaveMode,TRUE,ASLFR_PositiveText,(ULONG)"Use",
@@ -411,32 +467,42 @@ static int choose_target(VetWindow *v) {
             if(v->target_lock)UnLock(v->target_lock);
             v->target_lock=lock;
             memcpy(v->target_path,path,strlen(path)+1u);
+            accepted=1;
         }
     }
     FreeAslRequest(f);
-    return ok;
+    return accepted;
 }
 
-static void refresh_recover_button(VetWindow *v) {
-    if(v->recover && v->w && !v->detached)
-        GT_SetGadgetAttrs(v->recover,v->w,NULL,GA_Disabled,(ULONG)(!v->selected || !v->target_lock),TAG_DONE);
+static void build_pick_lists(VetWindow *v) {
+    NewList(&v->pick_rows[0]);NewList(&v->pick_rows[1]);
+    for(unsigned i=0;i<v->file_count;++i) {
+        VetPickRow *r=&v->files[i];
+        AddTail(&v->pick_rows[r->picked],&r->node);
+    }
 }
 
-static void select_tree_row(VetWindow *v,WORD x,WORD y) {
-    const LONG first_y=v->log_y+v->pad;
-    if(x<=v->x || x>=v->log_right || y<first_y || y>=first_y+v->visible*v->h)return;
-    const unsigned row=v->top+(unsigned)((y-first_y)/v->h);
-    if(!row)return;
-    const DollyVetUndeleteRow *r=dolly_vet_undelete_tree_row(v->tree,row-1u);
-    if(!r || r->kind!=DOLLY_VET_UNDELETE_FILE || !r->recoverable)return;
-    if(v->selection[row-1u])--v->selected;
-    else ++v->selected;
-    v->selection[row-1u]^=1u;
-    refresh_recover_button(v);
-    struct RastPort *rp=v->w->RPort;
-    char buf[LOG_COLS];
-    paint_line(rp,v->di->dri_Pens,v->x+v->pad,first_y+(LONG)((row-v->top)*v->h),
-               v->log_right-v->x-2*v->pad,view_line(v,row,buf,1));
+static void pick_click(VetWindow *v,unsigned pane,unsigned index,ULONG sec,ULONG micros) {
+    VetPickRow *row=NULL;
+    for(unsigned i=0;i<v->file_count;++i) {
+        VetPickRow *r=&v->files[i];
+        if(r->picked==pane && index--==0u){row=r;break;}
+    }
+    const int twice=row && row==v->last_clicked && pane==v->last_list &&
+        DoubleClick(v->click_seconds,v->click_micros,sec,micros);
+    v->last_clicked=twice?NULL:row;
+    v->last_list=pane;v->click_seconds=sec;v->click_micros=micros;
+    if(!twice || !row->item->recoverable)return;
+    for(unsigned i=0;i<2;++i)
+        GT_SetGadgetAttrs(v->pick_list[i],v->w,NULL,GTLV_Labels,(ULONG)~0UL,TAG_DONE);
+    row->picked^=1u;
+    if(row->picked){++v->selected;v->selected_bytes+=row->item->size;}
+    else {--v->selected;v->selected_bytes-=row->item->size;}
+    build_pick_lists(v);
+    for(unsigned i=0;i<2;++i)
+        GT_SetGadgetAttrs(v->pick_list[i],v->w,NULL,GTLV_Labels,(ULONG)&v->pick_rows[i],
+                          GTLV_Selected,(ULONG)~0UL,TAG_DONE);
+    GT_SetGadgetAttrs(v->recover,v->w,NULL,GA_Disabled,(ULONG)(!v->selected || !AslBase),TAG_DONE);
     v->changed=1;
 }
 
@@ -449,7 +515,7 @@ static void pump(VetWindow *v) {
                       ((struct Gadget *)m->IAddress)->GadgetID:
                       cls==IDCMP_MOUSEMOVE && v->scroll && m->IAddress==v->scroll?VET_SCROLL:0;
         const UWORD code=m->Code;
-        const WORD mx=m->MouseX,my=m->MouseY;
+        const ULONG sec=m->Seconds,micros=m->Micros;
         if(cls==IDCMP_SIZEVERIFY && v->gadgets && !v->detached) {
             RemoveGList(v->w,v->gadgets,-1);
             v->detached=1;
@@ -471,16 +537,12 @@ static void pump(VetWindow *v) {
             if((v->mode==VET_RDB)){v->paused=!v->paused;resize=1;}
             else v->stop_now=1;
         } else if(cls==IDCMP_GADGETUP && id==VET_SAVE && !v->running)save_log(v);
-        else if(!resize && !v->detached && v->selection && !v->export_mode) {
-            if(cls==IDCMP_MOUSEBUTTONS && code==SELECTUP)select_tree_row(v,mx,my);
-            else if(cls==IDCMP_GADGETUP && id==VET_TARGET) {
-                if(choose_target(v)){v->paint.valid=0;v->changed=1;}
-                refresh_recover_button(v);
-            } else if(cls==IDCMP_GADGETUP && id==VET_UNDELETE && v->selected && v->target_lock)
-                v->export_requested=1;
-            else if(id==VET_SCROLL) {
-                const unsigned last=last_top(v);
-                v->top=code>last?last:code;v->scroll_top=v->top;v->changed=1;
+        else if(!resize && !v->detached && selecting_files(v) && cls==IDCMP_GADGETUP) {
+            if(id==VET_FOUND || id==VET_SELECTED)
+                pick_click(v,id==VET_SELECTED,code,sec,micros);
+            else if(id==VET_UNDELETE && v->selected) {
+                v->last_clicked=NULL;
+                if(choose_target(v))v->export_requested=1;
             }
         }
         else if(!resize && id==VET_SCROLL && !v->detached) {
@@ -657,32 +719,32 @@ static int layout(VetWindow *v) {
     v->bar_h=v->h+2*v->pad+2;
     const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(v->w->RPort,
         v->right,v->w->Height-v->w->BorderBottom-3,v->bar_h,0);
+    const int selecting=selecting_files(v);
     v->controls=footer.controls_y;v->bar=footer.bar_y;
+    if(selecting) {
+        v->bar=v->w->Height-v->w->BorderBottom-2-v->bar_h;
+        v->controls=v->bar-8-footer.controls_h;
+    }
     v->count_y=v->controls+(footer.controls_h-v->h)/2;
-    const int selecting=v->selection && !v->export_mode;
-    const LONG gap=footer.log_x-footer.action_x-footer.action_w;
-    const LONG target_w=TextLength(v->w->RPort,(STRPTR)"Target dir...",13)+2*pad_x;
-    const LONG action_w=selecting && target_w>footer.action_w?target_w:footer.action_w;
-    const LONG target_x=footer.log_x-gap-action_w;
-    const LONG save_x=selecting?target_x-gap-footer.action_w:footer.log_x;
-    const LONG left_button=selecting?save_x:footer.action_x;
+    const LONG left_button=selecting?v->right-footer.action_w+1:footer.action_x;
     v->count_right=left_button-v->pad;
-    v->log_bottom=v->bar-v->pad-1;
+    v->log_bottom=(selecting?v->controls:v->bar)-v->pad-1;
     v->log_right=v->right-VET_LIST_RAIL_WIDTH-1;
     v->visible=(v->log_bottom-v->log_y-2*v->pad)/v->h;
     if(v->visible<2)return 0;
 
     struct Screen *s=v->w->WScreen;
-    const LONG min_height=v->w->Height-(v->log_bottom-v->log_y)+2*v->h+2*v->pad;
+    const LONG min_height=v->w->Height-(v->log_bottom-v->log_y)+
+                          (selecting?3*v->h+5:2*v->h+2*v->pad);
     struct RastPort *rp=v->w->RPort;
     LONG digit_width=0;
     for(char d='0';d<='9';++d) {
         const LONG measured=TextLength(rp,&d,1);
         if(measured>digit_width)digit_width=measured;
     }
-    const char *label=selecting?"Selected: ":v->export_mode?"Files: ":
+    const char *label=selecting?"Selected files: 128 (999.9 MiB)":v->export_mode?"Files: ":
                       (v->mode==VET_RDB)?"Sectors scanned: ":"Sectors read: ";
-    LONG digits=selecting?3:v->export_mode?7:(v->mode==VET_RDB)?7:9;
+    LONG digits=selecting?0:v->export_mode?7:(v->mode==VET_RDB)?7:9;
     if((v->mode==VET_RDB))
         for(uint64_t n=v->total_sectors;n>=UINT64_C(10000000);n/=10)++digits;
     const LONG counter=TextLength(rp,(STRPTR)label,(ULONG)strlen(label))+digits*digit_width;
@@ -699,46 +761,63 @@ static int layout(VetWindow *v) {
         v->gadgets=NULL;
     }
     v->detached=1;
-    v->stop=v->save=v->scroll=v->recover=NULL;
+    v->stop=v->save=v->scroll=v->recover=v->pick_list[0]=v->pick_list[1]=NULL;
+    v->last_clicked=NULL;
     ng.ng_VisualInfo=v->visual;
     last=CreateContext(&v->gadgets);
     if(!last)return 0;
-    if(!selecting) {
+    if(selecting) {
+        const LONG gap=2*v->pad,span=v->right-v->x+1;
+        const LONG width=(span-gap)/2;
+        /* Leave a font-height line for headings above the listviews. */
+        const LONG y=v->log_y+v->h+2;
+        const LONG height=v->log_bottom-y+1;
+        if(height<2*v->h+4)return 0;
+        for(unsigned i=0;i<2;++i) {
+            ng.ng_LeftEdge=(WORD)(v->x+(i?width+gap:0));
+            ng.ng_TopEdge=(WORD)y;
+            ng.ng_Width=(WORD)(i?span-gap-width:width);
+            ng.ng_Height=(WORD)height;
+            ng.ng_GadgetID=i?VET_SELECTED:VET_FOUND;
+            ng.ng_GadgetText=(STRPTR)(i?"Selected for recovery":"Items found");
+            ng.ng_Flags=PLACETEXT_ABOVE;
+            last=CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&v->pick_rows[i],
+                GTLV_ShowSelected,(ULONG)NULL,GTLV_Selected,(ULONG)~0UL,TAG_DONE);
+            if(!last)return 0;
+            v->pick_list[i]=last;
+        }
+        ng.ng_Flags=0;
+        last=button(last,&ng,left_button,v->controls,footer.action_w,footer.controls_h,
+                    VET_UNDELETE,"Undelete",!v->selected || !AslBase || !v->source_lock);
+        if(!last)return 0;
+        v->recover=last;
+    } else {
         last=button(last,&ng,footer.action_x,v->controls,footer.action_w,footer.controls_h,VET_STOP,
                     (v->mode==VET_RDB)?(v->paused?"Resume":"Pause"):"Stop",!v->running);
         if(!last)return 0;
         v->stop=last;
-    }
-    last=button(last,&ng,save_x,v->controls,footer.action_w,footer.controls_h,VET_SAVE,"Save log...",
-                 v->running || !AslBase || !v->source_lock);
-    if(!last)return 0;
-    v->save=last;
-    if(selecting) {
-        last=button(last,&ng,target_x,v->controls,action_w,footer.controls_h,VET_TARGET,"Target dir...",
-                    !AslBase || !v->source_lock);
+        last=button(last,&ng,footer.log_x,v->controls,footer.action_w,footer.controls_h,VET_SAVE,"Save log...",
+                     v->running || !AslBase || !v->source_lock);
         if(!last)return 0;
-        last=button(last,&ng,footer.log_x,v->controls,footer.action_w,footer.controls_h,VET_UNDELETE,"Undelete",
-                    !v->selected || !v->target_lock);
+        v->save=last;
+        last=button(last,&ng,footer.hide_x,v->controls,footer.hide_w,footer.controls_h,VET_HIDE,"Hide",0);
         if(!last)return 0;
-        v->recover=last;
+        ng.ng_LeftEdge=(WORD)(v->log_right+2);
+        ng.ng_TopEdge=(WORD)v->log_y;
+        ng.ng_Width=(WORD)(v->right-v->log_right-1);
+        ng.ng_Height=(WORD)(v->log_bottom-v->log_y+1);
+        ng.ng_GadgetID=VET_SCROLL;
+        ng.ng_GadgetText=NULL;
+        v->scroll_visible=(unsigned)v->visible;
+        const unsigned count=view_count(v);
+        v->scroll_total=count>v->scroll_visible?count:v->scroll_visible;
+        v->scroll_top=v->top;
+        v->scroll=CreateGadget(SCROLLER_KIND,last,&ng,PGA_Freedom,LORIENT_VERT,
+                               GA_Immediate,TRUE,GA_RelVerify,TRUE,GTSC_Arrows,(ULONG)VET_LIST_ARROW_HEIGHT,
+                               GTSC_Total,(ULONG)v->scroll_total,GTSC_Top,(ULONG)v->top,
+                               GTSC_Visible,(ULONG)v->scroll_visible,TAG_DONE);
+        if(!v->scroll)return 0;
     }
-    last=button(last,&ng,footer.hide_x,v->controls,footer.hide_w,footer.controls_h,VET_HIDE,"Hide",0);
-    if(!last)return 0;
-    ng.ng_LeftEdge=(WORD)(v->log_right+2);
-    ng.ng_TopEdge=(WORD)v->log_y;
-    ng.ng_Width=(WORD)(v->right-v->log_right-1);
-    ng.ng_Height=(WORD)(v->log_bottom-v->log_y+1);
-    ng.ng_GadgetID=VET_SCROLL;
-    ng.ng_GadgetText=NULL;
-    v->scroll_visible=(unsigned)v->visible;
-    const unsigned count=view_count(v);
-    v->scroll_total=count>v->scroll_visible?count:v->scroll_visible;
-    v->scroll_top=v->top;
-    v->scroll=CreateGadget(SCROLLER_KIND,last,&ng,PGA_Freedom,LORIENT_VERT,
-                           GA_Immediate,TRUE,GA_RelVerify,TRUE,GTSC_Arrows,(ULONG)VET_LIST_ARROW_HEIGHT,
-                           GTSC_Total,(ULONG)v->scroll_total,GTSC_Top,(ULONG)v->top,
-                           GTSC_Visible,(ULONG)v->scroll_visible,TAG_DONE);
-    if(!v->scroll)return 0;
 
     SetDrMd(rp,JAM1);
     SetAPen(rp,v->di->dri_Pens[BACKGROUNDPEN]);
@@ -768,7 +847,7 @@ static int setup(VetWindow *v,struct Screen *screen) {
     if(!v->di || !v->visual)return 0;
     const ULONG idcmp=IDCMP_GADGETUP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
         SCROLLERIDCMP|IDCMP_SIZEVERIFY|IDCMP_NEWSIZE|
-        (v->mode==VET_HISTORY?IDCMP_MOUSEBUTTONS:0u);
+        (v->mode==VET_HISTORY?LISTVIEWIDCMP:0u);
     v->w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
         WA_Title,(ULONG)((v->mode==VET_RDB)?"Dolly - RDB Recovery":
                         v->mode==VET_HISTORY?"Dolly - Undelete":"Dolly - Disk Vet"),
@@ -977,6 +1056,45 @@ static void history_candidate(void *ctx,const DollyVetHistoryCandidate *c) {
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
 }
 
+static void free_pick_rows(VetWindow *v) {
+    for(unsigned i=0;i<v->file_count;++i)free(v->files[i].node.ln_Name);
+    free(v->files);v->files=NULL;v->file_count=0;
+}
+
+static int init_pick_rows(VetWindow *v) {
+    const unsigned rows=dolly_vet_undelete_tree_rows(v->tree);
+    unsigned n=0;
+    for(unsigned i=0;i<rows;++i)
+        n+=dolly_vet_undelete_tree_row(v->tree,i)->kind==DOLLY_VET_UNDELETE_FILE;
+    if(!n)return 1;
+    v->files=calloc(n,sizeof(*v->files));
+    if(!v->files)return 0;
+    for(unsigned i=0;i<rows;++i) {
+        const DollyVetUndeleteRow *r=dolly_vet_undelete_tree_row(v->tree,i);
+        if(r->kind!=DOLLY_VET_UNDELETE_FILE)continue;
+        /* Size the label exactly and fill backwards from the final name.
+         * This preserves full paths without a fixed path or per-row limit. */
+        const size_t prefix=r->recoverable?0u:4u;
+        size_t size=prefix+strlen(r->name)+1u;
+        for(const DollyVetUndeleteRow *d=r->parent;d;d=d->parent)
+            size+=strlen(d->name)+1u;
+        char *path=malloc(size);
+        if(!path){free_pick_rows(v);return 0;}
+        char *end=path+size-1u;
+        *end=0;
+        for(const DollyVetUndeleteRow *d=r;d;d=d->parent) {
+            if(d!=r)*--end='/';
+            const size_t len=strlen(d->name);
+            end-=len;memcpy(end,d->name,len);
+        }
+        if(prefix)memcpy(path,"[-] ",prefix);
+        VetPickRow *file=&v->files[v->file_count++];
+        file->item=r;file->node.ln_Name=path;
+    }
+    build_pick_lists(v);
+    return 1;
+}
+
 static void run_history(VetWindow *v,DollyBlockSource *source) {
     const DollyVetHooks hooks={v,tick,add_line};
     v->tree=dolly_vet_undelete_tree_open();
@@ -997,15 +1115,8 @@ static void run_history(VetWindow *v,DollyBlockSource *source) {
         v->tree_visible=1;
         v->top=0;
         v->paint.valid=0;
-        if(r.complete) {
-            const unsigned rows=dolly_vet_undelete_tree_rows(v->tree);
-            for(unsigned i=0;i<rows;++i) {
-                if(dolly_vet_undelete_tree_row(v->tree,i)->recoverable) {
-                    v->selection=calloc(rows,1u);
-                    break;
-                }
-            }
-        }
+        if(r.complete && !init_pick_rows(v))
+            add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Not enough memory to display the selection lists.");
     }
     if(r.candidates>v->history_logged) {
         char line[LOG_COLS];
@@ -1118,15 +1229,14 @@ static void export_deliver(void *ctx,unsigned i,const unsigned char *payload,uin
 
 static void run_undelete_export(VetWindow *v) {
     v->export_requested=0;
-    if(!v->selection || !v->selected || !v->target_lock ||
+    if(!v->files || !v->selected || !v->target_lock ||
        SameLock(v->source_lock,v->target_lock)!=LOCK_DIFFERENT)return;
-    const unsigned rows=dolly_vet_undelete_tree_rows(v->tree);
     UndeleteExport e={.view=v};
     DollyVetUndeleteRequest requests[128];
     unsigned n=0;
-    for(unsigned i=0;i<rows && n<128u;++i) {
-        if(!v->selection[i])continue;
-        const DollyVetUndeleteRow *r=dolly_vet_undelete_tree_row(v->tree,i);
+    for(unsigned i=0;i<v->file_count && n<128u;++i) {
+        if(!v->files[i].picked)continue;
+        const DollyVetUndeleteRow *r=v->files[i].item;
         if(!r->recoverable)continue;
         requests[n]=(DollyVetUndeleteRequest){r->block,r->stamp};
         e.files[n++]=r;
@@ -1168,6 +1278,11 @@ static void run_undelete_export(VetWindow *v) {
     sync_scroll(v);
     draw(v,0);
     notify_parent(v,0);
+    char summary[320];
+    snprintf(summary,sizeof(summary),"%s.\nSkipped: %u. Not processed: %u.%s%.250s",
+        v->result,v->processed-v->recovered,n-v->processed,e.root_lock?"\nTarget: ":"",
+        e.root_lock?e.root:"");
+    dolly_amiga_role_request(v->w?v->w:v->parent,"Warning",summary,"OK",NULL,NULL);
 }
 
 static int disk_metadata_window(struct Window *parent,const char *path,VetMode mode,
@@ -1228,13 +1343,14 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
     v->running=0;v->paused=0;
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
     if(v->tree_visible)v->top=0;
-    if(v->selection && v->w && !layout(v)) {
-        free(v->selection);v->selection=NULL;
+    if(v->files && v->w && !layout(v)) {
+        if(v->gadgets && v->detached){FreeGadgets(v->gadgets);v->gadgets=NULL;}
+        free_pick_rows(v);
         if(!layout(v))close_view(v);
     }
     if(v->w && !v->detached) {
         if(v->stop)GT_SetGadgetAttrs(v->stop,v->w,NULL,GA_Disabled,TRUE,TAG_DONE);
-        GT_SetGadgetAttrs(v->save,v->w,NULL,GA_Disabled,(ULONG)(!AslBase || !v->source_lock),TAG_DONE);
+        if(v->save)GT_SetGadgetAttrs(v->save,v->w,NULL,GA_Disabled,(ULONG)(!AslBase || !v->source_lock),TAG_DONE);
     }
     sync_scroll(v);
     draw(v,0);
@@ -1250,8 +1366,8 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
 done:
     if(v->source_lock)UnLock(v->source_lock);
     if(v->target_lock)UnLock(v->target_lock);
-    free(v->selection);
     close_view(v);
+    free_pick_rows(v);
     if(masked)(void)ModifyIDCMP(parent,parent_mask);
     if(update && masked)update(context,DOLLY_DIAGNOSTIC_VIEW_CLOSED,0,0,NULL,0,0);
     dolly_vet_undelete_tree_close(v->tree);

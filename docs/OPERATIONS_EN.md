@@ -318,8 +318,8 @@ their size, and counts of referenced blocks now used by current metadata or
 live files, otherwise allocated, or free. Free OFS blocks may structurally
 match the old header; free FFS blocks cannot be verified in this way.
 
-When the scan ends, the window opens at the results tree above the
-scan log. Directories with surviving, valid metadata retain their nesting.
+After a complete scan with results, the scan log gives way to two
+lists of files. Paths retain the nesting of surviving directory metadata.
 Leads whose paths cannot be traced to the root are grouped by their
 missing ancestor in synthetic directories named `unknowndir-0000`,
 `unknowndir-0001`, and so on. If part of the path survives, it is shown
@@ -334,16 +334,23 @@ all detected leads even when log detail is capped. Scanning never
 writes to the source. **Hide**, **Details**, **Stop**, and **Save log...**
 work as in the regular audit.
 
-After a complete scan, click a selectable file row to toggle `[ ]` / `[x]`.
-The first recovery pass supports classic OFS files whose inline data
-blocks all still match their old header. FFS and incomplete OFS
-candidates are shown as `[-]` and cannot be selected. **Target dir...**
-uses a directory-only ASL requester; choose an existing directory on
-another AmigaDOS volume. **Undelete** rechecks the source and copies only
-selected files into a new `Dolly-Undelete-NNNN` subdirectory of that
-directory. This preserves existing files and folders at the target.
-The result tree becomes the usual scrolling log, with a file counter and
-a progress bar; interrupted runs keep copies already completed.
+Double-click an item in **Items found** to move it to **Selected for
+recovery**. Double-click it on the right to return it to its original
+position on the left. **Selected files** shows the count and total size,
+and the progress bar stays disabled at zero while you select files.
+Classic OFS files whose inline data blocks all still match their old
+header can be selected. FFS and incomplete OFS entries marked `[-]`
+are scan results only.
+
+**Undelete** opens a directory-only ASL requester. Choose an existing
+directory on another AmigaDOS volume. Cancel returns to both lists
+unchanged; you can edit the selection and retry. After accepting the
+directory, Dolly rechecks the source and copies only selected files
+into a new `Dolly-Undelete-NNNN` subdirectory, preserving existing
+target files and folders. The selection view gives way to the scrolling
+recovery log and live progress. At the end, **Warning** summarizes
+recovered, skipped and unprocessed items. Interrupted runs keep copies
+already completed.
 The source is never modified, and matching OFS structure is not an
 independent guarantee that the original file contents survived.
 

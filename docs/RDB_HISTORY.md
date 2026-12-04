@@ -105,8 +105,8 @@ pointer and checksum; free FFS blocks have no corresponding ownership
 marker. See the [ADFlib format reference](https://adflib.github.io/FAQ/adf_info.html)
 for the OFS and FFS data block distinction. Even a free block with
 matching OFS structure does not prove the original payload is intact.
-In the Amiga GUI, choose **Disk Vet → Undelete** for the post-scan tree,
-counts per lead, and a saveable log. The host command prints the same
+In the Amiga GUI, choose **Disk Vet → Undelete** for two post-scan file lists with inferred directory paths, and
+a saveable log after recovery. The host command prints the same
 tree plus individual block references; it still accepts the old
 `HISTORY` switch and never exports files. The Amiga GUI can recover
 selected, structurally intact classic OFS files to another volume.
@@ -172,3 +172,13 @@ rejection of the source volume, and transition from the result tree
 to the recovery log. Selecting only `deleted-letter.bin` produced
 a recovery log for one file in a new directory on RAM:, leaving the
 pre-existing numbered target directory outside that recovery.
+
+
+A follow-up AmigaOS 3.2 run verified the paired GadTools lists: a single
+click did not transfer a file; double-click moved it in either direction
+and restored its previous place when returned. Cancel in the directory
+requester left both lists, the count, and the zero progress bar unchanged
+and created no directory. After changing the selection and retrying, Dolly
+swapped the lists for the recovery log, displayed the final Warning, and
+copied just the chosen file. Its 2,200 bytes matched the original;
+the source image hash stayed unchanged.
