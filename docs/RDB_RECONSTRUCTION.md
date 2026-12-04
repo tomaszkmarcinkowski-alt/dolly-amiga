@@ -190,8 +190,15 @@ The percentage bar is above the right-aligned **Pause**, **Save log...**
 and **Hide** row, as in Sheep Counter. **Pause** keeps the current scan
 position until **Resume**; the main window's **Stop** ends the scan
 without accepting a draft. Closing the scan window while it is running
-hides it. **Save log...** remains available after completion or cancellation. The native reader still
-requires an image below 2 GiB and never attaches a physical drive.
+hides it. **Save log...** remains available after completion or cancellation.
+The read-only image reader shared with Disk Vet can open larger files
+when the AmigaDOS file handler supports and correctly answers the
+[extended 64-bit position and size packets](https://github.com/tonioni/WinUAE/blob/f46074378db53d3c1050627590428622e58367dc/filesys.cpp#L6202-L6268).
+Dolly checks the end position and end-of-file before scanning. On
+handlers without those packets, it keeps the verified legacy path
+below 2 GiB. RDB Recovery refuses images that end inside a sector.
+It never attaches a physical drive; this does not change copying,
+cloning, or restoring through the GUI.
 
 When the completed scan yields a consistent plan, **Dolly - Warning:
 Surviving PART** lists the descriptor LBA, partition bounds and

@@ -1,7 +1,7 @@
 #include "dolly_amiga_disk_vet.h"
 #include "dolly_amiga_fonts.h"
 #include "dolly_amiga_progress.h"
-#include "dolly_amiga_restore_source.h"
+#include "dolly_amiga_diagnostic_file.h"
 #include "dolly_disk_vet.h"
 #include "dolly_rdb_review.h"
 #include "dolly_amiga_destructive.h"
@@ -319,19 +319,6 @@ static int tick(void *ctx,DollyVetStage stage,uint64_t bytes) {
     return !v->stop_now;
 }
 
-static DollyBlockReadResult image_read(void *ctx,uint64_t off,void *buf,size_t n) {
-    BPTR f=*(const BPTR *)ctx;
-    DollyBlockReadResult r={DOLLY_BLOCK_EIO,0u};
-    if(off>INT32_MAX || n>INT32_MAX || Seek(f,(LONG)off,OFFSET_BEGINNING)==-1)return r;
-    LONG actual=Read(f,buf,(LONG)n);
-    if(actual<0)return r;
-    r.bytes_read=(size_t)actual;
-    r.status=r.bytes_read==n?DOLLY_BLOCK_OK:DOLLY_BLOCK_ESHORT;
-    return r;
-}
-
-static void image_close(void *ctx) {(void)ctx;} /* owned by window runner */
-
 static struct Gadget *button(struct Gadget *last,struct NewGadget *ng,
     LONG x,LONG y,LONG width,LONG height,UWORD id,const char *s,int off) {
     ng->ng_LeftEdge=(WORD)x;ng->ng_TopEdge=(WORD)y;ng->ng_Width=(WORD)width;
@@ -483,9 +470,9 @@ static int layout(VetWindow *v) {
             const LONG measured=TextLength(rp,&d,1);
             if(measured>digit_width)digit_width=measured;
         }
-        /* The native reader is limited to <2 GiB: seven decimal digits
-         * are enough for every scan, without moving the count off the row. */
-        const LONG counter=TextLength(rp,(STRPTR)"Sectors scanned: ",17)+7*digit_width;
+        LONG digits=7;
+        for(uint64_t n=v->total_sectors;n>=UINT64_C(10000000);n/=10)++digits;
+        const LONG counter=TextLength(rp,(STRPTR)"Sectors scanned: ",17)+digits*digit_width;
         const LONG min_width=2*width+hide_width+12+2*pad_x+
             v->w->BorderLeft+v->w->BorderRight+counter+v->pad;
         const LONG max_h=(LONG)s->Height-((LONG)s->BarHeight+2);
@@ -692,10 +679,20 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
     if(memcmp(head,"FORM",4)==0 && memcmp(head+8,"DOLY",4)==0) {
         v->result="RDB Recovery needs a plain disk image";return;
     }
+    if(size%512u) {
+        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
+                 "Image ends inside a sector; check truncation.");
+        v->result="Incomplete survey; no recovery draft";
+        return;
+    }
+    v->total_sectors=size/512u;
+    if(v->total_sectors>=UINT64_C(10000000) && !layout(v)) {
+        v->result="Cannot fit the sector counter on this screen";
+        return;
+    }
     RecoveryReview review={.view=v};
     review.rows=calloc(DOLLY_RDB_PLACEMENT_MAX_SECTORS,sizeof(*review.rows));
     if(!review.rows){v->result="Not enough memory to review PART evidence";return;}
-    v->total_sectors=size/512u;
     v->result="Scanning sectors for filesystem metadata";
     const DollyRdbSurveyHooks hooks={&review,survey_tick,log_recovery_candidate};
     const DollyRdbSurveyReport r=dolly_rdb_survey(source,0,v->total_sectors,&hooks);
@@ -769,9 +766,8 @@ static int disk_metadata_window(struct Window *parent,const char *path,int recov
     }
     DollyBlockSource *source=NULL;
     uint64_t size=0;
-    DollyBlockStatus status=f?dolly_amiga_image_file_size(f,&size):DOLLY_BLOCK_EIO;
-    if(status==DOLLY_BLOCK_OK)
-        status=dolly_block_open_backend(size,image_read,image_close,&f,&source);
+    DollyAmigaDiagnosticFile reader={0};
+    DollyBlockStatus status=f?dolly_amiga_diagnostic_open(&reader,f,&source,&size):DOLLY_BLOCK_EIO;
     if(status==DOLLY_BLOCK_OK && v->recovery) {
         run_recovery(v,source,size);
         dolly_block_close(source);
@@ -789,12 +785,13 @@ static int disk_metadata_window(struct Window *parent,const char *path,int recov
         dolly_block_close(source);
     } else {
         const char *why=!f?"Cannot open the source image for reading.":
-            status==DOLLY_BLOCK_EUNSUPPORTED?"Cannot verify file size with this reader (limit: below 2 GiB).":
+            status==DOLLY_BLOCK_EUNSUPPORTED?"File handler cannot verify this image size (64-bit file access unavailable).":
             status==DOLLY_BLOCK_ENOMEM?"Not enough memory to open the image reader.":
             "Cannot read the source file information.";
         add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
         v->result=v->recovery?"Recovery survey incomplete":"Audit incomplete";
     }
+    dolly_amiga_diagnostic_dispose(&reader);
     if(f)Close(f);
     v->running=0;v->paused=0;
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
