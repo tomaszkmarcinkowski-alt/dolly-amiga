@@ -3305,3 +3305,22 @@ stale cached name and an intact checksum reported a mismatch. SHA-256
 matched for all three inputs before and after the checks. Debug and
 ASan/UBSan CTest each passed 40/40 (LeakSanitizer disabled); the MC68000
 Release target cross-built. This change still needs WinUAE 3.1/3.2 GUI QA.
+
+
+DOS/6–DOS/7 follow-up (layout: [AmigaOS LNFS documentation](https://wiki.amigaos.net/wiki/DCFS_and_LNFS_Low_Level_Data_Structures#Long_Name_File_System_(LNFS))):
+synthetic cases cover the 107-byte name boundary, name and inline-comment
+length errors, conflicting inline and external comments, out-of-range,
+shared, free and unreadable comment blocks, a wrong owner, a bad checksum,
+a bitmap reload after an external comment, and special links remaining
+incomplete. Source bytes are compared after each case.
+
+Independent images generated with amitools 0.9.0 include DOS/6 and DOS/7
+ADFs and a DOS/7 RDB HDF with 107-byte directory and file names, 79-byte
+inline and external comments, and an 83,583-byte file with extension
+blocks. The host runner and MC68000 runner in Vamos checked all three
+healthy images and rejected a DOS/7 copy with a valid comment-block checksum
+but wrong owner at volume-relative block 1038. Both runners also repeated
+the three independent DOS/4–DOS/5 cases above. SHA-256 remained unchanged
+for all seven images. Debug and ASan/UBSan CTest each passed 40/40
+(LeakSanitizer disabled); the MC68000 Release target cross-built.
+The GUI run in WinUAE 3.1/3.2 is still pending.

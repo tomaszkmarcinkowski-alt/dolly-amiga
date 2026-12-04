@@ -243,6 +243,38 @@ static int directory(Vet *v,uint32_t dir) {
     return 1;
 }
 
+/* LNFS packs two BSTRs into the 112 bytes before the optional comment
+ * pointer. The root keeps the classic layout and never enters this check. */
+static int long_entry(Vet *v,uint32_t header) {
+    enum { NAC_BYTES=112, NAME_MAX_BYTES=107, COMMENT_MAX_BYTES=79, T_COMMENT=64 };
+    const unsigned char *nac=v->buf+4u*(v->words-46u);
+    const uint32_t name_len=nac[0];
+    const uint32_t comment=word(v->buf,v->words-18u);
+    if(!name_len || name_len>NAME_MAX_BYTES) {
+        emit(v,DOLLY_VET_ISSUE,header,"Invalid long-name length in directory entry.");
+        return 0;
+    }
+    const uint32_t inline_len=nac[1u+name_len];
+    if(inline_len>COMMENT_MAX_BYTES || 2u+name_len+inline_len>NAC_BYTES ||
+       (inline_len && comment)) {
+        emit(v,DOLLY_VET_ISSUE,header,"Invalid inline comment length or conflicting comment locations.");
+        return 0;
+    }
+    if(!comment)return 1;
+    if(!mark(v,comment,header) || !expect_used(v,comment))return 0;
+    /* Reuse the bitmap buffer to keep memory bounded and preserve the
+     * current file/directory header. The next bitmap lookup must reload. */
+    v->cached_page=UINT32_MAX;
+    if(!read_block(v,comment,v->bitmap))return 0;
+    if(word(v->bitmap,0)!=T_COMMENT || word(v->bitmap,1)!=comment ||
+       word(v->bitmap,2)!=header || !valid_checksum(v->bitmap,v->words) ||
+       v->bitmap[24]>COMMENT_MAX_BYTES) {
+        emit(v,DOLLY_VET_ISSUE,comment,"Invalid long-name comment block, length, owner, or checksum.");
+        return 0;
+    }
+    return 1;
+}
+
 static int file_blocks(Vet *v,uint32_t header) {
     const uint32_t entries=v->words-56u;
     const uint32_t payload=v->layout.block_bytes-((v->report.dos_type&1u)?0u:24u);
@@ -364,12 +396,11 @@ static void audit(Vet *v) {
             if((found&1u) && !expect_used(v,i*8u+j))return;
     }
     emit(v,DOLLY_VET_INFO,root,"Allocation bitmap checks complete.");
-    if(v->report.dos_type>=DOS0+6u) {
-        emit(v,DOLLY_VET_LIMIT,root,"Long-name variants are bitmap-only in this audit.");
-        return;
-    }
+    const int long_names=v->report.dos_type>=DOS0+6u;
     v->stage=DOLLY_VET_ENTRIES;
-    if(v->report.dos_type>=DOS0+4u) {
+    if(long_names) {
+        emit(v,DOLLY_VET_INFO,root,"Checking directory links, long names, comments, and file block references.");
+    } else if(v->report.dos_type>=DOS0+4u) {
         v->dircache=malloc(l->block_bytes);
         if(!v->dircache) {
             emit(v,DOLLY_VET_LIMIT,root,"Could not allocate the directory cache reader.");
@@ -383,6 +414,7 @@ static void audit(Vet *v) {
         if(!expect_used(v,e.block) || !read_entry(v,e.block,e.parent))return;
         const uint32_t kind=word(v->buf,v->words-1u);
         if(!v->dircache && !push(v,word(v->buf,v->words-4u),e.parent))return;
+        if(long_names && (kind==2u || kind==UINT32_MAX-2u) && !long_entry(v,e.block))return;
         if(kind==2u) {
             if(!directory(v,e.block))return;
         } else if(kind==UINT32_MAX-2u) {
@@ -393,6 +425,7 @@ static void audit(Vet *v) {
     }
     v->report.reached_end=1;
     if(v->dircache)emit(v,DOLLY_VET_INFO,root,"Directory cache records matched the reachable entries.");
+    if(long_names)emit(v,DOLLY_VET_INFO,root,"Long names and comment blocks checked for regular entries.");
     emit(v,DOLLY_VET_INFO,root,"Reachable directory and file references checked; file contents were not checked.");
 }
 
