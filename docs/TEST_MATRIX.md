@@ -3,6 +3,29 @@
 Use the [filesystem qualification plan](FILESYSTEM_TEST_PLAN.md) for the
 combined OFS/FFS, PFS and SFS test batch.
 
+## Current candidate: Disk Vet, RDB Recovery and Undelete
+
+Evidence snapshot: 2026-12-04, code revision
+[`ed3dea6`](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/commit/ed3dea6bb030363c73a10cd1e0415ebbaba5cdfc).
+Results below apply to the scenarios and test media named, not to all
+controllers, filesystems, or screen configurations. Older results below
+are retained as historical evidence.
+
+| Area | Verified | Not yet qualified |
+| --- | --- | --- |
+| Build and host | MC68000 GUI cross-build and 45/45 host CTest checks passed. [GitHub host checks](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/actions/runs/47434978979) also passed at this revision. | Neither a cross-build nor host CI verifies AmigaOS runtime behavior. |
+| Disk Vet | Earlier WinUAE 3.1/3.2 runs distinguished clean and damaged OFS/FFS partitions in an HDF; picker cancellation, log export and unchanged source hashes were checked. DOS/4–7 structural checks also have independent image coverage on the host. | Run a focused native GUI regression on the release build for DOS/4–5 directory caches, DOS/6–7 long names, and Stop/Save log. |
+| Undelete (experimental) | WinUAE 3.2 recovered four known OFS files across two HDF partitions and preserved their paths. Overwritten/stale data was refused or skipped, intact files matched byte-for-byte, and existing destination content was preserved. WinUAE 3.1 covered ASL Cancel, same-volume rejection, recovery to another volume and moving items both ways between the lists; only selected files were recovered in the selective run. Input HDF hashes were unchanged. | Recoverable scope is small classic OFS files with intact inline data references and 512-byte blocks, not general OFS recovery. FFS entries are evidence only. See [Undelete](OPERATIONS_EN.md#undelete-experimental) for the limits. |
+| Surface Scan Log | Earlier WinUAE 3.2 run produced a real scan log. At this revision a native WinUAE 3.1 harness exercised the shared scroll view with synthetic entries: arrows, thumb drag, resize, page changes, and selection of the correct row for copying. | Repeat with a real scan in the final GUI on 3.1/3.2, including clipboard output. The harness intercepted the copy rather than writing to the clipboard. |
+| RDB Recovery | Host fixtures cover nested candidates excluded from the draft, conflicting extents, cancellation and accept/reject of surviving PART evidence. [Quick Format evidence](RDB_HISTORY.md) comes from real AmigaOS 3.2-formatted ADFs analyzed on the host, not native GUI qualification. | Recheck the native warning and discard paths on the release build. Compile the in-window labels for maintainer review. [RDB Recovery](RDB_RECONSTRUCTION.md#amigaos-warning-before-using-part-evidence) proposes a read-only draft; it does not rebuild or write a disk. |
+| Large HDFs | Host fixtures reach a partition beyond 4 GiB and reject its truncated copy. The native diagnostic reader can request 64-bit positioning from the file handler; the legacy path remains below 2 GiB. | Record a complete native run beyond 4 GiB on a supported handler, truncation refusal, and unchanged input hashes. Do not claim blanket large-HDF support. |
+| AmigaOS 2.x | Static GadTools/ASL review, pre-V39 Undelete list mocks and V37 ASL mocks. The Surface Scan Log shares the tested renderer and avoids V39-only calls. | Runtime testing is explicitly deferred. This is not a new AmigaOS 2.x compatibility result; retain the project target without certifying this build on 2.x. |
+
+**Before tagging:** run the targeted 3.1/3.2 checks on the actual candidate
+package (including plugin discovery and launch), settle the RDB Recovery
+wording review, and qualify the large-HDF case before advertising it.
+AmigaOS 2.x execution is deferred, not a pending step in this test batch.
+
 ## Restore Image development verification
 
 | Scenario | Result |

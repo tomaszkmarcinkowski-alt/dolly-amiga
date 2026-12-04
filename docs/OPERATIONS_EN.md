@@ -312,8 +312,8 @@ overwritten. The in-memory log retains up to 192 entries and discloses omissions
 
 Select **Disk Vet → Undelete** to look for remnants of small files in
 an OFS/FFS image. The first four stages audit the current volume; the fifth
-scans free blocks only if the current audit finishes without issues. History
-supports classic DOS/0–3 with 512-byte blocks and files with inline block
+scans free blocks only if the current audit finishes without issues. Undelete
+scans classic DOS/0–3 with 512-byte blocks and files with inline block
 pointers (no extension blocks). The log lists possible old file headers,
 their size, and counts of referenced blocks now used by current metadata or
 live files, otherwise allocated, or free. Free OFS blocks may structurally
@@ -381,9 +381,12 @@ geometry also prevent a clean result. File contents, orphan allocations
 and the physical disk surface are not checked. A clean result covers only
 the checks performed.
 
-The Amiga GUI uses legacy signed 32-bit file positions and accepts only
-images whose size it can verify below 2 GiB. This is separate from the
-portable scanner's limit of 2,097,152 filesystem blocks per audit
+Disk Vet and RDB Recovery use a shared read-only image reader. If the
+actual file handler supports the extended 64-bit size and position packets,
+Dolly verifies the image length and end-of-file before scanning. Without
+those packets, the legacy reader remains limited to verified sizes below
+2 GiB. Large-image qualification is tracked in the [test matrix](TEST_MATRIX.md#current-candidate-disk-vet-rdb-recovery-and-undelete).
+This is separate from the portable scanner's limit of 2,097,152 filesystem blocks per audit
 (1 GiB at 512 bytes per block) and 4,096 pending directory entries.
 A scan that exceeds either scanner limit is reported as incomplete,
 not clean.
