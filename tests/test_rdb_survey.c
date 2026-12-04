@@ -61,6 +61,7 @@ int main(void) {
     DollyRdbSurveyReport r=run(&f,START,1);
     assert(r.status==DOLLY_SURVEY_COMPLETE && r.sectors_scanned==1 && r.candidates==1);
     assert(f.reads==3 && f.candidates==1 && f.found.start_lba==START);
+    assert(!r.relationships_checked && f.found.relation==DOLLY_CANDIDATE_UNASSESSED);
     assert(f.found.midpoint_min==127 && f.found.midpoint_max==128);
     assert(strcmp(f.found.volume,"A")==0);
 
@@ -68,6 +69,10 @@ int main(void) {
     assert(r.status==DOLLY_SURVEY_STOPPED && r.sectors_scanned==1 && f.reads==1 && !f.candidates);
     f=(Fixture){.stop_after=3};r=run(&f,START,NB);
     assert(r.status==DOLLY_SURVEY_STOPPED && r.sectors_scanned==32 && f.reads==3 && f.candidates==1);
+    assert(!r.relationships_checked && f.found.relation==DOLLY_CANDIDATE_UNASSESSED);
+    f=(Fixture){.fail_on=4};r=run(&f,START,NB);
+    assert(r.status==DOLLY_SURVEY_READ_FAILED && f.candidates==1);
+    assert(!r.relationships_checked && f.found.relation==DOLLY_CANDIDATE_UNASSESSED);
     f=(Fixture){.fail_on=3};r=run(&f,START,1);
     assert(r.status==DOLLY_SURVEY_READ_FAILED && r.source_status==DOLLY_BLOCK_ESHORT);
     assert(r.failed_lba==START+MAP && f.reads==3 && !f.candidates);

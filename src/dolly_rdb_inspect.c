@@ -24,18 +24,44 @@ static void stop_survey(int signo){(void)signo;stopped=1;}
 static int survey_poll(void *context,uint64_t scanned){
  (void)context;(void)scanned;return !stopped;
 }
+typedef struct ShortlistEntry {
+ uint64_t start_lba;
+ uint32_t min_blocks,max_blocks;
+} ShortlistEntry;
+typedef struct SurveyOutput {
+ ShortlistEntry list[DOLLY_RDB_SURVEY_MAX_CANDIDATES];
+ unsigned count;
+} SurveyOutput;
 static void show_candidate(void *context,const DollyRdbCandidate *c){
- (void)context;
+ SurveyOutput *out=context;
  printf("Candidate: start LBA=%" PRIu64 " byte=%" PRIu64 " DOS/%u root=%" PRIu32
         " bitmap_pages=%" PRIu32 " volume=\"%s\"\n",
         c->start_lba,c->start_lba*512u,(unsigned)(c->dos_type&0xffu),
         c->root_block,c->bitmap_pages,c->volume);
  printf("  Bitmap-compatible length: %" PRIu32 "..%" PRIu32
         " sectors (not an exact partition end)\n",c->min_blocks,c->max_blocks);
+ printf("  Sector range: %" PRIu64 "..%" PRIu64 " (last sector could be %" PRIu64 ")\n",
+        c->start_lba,c->start_lba+c->min_blocks-1u,c->start_lba+c->max_blocks-1u);
  if(c->midpoint_min)
   printf("  Length if root is central: %" PRIu32 "..%" PRIu32 " sectors (hint only)\n",
          c->midpoint_min,c->midpoint_max);
  else puts("  No compatible midpoint length.");
+ switch(c->relation){
+ case DOLLY_CANDIDATE_NO_EARLIER_OVERLAP:
+  puts("  No earlier supported candidate overlaps this start.");break;
+ case DOLLY_CANDIDATE_CONTAINED:
+  printf("  Fully contained by candidate at LBA %" PRIu64 "; exclude from recovery plan.\n",c->enclosing_lba);break;
+ case DOLLY_CANDIDATE_START_INSIDE:
+  printf("  Start inside candidate at LBA %" PRIu64 ", end uncertain; review, do not auto-select.\n",c->enclosing_lba);break;
+ case DOLLY_CANDIDATE_POSSIBLE_OVERLAP:
+  printf("  Possible overlap with candidate at LBA %" PRIu64 "; review, do not auto-select.\n",c->enclosing_lba);break;
+ default:puts("  Relationships not assessed; requires a complete whole-image survey.");break;
+ }
+ if(c->later_conflict)
+  puts("  An unresolved overlap with a later start also blocks the shortlist.");
+ if(dolly_rdb_candidate_shortlisted(c) && out->count<DOLLY_RDB_SURVEY_MAX_CANDIDATES)
+  out->list[out->count++]=(ShortlistEntry){c->start_lba,c->min_blocks,c->max_blocks};
+
 }
 static int is_regular_image(const char *path){
 #ifdef _WIN32
@@ -66,7 +92,9 @@ static int survey_cli(int argc,char **argv){
  if(bytes%512u)fputs("Warning: the incomplete final sector is ignored.\n",stderr);
  puts("Dolly RDB Survey [read-only, experimental; no reconstruction is written]");
  printf("Searching %" PRIu64 " sectors from LBA %" PRIu64 ".\n",count,first);
- const DollyRdbSurveyHooks hooks={NULL,survey_poll,show_candidate};
+ fflush(stdout);
+ SurveyOutput out={0};
+ const DollyRdbSurveyHooks hooks={&out,survey_poll,show_candidate};
  if(signal(SIGINT,stop_survey)==SIG_ERR)
   fputs("Warning: could not install a graceful Ctrl-C handler.\n",stderr);
  const DollyRdbSurveyReport r=dolly_rdb_survey(source,first,count,&hooks);
@@ -74,6 +102,21 @@ static int survey_cli(int argc,char **argv){
  printf("Scanned=%" PRIu64 " DosType hits=%" PRIu64 " candidates=%" PRIu64
         " zero root pointers=%" PRIu64 "\n",r.sectors_scanned,r.signature_hits,
         r.candidates,r.zero_root_pointers);
+ if(r.relationships_checked){
+  printf("Relationships: contained=%u starts_inside=%u possible_overlap=%u shortlist=%u\n",
+         r.contained,r.starts_inside,r.possible_overlap,r.shortlist);
+  puts("Recovery shortlist (for boundary review, not a rebuilt RDB):");
+  for(unsigned i=0;i<out.count;++i){
+   const ShortlistEntry e=out.list[i];
+   printf("  Start LBA=%" PRIu64 ", length candidates %" PRIu32 "..%" PRIu32 " sectors.\n",
+          e.start_lba,e.min_blocks,e.max_blocks);
+  }
+  if(!out.count)puts("  None.");
+ }else puts("Relationships not reconciled. No shortlist produced.");
+ if(r.status==DOLLY_SURVEY_CANDIDATE_LIMIT){
+  fputs("Survey incomplete: candidate limit reached; relationships are unknown.\n",stderr);return 10;
+ }
+
  if(r.status==DOLLY_SURVEY_STOPPED){fputs("Survey stopped; results are partial.\n",stderr);return 10;}
  if(r.status==DOLLY_SURVEY_READ_FAILED){
   fprintf(stderr,"Survey incomplete: read failure at/near LBA %" PRIu64 ": %s.\n",

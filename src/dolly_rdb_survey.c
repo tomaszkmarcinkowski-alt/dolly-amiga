@@ -11,6 +11,8 @@ typedef struct Survey {
     DollyBlockSource *source;
     const DollyRdbSurveyHooks *hooks;
     DollyRdbSurveyReport report;
+    DollyRdbCandidate *candidates;
+    unsigned candidate_count, candidate_capacity;
     unsigned char batch[BATCH*SECTOR], block[SECTOR];
     uint32_t pages[MAX_PAGES], metadata[MAX_METADATA];
     unsigned page_count, metadata_count;
@@ -27,12 +29,17 @@ static int checksum(const unsigned char *p) {
     return sum==0;
 }
 
-static int read_sectors(Survey *s,uint64_t lba,void *dst,unsigned count) {
+static int keep_going(Survey *s) {
     if(s->hooks && s->hooks->poll &&
        !s->hooks->poll(s->hooks->context,s->report.sectors_scanned)) {
         s->report.status=DOLLY_SURVEY_STOPPED;
         return 0;
     }
+    return 1;
+}
+
+static int read_sectors(Survey *s,uint64_t lba,void *dst,unsigned count) {
+    if(!keep_going(s))return 0;
     const size_t bytes=(size_t)count*SECTOR;
     const DollyBlockReadResult r=dolly_block_read(s->source,lba*SECTOR,dst,bytes);
     if(r.status==DOLLY_BLOCK_OK && r.bytes_read==bytes)return 1;
@@ -119,6 +126,69 @@ static int verify_candidate(Survey *s,DollyRdbCandidate *c,uint32_t max) {
     return 1;
 }
 
+static void remember_candidate(Survey *s,const DollyRdbCandidate *c) {
+    if(s->candidate_count==s->candidate_capacity) {
+        if(s->candidate_capacity==DOLLY_RDB_SURVEY_MAX_CANDIDATES) {
+            s->report.status=DOLLY_SURVEY_CANDIDATE_LIMIT;
+            return;
+        }
+        const unsigned cap=s->candidate_capacity?2u*s->candidate_capacity:16u;
+        DollyRdbCandidate *p=realloc(s->candidates,cap*sizeof(*p));
+        if(!p){s->report.status=DOLLY_SURVEY_NO_MEMORY;return;}
+        s->candidates=p;s->candidate_capacity=cap;
+    }
+    s->candidates[s->candidate_count++]=*c;
+}
+
+/* Midpoint estimates are not proven extents. Use only the broader
+ * metadata bounds, in half-open sector intervals. For two starts A < B,
+ * B must be within A even at their extreme lengths before we say so. */
+int dolly_rdb_candidate_shortlisted(const DollyRdbCandidate *c) {
+    return c && c->relation==DOLLY_CANDIDATE_NO_EARLIER_OVERLAP && !c->later_conflict;
+}
+
+static void check_relationships(Survey *s) {
+    unsigned contained=0,starts_inside=0,possible=0,shortlist=0;
+    for(unsigned i=0;i<s->candidate_count;++i) {
+        if(!keep_going(s))return;
+        DollyRdbCandidate *c=&s->candidates[i];
+        c->relation=DOLLY_CANDIDATE_NO_EARLIER_OVERLAP;
+        for(unsigned j=0;j<i;++j) {
+            const DollyRdbCandidate *earlier=&s->candidates[j];
+            const uint64_t delta=c->start_lba-earlier->start_lba;
+            if(delta>=earlier->max_blocks)continue;
+            DollyRdbCandidateRelation relation=DOLLY_CANDIDATE_POSSIBLE_OVERLAP;
+            if(delta<earlier->min_blocks) {
+                relation=DOLLY_CANDIDATE_START_INSIDE;
+                if(c->max_blocks<=earlier->min_blocks-delta)
+                    relation=DOLLY_CANDIDATE_CONTAINED;
+            }
+            if(relation>c->relation){c->relation=relation;c->enclosing_lba=earlier->start_lba;}
+            if(relation==DOLLY_CANDIDATE_CONTAINED)break;
+        }
+        if(c->relation==DOLLY_CANDIDATE_CONTAINED)++contained;
+        else if(c->relation==DOLLY_CANDIDATE_START_INSIDE)++starts_inside;
+        else if(c->relation==DOLLY_CANDIDATE_POSSIBLE_OVERLAP)++possible;
+        if(c->relation==DOLLY_CANDIDATE_POSSIBLE_OVERLAP ||
+           c->relation==DOLLY_CANDIDATE_START_INSIDE) {
+            /* Neither side of an unresolved conflict can advance by
+             * default. A definitely embedded image does not penalize
+             * its enclosing candidate. */
+            for(unsigned j=0;j<i;++j) {
+                DollyRdbCandidate *earlier=&s->candidates[j];
+                if(c->start_lba-earlier->start_lba<earlier->max_blocks)
+                    earlier->later_conflict=1;
+            }
+        }
+    }
+    for(unsigned i=0;i<s->candidate_count;++i)
+        if(dolly_rdb_candidate_shortlisted(&s->candidates[i]))++shortlist;
+    s->report.shortlist=shortlist;
+    s->report.relationships_checked=1;
+    s->report.contained=contained;s->report.starts_inside=starts_inside;
+    s->report.possible_overlap=possible;
+}
+
 DollyRdbSurveyReport dolly_rdb_survey(DollyBlockSource *source,uint64_t first,
                                      uint64_t count,const DollyRdbSurveyHooks *hooks) {
     const uint64_t total=dolly_block_size(source)/SECTOR;
@@ -143,14 +213,19 @@ DollyRdbSurveyReport dolly_rdb_survey(DollyBlockSource *source,uint64_t first,
             if(!c.root_block){++s->report.zero_root_pointers;continue;}
             const uint64_t remaining=total-c.start_lba;
             const uint32_t max=remaining>MAX_BLOCKS?MAX_BLOCKS:(uint32_t)remaining;
-            if(verify_candidate(s,&c,max)) {
-                ++s->report.candidates;
-                if(hooks && hooks->candidate)hooks->candidate(hooks->context,&c);
-            }
+            if(verify_candidate(s,&c,max))remember_candidate(s,&c);
             if(s->report.status!=DOLLY_SURVEY_COMPLETE)break;
         }
         if(s->report.status!=DOLLY_SURVEY_COMPLETE)break;
         pos+=len;
     }
-    r=s->report;free(s);return r;
+    s->report.candidates=s->candidate_count;
+    if(s->report.status==DOLLY_SURVEY_COMPLETE && first==0 && count==total &&
+       dolly_block_size(source)%SECTOR==0)check_relationships(s);
+    if(hooks && hooks->candidate)for(unsigned i=0;i<s->candidate_count;++i) {
+        DollyRdbCandidate *c=&s->candidates[i];
+        if(!s->report.relationships_checked){c->relation=DOLLY_CANDIDATE_UNASSESSED;c->enclosing_lba=0;c->later_conflict=0;}
+        hooks->candidate(hooks->context,c);
+    }
+    r=s->report;free(s->candidates);free(s);return r;
 }

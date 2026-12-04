@@ -3,10 +3,18 @@
 
 #include "dolly_block_source.h"
 
+#define DOLLY_RDB_SURVEY_MAX_CANDIDATES 1024u
+
 typedef enum DollyRdbSurveyStatus {
     DOLLY_SURVEY_COMPLETE, DOLLY_SURVEY_STOPPED, DOLLY_SURVEY_READ_FAILED,
-    DOLLY_SURVEY_NO_MEMORY, DOLLY_SURVEY_INVALID_RANGE
+    DOLLY_SURVEY_NO_MEMORY, DOLLY_SURVEY_INVALID_RANGE, DOLLY_SURVEY_CANDIDATE_LIMIT
 } DollyRdbSurveyStatus;
+
+typedef enum DollyRdbCandidateRelation {
+    DOLLY_CANDIDATE_UNASSESSED, DOLLY_CANDIDATE_NO_EARLIER_OVERLAP,
+    DOLLY_CANDIDATE_POSSIBLE_OVERLAP, DOLLY_CANDIDATE_START_INSIDE,
+    DOLLY_CANDIDATE_CONTAINED
+} DollyRdbCandidateRelation;
 
 typedef struct DollyRdbCandidate {
     uint64_t start_lba;          /* sectors of 512 bytes, absolute */
@@ -14,6 +22,9 @@ typedef struct DollyRdbCandidate {
     /* Structural bounds under a reserved=2, 512-byte block model.
      * Midpoint alternatives are hints only (both zero if incompatible). */
     uint32_t min_blocks, max_blocks, midpoint_min, midpoint_max;
+    DollyRdbCandidateRelation relation;
+    uint64_t enclosing_lba; /* One earlier candidate supporting relation. */
+    int later_conflict;     /* An unresolved collision with a later start. */      /* one earlier candidate supporting the classification */
     char volume[31];             /* Display-safe volume label, not a PART name */
 } DollyRdbCandidate;
 
@@ -22,13 +33,20 @@ typedef struct DollyRdbSurveyReport {
     uint64_t failed_lba;
     DollyBlockStatus source_status;
     DollyRdbSurveyStatus status;
+    int relationships_checked;
+    unsigned contained, starts_inside, possible_overlap, shortlist;
 } DollyRdbSurveyReport;
 
 typedef struct DollyRdbSurveyHooks {
     void *context;
     int (*poll)(void *, uint64_t sectors_scanned);
+    /* Delivered after scanning, in LBA order. No overlap claims are
+     * made for a partial, failed or cancelled survey. Copy if retained. */
     void (*candidate)(void *, const DollyRdbCandidate *);
 } DollyRdbSurveyHooks;
+
+/* May enter a review shortlist, not a reconstruction writer. */
+int dolly_rdb_candidate_shortlisted(const DollyRdbCandidate *);
 
 /* Probe each boot-sector start in the specified range; follow metadata within
  * the image, including beyond the search range. Never opens a write handle. */

@@ -12,7 +12,9 @@ build/dolly-rdb --survey copy-of-disk.hdf 88 1
 The optional numbers are the first absolute LBA and how many candidate
 starts to examine, in 512-byte sectors. Validation may read supporting
 metadata outside that search range but never outside the image. Ctrl-C
-keeps already printed candidates and marks the result incomplete. The
+keeps already found candidates in the diagnostic output but marks the
+result incomplete. The survey stores at most 1,024 candidates. If a
+further candidate is found, the result is incomplete, not resolved. The
 ordinary `dolly-rdb IMAGE` inspection still reads the existing RDB.
 
 ## What counts as evidence
@@ -47,14 +49,38 @@ filesystem driver records are not reconstructed by this survey.
 References: [AmigaOS on disk DCFS/LNFS structures](https://wiki.amigaos.net/wiki/DCFS_and_LNFS_Low_Level_Data_Structures),
 [amitools bootblock implementation](https://github.com/cnvogelg/amitools/blob/main/amitools/fs/block/BootBlock.py).
 
+## Nested images and overlaps
+
+Only after a successful whole-image scan does Dolly compare the candidates.
+A raw DOS type plus a consistent filesystem can still be a disk image
+stored in a file on another disk. The log shows the inclusive sector
+range with its minimum and maximum possible last sector, and the LBA
+of the earlier candidate that supplied the overlap evidence.
+
+- If even the largest possible inner extent fits within the smallest
+  possible outer extent, the inner entry is logged as fully contained.
+- A start inside the outer minimum extent but with an uncertain end, or
+  an overlap only under some possible lengths, is logged separately.
+  Both sides of any unresolved conflict are held out of the shortlist.
+- The separate recovery shortlist omits contained and conflicting entries.
+  A fully contained entry does not block the enclosing candidate. Two
+  extents touching at a boundary do not overlap.
+
+These are results under the supported filesystem model, not claims about
+every partition. Other filesystems are not yet scanned, and no length
+inferred from a midpoint alone is used to establish containment. A
+range-limited, interrupted, truncated-sector or otherwise incomplete
+scan never emits a shortlist. A shortlist is for review only, not a
+finished reconstruction.
+
 Exit codes: 0 completed with candidates, 5 completed without candidates,
-10 partial (cancelled or read failure), 20 input or setup error.
+10 partial (cancelled, candidate cap, or read failure), 20 input or setup error.
 
 ## Next stages
 
 1. Recover independently corroborated start/end evidence from surviving
    PART blocks, bitmap details, known disk geometry, and other filesystem
-   structures. Report overlapping or competing hypotheses. Keep known
+   structures. Re-evaluate the diagnostic overlaps against this evidence. Keep known
    facts and guesses separate.
 2. Generate a reviewable reconstruction plan. Only verified geometry
    and non-overlapping extents are eligible for a reconstructed RDB.
@@ -62,3 +88,14 @@ Exit codes: 0 completed with candidates, 5 completed without candidates,
    validating source versus candidate data and then testing the copy in
    WinUAE. The current tool has no image writes, no mount and no restore
    path. Applying a reconstructed RDB to a real disk is outside this stage.
+
+## Regression evidence
+
+The CLI test embeds an OFS image as the contiguous data of an FFS
+file named `nested.adf`. An independent amitools 0.9.0 read of that
+file matched the embedded payload byte-for-byte. The inner candidate
+is logged with its LBA range but omitted from the recovery shortlist.
+Tests also cover a separate partition, touching extents, ambiguous
+overlaps, a range-only scan, cancellation, read failure and the
+candidate cap. Host Debug and ASan/UBSan CTest pass 42/42; the two
+survey checks also pass in host Release. No Amiga GUI test is implied.
