@@ -436,17 +436,25 @@ static int choose_target(VetWindow *v) {
     struct FileRequester *f=AllocAslRequestTags(ASL_FileRequest,TAG_DONE);
     if(!f)return 0;
     int accepted=0;
+    /* V37 ASL exposes directory-only and save mode as legacy flags. */
+    const int legacy_asl=AslBase->lib_Version<38;
     const int ok=AslRequestTags(f,ASLFR_Window,(ULONG)v->w,
-        ASLFR_TitleText,(ULONG)"Select Undelete target directory",ASLFR_DrawersOnly,TRUE,
-        ASLFR_DoSaveMode,TRUE,ASLFR_PositiveText,(ULONG)"Use",
-        ASLFR_InitialDrawer,(ULONG)(v->target_lock?v->target_path:"RAM:"),TAG_DONE);
+        ASLFR_TitleText,(ULONG)"Select Undelete target directory",ASLFR_PositiveText,(ULONG)"Use",
+        ASLFR_InitialDrawer,(ULONG)(v->target_lock?v->target_path:"RAM:"),
+        legacy_asl?ASL_FuncFlags:TAG_IGNORE,(ULONG)FILF_SAVE,
+        legacy_asl?ASL_ExtFlags1:TAG_IGNORE,(ULONG)FIL1F_NOFILES,
+        legacy_asl?TAG_IGNORE:ASLFR_DrawersOnly,TRUE,
+        legacy_asl?TAG_IGNORE:ASLFR_DoSaveMode,TRUE,TAG_DONE);
     if(ok) {
         char path[sizeof(v->target_path)];
         BPTR lock=f->fr_Drawer && *f->fr_Drawer?Lock(f->fr_Drawer,ACCESS_READ):0;
-        struct FileInfoBlock fib;
-        if(!lock || SameLock(v->source_lock,lock)!=LOCK_DIFFERENT ||
-           !Examine(lock,&fib) || fib.fib_DirEntryType<=0 ||
-           !NameFromLock(lock,path,sizeof(path))) {
+        /* Examine() requires a longword-aligned FileInfoBlock. */
+        const int separate=lock && SameLock(v->source_lock,lock)==LOCK_DIFFERENT;
+        struct FileInfoBlock *fib=separate?AllocDosObject(DOS_FIB,NULL):NULL;
+        const int valid=fib && Examine(lock,fib) && fib->fib_DirEntryType>0 &&
+                        NameFromLock(lock,path,sizeof(path));
+        if(fib)FreeDosObject(DOS_FIB,fib);
+        if(!valid) {
             dolly_amiga_role_request(v->w,"Warning","Choose an existing directory on a different volume.",
                                      "OK",NULL,NULL);
             if(lock)UnLock(lock);

@@ -348,8 +348,9 @@ discarding the results. **Yes** returns to the main window, ready to
 start again with the same source. **No** leaves both lists and the
 selection unchanged. Closing the selection window asks the same question.
 
-**Undelete** opens a directory-only ASL requester. Choose an existing
-directory on another AmigaDOS volume. Cancel returns to both lists
+**Undelete** opens a directory-only ASL requester, using the legacy
+requester flags on ASL V37. Choose an existing directory on another
+AmigaDOS volume. Cancel returns to both lists
 unchanged; you can edit the selection and retry. After accepting the
 directory, Dolly rechecks the source and copies only selected files
 into a new `Dolly-Undelete-NNNN` subdirectory, preserving existing
