@@ -3367,3 +3367,11 @@ DOS/5 and DOS/7 images complete and eight out-of-range or reserved
 references are rejected, including a cache-only entry. Assertions check
 the specific finding, zero attempted out-of-range reads and unchanged
 image bytes. No change to the executable or claim of WinUAE coverage.
+
+Disk Vet RDB diagnostics: faults on the second PART read distinguish
+short read (actual partial bytes counted), I/O failure, unavailable
+media, unsupported reading, and lack of memory from a fully read PART
+with a bad checksum or a partition extent beyond the image. All seven
+cases are incomplete, without offering the partition picker or reading
+either filesystem. Host Debug and ASan/UBSan CTest passed 40/40; the
+MC68000 GUI cross-built. WinUAE verification is still pending.

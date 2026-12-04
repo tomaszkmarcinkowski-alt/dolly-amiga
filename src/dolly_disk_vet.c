@@ -17,6 +17,7 @@ typedef struct Vet {
     DollyVetReport report;
     DollyVetLayout layout;
     DollyVetStage stage;
+    DollyBlockStatus last_read_status;
     uint32_t words, pages_count, cached_page;
     unsigned char *buf, *bitmap, *claimed, *dircache;
     uint32_t *pages;
@@ -55,6 +56,7 @@ static DollyBlockReadResult counted_read(void *ctx,uint64_t offset,void *buf,siz
     DollyBlockReadResult r={DOLLY_BLOCK_EIO,0};
     if(!poll(v))return r;
     r=dolly_block_read(v->source,offset,buf,n);
+    v->last_read_status=r.status;
     v->report.bytes_read+=r.bytes_read;
     return r;
 }
@@ -495,7 +497,16 @@ static int rdb_pick(Vet *v,uint64_t size,DollyVetPick pick,void *context) {
     if(result!=DOLLY_RDB_OK) {
         if(result==DOLLY_RDB_OUT_OF_RANGE)
             snprintf(message,sizeof(message),"RDB points beyond the image; check truncation or damaged metadata.");
-        else snprintf(message,sizeof(message),"RDB scan failed: %s.",dolly_rdb_status_name(result));
+        else if(result==DOLLY_RDB_READ_ERROR) {
+            /* The RDB parser groups source errors and scratch allocation
+             * failure. Preserve a concrete source error when it attempted
+             * a read; do not infer damaged on-disk metadata from it. */
+            if(v->last_read_status==DOLLY_BLOCK_OK)
+                snprintf(message,sizeof(message),"Could not initialize the RDB metadata reader.");
+            else
+                snprintf(message,sizeof(message),"Could not read RDB metadata: %s.",
+                         dolly_block_status_name(v->last_read_status));
+        } else snprintf(message,sizeof(message),"RDB scan failed: %s.",dolly_rdb_status_name(result));
         emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,message);
         goto done;
     }

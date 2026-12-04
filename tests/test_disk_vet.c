@@ -24,6 +24,7 @@ typedef struct Fixture {
     int selection, stop_in_cache, read_cache;
     unsigned selected_start, selected_end, selected_reads, forbidden_reads;
     DollyBlockStatus bad_status;
+    unsigned partial_bytes;
     char last_limit[128];
 } Fixture;
 
@@ -43,8 +44,11 @@ static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
     if(off==ROOTCACHE*BS)f->read_cache=1;
     if(f->forbid_end)assert(off+bytes<=(uint64_t)f->forbid_start*BS ||
                             off>=(uint64_t)f->forbid_end*BS);
-    if(f->bad_block!=UINT32_MAX && off/BS==f->bad_block)
-        return (DollyBlockReadResult){f->bad_status?f->bad_status:DOLLY_BLOCK_EIO,0};
+    if(f->bad_block!=UINT32_MAX && off/BS==f->bad_block) {
+        assert(f->partial_bytes<=bytes);
+        if(f->partial_bytes)memcpy(dst,data+(size_t)off,f->partial_bytes);
+        return (DollyBlockReadResult){f->bad_status?f->bad_status:DOLLY_BLOCK_EIO,f->partial_bytes};
+    }
     memcpy(dst,data+(size_t)off,bytes);
     return (DollyBlockReadResult){DOLLY_BLOCK_OK,bytes};
 }
@@ -514,6 +518,43 @@ static void verify_partition_read_fence(void) {
     printf("Disk Vet partition read fence checked with %u malformed layouts\n",tested);
 }
 
+static void verify_rdb_diagnostics(void) {
+    const struct { DollyBlockStatus status; const char *reason; unsigned partial; } cases[]={
+        {DOLLY_BLOCK_EIO,"I/O error",0},
+        {DOLLY_BLOCK_ESHORT,"Short read",17},
+        {DOLLY_BLOCK_ENOMEM,"Out of memory",0},
+        {DOLLY_BLOCK_EUNSUPPORTED,"Unsupported operation",0},
+        {DOLLY_BLOCK_EDEVICE,"Device or media unavailable",0}
+    };
+    two_parts();
+    for(unsigned i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
+        Fixture f=init(BOTH);
+        f.bad_block=2; /* The second PART, after reading the first one. */
+        f.bad_status=cases[i].status;
+        f.partial_bytes=cases[i].partial;
+        f.forbid_start=START;f.forbid_end=BOTH;
+        const DollyVetReport r=run_with(&f,choose);
+        assert(r.outcome==DOLLY_VET_INCOMPLETE && !r.reached_end && !f.picks);
+        assert(!f.issues && f.limits==1u && r.bytes_read==3u*BS+cases[i].partial);
+        assert(strstr(f.last_limit,"Could not read RDB metadata") &&
+               strstr(f.last_limit,cases[i].reason));
+    }
+
+    block(2)[17]^=1; /* Full successful read, corrupted PART checksum. */
+    Fixture f=init(BOTH);
+    f.forbid_start=START;f.forbid_end=BOTH;
+    DollyVetReport r=run_with(&f,choose);
+    assert(r.outcome==DOLLY_VET_INCOMPLETE && !f.picks && f.limits==1u);
+    assert(r.bytes_read==4u*BS && strcmp(f.last_limit,"RDB scan failed: Checksum mismatch.")==0);
+
+    two_parts(); /* Extent exceeds the known image size, unlike a short read. */
+    f=init(BOTH-1u);
+    f.forbid_start=START;f.forbid_end=BOTH;
+    r=run_with(&f,choose);
+    assert(r.outcome==DOLLY_VET_INCOMPLETE && !f.picks && f.limits==1u);
+    assert(r.bytes_read==4u*BS && strstr(f.last_limit,"RDB points beyond the image"));
+}
+
 int main(void) {
     DollyVetReport r;
     Fixture f;
@@ -574,6 +615,7 @@ int main(void) {
     verify_limits();
     verify_cancellation();
     verify_partition_read_fence();
+    verify_rdb_diagnostics();
     puts("Disk Vet read-only metadata fixtures passed");
     return 0;
 }
