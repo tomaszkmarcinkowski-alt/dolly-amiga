@@ -60,6 +60,17 @@ reported no issues in the checks it performed, and saved its log to RAM:.
 The fixture SHA-256 stayed unchanged. This is not a public release or a
 new runtime test on 2.x.
 
+### Create Image from a mounted source
+
+On AmigaOS 3.2, the extracted `c8f3548` QA ZIP imaged a mounted logical
+OFS volume from a read-only 4 MiB HDF. During Warning Review the source
+was inhibited and the Workbench volume remained mounted. Cancelling
+restored access and left no output. The accepted run wrote all
+8,192 sectors to a RAW file on RAM:. The source was mounted again by
+the completion summary. A host comparison confirmed all 4,194,304
+bytes matched the source, which retained its original SHA-256.
+This run did not test IFF DOLY creation or Restore Image.
+
 ## Internal MC68000 ZIP smoke: `ffb0a17`
 
 The private QA ZIP was built from the full verified tree at
