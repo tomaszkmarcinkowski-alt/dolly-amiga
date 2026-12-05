@@ -106,6 +106,19 @@ read over the entire 5 MiB destination matched the source over all
 1 MiB tail. The IFF container and source HDF retained their SHA-256
 hashes. This run did not exercise compression or mount the restored layout.
 
+### IFF DOLY Fast (PackBits) round trip
+
+On the same AmigaOS 3.2 profile and package, **Fast** (PackBits) created
+a 78,326-byte IFF DOLY from the same mostly empty 4 MiB OFS source.
+An independent decoder verified all 256 blocks were PackBits, their
+decoded data matched the source, their CRCs matched, and their sector
+ranges were contiguous. **Restore Image** with write read-back enabled
+restored all 8,192 sectors to a fresh synthetic 5 MiB IDE HDF.
+A separate raw read confirmed that the restored 4 MiB matched the source
+byte for byte and that the remaining 1 MiB matched the original target.
+The source HDF and compressed container retained their SHA-256 hashes.
+This run did not exercise Compact (LZSS) or incompressible data.
+
 ## Internal MC68000 ZIP smoke: `ffb0a17`
 
 The private QA ZIP was built from the full verified tree at
