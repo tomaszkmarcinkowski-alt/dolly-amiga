@@ -69,7 +69,24 @@ restored access and left no output. The accepted run wrote all
 8,192 sectors to a RAW file on RAM:. The source was mounted again by
 the completion summary. A host comparison confirmed all 4,194,304
 bytes matched the source, which retained its original SHA-256.
-This run did not test IFF DOLY creation or Restore Image.
+This run did not test IFF DOLY creation.
+
+### Restore Image to a larger physical destination
+
+On AmigaOS 3.2, the same extracted `c8f3548` QA package restored that
+4 MiB RAW file to a separate disposable 5 MiB WinUAE IDE HDF
+(`scsi.device`, unit 0). Warning Review identified the 1 MiB size
+difference and the write range (8,192 sectors from LBA 0). Cancelling
+returned to the main window at 0%; the sentinel sectors at LBA 0
+and at the start of the unused tail were unchanged when read back.
+
+On the accepted run, **Verify writes by reading sectors back** verified
+all 4,194,304 bytes. A separate raw read of the entire 5 MiB target
+matched the input file byte for byte over the restored range and the
+original destination fixture byte for byte over the remaining 1 MiB.
+The RAW source retained its original SHA-256, and Workbench remained
+accessible at completion. This test did not mount the restored layout
+or exercise IFF DOLY restoration.
 
 ## Internal MC68000 ZIP smoke: `ffb0a17`
 
