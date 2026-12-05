@@ -88,6 +88,24 @@ The RAW source retained its original SHA-256, and Workbench remained
 accessible at completion. This test did not mount the restored layout
 or exercise IFF DOLY restoration.
 
+### IFF DOLY create and restore round trip
+
+On AmigaOS 3.2, the extracted `c8f3548` QA package used **Create Image**
+to save a mounted, read-only 4 MiB OFS HDF as uncompressed IFF DOLY.
+The source volume was unavailable during Warning Review and mounted
+again by completion. Workbench remained accessible. An independent host
+parser confirmed the FORM length, all 256 chunk CRCs, contiguous sector
+coverage, and exact agreement between the chunk payloads and the source.
+The output was 4,200,508 bytes; no partial file remained.
+
+**Restore Image** detected the same file as IFF DOLY and restored it
+to a separate synthetic 5 MiB IDE HDF (`scsi.device`, unit 0).
+Dolly's read-back verification covered 4,194,304 bytes. A separate raw
+read over the entire 5 MiB destination matched the source over all
+8,192 restored sectors and the original fixture over the untouched
+1 MiB tail. The IFF container and source HDF retained their SHA-256
+hashes. This run did not exercise compression or mount the restored layout.
+
 ## Internal MC68000 ZIP smoke: `ffb0a17`
 
 The private QA ZIP was built from the full verified tree at
