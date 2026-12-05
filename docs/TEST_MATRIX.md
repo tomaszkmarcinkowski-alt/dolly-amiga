@@ -59,6 +59,17 @@ to the guest clipboard. The text was pasted into a test Shell without
 executing it or sharing the Windows clipboard. Multi-entry scrolling was
 covered by the separate native harness, not by these clean scans.
 
+The same ZIP was also checked in AmigaOS 3.2 using the WinUAE mapped-folder
+file handler. RDB Recovery surveyed all 8,390,448 sectors of the synthetic
+4,295,909,376-byte HDF and identified DOS/7 at LBA 8,388,688, past 4 GiB.
+Declining the surviving PART left no draft. Disk Vet audited the DOS/7
+partition metadata (16 sectors read, no issues in the checks performed).
+On the copy truncated by one byte, RDB Recovery reported an incomplete
+survey without a draft and Disk Vet reported an incomplete audit because
+the RDB points beyond the image. Both fixture SHA-256 values were checked
+before and after and were unchanged. This check covers the WinUAE mapped-folder
+handler; it does not qualify support on other AmigaOS file handlers.
+
 The wording review is pending. No new AmigaOS 2.x execution or public
 release was performed.
 
