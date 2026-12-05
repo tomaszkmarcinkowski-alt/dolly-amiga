@@ -164,6 +164,25 @@ empty with its original free space restored. Both runs left the
 source HDF SHA-256 unchanged. This check covers the Create Image
 source guard, not the guard of a mounted raw-write destination.
 
+### Restore Stop with a mounted raw-write destination
+
+On AmigaOS 3.2 the extracted `c8f3548` package restored a synthetic
+4 MiB RAW file to a mounted OFS test HDF at `uaehf.device`, unit 1.
+Warning Review identified the affected mounted volume. Workbench and
+the input file remained available; the destination volume was removed
+from the mounted-device list before the copy. A direct sector read
+confirmed the first test marker had been written before **Stop → Abort**.
+
+Dolly reported 192 of 8,192 sectors written and verified (98,304 bytes),
+warned that the destination could be partially overwritten, and showed
+`Stopped. Target partly written. Reboot to remount.` The target remained
+unmounted after dismissing the summary. Independent full-device read-back
+matched the expected written prefix and original remainder, and the RAW
+input hash was unchanged. Restarting only the isolated WinUAE session
+remounted this synthetic target, whose filesystem metadata was unchanged
+by construction. This does not imply that arbitrary partially overwritten
+volumes can be mounted safely after reboot.
+
 ## Internal MC68000 ZIP smoke: `ffb0a17`
 
 The private QA ZIP was built from the full verified tree at
