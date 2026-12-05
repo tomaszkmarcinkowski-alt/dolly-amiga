@@ -42,6 +42,24 @@ completion of an 8,192-sector range with no read errors or retries.
 The source HDF SHA-256 remained unchanged. This check did not qualify
 raw destination writes or test AmigaOS 2.x.
 
+In a separate WinUAE AmigaOS 3.1 whole-disk sector copy, the mounted OFS
+source was a read-only 65,520-sector UAE HDF and the destination was an
+unmounted disposable UAE-IDE HDF. Cancelling Warning Review restored the
+source mount and left SHA-256 unchanged on both images. On the full run
+the source stayed inhibited through the completion review and returned
+when it closed. Dolly reported 65,520 of 65,520 sectors copied. The host
+compared 33,546,240 bytes directly: the entire destination was identical
+to the source, which retained its original SHA-256. Dolly's optional
+per-batch Verify writes was off; the byte comparison was independent.
+
+The internal ZIP built from `c8f3548` was verified by SHA-256 after
+extraction. It includes the MC68000 GUI, the three newly built filesystem
+modules and the existing icon. It opened from that exact ZIP in WinUAE on
+AmigaOS 3.1 and 3.2. On each, Disk Vet audited the same synthetic DOS/7 ADF,
+reported no issues in the checks it performed, and saved its log to RAM:.
+The fixture SHA-256 stayed unchanged. This is not a public release or a
+new runtime test on 2.x.
+
 ## Internal MC68000 ZIP smoke: `ffb0a17`
 
 The private QA ZIP was built from the full verified tree at
