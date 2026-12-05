@@ -205,6 +205,31 @@ the original labels. These were plugin-dependent write checks using
 small synthetic fixtures; PFS/3 and SFS/2 were not mounted, and this
 does not repeat the Alpha 4 resize or real-handler qualification.
 
+### Candidate Disk Vet, RDB Recovery and Undelete regression
+
+The exact extracted `c8f3548` QA package ran these WinUAE / AmigaOS
+3.2 GUI checks. Host SHA-256 confirmed that all four source images
+retained their original contents.
+
+- **Disk Vet:** On a DOS/5 ADF with a stale directory cache, the audit
+  reported a cache-entry mismatch and saved the log to RAM:. Attempting
+  to save on the volume holding the input was refused. On a larger
+  synthetic DOS/7 HDF, **Stop** ended the scan at 54 sectors as it was
+  checking directory links and long names. The stopped scan still allowed
+  **Save log**, and the exported log correctly identified itself as
+  partial and gave the same sector count.
+- **RDB Recovery:** The same 1,936-sector HDF was surveyed twice.
+  **Do not use** produced no draft. **Use in draft** proposed RDSK at
+  LBA 0 and a PART at LBA 2, both explicitly marked as not written.
+- **Undelete:** The OFS fixture offered two deleted files. Cancelling
+  the target requester left the selection view pixel-identical. On
+  retry, only the selected `Archive/Letters/deleted-letter.bin` was
+  recovered to a RAM directory. All 2,200 bytes matched the independent
+  expected SHA-256 and the original directory path was preserved.
+
+This completes the focused recovery smoke check on this package, not
+general recovery qualification, AmigaOS 2.x execution or publication.
+
 ## Internal MC68000 ZIP smoke: `ffb0a17`
 
 The private QA ZIP was built from the full verified tree at
