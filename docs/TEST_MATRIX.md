@@ -183,6 +183,28 @@ remounted this synthetic target, whose filesystem metadata was unchanged
 by construction. This does not imply that arbitrary partially overwritten
 volumes can be mounted safely after reboot.
 
+### Smart Copy write smoke with the three candidate plugins
+
+On WinUAE / AmigaOS 3.2, the extracted `c8f3548` package ran Smart
+Copy between matching, non-automount RDB partitions on separate
+disposable HDFs. The source disks were attached read-only. The target
+started with a sentinel pattern filling every partition. The checks
+used FFS DOS/1, PFS/3 with a compact allocation map, and SFS/2 v4 with
+a clean transaction marker.
+
+| Filesystem | Independent result |
+| --- | --- |
+| FFS DOS/1 | Seven reserved or allocated sectors written, 2,041 skipped; extracted the copied payload with xdftool and compared it with the original file. |
+| PFS/3 | All 11 expected reserved or allocated sectors, including the data marker, matched the source; 13 skipped sectors kept their sentinel. |
+| SFS/2 | All eight expected allocated sectors in six ranges, including the data marker, matched the source; 13 skipped sectors kept their sentinel. As a negative control, an invalid start-root checksum was rejected before writing and the entire destination was unchanged. |
+
+For each accepted transfer, an independent full-disk raw read verified
+all written bytes and no changes outside the selected extent. Both
+source HDF hashes and the target RDB stayed unchanged. **Keep** preserved
+the original labels. These were plugin-dependent write checks using
+small synthetic fixtures; PFS/3 and SFS/2 were not mounted, and this
+does not repeat the Alpha 4 resize or real-handler qualification.
+
 ## Internal MC68000 ZIP smoke: `ffb0a17`
 
 The private QA ZIP was built from the full verified tree at
