@@ -37,7 +37,7 @@ typedef struct DollyMountedVolume {
     struct MsgPort *handler; /* Identity only. Never dereference after unlocking. */
     uint64_t start,length;
     ULONG block_bytes,dos_type;
-    int suspended,allow_present,quiet_offline;
+    int suspended,quiet_offline;
 } DollyMountedVolume;
 typedef struct DollyMountList {
     unsigned count;

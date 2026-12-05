@@ -571,7 +571,7 @@ static void backup_partition_table(DollyNativeInventoryView *v) {
     device.unit=v->unit;
     blocks=mbr?1u:v->map.rdb_backup_blocks;
     read_bytes=(uint64_t)(mbr?16u:blocks)*512u;
-    ok=dolly_amiga_guard_read(&guard,v->window,&warnings,&device,0,read_bytes,drawer_lock) &&
+    ok=dolly_amiga_guard_read(&guard,v->window,&device,0,read_bytes,drawer_lock) &&
        dolly_warnings_review(v->window,&warnings) && dolly_amiga_read_guard_check(guard);
     dolly_warnings_clear(&warnings);
     UnLock(drawer_lock);

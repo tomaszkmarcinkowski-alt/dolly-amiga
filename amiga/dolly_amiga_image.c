@@ -656,7 +656,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
                                  image->failure,"OK",NULL,NULL);
         goto fail;
     }
-    if(!dolly_amiga_guard_read(&image->reader.mount_guard,parent,&warnings,
+    if(!dolly_amiga_guard_read(&image->reader.mount_guard,parent,
                    &image->reader.device,partition_start,partition_bytes,image->drawer)) {
         image->failure="Cannot prepare source filesystem inhibition.";
         goto fail;
@@ -884,7 +884,7 @@ int dolly_image_resume_open(DollyAmigaImage *image,const DollyDlrpImageResume *r
                          reader->total*reader->sector_bytes);
     if(image->failure)goto fail;
     image->failure="Cannot prepare source filesystem inhibition.";
-    if(!dolly_amiga_guard_read(&reader->mount_guard,parent,&warnings,
+    if(!dolly_amiga_guard_read(&reader->mount_guard,parent,
                          &reader->device,reader->first_lba*reader->sector_bytes,
                          reader->total*reader->sector_bytes,image->drawer))goto fail;
     if(!dolly_warnings_review(parent,&warnings)) {

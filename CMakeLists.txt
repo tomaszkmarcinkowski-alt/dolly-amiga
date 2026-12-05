@@ -419,6 +419,14 @@ target_include_directories(test-amiga-write PRIVATE
 target_link_libraries(test-amiga-write PRIVATE dollyblocktarget dollydma dollyioplan)
 add_test(NAME amiga_write_exec_mock COMMAND test-amiga-write)
 
+add_executable(test-amiga-read-guard tests/test_amiga_read_guard.c
+  amiga/dolly_amiga_transfer_guard.c)
+target_include_directories(test-amiga-read-guard PRIVATE
+  ${PROJECT_SOURCE_DIR}/tests/amiga_read_guard_mock ${PROJECT_SOURCE_DIR}/amiga)
+target_link_libraries(test-amiga-read-guard PRIVATE dollyendpoint)
+target_compile_options(test-amiga-read-guard PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
+add_test(NAME amiga_inhibit_read_guard COMMAND test-amiga-read-guard)
+
 
 add_executable(test-surface-log tests/test_surface_log.c amiga/dolly_surface_log.c src/dolly_scan_range.c)
 target_include_directories(test-surface-log PRIVATE ${PROJECT_SOURCE_DIR}/amiga)

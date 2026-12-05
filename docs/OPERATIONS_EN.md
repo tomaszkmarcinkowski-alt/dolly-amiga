@@ -10,6 +10,23 @@ This guide covers the native Dolly Alpha 3.6 prerelease for the MC68000 and Amig
 4. Legacy `scsi.device` versions have a default addressing limit of 4 GiB, with a qualified UAE-IDE exception for reads. Dolly checks command support for the selected range. The legacy limit override alone cannot enable 64-bit commands. Writes beyond the boundary require NSD READ64 and WRITE64 support.
 5. If the RDB declares sectors beyond the capacity reported by the driver, the selector shows the discrepancy. **Allow partitions outside range** lets you choose how supported read operations handle it. Zero-filling preserves the declared length. Partition writes require a destination range within the reported capacity.
 
+## Filesystem isolation
+
+For raw reads (including Surface Scan, Create Image and Copy), Dolly uses
+AmigaDOS Inhibit on active source filesystems overlapping the selected
+sector range. A refusal or an unverifiable mount state stops the operation.
+Dolly monitors the mount state and releases only the inhibits it acquired,
+including on Stop, cancellation and errors. A registration that already
+has no mounted volume is monitored but is not re-enabled by Dolly.
+Unrelated partitions do not need to be inhibited.
+
+File-based operations still need AmigaDOS access to their files: Disk
+Vet, RDB Recovery and Undelete do not inhibit the volume carrying an
+ADF or HDF. A raw operation is blocked if a required image file or
+output drawer lies on a filesystem that would have to be taken offline.
+Raw write destinations follow the offline and verification rules below,
+not a blanket automatic remount after a partial write.
+
 ## Preparing and completing a raw write
 
 **Sector-to-sector**, **Smart Copy**, **Clone and resize** and **Restore Image** share this sequence.

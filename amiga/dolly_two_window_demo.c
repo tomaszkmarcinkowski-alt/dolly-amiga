@@ -1924,7 +1924,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                         if(dolly_surface_open(&surface,&selected_source,main_view.window,
                                               DOLLY_IO_SOURCE,1,&warnings)) {
                             if(dolly_amiga_guard_read(&surface.mount_guard,main_view.window,
-                                   &warnings,&surface.device,surface.first_lba*surface.sector_bytes,
+                                   &surface.device,surface.first_lba*surface.sector_bytes,
                                    surface.total*surface.sector_bytes,0) &&
                                dolly_warnings_review(main_view.window,&warnings) &&
                                dolly_amiga_read_guard_check(surface.mount_guard))

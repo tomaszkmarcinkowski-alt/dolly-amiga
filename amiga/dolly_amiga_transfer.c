@@ -132,16 +132,13 @@ static int quiet_mount_matches(const DollyMountedVolume *old,const DollyMountedV
            (!live->handler || (old->suspended && old->handler==live->handler));
 }
 
-static int mounts_unchanged(DollyAmigaTransfer *t,int source);
 static DollyBlockReadResult read_extent(void *context,uint64_t offset,
                                        void *data,size_t bytes) {
     DollyAmigaTransfer *transfer=context;
     DollySurfaceScan *source=&transfer->reader;
-    if(!mounts_unchanged(transfer,1)) {
-        transfer->failure="Source filesystem changed during read.";
-        return (DollyBlockReadResult){DOLLY_BLOCK_EDEVICE,0};
-    }
-    return dolly_surface_read(source,start_of(source)+offset,data,bytes);
+    DollyBlockReadResult result=dolly_surface_read(source,start_of(source)+offset,data,bytes);
+    if(result.status!=DOLLY_BLOCK_OK && source->failure)transfer->failure=source->failure;
+    return result;
 }
 static void keep_reader(void *context) {
     (void)context; /* DollyAmigaTransfer owns the underlying reader. */
@@ -153,38 +150,14 @@ static DollyMountedVolume *find_mount(DollyMountList *list,const DollyMountedVol
            !strcasecmp(list->entries[i].device,mount->device))return &list->entries[i];
     return NULL;
 }
-static int mounts_unchanged(DollyAmigaTransfer *t,int source) {
-    const DollyPhysicalEntry *device=source?&t->reader.device:&t->device;
-    DollyMountList *recorded=source?&t->source_mounts:&t->target_mounts;
-    uint64_t start=source?start_of(&t->reader):t->target.start;
-    uint64_t length=source?length_of(&t->reader):t->target.length;
-    unsigned i;
-    if(!(source?t->check_source_mounts:t->check_target_mounts))return 1;
-    if(!dolly_amiga_mounted_extents(device,start,length,!source,&t->observed_mounts))return 0;
-    for(i=0;i<t->observed_mounts.count;++i) {
-        DollyMountedVolume *current=&t->observed_mounts.entries[i];
-        DollyMountedVolume *old=find_mount(recorded,current);
-        if(quiet_mount_matches(old,current))continue;
-        if(!source || !old || old->handler!=current->handler ||
-           (current->volume[0] &&
-            (!old->allow_present || strcmp(old->volume,current->volume))))return 0;
+static int destination_mounts_unchanged(DollyAmigaTransfer *t) {
+    if(!t->check_target_mounts)return 1;
+    if(!dolly_amiga_mounted_extents(&t->device,t->target.start,t->target.length,1,&t->observed_mounts))
+        return 0;
+    for(unsigned i=0;i<t->observed_mounts.count;++i) {
+        const DollyMountedVolume *current=&t->observed_mounts.entries[i];
+        if(!quiet_mount_matches(find_mount(&t->target_mounts,current),current))return 0;
     }
-    return 1;
-}
-/* A registered source without a volume can still have a live handler. */
-static int prepare_empty_source(DollyAmigaTransfer *t,DollyMountedVolume *mount,
-                                const DollyPhysicalEntry *device,uint64_t start,uint64_t length) {
-    const DollyMountedVolume *live;
-    if(mount->handler) {
-        mount->suspended=dolly_amiga_inhibit_mount(mount,1);
-        if(!mount->suspended)return 0;
-    }
-    mount->quiet_offline=1;
-    if(!dolly_amiga_mounted_extents(device,start,length,1,&t->observed_mounts))return -1;
-    live=find_mount(&t->observed_mounts,mount);
-    if(!live || !live->handler)mount->suspended=0;
-    if(live && !quiet_mount_matches(mount,live))return -1;
-    if(live)mount->handler=live->handler;
     return 1;
 }
 
@@ -193,49 +166,19 @@ static int transfer_file_uses_mount(const DollyAmigaTransfer *t,const DollyMount
            (t->sfs_working_parent && dolly_amiga_lock_uses_mount(t->sfs_working_parent,mount));
 }
 
-static int collect_mount_warnings(DollyAmigaTransfer *t,DollyWarnings *warnings,int source) {
-    const DollyPhysicalEntry *device=source?&t->reader.device:&t->device;
-    DollyMountList *list=source?&t->source_mounts:&t->target_mounts;
-    uint64_t start=source?start_of(&t->reader):t->target.start;
-    uint64_t length=source?length_of(&t->reader):t->target.length;
-    unsigned i;
-    if(!(source?t->check_source_mounts:t->check_target_mounts))return 1;
-    if(!dolly_amiga_mounted_extents(device,start,length,!source,list))return 0;
-    for(i=0;i<list->count;++i) {
-        DollyMountedVolume *mount=&list->entries[i];
-        char message[250],title[46];
-        if(find_mount(source?&t->target_mounts:&t->source_mounts,mount)) {
+static int snapshot_destination_mounts(DollyAmigaTransfer *t) {
+    if(!dolly_amiga_mounted_extents(&t->device,t->target.start,t->target.length,1,&t->target_mounts))
+        return 0;
+    for(unsigned i=0;i<t->target_mounts.count;++i) {
+        const DollyMountedVolume *mount=&t->target_mounts.entries[i];
+        if(transfer_file_uses_mount(t,mount)) {
+            t->failure="An open image file uses a filesystem that must be taken offline.";
+            return 0;
+        }
+        if(dolly_amiga_read_guard_has_mount(t->reader.mount_guard,mount)) {
             t->failure="A DOS device covers both source and destination.";
             return 0;
         }
-        if(!source) {
-            if(transfer_file_uses_mount(t,mount)) {
-                t->failure="An open image file uses a filesystem that must be taken offline.";
-                return 0;
-            }
-            continue;
-        }
-        if(!mount->volume[0]) {
-            int result=prepare_empty_source(t,mount,device,start,length);
-            if(result<0) {
-                t->failure="An empty DOS device changed during isolation.";
-                return 0;
-            }
-            if(result>0)continue;
-        }
-        const DollyMountedVolume *live;
-        mount->suspended=dolly_amiga_inhibit_mount(mount,1);
-        if(!dolly_amiga_mounted_extents(device,start,length,0,&t->observed_mounts))
-            return 0;
-        live=find_mount(&t->observed_mounts,mount);
-        if(live && live->handler!=mount->handler)return 0;
-        if(!live || (mount->suspended && !live->volume[0]))continue;
-        mount->allow_present=1;
-        snprintf(title,sizeof(title),"Source %.29s",mount->device);
-        snprintf(message,sizeof(message),
-                 "Source: \"%s\"\nDolly could not verify Inhibit. "
-                 "The source can change during copying. Proceed at your own risk.",mount->device);
-        if(!dolly_warning_add(warnings,title,message,"Proceed"))return 0;
     }
     return 1;
 }
@@ -303,7 +246,7 @@ static int unmount_transfer_destination(DollyAmigaTransfer *t) {
         }
         t->destination_reload_needed=1;
     }
-    return mounts_unchanged(t,0);
+    return destination_mounts_unchanged(t);
 }
 
 static int prepare_approved_write(const WriteApproval *approval) {
@@ -389,7 +332,7 @@ int dolly_amiga_prepare_rdb_unmount(struct Window *parent,const char *driver,ULO
     snprintf(t->device.driver,sizeof(t->device.driver),"%s",driver);
     t->device.unit=unit;
     t->target.length=capacity;
-    if(!collect_mount_warnings(t,&warnings,0)) {
+    if(!snapshot_destination_mounts(t)) {
         dolly_amiga_role_request(parent,"Dolly - Restore RDB",
              t->failure?t->failure:"Cannot inspect destination mounts.","OK",NULL,NULL);
         goto out;
@@ -412,7 +355,7 @@ out:
 
 static int target_idle(DollyAmigaTransfer *t) {
     unsigned opens;
-    if(!t->request->io_Device || !mounts_unchanged(t,0) || !mounts_unchanged(t,1))return 0;
+    if(!t->request->io_Device || !destination_mounts_unchanged(t) || !dolly_amiga_read_guard_check(t->reader.mount_guard))return 0;
     opens=t->request->io_Device->dd_Library.lib_OpenCnt;
     if(opens<t->minimum_opens || opens>t->expected_opens)return 0;
     t->expected_opens=opens; /* Closing an approved handle cannot add access. */
@@ -473,7 +416,6 @@ static void close_transfer_io(DollyAmigaTransfer *t) {
     t->buffer=NULL;
     t->copy_extent=NULL;
     t->opened=0;
-    release_inhibited_mounts(t,&t->source_mounts);
 }
 void dolly_amiga_transfer_close(DollyAmigaTransfer *t) {
     close_transfer_io(t);
@@ -789,21 +731,21 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
     }
     /* The target is opened for read-only inspection. No target mount changes. */
     problem="Cannot prepare the source filesystem for bitmap analysis.";
-    if(!dolly_amiga_guard_read(&disk->mount_guard,parent,&warnings,&disk->device,
+    if(!dolly_amiga_guard_read(&disk->mount_guard,parent,&disk->device,
                               start_of(disk),length_of(disk),0))goto done;
     if(!dolly_warnings_review(parent,&warnings)) {
         problem=NULL;
         goto done;
     }
     problem="The source filesystem could not be isolated for bitmap analysis.";
-    if(!dolly_amiga_read_guard_isolated(disk->mount_guard))goto done;
+    if(!dolly_amiga_read_guard_check(disk->mount_guard))goto done;
     if(!module.segment && family!=DOLLY_ALLOCATION_UNKNOWN) {
         DollyAllocationReport allocation;
         problem=dolly_allocation_probe(disk->source,start_of(disk),length_of(disk),
             disk->rdb_dos_type,(uint32_t)block_bytes,disk->rdb_reserved_blocks,
             length_of(target),&allocation,progress);
         if(problem)goto done;
-        if(!dolly_amiga_read_guard_isolated(disk->mount_guard)) {
+        if(!dolly_amiga_read_guard_check(disk->mount_guard)) {
             problem="The source filesystem changed during bitmap analysis.";
             goto done;
         }
@@ -892,7 +834,7 @@ static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
     DollyPluginResult result;
     problem=dolly_amiga_plugin_call(&module,&request,&result);
     if(problem)goto done;
-    if(!dolly_amiga_read_guard_isolated(disk->mount_guard)) {
+    if(!dolly_amiga_read_guard_check(disk->mount_guard)) {
         problem="The source filesystem changed during bitmap analysis.";
         goto done;
     }
@@ -1447,7 +1389,6 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         known_driver=!strncmp(t->device_name,"UAE-IDE ",8) ||
                      !strcmp(t->device_name,"UAE-IDE") || dolly_amiga_probe_rom_scsi(t->device.unit);
     t->check_target_mounts=1;
-    t->check_source_mounts=!restore;
     batch=disk->transfer_bytes;
     if(restore) {
         DollyBlockStatus status=dolly_amiga_restore_source_open(&t->image,source,disk->sector_bytes,parent);
@@ -1581,6 +1522,11 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             problem="SFS resize needs a transfer size large enough to verify one filesystem block.";
             goto fail;
         }
+        if(!dolly_amiga_guard_read(&t->reader.mount_guard,parent,&t->reader.device,
+                                  start_of(&t->reader),length_of(&t->reader),0)) {
+            problem="The source filesystem could not be isolated.";
+            goto fail;
+        }
         if(dolly_block_open_backend(length_of(&t->reader),read_extent,keep_reader,
                                     t,&t->copy_extent)!=DOLLY_BLOCK_OK) {
             problem="Cannot allocate the copy source.";
@@ -1615,23 +1561,6 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     }
 
     if(smart || resize) {
-        DollyWarnings source_review={0};
-        unsigned n;
-        int approved;
-        if(!collect_mount_warnings(t,&source_review,1)) {
-            dolly_warnings_clear(&source_review);
-            problem="Cannot collect warnings about mounted source filesystems.";
-            goto fail;
-        }
-        for(n=0;n<t->source_mounts.count;++n)
-            if(t->source_mounts.entries[n].allow_present) {
-                dolly_warnings_clear(&source_review);
-                problem="The source filesystem must be offline. Inhibit could not be verified.";
-                goto fail;
-            }
-        approved=dolly_warnings_review(parent,&source_review);
-        dolly_warnings_clear(&source_review);
-        if(!approved)goto cancel;
         DollyPluginResult plugin_plan={0};
         if(resize && t->fs_plugin.segment) {
             if(show_status)show_status("Checking the filesystem resize plan...");
@@ -1709,7 +1638,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             if(plugin_requirements&DOLLY_PLUGIN_REQUIRE_READBACK)verify=1;
             snprintf(resize_details,sizeof(resize_details),"%.95s",plugin_plan.plan_details);
             if(!plugin_plan.write_ready) {
-                if(!mounts_unchanged(t,1)) {
+                if(!dolly_amiga_read_guard_check(t->reader.mount_guard)) {
                     problem="The source filesystem changed during bitmap analysis.";
                     goto fail;
                 }
@@ -1796,7 +1725,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                  "Write %s sectors starting at LBA %s. Verification: %s.",
                  restore?"Restore image":"Sector copy",source->path,destination->path,b,a,
                  verify?"on":"off");
-    if(!collect_mount_warnings(t,&warnings,0) || (!smart && !resize && !collect_mount_warnings(t,&warnings,1))) {
+    if(!snapshot_destination_mounts(t)) {
         problem=t->failure?t->failure:"Cannot collect warnings about mounted filesystems.";
         goto fail;
     }

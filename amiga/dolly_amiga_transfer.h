@@ -33,10 +33,10 @@ typedef struct DollyAmigaTransfer {
     size_t smart_range_count,smart_range_capacity;
     uint32_t source_first_crc,source_last_crc,target_first_crc,target_last_crc;
     uint32_t target_partition_dos_type;
-    DollyMountList source_mounts,target_mounts,observed_mounts;
+    DollyMountList target_mounts,observed_mounts;
     struct Window *parent;
     unsigned minimum_opens,expected_opens;
-    int check_source_mounts,check_target_mounts,may_have_written;
+    int check_target_mounts,may_have_written;
     int opened,restoring,resizing,destination_reload_needed,mount_destination;
     int switch_to_smart_copy,destination_reselect;
     DollyAllocationFamily allocation_family;
