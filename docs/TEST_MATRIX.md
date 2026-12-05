@@ -70,6 +70,16 @@ the RDB points beyond the image. Both fixture SHA-256 values were checked
 before and after and were unchanged. This check covers the WinUAE mapped-folder
 handler; it does not qualify support on other AmigaOS file handlers.
 
+On AmigaOS 3.1 and 3.2 the same extracted ZIP found two small deleted OFS
+files in a synthetic ADF. Cancelling the target-directory requester with
+two and with one file selected left both lists and the selection count
+unchanged (pixel comparison). After moving an entry back to **Items found**,
+3.1 recovered only `Gone/deleted-photo.bin` and 3.2 only
+`Archive/Letters/deleted-letter.bin`, each to a separate RAM directory.
+Each returned all 2,200 bytes matching the expected SHA-256, with the
+original path preserved and no unselected file in the output.
+Both source ADF copies retained their pre-test SHA-256.
+
 The wording review is pending. No new AmigaOS 2.x execution or public
 release was performed.
 
