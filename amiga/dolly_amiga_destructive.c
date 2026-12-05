@@ -37,7 +37,7 @@ static int mark_roles(const char *text,char marked[768]) {
             text+=rename?10:8;
             continue;
         }
-        while(isalpha((unsigned char)text[word]))++word;
+        while(isalnum((unsigned char)text[word]) || text[word]=='_')++word;
         if(*text=='"')quoted=!quoted;
         if(!quoted && ((word==6 && !strncasecmp(text,"source",6)) ||
            (word==11 && !strncasecmp(text,"destination",11)) ||
@@ -263,16 +263,29 @@ int dolly_amiga_confirm_destructive(struct Window *parent,const char *reason) {
     const char *buttons[]={"Proceed","Cancel"};
     return run_request(parent,"Confirm destructive operation",reason,buttons,2,1,1);
 }
+int dolly_amiga_confirm_rdb_image_write(struct Window *parent,const char *reason) {
+    const char *buttons[]={"Write RDB","Cancel"};
+    return run_request(parent,"Warning - Write RDB to scanned image",reason,buttons,2,1,1);
+}
+int dolly_amiga_confirm_rdb_disk_write(struct Window *parent,const char *reason) {
+    const char *buttons[]={"Write RDB","Cancel"};
+    return run_request(parent,"Warning - Write RDB to scanned disk",reason,buttons,2,1,1);
+}
+int dolly_amiga_confirm_rdb_rollback(struct Window *parent,const char *reason) {
+    const char *buttons[]={"Restore copy","Cancel"};
+    return run_request(parent,"Warning - Restore RDB recovery copy",reason,buttons,2,1,1);
+}
 int dolly_amiga_confirm_outside_range(struct Window *parent,const char *reason) {
     const char *buttons[]={"Fill gap with 0s","Use as-is","Cancel"};
     return run_request(parent,"Partition outside driver range",reason,buttons,3,1,0);
 }
 
 void dolly_warnings_clear(DollyWarnings *warnings) {
+    DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
     unsigned i;
     for(i=0;i<warnings->count;++i) {
-        free(warnings->items[i]->text);
-        free(warnings->items[i]);
+        free(items[i]->text);
+        free(items[i]);
     }
     warnings->count=0;
 }
@@ -280,7 +293,9 @@ void dolly_warnings_clear(DollyWarnings *warnings) {
 DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
                                const char *details,const char *button) {
     DollyWarning *warning;
-    if(warnings->count==DOLLY_WARNING_MAX)return NULL;
+    DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
+    unsigned capacity=warnings->choices?warnings->choice_capacity:DOLLY_WARNING_MAX;
+    if(warnings->count>=capacity)return NULL;
     warning=calloc(1,sizeof(*warning));
     if(!warning)return NULL;
     warning->text=malloc(strlen(details)+1);
@@ -292,7 +307,7 @@ DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
     snprintf(warning->row,sizeof(warning->row),"  %s",title);
     warning->node.ln_Name=warning->row;
     warning->button=button;
-    warnings->items[warnings->count++]=warning;
+    items[warnings->count++]=warning;
     return warning;
 }
 
@@ -313,21 +328,23 @@ typedef struct WarningView {
 } WarningView;
 
 static struct Gadget *warning_button(WarningView *v,struct Gadget *last,UWORD id,
-                                    LONG x,LONG y,LONG width,const char *label) {
+                                    LONG x,LONG y,LONG width,const char *label,int disabled) {
     struct NewGadget ng={(WORD)x,(WORD)y,(WORD)width,(WORD)v->row,(STRPTR)label,
                          dolly_amiga_text_attr(0),id,0,v->visual,NULL};
-    return CreateGadget(BUTTON_KIND,last,&ng,TAG_DONE);
+    return CreateGadget(BUTTON_KIND,last,&ng,GA_Disabled,(ULONG)disabled,TAG_DONE);
 }
 
 static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWarning *warning,
-                            unsigned remaining) {
+                            unsigned remaining,int can_act) {
     unsigned i;
+    DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
     struct Gadget *last;
     struct NewGadget ng={0};
     LONG left=v->window->BorderLeft+6;
+    const int information=warnings->information_only;
     const char *button=warning->button;
-    LONG action_width=TextLength(v->window->RPort,(STRPTR)button,strlen(button))+14;
-    if(warning->delay_seconds) {
+    LONG action_width=information?0:TextLength(v->window->RPort,(STRPTR)button,strlen(button))+14;
+    if(!information && warning->delay_seconds) {
         if(remaining) {
             snprintf(v->timed_label,sizeof(v->timed_label),"%.24s (%u)",button,remaining);
             button=v->timed_label;
@@ -335,10 +352,11 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
         action_width+=TextLength(v->window->RPort,(STRPTR)" (10)",5);
     }
     LONG more_width=TextLength(v->window->RPort,(STRPTR)"More",4)+14;
-    const char *alternate=warning->can_keep?"Keep":warning->settings?"Settings":NULL;
+    const char *alternate=information?NULL:warning->can_keep?"Keep":warning->settings?"Settings":NULL;
     LONG alternate_width=alternate && !warning->confirmed?
                          TextLength(v->window->RPort,(STRPTR)alternate,strlen(alternate))+14:0;
-    LONG cancel_width=TextLength(v->window->RPort,(STRPTR)"Cancel",6)+20;
+    const char *close_label=information?"Close":"Cancel";
+    LONG cancel_width=TextLength(v->window->RPort,(STRPTR)close_label,strlen(close_label))+20;
     if(v->gadgets) {
         RemoveGList(v->window,v->gadgets,-1);
         FreeGadgets(v->gadgets);
@@ -346,11 +364,11 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
     }
     /* GadTools must release the old list before nodes are appended. */
     while(v->linked_warnings<warnings->count) {
-        AddTail(&v->labels,&warnings->items[v->linked_warnings]->node);
+        AddTail(&v->labels,&items[v->linked_warnings]->node);
         ++v->linked_warnings;
     }
     for(i=0;i<warnings->count;++i)
-        warnings->items[i]->row[0]=warnings->items[i]->kept?'-':warnings->items[i]->confirmed?'+':' ';
+        items[i]->row[0]=items[i]->kept?'-':items[i]->confirmed?'+':' ';
     last=CreateContext(&v->gadgets);
     if(!last || action_width+more_width+alternate_width+20>v->width)return 0;
     ng.ng_LeftEdge=(WORD)left;
@@ -364,19 +382,22 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
                                 GTLV_ShowSelected,0UL,GTLV_Selected,(ULONG)v->selected,
                                 GTLV_MakeVisible,(ULONG)v->selected,TAG_DONE);
     if(!last)return 0;
-    v->action=last=warning_button(v,last,WARN_ACTION,v->x+4,v->button_y,action_width,button);
-    if(!last)return 0;
+    v->action=NULL;
     v->settings=NULL;
+    if(!information) {
+        v->action=last=warning_button(v,last,WARN_ACTION,v->x+4,v->button_y,action_width,button,!can_act);
+        if(!last)return 0;
+    }
     if(alternate_width) {
         v->settings=last=warning_button(v,last,warning->can_keep?WARN_KEEP:WARN_SETTINGS,
-                                       v->x+10+action_width,v->button_y,alternate_width,alternate);
+                                       v->x+10+action_width,v->button_y,alternate_width,alternate,!can_act);
         if(!last)return 0;
     }
     v->next=last=warning_button(v,last,WARN_NEXT,v->x+v->width-more_width-4,
-                               v->button_y,more_width,"More");
+                               v->button_y,more_width,"More",0);
     if(!last)return 0;
     last=warning_button(v,last,WARN_CANCEL,v->x+v->width-cancel_width,
-                         v->y+v->height+5,cancel_width,"Cancel");
+                         v->y+v->height+5,cancel_width,close_label,0);
     if(!last)return 0;
     if(warnings->mount_destination && warning==warnings->mount_summary) {
         ng.ng_LeftEdge=(WORD)(v->x+6);
@@ -413,7 +434,7 @@ static void paint_warning(WarningView *v,
     }
     RefreshGList(v->gadgets,v->window,NULL,-1);
     GT_RefreshWindow(v->window,NULL);
-    GT_SetGadgetAttrs(v->action,v->window,NULL,GA_Disabled,(ULONG)!can_act,TAG_DONE);
+    if(v->action)GT_SetGadgetAttrs(v->action,v->window,NULL,GA_Disabled,(ULONG)!can_act,TAG_DONE);
     if(keep && v->settings)
         GT_SetGadgetAttrs(v->settings,v->window,NULL,GA_Disabled,(ULONG)!can_act,TAG_DONE);
     GT_SetGadgetAttrs(v->next,v->window,NULL,GA_Disabled,(ULONG)(count<=v->lines_per_page),TAG_DONE);
@@ -426,11 +447,12 @@ static LONG warning_label_width(struct RastPort *rp,const char *text) {
 static void measure_warning_view(WarningView *v,struct RastPort *rp,
                                  const DollyWarnings *warnings) {
     unsigned i;
+    DollyWarning *const *items=warnings->choices?warnings->choices:warnings->items;
     v->row=rp->TxHeight+5;
     v->list_min=warning_label_width(rp,"+ Destination")+24;
     v->detail_min=warning_label_width(rp,"Proceed")+14;
-    for(i=0;i<warnings->count;++i) {
-        const DollyWarning *warning=warnings->items[i];
+    for(i=0;!warnings->information_only && i<warnings->count;++i) {
+        const DollyWarning *warning=items[i];
         LONG width=warning_label_width(rp,warning->button)+14;
         if(warning->delay_seconds)width+=warning_label_width(rp," (10)");
         if(warning->can_keep)width+=warning_label_width(rp,"Keep")+14;
@@ -473,9 +495,11 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
     int timer_open=0,ticking=0;
     int result=0,done=0,rebuild=1;
     char (*lines)[97]=NULL;
-    if(!warnings->count)return 1;
-    for(unsigned i=0;i<warnings->count;++i)
-        if(warnings->items[i]->delay_seconds) {
+    const int choose_one=warnings->choices!=NULL;
+    DollyWarning **items=choose_one?warnings->choices:warnings->items;
+    if(!warnings->count)return !choose_one;
+    for(unsigned i=0;!warnings->information_only && i<warnings->count;++i)
+        if(items[i]->delay_seconds) {
             timer_port=CreateMsgPort();
             if(!timer_port)goto out;
             timer=(struct timerequest *)CreateIORequest(timer_port,sizeof(*timer));
@@ -519,8 +543,9 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
     v.labels.lh_TailPred=(struct Node *)&v.labels.lh_Head;
     while(!done) {
         struct IntuiMessage *msg;
-        DollyWarning *warning=warnings->items[v.selected];
-        const int timed=v.selected==pending && warning->delay_seconds!=0;
+        DollyWarning *warning=items[v.selected];
+        const int can_select=!warnings->information_only && (choose_one || v.selected==pending);
+        const int timed=!warnings->information_only && v.selected==pending && warning->delay_seconds!=0;
         if(timed && timed_item!=pending) {
             timed_item=pending;
             v.remaining=warning->delay_seconds;
@@ -544,8 +569,9 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
             }
             count=0;
             if(!wrap_lines(v.window->RPort,warning->text,v.width-12,lines,&count,line_capacity))break;
-            if(!warning_controls(&v,warnings,warning,remaining))break;
-            paint_warning(&v,(const char (*)[97])lines,count,v.selected==pending && !remaining,warning->can_keep);
+            const int can_act=can_select && !remaining;
+            if(!warning_controls(&v,warnings,warning,remaining,can_act))break;
+            paint_warning(&v,(const char (*)[97])lines,count,can_act,warning->can_keep);
             rebuild=0;
         }
         Wait((1UL<<v.window->UserPort->mp_SigBit) |
@@ -560,6 +586,7 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
             }
             GT_ReplyIMsg(msg);
             if(cls==IDCMP_CLOSEWINDOW || (cls==IDCMP_RAWKEY && code==0x45) || id==WARN_CANCEL) {
+                if(warnings->information_only)result=1;
                 done=1;
                 break;
             }
@@ -572,19 +599,24 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
             if(id==WARN_MOUNT)v.mount_checked=code!=0;
             if(done || rebuild)continue;
             if(cls==IDCMP_REFRESHWINDOW)
-                paint_warning(&v,(const char (*)[97])lines,count,v.selected==pending && !remaining,warning->can_keep);
+                paint_warning(&v,(const char (*)[97])lines,count,can_select && !remaining,warning->can_keep);
             else if(id==WARN_LIST && code<warnings->count) {
                 v.selected=code;
                 v.page=0;
                 rebuild=1;
             } else if(id==WARN_NEXT) {
                 if(++v.page*v.lines_per_page>=count)v.page=0;
-                paint_warning(&v,(const char (*)[97])lines,count,v.selected==pending && !remaining,warning->can_keep);
+                paint_warning(&v,(const char (*)[97])lines,count,can_select && !remaining,warning->can_keep);
             } else if(id==WARN_SETTINGS && warning->settings) {
                 settings=warning->settings;
                 done=1;
             } else if((id==WARN_ACTION || (id==WARN_KEEP && warning->can_keep)) &&
-                      v.selected==pending && !remaining) {
+                      can_select && !remaining) {
+                if(choose_one) {
+                    done=1;
+                    result=(int)v.selected+1;
+                    continue;
+                }
                 int action_result=id==WARN_ACTION && warning->action?warning->action(warning):1;
                 if(action_result<0){done=1;continue;}
                 if(action_result>0) {

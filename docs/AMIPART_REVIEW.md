@@ -138,6 +138,44 @@ operations to stand in for the AmigaOS validator. The results cover
 image-file structure and content checks rather than native handler or
 controller qualification.
 
+### PFS and SFS follow-up fixtures
+
+AmiPart's internal formatter created separate 4 MiB RDB partitions for
+PFS/3 (512-byte blocks), SFS/0 (1024-byte blocks), and SFS/2 (512-byte
+blocks). Its read-only `SHRINKINFO` reported a 256 KiB minimum for this
+PFS/3 fixture and 64 KiB for this SFS/0 fixture. It rejected SFS/2 because
+the resize reader expected an SFS/0 root identifier. The SFS/2 formatter
+had emitted `0x53465302`. All three images retained their initial hashes.
+The PFS/3 partition's first sector carried `PFS/1`; validate the on-disk
+layout independently of the configured RDB DosType. These are formatter
+fixtures. Tests with the corresponding native handlers remain open.
+
+Dolly's allocation preview follows the PFS root's bitmap indexes within
+the reserved area and checks the resulting free count against the root.
+For SFS/0 version 3 it checks both roots, their absolute offsets, bitmap
+page checksums and self-addresses, and the root object container's free
+count. The SFS/2 read-only preview checks the version 4 root signature
+and the variant checksum on both roots, the clean transaction marker,
+the root object container and every bitmap page. The formatter uses a
+checksum sum of `0xFFFFFFFE` and places the volume label two bytes later
+in its directory record. The allocation review can reuse the bitmap
+encoding without interpreting the changed extent records.
+[AmiPart native formatter](https://github.com/ChuckyGang/AmiPart/blob/HEAD/src/nativefmt.c)
+
+AmiPart's SFS resize routine keeps bitmap pages consecutive. It grows
+the bitmap in place when there is room and can move it to the added
+area otherwise. Its shrink keeps the bitmap in place. It updates both
+roots and the free-block cache in the root object container. Dolly's
+SFS/0 resize stages the same metadata as a read-only view. It can add
+or remove pages and move the bitmap into the added space during growth.
+A shrink can move the bitmap into consecutive free blocks in the retained
+area. Dolly checks the clean transaction marker and treats files in the
+recycle bin as occupied data. SmartFilesystem moves files into that
+directory while retaining their data extents. The bitmap therefore
+protects them during shrink.
+This avoids changing the source or the destination during preview.
+[AmiPart SFS resize source](https://github.com/ChuckyGang/AmiPart/blob/HEAD/src/sfsresize.c)
+
 ## Dolly read-only FFS planning
 
 Choose **Copy → Clone and resize**, select two in-range RDB partitions

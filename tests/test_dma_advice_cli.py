@@ -21,6 +21,9 @@ def main(exe):
     passed = run(exe, "DMA_OK", "en")
     assert passed.returncode == 0 and "[DMA_OK]" in passed.stdout
     assert "Operation stopped" not in passed.stdout
+    named = run(exe, "lanGuage=PL", "code", "dma_alignment")
+    assert named.returncode == 10 and named.stdout == run(exe, "DMA_ALIGNMENT", "pl").stdout
+    assert "CODE/A,LANGUAGE" in run(exe, "?").stdout
     invalid = run(exe, "DMA_UNKNOWN", "pl")
     assert invalid.returncode == 20
     print("DMA advice CLI smoke tests passed")

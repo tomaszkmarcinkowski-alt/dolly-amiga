@@ -501,8 +501,11 @@ static void update_disk_info(DollyEndpointPicker *p) {
            p->media_geometry.capacity_source==
            DOLLY_GEOMETRY_SCSI_CAPACITY10 ? "SCSI READ CAPACITY(10)" :
            "Unknown source";
-        sprintf(p->geometry_info_display,"%lu B/sector | %s",
-                (unsigned long)p->media_geometry.block_bytes,source);
+        if(!dolly_media_supports_512(&p->media_geometry))
+            strcpy(p->geometry_info_display,"Unsupported: requires 512 B sectors");
+        else
+            sprintf(p->geometry_info_display,"%lu B/sector | %s",
+                    (unsigned long)p->media_geometry.block_bytes,source);
     } else strcpy(p->geometry_info_display,"Unavailable");
     /* Successful Query results remain in view-owned buffers through
      * resize; changing the selection invalidates them.
@@ -754,9 +757,14 @@ void dolly_amiga_describe_file(const DollyEndpoint *file,char *out,size_t capaci
     if(!handle)return;
     if(dolly_amiga_image_file_size(handle,&size)==DOLLY_BLOCK_OK) {
         LONG length=(LONG)(size<sizeof(header)?size:sizeof(header));
-        if(Read(handle,header,length)!=length ||
-           !describe_dly_header(header,(size_t)length,size,out,capacity))
+        int read_ok=Read(handle,header,length)==length;
+        if(!read_ok || !describe_dly_header(header,(size_t)length,size,out,capacity)) {
+            if(read_ok) {
+                DollyAppleMedia media=dolly_amiga_probe_apple_file(handle,size);
+                if(media!=DOLLY_APPLE_UNKNOWN)hint=dolly_apple_media_name(media);
+            }
             snprintf(out,capacity,"Type: %s | Size: %lu bytes",hint,(unsigned long)size);
+        }
     }
     Close(handle);
 }
@@ -892,11 +900,11 @@ static void change_enabled(DollyEndpointPicker *p) {
     if(p->choose_button) {
         int ready=(p->mode==DOLLY_MODE_PHYSICAL &&
                    physical_choice(p) && p->queried &&
-                   p->media_geometry.capacity_valid) ||
+                   dolly_media_supports_512(&p->media_geometry)) ||
                   (p->mode==DOLLY_MODE_LOGICAL && p->logical_count) ||
                   (p->mode==DOLLY_MODE_PARTITION &&
                    physical_choice(p) && p->queried &&
-                   p->media_geometry.capacity_valid &&
+                   dolly_media_supports_512(&p->media_geometry) &&
                    p->partition_scanned && p->partition_count &&
                    (!p->has_partition || !p->partition_map.parts[p->partition].outside_media ||
                     (!p->role && dolly_amiga_allow_outside_range()))) ||
@@ -1103,6 +1111,9 @@ static int pick_file(struct Window *parent,DollyEndpoint *result,unsigned destin
 }
 int dolly_amiga_pick_file(struct Window *parent,DollyEndpoint *result,unsigned destination) {
     return pick_file(parent,result,destination,NULL,NULL);
+}
+int dolly_amiga_pick_titled_file(struct Window *parent,DollyEndpoint *result,const char *title) {
+    return pick_file(parent,result,0,title,NULL);
 }
 int dolly_amiga_pick_named_file(struct Window *parent,DollyEndpoint *result,const char *name) {
     char title[312];
@@ -1320,7 +1331,7 @@ static int commit_picker(DollyEndpointPicker *p) {
         }
     }
     if(p->mode==DOLLY_MODE_PHYSICAL && physical_choice(p) &&
-       p->queried && p->media_geometry.capacity_valid) {
+       p->queried && dolly_media_supports_512(&p->media_geometry)) {
         ok=dolly_endpoint_set_unit(&p->result,p->device,p->unit);
         if(ok)sprintf(p->result.path,"%s / Unit %lu",
                       p->physical_names[p->device],
@@ -1328,6 +1339,7 @@ static int commit_picker(DollyEndpointPicker *p) {
     }
     else if(p->mode==DOLLY_MODE_PARTITION &&
             physical_choice(p) && p->queried &&
+            dolly_media_supports_512(&p->media_geometry) &&
             p->partition_scanned && p->has_partition &&
             p->partition<p->partition_count) {
         ok=dolly_endpoint_set_partition(&p->result,p->device,
@@ -1339,6 +1351,7 @@ static int commit_picker(DollyEndpointPicker *p) {
                     (unsigned long)p->physical_units[p->unit],part->label);
             p->result.partition_start_bytes=part->start_bytes;
             p->result.partition_length_bytes=part->length_bytes;
+            if(part->is_rdb)p->result.selected_rdb_dos_type=part->dos_type;
             p->result.outside_range=policy;
             if(policy!=DOLLY_RANGE_STRICT)
                 p->result.confirmed_capacity_bytes=p->media_geometry.block_count*

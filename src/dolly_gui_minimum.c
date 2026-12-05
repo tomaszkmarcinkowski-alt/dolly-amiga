@@ -9,6 +9,10 @@ uint32_t dolly_gui_progress_caption_width(uint32_t fill_space,uint32_t full_widt
     return elapsed_width<=budget?elapsed_width:0;
 }
 
+uint32_t dolly_gui_progress_text_offset(uint32_t span,uint32_t text_width) {
+    return text_width<=span?(span-text_width)/2u:0;
+}
+
 DollyGuiMinimum dolly_gui_measure_minimum(DollyGuiWindowKind kind,
                                          DollyGuiMinMetrics m) {
     DollyGuiMinimum out={0,0,0};

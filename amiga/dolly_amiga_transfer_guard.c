@@ -52,16 +52,20 @@ static const DollyMountedVolume *read_mount_match(const DollyMountList *list,
     for(i=0;i<list->count;++i) {
         const DollyMountedVolume *candidate=&list->entries[i];
         if(candidate->entry==mount->entry && candidate->handler==mount->handler &&
-           !strcasecmp(candidate->device,mount->device))return candidate;
+           !strcasecmp(candidate->device,mount->device) &&
+           candidate->start==mount->start && candidate->length==mount->length &&
+           candidate->block_bytes==mount->block_bytes && candidate->dos_type==mount->dos_type)
+            return candidate;
     }
     return NULL;
 }
 
-int dolly_amiga_guard_read(DollyReadGuard **guard,struct Window *parent,DollyWarnings *warnings,
+int dolly_amiga_guard_read(DollyReadGuard **guard,struct Window *parent,
                            const DollyPhysicalEntry *device,uint64_t start,uint64_t length,
                            BPTR required_file_lock) {
     DollyReadGuard *g;
     unsigned i;
+    char why[150]="Cannot verify mounted source filesystems.";
     if(*guard || !length || start>UINT64_MAX-length)return 0;
     g=calloc(1,sizeof(*g));
     if(!g)return 0;
@@ -70,37 +74,45 @@ int dolly_amiga_guard_read(DollyReadGuard **guard,struct Window *parent,DollyWar
     g->start=start;
     g->length=length;
     g->parent=parent;
-    if(!dolly_amiga_mounted_extents(device,start,length,0,&g->pending))return 0;
+    if(!dolly_amiga_mounted_extents(device,start,length,0,&g->pending))goto blocked;
+    /* Check file dependencies before sending the first packet. */
+    for(i=0;i<g->pending.count;++i)
+        if(dolly_amiga_lock_uses_mount(required_file_lock,&g->pending.entries[i])) {
+            strcpy(why,"The operation needs a file on a filesystem that must be inhibited.");
+            goto blocked;
+        }
     for(i=0;i<g->pending.count;++i) {
         DollyMountedVolume *mount=&g->pending.entries[i];
         const DollyMountedVolume *live;
-        char title[46],reason[240];
-        if(dolly_amiga_lock_uses_mount(required_file_lock,mount)) {
-            dolly_amiga_role_request(parent,"Dolly - Transfer blocked",
-                "The file uses a filesystem that the raw operation must inhibit.",
-                "OK",NULL,NULL);
-            return 0;
-        }
-        mount->suspended=dolly_amiga_inhibit_mount(mount,1);
-        if(!dolly_amiga_mounted_extents(device,start,length,0,&g->live))return 0;
+        if(!dolly_amiga_mounted_extents(device,start,length,0,&g->live))goto blocked;
         live=read_mount_match(&g->live,mount);
-        if(!live || (mount->suspended && !live->volume[0]))continue;
-        mount->allow_present=1;
-        snprintf(title,sizeof(title),"Source %.36s",mount->device);
-        snprintf(reason,sizeof(reason),"Source: \"%s\"\n"
-                 "Dolly could not verify Inhibit. Other tasks can still change the source. "
-                 "Proceed at your own risk.",mount->device);
-        if(!dolly_warning_add(warnings,title,reason,"Proceed"))return 0;
+        if(!live || strcmp(live->volume,mount->volume))goto blocked;
+        /* An empty registration may already be inhibited by someone else.
+         * Observe it throughout the read, but never claim or release it. */
+        if(!mount->volume[0])continue;
+        if(!dolly_amiga_inhibit_mount(mount,1)) {
+            snprintf(why,sizeof(why),"Cannot inhibit %.41s. The operation did not start.",mount->device);
+            goto blocked;
+        }
+        mount->suspended=1;
     }
-    return 1;
+    if(dolly_amiga_read_guard_check(g))return 1;
+    strcpy(why,"The source filesystem did not go offline or its registration changed.");
+blocked:
+    dolly_amiga_read_guard_close(guard);
+    dolly_amiga_role_request(parent,"Dolly - Source not isolated",why,"OK",NULL,NULL);
+    return 0;
 }
 
-int dolly_amiga_read_guard_isolated(DollyReadGuard *guard) {
-    unsigned i;
-    if(!dolly_amiga_read_guard_check(guard))return 0;
-    if(guard)for(i=0;i<guard->pending.count;++i)
-        if(!guard->pending.entries[i].suspended)return 0;
-    return 1;
+int dolly_amiga_read_guard_has_mount(const DollyReadGuard *guard,
+                                    const DollyMountedVolume *mount) {
+    if(guard)for(unsigned i=0;i<guard->pending.count;++i) {
+        const DollyMountedVolume *source=&guard->pending.entries[i];
+        if(source->entry==mount->entry ||
+           (source->handler && source->handler==mount->handler) ||
+           !strcasecmp(source->device,mount->device))return 1;
+    }
+    return 0;
 }
 
 int dolly_amiga_read_guard_allows_lock(const DollyReadGuard *guard,BPTR lock) {
@@ -117,9 +129,8 @@ int dolly_amiga_read_guard_check(DollyReadGuard *guard) {
     for(i=0;i<guard->live.count;++i) {
         const DollyMountedVolume *current=&guard->live.entries[i];
         const DollyMountedVolume *prior=read_mount_match(&guard->pending,current);
-        if(!prior || (!prior->suspended && !prior->allow_present) ||
-           (current->volume[0] &&
-            (!prior->allow_present || strcmp(current->volume,prior->volume))))return 0;
+        if(!prior || current->volume[0] || (prior->volume[0] && !prior->suspended))
+            return 0;
     }
     return 1;
 }

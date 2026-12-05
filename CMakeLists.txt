@@ -11,6 +11,14 @@ option(DOLLY_NATIVE_M68000 "Pass -m68000 for classic Motorola 68000" OFF)
 # This does not yet create a working GadTools event loop or plugin loader.
 option(DOLLY_NATIVE_GUI_WATCH "Compile AmigaDOS screen/font notify adapter (NDK required)" OFF)
 option(DOLLY_IMAGE_ONLY "Build only the desktop image command-line tool" OFF)
+add_library(dollydosargs STATIC src/dolly_dos_args.c)
+target_include_directories(dollydosargs PUBLIC ${PROJECT_SOURCE_DIR}/include)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(dollydosargs PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  if(DOLLY_NATIVE_M68000)
+    target_compile_options(dollydosargs PRIVATE -m68000)
+  endif()
+endif()
 if(DOLLY_IMAGE_ONLY)
   if(DOLLY_NATIVE_ONLY OR DOLLY_NATIVE_M68000)
     message(FATAL_ERROR "DOLLY_IMAGE_ONLY requires a desktop toolchain")
@@ -48,7 +56,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   endif()
 endif()
 
-add_library(dollyrestoresource STATIC src/dolly_restore_source.c src/dolly_restore_transfer.c)
+add_library(dollyrestoresource STATIC src/dolly_restore_source.c src/dolly_restore_transfer.c src/dolly_apple_media.c)
 target_include_directories(dollyrestoresource PUBLIC ${PROJECT_SOURCE_DIR}/include)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dollyrestoresource PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -76,7 +84,7 @@ endif()
 # Endpoint roles, whole-unit/partition/file selections and safe target gating.
 add_library(dollyendpoint STATIC src/dolly_endpoint.c)
 target_include_directories(dollyendpoint PUBLIC ${PROJECT_SOURCE_DIR}/include)
-add_executable(test-endpoint tests/test_endpoint.c)
+add_executable(test-endpoint tests/test_endpoint.c src/dolly_plugin_catalog.c)
 target_link_libraries(test-endpoint PRIVATE dollyendpoint)
 add_test(NAME endpoint_selection_safety COMMAND test-endpoint)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -89,15 +97,110 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   endif()
 endif()
 
+# Diagnostics and their portable tests shared by host and native builds.
+# M0: classic AmigaDOS DOLLY: resource path conventions, OS-independent.
+add_library(dollypaths STATIC src/dolly_paths.c)
+target_include_directories(dollypaths PUBLIC ${PROJECT_SOURCE_DIR}/include)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(dollypaths PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_executable(test-paths tests/test_paths.c)
+target_link_libraries(test-paths PRIVATE dollypaths)
+add_test(NAME dolly_assign_resource_paths COMMAND test-paths)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-paths PRIVATE -UNDEBUG)
+endif()
+
+# Optional files may disable only their dependent features.
+# Device database entries are untrusted suggestions, NEVER DMA authorization.
+add_library(dollyresources STATIC src/dolly_resources.c)
+target_include_directories(dollyresources PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(dollyresources PUBLIC dollypaths)
+add_library(dollydeviceprofiles STATIC src/dolly_device_profiles.c)
+target_include_directories(dollydeviceprofiles PUBLIC ${PROJECT_SOURCE_DIR}/include)
+add_executable(test-resources tests/test_resources.c)
+target_link_libraries(test-resources PRIVATE dollyresources)
+add_test(NAME optional_resources_graceful_degradation COMMAND test-resources)
+add_executable(test-device-profiles tests/test_device_profiles.c)
+target_link_libraries(test-device-profiles PRIVATE dollydeviceprofiles)
+add_test(NAME device_profile_suggestions_only COMMAND test-device-profiles)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(dollyresources PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_compile_options(dollydeviceprofiles PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_compile_options(test-resources PRIVATE -UNDEBUG)
+  target_compile_options(test-device-profiles PRIVATE -UNDEBUG)
+endif()
+
+# M0 integrity is exact release/version plus a streaming CRC32 checksum.
+add_library(dollychecksum STATIC src/dolly_checksum.c)
+target_include_directories(dollychecksum PUBLIC ${PROJECT_SOURCE_DIR}/include)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(dollychecksum PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_executable(test-checksum tests/test_checksum.c)
+target_link_libraries(test-checksum PRIVATE dollychecksum)
+add_test(NAME crc32_integrity_stream COMMAND test-checksum)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-checksum PRIVATE -UNDEBUG)
+endif()
+# The database may suggest a conservative Dolly-local transfer limit,
+# never alter system configuration or authorize physical DMA access.
+add_library(dollyprofileconfig STATIC src/dolly_profile_config.c)
+target_include_directories(dollyprofileconfig PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(dollyprofileconfig PUBLIC dollydeviceprofiles)
+add_executable(test-profile-config tests/test_profile_config.c)
+target_link_libraries(test-profile-config PRIVATE dollyprofileconfig)
+add_test(NAME device_local_config_proposals COMMAND test-profile-config)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(dollyprofileconfig PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_compile_options(test-profile-config PRIVATE -UNDEBUG)
+endif()
+
+# In-process executable self-check runs inside Dolly, not a separate launcher.
+add_library(dollyselfcheck STATIC
+  src/dolly_selfcheck.c src/dolly_selfcheck_embedded.c src/dolly_version.c)
+target_include_directories(dollyselfcheck PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(dollyselfcheck PUBLIC dollychecksum)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(dollyselfcheck PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_executable(test-selfcheck tests/test_selfcheck_embedded.c)
+target_link_libraries(test-selfcheck PRIVATE dollyselfcheck)
+add_test(NAME self_executable_crc32_check COMMAND test-selfcheck)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-selfcheck PRIVATE -UNDEBUG)
+endif()
+
+# M0 read-only comparison of RDB-declared geometry against actual media
+# or MBR 0x76 container size, obtained independently by the caller.
+add_library(dollycapacity STATIC src/dolly_capacity_audit.c)
+target_include_directories(dollycapacity PUBLIC ${PROJECT_SOURCE_DIR}/include)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(dollycapacity PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_executable(test-capacity-audit tests/test_capacity_audit.c)
+target_link_libraries(test-capacity-audit PRIVATE dollycapacity)
+add_test(NAME rdb_media_capacity_audit COMMAND test-capacity-audit)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-capacity-audit PRIVATE -UNDEBUG)
+endif()
+
+add_library(dollydmadiagnostics STATIC src/dolly_dma_diagnostics.c)
+target_include_directories(dollydmadiagnostics PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(dollydmadiagnostics PUBLIC dollydeviceprofiles)
+if(DOLLY_NATIVE_M68000)
+  foreach(target dollypaths dollychecksum dollyselfcheck)
+    target_compile_options(${target} PRIVATE -m68000)
+  endforeach()
+endif()
+
 if(DOLLY_NATIVE_ONLY)
-  enable_testing()
   add_executable(dolly-native-smoke
     amiga/dolly_native_smoke.c
     src/dolly_block_source.c src/dolly_rdb.c src/dolly_rdb_audit.c
     src/dolly_inventory.c src/dolly_io_plan.c src/dolly_maxtransfer.c
-    src/dolly_dma_policy.c src/dolly_dma_advice.c src/dolly_paths.c
-    src/dolly_selfcheck_embedded.c src/dolly_selfcheck.c
-    src/dolly_checksum.c src/dolly_version.c)
+    src/dolly_dma_policy.c src/dolly_dma_advice.c)
+  target_link_libraries(dolly-native-smoke PRIVATE dollydosargs dollypaths dollyselfcheck)
   target_include_directories(dolly-native-smoke PRIVATE
     ${PROJECT_SOURCE_DIR}/include)
   if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -115,29 +218,54 @@ if(DOLLY_NATIVE_ONLY)
     target_include_directories(dollyamigawrite PUBLIC ${PROJECT_SOURCE_DIR}/amiga)
     target_compile_options(dollyamigawrite PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(dollyamigawrite PUBLIC dollyblocktarget)
-    add_library(dollyamigarestore STATIC amiga/dolly_amiga_restore_source.c
-      src/dolly_block_source.c)
-    target_include_directories(dollyamigarestore PUBLIC ${PROJECT_SOURCE_DIR}/amiga)
-    target_compile_options(dollyamigarestore PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
-    target_link_libraries(dollyamigarestore PUBLIC dollyrestoresource)
     add_executable(dolly-screen-smoke amiga/dolly_screen_smoke.c)
     target_compile_options(dolly-screen-smoke PRIVATE
       -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-screen-smoke PRIVATE -m68000)
     target_link_libraries(dolly-screen-smoke PRIVATE amiga)
-    add_executable(dolly-sheep-demo amiga/dolly_sheep_demo.c)
-    target_compile_options(dolly-sheep-demo PRIVATE
-      -m68000 -Wall -Wextra -Wpedantic -Werror)
-    target_link_options(dolly-sheep-demo PRIVATE -m68000)
-    target_link_libraries(dolly-sheep-demo PRIVATE amiga)
-    # Default Sheep Counter UI: an Intuition window on the public screen.
-    add_executable(dolly-sheep-window amiga/dolly_sheep_window.c)
-    target_compile_options(dolly-sheep-window PRIVATE
-      -m68000 -Wall -Wextra -Wpedantic -Werror)
-    target_link_options(dolly-sheep-window PRIVATE -m68000)
-    target_link_libraries(dolly-sheep-window PRIVATE amiga)
+    enable_language(ASM)
+    function(dolly_native_plugin name)
+      set(target dolly-${name}-plugin)
+      add_executable(${target} EXCLUDE_FROM_ALL amiga/dolly_${name}_plugin.S
+        amiga/dolly_${name}_plugin_runtime.c amiga/dolly_plugin_runtime.c ${ARGN})
+      set_target_properties(${target} PROPERTIES OUTPUT_NAME ${name} SUFFIX ".plugin"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Plugins")
+      target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+      target_compile_options(${target} PRIVATE -m68000 -ffreestanding -fno-builtin)
+      target_link_options(${target} PRIVATE -m68000 -nostdlib -Wl,-e,_dolly_plugin_header)
+      target_link_libraries(${target} PRIVATE gcc nix13)
+    endfunction()
+
+    dolly_native_plugin(ffs src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c src/dolly_ffs_findings.c src/dolly_format.c)
+    dolly_native_plugin(pfs src/dolly_allocation_probe.c src/dolly_pfs3_resize.c src/dolly_format.c)
+    dolly_native_plugin(sfs src/dolly_allocation_probe.c src/dolly_format.c)
+    foreach(target dolly-pfs-plugin dolly-sfs-plugin)
+      target_compile_options(${target} PRIVATE -Os -ffunction-sections -fdata-sections)
+      target_link_options(${target} PRIVATE -Wl,--gc-sections)
+    endforeach()
+
+    add_executable(dolly-plugin-probe EXCLUDE_FROM_ALL amiga/dolly_plugin_probe.c
+      amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c src/dolly_block_source.c)
+    target_compile_options(dolly-plugin-probe PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
+    target_link_options(dolly-plugin-probe PRIVATE -m68000)
+    target_link_libraries(dolly-plugin-probe PRIVATE dollydosargs dollypaths amiga)
+    add_dependencies(dolly-plugin-probe dolly-ffs-plugin dolly-pfs-plugin dolly-sfs-plugin)
+
+    # Dolly also uses this source for allocation previews and volume metadata.
+    # Split its sections so the native linker can discard the plugin-only planners.
+    set_property(SOURCE src/dolly_allocation_probe.c APPEND PROPERTY
+      COMPILE_OPTIONS -ffunction-sections -fdata-sections)
+
+    # Do not keep host-only history reporting in the native GUI binary
+    # until that mode has an Amiga entry point.
+    set_property(SOURCE src/dolly_disk_vet.c APPEND PROPERTY
+      COMPILE_OPTIONS -ffunction-sections -fdata-sections)
+
     # Two concurrent views share a single C99 OperationSession.
-    add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c
+    add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c amiga/dolly_amiga_about.c amiga/dolly_amiga_progress.c amiga/dolly_amiga_disk_vet.c
+      amiga/dolly_amiga_diagnostic_file.c src/dolly_disk_vet.c
+      src/dolly_rdb_survey.c src/dolly_rdb_review.c src/dolly_rdb_rebuild.c
+      amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c
       amiga/dolly_amiga_endpoint_picker.c
       amiga/dolly_amiga_dos_devices.c
       amiga/dolly_amiga_physical_catalog.c
@@ -149,28 +277,31 @@ if(DOLLY_NATIVE_ONLY)
       amiga/dolly_surface_log.c amiga/dolly_amiga_log_view.c
       amiga/dolly_amiga_clipboard.c amiga/dolly_amiga_image.c
       amiga/dolly_amiga_io_settings.c amiga/dolly_amiga_prefs.c amiga/dolly_amiga_fonts.c
-      amiga/dolly_amiga_transfer_guard.c src/dolly_ffs_analyze.c src/dolly_clone_names.c
+      amiga/dolly_amiga_transfer_guard.c src/dolly_format.c src/dolly_clone_names.c
+      src/dolly_allocation_probe.c
       amiga/dolly_amiga_destructive.c amiga/dolly_operation_pointer.c src/dolly_dlrp.c
       amiga/dolly_amiga_restore_source.c amiga/dolly_amiga_transfer.c
-      src/dolly_restore_transfer.c src/dolly_restore_check.c src/dolly_restore_source.c src/dolly_rdb.c
-      src/dolly_block_source.c src/dolly_io_plan.c src/dolly_dma_policy.c
-      src/dolly_dly_writer.c src/dolly_dly_reader.c src/dolly_dly_codec.c src/dolly_checksum.c
+      src/dolly_restore_check.c src/dolly_rdb.c
+      src/dolly_block_source.c src/dolly_io_plan.c
+      src/dolly_dly_writer.c src/dolly_dly_reader.c src/dolly_dly_codec.c
       src/dolly_version.c)
     target_compile_options(dolly-two-window-demo PRIVATE
       -m68000 -Wall -Wextra -Wpedantic -Werror)
-    target_link_options(dolly-two-window-demo PRIVATE -m68000)
-    target_link_libraries(dolly-two-window-demo PRIVATE dollyoperation dollyguimin dollyendpoint dollyamigawrite amiga)
+    target_link_options(dolly-two-window-demo PRIVATE -m68000 -Wl,--gc-sections)
+    target_link_libraries(dolly-two-window-demo PRIVATE
+      dollyoperation dollyguimin dollyendpoint dollyamigawrite dollyrestoresource dollychecksum dollypaths amiga)
     # M1.23 independent diagnostic: enumerate without device I/O by
     # default; optional "--probe" sends only read-only queries.
     add_executable(dolly-physical-probe amiga/dolly_amiga_physical_probe.c)
     target_compile_options(dolly-physical-probe PRIVATE
       -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-physical-probe PRIVATE -m68000)
-    target_link_libraries(dolly-physical-probe PRIVATE amiga)
+    target_link_libraries(dolly-physical-probe PRIVATE dollydosargs amiga)
   endif()
   # Portable diagnostic helper: can also be cross-built for AmigaOS.
   add_executable(dolly-dma-advice
     src/dolly_dma_advice_cli.c src/dolly_dma_advice.c src/dolly_dma_policy.c)
+  target_link_libraries(dolly-dma-advice PRIVATE dollydosargs)
   target_include_directories(dolly-dma-advice PRIVATE ${PROJECT_SOURCE_DIR}/include)
   if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(dolly-dma-advice PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -188,72 +319,7 @@ if(DOLLY_NATIVE_ONLY)
       target_compile_options(dolly-native-gui-watch PRIVATE -m68000)
     endif()
   endif()
-  # Device-independent assign path checks are available in native builds.
-  add_library(dollypaths STATIC src/dolly_paths.c)
-  target_include_directories(dollypaths PUBLIC ${PROJECT_SOURCE_DIR}/include)
-  add_executable(test-paths tests/test_paths.c)
-  target_link_libraries(test-paths PRIVATE dollypaths)
-  add_test(NAME dolly_assign_resource_paths COMMAND test-paths)
-  if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(dollypaths PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    target_compile_options(test-paths PRIVATE -UNDEBUG)
-  endif()
-  # Portable no-I/O capability and profile checks, suitable for 68000 smoke.
-  add_library(dollyresources STATIC src/dolly_resources.c)
-  target_include_directories(dollyresources PUBLIC ${PROJECT_SOURCE_DIR}/include)
-  target_link_libraries(dollyresources PUBLIC dollypaths)
-  add_library(dollydeviceprofiles STATIC src/dolly_device_profiles.c)
-  target_include_directories(dollydeviceprofiles PUBLIC ${PROJECT_SOURCE_DIR}/include)
-  add_executable(test-resources tests/test_resources.c)
-  target_link_libraries(test-resources PRIVATE dollyresources)
-  add_test(NAME optional_resources_graceful_degradation COMMAND test-resources)
-  add_executable(test-device-profiles tests/test_device_profiles.c)
-  target_link_libraries(test-device-profiles PRIVATE dollydeviceprofiles)
-  add_test(NAME device_profile_suggestions_only COMMAND test-device-profiles)
-  if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(dollyresources PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    target_compile_options(dollydeviceprofiles PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    target_compile_options(test-resources PRIVATE -UNDEBUG)
-    target_compile_options(test-device-profiles PRIVATE -UNDEBUG)
-  endif()
-  add_library(dollydmadiagnostics STATIC src/dolly_dma_diagnostics.c)
-  target_include_directories(dollydmadiagnostics PUBLIC ${PROJECT_SOURCE_DIR}/include)
-  target_link_libraries(dollydmadiagnostics PUBLIC dollydeviceprofiles)
-  # The native-only build keeps the advice helper optional; no device is opened.
-  add_library(dollychecksum STATIC src/dolly_checksum.c)
-  target_include_directories(dollychecksum PUBLIC ${PROJECT_SOURCE_DIR}/include)
-  add_executable(test-checksum tests/test_checksum.c)
-  target_link_libraries(test-checksum PRIVATE dollychecksum)
-  add_test(NAME crc32_integrity_stream COMMAND test-checksum)
-  add_library(dollyprofileconfig STATIC src/dolly_profile_config.c)
-  target_include_directories(dollyprofileconfig PUBLIC ${PROJECT_SOURCE_DIR}/include)
-  target_link_libraries(dollyprofileconfig PUBLIC dollydeviceprofiles)
-  add_executable(test-profile-config tests/test_profile_config.c)
-  target_link_libraries(test-profile-config PRIVATE dollyprofileconfig)
-  add_test(NAME device_local_config_proposals COMMAND test-profile-config)
-  add_library(dollyselfcheck STATIC
-    src/dolly_selfcheck.c src/dolly_selfcheck_embedded.c
-    src/dolly_checksum.c src/dolly_version.c)
-  target_include_directories(dollyselfcheck PUBLIC ${PROJECT_SOURCE_DIR}/include)
-  add_executable(test-selfcheck tests/test_selfcheck_embedded.c)
-  target_link_libraries(test-selfcheck PRIVATE dollyselfcheck)
-  add_test(NAME self_executable_crc32_check COMMAND test-selfcheck)
-  if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(dollyselfcheck PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    target_compile_options(test-selfcheck PRIVATE -UNDEBUG)
-  endif()
-  # Read-only RDB vs independently observed media/container capacity.
-  add_library(dollycapacity STATIC src/dolly_capacity_audit.c)
-  target_include_directories(dollycapacity PUBLIC ${PROJECT_SOURCE_DIR}/include)
-  add_executable(test-capacity-audit tests/test_capacity_audit.c)
-  target_link_libraries(test-capacity-audit PRIVATE dollycapacity)
-  add_test(NAME rdb_media_capacity_audit COMMAND test-capacity-audit)
-  if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(dollycapacity PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    target_compile_options(test-capacity-audit PRIVATE -UNDEBUG)
-  endif()
   # This also allows a host smoke build; host success is not Amiga validation.
-  enable_testing()
   add_test(NAME native_memory_smoke COMMAND dolly-native-smoke --selftest)
   return()
 endif()
@@ -263,7 +329,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dollyprobe PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 add_executable(dolly-inspect src/dolly_inspect.c)
-target_link_libraries(dolly-inspect PRIVATE dollyprobe)
+target_link_libraries(dolly-inspect PRIVATE dollydosargs dollyprobe)
 enable_testing()
 add_executable(test-probe tests/test_probe.c)
 target_link_libraries(test-probe PRIVATE dollyprobe)
@@ -289,8 +355,27 @@ endif()
 add_executable(test-rdb tests/test_rdb.c)
 target_link_libraries(test-rdb PRIVATE dollyrdb)
 add_test(NAME rdb_read_only COMMAND test-rdb)
-add_executable(dolly-rdb src/dolly_rdb_inspect.c)
-target_link_libraries(dolly-rdb PRIVATE dollyrdb)
+add_executable(dolly-rdb src/dolly_rdb_inspect.c src/dolly_rdb_survey.c src/dolly_rdb_history.c)
+target_link_libraries(dolly-rdb PRIVATE dollydosargs dollyrdb)
+add_executable(test-rdb-survey tests/test_rdb_survey.c src/dolly_rdb_survey.c)
+target_link_libraries(test-rdb-survey PRIVATE dollyblock)
+add_test(NAME rdb_survey_core_read_only COMMAND test-rdb-survey)
+add_executable(test-rdb-rebuild tests/test_rdb_rebuild.c src/dolly_rdb_rebuild.c src/dolly_rdb_survey.c src/dolly_checksum.c)
+target_link_libraries(test-rdb-rebuild PRIVATE dollyrdb)
+add_test(NAME rdb_rebuild_export_and_safe_write COMMAND test-rdb-rebuild)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-rdb-rebuild PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+add_executable(test-rdb-review tests/test_rdb_review.c src/dolly_rdb_survey.c src/dolly_rdb_review.c)
+target_link_libraries(test-rdb-review PRIVATE dollyblock)
+add_test(NAME rdb_part_review_requires_explicit_consent COMMAND test-rdb-review)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-rdb-review PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-rdb-survey PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+
 
 # Safe, read-only MBR primary partition scan and nested 0x76 RDB discovery.
 add_library(dollymap STATIC src/dolly_partition_map.c)
@@ -340,6 +425,14 @@ target_include_directories(test-amiga-write PRIVATE
 target_link_libraries(test-amiga-write PRIVATE dollyblocktarget dollydma dollyioplan)
 add_test(NAME amiga_write_exec_mock COMMAND test-amiga-write)
 
+add_executable(test-amiga-read-guard tests/test_amiga_read_guard.c
+  amiga/dolly_amiga_transfer_guard.c)
+target_include_directories(test-amiga-read-guard PRIVATE
+  ${PROJECT_SOURCE_DIR}/tests/amiga_read_guard_mock ${PROJECT_SOURCE_DIR}/amiga)
+target_link_libraries(test-amiga-read-guard PRIVATE dollyendpoint)
+target_compile_options(test-amiga-read-guard PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
+add_test(NAME amiga_inhibit_read_guard COMMAND test-amiga-read-guard)
+
 
 add_executable(test-surface-log tests/test_surface_log.c amiga/dolly_surface_log.c src/dolly_scan_range.c)
 target_include_directories(test-surface-log PRIVATE ${PROJECT_SOURCE_DIR}/amiga)
@@ -359,29 +452,52 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dollydlyreader PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 include(cmake/DollyImage.cmake)
-add_executable(test-ffs-analyze tests/test_ffs_analyze.c src/dolly_ffs_analyze.c src/dolly_clone_names.c)
+add_executable(dolly-vet src/dolly_vet_inspect.c src/dolly_disk_vet.c)
+target_link_libraries(dolly-vet PRIVATE dollydosargs dollyrdb dollyblock)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(dolly-vet PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_executable(test-disk-vet tests/test_disk_vet.c src/dolly_disk_vet.c)
+target_link_libraries(test-disk-vet PRIVATE dollyrdb dollyblock)
+add_test(NAME disk_vet_readonly_metadata COMMAND test-disk-vet)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-disk-vet PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+
+add_executable(test-ffs-analyze tests/test_ffs_analyze.c src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c src/dolly_ffs_findings.c src/dolly_format.c src/dolly_clone_names.c)
 target_link_libraries(test-ffs-analyze PRIVATE dollyblock)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-ffs-analyze PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
 endif()
 add_test(NAME ffs_bitmap_analysis COMMAND test-ffs-analyze)
+add_executable(test-allocation-probe tests/test_allocation_probe.c src/dolly_allocation_probe.c
+  src/dolly_pfs3_resize.c src/dolly_format.c)
+target_link_libraries(test-allocation-probe PRIVATE dollyblock)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-allocation-probe PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME pfs_sfs_allocation_analysis COMMAND test-allocation-probe)
 add_executable(test-iff tests/test_iff.c src/dolly_dly_writer.c)
 target_link_libraries(test-iff PRIVATE dollyiff dollydlyreader dollychecksum dollyrestoresource)
 add_test(NAME iff_form_doly COMMAND test-iff)
 add_executable(dolly-iff src/dolly_iff_inspect.c)
-target_link_libraries(dolly-iff PRIVATE dollyiff)
+target_link_libraries(dolly-iff PRIVATE dollydosargs dollyiff)
 
 # Read-only host CLI for both MBR and nested RDB.
 add_executable(dolly-layout src/dolly_layout.c)
-target_link_libraries(dolly-layout PRIVATE dollymap)
+target_link_libraries(dolly-layout PRIVATE dollydosargs dollymap)
 
 # Optional Python integration test constructs synthetic files on demand.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+  add_test(NAME disk_vet_history_cli COMMAND ${Python3_EXECUTABLE}
+    ${PROJECT_SOURCE_DIR}/tests/test_vet_history_cli.py $<TARGET_FILE:dolly-vet>)
+  add_test(NAME rdb_survey_cli COMMAND ${Python3_EXECUTABLE}
+    ${PROJECT_SOURCE_DIR}/tests/test_rdb_survey_cli.py $<TARGET_FILE:dolly-rdb>)
   add_test(NAME cli_synthetic_smoke
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/test_cli_smoke.py
       $<TARGET_FILE:dolly-layout> $<TARGET_FILE:dolly-iff>
-      $<TARGET_FILE:dolly-inventory>)
+      $<TARGET_FILE:dolly-inventory> $<TARGET_FILE:dolly-inspect>)
 endif()
 
 # Read-only analysis of filesystem de_MaxTransfer (not raw device transfer limit).
@@ -438,7 +554,7 @@ endif()
 
 # Host-only Sheep Inventory CLI prototype. Later GadTools UI consumes same field stream.
 add_executable(dolly-inventory src/dolly_inventory_inspect.c)
-target_link_libraries(dolly-inventory PRIVATE dollyinventory dollymap dollymaxtransfer)
+target_link_libraries(dolly-inventory PRIVATE dollydosargs dollyinventory dollymap dollymaxtransfer)
 
 # Unified non-destructive notices used by future Sheep Inventory UI.
 add_library(dollyinventorynotices STATIC src/dolly_inventory_notices.c)
@@ -473,7 +589,7 @@ add_executable(test-dma-advice tests/test_dma_advice.c)
 target_link_libraries(test-dma-advice PRIVATE dollydma)
 add_test(NAME dma_troubleshooting_catalog COMMAND test-dma-advice)
 add_executable(dolly-dma-advice src/dolly_dma_advice_cli.c)
-target_link_libraries(dolly-dma-advice PRIVATE dollydma)
+target_link_libraries(dolly-dma-advice PRIVATE dollydosargs dollydma)
 if(Python3_Interpreter_FOUND)
   add_test(NAME dma_advice_cli_smoke
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/test_dma_advice_cli.py
@@ -513,74 +629,14 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-screen-watch PRIVATE -UNDEBUG)
 endif()
 
-# M0: classic AmigaDOS DOLLY: resource path conventions, OS-independent.
-add_library(dollypaths STATIC src/dolly_paths.c)
-target_include_directories(dollypaths PUBLIC ${PROJECT_SOURCE_DIR}/include)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(dollypaths PRIVATE -Wall -Wextra -Wpedantic -Werror)
-endif()
-add_executable(test-paths tests/test_paths.c)
-target_link_libraries(test-paths PRIVATE dollypaths)
-add_test(NAME dolly_assign_resource_paths COMMAND test-paths)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(test-paths PRIVATE -UNDEBUG)
-endif()
-
-# Optional files may disable only their dependent features.
-# Device database entries are untrusted suggestions, NEVER DMA authorization.
-add_library(dollyresources STATIC src/dolly_resources.c)
-target_include_directories(dollyresources PUBLIC ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(dollyresources PUBLIC dollypaths)
-add_library(dollydeviceprofiles STATIC src/dolly_device_profiles.c)
-target_include_directories(dollydeviceprofiles PUBLIC ${PROJECT_SOURCE_DIR}/include)
-add_executable(test-resources tests/test_resources.c)
-target_link_libraries(test-resources PRIVATE dollyresources)
-add_test(NAME optional_resources_graceful_degradation COMMAND test-resources)
-add_executable(test-device-profiles tests/test_device_profiles.c)
-target_link_libraries(test-device-profiles PRIVATE dollydeviceprofiles)
-add_test(NAME device_profile_suggestions_only COMMAND test-device-profiles)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(dollyresources PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  target_compile_options(dollydeviceprofiles PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  target_compile_options(test-resources PRIVATE -UNDEBUG)
-  target_compile_options(test-device-profiles PRIVATE -UNDEBUG)
-endif()
-
 # Controller-aware DMA guidance (never activates raw I/O by itself).
-add_library(dollydmadiagnostics STATIC src/dolly_dma_diagnostics.c)
-target_include_directories(dollydmadiagnostics PUBLIC ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(dollydmadiagnostics PUBLIC dollydeviceprofiles dollydma)
+target_link_libraries(dollydmadiagnostics PUBLIC dollydma)
 add_executable(test-dma-diagnostics tests/test_dma_diagnostics.c)
 target_link_libraries(test-dma-diagnostics PRIVATE dollydmadiagnostics)
 add_test(NAME sourced_controller_dma_guidance COMMAND test-dma-diagnostics)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dollydmadiagnostics PRIVATE -Wall -Wextra -Wpedantic -Werror)
   target_compile_options(test-dma-diagnostics PRIVATE -UNDEBUG)
-endif()
-
-# M0 integrity is exact release/version plus a streaming CRC32 checksum.
-add_library(dollychecksum STATIC src/dolly_checksum.c)
-target_include_directories(dollychecksum PUBLIC ${PROJECT_SOURCE_DIR}/include)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(dollychecksum PRIVATE -Wall -Wextra -Wpedantic -Werror)
-endif()
-add_executable(test-checksum tests/test_checksum.c)
-target_link_libraries(test-checksum PRIVATE dollychecksum)
-add_test(NAME crc32_integrity_stream COMMAND test-checksum)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(test-checksum PRIVATE -UNDEBUG)
-endif()
-# The database may suggest a conservative Dolly-local transfer limit,
-# never alter system configuration or authorize physical DMA access.
-add_library(dollyprofileconfig STATIC src/dolly_profile_config.c)
-target_include_directories(dollyprofileconfig PUBLIC ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(dollyprofileconfig PUBLIC dollydeviceprofiles)
-add_executable(test-profile-config tests/test_profile_config.c)
-target_link_libraries(test-profile-config PRIVATE dollyprofileconfig)
-add_test(NAME device_local_config_proposals COMMAND test-profile-config)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(dollyprofileconfig PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  target_compile_options(test-profile-config PRIVATE -UNDEBUG)
 endif()
 
 # Release staging tool verifies both executable and optional asset checksums.
@@ -592,41 +648,12 @@ if(Python3_Interpreter_FOUND)
       ${PROJECT_SOURCE_DIR}/tools/verify_release_manifest.py)
 endif()
 
-# In-process executable self-check runs inside Dolly, not a separate launcher.
-add_library(dollyselfcheck STATIC
-  src/dolly_selfcheck.c src/dolly_selfcheck_embedded.c src/dolly_version.c)
-target_include_directories(dollyselfcheck PUBLIC ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(dollyselfcheck PUBLIC dollychecksum)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(dollyselfcheck PRIVATE -Wall -Wextra -Wpedantic -Werror)
-endif()
-add_executable(test-selfcheck tests/test_selfcheck_embedded.c)
-target_link_libraries(test-selfcheck PRIVATE dollyselfcheck)
-add_test(NAME self_executable_crc32_check COMMAND test-selfcheck)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(test-selfcheck PRIVATE -UNDEBUG)
-endif()
-
 # Post-link executable CRC slot test; no runtime manifest/launcher required.
 if(Python3_Interpreter_FOUND)
   add_test(NAME embedded_crc32_stamp
     COMMAND ${Python3_EXECUTABLE}
       ${PROJECT_SOURCE_DIR}/tests/test_stamp_selfcheck.py
       ${PROJECT_SOURCE_DIR}/tools/stamp_selfcheck.py)
-endif()
-
-# M0 read-only comparison of RDB-declared geometry against actual media
-# or MBR 0x76 container size, obtained independently by the caller.
-add_library(dollycapacity STATIC src/dolly_capacity_audit.c)
-target_include_directories(dollycapacity PUBLIC ${PROJECT_SOURCE_DIR}/include)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(dollycapacity PRIVATE -Wall -Wextra -Wpedantic -Werror)
-endif()
-add_executable(test-capacity-audit tests/test_capacity_audit.c)
-target_link_libraries(test-capacity-audit PRIVATE dollycapacity)
-add_test(NAME rdb_media_capacity_audit COMMAND test-capacity-audit)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(test-capacity-audit PRIVATE -UNDEBUG)
 endif()
 
 # Same audited capacity model is displayed in the read-only CLI tools.

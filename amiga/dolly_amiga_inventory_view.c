@@ -571,7 +571,7 @@ static void backup_partition_table(DollyNativeInventoryView *v) {
     device.unit=v->unit;
     blocks=mbr?1u:v->map.rdb_backup_blocks;
     read_bytes=(uint64_t)(mbr?16u:blocks)*512u;
-    ok=dolly_amiga_guard_read(&guard,v->window,&warnings,&device,0,read_bytes,drawer_lock) &&
+    ok=dolly_amiga_guard_read(&guard,v->window,&device,0,read_bytes,drawer_lock) &&
        dolly_warnings_review(v->window,&warnings) && dolly_amiga_read_guard_check(guard);
     dolly_warnings_clear(&warnings);
     UnLock(drawer_lock);
@@ -613,51 +613,6 @@ static void backup_partition_table(DollyNativeInventoryView *v) {
         show_metadata_summary(v,operation,text,detail,NULL);
     }
 }
-static int choose_restore_file(struct Window *window,int save,char path[256]) {
-    struct FileRequester *fr=(struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
-        ASL_FuncFlags,(ULONG)(save?FILF_SAVE:0),ASLFR_Window,(ULONG)window,
-        ASLFR_TitleText,(ULONG)(save?"Save current RDB recovery copy":"Select RDB backup"),
-        ASLFR_InitialFile,(ULONG)(save?"dolly-rdb-before-restore.bin":"dolly-rdb.bin"),
-        TAG_DONE);
-    int ok=0;
-    if(!fr)return 0;
-    if(AslRequest(fr,NULL)) {
-        const char *drawer=fr->fr_Drawer?(const char *)fr->fr_Drawer:"";
-        const char *name=(const char *)fr->fr_File;
-        if(strlen(drawer)<256 && name && *name && !strpbrk(name,":/") &&
-           strcmp(name,".") && strcmp(name,"..")) {
-            strcpy(path,drawer);
-            ok=AddPart((STRPTR)path,(STRPTR)name,256)!=0;
-        }
-    }
-    FreeAslRequest(fr);
-    return ok;
-}
-static int save_rdb_recovery(void *context,const void *data,ULONG bytes) {
-    const char *path=context;
-    char drawer[272],temporary[278];
-    size_t prefix=(size_t)((const char *)FilePart((STRPTR)path)-path);
-    BPTR lock,handle;
-    int ok=0;
-    if(!path_is_unused((STRPTR)path))return 0;
-    memcpy(drawer,path,prefix);
-    strcpy(drawer+prefix,".dolly-rdb");
-    strcpy(temporary,drawer);
-    strcat(temporary,"/data");
-    lock=CreateDir((STRPTR)drawer);
-    if(!lock)return 0;
-    UnLock(lock);
-    handle=Open((STRPTR)temporary,MODE_NEWFILE);
-    if(handle) {
-        ok=Write(handle,(APTR)data,bytes)==(LONG)bytes;
-        if(!Close(handle))ok=0;
-        if(ok)ok=path_is_unused((STRPTR)path) &&
-                 Rename((STRPTR)temporary,(STRPTR)path);
-    }
-    if(!ok)DeleteFile((STRPTR)temporary);
-    DeleteFile((STRPTR)drawer);
-    return ok;
-}
 static void set_restore_failure_status(DollyNativeInventoryView *v,const char *reason) {
     char first_line[sizeof(v->status)];
     size_t len=strcspn(reason,"\n");
@@ -673,8 +628,6 @@ static void show_restore_failure(DollyNativeInventoryView *v,const char *reason)
 static void restore_partition_table(DollyNativeInventoryView *v) {
     char input[256],recovery[256],warning[128];
     BPTR file,image_lock,recovery_lock;
-    char drawer[256];
-    size_t prefix;
     const char *reason;
     DollyRdbRestoreResult result;
     if(v->driver[0])
@@ -695,18 +648,15 @@ static void restore_partition_table(DollyNativeInventoryView *v) {
         show_restore_failure(v,reason);
         return;
     }
-    if(!choose_restore_file(v->window,0,input) ||
-       !choose_restore_file(v->window,1,recovery))return;
+    if(!dolly_amiga_pick_rdb_file(v->window,0,input) ||
+       !dolly_amiga_pick_rdb_file(v->window,1,recovery))return;
     file=Open((STRPTR)input,MODE_OLDFILE);
     if(!file) {
         show_restore_failure(v,"Could not open the RDB backup.");
         return;
     }
     image_lock=DupLockFromFH(file);
-    prefix=(size_t)((const char *)FilePart((STRPTR)recovery)-recovery);
-    memcpy(drawer,recovery,prefix);
-    drawer[prefix]=0;
-    recovery_lock=Lock((STRPTR)drawer,ACCESS_READ);
+    recovery_lock=dolly_amiga_lock_rdb_drawer(recovery);
     if(!image_lock || !recovery_lock) {
         if(image_lock)UnLock(image_lock);
         if(recovery_lock)UnLock(recovery_lock);
@@ -714,9 +664,10 @@ static void restore_partition_table(DollyNativeInventoryView *v) {
         show_restore_failure(v,"Cannot verify the backup and recovery locations.");
         return;
     }
+    DollyRdbRecoveryFile output={recovery_lock,recovery};
     reason=dolly_amiga_restore_rdb(v->window,v->driver,v->unit,&v->geometry,
                  v->map.rdb_backup_blocks,file,image_lock,recovery_lock,
-                 save_rdb_recovery,recovery,&result);
+                 dolly_amiga_save_rdb_recovery,&output,&result);
     UnLock(image_lock);
     UnLock(recovery_lock);
     Close(file);
@@ -799,6 +750,12 @@ int dolly_inventory_view_open(DollyNativeInventoryView *v,
                     (unsigned long)v->geometry.block_count,
                     v->geometry.capacity_source==DOLLY_GEOMETRY_TRACKDISK?
                     "TD":"SCSI");
+            if(v->geometry.physical_sector_bytes) {
+                size_t used=strlen(v->geometry_info);
+                snprintf(v->geometry_info+used,sizeof(v->geometry_info)-used,
+                         " | %lu B physical",
+                         (unsigned long)v->geometry.physical_sector_bytes);
+            }
             if(v->geometry.cylinders || v->geometry.heads ||
                v->geometry.sectors_per_track) {
                 char cylinders[11],heads[11],spt[11];
@@ -810,8 +767,7 @@ int dolly_inventory_view_open(DollyNativeInventoryView *v,
                         v->geometry.capacity_source==DOLLY_GEOMETRY_TRACKDISK?
                         "TD":"SCSI");
             }
-            if(v->geometry.block_bytes==512ul &&
-               dolly_amiga_inventory_scan(v->driver,v->unit,
+            if(dolly_amiga_inventory_scan(v->driver,v->unit,
                                           &v->geometry,&v->map)) {
                 for(i=0;i<v->map.count && i<DOLLY_PART_MAX;++i) {
                     const DollyNativePartition *p=&v->map.parts[i];

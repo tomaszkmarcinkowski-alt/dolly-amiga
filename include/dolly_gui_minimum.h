@@ -34,4 +34,6 @@ DollyGuiMinimum dolly_gui_measure_minimum(DollyGuiWindowKind kind,
  * after reserving the mandatory percentage for the fill. */
 uint32_t dolly_gui_progress_caption_width(uint32_t fill_space,uint32_t full_width,
                                          uint32_t elapsed_width);
+/* Centred offset in a pixel span; 0 when the caption cannot fit. */
+uint32_t dolly_gui_progress_text_offset(uint32_t span,uint32_t text_width);
 #endif

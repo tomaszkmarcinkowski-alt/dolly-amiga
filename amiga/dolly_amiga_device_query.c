@@ -159,7 +159,37 @@ static const UBYTE *mode_page(struct IOExtTD *io,UBYTE *data,
 static UWORD ata_word(const UBYTE *data,unsigned word) {
     return (UWORD)(data[2u*word] | ((UWORD)data[2u*word+1u]<<8));
 }
-static void query_ata_identify(struct IOExtTD *io,char *out,unsigned capacity) {
+static void record_physical_sector(DollyMediaGeometry *geometry,uint32_t bytes) {
+    if(!geometry || !bytes)return;
+    if(geometry->physical_sector_bytes && geometry->physical_sector_bytes!=bytes)
+        geometry->sector_size_conflict=1;
+    geometry->physical_sector_bytes=bytes;
+}
+static void query_scsi_physical_sector(struct IOExtTD *io,UBYTE *data,DollyMediaGeometry *geometry) {
+    struct SCSICmd sc={0};
+    memset(data,0,64);
+    data[40]=0x9eu; /* SERVICE ACTION IN(16) */
+    data[41]=0x10u; /* READ CAPACITY(16) */
+    data[53]=32u;
+    sc.scsi_Data=(UWORD *)data;
+    sc.scsi_Length=32;
+    sc.scsi_Command=data+40;
+    sc.scsi_CmdLength=16;
+    sc.scsi_Flags=SCSIF_READ;
+    io->iotd_Req.io_Command=HD_SCSICMD;
+    io->iotd_Req.io_Data=&sc;
+    io->iotd_Req.io_Length=sizeof(sc);
+    io->iotd_Req.io_Offset=0;
+    io->iotd_Req.io_Flags=0;
+    if(DoIO((struct IORequest *)io) || sc.scsi_Status || sc.scsi_Actual<16u)return;
+    const uint32_t logical=read_be32(data+8);
+    const unsigned exponent=data[13]&15u;
+    if(!valid_sector_bytes(logical) || logical>(UINT32_MAX>>exponent))return;
+    if(logical!=geometry->block_bytes)geometry->sector_size_conflict=1;
+    record_physical_sector(geometry,logical<<exponent);
+}
+
+static void query_ata_identify(struct IOExtTD *io,char *out,unsigned capacity,DollyMediaGeometry *geometry) {
     struct SCSICmd sc={0};
     UBYTE *data=AllocMem(528,MEMF_CHIP|MEMF_CLEAR);
     UBYTE *cdb;
@@ -187,6 +217,9 @@ static void query_ata_identify(struct IOExtTD *io,char *out,unsigned capacity) {
     if(DoIO((struct IORequest *)io)!=0 || sc.scsi_Status!=0 ||
        sc.scsi_Actual!=512 || !ata_word(data,0) ||
        (ata_word(data,0)&0x8000u))goto done;
+    record_physical_sector(geometry,dolly_ata_physical_sector_bytes(ata_word(data,106),
+        (uint32_t)ata_word(data,117)|((uint32_t)ata_word(data,118)<<16)));
+    if(!out || !capacity)goto done;
     cylinders=ata_word(data,1);heads=ata_word(data,3);sectors=ata_word(data,6);
     if((ata_word(data,53)&1u) && ata_word(data,54) &&
        ata_word(data,55) && ata_word(data,56)) {
@@ -273,6 +306,8 @@ int dolly_amiga_device_query(const char *driver,ULONG unit,
             if(!read_legacy_ide_sector(io) || !inquiry(io,data) ||
                !inquiry_identity_valid(data))goto cleanup;
         }
+        const int modern_scsi=answered && (data[0]&31u)==0 &&
+                              data[2]>=5u && data[2]<=0x0fu;
         if(answered) {
             ascii_trim(vendor,sizeof(vendor),data+8,8);
             ascii_trim(product,sizeof(product),data+16,16);
@@ -307,6 +342,8 @@ int dolly_amiga_device_query(const char *driver,ULONG unit,
             if(rc==0 && sc.scsi_Status==0 && sc.scsi_Actual>=8) {
                 last=read_be32(data);
                 block=read_be32(data+4);
+                if(geometry && have_td_geometry && valid_sector_bytes(block) &&
+                   block!=geom.dg_SectorSize)geometry->sector_size_conflict=1;
                 if(last!=0xfffffffful && valid_sector_bytes(block) &&
                    (!have_td_geometry || block==geom.dg_SectorSize)) {
                     capacity_string(size,size_capacity,
@@ -321,6 +358,8 @@ int dolly_amiga_device_query(const char *driver,ULONG unit,
                 }
             }
         }
+        if(modern_scsi && geometry && have_capacity && (probe_chs || (ata && ata_capacity)))
+            query_scsi_physical_sector(io,data,geometry);
         if(probe_chs && geometry && have_capacity && !have_td_geometry) {
             const UBYTE *page=mode_page(io,data,4u,6u);
             if(page) {
@@ -333,7 +372,9 @@ int dolly_amiga_device_query(const char *driver,ULONG unit,
                 geometry->sectors_per_track=((ULONG)page[10]<<8)|page[11];
         }
     }
-    if(ata && ata_capacity && have_capacity)query_ata_identify(io,ata,ata_capacity);
+    if(have_capacity && ((ata && ata_capacity) ||
+       (probe_chs && geometry && !geometry->physical_sector_bytes)))
+        query_ata_identify(io,ata,ata_capacity,geometry);
     /* A successful INQUIRY alone never verifies physical media. */
     if(have_capacity && !have_name && geometry && !probe_chs) {
         char info[56];

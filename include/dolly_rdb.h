@@ -42,4 +42,26 @@ DollyRdbStatus dolly_rdb_scan(DollyBlockSource *source,uint64_t base_offset,
 DollyRdbStatus dolly_rdb_scan_extents(DollyBlockSource *source,
  uint32_t block_bytes,uint32_t scan_blocks,DollyRdb *out);
 const char *dolly_rdb_status_name(DollyRdbStatus status);
+
+enum { DOLLY_RDB_COPY_SECTOR_BYTES=512 };
+typedef struct DollyRdbCopyLayout {
+ uint32_t dos_type, block_bytes, sectors_per_block, sector_origin;
+ uint32_t reserved_blocks, preallocated_blocks;
+} DollyRdbCopyLayout;
+typedef struct DollyRdbCopyPlan {
+ DollyRdbCopyLayout before, after;
+ unsigned char replacement[DOLLY_RDB_COPY_SECTOR_BYTES];
+} DollyRdbCopyPlan;
+/* Stage a PART-only layout change with the same byte extent. Returns a
+ * diagnostic on refusal. The caller must validate the surrounding RDB. */
+const char *dolly_rdb_plan_copy_layout(const unsigned char *part,
+ uint64_t start,uint64_t length,const DollyRdbCopyLayout *desired,DollyRdbCopyPlan *out);
+
+typedef struct DollyRdbHandler {
+ uint32_t version, segments, patch_flags;
+} DollyRdbHandler;
+/* Find the highest-version exact DosType with a bounded FSHD/LSEG chain.
+ * The segment scan checks structure, checksums and the initial HUNK tag. */
+DollyRdbStatus dolly_rdb_find_handler(DollyBlockSource *source,uint32_t header_block,
+ uint32_t dos_type,DollyRdbHandler *out);
 #endif

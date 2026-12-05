@@ -1,3 +1,4 @@
+#include "dolly_dos_args.h"
 /* Sheep Inventory: host read-only prototype for RDB PART objects. */
 #include "dolly_partition_map.h"
 #include "dolly_inventory.h"
@@ -89,10 +90,16 @@ int main(int argc,char **argv){
     DollyPartitionMap *map=0;
     DollyMapStatus status;
     uint32_t sector=512;unsigned i;
-    if(argc<2||argc>3||(argc==3&&!parse_block(argv[2],&sector))){
-        fprintf(stderr,"Usage: dolly-inventory IMAGE [BLOCK_BYTES]\n");return 20;
+    static const DollyDosArg spec[]={{"FROM",DOLLY_ARG_REQUIRED},{"BLOCKSIZE",0}};
+    const char *args[2];
+    if(dolly_dos_is_help(argc-1,argv+1)){puts("FROM/A,BLOCKSIZE/N");return 0;}
+    const char *problem=dolly_dos_parse(argc-1,argv+1,spec,2,args);
+    if(problem || (args[1] && !parse_block(args[1],&sector))) {
+        fprintf(stderr,"%s Template: FROM/A,BLOCKSIZE/N\n",
+                problem?problem:"Invalid block size.");
+        return 20;
     }
-    if(dolly_block_open_file(argv[1],&source)!=DOLLY_BLOCK_OK){
+    if(dolly_block_open_file(args[0],&source)!=DOLLY_BLOCK_OK){
         fprintf(stderr,"Cannot open image read-only\n");return 20;
     }
     map=(DollyPartitionMap*)calloc(1,sizeof(*map));

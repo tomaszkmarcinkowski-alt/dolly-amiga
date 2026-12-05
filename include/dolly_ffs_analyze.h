@@ -38,7 +38,7 @@ typedef struct DollyFfsReport {
     int shrink_relocation_refs_ready,shrink_relocation_bitmap_ready;
     uint64_t shrink_preview_free;
     int shrink_root_outside,shrink_root_reuses_bitmap,shrink_bitmap_preview_ready;
-    uint32_t block_bytes,reserved_blocks,dos_type;
+    uint32_t block_bytes,reserved_blocks,dos_type,lnfs_used_blocks;
 } DollyFfsReport;
 
 /* The caller supplies a stable, verified FFS partition extent. Positions in
@@ -63,20 +63,14 @@ const char *dolly_ffs_copy_plan(DollyBlockSource *source,uint64_t start,uint64_t
                               uint32_t block_bytes,uint32_t reserved,uint32_t dos_type,
                               DollyFfsReport *out,DollyFfsProgress progress,
                               DollyFfsRange range,void *context);
-/* Patch a disposable, pre-sized partition copy. The callback receives
- * partition-relative byte offsets. Discard the copy on any failure.
- * Supports DOS/1 and DOS/3 with 512-byte blocks and an empty boot payload. */
-typedef int (*DollyFfsPatch)(void *context,uint64_t offset,const void *data,size_t size);
-const char *dolly_ffs_resize_copy(DollyBlockSource *source,uint64_t start,uint64_t length,
-                                uint32_t reserved,uint64_t target_bytes,DollyFfsReport *out,
-                                DollyFfsPatch patch,void *context);
 /* Virtual resized partition backed by the source plus staged metadata.
  * The caller retains the source and must keep it open and isolated.
  * Bitmap relocation requires explicit opt-in. */
 const char *dolly_ffs_open_resized_source(DollyBlockSource *source,uint64_t start,uint64_t length,
-                                        uint32_t reserved,uint64_t target,
+                                        uint32_t block_bytes,uint32_t reserved,uint64_t target,
                                         int allow_bitmap_relocation,DollyFfsReport *report,
                                         DollyBlockSource **resized);
+int dolly_ffs_writable_block_size(uint32_t block_bytes);
 /* Map an additional bitmap page or extension to its block in the added
  * range. Blocks are assigned in order, bitmap pages first. Returns 0 if
  * the requested placement cannot be made entirely in the added range. */

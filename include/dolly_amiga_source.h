@@ -29,6 +29,8 @@ typedef struct DollyAmigaDeviceOptions {
     uint8_t bypass_legacy_scsi_limit; /* still require an advertised large-offset command */
 } DollyAmigaDeviceOptions;
 /* Identify the opened scsi.device before using a stock Kickstart profile. */
+struct IORequest;
+int dolly_amiga_is_rom_scsi_request(const struct IORequest *request);
 int dolly_amiga_probe_rom_scsi(uint32_t unit);
 struct IOStdReq;
 /* Inspect the opened device's NSD command list. This does not write. */

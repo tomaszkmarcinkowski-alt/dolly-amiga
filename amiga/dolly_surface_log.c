@@ -1,3 +1,4 @@
+#include "dolly_format.h"
 #include "dolly_surface_log.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,14 +40,7 @@ void dolly_surface_log_clear(DollySurfaceLog *log) {
     log->omitted=0;
 }
 void dolly_surface_log_decimal(char out[21],uint64_t value) {
-    char digits[20];
-    unsigned count=0,i;
-    do {
-        digits[count++]=(char)('0'+value%10u);
-        value/=10u;
-    } while(value);
-    for(i=0;i<count;++i)out[i]=digits[count-i-1u];
-    out[count]='\0';
+    dolly_format_decimal(out,value);
 }
 void dolly_surface_log_line(char line[DOLLY_LOG_LINE_SIZE],
                             const DollySurfaceEvent *event,const DollyMediaGeometry *geometry) {

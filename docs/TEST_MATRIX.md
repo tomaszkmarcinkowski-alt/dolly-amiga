@@ -1,5 +1,314 @@
 # Dolly — staged testing matrix
 
+Use the [filesystem qualification plan](FILESYSTEM_TEST_PLAN.md) for the
+combined OFS/FFS, PFS and SFS test batch.
+
+## Alpha 5 package check
+
+The MC68000 release build from `daaa782` reports `Dolly 5.0` in
+AmigaDOS and `Dolly Alpha 5` in the GUI. Host Release passed 47/47.
+The ZIP's manifest was verified after extraction into a fresh WinUAE
+AmigaOS 3.2 QA drawer. RDB Recovery accepted two surviving PART
+descriptors on a disposable HDF and exported 8192 bytes identical to
+the prior qualification fixture; the source HDF SHA-256 was unchanged.
+This exact package check did not repeat write/rollback or AmigaOS 3.1
+qualification; those results below refer to the prior code revision.
+
+`Dolly-Alpha5-m68k.zip` SHA-256:
+`0899cf87b4308e09d58a1fd0a1fb971e113932cb20def25425e4e4a0711a2687`.
+
+## Current candidate: Disk Vet, RDB Recovery and Undelete
+
+Evidence snapshot: 2026-12-05, code revision `3153985`. The QA ZIP
+`Dolly-Recovery-QA-3153985-m68k.zip` contains the exact tested native
+executable, Dolly.info and three optional plugins. Its SHA-256 is
+`e2333c31ddc32657d2b98dd76d5d9004455a058286938700702256c494b945e4`.
+This is not a tagged release. Earlier results are kept below and are not
+automatically evidence for a new build.
+
+| Area | Verified on this candidate | Limits |
+| --- | --- | --- |
+| Host and package | 47/47 host Debug and Release CTest; MC68000 GUI and plugin builds; ZIP manifest verified after extraction. | Host checks and package contents do not prove native plugin-dependent writes. |
+| Disk Vet | On WinUAE 3.2 the extracted ZIP reproduced a DOS/5 cache-entry mismatch, exported a log, and left the ADF unchanged. | Broader DOS/4–7, Stop and long-name checks are historical evidence. |
+| Undelete | WinUAE 3.2, extracted ZIP: the target requester Cancel retained selection. A second attempt recovered only the selected 2,200-byte OFS file in its original path; data and source checksums matched. | Small OFS files with intact inline data references only. FFS is evidence, not export. |
+| RDB Recovery, image | WinUAE 3.2, extracted ZIP: exported 8,192 metadata bytes, wrote only LBAs 0, 3 and 4, and restored the scanned HDF byte-for-byte. A second HDF was untouched. | 512-byte sectors, below 2 GiB, exclusive file handle required for writes. |
+| RDB Recovery, disk | Same executable, WinUAE 3.1 and 3.2, disposable IDE HDFs exposed as ROM `scsi.device`. Write and restore were verified byte-for-byte. 3.2 rejected a same-capacity nonmatching disk; 3.1 refused a registered unit and refused again when its scanned volume was mounted during Warning. | No real controller test. Fixed 512-byte units below 4 GiB only and only while offline. |
+| Large HDF and OS 2.x | Earlier, the mapped-folder handler supported an 8,390,448-sector survey beyond 4 GiB. Separate static 2.x reviews are recorded below. | Do not advertise newly qualified large-HDF support for this build or certify runtime on 2.x. |
+
+**Before tagging:** give the release binary its final version, rebuild,
+and verify the final ZIP. Run targeted launch and recovery smoke checks
+on that ZIP. The wording review is deferred and does not block this draft.
+
+### Raw read Inhibit lifecycle
+
+The MC68000 build compiled. Host Release CTest passed 46/46, including
+mocked Inhibit refusal, rollback after partial acquisition, a handler
+that reports success without going offline, mount changes during a
+read, release failure, and preserving an already offline registration.
+
+On WinUAE / AmigaOS 3.1, a mounted OFS logical source on a disposable
+32 MiB read-only HDF disappeared from AmigaDOS's mounted-volume list
+during Surface Scan preparation and while scanning. The separate
+Workbench volume stayed mounted. The source returned after cancelling
+warning review, after Stop / Abort at 7,008 sectors, and after normal
+completion of an 8,192-sector range with no read errors or retries.
+The source HDF SHA-256 remained unchanged. This check did not qualify
+raw destination writes or test AmigaOS 2.x.
+
+In a separate WinUAE AmigaOS 3.1 whole-disk sector copy, the mounted OFS
+source was a read-only 65,520-sector UAE HDF and the destination was an
+unmounted disposable UAE-IDE HDF. Cancelling Warning Review restored the
+source mount and left SHA-256 unchanged on both images. On the full run
+the source stayed inhibited through the completion review and returned
+when it closed. Dolly reported 65,520 of 65,520 sectors copied. The host
+compared 33,546,240 bytes directly: the entire destination was identical
+to the source, which retained its original SHA-256. Dolly's optional
+per-batch Verify writes was off; the byte comparison was independent.
+
+The internal ZIP built from `c8f3548` was verified by SHA-256 after
+extraction. It includes the MC68000 GUI, the three newly built filesystem
+modules and the existing icon. It opened from that exact ZIP in WinUAE on
+AmigaOS 3.1 and 3.2. On each, Disk Vet audited the same synthetic DOS/7 ADF,
+reported no issues in the checks it performed, and saved its log to RAM:.
+The fixture SHA-256 stayed unchanged. This is not a public release or a
+new runtime test on 2.x.
+
+### Create Image from a mounted source
+
+On AmigaOS 3.2, the extracted `c8f3548` QA ZIP imaged a mounted logical
+OFS volume from a read-only 4 MiB HDF. During Warning Review the source
+was inhibited and the Workbench volume remained mounted. Cancelling
+restored access and left no output. The accepted run wrote all
+8,192 sectors to a RAW file on RAM:. The source was mounted again by
+the completion summary. A host comparison confirmed all 4,194,304
+bytes matched the source, which retained its original SHA-256.
+This run did not test IFF DOLY creation.
+
+### Restore Image to a larger physical destination
+
+On AmigaOS 3.2, the same extracted `c8f3548` QA package restored that
+4 MiB RAW file to a separate disposable 5 MiB WinUAE IDE HDF
+(`scsi.device`, unit 0). Warning Review identified the 1 MiB size
+difference and the write range (8,192 sectors from LBA 0). Cancelling
+returned to the main window at 0%; the sentinel sectors at LBA 0
+and at the start of the unused tail were unchanged when read back.
+
+On the accepted run, **Verify writes by reading sectors back** verified
+all 4,194,304 bytes. A separate raw read of the entire 5 MiB target
+matched the input file byte for byte over the restored range and the
+original destination fixture byte for byte over the remaining 1 MiB.
+The RAW source retained its original SHA-256, and Workbench remained
+accessible at completion. This test did not mount the restored layout
+or exercise IFF DOLY restoration.
+
+### IFF DOLY create and restore round trip
+
+On AmigaOS 3.2, the extracted `c8f3548` QA package used **Create Image**
+to save a mounted, read-only 4 MiB OFS HDF as uncompressed IFF DOLY.
+The source volume was unavailable during Warning Review and mounted
+again by completion. Workbench remained accessible. An independent host
+parser confirmed the FORM length, all 256 chunk CRCs, contiguous sector
+coverage, and exact agreement between the chunk payloads and the source.
+The output was 4,200,508 bytes; no partial file remained.
+
+**Restore Image** detected the same file as IFF DOLY and restored it
+to a separate synthetic 5 MiB IDE HDF (`scsi.device`, unit 0).
+Dolly's read-back verification covered 4,194,304 bytes. A separate raw
+read over the entire 5 MiB destination matched the source over all
+8,192 restored sectors and the original fixture over the untouched
+1 MiB tail. The IFF container and source HDF retained their SHA-256
+hashes. This run did not exercise compression or mount the restored layout.
+
+### IFF DOLY Fast (PackBits) round trip
+
+On the same AmigaOS 3.2 profile and package, **Fast** (PackBits) created
+a 78,326-byte IFF DOLY from the same mostly empty 4 MiB OFS source.
+An independent decoder verified all 256 blocks were PackBits, their
+decoded data matched the source, their CRCs matched, and their sector
+ranges were contiguous. **Restore Image** with write read-back enabled
+restored all 8,192 sectors to a fresh synthetic 5 MiB IDE HDF.
+A separate raw read confirmed that the restored 4 MiB matched the source
+byte for byte and that the remaining 1 MiB matched the original target.
+The source HDF and compressed container retained their SHA-256 hashes.
+This run did not exercise Compact (LZSS) or incompressible data.
+
+### IFF DOLY Compact, checksum rejection and multipart restore
+
+These three GUI checks used the extracted `c8f3548` package on AmigaOS
+3.2 and a disposable 5 MiB WinUAE IDE HDF (`scsi.device`, unit 0).
+
+- **Compact:** A 4 MiB read-only OFS test image contained long runs,
+  a repeated byte sequence and a pseudorandom block. The 92,826-byte
+  container contained 253 PackBits, two LZSS and one uncompressed chunk.
+  A separate decoder checked the CRC and every decoded byte in each of
+  the 256 chunks. Restore read back all 8,192 written sectors. An
+  independent full-target read matched the source over the restored
+  4 MiB and the original target over the remaining 1 MiB. Source and
+  container hashes stayed unchanged.
+- **Bad checksum:** A two-chunk file had a valid first chunk different
+  from the destination and an incorrect CRC in the second chunk.
+  Validation stopped after the first 16,384 bytes. The GUI reported
+  failure and zero sectors written; a full read of the target confirmed
+  it was byte-identical to its prior state.
+- **Multipart:** The GUI opened the first member of a synthetic numbered
+  three-part MSET v2 set and restored 96 distinct test sectors across
+  both boundaries. A full destination read matched the expected
+  49,152-byte payload and confirmed that the rest of the target was
+  unchanged. All member hashes stayed unchanged. This check covered
+  restoration, not native creation of a multi-gigabyte set.
+
+### Create Image source Inhibit after Stop and disk-full error
+
+On AmigaOS 3.2, the extracted `c8f3548` package created RAW from a
+mounted, read-only 4 MiB test volume. `Info` showed the source
+unavailable during warning review and active writing while Workbench
+remained mounted. **Stop → Abort** ended the transfer after 3,776 of
+8,192 sectors (1,933,312 staged bytes observed from the host). At the
+summary, the source was mounted and could be listed again; no final
+image or staging drawer remained.
+
+A separate run targeted a disposable 1 MiB FFS volume. After accepting
+the insufficient-space warning it failed at 1,984 of 8,192 sectors,
+with the test destination reporting 100% used. Dolly held the source
+inhibit while asking whether to save an Operation Restore File.
+After declining, the failure summary reported a write error, the source
+was mounted and could be listed, and the destination directory was
+empty with its original free space restored. Both runs left the
+source HDF SHA-256 unchanged. This check covers the Create Image
+source guard, not the guard of a mounted raw-write destination.
+
+### Restore Stop with a mounted raw-write destination
+
+On AmigaOS 3.2 the extracted `c8f3548` package restored a synthetic
+4 MiB RAW file to a mounted OFS test HDF at `uaehf.device`, unit 1.
+Warning Review identified the affected mounted volume. Workbench and
+the input file remained available; the destination volume was removed
+from the mounted-device list before the copy. A direct sector read
+confirmed the first test marker had been written before **Stop → Abort**.
+
+Dolly reported 192 of 8,192 sectors written and verified (98,304 bytes),
+warned that the destination could be partially overwritten, and showed
+`Stopped. Target partly written. Reboot to remount.` The target remained
+unmounted after dismissing the summary. Independent full-device read-back
+matched the expected written prefix and original remainder, and the RAW
+input hash was unchanged. Restarting only the isolated WinUAE session
+remounted this synthetic target, whose filesystem metadata was unchanged
+by construction. This does not imply that arbitrary partially overwritten
+volumes can be mounted safely after reboot.
+
+### Smart Copy write smoke with the three candidate plugins
+
+On WinUAE / AmigaOS 3.2, the extracted `c8f3548` package ran Smart
+Copy between matching, non-automount RDB partitions on separate
+disposable HDFs. The source disks were attached read-only. The target
+started with a sentinel pattern filling every partition. The checks
+used FFS DOS/1, PFS/3 with a compact allocation map, and SFS/2 v4 with
+a clean transaction marker.
+
+| Filesystem | Independent result |
+| --- | --- |
+| FFS DOS/1 | Seven reserved or allocated sectors written, 2,041 skipped; extracted the copied payload with xdftool and compared it with the original file. |
+| PFS/3 | All 11 expected reserved or allocated sectors, including the data marker, matched the source; 13 skipped sectors kept their sentinel. |
+| SFS/2 | All eight expected allocated sectors in six ranges, including the data marker, matched the source; 13 skipped sectors kept their sentinel. As a negative control, an invalid start-root checksum was rejected before writing and the entire destination was unchanged. |
+
+For each accepted transfer, an independent full-disk raw read verified
+all written bytes and no changes outside the selected extent. Both
+source HDF hashes and the target RDB stayed unchanged. **Keep** preserved
+the original labels. These were plugin-dependent write checks using
+small synthetic fixtures; PFS/3 and SFS/2 were not mounted, and this
+does not repeat the Alpha 4 resize or real-handler qualification.
+
+### Candidate Disk Vet, RDB Recovery and Undelete regression
+
+The exact extracted `c8f3548` QA package ran these WinUAE / AmigaOS
+3.2 GUI checks. Host SHA-256 confirmed that all four source images
+retained their original contents.
+
+- **Disk Vet:** On a DOS/5 ADF with a stale directory cache, the audit
+  reported a cache-entry mismatch and saved the log to RAM:. Attempting
+  to save on the volume holding the input was refused. On a larger
+  synthetic DOS/7 HDF, **Stop** ended the scan at 54 sectors as it was
+  checking directory links and long names. The stopped scan still allowed
+  **Save log**, and the exported log correctly identified itself as
+  partial and gave the same sector count.
+- **RDB Recovery:** The same 1,936-sector HDF was surveyed twice.
+  **Do not use** produced no draft. **Use in draft** proposed RDSK at
+  LBA 0 and a PART at LBA 2, both explicitly marked as not written.
+- **Undelete:** The OFS fixture offered two deleted files. Cancelling
+  the target requester left the selection view pixel-identical. On
+  retry, only the selected `Archive/Letters/deleted-letter.bin` was
+  recovered to a RAM directory. All 2,200 bytes matched the independent
+  expected SHA-256 and the original directory path was preserved.
+
+This completes the focused recovery smoke check on this package, not
+general recovery qualification, AmigaOS 2.x execution or publication.
+
+## Internal MC68000 ZIP smoke: `ffb0a17`
+
+The private QA ZIP was built from the full verified tree at
+[`ffb0a17`](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/commit/ffb0a17413a4dce4519f1d7feb6e793c41bf51c2).
+It contains the MC68000 GUI, matching OFS/FFS, PFS and SFS modules, and
+the existing `Dolly.info`. Host Release passed 45/45 CTest cases.
+The ZIP and every listed file were verified by SHA-256 after extraction.
+ZIP SHA-256: `fd4722eb08daae63ed252d70dca398b65cf4e70bc488bace56c2843f985ee1a2`.
+
+Dolly opened from this exact extracted ZIP in WinUAE on AmigaOS 3.1 and
+3.2. The 1,936-sector synthetic HDF reached the surviving-PART warning.
+On 3.1, **Do not use** left no draft. On 3.2, **Use in draft** proposed
+RDSK LBA 0 and a new PART at LBA 2 without writing. Both logs saved to
+RAM:, and both source images retained their original SHA-256.
+On both AmigaOS 3.1 and 3.2, **Project → About** listed
+`ffs.plugin` (revision 6), `pfs.plugin` (5) and `sfs.plugin` (6) from
+`PROGDIR:Plugins`. All three were catalogued, not loaded at idle.
+The byte-identical Dolly executable in a separate drawer with no plugins
+also opened on both systems. With no compatible modules detected, Disk Vet
+completed the DOS/7 HDF metadata audit; the fixture SHA-256 stayed unchanged.
+This checks discovery and operation of the tested read-only core path without
+modules, not the execution of plugin-dependent copy or resize paths.
+
+Using the same ZIP, WinUAE Surface Scan completed 8,192 sectors on
+AmigaOS 3.1 (LBA 0–8191) and 65,536 sectors on 3.2 (LBA 0–65535), with
+zero retries or read errors on both. The 32 MiB fixture was attached
+read-only and its SHA-256 stayed unchanged. **Show Log** opened the result
+from Sheep Counter. Both windows resized 600×190 → 455×132 → 538×172;
+the row stayed visible and clicking it copied `No retry or read error events.`
+to the guest clipboard. The text was pasted into a test Shell without
+executing it or sharing the Windows clipboard. Multi-entry scrolling was
+covered by the separate native harness, not by these clean scans.
+
+The same ZIP was also checked in AmigaOS 3.2 using the WinUAE mapped-folder
+file handler. RDB Recovery surveyed all 8,390,448 sectors of the synthetic
+4,295,909,376-byte HDF and identified DOS/7 at LBA 8,388,688, past 4 GiB.
+Declining the surviving PART left no draft. Disk Vet audited the DOS/7
+partition metadata (16 sectors read, no issues in the checks performed).
+On the copy truncated by one byte, RDB Recovery reported an incomplete
+survey without a draft and Disk Vet reported an incomplete audit because
+the RDB points beyond the image. Both fixture SHA-256 values were checked
+before and after and were unchanged. This check covers the WinUAE mapped-folder
+handler; it does not qualify support on other AmigaOS file handlers.
+
+On AmigaOS 3.1 and 3.2 the same extracted ZIP found two small deleted OFS
+files in a synthetic ADF. Cancelling the target-directory requester with
+two and with one file selected left both lists and the selection count
+unchanged (pixel comparison). After moving an entry back to **Items found**,
+3.1 recovered only `Gone/deleted-photo.bin` and 3.2 only
+`Archive/Letters/deleted-letter.bin`, each to a separate RAM directory.
+Each returned all 2,200 bytes matching the expected SHA-256, with the
+original path preserved and no unselected file in the output.
+Both source ADF copies retained their pre-test SHA-256.
+
+On AmigaOS 3.1 the same ZIP also refused an existing destination drawer
+on the volume containing the source ADF. The warning returned to the
+unchanged selection and the refused drawer stayed empty. With a separate
+RAM destination that already contained
+`Dolly-Undelete-0000/Archive/Letters/deleted-letter.bin`, Undelete created
+`Dolly-Undelete-0001`. The original destination file matched its pre-test
+contents byte for byte, the new file matched all 2,200 expected bytes,
+and the source ADF SHA-256 stayed unchanged.
+
+The wording review is pending. No new AmigaOS 2.x execution or public
+release was performed.
+
 ## Restore Image development verification
 
 | Scenario | Result |
@@ -1339,6 +1648,137 @@ new metadata reservations, final-page masks, in-place buffer reuse,
 and rejection of a damaged input checksum. The read-only preview also
 succeeded on the formatted DOS/3 fixture above 4 GiB.
 
+### DOS/5 and DOS/7 Clone and resize qualification
+
+Use disposable RDB hardfiles with matching DosTypes, zero sector origin,
+no preallocated end blocks, and 512-byte sectors and filesystem blocks.
+Keep a SHA-256 baseline for the source, RDB and bytes outside the selected
+destination. Run each write case against a clean copy of its fixture.
+
+| Layer | Scenario and acceptance | Result |
+|---|---|---|
+| Host | Grow and shrink DOS/5 and DOS/7, including bitmap extension removal and relocation. Read back the root, bitmap, parent pointers, directory-cache chain, long name and external comment. | Passed in `ffs_bitmap_analysis`. |
+| Host | Reject missing, free, cyclic or inconsistent DOS/5 cache blocks and a conflicting DOS/7 signature or allocation count. Recheck the existing boot payload, bitmap corruption and occupied-tail guards. | Passed. |
+| Native module | On emulated MC68000, discover and load ABI 11 revision 4, then plan, stage, write, reopen, verify and unload for both growth and shrink of each variant. | Passed for all four combinations using vamos. |
+| Native module | Supply 4096-byte sectors, nonzero sector origin or end preallocation. Corrupt the DOS/5 root cache checksum or the DOS/7 allocation count. No output file may be created. | Passed for both variants using vamos. |
+| Independent image checks | Format each source with amitools 0.8.1. Grow a 4,000-sector volume to 6,400 sectors and shrink a fresh copy to 3,200. Verify multiple DOS/5 root cache blocks, the DOS/7 allocation count, the external comment, file SHA-256 and source SHA-256. Add and read back a new file on each clone. | Passed for all four combinations using xdftool and an independent metadata check. |
+| AmigaOS GUI and handler | Run all four cases with a compatible native handler. Exercise both Partition and Logical device selection and a mounted destination. Cancel at Warning Review and check that all sectors match, that source Inhibit is released and that Start works on retry. Approve a second run and verify the destination extent, source, RDB and surrounding bytes. | Pending a bootable AmigaOS installation with both handlers. |
+| AmigaOS remount | Confirm the reported capacity and free space after mount, run the available filesystem checker, read the nested payload, enumerate the DOS/5 directory, inspect the DOS/7 name and comment, then create and reread a file after reboot. Exercise post-copy rename and mounting. | Pending a compatible native handler. |
+| Regression | Retest equal-size Smart Copy for DOS/1, DOS/3, DOS/5 and DOS/7. In the same emulator batch, verify startup discovery with modules present and missing, plus one Smart Copy and one resize per SFS and PFS/3 module. | Host regressions and module harnesses passed. Interactive AmigaOS batch pending. |
+
+Use AmigaOS 3.x with a directory-cache-capable handler for DOS/5 and
+AmigaOS 3.1.4 or newer with a long-name-capable handler for DOS/7.
+The host and vamos results cover the binary module and disk structures.
+The Intuition workflow, device mount lifecycle and native filesystem
+handlers are tracked separately in the pending rows.
+
+### FFS resize with 1024-, 2048- and 4096-byte filesystem blocks
+
+The host regression exercises growth and shrink for DOS/1, DOS/3, DOS/5
+and DOS/7 at each block size. It checks the root location, root directory
+parent references, boot-sector pointer, unchanged payload, and refusal
+when the reserved area contains a nonzero byte after the first two
+physical sectors.
+
+All 24 native plugin cases passed under vamos on the emulated MC68000.
+Amitools 0.8.1 formatted the test volumes, and independently reopened
+each clone after the plugin staged and verified it. The tests compared
+source and payload SHA-256, checked the DOS/5 root cache and DOS/7
+allocation counter and external comment, then added and read a file on
+each clone. Source images had 512 filesystem blocks and the clones had
+768 or 384. These are flat-image and plugin tests.
+
+Add these widths to the AmigaOS RDB and handler batch. Use 512-byte
+native sectors with `de_SectorsPerBlock` set to 2, 4 or 8. Check the
+live range before copying and verify mounting and filenames after the
+write. Test both 512-byte and wider filesystem blocks on the same
+controller. End-to-end RDB and handler results are pending.
+
+### SFS/0 with 2048- and 4096-byte filesystem blocks
+
+The host allocation regression includes Smart Copy ranges, clean
+transaction validation, relabeling, growth, shrink, bitmap expansion,
+occupied-tail refusal and recycle-bin omission at both widths. The
+recycle fixture reaches the last slot of a leaf in a multilevel object
+index and verifies that the source and retained records remain intact.
+
+AmiPart at revision `0f77f10` formatted two SFS/0 version 3 RDB
+fixtures. The MC68000 module in vamos planned, staged and verified
+Smart Copy, growth and shrink at both widths, relocating the destination
+to a different absolute offset. AmiPart SHRINKINFO accepted the output
+bitmaps, and the source HDF hashes remained identical. These six cases
+use formatter images. The separate AmigaOS batch still needs handler
+mount, remount, and file readback on populated RDB volumes. Use 512-byte
+device sectors with sectors-per-filesystem-block set to 4 or 8.
+
+### OFS resize with DOS/0, DOS/2, DOS/4 and DOS/6
+
+The host regression covers every DOS/0 through DOS/7 variant at 512-,
+1024-, 2048- and 4096-byte filesystem blocks. It also checks refusal of
+a DOS/4 root cache with an incorrect parent and a DOS/6 root with an
+allocation count that disagrees with the bitmap.
+
+Amitools formatted and populated flat OFS images at each width. All 32
+native plugin cases passed in vamos on the MC68000. Independent
+readback verified the nested file contents and source SHA-256, checked
+the DOS/4 root cache chain and the DOS/6 allocation count and external
+comment, then wrote and read another file on each clone. Source images
+had 512 filesystem blocks. Growth produced 1088 blocks and shrink
+produced 448.
+
+The AmigaOS batch should test both resize directions on RDB partitions
+with a handler that supports the selected DosType and block width. Check
+destination mount and file readback, including the long name and
+external comment for DOS/6.
+
+### Destination RDB plan for filesystem-aware copy
+
+The host test stages a change from DOS/1 at 512 bytes per filesystem
+block to SFS/0 at 1024 bytes. It compares all 512 bytes of the proposed
+PART, including its checksum, and checks that different extents,
+`de_SizeBlock`, reservation settings and misaligned layouts are rejected.
+It also checks an exact PFS/3 handler lookup, an absent DosType, a cyclic
+LSEG chain and a segment outside the reserved area.
+The host test reverses the proposed PART change and compares all 512 bytes
+to the original, including the checksum.
+
+The Exec mock exercises the same single-PART commit used by Apply RDB
+and its reverse through Restore RDB. Fifteen cases cover a successful
+commit, busy or changed media before writing, an unavailable CMD_UPDATE,
+DMA rejection, short writes, failed flush or readback, a successful
+read that returns no data, a mismatch during the final verification,
+and failures that prevent or invalidate a rollback. A reported rollback
+requires a byte-for-byte reread of the entire original reserved area.
+The mock checks that no write targets an LBA other than the selected PART.
+
+The same mock checks the read-only snapshot comparison used before
+dismount and recovery backup. It accepts an unchanged prefix, detects a
+PART change and a checksum-preserving LSEG payload change, and rejects a
+successful-looking read that leaves the DMA buffer unchanged.
+
+In the next AmigaOS batch, select RDB partitions with mismatched
+DosTypes for Smart Copy and Clone and resize. Check Warning Review
+with a valid handler, a missing handler and a damaged LSEG chain.
+Repeat with different sectors per filesystem block and with the
+destination selected as a logical device. Close each review, confirm
+that Start is available again, then compare the entire source and
+destination HDFs with the SHA-256 baselines. This check is pending.
+
+On ROM scsi.device with separate test units, record the target's
+reserved RDB bytes before applying the plan. Cancel during the delay
+and in ASL, and reject a recovery path on the destination unit. Verify
+that these cases issue no writes. Confirm a second run with a recovery
+path on a different unit. Compare the backup to the original reserved
+area and check that only the selected PART checksum, DosType and
+sectors-per-block words changed. Reselect the partition and run the
+filesystem-aware copy. Check mounting and booting as applicable.
+In a separate run, change a reserved sector while the review is open and
+confirm that Apply RDB stops before writing or saving a recovery image.
+In a separate run restore the saved RDB before starting the copy and
+verify exact recovery. Also repeat fault cases where the emulator can
+inject write, flush or readback errors. The interactive AmigaOS tests
+are pending.
+
 ### Smart Copy write path
 
 Host regressions validate the exact bitmap ranges for DOS/0 and DOS/3
@@ -1741,6 +2181,367 @@ reports `m68k:68000` and the AmigaDOS `Version FILE` command reported
 an A600 with Kickstart 37.350. See the separate operation fixtures for
 transfer coverage.
 
+### ShapeShifter media recognition
+
+Host Restore tests cover HFS Standard, HFS Plus, HFSX, wrapped HFS
+Plus, and an Apple Partition Map inside a nonzero destination extent.
+They reject a truncated volume, an out-of-bounds embedded extent,
+overlapping Apple partitions, and a data range that exceeds its map
+entry. The tests also verify that Restore reports the detected endpoint
+formats while requiring compatibility approval.
+
+An independently formatted 4 MiB HFS Standard FileDisk was recognized
+as HFS Standard. Its Disk Jockey Jr conversion was recognized as a full
+Apple Partition Map disk. All 38 host tests passed and the Amiga build
+linked for MC68000. GUI behavior in the emulator remains unverified.
+
+### ShapeShifter export prototype
+
+`dolly-image export-apple` extracted a 4 MiB HFS Standard FileDisk
+from the Disk Jockey Jr disk fixture at LBA 96. A byte comparison
+matched the original FileDisk. The `--whole` output matched the full
+4,259,840-byte APM image, including its driver and descriptor.
+
+The synthetic desktop test exercises selection from two Apple
+volumes, a nonzero logical data offset, automatic single-volume
+selection, preservation of the full extent, and rejection of an
+overlapping map, a driver entry and an existing output. The portable
+parser test checks that offsets are relative to the containing span
+and that a failed inspection publishes zero entries.
+
+### Native ShapeShifter export
+
+An FS-UAE A600 with Kickstart 37.350 used a synthetic Apple disk inside
+a dedicated 64-sector RDB partition at LBA 32 on `uaehf.device`. A test
+harness supplied the endpoints and used Dolly's native selection window,
+preflight, staging and imaging code. The window showed both Apple
+volumes. Selecting the second volume wrote a 7,168-byte FileDisk that
+matched the data range exactly. Selecting the whole disk wrote the
+complete 32,768-byte RDB partition, including its padding past the Apple
+capacity. Cancel left neither an output file nor a staging drawer.
+The source HDF SHA-256 was unchanged. All 38 host tests and the MC68000
+cross-build passed.
+
+### ShapeShifter import image builder
+
+The desktop round-trip test uses an HFS Plus FileDisk and a smaller
+three-entry Apple disk template. It checks the new disk and volume
+lengths, unchanged driver bytes, cleared gaps, a byte-identical export,
+and rejection of an out-of-range driver descriptor, a whole disk in
+place of a volume, and an existing output path.
+
+An independent check used a 6 MiB HFS Standard FileDisk with the earlier
+4 MiB Disk Jockey Jr output as its driver template. Disk Jockey Jr
+recognized Dolly's 12,384-sector result, its Apple HD SC 7.3.5 driver,
+and the HFS volume at LBA 96. Extraction with Disk Jockey Jr matched
+the FileDisk byte for byte. The retained driver partition also matched
+the template byte for byte, and both input hashes were unchanged. All
+38 host tests, the standalone desktop test and the MC68000 build passed.
+
+### Native ShapeShifter FileDisk import
+
+An FS-UAE A600 with Kickstart 37.350 used a 28-sector synthetic HFS Plus
+FileDisk, a separate three-entry driver template and a disposable RDB
+hardfile. A test harness supplied the endpoints and ASL template selection.
+The native type choice, timed Warning Review, preflight and write engine
+ran unchanged. Warning Review identified the old DOS/3 signature and
+showed the destination range. Proceed was disabled at ten seconds and
+enabled after the countdown.
+
+Cancel left the entire hardfile byte-identical. The successful run wrote
+the 40-sector assembled Apple image at LBA 32. Byte comparison confirmed
+the enclosing RDB, the destination tail, and the neighboring partition
+were unchanged. A second destination had room for the FileDisk alone
+but not the complete Apple layout. Dolly reported the required 20,480
+bytes and available 16,384 bytes and blocked the write. Both source file
+hashes were unchanged. All 38 host tests and the MC68000 build passed.
+
+### Native ShapeShifter 4 GiB boundary
+
+FS-UAE 3.1.66 on an A600 with Kickstart 37.350 used two disposable sparse
+hardfiles on `uaehf.device`. A harness supplied endpoint selections and
+acknowledged warning items, running their normal approval actions. The
+native Restore preflight and write engine ran unchanged.
+
+- Restore wrote a 64-sector RAW Apple disk to RDB LBAs 8,388,544 through
+  8,388,607. Host comparison verified the image bytes through the last
+  allowed sector, the RDB and both neighboring sectors.
+- Restore to an equally sized RDB partition ending at LBA 8,388,639
+  reported the 4 GiB limit and blocked the write. The entire sparse
+  hardfile matched its initial contents.
+- An IFF DOLY set containing the same RAW image was rejected in Restore
+  with the single-RAW-file requirement.
+
+The host suite also covers crossing 4 GiB by exactly one 512-byte sector,
+and the 2 GiB single-file and allocated Apple partition boundaries.
+
+### Formatted HFS Plus and mounted FFS follow-up
+
+On Linux `mkfs.hfsplus` formatted an 8 MiB non-journaled HFS Plus
+volume. Dolly added a driver and map, then extracted the volume at
+LBA 96. The resulting FileDisk matched the input bytes and an
+independent `fsck.hfsplus -fn` accepted its allocation bitmap, catalog
+and extent metadata. This checks the disk format on the host. A
+ShapeShifter guest test still requires a compatible Macintosh ROM and
+bootable system media.
+
+An A600 test in FS-UAE mounted two formatted DOS/1 partitions on
+one `uaehf.device` unit and created and read back files through native
+AmigaDOS. Dolly identified FastFileSystem and showed its timed write
+warning on the selected partition. The 2.05 handler refused shutdown
+with DOS error 209. Dolly blocked the write, both filesystems remained
+readable, and the settled hardfile matched its pre-approval snapshot.
+
+A second boot used a copy of the same disk with automount disabled
+for the selected FFS partition. The neighboring FFS stayed mounted.
+After the timed approval, Dolly wrote the expected 40-sector Apple
+image. A full disk comparison showed no change outside those sectors,
+and the neighboring file was still readable through AmigaDOS.
+All 38 host regression tests passed.
+
+### PFS and SFS read-only allocation
+
+Host tests cover nonzero source offsets, occupied blocks beyond the
+destination, PFS reserved-area index bounds and root free-count mismatch,
+and SFS/0 absolute positions, root checksums and allocated metadata bits.
+The SFS/2 case requires an explicit unsupported-layout result. The full
+host suite passed 39 tests and the native binary built for MC68000.
+
+On an FS-UAE A600 with Kickstart 37.350, Dolly opened three 4 MiB RDB volumes
+formatted by AmiPart on `uaehf.device`, with RDB automount disabled.
+The PFS/3 report counted 450 of
+8,192 512-byte blocks occupied. The SFS/0 report counted 36 of 4,096
+1,024-byte blocks occupied, including the end root at block 4,095.
+SFS/2 reported that it requires separate layout validation. A harness
+supplied the endpoints and captured the Warning Review text. All three
+hardfile hashes remained unchanged.
+
+### PFS and SFS Smart Copy preview
+
+On FS-UAE with the same offline hardfiles, the native Smart Copy preview
+reported PFS/3 blocks 0–449 as one range and flagged mismatched RDB settings
+on the selected target. SFS/0 reported ranges 0–34 and 4,095–4,095. Its
+matching destination began at byte 131,072 instead of 65,536. The preview
+identified both roots as needing new absolute positions. SFS/2 reported
+an unsupported layout. All four hardfile hashes remained unchanged.
+Host tests check that allocated blocks on consecutive bitmap pages merge
+into one range and an invalid allocation map yields no range report.
+
+### SFS/0 root relocation preview
+
+The host test assembles an equal-size copy at an absolute position above
+4 GiB. It verifies six copy ranges, both root checksums, untouched free
+blocks, partial reads crossing the staged roots and rejection of an invalid
+end root or a destination offset that would overflow.
+The copy planner also rejects a pending transaction, a corrupt transaction
+marker or a bitmap that marks the transaction marker as free.
+A 512-byte fixture above 4 GiB verifies that occupied blocks on either
+side of a bitmap page boundary form a single range and that an invalid
+checksum on the second page invalidates the plan.
+
+An FS-UAE A600 with Kickstart 37.350 ran the native read-only preview on two
+offline 7.38 MiB partitions formatted by AmiPart. Their SFS blocks were
+1024 bytes. The preview staged both roots from byte 516,096 to byte
+8,257,536 and verified both checksums and the two bitmap ranges. The
+hardfile SHA-256 remained unchanged.
+
+### Native SFS/0 Smart Copy
+
+SmartFilesystem 1.279 under AROS m68k on an FS-UAE A1200 mounted the
+source SFS/0 partition, wrote a file and a nested file, and read both
+back. The handler left a valid clean transaction marker. On a separate
+FS-UAE A600 with Kickstart 37.350, Dolly copied
+199 1024-byte blocks in three ranges between equal offline partitions,
+from byte 516,096 to 8,257,536, with read-back verification enabled.
+Host comparison confirmed both new root checksums and offsets, all
+7,361 skipped blocks, and the unchanged source and RDB.
+The destination alone then mounted under SmartFilesystem 1.279 on
+AROS m68k. Both files matched the originals byte for byte.
+An offline repeat with a pending transaction marker was blocked before
+write approval. The hardfile SHA-256 remained unchanged.
+
+With 512-byte filesystem blocks, the same relocation covered four bitmap
+pages. The FS-UAE A600 harness wrote and verified 5,247 blocks (2,686,464
+bytes) in three ranges. Host comparison confirmed both destination roots,
+the 9,873 untouched free blocks, and the unchanged source and RDB. A
+separate boot mounted the destination under SmartFilesystem 1.279 on
+AROS m68k. All three files, including the 2,500,123-byte file in a
+subdirectory, matched their originals byte for byte. The equal-size
+**Clone and resize** review offered to switch to Smart Copy
+and left the hardfile unchanged. A pending transaction and a bad checksum
+on the second bitmap page each blocked the write. Both hardfile SHA-256
+checks matched their respective baselines.
+
+#### SFS/0 mount from the completion summary
+
+An FS-UAE A1200 with AROS m68k and resident SmartFilesystem 1.279 ran
+Smart Copy between offline partitions with matching blocks of 512 bytes,
+then repeated the test for 1024-byte blocks. The harness
+enabled RDB automount for the destination after the copy, then selected
+**Mount destination volumes** in the production completion path. The
+destinations appeared immediately as `SF1:` with their original volume
+labels. Both test files were read back byte for byte without rebooting
+in each run. With an existing DOS assign using the destination label,
+Dolly reported the conflict and skipped registration. With the handler
+absent, Dolly reported the missing resident handler and skipped mounting.
+
+#### SFS/0 destination label after Smart Copy
+
+On an FS-UAE A1200 with AROS m68k and SmartFilesystem 1.279, a
+512-byte-block source began mounted as `TestSFS:`. After Smart Copy
+and **Rename**, both the source and `Copy_of_TestSFS:` were available
+without rebooting. The same destination label and mount path worked
+for 1024-byte blocks with another mounted volume using the original
+label. Both copied files matched their originals byte for byte in each
+run. Host inspection verified the unchanged source label and the
+destination object checksum.
+
+**Keep** preserved the original destination label. Dolly detected that
+the name was already in use and skipped mounting. The host regression
+also verifies label growth and shrink, comment and root info preservation,
+and rejection of stale names and nonzero bytes in the expansion area.
+
+### Native PFS/3 Smart Copy
+
+FS-UAE on an A600 with Kickstart 37.350 used the Aminet PFS3AIO 19.2
+handler. The handler formatted both 7.38 MiB partitions and created three
+files in the source, including files in a subdirectory. After Inhibit
+and release, the bitmap described 1,159 occupied or reserved blocks in
+two ranges. An empty volume of the same size used 834 reserved blocks.
+
+The native harness approved the existing copy review and enabled write
+verification. Dolly copied 593,408 bytes to an offline, same-size RDB
+partition. The copied blocks matched the source, and all 13,961 skipped
+blocks kept their sentinel values. The RDB and its handler data were
+unchanged. The PFS handler updated three sectors of its source metadata
+during the mount and flush workflow. A separate boot with only the
+destination registered mounted the result under the same native handler.
+All three files, including the two nested files, matched their original
+bytes. Host tests cover adjacent bitmap pages, failure to collect a range
+and rejection of unsupported layouts or an inconsistent free count.
+
+#### PFS/3 destination label and mount after Smart Copy
+
+FS-UAE on an A600 with Kickstart 37.350 and 8 MiB Fast RAM, and an A1200
+with AROS m68k, ran Smart Copy using resident PFS3AIO 19.2. The source
+started mounted as `PfsSource:`. The harness enabled automount on the
+test destination after the copy and selected **Rename** and
+**Mount destination volumes**. The original volume and
+`Copy_of_PfsSource:` were accessible without restarting. All three
+destination files matched their originals byte for byte. With **Keep**,
+the original label remained on the destination and Dolly reported the
+conflict instead of registering it. A separate cold boot also mounted
+both renamed volumes under Kickstart 37.350.
+
+With about 133 KiB of public RAM left just before mounting, Dolly
+completed the copy and label readback, reported insufficient memory and
+left `PF1:` unregistered. The source remained online. After restarting
+with the same hardfile, both volumes mounted and all three files on the
+destination matched their originals byte for byte.
+
+The host regression validates the supported PFS root and bitmap before
+reading the label. It verifies that relabeling changes only the root's
+32-byte label field and rejects stale, oversized or invalid names.
+
+#### PFS/3 resize preview
+
+An FS-UAE A600 with Kickstart 37.350 and 8 MiB Fast RAM ran the
+read-only **Clone and resize** preview on a 15,120-sector PFS/3 volume
+prepared by PFS3AIO 19.2. The 14,112-sector target retained two bitmap
+pages and projected 12,953 free sectors. The 18,144-sector target
+required one additional bitmap page and no additional index block.
+The source root reported 405 free reserved blocks. The SHA-256 sums of
+all source and destination hardfiles remained unchanged.
+
+Host cases cover an occupied tail, a destination encroaching on the
+reserved area, an insufficient free-space margin, a sparse bitmap,
+exhaustion of declared reserved blocks and the five-index limit.
+
+#### PFS/3 reserved bitmap and deleted-file audit
+
+PFS3AIO 19.2 created and deleted a 600,000-byte file on the
+15,120-sector test volume. The native FS-UAE preview for a 2,016-sector
+destination found zero live allocated blocks beyond the selected end.
+It read two deleted-file entries and followed one chain past that end.
+The preview reported a blocker and the hardfile SHA-256 was unchanged.
+The reserved bitmap and root both reported 405 free 1024-byte blocks.
+With the original source image and the same target size, the existing
+deleted-file entry stayed within the target. The preview reported that
+the checked limits were met, and SHA-256 again confirmed an unchanged
+hardfile. The 18,144-sector growth preview also passed the checked limits
+with both partitions offline. It needed one of the 405 verified free
+reserved blocks and left both hardfiles unchanged.
+
+Host cases also check a contradictory reserved count, an index marked
+free in the reserved bitmap, a cyclic deleted-file chain, a legacy
+deleted-file directory and a postponed metadata operation.
+
+#### PFS/3 staging within existing bitmap pages
+
+The host materialized the read-only staged view into separate scratch
+hardfiles. Their test RDB extents matched the staged lengths of 14,112
+and 16,128 sectors, compared with the original 15,120 sectors. PFS3AIO
+19.2 mounted both in FS-UAE on an A600 with Kickstart 37.350 and 8 MiB
+Fast RAM. The three existing files matched byte for byte, and a new
+file survived handler write and readback on both volumes. The original
+hardfile SHA-256 was unchanged.
+
+The direct AmigaDOS `Info()` calls reported 12,564 and 14,580 usable
+512-byte blocks, compared with 13,572 in the control, and all reported
+a validated disk state. The Workbench 2.05 shell `Info` command printed
+“Unreadable disk” on the control as well as on both mounted test volumes.
+The native **Clone and resize** preview also reported verified staging
+without changing its hardfile SHA-256.
+In a separate growth test, PFS3AIO wrote a 7,220,000-byte file and
+committed 142 allocations beyond the original end of the volume.
+
+#### PFS/3 staging across bitmap page boundaries
+
+From the 15,120-sector source, the staged 18,144-sector growth needed one
+new bitmap page. The staged 8,064-sector shrink removed one page. Both
+scratch hardfiles mounted under PFS3AIO 19.2 on an FS-UAE A600 with
+Kickstart 37.350. Direct AmigaDOS `Info()` reported 16,596 and 6,516
+usable blocks respectively, with validated disk state. All three existing
+files matched their originals and a test file could be written and read
+back on each volume. The source hardfile SHA-256 remained unchanged.
+
+On the enlarged volume, an 8,250,000-byte file used 248 sectors from
+the new bitmap page. The native growth preview also staged and
+rechecked the result without modifying either hardfile.
+
+The host regression crosses the 125-page index boundary on a synthetic
+512-byte reserved-block layout. Growth adds a bitmap page and its index.
+Shrinking the staged view removes both pointers and restores the original
+reserved bitmap. The test also rejects an occupied index slot beyond the
+old logical page count.
+
+### Equal-size Clone and resize and Smart Copy cancellation
+
+On an FS-UAE A600 with Kickstart 37.350, two mounted DOS/1 partitions on
+the same `uaehf.device` unit had equal 32 KiB extents. A native harness
+selected the endpoints and supplied the dialog responses. Cancelling the
+strategy prompt preserved Clone and resize. Accepting the prompt returned
+the Smart Copy selection without opening a transfer. Neither choice sent
+Inhibit or requested a destination dismount.
+
+Cancelling the subsequent Smart Copy write review sent one successful
+Inhibit release for the source and made no destination dismount request.
+The mounted source and destination files were readable after cancellation.
+The hardfile SHA-256 was unchanged. The MC68000 build and all 39 host
+tests passed.
+
+### Shared selector and build cleanup
+
+A clean MC68000 build produced the main Dolly executable and native
+diagnostic tools. The retired standalone sheep demos are absent from
+the build. All 39 host tests passed, along with the isolated desktop
+image test and all 11 tests in the host native-smoke configuration.
+An A600 FS-UAE run with Kickstart 37.350 started the refactored GUI.
+A native harness exercised the selector construction and update paths
+for RAW, IFF DOLY, ShapeShifter's RAW-only mode, Smart Copy and both
+Disk Vet modes. It also checked that operation options are disabled
+while an operation is running.
+
 ### Sheep Inventory metadata results
 
 FS-UAE on an A600 with Kickstart 37.350 used two disposable IDE
@@ -1757,3 +2558,1151 @@ matched the fixture with the single planned metadata change.
 Reapplying the same backup reported all 32 sectors already identical
 and zero writes. The destination SHA-256 remained unchanged and the
 independently selected recovery directory stayed empty.
+
+### Native standard PFS/3 clone and resize
+
+An instrumented MC68000 build supplied Warning Review responses in FS-UAE
+on an A600 with Kickstart 37.350. With batch read-back enabled, the native
+writer grew a standard PFS/3 volume from 15,120 to 18,144 sectors on a
+separate `uaehf.device` unit, adding one bitmap page. It shrank the same
+source layout to 8,064 sectors on a disjoint partition of the source
+unit, removing one bitmap page. Both transfers passed the final
+destination metadata check. Each destination matched the staged volume
+byte for byte. Whole-file comparisons verified that the source, RDB and
+all sectors outside the destination range stayed unchanged.
+
+Copies of the exact written partition bytes mounted with PFS3AIO 19.2
+using a handler-bearing RDB in a separate boot. All three fixture files
+matched their originals, including both files in the nested directory.
+Writing and rereading a new file also succeeded on both volumes. DOS
+`Info()` reported 16,596 and 6,516 usable 512-byte blocks respectively.
+
+A shrink with a deleted-file entry referencing sectors past the new end
+stopped at the read-only review. The complete hardfile stayed unchanged.
+Cancelling in Warning Review with offline endpoints left both hardfiles
+byte-for-byte unchanged. With a mounted PFS/3 source, cancellation
+restored access to its files and left the destination hardfile unchanged.
+The source handler updated four sectors in the reserved area over the
+Inhibit cycle. A control boot that read the same source file without
+Inhibit left those sectors unchanged. The MC68000 cross-build and all
+39 host tests passed.
+
+### SFS/0 resize staging
+
+The MC68000 Dolly preview under FS-UAE on an A600 with Kickstart 37.350
+staged a 512-byte-block SFS/0 shrink from 15,120 to 14,112 blocks and
+reported 8,865 free blocks. It opened no writer and left the offline
+hardfile SHA-256 unchanged.
+
+On disposable HDF copies, the host staging code prepared that shrink
+and a 1024-byte-block growth from 7,560 to 8,064 blocks. Both moved the
+volume from byte 516,096 to byte 8,257,536. An FS-UAE A1200 running AROS
+m68k and SmartFilesystem 1.279 mounted the staged outputs. The existing
+fixture files, including a 2,500,123-byte file on the smaller volume,
+matched their originals. On both volumes the handler wrote and reread a
+new test file. The grown volume then accepted and reread 7,700,480 more
+bytes in four files, and the updated bitmap showed 234 occupied blocks
+in the added area. The source fixture hashes remained unchanged.
+
+The host regression covers moving the end root, its sequence number
+and checksum, the free count, zeroed growth space, and rejected shrinks
+at an occupied block or with a nonempty recycle bin. It also checks
+rejection of a pending transaction and a resize that changes the bitmap
+page count. The MC68000 build and all 39 host tests passed.
+
+### Native SFS/0 clone and resize
+
+An instrumented Dolly MC68000 build supplied Warning Review responses
+on an FS-UAE A600 with Kickstart 37.350. On disjoint partitions of the
+same `uaehf.device` unit, it shrank a 512-byte-block volume from 15,120
+to 14,112 blocks and grew a 1024-byte-block volume from 7,560 to 8,064
+blocks. Both operations ran with batch read-back enabled and passed the
+final SFS/0 metadata verification. The destination bytes matched the
+staged output. The source, RDB and sectors outside the target matched
+their original bytes.
+
+With the destination enabled in a separate boot copy, SmartFilesystem
+1.279 on an FS-UAE A1200 running AROS m68k mounted both resulting
+volumes. Existing files matched their originals and the handler wrote
+and reread a new file on each.
+
+Cancelling the write review, crossing a bitmap page boundary and
+attempting a 1024-byte filesystem resize with a 512-byte transfer limit
+all left the hardfile byte-for-byte unchanged. The last two cases
+stopped before write approval. A host regression also verified that a
+structurally valid end root with a changed sequence number and a
+recomputed checksum fails the staged metadata comparison. The MC68000
+build and all 39 host tests passed.
+
+### SFS/0 resize across bitmap page boundaries
+
+On disposable HDFs, the instrumented MC68000 build grew a 512-byte-block
+SFS/0 partition from 15,120 to 16,128 blocks and shrank the resulting
+volume back to 15,120 blocks. The FS-UAE A600 with Kickstart 37.350 used
+two disjoint partitions on one `uaehf.device` unit. The write review
+showed four to five bitmap pages and five to four respectively.
+Both writes passed batch read-back and final metadata verification.
+
+Direct image checks verified the bitmap at its original relative
+address, both root checksums and offsets, and the free-block counts.
+The added page's storage was allocated on growth and freed on shrink.
+The complete source, RDB and sectors outside the destination matched
+their original bytes in both directions. An occupied adjacent bitmap
+slot produced a relocation warning before write approval, and that HDF
+stayed unchanged.
+
+SmartFilesystem 1.279 on an FS-UAE A1200 with AROS m68k mounted both
+results from separate boot copies. All three fixture files matched
+byte for byte, including the 2,500,123-byte file. The handler wrote
+and reread a new test file on both volumes. A subsequent run on a copy
+of the grown volume wrote and reread 5,529,600 bytes in four files.
+All 127 usable blocks represented by the new page were allocated.
+
+The host regression covers adding two pages to a 512-byte bitmap, adding
+a page to a 1024-byte bitmap, freeing a dropped bitmap block, and
+rejecting a growth that would overwrite an allocated sector. The MC68000
+build and all 39 host tests passed.
+
+### SFS/0 bitmap relocation on growth
+
+An instrumented MC68000 Dolly build ran on an FS-UAE A600 with Kickstart
+37.350. It grew a disposable 512-byte-block SFS/0 volume from 15,120 to
+16,128 blocks. Block 38, adjacent to the original four-page bitmap,
+was deliberately allocated and filled with a marker. Warning Review
+showed the change from four to five bitmap pages and the move from
+block 34 to block 15,120. Batch read-back and final metadata verification
+passed.
+
+Direct HDF checks verified both roots, the checksums and self-addresses
+of all five bitmap pages, and 10,879 free blocks. The original bitmap
+blocks became free, the occupied block retained its marker, and the
+source, RDB and bytes outside the destination matched their originals.
+SmartFilesystem 1.279 on an FS-UAE A1200 running AROS m68k mounted the
+result in a separate boot copy. All three fixture files matched and
+the handler wrote and reread a new file.
+
+Cancelling during Warning Review left the complete HDF byte-for-byte
+unchanged. Shrinking the grown volume back to its original size stopped
+at read-only analysis because it would cut off the bitmap. That HDF also
+matched its baseline. The host regression additionally checks refusal
+when the added area cannot hold the relocated bitmap. The MC68000 build
+and all 39 host tests passed.
+
+### SFS/0 bitmap relocation on shrink
+
+On a disposable HDF, the MC68000 Dolly test harness shrank the previous
+relocation fixture from 16,128 to 15,120 blocks of 512 bytes. FS-UAE
+used an A600 with Kickstart 37.350 and two disjoint `uaehf.device`
+partitions. Warning Review reported five to four bitmap pages and a
+move from block 15,120 to the free run starting at block 34. Batch
+read-back and final metadata verification passed.
+
+Direct HDF checks verified both roots, all four bitmap pages and
+9,872 free blocks. The occupied neighbour beside the new bitmap
+retained its data. The source, RDB and bytes outside the destination
+matched their original bytes. An offline variant with an allocated
+block at 15,500 stopped at read-only analysis. Its HDF matched its
+baseline byte for byte.
+
+SmartFilesystem 1.279 on an FS-UAE A1200 running AROS m68k mounted the
+destination in a separate boot copy. All three fixture files matched
+byte for byte, and the handler wrote and reread a new test file.
+
+Host regressions cover relocation back into free blocks and refusal
+when the retained area has no run of free blocks for the bitmap.
+The MC68000 build and all 39 host tests passed.
+
+### SFS/0 shrink with a populated recycle bin
+
+SmartFilesystem 1.279 on an FS-UAE A1200 running AROS m68k moved two
+files into the recycle bin on separate disposable HDFs. Direct checks
+followed their extent chains. Every extent remained allocated in its
+bitmap after deletion. One image required mounting and Inhibit to
+leave the transaction marker clean. Dolly refused the earlier snapshot.
+
+An instrumented MC68000 build on an FS-UAE A600 with Kickstart 37.350
+shrank a volume from 16,128 to 15,120 blocks of 512 bytes while
+relocating its bitmap from block 15,120 to 34. Warning Review reported
+one file in the recycle bin and one occupied block. Batch read-back
+and final metadata verification passed. The deleted file retained
+its extent and contents, the recycle counters matched, and the HDF
+matched its baseline outside the destination.
+
+A separate boot mounted the reduced volume with SmartFilesystem
+1.279. A file copied out of the destination recycle bin matched the
+pre-deletion original. The two other fixture files matched as well,
+and a new file could be written and reread.
+
+The second fixture held a 1,382,400-byte recycled file whose allocated
+extent crossed the new end of the volume. Dolly stopped before write
+approval and the HDF matched its baseline. The host regression also
+covers inconsistent recycle counters. The MC68000 build and all 39
+host tests passed.
+
+### SFS/0 resize completion, label and runtime mount
+
+An FS-UAE A1200 running AROS m68k with SmartFilesystem 1.279 mounted
+`TestSFS:` on `SF1:`. An instrumented Dolly build shrank it from
+16,128 to 15,120 blocks with read-back enabled, relocated the bitmap
+and retained a file in the recycle bin. For the completion-only
+fixtures, the harness enabled the destination RDB automount flag
+after the verified transfer so the destination could begin offline.
+
+**Rename** and **Mount destination volumes** produced
+`Copy_of_TestSFS:` without rebooting. The source was accessible
+again as `TestSFS:`. Both live files and the recycled file read
+from the renamed volume matched their originals byte for byte.
+Direct image checks verified both on-disk labels and checksums.
+**Keep** preserved the duplicate label and reported the conflict.
+Dolly skipped mounting and restored access to the source.
+
+A separate fixture began with both endpoints mounted. The target,
+`SF0:` (`OldDest:`), returned DOS error 209 for handler shutdown.
+Dolly blocked the write and named the unmount requirement. Both
+volumes remained readable and the destination and RDB matched their
+baseline. This fixture used the production mount checks without
+changing any partition flags during the operation.
+
+The MC68000 build and all 39 host tests passed.
+
+### PFS/3 resize completion, label and runtime mount
+
+On an FS-UAE A600 with Kickstart 37.350, 8 MiB Fast RAM and resident
+PFS3AIO 19.2, the instrumented MC68000 build shrank a mounted
+`PfsSource:` from 15,120 to 8,064 sectors on the same
+`uaehf.device` unit and grew it to 18,144 sectors on a different
+unit. Both writes and final metadata checks passed. The harness
+enabled destination automount after the verified writes in these
+offline-target fixtures. **Rename** and **Mount destination volumes**
+produced `Copy_of_PfsSource:` without a reboot in both cases.
+The original label and source access were restored, and all three
+files on each mounted destination matched their originals.
+
+A repeat with **Keep** preserved the original label on the written
+destination. Dolly detected the conflict with the source and left
+the destination offline. Direct image inspection confirmed the labels
+in both the rename and keep cases.
+
+A separate shrink started with the source and destination both mounted.
+Dolly reported the overwrite of `OldPfsD:`, successfully shut down
+the old destination handler, wrote and verified the resized volume,
+and mounted it as `Copy_of_PfsSource:` in the same session. All three
+files matched their originals and the RDB matched its baseline. The
+harness made no partition flag changes during this case. All 39 host
+tests passed.
+
+### SFS/2 version 4 allocation preview
+
+AmiPart's internal SFS/2 formatter created two 512-byte-block RDB
+partitions on a disposable HDF. On an FS-UAE A600 with Kickstart 37.350,
+the instrumented MC68000 build reported 39 allocated blocks out of
+15,120, including the end root. The **Clone and resize** preview
+reported one allocated 512-byte block beyond the smaller destination
+and identified it as the end root. Equal-sized selections offered
+a switch to read-only **Smart Copy**.
+
+The **Smart Copy** review reported ranges 0 through 37 and block 15,119.
+A separate copy with a damaged bitmap checksum stopped at allocation
+analysis. The valid and invalid hardfiles matched their SHA-256
+baselines and none of the previews opened a writer. The host tests
+also cover a pending SFS/2 transaction and rejection of the SFS/0
+checksum convention in an SFS/2 bitmap. The MC68000 build and all 39
+host tests passed. The runtime handler follow-up is recorded below.
+
+### SFS/2 allocation with a running SmartFilesystem handler
+
+On an FS-UAE A1200 running AROS m68k, the native SmartFilesystem 1.279
+handler mounted an AmiPart-formatted SFS/2 version 4 partition with
+512-byte blocks. It wrote a 164,931-byte file into a subdirectory and
+moved a 25,003-byte file into the recycle bin. Both files were read
+back byte for byte. After Inhibit, direct bitmap inspection and the
+root object counters agreed on 411 allocated blocks out of 15,120.
+The original empty image had 39 allocated blocks. The recycle bin
+accounted for 49 allocated blocks.
+
+Dolly's **Smart Copy** preview on the mounted source reported 411
+allocated blocks in three ranges and 14,709 free blocks. It restored
+source access, and both the live file and the recycled file still
+matched their originals. The **Clone and resize** preview on an
+offline copy in FS-UAE on an A600 with Kickstart 37.350 reported the
+same allocation and identified the end root beyond the smaller
+destination. Both runs left their hardfiles' SHA-256 values unchanged.
+All 39 host tests passed.
+
+### SFS/2 Smart Copy write and remount
+
+An instrumented FS-UAE A1200 run with AROS m68k and SmartFilesystem
+1.279 copied the mounted source above to a disjoint partition on the
+same disposable RDB hardfile. Both partitions had 15,120 sectors of
+512 bytes. Dolly wrote 411 sectors (210,432 bytes) in three ranges and
+verified their readback. Independent image inspection confirmed that
+14,709 free sectors, the source and the RDB remained byte-identical.
+Both destination roots recorded the new byte offsets and passed the
+SFS/2 checksum check. On a separate boot with only the destination
+enabled for automount, the handler mounted the copy and returned both
+the live file and the recycled file byte for byte.
+
+An offline, formatted destination produced a timed overwrite warning
+with its SFS/2 filesystem and volume label. The harness checked the
+10-second delay and cancelled the operation. A separate run had a
+pending source transaction and blocked before opening the writer.
+Both hardfiles remained byte-identical. The MC68000 build and all 39
+host tests passed.
+
+### SFS/2 Smart Copy volume label
+
+On an instrumented FS-UAE A1200 with AROS m68k and SmartFilesystem
+1.279, the completion review proposed `SFS2Source` →
+`Copy_of_SFS2Source`. **Keep** retained the original label.
+Compared with **Keep**, **Rename** changed only the destination root
+object sector and passed readback verification. The source and RDB
+remained byte-identical. After a separate boot, both the live and
+recycled files were read by the new volume name and matched their
+originals byte for byte. Host tests cover preservation of a nonempty
+root comment and rejection of an invalid, stale or wrong-variant
+label edit. A separate run with optional sector readback disabled
+confirmed that Dolly still invoked and passed the final SFS/2 metadata
+verification. All 39 host tests and the MC68000 build passed.
+
+### SFS/2 Smart Copy runtime mounting
+
+An instrumented FS-UAE A1200 run under AROS m68k used the resident
+SmartFilesystem 1.279 handler. The source was mounted and the destination
+was offline. The disposable fixture skipped destination automount at boot
+and enabled its RDB automount flag before Dolly opened either endpoint.
+Selecting **Rename** and **Mount destination volumes** published
+`Copy_of_SFS2Source:` in the same session. The original remained
+accessible, both copied files matched byte for byte, and the RDB
+matched its pre-transfer snapshot.
+
+With **Keep** selected instead, the source reclaimed its original
+volume label and Dolly reported the name conflict. The destination
+remained offline. The MC68000 build and all 39 host tests passed.
+
+With the destination mounted at boot, this handler refused the shutdown
+request with DOS error 209. Dolly blocked the operation before the first
+write, and direct comparison confirmed the destination bytes were unchanged.
+
+### SFS/2 Clone and resize growth
+
+On FS-UAE A1200 under AROS m68k, Dolly cloned a mounted SmartFilesystem
+1.279 volume from 15,120 to 22,176 sectors of 512 bytes. The resize moved
+the end root and extended the bitmap from four pages to six. Warning
+Review reported 21,763 free blocks after growth and one recycled file
+using 49 blocks. Dolly read back the destination metadata and matched
+it to the staged plan. Independent image inspection confirmed both
+root checksums, the new capacity and all six bitmap page checksums.
+The source and RDB retained their original byte contents.
+
+After a separate boot, the handler mounted the grown volume and read
+the original live and recycled files byte for byte. It wrote and read
+back four additional 2 MiB files, which together exceed the original
+partition's capacity. Cancelling the write plan and reviewing a
+smaller destination both left their respective hardfiles byte-identical.
+
+The host allocation test covers growth that must relocate the bitmap
+into the added space. All 39 host tests and the MC68000 build passed.
+
+### SFS/2 Clone and resize shrink
+
+An instrumented FS-UAE A1200 run under AROS m68k with SmartFilesystem
+1.279 cloned a mounted SFS/2 source from 15,120 to 11,088 sectors of
+512 bytes. Warning Review showed four bitmap pages reduced to three
+and one recycled file occupying 49 blocks. Dolly verified the written
+metadata. Direct inspection confirmed the new end root, all three
+bitmap checksums and 10,678 free blocks. The source, RDB and all bytes
+beyond the destination partition remained unchanged.
+After a separate boot, SmartFilesystem mounted the smaller volume.
+The original live and recycled files matched byte for byte. A newly
+written file also passed byte-for-byte readback.
+
+A separate run used a real volume with files allocated beyond the
+proposed end. Dolly reported the occupied-block conflict and remained
+in read-only review. A whole-image SHA-256 comparison confirmed that
+the hardfile remained unchanged. The host tests cover bitmap relocation
+during SFS/2 shrink and rejection of an occupied block at the proposed
+end root. All 39 host tests and the MC68000 build passed.
+
+### SFS shrink recycle-bin impact
+
+In the FS-UAE A1200 SFS/2 fixture with an occupied tail, Warning Review
+reported one recycled file occupying 49 blocks (24.50 KiB), and 1,826
+occupied blocks (913 KiB) at or beyond the planned end root. It reported
+an upper bound of 49 blocks of recycled file data in that area and
+identified the other 1,777 blocks as outside that file-data estimate.
+Dolly opened no writer and the whole hardfile passed the before and
+after SHA-256 comparison. The host test covers the boundary count and
+protection of the proposed end root. All 39 host tests and the MC68000
+build passed.
+
+The successful 15,120-to-11,088-sector fixture used the same recycled
+file. Warning Review confirmed that the selected size fit with the
+bin intact.
+
+### SFS/2 recycled file extent ownership
+
+On FS-UAE A1200 with SmartFilesystem 1.279, Dolly verified that all
+49 recycled file blocks were inside the retained area. The blocked
+shrink still had 1,826 other occupied blocks at or beyond the proposed
+end root and opened no writer. The portable test also verifies a
+recycled extent that crosses a bitmap page and the proposed end root.
+A mismatched extent owner falls back to the counter-based estimate.
+All 39 host tests and the MC68000 build passed.
+
+The host planner also used the same HDF produced by SmartFilesystem
+with a smaller proposed boundary and attributed 49 of 16,442 occupied
+blocks in the tail to a recycled file. The image retained its SHA-256
+value. A separate native fixture with a modified target RDB geometry
+did not complete. After moving a large file to the bin in a different
+fixture, SmartFilesystem left a TRST journal marker. Dolly refused
+allocation analysis on that fixture pending a clean transaction state.
+
+### SFS/2 handler-mediated recycle-bin purge
+
+FS-UAE A1200 under AROS m68k ran SmartFilesystem 1.279 against
+disposable copies. AmigaDOS `Delete` on named entries inside
+`.recycled` removed them permanently. Both tests explicitly called
+ACTION_FLUSH and Inhibit and received success. The source hardfiles
+passed their SHA-256 checks.
+
+- Starting at TROK, purging the single 25,003-byte file reclaimed 49
+  sectors. The volume finished at TROK with an empty bin. The host
+  planner staged and verified the minimum of 513 sectors, down from
+  562 before the purge. At 512 and 561 sectors respectively, the new end
+  root would overwrite an occupied sector. These are filesystem
+  limits at 512 bytes per block, before RDB geometry constraints.
+  The planner wrote neither input image.
+- The two-file fixture already had a TRST record before the purge.
+  Restarting the holder and flushing it left TRST in place. Deleting
+  both files reclaimed 4,145 sectors, clearing all 1,826 occupied
+  sectors at or beyond the proposed end root for a 15,120-sector
+  destination, excluding the old end root. The four surviving file
+  extents, RDB and bytes outside the volume matched the baseline.
+  TRST persisted after the purge, so Dolly refused to stage a resize
+  and returned the stored-transaction diagnostic.
+
+The 39 host tests and the MC68000 build passed. Automated deletion
+from an isolated working copy remains pending.
+
+### SFS/2 minimum size projection for recycled file data
+
+Before deleting the small fixture's recycled file, the host planner
+projected placement limits of 562 blocks with the bin intact and 513
+blocks with its file data freed. The clean post-purge image matched
+the projection in the resize planner. Both hardfile SHA-256 checks
+passed. The portable test also covers an extent spanning two bitmap
+pages and suppresses the projection when extent ownership is unverified.
+
+In an instrumented FS-UAE Warning Review, all 49 recycled blocks were
+below the limiting live allocation. The review showed the same
+16,946-block minimum before and after removing the recycled file data.
+The blocked shrink opened no writer and left the image unchanged.
+All 39 host tests and the MC68000 build passed.
+
+### SFS/0 recycled file extent ownership and minimum size
+
+An instrumented FS-UAE A600 reviewed an SFS/0 v3 volume with 512-byte
+blocks and a 2,700-block recycled file created by SmartFilesystem
+1.279. The target had 15,120 blocks. Dolly followed both extents of
+the file and attributed all 1,008 blocks at or beyond the proposed
+end root to the recycle bin. The placement limit with other allocations
+fixed was 16,128 blocks with the bin intact and 5,399 blocks after
+freeing its data. The same results were cross-checked by direct bitmap
+inspection. Dolly opened no writer and the hardfile retained its SHA-256.
+
+Host tests cover the SFS/0 variant with 1024-byte blocks and preserve
+the SFS/2 tests. All 39 host tests and the MC68000 build passed.
+
+### SFS recycle-bin directory chains
+
+Host tests put the `.recycled` entry in a later root directory block
+and its data-bearing file in a later recycle-bin directory block.
+The planner verified the file extents and kept both directory chains
+in the minimum-size calculation. A broken reverse link, a cycle and
+an index reference to the wrong container each suppressed the
+verified estimate. The full 39-test host suite and MC68000 build passed.
+
+SmartFilesystem 1.279 on FS-UAE A1200 produced a two-block recycle
+bin with 13 files. The handler left a TRFA marker after disk flush
+and Inhibit. Mounting it again and repeating the flush left TRFA in
+place. This fixture remains outside strict resize analysis.
+
+On a separate clean HDF with a constructed two-block recycle-bin
+directory, FS-UAE Warning Review verified both files, including the
+data-bearing file in the second container. It attributed zero of the
+1,826 blocking blocks to recycled file data and showed the same
+16,946-block placement limit before and after freeing that data.
+The host planner produced the same result and the HDF retained its
+SHA-256 value.
+
+### SFS multi-level extent index during recycle-bin analysis
+
+An instrumented FS-UAE A600 reviewed a disposable SFS/0 HDF whose
+existing extent records were divided between two leaf nodes. The
+same recycled file began in the first leaf and continued in the
+second. Warning Review verified that all 1,008 blocks at or beyond the
+proposed end root were recycled file data. The placement limits were
+16,128 blocks before and 5,399 blocks after removing that data, with
+other allocations held fixed. Dolly opened no writer and the HDF
+retained its SHA-256 value.
+
+The host suite covers an SFS/2 recycled file across two leaves and
+rejects a misplaced separator and a branch cycle. All 39 host tests
+and the MC68000 build passed.
+
+### SFS multi-level object index during recycle-bin analysis
+
+An instrumented FS-UAE A600 reviewed a disposable SFS/0 hardfile with
+constructed two-leaf object and extent indexes. The root and recycle-bin
+directory entries remained indexed in the first object leaf, while the
+recycled file's object 52 was indexed in the second. Warning Review
+verified the same 1,008 blocking blocks and placement estimates as the
+extent-tree fixture. The host planner agreed and the HDF retained its
+SHA-256 value.
+
+Host regressions cover a three-level SFS/2 object index, a child pointer
+with the full flag set, an incorrect child ID range and a repeated child
+pointer. All 39 host tests and the MC68000 build passed.
+
+### SFS working-copy checks before shrink
+
+The desktop command compared the original SFS/2 HDF with the
+SmartFilesystem 1.279 fixture whose recycle bin had been emptied.
+It verified that 49 blocks (25,088 bytes) were freed and staged
+a 513-block destination with 154 free blocks. It rejected a
+512-block destination and a copy whose bin was still populated.
+The original and working images matched their SHA-256 baselines.
+
+The SFS/0 regression fixture verifies a purge with 1024-byte
+filesystem blocks. It rejects an unrelated change in the object
+index, an allocation swap that preserves the aggregate free count,
+a changed retained block and a TRST transaction marker. All 39 host
+tests, the standalone desktop image tool tests and the MC68000 build
+passed.
+
+### Preparing an isolated SFS working image
+
+The desktop image tool preflighted the 15,120-sector SFS/2 fixture
+for a 513-sector target. It identified 49 blocking recycled blocks,
+created a separate full HDF and compared the entire new image with
+the original. A second attempt at the same output path refused to
+overwrite it.
+
+Only the new HDF was mounted in FS-UAE. SmartFilesystem emptied its
+bin, and the live file matched its original. The desktop check then
+verified 49 reclaimed blocks and the 513-sector shrink plan. The
+source SHA-256, the RDB and the bytes outside the purged partition
+matched their baselines.
+
+The desktop regression rejects an existing output, the source as
+output, an already-fitting target, a target with other occupied
+blocks in the tail and a stored transaction. All 39 host tests and
+the standalone image-tool test passed.
+
+### Checking the complete SFS working image
+
+The desktop check accepted the complete FS-UAE post-purge image
+and verified its 513-sector shrink plan. On disposable copies, a
+single changed byte in the RDB region and a changed byte in the
+following partition were each rejected with the exact LBA and byte
+offset. The source and working images matched their SHA-256 baselines.
+
+The desktop regression also rejects a shorter or longer working
+image and confirms that both inputs stay unchanged on rejection.
+All 39 host tests and the standalone image-tool test passed.
+
+### Listing files in the SFS purge plan
+
+On the SFS/2 handler fixture, `Deleted.bin` used 49 blocks for
+25,003 bytes and all 49 blocked the proposed shrink. On the SFS/0
+fixture, `piece3` used 2,700 blocks and only 1,008 blocked the
+selected shrink. The generated working images matched both sources
+byte for byte, and the source SHA-256 values stayed the same.
+
+The desktop regression checks an extent crossing the new end root
+and verifies that a live blocker, an already-fitting target or an
+unsafe file name results in no file list and no output image. All
+39 host tests, the standalone image-tool test and the MC68000 build
+passed.
+
+### Using a verified SFS working image for Clone and resize
+
+An instrumented Dolly build running on an FS-UAE A4000 with AROS
+m68k used a working image previously purged by SmartFilesystem
+1.279. The original SFS/2 volume started at LBA 1,008 and the
+destination started at LBA 16,128. Its 513 sectors could accommodate
+the volume after 49 blocks had been reclaimed from the working
+image. The resulting destination matched the separately verified
+`finish-sfs-purge` export byte for byte. The original partition and
+disk bytes outside the destination matched their baselines.
+
+A cancellation from Warning Review left the entire disk unchanged.
+An additional read handle to the working file was refused while
+Dolly was using it. The file could be opened again after both
+cancellation and normal completion. The harness supplied the ASL
+selection and warning decisions. Interactive selection remains
+available for manual testing.
+
+### PFS/3 and SFS/0 Smart Copy metadata readback
+
+The host regression verifies an unchanged PFS/3 metadata fingerprint
+and rejects a modified root. It also rejects an SFS/0 root object
+whose label and checksum are individually valid but differ from the
+approved plan.
+
+Instrumented native Smart Copy runs under FS-UAE with Kickstart
+37.350 succeeded for PFS/3 and for SFS/0 with 1024-byte filesystem
+blocks. They processed 593,408 bytes and 203,776 bytes respectively
+and passed the destination metadata check. An SFS/0 fixture with a
+pending transaction was rejected before write approval. All 39 host
+tests, the standalone image-tool test and the MC68000 build passed.
+
+### PFS/3 super-index layouts above 4 GiB
+
+PFS3AIO 19.2 under Kickstart 37.350 in FS-UAE formatted a 5.7 GiB
+RDB partition with six bitmap indexes and wrote a marker file.
+Dolly's host planner checked 11,953,408 sectors, including the
+reserved bitmap and root extension, and verified the Smart Copy
+metadata fingerprint. It staged and verified separate resized
+views of 11,953,664 sectors and 11,953,152 sectors. The harness
+applied the staged metadata to spare sparse HDF copies and set their
+RDB partition lengths. PFS3AIO mounted both resized copies in
+FS-UAE and read the same marker file. The original HDF matched its
+SHA-256 baseline. The harness exercised staging and native mounting.
+
+The host regression places an occupied block in the sixth bitmap index,
+above 4 GiB, and exercises removal of that index during shrink. It
+rejects a missing bitmap page or index, an index marked free, a
+postponed operation and invalid super-index links. It also blocks a
+shrink when a deleted file still references the removed sector.
+
+### PFS/3 resize with stored RDB geometry
+
+The host allocation regression marks one block in the second extent
+of a deleted PFS/3 file as allocated. The resize preview counts the
+stale entry and retains the live block in the allocation report.
+When the same chain also extends beyond the destination, the preview
+reports both conditions and still blocks that resize.
+Two deleted entries with independent anodes may reference overlapping
+data extents. A second fixture gives them distinct heads and a shared
+terminal anode. The preview reports shared metadata and staging refuses
+the resize.
+When the preflight finds deleted references that are reused or beyond
+the target, it also inspects ordinary files in allocated directory
+blocks. The host regression covers overlapping data with independent
+anodes, a live file whose chain joins a deleted chain, and a malformed
+directory entry that prevents the check from completing.
+The host regression also finds a collision through a rollover file's
+physical extent chain, reports hard-link entries excluded from the
+ownership check, and rejects a deleted entry using the reserved root
+directory anode.
+The host test also verifies the root directory through its anode and
+checks that a continuation pointing into file data leaves the directory
+tree unverified. The conservative allocated-directory scan still runs
+when the rooted walk cannot complete.
+The host regression also verifies a root, child, and grandchild, then
+checks that a wrong parent and a cyclic directory continuation each
+leave reachability unverified.
+The host regression also checks the packed target anode and a hard
+link's metadata chain. A missing directory extension blocks the plan,
+as does a link chain that reaches a deleted file's terminal anode.
+The host regression also checks reciprocal target entries. The target
+must exist in the recorded directory, have the expected object type
+and include the link in its backlink chain. Missing targets and
+missing backlinks block the plan.
+The cleanup preview counts an entry once even when both its data was
+reused and its extent crosses the target boundary. An unverified tree
+or a shared live chain yields no cleanup candidates. Staging continues
+to reject a resize with deleted references past the destination.
+The cleanup plan identifies each candidate by deleted-directory
+sequence and entry slot. Moving an entry changes the slot mask while
+preserving the candidate count. An unverified audit publishes no slots.
+An explicit prototype stages the cleanup in the read-only resized
+view. The host test checks the cleared deleted entry and its anodes,
+preservation of another deleted entry and adjacent anodes, the unchanged
+data bitmap, and byte-for-byte preservation of the source. Normal
+staging still rejects the same resize. A handler mount and recovery
+check is pending for the next emulator batch.
+The host regression also combines cleanup with stored PFS/3 geometry.
+It rejects a missing source endpoint or a misaligned destination, then
+checks that the destination geometry and cleared anodes appear in the
+staged view while the source image remains byte-for-byte identical.
+Cleanup staging reruns the audit and compares it with a separate
+reviewed report. The host regression changes a deleted-directory entry
+without changing the candidate slots and checks that staging refuses
+the outdated preview.
+The host regression also removes entries from two deleted-directory
+blocks, including the final slot in the second block. Both changes
+to the shared anode block survive staging. An unrelated deleted entry,
+its anodes, reused data and the entire source image are preserved.
+
+A disposable PFS3AIO 19.2 HDF was seeded with the source PART geometry in
+the PFS root extension. The host staging test moved the starting cylinder
+from 1 to 2 and reduced the volume from 15,120 to 14,112 sectors.
+PFS3AIO mounted the result in FS-UAE on A600/Kickstart 37.350, read the
+retained payload and created and read back a probe file.
+
+A separate instrumented native run supplied PF0 and PF1 as endpoints
+and approved Warning Review automatically. Dolly copied and read back
+all 8,064 sectors with the optional write verification preference off.
+The RDB and bytes outside PF1 matched the input. The written root
+extension contained the destination cylinders 16–23. After the harness
+enabled PF1 automount on the test copy, PFS3AIO mounted it on the next
+boot, returned the original payload byte for byte and wrote and read
+back a new probe file. Zero-LowCyl mounts were outside this test.
+
+An instrumented cancellation run captured the stored-geometry
+Warning Review entries. It reported source cylinders 1–15 and clone
+cylinders 16–23, and the final resize warning had a ten-second delay
+with no recognized destination volume. Cancelling preserved the whole
+test HDF SHA-256. The harness checked the configured delay value.
+
+The standard Dolly Alpha 3.9 executable was also exercised through the
+GadTools GUI in FS-UAE on AROS m68k. Both endpoints were selected in the
+partition pickers. Warning Review displayed the source and destination
+cylinder ranges and kept Proceed disabled during the ten-second delay.
+Cancel preserved the full HDF SHA-256. A second run accepted the plan
+after the delay and reported 8,064 sectors and 4,128,768 bytes copied.
+The RDB, source partition and all bytes outside PF1 matched the fixture.
+The clone retained the stored-geometry flag, and its root extension
+matched the destination PART geometry. With PF1 automount enabled on
+the test copy for a separate A600/Kickstart 37.350 boot, PFS3AIO 19.2
+returned the retained payload byte for byte and wrote and read back a
+new file.
+
+A separate flat HDF test staged 14,112 sectors with stored cylinders
+0–13 and no RDB. In FS-UAE on A600/Kickstart 37.350, Workbench 2.05
+Mount loaded PFS3AIO 19.2 with a matching Mountlist. The retained
+payload matched the source, and a new file could be written and read
+back. On a fresh staged copy, changing only the Mountlist HighCyl
+from 13 to 12 resulted in a "No disk present in device PFX" requester.
+This configuration did not recover from the mismatch using the stored
+geometry. The original source HDF retained its SHA-256.
+
+PFS3AIO 20.0 was built for MC68000 from revision
+`4db84fb19c7f602d3b48f476a80fd0fc5b2fd6f0` and tested on fresh
+copies of the same flat HDF under the same ROM and Workbench. With
+stored cylinders 0–13, both HighCyl 13 and HighCyl 12 Mountlists
+mounted the clone, returned the matching payload and passed a write
+and readback check. Clearing only MODE_STORED_GEOM on a fresh copy
+while keeping HighCyl 12 restored the "No disk present in device PFX"
+failure. The WORKBENCH Mountlist used `uaehf.device` unit 1, 16
+surfaces, 63 blocks per track and 512-byte blocks in all cases.
+
+The desktop `resize-pfs-flat` command then reduced a flat test image
+from 14,112 to 13,104 sectors and set HighCyl to 12. It rejected a
+13,103-sector request and an existing destination. The source hash
+was unchanged. PFS3AIO 20.0 mounted the new image in FS-UAE with a
+Mountlist HighCyl of 11, matched the retained payload and passed a
+write and readback check.
+
+The same desktop command previewed and grew the 14,112-sector input
+to 18,144 sectors, expanding the bitmap from two to three pages and
+setting HighCyl to 17. PFS3AIO 20.0 mounted the output with HighCyl 13
+in the Mountlist, returned the original payload, and wrote and read
+back a probe file. The source hash remained unchanged.
+
+A separate native run extended the declared reserved RDB region by
+changing the test header so its last sector coincided with the first
+sector of PF1. Dolly reported the overlap before the write review.
+The entire disposable HDF retained its SHA-256.
+
+### SFS working-image device and handler lifecycle
+
+In FS-UAE with AROS m68k, Fredrik Wikstrom's `diskimage.device`
+52.35 accepted an HDF on an unused test unit when the probe kept
+the unit open across `MountDiskImage` calls. The probe verified
+the RDB signature, wrote and read back a scratch sector, flushed,
+ejected the image and confirmed that reads then failed with no
+media. With every handle closed between calls, the follow-up
+probe found an empty unit even though the attach command returned
+success.
+
+SmartFilesystem 1.279 returned DOS error 225 when the probe
+registered the RDB partition at its original offset on the image
+device, although a raw read found the SFS/2 signature there. On a
+flat partition image with both roots relocated to byte zero, the
+handler mounted the volume, found the live payload and deleted the
+single file in `.recycled`. Flush and Inhibit succeeded. The
+handler refused `ACTION_DIE` with DOS error 209, so the probe
+left the mounted image attached until the disposable guest stopped.
+
+Offline, both flat-image roots matched the initial relocation.
+Back at the original partition offset, the working-copy checker
+verified 49 released blocks and a 513-sector shrink. The original
+HDF matched its SHA-256 baseline. Regression tests also reject
+checksum-valid changes to the live root hash table, unrelated
+recycle-directory fields and administrative blocks still in use.
+All 39 host tests, the standalone image-tool test and the MC68000
+build passed.
+
+### Flat SFS working images
+
+The desktop regression verifies that `prepare-sfs-purge --flat`
+writes exactly the original partition extent, with both roots
+relocated to byte zero. It checks that a flat and a full working
+image from the same purge produce identical resized exports.
+An unrelated change to a correctly checksummed end root is rejected,
+as is a flat image with unrelocated absolute positions. The
+allocation tests also cover an SFS/0 flat image with 1024-byte
+filesystem blocks.
+
+The desktop checker accepted the same flat SFS/2 image that
+SmartFilesystem 1.279 had purged through `diskimage.device`, once
+the guest had stopped. An instrumented native **Clone and resize**
+run in an FS-UAE A4000 with AROS m68k selected the offline flat
+file. It wrote 513 sectors and read them back. The result matched
+the desktop export byte for byte, the input images retained their
+SHA-256 values, and bytes outside the destination were unchanged.
+
+### Preparing a flat SFS working image on AmigaOS
+
+An instrumented native **Clone and resize** run in an FS-UAE A4000
+with AROS m68k selected the new working-copy option and saved 7,741,440
+bytes to RAM:. The published file matched the reference partition
+byte for byte, including both relocated roots and the intact recycle
+bin. Mandatory readback remained active with optional write
+verification turned off.
+
+Closing the running export after the first batch removed the partial
+file and temporary drawer. A file existing before the export and a
+file created by another writer before publication both kept their
+original bytes. The source and selected RDB destination shared a
+hardfile whose SHA-256 did not change during any of these runs.
+The harness supplied the review and ASL choices. The 39 host tests
+and the MC68000 build passed.
+
+### Direct SFS recycle-bin omission on AmigaOS
+
+An instrumented **Clone and resize** run in FS-UAE with AROS m68k used a
+SmartFilesystem 1.279 SFS/2 volume. The direct plan released 49 file blocks
+and wrote a 513-sector clone. Cancelling at the overwrite review preserved
+the entire hardfile SHA-256. The confirmed run preserved the source, RDB
+and all bytes outside the destination. Readback ran with optional write
+verification turned off. After mounting the clone on the next boot, the
+retained file matched its reference and the recycled file was absent.
+
+The allocation regression suite also stages direct omission for an
+SFS/0 image with 1024-byte blocks and two levels of object-index
+branches. It checks both updated full flags, the unchanged sibling
+leaf and source records, and rejection of a live index entry that
+links to a recycled object in a different leaf.
+
+For SFS/2, the suite removes a recycled file whose extent chain crosses
+two leaves. It verifies promotion to a single root leaf, release of the
+old leaves in the administrative map, and rejection of a child block
+without administrative ownership. A second case retains 40 live extents
+across two leaves and verifies every live record and the new separator.
+
+The SFS/2 fixture also uses three linked administrative map blocks and
+places recycle directory containers in two of their reserved areas.
+The test verifies both ownership changes, the untouched third map
+and original source bytes, and rejection of an invalid back link,
+overlapping administrative areas and an area overlapping live file data.
+
+The allocation suite also verifies that a recycle hash bucket and its
+two-object chain are removed from the clone. The hash block keeps its
+owner and administrative allocation, and Dolly rejects a chain
+that leads into a live directory entry.
+
+FS-UAE A4000 with AROS m68k mounted a 513-block SFS/2 clone prepared
+from a SmartFilesystem 1.279 image with a second administrative map
+and relocated recycle container. The retained payload matched its
+reference before and after a write, the old recycled file was absent,
+and a newly written file appeared in the bin after deletion.
+The test also passed with a populated recycle hash table added to that
+fixture. Dolly cleared its buckets in the clone, and the filesystem
+wrote a new bucket entry to the same block when it recycled the new file.
+
+An instrumented FS-UAE run supplied the SFS/2 RDB endpoints to the
+native transfer entry point and used the actual Warning Review windows.
+Clicking Cancel after selecting **Use this plan** preserved the entire
+test hardfile SHA-256. In a second run, confirming all four entries,
+including the timed overwrite warning, wrote and read back all
+262,656 destination bytes. The second administrative map retained
+its own allocation and released the relocated recycle container.
+The endpoint picker and the SFS/0 GUI workflow were outside this test.
+
+The direct SFS/0 path was checked separately using a SmartFilesystem
+test hardfile. Dolly staged and read all 15,120 blocks of the smaller
+partition without a working image, omitting the 2,700 blocks owned by
+the recycled file. The source hardfile SHA-256 was identical after
+the read.
+
+In FS-UAE A4000 with AROS m68k, clicking Cancel in the SFS/0
+Warning Review preserved the complete test hardfile SHA-256.
+The harness supplied both endpoints. Separately, FS-UAE mounted the
+15,120-block clone written by the host harness using Dolly's staging
+code. The retained file matched the source, the old recycled file was
+absent, and a newly deleted file appeared in the bin. The source
+partition matched the original byte for byte.
+
+A second native SFS/0 run supplied both endpoints and the omission
+choice through the harness. Confirming all three entries in the actual
+Warning Review wrote and read back 7,741,440 destination bytes. The RDB
+and all bytes outside the destination matched the input before mount.
+On the next boot, the native clone mounted successfully. The retained
+file matched its source SHA-256, the old recycled file was absent,
+and the newly deleted file appeared in `.recycled`. The endpoint
+picker was outside this test.
+
+The standard Dolly executable then passed the complete SFS/0 workflow
+in FS-UAE. Both endpoints were chosen in their respective Partition
+pickers on `uaehf.device` unit 1, with SF1 as source and SF0 as
+destination. Cancel preserved the full hardfile SHA-256. The confirmed
+operation reported 15,120 sectors and 7,741,440 bytes copied. The RDB
+and all bytes outside the destination matched the input before mounting.
+After reboot, the native clone mounted, the retained file matched its
+source SHA-256, the old recycle entry was absent, and a new deletion
+appeared in `.recycled`.
+
+### 512-byte device geometry and wider SFS/2 blocks
+
+The host suite checks 512n, 512e, 4Kn, conflicting reports and classic
+drivers with an unknown physical size. The native device-open mock checks
+that a 4096-byte logical sector is refused before opening the device.
+
+AmiPart formatted SFS/2 version 4 fixtures with 1024-, 2048- and 4096-byte
+filesystem blocks on 512-byte sector images. The compiled MC68000
+`sfs.plugin` passed Smart Copy, growth and shrink at each width in the
+module harness. Independent checks verified both destination roots and
+their absolute offsets, checksums, bitmap free counts and source image
+immutability. A handler-level run with populated volumes and an actual
+512e/4Kn controller probe are pending for the next integration batch.
+
+### PFS/3 Smart Copy with stored geometry
+
+The host regression checks the original and staged geometry fingerprints,
+refuses source and destination geometry that disagree with the extents,
+and refuses a pending operation. The original source fails verification
+against the staged fingerprint as expected.
+
+The MC68000 module in vamos planned, staged and verified compact and
+super-index fixtures with 512-byte sectors and equal-sized partitions
+at different physical offsets. The destination used four heads instead
+of two, and HighCyl changed from 16 to 8. A different target geometry
+submitted after planning was refused before staging. Independent readback checked
+that the root extension matched the destination geometry, the remaining
+reserved metadata and allocated payload were intact, the free-sector
+payload was skipped, and each source SHA-256 remained identical.
+AmigaOS mounting and file readback on populated RDB volumes remain
+in the handler test batch.
+
+### PFS/3 compact Smart Copy metadata audit
+
+The host regressions check that a compact bitmap may omit a free page
+when the free count agrees. They reject invalid reserved bitmaps, count
+disagreements, bitmap pages marked free, inconsistent extension flags
+and postponed operations. Verification detects changes to a clean root
+extension even when the ordinary allocation bitmap is unchanged.
+
+The MC68000 module in vamos copied two compact fixtures with 512-byte
+sectors, one with a clean root extension and one without an extension.
+It refused three other fixtures during planning, for a postponed
+operation, a bitmap page marked free and a reserved free count mismatch.
+The refused cases produced no target image and all five source hashes
+remained identical. Test the same cases with handler-formatted RDB
+fixtures during the AmigaOS batch.
+
+### PFS/2 allocation preview with wider filesystem blocks
+
+PFS3AIO 20 writes a PFS/2 root for filesystem blocks larger than
+512 bytes. The reserved bitmap begins 512 bytes into the root
+cluster even if that location falls inside a logical block.
+[PFS3AIO formatter](https://github.com/tonioni/pfs3aio/blob/4db84fb19c7f602d3b48f476a80fd0fc5b2fd6f0/format.c#L692-L722)
+
+The allocation tests use 512-byte device sectors and PFS/2 fixtures
+with filesystem blocks of 512, 1024, 2048 and 4096 bytes. They verify
+occupied blocks and the count outside the destination, and reject
+bad stored geometry, a bad reserved bitmap and a missing bitmap page.
+The 512-byte fixture also verifies that the PFS/3 Smart Copy writer
+rejects a PFS/2 root even when the block sizes match. The AmigaOS batch
+still needs handler-formatted volumes and Warning Review checks.
+The same allocation regression passed in the MC68000 build under vamos.
+
+The root classification regression distinguishes PFS/1 from PFS/2
+under the same selected RDB layout, checks that a root read stays in
+the partition and covers an I/O failure at that sector. In the AmigaOS
+batch, select a 512-byte-block PFS/2 source declared as PFS/3 in the RDB,
+then run Smart Copy and Clone and resize against matching and mismatched
+destinations. Expect an allocation review without a destination RDB
+change proposal. Cancel the review and compare both disk images.
+
+### Overwrite review for unmounted PFS destinations
+
+The host regression identifies a PFS/1 volume and PFS/2 volumes with
+512-, 1024-, 2048- and 4096-byte blocks on 512-byte sectors. It covers
+label extraction, an invalid label, a missing boot signature, a root
+outside the selected extent and a broken allocation bitmap. An invalid
+label or bitmap still permits a warning when the boot and root sectors
+identify the layout.
+
+In the AmigaOS batch, use sector copy or restore against an unmounted
+PFS destination. Expect the volume name, the on-disk format and the
+ten-second delay in Warning Review. Cancel and compare the destination
+image. Repeat with an invalid label and check that Dolly identifies the
+partition in the warning.
+
+### Overwrite review for unmounted SFS destinations
+
+The host regression identifies SFS/0 v3 and SFS/2 v4 with 512-, 1024-,
+2048- and 4096-byte filesystem blocks on 512-byte sectors. It checks
+label extraction, use of the end root after a bad start-root checksum,
+refusal when both roots fail, a mismatched extent and handling of an
+invalid label. Identification still succeeds with a pending transaction
+or a damaged bitmap.
+
+In the AmigaOS batch, run a sector copy or restore into each unmounted
+SFS layout. Check that Warning Review identifies the destination and
+requires the ten-second delay. Cancel and compare the destination image.
+
+## Disk Vet read-only development checks
+
+`disk_vet_readonly_metadata` uses synthetic OFS/FFS volumes and RDB wrappers
+to cover clean DOS/0–DOS/3, a root checksum error, a bitmap checksum
+error, an out-of-range file reference, a directory cycle, bitmap/free
+disagreement, a read failure, cancellation, a truncated HDF and a
+multi-partition HDF that must not be auto-selected. New selection fixtures
+distinguish a healthy first partition from a corrupt second partition, and
+assert that reads stay outside the unselected partition. Other cases include
+invalid selection, cancellation before filesystem reads, omission of an
+unsupported filesystem, truncation and overlapping extents. Each test checks
+the source bytes after analysis. In the initial build DOS/4–DOS/7 were
+partial audits; see the DOS/4–DOS/5 follow-up below.
+
+Disk Vet development build: host Release and ASan/UBSan CTest each passed
+40/40 (LeakSanitizer was disabled in the restricted host runner). The
+MC68000 Release target cross-built. Independent amitools 0.8.1 fixtures
+with nested files and file extensions checked clean on DOS/0–DOS/3;
+DOS/4–DOS/7 correctly reported partial coverage.
+
+On WinUAE with AmigaOS 3.2, the native window reported a clean FFS ADF,
+a bad root checksum, a partial DOS/7 audit, and a clean single-partition
+RDB HDF. **Stop** interrupted a larger audit and its partial log saved
+to RAM:. On AmigaOS 3.1, a clean OFS ADF and the RDB HDF passed; log
+export to the source volume was refused and export to RAM: succeeded.
+SHA-256 of all fixture input images matched before and after the
+emulator tests. These tests did not attach physical disks or test 2.04.
+
+
+Multi-partition picker follow-up: host Debug and ASan/UBSan CTest each
+passed 40/40 (LeakSanitizer disabled); the MC68000 Release target cross-built.
+Automated WinUAE QA on AmigaOS 3.1 and 3.2 used an amitools two-partition
+DOS/1 HDF: **Scan** disabled before selection, **Cancel** after reading only
+RDB metadata, first partition reported no findings, and second partition
+reported the intentionally damaged root at volume-relative block 880.
+All three logs exported to RAM: on both systems. The HDF SHA-256 matched
+before and after each run. Manual review and physical hardware qualification
+are separate; 2.04 was not part of this test.
+
+
+DOS/4–DOS/5 follow-up (layout: [ADFlib format reference](https://adflib.github.io/FAQ/adf_info.html)):
+synthetic cases cover nested and chained caches,
+a bad checksum, invalid owner and record framing, a free cache block,
+a cache cycle, an unreadable cache block, missing and duplicate records,
+mismatched type/name/size, and cancellation mid-cache. A cache-only pointer
+does not trigger a block read. Source bytes are compared after each case.
+
+Independent images generated with [amitools 0.9.0](https://github.com/cnvogelg/amitools/releases/tag/v0.9.0)
+exercise both DOS/4 and DOS/5 with nested and empty directories, multiple
+cache blocks in a directory, and an 83,583-byte file with extension blocks.
+The host checks traversed both healthy images; a separate DOS/5 copy with a
+stale cached name and an intact checksum reported a mismatch. SHA-256
+matched for all three inputs before and after the checks. Debug and
+ASan/UBSan CTest each passed 40/40 (LeakSanitizer disabled); the MC68000
+Release target cross-built. This change still needs WinUAE 3.1/3.2 GUI QA.
+
+
+DOS/6–DOS/7 follow-up (layout: [AmigaOS LNFS documentation](https://wiki.amigaos.net/wiki/DCFS_and_LNFS_Low_Level_Data_Structures#Long_Name_File_System_(LNFS))):
+synthetic cases cover the 107-byte name boundary, name and inline-comment
+length errors, conflicting inline and external comments, out-of-range,
+shared, free and unreadable comment blocks, a wrong owner, a bad checksum,
+a bitmap reload after an external comment, and special links remaining
+incomplete. Source bytes are compared after each case.
+
+Independent images generated with amitools 0.9.0 include DOS/6 and DOS/7
+ADFs and a DOS/7 RDB HDF with 107-byte directory and file names, 79-byte
+inline and external comments, and an 83,583-byte file with extension
+blocks. The host runner and MC68000 runner in Vamos checked all three
+healthy images and rejected a DOS/7 copy with a valid comment-block checksum
+but wrong owner at volume-relative block 1038. Both runners also repeated
+the three independent DOS/4–DOS/5 cases above. SHA-256 remained unchanged
+for all seven images. Debug and ASan/UBSan CTest each passed 40/40
+(LeakSanitizer disabled); the MC68000 Release target cross-built.
+The GUI run in WinUAE 3.1/3.2 is still pending.
+
+
+Disk Vet boundary regression: a synthetic RDB partition starts at the 4 GiB
+offset; the portable reader reaches it correctly and refuses the same
+source with its last byte missing, without reading that partition. Sparse
+fixtures exercise the 2,097,152-block audit cap, the allocation bitmap
+extension chain and cancellation in that chain. A DOS/5 directory with
+4,096 pending entries completes; entry 4,097 produces an explicit incomplete
+result. Host Debug and ASan/UBSan CTest each passed 40/40.
+
+A separate host run used actual sparse HDF files through the POSIX adapter:
+the volume beyond 4 GiB passed, its one-byte-truncated copy was refused,
+and the SHA-256 of both was unchanged. With temporary allocation-failure
+injection on DOS/5 ADF and DOS/7 HDF, each of seven allocations per
+fixture produced an incomplete result and all tracked allocations were
+released. This is host-side evidence, not a WinUAE run or an extension of
+the native signed 32-bit file-size limit.
+
+
+Disk Vet diagnostic-only follow-up: assert different log reasons for a
+directory queue cap, volume block cap, failed allocation in a source read,
+short reads, I/O errors, and RDB extents beyond the known image length.
+These refusals remain incomplete. The native open-failure path reports
+incomplete rather than not analyzed, retaining the native 2 GiB limit.
+Host Debug and ASan/UBSan CTest passed 40/40; the MC68000 GUI cross-built.
+Actual GUI log behavior is still pending on WinUAE.
+
+Disk Vet Stop regression on the host: cancel at each of 59 stop checks
+across a healthy DOS/5 cache ADF, a DOS/7 long-comment ADF with bad
+ownership or a read failure, and a multi-partition HDF. Compare with
+the uninterrupted scan up to that point: exact bytes read, findings,
+diagnostic counts and picker calls. No further source reads or log
+entries are allowed after cancellation; all fixture bytes stay unchanged.
+This checks the audit core; the window's Stop button and Save log still
+require WinUAE verification for the current candidate.
+
+Disk Vet partition-isolation regression: a synthetic two-partition HDF
+with extra trailing sectors allows reads only from the known RDB
+metadata sectors and the chosen partition. For each partition, healthy
+DOS/5 and DOS/7 images complete and eight out-of-range or reserved
+references are rejected, including a cache-only entry. Assertions check
+the specific finding, zero attempted out-of-range reads and unchanged
+image bytes. No change to the executable or claim of WinUAE coverage.
+
+Disk Vet RDB diagnostics: faults on the second PART read distinguish
+short read (actual partial bytes counted), I/O failure, unavailable
+media, unsupported reading, and lack of memory from a fully read PART
+with a bad checksum or a partition extent beyond the image. All seven
+cases are incomplete, without offering the partition picker or reading
+either filesystem. Host Debug and ASan/UBSan CTest passed 40/40; the
+MC68000 GUI cross-built. WinUAE verification is still pending.
+
+### Font picker and Sheep Counter log
+
+Regression cases for the fixed-width policy: the interface requester
+continues to show both Courier and Helvetica; the log requester excludes
+Helvetica and Times. Explicitly entering a proportional font must not apply
+that font. Loading a saved proportional log font must use a fixed-width
+fallback, leaving the preference file untouched.
+
+Earlier baseline in WinUAE 3.2: Surface Scan on the read-only synthetic
+VETGOOD: partition processed
+1760 of 1760 sectors (LBA 88–1847) with no errors or retries. The source
+HDF SHA-256 was unchanged. Sheep Counter showed 100%, disabled Pause
+and offered Close. Show Log opened the completed log; the body used the
+log font while status and buttons retained the interface font.
+
+### Reconstructed RDB output
+
+- Host Release: 47/47, including interrupted writes, stale target,
+  injected flush/readback failures and no RDSK commit on PART failure.
+- WinUAE / AmigaOS 3.2: GUI export and confirmed offline UAE-IDE write
+  passed on a 5 MiB disposable image. Full readback matched the expected
+  image; backup matched the original prefix; only LBAs 0, 3 and 4 changed.
+  The source HDF was unchanged and the target was not mounted.
+- AmigaOS 3.1 and physical hardware: not exercised for this write path.

@@ -142,3 +142,113 @@ const char *dolly_rdb_status_name(DollyRdbStatus s){
  default:return "Unknown RDB error";
  }
 }
+
+static void put32(unsigned char *p,uint32_t value) {
+ p[0]=(unsigned char)(value>>24);p[1]=(unsigned char)(value>>16);
+ p[2]=(unsigned char)(value>>8);p[3]=(unsigned char)value;
+}
+
+const char *dolly_rdb_plan_copy_layout(const unsigned char *part,
+ uint64_t start,uint64_t length,const DollyRdbCopyLayout *desired,DollyRdbCopyPlan *out) {
+ const uint32_t bs=DOLLY_RDB_COPY_SECTOR_BYTES;
+ if(!part || !desired || !out)return "Missing partition layout or plan.";
+ uint32_t env=be32(part+128);
+ if(memcmp(part,"PART",4) || env<16u || env>95u || !checksum(part,bs,33u+env))
+  return "The destination PART has no validated DosEnvec with a DosType field.";
+ uint32_t block_words=be32(part+132);
+ DollyRdbCopyLayout old={be32(part+192),0,be32(part+144),be32(part+136),
+                         be32(part+152),be32(part+156)};
+ if(block_words<bs/4u || block_words>8192u || block_words%(bs/4u))
+  return "The destination PART has an unsupported de_SizeBlock.";
+ old.block_bytes=block_words*4u;
+ uint64_t old_width=(uint64_t)old.block_bytes*old.sectors_per_block;
+ if(!old_width || old_width>32768u || (old_width&(old_width-1u)))
+  return "The destination PART has an unsupported filesystem block size.";
+ if(!desired->dos_type || !desired->sectors_per_block || desired->block_bytes!=old.block_bytes ||
+    old.sector_origin || desired->sector_origin ||
+    old.reserved_blocks!=desired->reserved_blocks || old.preallocated_blocks!=desired->preallocated_blocks)
+  return "The plan requires matching de_SizeBlock and reservation settings, with zero sector origin.";
+ uint32_t heads=be32(part+140),track=be32(part+148);
+ uint32_t low=be32(part+164),high=be32(part+168);
+ uint64_t cylinder,actual_start,actual_length;
+ if(!heads || !track || low>high || !mul_u64(heads,track,&cylinder) ||
+    !mul_u64(cylinder,old.block_bytes,&cylinder) || !mul_u64(low,cylinder,&actual_start) ||
+    !mul_u64((uint64_t)high-low+1u,cylinder,&actual_length) ||
+    start!=actual_start || length!=actual_length)
+  return "The destination PART extent differs from the selected byte range.";
+ const uint64_t width=(uint64_t)desired->block_bytes*desired->sectors_per_block;
+ if(width>32768u || (width&(width-1u)) || start%width || length%width ||
+    length/width<=(uint64_t)old.reserved_blocks+old.preallocated_blocks)
+  return "The proposed filesystem block size does not fit the destination extent.";
+ if(old.dos_type==desired->dos_type && old.sectors_per_block==desired->sectors_per_block)
+  return "The destination PART already has the requested filesystem settings.";
+ out->before=old;
+ out->after=*desired;
+ memcpy(out->replacement,part,bs);
+ put32(out->replacement+144,desired->sectors_per_block);
+ put32(out->replacement+192,desired->dos_type);
+ uint32_t sum=0;
+ for(uint32_t i=0;i<be32(part+4);++i)sum+=be32(out->replacement+4u*i);
+ put32(out->replacement+8,be32(part+8)-sum);
+ return NULL;
+}
+
+enum { HANDLER_SCAN_BLOCKS=4096 };
+typedef struct HandlerScan {
+ DollyBlockSource *source;
+ uint32_t low,high;
+ unsigned char visited[HANDLER_SCAN_BLOCKS/8];
+ unsigned char block[DOLLY_RDB_COPY_SECTOR_BYTES];
+} HandlerScan;
+
+static DollyRdbStatus read_handler_block(HandlerScan *scan,uint32_t index,
+ const char *id,uint32_t min_words) {
+ if(index<scan->low || index>scan->high)return DOLLY_RDB_OUT_OF_RANGE;
+ uint32_t relative=index-scan->low;
+ if(relative>=HANDLER_SCAN_BLOCKS)return DOLLY_RDB_TOO_MANY;
+ unsigned bit=1u<<(relative%8u);
+ if(scan->visited[relative/8u]&bit)return DOLLY_RDB_CYCLE;
+ scan->visited[relative/8u]|=(unsigned char)bit;
+ DollyRdbStatus status=load_block(scan->source,0,sizeof(scan->block),index,scan->block);
+ if(status!=DOLLY_RDB_OK)return status;
+ if(memcmp(scan->block,id,4))return DOLLY_RDB_BAD_BLOCK;
+ return checksum(scan->block,sizeof(scan->block),min_words)?DOLLY_RDB_OK:DOLLY_RDB_BAD_CHECKSUM;
+}
+
+DollyRdbStatus dolly_rdb_find_handler(DollyBlockSource *source,uint32_t header_block,
+ uint32_t dos_type,DollyRdbHandler *out) {
+ HandlerScan scan={.source=source};
+ DollyRdbHandler best={0};
+ if(!source || !dos_type || !out)return DOLLY_RDB_BAD_ARGUMENT;
+ *out=best;
+ DollyRdbStatus status=load_block(source,0,sizeof(scan.block),header_block,scan.block);
+ if(status!=DOLLY_RDB_OK)return status;
+ if(memcmp(scan.block,"RDSK",4) || be32(scan.block+16)!=sizeof(scan.block))
+  return DOLLY_RDB_BAD_BLOCK;
+ if(!checksum(scan.block,sizeof(scan.block),34u))return DOLLY_RDB_BAD_CHECKSUM;
+ scan.low=be32(scan.block+128);
+ scan.high=be32(scan.block+132);
+ if(scan.low>header_block || header_block>scan.high ||
+    (uint64_t)scan.high>=dolly_block_size(source)/sizeof(scan.block))
+  return DOLLY_RDB_OUT_OF_RANGE;
+ uint32_t next=be32(scan.block+32);
+ while(next!=DOLLY_RDB_END) {
+  status=read_handler_block(&scan,next,"FSHD",20u);
+  if(status!=DOLLY_RDB_OK)return status;
+  next=be32(scan.block+16);
+  if(be32(scan.block+32)!=dos_type)continue;
+  DollyRdbHandler candidate={.version=be32(scan.block+36),.patch_flags=be32(scan.block+40)};
+  uint32_t segment=be32(scan.block+72);
+  if(segment==DOLLY_RDB_END)return DOLLY_RDB_BAD_BLOCK;
+  while(segment!=DOLLY_RDB_END) {
+   status=read_handler_block(&scan,segment,"LSEG",6u);
+   if(status!=DOLLY_RDB_OK)return status;
+   if(!candidate.segments && be32(scan.block+20)!=1011u)return DOLLY_RDB_BAD_BLOCK;
+   ++candidate.segments;
+   segment=be32(scan.block+16);
+  }
+  if(!best.segments || candidate.version>best.version)best=candidate;
+ }
+ *out=best;
+ return best.segments?DOLLY_RDB_OK:DOLLY_RDB_NOT_FOUND;
+}

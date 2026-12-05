@@ -167,14 +167,16 @@ static const char *settings_help(const SettingsHelpArea *areas,WORD x,WORD y) {
     return NULL;
 }
 
-static void format_font(char *label,size_t size,const DollyFontChoice *font) {
-    if(font->name[0])snprintf(label,size,"%s / %u",font->name,(unsigned)font->size);
-    else snprintf(label,size,"Screen font");
+static const char *const default_font_labels[]={"<screen font>","<system font>"};
+
+static void format_font(char *label,size_t size,const DollyFontChoice *font,int log_view) {
+    if(font->name[0])snprintf(label,size,"%.*s / %u",DOLLY_FONT_NAME_BYTES-1,font->name,(unsigned)font->size);
+    else snprintf(label,size,"%s",default_font_labels[log_view]);
 }
 
 void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint) {
     static const unsigned bits[]={DOLLY_IO_MASK,DOLLY_IO_BUF_MEM,DOLLY_IO_MAX_TRANSFER};
-    struct Gadget *gadgets=NULL,*last,*fields[3],*status,*font_display;
+    struct Gadget *gadgets=NULL,*last,*fields[3],*status,*font_display[2];
     struct Window *window=NULL;
     struct NewGadget ng={0};
     DollyPhysicalEntry device={0};
@@ -182,15 +184,17 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
     uint64_t start,length;
     ULONG sector;
     LONG left,y,client_width,client_height,row_height,field_x,field_width,button_width;
-    LONG label_width,content_width,check_width;
+    LONG label_width,content_width,check_width,gap;
     SettingsHelpArea areas[sizeof(help_text)/sizeof(help_text[0])];
     const char *legend;
     APTR visual;
     unsigned i;
-    char title[94],initial[3][11],font_label[DOLLY_FONT_NAME_BYTES+20];
-    DollyFontChoice font=dolly_amiga_font_choice;
-    static const char *const font_buttons[]={"Choose font...", "Screen font"};
-    LONG font_button_width=widest(screen,font_buttons,2)+18;
+    char title[94],initial[3][11],font_label[2][DOLLY_FONT_NAME_BYTES+20];
+    DollyFontChoice fonts[]={dolly_amiga_font_choice,dolly_amiga_log_font_choice};
+    static const char *const font_buttons[]={"Interface font...", "Log font..."};
+    static const char reset_font_label[]="Set default";
+    const LONG font_button_width=widest(screen,font_buttons,2)+18;
+    const LONG reset_font_width=text_width(screen,reset_font_label)+18;
     uint32_t values[3];
     int done=0,has_device=0,legacy=legacy_override;
     int verify=verify_writes,suppress_warning=suppress_same_unit_warning;
@@ -219,13 +223,17 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
     if(content_width<check_width)content_width=check_width;
     if(content_width<label_width+12+field_width)content_width=label_width+12+field_width;
     if(content_width<3*button_width+12)content_width=3*button_width+12;
-    if(content_width<2*font_button_width+12+text_width(screen,"Screen font"))
-        content_width=2*font_button_width+12+text_width(screen,"Screen font");
-    format_font(font_label,sizeof(font_label),&font);
+    const LONG font_row_width=font_button_width+reset_font_width+22+widest(screen,default_font_labels,2);
+    if(content_width<font_row_width)content_width=font_row_width;
+    for(i=0;i<2;++i)format_font(font_label[i],sizeof(font_label[i]),&fonts[i],i);
     if(content_width>(LONG)screen->Width-36)content_width=(LONG)screen->Width-36;
     client_width=content_width+12;
-    client_height=(7+sizeof(check_labels)/sizeof(check_labels[0]))*row_height+
-                  (6+sizeof(check_labels)/sizeof(check_labels[0]))*3+8;
+    const LONG rows=8+sizeof(check_labels)/sizeof(check_labels[0]);
+    /* Keep the extra font row usable on standard 640x256 screens. */
+    gap=((LONG)screen->Height-2*screen->BarHeight-14-rows*row_height)/(rows-1);
+    if(gap>3)gap=3;
+    if(gap<0)gap=0;
+    client_height=rows*row_height+(rows-1)*gap+8;
     visual=GetVisualInfo(screen,TAG_DONE);
     if(!visual)return;
     window=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,WA_Title,(ULONG)title,
@@ -254,13 +262,13 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
         if(!last)goto cleanup;
         fields[i]=last;
         areas[i]=(SettingsHelpArea){left,y,field_x+field_width,y+row_height};
-        y+=row_height+3;
+        y+=row_height+gap;
     }
     ng.ng_LeftEdge=(WORD)left;ng.ng_TopEdge=(WORD)y;ng.ng_Width=(WORD)content_width;
     ng.ng_GadgetText=NULL;ng.ng_Flags=0;ng.ng_GadgetID=0;
     last=CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)legend,TAG_DONE);
     if(!last)goto cleanup;
-    y+=row_height+3;
+    y+=row_height+gap;
     {
         const int checked[]={legacy,verify,suppress_warning,outside_range,mount_default};
         for(i=0;i<sizeof(checked)/sizeof(checked[0]);++i) {
@@ -270,30 +278,38 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
             last=CreateGadget(CHECKBOX_KIND,last,&ng,GTCB_Checked,(ULONG)checked[i],TAG_DONE);
             if(!last)goto cleanup;
             areas[3+i]=(SettingsHelpArea){left,y,left+28+text_width(screen,check_labels[i]),y+row_height};
-            y+=row_height+3;
+            y+=row_height+gap;
         }
     }
     ng.ng_TopEdge=(WORD)y;ng.ng_Width=(WORD)content_width;
     ng.ng_GadgetText=NULL;ng.ng_Flags=0;ng.ng_GadgetID=0;
     for(i=0;i<2;++i) {
-        ng.ng_LeftEdge=(WORD)(left+(LONG)i*(font_button_width+6));
-        ng.ng_Width=(WORD)font_button_width;
-        ng.ng_GadgetText=(STRPTR)font_buttons[i];ng.ng_GadgetID=(UWORD)(30+i);
+        ng.ng_TopEdge=(WORD)y;
+        ng.ng_LeftEdge=(WORD)left;ng.ng_Width=(WORD)font_button_width;
+        ng.ng_GadgetText=(STRPTR)font_buttons[i];ng.ng_GadgetID=(UWORD)(30+2*i);
         last=CreateGadget(BUTTON_KIND,last,&ng,TAG_DONE);
         if(!last)goto cleanup;
+
+        ng.ng_LeftEdge=(WORD)(left+font_button_width+6);
+        ng.ng_Width=(WORD)(content_width-font_button_width-reset_font_width-12);
+        ng.ng_GadgetText=NULL;ng.ng_GadgetID=0;
+        font_display[i]=last=CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)font_label[i],
+            GTTX_Border,TRUE,GTTX_Clipped,TRUE,TAG_DONE);
+        if(!last)goto cleanup;
+
+        ng.ng_LeftEdge=(WORD)(left+content_width-reset_font_width);
+        ng.ng_Width=(WORD)reset_font_width;
+        ng.ng_GadgetText=(STRPTR)reset_font_label;ng.ng_GadgetID=(UWORD)(31+2*i);
+        last=CreateGadget(BUTTON_KIND,last,&ng,TAG_DONE);
+        if(!last)goto cleanup;
+        y+=row_height+gap;
     }
-    ng.ng_LeftEdge=(WORD)(left+2*(font_button_width+6));
-    ng.ng_Width=(WORD)(content_width-2*(font_button_width+6));
-    ng.ng_GadgetText=NULL;ng.ng_GadgetID=0;
-    font_display=last=CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)font_label,
-        GTTX_Clipped,TRUE,TAG_DONE);
-    if(!last)goto cleanup;
-    y+=row_height+3;
     ng.ng_LeftEdge=(WORD)left;ng.ng_TopEdge=(WORD)y;ng.ng_Width=(WORD)content_width;
+    ng.ng_GadgetText=NULL;ng.ng_GadgetID=0;
     status=last=CreateGadget(TEXT_KIND,last,&ng,
         GTTX_Text,(ULONG)help_default,GTTX_Border,TRUE,GTTX_Clipped,TRUE,TAG_DONE);
     if(!last)goto cleanup;
-    y+=row_height+3;
+    y+=row_height+gap;
     ng.ng_TopEdge=(WORD)y;ng.ng_Width=(WORD)button_width;
     for(i=0;i<3;++i) {
         LONG x=left+(LONG)i*(button_width+6);
@@ -334,11 +350,15 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
             else if(id==22)suppress_warning=code!=0;
             else if(id==23)outside_range=code!=0;
             else if(id==24)mount_default=code!=0;
-            else if(id==30 || id==31) {
-                if(id==31)memset(&font,0,sizeof(font));
-                if(id==31 || dolly_amiga_choose_font(window,&font)) {
-                    format_font(font_label,sizeof(font_label),&font);
-                    GT_SetGadgetAttrs(font_display,window,NULL,GTTX_Text,(ULONG)font_label,TAG_DONE);
+            else if(id>=30 && id<=33) {
+                const unsigned log_view=(id-30)/2;
+                const int reset=(id&1)!=0;
+                DollyFontChoice *font=&fonts[log_view];
+                if(reset)memset(font,0,sizeof(*font));
+                if(reset || dolly_amiga_choose_font(window,font,log_view)) {
+                    format_font(font_label[log_view],sizeof(font_label[log_view]),font,log_view);
+                    GT_SetGadgetAttrs(font_display[log_view],window,NULL,
+                        GTTX_Text,(ULONG)font_label[log_view],TAG_DONE);
                 }
             }
             else if(id==11) {
@@ -358,6 +378,7 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
                 if(valid && dolly_io_hints_valid(next) &&
                    (!has_device || existing || dolly_amiga_io_store(&device,next))) {
                     DollyFontChoice previous_font=dolly_amiga_font_choice;
+                    DollyFontChoice previous_log_font=dolly_amiga_log_font_choice;
                     int previous=legacy_override,previous_verify=verify_writes;
                     int previous_warning=suppress_same_unit_warning;
                     int previous_outside_range=allow_outside_range;
@@ -368,13 +389,15 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
                     suppress_same_unit_warning=suppress_warning;
                     allow_outside_range=outside_range;
                     mount_destination_default=mount_default;
-                    dolly_amiga_font_choice=font;
+                    dolly_amiga_font_choice=fonts[0];
+                    dolly_amiga_log_font_choice=fonts[1];
                     if(dolly_amiga_prefs_save()) {
                         if(existing && !next.present)dolly_amiga_io_store(&device,next);
                         done=1;
                     }
                     else {
                         dolly_amiga_font_choice=previous_font;
+                        dolly_amiga_log_font_choice=previous_log_font;
                         legacy_override=previous;
                         verify_writes=previous_verify;
                         suppress_same_unit_warning=previous_warning;

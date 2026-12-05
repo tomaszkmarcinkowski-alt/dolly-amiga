@@ -55,7 +55,7 @@ unsigned dolly_allowed_modes(DollyDemoOperation op,unsigned role,
     const unsigned L=DOLLY_MODE_BIT(DOLLY_MODE_LOGICAL);
     const unsigned R=DOLLY_MODE_BIT(DOLLY_MODE_PARTITION);
     const unsigned F=DOLLY_MODE_BIT(DOLLY_MODE_FILE);
-    if((unsigned)op>DOLLY_DEMO_DISK_VET || role>1u)return 0;
+    if((unsigned)op>DOLLY_DEMO_RDB_RECOVERY || role>1u)return 0;
     if(role==0u) {
         switch(op) {
         case DOLLY_DEMO_SCAN:return P|L|R;
@@ -63,7 +63,8 @@ unsigned dolly_allowed_modes(DollyDemoOperation op,unsigned role,
         case DOLLY_DEMO_COPY:return P|L|R|F;
         case DOLLY_DEMO_RESTORE:return F;
         case DOLLY_DEMO_CREATE_IMAGE:return P|L|R;
-        case DOLLY_DEMO_DISK_VET:return P|L|R|F;
+        case DOLLY_DEMO_DISK_VET:return F;
+        case DOLLY_DEMO_RDB_RECOVERY:return P|F;
         default:return 0;
         }
     }
@@ -121,12 +122,13 @@ int dolly_demo_can_start(DollyDemoOperation op,
                          const DollyEndpoint *target) {
     DollyEndpointMode source_mode,target_mode;
     unsigned allowed;
-    if((unsigned)op>DOLLY_DEMO_DISK_VET || !source ||
+    if((unsigned)op>DOLLY_DEMO_RDB_RECOVERY || !source ||
        source->kind==DOLLY_ENDPOINT_NONE)return 0;
-    /* Disk Vet is listed for workflow planning only. No
-     * filesystem repair backend or executable operation exists.
-     */
-    if(op==DOLLY_DEMO_DISK_VET)return 0;
+    if(op==DOLLY_DEMO_RDB_RECOVERY && source->kind==DOLLY_ENDPOINT_UNIT)
+        return source->path[0]!=0;
+    if(op==DOLLY_DEMO_DISK_VET || op==DOLLY_DEMO_RDB_RECOVERY)
+        return source->kind==DOLLY_ENDPOINT_FILE && source->path[0] &&
+               (op==DOLLY_DEMO_DISK_VET || (unsigned)source->image_format<=DOLLY_IMAGE_ADF);
     source_mode=dolly_endpoint_mode(source);
     allowed=dolly_allowed_modes(op,0u,DOLLY_ENDPOINT_NONE,0u);
     if(!dolly_mode_allowed(allowed,source_mode))return 0;

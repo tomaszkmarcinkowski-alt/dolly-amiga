@@ -2,9 +2,17 @@
 
 Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga computers. The native interface uses Intuition and GadTools and targets MC68000 and AmigaOS 2.04 or later.
 
-[Dolly Alpha 4 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.4) · [Download MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.4/Dolly-Alpha4-m68k.zip) · [Alpha 4 documentation](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/blob/v0.1.0-alpha.4/docs/README.md) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.3.10...v0.1.0-alpha.4)
+[Dolly Alpha 5 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.5) · [Download MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.5/Dolly-Alpha5-m68k.zip) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.5/Dolly-Alpha5-m68k.zip.sha256) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.4...v0.1.0-alpha.5)
 
-This README describes the development branch. For Alpha 4, use the documentation at its release tag.
+[Installation](docs/INSTALLATION.md#install-dolly-alpha-5) · [Revision history](docs/REVISION_HISTORY.md#alpha-5-prerelease) · [Package verification](docs/TEST_MATRIX.md#alpha-5-package-check) · [Previous release: Alpha 4](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.4)
+
+## What's new in Alpha 5
+
+- [Disk Vet](docs/OPERATIONS_EN.md#disk-vet) audits OFS/FFS metadata in disk images, including directory caches and long names. It does not repair the filesystem.
+- [RDB Recovery](docs/OPERATIONS_EN.md#rdb-recovery) surveys a disk for surviving partition evidence. It can export a reviewed RDB or apply and roll back a reconstruction on the same supported, scanned source.
+- [Undelete](docs/OPERATIONS_EN.md#undelete-experimental) can recover selected small OFS files with intact data-block references to a different volume. FFS entries are leads only.
+
+See the [candidate test matrix](docs/TEST_MATRIX.md#current-candidate-disk-vet-rdb-recovery-and-undelete) for WinUAE results and limits. Write tests used disposable images, not physical hardware.
 
 ![Dolly Alpha 4 saving an SFS working image on Workbench 3.1](docs/screenshots/alpha4-sfs-working-image.png)
 
@@ -22,7 +30,11 @@ This README describes the development branch. For Alpha 4, use the documentation
 
 *Restore Image in progress on AmigaOS 3.2. The main window shows the overall progress, and Sheep Counter shows the sector grid, block counts and errors.*
 
-## What works in Alpha 3.7
+## Features
+
+Native device I/O requires 512-byte sectors. Dolly rejects devices that
+report a different logical or physical sector size. Classic drivers that
+report only a 512-byte logical sector size remain usable.
 
 | Feature | Current scope |
 | --- | --- |
@@ -31,13 +43,17 @@ This README describes the development branch. For Alpha 4, use the documentation
 | Create Image | Write staged RAW, HDF or IFF DOLY images, with split output available in IFF DOLY. Resume single-file images from a verified DLRP checkpoint through **Project → Resume operation...**. DOLY offers raw, Fast (PackBits) and Compact (LZSS/PackBits) modes. |
 | Restore Image | Write RAW/HDF or single-file and split IFF DOLY images to a whole device or in-range RDB partition. Size differences and layout discrepancies require explicit confirmation. **Resume operation...** also accepts Restore and sector-copy checkpoints. |
 | Sector-to-sector Copy | Copy equally sized whole devices or in-range RDB partitions, with optional read-back verification. |
-| Smart Copy | Copy allocated OFS/FFS blocks between compatible RDB partitions, including mixed Partition and Logical device selections. |
-| Clone and resize | Prototype for cloning DOS/1 and DOS/3 between differently sized RDB partitions with 512-byte blocks. Unsupported layouts can be analyzed where possible. |
+| Smart Copy | Copy allocated blocks between compatible RDB partitions with OFS/FFS, supported PFS/3, SFS/0 or SFS/2 layouts. SFS requires a clean transaction marker and equal-sized partitions. SFS/0 version 3 and SFS/2 version 4 support 512-, 1024-, 2048- and 4096-byte filesystem blocks. Partition and Logical device selections can be mixed. |
+| Clone and resize | Prototype for OFS/FFS (DOS/0 through DOS/7), PFS/3 with compact or super-index bitmaps, and supported SmartFilesystem layouts. SFS/0 version 3 and SFS/2 version 4 can grow or shrink with 512-, 1024-, 2048- and 4096-byte filesystem blocks. Dolly can omit verified SFS recycle-bin files on the clone during shrink. Experimental PFS/3 cleanup can omit verified deleted entries from the clone when they block shrink, after timed confirmation. Equal-size compatible partitions offer a switch to Smart Copy. |
+| ShapeShifter | Import a Macintosh FileDisk into a dedicated RDB partition with a user-supplied driver template. Export a virtual disk or eligible HFS-family volume as a single RAW file. [ShapeShifter guide](docs/SHAPESHIFTER_HFS_RESEARCH.md). |
 | Sheep Counter | Open the resizable Details window during an operation for the sector grid, block and error counts, and the log when available. Its progress bar shows the elapsed time and live transfer rate when space permits. |
 
 Dolly reviews warnings before raw transfers and checks related AmigaDOS
 filesystems. It attempts to inhibit raw sources and take filesystems in the
 destination range offline. Operation summaries report processed data and timing.
+For supported filesystems, the Smart Copy summary can rename and mount the
+verified destination. See the [operations guide](docs/OPERATIONS_EN.md#smart-copy)
+for the handler and configuration requirements.
 Use disposable media for alpha write tests. See [device writes](docs/DEVICE_WRITE.md)
 for size mismatch consequences and [the test matrix](docs/TEST_MATRIX.md)
 for the boundary between host tests, cross-builds and native runtime evidence.
@@ -46,13 +62,19 @@ The desktop resize tool produced verified DOS/3 images at 95 MiB and 400 MiB.
 FS-UAE also verified a native DOS/3 resize with bitmap relocation and checked
 that writes left the source and destination RDB intact.
 
+The complete SFS/0 shrink workflow passed in FS-UAE, including GUI partition
+selection, cancellation, a confirmed write, and mounting and checking the
+clone after reboot. SFS/2 recycle-bin handling was also checked with linked
+administrative maps and an allocated hash table.
+
 Smart Copy on AmigaOS 3.2 was verified in WinUAE by booting from the
 destination and mounting the renamed volume after reboot with RDB mode enabled.
 
 ## Getting started
 
-Download the MC68000 executable from the release page, copy it to your Amiga,
-and run it on AmigaOS.
+Download the MC68000 ZIP, extract it to a new drawer on your Amiga,
+and launch Dolly from Workbench or Shell. Keep Dolly.info beside the
+executable and the optional filesystem modules in the Plugins drawer.
 Use the operation, source and destination selectors in the main window.
 Settings holds font, I/O and destination mounting options. See [installation](docs/INSTALLATION.md)
 and [AmigaOS I/O](docs/AMIGA_IO.md) for runtime details.
@@ -66,11 +88,14 @@ ctest --test-dir build --output-on-failure
 ```
 
 See [native build instructions](docs/NATIVE_SMOKE.md) for the MC68000 toolchain.
+The [filesystem plugin API](docs/PLUGIN_API.md) documents the module format and operation lifecycle.
 
 ## Documentation
 
 - [Operation workflows, step by step](docs/OPERATIONS_EN.md)
+- [Filesystem copy and resize test plan](docs/FILESYSTEM_TEST_PLAN.md)
 - [User and developer documentation](docs/README.md)
+- [AmigaDOS-style syntax for the auxiliary commands](docs/AMIGADOS_CLI.md)
 - [Roadmap](docs/ROADMAP.md), [backlog](docs/BACKLOG.md) and [GitHub Issues](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/issues)
 - [Contributing](CONTRIBUTING.md) and [MIT License](LICENSE)
 

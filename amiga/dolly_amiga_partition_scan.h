@@ -2,6 +2,7 @@
 #define DOLLY_AMIGA_PARTITION_SCAN_H
 #include "dolly_amiga_device_query.h"
 #include "dolly_dma_policy.h"
+#include "dolly_rdb.h"
 #include <dos/dos.h>
 #define DOLLY_PART_MAX 16u
 typedef struct DollyNativePartition {
@@ -9,7 +10,8 @@ typedef struct DollyNativePartition {
     char summary[160];  /* formatted from validated on-disk fields */
     uint64_t start_bytes,length_bytes;
     ULONG descriptor_block;
-    ULONG low_cyl,high_cyl,fs_block_bytes,sectors_per_block,reserved_blocks,dos_type;
+    ULONG low_cyl,high_cyl,fs_block_bytes,sectors_per_block,reserved_blocks,preallocated_blocks,dos_type;
+    ULONG rdb_heads,rdb_blocks_per_track,rdb_sector_origin;
     ULONG max_transfer,dma_mask;
     DollyIoHints io_hints;
     int32_t boot_priority;
@@ -20,7 +22,7 @@ typedef struct DollyNativePartition {
     UBYTE mbr_active;
     UBYTE mbr_container;
     unsigned char is_rdb,outside_media;
-    unsigned char rdb_bootable,rdb_automount;
+    unsigned char rdb_bootable,rdb_automount,rdb_overlaps_reserved;
 } DollyNativePartition;
 typedef enum DollyNativePartitionFormat {
     DOLLY_NATIVE_PARTITION_NONE,
@@ -64,4 +66,39 @@ const char *dolly_amiga_restore_rdb(struct Window *parent,const char *driver,ULO
           const DollyMediaGeometry *geometry,ULONG backup_blocks,BPTR backup,
           BPTR image_lock,BPTR recovery_lock,DollyRdbRecoverySink save_recovery,void *context,
           DollyRdbRestoreResult *result);
+typedef struct DollyNativeRdbEdit {
+    ULONG header_block,descriptor_block;
+    DollyRdbCopyPlan plan;
+    const UBYTE *snapshot;
+    ULONG snapshot_bytes;
+} DollyNativeRdbEdit;
+DollyRdbStatus dolly_amiga_rdb_snapshot_handler(DollyBlockSource *live,const DollyNativeRdbEdit *edit,
+                                                DollyRdbHandler *handler);
+/* Apply an explicitly authorized plan. Uses the same recovery path as Restore RDB. */
+const char *dolly_amiga_apply_rdb_layout(struct Window *parent,const char *driver,ULONG unit,
+          const DollyMediaGeometry *geometry,ULONG blocks,const DollyNativeRdbEdit *edit,
+          BPTR recovery_lock,DollyRdbRecoverySink save_recovery,void *context,
+          DollyRdbRestoreResult *result);
+int dolly_amiga_pick_rdb_file(struct Window *window,int save,char path[256]);
+BPTR dolly_amiga_lock_rdb_drawer(const char *path);
+typedef struct DollyRdbRecoveryFile {
+    BPTR drawer;
+    const char *path;
+} DollyRdbRecoveryFile;
+int dolly_amiga_save_rdb_recovery(void *context,const void *data,ULONG bytes);
+struct DollyRdbRebuild;
+const char *dolly_amiga_write_rebuilt_rdb(struct Window *,const char *,ULONG,
+    DollyBlockSource *,uint32_t,const struct DollyRdbRebuild *,BPTR,
+    DollyRdbRecoverySink,void *,int (*)(void *,uint64_t),void *,int *);
+/* A physical survey borrows a read-only facade over the retained request.
+ * Close the facade before closing the session; writes use only that session. */
+typedef struct DollyScannedRdbDisk DollyScannedRdbDisk;
+struct DollyRdbRebuildIO;
+const char *dolly_amiga_open_scanned_rdb_disk(const char *driver,ULONG unit,
+    DollyScannedRdbDisk **session,DollyBlockSource **source);
+void dolly_amiga_close_scanned_rdb_disk(DollyScannedRdbDisk *session);
+int dolly_amiga_recheck_scanned_rdb_disk(DollyScannedRdbDisk *session);
+void dolly_amiga_scanned_rdb_io(DollyScannedRdbDisk *session,struct DollyRdbRebuildIO *io);
+int dolly_amiga_pick_undo_file(struct Window *,int,char path[256]);
+int dolly_amiga_pick_named_rdb_save(struct Window *,const char *,const char *,char path[256]);
 #endif

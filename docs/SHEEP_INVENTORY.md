@@ -171,7 +171,10 @@ requester before checking target eligibility. Writing requires a ROM
 scsi.device driver, 512-byte sectors, a 16–128-sector
 reserved prefix, and a target with no AmigaDOS registration and no
 other observed opens. The original and replacement must have the
-same RDB geometry, metadata locations, partition extents and DosTypes.
+same RDB geometry, metadata locations and partition extents. A backup
+can also reverse an isolated PART layout change made with **Apply RDB**.
+This exception permits only the DosType, sectors-per-block and checksum
+of one partition to differ.
 Both snapshots must be free of a populated MBR at LBA 0. The
 first implementation accepts changes to the validated RDSK/PART
 records only, so filesystem driver segments and other sectors must
@@ -180,7 +183,7 @@ changes to partition labels or flags.
 
 Select a backup and a separate path for the mandatory recovery copy.
 The shared Proceed/Cancel requester delays approval for ten seconds.
-Dolly saves the current metadata, rereads the original reserved area
+Dolly saves and verifies the current metadata, rereads the original reserved area
 and aborts if it changed, then writes and reads back changed sectors.
 It also verifies the complete reserved area after the write sequence.
 The RDSK header, when changed, is verified last. This is a sequence

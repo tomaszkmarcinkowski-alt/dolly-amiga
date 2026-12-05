@@ -29,10 +29,17 @@ void dolly_surface_close(DollySurfaceScan *scan) {
 
 static void set_rdb_metadata(DollySurfaceScan *scan,const DollyNativePartition *part) {
     scan->is_rdb_partition=1;
+    scan->rdb_overlaps_reserved=part->rdb_overlaps_reserved;
     scan->rdb_size_block=part->fs_block_bytes;
     scan->rdb_sectors_per_block=part->sectors_per_block;
     scan->rdb_reserved_blocks=part->reserved_blocks;
+    scan->rdb_preallocated_blocks=part->preallocated_blocks;
     scan->rdb_dos_type=part->dos_type;
+    scan->rdb_heads=part->rdb_heads;
+    scan->rdb_blocks_per_track=part->rdb_blocks_per_track;
+    scan->rdb_sector_origin=part->rdb_sector_origin;
+    scan->rdb_low_cyl=part->low_cyl;
+    scan->rdb_high_cyl=part->high_cyl;
     scan->rdb_io=part->io_hints;
 }
 
@@ -73,13 +80,13 @@ int dolly_surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
     }
     uae_ide=strcmp(device.driver,"scsi.device")==0 &&
             (strncmp(name,"UAE-IDE ",8)==0 || strcmp(name,"UAE-IDE")==0);
-    if(geometry.block_bytes<512u || geometry.block_bytes>32768u) {
-        scan->failure="Unsupported scan sector size.";
+    if(!dolly_media_supports_512(&geometry)) {
+        scan->failure="Dolly requires 512-byte device sectors. The reported sector geometry is incompatible.";
         return 0;
     }
     capacity=geometry.block_count*geometry.block_bytes;
     if(endpoint->kind==DOLLY_ENDPOINT_UNIT)length=capacity;
-    if(geometry.block_bytes==512u) {
+    {
         DollyNativePartitionMap *map=malloc(sizeof(*map));
         int ok,found;
         unsigned i;

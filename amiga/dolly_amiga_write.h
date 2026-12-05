@@ -26,4 +26,29 @@ DollyBlockReadResult dolly_amiga_write_target_read(const DollyAmigaWriteTarget *
  * The caller must stop on any failure after submission. */
 DollyBlockWriteStatus dolly_amiga_write_batch(const DollyAmigaWriteTarget *target,
                        uint64_t offset,const void *data,size_t bytes,int verify);
+
+typedef enum DollyRdbCommitStatus {
+    DOLLY_RDB_COMMIT_REJECTED,
+    DOLLY_RDB_COMMIT_BUSY_OR_CHANGED,
+    DOLLY_RDB_COMMIT_FLUSH_UNAVAILABLE,
+    DOLLY_RDB_COMMIT_VERIFIED,
+    DOLLY_RDB_COMMIT_ROLLED_BACK,
+    DOLLY_RDB_COMMIT_RECOVERY_REQUIRED
+} DollyRdbCommitStatus;
+
+typedef struct DollyRdbCommitResult {
+    DollyRdbCommitStatus status;
+    int part_verified;
+    unsigned final_verified;
+} DollyRdbCommitResult;
+
+/* Exact reread of the qualified target's reserved prefix at byte zero. */
+int dolly_amiga_rdb_snapshot_matches(const DollyAmigaWriteTarget *target,
+                                    const unsigned char *original,size_t bytes);
+
+/* The caller has validated the PART change and stored a verified recovery
+ * image. The target covers the reserved RDB at byte zero. */
+DollyRdbCommitResult dolly_amiga_commit_rdb_part(const DollyAmigaWriteTarget *target,
+    const unsigned char *original,size_t bytes,unsigned part,const unsigned char *replacement,
+    int (*idle)(void *),void *context);
 #endif

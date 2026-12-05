@@ -917,6 +917,26 @@ current operation and a **Skip filesystem health check before resize**
 control in Settings, disabled by default. Record a skipped check in the
 operation summary. Keep the resize format and bounds checks mandatory.
 
+### Adapt destination RDB partition settings before copying
+
+Smart Copy and Clone and resize show an eligible layout mismatch in
+Destination RDB plan. The preview stages the PART in memory and checks
+the exact DosType handler's FSHD/LSEG chain. **Apply RDB** is available
+for supported ROM scsi.device targets on a unit separate from the
+source. It requires a ten-second approval, a verified backup and an
+offline target. The update writes and verifies the single PART sector,
+then verifies the full reserved RDB area. Dolly attempts a verified
+rollback if the write fails and the rest of the RDB and unit state
+still match. Restore RDB accepts the recovery image for the inverse
+single-PART change.
+
+Qualify backup, application, rollback, mount and boot on disposable
+RDB images. Different physical block settings (`de_SizeBlock`), sector
+origin or reservations remain outside the supported plan. The user
+reselects the destination after applying the metadata change and starts
+the copy separately. The existing destination filesystem may be
+inaccessible until then.
+
 ### ShapeShifter HFS and HFS Plus media
 
 Use the [ShapeShifter media assessment](SHAPESHIFTER_HFS_RESEARCH.md)
@@ -936,3 +956,166 @@ Before import, probe the destination filesystem with read-only I/O and
 require approval in Warning Review before overwriting the RDB partition.
 Show the detected filesystem or probe result and reuse the existing
 ten-second destructive confirmation.
+
+### PFS and SFS copy and resize support
+
+After Alpha 3.9, finish the remaining resize and runtime mount work with
+the currently supported block sizes first. Qualify additional filesystem
+block sizes after those gaps are closed.
+
+Read-only allocation previews in **Clone and resize** and **Smart Copy**
+cover bounded PFS bitmap indexes and SFS/0 version 3 roots. Smart Copy
+reports merged range counts and checks the selected destination.
+See [the AmiPart review](AMIPART_REVIEW.md).
+Smart Copy writes supported PFS/3 layouts with 512-byte blocks and
+compact or super-index bitmaps, with optional destination relabeling
+and mounting. Extend native qualification to additional ROM and
+controller configurations. Equal-size SFS/2 Smart Copy is qualified with the 512-byte
+version 4 layout and SmartFilesystem 1.279 under AROS m68k. Extend the
+test matrix to larger block sizes and images with files over 4 GiB.
+Qualify SFS/2 growth and shrink with more layouts.
+Qualify SFS/2 relabeling and runtime mounting
+with other handler versions and configurations. Investigate safe shutdown
+of a mounted SFS/2 destination when its handler refuses ACTION_DIE.
+SFS/0 Smart
+Copy requires a clean transaction marker and stages both roots for a move.
+Qualify Smart Copy with other block sizes and controller configurations.
+Its SFS/0 mount option uses a resident handler and checks the destination
+label, including labels assigned by the optional rename step. Use the
+PFS/3 resize preview to check allocation, index limits, the reserved
+bitmap and deleted-file references. PFS/3 staging adds and removes
+bitmap pages and indexes without converting between compact and
+super-index mode. Qualify Smart Copy and resize of volumes with stored geometry in the
+AmigaOS batch. PFS/2 has a read-only allocation review with 512- to
+4096-byte filesystem blocks. Qualify it with volumes formatted by PFS3AIO 20
+before adding a PFS/2 writer. Test the optional large-file mode
+separately. PFS3AIO stores a format-time DosEnvec in the root
+extension and can import its geometry through HighCyl on a zero-LowCyl
+mount. For nonzero-LowCyl RDB partitions, Smart Copy and resize validate the
+destination DosEnvec and update the stored geometry in the copy.
+See [PFS3AIO geometry loading](https://github.com/tonioni/pfs3aio/blob/4db84fb19c7f602d3b48f476a80fd0fc5b2fd6f0/volume.c#L1060-L1089).
+The flat-image qualification distinguishes the handlers. PFS3AIO 19.2
+required a matching Mountlist, while PFS3AIO 20.0 built from the
+referenced revision mounted a flat clone with a stale HighCyl. Keep
+zero-LowCyl support scoped to a future flat-image resize workflow.
+An RDB partition clone must leave the reserved RDB region intact.
+Extend qualification of the native
+PFS/3 resize writer, relabeling and runtime mounting beyond PFS3AIO 19.2
+on Kickstart 37.350 under FS-UAE.
+The native SFS/0 resize prototype adds and removes consecutive bitmap
+pages. It can relocate the bitmap into the added space during growth
+or into consecutive free blocks in the retained area during shrink.
+Qualify SFS/0 shrink with other handler versions and recycle-bin layouts.
+Extend qualification of SFS/0 resize relabeling and runtime mounting
+beyond SmartFilesystem 1.279 on AROS m68k under FS-UAE.
+Disk Vet remains deferred.
+
+### Optional SFS recycle-bin purge before resize
+
+Warning Review already reports the recycled file count and allocated
+size. A blocked SFS/0 v3 or SFS/2 v4 shrink can verify extent placement
+with bounded directory chains and bounded trees for extents and objects.
+The review also compares the minimum sizes implied by block placement
+before and after removing the verified file data alone. Dolly can stage
+the direct purge and resize for bounded multi-level object and extent
+indexes, up to 16 linked administrative map blocks with 32-block records,
+and recycle directories with an allocated hash table. Qualify layouts
+beyond the current map, index and directory limits. The working-copy
+path remains available when the direct layout checks fail.
+
+Keep recycled files by default. For the working-copy path, use the native
+SFS handler to purge the bin on the isolated copy, then recheck its clean
+transaction marker and run the resize planner again. Preserve the source
+volume even if the user opts in. Use the filesystem's normal deletion
+path so directory records, extent ownership and allocation counters stay
+consistent.
+
+The desktop `prepare-sfs-purge` command creates and verifies a
+separate working image when the source analysis shows a potential
+benefit. Its verified per-file plan records the object identity,
+logical length, allocated blocks and blocks obstructing the shrink.
+Use this plan to identify the handler's deletion targets on the
+working copy. `check-sfs-purge` checks a full offline working image or a
+flat partition image relocated to zero, verifies the block changes and
+stages the proposed shrink in memory. Full disk copies require identical
+lengths and bytes outside the selected partition. `finish-sfs-purge`
+can export the staged volume to a new, read-back-verified RAW partition
+image. Native **Clone and resize** can save a verified flat working file
+and later open it under an exclusive DOS lock after a manual purge.
+Automate handler attachment, deletion and shutdown once Dolly has an isolated file-backed device
+that works on the supported AmigaOS versions. The published
+[`diskimage.device` HDF port](https://aminet.net/package/disk/misc/diskimage.m68k-aos)
+52.35 requires AmigaOS 3.0 or newer and a 68020-class CPU. On AROS
+m68k, raw attach, write, readback and eject worked with a device
+handle held throughout. SmartFilesystem 1.279 mounted the flat
+partition image and removed the recycled file, but refused
+`ACTION_DIE` after a successful flush and inhibit. Require a
+verified handler shutdown before ejecting the working image or
+using it as a resize source. AmigaOS 2.04 needs separate coverage.
+See the [driver and handler test](TEST_MATRIX.md#sfs-working-image-device-and-handler-lifecycle).
+[`filedisk.device` as shipped with ImageMount](https://aminet.net/package/disk/misc/ImageMount)
+keeps the virtual mount until reboot and does not supply the required
+detach step. [FileMount 1.21](https://aminet.net/package/disk/misc/filemount121)
+depends on exposing a contiguous FFS file through its underlying
+physical driver. [FMS 5.01](https://aminet.net/package/disk/misc/fmsdisk)
+documents virtual floppy units under a shared FMS: assign.
+
+SmartFilesystem 1.279 on AROS m68k can permanently delete individual
+files from `.recycled`. The single-file fixture finished at TROK and
+the host planner verified the lower minimum size. Another fixture
+retained TRST even after successful ACTION_FLUSH and Inhibit and a
+restart. Keep that case blocked until a handler-supported procedure
+for reaching a clean marker has been qualified. See the [test matrix](TEST_MATRIX.md#sfs2-handler-mediated-recycle-bin-purge).
+
+In Warning Review, show the number of recycled files, estimated total
+recoverable space, verified reclaimable space at or beyond the proposed
+end root, and current and projected minimum destination sizes. Report
+whether the selected destination would fit and explain any remaining
+blockers, such as live data or metadata beyond the boundary. Use estimates
+only where marked and offer purge only after establishing which blocks
+it would reclaim. Require explicit confirmation of permanent removal
+from the working copy and preserve the normal destination overwrite
+review. Treat PFS deleted-file entries as a separate case because their
+references can point at blocks already reused by live files.
+
+PFS3AIO tests deleted-file data extents against the allocation bitmap.
+When an extent has been reused, the handler clears the deleted entry
+and releases its anode chain for reuse. The reused data blocks retain
+their allocation. Dolly's resize preflight reports entries pointing to
+allocated data separately from entries extending past the destination.
+The resize preflight detects shared chains among deleted entries and
+checks ordinary and rollover files in allocated directory blocks when
+it finds reused or out-of-range deleted references. Deleted-file chains
+may not use reserved anodes. The preflight counts special entries whose
+ownership it has not checked. The preflight also attempts a bounded
+walk from the root directory anode and reports an incomplete walk.
+Qualify nested directories and account for special entries and hard
+links before using these checks as proof of exclusive ownership.
+For a destination-only cleanup during resize, prove
+that each anode to release belongs exclusively to the discarded entry.
+Treat data-block overlap as expected after reuse and shared anode IDs
+or an incomplete ownership check as reasons to block the cleanup.
+Verify that an affected entry disappears, an unaffected deleted file
+remains recoverable, live files retain their contents and the source
+image retains its SHA-256. Qualify compact and split anode numbering.
+See [PFS3AIO deleted-file validation](https://github.com/tonioni/pfs3aio/blob/4db84fb19c7f602d3b48f476a80fd0fc5b2fd6f0/directory.c#L4851-L4886)
+and [anode release](https://github.com/tonioni/pfs3aio/blob/4db84fb19c7f602d3b48f476a80fd0fc5b2fd6f0/anodes.c#L557-L582).
+
+### Load filesystem modules on demand
+
+Optional modules use `DOLLY:Plugins/*.plugin` and embedded descriptors.
+Dolly loads the selected Amiga HUNK segment with `LoadSeg()` and owns raw
+I/O and write approval. The [plugin ABI](PLUGIN_API.md) is in use by
+`ffs.plugin` and by `pfs.plugin` for Smart Copy and resize, and by
+`sfs.plugin` for Smart Copy and resize, including recycle-bin recovery.
+Verify discovery and the complete
+load/release lifecycle on AmigaOS 2.04 and MC68000, and measure executable
+size, package size and memory with each module unloaded and in use.
+
+### About window
+
+Implemented under **Project > About**. The information view reuses the
+resizable Warning Review window and reports the Dolly build, detected CPU,
+free memory, and compatible plugins discovered at startup. It reports each
+plugin's embedded revision and current load state. Opening About leaves
+plugin load state unchanged.

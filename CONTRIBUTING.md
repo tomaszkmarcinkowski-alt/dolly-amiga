@@ -14,6 +14,11 @@ Dolly is an alpha Amiga application with a portable inspection core and native d
 For each public release, increment the shared version in `include/dolly_version.h`
 and create a new release tag. Add a dated section to the [revision history](docs/REVISION_HISTORY.md)
 covering features, fixes and other changes since the last public release.
-Keep test builds within the interval they were developed in.
+Keep test builds within the interval they were developed in. Write GitHub release
+notes and the revision entry in English. Update the README download link and
+feature table for the tagged build, the operation guide for changed workflows,
+and the test matrix with the platforms tested and the checks still pending.
+Include a direct download and the executable's SHA-256 in the release notes.
+Verify the published file against the build before announcing the release.
 
 **License:** Dolly is MIT-licensed (see [LICENSE](LICENSE)). By contributing you agree that your contributions are submitted under the same MIT terms; only submit work you have the rights to contribute.

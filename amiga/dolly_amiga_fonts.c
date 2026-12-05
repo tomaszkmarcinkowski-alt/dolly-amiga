@@ -7,14 +7,17 @@
 #include <proto/diskfont.h>
 #include <proto/exec.h>
 #include <proto/graphics.h>
+#include <proto/intuition.h>
 #include <string.h>
 
 extern struct GfxBase *GfxBase;
 extern struct Library *AslBase;
 struct Library *DiskfontBase;
 DollyFontChoice dolly_amiga_font_choice;
-static DollyFontChoice applied_choice;
+DollyFontChoice dolly_amiga_log_font_choice;
+static DollyFontChoice applied_choice,applied_log_choice;
 static struct TextFont *topaz,*screen_font,*gui_font,*log_font,*opened,*previous;
+static struct TextFont *opened_log,*previous_log;
 static struct TextAttr gui_attr,log_attr;
 
 static struct TextAttr font_attr(struct TextFont *font) {
@@ -25,56 +28,75 @@ static struct TextAttr font_attr(struct TextFont *font) {
     attr.ta_Flags=font->tf_Flags;
     return attr;
 }
-static struct TextFont *load_choice(const DollyFontChoice *choice) {
+static int fixed_width(UBYTE flags) {
+    return (flags&FPF_PROPORTIONAL)==0;
+}
+static struct TextFont *validate_choice(struct TextFont *font,UWORD size,int fixed_only) {
+    if(!font || (font->tf_YSize==size && (!fixed_only || fixed_width(font->tf_Flags))))
+        return font;
+    CloseFont(font);
+    return NULL;
+}
+static struct TextFont *load_choice(const DollyFontChoice *choice,int fixed_only) {
     struct TextAttr attr={(STRPTR)choice->name,choice->size,choice->style,0};
-    struct TextFont *font=OpenFont(&attr);
-
-    if(font && font->tf_YSize!=choice->size) {
-        CloseFont(font);
-        font=NULL;
-    }
-    if(!font && DiskfontBase)font=OpenDiskFont(&attr);
-    if(font && font->tf_YSize!=choice->size) {
-        CloseFont(font);
-        return NULL;
-    }
+    struct TextFont *font=validate_choice(OpenFont(&attr),choice->size,fixed_only);
+    if(!font && DiskfontBase)
+        font=validate_choice(OpenDiskFont(&attr),choice->size,fixed_only);
     return font;
+}
+static void choose_log_default(void) {
+    struct TextFont *system=GfxBase->DefaultFont;
+    log_font=opened_log?opened_log:
+        fixed_width(screen_font->tf_Flags)?screen_font:
+        (system && fixed_width(system->tf_Flags))?system:topaz;
+    if(log_font)log_attr=font_attr(log_font);
 }
 int dolly_amiga_fonts_init(struct Screen *screen) {
     struct TextAttr fallback={(STRPTR)"topaz.font",8,FS_NORMAL,FPF_ROMFONT};
-    topaz=OpenFont(&fallback);
+    topaz=validate_choice(OpenFont(&fallback),fallback.ta_YSize,1);
     screen_font=screen->RastPort.Font?screen->RastPort.Font:topaz;
-    log_font=GfxBase->DefaultFont?GfxBase->DefaultFont:topaz;
-    if(!screen_font || !log_font)return 0;
+    if(!screen_font)return 0;
     DiskfontBase=OpenLibrary("diskfont.library",36);
-    log_attr=font_attr(log_font);
     dolly_amiga_fonts_apply();
-    return gui_font!=NULL;
+    return gui_font!=NULL && log_font!=NULL;
+}
+static int differs(const DollyFontChoice *a,const DollyFontChoice *b) {
+    return strcmp(a->name,b->name)!=0 || a->size!=b->size || a->style!=b->style;
 }
 int dolly_amiga_fonts_changed(void) {
-    return strcmp(dolly_amiga_font_choice.name,applied_choice.name)!=0 ||
-           dolly_amiga_font_choice.size!=applied_choice.size ||
-           dolly_amiga_font_choice.style!=applied_choice.style;
+    return differs(&dolly_amiga_font_choice,&applied_choice) ||
+           differs(&dolly_amiga_log_font_choice,&applied_log_choice);
 }
 void dolly_amiga_fonts_apply(void) {
     previous=opened;
-    opened=dolly_amiga_font_choice.name[0]?load_choice(&dolly_amiga_font_choice):NULL;
-    gui_font=opened?opened:(dolly_amiga_font_choice.name[0] && topaz?topaz:screen_font);
+    previous_log=opened_log;
+    opened=dolly_amiga_font_choice.name[0]?load_choice(&dolly_amiga_font_choice,0):NULL;
+    opened_log=dolly_amiga_log_font_choice.name[0]?load_choice(&dolly_amiga_log_font_choice,1):NULL;
+    /* A version 9 file may still name a proportional font from an older
+     * build. Revert to Auto in memory, without rewriting the file. */
+    if(!opened_log)memset(&dolly_amiga_log_font_choice,0,sizeof(dolly_amiga_log_font_choice));
+    gui_font=opened?opened:screen_font;
     gui_attr=font_attr(gui_font);
     applied_choice=dolly_amiga_font_choice;
+    applied_log_choice=dolly_amiga_log_font_choice;
+    choose_log_default();
 }
 int dolly_amiga_fonts_use_topaz(void) {
     if(!topaz || gui_font==topaz)return 0;
     gui_font=topaz;
     gui_attr=font_attr(gui_font);
+    choose_log_default();
     return 1;
 }
 void dolly_amiga_fonts_release_previous(void) {
     if(previous)CloseFont(previous);
     previous=NULL;
+    if(previous_log)CloseFont(previous_log);
+    previous_log=NULL;
 }
 void dolly_amiga_fonts_close(void) {
     dolly_amiga_fonts_release_previous();
+    if(opened_log)CloseFont(opened_log);
     if(opened)CloseFont(opened);
     if(topaz)CloseFont(topaz);
     if(DiskfontBase)CloseLibrary(DiskfontBase);
@@ -88,20 +110,31 @@ struct TextAttr *dolly_amiga_text_attr(int log_view) {
 void dolly_amiga_window_font(struct Window *window,int log_view) {
     SetFont(window->RPort,dolly_amiga_font(log_view));
 }
-int dolly_amiga_choose_font(struct Window *parent,DollyFontChoice *choice) {
+/* The legacy ASL font hook works with the V36 minimum as well as newer
+ * ASL versions. TextAttr is the common prefix of V46+ TTextAttr. */
+static ULONG fixed_font_filter(ULONG kind,const struct TextAttr *font,
+                                      const struct FontRequester *request) {
+    (void)request;
+    return kind==FONF_DOWILDFUNC && font && fixed_width(font->ta_Flags);
+}
+int dolly_amiga_choose_font(struct Window *parent,DollyFontChoice *choice,int log_view) {
     struct FontRequester *request;
     DollyFontChoice selected={0};
+    const struct TextAttr *initial=dolly_amiga_text_attr(log_view);
     int ok=0;
     LONG max_height=((LONG)parent->WScreen->Height-parent->WScreen->BarHeight-
                     parent->BorderTop-parent->BorderBottom-41)/12-5;
-    if(max_height>16)max_height=16;
+    if(log_view)max_height=24; /* The log needs only two visible rows. */
+    if(max_height>16 && !log_view)max_height=16;
     if(max_height<6)return 0;
     if(!AslBase)return 0;
     request=AllocAslRequestTags(ASL_FontRequest,ASLFO_Window,(ULONG)parent,
-        ASLFO_TitleText,(ULONG)"Dolly - Choose interface font",
-        ASLFO_InitialName,(ULONG)(choice->name[0]?(STRPTR)choice->name:gui_attr.ta_Name),
-        ASLFO_InitialSize,(ULONG)(choice->name[0]?choice->size:gui_attr.ta_YSize),
-        ASLFO_MinHeight,6UL,ASLFO_MaxHeight,(ULONG)max_height,TAG_DONE);
+        ASLFO_TitleText,(ULONG)(log_view?"Dolly - Log font (fixed-width)":"Dolly - Choose interface font"),
+        ASLFO_InitialName,(ULONG)(choice->name[0]?(STRPTR)choice->name:initial->ta_Name),
+        ASLFO_InitialSize,(ULONG)(choice->name[0]?choice->size:initial->ta_YSize),
+        ASLFO_MinHeight,6UL,ASLFO_MaxHeight,(ULONG)max_height,
+        log_view?ASLFO_Flags:TAG_IGNORE,(ULONG)FONF_DOWILDFUNC,
+        log_view?ASLFO_HookFunc:TAG_IGNORE,(ULONG)fixed_font_filter,TAG_DONE);
     if(!request)return 0;
     if(AslRequest(request,NULL) && request->fo_Attr.ta_Name &&
        strlen((const char *)request->fo_Attr.ta_Name)<sizeof(selected.name) &&
@@ -110,11 +143,16 @@ int dolly_amiga_choose_font(struct Window *parent,DollyFontChoice *choice) {
         strcpy(selected.name,(const char *)request->fo_Attr.ta_Name);
         selected.size=request->fo_Attr.ta_YSize;
         selected.style=request->fo_Attr.ta_Style;
-        font=load_choice(&selected);
+        /* Validate the real font even if a name was typed manually. */
+        font=load_choice(&selected,log_view);
         if(font) {
             CloseFont(font);
             *choice=selected;
             ok=1;
+        } else if(log_view) {
+            struct EasyStruct warning={sizeof(warning),0,(STRPTR)"Dolly - Font",
+                (STRPTR)"Choose an available fixed-width font for the logs.",(STRPTR)"OK"};
+            EasyRequestArgs(parent,&warning,NULL,NULL);
         }
     }
     FreeAslRequest(request);

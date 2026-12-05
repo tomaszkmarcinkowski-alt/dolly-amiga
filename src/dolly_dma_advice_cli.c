@@ -1,3 +1,4 @@
+#include "dolly_dos_args.h"
 /* Standalone, read-only DMA problem help for host and classic AmigaOS. */
 #include "dolly_dma_advice.h"
 #include <stdio.h>
@@ -6,7 +7,7 @@ static int decode(const char *s,DollyDmaStatus *status){
     unsigned i;
     for(i=0;i<=DOLLY_DMA_NO_COMPATIBLE_MEMORY;i++){
         DollyDmaAdvice a=dolly_dma_get_advice((DollyDmaStatus)i,DOLLY_DMA_ADVICE_EN);
-        if(strcmp(s,a.code)==0){*status=(DollyDmaStatus)i;return 1;}
+        if(dolly_dos_equal(s,a.code)){*status=(DollyDmaStatus)i;return 1;}
     }
     return 0;
 }
@@ -15,14 +16,18 @@ int main(int argc,char **argv){
     DollyDmaAdvice a;
     DollyDmaAdviceLanguage lang=DOLLY_DMA_ADVICE_EN;
     unsigned i;
-    if(argc<2 || argc>3 || !decode(argv[1],&status) ||
-       (argc==3 && strcmp(argv[2],"pl") && strcmp(argv[2],"en"))){
-        puts("Usage: dolly-dma-advice DMA_CODE [en|pl]");
+    static const DollyDosArg spec[]={{"CODE",DOLLY_ARG_REQUIRED},{"LANGUAGE",0}};
+    const char *args[2];
+    if(dolly_dos_is_help(argc-1,argv+1)){puts("CODE/A,LANGUAGE");return 0;}
+    const char *problem=dolly_dos_parse(argc-1,argv+1,spec,2,args);
+    if(problem || !decode(args[0],&status) ||
+       (args[1] && !dolly_dos_equal(args[1],"PL") && !dolly_dos_equal(args[1],"EN"))){
+        printf("%s Template: CODE/A,LANGUAGE\n",problem?problem:"Invalid code or language.");
         puts("Codes: DMA_PROFILE_UNKNOWN DMA_ADDRESS_MASK DMA_ALIGNMENT");
         puts("       DMA_ADDRESS_OVERFLOW DMA_MEMORY_UNAVAILABLE DMA_OK");
         return 20;
     }
-    if(argc==3 && !strcmp(argv[2],"pl"))lang=DOLLY_DMA_ADVICE_PL_ASCII;
+    if(args[1] && dolly_dos_equal(args[1],"PL"))lang=DOLLY_DMA_ADVICE_PL_ASCII;
     a=dolly_dma_get_advice(status,lang);
     printf("[%s] %s\n%s\n",a.code,a.title,a.reason);
     if(a.operation_blocked)

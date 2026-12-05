@@ -38,6 +38,7 @@ typedef struct DollyEndpoint {
     uint64_t partition_start_bytes,partition_length_bytes;
     uint64_t confirmed_capacity_bytes;
     DollyOutsideRange outside_range;
+    uint32_t selected_rdb_dos_type; /* Picker hint only. Zero until RDB is known. */
 } DollyEndpoint;
 typedef enum DollyDemoOperation {
     DOLLY_DEMO_SCAN=0,
@@ -45,7 +46,8 @@ typedef enum DollyDemoOperation {
     DOLLY_DEMO_COPY=2,
     DOLLY_DEMO_RESTORE=3,
     DOLLY_DEMO_CREATE_IMAGE=4,
-    DOLLY_DEMO_DISK_VET=5 /* DiskDoctor placeholder, source only */
+    DOLLY_DEMO_DISK_VET=5, /* Read-only filesystem audit, image only */
+    DOLLY_DEMO_RDB_RECOVERY=6 /* Read-only draft from a plain image */
 } DollyDemoOperation;
 /* A mode mask is indexed by the stable DollyEndpointMode enum.
  * Berserk relaxes nonsensical combinations, never safety checks.

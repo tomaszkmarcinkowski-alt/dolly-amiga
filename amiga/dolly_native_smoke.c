@@ -1,3 +1,4 @@
+#include "dolly_dos_args.h"
 /* Dolly native 68000 smoke test. No device commands or disk writes.
  * Build with an AmigaOS C99-capable cross compiler and SDK.
  * The same program can be run on a POSIX host to test its logic.
@@ -253,14 +254,14 @@ cleanup:
     return success;
 }
 int main(int argc,char **argv){
-    if(argc==2 && strcmp(argv[1],"--version")==0){
+    if(argc==2 && (strcmp(argv[1],"--version")==0 || dolly_dos_equal(argv[1],"VERSION"))){
         puts(dolly_version_text());return 0;
     }
 #ifdef DOLLY_AMIGAOS_MEMORY_PROFILING
-    if(argc==2 && strcmp(argv[1],"--chip-budget")==0)
+    if(argc==2 && (strcmp(argv[1],"--chip-budget")==0 || dolly_dos_equal(argv[1],"CHIPBUDGET")))
         return run_chip_budget();
 #endif
-    if(argc==2 && strcmp(argv[1],"--selftest")==0){
+    if(argc==2 && (strcmp(argv[1],"--selftest")==0 || dolly_dos_equal(argv[1],"SELFTEST"))){
         int result=run_selftest();
         puts(result?"Dolly native smoke: PASS":"Dolly native smoke: FAIL");
         if(!result)printf("Failed at stage %u\n",smoke_stage);
@@ -268,7 +269,7 @@ int main(int argc,char **argv){
         print_memory_samples();
         return result?0:10;
     }
-    puts("Usage: dolly-native-smoke --version | --selftest | --chip-budget | --help");
+    puts("VERSION/S,SELFTEST/S,CHIPBUDGET/S (choose one)");
     puts("No physical device is accessed; no disk writes are possible.");
-    return argc==1 || (argc==2 && strcmp(argv[1],"--help")==0)?0:20;
+    return argc==1 || dolly_dos_is_help(argc-1,argv+1)?0:20;
 }

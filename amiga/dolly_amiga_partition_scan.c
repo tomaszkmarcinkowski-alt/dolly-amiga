@@ -3,6 +3,8 @@
 #include "dolly_amiga_destructive.h"
 #include "dolly_amiga_source.h"
 #include "dolly_amiga_write.h"
+#include "dolly_checksum.h"
+#include "dolly_rdb_rebuild.h"
 #include "dolly_amiga_transfer.h"
 #include "dolly_surface_log.h"
 #include <exec/devices.h>
@@ -10,7 +12,10 @@
 #include <exec/io.h>
 #include <exec/memory.h>
 #include <devices/trackdisk.h>
+#include <devices/scsidisk.h>
 #include <proto/exec.h>
+#include <libraries/asl.h>
+#include <proto/asl.h>
 #include <proto/dos.h>
 #include <stdio.h>
 #include <string.h>
@@ -100,7 +105,7 @@ static int scan_rdb(Reader *r,DollyNativePartitionMap *out,
     ULONG block,head=RDB_END,header_block=RDB_END;
     ULONG seen[DOLLY_PART_MAX];
     ULONG reserved_lo=0,reserved_hi=0;
-    int backup_range_ok=0;
+    int backup_range_ok=0,reserved_range_ok=0;
     unsigned used=0,i,j;
     r->base_lba=base_lba;
     for(block=0;block<scan_limit;++block) {
@@ -119,10 +124,10 @@ static int scan_rdb(Reader *r,DollyNativePartitionMap *out,
             ULONG offset;
             reserved_lo=be32(r->buffer+128);
             reserved_hi=be32(r->buffer+132);
-            backup_range_ok=reserved_lo<=block && block<=reserved_hi &&
+            reserved_range_ok=reserved_lo<=block && block<=reserved_hi &&
                 reserved_hi<=0xfffffffful/BLK &&
-                ((uint64_t)reserved_hi+1u)*BLK<=r->total_bytes &&
-                be32(r->buffer+152)<=reserved_hi;
+                ((uint64_t)reserved_hi+1u)*BLK<=r->total_bytes;
+            backup_range_ok=reserved_range_ok && be32(r->buffer+152)<=reserved_hi;
             for(offset=24u;offset<=36u;offset+=4u) {
                 ULONG link=be32(r->buffer+offset);
                 if(link!=RDB_END && (link<reserved_lo || link>reserved_hi))
@@ -197,14 +202,20 @@ static int scan_rdb(Reader *r,DollyNativePartitionMap *out,
         safe_label(p->label,r->buffer+37,r->buffer[36]);
         if(!p->label[0])sprintf(p->label,"RDB %lu",(unsigned long)out->count);
         p->is_rdb=1;
+        p->rdb_overlaps_reserved=(unsigned char)(reserved_range_ok &&
+            begin<((uint64_t)reserved_hi+1u)*BLK && end>(uint64_t)reserved_lo*BLK);
         p->rdb_bootable=(unsigned char)((be32(r->buffer+20)&1u)!=0);
         p->rdb_automount=(unsigned char)((be32(r->buffer+20)&2u)==0);
         p->start_bytes=begin;p->length_bytes=length;
         p->descriptor_block=head;
         p->low_cyl=low;p->high_cyl=high;
+        p->rdb_heads=heads;
+        p->rdb_blocks_per_track=spt;
+        p->rdb_sector_origin=be32(r->buffer+136);
         p->fs_block_bytes=blockwords*4u;
         p->sectors_per_block=be32(r->buffer+144);
         p->reserved_blocks=be32(r->buffer+152);
+        p->preallocated_blocks=be32(r->buffer+156);
         p->dos_type=dos;
         /* de_TableSize is the last available DosEnvec index.
          * Never show absent optional fields as literal zeroes. */
@@ -375,8 +386,7 @@ static int scan_device(const char *driver,ULONG unit,
     if(!out)return 0;
     memset(out,0,sizeof(*out));
     strcpy(out->status,"Not scanned");
-    if(!driver || !geometry || !geometry->capacity_valid ||
-       geometry->block_bytes!=BLK || geometry->block_count<16u ||
+    if(!driver || !dolly_media_supports_512(geometry) || geometry->block_count<16u ||
        strcmp(driver,"trackdisk.device")==0) {
         strcpy(out->status,"Partition scan requires 512 B sectors");
         return 0;
@@ -466,8 +476,7 @@ static int restore_maps_match(const DollyNativePartitionMap *old,
         if(old->parts[i].descriptor_block!=replacement->parts[i].descriptor_block ||
            old->parts[i].start_bytes!=replacement->parts[i].start_bytes ||
            old->parts[i].length_bytes!=replacement->parts[i].length_bytes ||
-           old->parts[i].dos_type_present!=replacement->parts[i].dos_type_present ||
-           old->parts[i].dos_type!=replacement->parts[i].dos_type)return 0;
+           old->parts[i].dos_type_present!=replacement->parts[i].dos_type_present)return 0;
     return 1;
 }
 
@@ -480,6 +489,18 @@ static int restore_unit_idle(const char *driver,ULONG unit,const struct IOStdReq
     return 1;
 }
 
+typedef struct RdbUnitCheck {
+    const char *driver;
+    ULONG unit;
+    struct IOStdReq *request;
+    unsigned open_count;
+} RdbUnitCheck;
+
+static int rdb_unit_idle(void *context) {
+    RdbUnitCheck *check=context;
+    return restore_unit_idle(check->driver,check->unit,check->request,&check->open_count);
+}
+
 static int restore_sector_matches(Reader *reader,ULONG block,const UBYTE *expected) {
     unsigned i;
     /* A read that reports success without filling the DMA buffer must fail. */
@@ -487,38 +508,64 @@ static int restore_sector_matches(Reader *reader,ULONG block,const UBYTE *expect
     return load_sector(reader,block) && memcmp(reader->buffer,expected,BLK)==0;
 }
 
-const char *dolly_amiga_restore_rdb(struct Window *parent,const char *driver,ULONG unit,
+static DollyBlockReadResult read_rdb_snapshot(void *context,uint64_t offset,void *data,size_t bytes) {
+    const Reader *reader=context;
+    if(offset>reader->snapshot_bytes || bytes>reader->snapshot_bytes-offset)
+        return (DollyBlockReadResult){DOLLY_BLOCK_ERANGE,0};
+    memcpy(data,reader->snapshot+(size_t)offset,bytes);
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,bytes};
+}
+
+static void keep_rdb_snapshot(void *context) {(void)context;}
+
+DollyRdbStatus dolly_amiga_rdb_snapshot_handler(DollyBlockSource *live,const DollyNativeRdbEdit *edit,
+                                                DollyRdbHandler *handler) {
+    DollyBlockSource *snapshot;
+    Reader reader={.snapshot=edit->snapshot,.snapshot_bytes=edit->snapshot_bytes};
+    if(dolly_block_open_backend(dolly_block_size(live),read_rdb_snapshot,keep_rdb_snapshot,
+                                &reader,&snapshot)!=DOLLY_BLOCK_OK)return DOLLY_RDB_READ_ERROR;
+    const DollyRdbStatus status=dolly_rdb_find_handler(snapshot,edit->header_block,
+                                                       edit->plan.after.dos_type,handler);
+    dolly_block_close(snapshot);
+    return status;
+}
+
+static const char *update_rdb(struct Window *parent,const char *driver,ULONG unit,
           const DollyMediaGeometry *geometry,ULONG blocks,BPTR backup,
           BPTR image_lock,BPTR recovery_lock,DollyRdbRecoverySink save_recovery,void *context,
-          DollyRdbRestoreResult *result) {
+          DollyRdbRestoreResult *result,const DollyNativeRdbEdit *edit) {
     struct MsgPort *port=NULL;
     struct IOExtTD *request=NULL;
     DollyNativePartitionMap *old=NULL,*replacement=NULL;
     DollyAmigaWriteTarget target;
     DollyMediaGeometry live={0};
     Reader reader={0};
-    UBYTE *bytes=NULL,*previous=NULL;
-    ULONG size,i,header=RDB_END;
+    UBYTE *bytes=NULL,*current=NULL;
+    const UBYTE *previous=NULL;
+    ULONG size,i,header=RDB_END,layout_block=RDB_END,changed=0;
     unsigned pass,open_count;
-    int opened=0,changed=0;
+    int opened=0;
     char unit_name[112],size_text[48],warning[160];
     const char *failure="Restore RDB requires an offline ROM scsi.device unit with 512 B sectors.";
     memset(result,0,sizeof(*result));
-    if(!parent || !driver || !geometry || !backup || !image_lock || !recovery_lock || !save_recovery ||
-       !geometry->capacity_valid ||
-       geometry->block_bytes!=BLK || blocks<16 || blocks>DOLLY_RDB_RESTORE_MAX_BLOCKS ||
+    if(!parent || !driver || !geometry || (!edit && (!backup || !image_lock)) || !recovery_lock || !save_recovery ||
+       !dolly_media_supports_512(geometry) || blocks<16 || blocks>DOLLY_RDB_RESTORE_MAX_BLOCKS ||
        blocks>geometry->block_count || strcmp(driver,"scsi.device")!=0 ||
        !dolly_amiga_probe_rom_scsi(unit))return failure;
     size=blocks*BLK;
+    if(edit && (!edit->snapshot || edit->snapshot_bytes!=size))
+        return "Cannot verify the reviewed destination RDB snapshot.";
     failure="Cannot verify current target capacity.";
     if(!dolly_amiga_device_query(driver,unit,unit_name,sizeof(unit_name),size_text,
                                  sizeof(size_text),&live,1,NULL,0) ||
-       !live.capacity_valid || live.block_bytes!=BLK ||
+       !dolly_media_supports_512(&live) ||
        live.block_count!=geometry->block_count ||
        live.block_count>UINT64_MAX/BLK)return failure;
     failure="Not enough memory or could not open the target.";
     old=calloc(1,sizeof(*old));replacement=calloc(1,sizeof(*replacement));
-    bytes=malloc(size);previous=malloc(size);
+    bytes=malloc(size);
+    if(!edit)current=malloc(size);
+    previous=edit?edit->snapshot:current;
     port=CreateMsgPort();
     reader.buffer=AllocMem(BLK,MEMF_CHIP|MEMF_PUBLIC);
     if(!old || !replacement || !bytes || !previous || !port || !reader.buffer)goto out;
@@ -527,21 +574,34 @@ const char *dolly_amiga_restore_rdb(struct Window *parent,const char *driver,ULO
     opened=1;
     reader.io=request;
     reader.total_bytes=live.block_count*BLK;
+    target=(DollyAmigaWriteTarget){&request->iotd_Req,reader.buffer,BLK,
+        reader.total_bytes,0,size,BLK,BLK,0x00fffffe,2,0};
     failure="Backup size or read error. Expected the complete reserved RDB area.";
-    if(Read(backup,bytes,size)!=(LONG)size || Read(backup,reader.buffer,1)!=0)goto out;
-    failure="Cannot read current RDB sectors.";
-    for(i=0;i<blocks;++i) {
-        if(!load_sector(&reader,i))goto out;
-        memcpy(previous+i*BLK,reader.buffer,BLK);
+    if(!edit && (Read(backup,bytes,size)!=(LONG)size || Read(backup,reader.buffer,1)!=0))goto out;
+    if(edit) {
+        failure="Destination RDB changed or could not be reread since the layout plan was reviewed.";
+        if(!dolly_amiga_rdb_snapshot_matches(&target,previous,size))goto out;
+    } else {
+        failure="Cannot read current RDB sectors.";
+        for(i=0;i<blocks;++i) {
+            if(!load_sector(&reader,i))goto out;
+            memcpy(current+i*BLK,reader.buffer,BLK);
+        }
     }
     failure="Restore RDB cannot be used with a hybrid RDB/MBR.";
-    if(has_mbr_entries(previous) || has_mbr_entries(bytes))goto out;
+    if(has_mbr_entries(previous) || (!edit && has_mbr_entries(bytes)))goto out;
     reader.snapshot_bytes=size;
     reader.snapshot=previous;
     failure="Current RDB is invalid or exceeds the backup area.";
     if(scan_rdb(&reader,old,0,16)!=1 || old->rdb_backup_blocks!=blocks)goto out;
+    if(edit) {
+        failure="Destination RDB or PART changed since the layout plan was reviewed.";
+        if(edit->header_block!=old->rdb_header_block || edit->descriptor_block>=blocks)goto out;
+        memcpy(bytes,previous,size);
+        memcpy(bytes+edit->descriptor_block*BLK,edit->plan.replacement,BLK);
+    }
     reader.snapshot=bytes;
-    failure="Backup RDB is invalid, or partition extents or DosTypes differ.";
+    failure="Replacement RDB is invalid, or partition extents differ.";
     if(scan_rdb(&reader,replacement,0,16)!=1 || !restore_maps_match(old,replacement))goto out;
     failure="Only existing RDSK/PART metadata may change in this build.";
     for(i=0;i<blocks;++i) {
@@ -564,24 +624,72 @@ const char *dolly_amiga_restore_rdb(struct Window *parent,const char *driver,ULO
                 if(old->parts[part].descriptor_block==i)break;
             if(part==old->count || memcmp(a,"PART",4)!=0 ||
                !checksum(a,45) || !checksum(b,45) ||
-               be32(a+16)!=be32(b+16) ||
-               memcmp(a+132,b+132,32)!=0)goto out;
+               be32(a+16)!=be32(b+16))goto out;
+            const DollyNativePartition *before=&old->parts[part],*after=&replacement->parts[part];
+            if(before->dos_type!=after->dos_type || before->sectors_per_block!=after->sectors_per_block) {
+                DollyRdbCopyPlan check;
+                const DollyRdbCopyLayout desired={after->dos_type,after->fs_block_bytes,
+                    after->sectors_per_block,after->rdb_sector_origin,after->reserved_blocks,
+                    after->preallocated_blocks};
+                failure="A layout change must be limited to one PART with an unchanged byte extent.";
+                if(layout_block!=RDB_END || !after->dos_type_present ||
+                   dolly_rdb_plan_copy_layout(a,before->start_bytes,before->length_bytes,&desired,&check) ||
+                   memcmp(b,check.replacement,BLK))goto out;
+                layout_block=i;
+            } else if(memcmp(a+132,b+132,32)!=0)goto out;
         }
-        changed=1;
+        ++changed;
     }
+    if((layout_block!=RDB_END && changed!=1u) || (edit && layout_block!=edit->descriptor_block))
+        goto out;
     if(!changed)goto success;
     snprintf(warning,sizeof(warning),"Restore RDB on %s / Unit %lu.\n"
         "Reserved range: LBA 0-%lu. Partition extents stay the same.",
         driver,(unsigned long)unit,(unsigned long)(blocks-1));
-    failure="Restore RDB cancelled.";
-    if(!dolly_amiga_confirm_destructive(parent,warning))goto out;
+    failure=edit?"Cannot take the destination unit offline.":"Restore RDB cancelled.";
+    if(!edit && !dolly_amiga_confirm_destructive(parent,layout_block==RDB_END?warning:
+        "Restore a previous partition layout. Its DosType or block size will change. "
+        "The current filesystem may become inaccessible. Confirm that the backup matches the data."))goto out;
     if(!dolly_amiga_prepare_rdb_unmount(parent,driver,unit,reader.total_bytes,
                                        image_lock,recovery_lock))goto out;
     open_count=request->iotd_Req.io_Device->dd_Library.lib_OpenCnt;
+    reader.snapshot=NULL;
+    if(edit) {
+        failure="The destination became busy or its RDB changed before the recovery copy was saved.";
+        if(!restore_unit_idle(driver,unit,&request->iotd_Req,&open_count) ||
+           !dolly_amiga_rdb_snapshot_matches(&target,previous,size) ||
+           !restore_unit_idle(driver,unit,&request->iotd_Req,&open_count))goto out;
+    }
     failure="Could not save the current RDB as the recovery copy.";
     if(!save_recovery(context,previous,size))goto out;
     result->recovery_saved=1;
-    reader.snapshot=NULL;
+    if(layout_block!=RDB_END) {
+        RdbUnitCheck check={driver,unit,&request->iotd_Req,open_count};
+        const DollyRdbCommitResult commit=dolly_amiga_commit_rdb_part(&target,previous,
+            size,layout_block,bytes+layout_block*BLK,rdb_unit_idle,&check);
+        result->written_verified=commit.part_verified;
+        result->final_check_started=commit.part_verified;
+        result->final_verified=commit.final_verified;
+        switch(commit.status) {
+        case DOLLY_RDB_COMMIT_VERIFIED: goto success;
+        case DOLLY_RDB_COMMIT_ROLLED_BACK:
+            failure="PART write or verification failed. The original RDB was restored and verified.";
+            break;
+        case DOLLY_RDB_COMMIT_RECOVERY_REQUIRED:
+            failure="PART write or verification failed. Rollback could not be confirmed. Keep the recovery copy.";
+            break;
+        case DOLLY_RDB_COMMIT_BUSY_OR_CHANGED:
+            failure="The destination became busy or its RDB changed. No RDB sectors written.";
+            break;
+        case DOLLY_RDB_COMMIT_FLUSH_UNAVAILABLE:
+            failure="The target driver did not accept CMD_UPDATE. No RDB sectors written.";
+            break;
+        default:
+            failure="The driver rejected the PART write before submission.";
+            break;
+        }
+        goto out;
+    }
     failure="Target changed or became busy. Restore stopped before writing.";
     if(!restore_unit_idle(driver,unit,&request->iotd_Req,&open_count))goto out;
     for(i=0;i<blocks;++i)
@@ -597,8 +705,6 @@ const char *dolly_amiga_restore_rdb(struct Window *parent,const char *driver,ULO
     request->iotd_Req.io_Actual=0;
     failure="The target driver did not accept CMD_UPDATE. No RDB sectors written.";
     if(DoIO((struct IORequest *)request) || request->iotd_Req.io_Error)goto out;
-    target=(DollyAmigaWriteTarget){&request->iotd_Req,reader.buffer,BLK,
-        reader.total_bytes,0,size,BLK,BLK,0x00fffffe,2,0};
     for(pass=0;pass<2;++pass)
         for(i=0;i<blocks;++i) {
             if((pass==1)!=(i==header) || !memcmp(previous+i*BLK,bytes+i*BLK,BLK))
@@ -625,6 +731,387 @@ out:
     if(request)DeleteIORequest((struct IORequest *)request);
     if(port)DeleteMsgPort(port);
     if(reader.buffer)FreeMem(reader.buffer,BLK);
-    free(previous);free(bytes);free(replacement);free(old);
+    free(current);free(bytes);free(replacement);free(old);
     return failure;
+}
+
+const char *dolly_amiga_restore_rdb(struct Window *parent,const char *driver,ULONG unit,
+          const DollyMediaGeometry *geometry,ULONG blocks,BPTR backup,
+          BPTR image_lock,BPTR recovery_lock,DollyRdbRecoverySink save_recovery,void *context,
+          DollyRdbRestoreResult *result) {
+    return update_rdb(parent,driver,unit,geometry,blocks,backup,image_lock,
+                      recovery_lock,save_recovery,context,result,NULL);
+}
+
+const char *dolly_amiga_apply_rdb_layout(struct Window *parent,const char *driver,ULONG unit,
+          const DollyMediaGeometry *geometry,ULONG blocks,const DollyNativeRdbEdit *edit,
+          BPTR recovery_lock,DollyRdbRecoverySink save_recovery,void *context,
+          DollyRdbRestoreResult *result) {
+    return update_rdb(parent,driver,unit,geometry,blocks,0,0,
+                      recovery_lock,save_recovery,context,result,edit);
+}
+
+static int recovery_path_unused(STRPTR path) {
+    BPTR lock=Lock(path,ACCESS_READ);
+    if(lock) {
+        UnLock(lock);
+        return 0;
+    }
+    return IoErr()==ERROR_OBJECT_NOT_FOUND;
+}
+
+BPTR dolly_amiga_lock_rdb_drawer(const char *path) {
+    char drawer[256];
+    const size_t prefix=(size_t)((const char *)FilePart((STRPTR)path)-path);
+    if(prefix>=sizeof(drawer))return 0;
+    memcpy(drawer,path,prefix);
+    drawer[prefix]=0;
+    return Lock((STRPTR)drawer,ACCESS_READ);
+}
+
+static int pick_rdb_file(struct Window *window,int save,const char *title,const char *name,char path[256]) {
+    if(!AslBase)return 0;
+    struct FileRequester *fr=(struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
+        ASL_FuncFlags,(ULONG)(save?FILF_SAVE:0),ASLFR_Window,(ULONG)window,
+        ASLFR_TitleText,(ULONG)title,ASLFR_InitialFile,(ULONG)name,
+        TAG_DONE);
+    int ok=0;
+    if(!fr)return 0;
+    if(AslRequest(fr,NULL)) {
+        const char *drawer=fr->fr_Drawer?(const char *)fr->fr_Drawer:"";
+        const char *name=(const char *)fr->fr_File;
+        if(strlen(drawer)<256 && name && *name && !strpbrk(name,":/") &&
+           strcmp(name,".") && strcmp(name,"..")) {
+            strcpy(path,drawer);
+            ok=AddPart((STRPTR)path,(STRPTR)name,256)!=0;
+        }
+    }
+    FreeAslRequest(fr);
+    return ok;
+}
+int dolly_amiga_pick_rdb_file(struct Window *window,int save,char path[256]) {
+    return pick_rdb_file(window,save,save?"Save current RDB recovery copy":"Select RDB backup",
+                         save?"dolly-rdb-recovery.bin":"dolly-rdb.bin",path);
+}
+int dolly_amiga_pick_undo_file(struct Window *window,int save,char path[256]) {
+    return pick_rdb_file(window,save,save?"Save RDB recovery copy":"Select RDB recovery copy",
+                         "dolly-rdb-recovery.rdu",path);
+}
+int dolly_amiga_pick_named_rdb_save(struct Window *window,const char *title,
+                                  const char *name,char path[256]) {
+    return pick_rdb_file(window,1,title,name,path);
+}
+
+static int save_rdb_recovery(const char *path,const void *data,ULONG bytes) {
+    static const char drawer[]=".dolly-rdb",temporary[]=".dolly-rdb/data";
+    BPTR lock,handle;
+    int ok=0;
+    if(!recovery_path_unused((STRPTR)path))return 0;
+    lock=CreateDir((STRPTR)drawer);
+    if(!lock)return 0;
+    UnLock(lock);
+    handle=Open((STRPTR)temporary,MODE_NEWFILE);
+    if(handle) {
+        ok=Write(handle,(APTR)data,bytes)==(LONG)bytes;
+        if(!Close(handle))ok=0;
+        if(ok) {
+            UBYTE buffer[BLK];
+            const UBYTE *expected=data;
+            handle=Open((STRPTR)temporary,MODE_OLDFILE);
+            ok=handle!=0;
+            for(ULONG off=0;ok && off<bytes;off+=BLK)
+                ok=Read(handle,buffer,BLK)==BLK && memcmp(buffer,expected+off,BLK)==0;
+            if(ok)ok=Read(handle,buffer,1)==0;
+            if(handle && !Close(handle))ok=0;
+        }
+        if(ok)ok=recovery_path_unused((STRPTR)path) &&
+                 Rename((STRPTR)temporary,(STRPTR)path);
+    }
+    if(!ok)DeleteFile((STRPTR)temporary);
+    DeleteFile((STRPTR)drawer);
+    return ok;
+}
+
+int dolly_amiga_save_rdb_recovery(void *context,const void *data,ULONG bytes) {
+    const DollyRdbRecoveryFile *file=context;
+    if(!file || !file->drawer || !file->path || !data || !bytes || bytes%BLK)return 0;
+    const char *name=(const char *)FilePart((STRPTR)file->path);
+    if(!*name || strpbrk(name,":/") || !strcmp(name,".") || !strcmp(name,".."))return 0;
+    /* Use the drawer lock checked by the mount guard, even if an assign
+     * in the original path was changed while the requester was open. */
+    BPTR previous=CurrentDir(file->drawer);
+    int ok=save_rdb_recovery(name,data,bytes);
+    (void)CurrentDir(previous);
+    return ok;
+}
+
+typedef struct RebuildDevice {
+    DollyAmigaWriteTarget target;
+    RdbUnitCheck check;
+} RebuildDevice;
+
+static int rebuild_idle(void *context) {
+    return rdb_unit_idle(&((RebuildDevice *)context)->check);
+}
+static int rebuild_read(void *context,uint64_t offset,void *data,size_t bytes) {
+    RebuildDevice *d=context;
+    unsigned char *bounce=d->target.bounce;
+    const unsigned char *expected=data;
+    for(size_t i=0;i<bytes;++i)bounce[i]=expected[i]^0xffu;
+    const DollyBlockReadResult r=dolly_amiga_write_target_read(&d->target,offset,data,bytes);
+    return r.status==DOLLY_BLOCK_OK && r.bytes_read==bytes;
+}
+static int rebuild_flush(void *context) {
+    struct IOStdReq *io=((RebuildDevice *)context)->target.request;
+    io->io_Command=CMD_UPDATE;io->io_Flags=0;io->io_Error=0;
+    io->io_Length=0;io->io_Data=NULL;io->io_Offset=0;io->io_Actual=0;
+    return !DoIO((struct IORequest *)io) && !io->io_Error;
+}
+static int rebuild_write(void *context,uint64_t offset,const void *data,size_t bytes) {
+    RebuildDevice *d=context;
+    return rebuild_idle(d) &&
+           dolly_amiga_write_batch(&d->target,offset,data,bytes,1)==DOLLY_WRITE_VERIFIED;
+}
+
+const char *dolly_amiga_write_rebuilt_rdb(struct Window *parent,const char *driver,ULONG unit,
+        DollyBlockSource *image,uint32_t fingerprint,const DollyRdbRebuild *draft,BPTR recovery_lock,
+        DollyRdbRecoverySink save,void *context,int (*poll)(void *,uint64_t),void *poll_context,int *submitted) {
+    enum { BATCH=16*1024 };
+    struct MsgPort *port=NULL;
+    struct IOExtTD *request=NULL;
+    UBYTE *compare=NULL,*buffer=NULL,*dma=NULL;
+    int opened=0;
+    char name[96],size[44],warning[340];
+    DollyMediaGeometry media={0};
+    RebuildDevice d={0};
+    DollyChecksum checksum_state;
+    const char *failure="Recovered RDB writing requires an offline ROM scsi.device unit, 512-byte sectors and standard 32-bit I/O.";
+    *submitted=0;
+    if(!parent || !driver || !image || !draft || !draft->original ||
+        !recovery_lock || !save || draft->disk_bytes!=dolly_block_size(image) ||
+        draft->disk_bytes>UINT32_MAX || strcmp(driver,"scsi.device") ||
+        dolly_amiga_unit_registered(driver,unit)!=0 || !dolly_amiga_probe_rom_scsi(unit))return failure;
+    failure="Target capacity or sector size differs from the surveyed image.";
+    if(!dolly_amiga_device_query(driver,unit,name,sizeof(name),size,sizeof(size),&media,1,NULL,0) ||
+       !dolly_media_supports_512(&media) || media.block_count!=draft->disk_bytes/BLK)return failure;
+    failure="The offline device could not be opened or allocated a DMA buffer.";
+    port=CreateMsgPort();
+    if(port)request=(struct IOExtTD *)CreateIORequest(port,sizeof(*request)+128u);
+    dma=AllocMem(BATCH,MEMF_CHIP|MEMF_PUBLIC);
+    compare=malloc(BATCH);buffer=malloc(BATCH);
+    if(!request || !dma || !compare || !buffer ||
+       OpenDevice((STRPTR)driver,unit,(struct IORequest *)request,0))goto done;
+    opened=1;
+    struct IOStdReq *io=&request->iotd_Req;
+    d.check=(RdbUnitCheck){driver,unit,io,io->io_Device->dd_Library.lib_OpenCnt};
+    d.target=(DollyAmigaWriteTarget){io,dma,BATCH,draft->disk_bytes,0,
+        (uint64_t)draft->sectors*BLK,BLK,BATCH,0x00fffffe,2,0};
+    snprintf(warning,sizeof(warning),"Write reconstructed RDB to %s / Unit %lu (%.50s)?\n"
+             "The full disk must match the source image. %u metadata sectors will be written. "
+             "A recovery copy is required. Partitions will not be enabled for boot or automount.",
+             driver,(unsigned long)unit,name,draft->count);
+    failure="Write cancelled. No sectors written.";
+    if(!dolly_amiga_confirm_destructive(parent,warning))goto done;
+    /* No implicit dismount: the recovery source and backup may live on a
+     * different partition of the same unit. Require no registrations at all. */
+    failure="Raw target does not exactly match the scanned image. No sectors written.";
+    dolly_checksum_init(&checksum_state);
+    for(uint64_t off=0;off<draft->disk_bytes;) {
+        const size_t n=draft->disk_bytes-off>BATCH?BATCH:(size_t)(draft->disk_bytes-off);
+        if(poll && !poll(poll_context,off/BLK)) {
+            failure="Comparison cancelled. No sectors written.";goto done;
+        }
+        const DollyBlockReadResult r=dolly_block_read(image,off,buffer,n);
+        if(r.status!=DOLLY_BLOCK_OK || r.bytes_read!=n ||
+           dolly_checksum_update(&checksum_state,buffer,n)!=0)goto done;
+        memcpy(compare,buffer,n);
+        if(!rebuild_idle(&d) || !rebuild_read(&d,off,compare,n) || memcmp(compare,buffer,n))goto done;
+        off+=n;
+    }
+    failure="The source image changed after the survey. No sectors written.";
+    if(dolly_checksum_final(&checksum_state)!=fingerprint)goto done;
+    failure="The target became busy or its original RDB prefix changed. No sectors written.";
+    if(!rebuild_idle(&d) || !dolly_amiga_rdb_snapshot_matches(&d.target,draft->original,draft->sectors*BLK))goto done;
+    failure="Could not save and verify the original RDB prefix. No sectors written.";
+    if(!save(context,draft->original,draft->sectors*BLK))goto done;
+    const DollyRdbRebuildIO backend={&d,rebuild_idle,rebuild_read,rebuild_flush,rebuild_write};
+    const DollyRdbRebuildWrite result=dolly_rdb_rebuild_write(draft,&backend);
+    *submitted=result!=DOLLY_REBUILD_NO_WRITE;
+    failure=result==DOLLY_REBUILD_WRITTEN?NULL:
+        result==DOLLY_REBUILD_KEEP_BACKUP?
+        "Write or verification failed. The target may be partially changed. Keep the recovery copy; do not mount it.":
+        "The target changed, became busy or rejected CMD_UPDATE. No RDB sectors written.";
+done:
+    if(opened)CloseDevice((struct IORequest *)request);
+    if(request)DeleteIORequest((struct IORequest *)request);
+    if(port)DeleteMsgPort(port);
+    if(dma)FreeMem(dma,BATCH);
+    free(compare);free(buffer);
+    return failure;
+}
+
+/* The unit is opened exactly once, before the survey. Neither a requester nor
+ * the verification/write path can replace the request with a different unit. */
+enum { RDB_DISK_BATCH=16*1024 };
+struct DollyScannedRdbDisk {
+    RebuildDevice disk;
+    struct MsgPort *port;
+    struct IOExtTD *request;
+    UBYTE *dma;
+    ULONG change_number;
+    int opened,have_change_number,invalidated;
+    UBYTE identity[28];
+};
+
+static int disk_change_number(DollyScannedRdbDisk *d,ULONG *number) {
+    struct IOStdReq *io=&d->request->iotd_Req;
+    io->io_Command=TD_CHANGENUM;
+    io->io_Flags=0;io->io_Error=0;io->io_Length=0;io->io_Offset=0;
+    io->io_Data=NULL;io->io_Actual=0;
+    if(DoIO((struct IORequest *)io) || io->io_Error)return 0;
+    *number=io->io_Actual;
+    return 1;
+}
+
+static int scanned_disk_idle(void *context) {
+    DollyScannedRdbDisk *d=context;
+    RdbUnitCheck *c=&d->disk.check;
+    ULONG current;
+    /* A newly registered unit, changed driver open count, or media change
+     * invalidates this entire session. A later idle result cannot revive it. */
+    if(d->invalidated || !c->request->io_Device ||
+       c->request->io_Device->dd_Library.lib_OpenCnt!=c->open_count ||
+       dolly_amiga_unit_registered(c->driver,c->unit)!=0 ||
+       (d->have_change_number &&
+        (!disk_change_number(d,&current) || current!=d->change_number))) {
+        d->invalidated=1;
+        return 0;
+    }
+    return 1;
+}
+
+static int disk_scsi_read(DollyScannedRdbDisk *d,UBYTE operation,UWORD length,ULONG bytes) {
+    struct IOStdReq *io=&d->request->iotd_Req;
+    struct SCSICmd sc={0};
+    UBYTE *cdb=d->dma+64;
+    memset(d->dma,0,80);
+    cdb[0]=operation;
+    if(operation==0x12)cdb[4]=(UBYTE)bytes; /* INQUIRY allocation length */
+    sc.scsi_Data=(UWORD *)d->dma;sc.scsi_Length=bytes;
+    sc.scsi_Command=cdb;sc.scsi_CmdLength=length;sc.scsi_Flags=SCSIF_READ;
+    io->io_Command=HD_SCSICMD;io->io_Flags=0;io->io_Error=0;
+    io->io_Length=sizeof(sc);io->io_Data=&sc;io->io_Offset=0;io->io_Actual=0;
+    return !DoIO((struct IORequest *)io) && !io->io_Error &&
+           !sc.scsi_Status && sc.scsi_Actual>=bytes;
+}
+
+static int scanned_disk_media(DollyScannedRdbDisk *d,UBYTE identity[28],uint64_t *size) {
+    if(!disk_scsi_read(d,0x12,6,36) || d->dma[0]!=0 ||
+       (d->dma[1]&0x80u))return 0; /* plain fixed direct-access disk only */
+    memcpy(identity,d->dma+8,28);
+    if(!disk_scsi_read(d,0x25,10,8) || be32(d->dma+4)!=BLK)return 0;
+    *size=((uint64_t)be32(d->dma)+1u)*BLK;
+    return *size<=UINT32_MAX && *size>=16u*BLK;
+}
+
+int dolly_amiga_recheck_scanned_rdb_disk(DollyScannedRdbDisk *d) {
+    UBYTE identity[28];
+    uint64_t size;
+    if(!scanned_disk_idle(d) || !scanned_disk_media(d,identity,&size) ||
+       size!=d->disk.target.capacity || memcmp(identity,d->identity,sizeof(identity))) {
+        d->invalidated=1;
+        return 0;
+    }
+    return scanned_disk_idle(d);
+}
+
+/* BlockSource also accepts partial sectors. Use full native sectors in DMA
+ * memory and copy just the requested range into the parser's buffer. */
+static DollyBlockReadResult read_scanned_disk(void *context,uint64_t offset,void *data,size_t bytes) {
+    DollyScannedRdbDisk *d=context;
+    UBYTE *out=data;
+    size_t done=0;
+    while(done<bytes) {
+        const size_t within=(size_t)(offset%BLK);
+        size_t n=bytes-done;
+        if(n>RDB_DISK_BATCH-within)n=RDB_DISK_BATCH-within;
+        const size_t transfer=(within+n+BLK-1u)/BLK*BLK;
+        if(!scanned_disk_idle(d))return (DollyBlockReadResult){DOLLY_BLOCK_EDEVICE,done};
+        memset(d->dma,0,transfer);
+        DollyBlockReadResult r=dolly_amiga_write_target_read(&d->disk.target,
+                                            offset-within,d->dma,transfer);
+        if(r.status!=DOLLY_BLOCK_OK)return (DollyBlockReadResult){r.status,done};
+        memcpy(out+done,d->dma+within,n);
+        done+=n;offset+=n;
+    }
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,done};
+}
+
+static void keep_scanned_disk(void *context) { (void)context; }
+
+void dolly_amiga_close_scanned_rdb_disk(DollyScannedRdbDisk *d) {
+    if(!d)return;
+    if(d->opened)CloseDevice((struct IORequest *)d->request);
+    if(d->request)DeleteIORequest((struct IORequest *)d->request);
+    if(d->port)DeleteMsgPort(d->port);
+    if(d->dma)FreeMem(d->dma,RDB_DISK_BATCH);
+    free(d);
+}
+
+/* Confirm ROM ownership on this exact request, not a separate probe. */
+const char *dolly_amiga_open_scanned_rdb_disk(const char *driver,ULONG unit,
+                               DollyScannedRdbDisk **session,DollyBlockSource **source) {
+    *session=NULL;*source=NULL;
+    if(strcmp(driver,"scsi.device") || dolly_amiga_unit_registered(driver,unit)!=0)
+        return "Choose an offline ROM scsi.device unit with no registered AmigaDOS partitions.";
+    DollyScannedRdbDisk *d=calloc(1,sizeof(*d));
+    if(!d)return "Not enough memory to open the selected disk.";
+    const char *why="Could not open the selected disk or allocate a safe DMA buffer.";
+    d->port=CreateMsgPort();
+    if(d->port)d->request=(struct IOExtTD *)CreateIORequest(d->port,sizeof(*d->request)+128u);
+    d->dma=AllocMem(RDB_DISK_BATCH,MEMF_CHIP|MEMF_PUBLIC);
+    if(!d->request || !d->dma ||
+       dolly_dma_check_buffer((uintptr_t)d->dma,RDB_DISK_BATCH,0x00fffffe,2)!=DOLLY_DMA_OK ||
+       OpenDevice((STRPTR)driver,unit,(struct IORequest *)d->request,0))goto fail;
+    d->opened=1;
+    struct IOStdReq *io=&d->request->iotd_Req;
+    why="Cannot verify a fixed ROM scsi.device disk with 512-byte sectors below 4 GiB.";
+    uint64_t size;
+    if(!dolly_amiga_is_rom_scsi_request((struct IORequest *)io) ||
+       !scanned_disk_media(d,d->identity,&size))goto fail;
+    d->disk.check=(RdbUnitCheck){"scsi.device",unit,io,io->io_Device->dd_Library.lib_OpenCnt};
+    const uint64_t max_prefix=(uint64_t)DOLLY_RDB_PLACEMENT_MAX_SECTORS*BLK;
+    d->disk.target=(DollyAmigaWriteTarget){io,d->dma,RDB_DISK_BATCH,size,0,
+        size<max_prefix?size:max_prefix,BLK,RDB_DISK_BATCH,0x00fffffe,2,0};
+    d->have_change_number=disk_change_number(d,&d->change_number);
+    if(!scanned_disk_idle(d)) {
+        why="The selected disk is no longer offline or changed while opening.";
+        goto fail;
+    }
+    if(dolly_block_open_backend(size,read_scanned_disk,keep_scanned_disk,d,source)!=DOLLY_BLOCK_OK) {
+        why="Could not allocate the disk reader.";
+        goto fail;
+    }
+    *session=d;
+    return NULL;
+fail:
+    dolly_amiga_close_scanned_rdb_disk(d);
+    return why;
+}
+
+static int scanned_disk_read_verify(void *context,uint64_t offset,void *data,size_t bytes) {
+    DollyScannedRdbDisk *d=context;
+    return scanned_disk_idle(d) && rebuild_read(&d->disk,offset,data,bytes);
+}
+static int scanned_disk_flush(void *context) {
+    DollyScannedRdbDisk *d=context;
+    return scanned_disk_idle(d) && rebuild_flush(&d->disk);
+}
+static int scanned_disk_write(void *context,uint64_t offset,const void *data,size_t bytes) {
+    DollyScannedRdbDisk *d=context;
+    return scanned_disk_idle(d) &&
+           dolly_amiga_write_batch(&d->disk.target,offset,data,bytes,1)==DOLLY_WRITE_VERIFIED;
+}
+void dolly_amiga_scanned_rdb_io(DollyScannedRdbDisk *d,DollyRdbRebuildIO *io) {
+    *io=(DollyRdbRebuildIO){d,scanned_disk_idle,scanned_disk_read_verify,scanned_disk_flush,scanned_disk_write};
 }

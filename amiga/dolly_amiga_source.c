@@ -237,6 +237,10 @@ static unsigned rom_scsi_version(const struct IORequest *request) {
     return dolly_mock_rom_scsi_version();
 }
 #endif
+int dolly_amiga_is_rom_scsi_request(const struct IORequest *request) {
+    return rom_scsi_version(request)!=0;
+}
+
 int dolly_amiga_probe_rom_scsi(uint32_t unit) {
     struct MsgPort *port=CreateMsgPort();
     struct IORequest *request;
@@ -264,7 +268,7 @@ DollyBlockStatus dolly_amiga_open_device(const DollyAmigaDeviceOptions *opt,
     *out=NULL;
     sector=opt->physical_block_bytes;
     transfer=opt->max_transfer_bytes;
-    if(sector<512||sector>32768||(sector&(sector-1))||
+    if(sector!=512u||
        !opt->capacity_bytes || opt->capacity_bytes%sector ||
        transfer<sector||transfer>65536||transfer%sector ||
        opt->required_read_end>opt->capacity_bytes ||
