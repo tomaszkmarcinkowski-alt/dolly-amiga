@@ -119,6 +119,31 @@ byte for byte and that the remaining 1 MiB matched the original target.
 The source HDF and compressed container retained their SHA-256 hashes.
 This run did not exercise Compact (LZSS) or incompressible data.
 
+### IFF DOLY Compact, checksum rejection and multipart restore
+
+These three GUI checks used the extracted `c8f3548` package on AmigaOS
+3.2 and a disposable 5 MiB WinUAE IDE HDF (`scsi.device`, unit 0).
+
+- **Compact:** A 4 MiB read-only OFS test image contained long runs,
+  a repeated byte sequence and a pseudorandom block. The 92,826-byte
+  container contained 253 PackBits, two LZSS and one uncompressed chunk.
+  A separate decoder checked the CRC and every decoded byte in each of
+  the 256 chunks. Restore read back all 8,192 written sectors. An
+  independent full-target read matched the source over the restored
+  4 MiB and the original target over the remaining 1 MiB. Source and
+  container hashes stayed unchanged.
+- **Bad checksum:** A two-chunk file had a valid first chunk different
+  from the destination and an incorrect CRC in the second chunk.
+  Validation stopped after the first 16,384 bytes. The GUI reported
+  failure and zero sectors written; a full read of the target confirmed
+  it was byte-identical to its prior state.
+- **Multipart:** The GUI opened the first member of a synthetic numbered
+  three-part MSET v2 set and restored 96 distinct test sectors across
+  both boundaries. A full destination read matched the expected
+  49,152-byte payload and confirmed that the rest of the target was
+  unchanged. All member hashes stayed unchanged. This check covered
+  restoration, not native creation of a multi-gigabyte set.
+
 ## Internal MC68000 ZIP smoke: `ffb0a17`
 
 The private QA ZIP was built from the full verified tree at
