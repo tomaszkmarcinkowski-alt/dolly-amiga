@@ -80,6 +80,15 @@ Each returned all 2,200 bytes matching the expected SHA-256, with the
 original path preserved and no unselected file in the output.
 Both source ADF copies retained their pre-test SHA-256.
 
+On AmigaOS 3.1 the same ZIP also refused an existing destination drawer
+on the volume containing the source ADF. The warning returned to the
+unchanged selection and the refused drawer stayed empty. With a separate
+RAM destination that already contained
+`Dolly-Undelete-0000/Archive/Letters/deleted-letter.bin`, Undelete created
+`Dolly-Undelete-0001`. The original destination file matched its pre-test
+contents byte for byte, the new file matched all 2,200 expected bytes,
+and the source ADF SHA-256 stayed unchanged.
+
 The wording review is pending. No new AmigaOS 2.x execution or public
 release was performed.
 
