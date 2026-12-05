@@ -144,6 +144,26 @@ These three GUI checks used the extracted `c8f3548` package on AmigaOS
   unchanged. All member hashes stayed unchanged. This check covered
   restoration, not native creation of a multi-gigabyte set.
 
+### Create Image source Inhibit after Stop and disk-full error
+
+On AmigaOS 3.2, the extracted `c8f3548` package created RAW from a
+mounted, read-only 4 MiB test volume. `Info` showed the source
+unavailable during warning review and active writing while Workbench
+remained mounted. **Stop → Abort** ended the transfer after 3,776 of
+8,192 sectors (1,933,312 staged bytes observed from the host). At the
+summary, the source was mounted and could be listed again; no final
+image or staging drawer remained.
+
+A separate run targeted a disposable 1 MiB FFS volume. After accepting
+the insufficient-space warning it failed at 1,984 of 8,192 sectors,
+with the test destination reporting 100% used. Dolly held the source
+inhibit while asking whether to save an Operation Restore File.
+After declining, the failure summary reported a write error, the source
+was mounted and could be listed, and the destination directory was
+empty with its original free space restored. Both runs left the
+source HDF SHA-256 unchanged. This check covers the Create Image
+source guard, not the guard of a mounted raw-write destination.
+
 ## Internal MC68000 ZIP smoke: `ffb0a17`
 
 The private QA ZIP was built from the full verified tree at
