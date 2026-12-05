@@ -26,7 +26,23 @@ package (including plugin discovery and launch), settle the RDB Recovery
 wording review, and repeat the large-HDF check on the release build before advertising it. Earlier WinUAE 3.2 evidence on the mapped-folder handler records a full 8,390,448-sector RDB Recovery survey, a recognized DOS/7 partition beyond 4 GiB, and no draft after refusing PART evidence. Disk Vet audited that partition; a separately truncated image was rejected by both modes. This does not qualify other file handlers.
 AmigaOS 2.x execution is deferred, not a pending step in this test batch.
 
-### Internal MC68000 ZIP smoke: `ffb0a17`
+### Raw read Inhibit lifecycle
+
+The MC68000 build compiled. Host Release CTest passed 46/46, including
+mocked Inhibit refusal, rollback after partial acquisition, a handler
+that reports success without going offline, mount changes during a
+read, release failure, and preserving an already offline registration.
+
+On WinUAE / AmigaOS 3.1, a mounted OFS logical source on a disposable
+32 MiB read-only HDF disappeared from AmigaDOS's mounted-volume list
+during Surface Scan preparation and while scanning. The separate
+Workbench volume stayed mounted. The source returned after cancelling
+warning review, after Stop / Abort at 7,008 sectors, and after normal
+completion of an 8,192-sector range with no read errors or retries.
+The source HDF SHA-256 remained unchanged. This check did not qualify
+raw destination writes or test AmigaOS 2.x.
+
+## Internal MC68000 ZIP smoke: `ffb0a17`
 
 The private QA ZIP was built from the full verified tree at
 [`ffb0a17`](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/commit/ffb0a17413a4dce4519f1d7feb6e793c41bf51c2).
