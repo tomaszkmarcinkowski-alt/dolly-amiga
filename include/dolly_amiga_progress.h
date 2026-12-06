@@ -14,6 +14,7 @@ DollyAmigaProgressFooter dolly_amiga_progress_footer(struct RastPort *rp,
 
 /* All progress windows use the same recessed well. Coordinates are inclusive
  * horizontally; height is the entire frame, not the height of the text. */
+void dolly_amiga_progress_release(void);
 LONG dolly_amiga_progress_span(LONG left,LONG right);
 void dolly_amiga_draw_progress(struct RastPort *rp,APTR visual,const UWORD *pens,
                                LONG left,LONG top,LONG right,LONG height,

@@ -3,6 +3,46 @@
 Use the [filesystem qualification plan](FILESYSTEM_TEST_PLAN.md) for the
 combined OFS/FFS, PFS and SFS test batch.
 
+## Alpha 7 qualification
+
+These are targeted checks, not certification for all filesystems,
+displays or drivers.
+
+- Host Release passed 49/49 after the version bump. The MC68000 Release
+  executable and all three filesystem plugins built successfully. The
+  executable identifies itself as `Dolly 7.0` in AmigaDOS and
+  `Dolly Alpha 7` in the GUI.
+- The exact Alpha 7 executable (SHA-256
+  `8f3214f1343faf6788b4795af1dd15fa79925bcd79827f85fa0d5d7bb683bc11`)
+  launched on WinUAE / AmigaOS 3.1 and completed Disk Vet on a disposable
+  DOS/5 HDF. Save log was enabled and the source SHA-256 remained
+  `5148124ca1efd55be228bfc601adacc46e8a4d9b970b4460436a8e28331c4f2d`.
+- On WinUAE / AmigaOS 3.2 (Workbench 47.33, DOS 47.30), the same binary
+  scanned 1,936 sectors. The Surviving PART review had a right-side
+  scrollbar and zoomed from 608×154 to 640×244. **Do not use** reported
+  `PART not used; no draft`; the completed bar showed a centered 100%
+  and Save log was enabled. The source HDF SHA-256 stayed
+  `ee399ab656dc57b41ef95e93081b19a67787c5964a3744175adf0058a855fbb0`.
+- In WinUAE / AmigaOS 3.1, the pre-bump build showed centered live captions
+  over the fill in the main window (34%), Sheep Counter (99%) and RDB
+  Recovery (47%). Create Image produced all 4,128,768 guest-visible bytes
+  identically (SHA-256
+  `7d0c8370ef15165fb75fa7f68ca68a67e2102b4485b44545244b2917b85dc329`).
+  The read-only RDB survey did not change its disposable source HDF.
+  Undelete returned from **Hide** via **Details** and zoomed from
+  600×220 to 516×165. Its file-selection view showed a dimmed, centered
+  0%, and its active scan showed a centered 4/5 stage count. That build
+  recovered the 2,097,664-byte `long-ffs.bin` from DOS/5 to RAM: byte for
+  byte (SHA-256
+  `8649d947aec84230c18e4eaf44dd2f4c285fbd696b813f508c353b0518c7aff7`);
+  the source SHA-256 remained `5148124ca1efd55be228bfc601adacc46e8a4d9b970b4460436a8e28331c4f2d`.
+- Earlier Surviving PART list checks are described in the
+  [post-release AmigaOS 3.1 qualification](#post-release-amigaos-31-qualification).
+  Screenshots and observed states show layout and operation results;
+  they do not prove the absence of brief rendering artifacts.
+- No new execution on AmigaOS 2.x or real Amiga hardware; the direct
+  fallback for old graphics libraries is not runtime-qualified here.
+
 ## Alpha 6 qualification
 
 - Host Release: 49/49 tests passed with the final requester changes.
@@ -24,6 +64,22 @@ combined OFS/FFS, PFS and SFS test batch.
   version warning, restored the enabled default and was unchanged on disk.
 - No new execution on AmigaOS 2.x or real Amiga hardware; this is targeted
   emulator coverage, not certification for all filesystems and drivers.
+
+## Post-release AmigaOS 3.1 qualification
+
+- Released Alpha 6 (`ca25810`): WinUAE / Workbench 40.5 / DOS 40.3
+  recovered a 2,097,664-byte DOS/5 file byte-for-byte; the source was
+  unchanged. A separate disposable 5 MiB RDB HDF was unchanged after
+  canceling the timed write warning. A confirmed retry wrote and verified
+  exactly LBAs 0, 3 and 4, with valid RDSK/PART checksums and chain. The
+  DH0 (32–159) and DH1 (160–287) partition payloads were unchanged. The
+  separate recovery copy is 16,896 bytes. Physical-device/mounted rejection
+  was not rerun as part of this file-based test.
+- Surviving PART ListView candidate: MC68000 GUI build and Host Release
+  49/49. WinUAE 3.1 zoomed the review between 608×154 and 640×245 with
+  the question, no-write notice and actions visible. Accept retained the
+  read-only draft; reject discarded it; the DOS/7 HDF was byte-identical.
+  The new list is not part of the released Alpha 6 executable.
 
 ## Alpha 5 package check
 

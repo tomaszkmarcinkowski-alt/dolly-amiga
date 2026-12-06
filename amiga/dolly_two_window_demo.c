@@ -124,6 +124,7 @@ typedef struct DollyDemoView {
     ULONG displayed_percent,displayed_errors;
     unsigned displayed_timing;
     LONG bar_filled;
+    int bar_disabled;
     uint64_t displayed_grid_total;
     UBYTE *cell_result;
     unsigned cell_count,cell_allocated;
@@ -1280,20 +1281,24 @@ static void draw_progress_well(DollyDemoView *v,LONG left,LONG y,LONG right,int 
     v->displayed_timing=timing_revision;
     v->bar_filled=(LONG)filled;
 }
-static void draw_main_progress(void) {
+static void draw_main_progress(int full) {
     DemoLayout *d=&main_view.l;
     struct Window *w=main_view.window;
     struct RastPort *rp=w->RPort;
     LONG right=d->details_x-MAIN_PROGRESS_GAP-1;
     LONG y=d->main_progress_y,h=d->selector_h;
     if(main_view.gadgets_detached)return;
-    SetDrMd(rp,JAM1);
-    fill(rp,system_pen(BACKGROUNDPEN),d->main_status_left,y,right,y+h-1);
-    label(w,d->main_status_left,y+(h-rp->TxHeight)/2+rp->TxBaseline,"Progress:");
     const int disabled=!operation_active() && bitmap_progress<0 &&
                        diagnostic_view==DOLLY_DIAGNOSTIC_VIEW_CLOSED;
-    draw_progress_well(&main_view,d->progress_x,y,right,1,disabled);
-    if(disabled)ghost_area(rp,d->main_status_left,y,d->progress_x-1,y+h-1);
+    full=full || disabled!=main_view.bar_disabled;
+    if(full) {
+        SetDrMd(rp,JAM1);
+        fill(rp,system_pen(BACKGROUNDPEN),d->main_status_left,y,d->progress_x-1,y+h-1);
+        label(w,d->main_status_left,y+(h-rp->TxHeight)/2+rp->TxBaseline,"Progress:");
+        if(disabled)ghost_area(rp,d->main_status_left,y,d->progress_x-1,y+h-1);
+        main_view.bar_disabled=disabled;
+    }
+    draw_progress_well(&main_view,d->progress_x,y,right,full,disabled);
 }
 
 
@@ -1306,7 +1311,7 @@ static void show_bitmap_progress(unsigned percent) {
     if(bitmap_progress<0)
         show_analysis_status("Reading allocation bitmap...");
     bitmap_progress=(int)percent;
-    draw_main_progress();
+    draw_main_progress(0);
 }
 
 static void draw_main_static(void) {
@@ -1469,7 +1474,7 @@ static void draw_full(DollyDemoView *v,int main_window) {
     else draw_sheep_static();
     RefreshGList(v->gadgets,v->window,NULL,-1);
     GT_RefreshWindow(v->window,NULL);
-    if(main_window)draw_main_progress();
+    if(main_window)draw_main_progress(1);
 }
 static int show_sheep(void) {
     ULONG top=(ULONG)public_screen->BarHeight+1ul;
@@ -1566,7 +1571,7 @@ static void update_main_actions(void) {
     if(!main_view.gadgets_detached) {
         render_main_status(1);
         draw_endpoint_frames();
-        draw_main_progress();
+        draw_main_progress(0);
     }
 }
 /* Rebuild only after draining the window queues, whose IAddress fields
@@ -1603,7 +1608,7 @@ static void progress_view_update(unsigned old,int cell_changed) {
     int running=operation.state==DOLLY_OP_RUNNING;
     if(running)update_timing_caption(operation_now(),0);
     if(running && (percent!=main_view.displayed_percent ||
-                   timing_revision!=main_view.displayed_timing))draw_main_progress();
+                   timing_revision!=main_view.displayed_timing))draw_main_progress(0);
     if(!sheep_view.window || sheep_view.gadgets_detached)return;
     if(total!=sheep_view.displayed_grid_total)draw_full(&sheep_view,0);
     else if(old!=now || cell_changed || !running)
@@ -1853,7 +1858,7 @@ static void show_diagnostic_progress(void *context,DollyDiagnosticViewState stat
         return;
     }
     if(status && strcmp(view->status_label,status))show_analysis_status(status);
-    if(progress_units(100)!=view->displayed_percent)draw_main_progress();
+    if(progress_units(100)!=view->displayed_percent)draw_main_progress(0);
 }
 
 static void process_view(DollyDemoView *v,int main_window,int *quit) {
@@ -2052,7 +2057,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                         }
                         if(mode) {
                             bitmap_progress=-1;
-                            draw_main_progress();
+                            draw_main_progress(0);
                         }
                     }
                     if(total) {
@@ -2387,6 +2392,7 @@ cleanup:
     dolly_amiga_fonts_close();
     if(screen_info && public_screen)
         FreeScreenDrawInfo(public_screen,screen_info);
+    dolly_amiga_progress_release();
     if(public_screen)UnlockPubScreen(NULL,public_screen);
     if(AslBase)CloseLibrary(AslBase);
     if(GadToolsBase)CloseLibrary(GadToolsBase);

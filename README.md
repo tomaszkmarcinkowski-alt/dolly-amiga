@@ -2,17 +2,16 @@
 
 Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga computers. The native interface uses Intuition and GadTools and targets MC68000 and AmigaOS 2.04 or later.
 
-[Dolly Alpha 6 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.6) · [Download MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.6/Dolly-Alpha6-m68k.zip) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.6/Dolly-Alpha6-m68k.zip.sha256) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.5...v0.1.0-alpha.6)
+[Dolly Alpha 7 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.7) · [Download MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.7/Dolly-Alpha7-m68k.zip) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.7/Dolly-Alpha7-m68k.zip.sha256) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.6...v0.1.0-alpha.7)
 
-[Installation](docs/INSTALLATION.md#install-dolly-alpha-6) · [Revision history](docs/REVISION_HISTORY.md#alpha-6-prerelease) · [Package verification](docs/TEST_MATRIX.md#alpha-6-qualification) · [Previous release: Alpha 5](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.5)
+[Installation](docs/INSTALLATION.md#install-dolly-alpha-7) · [Revision history](docs/REVISION_HISTORY.md#alpha-7-prerelease) · [Package verification](docs/TEST_MATRIX.md#alpha-7-qualification) · [Previous release: Alpha 6](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.6)
 
-## What's new in Alpha 6
+## What's new in Alpha 7
 
-- [Undelete](docs/OPERATIONS_EN.md#undelete-experimental) adds experimental FFS recovery (DOS/1, DOS/3, DOS/5 and DOS/7) for 512-byte filesystem blocks. Files are streamed to another volume without the previous 1 MiB ceiling. FFS recovery is best-effort: an intact file header and free data blocks do not prove the old bytes survived.
-- Sheep Counter reflows its sector grid to fill the window when enough sectors are available. Solid blocks show completed work, striped blocks show retries as they happen, and empty outlines show errors.
-- The main window groups related controls, and Settings uses font-aware Device I/O, Options and GUI pages. The GUI page can leave the placement of native Intuition requesters to the system; long custom dialogs use a scrollable, resizable list where appropriate.
+- [RDB Recovery](docs/OPERATIONS_EN.md#rdb-recovery) shows surviving PART evidence in a resizable, read-only list. The prompt, no-write notice and decision buttons stay visible while the evidence scrolls. Accepting a record adds it to the draft; it does not authorize a write.
+- The main window, Sheep Counter, Disk Vet, RDB Recovery and Undelete share a progress-bar update to reduce flicker. The caption stays centered over the fill and is dimmed when the bar is inactive. Older graphics libraries and insufficient graphics memory use a direct drawing fallback.
 
-See the [test matrix](docs/TEST_MATRIX.md#alpha-6-qualification) for the scope of emulator checks. Work with copies, not the only copy of your data.
+See the [test matrix](docs/TEST_MATRIX.md#alpha-7-qualification) for the scope of emulator checks. Work with copies, not the only copy of your data.
 
 ![Dolly Alpha 4 saving an SFS working image on Workbench 3.1](docs/screenshots/alpha4-sfs-working-image.png)
 

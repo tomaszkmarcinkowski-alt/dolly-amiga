@@ -205,7 +205,9 @@ This does not change image copying, cloning, or ordinary Inventory Restore.
 When the completed scan yields a consistent plan, **Dolly - Warning:
 Surviving PART** lists the descriptor LBA, partition bounds and
 geometry, boot and mount flags, buffer and transfer values, and any
-recorded optional fields. **Use in draft** explicitly accepts that
+recorded optional fields in a resizable, read-only list. The prompt,
+no-write notice and action buttons stay visible below the evidence.
+**Use in draft** explicitly accepts that
 record for the current read-only draft. **Do not use**, Esc, closing
 the requester, or failure to open it all reject. Every selected PART
 needs approval; refusing any record discards the entire draft. Closing
@@ -218,8 +220,8 @@ write. A separate [output stage](#reconstructed-rdb-output-development)
 can export or apply a verified draft if placement is usable.
 
 Host tests exercise the approval gate, including accept, reject, close,
-and conflicting/incomplete input. The MC68000 GUI cross-build succeeds;
-WinUAE interaction and rendering are not yet verified.
+and conflicting/incomplete input. See the [test matrix](TEST_MATRIX.md#alpha-7-qualification)
+for MC68000 build and WinUAE interaction and rendering coverage.
 
 ## Original survey milestones
 

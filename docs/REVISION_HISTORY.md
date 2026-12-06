@@ -3,6 +3,28 @@
 Each entry covers the changes since the preceding public release. Test builds
 are included in the public revision that first ships their changes.
 
+## Alpha 7 prerelease
+
+[GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.7) · [Full change list since Alpha 6](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.6...v0.1.0-alpha.7)
+
+- **Surviving PART review:** present descriptor evidence in a resizable,
+  read-only GadTools list with its own scrollbar. Keep the question,
+  no-write notice and actions visible outside the list. Rejecting a
+  required descriptor still discards the draft, and accepting it does
+  not permit a write. The short conflict notice is unchanged.
+- **Progress bars:** compose the fill and centered caption together before
+  painting the window on supported graphics libraries. Avoid repainting
+  static labels and frames on every update. Keep the dimmed inactive
+  presentation and a direct drawing fallback for older libraries or
+  low memory.
+- **Internal cleanup:** remove an unused requester wrapper. The Release
+  build keeps `-O3`; preferences and filesystem plugin ABI are unchanged.
+
+The exact release executable completed Disk Vet on WinUAE / AmigaOS 3.1
+and the Surviving PART reject flow on AmigaOS 3.2, without changing either
+test source. See [Alpha 7 qualification](TEST_MATRIX.md#alpha-7-qualification)
+for coverage and limits.
+
 ## Alpha 6 prerelease
 
 [GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.6) · [Full change list since Alpha 5](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.5...v0.1.0-alpha.6)

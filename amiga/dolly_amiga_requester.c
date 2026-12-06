@@ -329,11 +329,6 @@ int dolly_amiga_warning_request(struct Window *parent,const char *title,const ch
     return run_request(parent,title,body,buttons,count,timed,destructive,1);
 }
 
-int dolly_amiga_role_request(struct Window *parent,const char *title,const char *body,
-                            const char *first,const char *second,const char *third) {
-    const char *buttons[]={first,second,third};
-    return dolly_amiga_warning_request(parent,title,body,buttons,third?3u:second?2u:1u,0,0);
-}
 /* Plain, application-owned messages: fit the copy and the action row to
  * the interface font. Keep Warning and its safety UI on a separate path. */
 enum { MSG_PAD_X=10, MSG_PAD_Y=8, MSG_GAP=8, MSG_LIST=10, MSG_RAIL=16, MSG_LIST_EXTRAS=MSG_RAIL+12,
@@ -364,6 +359,22 @@ static void paint_message(struct Window *w,const struct DrawInfo *info,
     }
 }
 
+/* Keep the question and its safety note visible regardless of scroll position. */
+static void paint_message_footer(struct Window *w,const struct DrawInfo *info,
+                                 const char *question,const char *note,LONG body_height,LONG row) {
+    struct RastPort *rp=w->RPort;
+    const LONG left=w->BorderLeft+MSG_PAD_X;
+    const LONG top=w->BorderTop+MSG_PAD_Y+body_height+MSG_GAP/2;
+    SetDrMd(rp,JAM1);
+    SetAPen(rp,info->dri_Pens[BACKGROUNDPEN]);
+    RectFill(rp,left,top,w->Width-w->BorderRight-MSG_PAD_X-1,top+2*row-1);
+    SetAPen(rp,info->dri_Pens[TEXTPEN]);
+    Move(rp,left,top+rp->TxBaseline);
+    Text(rp,(STRPTR)question,strlen(question));
+    Move(rp,left,top+rp->TxBaseline+row);
+    Text(rp,(STRPTR)note,strlen(note));
+}
+
 static LONG message_controls_height(unsigned count,unsigned columns,LONG button_height) {
     return 2*MSG_PAD_Y+(LONG)((count+columns-1u)/columns)*(MSG_GAP+button_height);
 }
@@ -371,12 +382,12 @@ static LONG message_controls_height(unsigned count,unsigned columns,LONG button_
 static int message_controls(struct Window *w,APTR visual,struct Gadget **gadgets,
                             struct Gadget **listview,struct List *labels,
                             const char *const *buttons,unsigned count,LONG button_width,
-                            LONG button_height,LONG body_height,ULONG list_top) {
+                            LONG button_height,LONG body_height,LONG footer_height,ULONG list_top) {
     const LONG inner=w->Width-w->BorderLeft-w->BorderRight;
     const unsigned columns=message_columns(inner,button_width,count);
     struct Gadget *g=CreateContext(gadgets);
     if(!g || !columns)return 0;
-    LONG y=w->BorderTop+MSG_PAD_Y+body_height+MSG_GAP;
+    LONG y=w->BorderTop+MSG_PAD_Y+body_height+footer_height+MSG_GAP;
     if(labels) {
         struct NewGadget list={(WORD)(w->BorderLeft+MSG_PAD_X),
             (WORD)(w->BorderTop+MSG_PAD_Y),(WORD)(inner-2*MSG_PAD_X),(WORD)body_height,
@@ -401,8 +412,9 @@ static int message_controls(struct Window *w,APTR visual,struct Gadget **gadgets
     return 1;
 }
 
-int dolly_amiga_message_request(struct Window *parent,const char *title,const char *body,
-                               const char *first,const char *second,const char *third) {
+static int message_request(struct Window *parent,const char *title,const char *body,
+                           const char *first,const char *second,const char *third,
+                           const char *question,const char *note) {
     const char *buttons[]={first,second,third};
     const unsigned count=third?3u:second?2u:1u;
     struct Window *w=NULL;
@@ -414,8 +426,9 @@ int dolly_amiga_message_request(struct Window *parent,const char *title,const ch
     APTR visual=NULL;
     char (*lines)[97]=NULL;
     unsigned total=0,visible;
-    int done=0,result=0,scroll=0;
-    LONG layout_width=0,layout_height=0;
+    const int fixed_footer=question && note;
+    int done=0,result=0,scroll=fixed_footer;
+    LONG layout_width=0,layout_height=0,layout_body_height=0;
     size_t anchor=0;
     if(!parent || !body || !*body)return 0;
     struct Screen *screen=parent->WScreen;
@@ -432,8 +445,15 @@ int dolly_amiga_message_request(struct Window *parent,const char *title,const ch
     SetFont(&measure,dolly_amiga_font(0));
     const LONG row=measure.TxHeight+2L;
     const LONG button_height=dolly_amiga_group_gadget_height(measure.Font);
-    LONG base_height;
+    const LONG footer_height=fixed_footer?2*row+MSG_GAP/2:0;
+    LONG footer_width=0,base_height;
     unsigned columns;
+    if(fixed_footer) {
+        const LONG a=TextLength(&measure,(STRPTR)question,strlen(question));
+        const LONG b=TextLength(&measure,(STRPTR)note,strlen(note));
+        footer_width=(a>b?a:b)+2*MSG_PAD_X;
+        if(footer_width>max_width)goto out;
+    }
     for(unsigned i=0;i<count;++i) {
         if(!buttons[i])goto out;
         const LONG needed=dolly_amiga_dialog_button_width(&measure,buttons[i]);
@@ -444,9 +464,10 @@ int dolly_amiga_message_request(struct Window *parent,const char *title,const ch
     columns=message_columns(max_width,button_width,count);
     if(!columns)goto out;
     inner=(LONG)columns*button_width+(LONG)(columns+1u)*MSG_GAP;
-    base_height=message_controls_height(count,columns,button_height);
+    base_height=message_controls_height(count,columns,button_height)+footer_height;
     if(max_height<base_height+row)goto out;
     if(title_width>inner)inner=title_width;
+    if(footer_width>inner)inner=footer_width;
     for(const char *p=body;*p;) {
         const size_t n=strcspn(p,"\n");
         if(n>255u) {inner=max_width;break;}
@@ -458,7 +479,7 @@ int dolly_amiga_message_request(struct Window *parent,const char *title,const ch
     if(inner<=2*MSG_PAD_X)goto out;
     if(!wrap_lines(&measure,body,inner-2*MSG_PAD_X,NULL,&total,768,0))goto out;
     visible=(unsigned)((max_height-base_height)/row);
-    if(total>visible) {
+    if(scroll || total>visible) {
         scroll=1;
         inner=inner>max_width-MSG_LIST_EXTRAS?max_width:inner+MSG_LIST_EXTRAS;
         total=0;
@@ -471,14 +492,16 @@ int dolly_amiga_message_request(struct Window *parent,const char *title,const ch
         max_height-=bottom_reserve;
         if(max_height<base_height+row)goto out;
         visible=(unsigned)((max_height-base_height)/row);
-        if(visible>MSG_INITIAL_ROWS)visible=MSG_INITIAL_ROWS;
+        const unsigned initial_rows=fixed_footer?7u:MSG_INITIAL_ROWS;
+        if(visible>initial_rows)visible=initial_rows;
     }
     if(visible>total)visible=total;
     if(!total || !visible)goto out;
     const LONG height=base_height+(LONG)visible*row;
     const LONG min_inner=inner<280?inner:280;
     const LONG button_min=(LONG)columns*button_width+(LONG)(columns+1u)*MSG_GAP;
-    const LONG min_width=min_inner>button_min?min_inner:button_min;
+    LONG min_width=min_inner>button_min?min_inner:button_min;
+    if(footer_width>min_width)min_width=footer_width;
     info=GetScreenDrawInfo(screen);
     visual=GetVisualInfo(screen,TAG_DONE);
     if(!info || !visual)goto out;
@@ -514,7 +537,7 @@ int dolly_amiga_message_request(struct Window *parent,const char *title,const ch
                 columns=message_columns(inner,button_width,count);
                 if(!columns)goto out;
                 body_height=w->Height-w->BorderTop-w->BorderBottom-
-                            message_controls_height(count,columns,button_height);
+                            message_controls_height(count,columns,button_height)-footer_height;
                 if(body_height<row)goto out;
                 if(!detached && listview && GadToolsBase->lib_Version>=39 &&
                    GT_GetGadgetAttrs(listview,w,NULL,GTLV_Top,(ULONG)&item,TAG_DONE)==1 &&
@@ -558,8 +581,10 @@ int dolly_amiga_message_request(struct Window *parent,const char *title,const ch
                          w->Width-w->BorderRight-1,w->Height-w->BorderBottom-1);
             }
             if(!message_controls(w,visual,&gadgets,&listview,scroll?&labels:NULL,
-                                 buttons,count,button_width,button_height,body_height,top_item))goto out;
+                                 buttons,count,button_width,button_height,body_height,footer_height,top_item))goto out;
             if(!scroll)paint_message(w,info,(const char (*)[97])lines,total,row);
+            if(fixed_footer)paint_message_footer(w,info,question,note,body_height,row);
+            layout_body_height=body_height;
             layout_width=w->Width;
             layout_height=w->Height;
             rebuild=0;
@@ -584,6 +609,8 @@ int dolly_amiga_message_request(struct Window *parent,const char *title,const ch
             if(cls==IDCMP_REFRESHWINDOW) {
                 GT_BeginRefresh(w);
                 if(!scroll)paint_message(w,info,(const char (*)[97])lines,total,row);
+                if(fixed_footer && !detached && !rebuild)
+                    paint_message_footer(w,info,question,note,layout_body_height,row);
                 GT_EndRefresh(w,TRUE);
             }
             GT_ReplyIMsg(msg);
@@ -610,6 +637,18 @@ out:
 /* Intuition uses one screen font, so wrap the plain text before handing it
  * over. Dolly Warning retains its badges; an oversized native notice falls
  * back to a plain Dolly window, not a role-marked warning. */
+int dolly_amiga_message_request(struct Window *parent,const char *title,const char *body,
+                               const char *first,const char *second,const char *third) {
+    return message_request(parent,title,body,first,second,third,NULL,NULL);
+}
+
+int dolly_amiga_evidence_request(struct Window *parent,const char *title,const char *body,
+                                const char *question,const char *note,
+                                const char *accept,const char *cancel) {
+    if(!question || !note || !accept || !cancel)return 0;
+    return message_request(parent,title,body,accept,cancel,NULL,question,note);
+}
+
 int dolly_amiga_easy_request(struct Window *parent,const char *title,const char *body,
                             const char *first,const char *second,const char *third) {
     const char *buttons[]={first,second,third};

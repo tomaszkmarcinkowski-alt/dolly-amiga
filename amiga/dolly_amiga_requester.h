@@ -9,8 +9,10 @@ int dolly_amiga_easy_request(struct Window *parent,const char *title,const char 
 /* Plain, fitted Dolly message when the system requester is unsuitable. */
 int dolly_amiga_message_request(struct Window *parent,const char *title,const char *body,
                                const char *first,const char *second,const char *third);
-int dolly_amiga_role_request(struct Window *parent,const char *title,const char *body,
-                            const char *first,const char *second,const char *third);
+/* Read-only scrollable evidence with a fixed question and safety note. */
+int dolly_amiga_evidence_request(struct Window *parent,const char *title,const char *body,
+                                const char *question,const char *note,
+                                const char *accept,const char *cancel);
 int dolly_amiga_warning_request(struct Window *parent,const char *title,const char *body,
                                const char *const *buttons,unsigned count,int timed,int destructive);
 #endif

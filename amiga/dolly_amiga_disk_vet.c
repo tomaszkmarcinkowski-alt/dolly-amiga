@@ -345,7 +345,7 @@ static void draw(VetWindow *v,int refresh) {
     if(v->stop_now)caption="Stop";
     if(full || p->fill!=filled || strcmp(p->caption,caption)!=0) {
         dolly_amiga_draw_progress(rp,v->visual,pen,v->x,v->bar,v->right,v->bar_h,
-                                  filled,caption,1,0);
+                                  filled,caption,full,0);
         p->fill=filled;
         snprintf(p->caption,sizeof(p->caption),"%s",caption);
     }
@@ -1011,9 +1011,7 @@ static int ask_part(void *context,const DollyRdbCandidate *c) {
         "MaxTransfer: $%08lX   Mask: $%08lX\n"
         "Buffers: %lu   BufMemType: $%08lX   Interleave: %lu\n"
         "Flags: $%08lX   HostID: %lu   DevFlags: $%08lX\n"
-        "BootBlocks: %s   Baud: %s   Control: %s\n"
-        "%sUse these recorded values in the read-only draft?\n"
-        "No disk or image will be changed.",
+        "BootBlocks: %s   Baud: %s   Control: %s%s",
         (unsigned long)e->descriptor_lba,e->device[0]?e->device:"(unnamed)",
         (unsigned)(c->dos_type&255u),start,end,(unsigned long)e->low_cylinder,
         (unsigned long)e->high_cylinder,(unsigned long)e->heads,(unsigned long)e->blocks_per_track,
@@ -1021,14 +1019,15 @@ static int ask_part(void *context,const DollyRdbCandidate *c) {
         (unsigned long)s->max_transfer,(unsigned long)s->mask,(unsigned long)s->buffers,
         (unsigned long)s->buffer_memory,(unsigned long)s->interleave,(unsigned long)s->part_flags,
         (unsigned long)s->host_id,(unsigned long)s->device_flags,boot,baud,control,
-        (s->env_last>19u || (s->part_flags&~UINT32_C(3)))?"Additional fields/flags are not interpreted.\n":"");
+        (s->env_last>19u || (s->part_flags&~UINT32_C(3)))?"\nAdditional fields/flags are not interpreted.":"");
     if(n<0 || (size_t)n>=sizeof(body))return 0;
     pump(v);
     wait_if_paused(v);
     if(v->stop_now)return 0;
     draw(v,0);
-    const int choice=dolly_amiga_role_request(v->w?v->w:v->parent,"Dolly - Warning: Surviving PART",body,
-                                            "Use in draft","Do not use",NULL);
+    const int choice=dolly_amiga_evidence_request(v->w?v->w:v->parent,
+        "Dolly - Warning: Surviving PART",body,"Use these recorded values in the read-only draft?",
+        "No disk or image will be changed.","Use in draft","Do not use");
     pump(v);
     return choice==1 && !v->stop_now;
 }

@@ -330,8 +330,11 @@ overwritten. The in-memory log retains up to 192 entries and discloses omissions
 In **Disk Vet**, change the second Cycle to **RDB Recovery**. Choose a
 plain RAW/HDF image or a supported offline **Physical device** and its
 unit as the source, then select **Start**. The survey is read-only.
-Review any surviving PART evidence in **Warning**. Declining a required
-descriptor discards the draft, and an ambiguous layout is never applied.
+Review any surviving PART evidence in the resizable **Warning** list.
+The question, no-write notice and action buttons remain visible below
+the evidence. Accepting a PART adds it to the draft only. Declining a
+required descriptor discards the draft, and an ambiguous layout is never
+applied.
 
 - **Save RDB...** exports a reconstructed metadata prefix, not a complete
   disk image and not a rollback file.
