@@ -1,4 +1,6 @@
+#include "dolly_amiga_frame.h"
 #include "dolly_amiga_fonts.h"
+#include "dolly_amiga_dialog_style.h"
 #include "dolly_amiga_surface_scan.h"
 #include "dolly_scan_range.h"
 #include <intuition/intuition.h>
@@ -25,7 +27,7 @@ int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
                       scan->first_lba+scan->total-1u,255};
     int done=0,accepted=0;
     unsigned i;
-    LONG row,field_x,field_w,content,left,y,hint_width;
+    LONG row,field_x,field_w,content,left,y,hint_width,footer,button_w,adjust_w;
     static const char hint[]="LBA or C/H/S (S starts at 1). Retries: 0-255.";
     if(!parent)return 0;
     screen=parent->WScreen;
@@ -40,8 +42,12 @@ int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
     field_x+=24;
     field_w=TextLength(&measure,(STRPTR)"00000000000000000000",20)+18;
     hint_width=TextLength(&measure,(STRPTR)hint,sizeof(hint)-1)+24;
-    content=field_x+field_w+77;
+    adjust_w=dolly_amiga_dialog_button_width(&measure,"+");
+    if(adjust_w<28)adjust_w=28;
+    content=field_x+field_w+2*adjust_w+21;
     if(content<hint_width)content=hint_width;
+    if(content+12>screen->Width ||
+       5*row+44>screen->Height-screen->BarHeight)return 0;
     visual=GetVisualInfo(screen,TAG_DONE);
     if(!visual)return 0;
     dolly_surface_log_decimal(defaults[0],lower[0]);
@@ -49,7 +55,7 @@ int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
     dolly_surface_log_decimal(defaults[2],scan->max_retries);
     window=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
          WA_Title,(ULONG)"Surface Scan - Parameters",WA_InnerWidth,(ULONG)content,WA_InnerHeight,(ULONG)(5*row+28),
-         WA_Activate,TRUE,WA_CloseGadget,TRUE,WA_DragBar,TRUE,WA_SmartRefresh,TRUE,
+         WA_Activate,TRUE,WA_CloseGadget,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_SmartRefresh,TRUE,
          WA_IDCMP,IDCMP_GADGETUP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW,TAG_DONE);
     if(!window)goto out;
     last=CreateContext(&list);
@@ -57,7 +63,7 @@ int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
     dolly_amiga_window_font(window,0);
     ng.ng_VisualInfo=visual;ng.ng_TextAttr=dolly_amiga_text_attr(0);ng.ng_Height=(WORD)row;
     left=window->BorderLeft;
-    y=window->BorderTop+6;
+    y=window->BorderTop+8;
     for(i=0;i<3;++i) {
         unsigned button;
         ng.ng_LeftEdge=(WORD)(left+field_x);ng.ng_Width=(WORD)field_w;
@@ -67,13 +73,12 @@ int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
         fields[i]=last=CreateGadget(STRING_KIND,last,&ng,
                   GTST_String,(ULONG)defaults[i],GTST_MaxChars,34UL,TAG_DONE);
         if(!last)goto out;
-        ng.ng_Flags=0;ng.ng_LeftEdge=(WORD)(left+field_x+field_w+5);ng.ng_Width=28;
+        ng.ng_Flags=0;ng.ng_LeftEdge=(WORD)(left+field_x+field_w+5);
         for(button=0;button<2;++button) {
-            ng.ng_GadgetID=(UWORD)(20+2*i+button);
-            ng.ng_GadgetText=(STRPTR)(button?"+":"-");
-            last=CreateGadget(BUTTON_KIND,last,&ng,TAG_DONE);
+            last=dolly_amiga_dialog_button(last,visual,ng.ng_LeftEdge,ng.ng_TopEdge,
+                adjust_w,row,(UWORD)(20+2*i+button),button?"+":"-",0);
             if(!last)goto out;
-            ng.ng_LeftEdge+=33;
+            ng.ng_LeftEdge+=(WORD)(adjust_w+5);
         }
     }
     ng.ng_LeftEdge=(WORD)(left+12);ng.ng_Width=(WORD)(content-24);
@@ -83,21 +88,22 @@ int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
     status=last=CreateGadget(TEXT_KIND,last,&ng,
        GTTX_Text,(ULONG)hint,TAG_DONE);
     if(!last)goto out;
-    ng.ng_TopEdge+=(WORD)(row+5);
-    ng.ng_Width=(WORD)(TextLength(&measure,(STRPTR)"Cancel",6)+20);
+    footer=ng.ng_TopEdge+row+8;
+    button_w=dolly_amiga_dialog_button_width(&measure,"Cancel");
     for(i=0;i<2;++i) {
-        ng.ng_GadgetID=(UWORD)(10+i);ng.ng_GadgetText=(STRPTR)(i?"Cancel":"Start");
-        last=CreateGadget(BUTTON_KIND,last,&ng,TAG_DONE);
+        const LONG x=left+content-8-(2-i)*button_w-(1-i)*6;
+        last=dolly_amiga_dialog_button(last,visual,x,footer,button_w,row,
+                                     (UWORD)(10+i),i?"Cancel":"Start",0);
         if(!last)goto out;
-        ng.ng_LeftEdge+=ng.ng_Width+8;
     }
+    dolly_amiga_dialog_panel(window,visual,left+5,y-4,content-10,footer-y+1);
     AddGList(window,list,(ULONG)-1,-1,NULL);
     RefreshGList(list,window,NULL,-1);
     GT_RefreshWindow(window,NULL);
     while(!done) {
         struct IntuiMessage *msg;
-        WaitPort(window->UserPort);
-        while(!done && (msg=GT_GetIMsg(window->UserPort))!=NULL) {
+        dolly_amiga_frame_wait_port(window->UserPort);
+        while(!done && (msg=dolly_amiga_frame_message(window->UserPort))!=NULL) {
             ULONG cls=msg->Class;
             UWORD id=cls==IDCMP_GADGETUP && msg->IAddress?
                     ((struct Gadget *)msg->IAddress)->GadgetID:0;
@@ -139,7 +145,7 @@ int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
         }
     }
 out:
-    if(window)CloseWindow(window);
+    if(window)dolly_amiga_frame_close(window);
     if(list)FreeGadgets(list);
     FreeVisualInfo(visual);
     return accepted;

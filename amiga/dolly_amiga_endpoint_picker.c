@@ -1,3 +1,5 @@
+#include "dolly_amiga_frame.h"
+#include "dolly_amiga_dialog_style.h"
 #include "dolly_amiga_restore_source.h"
 #include "dolly_dly_reader.h"
 #include "dolly_amiga_fonts.h"
@@ -328,15 +330,8 @@ static void make_logical_list(DollyEndpointPicker *p) {
 static struct Gadget *button(struct Gadget *last,DollyEndpointPicker *p,
                              UWORD id,WORD x,WORD y,WORD w,
                              const char *name,int disabled) {
-    struct NewGadget ng;
-    memset(&ng,0,sizeof(ng));
-    ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=x;ng.ng_TopEdge=y;
-    ng.ng_Width=w;ng.ng_Height=picker_geometry(p).row_h;
-    ng.ng_GadgetID=id;ng.ng_GadgetText=(STRPTR)name;
-    return CreateGadget(BUTTON_KIND,last,&ng,
-                        GA_Disabled,(ULONG)disabled,TAG_DONE);
+    return dolly_amiga_dialog_button(last,p->visual,x,y,w,
+                                    picker_geometry(p).row_h,id,name,disabled);
 }
 static const char *read_device_field(const DollyEndpointPicker *p) {
     const struct StringInfo *info;
@@ -1243,7 +1238,7 @@ int dolly_picker_open(DollyEndpointPicker *p,struct Screen *screen,
           WA_MaxWidth,(ULONG)screen->Width-12ul,
           WA_MaxHeight,(ULONG)screen->Height-(ULONG)top,
           WA_SizeGadget,TRUE,
-          WA_DragBar,TRUE,WA_DepthGadget,TRUE,WA_CloseGadget,TRUE,
+          WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_CloseGadget,TRUE,
           WA_Activate,TRUE,WA_SmartRefresh,TRUE,
           WA_IDCMP,LISTVIEWIDCMP|CYCLEIDCMP|BUTTONIDCMP|
                    IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
@@ -1261,7 +1256,7 @@ void dolly_picker_refresh_font(DollyEndpointPicker *p) {
 
 void dolly_picker_close(DollyEndpointPicker *p) {
     if(!p)return;
-    if(p->window){CloseWindow(p->window);p->window=NULL;}
+    if(p->window){dolly_amiga_frame_close(p->window);p->window=NULL;}
     p->gadgets_detached=0;
     if(p->gadgets){FreeGadgets(p->gadgets);p->gadgets=NULL;}
     if(p->visual){FreeVisualInfo(p->visual);p->visual=NULL;}
@@ -1444,7 +1439,7 @@ void dolly_picker_pump(DollyEndpointPicker *p) {
     unsigned deferred=CHANGE_NONE;
     char pending_driver[DOLLY_PHYS_DRIVER_LEN]={0};
     if(!p || !p->window)return;
-    while((msg=GT_GetIMsg(p->window->UserPort))!=NULL) {
+    while((msg=dolly_amiga_frame_message(p->window->UserPort))!=NULL) {
         ULONG cls=msg->Class;
         UWORD id=0,code=msg->Code;
         int close=0;

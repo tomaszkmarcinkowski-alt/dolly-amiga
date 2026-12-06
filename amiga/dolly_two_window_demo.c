@@ -1,3 +1,5 @@
+#include "dolly_amiga_frame.h"
+#include "dolly_amiga_group_frame.h"
 #include "dolly_amiga_transfer_guard.h"
 #include "dolly_amiga_fonts.h"
 #include "dolly_amiga_about.h"
@@ -9,11 +11,12 @@
  */
 #include "dolly_operation_session.h"
 #include "dolly_gui_minimum.h"
+#include "dolly_sheep_grid.h"
 #include "dolly_amiga_progress.h"
 #include "dolly_endpoint.h"
 #include "dolly_amiga_endpoint_picker.h"
 #include "dolly_amiga_device_query.h"
-#include "dolly_amiga_destructive.h"
+#include "dolly_amiga_requester.h"
 #include "dolly_amiga_inventory_view.h"
 #include "dolly_amiga_surface_scan.h"
 #include "dolly_amiga_log_view.h"
@@ -45,6 +48,7 @@
 #include <proto/timer.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 /* libnix expects a pointer. NULL disables the Workbench console. */
 const char *__stdiowin=NULL;
@@ -56,14 +60,10 @@ struct Library *AslBase;
 struct Device *TimerBase;
 /* dos.library base is initialized by the C runtime; do not replace it. */
 
-#define GRID_COLS 24u
-#define GRID_ROWS 8u
-#define GRID_TOTAL (GRID_COLS * GRID_ROWS)
 #define COUNTER_UPDATE_STEPS 8u
 static const char counter_heading[]="Surface Scan - Sheep Counter";
 static const char image_heading[]="Create Image - Sheep Counter";
-static const char grid_legend_prefix[]="1 grid = ";
-static const char grid_legend_suffix[]=" sectors";
+static const char grid_legend_prefix[]="1 block = ";
 static const char show_log_label[]="Show Log";
 #define MAIN_DETAILS_ID 201u
 #define SHEEP_HIDE_ID 203u
@@ -82,23 +82,27 @@ static const char show_log_label[]="Show Log";
 #define MAIN_STATUS_ID 211u
 #define MAIN_SOURCE_ID 212u
 #define MAIN_TARGET_ID 213u
-#define MAIN_DESC_ID 214u
 #define MAIN_SETTINGS_ID 217u
 #define MAIN_STOP_ID 218u
-#define MAIN_GADGET_HEIGHT 15
-#define MAIN_COLUMN_GAP 6
+#define MAIN_PROGRESS_GAP 6
+#define MAIN_GROUP_MARGIN_X 2
+#define MAIN_GROUP_STROKE 2
+#define MAIN_GROUP_GAP (2*MAIN_GROUP_MARGIN_X)
 
 typedef struct DemoLayout {
     LONG left, right, top, bottom;
-    LONG endpoint_button_y,endpoint_frame_y,main_operation_y;
-    LONG main_desc_y, main_status_y, main_progress_y;
+    LONG endpoint_button_y,endpoint_frame_y,main_operation_y,main_group_bottom;
+    LONG main_control_y,main_control_bottom,main_progress_y;
+    LONG main_status_title_y,main_status_bottom,main_status_y;
+    LONG main_status_left,main_status_right;
+    LONG group_left[3],group_right[3];
     LONG progress_x, details_x, details_w;
     LONG selector_x[3],selector_w[3],selector_y,selector_h;
     LONG pad_x, pad_y;
     LONG controls_y, bar_y, grid_top, grid_bottom;
-    LONG grid_x, grid_y, cell_w, cell_h, gap_x, gap_y;
-    LONG grid_w, grid_h, grid_cols;
-    LONG number_w, error_x, log_x, log_w, hide_x, hide_w, pause_x;
+    DollySheepGrid grid;
+    LONG grid_border_x;
+    LONG number_w, error_x, error_w, log_x, footer_button_w, hide_x, pause_x;
 } DemoLayout;
 typedef struct DollyDemoView {
     struct Window *window;
@@ -107,12 +111,12 @@ typedef struct DollyDemoView {
     struct Gadget *start, *hide, *log, *pause, *count, *errors;
     const char *action_label,*dismiss_label;
     struct Gadget *device,*target_button;
-    struct Gadget *description,*selectors[3],*operation_options[2],*status;
+    struct Gadget *selectors[3],*operation_options[2],*status;
     STRPTR mode_labels[2][5];
     DollyEndpointMode mode_ids[2][4];
     unsigned mode_count[2],mode_active[2];
-    char source_label[72],target_label[72],desc_label[96];
-    char status_label[64];
+    char source_label[72],target_label[72];
+    char status_label[64],shown_status[96];
     char block_label[48];
     APTR visual;
     unsigned char gadgets_detached;
@@ -120,6 +124,9 @@ typedef struct DollyDemoView {
     ULONG displayed_percent,displayed_errors;
     unsigned displayed_timing;
     LONG bar_filled;
+    uint64_t displayed_grid_total;
+    UBYTE *cell_result;
+    unsigned cell_count,cell_allocated;
     DemoLayout l;
 } DollyDemoView;
 
@@ -154,7 +161,7 @@ static UWORD transfer_operation;
 static char transfer_from[72],transfer_to[72];
 static unsigned char scan_result,image_result;
 static DollyAmigaImage image;
-static char cell_result[GRID_TOTAL];
+static uint64_t transfer_fault_at,transfer_fault_total;
 static DollyDemoView main_view, sheep_view;
 static DollyEndpoint selected_source,selected_target;
 static char source_file_status[64];
@@ -259,21 +266,25 @@ static void prepare_medium_modes(DollyDemoView *v) {
         v->mode_labels[role][v->mode_count[role]]=NULL;
     }
 }
-static LONG selector_height(const struct TextFont *font) {
-    LONG height=font->tf_YSize+4;
-    return height>MAIN_GADGET_HEIGHT?height:MAIN_GADGET_HEIGHT;
-}
+#define DEMO_WINDOW_PAD_Y 2
 static LONG place_main_rows(DemoLayout *d,const struct TextFont *font) {
-    LONG row=d->selector_h=selector_height(font);
-    d->main_operation_y=d->top+3;
-    d->selector_y=d->main_operation_y+font->tf_YSize+4;
+    const LONG margin_y=dolly_amiga_group_margin_y(screen_info);
+    LONG row=d->selector_h=dolly_amiga_group_gadget_height(font);
+    d->main_operation_y=d->top+margin_y;
+    d->selector_y=d->main_operation_y+font->tf_YSize+margin_y;
     d->endpoint_button_y=d->selector_y+row+4;
     d->endpoint_frame_y=d->endpoint_button_y+row+4;
-    d->main_desc_y=d->endpoint_frame_y+row+5;
-    d->controls_y=d->main_desc_y+row+6;
-    d->main_progress_y=d->controls_y+row+4;
-    d->main_status_y=d->main_progress_y+row+6;
-    return d->main_status_y+row+3-d->top;
+    d->main_group_bottom=d->endpoint_frame_y+row-1+2*margin_y+MAIN_GROUP_STROKE;
+    /* Keep an exterior margin for each group at their shared boundary. */
+    d->main_control_y=d->main_group_bottom+1+2*margin_y;
+    d->controls_y=d->main_control_y+font->tf_YSize+margin_y;
+    d->main_control_bottom=d->controls_y+row-1+2*margin_y+MAIN_GROUP_STROKE;
+    d->main_status_title_y=d->main_control_bottom+1+2*margin_y;
+    d->main_progress_y=d->main_status_title_y+font->tf_YSize+margin_y;
+    d->main_status_y=d->main_progress_y+row+4;
+    /* The recessed text field extends two pixels beyond its gadget. */
+    d->main_status_bottom=d->main_status_y+row+1+2*margin_y+MAIN_GROUP_STROKE;
+    return d->main_status_bottom+1-d->top;
 }
 static LONG main_selector_width(struct RastPort *rp) {
     LONG width=0;
@@ -303,7 +314,7 @@ static LONG main_selector_width(struct RastPort *rp) {
         width+=30;
         if(width<details)width=details;
     }
-    return 3*width+2*MAIN_COLUMN_GAP;
+    return 3*(width+2*dolly_amiga_group_inset_x(screen_info))+2*MAIN_GROUP_GAP;
 }
 
 static void text_copy(char *dst,size_t cap,const char *src) {
@@ -528,10 +539,6 @@ static void update_main_status(void) {
     int need=dolly_demo_needs_target((DollyDemoOperation)selected_operation);
     int can=dolly_demo_can_start((DollyDemoOperation)selected_operation,
                                 &selected_source,&selected_target);
-    text_copy(main_view.desc_label,sizeof(main_view.desc_label),
-              selected_operation==DOLLY_DEMO_COPY && copy_mode?
-              (copy_mode==1?"Copy or preview allocated blocks.":"Clone Source to a different size Destination"):
-              demo_descriptions[selected_operation]);
     if(quit_blocked && operation_active())
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   "Operation in progress. Cannot quit.");
@@ -681,9 +688,46 @@ static void update_main_status(void) {
         DemoLayout *d=&main_view.l;
         clip_main(main_view.source_label,d->selector_w[1]-8);
         clip_main(main_view.target_label,d->selector_w[2]-8);
-        clip_main(main_view.desc_label,d->right-d->left-5);
-        clip_main(main_view.status_label,d->right-d->left-8);
+        clip_main(main_view.status_label,d->main_status_right-d->main_status_left-8);
     }
+}
+
+static const char *main_group_hint(const DollyDemoView *v) {
+    const struct Window *w=v->window;
+    const DemoLayout *d=&v->l;
+    if(!w || !(w->Flags&WFLG_WINDOWACTIVE) || main_controls_busy() ||
+       w->MouseY<d->main_operation_y || w->MouseY>d->main_group_bottom)return NULL;
+    const LONG x=w->MouseX;
+    if(x>=d->group_left[0] && x<=d->group_right[0])
+        return selected_operation==DOLLY_DEMO_COPY && copy_mode?
+               (copy_mode==1?"Copy or preview allocated blocks.":
+                             "Clone Source to a different size Destination."):
+               demo_descriptions[selected_operation];
+    if(x>=d->group_left[1] && x<=d->group_right[1])
+        return medium_modes[0]==DOLLY_MODE_FILE?
+               "Choose the source image file.":
+               "Choose the device, volume or partition to read.";
+    if(x>=d->group_left[2] && x<=d->group_right[2]) {
+        if(!dolly_demo_needs_target((DollyDemoOperation)selected_operation))
+            return "This operation does not require a destination.";
+        return medium_modes[1]==DOLLY_MODE_FILE?
+               "Choose an image file to write.":
+               "Choose the device, volume or partition to write.";
+    }
+    return NULL;
+}
+static void render_main_status(int hover) {
+    DollyDemoView *v=&main_view;
+    if(!v->window || (v->gadgets_detached && v->status))return;
+    const char *hint=hover?main_group_hint(v):NULL;
+    char next[sizeof(v->shown_status)];
+    text_copy(next,sizeof(next),hint?hint:v->status_label);
+    clip_main(next,v->l.main_status_right-v->l.main_status_left-8);
+    if(!strcmp(next,v->shown_status))return;
+    text_copy(v->shown_status,sizeof(v->shown_status),next);
+    if(v->status)
+        GT_SetGadgetAttrs(v->status,v->window,NULL,
+                          GTTX_Text,(ULONG)v->shown_status,TAG_DONE);
 }
 
 /* Bounds-checked C99 decimal formatter. No format varargs or overflow. */
@@ -778,37 +822,28 @@ static LONG digit_width(struct RastPort *rp) {
     }
     return widest;
 }
-static LONG sheep_number_width(struct RastPort *rp) {
-    LONG width=6*digit_width(rp)+TextLength(rp,(STRPTR)" / ",3)+12;
-    return width>80?width:80;
+static LONG sheep_block_width(struct RastPort *rp) {
+    /* The recessed field contains two counters, not one. */
+    return 12*digit_width(rp)+TextLength(rp,(STRPTR)" / ",3)+12;
 }
-static int fit_grid(DemoLayout *d,LONG width,LONG height) {
-    LONG pixel_x,pixel_y,cols,best_span=0,best_unused=GRID_TOTAL;
+static LONG sheep_error_width(struct RastPort *rp) {
+    LONG width=6*digit_width(rp)+12;
+    LONG heading=TextLength(rp,(STRPTR)"Errors:",7);
+    return width>heading?width:heading;
+}
+static unsigned sheep_progress(void) {
+    if(!sheep_view.window)return 0;
+    uint64_t done,total;
+    progress_counts(&done,&total);
+    return dolly_sheep_grid_rank(done,total,dolly_sheep_grid_count(sheep_view.l.grid,total));
+}
+static void fit_grid(DemoLayout *d) {
+    LONG pixel_x,pixel_y;
     grid_pixel_size(&pixel_x,&pixel_y);
-    d->gap_x=grid_gap(pixel_x,pixel_y);
-    d->gap_y=grid_gap(pixel_y,pixel_x);
-    /* Reflow the same cells without changing which sectors they represent. */
-    for(cols=8;cols<=48;++cols) {
-        LONG rows=((LONG)GRID_TOTAL+cols-1)/cols;
-        LONG unused=cols*rows-GRID_TOTAL;
-        LONG max_w=(width-(cols-1)*d->gap_x)/cols;
-        LONG max_h=(height-(rows-1)*d->gap_y)/rows;
-        LONG span=max_w*pixel_x<max_h*pixel_y?max_w*pixel_x:max_h*pixel_y;
-        LONG cell_w=(span+pixel_x/2)/pixel_x;
-        LONG cell_h=(span+pixel_y/2)/pixel_y;
-        if(cell_w<8 || cell_h<8 || span<best_span ||
-           (span==best_span && unused>=best_unused) ||
-           cols*cell_w+(cols-1)*d->gap_x>width ||
-           rows*cell_h+(rows-1)*d->gap_y>height)continue;
-        best_span=span;
-        best_unused=unused;
-        d->grid_cols=cols;
-        d->cell_w=cell_w;
-        d->cell_h=cell_h;
-        d->grid_w=cols*cell_w+(cols-1)*d->gap_x;
-        d->grid_h=rows*cell_h+(rows-1)*d->gap_y;
-    }
-    return d->grid_cols!=0;
+    d->grid=dolly_sheep_grid_fit(d->right-d->left-3,
+        d->grid_bottom-d->grid_top-3,grid_gap(pixel_x,pixel_y),
+        grid_gap(pixel_y,pixel_x),pixel_x,pixel_y);
+    d->grid_border_x=pixel_x==pixel_y?1:2;
 }
 static int calculate_layout(DollyDemoView *v,int main_window) {
     struct Window *w=v->window;
@@ -819,42 +854,55 @@ static int calculate_layout(DollyDemoView *v,int main_window) {
     /* Intuition supplies actual chrome thickness; no guessed borders.
      * DrawInfo supplies the display pixel aspect ratio (V36+).
      */
-    d.pad_x=(screen_info->dri_Resolution.X==screen_info->dri_Resolution.Y)?2:4;
-    d.pad_y=2;
+    d.pad_x=dolly_amiga_group_window_gap_x(screen_info);
+    d.pad_y=DEMO_WINDOW_PAD_Y;
     d.left=(LONG)w->BorderLeft+d.pad_x;
     d.right=(LONG)w->Width-(LONG)w->BorderRight-d.pad_x-1;
     d.top=(LONG)w->BorderTop+d.pad_y;
-    d.bottom=(LONG)w->Height-(LONG)w->BorderBottom-d.pad_y-1;
+    d.bottom=(LONG)w->Height-(LONG)w->BorderBottom-
+             (main_window?dolly_amiga_group_window_gap_y(screen_info):d.pad_y)-1;
     avail_w=d.right-d.left+1;
     avail_h=d.bottom-d.top+1;
-    d.selector_h=selector_height(w->RPort->Font);
+    d.selector_h=dolly_amiga_group_gadget_height(w->RPort->Font);
     if(main_window) {
-        LONG column_width=(avail_w-2*MAIN_COLUMN_GAP)/3;
         unsigned column;
-        if(avail_w<main_selector_width(w->RPort) ||
+        /* The group frames share the same horizontal edges as Status. */
+        const LONG edge=d.left;
+        const LONG span=avail_w;
+        const LONG usable=span-2*MAIN_GROUP_GAP;
+        const LONG inset=dolly_amiga_group_inset_x(screen_info);
+        if(span<main_selector_width(w->RPort) ||
            avail_h<place_main_rows(&d,w->RPort->Font))return 0;
         for(column=0;column<3u;++column) {
-            d.selector_x[column]=d.left+(LONG)column*(column_width+MAIN_COLUMN_GAP);
-            d.selector_w[column]=column_width;
+            const LONG x=(LONG)column*usable/3,end=(LONG)(column+1u)*usable/3;
+            d.group_left[column]=edge+x+(LONG)column*MAIN_GROUP_GAP;
+            d.group_right[column]=d.group_left[column]+end-x-1;
+            d.selector_x[column]=d.group_left[column]+inset;
+            d.selector_w[column]=end-x-2*inset;
         }
-        d.details_w=column_width/2;
-        d.details_x=d.selector_x[2]+column_width-d.details_w;
-        d.progress_x=d.left+TextLength(w->RPort,(STRPTR)"Progress:",9)+8;
+        d.details_w=(d.selector_w[2]+2*inset)/2;
+        d.details_x=d.selector_x[2]+d.selector_w[2]-d.details_w;
+        d.main_status_left=d.left+inset;
+        d.main_status_right=d.right-inset;
+        d.progress_x=d.main_status_left+TextLength(w->RPort,(STRPTR)"Progress:",9)+8;
     } else {
         if(avail_w<248 || avail_h<140)return 0;
         const DollyAmigaProgressFooter footer=
             dolly_amiga_progress_footer(w->RPort,d.right,d.bottom,d.selector_h,1);
-        d.hide_w=footer.hide_w;d.hide_x=footer.hide_x;
-        d.log_w=footer.action_w;d.log_x=footer.log_x;d.pause_x=footer.action_x;
+        d.footer_button_w=footer.button_w;d.hide_x=footer.hide_x;
+        d.log_x=footer.log_x;d.pause_x=footer.action_x;
         d.controls_y=footer.controls_y;d.bar_y=footer.bar_y;
         d.grid_top=d.top+w->RPort->TxHeight+5;
         d.grid_bottom=d.bar_y-5;
-        if(!fit_grid(&d,avail_w-4,d.grid_bottom-d.grid_top-3))return 0;
-        d.grid_x=d.left+(avail_w-d.grid_w)/2;
-        d.grid_y=d.grid_top+(d.grid_bottom-d.grid_top+1-d.grid_h)/2;
-        d.number_w=(d.pause_x-d.left-12)/2;
+        fit_grid(&d);
+        if(!d.grid.cols)return 0;
+        const LONG block_min=sheep_block_width(w->RPort);
+        const LONG error_min=sheep_error_width(w->RPort);
+        const LONG spare=d.pause_x-d.left-12-block_min-error_min;
+        if(spare<0)return 0;
+        d.error_w=error_min+spare/4;
+        d.number_w=block_min+spare-spare/4;
         d.error_x=d.left+d.number_w+6;
-        if(d.number_w<sheep_number_width(w->RPort))return 0;
     }
     v->l=d;
     return 1;
@@ -960,7 +1008,7 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
         v->stop=NULL;v->start=NULL;v->hide=NULL;
         v->count=NULL;v->errors=NULL;v->log=NULL;v->pause=NULL;
         v->device=NULL;v->target_button=NULL;
-        v->description=NULL;v->status=NULL;
+        v->status=NULL;
         memset(v->selectors,0,sizeof(v->selectors));
         memset(v->operation_options,0,sizeof(v->operation_options));
     }
@@ -998,10 +1046,6 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
             if(!last)return 0;
             v->operation_options[i]=last;
         }
-        last=make_text(last,v,MAIN_DESC_ID,d->left+3,d->main_desc_y,
-                       d->right-d->left-5,v->desc_label,FALSE);
-        if(!last)return 0;
-        v->description=last;
         last=make_button(last,v,MAIN_SETTINGS_ID,d->selector_x[0],d->controls_y,
                          d->selector_w[0],"Settings");
         if(!last)return 0;
@@ -1021,8 +1065,9 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
                          d->details_w,"Details");
         if(!last)return 0;
         v->details=last;
-        last=make_text(last,v,MAIN_STATUS_ID,d->left+3,d->main_status_y,
-                       d->right-d->left-5,v->status_label,FALSE);
+        render_main_status(1);
+        last=make_text(last,v,MAIN_STATUS_ID,d->main_status_left+3,d->main_status_y,
+                       d->main_status_right-d->main_status_left-5,v->shown_status,FALSE);
         if(!last)return 0;
         v->status=last;
     } else {
@@ -1031,20 +1076,20 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
         if(!last)return 0;
         v->count=last;
         last=make_number(last,v,SHEEP_ERRORS_ID,d->error_x,d->controls_y,
-                         d->number_w,(ULONG)operation.errors);
+                         d->error_w,(ULONG)operation.errors);
         if(!last)return 0;
         v->errors=last;
         v->displayed_errors=(ULONG)operation.errors;
         last=make_button(last,v,SHEEP_PAUSE_ID,d->pause_x,d->controls_y,
-                         d->log_w,action_label(0));
+                         d->footer_button_w,action_label(0));
         if(!last)return 0;
         v->pause=last;
         last=make_button(last,v,SHEEP_LOG_ID,d->log_x,d->controls_y,
-                         d->log_w,show_log_label);
+                         d->footer_button_w,show_log_label);
         if(!last)return 0;
         v->log=last;
         last=make_button(last,v,SHEEP_HIDE_ID,d->hide_x,d->controls_y,
-                         d->hide_w,dolly_amiga_progress_dismiss_label(operation_active()));
+                         d->footer_button_w,dolly_amiga_progress_dismiss_label(operation_active()));
         if(!last)return 0;
         v->hide=last;
     }
@@ -1062,16 +1107,19 @@ static void destroy_view(DollyDemoView *v) {
             /* Already detached; leave the list freeable below. */
             v->gadgets_detached=0;
         }
-        CloseWindow(v->window);
+        dolly_amiga_frame_close(v->window);
         v->window=NULL;
     }
     if(v->gadgets) {FreeGadgets(v->gadgets);v->gadgets=NULL;}
     if(v->visual) {FreeVisualInfo(v->visual);v->visual=NULL;}
+    if(v->cell_result)FreeVec(v->cell_result);
+    v->cell_result=NULL;
+    v->cell_allocated=v->cell_count=0;
     v->details=NULL;v->settings=NULL;
     v->stop=NULL;v->start=NULL;v->hide=NULL;
     v->count=NULL;v->errors=NULL;
     v->device=NULL;v->target_button=NULL;
-    v->description=NULL;v->status=NULL;
+    v->status=NULL;
         memset(v->selectors,0,sizeof(v->selectors));
 }
 /* Measure the actual active font and window chrome, then tell Intuition
@@ -1089,14 +1137,14 @@ static int set_content_minimum(DollyDemoView *v,int main_window) {
     m.border_right=(ULONG)w->BorderRight;
     m.border_top=(ULONG)w->BorderTop;
     m.border_bottom=(ULONG)w->BorderBottom;
-    m.padding_x=(screen_info->dri_Resolution.X==
-                 screen_info->dri_Resolution.Y)?2u:4u;
-    m.padding_y=2u;
+    m.padding_x=(ULONG)dolly_amiga_group_window_gap_x(screen_info);
+    m.padding_y=DEMO_WINDOW_PAD_Y;
     m.line_height=(ULONG)rp->Font->tf_YSize;
     if(main_window) {
         DemoLayout d={0};
         LONG width=main_selector_width(rp)+w->BorderLeft+w->BorderRight+2*m.padding_x;
-        LONG height=place_main_rows(&d,rp->Font)+w->BorderTop+w->BorderBottom+2*m.padding_y;
+        LONG height=place_main_rows(&d,rp->Font)+w->BorderTop+w->BorderBottom+
+                    m.padding_y+dolly_amiga_group_window_gap_y(screen_info);
         if(width>w->Width || height>w->Height)return 0;
         return WindowLimits(w,width,w->Height,0,w->Height)!=FALSE;
     }
@@ -1107,51 +1155,16 @@ static int set_content_minimum(DollyDemoView *v,int main_window) {
                 sizeof(image_heading)-1);
         m.heading_width=(scan_width>image_width?scan_width:image_width)+8u+10u*(ULONG)digit_width(rp)+
                 (ULONG)TextLength(rp,(STRPTR)grid_legend_prefix,
-                sizeof(grid_legend_prefix)-1)+
-                (ULONG)TextLength(rp,(STRPTR)grid_legend_suffix,
-                sizeof(grid_legend_suffix)-1);
-        const char *dismiss=dolly_amiga_progress_dismiss_label(0);
-        m.hide_button_text_width=(ULONG)TextLength(rp,(STRPTR)dismiss,strlen(dismiss));
-        m.log_button_text_width=(ULONG)TextLength(rp,
-                (STRPTR)show_log_label,sizeof(show_log_label)-1);
+                sizeof(grid_legend_prefix)-1);
     }
     {
-        const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(rp,0,0,selector_height(rp->Font),1);
-        ULONG footer_width=2*sheep_number_width(rp)+24+2*footer.action_w+footer.hide_w;
+        const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(rp,0,0,dolly_amiga_group_gadget_height(rp->Font),1);
+        m.footer_button_width=(ULONG)footer.button_w;
+        ULONG footer_width=sheep_block_width(rp)+sheep_error_width(rp)+24+3*m.footer_button_width;
         if(m.heading_width<footer_width)m.heading_width=footer_width;
     }
     minimum=dolly_gui_measure_minimum(DOLLY_GUI_WINDOW_SHEEP,m);
     if(!minimum.valid)return 0;
-    {
-        LONG pixel_x,pixel_y,span;
-        ULONG cell_w,cell_h,gap_x,gap_y,chrome_w,chrome_h,cols;
-        ULONG chosen_width=0,chosen_height=0,best_distance=GRID_TOTAL;
-        grid_pixel_size(&pixel_x,&pixel_y);
-        span=8*(pixel_x>pixel_y?pixel_x:pixel_y);
-        cell_w=(span+pixel_x/2)/pixel_x;
-        cell_h=(span+pixel_y/2)/pixel_y;
-        gap_x=grid_gap(pixel_x,pixel_y);
-        gap_y=grid_gap(pixel_y,pixel_x);
-        chrome_w=m.border_left+m.border_right+2*m.padding_x+6;
-        chrome_h=m.border_top+m.border_bottom+2*m.padding_y+2*m.line_height+
-                 2*(ULONG)selector_height(rp->Font)+21u;
-        /* Keep the usual minimum where it fits. On narrow or shallow
-         * screens, use another grid shape already supported by fit_grid(). */
-        for(cols=8;cols<=48;++cols) {
-            ULONG rows=(GRID_TOTAL+cols-1)/cols;
-            ULONG distance=cols>GRID_COLS?cols-GRID_COLS:GRID_COLS-cols;
-            ULONG width=chrome_w+cols*cell_w+(cols-1)*gap_x;
-            ULONG height=chrome_h+rows*cell_h+(rows-1)*gap_y;
-            if(distance>=best_distance || width>(ULONG)w->Width ||
-               height>(ULONG)w->Height)continue;
-            best_distance=distance;
-            chosen_width=width;
-            chosen_height=height;
-        }
-        if(!chosen_width)return 0;
-        if(minimum.outer_width<chosen_width)minimum.outer_width=chosen_width;
-        if(minimum.outer_height<chosen_height)minimum.outer_height=chosen_height;
-    }
     if(minimum.outer_width>(ULONG)w->Width ||
        minimum.outer_height>(ULONG)w->Height)return 0;
     return WindowLimits(w,(LONG)minimum.outer_width,
@@ -1165,18 +1178,18 @@ static int open_view(DollyDemoView *v,int main_window,const char *title,
         WA_PubScreen,(ULONG)public_screen,
         WA_Title,(ULONG)title,
         WA_Left,left,WA_Top,top,
-        WA_Width,width,WA_Height,height,
+        WA_Width,width,main_window?WA_InnerHeight:WA_Height,height,
         /* Safe initial limits; replaced by measured WindowLimits() below. */
         WA_MinWidth,100,WA_MinHeight,75,
         WA_MaxWidth,(ULONG)public_screen->Width,
         WA_MaxHeight,(ULONG)public_screen->Height-
                      ((ULONG)public_screen->BarHeight+1ul),
-        WA_DragBar,TRUE,WA_DepthGadget,TRUE,
+        WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,
         WA_CloseGadget,TRUE,WA_SizeGadget,TRUE,
-        WA_Activate,TRUE,WA_SmartRefresh,TRUE,
+        WA_Activate,TRUE,WA_SmartRefresh,TRUE,WA_ReportMouse,main_window?TRUE:FALSE,
         WA_IDCMP,IDCMP_CLOSEWINDOW|IDCMP_GADGETUP|
                  IDCMP_REFRESHWINDOW|IDCMP_NEWSIZE|IDCMP_SIZEVERIFY|
-                 (main_window?IDCMP_MENUPICK:0),
+                 (main_window?(IDCMP_MENUPICK|IDCMP_MOUSEMOVE|IDCMP_ACTIVEWINDOW|IDCMP_INACTIVEWINDOW):0),
         TAG_DONE);
     if(!v->window)return 0;
     dolly_amiga_window_font(v->window,0);
@@ -1271,24 +1284,22 @@ static void draw_main_progress(void) {
     DemoLayout *d=&main_view.l;
     struct Window *w=main_view.window;
     struct RastPort *rp=w->RPort;
-    LONG right=d->details_x-MAIN_COLUMN_GAP-1;
+    LONG right=d->details_x-MAIN_PROGRESS_GAP-1;
     LONG y=d->main_progress_y,h=d->selector_h;
     if(main_view.gadgets_detached)return;
     SetDrMd(rp,JAM1);
-    fill(rp,system_pen(BACKGROUNDPEN),d->left,y,right,y+h-1);
-    label(w,d->left,y+(h-rp->TxHeight)/2+rp->TxBaseline,"Progress:");
+    fill(rp,system_pen(BACKGROUNDPEN),d->main_status_left,y,right,y+h-1);
+    label(w,d->main_status_left,y+(h-rp->TxHeight)/2+rp->TxBaseline,"Progress:");
     const int disabled=!operation_active() && bitmap_progress<0 &&
                        diagnostic_view==DOLLY_DIAGNOSTIC_VIEW_CLOSED;
     draw_progress_well(&main_view,d->progress_x,y,right,1,disabled);
-    if(disabled)ghost_area(rp,d->left,y,d->progress_x-1,y+h-1);
+    if(disabled)ghost_area(rp,d->main_status_left,y,d->progress_x-1,y+h-1);
 }
 
 
 static void show_analysis_status(const char *status) {
     text_copy(main_view.status_label,sizeof(main_view.status_label),status);
-    if(main_view.status)
-        GT_SetGadgetAttrs(main_view.status,main_view.window,NULL,
-                          GTTX_Text,(ULONG)main_view.status_label,TAG_DONE);
+    render_main_status(0);
 }
 
 static void show_bitmap_progress(unsigned percent) {
@@ -1303,61 +1314,112 @@ static void draw_main_static(void) {
     struct TagItem tags[3];
     if(!main_view.window)return;
     unsigned column;
-    for(column=0;column<3u;++column)
-        label(main_view.window,d->selector_x[column],
-              d->main_operation_y+main_view.window->RPort->TxBaseline,
-              selector_titles[column]);
+    for(column=0;column<3u;++column) {
+        const DollyAmigaGroupFrame frame={
+            d->group_left[column],d->main_operation_y,d->group_right[column],
+            d->main_group_bottom,selector_titles[column]
+        };
+        dolly_amiga_group_frame(main_view.window->RPort,screen_info,&frame);
+    }
     tags[0].ti_Tag=GT_VisualInfo;
     tags[0].ti_Data=(ULONG)main_view.visual;
     tags[1].ti_Tag=GTBB_Recessed;
     tags[1].ti_Data=TRUE;
     tags[2].ti_Tag=TAG_DONE;
     tags[2].ti_Data=0;
-    DrawBevelBoxA(main_view.window->RPort,d->left,d->main_status_y-2,
-                  d->right-d->left+1,d->selector_h+4,tags);
-    DrawBevelBoxA(main_view.window->RPort,d->left,d->main_desc_y-2,
-                  d->right-d->left+1,d->selector_h+4,tags);
+    DrawBevelBoxA(main_view.window->RPort,d->main_status_left,d->main_status_y-2,
+                  d->main_status_right-d->main_status_left+1,d->selector_h+4,tags);
+    const DollyAmigaGroupFrame controls={
+        d->group_left[0],d->main_control_y,d->group_right[2],
+        d->main_control_bottom,"Operation Control"
+    };
+    dolly_amiga_group_frame(main_view.window->RPort,screen_info,&controls);
+    const DollyAmigaGroupFrame status={
+        d->group_left[0],d->main_status_title_y,d->group_right[2],
+        d->main_status_bottom,"Status"
+    };
+    dolly_amiga_group_frame(main_view.window->RPort,screen_info,&status);
     draw_endpoint_frames();
 }
-static void draw_marker(struct RastPort *rp,LONG x,LONG y,
-                        LONG width,LONG height,char marker,ULONG pen) {
-    const struct TextFont *font=rp->Font;
-    UBYTE mode=rp->DrawMode;
-    LONG glyph_width;
-    glyph_width=(LONG)TextLength(rp,(STRPTR)&marker,1);
-    if(glyph_width>width || font->tf_YSize>height)return;
-    SetDrMd(rp,JAM1);
-    SetAPen(rp,system_pen(pen));
-    Move(rp,x+(width-glyph_width)/2,
-         y+(height-(LONG)font->tf_YSize)/2+
-           (LONG)font->tf_Baseline);
-    Text(rp,(STRPTR)&marker,1);
-    SetDrMd(rp,mode);
+static void sheep_mark_cells(uint64_t total,uint64_t first,uint64_t sectors,UBYTE kind) {
+    DollyDemoView *v=&sheep_view;
+    if(!v->cell_result || v->displayed_grid_total!=total ||
+       !sectors || first>=total)return;
+    const unsigned lo=dolly_sheep_grid_rank(first,total,v->cell_count);
+    const uint64_t limit=sectors<total-first?first+sectors:total;
+    const unsigned hi=dolly_sheep_grid_rank(limit-1,total,v->cell_count);
+    for(unsigned i=lo;i<=hi && i<v->cell_count;++i)
+        if(v->cell_result[i]!='X')v->cell_result[i]=kind;
 }
-static void draw_cell(unsigned idx,unsigned completed,int running) {
-    DemoLayout *d=&sheep_view.l;
-    struct RastPort *rp=sheep_view.window->RPort;
-    LONG x=d->grid_x+(LONG)(idx%(unsigned)d->grid_cols)*(d->cell_w+d->gap_x);
-    LONG y=d->grid_y+(LONG)(idx/(unsigned)d->grid_cols)*(d->cell_h+d->gap_y);
-    char marker=cell_result[idx];
-    ULONG background=idx<completed?FILLPEN:SHINEPEN;
-    ULONG foreground=TEXTPEN;
-    if(marker=='X') {
-        background=SHADOWPEN;
-        foreground=SHINEPEN;
-    } else if(marker=='R') {
-        background=BACKGROUNDPEN;
-    } else if(running && idx==completed) {
-        marker='*';
+static void sheep_reset_markers(void) {
+    sheep_view.displayed_grid_total=0;
+    sheep_view.cell_count=0;
+    transfer_fault_total=0;
+}
+static void sheep_sync_markers(uint64_t total,unsigned count) {
+    DollyDemoView *v=&sheep_view;
+    if(v->displayed_grid_total==total && v->cell_count==count &&
+       (!count || v->cell_result))return;
+    if(count>v->cell_allocated) {
+        if(v->cell_result)FreeVec(v->cell_result);
+        v->cell_result=AllocVec(count,MEMF_PUBLIC);
+        v->cell_allocated=v->cell_result?count:0;
     }
-    fill(rp,system_pen(background),x,y,x+d->cell_w-1,y+d->cell_h-1);
-    if(marker)draw_marker(rp,x,y,d->cell_w,d->cell_h,marker,foreground);
+    v->displayed_grid_total=total;
+    v->cell_count=count;
+    if(!v->cell_result || !count)return;
+    memset(v->cell_result,0,count);
+    if(scan_result && total==surface.total) {
+        /* Absolute LBAs keep retries/errors in the right place after resize. */
+        for(const DollySurfaceLogPage *p=surface.log.first;p;p=p->next)
+            for(unsigned i=0;i<p->count;++i) {
+                const DollySurfaceEvent *e=&p->entries[i];
+                if(e->lba<surface.first_lba)continue;
+                if(e->kind==DOLLY_SURFACE_RETRY || e->kind==DOLLY_SURFACE_UNREADABLE)
+                    sheep_mark_cells(total,e->lba-surface.first_lba,e->sectors,
+                                     e->kind==DOLLY_SURFACE_UNREADABLE?'X':'R');
+            }
+    } else if(transfer_result && total==transfer_fault_total) {
+        sheep_mark_cells(total,transfer_fault_at,1,'X');
+    }
+}
+static void draw_cell(unsigned idx,unsigned completed) {
+    const DemoLayout *d=&sheep_view.l;
+    const DollySheepGrid *g=&d->grid;
+    struct RastPort *rp=sheep_view.window->RPort;
+    if(!g->cols || idx>=(unsigned)(g->cols*g->rows))return;
+    const int col=(int)(idx%(unsigned)g->cols),row=(int)(idx/(unsigned)g->cols);
+    const LONG x=d->left+2+dolly_sheep_grid_edge(g->width,g->gap_x,g->cols,col);
+    const LONG y=d->grid_top+2+dolly_sheep_grid_edge(g->height,g->gap_y,g->rows,row);
+    const LONG right=d->left+1+dolly_sheep_grid_edge(g->width,g->gap_x,g->cols,col+1)-g->gap_x;
+    const LONG bottom=d->grid_top+1+dolly_sheep_grid_edge(g->height,g->gap_y,g->rows,row+1)-g->gap_y;
+    const LONG bw=d->grid_border_x;
+    const UBYTE marker=sheep_view.cell_result?sheep_view.cell_result[idx]:0;
+    const UWORD ink=system_pen(SHADOWPEN),empty=system_pen(BACKGROUNDPEN);
+    static UWORD stripes[]={0xaaaa};
+    SetDrMd(rp,JAM1);
+    if(marker=='X' || marker=='R') {
+        fill(rp,ink,x,y,right,bottom);
+        fill(rp,empty,x+bw,y+1,right-bw,bottom-1);
+        if(marker=='R') {
+            /* Use identical pattern rows for one-pixel vertical stripes. */
+            SetAfPt(rp,stripes,0);
+            fill(rp,ink,x+bw,y+1,right-bw,bottom-1);
+            SetAfPt(rp,NULL,0);
+        }
+    } else {
+        fill(rp,idx<completed?ink:empty,x,y,right,bottom);
+    }
 }
 static void draw_sheep_static(void) {
     DemoLayout *d=&sheep_view.l;
     struct RastPort *rp;
     struct TagItem tags[3];
-    unsigned i,completed=progress_units(GRID_TOTAL);
+    unsigned i;
+    uint64_t shown,total;
+    progress_counts(&shown,&total);
+    const unsigned count=dolly_sheep_grid_count(d->grid,total);
+    const unsigned completed=dolly_sheep_grid_rank(shown,total,count);
     const char *heading=transfer_result?
                        (validating_restore()?(transfer.job.resume_read?"Checking checkpoint...":
                                              "Validating IFF DOLY..."):
@@ -1365,22 +1427,27 @@ static void draw_sheep_static(void) {
                        image_result?image_heading:counter_heading;
     if(!sheep_view.window)return;
     rp=sheep_view.window->RPort;
-    label(sheep_view.window,d->left,d->top+rp->TxBaseline,heading);
-    if((scan_result || image_result || transfer_result) && operation.total_blocks) {
-        char legend[sizeof(grid_legend_prefix)+10+sizeof(grid_legend_suffix)];
-        char *p=legend+sizeof(grid_legend_prefix)-1;
-        LONG width;
-        /* Proportional cells may differ by one sector. Show the upper
-         * bound, rounded up so that even a small scan shows one sector. */
-        uint64_t shown,total;
-        progress_counts(&shown,&total);
-        memcpy(legend,grid_legend_prefix,sizeof(grid_legend_prefix)-1);
-        append_u32(&p,p+10,(unsigned long)(total/GRID_TOTAL+
-                   (total%GRID_TOTAL!=0)));
-        memcpy(p,grid_legend_suffix,sizeof(grid_legend_suffix));
-        width=(LONG)TextLength(rp,(STRPTR)legend,(ULONG)strlen(legend));
+    sheep_sync_markers(total,count);
+    LONG heading_right=d->right;
+    if(count) {
+        char legend[sizeof(grid_legend_prefix)+43+sizeof(" sectors")],lo[21],hi[21];
+        const uint64_t per_cell=total/count;
+        dolly_surface_log_decimal(lo,per_cell);
+        if(total%count) {
+            dolly_surface_log_decimal(hi,per_cell+1);
+            snprintf(legend,sizeof(legend),"%s%s (%s) sectors",grid_legend_prefix,lo,hi);
+        } else {
+            snprintf(legend,sizeof(legend),"%s%s %s",grid_legend_prefix,lo,
+                     per_cell==1?"sector":"sectors");
+        }
+        LONG width=(LONG)TextLength(rp,(STRPTR)legend,strlen(legend));
         label(sheep_view.window,d->right+1-width,d->top+rp->TxBaseline,legend);
+        heading_right=d->right-width-8;
     }
+    if(d->left+TextLength(rp,(STRPTR)heading,strlen(heading))>heading_right)
+        heading="Sheep Counter";
+    if(d->left+TextLength(rp,(STRPTR)heading,strlen(heading))<=heading_right)
+        label(sheep_view.window,d->left,d->top+rp->TxBaseline,heading);
     tags[0].ti_Tag=GT_VisualInfo;
     tags[0].ti_Data=(ULONG)sheep_view.visual;
     tags[1].ti_Tag=GTBB_Recessed;
@@ -1389,8 +1456,9 @@ static void draw_sheep_static(void) {
     tags[2].ti_Data=0;
     DrawBevelBoxA(rp,d->left,d->grid_top,
                   d->right-d->left+1,d->grid_bottom-d->grid_top+1,tags);
-    for(i=0;i<GRID_TOTAL;++i)
-        draw_cell(i,completed,operation.state==DOLLY_OP_RUNNING);
+    for(i=0;i<completed;++i)draw_cell(i,completed);
+    for(;sheep_view.cell_result && i<count;++i)
+        if(sheep_view.cell_result[i])draw_cell(i,completed);
     draw_progress_well(&sheep_view,d->left,d->bar_y,d->right,1,0);
     label(sheep_view.window,d->left,d->controls_y-3,"Blocks:");
     label(sheep_view.window,d->error_x,d->controls_y-3,"Errors:");
@@ -1496,6 +1564,7 @@ static void update_main_actions(void) {
                             options[i].active,options[i].unavailable);
     }
     if(!main_view.gadgets_detached) {
+        render_main_status(1);
         draw_endpoint_frames();
         draw_main_progress();
     }
@@ -1523,25 +1592,23 @@ static void sync_action_labels(void) {
 static void refresh_main_selection(void) {
     if(!main_view.window)return;
     update_main_status();
-    if(main_view.description)
-        GT_SetGadgetAttrs(main_view.description,main_view.window,NULL,
-                          GTTX_Text,(ULONG)main_view.desc_label,TAG_DONE);
-    if(main_view.status)
-        GT_SetGadgetAttrs(main_view.status,main_view.window,NULL,
-                          GTTX_Text,(ULONG)main_view.status_label,TAG_DONE);
     update_main_actions();
 }
 static void progress_view_update(unsigned old,int cell_changed) {
-    unsigned now=progress_units(GRID_TOTAL),cell;
+    uint64_t shown,total;
+    progress_counts(&shown,&total);
+    unsigned count=dolly_sheep_grid_count(sheep_view.l.grid,total),cell;
+    unsigned now=dolly_sheep_grid_rank(shown,total,count);
     ULONG percent=progress_units(100);
     int running=operation.state==DOLLY_OP_RUNNING;
     if(running)update_timing_caption(operation_now(),0);
     if(running && (percent!=main_view.displayed_percent ||
                    timing_revision!=main_view.displayed_timing))draw_main_progress();
-    if(!sheep_view.window)return;
-    if(old!=now || cell_changed || !running)
-        for(cell=old<now?old:now;cell<GRID_TOTAL && cell<=(old>now?old:now);++cell)
-            draw_cell(cell,now,running);
+    if(!sheep_view.window || sheep_view.gadgets_detached)return;
+    if(total!=sheep_view.displayed_grid_total)draw_full(&sheep_view,0);
+    else if(old!=now || cell_changed || !running)
+        for(cell=old<now?old:now;cell<count && cell<=(old>now?old:now);++cell)
+            draw_cell(cell,now);
     /* For lengthy scans, keep the exact sector count moving even
      * while the integer percentage stays the same. */
     if(++sheep_view.counter_steps>=COUNTER_UPDATE_STEPS ||
@@ -1564,7 +1631,7 @@ static void toggle_pause(void) {
         set_transfer_activity(!validating_restore() && !image.resume_buffer);
     }
     refresh_main_selection();
-    progress_view_update(progress_units(GRID_TOTAL),0);
+    progress_view_update(sheep_progress(),1);
 }
 
 #define OPERATION_SUMMARY_SIZE 736u
@@ -1650,6 +1717,20 @@ static void show_operation_summary(const char *result,const char *detail) {
     char text[OPERATION_SUMMARY_SIZE];
     DollyWarnings summary={.window_title="Dolly - Operation summary"};
     format_operation_summary(text,result);
+    if(!detail || !*detail) {
+        dolly_amiga_easy_request(main_view.window,"Dolly - Operation summary",text,"OK",NULL,NULL);
+        return;
+    }
+    const size_t room=strlen(text)+strlen(detail)+12u;
+    char *combined=malloc(room);
+    if(combined) {
+        snprintf(combined,room,"%s\n\nDetails:\n%s",text,detail);
+        dolly_amiga_easy_request(main_view.window,"Dolly - Operation summary",combined,"OK",NULL,NULL);
+        free(combined);
+        return;
+    }
+    /* Preserve the separate detail section if allocation of the combined
+     * plain message failed. */
     if(dolly_warning_add(&summary,"Operation result",text,"OK")) {
         if(detail)(void)dolly_warning_add(&summary,"Details",detail,"OK");
         (void)dolly_warnings_review(main_view.window,&summary);
@@ -1671,7 +1752,7 @@ static void ask_stop(void) {
     }
     quit_blocked=0;
     refresh_main_selection();
-    int stopped=dolly_amiga_role_request(main_view.window,"Dolly - Operation in progress",
+    int stopped=dolly_amiga_easy_request(main_view.window,"Dolly - Operation in progress",
                                          reason,"Abort","Resume",NULL)==1;
     if(stopped) {
         finish_operation_timing();
@@ -1720,7 +1801,7 @@ static void begin_checkpoint_resume(void) {
     } else {
         if(!dolly_image_resume_open(&image,&imaging,parent)) {
             if(image.failure)
-                dolly_amiga_role_request(parent,"Dolly - Resume image blocked",image.failure,"OK",NULL,NULL);
+                dolly_amiga_easy_request(parent,"Dolly - Resume image blocked",image.failure,"OK",NULL,NULL);
             refresh_main_selection();
             return;
         }
@@ -1738,7 +1819,7 @@ static void begin_checkpoint_resume(void) {
     image_result=kind==DOLLY_RESUME_IMAGE;
     medium_modes[0]=dolly_endpoint_mode(&selected_source);
     medium_modes[1]=dolly_endpoint_mode(&selected_target);
-    memset(cell_result,0,sizeof(cell_result));
+    sheep_reset_markers();
     dolly_amiga_log_view_close();
     dolly_operation_init(&operation);
     (void)dolly_operation_start(&operation,total);
@@ -1777,9 +1858,9 @@ static void show_diagnostic_progress(void *context,DollyDiagnosticViewState stat
 
 static void process_view(DollyDemoView *v,int main_window,int *quit) {
     struct IntuiMessage *msg;
-    int relayout=0,redraw=0,hide=0;
+    int relayout=0,redraw=0,hide=0,hover_changed=0;
     if(!v->window)return;
-    while((msg=GT_GetIMsg(v->window->UserPort))!=NULL) {
+    while((msg=dolly_amiga_frame_message(v->window->UserPort))!=NULL) {
         ULONG cls=msg->Class;
         UWORD id=0;
         UWORD code=msg->Code;
@@ -1802,6 +1883,11 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
         }
         GT_ReplyIMsg(msg);
         if(main_window) {
+            if(cls==IDCMP_MOUSEMOVE || cls==IDCMP_ACTIVEWINDOW ||
+               cls==IDCMP_INACTIVEWINDOW) {
+                hover_changed=1;
+                continue;
+            }
             const int can_select=!relayout && !main_controls_busy();
             if(cls==IDCMP_CLOSEWINDOW) {
                 if(operation_active()) {
@@ -1895,7 +1981,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                 if(selected_operation==DOLLY_DEMO_INVENTORY) {
                     if(!dolly_inventory_view_open(&inventory_view,
                                                    public_screen,&selected_source))
-                        dolly_amiga_role_request(v->window,"Dolly","Could not open Sheep Inventory.","OK",NULL,NULL);
+                        dolly_amiga_easy_request(v->window,"Dolly","Could not open Sheep Inventory.","OK",NULL,NULL);
                 } else if(selected_operation==DOLLY_DEMO_DISK_VET) {
                     const int opened=vet_mode==VET_HISTORY_MODE?
                         dolly_amiga_disk_vet_history(v->window,selected_source.path,MAIN_DETAILS_ID,MAIN_STOP_ID,
@@ -1903,13 +1989,13 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                         dolly_amiga_disk_vet(v->window,selected_source.path,MAIN_DETAILS_ID,MAIN_STOP_ID,
                                            show_diagnostic_progress,v);
                     if(!opened)
-                        dolly_amiga_role_request(v->window,"Dolly","Could not open Disk Vet.","OK",NULL,NULL);
+                        dolly_amiga_easy_request(v->window,"Dolly","Could not open Disk Vet.","OK",NULL,NULL);
                     redraw=1;
                 } else if(selected_operation==DOLLY_DEMO_RDB_RECOVERY) {
                     if(!dolly_amiga_rdb_recovery(v->window,selected_source.path,
                                                 selected_source.kind==DOLLY_ENDPOINT_UNIT,MAIN_DETAILS_ID,MAIN_STOP_ID,
                                                 show_diagnostic_progress,v))
-                        dolly_amiga_role_request(v->window,"Dolly","Could not open RDB Recovery.","OK",NULL,NULL);
+                        dolly_amiga_easy_request(v->window,"Dolly","Could not open RDB Recovery.","OK",NULL,NULL);
                     redraw=1;
                 } else {
                     uint64_t total=0;
@@ -1917,7 +2003,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                     image_result=(unsigned char)(selected_operation==DOLLY_DEMO_CREATE_IMAGE);
                     transfer_result=selected_operation==DOLLY_DEMO_COPY ||
                                     selected_operation==DOLLY_DEMO_RESTORE;
-                    memset(cell_result,0,sizeof(cell_result));
+                    sheep_reset_markers();
                     dolly_amiga_log_view_close();
                     dolly_operation_init(&operation);
                     dolly_operation_timing_start(&operation_timing,operation_now(),timing_frequency);
@@ -1984,7 +2070,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                 ask_stop();
             } else if(id==MAIN_DETAILS_ID && operation_active() &&
                       !show_sheep())
-                dolly_amiga_role_request(v->window,"Dolly","Could not open Sheep Counter.","OK",NULL,NULL);
+                dolly_amiga_easy_request(v->window,"Dolly","Could not open Sheep Counter.","OK",NULL,NULL);
         } else if(cls==IDCMP_CLOSEWINDOW || id==SHEEP_HIDE_ID)hide=1;
         if(main_window && (id==MAIN_SETTINGS_ID ||
            (cls==IDCMP_MENUPICK && code==IO_SETTINGS_ITEM)) &&
@@ -1995,11 +2081,11 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
             begin_checkpoint_resume();
         if(main_window && cls==IDCMP_MENUPICK && code==ABOUT_ITEM && about_available() &&
            !dolly_amiga_about(v->window))
-            dolly_amiga_role_request(v->window,"Dolly","Could not open About.","OK",NULL,NULL);
+            dolly_amiga_easy_request(v->window,"Dolly","Could not open About.","OK",NULL,NULL);
         if(!main_window && id==SHEEP_PAUSE_ID && operation_active())toggle_pause();
         if(!main_window && id==SHEEP_LOG_ID && log_available() &&
            !dolly_amiga_log_view_open(public_screen,&surface,log_outcome()))
-            dolly_amiga_role_request(v->window,"Dolly","Could not open the Surface Scan log.","OK",NULL,NULL);
+            dolly_amiga_easy_request(v->window,"Dolly","Could not open the Surface Scan log.","OK",NULL,NULL);
         if(hide)break;
     }
     if(hide) {
@@ -2025,19 +2111,19 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
     }
     if(redraw && !v->gadgets_detached)draw_full(v,main_window);
     if(relayout && main_window)update_main_actions();
+    if(hover_changed && main_window)render_main_status(1);
 }
 static int open_main_window(void) {
     ULONG top=(ULONG)public_screen->BarHeight+1ul;
-    ULONG max_height=(ULONG)public_screen->Height-top;
     struct RastPort measure=public_screen->RastPort;
     struct TextFont *font=dolly_amiga_font(0);
     DemoLayout layout={0};
-    ULONG height=(ULONG)place_main_rows(&layout,font)+
-                 top+public_screen->WBorBottom+5u;
+    /* Ask Intuition to add actual title and sizing borders to the client height. */
+    ULONG height=(ULONG)(place_main_rows(&layout,font)+DEMO_WINDOW_PAD_Y+
+                         dolly_amiga_group_window_gap_y(screen_info));
     ULONG width;
     SetFont(&measure,font);
     width=(ULONG)main_selector_width(&measure)+32u;
-    if(height>max_height)height=max_height;
     if(width<600u)width=600u;
     if(width>(ULONG)public_screen->Width-12u)width=(ULONG)public_screen->Width-12u;
     if(!open_view(&main_view,1,DOLLY_WINDOW_TITLE,12,top,width,height))return 0;
@@ -2064,14 +2150,8 @@ static int open_main_with_fallback(void) {
     if(open_main_window())return 1;
     close_main_window();
     if(!dolly_amiga_fonts_use_topaz() || !open_main_window())return 0;
-    {
-        struct EasyStruct request={
-            sizeof(struct EasyStruct),0,(STRPTR)"Dolly - Font",
-            (STRPTR)"The selected font does not fit this screen. Dolly will use Topaz 8.",
-            (STRPTR)"OK"
-        };
-        EasyRequestArgs(main_view.window,&request,NULL,NULL);
-    }
+    dolly_amiga_easy_request(main_view.window,"Dolly - Font",
+        "The selected font does not fit this screen. Dolly will use Topaz 8.","OK",NULL,NULL);
     return 1;
 }
 static ULONG window_signal(const struct Window *window) {
@@ -2100,20 +2180,12 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
         goto cleanup;
     dolly_amiga_plugin_init();
     open_operation_clock();
-    {
-        if(prefs_error) {
-            struct EasyStruct request={
-                sizeof(struct EasyStruct),0,(STRPTR)"Dolly - Preferences",
-                (STRPTR)"%s",(STRPTR)"OK"
-            };
-            ULONG args[]={(ULONG)prefs_error};
-            EasyRequestArgs(main_view.window,&request,NULL,args);
-        }
-    }
+    if(prefs_error)dolly_amiga_easy_request(main_view.window,"Dolly - Preferences",prefs_error,
+                                          "OK",NULL,NULL);
     /* Sheep Counter intentionally remains closed until explicitly shown. */
     while(!quit) {
         if(operation.state==DOLLY_OP_RUNNING)WaitTOF();
-        else Wait(window_signal(main_view.window) | window_signal(sheep_view.window) |
+        else dolly_amiga_frame_wait(window_signal(main_view.window) | window_signal(sheep_view.window) |
                   window_signal(source_picker.window) | window_signal(target_picker.window) |
                   window_signal(inventory_view.window) | dolly_amiga_log_view_signal());
         process_view(&main_view,1,&quit);
@@ -2155,15 +2227,21 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
         dolly_inventory_view_pump(&inventory_view);
         dolly_amiga_log_view_pump();
         if(!quit && transfer.opened && operation.state==DOLLY_OP_RUNNING) {
-            unsigned old=progress_units(GRID_TOTAL);
+            unsigned old=sheep_progress();
             int finished,was_validating=validating_restore();
+            uint64_t fault_at,fault_total;
+            progress_counts(&fault_at,&fault_total);
             unsigned old_check=transfer_check_percent();
             dolly_amiga_transfer_step(&transfer);
             if(old_check!=transfer_check_percent())refresh_main_selection();
             finished=transfer.job.state!=DOLLY_RESTORE_TRANSFERRING;
             if(finished)finish_operation_timing();
             else if(was_validating && !validating_restore())set_transfer_activity(1);
-            if(transfer.failure && old<GRID_TOTAL)cell_result[old]='X';
+            if(transfer.failure && fault_at<fault_total) {
+                transfer_fault_at=fault_at;
+                transfer_fault_total=fault_total;
+                sheep_mark_cells(fault_total,fault_at,1,'X');
+            }
             (void)dolly_operation_progress(&operation,
                    transfer.job.processed/transfer.target.sector_bytes,transfer.failure?1u:0u,0);
             if(finished) {
@@ -2210,7 +2288,7 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
             }
             progress_view_update(old,transfer.failure!=NULL);
         } else if(!quit && image.file && operation.state==DOLLY_OP_RUNNING) {
-            unsigned old=progress_units(GRID_TOTAL);
+            unsigned old=sheep_progress();
             dolly_image_step(&image);
             if(!image.failure && image.resume_buffer && image.resume_checked==image.resume_until) {
                 progress_view_update(old,0);
@@ -2247,17 +2325,18 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
             if(!image.file)
                 show_operation_summary(image.failure?"Failed":"Completed",image.failure);
         } else if(!quit && surface.source && operation.state==DOLLY_OP_RUNNING) {
-            unsigned old=progress_units(GRID_TOTAL);
+            unsigned old=sheep_progress();
             uint32_t errors=surface.errors;
-            unsigned retry_pending=surface.retry_pending;
+            unsigned retries=surface.retries;
+            uint64_t first=surface.processed;
             int cell_changed=0;
             dolly_surface_step(&surface);
-            if(old<GRID_TOTAL && cell_result[old]!='X') {
-                char result=cell_result[old];
-                if(surface.errors!=errors)result='X';
-                else if(retry_pending && !surface.retry_pending)result='R';
-                cell_changed=result!=cell_result[old];
-                cell_result[old]=result;
+            if(surface.errors!=errors) {
+                sheep_mark_cells(surface.total,first,surface.processed-first,'X');
+                cell_changed=1;
+            } else if(surface.retries!=retries) {
+                sheep_mark_cells(surface.total,first,1,'R');
+                cell_changed=1;
             }
             (void)dolly_operation_progress(&operation,surface.processed,
                                            surface.errors,surface.retries);
@@ -2304,6 +2383,7 @@ cleanup:
     hide_sheep();
     dolly_amiga_io_settings_clear();
     close_main_window();
+    dolly_amiga_frame_dispose();
     dolly_amiga_fonts_close();
     if(screen_info && public_screen)
         FreeScreenDrawInfo(public_screen,screen_info);

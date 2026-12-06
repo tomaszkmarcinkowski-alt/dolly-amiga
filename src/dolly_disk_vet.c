@@ -208,7 +208,7 @@ static int check_cache(Vet *v,uint32_t dir,uint32_t b,unsigned first) {
     const uint32_t bytes=v->layout.block_bytes;
     unsigned char *cache=v->dircache;
     while(b) {
-        if(!mark(v,b,dir) || !expect_used(v,b) || !read_block(v,b,cache))return 0;
+        if(!mark_metadata(v,b,dir) || !expect_used(v,b) || !read_block(v,b,cache))return 0;
         const uint32_t n=word(cache,3), next=word(cache,4);
         if(word(cache,0)!=33u || word(cache,1)!=b || word(cache,2)!=dir ||
            !valid_checksum(cache,v->words) || n>(bytes-24u)/26u) {
@@ -285,7 +285,7 @@ static int long_entry(Vet *v,uint32_t header) {
         return 0;
     }
     if(!comment)return 1;
-    if(!mark(v,comment,header) || !expect_used(v,comment))return 0;
+    if(!mark_metadata(v,comment,header) || !expect_used(v,comment))return 0;
     /* Reuse the bitmap buffer to keep memory bounded and preserve the
      * current file/directory header. The next bitmap lookup must reload. */
     v->cached_page=UINT32_MAX;
@@ -371,9 +371,10 @@ static void audit(Vet *v) {
     v->bitmap=malloc(l->block_bytes);
     v->pages=calloc(v->pages_count,sizeof(*v->pages));
     v->claimed=calloc((v->report.blocks+7u)/8u,1u);
-    if(v->history_mode && l->block_bytes==512u && v->report.dos_type<=DOS0+3u)
+    if(v->history_mode && l->block_bytes==512u)
         v->current_metadata=calloc((v->report.blocks+7u)/8u,1u);
-    if(!v->buf || !v->bitmap || !v->pages || !v->claimed) {
+    if(!v->buf || !v->bitmap || !v->pages || !v->claimed ||
+       (v->history_mode && l->block_bytes==512u && !v->current_metadata)) {
         emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Insufficient memory for the read-only audit.");
         return;
     }
@@ -628,11 +629,18 @@ static int block_free(Vet *v,uint32_t block,int *is_free) {
     return 1;
 }
 
-static int history_name(const unsigned char *p,char name[31]) {
-    const unsigned n=p[432];
-    if(!n || n>30u)return 0;
+static int history_name(const Vet *v,const unsigned char *p,
+                        char name[DOLLY_VET_HISTORY_NAME_MAX+1]) {
+    const int lnfs=v->report.dos_type>=DOS0+6u;
+    const unsigned offset=lnfs?328u:432u;
+    const unsigned n=p[offset];
+    if(!n || n>(lnfs?DOLLY_VET_HISTORY_NAME_MAX:30u))return 0;
+    if(lnfs) {
+        const unsigned comment=p[offset+1u+n];
+        if(comment>79u || 2u+n+comment>112u || (comment && word(p,110)))return 0;
+    }
     for(unsigned i=0;i<n;++i) {
-        const unsigned char ch=p[433+i];
+        const unsigned char ch=p[offset+1u+i];
         if(ch<32u || (ch>=127u && ch<160u) || ch==':' || ch=='/')return 0;
         name[i]=(char)ch;
     }
@@ -640,7 +648,7 @@ static int history_name(const unsigned char *p,char name[31]) {
     return 1;
 }
 
-/* Follow candidate parent keys only through verified classic directory
+/* Follow candidate parent keys only through verified directory
  * headers. Allocated sectors must already have been validated as current
  * metadata; free sectors may contain an old directory. Names are leads,
  * not proof that a directory at a reused sector is the historical one. */
@@ -659,8 +667,9 @@ static void history_path(Vet *v,DollyVetHistoryCandidate *c) {
            (!free_now && !map_contains(v->current_metadata,b)) ||
            !read_block(v,b,v->buf))break;
         const unsigned char *p=v->buf;
-        if(word(p,0)!=2u || word(p,1)!=b || word(p,127)!=2u || word(p,126) ||
-           !valid_checksum(p,128u) || !history_name(p,path->dir[path->depth].name))break;
+        if(word(p,0)!=2u || word(p,1)!=b || word(p,127)!=2u ||
+           (word(p,126) && !(v->report.dos_type==DOS0+4u || v->report.dos_type==DOS0+5u)) ||
+           !valid_checksum(p,128u) || !history_name(v,p,path->dir[path->depth].name))break;
         path->dir[path->depth++].block=b;
         b=word(p,125);
     }
@@ -686,35 +695,132 @@ stamp:
     }
 }
 
+static uint32_t history_block_stamp(uint32_t stamp,uint32_t block,const unsigned char *p) {
+    stamp=history_mix(stamp,block);
+    for(uint32_t w=0;w<128u;++w)stamp=history_mix(stamp,word(p,w));
+    return stamp;
+}
+
+static int history_exportable(const DollyVetHistoryCandidate *c) {
+    return c->data_blocks && (c->ofs_verified==c->data_blocks ||
+           c->ffs_sampled==c->size/512u+(c->size%512u!=0u));
+}
+
+typedef struct HistoryStage {
+    const DollyVetUndeleteSink *sink;
+    unsigned index;
+    int failed;
+} HistoryStage;
+
+static void history_stage(HistoryStage *out,const unsigned char *bytes,uint32_t size) {
+    if(out && !out->failed && !out->sink->write(out->sink->context,out->index,bytes,size))
+        out->failed=1;
+}
+
+typedef struct HistoryWork {
+    DollyVetHistoryReference inline_refs[DOLLY_VET_HISTORY_INLINE_MAX];
+    DollyVetHistoryReference *refs;
+    unsigned char *seen;
+    uint32_t capacity;
+} HistoryWork;
+
+static int history_grow(HistoryWork *w,uint32_t count,uint32_t volume) {
+    if(!w->seen) {
+        w->seen=malloc((volume+7u)/8u);
+        if(!w->seen)return 0;
+    }
+    memset(w->seen,0,(volume+7u)/8u);
+    if(count<=w->capacity)return 1;
+    DollyVetHistoryReference *refs=realloc(w->refs,count*sizeof(*refs));
+    if(!refs)return 0;
+    w->refs=refs;
+    w->capacity=count;
+    return 1;
+}
+
+static void history_dispose(HistoryWork *w) {
+    free(w->refs);free(w->seen);
+}
+
+static int history_mark(HistoryWork *w,uint32_t b) {
+    unsigned char *byte=&w->seen[b/8u];
+    const unsigned char mask=(unsigned char)(1u<<(b&7u));
+    if((*byte&mask)!=0)return 0;
+    *byte|=mask;
+    return 1;
+}
+
 /* Return 1 for a candidate, 0 for an uncorroborated block, -1 for I/O/stop.
- * No links are followed beyond one bounded classic file header. */
-static int history_candidate(Vet *v,uint32_t block,DollyVetHistoryCandidate *c,unsigned char *bytes) {
-    const unsigned char *p=v->buf;
-    if(!read_block(v,block,v->buf))return -1;
+ * An incomplete FFS chain may be shown as evidence, but is never exported. */
+static int history_candidate(Vet *v,uint32_t block,DollyVetHistoryCandidate *c,
+                             HistoryWork *work,HistoryStage *target,
+                             const unsigned char *prefetched) {
+    const unsigned char *p=prefetched?prefetched:v->buf;
+    if(!prefetched && !read_block(v,block,v->buf))return -1;
     if(word(p,0)!=2u || word(p,1)!=block || word(p,127)!=UINT32_MAX-2u ||
-       word(p,126) || !valid_checksum(p,128u))return 0;
+       !valid_checksum(p,128u))return 0;
+    if(prefetched) {
+        memcpy(v->buf,p,512u);
+        p=v->buf;
+    }
     const int ofs=(v->report.dos_type&1u)==0;
-    const uint32_t payload=ofs?488u:512u;
-    const uint32_t len=word(p,81), n=word(p,2), parent=word(p,125);
-    const uint32_t sibling=word(p,124);
-    if(!n || n>DOLLY_VET_HISTORY_INLINE_MAX || n!=len/payload+(len%payload!=0u) ||
+    const uint32_t payload=ofs?488u:512u, len=word(p,81), parent=word(p,125);
+    const uint32_t total=len/payload+(len%payload!=0u), sibling=word(p,124);
+    enum { INLINE=DOLLY_VET_HISTORY_INLINE_MAX };
+    const uint32_t ext_max=total?(total-1u)/INLINE:0;
+    const uint32_t first=word(p,4);
+    uint32_t next=word(p,126), n=word(p,2), seen=0, ext_count=0;
+    if(!total || (ofs && (total>INLINE || next)) ||
+       n!=(total<INLINE?total:INLINE) ||
        !block_valid(v,parent) || parent==block ||
        (sibling && (!block_valid(v,sibling) || sibling==block)))return 0;
-    if(!history_name(p,c->name))return 0;
-
-    /* Read the pointers before any candidate data can replace v->buf. */
-    for(uint32_t i=0;i<n;++i) {
-        const uint32_t b=word(p,77u-i);
-        if(!block_valid(v,b) || b==block || b==parent)return 0;
-        for(uint32_t j=0;j<i;++j)if(c->references[j].block==b)return 0;
-        c->references[i].block=b;
-    }
-    if((ofs || word(p,4)) && word(p,4)!=c->references[0].block)return 0;
-
-    c->header=block;c->parent=parent;c->size=len;c->data_blocks=n;
+    if(!history_name(v,p,c->name))return 0;
+    c->header=block;c->parent=parent;c->size=len;
     c->stamp=history_mix(word(p,5),block);
+    if(!ofs)c->stamp=history_block_stamp(v->report.dos_type,block,p);
+    /* A unique chain plus data cannot exceed the audited volume. This
+     * bounds arithmetic and allocations from a bogus size field. */
+    if(total+ext_max>=v->report.blocks-v->layout.reserved)goto bad_chain;
+    const int longer=total>INLINE;
+    if(longer && !history_grow(work,total,v->report.blocks)) {
+        emit(v,DOLLY_VET_LIMIT,block,"Not enough memory to inspect this file's block references.");
+        return -1;
+    }
+    DollyVetHistoryReference *refs=longer?work->refs:work->inline_refs;
+    c->references=refs;
+    for(;;) {
+        for(uint32_t i=0;i<n;++i) {
+            const uint32_t b=word(p,77u-i);
+            if(!block_valid(v,b) || b==block || b==parent)goto bad_chain;
+            if(longer && !history_mark(work,b))goto bad_chain;
+            if(!longer)for(uint32_t j=0;j<seen;++j)if(refs[j].block==b)goto bad_chain;
+            refs[seen++].block=b;
+        }
+        if(!next) {
+            if(seen!=total)goto bad_chain;
+            break;
+        }
+        if(!longer || seen>=total || ext_count>=ext_max || !block_valid(v,next) ||
+           next==block || next==parent)goto bad_chain;
+        int available=0;
+        if(!poll(v))return -1;
+        if(!history_mark(work,next) || map_contains(v->claimed,next))goto bad_chain;
+        if(!block_free(v,next,&available))return -1;
+        if(!available)goto bad_chain;
+        if(!read_block(v,next,v->buf))return -1;
+        if(word(p,0)!=16u || word(p,1)!=next || word(p,125)!=block ||
+           word(p,127)!=UINT32_MAX-2u || !valid_checksum(p,128u))goto bad_chain;
+        ++ext_count;
+        c->stamp=history_block_stamp(c->stamp,next,p);
+        n=word(p,2);next=word(p,126);
+        const uint32_t left=total-seen;
+        if(n!=(left<INLINE?left:INLINE))goto bad_chain;
+    }
+    if((ofs || first) && first!=refs[0].block)return 0;
+    c->data_blocks=total;
+    n=total;
     for(uint32_t i=0;i<n;++i) {
-        DollyVetHistoryReference *ref=&c->references[i];
+        DollyVetHistoryReference *ref=&refs[i];
         const uint32_t b=ref->block;
         if(!poll(v))return -1;
         if(map_contains(v->current_metadata,b)) {
@@ -729,19 +835,29 @@ static int history_candidate(Vet *v,uint32_t block,DollyVetHistoryCandidate *c,u
             ++c->allocated_unattributed;ref->role=DOLLY_VET_HISTORY_ALLOCATED;continue;
         }
         ++c->free_blocks;ref->role=DOLLY_VET_HISTORY_FREE;
+        const uint32_t used=i+1u<n?payload:len-i*payload;
+        if(!read_block(v,b,v->buf))return -1;
         if(ofs) {
-            if(!read_block(v,b,v->buf))return -1;
-            const uint32_t used=i+1u<n?payload:len-i*payload;
             if(word(p,0)==8u && word(p,1)==block && word(p,2)==i+1u &&
-               word(p,3)==used && word(p,4)==(i+1u<n?c->references[i+1u].block:0u) &&
+               word(p,3)==used && word(p,4)==(i+1u<n?refs[i+1u].block:0u) &&
                valid_checksum(p,128u)) {
                 ++c->ofs_verified;ref->role=DOLLY_VET_HISTORY_OFS_MATCH;
                 c->stamp=history_mix(c->stamp,word(p,5));
-                if(bytes)memcpy(bytes+i*payload,p+24u,used);
+                history_stage(target,p+24u,used);
             }
+        } else {
+            /* FFS holds raw payload, without OFS ownership or checksums.
+             * The scan stamp detects subsequent changes, not past reuse. */
+            ++c->ffs_sampled;
+            c->stamp=history_block_stamp(c->stamp,b,p);
+            history_stage(target,p,used);
         }
     }
     return 1;
+bad_chain:
+    /* Preserve only the header lead; don't mark any partial chain as safe.
+     * Malformed inline-only headers keep historical behavior. */
+    return !ofs && (total>INLINE || ext_count) ? 1 : 0;
 }
 
 DollyVetHistoryReport dolly_vet_history_image_pick(DollyBlockSource *s,const DollyVetHooks *hooks,
@@ -757,28 +873,49 @@ DollyVetHistoryReport dolly_vet_history_image_pick(DollyBlockSource *s,const Dol
     if(v.report.outcome==DOLLY_VET_CHECKED && v.report.reached_end) {
         if(!v.current_metadata) {
             emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
-                "History needs enough memory and a classic DOS/0-3 volume with 512-byte blocks.");
+                "History needs enough memory and a DOS/0-7 volume with 512-byte blocks.");
         } else {
             v.stage=DOLLY_VET_HISTORY;
             emit(&v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Scanning free blocks for unlinked file headers.");
+            enum { BATCH_SECTORS=32 };
+            HistoryWork work={0};
+            unsigned char *batch=malloc(BATCH_SECTORS*512u);
             uint32_t b=v.layout.reserved;
-            for(;b<v.report.blocks;++b) {
+            while(b<v.report.blocks) {
                 int free_now;
                 if(!poll(&v) || !block_free(&v,b,&free_now))break;
-                if(!free_now)continue;
-                DollyVetHistoryCandidate c={0};
-                const int match=history_candidate(&v,b,&c,NULL);
-                if(match<0)break;
-                ++out.free_scanned;
-                if(match>0) {
-                    if(++out.candidates>DISPLAY_LIMIT)++out.omitted;
-                    else if(found) {
-                        history_path(&v,&c);
-                        if(!v.stopped)found(found_context,&c);
-                        if(v.stopped || v.incomplete)break;
+                if(!free_now){++b;continue;}
+                uint32_t count=1;
+                if(batch) {
+                    const uint32_t page_left=4064u-(b-v.layout.reserved)%4064u;
+                    while(count<BATCH_SECTORS && count<page_left && count<v.report.blocks-b) {
+                        if(!block_free(&v,b+count,&free_now) || !free_now)break;
+                        ++count;
+                    }
+                    if(v.incomplete || !read_at(&v,v.layout.start+(uint64_t)b*512u,
+                                              batch,count*512u,b))break;
+                }
+                /* Preserve order, poll between candidates, and keep the
+                 * read window separate from the parser's metadata buffer. */
+                for(uint32_t i=0;i<count;++i) {
+                    if(!poll(&v))break;
+                    DollyVetHistoryCandidate c={0};
+                    const int match=history_candidate(&v,b,&c,&work,NULL,batch?batch+i*512u:NULL);
+                    if(match<0)break;
+                    ++b;++out.free_scanned;
+                    if(match>0) {
+                        if(++out.candidates>DISPLAY_LIMIT)++out.omitted;
+                        else if(found) {
+                            history_path(&v,&c);
+                            if(!v.stopped)found(found_context,&c);
+                            if(v.stopped || v.incomplete)break;
+                        }
                     }
                 }
+                if(v.stopped || v.incomplete)break;
             }
+            free(batch);
+            history_dispose(&work);
             out.complete=b==v.report.blocks;
         }
     } else if(!v.stopped) {
@@ -843,7 +980,7 @@ int dolly_vet_undelete_tree_add(DollyVetUndeleteTree *t,const DollyVetHistoryCan
                 memcpy(node->row.name,name,sizeof(node->row.name)-1u);
                 if(kind==DOLLY_VET_UNDELETE_FILE) {
                     node->row.size=c->size;node->row.stamp=c->stamp;
-                    node->row.recoverable=c->data_blocks && c->ofs_verified==c->data_blocks;
+                    node->row.recoverable=history_exportable(c);
                     ++t->files;
                 }
             }
@@ -892,43 +1029,40 @@ void dolly_vet_undelete_tree_close(DollyVetUndeleteTree *t) {
 
 DollyVetReport dolly_vet_undelete_read(DollyBlockSource *s,const DollyVetLayout *layout,
     const DollyVetHooks *hooks,const DollyVetUndeleteRequest *requests,unsigned count,
-    DollyVetUndeleteDeliver deliver,void *ctx) {
+    const DollyVetUndeleteSink *sink) {
     Vet v={.source=s,.hooks=hooks,.history_mode=1};
-    if(!s || !layout || !requests || !deliver || !count || count>128u) {
+    if(!s || !layout || !requests || !sink || !sink->write || !sink->finish || !count || count>128u) {
         emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"No valid recovery selection.");
         return finish(&v);
     }
     v.layout=*layout;
     audit(&v);
     if(!poll(&v) || !v.report.reached_end || v.incomplete || v.report.issues)return finish(&v);
-    if(!v.current_metadata || (v.report.dos_type&1u)) {
-        emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Recovery requires classic OFS and 512-byte blocks.");
+    if(!v.current_metadata) {
+        emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Recovery requires DOS/0-7 and 512-byte blocks.");
         return finish(&v);
     }
-    unsigned char *payload=malloc(DOLLY_VET_HISTORY_INLINE_MAX*488u);
-    if(!payload) {
-        emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Not enough memory to verify a recovered file.");
-        return finish(&v);
-    }
+    HistoryWork work={0};
     v.stage=DOLLY_VET_HISTORY;
     for(unsigned i=0;i<count && poll(&v);++i) {
         const uint32_t b=requests[i].header;
         DollyVetHistoryCandidate c={0};
+        HistoryStage target={.sink=sink,.index=i};
         int free_now=0,match=0;
         if(block_valid(&v,b)) {
             if(!block_free(&v,b,&free_now))break;
-            if(free_now)match=history_candidate(&v,b,&c,payload);
+            if(free_now)match=history_candidate(&v,b,&c,&work,&target,NULL);
         }
-        if(match<0)break;
-        if(match>0 && c.ofs_verified==c.data_blocks) {
-            history_path(&v,&c);
-            if(v.stopped || v.incomplete)break;
+        if(match>0 && history_exportable(&c))history_path(&v,&c);
+        if(match<0 || !poll(&v) || v.incomplete) {
+            sink->finish(sink->context,i,DOLLY_VET_UNDELETE_INTERRUPTED);
+            break;
         }
-        if(!poll(&v))break;
-        if(match>0 && c.ofs_verified==c.data_blocks && c.stamp==requests[i].stamp)
-            deliver(ctx,i,payload,c.size);
-        else deliver(ctx,i,NULL,0);
+        DollyVetUndeleteResult result=DOLLY_VET_UNDELETE_REJECTED;
+        if(match>0 && history_exportable(&c) && c.stamp==requests[i].stamp)
+            result=target.failed?DOLLY_VET_UNDELETE_TARGET_ERROR:DOLLY_VET_UNDELETE_VERIFIED;
+        sink->finish(sink->context,i,result);
     }
-    free(payload);
+    history_dispose(&work);
     return finish(&v);
 }

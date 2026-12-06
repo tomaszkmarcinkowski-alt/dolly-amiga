@@ -1,3 +1,4 @@
+#include "dolly_amiga_frame.h"
 #include "dolly_amiga_fonts.h"
 #include "dolly_amiga_log_view.h"
 #include "dolly_amiga_clipboard.h"
@@ -253,7 +254,7 @@ static struct Gadget *button(struct Gadget *previous,struct NewGadget *ng,
 }
 void dolly_amiga_log_view_close(void) {
     if(view.draw_info)FreeScreenDrawInfo(view.window->WScreen,view.draw_info);
-    if(view.window)CloseWindow(view.window);
+    if(view.window)dolly_amiga_frame_close(view.window);
     if(view.gadgets)FreeGadgets(view.gadgets);
     if(view.visual)FreeVisualInfo(view.visual);
     memset(&view,0,sizeof(view));
@@ -328,8 +329,7 @@ int dolly_amiga_log_view_open(struct Screen *screen,const DollySurfaceScan *scan
     WORD min_w,min_h;
     const WORD max_h=screen->Height-screen->BarHeight-2;
     if(view.window) {
-        WindowToFront(view.window);
-        ActivateWindow(view.window);
+        dolly_amiga_frame_front(view.window);
         return 1;
     }
     view.scan=scan;
@@ -343,7 +343,7 @@ int dolly_amiga_log_view_open(struct Screen *screen,const DollySurfaceScan *scan
         WA_Width,600UL,WA_Height,190UL,
         WA_MinWidth,100UL,WA_MinHeight,80UL,
         WA_MaxWidth,(ULONG)screen->Width,WA_MaxHeight,(ULONG)max_h,
-        WA_DragBar,TRUE,WA_DepthGadget,TRUE,WA_CloseGadget,TRUE,
+        WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_CloseGadget,TRUE,
         WA_SizeGadget,TRUE,WA_SizeBBottom,TRUE,
         WA_SmartRefresh,TRUE,WA_Activate,TRUE,
         WA_IDCMP,IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|SCROLLERIDCMP|
@@ -379,7 +379,7 @@ ULONG dolly_amiga_log_view_signal(void) {
 void dolly_amiga_log_view_pump(void) {
     struct IntuiMessage *msg;
     if(!view.window)return;
-    while((msg=GT_GetIMsg(view.window->UserPort))!=NULL) {
+    while((msg=dolly_amiga_frame_message(view.window->UserPort))!=NULL) {
         ULONG cls=msg->Class;
         UWORD code=msg->Code,id=0;
         const WORD x=msg->MouseX,y=msg->MouseY;

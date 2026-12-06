@@ -3,6 +3,28 @@
 Use the [filesystem qualification plan](FILESYSTEM_TEST_PLAN.md) for the
 combined OFS/FFS, PFS and SFS test batch.
 
+## Alpha 6 qualification
+
+- Host Release: 49/49 tests passed with the final requester changes.
+- MC68000 cross-build: Dolly and the OFS/FFS, PFS and SFS modules built.
+- WinUAE / AmigaOS 3.2: the release executable recovered a 2,097,664-byte
+  file from a disposable DOS/5 HDF. The recovered file matched the expected
+  SHA-256 (`8649d947aec84230c18e4eaf44dd2f4c285fbd696b813f508c353b0518c7aff7`);
+  the source HDF SHA-256 was unchanged.
+- The release executable's FFS consent and result used native Intuition
+  requesters centered on the Undelete window; the result showed a plain
+  target and one OK button. Canceling consent and canceling the ASL directory
+  requester both preserved the selected file. An earlier Alpha 6 candidate
+  recovered a long-name file of the same size from DOS/7 byte-for-byte, left
+  its HDF unchanged, and rejected a destination on the source volume.
+- Settings → GUI: the default checkbox was on; saving it off wrote version
+  10 and it remained off after restarting Dolly. The same FFS consent
+  requester opened at the native origin with the option off and centered
+  on the parent with it on. A version 9 file triggered the incompatible-
+  version warning, restored the enabled default and was unchanged on disk.
+- No new execution on AmigaOS 2.x or real Amiga hardware; this is targeted
+  emulator coverage, not certification for all filesystems and drivers.
+
 ## Alpha 5 package check
 
 The MC68000 release build from `daaa782` reports `Dolly 5.0` in
@@ -3706,3 +3728,19 @@ log font while status and buttons retained the interface font.
   image; backup matched the original prefix; only LBAs 0, 3 and 4 changed.
   The source HDF was unchanged and the target was not mounted.
 - AmigaOS 3.1 and physical hardware: not exercised for this write path.
+
+### Requester consolidation
+
+- MC68000 GUI build passed. Host Release: 49/49.
+- WinUAE / AmigaOS 3.2 at 640x256: the native Abort Undelete requester
+  returned to the file selection on No and to the idle main window on Yes.
+- The multipart Restore test presented five missing parts in one Dolly review.
+  Cancel did not enter ASL. Locate files opened the existing per-part dialogs
+  and ASL accepted all five replacement paths. The downstream write review
+  was cancelled; no restore was performed.
+- Runtime coverage here does not include AmigaOS 2.x or 3.1.
+- Native plain-text wrapping follow-up: AmigaOS 3.2 at 640x256 rendered
+  RDB actions and the operation-in-progress dialog as Intuition requesters.
+  The latter showed separate Source and Destination lines, wrapped both
+  paths and rendered a literal percent sign. Cancel and Resume returned
+  the non-affirmative result; this test performed no disk I/O.

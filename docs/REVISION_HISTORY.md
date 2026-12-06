@@ -3,6 +3,30 @@
 Each entry covers the changes since the preceding public release. Test builds
 are included in the public revision that first ships their changes.
 
+## Alpha 6 prerelease
+
+[GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.6) · [Full change list since Alpha 5](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.5...v0.1.0-alpha.6)
+
+- **Undelete:** follow validated FFS extension chains for DOS/1, DOS/3,
+  DOS/5 and DOS/7; recover to provisional files without a fixed 1 MiB file
+  cap. Preserve read-only handling and the separate destination-volume
+  requirement. FFS data blocks cannot prove ownership or content integrity,
+  so this remains best-effort.
+- **Sheep Counter:** adapt the full-row grid to the available frame, report
+  the sectors per block, distinguish done, retry and error tiles, and
+  size the footer controls from the active font.
+- **Main and Settings:** group related controls with pixel-aspect-aware
+  frames, show contextual hints in Status, and split Settings into
+  Device I/O, Options and GUI pages. The GUI page holds both font
+  settings and a persistent switch for centering native Intuition requesters.
+- **Requesters and window frames:** use native Intuition for short plain
+  dialogs and a font-measured, resizable list for long custom messages.
+  Dolly dialogs center on their parent window's content area. Native
+  Intuition requesters do so by default, with an option to leave their
+  placement to the system.
+  Depth is available on Dolly windows; Zoom is reserved for resizable
+  windows. Supported configurations can iconify via Workbench.
+
 ## Alpha 5 prerelease
 
 [GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.5) · [Full change list since Alpha 4](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.4...v0.1.0-alpha.5)

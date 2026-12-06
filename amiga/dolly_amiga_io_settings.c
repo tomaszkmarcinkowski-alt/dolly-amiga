@@ -1,4 +1,6 @@
+#include "dolly_amiga_frame.h"
 #include "dolly_amiga_fonts.h"
+#include "dolly_amiga_group_frame.h"
 #include "dolly_amiga_io_settings.h"
 #include "dolly_amiga_device_query.h"
 #include <exec/types.h>
@@ -36,6 +38,11 @@ DollyIoHints dolly_amiga_io_override(const DollyPhysicalEntry *device) {
 }
 static int legacy_override,verify_writes,suppress_same_unit_warning;
 static int allow_outside_range,mount_destination_default;
+static int center_intuition_requesters=1;
+int dolly_amiga_center_intuition_requesters(void) { return center_intuition_requesters; }
+void dolly_amiga_set_center_intuition_requesters(int enabled) {
+    center_intuition_requesters=enabled!=0;
+}
 int dolly_amiga_mount_destination_default(void) { return mount_destination_default; }
 void dolly_amiga_set_mount_destination_default(int enabled) { mount_destination_default=enabled!=0; }
 int dolly_amiga_allow_outside_range(void) { return allow_outside_range; }
@@ -100,6 +107,7 @@ void dolly_amiga_io_settings_clear(void) {
     suppress_same_unit_warning=0;
     allow_outside_range=0;
     mount_destination_default=0;
+    center_intuition_requesters=1;
 }
 static int number(const char *text,uint32_t *out) {
     uint32_t value=0,base=10,digit;
@@ -139,7 +147,8 @@ static const char *const help_text[]={
     "Preselect mounting in the write review.",
     "Save changes to the preferences file.",
     "Clear overrides for this unit. Save to apply.",
-    "Close Settings and discard your edits."
+    "Close Settings and discard your edits.",
+    "Center native dialogs over the parent window."
 };
 typedef struct SettingsHelpArea {
     WORD left,top,right,bottom;
@@ -159,10 +168,20 @@ static LONG widest(struct Screen *screen,const char *const *items,unsigned count
     }
     return width;
 }
-static const char *settings_help(const SettingsHelpArea *areas,WORD x,WORD y) {
+enum { SETTINGS_IO, SETTINGS_OPTIONS, SETTINGS_GUI, SETTINGS_PAGE_COUNT,
+       SETTINGS_STATUS=SETTINGS_PAGE_COUNT, SETTINGS_CENTER_ID=34, SETTINGS_CYCLE_ID=40 };
+static const char *const settings_pages[]={"Device I/O","Options","GUI",NULL};
+
+enum { SETTINGS_GUI_HELP=sizeof(help_text)/sizeof(help_text[0])-1 };
+static const char center_label[]="Center Intuition requesters";
+
+static const char *settings_help(const SettingsHelpArea *areas,unsigned page,WORD x,WORD y) {
     unsigned i;
     for(i=0;i<sizeof(help_text)/sizeof(help_text[0]);++i)
-        if(x>=areas[i].left && x<areas[i].right &&
+        if((i<3? page==SETTINGS_IO:
+            (i<3+sizeof(check_labels)/sizeof(check_labels[0])?page==SETTINGS_OPTIONS:
+             (i==SETTINGS_GUI_HELP?page==SETTINGS_GUI:1))) &&
+           x>=areas[i].left && x<areas[i].right &&
            y>=areas[i].top && y<areas[i].bottom)return help_text[i];
     return NULL;
 }
@@ -174,20 +193,52 @@ static void format_font(char *label,size_t size,const DollyFontChoice *font,int 
     else snprintf(label,size,"%s",default_font_labels[log_view]);
 }
 
+static void draw_groups(struct Window *window,const struct DrawInfo *info,
+                        const DollyAmigaGroupFrame *frames,unsigned page) {
+    dolly_amiga_group_frame(window->RPort,info,&frames[page]);
+    dolly_amiga_group_frame(window->RPort,info,&frames[SETTINGS_STATUS]);
+}
+
+static void switch_settings_page(struct Window *window,const struct DrawInfo *info,
+                                 const DollyAmigaGroupFrame *frames,
+                                 struct Gadget *const *pages,unsigned old,unsigned page) {
+    struct RastPort *rp=window->RPort;
+    const DollyAmigaGroupFrame *area=&frames[page];
+    /* Each page owns a separate list. Only the visible list is attached,
+     * so in-progress edits survive without exposing hidden hit targets. */
+    RemoveGList(window,pages[old],-1);
+    const UBYTE pen=rp->FgPen,mode=rp->DrawMode;
+    SetDrMd(rp,JAM1);
+    SetAPen(rp,info->dri_Pens[BACKGROUNDPEN]);
+    RectFill(rp,area->left,area->title_top,area->right,area->bottom);
+    SetAPen(rp,pen);
+    SetDrMd(rp,mode);
+    dolly_amiga_group_frame(rp,info,area);
+    AddGList(window,pages[page],(ULONG)-1,-1,NULL);
+    RefreshGList(pages[page],window,NULL,-1);
+    GT_RefreshWindow(window,NULL);
+}
+
 void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint) {
     static const unsigned bits[]={DOLLY_IO_MASK,DOLLY_IO_BUF_MEM,DOLLY_IO_MAX_TRANSFER};
-    struct Gadget *gadgets=NULL,*last,*fields[3],*status,*font_display[2];
+    struct Gadget *gadgets=NULL,*pages[SETTINGS_PAGE_COUNT]={NULL};
+    struct Gadget *last,*cycle,*fields[3],*status,*font_display[2],*io_legend;
     struct Window *window=NULL;
+    struct DrawInfo *pens=NULL;
+    enum { IO_FIELDS=3, IO_ROWS=IO_FIELDS+1, BEHAVIOR_ROWS=sizeof(check_labels)/sizeof(check_labels[0]),
+           FONT_ROWS=2, STATUS_ROWS=2, TOP_GAP=2, BUTTON_GAP=6, ROW_GAP=4 };
+    DollyAmigaGroupFrame frames[SETTINGS_PAGE_COUNT+1];
+    unsigned page=SETTINGS_IO;
     struct NewGadget ng={0};
     DollyPhysicalEntry device={0};
     DollyIoHints current;
     uint64_t start,length;
     ULONG sector;
     LONG left,y,client_width,client_height,row_height,field_x,field_width,button_width;
-    LONG label_width,content_width,check_width,gap;
+    LONG label_width,content_width,check_width;
     SettingsHelpArea areas[sizeof(help_text)/sizeof(help_text[0])];
     const char *legend;
-    APTR visual;
+    APTR visual=NULL;
     unsigned i;
     char title[94],initial[3][11],font_label[2][DOLLY_FONT_NAME_BYTES+20];
     DollyFontChoice fonts[]={dolly_amiga_font_choice,dolly_amiga_log_font_choice};
@@ -196,9 +247,10 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
     const LONG font_button_width=widest(screen,font_buttons,2)+18;
     const LONG reset_font_width=text_width(screen,reset_font_label)+18;
     uint32_t values[3];
-    int done=0,has_device=0,legacy=legacy_override;
+    int done=0,has_device=0,legacy=legacy_override,page_attached=0;
     int verify=verify_writes,suppress_warning=suppress_same_unit_warning;
     int outside_range=allow_outside_range,mount_default=mount_destination_default;
+    int center_requests=center_intuition_requesters;
     const char *hover=NULL;
     static const char help_default[]="Point to a control to see its purpose.";
     if(endpoint->kind==DOLLY_ENDPOINT_LOGICAL)
@@ -213,32 +265,62 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
                  (unsigned long)device.unit);
     else strcpy(title,"Dolly Settings");
     legend=has_device?"Blank = Auto. Decimal or 0x hex.":"Select a source to edit its I/O parameters.";
-    row_height=dolly_amiga_font(0)->tf_YSize+5;
     label_width=widest(screen,field_labels,3);
     field_width=text_width(screen,"0x00000000")+14;
     button_width=widest(screen,button_labels,3)+18;
     check_width=28+widest(screen,check_labels,sizeof(check_labels)/sizeof(check_labels[0]));
+    const LONG center_width=28+text_width(screen,center_label);
+    const LONG font_row_width=font_button_width+reset_font_width+22+widest(screen,default_font_labels,2);
+    const LONG cycle_width=widest(screen,settings_pages,SETTINGS_PAGE_COUNT)+38;
+    LONG minimum_content_width=font_row_width;
+    if(minimum_content_width<label_width+12+field_width)minimum_content_width=label_width+12+field_width;
+    if(minimum_content_width<center_width)minimum_content_width=center_width;
+    if(minimum_content_width<check_width)minimum_content_width=check_width;
+    if(minimum_content_width<3*button_width+2*BUTTON_GAP)
+        minimum_content_width=3*button_width+2*BUTTON_GAP;
     content_width=widest(screen,help_text,sizeof(help_text)/sizeof(help_text[0]))+12;
     if(content_width<text_width(screen,legend))content_width=text_width(screen,legend);
-    if(content_width<check_width)content_width=check_width;
-    if(content_width<label_width+12+field_width)content_width=label_width+12+field_width;
-    if(content_width<3*button_width+12)content_width=3*button_width+12;
-    const LONG font_row_width=font_button_width+reset_font_width+22+widest(screen,default_font_labels,2);
-    if(content_width<font_row_width)content_width=font_row_width;
+    if(content_width<minimum_content_width)content_width=minimum_content_width;
     for(i=0;i<2;++i)format_font(font_label[i],sizeof(font_label[i]),&fonts[i],i);
-    if(content_width>(LONG)screen->Width-36)content_width=(LONG)screen->Width-36;
-    client_width=content_width+12;
-    const LONG rows=8+sizeof(check_labels)/sizeof(check_labels[0]);
-    /* Keep the extra font row usable on standard 640x256 screens. */
-    gap=((LONG)screen->Height-2*screen->BarHeight-14-rows*row_height)/(rows-1);
-    if(gap>3)gap=3;
-    if(gap<0)gap=0;
-    client_height=rows*row_height+(rows-1)*gap+8;
+
+    const struct TextFont *font=dolly_amiga_font(0);
+    const LONG font_height=font->tf_YSize;
+    const LONG window_y=(LONG)screen->BarHeight+1;
+    const LONG title_font=screen->Font?screen->Font->ta_YSize:font_height;
+    const LONG available=(LONG)screen->Height-window_y-screen->WBorTop-title_font-1-screen->WBorBottom;
+    pens=GetScreenDrawInfo(screen);
+    if(!pens)goto cleanup;
+    const LONG margin_y=dolly_amiga_group_margin_y(pens);
+    const LONG heading=font_height+margin_y;
+    const LONG group_tail=2*margin_y+2;
+    const LONG group_gap=2*margin_y;
+    const LONG bottom_gap=dolly_amiga_group_window_gap_y(pens);
+    const LONG side_gap=dolly_amiga_group_window_gap_x(pens);
+    const LONG inset=dolly_amiga_group_inset_x(pens);
+    row_height=dolly_amiga_group_gadget_height(font);
+    const LONG checkbox_height=font_height>CHECKBOX_HEIGHT?font_height:CHECKBOX_HEIGHT;
+    const LONG checkbox_step=checkbox_height+1;
+    const LONG behavior_height=(BEHAVIOR_ROWS-1)*checkbox_step+checkbox_height;
+    const LONG io_height=IO_ROWS*row_height+(IO_ROWS-1)*ROW_GAP;
+    const LONG gui_height=FONT_ROWS*(row_height+ROW_GAP)+checkbox_height;
+    LONG page_height=io_height>behavior_height?io_height:behavior_height;
+    if(page_height<gui_height)page_height=gui_height;
+    const LONG status_height=STATUS_ROWS*row_height+(STATUS_ROWS-1)*ROW_GAP;
+    const LONG horizontal_padding=2*(side_gap+inset);
+    const LONG max_content_width=(LONG)screen->Width-screen->WBorLeft-screen->WBorRight-horizontal_padding;
+    if(minimum_content_width<cycle_width-2*inset)minimum_content_width=cycle_width-2*inset;
+    if(max_content_width<minimum_content_width)goto cleanup;
+    if(content_width<minimum_content_width)content_width=minimum_content_width;
+    if(content_width>max_content_width)content_width=max_content_width;
+    client_width=content_width+horizontal_padding;
+    client_height=TOP_GAP+row_height+ROW_GAP+heading+page_height+group_tail+
+                  group_gap+heading+status_height+group_tail+bottom_gap;
+    if(client_height>available)goto cleanup;
     visual=GetVisualInfo(screen,TAG_DONE);
-    if(!visual)return;
+    if(!visual)goto cleanup;
     window=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,WA_Title,(ULONG)title,
-        WA_InnerWidth,(ULONG)client_width,WA_InnerHeight,(ULONG)client_height,WA_Activate,TRUE,WA_CloseGadget,TRUE,
-        WA_DragBar,TRUE,WA_DepthGadget,TRUE,WA_SmartRefresh,TRUE,WA_ReportMouse,TRUE,
+        WA_Top,(ULONG)window_y,WA_InnerWidth,(ULONG)client_width,WA_InnerHeight,(ULONG)client_height,WA_Activate,TRUE,WA_CloseGadget,TRUE,
+        WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_SmartRefresh,TRUE,WA_ReportMouse,TRUE,
         WA_IDCMP,IDCMP_GADGETUP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|IDCMP_MOUSEMOVE,TAG_DONE);
     if(!window)goto cleanup;
     last=CreateContext(&gadgets);
@@ -246,11 +328,28 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
     ng.ng_VisualInfo=visual;
     dolly_amiga_window_font(window,0);
     ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    left=window->BorderLeft+6;
-    y=window->BorderTop+4;
+    left=window->BorderLeft+side_gap+inset;
+    y=window->BorderTop+TOP_GAP;
+    const LONG frame_left=left-inset,frame_right=left+content_width+inset-1;
+    ng.ng_LeftEdge=(WORD)frame_left;ng.ng_TopEdge=(WORD)y;
+    ng.ng_Width=(WORD)(frame_right-frame_left+1);ng.ng_Height=(WORD)row_height;
+    ng.ng_GadgetID=SETTINGS_CYCLE_ID;
+    cycle=last=CreateGadget(CYCLE_KIND,last,&ng,GTCY_Labels,(ULONG)settings_pages,
+                            GTCY_Active,(ULONG)page,TAG_DONE);
+    if(!cycle)goto cleanup;
+    y+=row_height+ROW_GAP;
+    const LONG page_top=y;
+    for(i=0;i<SETTINGS_PAGE_COUNT;++i)
+        frames[i]=(DollyAmigaGroupFrame){frame_left,page_top,frame_right,
+            page_top+heading+page_height+group_tail-1,NULL};
+    const LONG status_top=frames[SETTINGS_IO].bottom+1+group_gap;
+    frames[SETTINGS_STATUS]=(DollyAmigaGroupFrame){frame_left,status_top,frame_right,
+        status_top+heading+status_height+group_tail-1,"Status"};
+    y=page_top+heading;
     field_x=left+label_width+12;
-    ng.ng_Height=(WORD)row_height;
-    for(i=0;i<3;++i) {
+    last=CreateContext(&pages[SETTINGS_IO]);
+    if(!last)goto cleanup;
+    for(i=0;i<IO_FIELDS;++i) {
         initial[i][0]='\0';
         if(current.present&bits[i])sprintf(initial[i],"0x%08lX",(unsigned long)values[i]);
         ng.ng_LeftEdge=(WORD)field_x;ng.ng_TopEdge=(WORD)y;
@@ -262,25 +361,33 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
         if(!last)goto cleanup;
         fields[i]=last;
         areas[i]=(SettingsHelpArea){left,y,field_x+field_width,y+row_height};
-        y+=row_height+gap;
+        y+=row_height+ROW_GAP;
     }
     ng.ng_LeftEdge=(WORD)left;ng.ng_TopEdge=(WORD)y;ng.ng_Width=(WORD)content_width;
     ng.ng_GadgetText=NULL;ng.ng_Flags=0;ng.ng_GadgetID=0;
-    last=CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)legend,TAG_DONE);
+    ng.ng_Height=(WORD)row_height;
+    io_legend=last=CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)legend,TAG_DONE);
     if(!last)goto cleanup;
-    y+=row_height+gap;
     {
         const int checked[]={legacy,verify,suppress_warning,outside_range,mount_default};
+        last=CreateContext(&pages[SETTINGS_OPTIONS]);
+        if(!last)goto cleanup;
+        y=page_top+heading;
+        ng.ng_Height=(WORD)checkbox_height;
         for(i=0;i<sizeof(checked)/sizeof(checked[0]);++i) {
             ng.ng_TopEdge=(WORD)y;ng.ng_Width=22;
             ng.ng_GadgetID=(UWORD)(20+i);
             ng.ng_GadgetText=(STRPTR)check_labels[i];ng.ng_Flags=PLACETEXT_RIGHT;
             last=CreateGadget(CHECKBOX_KIND,last,&ng,GTCB_Checked,(ULONG)checked[i],TAG_DONE);
             if(!last)goto cleanup;
-            areas[3+i]=(SettingsHelpArea){left,y,left+28+text_width(screen,check_labels[i]),y+row_height};
-            y+=row_height+gap;
+            areas[3+i]=(SettingsHelpArea){left,y,left+28+text_width(screen,check_labels[i]),y+checkbox_height};
+            y+=checkbox_step;
         }
     }
+    last=CreateContext(&pages[SETTINGS_GUI]);
+    if(!last)goto cleanup;
+    y=page_top+heading;
+    ng.ng_Height=(WORD)row_height;
     ng.ng_TopEdge=(WORD)y;ng.ng_Width=(WORD)content_width;
     ng.ng_GadgetText=NULL;ng.ng_Flags=0;ng.ng_GadgetID=0;
     for(i=0;i<2;++i) {
@@ -302,30 +409,49 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
         ng.ng_GadgetText=(STRPTR)reset_font_label;ng.ng_GadgetID=(UWORD)(31+2*i);
         last=CreateGadget(BUTTON_KIND,last,&ng,TAG_DONE);
         if(!last)goto cleanup;
-        y+=row_height+gap;
+        y+=row_height+ROW_GAP;
     }
+    ng.ng_LeftEdge=(WORD)left;ng.ng_TopEdge=(WORD)y;
+    ng.ng_Width=22;ng.ng_Height=(WORD)checkbox_height;
+    ng.ng_GadgetID=SETTINGS_CENTER_ID;
+    ng.ng_GadgetText=(STRPTR)center_label;ng.ng_Flags=PLACETEXT_RIGHT;
+    last=CreateGadget(CHECKBOX_KIND,last,&ng,GTCB_Checked,(ULONG)center_requests,TAG_DONE);
+    if(!last)goto cleanup;
+    areas[SETTINGS_GUI_HELP]=(SettingsHelpArea){left,y,left+center_width,y+checkbox_height};
+
+    last=cycle;
+    y=status_top+heading;
+    ng.ng_Height=(WORD)row_height;
+    ng.ng_Flags=0;
     ng.ng_LeftEdge=(WORD)left;ng.ng_TopEdge=(WORD)y;ng.ng_Width=(WORD)content_width;
     ng.ng_GadgetText=NULL;ng.ng_GadgetID=0;
     status=last=CreateGadget(TEXT_KIND,last,&ng,
         GTTX_Text,(ULONG)help_default,GTTX_Border,TRUE,GTTX_Clipped,TRUE,TAG_DONE);
     if(!last)goto cleanup;
-    y+=row_height+gap;
+    y+=row_height+ROW_GAP;
+    /* Equal widths; spread the division remainder into the two gaps
+     * so Save and Cancel align exactly with the edges of the status field. */
+    button_width=(content_width-2*BUTTON_GAP)/3;
+    const LONG free_between=content_width-3*button_width;
     ng.ng_TopEdge=(WORD)y;ng.ng_Width=(WORD)button_width;
     for(i=0;i<3;++i) {
-        LONG x=left+(LONG)i*(button_width+6);
+        LONG x=left+(LONG)i*button_width+(LONG)i*free_between/2;
         ng.ng_LeftEdge=(WORD)x;ng.ng_GadgetID=(UWORD)(10+i);
         ng.ng_GadgetText=(STRPTR)button_labels[i];
         last=CreateGadget(BUTTON_KIND,last,&ng,GA_Disabled,(ULONG)(i==1 && !has_device),TAG_DONE);
         if(!last)goto cleanup;
         areas[3+sizeof(check_labels)/sizeof(check_labels[0])+i]=(SettingsHelpArea){x,y,x+button_width,y+row_height};
     }
+    draw_groups(window,pens,frames,page);
     AddGList(window,gadgets,(ULONG)-1,-1,NULL);
+    AddGList(window,pages[page],(ULONG)-1,-1,NULL);
+    page_attached=1;
     RefreshGList(gadgets,window,NULL,-1);
     GT_RefreshWindow(window,NULL);
     while(!done) {
         struct IntuiMessage *msg;
-        WaitPort(window->UserPort);
-        while(!done && (msg=GT_GetIMsg(window->UserPort))!=NULL) {
+        dolly_amiga_frame_wait_port(window->UserPort);
+        while(!done && (msg=dolly_amiga_frame_message(window->UserPort))!=NULL) {
             ULONG cls=msg->Class;
             UWORD id=0,code=msg->Code;
             WORD mouse_x=msg->MouseX,mouse_y=msg->MouseY;
@@ -333,23 +459,38 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
                 id=((struct Gadget *)msg->IAddress)->GadgetID;
             if(cls==IDCMP_REFRESHWINDOW) {
                 GT_BeginRefresh(window);
+                draw_groups(window,pens,frames,page);
                 GT_EndRefresh(window,TRUE);
             }
             GT_ReplyIMsg(msg);
             if(cls==IDCMP_CLOSEWINDOW || id==12)done=1;
             else if(cls==IDCMP_MOUSEMOVE) {
-                const char *next=settings_help(areas,mouse_x,mouse_y);
+                const char *next=settings_help(areas,page,mouse_x,mouse_y);
                 if(next!=hover) {
                     hover=next;
                     GT_SetGadgetAttrs(status,window,NULL,GTTX_Text,
                                       (ULONG)(hover?hover:help_default),TAG_DONE);
                 }
             }
+            else if(id==SETTINGS_CYCLE_ID && code<SETTINGS_PAGE_COUNT && code!=page) {
+                switch_settings_page(window,pens,frames,pages,page,code);
+                page=code;
+                /* Plain text gadgets need an explicit repaint after reattachment. */
+                if(page==SETTINGS_IO)
+                    GT_SetGadgetAttrs(io_legend,window,NULL,GTTX_Text,(ULONG)legend,TAG_DONE);
+                else if(page==SETTINGS_GUI)
+                    for(i=0;i<2;++i)
+                        GT_SetGadgetAttrs(font_display[i],window,NULL,GTTX_Text,
+                                          (ULONG)font_label[i],TAG_DONE);
+                hover=NULL;
+                GT_SetGadgetAttrs(status,window,NULL,GTTX_Text,(ULONG)help_default,TAG_DONE);
+            }
             else if(id==20)legacy=code!=0;
             else if(id==21)verify=code!=0;
             else if(id==22)suppress_warning=code!=0;
             else if(id==23)outside_range=code!=0;
             else if(id==24)mount_default=code!=0;
+            else if(id==SETTINGS_CENTER_ID)center_requests=code!=0;
             else if(id>=30 && id<=33) {
                 const unsigned log_view=(id-30)/2;
                 const int reset=(id&1)!=0;
@@ -362,7 +503,13 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
                 }
             }
             else if(id==11) {
-                for(i=0;i<3;++i)
+                if(page!=SETTINGS_IO) {
+                    switch_settings_page(window,pens,frames,pages,page,SETTINGS_IO);
+                    page=SETTINGS_IO;
+                    GT_SetGadgetAttrs(io_legend,window,NULL,GTTX_Text,(ULONG)legend,TAG_DONE);
+                    GT_SetGadgetAttrs(cycle,window,NULL,GTCY_Active,(ULONG)page,TAG_DONE);
+                }
+                for(i=0;i<IO_FIELDS;++i)
                     GT_SetGadgetAttrs(fields[i],window,NULL,GTST_String,(ULONG)"",TAG_DONE);
             } else if(id==10) {
                 DollyIoHints next={0};
@@ -383,12 +530,14 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
                     int previous_warning=suppress_same_unit_warning;
                     int previous_outside_range=allow_outside_range;
                     int previous_mount_default=mount_destination_default;
+                    int previous_center=center_intuition_requesters;
                     if(existing)existing->hints=next;
                     legacy_override=legacy;
                     verify_writes=verify;
                     suppress_same_unit_warning=suppress_warning;
                     allow_outside_range=outside_range;
                     mount_destination_default=mount_default;
+                    center_intuition_requesters=center_requests;
                     dolly_amiga_font_choice=fonts[0];
                     dolly_amiga_log_font_choice=fonts[1];
                     if(dolly_amiga_prefs_save()) {
@@ -403,6 +552,7 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
                         suppress_same_unit_warning=previous_warning;
                         allow_outside_range=previous_outside_range;
                         mount_destination_default=previous_mount_default;
+                        center_intuition_requesters=previous_center;
                         if(existing)existing->hints=current;
                         else if(has_device)dolly_amiga_io_store(&device,current);
                         GT_SetGadgetAttrs(status,window,NULL,
@@ -414,7 +564,14 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
         }
     }
 cleanup:
-    if(window)CloseWindow(window);
+    if(window) {
+        /* Detach the page before freeing the common list: Intuition links
+         * lists in the window, while FreeGadgets follows those links. */
+        if(page_attached)RemoveGList(window,pages[page],-1);
+        dolly_amiga_frame_close(window);
+    }
+    for(i=0;i<SETTINGS_PAGE_COUNT;++i)if(pages[i])FreeGadgets(pages[i]);
     if(gadgets)FreeGadgets(gadgets);
-    FreeVisualInfo(visual);
+    if(visual)FreeVisualInfo(visual);
+    if(pens)FreeScreenDrawInfo(screen,pens);
 }

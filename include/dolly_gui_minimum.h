@@ -18,7 +18,7 @@ typedef struct DollyGuiMinMetrics {
     uint32_t heading_width;
     uint32_t show_button_text_width;
     uint32_t quit_button_text_width;
-    uint32_t hide_button_text_width,log_button_text_width;
+    uint32_t footer_button_width; /* Includes padding; same for all buttons. */
 } DollyGuiMinMetrics;
 typedef struct DollyGuiMinimum {
     uint32_t outer_width,outer_height;
@@ -34,6 +34,8 @@ DollyGuiMinimum dolly_gui_measure_minimum(DollyGuiWindowKind kind,
  * after reserving the mandatory percentage for the fill. */
 uint32_t dolly_gui_progress_caption_width(uint32_t fill_space,uint32_t full_width,
                                          uint32_t elapsed_width);
+/* Shared button width for a measured widest label, including padding. */
+uint32_t dolly_gui_progress_button_width(uint32_t widest_label);
 /* Centred offset in a pixel span; 0 when the caption cannot fit. */
 uint32_t dolly_gui_progress_text_offset(uint32_t span,uint32_t text_width);
 #endif

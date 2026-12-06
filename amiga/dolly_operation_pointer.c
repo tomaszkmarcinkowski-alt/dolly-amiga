@@ -1,5 +1,5 @@
 #include "dolly_operation_pointer.h"
-#include "dolly_amiga_destructive.h"
+#include "dolly_amiga_requester.h"
 #include "dolly_dlrp.h"
 #include "dolly_checksum.h"
 #include <intuition/intuition.h>
@@ -25,7 +25,7 @@ static int checksum_sink(void *ctx,const void *data,size_t size) {
     return sink(&out->file,data,size) && dolly_checksum_update(&out->checksum,data,size)==0;
 }
 static void notice(struct Window *parent,const char *message) {
-    dolly_amiga_role_request(parent,"Dolly - Operation Restore File",message,"OK",NULL,NULL);
+    dolly_amiga_easy_request(parent,"Dolly - Operation Restore File",message,"OK",NULL,NULL);
 }
 static int choose_path(struct Window *parent,char path[256],int save) {
     struct FileRequester *request;
@@ -206,12 +206,9 @@ static int publish_pointer(PointerStage *stage,const char *path,int ok) {
 }
 
 static int request_pointer_path(struct Window *parent,char path[256]) {
-    struct EasyStruct request={sizeof(struct EasyStruct),0,
-        (STRPTR)"Dolly - Operation interrupted",
-        (STRPTR)"Save an Operation Restore File for later?",
-        (STRPTR)"Save...|Cancel"};
     int choice;
-    if(EasyRequestArgs(parent,&request,NULL,NULL)!=1)return 0;
+    if(dolly_amiga_easy_request(parent,"Dolly - Operation interrupted",
+        "Save an Operation Restore File for later?","Save...","Cancel",NULL)!=1)return 0;
     choice=choose_path(parent,path,1);
     if(choice<0)notice(parent,"The save requester or filename is unavailable.");
     if(choice<=0)return 0;

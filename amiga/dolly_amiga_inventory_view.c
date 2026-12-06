@@ -1,3 +1,4 @@
+#include "dolly_amiga_frame.h"
 #include "dolly_amiga_fonts.h"
 /* Sheep Inventory: device snapshot and explicit RDB backup/restore.
  * Only the selected device/unit from the established picker is queried.
@@ -8,6 +9,7 @@
 #include "dolly_amiga_device_query.h"
 #include "dolly_amiga_clipboard.h"
 #include "dolly_amiga_destructive.h"
+#include "dolly_amiga_requester.h"
 #include "dolly_amiga_physical_catalog.h"
 #include "dolly_amiga_transfer_guard.h"
 #include "dolly_amiga_transfer.h"
@@ -497,6 +499,10 @@ static int rebuild_gadgets(DollyNativeInventoryView *v,int details_changed) {
 }
 static void show_metadata_summary(DollyNativeInventoryView *v,const char *title,
                                   const char *text,const char *detail,const char *recovery) {
+    if(!detail && !recovery) {
+        dolly_amiga_easy_request(v->window,title,text,"OK",NULL,NULL);
+        return;
+    }
     DollyWarnings summary={.window_title="Dolly - Operation summary"};
     if(dolly_warning_add(&summary,title,text,"OK")) {
         if(recovery) {
@@ -623,7 +629,7 @@ static void set_restore_failure_status(DollyNativeInventoryView *v,const char *r
 }
 static void show_restore_failure(DollyNativeInventoryView *v,const char *reason) {
     set_restore_failure_status(v,reason);
-    dolly_amiga_role_request(v->window,"Dolly - Restore RDB",reason,"OK",NULL,NULL);
+    dolly_amiga_easy_request(v->window,"Dolly - Restore RDB",reason,"OK",NULL,NULL);
 }
 static void restore_partition_table(DollyNativeInventoryView *v) {
     char input[256],recovery[256],warning[128];
@@ -699,7 +705,7 @@ void dolly_inventory_view_close(DollyNativeInventoryView *v) {
     if(!v)return;
     if(v->window) {
         if(v->menu)ClearMenuStrip(v->window);
-        CloseWindow(v->window);
+        dolly_amiga_frame_close(v->window);
         v->window=NULL;
     }
     if(v->menu){FreeMenus(v->menu);v->menu=NULL;}
@@ -814,7 +820,7 @@ int dolly_inventory_view_open(DollyNativeInventoryView *v,
                   WA_MinWidth,INV_MIN_WIDTH,WA_MinHeight,INV_MIN_HEIGHT,
                   WA_MaxWidth,(ULONG)screen->Width,WA_MaxHeight,(ULONG)screen->Height,
                   WA_SizeGadget,TRUE,WA_SizeBBottom,TRUE,
-                  WA_DragBar,TRUE,WA_DepthGadget,TRUE,
+                  WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,
                   WA_CloseGadget,TRUE,WA_Activate,TRUE,
                   WA_SmartRefresh,TRUE,
                   WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|
@@ -845,7 +851,7 @@ void dolly_inventory_view_pump(DollyNativeInventoryView *v) {
     struct IntuiMessage *msg;
     int relayout=0,details_changed=0;
     if(!v || !v->window)return;
-    while((msg=GT_GetIMsg(v->window->UserPort))!=NULL) {
+    while((msg=dolly_amiga_frame_message(v->window->UserPort))!=NULL) {
         ULONG cls=msg->Class;
         UWORD id=0,code=msg->Code;
         const char *row=NULL;

@@ -17,6 +17,8 @@ int dolly_amiga_mount_destination_default(void);
 void dolly_amiga_set_mount_destination_default(int enabled);
 int dolly_amiga_allow_outside_range(void);
 void dolly_amiga_set_allow_outside_range(int enabled);
+int dolly_amiga_center_intuition_requesters(void);
+void dolly_amiga_set_center_intuition_requesters(int enabled);
 void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint);
 void dolly_amiga_io_settings_clear(void);
 const char *dolly_amiga_prefs_load(int argc,char **argv);

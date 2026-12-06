@@ -1,5 +1,5 @@
 #include "dolly_amiga_transfer_guard.h"
-#include "dolly_amiga_destructive.h"
+#include "dolly_amiga_requester.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -100,7 +100,7 @@ int dolly_amiga_guard_read(DollyReadGuard **guard,struct Window *parent,
     strcpy(why,"The source filesystem did not go offline or its registration changed.");
 blocked:
     dolly_amiga_read_guard_close(guard);
-    dolly_amiga_role_request(parent,"Dolly - Source not isolated",why,"OK",NULL,NULL);
+    dolly_amiga_easy_request(parent,"Dolly - Source not isolated",why,"OK",NULL,NULL);
     return 0;
 }
 
@@ -144,7 +144,7 @@ void dolly_amiga_read_guard_close(DollyReadGuard **guard) {
         if(mount->suspended && !dolly_amiga_inhibit_mount(mount,0)) {
             char reason[120];
             snprintf(reason,sizeof(reason),"Could not resume access to \"%s\".",mount->device);
-            dolly_amiga_role_request(g->parent,"Dolly - Filesystem inhibited",reason,"OK",NULL,NULL);
+            dolly_amiga_easy_request(g->parent,"Dolly - Filesystem inhibited",reason,"OK",NULL,NULL);
         }
     }
     free(g);

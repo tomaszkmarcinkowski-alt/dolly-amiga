@@ -1,7 +1,8 @@
 #include "dolly_amiga_restore_source.h"
 #include "dolly_dly_reader.h"
 #include "dolly_amiga_endpoint_picker.h"
-#include "dolly_amiga_destructive.h"
+#include "dolly_amiga_requester.h"
+#include "dolly_amiga_warnings.h"
 #include "dolly_amiga_physical_catalog.h"
 #include <proto/dos.h>
 #include <stdio.h>
@@ -231,7 +232,7 @@ static const char *check_set_member(ImageSet *set,uint32_t index) {
     return NULL;
 }
 
-static int show_set_problems(ImageSet *set,const char *stem,struct Window *parent) {
+static int show_set_problem_pages(ImageSet *set,const char *stem,struct Window *parent) {
     uint32_t i;
     char page[720];
     unsigned shown=0;
@@ -240,7 +241,7 @@ static int show_set_problems(ImageSet *set,const char *stem,struct Window *paren
         char name[280];
         if(!set->parts[i].problem)continue;
         if(shown==4u) {
-            if(!dolly_amiga_role_request(parent,"Dolly - Check image parts",page,"Next","Cancel",NULL))
+            if(!dolly_amiga_message_request(parent,"Dolly - Check image parts",page,"Next","Cancel",NULL))
                 return 0;
             used=shown=0;
         }
@@ -250,9 +251,41 @@ static int show_set_problems(ImageSet *set,const char *stem,struct Window *paren
                  (unsigned long)set->info.parts,name,set->parts[i].problem);
         ++shown;
     }
-    return !shown || dolly_amiga_role_request(parent,"Dolly - Check image parts",page,
+    return !shown || dolly_amiga_message_request(parent,"Dolly - Check image parts",page,
                                               set->info.part?"Locate files...":"OK",
                                               set->info.part?"Cancel":NULL,NULL);
+}
+
+/* Keep the old bounded pages for huge sets or if the list cannot be opened
+ * on the current screen. Never fall back after the user has cancelled. */
+static int show_set_problems(ImageSet *set,const char *stem,struct Window *parent) {
+    enum { max_rows=128 };
+    DollyWarnings review={.window_title="Dolly - Check image parts",.action_all="Locate files..."};
+    unsigned problems=0;
+    int result=-1;
+    if(!set->info.part)return show_set_problem_pages(set,stem,parent);
+    for(uint32_t i=0;i<set->info.parts;++i)
+        if(set->parts[i].problem && ++problems>max_rows)
+            return show_set_problem_pages(set,stem,parent);
+    if(!problems)return 1;
+    review.choice_capacity=problems;
+    review.choices=calloc(problems,sizeof(*review.choices));
+    if(!review.choices)return show_set_problem_pages(set,stem,parent);
+    for(uint32_t i=0;i<set->info.parts;++i) {
+        char label[46],name[280],details[400];
+        const char *problem=set->parts[i].problem;
+        if(!problem)continue;
+        set_member_name(name,stem,i);
+        snprintf(label,sizeof(label),"Part %lu/%lu",(unsigned long)(i+1u),
+                 (unsigned long)set->info.parts);
+        snprintf(details,sizeof(details),"%s\n\"%s\"\n%s",label,name,problem);
+        if(!dolly_warning_add(&review,label,details,NULL))goto out;
+    }
+    result=dolly_warnings_review(parent,&review);
+out:
+    dolly_warnings_clear(&review);
+    free(review.choices);
+    return result<0?show_set_problem_pages(set,stem,parent):result;
 }
 
 /* The set owns the manifest and holds the same file handles throughout
@@ -325,7 +358,7 @@ static DollyBlockStatus open_set(DollyAmigaRestoreSource *source,ImageFile *mani
             set_member_name(name,numbered,index);
             snprintf(message,sizeof(message),"Part %lu/%lu (%s): %s. Select a replacement file.",
                      (unsigned long)(index+1u),(unsigned long)set->info.parts,name,part->problem);
-            if(!dolly_amiga_role_request(parent,"Dolly - Locate image part",message,
+            if(!dolly_amiga_easy_request(parent,"Dolly - Locate image part",message,
                                        "Browse...","Cancel",NULL) ||
                !dolly_amiga_pick_named_file(parent,&replacement,name))goto done;
             dolly_block_close(set->active);
@@ -405,7 +438,7 @@ static DollyBlockStatus dolly_amiga_restore_source_open_first(DollyAmigaRestoreS
             snprintf(notice,sizeof(notice),"You selected part %lu/%lu. Open %s, the first part?",
                      (unsigned long)set.part,(unsigned long)set.parts,name);
             status=DOLLY_BLOCK_EUNSUPPORTED;
-            if(!dolly_amiga_role_request(parent,"Dolly - Image part",notice,"Open first","Cancel",NULL))
+            if(!dolly_amiga_easy_request(parent,"Dolly - Image part",notice,"Open first","Cancel",NULL))
                 goto fail;
             first_lock=0;
             if(directory_bytes+strlen(name)<sizeof(first.path)) {

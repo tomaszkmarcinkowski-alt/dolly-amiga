@@ -9,11 +9,6 @@
 #include <utility/tagitem.h>
 #include <string.h>
 
-static LONG footer_button_width(struct RastPort *rp,const char *label) {
-    const LONG width=TextLength(rp,(STRPTR)label,(ULONG)strlen(label))+12;
-    return width>76?width:76;
-}
-
 const char *dolly_amiga_progress_dismiss_label(int active) {
     return active?"Hide":"Close";
 }
@@ -21,18 +16,21 @@ const char *dolly_amiga_progress_dismiss_label(int active) {
 DollyAmigaProgressFooter dolly_amiga_progress_footer(struct RastPort *rp,
     LONG right,LONG bottom,LONG bar_h,int label_row) {
     DollyAmigaProgressFooter f;
-    LONG action_w=footer_button_width(rp,"Save log...");
-    const LONG show=footer_button_width(rp,"Show Log");
-    const LONG resume=footer_button_width(rp,"Resume");
-    if(action_w<show)action_w=show;
-    if(action_w<resume)action_w=resume;
-    f.hide_w=footer_button_width(rp,dolly_amiga_progress_dismiss_label(0));
-    const LONG hide=footer_button_width(rp,dolly_amiga_progress_dismiss_label(1));
-    if(f.hide_w<hide)f.hide_w=hide;
-    f.action_w=action_w;
-    f.hide_x=right-f.hide_w+1;
-    f.log_x=f.hide_x-f.action_w-6;
-    f.action_x=f.log_x-f.action_w-6;
+    static const char *const labels[]={
+        "Pause","Resume","Stop","RDB...","Save log...","Show Log",
+        "Hide","Close","Abort","Undelete"
+    };
+    ULONG widest=0;
+    for(unsigned i=0;i<sizeof(labels)/sizeof(labels[0]);++i) {
+        const ULONG width=(ULONG)TextLength(rp,(STRPTR)labels[i],strlen(labels[i]));
+        if(width>widest)widest=width;
+    }
+    /* Every state, including Hide -> Close and Pause -> RDB..., keeps the
+     * same geometry. The installed font, not character count, sets width. */
+    f.button_w=(LONG)dolly_gui_progress_button_width(widest);
+    f.hide_x=right-f.button_w+1;
+    f.log_x=f.hide_x-f.button_w-6;
+    f.action_x=f.log_x-f.button_w-6;
     f.controls_h=rp->TxHeight+4;
     if(f.controls_h<15)f.controls_h=15;
     f.controls_y=bottom-f.controls_h+1;

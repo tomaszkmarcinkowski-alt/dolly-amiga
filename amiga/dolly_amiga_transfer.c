@@ -5,7 +5,7 @@
 #include "dolly_rdb.h"
 #include "dolly_checksum.h"
 #include "dolly_clone_names.h"
-#include "dolly_amiga_destructive.h"
+#include "dolly_amiga_requester.h"
 #include "dolly_amiga_endpoint_picker.h"
 #include "dolly_amiga_transfer_guard.h"
 #include "dolly_amiga_source.h"
@@ -307,7 +307,7 @@ static void release_inhibited_mounts(DollyAmigaTransfer *t,DollyMountList *list)
         if(mount->suspended && !dolly_amiga_inhibit_mount(mount,0)) {
             char message[120];
             snprintf(message,sizeof(message),"Could not re-enable \"%s\".",mount->device);
-            dolly_amiga_role_request(t->parent,"Dolly - Filesystem still dismounted",
+            dolly_amiga_easy_request(t->parent,"Dolly - Filesystem still dismounted",
                                     message,"OK",NULL,NULL);
         }
     }
@@ -320,7 +320,7 @@ int dolly_amiga_prepare_rdb_unmount(struct Window *parent,const char *driver,ULO
     unsigned i;
     int ok=0;
     if(!dolly_amiga_probe_rom_scsi(unit)) {
-        dolly_amiga_role_request(parent,"Dolly - Restore RDB",
+        dolly_amiga_easy_request(parent,"Dolly - Restore RDB",
             "The selected driver does not match the required ROM scsi.device.","OK",NULL,NULL);
         return 0;
     }
@@ -333,19 +333,19 @@ int dolly_amiga_prepare_rdb_unmount(struct Window *parent,const char *driver,ULO
     t->device.unit=unit;
     t->target.length=capacity;
     if(!snapshot_destination_mounts(t)) {
-        dolly_amiga_role_request(parent,"Dolly - Restore RDB",
+        dolly_amiga_easy_request(parent,"Dolly - Restore RDB",
              t->failure?t->failure:"Cannot inspect destination mounts.","OK",NULL,NULL);
         goto out;
     }
     for(i=0;i<t->target_mounts.count;++i) {
         if(dolly_amiga_lock_uses_mount(recovery_drawer,&t->target_mounts.entries[i])) {
-            dolly_amiga_role_request(parent,"Dolly - Restore RDB",
+            dolly_amiga_easy_request(parent,"Dolly - Restore RDB",
                 "The recovery copy must be saved on a different unit.","OK",NULL,NULL);
             goto out;
         }
     }
     ok=unmount_transfer_destination(t);
-    if(!ok)dolly_amiga_role_request(parent,"Dolly - Restore RDB",
+    if(!ok)dolly_amiga_easy_request(parent,"Dolly - Restore RDB",
              t->failure?t->failure:"Cannot verify that the destination is offline.","OK",NULL,NULL);
 out:
     dolly_warnings_clear(&warnings);
@@ -614,7 +614,7 @@ static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfa
     dolly_format_decimal(first,start/sector);
     dolly_format_decimal(last,(start+length)/sector-1u);
     snprintf(details,sizeof(details),
-        "** DESTINATION **: %.100s\n"
+        "Destination: %.100s\n"
         "Current DosType: 0x%08lx. Filesystem block: %lu B.\n"
         "Proposed DosType: 0x%08lx. Filesystem block: %lu B.\n"
         "Unchanged range: LBA %s to %s (inclusive).\n%s\n%s",
@@ -627,14 +627,18 @@ static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfa
                   "You must select the destination again before starting the copy.":
                   "Preview only. Applying requires a supported copy mode, a separate ROM scsi.device unit, "
                   "a supported RDB and a suitable handler.");
+    if(!can_apply) {
+        dolly_amiga_easy_request(parent,"Dolly - Destination RDB plan",details,"OK",NULL,NULL);
+        error=NULL;
+        goto done;
+    }
     error="Could not open the destination RDB plan.";
     DollyWarning *warning=dolly_warning_add(&review,"Destination layout",details,can_apply?"Apply RDB":NULL);
     if(!warning)goto done;
-    review.information_only=!can_apply;
-    if(can_apply)warning->delay_seconds=10u;
+    warning->delay_seconds=10u;
     const int approved=dolly_warnings_review(parent,&review);
     error=NULL;
-    if(!can_apply || !approved || !dolly_amiga_pick_rdb_file(parent,1,recovery))goto done;
+    if(!approved || !dolly_amiga_pick_rdb_file(parent,1,recovery))goto done;
     BPTR lock=dolly_amiga_lock_rdb_drawer(recovery);
     if(!lock) {
         error="Cannot lock the recovery drawer.";
@@ -650,7 +654,7 @@ static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfa
     if(result.recovery_saved) {
         snprintf(details,sizeof(details),"%s\nRecovery copy: %.255s",
                  error?error:"The PART change was verified. Select the destination again before copying.",recovery);
-        dolly_amiga_role_request(parent,"Dolly - Destination RDB plan",details,"OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,"Dolly - Destination RDB plan",details,"OK",NULL,NULL);
         error=NULL;
     }
 done:
@@ -860,12 +864,10 @@ done:
     }
     if(problem) {
         dolly_warnings_clear(&results);
-        const char *title="Filesystem analysis blocked";
-        if(!dolly_warning_add(&results,title,problem,"OK"))
-            dolly_amiga_role_request(parent,title,problem,"OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,"Filesystem analysis blocked",problem,"OK",NULL,NULL);
     }
     dolly_amiga_plugin_close(&module);
-    (void)dolly_warnings_review(parent,&results);
+    if(results.count)(void)dolly_warnings_review(parent,&results);
     dolly_warnings_clear(&results);
 }
 
@@ -1350,7 +1352,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 problem=dolly_amiga_plugin_missing(type);
                 goto fail;
             }
-            t->switch_to_smart_copy=dolly_amiga_role_request(parent,"Dolly - Equal partition sizes",
+            t->switch_to_smart_copy=dolly_amiga_easy_request(parent,"Dolly - Equal partition sizes",
                 preview?"The partitions are the same size. Switch to Smart Copy for a read-only preview? Press Start to review the allocation plan."
                        :"The partitions are the same size. Switch to Smart Copy to copy allocated blocks? Press Start to review the plan.",
                 "Smart Copy","Cancel",NULL)==1;
@@ -1405,7 +1407,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 snprintf(reason,sizeof(reason),"Detected a flat %s FileDisk.\n"
                          "Build disk adds a partition map and Macintosh driver for ShapeShifter.\n"
                          "Restore raw copies the FileDisk sectors as they are.",dolly_apple_media_name(apple_format));
-                int choice=dolly_amiga_role_request(parent,"Dolly - Macintosh FileDisk",reason,
+                int choice=dolly_amiga_easy_request(parent,"Dolly - Macintosh FileDisk",reason,
                                                    "Build disk","Restore raw","Cancel");
                 if(!choice)goto cancel;
                 if(choice==1) {
@@ -1970,7 +1972,7 @@ cancel:
         free(disk);
     }
     dolly_amiga_transfer_close(t);
-    if(problem)dolly_amiga_role_request(parent,restore?"Dolly - Restore blocked":"Dolly - Copy blocked",
+    if(problem)dolly_amiga_easy_request(parent,restore?"Dolly - Restore blocked":"Dolly - Copy blocked",
                                        problem,"OK",NULL,NULL);
     if(preview_only) {
         if(resize_preview_ready) {
@@ -2295,7 +2297,7 @@ static int apply_clone_name_group(DollyAmigaTransfer *t,CloneName *entries,unsig
            clone_fingerprint(t->buffer,entry->bytes)!=entry->fingerprint)
             goto changed;
         if(!update_clone_name(t,kind,entry)) {
-            dolly_amiga_role_request(t->parent,"Dolly - Rename incomplete",
+            dolly_amiga_easy_request(t->parent,"Dolly - Rename incomplete",
                 "The copy completed. The destination name could not be updated safely.",
                 "OK",NULL,NULL);
             return 0;
@@ -2305,7 +2307,7 @@ static int apply_clone_name_group(DollyAmigaTransfer *t,CloneName *entries,unsig
                                    "Writing and verifying RDB device name...");
         if(dolly_amiga_write_batch(&t->target,entry->offset-t->target.start,
                                   t->buffer,entry->bytes,1)!=DOLLY_WRITE_VERIFIED) {
-            dolly_amiga_role_request(t->parent,"Dolly - Rename incomplete",
+            dolly_amiga_easy_request(t->parent,"Dolly - Rename incomplete",
                 "The copy completed. A destination metadata write failed verification. Inspect the destination before mounting it.",
                 "OK",NULL,NULL);
             return 0;
@@ -2313,7 +2315,7 @@ static int apply_clone_name_group(DollyAmigaTransfer *t,CloneName *entries,unsig
     }
     return 1;
 changed:
-    dolly_amiga_role_request(t->parent,"Dolly - Rename incomplete",
+    dolly_amiga_easy_request(t->parent,"Dolly - Rename incomplete",
         "The copy completed. Dolly stopped renaming because the destination or DOS names changed.",
         "OK",NULL,NULL);
     return 0;
@@ -2504,12 +2506,11 @@ static void mount_clone_destinations(DollyAmigaTransfer *t,DollyNativePartitionM
     char *details=NULL;
     unsigned char *buffer=NULL;
     DollyAmigaDeviceOptions opts={0};
-    DollyWarnings results={0};
     unsigned i;
     size_t written=0,buffer_bytes=512u;
     if(!count) {
         t->mount_skipped=1;
-        dolly_amiga_role_request(t->parent,"Dolly - Destination volumes",
+        dolly_amiga_easy_request(t->parent,"Dolly - Destination volumes",
             "No complete supported volume was available for mounting.","OK",NULL,NULL);
         return;
     }
@@ -2541,7 +2542,7 @@ static void mount_clone_destinations(DollyAmigaTransfer *t,DollyNativePartitionM
        dolly_amiga_open_device(&opts,&source)!=DOLLY_BLOCK_OK ||
        !(ExpansionBase=(struct ExpansionBase *)OpenLibrary("expansion.library",36))) {
         t->mount_skipped=count;
-        dolly_amiga_role_request(t->parent,"Dolly - Destination volumes",
+        dolly_amiga_easy_request(t->parent,"Dolly - Destination volumes",
             "Could not revalidate the destination or open the mounting resources.","OK",NULL,NULL);
         goto done;
     }
@@ -2561,10 +2562,9 @@ static void mount_clone_destinations(DollyAmigaTransfer *t,DollyNativePartitionM
                  candidate->device_name,reason?reason:"Mounted");
         written=strlen(details);
     }
-    if(t->mount_skipped && dolly_warning_add(&results,"Destination mounting",details,"OK"))
-        (void)dolly_warnings_review(t->parent,&results);
+    if(t->mount_skipped)
+        dolly_amiga_easy_request(t->parent,"Dolly - Destination mounting",details,"OK",NULL,NULL);
 done:
-    dolly_warnings_clear(&results);
     if(ExpansionBase)CloseLibrary((struct Library *)ExpansionBase);
     ExpansionBase=NULL;
     dolly_block_close(source);
@@ -2679,13 +2679,9 @@ review:
     }
     goto done;
 report:
-    dolly_amiga_role_request(t->parent,"Dolly - Name review unavailable",
+    dolly_amiga_easy_request(t->parent,"Dolly - Name review unavailable",
         "The copy completed. Dolly could not prepare the name review.", "OK",NULL,NULL);
-    if(!reviewed) {
-        dolly_warnings_clear(&warnings);
-        if(dolly_warning_add(&warnings,"Transfer complete",summary,"OK"))
-            (void)dolly_warnings_review(t->parent,&warnings);
-    }
+    if(!reviewed)dolly_amiga_easy_request(t->parent,"Dolly - Transfer complete",summary,"OK",NULL,NULL);
 done:
     dolly_warnings_clear(&warnings);
     free(candidates);

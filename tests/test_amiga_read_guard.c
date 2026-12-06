@@ -39,7 +39,7 @@ int dolly_amiga_lock_uses_mount(BPTR lock,const DollyMountedVolume *mount) {
     return lock && (unsigned)(mount->entry-dos)+1u==lock;
 }
 
-int dolly_amiga_role_request(struct Window *parent,const char *title,const char *body,
+int dolly_amiga_easy_request(struct Window *parent,const char *title,const char *body,
                             const char *first,const char *second,const char *third) {
     (void)parent;(void)second;(void)third;
     assert(title[0] && body[0] && !strcmp(first,"OK"));

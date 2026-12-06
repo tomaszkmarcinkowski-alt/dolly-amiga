@@ -11,7 +11,7 @@ int main(void) {
     m.heading_width=190;
     m.show_button_text_width=104;
     m.quit_button_text_width=80;
-    m.hide_button_text_width=32;
+    m.footer_button_width=dolly_gui_progress_button_width(32);
     a=dolly_gui_measure_minimum(DOLLY_GUI_WINDOW_MAIN,m);
     b=dolly_gui_measure_minimum(DOLLY_GUI_WINDOW_SHEEP,m);
     assert(a.valid && b.valid);
@@ -21,10 +21,10 @@ int main(void) {
     assert(b.outer_height>=140+4+12+4);
     /* Blocks, Errors, Pause, Show Log and Hide must all fit on the footer. */
     assert(b.outer_width>=80+6+80+6+76+6+76+6+76+8+8);
-    m.log_button_text_width=96;
+    m.footer_button_width=dolly_gui_progress_button_width(96);
     c=dolly_gui_measure_minimum(DOLLY_GUI_WINDOW_SHEEP,m);
-    assert(c.valid && c.outer_width==b.outer_width+64);
-    m.log_button_text_width=0;
+    assert(c.valid && c.outer_width==b.outer_width+96);
+    m.footer_button_width=0;
     /* A longer heading that still fits within the control-imposed
      * 320px client minimum must not enlarge the window.
      */
@@ -52,6 +52,9 @@ int main(void) {
     assert(dolly_gui_progress_caption_width(112,150,56)==56);
     assert(dolly_gui_progress_caption_width(111,150,56)==0);
     assert(dolly_gui_progress_caption_width(0,150,56)==0);
+    assert(dolly_gui_progress_button_width(48)==76);
+    assert(dolly_gui_progress_button_width(88)==100);
+    assert(dolly_gui_progress_button_width(132)==144);
     puts("GUI content-derived minimum: PASS");
     return 0;
 }

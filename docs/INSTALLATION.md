@@ -1,5 +1,21 @@
 # Installation and directory conventions — Dolly
 
+## Install Dolly Alpha 6
+
+1. Download the [MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.6/Dolly-Alpha6-m68k.zip) and its
+   [SHA-256 file](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.6/Dolly-Alpha6-m68k.zip.sha256).
+   On a host with GNU coreutils, run `sha256sum -c Dolly-Alpha6-m68k.zip.sha256`.
+   After extraction, `SHA256SUMS.txt` verifies the individual files.
+2. Keep `Dolly.info` beside `Dolly` and the optional OFS/FFS, PFS and SFS
+   modules in the `Plugins/` drawer. Launch from Workbench or AmigaDOS.
+   No `DOLLY:` assign is required for this layout.
+3. Upgrading from a release with a version 9 or earlier preferences file:
+   Dolly warns and uses defaults without changing your old file. Back it up
+   if you want to keep it. Explicitly saving Settings writes version 10.
+4. For Undelete, keep the source read-only and choose a directory on a
+   different volume. Use disposable images and independent backups for
+   tests. See [qualification and limits](TEST_MATRIX.md#alpha-6-qualification).
+
 ## Install Dolly Alpha 5
 
 1. Download the [MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.5/Dolly-Alpha5-m68k.zip) and its

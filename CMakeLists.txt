@@ -276,10 +276,10 @@ if(DOLLY_NATIVE_ONLY)
       amiga/dolly_amiga_scan_options.c src/dolly_scan_range.c
       amiga/dolly_surface_log.c amiga/dolly_amiga_log_view.c
       amiga/dolly_amiga_clipboard.c amiga/dolly_amiga_image.c
-      amiga/dolly_amiga_io_settings.c amiga/dolly_amiga_prefs.c amiga/dolly_amiga_fonts.c
+      amiga/dolly_amiga_io_settings.c amiga/dolly_amiga_group_frame.c amiga/dolly_amiga_prefs.c amiga/dolly_amiga_fonts.c
       amiga/dolly_amiga_transfer_guard.c src/dolly_format.c src/dolly_clone_names.c
       src/dolly_allocation_probe.c
-      amiga/dolly_amiga_destructive.c amiga/dolly_operation_pointer.c src/dolly_dlrp.c
+      amiga/dolly_amiga_destructive.c amiga/dolly_amiga_requester.c amiga/dolly_amiga_frame.c amiga/dolly_operation_pointer.c src/dolly_dlrp.c
       amiga/dolly_amiga_restore_source.c amiga/dolly_amiga_transfer.c
       src/dolly_restore_check.c src/dolly_rdb.c
       src/dolly_block_source.c src/dolly_io_plan.c
@@ -492,6 +492,8 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
   add_test(NAME disk_vet_history_cli COMMAND ${Python3_EXECUTABLE}
     ${PROJECT_SOURCE_DIR}/tests/test_vet_history_cli.py $<TARGET_FILE:dolly-vet>)
+  add_test(NAME long_ffs_undelete_cli COMMAND ${Python3_EXECUTABLE}
+    ${PROJECT_SOURCE_DIR}/tests/test_ffs_long_undelete.py $<TARGET_FILE:dolly-vet> $<TARGET_FILE:test-disk-vet>)
   add_test(NAME rdb_survey_cli COMMAND ${Python3_EXECUTABLE}
     ${PROJECT_SOURCE_DIR}/tests/test_rdb_survey_cli.py $<TARGET_FILE:dolly-rdb>)
   add_test(NAME cli_synthetic_smoke
@@ -660,3 +662,10 @@ endif()
 target_link_libraries(dolly-layout PRIVATE dollycapacity)
 target_link_libraries(dolly-rdb PRIVATE dollycapacity)
 target_link_libraries(dolly-inventory PRIVATE dollycapacity)
+
+add_executable(test-sheep-grid tests/test_sheep_grid.c)
+target_include_directories(test-sheep-grid PRIVATE ${PROJECT_SOURCE_DIR}/include)
+add_test(NAME sheep_grid_full_rows_and_edges COMMAND test-sheep-grid)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-sheep-grid PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
+endif()

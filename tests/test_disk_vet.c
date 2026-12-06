@@ -45,7 +45,8 @@ static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
     if(off==ROOTCACHE*BS)f->read_cache=1;
     if(f->forbid_end)assert(off+bytes<=(uint64_t)f->forbid_start*BS ||
                             off>=(uint64_t)f->forbid_end*BS);
-    if(f->bad_block!=UINT32_MAX && off/BS==f->bad_block) {
+    if(f->bad_block!=UINT32_MAX && off/BS<=f->bad_block &&
+       bytes && (off+bytes-1u)/BS>=f->bad_block) {
         assert(f->partial_bytes<=bytes);
         if(f->partial_bytes)memcpy(dst,data+(size_t)off,f->partial_bytes);
         return (DollyBlockReadResult){f->bad_status?f->bad_status:DOLLY_BLOCK_EIO,f->partial_bytes};
@@ -562,6 +563,7 @@ static void verify_rdb_diagnostics(void) {
 
 typedef struct Evidence {
     DollyVetHistoryCandidate found;
+    DollyVetHistoryReference refs[NB];
     unsigned count;
     DollyVetUndeleteTree *tree;
 } Evidence;
@@ -569,6 +571,9 @@ typedef struct Evidence {
 static void remember_evidence(void *ctx,const DollyVetHistoryCandidate *candidate) {
     Evidence *e=ctx;
     e->found=*candidate;
+    assert(candidate->data_blocks<=NB);
+    if(candidate->data_blocks)memcpy(e->refs,candidate->references,candidate->data_blocks*sizeof(e->refs[0]));
+    e->found.references=e->refs;
     ++e->count;
     if(e->tree)assert(dolly_vet_undelete_tree_add(e->tree,candidate));
 }
@@ -635,10 +640,10 @@ static void verify_vet_history(void) {
     f=init(NB);f.stop_in_history=1;e=(Evidence){0};r=run_history(&f,&e);
     assert(r.stopped && !r.complete && r.current.outcome==DOLLY_VET_CHECKED);
     assert(f.history_polls && !r.free_scanned && !e.count);
-    f=init(NB);f.cancel_after=30u*BS;e=(Evidence){0};r=run_history(&f,&e);
+    f=init(NB);f.cancel_after=50u*BS;e=(Evidence){0};r=run_history(&f,&e);
     assert(!r.complete && r.stopped && r.free_scanned>0 && !e.count &&
            r.current.outcome==DOLLY_VET_CHECKED);
-    f=init(NB);f.bad_block=20;e=(Evidence){0};r=run_history(&f,&e);
+    f=init(NB);f.bad_block=50;e=(Evidence){0};r=run_history(&f,&e);
     assert(!r.complete && !r.stopped && r.free_scanned>0 && !e.count &&
            r.current.outcome==DOLLY_VET_CHECKED);
 }
@@ -708,15 +713,36 @@ static void verify_undelete_paths(void) {
 }
 
 typedef struct Delivered {
-    unsigned called, valid;
-    unsigned char payload[500];
+    unsigned called, valid, size, staged, chunks, interrupted, target_error;
+    unsigned fail_chunk;
+    Fixture *stop_after_write;
+    unsigned char payload[73u*BS], temp[73u*BS];
 } Delivered;
 
-static void collect_recovery(void *ctx,unsigned i,const unsigned char *p,uint32_t n) {
+static int stage_recovery(void *ctx,unsigned i,const unsigned char *p,uint32_t n) {
     Delivered *d=ctx;
-    assert(i==d->called++);
-    if(p){assert(n==sizeof(d->payload));memcpy(d->payload,p,n);++d->valid;}
-    else assert(n==0);
+    assert(i==d->called && n && n<=BS && n<=sizeof(d->temp)-d->staged);
+    ++d->chunks;
+    if(d->chunks==d->fail_chunk)return 0;
+    memcpy(d->temp+d->staged,p,n);
+    d->staged+=n;
+    if(d->stop_after_write)d->stop_after_write->stop_in_history=1;
+    return 1;
+}
+
+static void collect_recovery(void *ctx,unsigned i,DollyVetUndeleteResult r) {
+    Delivered *d=ctx;
+    assert(i==d->called);
+    if(r==DOLLY_VET_UNDELETE_INTERRUPTED)++d->interrupted;
+    else ++d->called;
+    if(r==DOLLY_VET_UNDELETE_VERIFIED) {
+        assert(d->staged>0);
+        memcpy(d->payload,d->temp,d->staged);
+        d->size=d->staged;
+        ++d->valid;
+    }
+    if(r==DOLLY_VET_UNDELETE_TARGET_ERROR)++d->target_error;
+    d->staged=0;
 }
 
 static DollyVetReport recover_fixture(Fixture *f,const DollyVetLayout *layout,
@@ -726,7 +752,9 @@ static DollyVetReport recover_fixture(Fixture *f,const DollyVetLayout *layout,
     DollyBlockSource *source=NULL;
     memcpy(original,data,sizeof(data));
     assert(dolly_block_open_backend(f->bytes,get,close_noop,f,&source)==DOLLY_BLOCK_OK);
-    DollyVetReport r=dolly_vet_undelete_read(source,layout,&h,q,n,collect_recovery,d);
+    const DollyVetUndeleteSink sink={d,stage_recovery,collect_recovery};
+    DollyVetReport r=dolly_vet_undelete_read(source,layout,&h,q,n,&sink);
+    assert(!d->staged);
     dolly_block_close(source);
     assert(memcmp(original,data,sizeof(data))==0);
     return r;
@@ -749,7 +777,7 @@ static void verify_undelete_read(void) {
     const DollyVetUndeleteRequest q[]={{80,e.found.stamp},{80,e.found.stamp^1u}};
     f=init(NB);Delivered d={0};
     DollyVetReport r=recover_fixture(&f,&history.layout,q,2,&d);
-    assert(r.outcome==DOLLY_VET_CHECKED && d.called==2 && d.valid==1);
+    assert(r.outcome==DOLLY_VET_CHECKED && d.called==2 && d.valid==1 && d.size==500);
     for(unsigned i=0;i<500;++i)assert(d.payload[i]==(i<488?'X':'Y'));
 
     /* Even structurally valid but changed source bytes or directory
@@ -770,10 +798,187 @@ static void verify_undelete_read(void) {
     assert(r.outcome==DOLLY_VET_STOPPED && !d.called);
 }
 
-int main(void) {
+static void verify_ffs_undelete_read(void) {
+    for(uint32_t dos=DOS0+1u;dos<=DOS0+3u;dos+=2u) {
+        fixture(0,dos);
+        const unsigned refs[]={84,85}, reused[]={86,PAYLOAD};
+        orphan(80,713,refs,2);
+        orphan(81,800,reused,2);
+        memset(block(84),'A',BS);
+        memset(block(85),'B',BS);
+        Fixture f=init(NB);
+        Evidence e={.tree=dolly_vet_undelete_tree_open()};
+        assert(e.tree);
+        const DollyVetHistoryReport h=run_history(&f,&e);
+        assert(h.complete && e.count==2 && e.found.current_data==1 && e.found.ffs_sampled==1);
+        assert(dolly_vet_undelete_tree_seal(e.tree));
+        assert(dolly_vet_undelete_tree_rows(e.tree)==2);
+        const DollyVetUndeleteRow *good=dolly_vet_undelete_tree_row(e.tree,0);
+        const DollyVetUndeleteRow *bad=dolly_vet_undelete_tree_row(e.tree,1);
+        assert(good && good->block==80 && good->recoverable);
+        assert(bad && bad->block==81 && !bad->recoverable);
+        const DollyVetUndeleteRequest q[]={{80,good->stamp},{81,bad->stamp}};
+        dolly_vet_undelete_tree_close(e.tree);
+
+        f=init(NB);Delivered d={0};
+        DollyVetReport r=recover_fixture(&f,&h.layout,q,2,&d);
+        assert(r.outcome==DOLLY_VET_CHECKED && d.called==2 && d.valid==1 && d.size==713);
+        for(unsigned i=0;i<d.size;++i)assert(d.payload[i]==(i<512?'A':'B'));
+
+        block(85)[50]='C'; /* Stays free; the raw contents changed. */
+        f=init(NB);d=(Delivered){0};r=recover_fixture(&f,&h.layout,q,1,&d);
+        assert(r.outcome==DOLLY_VET_CHECKED && d.called==1 && !d.valid);
+        block(85)[50]='B';
+        used(84,1); /* Occupied but now detached from the directory tree. */
+        f=init(NB);d=(Delivered){0};r=recover_fixture(&f,&h.layout,q,1,&d);
+        assert(r.outcome==DOLLY_VET_CHECKED && d.called==1 && !d.valid);
+        used(84,0);
+        f=init(NB);f.bad_block=85;d=(Delivered){0};r=recover_fixture(&f,&h.layout,q,1,&d);
+        assert(r.outcome==DOLLY_VET_INCOMPLETE && !d.called && !d.valid &&
+               d.interrupted==1 && d.chunks==1);
+        f=init(NB);d=(Delivered){.fail_chunk=2};r=recover_fixture(&f,&h.layout,q,1,&d);
+        assert(r.outcome==DOLLY_VET_CHECKED && d.called==1 && !d.valid &&
+               d.target_error==1 && d.chunks==2);
+        f=init(NB);d=(Delivered){.stop_after_write=&f};r=recover_fixture(&f,&h.layout,q,1,&d);
+        assert(r.outcome==DOLLY_VET_STOPPED && !d.called && !d.valid &&
+               d.interrupted==1 && d.chunks==1);
+    }
+}
+
+static void verify_ffs_extension_chain(void) {
+    enum { HEADER=6, EXT=7, FIRST=8, TAIL=111, LENGTH=72*BS+49 };
+    unsigned refs[72],n=0;
+    for(unsigned b=FIRST;n<72u;++b)
+        if(b<ROOT || b>PAYLOAD)refs[n++]=b;
+    fixture(0,DOS0+1u);
+    orphan(HEADER,LENGTH,refs,72);
+    unsigned char *h=block(HEADER),*x=block(EXT);
+    put(h,126,EXT);sum(h,5,128);
+    put(x,0,16);put(x,1,EXT);put(x,2,1);put(x,77,TAIL);
+    put(x,125,HEADER);put(x,127,UINT32_MAX-2u);sum(x,5,128);
+    for(unsigned i=0;i<72u;++i)memset(block(refs[i]),(int)i,BS);
+    memset(block(TAIL),72,BS);
+    Evidence e={0};Fixture f=init(NB);
+    const DollyVetHistoryReport r=run_history(&f,&e);
+    assert(r.complete && e.count==1 && e.found.data_blocks==73 && e.found.ffs_sampled==73);
+    assert(e.found.references[71].block==refs[71] && e.found.references[72].block==TAIL);
+    const DollyVetUndeleteRequest q={HEADER,e.found.stamp};
+    Delivered d={0};
+    f=init(NB);DollyVetReport a=recover_fixture(&f,&r.layout,&q,1,&d);
+    assert(a.outcome==DOLLY_VET_CHECKED && d.called==1 && d.valid==1 && d.size==LENGTH);
+    for(unsigned i=0;i<d.size;++i)assert(d.payload[i]==i/BS);
+
+    used(EXT,1);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history(&f,&e).complete && e.count==1 && e.found.data_blocks==0);
+    f=init(NB);d=(Delivered){0};a=recover_fixture(&f,&r.layout,&q,1,&d);
+    assert(a.outcome==DOLLY_VET_CHECKED && d.called==1 && !d.valid);
+    used(EXT,0);
+
+    put(x,77,refs[0]);sum(x,5,128); /* Data pointer duplicated across headers. */
+    e=(Evidence){0};f=init(NB);
+    assert(run_history(&f,&e).complete && e.count==1 && e.found.data_blocks==0);
+    put(x,77,TAIL);put(x,126,EXT);sum(x,5,128); /* Self cycle. */
+    e=(Evidence){0};f=init(NB);
+    assert(run_history(&f,&e).complete && e.count==1 && e.found.data_blocks==0);
+    put(x,126,0);put(x,125,ROOT);sum(x,5,128); /* Wrong owner. */
+    e=(Evidence){0};f=init(NB);
+    assert(run_history(&f,&e).complete && e.count==1 && e.found.data_blocks==0);
+    put(x,125,HEADER);sum(x,5,128);block(TAIL)[48]='X';
+    f=init(NB);d=(Delivered){0};a=recover_fixture(&f,&r.layout,&q,1,&d);
+    assert(a.outcome==DOLLY_VET_CHECKED && d.called==1 && !d.valid);
+}
+
+
+/* Live LNFS comment and directory-cache blocks must be classified as
+ * metadata, not mistaken for historical data belonging to a deleted file. */
+static void verify_modern_history_metadata(void) {
+    unsigned ref=LN_COMMENT;
+    fixture_long(DOS0+7u,DIR);
+    orphan(80,BS,&ref,1);
+    put(block(80),125,DIR);
+    file_nac(80,107,0,81); /* The old external comment is not needed for data recovery. */
+    Fixture f=init(NB);Evidence e={0};
+    DollyVetHistoryReport r=run_history(&f,&e);
+    assert(r.complete && e.count==1 && e.found.current_metadata==1 && !e.found.ffs_sampled);
+    assert(e.found.references[0].role==DOLLY_VET_HISTORY_METADATA);
+    assert(strlen(e.found.name)==107 && e.found.path.depth==1 &&
+           !e.found.path.unresolved && strlen(e.found.path.dir[0].name)==107);
+
+    fixture_cache(DOS0+5u);
+    ref=DIRCACHE;
+    orphan(80,BS,&ref,1);
+    put(block(80),125,DIR);sum(block(80),5,128);
+    f=init(NB);e=(Evidence){0};r=run_history(&f,&e);
+    assert(r.complete && e.count==1 && e.found.current_metadata==1 && !e.found.ffs_sampled);
+    assert(e.found.references[0].role==DOLLY_VET_HISTORY_METADATA);
+    assert(e.found.path.depth==1 && !e.found.path.unresolved && e.found.path.dir[0].block==DIR);
+}
+
+typedef struct LongRecovery {
+    DollyVetUndeleteRequest request;
+    FILE *expected;
+    unsigned candidates,staged,finished;
+    int stop;
+    DollyVetUndeleteResult result;
+} LongRecovery;
+
+static void remember_long_recovery(void *ctx,const DollyVetHistoryCandidate *candidate) {
+    LongRecovery *l=ctx;
+    assert(candidate->size>2u*1024u*1024u);
+    assert(candidate->data_blocks==candidate->ffs_sampled);
+    l->request=(DollyVetUndeleteRequest){candidate->header,candidate->stamp};
+    ++l->candidates;
+}
+static int long_progress(void *ctx,DollyVetStage stage,uint64_t bytes) {
+    (void)stage;(void)bytes;
+    const LongRecovery *l=ctx;
+    return !l->stop || l->staged<2049u;
+}
+static int validate_long_payload(void *ctx,unsigned i,const unsigned char *p,uint32_t n) {
+    LongRecovery *l=ctx;
+    unsigned char ref[BS];
+    assert(i==0 && n<=BS && fread(ref,1,n,l->expected)==n && !memcmp(ref,p,n));
+    ++l->staged;
+    return 1;
+}
+static void finish_long_payload(void *ctx,unsigned i,DollyVetUndeleteResult result) {
+    LongRecovery *l=ctx;
+    assert(i==0 && !l->finished++);
+    l->result=result;
+}
+static void verify_long_payload(const char *image,const char *reference) {
+    LongRecovery l={0};
+    DollyBlockSource *source=NULL;
+    assert(dolly_block_open_file(image,&source)==DOLLY_BLOCK_OK);
+    l.expected=fopen(reference,"rb");
+    assert(l.expected);
+    const DollyVetHistoryReport h=dolly_vet_history_image_pick(
+        source,NULL,NULL,NULL,remember_long_recovery,&l);
+    assert(h.complete && l.candidates==1);
+    const DollyVetHooks hooks={&l,long_progress,NULL};
+    const DollyVetUndeleteSink sink={&l,validate_long_payload,finish_long_payload};
+    DollyVetReport r=dolly_vet_undelete_read(source,&h.layout,&hooks,&l.request,1,&sink);
+    assert(r.outcome==DOLLY_VET_CHECKED && l.finished==1 &&
+           l.result==DOLLY_VET_UNDELETE_VERIFIED && fgetc(l.expected)==EOF && !ferror(l.expected));
+    l.stop=1;l.finished=l.staged=0;
+    rewind(l.expected);
+    r=dolly_vet_undelete_read(source,&h.layout,&hooks,&l.request,1,&sink);
+    assert(r.outcome==DOLLY_VET_STOPPED && l.finished==1 &&
+           l.result==DOLLY_VET_UNDELETE_INTERRUPTED && l.staged==2049u);
+    fclose(l.expected);
+    dolly_block_close(source);
+}
+
+int main(int argc,char **argv) {
+    if(argc==3) {verify_long_payload(argv[1],argv[2]);return 0;}
+    assert(argc==1);
     verify_vet_history();
     verify_undelete_paths();
     verify_undelete_read();
+    verify_ffs_undelete_read();
+    verify_ffs_extension_chain();
+    verify_modern_history_metadata();
     DollyVetReport r;
     Fixture f;
     for(uint32_t type=DOS0;type<DOS0+4u;++type) {

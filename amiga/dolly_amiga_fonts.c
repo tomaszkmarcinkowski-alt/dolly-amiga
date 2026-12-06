@@ -1,3 +1,4 @@
+#include "dolly_amiga_requester.h"
 #include "dolly_amiga_fonts.h"
 #include <exec/libraries.h>
 #include <graphics/gfxbase.h>
@@ -150,9 +151,8 @@ int dolly_amiga_choose_font(struct Window *parent,DollyFontChoice *choice,int lo
             *choice=selected;
             ok=1;
         } else if(log_view) {
-            struct EasyStruct warning={sizeof(warning),0,(STRPTR)"Dolly - Font",
-                (STRPTR)"Choose an available fixed-width font for the logs.",(STRPTR)"OK"};
-            EasyRequestArgs(parent,&warning,NULL,NULL);
+            dolly_amiga_easy_request(parent,"Dolly - Font",
+                "Choose an available fixed-width font for the logs.","OK",NULL,NULL);
         }
     }
     FreeAslRequest(request);

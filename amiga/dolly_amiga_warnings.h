@@ -29,10 +29,12 @@ typedef struct DollyWarnings {
     DollyWarning **choices; /* Optional caller-owned array for a single-choice review. */
     unsigned choice_capacity;
     int information_only; /* Browsable rows with a single Close button. */
+    const char *action_all; /* Browsable rows with one action for the whole list. */
 } DollyWarnings;
 DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
                                const char *details,const char *button);
-/* A single-choice review returns a one-based selection, or zero on cancellation. */
+/* A single-choice review returns a one-based selection, or zero on cancellation.
+ * A whole-list action returns 1 (proceed), 0 (cancel), or -1 (nothing displayed). */
 int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings);
 void dolly_warnings_clear(DollyWarnings *warnings);
 #endif

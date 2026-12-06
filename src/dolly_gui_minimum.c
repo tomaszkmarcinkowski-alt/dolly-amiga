@@ -25,7 +25,7 @@ DollyGuiMinimum dolly_gui_measure_minimum(DollyGuiWindowKind kind,
        m.main_build_label_width>8192 ||
        m.show_button_text_width>8192 ||
        m.quit_button_text_width>8192 ||
-       m.hide_button_text_width>8192 || m.log_button_text_width>8192 ||
+       m.footer_button_width>8192 ||
        m.border_left>128 || m.border_right>128 ||
        m.border_top>128 || m.border_bottom>128)
         return out;
@@ -53,8 +53,7 @@ DollyGuiMinimum dolly_gui_measure_minimum(DollyGuiWindowKind kind,
         /* The native caller also checks tile size against the pixel aspect. */
         client_w=max_u32(m.heading_width,24u*10u+8u);
         client_w=max_u32(client_w,80u+6u+80u+6u+
-                         2u*max_u32(76u,m.log_button_text_width+12u)+12u+
-                         max_u32(76u,m.hide_button_text_width+12u));
+                         3u*max_u32(76u,m.footer_button_width)+12u);
         client_w=max_u32(client_w,120u+7u+46u);
         /* Fits current geometry: header, grid, bevel/bar and control row.
          * The grid formula has min cell_h=9 and requires ~140px.
@@ -75,4 +74,8 @@ DollyGuiMinimum dolly_gui_measure_minimum(DollyGuiWindowKind kind,
         return out;
     out.valid=1;
     return out;
+}
+
+uint32_t dolly_gui_progress_button_width(uint32_t widest_label) {
+    return widest_label>UINT32_MAX-12u?UINT32_MAX:max_u32(76u,widest_label+12u);
 }

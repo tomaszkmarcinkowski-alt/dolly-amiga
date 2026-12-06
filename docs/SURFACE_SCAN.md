@@ -53,12 +53,21 @@ change or backend range failure stops the scan.
 The main window shows the percentage of sectors examined, including
 sectors classified as unreadable. Sheep Counter shows examined and
 total sector counts, the unreadable sector count and a map of the
-selected extent. The map reflows 192 flat tiles as the window
-resizes, with tile sizes and gaps adjusted to the screen pixel aspect
-ratio. R marks a cell with a sector
-recovered by an individual retry. X marks a cell with at least one
-unreadable sector and takes precedence over R. The scan log reports
-retry and unreadable sector counts and locates unreadable LBAs.
+selected extent. The window size and pixel aspect ratio determine the
+number of small tiles. They span the whole frame in complete rows unless
+the scan has fewer sectors than available tiles. After a resize the
+sectors are regrouped, and recorded retries and errors are mapped back
+by sector address. The heading updates the sectors per tile. When
+groups differ by one sector it shows both sizes, for example
+`1 block = 10 (11) sectors`. If the log runs out of memory,
+a resize can only reconstruct the locations that were recorded.
+Unprocessed space uses the window background. On the default palette,
+a solid black tile is complete; vertical stripes appear as soon as a
+retry is scheduled and stay visible after a successful retry. An
+unreadable sector replaces any stripes with a hollow black outline.
+Frames use one-pixel horizontal edges and one- or two-pixel vertical
+edges according to the screen pixel aspect ratio. The scan log gives
+retry and unreadable counts and locates unreadable LBAs.
 The parameters window defaults to the first and last sector of the
 selected object, with one retry per unreadable sector. Both limits are
 inclusive. Enter absolute decimal LBA or C/H/S (cylinder and head start

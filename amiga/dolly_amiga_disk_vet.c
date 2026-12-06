@@ -1,3 +1,4 @@
+#include "dolly_amiga_frame.h"
 #include "dolly_amiga_disk_vet.h"
 #include "dolly_amiga_fonts.h"
 #include "dolly_amiga_progress.h"
@@ -8,6 +9,8 @@
 #include "dolly_checksum.h"
 #include "dolly_amiga_endpoint_picker.h"
 #include "dolly_amiga_destructive.h"
+#include "dolly_amiga_requester.h"
+#include "dolly_amiga_dialog_style.h"
 #include "dolly_surface_log.h"
 #include <dos/dos.h>
 #include <dos/dosextens.h>
@@ -93,6 +96,20 @@ typedef struct VetWindow {
 } VetWindow;
 
 static int setup(VetWindow *,struct Screen *);
+static LONG footer_counter_width(const VetWindow *v,struct RastPort *rp,int selecting) {
+    LONG digit_width=0;
+    for(char d='0';d<='9';++d) {
+        const LONG measured=TextLength(rp,&d,1);
+        if(measured>digit_width)digit_width=measured;
+    }
+    const char *label=selecting?"Selected files: 128 (999.9 MiB)":v->export_mode?"Files: ":
+                      (v->mode==VET_RDB)?"Sectors scanned: ":"Sectors read: ";
+    LONG digits=selecting?0:v->export_mode?7:(v->mode==VET_RDB)?7:9;
+    if((v->mode==VET_RDB))
+        for(uint64_t n=v->total_sectors;n>=UINT64_C(10000000);n/=10)++digits;
+    return TextLength(rp,(STRPTR)label,(ULONG)strlen(label))+digits*digit_width;
+}
+
 static int layout(VetWindow *);
 static void close_view(VetWindow *);
 static void run_undelete_export(VetWindow *);
@@ -421,7 +438,7 @@ static void sync_scroll(VetWindow *v) {
 static void pump_parent(VetWindow *v) {
     struct IntuiMessage *m;
     int details=0;
-    while((m=GT_GetIMsg(v->parent->UserPort))!=NULL) {
+    while((m=dolly_amiga_frame_message(v->parent->UserPort))!=NULL) {
         const ULONG cls=m->Class;
         const UWORD id=cls==IDCMP_GADGETUP && m->IAddress?
             ((struct Gadget *)m->IAddress)->GadgetID:0;
@@ -464,7 +481,7 @@ static int choose_target(VetWindow *v) {
                         NameFromLock(lock,path,sizeof(path));
         if(fib)FreeDosObject(DOS_FIB,fib);
         if(!valid) {
-            dolly_amiga_role_request(v->w,"Warning","Choose an existing directory on a different volume.",
+            dolly_amiga_easy_request(v->w,"Dolly - Undelete target","Choose an existing directory on a different volume.",
                                      "OK",NULL,NULL);
             if(lock)UnLock(lock);
         } else {
@@ -514,7 +531,7 @@ static void pick_click(VetWindow *v,unsigned pane,unsigned index,ULONG sec,ULONG
 static void pump(VetWindow *v) {
     struct IntuiMessage *m;
     int resize=0;
-    while(v->w && (m=GT_GetIMsg(v->w->UserPort))!=NULL) {
+    while(v->w && (m=dolly_amiga_frame_message(v->w->UserPort))!=NULL) {
         const ULONG cls=m->Class;
         const UWORD id=(cls==IDCMP_GADGETUP || cls==IDCMP_GADGETDOWN) && m->IAddress?
                       ((struct Gadget *)m->IAddress)->GadgetID:
@@ -534,7 +551,7 @@ static void pump(VetWindow *v) {
         GT_ReplyIMsg(m);
         if(selecting_files(v) && (cls==IDCMP_CLOSEWINDOW ||
             (!resize && !v->detached && cls==IDCMP_GADGETUP && id==VET_ABORT))) {
-            if(dolly_amiga_role_request(v->w,"Dolly - Abort Undelete",
+            if(dolly_amiga_easy_request(v->w,"Dolly - Abort Undelete",
                 "Abort Undelete and discard these scan results?\nNo files will be recovered.",
                 "Yes","No",NULL)==1) {
                 v->close_now=1;
@@ -555,7 +572,11 @@ static void pump(VetWindow *v) {
                 pick_click(v,id==VET_SELECTED,code,sec,micros);
             else if(id==VET_UNDELETE && v->selected) {
                 v->last_clicked=NULL;
-                if(choose_target(v))v->export_requested=1;
+                if((!(v->history_layout.dos_type&1u) ||
+                    dolly_amiga_easy_request(v->w,"Warning - FFS Undelete",
+                        "FFS data blocks have no ownership or checksum.\n"
+                        "Free blocks can contain overwritten data.\nProceed with best-effort recovery?",
+                        "Continue","Cancel",NULL)==1) && choose_target(v))v->export_requested=1;
             }
         }
         else if(!resize && id==VET_SCROLL && !v->detached) {
@@ -586,7 +607,7 @@ static ULONG view_signals(VetWindow *v) {
 static void wait_if_paused(VetWindow *v) {
     while(v->paused && !v->stop_now) {
         draw(v,0);
-        Wait(view_signals(v));
+        dolly_amiga_frame_wait(view_signals(v));
         pump(v);
     }
 }
@@ -639,46 +660,58 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
         AddTail(&rows,&items[i].node);
     }
     struct Screen *screen=v->parent->WScreen;
+    struct RastPort measure=screen->RastPort;
+    SetFont(&measure,dolly_amiga_font(0));
+    const LONG row=measure.TxHeight+6L,button_w=dolly_amiga_dialog_button_width(&measure,"Cancel");
+    const LONG width=screen->Width-24L<520?screen->Width-24L:520;
+    const LONG height=156L+4L*(row-14);
+    if(width<2*button_w+28 || height+screen->BarHeight+4>screen->Height)goto out;
     /* The log can be hidden while this modal picker remains open. */
     visual=GetVisualInfo(screen,TAG_DONE);
     if(!visual)goto out;
     w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
-        WA_Title,(ULONG)"Select OFS/FFS partition",WA_Width,520UL,WA_Height,156UL,
-        WA_Left,36UL,WA_Top,(ULONG)screen->BarHeight+18UL,
-        WA_CloseGadget,TRUE,WA_DragBar,TRUE,WA_SmartRefresh,TRUE,WA_Activate,TRUE,
+        WA_Title,(ULONG)"Select OFS/FFS partition",WA_Width,(ULONG)width,WA_Height,(ULONG)height,
+        WA_Left,(ULONG)((screen->Width-width)/2),WA_Top,(ULONG)screen->BarHeight+3UL,
+        WA_CloseGadget,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_SmartRefresh,TRUE,WA_Activate,TRUE,
         WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW,TAG_DONE);
     if(!w)goto out;
+    dolly_amiga_window_font(w,0);
     last=CreateContext(&gadgets);
     if(!last)goto out;
     ng.ng_VisualInfo=visual;ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    const LONG left=w->BorderLeft+6,right=w->Width-w->BorderRight-6;
-    const LONG top=w->BorderTop+4,footer=w->Height-w->BorderBottom-21;
+    const LONG left=w->BorderLeft+10,right=w->Width-w->BorderRight-10;
+    const LONG top=w->BorderTop+5,footer=w->Height-w->BorderBottom-row-7;
     ng.ng_LeftEdge=(WORD)left;ng.ng_TopEdge=(WORD)top;
     ng.ng_Width=(WORD)(right-left);ng.ng_Height=(WORD)(footer-top-5);
     ng.ng_GadgetID=VET_PARTITIONS;
     last=CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&rows,
         GTLV_ShowSelected,(ULONG)NULL,GTLV_Selected,(ULONG)~0UL,TAG_DONE);
     if(!last)goto out;
-    last=button(last,&ng,right-157,footer,76,15,VET_SCAN,"Scan",1);
+    last=dolly_amiga_dialog_button(last,visual,right-2*button_w-6,footer,button_w,row,VET_SCAN,"Scan",1);
     if(!last)goto out;
     scan=last;
-    last=button(last,&ng,right-75,footer,76,15,VET_CANCEL,"Cancel",0);
+    last=dolly_amiga_dialog_button(last,visual,right-button_w,footer,button_w,row,VET_CANCEL,"Cancel",0);
     if(!last)goto out;
+    dolly_amiga_dialog_panel(w,visual,left-4,footer-3,right-left+8,row+6);
     AddGList(w,gadgets,(ULONG)-1,-1,NULL);
     RefreshGList(gadgets,w,NULL,-1);
     GT_RefreshWindow(w,NULL);
     while(!done) {
         struct IntuiMessage *m;
-        Wait((1UL<<w->UserPort->mp_SigBit)|view_signals(v));
+        dolly_amiga_frame_wait((1UL<<w->UserPort->mp_SigBit)|view_signals(v));
         pump(v);
         if(v->stop_now){result=-1;break;}
         if(v->changed)draw(v,0);
-        while(!done && (m=GT_GetIMsg(w->UserPort))!=NULL) {
+        while(!done && (m=dolly_amiga_frame_message(w->UserPort))!=NULL) {
             const ULONG cls=m->Class;
             const UWORD id=cls==IDCMP_GADGETUP && m->IAddress?
                 ((struct Gadget *)m->IAddress)->GadgetID:0;
             const UWORD code=m->Code;
-            if(cls==IDCMP_REFRESHWINDOW){GT_BeginRefresh(w);GT_EndRefresh(w,TRUE);}
+            if(cls==IDCMP_REFRESHWINDOW){
+                GT_BeginRefresh(w);
+                dolly_amiga_dialog_panel(w,visual,left-4,footer-3,right-left+8,row+6);
+                GT_EndRefresh(w,TRUE);
+            }
             GT_ReplyIMsg(m);
             if(cls==IDCMP_CLOSEWINDOW || id==VET_CANCEL){result=-1;done=1;}
             else if(id==VET_PARTITIONS && (unsigned)code<count) {
@@ -688,7 +721,7 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
         }
     }
 out:
-    if(w)CloseWindow(w);
+    if(w)dolly_amiga_frame_close(w);
     if(gadgets)FreeGadgets(gadgets);
     if(visual)FreeVisualInfo(visual);
     free(items);
@@ -701,7 +734,7 @@ static void close_view(VetWindow *v) {
     if(v->w) {
         v->saved_x=v->w->LeftEdge;v->saved_y=v->w->TopEdge;
         v->saved_width=v->w->Width;v->saved_height=v->w->Height;
-        CloseWindow(v->w);
+        dolly_amiga_frame_close(v->w);
         v->w=NULL;
     }
     if(v->gadgets)FreeGadgets(v->gadgets);
@@ -736,15 +769,8 @@ static int layout(VetWindow *v) {
         v->controls=v->bar-8-footer.controls_h;
     }
     v->count_y=v->controls+(footer.controls_h-v->h)/2;
-    LONG selection_button_w=footer.action_w;
-    if(selecting) {
-        const LONG recover_w=TextLength(v->w->RPort,(STRPTR)"Undelete",8)+12;
-        const LONG abort_w=TextLength(v->w->RPort,(STRPTR)"Abort",5)+12;
-        if(selection_button_w<recover_w)selection_button_w=recover_w;
-        if(selection_button_w<abort_w)selection_button_w=abort_w;
-    }
-    const LONG recover_x=v->right-selection_button_w+1;
-    const LONG left_button=selecting?recover_x-selection_button_w-6:footer.action_x;
+    const LONG recover_x=footer.hide_x;
+    const LONG left_button=selecting?footer.log_x:footer.action_x;
     v->count_right=left_button-v->pad;
     v->log_bottom=(selecting?v->controls:v->bar)-v->pad-1;
     v->log_right=v->right-VET_LIST_RAIL_WIDTH-1;
@@ -755,17 +781,7 @@ static int layout(VetWindow *v) {
     const LONG min_height=v->w->Height-(v->log_bottom-v->log_y)+
                           (selecting?3*v->h+5:2*v->log_row+2*v->pad);
     struct RastPort *rp=v->w->RPort;
-    LONG digit_width=0;
-    for(char d='0';d<='9';++d) {
-        const LONG measured=TextLength(rp,&d,1);
-        if(measured>digit_width)digit_width=measured;
-    }
-    const char *label=selecting?"Selected files: 128 (999.9 MiB)":v->export_mode?"Files: ":
-                      (v->mode==VET_RDB)?"Sectors scanned: ":"Sectors read: ";
-    LONG digits=selecting?0:v->export_mode?7:(v->mode==VET_RDB)?7:9;
-    if((v->mode==VET_RDB))
-        for(uint64_t n=v->total_sectors;n>=UINT64_C(10000000);n/=10)++digits;
-    const LONG counter=TextLength(rp,(STRPTR)label,(ULONG)strlen(label))+digits*digit_width;
+    const LONG counter=footer_counter_width(v,rp,selecting);
     LONG min_width=v->w->Width-left_button+v->x+counter+v->pad;
     if(selecting) {
         const char *title="Selected for recovery";
@@ -815,25 +831,25 @@ static int layout(VetWindow *v) {
             v->pick_list[i]=last;
         }
         ng.ng_Flags=0;
-        last=button(last,&ng,left_button,v->controls,selection_button_w,footer.controls_h,
+        last=button(last,&ng,left_button,v->controls,footer.button_w,footer.controls_h,
                     VET_ABORT,"Abort",0);
         if(!last)return 0;
-        last=button(last,&ng,recover_x,v->controls,selection_button_w,footer.controls_h,
+        last=button(last,&ng,recover_x,v->controls,footer.button_w,footer.controls_h,
                     VET_UNDELETE,"Undelete",!v->selected || !AslBase || !v->source_lock);
         if(!last)return 0;
         v->recover=last;
     } else {
-        last=button(last,&ng,footer.action_x,v->controls,footer.action_w,footer.controls_h,VET_STOP,
+        last=button(last,&ng,footer.action_x,v->controls,footer.button_w,footer.controls_h,VET_STOP,
                     (v->mode==VET_RDB)?(!v->running && v->reached_end && (v->source_lock || v->recovery_file || v->recovery_disk)?"RDB...":
                         (v->paused?"Resume":"Pause")):"Stop",
                         !v->running && (!v->reached_end || !(v->source_lock || v->recovery_file || v->recovery_disk) || !AslBase));
         if(!last)return 0;
         v->stop=last;
-        last=button(last,&ng,footer.log_x,v->controls,footer.action_w,footer.controls_h,VET_SAVE,"Save log...",
+        last=button(last,&ng,footer.log_x,v->controls,footer.button_w,footer.controls_h,VET_SAVE,"Save log...",
                      v->running || !AslBase || !v->source_lock);
         if(!last)return 0;
         v->save=last;
-        last=button(last,&ng,footer.hide_x,v->controls,footer.hide_w,footer.controls_h,VET_HIDE,
+        last=button(last,&ng,footer.hide_x,v->controls,footer.button_w,footer.controls_h,VET_HIDE,
                     dolly_amiga_progress_dismiss_label(v->running),0);
         if(!last)return 0;
         ng.ng_LeftEdge=(WORD)(v->log_right+2);
@@ -872,6 +888,17 @@ static int setup(VetWindow *v,struct Screen *screen) {
     LONG height=v->saved_height?v->saved_height:220;
     LONG left=v->saved_width?v->saved_x:8;
     LONG y=v->saved_height?v->saved_y:top;
+    struct RastPort metrics;
+    InitRastPort(&metrics);
+    SetFont(&metrics,dolly_amiga_font(0));
+    const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(&metrics,0,0,0,0);
+    const int selecting=selecting_files(v);
+    const LONG pad_x=4;
+    const LONG pad=metrics.TxHeight>5?(metrics.TxHeight+1)/2:3;
+    const LONG min_width=screen->WBorLeft+screen->WBorRight+2*pad_x+pad+
+        footer_counter_width(v,&metrics,selecting)+
+        (selecting?2*footer.button_w+6:3*footer.button_w+12);
+    if(width<min_width)width=min_width;
     if(width>screen->Width)width=screen->Width;
     if(height>usable)height=usable;
     if(left<0 || left+width>screen->Width)left=screen->Width-width;
@@ -886,7 +913,7 @@ static int setup(VetWindow *v,struct Screen *screen) {
         WA_Title,(ULONG)((v->mode==VET_RDB)?"Dolly - RDB Recovery":
                         v->mode==VET_HISTORY?"Dolly - Undelete":"Dolly - Disk Vet"),
         WA_Width,(ULONG)width,WA_Height,(ULONG)height,WA_Left,(ULONG)left,WA_Top,(ULONG)y,
-        WA_CloseGadget,TRUE,WA_DragBar,TRUE,WA_DepthGadget,TRUE,
+        WA_CloseGadget,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,
         WA_SizeGadget,TRUE,WA_SizeBBottom,TRUE,
         WA_MinWidth,440UL,WA_MinHeight,165UL,
         WA_MaxWidth,(ULONG)screen->Width,WA_MaxHeight,(ULONG)usable,
@@ -1058,7 +1085,7 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
             snprintf(notice,sizeof(notice),"%s%sSurviving PART evidence cannot be used in a draft. "
                 "The full plan has conflicts or missing evidence. See the scan log.",
                 review.conflict,review.conflict[0]?"\n\n":"");
-            (void)dolly_amiga_role_request(v->w?v->w:v->parent,"Dolly - Warning: Surviving PART",notice,"OK",NULL,NULL);
+            (void)dolly_amiga_easy_request(v->w?v->w:v->parent,"Dolly - Warning: Surviving PART",notice,"OK",NULL,NULL);
         }
     } else {
         v->result="Review surviving PART evidence";
@@ -1103,7 +1130,7 @@ static void history_candidate(void *ctx,const DollyVetHistoryCandidate *c) {
     /* Keep candidate rows together and reserve room for the final summary. */
     if(v->count>LOG_LINES-5u)return;
     ++v->history_logged;
-    snprintf(line,sizeof(line),"File lead: \"%s\" (%lu bytes)",c->name,(unsigned long)c->size);
+    snprintf(line,sizeof(line),"File lead: \"%.80s\" (%lu bytes)",c->name,(unsigned long)c->size);
     add_line(v,DOLLY_VET_INFO,c->header,line);
     snprintf(line,sizeof(line),"  Current: %lu metadata, %lu live data, %lu other allocated",
              (unsigned long)c->current_metadata,(unsigned long)c->current_data,
@@ -1205,15 +1232,15 @@ static void finish_diagnostic_view(VetWindow *v) {
 typedef struct ExportDir {
     struct ExportDir *next;
     const DollyVetUndeleteRow *row;
-    char name[32];
+    char name[DOLLY_VET_HISTORY_NAME_MAX+1];
 } ExportDir;
 
 typedef struct UndeleteExport {
     VetWindow *view;
     const DollyVetUndeleteRow *files[128];
     ExportDir *dirs;
-    BPTR root_lock;
-    char root[256];
+    BPTR root_lock,staged;
+    char root[288],part[320];
 } UndeleteExport;
 
 static int valid_export_name(const char *s) {
@@ -1269,33 +1296,47 @@ static int export_subdir(UndeleteExport *e,const DollyVetUndeleteRow *r,char *pa
     return 1;
 }
 
-static int export_file(UndeleteExport *e,const DollyVetUndeleteRow *r,
-                       const unsigned char *payload,uint32_t size) {
-    if(!valid_export_name(r->name) || !export_root(e))return 0;
-    char dest[256],part[256],tmpname[32];
-    strcpy(dest,e->root);
-    if(r->parent && !export_subdir(e,r->parent,dest,sizeof(dest)))return 0;
-    strcpy(part,dest);
-    snprintf(tmpname,sizeof(tmpname),".dolly-part-%lu",(unsigned long)r->block);
-    if(!AddPart(dest,(STRPTR)r->name,sizeof(dest)) || !path_unused(dest) ||
-       !AddPart(part,tmpname,sizeof(part)) || !path_unused(part))return 0;
-    BPTR f=Open(part,MODE_NEWFILE);
-    if(!f)return 0;
-    int ok=Write(f,(APTR)payload,(LONG)size)==(LONG)size;
-    if(!Close(f))ok=0;
-    if(ok)ok=path_unused(dest) && Rename(part,dest)!=0;
-    if(!ok)(void)DeleteFile(part);
-    return ok;
+static int export_stage(void *ctx,unsigned i,const unsigned char *payload,uint32_t size) {
+    UndeleteExport *e=ctx;
+    const DollyVetUndeleteRow *r=e->files[i];
+    if(!e->staged) {
+        char tmpname[32];
+        if(!valid_export_name(r->name) || !export_root(e))return 0;
+        strcpy(e->part,e->root);
+        snprintf(tmpname,sizeof(tmpname),".dolly-part-%lu",(unsigned long)r->block);
+        if(!AddPart(e->part,tmpname,sizeof(e->part)) || !path_unused(e->part) ||
+           !(e->staged=Open(e->part,MODE_NEWFILE))) {
+            e->part[0]=0;
+            return 0;
+        }
+    }
+    return Write(e->staged,(APTR)payload,(LONG)size)==(LONG)size;
 }
 
-static void export_deliver(void *ctx,unsigned i,const unsigned char *payload,uint32_t size) {
+static void export_finish(void *ctx,unsigned i,DollyVetUndeleteResult result) {
     UndeleteExport *e=ctx;
     VetWindow *v=e->view;
     const DollyVetUndeleteRow *r=e->files[i];
-    const int ok=payload && export_file(e,r,payload,size);
+    int ok=0;
+    if(e->staged) {
+        const int closed=Close(e->staged)!=0;
+        e->staged=0;
+        if(closed && result==DOLLY_VET_UNDELETE_VERIFIED) {
+            char dest[288u+(DOLLY_VET_HISTORY_DEPTH_MAX+2u)*(DOLLY_VET_HISTORY_NAME_MAX+1u)];
+            strcpy(dest,e->root);
+            if((!r->parent || export_subdir(e,r->parent,dest,sizeof(dest))) &&
+               AddPart(dest,(STRPTR)r->name,sizeof(dest)) && path_unused(dest))
+                ok=Rename(e->part,dest)!=0;
+        }
+        if(!ok && !DeleteFile(e->part))
+            add_line(v,DOLLY_VET_ISSUE,r->block,"Could not remove the incomplete temporary file.");
+        e->part[0]=0;
+    }
+    if(result==DOLLY_VET_UNDELETE_INTERRUPTED)return;
     char line[LOG_COLS];
-    const char *why=ok?"Recovered":payload?"Skipped (target error)":"Skipped (source changed or not verified)";
-    snprintf(line,sizeof(line),"%s: %.31s",why,r->name);
+    const char *why=ok?"Recovered":result==DOLLY_VET_UNDELETE_REJECTED?
+        "Skipped (source changed or not verified)":"Skipped (target error)";
+    snprintf(line,sizeof(line),"%s: %.70s",why,r->name);
     add_line(v,ok?DOLLY_VET_INFO:DOLLY_VET_ISSUE,r->block,line);
     ++v->processed;
     if(ok)++v->recovered;
@@ -1322,7 +1363,9 @@ static void run_undelete_export(VetWindow *v) {
     v->export_mode=v->running=1;v->tree_visible=v->reached_end=v->stop_now=0;
     v->count=v->omitted=v->top=v->processed=v->recovered=0;
     v->stage=DOLLY_VET_SOURCE;v->bytes=0;v->paint.valid=0;
-    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Rechecking selected OFS files; source stays read-only.");
+    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Rechecking selected files; source stays read-only.");
+    if(v->history_layout.dos_type&1u)
+        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"FFS is best-effort; historical contents are unverified.");
     if(v->w && !layout(v))close_view(v);
     notify_parent(v,0);
     draw(v,0);
@@ -1334,7 +1377,8 @@ static void run_undelete_export(VetWindow *v) {
     DollyVetReport result={.outcome=DOLLY_VET_INCOMPLETE};
     if(f && dolly_amiga_diagnostic_open(&reader,f,&source,&size)==DOLLY_BLOCK_OK) {
         const DollyVetHooks hooks={v,tick,add_line};
-        result=dolly_vet_undelete_read(source,&v->history_layout,&hooks,requests,n,export_deliver,&e);
+        const DollyVetUndeleteSink sink={&e,export_stage,export_finish};
+        result=dolly_vet_undelete_read(source,&v->history_layout,&hooks,requests,n,&sink);
         dolly_block_close(source);
     } else add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Could not reopen the source read-only.");
     dolly_amiga_diagnostic_dispose(&reader);
@@ -1351,7 +1395,7 @@ static void run_undelete_export(VetWindow *v) {
     snprintf(summary,sizeof(summary),"%s.\nSkipped: %u. Not processed: %u.%s%.250s",
         v->result,v->processed-v->recovered,n-v->processed,e.root_lock?"\nTarget: ":"",
         e.root_lock?e.root:"");
-    dolly_amiga_role_request(v->w?v->w:v->parent,"Warning",summary,"OK",NULL,NULL);
+    dolly_amiga_easy_request(v->w?v->w:v->parent,"Dolly - Undelete result",summary,"OK",NULL,NULL);
 }
 
 static int choose_rdb_unit(VetWindow *v,DollyEndpoint *target) {
@@ -1361,7 +1405,7 @@ static int choose_rdb_unit(VetWindow *v,DollyEndpoint *target) {
     if(dolly_picker_open(picker,v->parent->WScreen,1,NULL,DOLLY_MODE_PHYSICAL,
                         DOLLY_MODE_BIT(DOLLY_MODE_PHYSICAL))) {
         while(picker->window) {
-            Wait(1UL<<picker->window->UserPort->mp_SigBit);
+            dolly_amiga_frame_wait(1UL<<picker->window->UserPort->mp_SigBit);
             dolly_picker_pump(picker);
         }
         accepted=picker->changed && picker->result.kind==DOLLY_ENDPOINT_UNIT;
@@ -1534,10 +1578,10 @@ static void run_rdb_action(VetWindow *v) {
     v->rdb_action=0;
     if(!v->w || !(v->source_lock || v->recovery_file || v->recovery_disk) || !AslBase || !v->reached_end)return;
     const int choice=v->draft.count?
-        dolly_amiga_role_request(v->w,"Reconstructed RDB",
+        dolly_amiga_easy_request(v->w,"Reconstructed RDB",
             "Export the reconstructed RDB, or open write and recovery actions.",
             "Save RDB...","RDB actions...","Cancel"):
-        dolly_amiga_role_request(v->w,"Reconstructed RDB",
+        dolly_amiga_easy_request(v->w,"Reconstructed RDB",
             v->recovery_disk?"Restore an RDB recovery copy to the scanned disk.":
                              "Restore an RDB recovery copy to the scanned image.",
             "Restore copy...","Cancel",NULL);
@@ -1558,24 +1602,24 @@ static void run_rdb_action(VetWindow *v) {
                     "Could not save the reconstructed RDB. Choose a new filename.";
         add_line(v,ok?DOLLY_VET_INFO:DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,message);
     } else if(v->recovery_disk) {
-        const int action=dolly_amiga_role_request(v->w,"Scanned disk",
+        const int action=dolly_amiga_easy_request(v->w,"Scanned disk",
             "Only the scanned device and unit will be changed. The recovery copy is a separate file.",
             "Write RDB...","Restore copy...","Cancel");
         if(!action)return;
         message=change_scanned_rdb(v,action==2);
         if(!message)return;
     } else {
-        const int action=dolly_amiga_role_request(v->w,"RDB actions",
+        const int action=dolly_amiga_easy_request(v->w,"RDB actions",
             "Write or restore on the scanned image. Choose a separate disk only to apply the rebuild to an exact clone.",
             "Scanned image...","Write to clone...","Cancel");
         if(!action)return;
         if(action==1) {
-            const int update=dolly_amiga_role_request(v->w,"Scanned image",
+            const int update=dolly_amiga_easy_request(v->w,"Scanned image",
                 "Only the scanned image will be changed. The recovery copy is a separate file.",
                 "Write RDB...","Restore copy...","Cancel");
             if(update) {
                 message=change_scanned_rdb(v,update==2);
-                if(message)dolly_amiga_role_request(v->w?v->w:v->parent,"Reconstructed RDB",message,"OK",NULL,NULL);
+                if(message)dolly_amiga_easy_request(v->w?v->w:v->parent,"Reconstructed RDB",message,"OK",NULL,NULL);
             }
             return;
         }
@@ -1621,7 +1665,7 @@ static void run_rdb_action(VetWindow *v) {
         message=failure?failure:"RDB sectors written and verified. The disk was not mounted.";
         add_line(v,failure?DOLLY_VET_LIMIT:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,message);
     }
-    dolly_amiga_role_request(v->w?v->w:v->parent,"Reconstructed RDB",message,"OK",NULL,NULL);
+    dolly_amiga_easy_request(v->w?v->w:v->parent,"Reconstructed RDB",message,"OK",NULL,NULL);
 }
 
 static int disk_metadata_window(struct Window *parent,const char *path,VetMode mode,int physical,
@@ -1714,7 +1758,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
     while(!v->close_now) {
         ULONG mask=view_signals(v);
         if(!mask)break;
-        Wait(mask);
+        dolly_amiga_frame_wait(mask);
         pump(v);
         if(v->export_requested && !v->close_now)run_undelete_export(v);
         if(v->rdb_action && !v->close_now)run_rdb_action(v);

@@ -1,6 +1,6 @@
 #include "dolly_amiga_image.h"
 #include "dolly_apple_media.h"
-#include "dolly_amiga_destructive.h"
+#include "dolly_amiga_requester.h"
 #include "dolly_amiga_endpoint_picker.h"
 #include "dolly_amiga_transfer_guard.h"
 #include "dolly_amiga_device_query.h"
@@ -378,7 +378,7 @@ static int find_split_destination(DollyAmigaImage *image) {
                           DOLLY_DLY_NUMBERED_MSET_BYTES;
         snprintf(message,sizeof(message),"Part %lu: %s Choose a new destination to retry it from the beginning.",
                  (unsigned long)(image->parts+(image->part_opened?0u:1u)),image->failure);
-        if(!dolly_amiga_role_request(image->parent,"Dolly - Image write failed",message,
+        if(!dolly_amiga_easy_request(image->parent,"Dolly - Image write failed",message,
                                     "Choose drawer...","Cancel",NULL) ||
            !dolly_amiga_pick_titled_drawer(image->parent,path,"Select new image destination"))return 0;
         drawer=Lock((STRPTR)path,ACCESS_READ);
@@ -547,7 +547,7 @@ static int choose_apple_export(DollyAmigaImage *image,const DollyAppleMap *map,
     }
     if(!review.count) {
         image->failure="No Macintosh export fits a single RAW file smaller than 2 GiB.";
-        dolly_amiga_role_request(image->parent,"Dolly - Create Image blocked",image->failure,"OK",NULL,NULL);
+        dolly_amiga_easy_request(image->parent,"Dolly - Create Image blocked",image->failure,"OK",NULL,NULL);
         goto done;
     }
     choice=dolly_warnings_review(image->parent,&review);
@@ -593,7 +593,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
     image->shapeshifter=apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format);
     if(image->shapeshifter && target->image_format!=DOLLY_IMAGE_RAW) {
         image->failure="Select RAW image. ShapeShifter export uses one RAW file smaller than 2 GiB.";
-        dolly_amiga_role_request(parent,"Dolly - Create Image blocked",image->failure,"OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,"Dolly - Create Image blocked",image->failure,"OK",NULL,NULL);
         goto fail;
     }
     if(apple_format==DOLLY_APPLE_APM) {
@@ -617,7 +617,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
     if(dolly_apple_media_is_volume(apple_format) &&
        !dolly_shapeshifter_file_fits(bytes)) {
         image->failure="ShapeShifter export exceeds the single RAW file limit of 2 GiB minus one sector.";
-        dolly_amiga_role_request(parent,"Dolly - Create Image blocked",image->failure,"OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,"Dolly - Create Image blocked",image->failure,"OK",NULL,NULL);
         goto fail;
     }
     image->format_dly=target->image_format!=DOLLY_IMAGE_RAW &&
@@ -645,14 +645,14 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
         encoded=overhead>UINT64_MAX-bytes?UINT64_MAX:bytes+overhead;
     }
     if(!check_file_destination(image,image->drawer,&warnings,bytes,encoded,single_bytes,split_parts)) {
-        dolly_amiga_role_request(parent,"Dolly - Create Image blocked",
+        dolly_amiga_easy_request(parent,"Dolly - Create Image blocked",
                                  image->failure,"OK",NULL,NULL);
         goto fail;
     }
     image->failure=dolly_amiga_guard_file_transfer(&warnings,image->drawer,
                    &image->reader.device,partition_start,partition_bytes);
     if(image->failure) {
-        dolly_amiga_role_request(parent,"Dolly - Create Image blocked",
+        dolly_amiga_easy_request(parent,"Dolly - Create Image blocked",
                                  image->failure,"OK",NULL,NULL);
         goto fail;
     }

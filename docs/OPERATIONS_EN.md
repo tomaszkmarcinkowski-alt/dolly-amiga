@@ -62,7 +62,7 @@ See [Sheep Inventory](SHEEP_INVENTORY.md).
 
 1. Select a device, partition or logical device. The default scan range covers the selected object. Set the first and last LBA or CHS and the retry count to narrow the scan or change how it handles errors.
 2. Dolly validates the range and prepares the source. It reads sequential batches. If a batch fails, Dolly reads its sectors individually and applies the selected retry limit.
-3. The main window shows progress. **Details** opens Sheep Counter. On its grid, **R** marks a sector recovered after a retry. **X** marks a tile with at least one unreadable sector.
+3. The main window shows progress. **Details** opens Sheep Counter. On its grid, blank space is unprocessed and solid black is complete. A striped tile indicates a retry as soon as one is queued; a hollow outline indicates an unreadable sector. The heading shows how many sectors each tile represents.
 4. While the scan runs, **Hide** returns to the main window without stopping it. After the scan, the monitor offers **Close** and disables **Pause**; **Show Log** lists the device, geometry and events with absolute LBA and CHS where CHS can be derived. **Save Log** exports the text through ASL.
 
 See [Surface Scan](SURFACE_SCAN.md).
@@ -354,11 +354,14 @@ for evidence checks, capacity limits and the separate write-to-clone action.
 
 ### Undelete (experimental)
 
-Select **Disk Vet → Undelete** to look for remnants of small files in
+Select **Disk Vet → Undelete** to look for remnants of deleted files in
 an OFS/FFS image. The first four stages audit the current volume; the fifth
 scans free blocks only if the current audit finishes without issues. Undelete
-scans classic DOS/0–3 with 512-byte blocks and files with inline block
-pointers (no extension blocks). The log lists possible old file headers,
+scans DOS/0–7 with 512-byte blocks, including directory-cache DOS/4–5
+and long-name DOS/6–7. OFS recovery uses inline block pointers only. FFS
+recovery follows validated extension blocks without a fixed file-size cap;
+its practical limits are the supported volume geometry, available memory
+for the block map, and free space on the recovery target. The log lists possible old file headers,
 their size, and counts of referenced blocks now used by current metadata or
 live files, otherwise allocated, or free. Free OFS blocks may structurally
 match the old header; free FFS blocks cannot be verified in this way.
@@ -384,27 +387,35 @@ recovery**. Double-click it on the right to return it to its original
 position on the left. **Selected files** shows the count and total size,
 and the progress bar stays disabled at zero while you select files.
 Classic OFS files whose inline data blocks all still match their old
-header can be selected. FFS and incomplete OFS entries marked `[-]`
-are scan results only.
+header can be selected. In the development build, DOS/1 and DOS/3 FFS
+files with a complete pointer chain can also be selected if all their
+data blocks are readable and free in the audited current filesystem.
+Allocated, currently referenced or unverifiable candidates marked `[-]`
+are scan results only. Alpha 5 does not export FFS candidates.
 
 **Abort**, to the left of **Undelete**, asks for confirmation before
 discarding the results. **Yes** returns to the main window, ready to
 start again with the same source. **No** leaves both lists and the
 selection unchanged. Closing the selection window asks the same question.
 
-**Undelete** opens a directory-only ASL requester, using the legacy
+For FFS, **Undelete** first warns that historical file contents cannot
+be validated. It then opens a directory-only ASL requester, using the legacy
 requester flags on ASL V37. Choose an existing directory on another
 AmigaDOS volume. Cancel returns to both lists
 unchanged; you can edit the selection and retry. After accepting the
-directory, Dolly rechecks the source and copies only selected files
-into a new `Dolly-Undelete-NNNN` subdirectory, preserving existing
+directory, Dolly rechecks the source and streams selected files to
+temporary files. A temporary file receives its final name only after
+verification and a successful close; failed or interrupted files are
+discarded. Recovered files are placed into a new `Dolly-Undelete-NNNN` subdirectory, preserving existing
 target files and folders. The selection view gives way to the scrolling
 recovery log and live progress. At the end, **Warning** summarizes
 recovered, skipped and unprocessed items. The completed log disables
 **Stop** and replaces **Hide** with **Close**. Interrupted runs keep copies
 already completed.
-The source is never modified, and matching OFS structure is not an
-independent guarantee that the original file contents survived.
+The source is never modified. The FFS export requires that the raw data
+blocks stay unchanged between scan and export; this does not detect reuse
+that happened before the scan. Even matching OFS structure does not prove
+that the original file contents survived.
 
 DOS/0–DOS/7 checks cover the root checksum, allocation bitmap and reachable
 directory and file block references. On DOS/4 and DOS/5, Disk Vet also checks
@@ -441,7 +452,7 @@ Disk Vet does not claim which one occurred from that evidence alone.
 
 ## Progress, interruption and DLRP files
 
-- In **Settings**, **Interface font...** controls labels, selectors and
+- In **Settings → GUI**, **Interface font...** controls labels, selectors and
   progress captions. **Set default** on that row restores the public screen
   font, shown as `<screen font>`.
   **Log font...** lists only fixed-width fonts, for the scrolling logs
@@ -457,9 +468,13 @@ Disk Vet does not claim which one occurred from that evidence alone.
   public screen font if fixed-width, then the system font if fixed-width,
   and otherwise Topaz 8. A missing custom interface font falls back to the screen font;
   Topaz 8 is the last resort for an interface that does not fit.
-  Preferences version 9 saves both font choices. Older
-  preference files are not loaded or migrated: Dolly warns and starts with
-  defaults. Saving settings writes a new version 9 file.
+- **Center Intuition requesters**, below the font controls, is on by default.
+  Turn it off to leave native Intuition requesters wherever the system
+  places them. Dolly's own message windows still center over their parent.
+- Preferences version 10 saves both font choices and the requester option.
+  Version 9 and earlier are not loaded or migrated: Dolly warns and uses
+  defaults without overwriting the old file. Saving Settings explicitly
+  writes version 10.
 
 - After a started Surface Scan, Create Image, Copy or Restore Image
   ends, **Operation summary** shows the outcome, endpoints and processed

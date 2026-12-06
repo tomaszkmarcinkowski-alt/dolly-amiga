@@ -6,7 +6,7 @@
 struct RastPort;
 
 typedef struct DollyAmigaProgressFooter {
-    LONG action_x,log_x,hide_x,action_w,hide_w,controls_y,controls_h,bar_y;
+    LONG action_x,log_x,hide_x,button_w,controls_y,controls_h,bar_y;
 } DollyAmigaProgressFooter;
 const char *dolly_amiga_progress_dismiss_label(int active);
 DollyAmigaProgressFooter dolly_amiga_progress_footer(struct RastPort *rp,

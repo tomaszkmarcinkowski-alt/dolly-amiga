@@ -1662,3 +1662,19 @@ directly. Choosing File in the Source medium picker also opens ASL.
 Cancel preserves the previous endpoint. The main status shows the
 opened file's byte length and the type suggested by its extension.
 The main Source field continues to show the selected filename.
+
+
+### Intuition window frames
+
+Dolly-owned windows request the native Depth gadget. Only resizable windows
+get Zoom, through Intuition's sizing gadget; fixed-size dialogs do not set
+`WA_Zoom`. Intuition EasyRequest and ASL requester frames are system-owned
+and keep the frame controls provided by the system.
+
+On Intuition V46+ with Workbench available, the title bar also requests the
+native Iconify gadget. This hides the original window and places a temporary
+AppIcon on Workbench. Double-clicking it restores the original window without
+closing or confirming a requester or interrupting an operation. Older
+Intuition versions, including installations of AmigaOS 3.1.4 that use the
+older Intuition module, do not request the gadget. This is separate from the
+existing Hide/Details controls in operation views.
