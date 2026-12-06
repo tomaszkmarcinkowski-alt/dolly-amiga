@@ -13,21 +13,25 @@ Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga compu
 
 See the [test matrix](docs/TEST_MATRIX.md#alpha-7-qualification) for the scope of emulator checks. Work with copies, not the only copy of your data.
 
-![Dolly Alpha 4 saving an SFS working image on Workbench 3.1](docs/screenshots/alpha4-sfs-working-image.png)
+## Screenshots
 
-*Dolly Alpha 4 saving an SFS working image before resizing the clone.*
+All views below are from the released Dolly Alpha 7 running in WinUAE on AmigaOS 3.1 or 3.2.
 
-![Dolly Alpha 3 displaying a sector copy with Sheep Counter open](docs/screenshots/sector-copy.png)
+![Dolly Alpha 7 main window with controls grouped by purpose](docs/screenshots/alpha7-main.png)
 
-*Sector copy in an earlier Alpha 3 build.*
+*The main window groups operation, source, destination, controls and status.*
 
-![Dolly Alpha 3.4 on AmigaOS 3.2 with the Restore Image warning review open](docs/screenshots/amigaos32-warning-review.png)
+![Dolly Alpha 7 Sheep Counter with its sector grid and progress bar](docs/screenshots/alpha7-sheep-counter.png)
 
-*Dolly on AmigaOS 3.2 with a scalable font and square pixels. The main window and Warning Review adapt to the font. The selected warning explains what happens when the image is smaller than the destination.*
+*Sheep Counter during Surface Scan on AmigaOS 3.1. Completed blocks and the live transfer rate are visible.*
 
-![Dolly Alpha 3.4 restoring a RAW image with both progress views at 11 percent](docs/screenshots/amigaos32-restore-progress.png)
+![RDB Recovery showing the resizable Surviving PART review and its scrollbar](docs/screenshots/alpha7-rdb-surviving-part.png)
 
-*Restore Image in progress on AmigaOS 3.2. The main window shows the overall progress, and Sheep Counter shows the sector grid, block counts and errors.*
+*Surviving PART lists the recovered descriptor fields. Its two decision buttons remain visible below the evidence.*
+
+![Dolly Alpha 7 Undelete view with found files and files selected for recovery](docs/screenshots/alpha7-undelete-selection.png)
+
+*Undelete lets you select individual files before choosing a destination on another volume.*
 
 ## Features
 
