@@ -149,7 +149,7 @@ void dolly_physical_catalog_snapshot(DollyPhysicalCatalog *out) {
 }
 static int startup_extent(const struct DosList *entry,DollyPhysicalEntry *device,
                           uint64_t *start,uint64_t *length,ULONG *sector_bytes,
-                          DollyIoHints *hints) {
+                          DollyIoHints *hints,DollyDosFsGeometry *fs) {
     int ok=0;
     if(entry && bptr_valid(entry->dol_misc.dol_handler.dol_Startup,
                             sizeof(struct FileSysStartupMsg))) {
@@ -186,6 +186,13 @@ static int startup_extent(const struct DosList *entry,DollyPhysicalEntry *device
                             hints->present|=DOLLY_IO_MASK;
                             hints->mask=e->de_Mask;
                         }
+                        if(fs) {
+                            if(e->de_TableSize<16u ||
+                               !bptr_valid(f->fssm_Environ,17u*sizeof(ULONG)))return 0;
+                            fs->reserved=e->de_Reserved;
+                            fs->preallocated=e->de_PreAlloc;
+                            fs->dos_type=e->de_DosType;
+                        }
                         ok=1;
                     }
                 }
@@ -195,9 +202,9 @@ static int startup_extent(const struct DosList *entry,DollyPhysicalEntry *device
     return ok;
 }
 
-int dolly_logical_extent(const char *name,DollyPhysicalEntry *device,
-                         uint64_t *start,uint64_t *length,ULONG *sector_bytes,
-                         DollyIoHints *hints) {
+int dolly_logical_extent_fs(const char *name,DollyPhysicalEntry *device,
+                            uint64_t *start,uint64_t *length,ULONG *sector_bytes,
+                            DollyIoHints *hints,DollyDosFsGeometry *fs) {
     const ULONG flags=LDF_DEVICES|LDF_READ;
     struct DosList *list,*entry;
     char dos_name[40];
@@ -209,9 +216,15 @@ int dolly_logical_extent(const char *name,DollyPhysicalEntry *device,
     list=LockDosList(flags);
     if(!list)return 0;
     entry=FindDosEntry(list,(STRPTR)dos_name,LDF_DEVICES);
-    ok=startup_extent(entry,device,start,length,sector_bytes,hints);
+    ok=startup_extent(entry,device,start,length,sector_bytes,hints,fs);
     UnLockDosList(flags);
     return ok;
+}
+
+int dolly_logical_extent(const char *name,DollyPhysicalEntry *device,
+                         uint64_t *start,uint64_t *length,ULONG *sector_bytes,
+                         DollyIoHints *hints) {
+    return dolly_logical_extent_fs(name,device,start,length,sector_bytes,hints,NULL);
 }
 
 int dolly_physical_from_lock(BPTR lock,DollyPhysicalEntry *device,
@@ -247,7 +260,7 @@ int dolly_physical_from_lock(BPTR lock,DollyPhysicalEntry *device,
         startup=BADDR(b);
         if(!driver_name(device->driver,startup->fssm_Device))break;
         device->unit=startup->fssm_Unit;
-        (void)startup_extent(entry,device,start,length,&sector_bytes,NULL);
+        (void)startup_extent(entry,device,start,length,&sector_bytes,NULL,NULL);
         found=1;
     }
     UnLockDosList(flags);
@@ -309,7 +322,7 @@ int dolly_amiga_mounted_extents(const DollyPhysicalEntry *device,uint64_t start,
         startup=BADDR(b);
         if(startup->fssm_Unit!=device->unit || !driver_name(found.driver,startup->fssm_Device) ||
            strcasecmp(found.driver,device->driver))continue;
-        extent_valid=startup_extent(entry,&found,&first,&length,&sector,NULL);
+        extent_valid=startup_extent(entry,&found,&first,&length,&sector,NULL,NULL);
         if(extent_valid && (first>=start+bytes || start>=first+length))
             continue;
         if(out->count==DOLLY_MOUNT_MAX){ok=0;break;}

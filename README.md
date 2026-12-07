@@ -2,36 +2,29 @@
 
 Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga computers. The native interface uses Intuition and GadTools and targets MC68000 and AmigaOS 2.04 or later.
 
-[Dolly Alpha 7 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.7) · [Download MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.7/Dolly-Alpha7-m68k.zip) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.7/Dolly-Alpha7-m68k.zip.sha256) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.6...v0.1.0-alpha.7)
+[Dolly Alpha 8 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.8) · [Download MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.8/Dolly-Alpha8-m68k.zip) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.8/Dolly-Alpha8-m68k.zip.sha256) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.7...v0.1.0-alpha.8)
 
-[Installation](docs/INSTALLATION.md#install-dolly-alpha-7) · [Revision history](docs/REVISION_HISTORY.md#alpha-7-prerelease) · [Package verification](docs/TEST_MATRIX.md#alpha-7-qualification) · [Previous release: Alpha 6](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.6)
+[Installation](docs/INSTALLATION.md#install-dolly-alpha-8) · [Revision history](docs/REVISION_HISTORY.md#alpha-8-prerelease) · [Test matrix](docs/TEST_MATRIX.md#alpha-8-qualification)
 
-## What's new in Alpha 7
+## What's new in Alpha 8
 
-- [RDB Recovery](docs/OPERATIONS_EN.md#rdb-recovery) shows surviving PART evidence in a resizable, read-only list. The prompt, no-write notice and decision buttons stay visible while the evidence scrolls. Accepting a record adds it to the draft; it does not authorize a write.
-- The main window, Sheep Counter, Disk Vet, RDB Recovery and Undelete share a progress-bar update to reduce flicker. The caption stays centered over the fill and is dimmed when the bar is inactive. Older graphics libraries and insufficient graphics memory use a direct drawing fallback.
+- **Disk Vet** audits supported OFS/FFS, SFS/0, SFS/2 and PFS/3 images, disks, partitions and logical devices. It can write verified fixes to a new image or, for eligible offline RDB disks and partitions, repair in place.
+- **Targeted filesystem repairs** include OFS/FFS bitmap, checksum, directory cache and comment fixes under specific conditions; SFS root or corroborated bitmap fixes; and correction of the PFS/3 free-data counter. See the [repair coverage matrix](docs/DISK_VET_REPAIR_COVERAGE.md) for precise limitations.
+- **Copy → File to File** converts supported disk images to a different encoding, checks size limits up front and verifies the new output before publication to its final filename.
 
-See the [test matrix](docs/TEST_MATRIX.md#alpha-7-qualification) for the scope of emulator checks. Work with copies, not the only copy of your data.
+Work with copies, not the only copy of your data. A persistent journal on a separate volume is required for multi-sector in-place writes. AmigaOS 3.1 and 3.2 were tested in WinUAE. Physical Amiga and AmigaOS 2.x execution were not tested.
 
 ## Screenshots
 
-All views below are from the released Dolly Alpha 7 running in WinUAE on AmigaOS 3.1 or 3.2.
+These screenshots are from the previous Alpha 7 in WinUAE; each caption identifies the recorded view.
 
-![Dolly Alpha 7 main window with controls grouped by purpose](docs/screenshots/alpha7-main.png)
+![Dolly Alpha 7 main window](docs/screenshots/alpha7-main.png)
 
-*The main window groups operation, source, destination, controls and status.*
+![Dolly Alpha 7 Sheep Counter during Surface Scan](docs/screenshots/alpha7-sheep-counter.png)
 
-![Dolly Alpha 7 Sheep Counter with its sector grid and progress bar](docs/screenshots/alpha7-sheep-counter.png)
+![Dolly Alpha 7 scrollable Surviving PART review](docs/screenshots/alpha7-rdb-surviving-part.png)
 
-*Sheep Counter during Surface Scan on AmigaOS 3.1. Completed blocks and the live transfer rate are visible.*
-
-![RDB Recovery showing the resizable Surviving PART review and its scrollbar](docs/screenshots/alpha7-rdb-surviving-part.png)
-
-*Surviving PART lists the recovered descriptor fields. Its two decision buttons remain visible below the evidence.*
-
-![Dolly Alpha 7 Undelete view with found files and files selected for recovery](docs/screenshots/alpha7-undelete-selection.png)
-
-*Undelete lets you select individual files before choosing a destination on another volume.*
+![Dolly Alpha 7 Undelete selection](docs/screenshots/alpha7-undelete-selection.png)
 
 ## Features
 
@@ -45,6 +38,8 @@ report only a 512-byte logical sector size remain usable.
 | Surface Scan | Read-only scan of a selected sector range with retries, LBA/CHS reporting and an exportable log. |
 | Create Image | Write staged RAW, HDF or IFF DOLY images, with split output available in IFF DOLY. Resume single-file images from a verified DLRP checkpoint through **Project → Resume operation...**. DOLY offers raw, Fast (PackBits) and Compact (LZSS/PackBits) modes. |
 | Restore Image | Write RAW/HDF or single-file and split IFF DOLY images to a whole device or in-range RDB partition. Size differences and layout discrepancies require explicit confirmation. **Resume operation...** also accepts Restore and sector-copy checkpoints. |
+| Image conversion | Use Copy → File to File to convert between supported image formats, subject to destination size and format checks. |
+| Disk Vet | Audit supported images, disks, partitions and logical volumes; repair selected OFS/FFS, SFS and PFS/3 metadata. See the [repair coverage matrix](docs/DISK_VET_REPAIR_COVERAGE.md). |
 | Sector-to-sector Copy | Copy equally sized whole devices or in-range RDB partitions, with optional read-back verification. |
 | Smart Copy | Copy allocated blocks between compatible RDB partitions with OFS/FFS, supported PFS/3, SFS/0 or SFS/2 layouts. SFS requires a clean transaction marker and equal-sized partitions. SFS/0 version 3 and SFS/2 version 4 support 512-, 1024-, 2048- and 4096-byte filesystem blocks. Partition and Logical device selections can be mixed. |
 | Clone and resize | Prototype for OFS/FFS (DOS/0 through DOS/7), PFS/3 with compact or super-index bitmaps, and supported SmartFilesystem layouts. SFS/0 version 3 and SFS/2 version 4 can grow or shrink with 512-, 1024-, 2048- and 4096-byte filesystem blocks. Dolly can omit verified SFS recycle-bin files on the clone during shrink. Experimental PFS/3 cleanup can omit verified deleted entries from the clone when they block shrink, after timed confirmation. Equal-size compatible partitions offer a switch to Smart Copy. |

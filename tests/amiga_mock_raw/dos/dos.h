@@ -1,0 +1,11 @@
+#ifndef TEST_RAW_DOS_H
+#define TEST_RAW_DOS_H
+#include <stdint.h>
+typedef uint32_t BPTR;
+typedef int32_t LONG;
+typedef char *STRPTR;
+typedef void *APTR;
+struct InfoData { LONG id_DiskState; };
+enum { ACCESS_READ=1, MODE_READWRITE, OFFSET_BEGINNING, OFFSET_CURRENT,
+       ERROR_OBJECT_NOT_FOUND, ID_WRITE_PROTECTED };
+#endif

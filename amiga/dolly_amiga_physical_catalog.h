@@ -29,6 +29,12 @@ unsigned dolly_physical_probe_units(const char *driver,ULONG units[DOLLY_UNIT_PR
 int dolly_logical_extent(const char *name,DollyPhysicalEntry *device,
                          uint64_t *start,uint64_t *length,ULONG *sector_bytes,
                          DollyIoHints *hints);
+typedef struct DollyDosFsGeometry {
+    ULONG reserved,preallocated,dos_type;
+} DollyDosFsGeometry;
+int dolly_logical_extent_fs(const char *name,DollyPhysicalEntry *device,
+                            uint64_t *start,uint64_t *length,ULONG *sector_bytes,
+                            DollyIoHints *hints,DollyDosFsGeometry *fs);
 #define DOLLY_MOUNT_MAX 16u
 #define DOLLY_MOUNT_NAME 42u
 typedef struct DollyMountedVolume {

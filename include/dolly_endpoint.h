@@ -46,7 +46,7 @@ typedef enum DollyDemoOperation {
     DOLLY_DEMO_COPY=2,
     DOLLY_DEMO_RESTORE=3,
     DOLLY_DEMO_CREATE_IMAGE=4,
-    DOLLY_DEMO_DISK_VET=5, /* Read-only filesystem audit, image only */
+    DOLLY_DEMO_DISK_VET=5, /* Read-only filesystem audit */
     DOLLY_DEMO_RDB_RECOVERY=6 /* Read-only draft from a plain image */
 } DollyDemoOperation;
 /* A mode mask is indexed by the stable DollyEndpointMode enum.

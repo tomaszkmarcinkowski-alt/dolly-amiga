@@ -263,7 +263,7 @@ if(DOLLY_NATIVE_ONLY)
 
     # Two concurrent views share a single C99 OperationSession.
     add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c amiga/dolly_amiga_about.c amiga/dolly_amiga_progress.c amiga/dolly_amiga_disk_vet.c
-      amiga/dolly_amiga_diagnostic_file.c src/dolly_disk_vet.c
+      amiga/dolly_amiga_diagnostic_file.c amiga/dolly_amiga_raw_output.c src/dolly_disk_vet.c
       src/dolly_rdb_survey.c src/dolly_rdb_review.c src/dolly_rdb_rebuild.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c
       amiga/dolly_amiga_endpoint_picker.c
@@ -276,6 +276,7 @@ if(DOLLY_NATIVE_ONLY)
       amiga/dolly_amiga_scan_options.c src/dolly_scan_range.c
       amiga/dolly_surface_log.c amiga/dolly_amiga_log_view.c
       amiga/dolly_amiga_clipboard.c amiga/dolly_amiga_image.c
+      amiga/dolly_amiga_image_convert.c src/dolly_image_convert_plan.c
       amiga/dolly_amiga_io_settings.c amiga/dolly_amiga_group_frame.c amiga/dolly_amiga_prefs.c amiga/dolly_amiga_fonts.c
       amiga/dolly_amiga_transfer_guard.c src/dolly_format.c src/dolly_clone_names.c
       src/dolly_allocation_probe.c
@@ -425,6 +426,14 @@ target_include_directories(test-amiga-write PRIVATE
 target_link_libraries(test-amiga-write PRIVATE dollyblocktarget dollydma dollyioplan)
 add_test(NAME amiga_write_exec_mock COMMAND test-amiga-write)
 
+add_executable(test-amiga-raw-output tests/test_amiga_raw_output.c)
+target_include_directories(test-amiga-raw-output PRIVATE
+  ${PROJECT_SOURCE_DIR}/tests/amiga_mock_raw ${PROJECT_SOURCE_DIR}/include)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-amiga-raw-output PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+add_test(NAME amiga_raw_output_64bit_guards COMMAND test-amiga-raw-output)
+
 add_executable(test-amiga-read-guard tests/test_amiga_read_guard.c
   amiga/dolly_amiga_transfer_guard.c)
 target_include_directories(test-amiga-read-guard PRIVATE
@@ -452,13 +461,13 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dollydlyreader PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 include(cmake/DollyImage.cmake)
-add_executable(dolly-vet src/dolly_vet_inspect.c src/dolly_disk_vet.c)
-target_link_libraries(dolly-vet PRIVATE dollydosargs dollyrdb dollyblock)
+add_executable(dolly-vet src/dolly_vet_inspect.c src/dolly_disk_vet.c src/dolly_allocation_probe.c)
+target_link_libraries(dolly-vet PRIVATE dollydosargs dollyrdb dollyblock dollychecksum)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dolly-vet PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
-add_executable(test-disk-vet tests/test_disk_vet.c src/dolly_disk_vet.c)
-target_link_libraries(test-disk-vet PRIVATE dollyrdb dollyblock)
+add_executable(test-disk-vet tests/test_disk_vet.c src/dolly_disk_vet.c src/dolly_allocation_probe.c)
+target_link_libraries(test-disk-vet PRIVATE dollyrdb dollyblock dollychecksum)
 add_test(NAME disk_vet_readonly_metadata COMMAND test-disk-vet)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-disk-vet PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
@@ -480,6 +489,13 @@ add_test(NAME pfs_sfs_allocation_analysis COMMAND test-allocation-probe)
 add_executable(test-iff tests/test_iff.c src/dolly_dly_writer.c)
 target_link_libraries(test-iff PRIVATE dollyiff dollydlyreader dollychecksum dollyrestoresource)
 add_test(NAME iff_form_doly COMMAND test-iff)
+add_executable(test-image-convert-plan tests/test_image_convert_plan.c
+  src/dolly_image_convert_plan.c src/dolly_dly_writer.c)
+target_link_libraries(test-image-convert-plan PRIVATE dollydlyreader dollychecksum)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-image-convert-plan PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME image_conversion_single_file_limit COMMAND test-image-convert-plan)
 add_executable(dolly-iff src/dolly_iff_inspect.c)
 target_link_libraries(dolly-iff PRIVATE dollydosargs dollyiff)
 
@@ -490,6 +506,8 @@ target_link_libraries(dolly-layout PRIVATE dollydosargs dollymap)
 # Optional Python integration test constructs synthetic files on demand.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+  add_test(NAME disk_vet_sfs_export_cli COMMAND ${Python3_EXECUTABLE}
+    ${PROJECT_SOURCE_DIR}/tests/test_sfs_export_cli.py $<TARGET_FILE:dolly-vet> $<TARGET_FILE:test-disk-vet>)
   add_test(NAME disk_vet_history_cli COMMAND ${Python3_EXECUTABLE}
     ${PROJECT_SOURCE_DIR}/tests/test_vet_history_cli.py $<TARGET_FILE:dolly-vet>)
   add_test(NAME long_ffs_undelete_cli COMMAND ${Python3_EXECUTABLE}

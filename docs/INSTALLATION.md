@@ -1,5 +1,18 @@
 # Installation and directory conventions — Dolly
 
+## Install Dolly Alpha 8
+
+1. Download the [MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.8/Dolly-Alpha8-m68k.zip)
+   and its [SHA-256 file](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.8/Dolly-Alpha8-m68k.zip.sha256). Extract into a fresh drawer.
+   Verify the archive using `sha256sum -c Dolly-Alpha8-m68k.zip.sha256`,
+   then use `SHA256SUMS.txt` to check the extracted files.
+2. Keep `Dolly.info` and the optional `Plugins/` drawer alongside `Dolly`.
+   No `DOLLY:` assign is required. Preferences format 10 is unchanged.
+3. For Disk Vet write tests, use disposable copies. Save the journal on a
+   separate persistent volume if you need undo after closing Disk Vet or
+   restarting. A journal is mandatory for multi-sector in-place repairs.
+   See [Disk Vet](OPERATIONS_EN.md#disk-vet) for supported targets.
+
 ## Install Dolly Alpha 7
 
 1. Download the [MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.7/Dolly-Alpha7-m68k.zip) and its

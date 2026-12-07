@@ -1,3 +1,4 @@
+#include "dolly_disk_vet.h"
 #include "dolly_amiga_partition_scan.h"
 #include "dolly_amiga_physical_catalog.h"
 #include "dolly_amiga_destructive.h"
@@ -12,6 +13,7 @@
 #include <exec/io.h>
 #include <exec/memory.h>
 #include <devices/trackdisk.h>
+#include <dos/dosextens.h>
 #include <devices/scsidisk.h>
 #include <proto/exec.h>
 #include <libraries/asl.h>
@@ -802,7 +804,12 @@ int dolly_amiga_pick_named_rdb_save(struct Window *window,const char *title,
     return pick_rdb_file(window,1,title,name,path);
 }
 
-static int save_rdb_recovery(const char *path,const void *data,ULONG bytes) {
+int dolly_amiga_pick_named_backup_open(struct Window *window,const char *title,
+                                      const char *name,char path[256]) {
+    return pick_rdb_file(window,0,title,name,path);
+}
+
+static int save_rdb_recovery(const char *path,const void *data,ULONG bytes,struct MsgPort *durable) {
     static const char drawer[]=".dolly-rdb",temporary[]=".dolly-rdb/data";
     BPTR lock,handle;
     int ok=0;
@@ -812,7 +819,7 @@ static int save_rdb_recovery(const char *path,const void *data,ULONG bytes) {
     UnLock(lock);
     handle=Open((STRPTR)temporary,MODE_NEWFILE);
     if(handle) {
-        ok=Write(handle,(APTR)data,bytes)==(LONG)bytes;
+        ok=Write(handle,(APTR)data,bytes)==(LONG)bytes && (!durable || Flush(handle));
         if(!Close(handle))ok=0;
         if(ok) {
             UBYTE buffer[BLK];
@@ -826,6 +833,22 @@ static int save_rdb_recovery(const char *path,const void *data,ULONG bytes) {
         }
         if(ok)ok=recovery_path_unused((STRPTR)path) &&
                  Rename((STRPTR)temporary,(STRPTR)path);
+        if(ok && durable) {
+            /* Force directory and data updates to the backup handler
+             * before allowing the offline unit to change. Reopen by
+             * its final name and compare after that barrier. */
+            ok=DoPkt(durable,ACTION_FLUSH,0,0,0,0,0)!=0;
+            if(ok) {
+                unsigned char buffer[BLK];
+                const unsigned char *expected=data;
+                handle=Open((STRPTR)path,MODE_OLDFILE);
+                ok=handle!=0;
+                for(ULONG off=0;ok && off<bytes;off+=BLK)
+                    ok=Read(handle,buffer,BLK)==BLK && !memcmp(buffer,expected+off,BLK);
+                if(ok)ok=Read(handle,buffer,1)==0;
+                if(handle && !Close(handle))ok=0;
+            }
+        }
     }
     if(!ok)DeleteFile((STRPTR)temporary);
     DeleteFile((STRPTR)drawer);
@@ -840,10 +863,22 @@ int dolly_amiga_save_rdb_recovery(void *context,const void *data,ULONG bytes) {
     /* Use the drawer lock checked by the mount guard, even if an assign
      * in the original path was changed while the requester was open. */
     BPTR previous=CurrentDir(file->drawer);
-    int ok=save_rdb_recovery(name,data,bytes);
+    int ok=save_rdb_recovery(name,data,bytes,NULL);
     (void)CurrentDir(previous);
     return ok;
 }
+int dolly_amiga_save_durable_vet_journal(const DollyRdbRecoveryFile *file,const void *data,ULONG bytes) {
+    if(!file || !file->drawer || !file->path || !data || !bytes || bytes%BLK)return 0;
+    const char *name=(const char *)FilePart((STRPTR)file->path);
+    if(!*name || strpbrk(name,":/") || !strcmp(name,".") || !strcmp(name,".."))return 0;
+    struct MsgPort *handler=((const struct FileLock *)BADDR(file->drawer))->fl_Task;
+    if(!handler)return 0;
+    BPTR previous=CurrentDir(file->drawer);
+    const int ok=save_rdb_recovery(name,data,bytes,handler);
+    (void)CurrentDir(previous);
+    return ok;
+}
+
 
 typedef struct RebuildDevice {
     DollyAmigaWriteTarget target;
@@ -959,6 +994,8 @@ struct DollyScannedRdbDisk {
     struct IOExtTD *request;
     UBYTE *dma;
     ULONG change_number;
+    uint64_t vet_sector[DOLLY_VET_BITMAP_MAX_PAGES+1];
+    unsigned vet_count;
     int opened,have_change_number,invalidated;
     UBYTE identity[28];
 };
@@ -1114,4 +1151,36 @@ static int scanned_disk_write(void *context,uint64_t offset,const void *data,siz
 }
 void dolly_amiga_scanned_rdb_io(DollyScannedRdbDisk *d,DollyRdbRebuildIO *io) {
     *io=(DollyRdbRebuildIO){d,scanned_disk_idle,scanned_disk_read_verify,scanned_disk_flush,scanned_disk_write};
+}
+
+/* Only explicitly allowed Disk Vet sectors outside the RDB prefix.
+ * Each individual target is frozen to exactly one sector. */
+static int scanned_vet_write(void *context,uint64_t offset,const void *data,size_t bytes) {
+    DollyScannedRdbDisk *d=context;
+    unsigned i=0;
+    while(i<d->vet_count && d->vet_sector[i]!=offset)++i;
+    if(bytes!=BLK || i==d->vet_count || offset%BLK ||
+       offset<DOLLY_RDB_PLACEMENT_MAX_SECTORS*BLK ||
+       !scanned_disk_idle(d))return 0;
+    DollyAmigaWriteTarget target=d->disk.target;
+    target.start=offset;
+    target.length=BLK;
+    return dolly_amiga_write_batch(&target,0,data,bytes,1)==DOLLY_WRITE_VERIFIED;
+}
+
+void dolly_amiga_scanned_vet_io(DollyScannedRdbDisk *d,uint64_t offset,struct DollyVetSectorIO *io) {
+    d->vet_count=1;d->vet_sector[0]=offset;
+    *io=(DollyVetSectorIO){d,scanned_disk_idle,scanned_disk_flush,
+                          scanned_disk_read_verify,scanned_vet_write};
+}
+
+void dolly_amiga_scanned_bitmap_io(DollyScannedRdbDisk *d,const DollyVetBitmapJournal *j,
+                                  DollyVetSectorIO *io) {
+    d->vet_count=0;
+    if(j && j->count<=DOLLY_VET_BITMAP_MAX_PAGES) {
+        d->vet_sector[d->vet_count++]=j->root.offset;
+        for(unsigned i=0;i<j->count;++i)d->vet_sector[d->vet_count++]=j->page[i].offset;
+    }
+    *io=(DollyVetSectorIO){d,scanned_disk_idle,scanned_disk_flush,
+                          scanned_disk_read_verify,scanned_vet_write};
 }

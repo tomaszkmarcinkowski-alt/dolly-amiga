@@ -3,6 +3,81 @@
 Use the [filesystem qualification plan](FILESYSTEM_TEST_PLAN.md) for the
 combined OFS/FFS, PFS and SFS test batch.
 
+## Alpha 8 qualification
+
+- Host Release: 52/52 PASS. MC68000 Dolly and all three filesystem plugins
+  built successfully. Executable SHA-256:
+  `0fe2bc9d23f731786304eebfc92ab5fdd8d893bcb0005aca54e42a4545de179c`.
+- WinUAE, AmigaOS 3.1 and 3.2: representative OFS/FFS, SFS/0, SFS/2
+  and PFS/3 Disk Vet repairs, cancellation, isolation and undo; see the
+  [repair coverage and per-case evidence](DISK_VET_REPAIR_COVERAGE.md).
+- Extracted package smoke test, WinUAE / AmigaOS 3.2 (DOS 47.30):
+  Dolly launched without a DOLLY: assign and all three exact bundled
+  modules loaded from PROGDIR:Plugins. ADF → FORM DOLY → ADF recovered
+  all 901,120 bytes exactly. A DOS/5 cache repair to a new image changed
+  only sector 868, matched the clean reference, and passed re-audit.
+  Both source files remained byte-identical.
+- The public ZIP updates package documentation but contains the same
+  executable, helper tools, icon and three modules as the tested ZIP.
+  The public archive and every extracted file were verified.
+- No physical Amiga or AmigaOS 2.x runtime claim is made.
+
+## Disk Vet repair-to-copy candidate
+
+- Host Release passed 50/50, including checksum-plan acceptance and
+  rejection on a clean source, cancellation, a second bitmap defect,
+  and malformed root geometry. MC68000 build succeeded.
+- WinUAE / AmigaOS 3.2 repair candidate SHA-256:
+  `d2fb673d1072ef867e3288cee0aa77d48596ff99449f7b1b5bb86b040b711b50`.
+  Repaired the second DOS/1 partition on a 1,892,352-byte disposable HDF.
+  The original stayed byte-identical. Exactly one byte changed, within
+  the checksum word at sector 2728; an independent recomputation matched
+  the entire resulting image. A separate GUI audit of the published test
+  copy completed 4/4 with no findings.
+- Cancel in the save requester and in Warning produced no output. An
+  existing image was not overwritten. Stop during a 24 MiB copy removed
+  staging without leaving a final file or modifying the source.
+- In-place repair, writes to devices, and physical hardware or OS 2.x
+  qualification were not part of this test.
+
+## Disk Vet direct-source audit (post-Alpha 7 candidate)
+
+- Host Release passed 50/50; MC68000 build succeeded. WinUAE AmigaOS 3.2
+  used binary SHA-256 `6490d600339c191f8cf11a4cc767da1172cf81e43c117dfb8ecab5c1c5192f30`.
+- Audited a two-partition RDB via the physical device picker (`uaehf.device`
+  unit 1), including selection of the first OFS/FFS partition; audited the
+  second using the direct **Partition** endpoint and the first using its
+  logical DOS device. All three audits completed through stage 4/4.
+- The two DOS volumes were readable again after the audit. Exporting a
+  direct-audit log to RAM: worked. The write-protected disk's contents
+  remained byte-identical.
+- Existing File mode still found the deliberately bad root-block checksum
+  on the second partition of the companion image without modifying it.
+  No physical-hardware or AmigaOS 2.x execution is claimed.
+
+## File-to-File image conversion (post-Alpha 7 candidate)
+
+- Host Release: 50 tests, including the single-file size boundary and IFF
+  container overhead. MC68000 candidate from `5fad971` (SHA-256
+  `eb1d00b5a9a805f79e2834dcfbebcbb7a8ed663beb40c7088f0918c4d330213c`).
+- WinUAE / AmigaOS 3.1 and 3.2: flat `.dly` → IFF DOLY `.raw` → flat
+  `.hdf`. The 901,120-byte result and the unchanged source matched
+  byte-for-byte; detection followed contents rather than extensions.
+- WinUAE / AmigaOS 3.1: three compressed IFF DOLY parts decoded to the
+  same flat image. Malformed containers were refused rather than treated
+  as flat files. An expanded size of at least 2 GiB and an existing
+  destination were rejected without leaving staged output. Replacing
+  the source after selecting it with a file in the same encoding as
+  the target was also rejected before staging.
+- Stop followed by Abort during a 10 MiB conversion removed the staging
+  directory without publishing a destination or changing the source.
+  The oversized case uses a synthetic manifest, not a 2 GiB write.
+- WinUAE / AmigaOS 3.2 transfer regression on the same candidate: Create
+  Image (RAW), Restore Image to a disposable IDE unit, and sector-to-sector
+  Copy from IDE to a disposable UAE unit. Each result matched all 4,194,304
+  source bytes; the read-only source was unchanged.
+- Not run on physical Amiga hardware or AmigaOS 2.x.
+
 ## Alpha 7 qualification
 
 These are targeted checks, not certification for all filesystems,
@@ -3800,3 +3875,1208 @@ log font while status and buttons retained the interface font.
   The latter showed separate Source and Destination lines, wrapped both
   paths and rendered a literal percent sign. Cancel and Resume returned
   the non-affirmative result; this test performed no disk I/O.
+
+### Disk Vet offline root checksum write (experimental, 34f03f5)
+
+- Host Release: 50/50; mock-sector tests cover missing backup, busy unit,
+  flush refusal, stale DMA/sector comparison, one-sector write and undo,
+  refusal to undo changed bytes, and uncertainty if the driver partially
+  changes the sector or reports an error after writing. MC68000 build passed.
+- WinUAE / AmigaOS 3.2, A600/ECS, 68020, ROM scsi.device unit 0, IDE,
+  synthetic 1,892,352-byte RDB HDF with both partitions marked no-automount.
+  Binary SHA-256: `4da552eb9fb7375fd2e51cbeffd3871bd94a8d5b7a5980f4e8ec5315dfe25e78`.
+  Disk Vet repaired the checksum on the second partition, DOS/1:
+  absolute LBA 2728, partition root block 880.
+- The 1,536-byte journal was saved to a separate DOS volume and checked.
+  The original and repaired sector snapshots differed only at byte 21.
+  The after-sector longword sum was independently checked as zero.
+  The program completed a fresh audit at 4/4 with no findings, including
+  a cold restart/reopen (no Repair button on the clean partition).
+- Warning Cancel produced no backup; RAM: and an existing backup name
+  were refused. Undo in the retained device session passed, and after
+  closing WinUAE the entire HDF SHA-256 was identical to the original:
+  `5db47806a16d8beaf5bfc1490b8fdfd7e6600dd2d589741fd747d77ec78d2828`.
+  A second repair changed only byte 1,396,757 across the whole HDF,
+  with the repaired sector exactly matching the journal; repaired SHA-256
+  `700a55231da018379e378a1149a367dbbca81b450810040829c04f69ac2fc955`.
+- No physical-disk, AmigaOS 3.1 or 2.x execution for this new write path.
+  An on-disk journal is retained, but restoring it across sessions is not
+  yet implemented.
+
+### Disk Vet restore from a saved journal after restart (d161fb5)
+
+- Host Release 50/50; cold-journal codec, length/CRC/version refusal, root
+  bounds, full-media comparison, changed non-root bytes and Stop tested.
+  MC68000 build passed.
+- WinUAE / AmigaOS 3.2, ROM scsi.device unit 0: saved the DVB2 journal
+  during repair, closed the emulator, and started a clean session.
+  A deliberately damaged journal was rejected. The genuine journal was
+  refused on a same-size peer with the same RDB and repaired root but one
+  differing non-root byte at offset 409,655. The peer image SHA-256 stayed
+  dcf42ff8137749b1085892578d8b1ea20ab1653b6a17f17e26d2e6e7c539dca3.
+  These negative tests used the preview build, identical except for
+  shortening the Restore button label to fit.
+- Final binary SHA-256
+  031d1c497c33b7107330842c4b1b1932538897cfe45fd8c351807b642e603f39:
+  clean audit, readable Restore button, Warning Cancel, then confirmed
+  restore from the saved file on the original disposable disk. The journal
+  was retained and after shutting down WinUAE the complete 1,892,352-byte
+  HDF had the same SHA-256 as before repair:
+  5db47806a16d8beaf5bfc1490b8fdfd7e6600dd2d589741fd747d77ec78d2828.
+- No physical-disk, AmigaOS 3.1 or 2.x execution for this new restore path.
+
+### Disk Vet persisted undo on AmigaOS 3.1
+
+- WinUAE A600/ECS, 68000 real speed, Workbench 40.5, ROM scsi.device unit 0.
+  Binary SHA-256 031d1c497c33b7107330842c4b1b1932538897cfe45fd8c351807b642e603f39.
+  The original 3,696-sector fixture was refused as out of bounds under
+  this ROM/controller combination. Zero-padding the disposable HDF to
+  4,032 sectors resolved the capacity mismatch without changing its RDB.
+- Original and cold-restored HDF SHA-256:
+  b52faa0cc601f12f4911fbd393247e2550002fe40119f0266188f5b18e7060cf.
+  Repaired SHA-256:
+  bd527942ac4e555198dee77ac9b3b1c5848ae6a629925a89b78214bb22022b68.
+  Independent comparison: exactly byte 1,396,757 changed at absolute LBA
+  2728. Independently verified both CRCs and both sector versions in the DVB2
+  packet. Confirmed clean post-repair and post-restart audits before using
+  the saved file. Full-image hash after restore and emulator shutdown
+  matches the original, and the journal is retained.
+- Warning-screen-to-summary for repair: 136.1 s for this single stock-speed
+  emulator run, including input and the complete read-based verification.
+  This is an observation, not a physical-disk throughput benchmark.
+
+### Disk Vet optional sector backup (36c54a4)
+
+- MC68000 build, SHA-256
+  fb7a35bce4e172d71c70a0dd59cd810284acc16e3ce1fa12a5a98fee0d2053e9.
+- WinUAE / AmigaOS 3.2, ROM scsi.device unit 0, disposable 1,892,352-byte
+  DOS/1 fixture: Cancel reported no write. No file produced the explicit
+  in-memory-only warning, created no journal, passed the post-repair audit,
+  and restored the original sector in the same window. Save backup produced
+  a valid 1,536-byte DVB2 journal, passed the post-repair audit, and allowed
+  same-window undo without modifying the journal.
+- After shutdown the final full disk hash matched the fixture:
+  5db47806a16d8beaf5bfc1490b8fdfd7e6600dd2d589741fd747d77ec78d2828.
+  The optional prompt itself was not run on AmigaOS 3.1 or physical hardware.
+
+### Disk Vet verification speed, 68000 (matched emulator trials)
+
+- CRC-32/ISO-HDLC now uses one byte-table lookup and the RDB identity
+  read uses 4 KiB batches. The same bytes feed the same checksums;
+  disk bounds, offline checks, original-sector comparison, and write
+  readback still apply. Host Release 50/50, including an independent
+  bitwise CRC reference on long and split input. MC68000 build passed.
+- WinUAE repeatable setup: same 3.1 A600/ECS ROM, 68000 real speed,
+  scsi.device unit 0, same geometry and independent identical disposable
+  2,064,384-byte HDFs. One run per binary, fast then baseline, from Write
+  sector click to audit summary (polling at most 0.6 s). Baseline 126.322 s;
+  optimized 79.650 s (36.9% less elapsed time). No hardware extrapolation.
+- Executables: baseline 661,012 B, SHA-256
+  fb7a35bce4e172d71c70a0dd59cd810284acc16e3ce1fa12a5a98fee0d2053e9;
+  optimized 662,144 B, +1,132 B, SHA-256
+  071683c2fae15c7b5bfe8c1535be2307212003097dca403670fe51dd477efd9b.
+- Both complete repaired HDFs were byte-identical (SHA-256
+  bd527942ac4e555198dee77ac9b3b1c5848ae6a629925a89b78214bb22022b68),
+  differing from the original in only byte 1,396,757. The DVB2 files
+  were also byte-identical (SHA-256
+  6220e7274a1305bb10f0418623b833eee40f510d4dc09ad1ce9f837fc560726c).
+- After a cold restart, the optimized version accepted the baseline
+  backup and restored the whole HDF to the original SHA-256
+  b52faa0cc601f12f4911fbd393247e2550002fe40119f0266188f5b18e7060cf.
+  Restore click-to-summary was 69.811 s; no paired restore timing in this run.
+
+### Classic OFS/FFS bitmap rebuild to a staged copy
+
+- Host Release 50/50 and MC68000 build. Host cases cover a two-page
+  rebuild crossing the 4,064-bit page boundary, a corrupt page checksum,
+  invalid flag with a valid root checksum, cancellation, bad parent
+  links, extra bitmap pointers, unsupported links and DOS variants,
+  invalid OFS data ownership, and a clean map producing no changes.
+- In WinUAE / AmigaOS 3.2, exact candidate SHA-256
+  5a0f25a8ec4b62ed2065c41fca3cbefb0eed892bf456e8a0a6902073bdf1ceed.
+  ADFs were ordinary files in a host-backed drawer, not attached or
+  mounted as disks. The independently formatted 901,120-byte OFS and
+  FFS fixtures contained two nested drawers and a 3,777-byte file.
+  A file payload block (869) was marked free and an originally free
+  block (1200) marked used; the bitmap checksum was valid.
+- With root flag still valid, only LBA 881 changed in OFS and FFS.
+  With the FFS flag cleared, only LBAs 880 and 881 changed. Each
+  result matched its pristine whole image byte for byte before mounting
+  (FFS SHA-256 5e2aa1ab5d352e9cd578c39af68de0592ab39760408310fce849acef2d273baf;
+  OFS SHA-256 9ae49fc0aa05caa31028c9e1995f2b1a46127b32f35ca65866fda4ec95c5db4c).
+  All damaged input files were unchanged. A separate file-only rescan of
+  the repaired FFS image completed 4/4 with no findings.
+- Confirm Cancel left no output and no source changes. The same FFS
+  corruption plus an invalid file parent was refused before any output.
+  No in-place bitmap writes; no 3.1, 2.x or real-hardware execution for
+  this change.
+
+### Offline DOS/0–1 bitmap repair and durable journal rollback
+
+- Release host: 50/50; MC68000 GUI build. Host memory-disk transaction
+  checked 42 injected interruptions across apply and rollback: initially
+  valid and initially dirty root, failure before the sector write, failure
+  after the sector write and failed flush, at every write in the two-page
+  sequence. A fresh rollback using only the decoded journal restored the
+  entire original fixture byte for byte in all 42 cases. The fake device
+  asserted every bitmap page write followed a flushed dirty root. A
+  third/torn sector version, changed non-journal sectors, no journal,
+  cancelled comparison, busy unit, damaged or short journal were refused.
+- WinUAE AmigaOS 3.2/A600 ECS/68020, disk attached only as offline ROM
+  `scsi.device` unit 0, IDE, 3,153,920-byte disposable RDB HDF with both
+  partitions set to no automount. The selected DOS/1 `VETBAD` had live
+  file blocks 870 and 4100 marked free in separate bitmap pages. No
+  partition was mounted during testing. MC68000 binary SHA-256
+  `22c269363d7d201850f95d9d5f300ac7c51f3aaeb51cb254f852a5ba1a02c244`.
+- Dolly saved, flushed and verified a 4,096-byte DVM1 journal on a
+  separate host-backed DOS volume. The direct repair passed the GUI's
+  final 4/4 audit. Cold comparison showed the whole disk byte-identical
+  to the independently made pristine reference
+  (`e1bb45772bafb369a84b5ea41916d9704638ba8f5b7049e3797f991ce378840e`).
+  Only bitmap LBAs 2729 and 3048 changed in the final image; root LBA
+  2728 had its original valid bytes again.
+- With WinUAE stopped, the same disposable HDF was put into a
+  deterministic interrupted-apply state: root dirty, first bitmap page
+  repaired and second page still original. After a cold start Dolly
+  reported the dirty root, reopened the verified DVM1 journal from ASL,
+  and restored the original bitmap and root. After shutdown the HDF was
+  byte-identical to the damaged input
+  (`4870bb15a7bab768875391dd9d01497f240584ea7a3acc4deba33ce3379c54e6`).
+  The journal remained intact. The mixed native state was simulated;
+  actual write/flush failure injection was performed on the host.
+- No real-hardware, AmigaOS 3.1 or 2.x execution for the new path.
+
+### Offline Disk Vet bitmap repair: newer FFS variants (2026-12-06)
+
+Host Release: 50/50. Added independent DOS/3, DOS/5 and DOS/7 transaction
+tests for preserving unclassified allocated bits, repairing referenced
+data/cache/comment blocks, decoding the rollback journal, restoring the
+original bytes and refusing unverifiable metadata. The newer FFS modes
+refuse journals that would introduce new free bits in a forward repair.
+
+WinUAE / AmigaOS 3.1 (Workbench 40.5, DOS 40.3), A600 ECS / 68020:
+ROM `scsi.device` unit 0, unmounted synthetic RDB HDF copies, 4,032
+sectors each. Candidate executable SHA-256:
+`f2dba5d5f26047983e69bd1bbff7817eaf5dff4443413394cf494752db3b3c91`.
+Each repair changed exactly LBA 2729 and the entire HDF matched an
+independent pristine image. For each rollback, the closed test image had
+its root switched to the expected dirty version while retaining the
+repaired bitmap, then was cold-booted and restored using its 2,560-byte
+DVM1 journal. The complete HDF matched the pre-repair damaged copy.
+
+| DOS type | Referenced block flags repaired | Write | Cold rollback |
+| --- | --- | --- | --- |
+| DOS/0, OFS control | One OFS data block | Exact | Exact |
+| DOS/3, international FFS | One file data block | Exact | Exact |
+| DOS/5, directory cache | A file data block and two directory cache blocks | Exact | Exact |
+| DOS/7, long names | A file data block and an external comment block | Exact | Exact |
+
+These are offline reads and writes to emulator copies. No filesystem
+handler mount, physical controller or AmigaOS 2.x execution is claimed.
+
+Repeated the same DOS/3, DOS/5 and DOS/7 native cases on AmigaOS 3.2
+(Workbench 47.33, DOS 47.30) with the same executable and fixtures.
+Each repaired and rolled-back image matched the corresponding 3.1
+reference. Separate DOS/5 and DOS/7 trials combined bitmap damage with a
+bad cache or comment block checksum. Both refused writes, created no
+journal and left the entire input HDF unchanged.
+
+### DOS/7 external comment detachment in a new copy
+
+Host Release 50/50. Tested damaged external comments belonging to files
+and directories, refusal for shared or out-of-range references, bitmap
+inconsistency, I/O errors, and cancellation.
+
+WinUAE / AmigaOS 3.2, A600 ECS / 68020, plain 901,120-byte DOS/7 image:
+candidate executable SHA-256
+`d28b6f7ee3c016169736022e568b005c3c65a4a63974c6868b88738a80fdb0f6`.
+The warning named the long-name file, external comment block 890, and
+entry sector 867. Cancel created no output. Confirming produced a copy
+with a clean Disk Vet audit and SHA-256
+`c1b850877f500985ab2d0af1bd857ceb5fd0010d80085a5779dd2b7e7d7aadd5`,
+byte-for-byte identical to an independent reference. Only entry
+sector 867 differed from the source; the bitmap, detached comment block
+and file contents did not change. Source SHA-256 remained
+`b6d4e80d8821d3c56defa35d6145980584697aec159e7b1d041ec2460988fcb4`.
+
+### DOS/5 cache rebuild in a new copy
+
+Host Release 50/50, including rebuilding two blocks in one existing
+chain, preserving canonical metadata, and refusal for missing or
+misowned caches, cycles, incorrect hash buckets, separate damaged
+directories, bitmap conflicts, I/O errors and cancellation.
+
+WinUAE / AmigaOS 3.2, A600 ECS / 68020, unmounted DOS/5 ADF (901,120 bytes).
+Candidate SHA-256 `f18becf73b34972377c1aac3f64b454dab861209c0e336d77c671d85d694193e`.
+A valid-checksum stale size in directory block 867's cache was corrected
+only in a staged copy. The output passed the full audit and matched the
+pristine image exactly (SHA-256
+`0fc858b57edacca290f8af8ea70d400ce2d1c7e40e10393c9fa28a988ac313ab`).
+Only cache sector 868 differed from the source; the source remained
+unchanged. Cancel created no output. A cache whose header named the
+wrong directory also produced no output and left the source unchanged.
+No native disk or AmigaOS 2.x execution is claimed.
+
+### Disk Vet offline metadata repair and optional journal
+
+Host Release: 50/50 tests passed. The native MC68000 executable was
+also built. The repair suite exercises exactly one sector in session
+mode and refusal to omit the file for a multi-sector plan. It also
+checks DVM1 compatibility, DVM2 metadata plan replay, interrupted
+writes and restores, and refusal when a live sector matches neither
+recorded version.
+
+WinUAE, AmigaOS 3.2, 68020, 8 MiB Fast RAM, on disposable offline RDB
+images attached as ROM `scsi.device`, unit 0. The native build tested
+below has SHA-256
+`b4777e11ed26ef75e62ed08636c1fa5b94bbe5b80b93dbfda2b604ea59634194`.
+
+| Fixture | Action | Result |
+| --- | --- | --- |
+| DOS/5, damaged directory cache | **Session only**, then compare the HDF on the host | Entire HDF matched the clean reference. No journal was created. |
+| DOS/5, fresh copy of the same damage | **Session only**, then **Undo repair...** | The whole HDF matched the original damaged image. No journal was created. |
+| DOS/7, damaged external comment | **Save journal**, then confirm discard | The full HDF matched the intended repaired image. Only LBA 2715 changed; the old comment block was not overwritten. The DVM2 journal was 2,560 bytes. |
+| DOS/7, after simulating an interrupted transaction with a dirty root | Restart, audit, then **Restore journal** | The full HDF matched the original damaged image, byte for byte. |
+
+No physical Amiga or AmigaOS 2.x execution was performed for this change.
+
+### Release package regression for Disk Vet
+
+The internal MC68000 ZIP `Dolly-RC-0e7496f-m68k.zip` was built from
+`0e7496f` with the established GCC Release configuration. Archive
+SHA-256:
+`1c93d07cf4d19925a761ee4bc8c8c10c77d482ffa82e12c9e7f53e9b0739d4e5`.
+All 17 archive entries and the extracted checksum manifest were checked.
+The package includes Dolly.info, the license, documentation and all three
+plugins. The plugins are byte-identical to their Alpha 7 counterparts.
+This testing archive retains the Alpha 7 title in the binary; it does not
+replace the Alpha 7 release.
+
+Host Release: **50/50** tests passed. WinUAE / AmigaOS 3.2 used the
+binary extracted from the package, on disposable offline RDB HDFs
+(68020, 8 MiB Fast RAM). The separate plugin probe found and loaded
+the bundled OFS/FFS, PFS and SFS modules from `PROGDIR:Plugins`; this
+was a discovery and loading test, not a filesystem write test for PFS/SFS.
+
+| Fixture | Package regression result |
+| --- | --- |
+| DOS/3 allocation bitmap | Repaired image matched the reference byte for byte; only the planned bitmap sector changed. The DVM1 journal restored the original bytes after a restart from a simulated dirty-root state. |
+| DOS/5 directory cache | A session-only repair matched the clean reference. In a separate run, session-only repair followed by Undo restored the complete original HDF. Neither run saved a journal. |
+| DOS/7 external comment | Detachment changed only the planned entry sector. The DVM2 journal restored the entire damaged HDF after a restart from a simulated dirty-root state. |
+
+On WinUAE / AmigaOS 3.1 the same extracted binary repeated the DOS/5
+session-only repair and Undo. The original HDF checksum returned and
+no file appeared in the backup directory. No physical Amiga or
+AmigaOS 2.x execution was performed for this package.
+
+## Earlier Alpha 8 candidate qualification
+
+MC68000 executable from source commit `be2d028`; SHA-256 `906d47f348b705d2e52c49dfc83614b4657d4ae860a98444f0be0636c8fa935d`.
+The private ZIP checked in both environments was 563,110 bytes, SHA-256
+`0fb4cd2bbb68b9d47535c8adb7d84425ebd72a1c90ced4ee3c92a50b7ac9b7b7`.
+The executable was identified as Dolly 8.0 in the standard version tag
+and Dolly Alpha 8 in the native window. ZIP CRC, the per-file manifest,
+the icon and all three unchanged Alpha 7 plugin binaries were verified.
+Release host suite: 50/50.
+
+| Environment | Exact Alpha 8 result |
+| --- | --- |
+| WinUAE / AmigaOS 3.1 | Launched Dolly from the extracted ZIP and observed the Alpha 8 title. |
+| WinUAE / AmigaOS 3.2 | Launched the extracted ZIP. Cancelled a DOS/5 cache repair at the final confirmation after selecting session-only undo; the entire HDF was unchanged and no journal was created. |
+| WinUAE / AmigaOS 3.2 | A DVM1 journal was refused on a same-size, byte-different DOS/3 HDF. The requester reported that no sectors were written; the entire HDF's SHA-256 was unchanged. |
+| WinUAE / AmigaOS 3.2 | A DOS/3 image requiring root and bitmap changes opened the rollback journal saver directly, with no session-only option. Cancelling preserved the entire HDF. |
+
+The full forward/undo regression described above used the previous
+release-style ZIP before the version bump, not the Alpha 8 executable.
+No AmigaOS 2.x or real Amiga runtime tests were run for this candidate.
+
+## SFS read-only audit in WinUAE / AmigaOS 3.2
+
+The native MC68000 executable from `a5a06c1` (SHA-256
+`3fcd19a3ce21e49bb34a4f1b593c51b7a7a24b29793dd18a747cbb70998a8ade`)
+was run in the GUI via **Disk Vet → Filesystem audit → Physical device**
+(`scsi.device`, unit 0). Four synthetic RDB HDFs had a single 128-block
+partition, with 512-byte sectors and filesystem blocks. They were attached
+read-only and each full HDF's SHA-256 was unchanged after the audit.
+
+| Fixture | Observed result |
+| --- | --- |
+| SFS/0 v3, valid supported metadata | No issues in the checks performed, 4/4, 10 sectors read. |
+| SFS/0 v3, bad start root checksum | Block 0 invalid checksum, end root candidate, checks not completed, 5 sectors read. |
+| SFS/2 v4, valid supported metadata | No issues in the checks performed, 4/4, 10 sectors read. |
+| SFS/2 v4, bad end root checksum | Block 127 invalid checksum, start root candidate, checks not completed, 5 sectors read. |
+
+The damaged images differ from their counterparts by one checksum byte.
+Repair/Restore were not offered in any run. The screen at 640×256 clips
+the end of some longer log lines. This verifies the GUI diagnostic
+path for synthetic whole-device RDB fixtures, not a mount trial, a
+complete namespace/contents check, or a repair. Native File selection
+was not exercised in this run.
+
+## SFS root repair to a new HDF
+
+Commit `1c14883`, native binary SHA-256
+`bc1893e48c73cb9d2c12ef60faf748e3c93f879efe59b0e8d82589d7c890292c`.
+Release host tests: 50/50. MC68000 cross-build passed. Host tests verified
+repair of an isolated bad root checksum, regeneration of derivable
+geometry, preservation of the root's sequence field, and refusal for
+contradictory anchors, unreadable blocks, damaged referenced metadata,
+pending transactions and cancellation.
+
+WinUAE / AmigaOS 3.2, **Disk Vet → File → Repair...**:
+- Synthetic SFS/0 v3 with a bad start-root checksum: the new flat HDF
+  matched the complete pristine reference byte-for-byte. Cancelling at
+  the final confirmation created no output.
+- Synthetic SFS/2 v4 with a bad end-root checksum: the new flat HDF matched
+  the complete pristine reference byte-for-byte.
+- Both damaged inputs retained their original full SHA-256.
+- A legacy test image with a plausible SFS/2 root but missing or invalid
+  referenced administrative/index blocks did not offer Repair.
+
+Native mount and file readback are not yet qualified. In a separate
+attempt to create a handler-formatted fixture, the blank temporary
+SFSQA device remained unformatted; system Format returned
+`packet request type unknown`. This was a fixture setup failure
+before repair, not a test of mounting either repaired image.
+
+### Cold mount and payload check: SFS/0
+
+Follow-up on the same `1c14883` MC68000 executable. An 8 MiB disk
+image with an SFS/0 v3 RDB partition and a deterministic 33,000-byte
+`Marker.bin` was produced with [AmiDisk](https://github.com/alfishe/amidisk/tree/a4faa7b).
+For the RDB fixture, both roots' partition start/end were set to the
+absolute RDB byte positions and checksums recomputed before taking the
+baseline. SmartFilesystem 1.279 was embedded in the RDB. WinUAE / AmigaOS
+3.2 cold-mounted the pristine baseline and the guest read the exact payload.
+
+One byte in the start-root checksum at LBA 512 was flipped on a separate
+copy. Dolly used **Disk Vet → File → Repair...** to write a new image.
+The damaged source HDF retained SHA-256
+`9d67000f0af6236164f346de9c0e4672fd111d1606645ce19cb0a1b712603e45`.
+The whole repaired HDF matched the pristine baseline, SHA-256
+`d9be79ec3d5289b67d079f058eae53bededee2cc2aaef2e2f3a409d48e947cbf`.
+In a separate WinUAE start, the repaired HDF mounted and the 33,000-byte
+marker copied from the mounted Amiga volume matched the original byte
+for byte (SHA-256 `93424adbea0d11338455f50f725d08072cbe0d1598d0c18ab6f67e2708d62b44`).
+The repaired HDF retained its SHA-256 after this mount/read. This
+qualifies only this SFS/0 case; native mount/readback for SFS/2 remains open.
+
+### Cold mount and payload check: SFS/2
+
+Follow-up on the same `1c14883` MC68000 executable. The disposable
+8 MiB SFS/0 fixture above was adapted to SFS/2 v4 for this test,
+including root IDs/version and checksums, directory object records,
+extent leaf records and RDB DosTypes. This is a generated test fixture,
+not evidence that the SFS/2 native formatter was run. SmartFilesystem
+1.279 under WinUAE / AmigaOS 3.2 cold-mounted the pristine SFS/2 image
+and the guest read the original 33,000-byte `Marker.bin` without error.
+
+One checksum byte in the end root at LBA 16383 was changed in a separate
+copy. **Disk Vet → File → Repair...** produced a new HDF that matched the
+pristine image in full, SHA-256
+`6e029fd49211f93644f6d020afb930e9f398b0d5e19a7a195cf605883898939c`.
+The damaged source kept SHA-256
+`953f1b66dfd0f7df2eb9924a1944316fa32c37bdc60f15c40604236ac9a4e49e`.
+After a separate WinUAE start, the repaired volume mounted and copied
+`Marker.bin` back byte-for-byte, SHA-256
+`93424adbea0d11338455f50f725d08072cbe0d1598d0c18ab6f67e2708d62b44`.
+The repaired HDF's hash remained unchanged after mount and readback.
+Neither this test nor the SFS/0 test qualifies repair in place,
+arbitrary metadata reconstruction, or physical hardware.
+
+### Whole-partition SFS evidence survey
+
+Release host suite: 50/50; MC68000 build passed. Tests for both SFS/0
+and SFS/2 include wrong self-block numbers, bad checksums, wrong root
+geometry, a checksum-valid unanchored root, per-type log caps, a short
+read with sector-by-sector retry, and cancellation. The selected RDB
+partition was the only filesystem range read, and the inputs were unchanged.
+
+The exact `022feef` native executable (SHA-256
+`4034109c12ff48dd1b0825673bb4d9327468c3f61ee4a144ec9fb4fad5f247af`)
+ran in WinUAE / AmigaOS 3.2 via **Disk Vet → File** with an 8 MiB SFS/2
+HDF whose two root checksums were damaged. Stop retained a partial log;
+a full run surveyed all 15,872 partition blocks, with 15,877 sector reads
+including RDB and initial root checks. The saved log found 11 candidates
+including OBJC, BTMP, BNDC and NDC; reported ownership as unknown and
+offered no repair. The HDF SHA-256 remained
+`8eaa309581ba15b57eae565eb71938e440450308df2ddc9773a7b3decc30eb42`.
+No reconstruction, new image, mount or physical media write was
+attempted by this survey.
+
+### Top-level SFS link corroboration after loss of both roots
+
+Release host suite: 50/50. The MC68000 GUI built successfully
+(SHA-256 `8b1e9448ebbe77e69a7342201422f7112c4b6087c6018954b301ebdbfc27adfe`).
+The host tests exercise both SFS variants with erased roots and a
+detached, checksum-valid directory on a free block, then repeat with
+a freed linked directory, index mismatch, hash loop, wrong hash
+bucket, overlapping references, duplicate root object, stored
+transaction, incomplete survey and Stop in the link pass. No trial
+allowed either a repair plan or a claim that the current tree was known.
+
+For separate host runs, both roots were zeroed on copies of the 8 MiB
+SFS/0 and SFS/2 cold-mount baselines above. Both scans read 15,872
+partition blocks and logged a coherent two-entry top-level candidate
+with unknown freshness: OBJC 3, directory 8, HTAB 4, NDC 7 and BTMP
+34–37. Each damaged source retained its whole-file SHA-256. These
+are host runs on previously mount-qualified fixtures, not a WinUAE
+run of this exact build. No recursive tree, file payload or generation
+was verified.
+
+### Multi-block top-level SFS directory and branched object index
+
+Host tests extend the rootless SFS/0 and SFS/2 fixtures to two OBJC
+directory blocks, two NDC leaves (including object ID 50), and an inner
+and outer branch. They reject a broken backlink, a directory cycle,
+a missing/rightward duplicate branch, a detached competing first-ID
+leaf, a missing root-object branch and a free index block. Read fences,
+unchanged source, no usable roots and no disk repair still apply.
+
+Separate host runs on both erased-root 8 MiB fixtures still corroborate
+the original topology, and each modified version independently reports
+two directory blocks and three index blocks, with two entries whose
+freshness remains unknown. The modified images are diagnostics fixtures,
+not mount-qualified filesystems. All four HDF inputs retained their
+whole-file hashes. Release host suite: 50/50; MC68000 GUI build passed
+(SHA-256 `60a5f39c1ebf96bc9d071b946892fc94cd7cdfa3c3a0e8fab3114dc0ba17197a`).
+This build has not yet been run in WinUAE.
+
+### Rootless SFS file extent ownership and overlap
+
+For SFS/0 and SFS/2, the host suite checks a fragmented file with a
+chain crossing two BNDC leaves, reused blocks (the stale file points
+inside an extent whose chain names a different object), physically
+overlapping records, overlap with directory metadata, a free bitmap
+bit, conflicting backlinks, duplicate BNDC children, a competing
+extent index and cancellation. The tests use partition read fences;
+they do not read payload or produce any write plan.
+
+Separate host runs on copies of the 8 MiB erased-root fixtures test
+three cases for each variant: missing owner backlink (inconclusive);
+an injected owner backlink agreeing with the directory; and a
+multi-block directory where object 50 still points to a chain owned
+by object 3 (conflict reported at partition-relative block 38).
+Changing the chain owner to 50 removed that conflict. The fixtures are
+diagnostic edits to the earlier mount baselines, not fresh filesystems
+written by the native handler. All eight HDF inputs retained SHA-256.
+Host suite: 50/50. MC68000 GUI build passed (SHA-256
+`dcf48572726bc7f3fe74676d833b6a1c90f256839336abdfd229cc9b73ccad08`).
+This build has not yet been run in WinUAE.
+
+### Native SFS/0 quick-format and extent reuse in WinUAE
+
+WinUAE, AmigaOS 3.2, 68020, SmartFilesystem 1.279. Dolly was exactly
+the `700a1c0` executable (SHA-256
+`dcf48572726bc7f3fe74676d833b6a1c90f256839336abdfd229cc9b73ccad08`).
+On an isolated writable copy of the mount-qualified 8 MiB HDF, the
+native handler wrote a 1,572,864-byte `OldBlock.bin` (object 4) and an
+`OldTree` subdirectory of eight files. Guest readback verified the
+large file and the last subdirectory file byte-for-byte. The native
+AmigaOS Format command, with QUICK and NOICONS, emptied the scratch
+volume. Cold reboot confirmed the new label; writing and reading
+`NewBlock.bin` (object 7) verified a different 1,572,864-byte payload.
+
+Host comparison of the three stopped snapshots: the quick format
+changed nine sectors but left all 3,072 sectors of the old payload
+unchanged. The next native file used exactly the same partition-relative
+blocks 196–3267 and changed every one of them. The old directory
+container at block 10 remained byte-identical across all three
+snapshots, with all eight old names still present in raw metadata.
+The RDB area and the original reference HDF stayed unchanged.
+
+For each snapshot, zeroed only the two SFS roots on a separate copy and
+ran **Disk Vet → File** with no writable SFS disk attached. Dolly read
+all 15,872 partition blocks in each copy (15,877 sector reads total),
+listed the old OBJC with unknown ownership, offered no repair and
+left all three input hashes unchanged. It did **not** finish the link
+and ownership checks. Two valid-checksum, byte-identical TRST fragments
+at blocks 3780 and 3781 survived all three snapshots. All three live
+snapshots still had the expected TROK at block 5, and the bitmap marked
+both TRST fragment blocks free. A global journal-candidate check was
+too conservative for this layout.
+
+For a separate diagnostic control, zeroed only those two detached TRST
+sectors on a fourth rootless copy of the after-write snapshot. Dolly
+then corroborated the two-entry top level, checked the one indexed
+regular file and still did not claim freshness or offer repair. The
+old OBJC at block 10 remained visible as an unowned candidate. This
+control identifies the blocking guard; it does not qualify any journal
+change, reconstruction, SFS/2 or write workflow.
+
+### Detached journal fragments versus an active marker
+
+Host suite 50/50 and MC68000 build passed for `f0b0ea9`. Fixtures cover
+both SFS variants with bitmap-free detached TRST fragments, an allocated
+fragment, an unresolved outside-marker TRFA, anchored TRFA and TRST,
+an invalid or nonempty TROK and exhaustion of the 32-fragment limit.
+The both-roots-failed repair plan is still refused.
+
+WinUAE / AmigaOS 3.2 ran the exact GUI executable (SHA-256
+`962962b2f417cc6638f370bd857a4b79fbe0ee25852ae9651e93f11f469d6add`)
+on the unmodified rootless SFS/0 snapshots taken after QUICK format
+and after writing the new file. No TRST bytes were removed for
+these tests. In both runs Dolly logged the two free, detached TRST
+fragments, did not replay them and left the old directory container
+listed with unknown ownership. It corroborated zero ordinary files
+after formatting and one after writing. A separate copy of the
+after-write snapshot with checksum-valid TRFA at the anchored
+marker still stopped link corroboration. All three source SHA-256
+values were unchanged after the scans and no repair was offered.
+The SFS/2 follow-up is recorded below.
+
+### Native SFS/2 quick-format and journal corroboration in WinUAE
+
+Repeated the native qualification with SmartFilesystem 1.279, SFS/2
+version 4, AmigaOS 3.2 and a 68020, using the exact same `f0b0ea9`
+Dolly executable. Verified the root format and variant checksum before
+and after native Format QUICK. The guest wrote and read back 1,572,864
+bytes before and after the quick format, and read back the last of eight
+old subdirectory files before formatting.
+
+As on SFS/0, formatting changed nine sectors without modifying any of
+the old file's 3,072 data blocks. The next file reused partition-relative
+blocks 196–3267 and overwrote them all. The old directory container at
+block 10 stayed byte-identical across the snapshots and its names remained
+in the raw metadata. Independent examination of the administrative-space
+map on both SFS variants showed that block in use before the format and
+free afterward, even though its OBJC signature and checksum remained
+intact. The RDB area and original reference HDF stayed unchanged.
+
+Disk Vet ran on separate rootless snapshots, without a writable SFS
+disk attached. Each scan examined 15,872 partition blocks. With the
+two detached TRST fragments present at blocks 3780 and 3781, it checked
+zero ordinary files after formatting and one after the subsequent write.
+It kept block 10 as an unowned OBJC candidate. On a distinct after-write
+copy, a checksum-valid TRST at the anchored marker correctly stopped
+link corroboration; this contrasts with the TRFA negative control used
+for SFS/0. All three source SHA-256 values were unchanged and no replay
+or repair was offered. The three rootless input hashes were
+`5b21417ce7e9377f8d022646cf9433f2cd59d58ff2a5485a82e71987fdd2104d`,
+`a2f25c1941b6d6fa8e73b072575d04ade8a24642b4f46e12bd6ef033c8172f1d`,
+and `04dbdf2bb58a84556f99e976196bb1eeff924318162d44288a617a6680431f1c`
+respectively (quick, after-write, anchored marker control).
+
+### Administrative allocation evidence after native quick format
+
+The host suite passed 50/50 for `a484373`. Both variants exercise a
+validated two-page ADMC chain, unlinked free and occupied OBJC slots,
+and failures for a free linked or indexed OBJC, conflicting ADMC heads,
+bad backlinks, overlapping regions, a bitmap that does not reserve a
+region, an extent into reserved space and a free extent-index slot.
+
+The exact MC68000 GUI (SHA-256
+`e7828b009c975b45841c420decb337addaf362859658de483339ff5b0576af67`)
+ran in WinUAE / AmigaOS 3.2 on the earlier SFS/0 and SFS/2 native
+after-write rootless snapshots. In both, block 10 was identified as an
+unlinked OBJC in a free ADMC slot (possible historical metadata), while
+linked metadata was marked in use and one ordinary file was checked.
+On an isolated SFS/2 control, clearing only the ADMC usage bit for the
+linked directory at block 8 and recomputing the block checksum left its
+BTMP bit untouched. Dolly detected the administrative contradiction
+and withheld corroboration rather than calling that directory
+historical. All three input SHA-256 values were unchanged; no replay,
+write plan or freshness assertion was made.
+
+### Reachable subdirectories and nested extents in rootless SFS
+
+Host suite 50/50 for `3dfdf49` exercises both SFS variants with nested
+and empty directories, a wrong parent, reused directory block, a foreign
+entry in a hash chain, disagreement with the object index, a bitmap-free
+directory and another owner's extent linked from a nested file. The
+rootless write plan remains unavailable.
+
+The exact MC68000 GUI (SHA-256
+`632bbe35098fbe34e0186c5562b006d7fe6158145a0e1e9e3ebf4fb879659692`)
+ran in WinUAE / AmigaOS 3.2 on native SFS/0 and SFS/2 copies. The native
+handler wrote and read back 32,157 bytes in `LiveTree/Tree.bin` and
+75,001 bytes in `LiveTree/Inside/Leaf.bin`; `LiveTree/Empty` remained
+empty. Dolly scanned separate snapshots with both roots zeroed, and
+in each variant corroborated three reachable subdirectories and the
+allocation of three regular files (one top-level and two nested).
+A SFS/2 control changed only the parent ID and checksum of the inner
+directory container. Dolly withheld corroboration despite an intact
+checksum. All three source SHA-256 values were unchanged. This tests
+the directory/extent evidence, not payload recovery or a repair write.
+
+### SFS path and classification report in Save Log
+
+Host suite 50/50 for `22d2b83` exercises both SFS variants with
+linked nested paths, long-name continuations, unsafe separators,
+ambiguous parent names, unlinked historical basenames and attributable
+file allocation conflicts. An AddressSanitizer/UBSan run passed with
+leak detection disabled in the restricted host.
+
+WinUAE / AmigaOS 3.2 ran the exact native executable (SHA-256
+`a72e2ed3e0b4d651a808c44604218786e9de1a71bea38fb9da98d9c94884bfca`).
+The exported SFS/0 quick-format snapshot log reported `/NewBlock.bin`
+as linked and eight old names (including `Ref07.bin`) as historical
+with no parent path. The native SFS/2 subtree snapshot logged
+`/LiveTree/Inside/Leaf.bin` and the empty subdirectory as linked.
+On a separate SFS/2 control, a resealed BNDC leaf assigned Leaf.bin's
+extent to another object. Dolly reported the affected full path as
+a conflict and the other regular files as links-only, not confirmed
+allocations. All three SHA-256 values were checked before and after;
+the scans did not change the inputs or offer a repair.
+
+### Historical file starting blocks after native SFS/2 reuse
+
+Host suite 50/50 and MC68000 GUI build passed for `fe1bea1`. Both
+SFS variants exercise a free recorded start, a different linked
+owner, a matching object ID, allocated space without a corroborated
+owner, reserved metadata and an out-of-range start. A failed
+extent-index check cannot identify an owner in the historical report.
+
+WinUAE / AmigaOS 3.2 ran the exact executable (SHA-256
+`cf65a9d26fda83e66aa02f0210d0ff666b9b33271e1dcffc1ba893896e927c36`)
+on two SFS/2 rootless snapshots. In the first, the eight starts
+from a surviving old directory were free in BTMP and all were
+reported as free with old contents unknown. On a separate writable
+copy of the earlier quick-formatted volume, the native handler
+wrote and read back 2,200,000 bytes for `ReuseWide.bin`. It
+allocated partition-relative blocks 196–4492 to object 7. The
+historical directory remained byte-identical and host comparison
+independently verified that all eight historical starts were
+overwritten. Dolly attributed seven starts to a different
+directory-linked file and held the eighth (old object 7,
+block 3332) as unproven continuity despite the matching ID.
+
+Both Disk Vet inputs retained their original SHA-256 values;
+no repair plan or payload recovery was offered. The scan reports
+the allocation of the first indicated sector only, not the
+state of the entire historical file.
+
+### SFS Disk Vet: detached historical extent chains
+
+The host Disk Vet regression exercises SFS/0 v3 and SFS/2 v4 with
+synthetic, checksum-valid metadata. Both variants report a fragmented
+two-run chain as complete and the surviving prefix as partial when the
+successor is absent. Controls reject competing predecessors and
+duplicate starting keys, wrong backlinks, cycles and lengths that do
+not fit the historical object. A survey with an unreadable block does
+not report historical chains. A head in an occupied administrative slot
+or referenced by another extent page is ineligible. A competing old
+tree still prevents the separate check from assigning live ownership.
+No file contents are recovered or written.
+
+Historical allocation: both host variants report one free and one
+allocated block in a complete two-run chain, and only the single
+surviving free block in the partial case. Rejected chains do not emit
+allocation totals. Full host suite: 50/50; MC68000 build SHA-256
+`53a8f445381b541a5215206fcc010d17e24d4cfb8bfd51ac7a46af5934b7239a`.
+
+WinUAE 3.2, SFS/2 v4: two controlled copies of the native quick-format
+test images contained eight genuine pre-format extent records copied
+into a checksum-correct detached leaf in free ADMC slot 33. The
+detached leaf is a deliberate QA edit, not a naturally preserved leaf.
+The native allocation bitmaps were not edited. Disk Vet reported eight
+complete 64-block chains in both images: 512/512 free on the first
+copy, 512/512 allocated after the native write on the second.
+Independent sector comparison found different bytes in every tested
+relative block (3268–3779). Both SHA-256 values stayed unchanged during
+the scan, the chooser presented no Repair action, and the competing
+extent trees caused Dolly to withhold current owner attribution.
+
+### SFS Disk Vet: corroborated surviving-root ownership
+
+Both SFS/0 and SFS/2 host fixtures attribute the non-initial block of a
+detached fragmented chain only when the root/peer and independently
+checked metadata agree. They distinguish another linked file from a
+reused ID and withhold attribution for a detached occupied extent
+page, an extent pointer into a free slot, or a peer mismatch. Full host
+suite: 50/50. MC68000 GUI SHA-256:
+`63c4efc8e877fb29ac5fad49e80050eb25db42d5192e1e9ae716baad42a5335e`.
+
+WinUAE 3.2 SFS/2 used copies of the previous controlled detached-leaf
+fixture, restoring the native roots and invalidating the end checksum.
+With matching pointers the live graph identified `ReuseWide.bin`,
+and the history report counted 448 blocks under a different ID and
+64 under a repeated ID with the continuity warning. Changing only the
+checksum-bad peer's extent pointer suppressed ownership attribution.
+Both scanned image SHA-256 values were unchanged. No repair was run.
+
+SFS overlap ranges: DOS-family variants SFS/0 and SFS/2 emit exact
+partition-relative blocks and the linked path for a matching owner.
+The test crosses a one-block gap marked allocated but lacking a
+corroborated owner: blocks 60 and 62 are reported separately for
+`/One`, never as 60–62. Occupied detached metadata and conflicting
+root pointers produce no overlap rows. Host suite: 50/50.
+MC68000 GUI SHA-256:
+`cb1062dad3dbaefa9a63217b56be928f33a4a89271a2b1a9d69d0df01eda8b25`.
+
+WinUAE 3.2 repeated both controlled SFS/2 cases: the matched image
+reports all eight exact 64-block ranges at 3268–3779, with
+`/ReuseWide.bin` on each; the peer-conflict image reports none.
+Both input image hashes remained unchanged.
+
+### SFS Disk Vet: experimental host file export
+
+Both SFS/0 and SFS/2 synthetic RDB fixtures return exactly 777 bytes
+from two extents, following file order rather than ascending block
+order and trimming the final sector. The core tests reject incomplete
+or allocated chains, a wrong partition, source mutation during staging
+and cancellation; they also exercise a sink failure. The CLI test
+confirms the mandatory .unverified suffix, no overwrite of a final or
+provisional file, no file on refusal, and unchanged source hashes.
+Host suite: 51/51. The MC68000 GUI cross-build passed; there is no
+native export UI in this step.
+
+WinUAE 3.2 SFS/2 qualification: the host CLI exported all eight
+`Ref00.bin`–`Ref07.bin` files from the controlled free-block image,
+32,768 bytes each. All 262,144 exported bytes matched the original test
+pattern independently read back through the native Amiga handler
+before formatting. A native file write had reallocated the same ranges
+in the second image; all eight export requests were refused. Removing
+the deliberately inserted BNDC leaf reconstructed the exact previous
+native rootless snapshot; all eight requests were also refused there.
+Only the test copies had deliberate metadata edits, and no input hash
+changed during export. No refused case left a final or partial file.
+The exports retained the mandatory .unverified suffix.
+
+Reproduce with
+`python3 tests/qualify_sfs_export_winuae.py <dolly-vet> <fixture-dir> <output-parent>`.
+The optional runner accepts only the recorded fixtures by hash; it
+does not replace the ordinary synthetic CTest regression.
+
+### SFS Disk Vet: Amiga GUI export
+
+Host suite 51/51. The catalog admits the complete, wholly free test
+chain but not the allocated case. The bound selection refuses a
+changed source before the first staging write. MC68000 GUI SHA-256:
+`0e11cbfce4dc19da1f380f9234ae313ce6db76e669fd040ce8c5c13a04cff273`.
+
+WinUAE 3.2 SFS/2: no Export action on the reallocated image; Disk Vet
+offered the screened file list on the free image. The ASL requester
+refused the volume hosting the source file. Export to separate RAM:
+produced `Ref00.bin.unverified`; its 32,768 bytes matched the original
+Amiga readback. Both source SHA-256 values were unchanged.
+
+The same GUI executable was also exercised on WinUAE 3.2 with SFS/0 v3.
+A controlled rootless copy of the native post-format image contained
+eight genuine pre-format extent records copied to free ADMC slot 33
+(test-only metadata edit, image SHA-256
+`c05e19f0e3d048baef3f1de000ced6ad8ca9e3da4e2055ec1c1eb5ff0261b697`).
+Disk Vet exported `Ref00.bin.unverified` to RAM: and all 32,768 bytes
+matched the original native readback. The source copy and the original
+native images were unchanged.
+
+SFS/2 Stop control: after a new staging drawer appeared, Stop was clicked
+in Disk Vet during revalidation. The log reported cancellation. The new
+drawer, the provisional file and the final filename were absent after
+cancellation; the previous successful export was left in place and the
+source SHA-256 was unchanged.
+
+### SFS Disk Vet: shared verification for multiple selected files
+
+Host suite 51/51. SFS/0 and SFS/2 synthetic regressions verify two
+different payloads in request order, with exactly two full partition
+surveys per successful batch. A duplicate request, an ineligible name
+or unexpected length prevents all staging. A change to the second
+payload after staging, cancellation and a failure writing the second
+file prevent overall success. The existing one-file host CLI still
+passes.
+
+MC68000 GUI SHA-256:
+`3cc9776e295995375c7fac29bdd036e3e914fa9a230841e5983b3bd4f5bd1d83`.
+On WinUAE AmigaOS 3.2, three entries of the controlled SFS/2 free-chain
+fixture were marked in the list and the third unmarked before export.
+RAM: contained two `.unverified` files in one completed drawer, both
+32,768 bytes and byte-identical to the independent native readback;
+the unmarked file and the provisional drawer were absent. During a
+second export, Stop was clicked after the next provisional drawer
+appeared. The log reported cancellation; no new final or partial
+drawer remained, and the earlier export and both fixture hashes were
+unchanged. This is not a physical-hardware or AmigaOS 2.x test.
+
+The same GUI executable was verified with SFS/0 v3 on WinUAE AmigaOS
+3.1 (Workbench 40.5, DOS 40.3). The controlled rootless SFS/0 fixture
+listed above was opened as a file, not mounted. Ref00 and Ref01 were
+exported in one drawer to RAM: and matched the independent native
+readback (32,768 bytes each). Ref02, selected and then deselected, was
+absent. Stop during the second export's revalidation left neither a
+second final drawer nor a partial drawer; the log reported cancellation,
+the first export remained and the input SHA-256 was unchanged.
+
+### PFS/3 Disk Vet: offline allocation-only audit
+
+Host Release: 51/51. Synthetic RDB fixtures exercise compact
+(512-byte reserved blocks, two data bitmap pages) and super index
+(1024-byte reserved blocks), with byte-for-byte unchanged input. They
+exercise selection next to an OFS/FFS partition without reading that
+other partition, separate reserved/data counter mismatches, missing
+index and data pages, wrong page sequence, a fenced invalid pointer,
+reserved/data read errors, false root-cluster free bits, extension
+damage, a postponed operation, wrong volume size, nonzero sector
+origin, PFS/2 exclusion, device-path exclusion and cancellation.
+
+MC68000 GUI and plugin probe built. Windows WinUAE (AmigaOS 3.2,
+Workbench 47.33 and DOS 47.30) qualified the exact GUI executable
+`c30c26823b9bc58f55d87ac77e5938aab7b79ba75431cf7dd09c8ff95c2a9c6c`
+from f6d532a. AmigaOS Format QUICK initialized an 8 MiB RDB partition
+using PFS3AIO 19.2, with a compact PFS/1 root and 512-byte sectors.
+A file written to a subdirectory read back byte-for-byte (24,576 bytes,
+SHA-256 `25e45caed23a4fa9616d072d60ea05c90a2e0b98e116feb02bb8120acdc7f6de`).
+
+After closing the formatting session, a new profile with no hardfile
+attached opened the original and a copy as files in Disk Vet:
+
+- Original: no issues in the checks performed, 437 reserved metadata
+  blocks free and 15,438 data blocks free (each agrees with the root).
+  Both bitmap pages covered all 15,486 data blocks.
+- Copy: only the second data bitmap pointer was cleared (four bytes in
+  the bitmap index at image LBA 550). Disk Vet reported an incomplete
+  audit, 1/2 pages, 8,096/15,486 data blocks covered and 8,048 free
+  blocks observed within that coverage. It explicitly marked the
+  remaining 7,390 data blocks unknown, not free.
+- Neither scan offered a repair or SFS export. Both input SHA-256 values
+  remained unchanged: original
+  `96b8fbf0249cf7ba4b6c81dd6ae590a0465d82711ede9a21e491b7822bdc3e20`;
+  copy `f3b7ff5e60e05a720950069ef99073fe557fba60c683587d68c78096f55765b7`.
+
+This is allocation-only coverage for the tested native compact layout,
+not a directory/anode audit or a write/repair test. Native super-index,
+physical Amiga and AmigaOS 2.x were not tested.
+
+### PFS/3 Disk Vet: live directory and anode ownership
+
+Host Release 51/51; Disk Vet fixtures also passed ASan/UBSan. The
+compact and super-index cases include nested directories, empty files
+and a regular file split across a data-bitmap page boundary. Separate
+cases check a live block marked free with the counters still matching,
+overlapping extents from distinct anodes, a shared empty-file anode,
+a cycle, a directory parent mismatch, out-of-bounds extent refusal,
+unreadable anodes, unsupported special entries and cancellation. The
+checker does not read file payloads or write the source.
+
+Windows WinUAE AmigaOS 3.2 repeated the compact PFS3AIO 19.2 audit with
+MC68000 GUI SHA-256
+`00933e52b8a9e998e87c6c0ebd1c624014c0ee42f284daf5b5b83581a9d20470`.
+The original showed two directories and one regular file checked,
+with no issues. The missing-page control reported an incomplete map
+and skipped live ownership. In a separate never-mounted copy, bitmap
+block 898 was changed from allocated to free and block 946 from free
+to allocated (partition-relative), preserving the free count. Dolly
+still reported that a live file claimed block 898. The new copy SHA-256
+was `56e7b3c94c1b643a5b7b0f1ceba80c1fca429ebad83dc90ea82a2341863a441c`.
+All three input hashes remained unchanged; no repair or SFS export
+was offered. Native super-index, physical hardware and AmigaOS 2.x
+were not tested.
+
+### PFS/3 Disk Vet: deleted-entry ownership
+
+Host Release 51/51. The synthetic extended deleted directory tests
+separate live claims, free bitmap bits and allocated blocks without an
+owner. They cover a reused live anode (old layout unverified), a bad
+extent, overlapping runs within a deleted chain, a bad/unused deleted
+directory pointer, an I/O failure, cancellation, legacy-format refusal
+and skipping history when the live pass is incomplete.
+
+Windows WinUAE AmigaOS 3.2, PFS3AIO 19.2, exact MC68000 GUI SHA-256
+`7c2cd25ff43558ac3cd8b4b9666d52e103c5652dc9662951e1b9df0fa89292d9`.
+A disposable copy of the compact 8 MiB RDB partition was mounted to
+write and byte-verify a 24,576-byte file (`Old.bin`) before deleting
+it natively. The reference file already in the subdirectory remained
+live. Disk Vet opened the resulting image offline and reported
+0 current claims, 48 free blocks, 0 unknown owners. An independent
+fixture check verified the original deleted extent began at block 946.
+
+In a separate never-mounted copy, only the deleted anode's start
+pointer was changed to block 898 (the independent, live reference
+file). Dolly reported 48 current claims, 0 free, 0 unknown. This tests
+a controlled overlap, not naturally occurring reuse or payload
+recovery. Neither read-only scan changed its input SHA-256: native
+deletion `7e1934db86fc04faeeaab012f09702a7f5cbd1a1667cd8301a0f44e65c1a366b`;
+controlled overlap `a40c6654d5c0aa0201cd4c858b5b6b764f52fc4533f9671e68a0fc02b0b20502`.
+
+### PFS/3 Disk Vet: hard link ownership
+
+Host Release 51/51. Cases include two aliases to one file and a directory
+alias, a wrong containing directory or entry type, a missing backlink,
+a backlink loop, a duplicate alias number and an alias anode already
+claimed by a canonical directory. Genuine overlapping file data still
+produces a finding. Unsupported soft links prevent full corroboration;
+verified alias anodes are also excluded as historical ownership evidence.
+
+Windows WinUAE AmigaOS 3.2 and PFS3AIO 19.2, exact MC68000 GUI SHA-256
+`cc509edb5a63b88beea17b7c3f3b92c4543f34bdf1fffcf6befda7fb8602372b`.
+On the disposable compact RDB test image, AmigaOS created two hard links
+to the same file (in distinct directories) and one to its directory.
+All three paths read back the independent 24,576-byte reference.
+After detaching the disk, Dolly qualified all three links as correct,
+counted just one regular file and two directories, and still reported the
+deleted-file control. In a separate never-mounted copy, only the alias
+anode's containing-directory field was changed (image LBA 568). Dolly
+reported a hard-link inconsistency, not overlapping file data, and did
+not make historical ownership claims. Both hashes were unchanged:
+valid `9bd3ca93e6a771fb510cb14d75491c014ca89e789076108bffdfaf53d7f30c83`;
+inconsistent `af38a558565b6d56fee7c7025d97a3c750f2d95b07dfc3b4c0ef8bdb051b2756`.
+
+### PFS/3 Disk Vet: reserved metadata ownership
+
+Host Release 51/51. Compact and super-index cases account for all root,
+bitmap, index and tree metadata blocks. The same occupied block with an
+anode signature is left unknown when detached (and is not read), then
+counts as owned when linked by a correct index even without live file
+references. A wrong sequence and a free block with an incoming index
+pointer stop the walk. A missing bitmap page produces a partial count.
+
+Windows WinUAE AmigaOS 3.2 and PFS3AIO 19.2, exact MC68000 GUI SHA-256
+`1ed8f1fe5e3a5f90d3d90088c801501163666f644d7cbee2c0a71aa1ebf6ce8c`.
+Three files were audited without mounting any HDF:
+
+- The valid links image had 11 confirmed occupied metadata blocks and
+  no missing owners; link verification and deleted-file reporting ran.
+- A copy with an extra occupied reserved block at partition-relative
+  sectors 896–897 had 11 confirmed and one unknown. The declared count
+  matched the bitmap (436 free metadata blocks), but the audit was
+  incomplete and did not release anything.
+- On a separate copy, the active anode block at partition-relative
+  sector 56 was marked free and the free count updated to match (438).
+  Dolly still reported the contradictory index pointer, stopped the
+  ownership walk and identified the remaining count as partial.
+
+Both modified copies differed only in their reserved bitmap and root
+free count. Their SHA-256 hashes were, respectively,
+`24992c49187d5ce58c95c221a29970fb8f1980050ff2a00115b4c4a548e19804`
+and `d1561d7132b9affcf6a4f79f5e00ba5974657a447a254d9bcce9a36f29055f5a`.
+The original and both copies were unchanged by Disk Vet.
+
+### PFS/3 Disk Vet: allocated data ownership
+
+Host Release 51/51. Synthetic compact and super-index cases compare verified bitmap
+allocation against live regular-file data claims, separately from
+reserved metadata ownership. They cover confirmed ownership, detached
+allocated ranges with a matching free count, the eight-range display
+cap, and a range ending at the last sector. Detached file data need not
+be read to report an unknown owner. Unverified pages, invalid live
+chains and unsupported special entries report incomplete coverage
+without a full ownership breakdown. A deleted entry does not become
+a current owner, and hard links do not count data twice. MC68000 build
+verification is separate from runtime qualification.
+
+WinUAE / AmigaOS 3.2 with PFS3AIO 19.2 on three offline HDFs. Exact
+MC68000 GUI SHA-256:
+`cd347452d24f05d5c22e33a8c5cf95f49e12de24f9dd2ae988e942bce5eaf5f5`.
+
+- Valid volume: 48 allocated data blocks, all 48 confirmed.
+- Missing bitmap page: only 8,096 of 15,486 data blocks covered. The
+  audit marked ownership coverage as partial rather than reporting
+  a complete reconciliation.
+- One extra occupied bitmap bit and a matching free count: 49 allocated,
+  48 confirmed, and one unknown at partition-relative sector 16,383.
+  The audit stayed incomplete and did not release the block.
+
+All three HDFs were unchanged; no repair action was offered.
+
+### PFS/3 Disk Vet: data free-block counter preview
+
+Host Release 51/51. Compact and super-index fixtures with an isolated
+counter mismatch preview a correction in opposite directions and retain
+the original audit finding. The preview is absent on healthy images
+and withheld on incomplete maps, unconfirmed data or reserved
+ownership, a separate reserved counter disagreement, pending work,
+invalid stored geometry, unsupported live entries, cancellation or a
+changed root at the final read. All test inputs remain byte-identical.
+MC68000 GUI and plugin probe compilation passed.
+
+WinUAE / AmigaOS 3.2 and PFS3AIO 19.2, exact MC68000 GUI SHA-256
+`53a912db063491254eae982cfe52bd4a1533af7b654a47d4d618e90107e5d504`.
+A disposable compact image with an isolated mismatch previewed
+15,439 -> 15,438 data blocks without offering Repair. Another copy with a
+counter mismatch and one extra occupied sector (16,383) of unknown
+ownership reported that the preview was withheld. Neither offline HDF
+changed (SHA-256 before and after the audit).
+
+### PFS/3 Disk Vet free-counter repair to a new HDF
+
+Host fixtures accepted exactly one four-byte root field correction on
+compact and super-index layouts. The resulting copies audited clean.
+Clean input, a mismatched RDB extent, unknown allocated blocks, a separate
+reserved counter mismatch, a changing root and cancellation returned no
+plan and left their inputs unchanged. Host Release 51/51; MC68000 GUI built.
+
+WinUAE / AmigaOS 3.2 and PFS3AIO 19.2, exact MC68000 GUI SHA-256
+`842df478b567b35d48afb669968d427d4aed0540656f627a03f5e5d288666b61`.
+A disposable compact image with an additional allocated sector of unknown
+ownership did not offer Repair. Disk Vet saved a new image from the
+isolated 15,439 -> 15,438 mismatch. Of 8,650,752 bytes, only absolute byte
+263,239 (LBA 514) changed. The source hash remained unchanged. After a
+cold emulator start, AmigaOS mounted the actual Dolly output and read the
+24,576-byte reference file and two hard-link paths byte-for-byte; the
+output hash also stayed unchanged. Not qualified on physical hardware.
+
+The same GUI was tested in AmigaOS 3.2 on a 139,264-byte synthetic
+two-partition RDB HDF (DOS/1 first, PFS/3 with a PFS/1 super-index root
+second). Selecting DOS/1 returned a clean audit and no Repair. Selecting
+PFS/3 saved a new image and changed 106 -> 107 free data blocks. Only
+byte 74,823 (LBA 146) changed; the source, RDB and entire DOS/1 partition
+were unchanged. A fresh Disk Vet audit of partition #2 in the output
+confirmed super index, 107/107 free data blocks, and no findings. The
+fixture tests partition selection and write isolation, not driver
+mountability or large-file support. Host Release 51/51, including the
+new multi-partition plan test. To reproduce the fixture, run
+`test-disk-vet --write-pfs-counter-multi-fixture <new-path.hdf>`.
+
+### Large HDF baseline before the 64-bit writer: separate limits
+
+Host virtual sparse backends verified two separate gates. Disk Vet
+completed the checks on a small PFS/3 partition starting beyond 4 GiB
+and reported its isolated free-counter mismatch, but the copy planner
+refused the large HDF. A separate PFS/3 partition just over 1 GiB was
+omitted before any filesystem reads even though the entire HDF was
+under 2 GiB. Host Release 51/51. These checks do not qualify writing
+large files in an AmigaOS handler.
+
+### PFS counter repair: verified 64-bit HDF output
+
+Host Release 52/52. The mock DOS writer crossed 2 and 4 GiB, and
+tested missing 64-bit support, wrapped position, short write, wrong
+readback, mismatched final size, interruption cleanup and a destination
+collision. The portable plan preserved the absolute patch offset past
+4 GiB, refused >8 GiB and retained the 1 GiB partition-audit ceiling.
+MC68000 GUI built.
+
+Exact GUI SHA-256
+`3c529f63e99b362419607f8d86d94234a0dc51ddcdeb6bee54e83f6a3fb41f4d`
+ran on WinUAE / AmigaOS 3.2 with the mapped-folder handler. The GUI
+verified and published a new 4,295,041,024-byte synthetic HDF. A separate
+full host comparison found exactly one changed byte, offset
+4,294,976,583, correcting the count 106 -> 107. Both sides of the
+2 and 4 GiB boundaries, RDB and the other partition were unchanged.
+Source SHA-256 remained
+`48d5559f0b12705006ccef75be0e1dc305e3c1ff27dd6de17814d5ef19e47da6`;
+output SHA-256 was
+`9d317846d29286ac17f9463c048e5ea80b57c8108459765ac106bae1691d0271`.
+Stop during a second write, after observing 14,942,208 staged bytes,
+left neither a final file nor a `.part` drawer; the source hash again
+matched. This does not qualify other destination handlers, an 8 GiB
+full write, or partitions larger than the current 1 GiB audit limit.
+
+### Stock PFS3AIO 5 GiB super-index audit
+
+Host Release 52/52: the former 1 GiB boundary now admits PFS only;
+an inconsistent root size is still diagnosed. The 1 GiB OFS/FFS cap
+and the new 8 GiB PFS cap are both tested. Instrumented and normal
+MC68000 GUI builds passed.
+
+In WinUAE / AmigaOS 3.2, stock PFS3AIO 19.2 quick-formatted a
+10,485,760-sector (5 GiB) partition as PFS/1 super-index. AmigaOS wrote
+and read back a 24,576-byte reference file. Disk Vet audited the
+detached HDF file: 1,274/1,274 bitmap pages, 48/48 allocated file data
+blocks claimed, 1,300 reserved metadata blocks claimed, and no
+findings. The QA GUI (SHA-256
+`4bbb8aa7af538ede7135dfb75afaa156a6a27b66a7ef809354bda38d1df21640`)
+samples Exec free Fast RAM at audit callbacks. Of 7,122,632 bytes free
+before the audit, the minimum sampled was 4,435,656 (a drop of
+2,686,976 bytes, ~2.56 MiB). Free Fast RAM returned to 7,122,632 after
+the audit. This is a sampled drop for a small directory tree in an
+8 MiB Fast RAM configuration, not a minimum spec or exact allocator
+peak. To reproduce the instrumented build, define
+`DOLLY_VET_MEMORY_QA` in the native build; the release build does not
+sample memory.
+
+The normal GUI (SHA-256
+`38a3b3b512e76a8a997dd62b8715411e08d4412e07754496a138d26acc6bb220`)
+then repaired an isolated free-count mismatch in a separate copy of the
+5 GiB volume, 10,309,519 -> 10,309,518. The 5,368,971,264-byte output
+differed from its damaged source only at absolute byte 263,239 and
+matched the stock baseline SHA-256
+`bb000703def34d7ba47202487eabf92a6d7049241bd616a4743c6e3c6a3ad7b6`.
+The damaged source hash remained
+`4c5bb854e0e2e28b818edb403a0568fb2723335e447d1d3d4b1bc25b9f0878fa`.
+On cold mount PFS3AIO requested a metadata write on the read-only
+attachment, so the file readback was done on a separate writable
+scratch HDF whose starting SHA matched the untouched Dolly result.
+That cold mount succeeded and the 24,576-byte reference read back
+byte-for-byte. Neither a full 8 GiB audit nor physical hardware or
+other file handlers were qualified by this run.
+
+### PFS/3 super-index: low-memory refusal and near-8-GiB read-only audit
+
+AmigaOS 3.2 / WinUAE, same instrumented MC68000 candidate
+(`4bbb8aa7af538ede7135dfb75afaa156a6a27b66a7ef809354bda38d1df21640`):
+
+- **Insufficient memory, stock 5 GiB volume with the isolated counter
+  mismatch:** Disk Vet read 2,589 sectors and all 1,274 bitmap pages, and
+  reported the mismatch (10,309,519 declared, 10,309,518 observed). It
+  could not retain the bitmap for ownership checks, explicitly marked
+  the audit incomplete, and withheld the repair preview. The UI offered
+  no Repair action and could still export the report. The SHA-256 of
+  the damaged source was identical before and after the test. Before
+  the scan, the QA GUI sampled 762,744 bytes of free Fast RAM.
+- **Stock volume just below 8 GiB:** PFS3AIO 19.2 formatted an RDB
+  partition of 16,776,192 sectors (8 GiB minus 512 KiB) in a sparse HDF
+  of 8,589,672,448 bytes. With the partition detached and opened as a
+  file, Disk Vet found the super-index root, checked 2,040/2,040
+  bitmap pages, confirmed owners for all 116 allocated data blocks and
+  2,074 reserved metadata blocks, and reported no issues in the
+  checks performed. It read 4,158 sectors. The instrumented samples
+  were 7,122,632 bytes free Fast RAM before and after, with a minimum
+  of 2,879,176 bytes (drop of 4,243,456 bytes, ~4.05 MiB). This
+  is a sampled drop for a small directory tree, not a universal
+  minimum RAM requirement.
+
+The near-limit case verifies **audit only**. The previously documented
+5 GiB case verifies full repair to a separate HDF and stock-driver
+readback; neither case authorizes repair in place or on a device.
+
+### PFS/3 super-index: full copy repair just below 8 GiB
+
+The subsequent WinUAE / AmigaOS 3.2 write qualification used the same
+8,589,672,448-byte stock PFS3AIO 19.2 HDF and the normal, uninstrumented
+GUI (SHA-256
+`38a3b3b512e76a8a997dd62b8715411e08d4412e07754496a138d26acc6bb220`).
+Only the disposable input's root free-data count was incremented,
+from 16,510,026 to 16,510,027. The expected repair was offered only
+after the full audit, then Dolly wrote, re-audited, and verified the
+separate output. Confirmation to result took 199.1 seconds with the
+WinUAE turbo/JIT setup, not a physical-Amiga performance measurement.
+
+Host verification compared all bytes against both the damaged input
+and the healthy pre-fault reference. The repaired output differed from
+the damaged input only at absolute byte 263,239 (LBA 514), restoring
+16,510,026. It exactly matched the healthy reference SHA-256
+`685756c0f933bc09c9a64ecab2b622b39e75b547146ac50959aa959c3700a127`.
+The damaged input stayed at SHA-256
+`6e916185a936a7b911a1b0d6055a280cbbeb068494ca1528f16d5e7e8f3fe1cf`;
+no staging file remained. This verifies copy-only repair through the
+WinUAE mapped-folder handler near the image limit. The earlier 5 GiB
+test remains the cold-mount test; the near-limit output was not mounted.
+
+### Shared Disk Vet regression: DOS/5, SFS/0, SFS/2 and PFS/3
+
+The Release host suite passed 52/52. All nine WinUAE / AmigaOS 3.2
+file-source scenarios ran with the same normal MC68000 GUI
+(SHA-256 `38a3b3b512e76a8a997dd62b8715411e08d4412e07754496a138d26acc6bb220`).
+The three supported repairs used new files; each output matched its
+expected reference and passed a fresh Disk Vet audit. All input hashes
+remained unchanged.
+
+| Scenario | Observed outcome |
+| --- | --- |
+| Clean DOS/5 | Clean audit; no Repair. |
+| DOS/5 cache block with wrong owner | Audit reports invalid cache. Repair is visible, but clicking it reports “No supported repair could be verified. No file was written.” No destination requester or write. |
+| DOS/5 stale cache record | Repair to a copy matched the clean ADF byte-for-byte; clean re-audit. |
+| Clean SFS/0, second RDB partition | Clean audit; no Repair. |
+| SFS/2 with both root checksums invalid | Report only; no Repair. |
+| SFS/2 with invalid end-root checksum | Repair to a copy matched the pristine HDF byte-for-byte; clean re-audit. |
+| PFS/3 with unknown data ownership | Incomplete audit; no Repair. |
+| Clean FFS on partition 1 of the mixed HDF | Clean audit; no Repair. |
+| PFS/3 super-index counter mismatch on partition 2 of the same HDF | Repair to a copy matched the expected whole-image SHA-256; clean re-audit. |
+
+### Repair eligibility for OFS/FFS file sources
+
+Fixed the misleading DOS/5 case in `b50dc57`. File sources now use the
+same read-only planner to decide whether to offer Repair and again after
+clicking it with the source reopened. Only the second plan can be used
+for writing. Existing staged audits and before-image checks still apply.
+The native offline-device repair/restore flow was not changed.
+
+Host: 52/52, including clean/refusal, root, bitmap, DOS/5 cache,
+DOS/7 comment, cancellation, and a source change between qualification
+and replanning. MC68000 GUI SHA-256
+`9d8bff5acc6ece551cf2a9acee08fd9cab11d0771b6575204fbabe5ff81af7a8`.
+Re-ran all nine AmigaOS 3.2 / WinUAE cases above with this build: the
+wrong-owner DOS/5 report remained available, but Repair was not offered.
+The stale DOS/5 cache, one SFS/2 root and PFS/3 counter still produced
+the expected copies and passed independent re-audits. No inputs changed.

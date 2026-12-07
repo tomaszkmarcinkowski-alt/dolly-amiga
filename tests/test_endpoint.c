@@ -164,7 +164,8 @@ int main(void) {
         assert(m==DOLLY_MODE_BIT(DOLLY_MODE_FILE));
         m=dolly_allowed_modes(DOLLY_DEMO_DISK_VET,0,
                               DOLLY_ENDPOINT_NONE,0);
-        assert(m==DOLLY_MODE_BIT(DOLLY_MODE_FILE));
+        assert(m==(DOLLY_MODE_BIT(DOLLY_MODE_FILE)|DOLLY_MODE_BIT(DOLLY_MODE_PHYSICAL)|
+                   DOLLY_MODE_BIT(DOLLY_MODE_LOGICAL)|DOLLY_MODE_BIT(DOLLY_MODE_PARTITION)));
         assert(dolly_allowed_modes(DOLLY_DEMO_DISK_VET,1,
                                    DOLLY_ENDPOINT_PARTITION,0)==0);
         assert(!dolly_demo_needs_target(DOLLY_DEMO_DISK_VET));
@@ -182,7 +183,15 @@ int main(void) {
     assert(!dolly_demo_can_start(DOLLY_DEMO_RDB_RECOVERY,&src,NULL));
     strcpy(src.path,"scsi.device / Unit 1");
     assert(dolly_demo_can_start(DOLLY_DEMO_RDB_RECOVERY,&src,NULL));
-    assert(!dolly_demo_can_start(DOLLY_DEMO_DISK_VET,&src,NULL));
+    assert(dolly_demo_can_start(DOLLY_DEMO_DISK_VET,&src,NULL));
+    assert(dolly_endpoint_set_partition(&src,0,0,0));
+    strcpy(src.path,"scsi.device / Unit 1 / DH1");
+    assert(dolly_demo_can_start(DOLLY_DEMO_DISK_VET,&src,NULL));
+    assert(!dolly_demo_can_start(DOLLY_DEMO_RDB_RECOVERY,&src,NULL));
+    assert(dolly_endpoint_set_logical(&src,0));
+    strcpy(src.path,"DH1:");
+    assert(dolly_demo_can_start(DOLLY_DEMO_DISK_VET,&src,NULL));
+    assert(!dolly_demo_can_start(DOLLY_DEMO_RDB_RECOVERY,&src,NULL));
     assert(dolly_endpoint_set_file(&src,"RAM:from.hdf"));
     assert(dolly_endpoint_set_file(&dst,"RAM:to.hdf"));
     assert(dolly_demo_can_start(DOLLY_DEMO_COPY,&src,&dst));

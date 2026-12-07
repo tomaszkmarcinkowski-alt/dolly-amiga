@@ -99,6 +99,14 @@ const char *dolly_amiga_open_scanned_rdb_disk(const char *driver,ULONG unit,
 void dolly_amiga_close_scanned_rdb_disk(DollyScannedRdbDisk *session);
 int dolly_amiga_recheck_scanned_rdb_disk(DollyScannedRdbDisk *session);
 void dolly_amiga_scanned_rdb_io(DollyScannedRdbDisk *session,struct DollyRdbRebuildIO *io);
+struct DollyVetSectorIO;
+void dolly_amiga_scanned_vet_io(DollyScannedRdbDisk *,uint64_t,struct DollyVetSectorIO *);
+struct DollyVetBitmapJournal;
+void dolly_amiga_scanned_bitmap_io(DollyScannedRdbDisk *,const struct DollyVetBitmapJournal *,
+                                  struct DollyVetSectorIO *);
+int dolly_amiga_save_durable_vet_journal(const DollyRdbRecoveryFile *,const void *,ULONG);
+
 int dolly_amiga_pick_undo_file(struct Window *,int,char path[256]);
+int dolly_amiga_pick_named_backup_open(struct Window *,const char *,const char *,char path[256]);
 int dolly_amiga_pick_named_rdb_save(struct Window *,const char *,const char *,char path[256]);
 #endif

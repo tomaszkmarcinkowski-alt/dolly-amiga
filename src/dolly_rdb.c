@@ -76,6 +76,7 @@ static DollyRdbStatus parse_partitions(DollyBlockSource *src,DollyRdb *out,unsig
    p->low_cylinder=low;p->high_cylinder=high;p->dos_type=dos;
    /* de_TableSize describes the last valid DosEnvec index. */
    p->block_size_longwords=size_block;
+   p->sector_origin=be32(buf+128+2*4);
    p->sectors_per_block=be32(buf+128+4*4);
    p->reserved_blocks=be32(buf+128+6*4);
    p->preallocated_blocks=be32(buf+128+7*4);

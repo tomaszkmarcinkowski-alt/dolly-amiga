@@ -83,6 +83,28 @@ static DollyBlockStatus verify_size64(DollyAmigaDiagnosticFile *r,uint64_t *size
     return DOLLY_BLOCK_OK;
 }
 
+DollyBlockStatus dolly_amiga_file64_begin_empty(DollyAmigaDiagnosticFile *r,BPTR file) {
+    r->file=file;
+    r->reply=CreateMsgPort();
+    if(!r->reply)return DOLLY_BLOCK_ENOMEM;
+    uint64_t size;
+    const DollyBlockStatus status=verify_size64(r,&size);
+    return status==DOLLY_BLOCK_OK && size!=0?DOLLY_BLOCK_EIO:status;
+}
+
+int dolly_amiga_file64_position_is(DollyAmigaDiagnosticFile *r,uint64_t want) {
+    return r->reply && position_is(r,want);
+}
+
+int dolly_amiga_file64_seek(DollyAmigaDiagnosticFile *r,uint64_t want) {
+    return r->reply && seek64(r,want,OFFSET_BEGINNING,want);
+}
+
+int dolly_amiga_file64_extent_is(DollyAmigaDiagnosticFile *r,uint64_t want) {
+    uint64_t size;
+    return r->reply && verify_size64(r,&size)==DOLLY_BLOCK_OK && size==want;
+}
+
 static DollyBlockReadResult read_file(void *ctx,uint64_t offset,void *buf,size_t n) {
     DollyAmigaDiagnosticFile *r=ctx;
     DollyBlockReadResult out={DOLLY_BLOCK_EIO,0u};

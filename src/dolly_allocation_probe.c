@@ -1,5 +1,6 @@
 #include "dolly_allocation_probe.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -48,6 +49,7 @@ typedef struct AllocationProbe {
     void *context;
     int range_error;
     uint32_t *metadata_fingerprint;
+    DollyBlockStatus *read_status;
 } AllocationProbe;
 
 static int read_subextent(const AllocationProbe *probe,uint32_t block,uint32_t within,
@@ -55,6 +57,9 @@ static int read_subextent(const AllocationProbe *probe,uint32_t block,uint32_t w
     uint64_t offset=(uint64_t)block*probe->result.block_bytes+within;
     if(offset>probe->length || bytes>probe->length-offset)return 0;
     DollyBlockReadResult result=dolly_block_read(probe->source,probe->start+offset,out,bytes);
+    if(probe->read_status)
+        *probe->read_status=result.status==DOLLY_BLOCK_OK && result.bytes_read!=bytes?
+            DOLLY_BLOCK_ESHORT:result.status;
     if(result.status!=DOLLY_BLOCK_OK || result.bytes_read!=bytes)return 0;
     if(probe->metadata_fingerprint) {
         const unsigned char *data=out;
@@ -119,7 +124,7 @@ static uint32_t pages_for(uint32_t blocks,uint32_t coverage) {
 
 typedef struct PfsReservedMap {
     uint32_t first,end,width,cluster,bitmap_bytes,stride;
-    unsigned char *bitmap;
+    unsigned char *bitmap,*claimed;
 } PfsReservedMap;
 
 enum {
@@ -154,9 +159,10 @@ static const char *pfs_read_reserved_map(const AllocationProbe *probe,PfsReserve
     /* The bitmap follows the fixed 512-byte root structure, which may
      * end inside the first logical block. Keep the read sector-aligned. */
     const uint32_t root=map->first+512u/probe->result.block_bytes;
-    if(!read_subextent(probe,root,512u%probe->result.block_bytes,map->bitmap,map->bitmap_bytes) ||
-       memcmp(map->bitmap,"BM",2) || word(map->bitmap+8))
-        return "Invalid or unreadable PFS reserved bitmap.";
+    if(!read_subextent(probe,root,512u%probe->result.block_bytes,map->bitmap,map->bitmap_bytes))
+        return "Cannot read the PFS reserved bitmap.";
+    if(memcmp(map->bitmap,"BM",2) || word(map->bitmap+8))
+        return "PFS reserved bitmap has the wrong signature or sequence.";
     for(uint32_t slot=0;slot<slots;++slot) {
         if(!pfs_reserved_free(map,slot))continue;
         if(slot<root_slots)
@@ -175,6 +181,443 @@ static int pfs_reserved_used(const PfsReservedMap *map,uint32_t block) {
 static int pfs_read_metadata(const AllocationProbe *probe,const PfsReservedMap *map,
     uint32_t block,unsigned char *data,const char id[2]) {
     return pfs_reserved_used(map,block) && read_extent(probe,block,data,map->width) && !memcmp(data,id,2);
+}
+
+/* The caller must first verify the block's bounds and allocated bit.
+ * Return false for a repeated claim in the current Disk Vet pass. */
+static int pfs_claim_reserved(const PfsReservedMap *map,uint32_t block) {
+    const uint32_t slot=(block-map->first)/map->stride;
+    const unsigned char mask=(unsigned char)(128u>>(slot%8u));
+    unsigned char *bits=&map->claimed[slot/8u];
+    if(*bits&mask)return 0;
+    *bits|=mask;
+    return 1;
+}
+
+typedef enum PfsAuditRef {
+    PFS_REF_OK, PFS_REF_MISSING, PFS_REF_OUTSIDE_OR_FREE, PFS_REF_BAD_HEADER, PFS_REF_IO
+} PfsAuditRef;
+
+static PfsAuditRef pfs_check_ref(const AllocationProbe *probe,const PfsReservedMap *map,
+    uint32_t block,unsigned char *data,const char id[2],uint32_t seq) {
+    if(!block)return PFS_REF_MISSING;
+    if(!pfs_reserved_used(map,block))return PFS_REF_OUTSIDE_OR_FREE;
+    if(!read_extent(probe,block,data,map->width))return PFS_REF_IO;
+    if(memcmp(data,id,2) || word(data+8)!=seq)return PFS_REF_BAD_HEADER;
+    return PFS_REF_OK;
+}
+
+static int pfs_reserved_note(DollyPfsAuditNotify notify,void *context,DollyPfsAuditLevel level,
+                             uint32_t block,const char *line) {
+    return !notify || notify(context,level,block,line);
+}
+
+typedef struct PfsIndexWalk {
+    const AllocationProbe *probe;
+    const PfsReservedMap *map;
+    DollyPfsAuditNotify notify;
+    void *context;
+    uint32_t remaining;
+} PfsIndexWalk;
+
+static int pfs_index_confirm(PfsIndexWalk *w,uint32_t b,unsigned char *buf,const char *id,uint32_t seq) {
+    if(!w->remaining) {
+        (void)pfs_reserved_note(w->notify,w->context,DOLLY_PFS_AUDIT_LIMIT,b,
+            "PFS reserved anode-index scan limit reached.");
+        return 0;
+    }
+    --w->remaining;
+    const PfsAuditRef ref=seq<=UINT16_MAX?pfs_check_ref(w->probe,w->map,b,buf,id,seq):PFS_REF_BAD_HEADER;
+    if(ref!=PFS_REF_OK) {
+        (void)pfs_reserved_note(w->notify,w->context,
+            ref==PFS_REF_IO?DOLLY_PFS_AUDIT_LIMIT:DOLLY_PFS_AUDIT_ISSUE,b,
+            ref==PFS_REF_IO?"Cannot read linked PFS anode metadata (reserved-index scan).":
+            ref==PFS_REF_OUTSIDE_OR_FREE?"PFS anode index references a free or out-of-range reserved block.":
+                                        "PFS linked anode metadata has a wrong type or sequence.");
+        return 0;
+    }
+    if(!pfs_claim_reserved(w->map,b)) {
+        (void)pfs_reserved_note(w->notify,w->context,DOLLY_PFS_AUDIT_ISSUE,b,
+            "PFS anode index references an already claimed metadata block.");
+        return 0;
+    }
+    return 1;
+}
+
+static int pfs_walk_ib(PfsIndexWalk *w,uint32_t at,uint32_t group,
+                       unsigned char *index,unsigned char *leaf) {
+    if(!pfs_index_confirm(w,at,index,"IB",group))return 0;
+    const uint32_t per_index=(w->map->width-BITMAP_HEADER)/4u;
+    for(uint32_t j=0;j<per_index;++j) {
+        const uint32_t b=word(index+BITMAP_HEADER+4u*j);
+        if(b && !pfs_index_confirm(w,b,leaf,"AB",group*per_index+j))return 0;
+    }
+    return 1;
+}
+
+/* Index-linked but currently unused ABs still belong to active metadata.
+ * Do not infer ownership by searching the reserved area for signatures. */
+static int pfs_walk_reserved_indexes(const AllocationProbe *probe,const PfsReservedMap *map,
+    const unsigned char *root,const uint32_t *super_indexes,unsigned char *index,unsigned char *leaf,
+    DollyPfsAuditNotify notify,void *context) {
+    PfsIndexWalk w={probe,map,notify,context,4096u};
+    if(!super_indexes) {
+        for(uint32_t i=0;i<99u;++i) {
+            const uint32_t at=word(root+PFS_ANODE_INDEX_OFFSET+4u*i);
+            if(at && !pfs_walk_ib(&w,at,i,index,leaf))return 0;
+        }
+        return 1;
+    }
+    unsigned char *sb=malloc(map->width);
+    int ok=0;
+    if(!sb) {
+        (void)pfs_reserved_note(notify,context,DOLLY_PFS_AUDIT_LIMIT,UINT32_MAX,
+            "Not enough memory to verify the PFS reserved super index.");
+        return 0;
+    }
+    const uint32_t per_index=(map->width-BITMAP_HEADER)/4u;
+    for(uint32_t s=0;s<PFS_SUPER_ANODE_INDEXES;++s) {
+        if(!super_indexes[s])continue;
+        if(!pfs_index_confirm(&w,super_indexes[s],sb,"SB",s))goto done;
+        for(uint32_t j=0;j<per_index;++j) {
+            const uint32_t at=word(sb+BITMAP_HEADER+4u*j);
+            if(at && !pfs_walk_ib(&w,at,s*per_index+j,index,leaf))goto done;
+        }
+    }
+    ok=1;
+done:
+    free(sb);
+    return ok;
+}
+
+static int pfs_report_reserved(const PfsReservedMap *map,uint32_t free_slots,int full,
+                               DollyPfsAuditNotify notify,void *context) {
+    const uint32_t slots=(map->end-map->first)/map->stride;
+    uint32_t owned=0,first=UINT32_MAX,ranges=0;
+    char line[116];
+    for(uint32_t i=0;i<=slots;++i) {
+        const int in_range=i<slots;
+        const int claimed=in_range && (map->claimed[i/8u]&(128u>>(i%8u)));
+        const int unknown=in_range && !claimed && !pfs_reserved_free(map,i);
+        if(claimed)++owned;
+        if(unknown) {
+            if(first==UINT32_MAX)first=i;
+        } else if(first!=UINT32_MAX) {
+            if(ranges++<8u) {
+                const uint32_t a=map->first+first*map->stride,b=map->first+i*map->stride-1u;
+                snprintf(line,sizeof(line),"PFS reserved ownership unknown, occupied sectors %lu-%lu.",
+                         (unsigned long)a,(unsigned long)b);
+                if(!pfs_reserved_note(notify,context,DOLLY_PFS_AUDIT_INFO,a,line))return 0;
+            }
+            first=UINT32_MAX;
+        }
+        if(!(i&4095u) && !pfs_reserved_note(notify,context,DOLLY_PFS_AUDIT_POLL,UINT32_MAX,NULL))return 0;
+    }
+    const uint32_t unknown=slots-free_slots-owned;
+    snprintf(line,sizeof(line),"PFS reserved ownership: %lu confirmed, %lu occupied without confirmed owner.",
+             (unsigned long)owned,(unsigned long)unknown);
+    if(!pfs_reserved_note(notify,context,DOLLY_PFS_AUDIT_INFO,UINT32_MAX,line))return 0;
+    if(ranges>8u && !pfs_reserved_note(notify,context,DOLLY_PFS_AUDIT_INFO,UINT32_MAX,
+        "PFS reserved ownership: only the first eight unconfirmed ranges are listed."))return 0;
+    if(!full) {
+        (void)pfs_reserved_note(notify,context,DOLLY_PFS_AUDIT_INFO,UINT32_MAX,
+            "PFS reserved ownership coverage is partial; unknown blocks are not assumed free.");
+        return 0;
+    }
+    if(unknown) {
+        (void)pfs_reserved_note(notify,context,DOLLY_PFS_AUDIT_LIMIT,UINT32_MAX,
+            "PFS unconfirmed reserved owners: no blocks assumed free or released.");
+        return 0;
+    }
+    return 1;
+}
+
+typedef struct PfsAuditHistory {
+    uint32_t count,blocks[DOLLY_PFS3_DELDIR_BLOCK_LIMIT];
+    int unsupported;
+} PfsAuditHistory;
+
+static int pfs_audit_tree(const AllocationProbe *,const PfsReservedMap *,
+    const unsigned char *root,const uint32_t *super_indexes,const unsigned char *free_data,
+    const PfsAuditHistory *,unsigned char *directory,unsigned char *work,int *,DollyPfsAuditNotify,void *);
+static void pfs_audit_stored_geometry(const unsigned char *,const unsigned char *,
+                                      uint32_t,DollyPfs3ResizeReport *);
+
+/* Don't derive free space from total minus occupied unless the whole
+ * corresponding range was read. Sparse maps are not zero-filled here. */
+int dolly_pfs3_audit_counter(DollyBlockSource *source,uint64_t start,uint64_t length,
+                                DollyPfsAuditNotify notify,void *context,DollyPfsCounterEvidence *evidence) {
+    if(evidence)memset(evidence,0,sizeof(*evidence));
+    DollyPfs3ResizeReport stored={0};
+    unsigned char root[512],*index=NULL,*bitmap=NULL,*free_data_bits=NULL;
+    uint32_t super_indexes[PFS_SUPER_ANODE_INDEXES];
+    PfsAuditHistory history={0};
+    char line[116];
+    PfsReservedMap map={0};
+    DollyBlockStatus status=DOLLY_BLOCK_OK;
+    int complete=0,data_complete=0; /* 0 unverified, 1 reconciled, -1 unresolved */
+    uint32_t present=0,covered=0,reported=0,problems[PFS_REF_IO+1]={0};
+    static const char *const reason[]={
+        NULL,"missing pointer","invalid or free reserved block","wrong signature or sequence","read error"
+    };
+#define NOTE(level,block,message) \
+    do { if(notify && !notify(context,DOLLY_PFS_AUDIT_##level,block,message))goto done; } while(0)
+    if(!source || start%512u || length%512u || length/512u<4u || length/512u>DOLLY_PFS_AUDIT_MAX_BLOCKS ||
+       start>dolly_block_size(source) || length>dolly_block_size(source)-start) {
+        NOTE(LIMIT,UINT32_MAX,"Unsupported PFS partition geometry.");
+        goto done;
+    }
+    const uint32_t blocks=(uint32_t)(length/512u);
+    AllocationProbe probe={.source=source,.start=start,.length=length,.read_status=&status,
+                           .result={.blocks=blocks,.block_bytes=512u}};
+    if(!read_extent(&probe,0,root,sizeof(root))) {
+        NOTE(LIMIT,0u,"Cannot read the PFS boot block.");
+        goto done;
+    }
+    if(word(root)!=0x50465301u) {
+        NOTE(ISSUE,0u,"PFS boot block has no PFS/1 signature.");
+        goto done;
+    }
+    if(!read_extent(&probe,2u,root,sizeof(root))) {
+        NOTE(LIMIT,2u,"Cannot read the PFS main root.");
+        goto done;
+    }
+    if(word(root)==DOLLY_PFS2_ROOT_TYPE) {
+        NOTE(LIMIT,2u,"PFS/2 on-disk root: this audit supports PFS/1 only.");
+        goto done;
+    }
+    if(word(root)!=0x50465301u) {
+        NOTE(ISSUE,2u,"PFS main root has no PFS/1 signature.");
+        goto done;
+    }
+    const uint32_t options=word(root+4),last=word(root+52);
+    const int super=(options&PFS_SUPER_INDEX)!=0;
+    map.first=word(root+56);
+    map.width=word(root+64)>>16;
+    map.cluster=word(root+64)&65535u;
+    if(!(options&PFS_SIZE_FIELD) || (options&PFS_LARGE_FILE) ||
+       (map.width!=512u && map.width!=1024u)) {
+        NOTE(LIMIT,2u,"Unsupported PFS/1 root options or reserved block width.");
+        goto done;
+    }
+    map.stride=map.width/512u;
+    if(word(root+84)!=blocks || map.first!=2u || last<map.first || last>=blocks-1u ||
+       !map.cluster || map.cluster>last+1u-map.first ||
+       (last+1u-map.first)%map.stride) {
+        NOTE(ISSUE,2u,"PFS main root size or reserved area disagrees with the partition.");
+        goto done;
+    }
+    map.end=last+1u;
+    const uint32_t coverage=(map.width-BITMAP_HEADER)*8u;
+    const uint32_t per_index=(map.width-BITMAP_HEADER)/4u;
+    const uint32_t pages=pages_for(blocks-map.end,coverage);
+    if(pages_for(pages,per_index)>(super?PFS_SUPER_BITMAP_INDEXES:PFS_SMALL_BITMAP_INDEXES)) {
+        NOTE(LIMIT,2u,"PFS data bitmap exceeds the supported index layout.");
+        goto done;
+    }
+    NOTE(INFO,2u,super?"PFS/1 root: super index.":"PFS/1 root: compact index.");
+    uint32_t reserved_free;
+    const char *why=pfs_read_reserved_map(&probe,&map,&reserved_free);
+    if(why) {
+        if(status!=DOLLY_BLOCK_OK) {
+            NOTE(LIMIT,3u,"Cannot read the PFS reserved bitmap.");
+        } else if(!map.bitmap && !strncmp(why,"Not enough memory",17u)) {
+            NOTE(LIMIT,3u,why);
+        } else {
+            NOTE(ISSUE,3u,why);
+        }
+        goto done;
+    }
+    map.claimed=calloc(pages_for((map.end-map.first)/map.stride,8u),1u);
+    if(!map.claimed) {
+        NOTE(LIMIT,UINT32_MAX,"Not enough memory to account for PFS reserved metadata.");
+        goto done;
+    }
+    for(uint32_t b=map.first;b<map.first+map.cluster;b+=map.stride)
+        (void)pfs_claim_reserved(&map,b);
+    snprintf(line,sizeof(line),"PFS reserved free: observed %lu, declared %lu metadata blocks.",
+             (unsigned long)reserved_free,(unsigned long)word(root+60));
+    if(reserved_free!=word(root+60)){NOTE(ISSUE,3u,line);}
+    else {NOTE(INFO,3u,line);}
+    index=malloc(map.width);
+    bitmap=malloc(map.width);
+    if(!index || !bitmap) {
+        NOTE(LIMIT,UINT32_MAX,"Not enough memory for the PFS allocation audit.");
+        goto done;
+    }
+    int extension_ok=1,pending=0,stored_geometry_ok=!(options&PFS_STORED_GEOMETRY);
+    history.unsupported=(options&PFS_DELDIR) && !(options&PFS_EXTENDED_DELDIR);
+    const uint32_t extension=word(root+88);
+    if(options&PFS_ROOT_EXTENSION) {
+        status=DOLLY_BLOCK_OK;
+        if(!pfs_reserved_used(&map,extension)) {
+            NOTE(ISSUE,2u,"PFS root extension is missing or not marked reserved and in use.");
+            extension_ok=0;
+        } else if(!read_extent(&probe,extension,index,map.width)) {
+            NOTE(LIMIT,extension,"Cannot read the PFS root extension.");
+            extension_ok=0;
+        } else if(memcmp(index,"EX",2)) {
+            NOTE(ISSUE,extension,"PFS root extension has an invalid signature.");
+            extension_ok=0;
+        } else {
+            (void)pfs_claim_reserved(&map,extension);
+            if(options&PFS_STORED_GEOMETRY) {
+                pfs_audit_stored_geometry(index,root,512u,&stored);
+                stored_geometry_ok=stored.stored_geometry_valid;
+            }
+            if(super)
+                for(unsigned n=0;n<PFS_SUPER_ANODE_INDEXES;++n)
+                    super_indexes[n]=word(index+PFS_SUPER_ANODE_INDEX_OFFSET+n*4u);
+            if((options&PFS_DELDIR) && (options&PFS_EXTENDED_DELDIR)) {
+                history.count=(uint32_t)index[54]<<8 | index[55];
+                if(history.count>DOLLY_PFS3_DELDIR_BLOCK_LIMIT || (history.count && map.width<1024u))
+                    history.unsupported=1;
+                else
+                    for(uint32_t n=0;n<history.count;++n)history.blocks[n]=word(index+144u+4u*n);
+            }
+            pending=word(index+28)!=0;
+            if(pending) {
+                snprintf(line,sizeof(line),"PFS postponed operation ID %lu; not replayed.",
+                         (unsigned long)word(index+28));
+                NOTE(ISSUE,extension,line);
+            } else {
+                NOTE(INFO,extension,"PFS root extension readable; no postponed operation recorded.");
+            }
+        }
+    } else if(extension || super || (options&(PFS_STORED_GEOMETRY|PFS_EXTENDED_DELDIR))) {
+        NOTE(ISSUE,2u,"PFS root options and extension pointer disagree.");
+        extension_ok=0;
+    } else {
+        NOTE(INFO,2u,"PFS root has no extension.");
+    }
+    if(extension_ok && !pending && (options&PFS_HARDDISK))
+        free_data_bits=malloc(pages_for(blocks-map.end,8u));
+    NOTE(BITMAP_PHASE,UINT32_MAX,NULL);
+    for(uint32_t base=0;base<pages;base+=per_index) {
+        const uint32_t seq=base/per_index;
+        const uint32_t idx=word(root+PFS_BITMAP_INDEX_OFFSET+4u*seq);
+        const uint32_t count=pages-base<per_index?pages-base:per_index;
+        const PfsAuditRef mi=pfs_check_ref(&probe,&map,idx,index,"MI",seq);
+        if(mi!=PFS_REF_OK) {
+            ++problems[mi];
+            if(reported++<8u) {
+                snprintf(line,sizeof(line),"PFS data bitmap index %lu: %s.",
+                         (unsigned long)seq,reason[mi]);
+                if(mi==PFS_REF_IO){NOTE(LIMIT,idx,line);}
+                else {NOTE(ISSUE,idx?idx:2u,line);}
+            }
+            continue;
+        }
+        (void)pfs_claim_reserved(&map,idx);
+        for(uint32_t j=0;j<count;++j) {
+            const uint32_t page=word(index+BITMAP_HEADER+4u*j);
+            const PfsAuditRef bm=pfs_check_ref(&probe,&map,page,bitmap,"BM",base+j);
+            if(bm!=PFS_REF_OK) {
+                ++problems[bm];
+                if(reported++<8u) {
+                    snprintf(line,sizeof(line),"PFS data bitmap page %lu: %s.",
+                             (unsigned long)(base+j),reason[bm]);
+                    if(bm==PFS_REF_IO){NOTE(LIMIT,page,line);}
+                    else {NOTE(ISSUE,page?page:idx,line);}
+                }
+                continue;
+            }
+            (void)pfs_claim_reserved(&map,page);
+            const uint32_t first=map.end+(base+j)*coverage;
+            const uint32_t span=blocks-first<coverage?blocks-first:coverage;
+            count_page(&probe,bitmap+BITMAP_HEADER,first,coverage);
+            if(free_data_bits)
+                memcpy(free_data_bits+(first-map.end)/8u,bitmap+BITMAP_HEADER,pages_for(span,8u));
+            covered+=span;
+            ++present;
+        }
+    }
+    if(reported>8u) {
+        snprintf(line,sizeof(line),"PFS index/page problems: %lu missing, %lu invalid, %lu unreadable (8 shown).",
+                 (unsigned long)problems[PFS_REF_MISSING],
+                 (unsigned long)(problems[PFS_REF_OUTSIDE_OR_FREE]+problems[PFS_REF_BAD_HEADER]),
+                 (unsigned long)problems[PFS_REF_IO]);
+        NOTE(INFO,UINT32_MAX,line);
+    }
+    snprintf(line,sizeof(line),"PFS data bitmap coverage: %lu/%lu pages, %lu/%lu blocks.",
+             (unsigned long)present,(unsigned long)pages,(unsigned long)covered,
+             (unsigned long)(blocks-map.end));
+    NOTE(INFO,UINT32_MAX,line);
+    const uint32_t free_data=covered-probe.result.occupied;
+    const uint32_t recorded_data_free=word(root+68);
+    const int data_counter_differs=present==pages && free_data!=recorded_data_free;
+    snprintf(line,sizeof(line),"PFS data free: %s %lu, declared %lu blocks.",
+             present==pages?"observed":"partially observed",(unsigned long)free_data,
+             (unsigned long)recorded_data_free);
+    if(data_counter_differs) {
+        NOTE(ISSUE,2u,line);
+    } else {
+        NOTE(INFO,2u,line);
+    }
+    if(present!=pages) {
+        NOTE(LIMIT,UINT32_MAX,"PFS data allocation incomplete; uncovered blocks have unknown status.");
+    }
+    if(!extension_ok || pending || present!=pages) {
+        NOTE(INFO,UINT32_MAX,"PFS live tree not checked: allocation metadata is incomplete or pending.");
+    } else if(!(options&PFS_HARDDISK)) {
+        NOTE(LIMIT,2u,"PFS live tree not checked: unsupported non-harddisk layout.");
+    } else if(!free_data_bits) {
+        NOTE(LIMIT,UINT32_MAX,"Not enough memory to retain the PFS data bitmap for ownership checks.");
+    } else {
+        NOTE(ENTRIES_PHASE,UINT32_MAX,NULL);
+        if(pfs_walk_reserved_indexes(&probe,&map,root,super?super_indexes:NULL,
+                                     index,bitmap,notify,context))
+            complete=pfs_audit_tree(&probe,&map,root,super?super_indexes:NULL,free_data_bits,
+                                    &history,bitmap,index,&data_complete,notify,context);
+    }
+    if(!data_complete) {
+        snprintf(line,sizeof(line),"PFS data ownership coverage is partial: %lu allocated in %lu/%lu mapped blocks.",
+                 (unsigned long)probe.result.occupied,(unsigned long)covered,(unsigned long)(blocks-map.end));
+        NOTE(INFO,UINT32_MAX,line);
+    }
+    complete=pfs_report_reserved(&map,reserved_free,complete,notify,context);
+    if(complete && data_complete<0) {
+        complete=0;
+        NOTE(LIMIT,UINT32_MAX,"PFS data ownership reconciliation is incomplete.");
+    }
+    complete=complete && data_complete==1;
+    /* Report evidence only; Disk Vet separately binds it to the image
+     * partition and checks a clean overlay before creating a copy plan. */
+    if(data_counter_differs) {
+        NOTE(POLL,UINT32_MAX,NULL);
+        if(!complete || reserved_free!=word(root+60) || !stored_geometry_ok || free_data<word(root+72)) {
+            NOTE(INFO,2u,"PFS free-block counter preview withheld: not an isolated, verified mismatch.");
+        } else if(!read_extent(&probe,2u,index,sizeof(root)) || memcmp(root,index,sizeof(root))) {
+            complete=0;
+            NOTE(LIMIT,2u,"Cannot reverify the unchanged PFS root; no counter preview.");
+        } else {
+            NOTE(POLL,UINT32_MAX,NULL);
+            snprintf(line,sizeof(line),"PFS data free counter preview: %lu -> %lu blocks (no write).",
+                     (unsigned long)recorded_data_free,(unsigned long)free_data);
+            NOTE(INFO,2u,line);
+            if(evidence) {
+                memcpy(evidence->root,root,sizeof(root));
+                evidence->observed=free_data;
+                evidence->has_stored_geometry=(options&PFS_STORED_GEOMETRY)!=0;
+                evidence->stored_heads=stored.stored_heads;
+                evidence->stored_track=stored.stored_blocks_per_track;
+                evidence->stored_low_cyl=stored.stored_low_cyl;
+            }
+        }
+    }
+done:
+    free(map.claimed);
+    free(free_data_bits);
+    free(map.bitmap);
+    free(index);
+    free(bitmap);
+#undef NOTE
+    return complete;
+}
+
+int dolly_pfs3_audit(DollyBlockSource *source,uint64_t start,uint64_t length,
+                     DollyPfsAuditNotify notify,void *context) {
+    return dolly_pfs3_audit_counter(source,start,length,notify,context,NULL);
 }
 
 typedef struct PfsDeletedBitmap {
@@ -293,20 +736,29 @@ static int pfs_file_chain(const AllocationProbe *probe,const PfsReservedMap *map
  * reachability has not yet been established. */
 /* PFS3AIO packs the high and low words of the target anode backwards
  * from the trailing extension flags (bits 0 and 1). */
-static uint32_t pfs_link_target(const unsigned char *entry) {
-    uint32_t length=entry[0],comment=18u+entry[17];
-    uint32_t start=(20u+entry[17]+entry[comment])&~1u;
+static int pfs_link_fields(const unsigned char *entry,uint32_t *target) {
+    const uint32_t length=entry[0],comment=18u+entry[17];
+    *target=0;
+    if(comment>=length)return 0;
+    const uint32_t start=(20u+entry[17]+entry[comment])&~1u;
+    if(start==length)return 1;
     if(start+2u>length)return 0;
-    uint32_t pos=length-2u,flags=(uint32_t)entry[pos]<<8|entry[pos+1],target=0;
+    uint32_t pos=length-2u,flags=(uint32_t)entry[pos]<<8|entry[pos+1],link=0;
     for(unsigned i=0;i<11u;++i) {
         if(!(flags&(1u<<i)))continue;
         if(pos<start+2u)return 0;
         pos-=2u;
         uint32_t value=(uint32_t)entry[pos]<<8|entry[pos+1];
-        if(i==0)target=value<<16;
-        if(i==1)target|=value;
+        if(i==0)link=value<<16;
+        if(i==1)link|=value;
     }
-    return target;
+    *target=link;
+    return 1;
+}
+
+static uint32_t pfs_link_target(const unsigned char *entry) {
+    uint32_t target;
+    return pfs_link_fields(entry,&target)?target:0;
 }
 
 static uint32_t pfs_find_link_backref(const AllocationProbe *probe,const PfsReservedMap *map,
@@ -414,6 +866,496 @@ static uint32_t pfs_audit_live_files(const AllocationProbe *probe,const PfsReser
 typedef struct PfsDirectoryRef {
     uint32_t head,parent;
 } PfsDirectoryRef;
+
+enum { PFS_AUDIT_ANODES=4096, PFS_AUDIT_DIRS=4096 };
+
+typedef struct PfsTreeAudit {
+    const AllocationProbe *probe;
+    const PfsReservedMap *map;
+    const unsigned char *root,*free_data;
+    const uint32_t *super_indexes;
+    unsigned char *work,*seen_data;
+    uint32_t loaded_seq,*anodes,anodes_used;
+    DollyPfsAuditNotify notify;
+    void *context;
+} PfsTreeAudit;
+
+static int pfs_tree_note(const PfsTreeAudit *t,DollyPfsAuditLevel l,uint32_t b,const char *s) {
+    return !t->notify || t->notify(t->context,l,b,s);
+}
+
+static uint32_t pfs_tree_anode_slot(const PfsTreeAudit *t,uint32_t nr) {
+    const uint32_t hash=nr*UINT32_C(2654435761);
+    uint32_t slot=(hash^(hash>>16u))&(2u*PFS_AUDIT_ANODES-1u);
+    while(t->anodes[slot] && t->anodes[slot]!=nr)slot=(slot+1u)&(2u*PFS_AUDIT_ANODES-1u);
+    return slot;
+}
+
+/* Check identity before following a link. Shared nodes (even empty file
+ * heads) and loops are not accepted as separate live owners. */
+static const unsigned char *pfs_tree_anode(PfsTreeAudit *t,uint32_t nr,uint32_t where) {
+    const unsigned char *anode;
+    if(nr<PFS_ROOT_ANODE)goto invalid;
+    const uint32_t slot=pfs_tree_anode_slot(t,nr);
+    if(t->anodes[slot]) {
+        (void)pfs_tree_note(t,DOLLY_PFS_AUDIT_ISSUE,where,"PFS live anode is shared or forms a loop.");
+        return NULL;
+    }
+    if(t->anodes_used==PFS_AUDIT_ANODES) {
+        (void)pfs_tree_note(t,DOLLY_PFS_AUDIT_LIMIT,where,"PFS live anode audit limit reached.");
+        return NULL;
+    }
+    *t->probe->read_status=DOLLY_BLOCK_OK;
+    anode=pfs_get_anode(t->probe,t->map,t->root,t->super_indexes,t->work,&t->loaded_seq,nr,NULL);
+    if(!anode) {
+        if(*t->probe->read_status!=DOLLY_BLOCK_OK) {
+            (void)pfs_tree_note(t,DOLLY_PFS_AUDIT_LIMIT,where,"Cannot read linked PFS anode metadata.");
+            return NULL;
+        }
+        goto invalid;
+    }
+    t->anodes[slot]=nr;
+    ++t->anodes_used;
+    return anode;
+invalid:
+    (void)pfs_tree_note(t,DOLLY_PFS_AUDIT_ISSUE,where,"Invalid PFS live anode or index reference.");
+    return NULL;
+}
+
+static int pfs_tree_claim(PfsTreeAudit *t,uint32_t first,uint32_t count) {
+    uint32_t bit=first-t->map->end,end=bit+count;
+    while(bit<end) {
+        const uint32_t byte=bit/8u,next=(bit&~7u)+8u;
+        const uint32_t stop=next<end?next:end;
+        const unsigned mask=(255u>>(bit%8u)) & (255u<<(next-stop));
+        const unsigned free=t->free_data[byte]&mask;
+        const unsigned overlap=t->seen_data[byte]&mask;
+        if(free || overlap) {
+            for(;bit<stop;++bit) {
+                const unsigned test=128u>>(bit%8u);
+                if((free|overlap)&test) {
+                    (void)pfs_tree_note(t,DOLLY_PFS_AUDIT_ISSUE,t->map->end+bit,
+                        overlap&test?"PFS live file data overlaps an already claimed block.":
+                                     "PFS live file claims a block marked free in the data bitmap.");
+                    return 0;
+                }
+            }
+        }
+        t->seen_data[byte]|=(unsigned char)mask;
+        bit=stop;
+        if(!(bit&4095u) && !pfs_tree_note(t,DOLLY_PFS_AUDIT_POLL,UINT32_MAX,NULL))return 0;
+    }
+    return 1;
+}
+
+static int pfs_tree_file(PfsTreeAudit *t,const unsigned char *entry,uint32_t where) {
+    const uint32_t head=word(entry+2),blocks=t->probe->result.blocks;
+    uint32_t nr=head,remaining=pages_for(word(entry+6),512u);
+    if(nr<PFS_FIRST_USER_ANODE)goto invalid;
+    while(nr) {
+        if(nr<PFS_FIRST_USER_ANODE)goto invalid;
+        if(!pfs_tree_note(t,DOLLY_PFS_AUDIT_POLL,UINT32_MAX,NULL))return 0;
+        const unsigned char *anode=pfs_tree_anode(t,nr,where);
+        if(!anode)return 0;
+        const uint32_t count=word(anode),first=word(anode+4),next=word(anode+8);
+        if(!count) {
+            if(!remaining && nr==head && !next)return 1;
+            goto invalid;
+        }
+        if(count>remaining || first<t->map->end || first>=blocks || count>blocks-first)
+            goto invalid;
+        if(!pfs_tree_claim(t,first,count))return 0;
+        remaining-=count;
+        if(!next && !remaining)return 1;
+        nr=next;
+    }
+invalid:
+    (void)pfs_tree_note(t,DOLLY_PFS_AUDIT_ISSUE,where,"PFS file anode extent or chain length is invalid.");
+    return 0;
+}
+
+enum { PFS_HISTORY_RUNS=256, PFS_HISTORY_STEPS=16384, PFS_HISTORY_EXAMPLES=8 };
+typedef struct PfsHistoryRun {uint32_t first,count;} PfsHistoryRun;
+typedef struct PfsHistoryCounts {uint32_t live,free,unknown;} PfsHistoryCounts;
+typedef enum PfsHistoryResult {
+    PFS_HISTORY_OK,PFS_HISTORY_UNVERIFIED,PFS_HISTORY_LIVE_ANODE,
+    PFS_HISTORY_IO,PFS_HISTORY_LIMIT,PFS_HISTORY_STOP
+} PfsHistoryResult;
+
+static int pfs_history_order(const void *a,const void *b) {
+    const uint32_t first=((const PfsHistoryRun *)a)->first;
+    const uint32_t second=((const PfsHistoryRun *)b)->first;
+    return first<second?-1:first>second;
+}
+
+static unsigned pfs_pop_byte(unsigned bits) {
+    bits-=((bits>>1u)&0x55u);
+    bits=(bits&0x33u)+((bits>>2u)&0x33u);
+    return (bits+(bits>>4u))&15u;
+}
+
+/* Validate the entire detached chain before reporting it. A reference
+ * through a currently owned anode is not evidence of its former layout.
+ * The bitmap and ownership bits were collected by the current audit. */
+static PfsHistoryResult pfs_history_chain(PfsTreeAudit *t,const unsigned char *entry,
+    PfsHistoryRun *runs,uint32_t *steps,uint32_t *budget,PfsHistoryCounts *counted) {
+    const uint32_t head=word(entry),blocks=t->probe->result.blocks;
+    const uint32_t total=pages_for(word(entry+4),512u);
+    uint32_t nr=head,remaining=total,n=0;
+    while(nr) {
+        if(nr<PFS_FIRST_USER_ANODE)return PFS_HISTORY_UNVERIFIED;
+        if(t->anodes[pfs_tree_anode_slot(t,nr)])return PFS_HISTORY_LIVE_ANODE;
+        if(!*steps || n==PFS_HISTORY_RUNS)return PFS_HISTORY_LIMIT;
+        --*steps;
+        if(!pfs_tree_note(t,DOLLY_PFS_AUDIT_POLL,UINT32_MAX,NULL))return PFS_HISTORY_STOP;
+        *t->probe->read_status=DOLLY_BLOCK_OK;
+        const unsigned char *anode=pfs_get_anode(t->probe,t->map,t->root,t->super_indexes,
+                                                  t->work,&t->loaded_seq,nr,NULL);
+        if(!anode)return *t->probe->read_status==DOLLY_BLOCK_OK?PFS_HISTORY_UNVERIFIED:PFS_HISTORY_IO;
+        const uint32_t count=word(anode),first=word(anode+4),next=word(anode+8);
+        if(!count) {
+            if(!total && nr==head && !next)return PFS_HISTORY_OK;
+            return PFS_HISTORY_UNVERIFIED;
+        }
+        if(count>remaining || first<t->map->end || first>=blocks || count>blocks-first)
+            return PFS_HISTORY_UNVERIFIED;
+        runs[n++]=(PfsHistoryRun){first,count};
+        remaining-=count;
+        if((!remaining)!=(next==0u))return PFS_HISTORY_UNVERIFIED;
+        nr=next;
+    }
+    if(!n || remaining)return PFS_HISTORY_UNVERIFIED;
+    qsort(runs,n,sizeof(*runs),pfs_history_order);
+    for(uint32_t i=1;i<n;++i)
+        if(runs[i].first-runs[i-1u].first<runs[i-1u].count)return PFS_HISTORY_UNVERIFIED;
+    if(total>*budget)return PFS_HISTORY_LIMIT;
+    *budget-=total;
+    for(uint32_t i=0;i<n;++i) {
+        uint32_t bit=runs[i].first-t->map->end,end=bit+runs[i].count;
+        while(bit<end) {
+            const uint32_t byte=bit/8u,next=(bit&~7u)+8u,stop=next<end?next:end;
+            const unsigned mask=(255u>>(bit%8u)) & (255u<<(next-stop));
+            counted->live+=pfs_pop_byte(t->seen_data[byte]&mask);
+            counted->free+=pfs_pop_byte(t->free_data[byte]&mask);
+            bit=stop;
+            if(!(bit&4095u) && !pfs_tree_note(t,DOLLY_PFS_AUDIT_POLL,UINT32_MAX,NULL))return PFS_HISTORY_STOP;
+        }
+    }
+    counted->unknown=total-counted->live-counted->free;
+    return PFS_HISTORY_OK;
+}
+
+/* Offer qualified evidence only from the deletion list linked by the
+ * checked volume root. Never look for detached DD blocks or read payload. */
+static int pfs_audit_deleted(PfsTreeAudit *t,const PfsAuditHistory *history,unsigned char *dd) {
+    unsigned seen=0,checked=0,reused=0,unverified=0;
+    char line[116];
+    if(history->unsupported) {
+        (void)pfs_tree_note(t,DOLLY_PFS_AUDIT_LIMIT,2u,"Unsupported PFS deleted-directory layout.");
+        return 0;
+    }
+    if(!history->count)return 1;
+    PfsHistoryRun *runs=malloc(PFS_HISTORY_RUNS*sizeof(*runs));
+    if(!runs) {
+        (void)pfs_tree_note(t,DOLLY_PFS_AUDIT_LIMIT,2u,"Not enough memory to check PFS deleted entries.");
+        return 0;
+    }
+    uint32_t steps=PFS_HISTORY_STEPS,budget=t->probe->result.blocks*4u;
+    int complete=0;
+    for(uint32_t i=0;i<history->count;++i) {
+        const uint32_t b=history->blocks[i];
+        const PfsAuditRef ref=pfs_check_ref(t->probe,t->map,b,dd,"DD",i);
+        if(ref!=PFS_REF_OK) {
+            (void)pfs_tree_note(t,ref==PFS_REF_IO?DOLLY_PFS_AUDIT_LIMIT:DOLLY_PFS_AUDIT_ISSUE,b,
+                ref==PFS_REF_IO?"Cannot read a linked PFS deleted-directory block.":
+                    "Invalid PFS deleted-directory block pointer or sequence.");
+            goto done;
+        }
+        (void)pfs_claim_reserved(t->map,b);
+        for(unsigned slot=0;slot<PFS_DELDIR_ENTRIES;++slot) {
+            const unsigned char *entry=dd+32u+PFS_DELDIR_ENTRY_BYTES*slot;
+            if(!word(entry))continue;
+            PfsHistoryCounts blocks={0};
+            const PfsHistoryResult result=pfs_history_chain(t,entry,runs,&steps,&budget,&blocks);
+            if(result==PFS_HISTORY_STOP)goto done;
+            if(result==PFS_HISTORY_IO || result==PFS_HISTORY_LIMIT) {
+                (void)pfs_tree_note(t,DOLLY_PFS_AUDIT_LIMIT,b,result==PFS_HISTORY_IO?
+                    "Cannot read anode metadata for a PFS deleted entry.":"PFS deleted-entry audit limit reached.");
+                goto done;
+            }
+            if(result==PFS_HISTORY_OK) {
+                ++checked;
+                if(blocks.live)++reused;
+            } else ++unverified;
+            if(seen++>=PFS_HISTORY_EXAMPLES)continue;
+            char name[18];
+            const unsigned length=entry[14]<=17u?entry[14]:0u;
+            for(unsigned c=0;c<length;++c) {
+                const unsigned ch=entry[15u+c];
+                name[c]=ch<32u || ch>=127u || ch=='"'?'?':(char)ch;
+            }
+            name[length]=0;
+            if(result==PFS_HISTORY_OK)
+                snprintf(line,sizeof(line),"PFS deleted #%lu \"%s\": live=%lu, map free=%lu, owner unknown=%lu.",
+                    (unsigned long)(i*PFS_DELDIR_ENTRIES+slot),length?name:"(unnamed)",
+                    (unsigned long)blocks.live,(unsigned long)blocks.free,(unsigned long)blocks.unknown);
+            else
+                snprintf(line,sizeof(line),"PFS deleted #%lu \"%s\": %s; old layout unverified.",
+                    (unsigned long)(i*PFS_DELDIR_ENTRIES+slot),length?name:"(unnamed)",
+                    result==PFS_HISTORY_LIVE_ANODE?"anode in current tree":"invalid chain");
+            if(!pfs_tree_note(t,DOLLY_PFS_AUDIT_INFO,b,line))goto done;
+        }
+    }
+    snprintf(line,sizeof(line),"PFS deleted entries: %u checked, %u with live overlap, %u unverified.",
+             checked,reused,unverified);
+    if(!pfs_tree_note(t,DOLLY_PFS_AUDIT_INFO,UINT32_MAX,line))goto done;
+    if(seen && !pfs_tree_note(t,DOLLY_PFS_AUDIT_INFO,UINT32_MAX,
+        "PFS history: live means claimed now; free does not verify old contents. Up to 8 entries shown."))
+        goto done;
+    if(unverified) {
+        (void)pfs_tree_note(t,DOLLY_PFS_AUDIT_LIMIT,UINT32_MAX,
+            "PFS deleted-entry coverage is incomplete; current file checks are separate.");
+    } else complete=1;
+done:
+    free(runs);
+    return complete;
+}
+
+enum { PFS_AUDIT_HARD_LINKS=1024 };
+typedef struct PfsAuditLink {
+    uint32_t anode,dir,reference,block;
+    unsigned kind,seen;
+} PfsAuditLink;
+typedef struct PfsAuditLinks {
+    PfsAuditLink *items;
+    unsigned count,capacity;
+} PfsAuditLinks;
+
+static int pfs_keep_link(PfsTreeAudit *t,PfsAuditLinks *list,uint32_t anode,uint32_t dir,
+                        uint32_t reference,uint32_t block,unsigned kind) {
+    if(list->count==list->capacity) {
+        if(list->count==PFS_AUDIT_HARD_LINKS) {
+            (void)pfs_tree_note(t,DOLLY_PFS_AUDIT_LIMIT,block,"PFS hard-link audit limit reached.");
+            return 0;
+        }
+        const unsigned cap=list->capacity?list->capacity*2u:8u;
+        PfsAuditLink *p=realloc(list->items,cap*sizeof(*p));
+        if(!p) {
+            (void)pfs_tree_note(t,DOLLY_PFS_AUDIT_LIMIT,block,"Not enough memory to verify PFS hard links.");
+            return 0;
+        }
+        list->items=p;
+        list->capacity=cap;
+    }
+    list->items[list->count++]=(PfsAuditLink){anode,dir,reference,block,kind,0};
+    return 1;
+}
+
+static int pfs_alias_cmp(const void *a,const void *b) {
+    const uint32_t nr=((const PfsAuditLink *)a)->anode,other=((const PfsAuditLink *)b)->anode;
+    return nr<other?-1:nr>other;
+}
+
+/* Only canonical objects found in the ordinary directory walk can own
+ * storage. Each valid alias must appear in exactly one such object's
+ * backlink chain and agree in its target, type and both directories. */
+static int pfs_check_hard_links(PfsTreeAudit *t,const PfsAuditLinks *targets,PfsAuditLinks *aliases) {
+    const unsigned count=aliases->count;
+    uint32_t where=UINT32_MAX;
+    unsigned file_links=0,dir_links=0;
+    if(count)qsort(aliases->items,count,sizeof(*aliases->items),pfs_alias_cmp);
+    for(unsigned i=1;i<count;++i)
+        if(aliases->items[i-1u].anode==aliases->items[i].anode) {
+            where=aliases->items[i].block;goto invalid;
+        }
+    for(unsigned i=0;i<targets->count;++i) {
+        const PfsAuditLink *target=&targets->items[i];
+        const unsigned kind=target->kind==PFS_ENTRY_FILE?PFS_ENTRY_LINK_FILE:PFS_ENTRY_LINK_DIRECTORY;
+        for(uint32_t nr=target->reference;nr;) {
+            where=target->block;
+            if(!pfs_tree_note(t,DOLLY_PFS_AUDIT_POLL,UINT32_MAX,NULL))return 0;
+            const PfsAuditLink key={.anode=nr};
+            PfsAuditLink *alias=count?bsearch(&key,aliases->items,count,sizeof(key),pfs_alias_cmp):NULL;
+            if(!alias)goto invalid;
+            where=alias->block;
+            if(alias->seen || alias->reference!=target->anode || alias->kind!=kind)goto invalid;
+            const unsigned char *node=pfs_tree_anode(t,nr,where);
+            if(!node)return 0;
+            if(word(node)!=target->dir || word(node+4)!=alias->dir)goto invalid;
+            alias->seen=1;
+            if(kind==PFS_ENTRY_LINK_FILE)++file_links;else ++dir_links;
+            nr=word(node+8);
+        }
+    }
+    if(file_links+dir_links!=count) {
+        for(unsigned i=0;i<count;++i)
+            if(!aliases->items[i].seen){where=aliases->items[i].block;break;}
+        goto invalid;
+    }
+    if(count) {
+        char line[116];
+        snprintf(line,sizeof(line),"PFS hard links verified: %u file, %u directory; data counted only at owner.",
+                 file_links,dir_links);
+        return pfs_tree_note(t,DOLLY_PFS_AUDIT_INFO,UINT32_MAX,line);
+    }
+    return 1;
+invalid:
+    (void)pfs_tree_note(t,DOLLY_PFS_AUDIT_ISSUE,where,
+        "PFS hard link or backlink does not match a reachable owner (dangling, repeated or inconsistent).");
+    return 0;
+}
+
+/* Compare only a fully validated allocation map and live graph. A set
+ * seen_data bit in an interrupted/failed walk is not a verified claim. */
+static int pfs_report_data_owners(PfsTreeAudit *t,int *result) {
+    const uint32_t count=t->probe->result.blocks-t->map->end;
+    const uint32_t allocated=t->probe->result.occupied;
+    uint32_t unknown=0,first=UINT32_MAX,ranges=0;
+    char line[116];
+    for(uint32_t i=0;i<=count;++i) {
+        const unsigned mask=128u>>(i%8u);
+        if(!(i&4095u) && !pfs_tree_note(t,DOLLY_PFS_AUDIT_POLL,UINT32_MAX,NULL))return 0;
+        /* Most bytes are all free or already owned. Skip them in one step
+         * without skipping the poll boundary or tail padding. */
+        if(first==UINT32_MAX && !(i%8u) && count-i>=8u &&
+           (t->free_data[i/8u]|t->seen_data[i/8u])==255u) {
+            i+=7u;
+            continue;
+        }
+        if(i<count && !((t->free_data[i/8u]|t->seen_data[i/8u])&mask)) {
+            ++unknown;
+            if(first==UINT32_MAX)first=i;
+        } else if(first!=UINT32_MAX) {
+            if(ranges++<8u) {
+                const uint32_t a=t->map->end+first,b=t->map->end+i-1u;
+                snprintf(line,sizeof(line),"PFS data ownership unknown, allocated sectors %lu-%lu.",
+                         (unsigned long)a,(unsigned long)b);
+                if(!pfs_tree_note(t,DOLLY_PFS_AUDIT_INFO,a,line))return 0;
+            }
+            first=UINT32_MAX;
+        }
+    }
+    snprintf(line,sizeof(line),"PFS data ownership: %lu allocated, %lu confirmed, %lu without confirmed owner.",
+             (unsigned long)allocated,(unsigned long)(allocated-unknown),(unsigned long)unknown);
+    if(!pfs_tree_note(t,DOLLY_PFS_AUDIT_INFO,UINT32_MAX,line))return 0;
+    if(ranges>8u && !pfs_tree_note(t,DOLLY_PFS_AUDIT_INFO,UINT32_MAX,
+        "PFS data ownership: only the first eight unconfirmed ranges are listed."))return 0;
+    if(unknown && !pfs_tree_note(t,DOLLY_PFS_AUDIT_INFO,UINT32_MAX,
+        "PFS unknown data owners: no blocks assumed free or released."))return 0;
+    *result=unknown?-1:1;
+    return 1;
+}
+
+static int pfs_audit_tree(const AllocationProbe *probe,const PfsReservedMap *map,
+    const unsigned char *root,const uint32_t *super_indexes,const unsigned char *free_data,
+    const PfsAuditHistory *history,unsigned char *directory,unsigned char *work,
+    int *data_complete,DollyPfsAuditNotify notify,void *context) {
+    const uint32_t slots=(map->end-map->first)/map->stride;
+    const uint32_t limit=slots<PFS_AUDIT_DIRS?slots:PFS_AUDIT_DIRS;
+    PfsTreeAudit t={.probe=probe,.map=map,.root=root,.super_indexes=super_indexes,
+                    .free_data=free_data,.work=work,.loaded_seq=UINT32_MAX,
+                    .notify=notify,.context=context};
+    PfsDirectoryRef *queue=malloc(limit*sizeof(*queue));
+    t.anodes=calloc(2u*PFS_AUDIT_ANODES,sizeof(*t.anodes));
+    t.seen_data=calloc(pages_for(probe->result.blocks-map->end,8u),1u);
+    PfsAuditLinks targets={0},aliases={0};
+    const int extended=(word(root+4)&PFS_DIR_EXTENSION)!=0;
+    uint32_t queued=1,dirs=0,files=0,special=0,where=2u;
+    int complete=0;
+    if(!queue || !t.anodes || !t.seen_data) {
+        (void)pfs_tree_note(&t,DOLLY_PFS_AUDIT_LIMIT,where,"Not enough memory to cross-check PFS live ownership.");
+        goto done;
+    }
+    queue[0]=(PfsDirectoryRef){PFS_ROOT_ANODE,0};
+    for(uint32_t i=0;i<queued;++i) {
+        const PfsDirectoryRef ref=queue[i];
+        for(uint32_t nr=ref.head;nr;) {
+            if(!pfs_tree_note(&t,DOLLY_PFS_AUDIT_POLL,UINT32_MAX,NULL))goto done;
+            const unsigned char *anode=pfs_tree_anode(&t,nr,where);
+            if(!anode)goto done;
+            if(word(anode)!=1u)goto invalid_dir;
+            const uint32_t block=word(anode+4),next=word(anode+8);
+            where=block;
+            if(!pfs_reserved_used(map,block))goto invalid_dir;
+            if(!read_extent(probe,block,directory,map->width)) {
+                (void)pfs_tree_note(&t,DOLLY_PFS_AUDIT_LIMIT,where,"Cannot read a linked PFS directory block.");
+                goto done;
+            }
+            if(memcmp(directory,"DB",2) || word(directory+12)!=ref.head || word(directory+16)!=ref.parent)
+                goto invalid_dir;
+            if(!pfs_claim_reserved(map,block))goto invalid_dir;
+            for(uint32_t at=20u;directory[at];at+=directory[at]) {
+                const unsigned char *entry=directory+at;
+                const uint32_t length=entry[0];
+                if(length<20u || (length&1u) || length>=map->width-at ||
+                   !entry[17] || entry[17]>length-19u || entry[18u+entry[17]]>length-19u-entry[17])
+                    goto invalid_dir;
+                const unsigned kind=entry[1];
+                const uint32_t node=word(entry+2);
+                const int canonical=kind==PFS_ENTRY_DIRECTORY || kind==PFS_ENTRY_FILE;
+                const int alias=kind==PFS_ENTRY_LINK_DIRECTORY || kind==PFS_ENTRY_LINK_FILE;
+                uint32_t link=0;
+                if((canonical || alias) && extended && !pfs_link_fields(entry,&link))
+                    goto invalid_dir;
+                if(alias) {
+                    if(!extended || node<PFS_FIRST_USER_ANODE || link<PFS_FIRST_USER_ANODE)
+                        goto invalid_link;
+                    if(!pfs_keep_link(&t,&aliases,node,ref.head,link,where,kind))goto done;
+                    /* Alias anodes do not describe file data or directory children. */
+                    continue;
+                }
+                if(canonical && link &&
+                   !pfs_keep_link(&t,&targets,node,ref.head,link,where,kind))goto done;
+                if(kind==PFS_ENTRY_DIRECTORY) {
+                    if(node<PFS_FIRST_USER_ANODE)goto invalid_dir;
+                    if(queued==limit) {
+                        (void)pfs_tree_note(&t,DOLLY_PFS_AUDIT_LIMIT,where,"PFS reachable directory limit reached.");
+                        goto done;
+                    }
+                    queue[queued++]=(PfsDirectoryRef){node,ref.head};
+                } else if(kind==PFS_ENTRY_FILE) {
+                    if(!pfs_tree_file(&t,entry,where))goto done;
+                    ++files;
+                } else ++special;
+            }
+            if(next && next<PFS_FIRST_USER_ANODE)goto invalid_dir;
+            nr=next;
+        }
+        ++dirs;
+    }
+    {
+        char line[116];
+        snprintf(line,sizeof(line),"PFS live tree: %lu directories, %lu regular files checked.",
+                 (unsigned long)dirs,(unsigned long)files);
+        if(!pfs_tree_note(&t,DOLLY_PFS_AUDIT_INFO,UINT32_MAX,line))goto done;
+        if(special) {
+            snprintf(line,sizeof(line),"PFS live tree: %lu special entries not followed (soft links, rollover or unknown types).",
+                     (unsigned long)special);
+            if(!pfs_tree_note(&t,DOLLY_PFS_AUDIT_LIMIT,UINT32_MAX,line))goto done;
+            if(aliases.count || targets.count)
+                (void)pfs_tree_note(&t,DOLLY_PFS_AUDIT_INFO,UINT32_MAX,
+                    "PFS hard links not corroborated while special entries remain unchecked.");
+        } else {
+            if(!pfs_check_hard_links(&t,&targets,&aliases) ||
+               !pfs_report_data_owners(&t,data_complete))goto done;
+            complete=pfs_audit_deleted(&t,history,directory);
+        }
+    }
+    goto done;
+invalid_link:
+    (void)pfs_tree_note(&t,DOLLY_PFS_AUDIT_ISSUE,where,"Invalid PFS hard link entry or missing target reference.");
+    goto done;
+invalid_dir:
+    (void)pfs_tree_note(&t,DOLLY_PFS_AUDIT_ISSUE,where,
+        "PFS linked directory block, entry bounds, parent or chain is invalid.");
+done:
+    free(targets.items);
+    free(aliases.items);
+    free(t.anodes);
+    free(t.seen_data);
+    free(queue);
+    return complete;
+}
 
 /* Bound memory on native systems. A tree beyond the limit is unverified. */
 static int pfs_verify_directory_tree(const AllocationProbe *probe,const PfsReservedMap *map,
@@ -771,6 +1713,8 @@ static int sfs_volume_label(const unsigned char *block,uint32_t width,int sfs2,c
     return 1;
 }
 
+static const char sfs_free_count_mismatch[]="SFS bitmap free count disagrees with the root object container.";
+
 static const char *probe_sfs(AllocationProbe *probe,unsigned char *root,uint32_t dos_type,
                              int require_clean,DollySfsVolume *mount) {
     const int sfs2=dos_type==UINT32_C(0x53465302);
@@ -848,7 +1792,7 @@ static const char *probe_sfs(AllocationProbe *probe,unsigned char *root,uint32_t
     }
     probe->result.end_root_outside=probe->destination<=last;
     problem=probe->result.blocks-probe->result.occupied==free_blocks?NULL:
-        "SFS bitmap free count disagrees with the root object container.";
+        sfs_free_count_mismatch;
 done:
     free(block);
     return problem;
@@ -1033,6 +1977,56 @@ int dolly_sfs_overwrite_info(DollyBlockSource *source,uint64_t start,uint64_t le
     }
     free(block);
     return found;
+}
+
+static DollySfsRootStatus sfs_root_evidence(AllocationProbe *probe,unsigned char *block,
+    uint32_t at,uint32_t dos_type) {
+    const uint32_t width=probe->result.block_bytes;
+    const int sfs2=dos_type==UINT32_C(0x53465302);
+    if(!read_extent(probe,at,block,width))return DOLLY_SFS_ROOT_UNREADABLE;
+    if(word(block)!=dos_type || word(block+8)!=at)return DOLLY_SFS_ROOT_BAD_IDENTITY;
+    if(!sfs_header_variant(block,width,dos_type,at,sfs2))return DOLLY_SFS_ROOT_BAD_CHECKSUM;
+    if(block[12] || block[13]!=(sfs2?4u:3u))return DOLLY_SFS_ROOT_UNSUPPORTED_VERSION;
+    if(!sfs_root_matches_extent(block,width,probe->result.blocks,probe->volume_start,probe->length))
+        return DOLLY_SFS_ROOT_WRONG_GEOMETRY;
+    return DOLLY_SFS_ROOT_CANDIDATE;
+}
+
+const char *dolly_sfs_audit_roots(DollyBlockSource *source,uint64_t start,uint64_t length,
+    uint64_t volume_start,uint32_t dos_type,uint32_t block_bytes,DollySfsRootAudit *audit) {
+    if(!audit)return "Missing SFS root audit result.";
+    *audit=(DollySfsRootAudit){0};
+    if(!source || !dolly_sfs_supported_block_size(dos_type,block_bytes))
+        return "Unsupported SFS audit geometry.";
+    AllocationProbe probe;
+    DollyAllocationReport report;
+    const char *error=begin_allocation(&probe,source,start,length,block_bytes,length,
+        volume_start,&report,NULL,NULL,NULL,NULL);
+    if(error)return error;
+    unsigned char *roots=malloc(2u*block_bytes);
+    if(!roots)return "Not enough memory for SFS root audit.";
+    unsigned char *end=roots+block_bytes;
+    audit->last_block=probe.result.blocks-1u;
+    audit->first=sfs_root_evidence(&probe,roots,0,dos_type);
+    audit->last=sfs_root_evidence(&probe,end,audit->last_block,dos_type);
+    if(audit->first==DOLLY_SFS_ROOT_CANDIDATE && audit->last==DOLLY_SFS_ROOT_CANDIDATE) {
+        audit->anchors_agree=!validate_sfs_roots(roots,end,block_bytes,probe.result.blocks,
+            volume_start,length,dos_type);
+        if(audit->anchors_agree) {
+            /* Only validate metadata reached from the agreed anchors, never
+             * a detached signature. Re-read both roots in the strict probe. */
+            audit->bitmap=word(roots+96);audit->admin=word(roots+100);
+            audit->object=word(roots+104);audit->extent=word(roots+108);
+            audit->index=word(roots+112);
+            DollySfsVolume volume={0};
+            audit->allocation_problem=probe_allocation(source,start,length,dos_type,block_bytes,0,
+                length,volume_start,&report,NULL,NULL,NULL,1,&volume,NULL,NULL);
+            audit->allocation_checked=!audit->allocation_problem;
+            audit->counter_mismatch=audit->allocation_problem==sfs_free_count_mismatch;
+        }
+    }
+    free(roots);
+    return NULL;
 }
 
 const char *dolly_sfs_copy_plan(DollyBlockSource *source,uint64_t volume_start,uint32_t dos_type,

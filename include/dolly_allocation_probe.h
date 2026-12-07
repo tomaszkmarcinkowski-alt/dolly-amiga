@@ -137,6 +137,28 @@ int dolly_sfs_supported_block_size(uint32_t dos_type,uint64_t block_bytes);
  * The label is empty if the root object cannot supply a valid label. */
 int dolly_sfs_overwrite_info(DollyBlockSource *source,uint64_t start,uint64_t length,
     uint32_t dos_type,uint32_t block_bytes,char label[32]);
+/* Read-only root evidence. Even a structurally valid lone root is only a
+ * candidate; the report never authorizes repair or proves file ownership. */
+typedef enum DollySfsRootStatus {
+    DOLLY_SFS_ROOT_UNREADABLE,
+    DOLLY_SFS_ROOT_BAD_IDENTITY,
+    DOLLY_SFS_ROOT_BAD_CHECKSUM,
+    DOLLY_SFS_ROOT_UNSUPPORTED_VERSION,
+    DOLLY_SFS_ROOT_WRONG_GEOMETRY,
+    DOLLY_SFS_ROOT_CANDIDATE
+} DollySfsRootStatus;
+typedef struct DollySfsRootAudit {
+    DollySfsRootStatus first,last;
+    uint32_t last_block;
+    int anchors_agree;
+    int allocation_checked, counter_mismatch;
+    uint32_t bitmap,admin,object,extent,index;
+    const char *allocation_problem;
+} DollySfsRootAudit;
+/* start is the reader offset; volume_start is the partition's absolute byte
+ * position on disk. A successful call can still report incomplete evidence. */
+const char *dolly_sfs_audit_roots(DollyBlockSource *source,uint64_t start,uint64_t length,
+    uint64_t volume_start,uint32_t dos_type,uint32_t block_bytes,DollySfsRootAudit *audit);
 /* source starts at offset zero; volume_start is its absolute disk position.
  * Requires a clean transaction marker even when visit is NULL. */
 const char *dolly_sfs_copy_plan(DollyBlockSource *source,uint64_t volume_start,uint32_t dos_type,
@@ -156,6 +178,32 @@ int dolly_sfs_rename_volume(void *block,uint32_t dos_type,uint32_t block_bytes,u
  * retains the original source and keeps it isolated until copying finishes. */
 const char *dolly_sfs_open_relocated_source(DollyBlockSource *source,uint64_t offset,uint64_t length,
     uint64_t from,uint64_t to,uint32_t dos_type,uint32_t block_bytes,DollyBlockSource **view);
+
+/* PFS-only audit ceiling (8 GiB at 512 bytes). The two per-sector
+ * bitsets together require at most 4 MiB; other bounded maps are extra. */
+#define DOLLY_PFS_AUDIT_MAX_BLOCKS UINT32_C(16777216)
+
+/* Read-only check of PFS/1 allocation and its reachable regular file tree.
+ * Messages and block offsets are borrowed and relative to the partition.
+ * Phase/poll events have no message. Returning false stops the audit. */
+typedef enum DollyPfsAuditLevel {
+    DOLLY_PFS_AUDIT_INFO, DOLLY_PFS_AUDIT_ISSUE, DOLLY_PFS_AUDIT_LIMIT,
+    DOLLY_PFS_AUDIT_BITMAP_PHASE, DOLLY_PFS_AUDIT_ENTRIES_PHASE, DOLLY_PFS_AUDIT_POLL
+} DollyPfsAuditLevel;
+typedef int (*DollyPfsAuditNotify)(void *,DollyPfsAuditLevel,uint32_t,const char *);
+int dolly_pfs3_audit(DollyBlockSource *,uint64_t start,uint64_t length,
+                      DollyPfsAuditNotify,void *);
+
+/* Typed evidence, not a repair authorization. Filled only after the
+ * isolated mismatch and stable root have been verified. */
+typedef struct DollyPfsCounterEvidence {
+    uint32_t observed;
+    unsigned char root[512];
+    int has_stored_geometry;
+    uint32_t stored_heads,stored_track,stored_low_cyl;
+} DollyPfsCounterEvidence;
+int dolly_pfs3_audit_counter(DollyBlockSource *,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify,void *,DollyPfsCounterEvidence *);
 
 typedef struct DollySfsResizeReport {
     DollyAllocationReport allocation;

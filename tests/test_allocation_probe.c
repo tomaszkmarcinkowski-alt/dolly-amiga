@@ -896,6 +896,51 @@ static int check_sfs_range(void *context,uint64_t offset,uint64_t length) {
     return 1;
 }
 
+static void check_sfs_root_audit(DollyBlockSource *source,uint32_t start,uint32_t blocks,
+    uint32_t type,uint32_t bs) {
+    unsigned char *first=image+start,*last=first+(blocks-1u)*bs,*detached=first+bs;
+    unsigned char original[4096];
+    void (*seal)(unsigned char *,uint32_t,uint32_t,uint32_t)=
+        type==0x53465302u?sign_sfs2:sign;
+    DollySfsRootAudit audit;
+    assert(!dolly_sfs_audit_roots(source,start,blocks*bs,start,type,bs,&audit));
+    assert(audit.first==DOLLY_SFS_ROOT_CANDIDATE && audit.last==DOLLY_SFS_ROOT_CANDIDATE);
+    assert(audit.anchors_agree && audit.allocation_checked && !audit.allocation_problem);
+    assert(audit.last_block==blocks-1u);
+
+    /* A detached, checksum-valid signature cannot replace the first root. */
+    memcpy(original,detached,bs);
+    memcpy(detached,first,bs);
+    seal(detached,bs,type,1);
+    first[4]^=1u;
+    assert(!dolly_sfs_audit_roots(source,start,blocks*bs,start,type,bs,&audit));
+    assert(audit.first==DOLLY_SFS_ROOT_BAD_CHECKSUM && audit.last==DOLLY_SFS_ROOT_CANDIDATE);
+    assert(!audit.anchors_agree && !audit.allocation_checked);
+    first[4]^=1u;
+    memcpy(detached,original,bs);
+
+    /* Equally plausible geometry isn't permission to choose either tree. */
+    memcpy(original,last,bs);
+    put(last+112,7);
+    seal(last,bs,type,blocks-1u);
+    assert(!dolly_sfs_audit_roots(source,start,blocks*bs,start,type,bs,&audit));
+    assert(audit.first==DOLLY_SFS_ROOT_CANDIDATE && audit.last==DOLLY_SFS_ROOT_CANDIDATE);
+    assert(!audit.anchors_agree && !audit.allocation_checked);
+    memcpy(last,original,bs);
+
+    unsigned char *transaction=first+5u*bs;
+    memcpy(original,transaction,bs);
+    seal(transaction,bs,0x54524641u,5);
+    assert(!dolly_sfs_audit_roots(source,start,blocks*bs,start,type,bs,&audit));
+    assert(audit.anchors_agree && !audit.allocation_checked && audit.allocation_problem);
+    assert(strstr(audit.allocation_problem,"pending transaction"));
+    memcpy(transaction,original,bs);
+
+    assert(!dolly_sfs_audit_roots(source,start,blocks*bs,start+bs,type,bs,&audit));
+    assert(audit.first==DOLLY_SFS_ROOT_WRONG_GEOMETRY && audit.last==DOLLY_SFS_ROOT_WRONG_GEOMETRY);
+    assert(!audit.allocation_checked);
+}
+
 static void test_sfs(DollyBlockSource *source,uint32_t bs) {
     const uint32_t start=2048,blocks=21,type=0x53465300u;
     unsigned char *root=image+start,*end=root+(blocks-1u)*bs,*map=root+8u*bs,*object=root+3u*bs;
@@ -973,6 +1018,7 @@ static void test_sfs(DollyBlockSource *source,uint32_t bs) {
     sign(map,bs,0x42544d50u,8);
     assert(!dolly_sfs_volume_info(source,start,blocks*bs,type,bs,&volume));
     assert(volume.object_block==3 && !strcmp(volume.label,"Test SFS"));
+    check_sfs_root_audit(source,start,blocks,type,bs);
     object[49]=':';
     sign(object,bs,0x4f424a43u,3);
     assert(dolly_sfs_overwrite_info(source,start,blocks*bs,type,bs,overwrite_label));
@@ -1316,6 +1362,7 @@ static void test_sfs(DollyBlockSource *source,uint32_t bs) {
     sign_sfs2(map,bs,0x42544d50u,8);
     sign_sfs2(transaction,bs,0x54524f4bu,5);
     assert(!dolly_allocation_probe(source,start,blocks*bs,sfs2,bs,2,16u*bs,&report,NULL));
+    check_sfs_root_audit(source,start,blocks,sfs2,bs);
     assert(report.occupied==8 && report.outside_destination==2 && report.copy_ranges==6);
     assert(strstr(dolly_sfs_copy_plan(relative,start,0x53465300u,bs,&report,NULL,NULL,NULL,NULL),"start root"));
     sign_sfs2(transaction,bs,0x54524641u,5);

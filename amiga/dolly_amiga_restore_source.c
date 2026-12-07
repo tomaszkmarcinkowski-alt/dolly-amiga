@@ -293,7 +293,7 @@ out:
 static DollyBlockStatus open_set(DollyAmigaRestoreSource *source,ImageFile *manifest,
                                  uint64_t bytes,uint32_t sector_bytes,
                                  const DollyDlySetInfo *embedded,const char *path,
-                                 struct Window *parent) {
+                                 struct Window *parent,uint64_t logical_limit) {
     ImageSet *set=calloc(1,sizeof(*set));
     BPTR directory=0,previous;
     char text[256],name[280],stem[256];
@@ -323,6 +323,10 @@ static DollyBlockStatus open_set(DollyAmigaRestoreSource *source,ImageFile *mani
     }
     if(set->info.sector_bytes!=sector_bytes) {
         status=DOLLY_BLOCK_EINVAL;
+        goto done;
+    }
+    if(logical_limit && set->info.sectors>logical_limit/sector_bytes) {
+        status=DOLLY_BLOCK_ERANGE;
         goto done;
     }
     status=DOLLY_BLOCK_EIO;
@@ -389,9 +393,22 @@ done:
     return status;
 }
 
+/* A versioned Dolly manifest is never a disk payload, even when padded
+ * to a whole sector. Keep canonical-version validation separate. */
+static int conversion_manifest_family(const unsigned char *header,uint64_t size) {
+    static const char family[]="Dolly split image ";
+    return size>=sizeof(family)-1u && !memcmp(header,family,sizeof(family)-1u);
+}
+
+static int canonical_manifest(const unsigned char *header,uint64_t size) {
+    return size>=sizeof(DOLLY_DLY_SET_MAGIC)-1u &&
+           !memcmp(header,DOLLY_DLY_SET_MAGIC,sizeof(DOLLY_DLY_SET_MAGIC)-1u);
+}
+
 static DollyBlockStatus dolly_amiga_restore_source_open_first(DollyAmigaRestoreSource *source,
                          const DollyEndpoint *image,
-                         uint32_t sector_bytes,struct Window *parent,uint64_t expected_set) {
+                         uint32_t sector_bytes,struct Window *parent,uint64_t expected_set,
+                         uint64_t logical_limit) {
     ImageFile *file;
     DollyBlockSource *container=NULL;
     unsigned char header[DOLLY_DLY_GEOM_END+DOLLY_DLY_NUMBERED_MSET_BYTES];
@@ -414,9 +431,12 @@ static DollyBlockStatus dolly_amiga_restore_source_open_first(DollyAmigaRestoreS
         status=read_image(file,0,header,prefix).status;
         if(status!=DOLLY_BLOCK_OK)goto fail;
     }
-    if(!expected_set && size>=sizeof(DOLLY_DLY_SET_MAGIC)-1u &&
-       !memcmp(header,DOLLY_DLY_SET_MAGIC,sizeof(DOLLY_DLY_SET_MAGIC)-1u))
-        return open_set(source,file,size,sector_bytes,NULL,image->path,parent);
+    if(!expected_set && canonical_manifest(header,size))
+        return open_set(source,file,size,sector_bytes,NULL,image->path,parent,logical_limit);
+    if(logical_limit && conversion_manifest_family(header,size)) {
+        status=DOLLY_BLOCK_EINVAL;
+        goto fail;
+    }
     if(size>=DOLLY_DLY_GEOM_END+4u && !memcmp(header,"FORM",4) &&
        !memcmp(header+8,"DOLY",4) && !memcmp(header+DOLLY_DLY_GEOM_END,"MSET",4)) {
         DollyDlySetInfo set;
@@ -425,6 +445,11 @@ static DollyBlockStatus dolly_amiga_restore_source_open_first(DollyAmigaRestoreS
         if(status!=DOLLY_BLOCK_OK)goto fail;
         if(expected_set && (set.set_id!=expected_set || set.part!=1u)) {
             status=DOLLY_BLOCK_EINVAL;
+            goto fail;
+        }
+        if(logical_limit && set.sector_bytes==sector_bytes &&
+           set.sectors>logical_limit/sector_bytes) {
+            status=DOLLY_BLOCK_ERANGE;
             goto fail;
         }
         if(set.part>1u) {
@@ -449,21 +474,26 @@ static DollyBlockStatus dolly_amiga_restore_source_open_first(DollyAmigaRestoreS
             else if(!dolly_amiga_pick_named_file(parent,&first,name))goto fail;
             close_image(file);
             /* A renamed part must never trigger recursive redirection. */
-            return dolly_amiga_restore_source_open_first(source,&first,sector_bytes,parent,set.set_id);
+            return dolly_amiga_restore_source_open_first(source,&first,sector_bytes,parent,set.set_id,logical_limit);
         }
-        return open_set(source,file,size,sector_bytes,&set,image->path,parent);
+        return open_set(source,file,size,sector_bytes,&set,image->path,parent,logical_limit);
     }
     if(expected_set) {status=DOLLY_BLOCK_EINVAL;goto fail;}
     encoded=size>=12u && !memcmp(header,"FORM",4) && !memcmp(header+8,"DOLY",4);
-    if(!strcasecmp((const char *)FilePart((STRPTR)image->path),"manifest.txt")) {
+    if(!logical_limit && !strcasecmp((const char *)FilePart((STRPTR)image->path),"manifest.txt")) {
         status=DOLLY_BLOCK_EINVAL;
         goto fail;
     }
     extension=strrchr(image->path,'.');
     if(!encoded) {
-        if((extension && (!strcasecmp(extension,".dly") || !strcasecmp(extension,".doly"))) ||
-           (image->image_format!=DOLLY_IMAGE_RAW && image->image_format!=DOLLY_IMAGE_HDF)) {
+        if(!logical_limit &&
+           ((extension && (!strcasecmp(extension,".dly") || !strcasecmp(extension,".doly"))) ||
+            (image->image_format!=DOLLY_IMAGE_RAW && image->image_format!=DOLLY_IMAGE_HDF))) {
             status=DOLLY_BLOCK_EUNSUPPORTED;
+            goto fail;
+        }
+        if(logical_limit && size>logical_limit) {
+            status=DOLLY_BLOCK_ERANGE;
             goto fail;
         }
         status=dolly_restore_check_raw(size,size,sector_bytes);
@@ -483,6 +513,10 @@ static DollyBlockStatus dolly_amiga_restore_source_open_first(DollyAmigaRestoreS
             dolly_amiga_restore_source_close(source);
             return DOLLY_BLOCK_EINVAL;
         }
+        if(logical_limit && dolly_block_size(source->blocks)>logical_limit) {
+            dolly_amiga_restore_source_close(source);
+            return DOLLY_BLOCK_ERANGE;
+        }
         source->is_dly=1;
     } else {
         source->blocks=container;
@@ -497,7 +531,67 @@ fail:
 
 DollyBlockStatus dolly_amiga_restore_source_open(DollyAmigaRestoreSource *source,
                          const DollyEndpoint *image,uint32_t sector_bytes,struct Window *parent) {
-    return dolly_amiga_restore_source_open_first(source,image,sector_bytes,parent,0);
+    return dolly_amiga_restore_source_open_first(source,image,sector_bytes,parent,0,0);
+}
+
+DollyBlockStatus dolly_amiga_conversion_source_open(DollyAmigaRestoreSource *source,
+                         const DollyEndpoint *image,struct Window *parent) {
+    if(!image)return DOLLY_BLOCK_EINVAL;
+    /* Conversion treats RAW/HDF/ADF as one encoding. Determine the real
+     * type from bytes again, and cap a multipart expansion before opening
+     * individual parts or asking for missing ones. */
+    DollyEndpoint input=*image;
+    input.image_format=DOLLY_IMAGE_RAW;
+    return dolly_amiga_restore_source_open_first(source,&input,512u,parent,0,INT32_MAX);
+}
+
+DollyBlockStatus dolly_amiga_conversion_source_probe(const DollyEndpoint *path,int *dly) {
+    uint64_t size;
+    ImageFile *file;
+    DollyBlockStatus status;
+    unsigned char head[DOLLY_DLY_GEOM_END+DOLLY_DLY_NUMBERED_MSET_BYTES];
+    if(!path || path->kind!=DOLLY_ENDPOINT_FILE || !path->path[0] || !dly)
+        return DOLLY_BLOCK_EINVAL;
+    *dly=0;
+    file=calloc(1,sizeof(*file));
+    if(!file)return DOLLY_BLOCK_ENOMEM;
+    file->file=Open((STRPTR)path->path,MODE_OLDFILE);
+    status=file->file?dolly_amiga_image_file_size(file->file,&size):DOLLY_BLOCK_EIO;
+    if(status==DOLLY_BLOCK_OK) {
+        const size_t n=size<sizeof(head)?(size_t)size:sizeof(head);
+        status=read_image(file,0,head,n).status;
+        if(status==DOLLY_BLOCK_OK) {
+            if(conversion_manifest_family(head,n)) {
+                char text[256];
+                DollyDlySetInfo set;
+                *dly=1;
+                status=DOLLY_BLOCK_EINVAL;
+                if(canonical_manifest(head,n) && size<=sizeof(text)) {
+                    status=read_image(file,0,text,(size_t)size).status;
+                    if(status==DOLLY_BLOCK_OK)
+                        status=dolly_dly_set_parse(text,(size_t)size,&set);
+                    if(status==DOLLY_BLOCK_OK && set.sector_bytes!=512u)
+                        status=DOLLY_BLOCK_EUNSUPPORTED;
+                }
+            } else if(n>=12u && !memcmp(head,"FORM",4) && !memcmp(head+8,"DOLY",4)) {
+                DollyDlyImageInfo info;
+                DollyBlockSource *container=NULL;
+                *dly=1;
+                status=dolly_block_open_backend(size,read_image,close_image,file,&container);
+                if(status==DOLLY_BLOCK_OK) {
+                    status=dolly_dly_probe_header(container,&info);
+                    if(status==DOLLY_BLOCK_OK && info.sector_bytes!=512u)
+                        status=DOLLY_BLOCK_EUNSUPPORTED;
+                    dolly_block_close(container);
+                    return status;
+                }
+            } else {
+                status=dolly_restore_check_raw(size,size,512u);
+            }
+        }
+    }
+    close_image(file);
+    return status;
 }
 
 const char *dolly_amiga_restore_build_apple(DollyAmigaRestoreSource *source,const char *template_path) {

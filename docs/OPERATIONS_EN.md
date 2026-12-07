@@ -90,6 +90,31 @@ See [Create Image](CREATE_IMAGE.md), [large image files](LARGE_IMAGE_FILES.md) a
 1. Choose two whole devices or two RDB partitions within the reported capacity. Dolly requires equal lengths, equal sector sizes and separate ranges.
 2. Once you approve the warnings, Dolly reads and copies every sector. A whole-disk copy includes the partition table and sectors that the filesystem marks free.
 
+### Convert between image formats (File to File)
+
+In **Copy**, choose **File** as the source in **Sector-to-sector** mode.
+Dolly inspects the file rather than trusting its extension. Output is
+fixed to the other encoding: a flat RAW/HDF/ADF file becomes an
+uncompressed IFF DOLY file; a supported IFF DOLY file or verified set
+becomes a flat image. RAW, HDF and ADF labels do not imply different
+encodings here: changing only a name or extension does not convert an
+image. Dolly preserves the sector data in order; it does not change
+partition geometry, filesystem structures, or floppy capacity. Flat files
+must be non-empty and contain complete 512-byte sectors.
+
+Choose a new destination file via ASL. The source is opened for reading
+only, and Dolly will not overwrite an existing destination. Any IFF
+DOLY payload is checked as it is decoded; staged output is read back
+before the completed file is published. Stop or an error discards the
+staging file rather than offering a resumable checkpoint. Dolly reports
+a staging cleanup error if the partial output cannot be removed.
+
+This conversion writes a single destination file smaller than 2 GiB,
+including IFF DOLY headers and chunk overhead, to stay within the
+classic AmigaDOS file-I/O limit. An IFF DOLY set whose expanded data
+does not fit is refused before any destination output is created.
+Creating a new multipart set is not part of File-to-File conversion.
+
 ### Smart Copy
 
 1. Choose **Partition** or **Logical device** independently for each endpoint. Mixed pairs work in both directions. Dolly resolves each logical device to an RDB partition and checks for overlap, equal lengths, compatible block sizes, matching reserved block counts and matching DosType.
@@ -297,17 +322,29 @@ commands and working image requirements, see [Device writes](DEVICE_WRITE.md#hos
 Select **Disk Vet**, then **Filesystem audit** (the default).
 The same Cycle also offers **RDB Recovery** and **Undelete**.
 
-Choose a RAW or ADF image containing an OFS/FFS volume, or a classic
-512-byte-sector RDB HDF. Disk Vet opens only that file for reading. It does
-not mount images, access physical device units, repair metadata, or recover files.
+Choose **File** for a RAW/ADF volume or classic RDB HDF. Choose
+**Physical device** for a whole unit, **Partition** for one partition,
+or **Logical device** for an AmigaDOS device with a verifiable sector range
+and filesystem geometry. The audit checks supported OFS/FFS, SFS/0,
+SFS/2 and PFS/3 layouts. Whole-device SFS and PFS/3 audits require an
+unambiguous RDB. For a directly selected RDB partition or logical device,
+Disk Vet checks the selected extent and requires matching filesystem
+geometry when the logical device maps to a known RDB partition.
+The native reader requires 512-byte sectors. Non-RDB partition selections
+without filesystem geometry use the plain OFS/FFS probe.
+Filesystem audit itself is read-only and does not mount images.
+Repair and Undelete require separate actions.
 
-**Start** opens the Disk Vet window. A single supported partition is used
-automatically. If the HDF contains multiple partitions, choose an eligible
-OFS/FFS entry by its RDB number, name, DOS type and size, then select **Scan**.
-Unsupported entries are omitted; a truncated image or overlapping extents
-are refused. **Cancel** exits the picker without reading filesystem blocks.
-The log identifies the selected partition, and block numbers in findings
-are relative to that partition, not the disk.
+**Start** opens the Disk Vet window. With a whole disk or an HDF, a single
+eligible partition is used automatically; if there are multiple partitions,
+choose an eligible entry by RDB number, name, DOS type and size,
+then select **Scan**. Unsupported entries are omitted; overlapping extents
+in a whole-disk RDB are refused. **Cancel** exits the picker without reading
+filesystem blocks. Block numbers are relative to the selected volume.
+For direct sources Dolly must isolate overlapping active filesystems before
+reading metadata. It releases its inhibits on completion, Stop or failure.
+The scan refuses out-of-range partitions rather than reading or padding
+them outside the reported disk geometry.
 
 The Disk Vet window shows the source, audit stage,
 a resizable chronological log with a vertical scrollbar, and the number
@@ -322,8 +359,367 @@ the bottom. **Stop** keeps a partial log and is also available in the main
 window when the audit is hidden. Once the audit ends, **Stop** is disabled
 and **Hide** becomes **Close**, which dismisses the result.
 After completion or cancellation, **Save log...** opens an ASL requester.
-Save to a different DOS volume, such as RAM:; existing files are not
-overwritten. The in-memory log retains up to 192 entries and discloses omissions.
+For a direct device audit, save in RAM:; for an image audit, use a
+different DOS volume. Existing files are not overwritten. The in-memory log retains up to 192 entries and discloses omissions.
+
+### SFS metadata checks (read-only)
+
+For an RDB HDF or a whole device with an unambiguous RDB, the same
+partition picker offers SFS/0 v3 and SFS/2 v4 with 512-byte filesystem
+blocks and no more than 2,097,152 volume blocks. These variants can
+also be audited from a directly selected RDB partition or logical device
+with verified geometry, including the volume's absolute disk offset.
+Audit reports both
+expected root positions separately. Only when the roots agree does it
+check the transaction marker, root object and allocation bitmap. Two
+plausible but conflicting roots do not authorize a choice. A detached
+signature does not replace a failed root. A full directory tree, file
+contents and unlinked blocks are not checked by the initial root audit.
+See the [repair coverage matrix](DISK_VET_REPAIR_COVERAGE.md) for SFS
+repair restrictions. Undelete is not offered for SFS. Plain SFS images without
+RDB are not accepted as File sources.
+
+With neither SFS root usable, Disk Vet surveys the whole selected
+partition without mounting or writing to it. If a valid root header
+instead identifies an unsupported version, Disk Vet does not attempt
+the survey. It matches known metadata types to the selected variant's
+checksum and each block's recorded position. A root candidate must also
+match the RDB geometry. The log shows up to eight sector numbers per
+type, totals, and the number of unreadable blocks, if any. Stop keeps
+the partial log. After a complete scan, Disk Vet can cross-check the
+root directory and reachable ordinary subdirectories against the
+root object, a branched object index, each directory's hash chains,
+the only complete bitmap found and the clean transaction marker.
+It does not descend into the recycle directory or follow aliases.
+The link check is bounded to 32 directories including the root,
+32 directory blocks, eight levels below the root, 256 entries and
+64 object-index blocks across six levels. It reports
+either a coherent candidate with unknown freshness or why the links
+could not be corroborated. It does not choose between competing
+anchors, count unlinked remnants as entries, or treat a checksum or
+an allocation bit as proof of ownership. A detached TRST block does
+not stop the read-only link check when the expected marker is a clean
+TROK with no extra data, all TRST candidates fit the survey limit and
+the candidate bitmap marks every one free. The survey stops if the
+expected marker is dirty or ambiguous, a TRFA remains unresolved, or a
+TRST block is allocated. Disk Vet does not replay the journal.
+
+When a single bounded administrative map (ADMC) chain is consistent
+with the allocation bitmap (BTMP), Disk Vet also checks the use of
+the linked metadata slots. It can label up to eight initially listed
+object-container candidates as possible historical metadata when they
+are unlinked and their ADMC slot is free. An occupied but unlinked
+slot does not establish ownership. Linked metadata marked free, or
+an object-index reference to a listed free container, contradicts the
+link check. If the administrative map is absent, invalid or ambiguous,
+Disk Vet reports that this additional evidence is unavailable.
+
+After corroborating those directory links, Disk Vet can compare regular
+files in the checked tree with one connected extent index (up to 64 BNDC blocks, six levels
+and 256 extent records). It checks forward/backward extent links, owner
+IDs, block counts and bitmap allocation. It reports competing extent
+indexes, conflicting chains, and overlaps with other indexed data,
+known metadata or a corroborated administrative region. A missing owner link is inconclusive, not proof that the
+blocks are free. This does not check the file contents, prove that a
+candidate belongs to the current filesystem, or authorize a repair.
+
+The scan log and **Save Log** include a bounded entry report. Paths
+start at the candidate volume root and are only shown when the checked
+parent chain gives an unambiguous name. A long path continues on
+`[More]` rows; the exported log preserves the full chunks.
+
+- **Linked**: the directory graph agrees; regular files also passed
+  the allocation checks. This is not proof of freshness or file content.
+- **Links only**: the file's directory links agree but its data allocation
+  could not be corroborated by the full check.
+- **Conflict**: an explicit allocation or chain contradiction. When
+  Dolly identifies the affected entry, the report includes its path.
+- **Historical**: a basename from a checksum-valid, unlinked object
+  container in a free ADMC slot. For a regular file, a separate line
+  compares its recorded starting block with the candidate bitmap and,
+  when available, the corroborated extents of directory-linked files.
+  A matching object ID cannot establish continuity; a free bit cannot
+  establish that old data survived. No parent path or contiguous range
+  is inferred from this check.
+- **Historical chain**: when a fully read survey cannot establish a live
+  extent tree, Dolly may find an independently matching chain in detached
+  extent leaves marked free in the administrative map. It requires the
+  recorded starting block and owner tag, consistent links in both
+  directions and no conflicting or reserved ranges. It reports complete
+  metadata coverage, a partial chain stopped at a missing link, or
+  rejection. The block count is evidence of recorded ranges, not of
+  readable, intact or recoverable file contents.
+- **Historical allocation**: a separate count of free, allocated and
+  unknown blocks within the accepted ranges only. No missing or rejected
+  part is counted. An unreadable bitmap page or exhausted inspection limit
+  leaves the relevant count unknown. A free block is not proof of intact
+  data; an allocated block does not identify its current owner.
+- **Historical owners**: an optional breakdown of allocated blocks
+  when one root passes checksum and geometry, its checksum-bad peer
+  has matching structure and the independent metadata checks agree.
+  Different ID means a different currently linked owner; the same ID
+  can have been recycled and never proves continuity. The ownership
+  check does not create a repair plan or write to the source.
+- **Overlap**: inclusive block numbers relative to the partition start,
+  followed by the corroborated current path or owner ID. Adjacent
+  blocks are joined only when their verified owner matches. Gaps and
+  unverified ownership are not filled. Detail is bounded to 12 ranges
+  per historical file and 24 lines overall; any omitted detail is
+  flagged without reducing the allocation and ownership totals.
+
+The entry report caps linked/conflicting entries at 24, historical
+names at 12 and names/path/evidence rows at 56 lines, with an explicit
+omission notice. It prioritizes attributed conflicts. These labels
+do not enable file recovery or writes.
+
+### Experimental SFS export
+
+In the Amiga GUI, open the offline RDB image in **Disk Vet**. The
+**Export...** button appears after the audit only if there are eligible
+historical SFS files. If independent repair is also available, use
+**Actions... → Export...**. Click list rows to select/deselect up to 12
+eligible entries, then choose a drawer on a different Amiga volume from
+the source image. Keep the image offline: even a full chain in free
+blocks cannot prove the original bytes survived. Dolly checks the
+selected partition once before copying, once afterward, and rereads
+each payload. Only if the entire selection passes does it rename
+the temporary drawer to `Dolly-SFS-nnnn`. The output files retain
+`.unverified`; for long or conflicting names Dolly uses unique
+short names. The image is never written. Stop discards the provisional
+batch and leaves earlier exports untouched. Do not use a drawer still
+ending in `.partial`, for example after an unexpected shutdown.
+
+**Host CLI**
+
+
+Use an **offline regular copy** of an RDB image, not a mounted or
+changing image. Choose a new output file on a separate destination
+volume. For example, to export the historical entry `Two` from the
+log row `Block 10: SFS [Historical] Two` on RDB partition number 2:
+
+```text
+dolly-vet FROM=offline.hdf SFSEXPORT PARTITION=2 CONTAINER=10 NAME=Two TO=/recovery/Two.unverified
+```
+
+The prototype uses the exact historical basename, not its inferred
+parent path. It rejects incomplete or conflicting chains and any
+referenced block not marked free. It stages the bytes to a new
+sibling `.partial` file, compares two surveys of the source and rereads
+the file ranges before publishing. The destination is never
+overwritten. A file left with a `.partial` suffix after an interrupted
+process is not an export. On POSIX, the destination filesystem must
+allow hard links for no-overwrite publication; on Windows, publication
+uses a no-overwrite move. CRC is only a change-detection check.
+The `.unverified` suffix is mandatory: the result contains the bytes
+that are there now, not a guarantee of recovered original contents.
+The host CLI and Disk Vet use the same export checks.
+
+### Repair to a new image (experimental)
+
+This also works from supported **Physical device**, **Partition** and
+**Logical device** sources. For an RDB-backed volume the new HDF is a
+copy of the whole backing disk, including the original RDB and other
+partitions; only the selected filesystem's verified repair sectors
+are changed. Dolly asks before isolating the whole disk when entered
+from an active partition or logical device. Save to a volume on another
+physical device or to RAM: if it has enough space. If the destination
+cannot be identified as separate, the copy is refused. The source is
+never written, and a fresh comparison verifies all bytes of the copy
+using the reviewed changes. A directly selected plain OFS/FFS volume
+with two reserved blocks can instead produce a raw volume image.
+
+After a File audit reports findings, **Repair...** checks whether the
+selected OFS/FFS volume qualifies for a root-block checksum correction.
+It only proposes the correction if an audit of the proposed sector
+completes without any additional finding or unsupported check. The
+requester names the sector, source and new image. On approval, Dolly
+writes a new staged image, verifies its bytes, and audits the repaired
+volume again before publishing it. Cancel, Stop, an existing destination
+or failed verification do not overwrite a file.
+
+This operation supports flat images with 512-byte sectors below 2 GiB.
+Disconnect a writable image from any mounted emulator or other writer
+before opening it. The original image is never overwritten. Direct
+device writes use a separate procedure below. A completed audit validates
+the metadata it checks, not file contents.
+
+### Rebuild one SFS root in a new HDF (experimental)
+
+An SFS/0 v3 or SFS/2 v4 RDB source with 512-byte blocks may offer
+**Repair...** when exactly one root has an invalid
+checksum. Dolly requires the other root and independently derived RDB
+geometry to agree. Non-derivable contents must match, except for each
+root's own sequence field, which is not rewritten. Dolly rechecks the
+clean transaction marker, root object, allocation bitmap and the
+administrative, extent and object index anchors. Ambiguity, pending
+transactions, unreadable blocks and missing or invalid metadata refuse
+the proposal.
+
+The final confirmation names the absolute image sector. Only that sector
+may change in the new verified image; the original and existing files
+are not overwritten. This does not rebuild a missing tree, recover
+files or replay transactions. In-place repair has separate offline-only rules.
+
+### Rebuild the allocation bitmap in a new image (experimental)
+
+In **File** mode, **Repair...** can also rebuild a recognizably damaged
+bitmap on OFS/FFS (DOS/0, /1, /3, /5 and /7) with 512-byte blocks and
+up to 25 bitmap pages named directly in the root. It does not repair
+bitmap extension chains, directory-cache or long-name metadata itself,
+damaged directory topology, or unsupported links. It first traverses the file
+and directory structure independently of the faulty bitmap; OFS data
+headers and the data chain must also be consistent. It only proposes a
+rebuild if the root marks the map invalid, a page checksum fails, or a
+reachable block is marked free. Unreferenced allocations alone do not
+trigger an automatic rebuild.
+
+The warning lists how many sectors and allocation bits would change.
+On DOS/0 and DOS/1, blocks without a reachable owner can become free. On
+DOS/3 (international FFS), DOS/5 (directory cache) and DOS/7 (long names),
+repair marks verified live blocks as allocated and preserves all other
+allocation bits; it does not recover free space. In those variants the
+audit also requires supported metadata to be consistent (including cache
+chains or comment blocks when present). Blocks without a reachable owner may still
+contain recoverable deleted data, so keep the original read-only.
+Dolly saves to a new file, then verifies it with an audit and a fresh
+comparison of the allocation map to the reachable blocks. Keep the
+test image unmounted while comparing the result; AmigaOS can rebuild a
+bitmap marked invalid when a volume is mounted or uninhibited. See the
+[AmigaOS on-disk documentation](https://wiki.amigaos.net/wiki/DCFS_and_LNFS_Low_Level_Data_Structures).
+
+### Rebuild a damaged DOS/5 directory cache in a new image (experimental)
+
+In **File** mode, **Repair...** can rebuild one directory's cache from its
+verified hash chains and file/directory entries. The DOS/5 volume must use
+512-byte blocks, and the existing cache chain must contain between one and
+eight allocated, uniquely owned blocks with valid structural identities.
+The rebuilt records preserve the names, types, sizes, protection flags,
+timestamps and comments from the directory entries. Dolly neither alters
+the directory entries nor allocates, frees or relinks any cache blocks.
+It refuses ambiguous ownership, missing or broken chains, invalid entries,
+unsupported links, more than one faulty directory cache, and insufficient
+space in the existing chain. Only the new copy is written, after confirmation;
+the full audit must pass before the output is finalized. There is no conversion to DOS/3. See [offline cache repair](#offline-cache-and-comment-repair) for the separate direct-disk workflow.
+
+### Detach a damaged DOS/7 comment in a new image (experimental)
+
+In **File** mode, **Repair...** can offer to discard one damaged external
+comment from a verified file or directory header on DOS/7 with 512-byte
+blocks. The warning identifies the entry and both block locations.
+Nothing is removed unless **Discard in copy** is confirmed. The new copy
+changes only the entry's comment pointer and checksum; the old comment
+sector stays allocated and its contents remain untouched. The source and
+file data are unchanged. The copy must pass the full audit before it is
+published to the chosen local filename. Invalid or shared pointers,
+unreadable blocks and other filesystem problems are refused. This does
+not recover the comment text and is not offered for direct disk writes.
+
+### Repair on an offline physical disk (experimental)
+
+Select a whole **Physical device** and audit the eligible OFS/FFS RDB
+partition. Native repair requires a fixed ROM `scsi.device` unit with 512-byte sectors below 4 GiB,
+a conventional RDB at sector zero, and no registered AmigaDOS partitions.
+Direct Partition or Logical device selections, mounted disks, and other
+drivers retain read-only audit behavior. Dolly does not unmount a unit to
+make it eligible for writing.
+
+For an isolated root-block checksum error, **Repair...** asks whether to save the original sector. **Save backup**
+writes a new, verified .dvb file on a separate persistent volume.
+**No file** retains the original sector only in the open Disk Vet window;
+closing the window or restarting loses the undo. **Cancel** writes nothing.
+The final confirmation names the exact disk, absolute sector and backup
+choice. Dolly checks that the same disk is still offline, rechecks the RDB
+and filesystem, then writes and reads back exactly one sector. It audits the selected partition again. A
+failed or uncertain write is reported separately from refusal to write;
+retain the backup (or keep Disk Vet open if there is no file) and do not
+mount the disk if verification fails.
+
+Use **Undo repair...** in the same window. If you saved a file, after
+restarting Dolly audit the same offline unit and select the same partition. A clean audit
+of an eligible offline partition offers **Restore...**. Choose **Sector backup** and the
+`.dvb` file from the repair, then confirm the disk, LBA and backup path.
+Dolly compares the device selection and partition layout, verifies the
+entire current root sector matches the repaired bytes, and compares a
+CRC of the whole disk with the original (substituting the saved original
+sector for the repaired sector during that comparison). Stop or any
+mismatch refuses the write. CRCs detect accidental changes; they do not
+authenticate a backup or distinguish a byte-identical clone.
+
+The 1,536-byte **DVB2** backup stores the disk and partition identifiers,
+checksums, and both sector versions. The experimental preview's older
+backup has no whole-disk fingerprint and cannot be selected for restore.
+The backup is not deleted. Restoring deliberately reinstates the bad
+checksum; do not mount the disk without deciding how to handle it.
+
+#### Offline allocation bitmap repair and rollback
+
+**Repair... → Repair** can also repair the allocation bitmap on DOS/0,
+DOS/1, DOS/3, DOS/5 or DOS/7 under the same restrictions as the staged
+copy: 512-byte sectors, up to 25 bitmap pages listed in the root, and a
+consistent reachable file/directory tree with no unsupported entries.
+Only DOS/0 and DOS/1 can reclaim blocks without a reachable owner.
+DOS/3, DOS/5 and DOS/7 never introduce new free bits in a forward repair.
+Make a separate image first if you may want to recover deleted data.
+DOS/2, DOS/4 and DOS/6 remain read-only for bitmap diagnostics.
+
+For a one-sector repair with no other on-disk changes, choose
+**Save journal** (recommended) or **Session only**. Session-only undo is
+held in memory and works only while Disk Vet remains open. Closing Disk
+Vet or restarting the Amiga discards it. A repair affecting multiple
+sectors requires a new `.dvm` rollback journal on a separate persistent
+DOS volume. Dolly does not accept RAM: or overwrite an existing journal.
+When a file is selected, Dolly flushes it and verifies its contents
+before the first disk write.
+
+Dolly verifies the entire offline disk against its original fingerprint
+before writing. With a saved journal, when bitmap pages need changing,
+Dolly keeps or marks the root dirty, verifies and flushes it, then writes
+and verifies the bitmap before marking the root valid. Session-only
+repair writes just the one affected sector and verifies it by reading
+it back. Dolly does not mount or unmount the original unit during repair.
+
+#### Offline cache and comment repair
+
+Under the same offline-disk restrictions, Disk Vet can rebuild the
+DOS/5 directory cache for one directory using up to eight verified
+existing cache blocks. It can also detach an irreparable external DOS/7
+comment after explicit confirmation. Detaching loses the comment, but
+does not overwrite or free the old comment block. Repairs are refused
+when the remaining structures do not establish a safe plan.
+
+If a write is uncertain or interrupted, keep the unit offline. With
+session-only undo, keep Disk Vet open and use **Undo repair...**. If you
+saved a file, audit the original disk and use **Restore journal** or
+**Restore...** to select it. Restore reinstates the original damage.
+Dolly compares the whole disk against the original fingerprint,
+accepting only the recorded preimages and postimages of affected
+sectors (and the expected dirty root in journaled mode). A sector with
+unknown bytes is refused. CRCs detect accidental damage; they do not
+authenticate a journal or distinguish a byte-identical clone.
+
+
+### Offline SFS and PFS/3 repair and rollback
+
+On a verified offline fixed ROM `scsi.device` disk with an unambiguous
+RDB, select the whole unit or its exact RDB partition. **Repair...**
+offers **Repair to image** and **Offline actions** when both are eligible.
+The latter can repair a single SFS root, a verified SFS bitmap (mark
+confirmed owners used, never free blocks), or just the PFS/3 free-block
+counter. It does not repair ambiguous ownership, other metadata, or
+a registered logical device in-place. The disk is never mounted by
+this operation. File sources are never overwritten by Disk Vet.
+
+DVM3 stores the exact before/after sectors and binds them to the
+selected endpoint, partition and original disk data. Save a durable
+journal on a separate persistent volume for multi-sector repairs. A
+single-sector repair may use session-only undo instead. To restore
+after restart, use the same source-selection route and partition as
+when the journal was created. Dolly re-derives the plan on apply and
+restore, and refuses a sector that matches neither known version.
+Keep the disk offline if repair or rollback is interrupted.
+
+See the [repair coverage and verification matrix](DISK_VET_REPAIR_COVERAGE.md).
+
 
 ### RDB Recovery
 
@@ -439,15 +835,88 @@ geometry also prevent a clean result. File contents, orphan allocations
 and the physical disk surface are not checked. A clean result covers only
 the checks performed.
 
+Disk Vet can check PFS/3 allocation on a supported offline RDB image,
+whole RDB device, directly selected RDB partition or logical device
+with verified geometry. It requires a standard PFS/1 on-disk root,
+512-byte sectors and filesystem blocks, two reserved blocks and no
+preallocation.
+The PFS/3 audit ceiling is 16,777,216 sectors (8 GiB). Available memory
+and the existing traversal limits still determine whether the audit
+can finish. Select the PFS/3 partition for a multi-partition image.
+The log describes the main root and its extension, compact or super
+index, and the declared versus observed free space in the reserved
+metadata area and the data area. A missing, incorrect or unreadable
+data bitmap page leaves its range unknown. Dolly records postponed
+operations without replaying them. With a readable, complete map and no
+pending operation, Disk Vet walks the reachable directories and checks
+regular files' anode chains against the data bitmap. It can detect
+shared anodes, loops, overlapping data ranges, and live blocks marked
+free even when the counters agree. A missing bitmap page or an
+inconclusive directory/anode chain leaves the audit incomplete. The
+walk is bounded to 4,096 live anodes and 4,096 directories. It checks up
+to 1,024 hard links to reachable files or directories by checking both
+directions of the link. Only the original file claims the data blocks;
+a directory link does not cause a second traversal. Broken or cyclic
+backlinks prevent a complete audit. Soft links, rollover and unknown
+entries are not followed. After verifying the live tree, Disk Vet reports
+the total allocated data blocks, those claimed by current regular files,
+and those with no confirmed owner. It logs up to eight unknown-owner
+ranges in partition-relative sectors. Such a range is still allocated
+in the bitmap; it is not proof of orphaned data, and Dolly neither marks
+it free nor releases it. If the bitmap or live tree cannot be verified,
+the report gives only the allocation count in the mapped part, not
+ownership totals or ranges. File contents are not checked.
+
+If only the root's data free-block counter disagrees, the Disk Vet log
+can show the recorded and proposed counts. It requires a complete data
+bitmap, verified live and reserved ownership, a complete supported
+deleted-directory pass, matching reserved free count, no postponed
+operation, and an unchanged root on re-read. If the mismatch is
+isolated, **Repair** can save a corrected copy of a flat RDB HDF up to
+8 GiB. For files of 2 GiB or more the destination handler must support
+verified 64-bit positioning and file-size checks. This copy limit is
+for the whole image, including the RDB. Choose a new filename and
+confirm **Write copy** in the warning
+showing the original and proposed counts. Dolly audits the staged
+copy and compares all bytes before saving it. Only the data free-block
+counter changes; the original, bitmap and file contents stay unchanged.
+The offline RDB device can also use this repair through the
+[DVM3 workflow](#offline-sfs-and-pfs3-repair-and-rollback).
+PFS/2 is not supported.
+
+After a successful live pass, Disk Vet also checks deleted entries linked
+by the supported extended deleted directory.
+For each verified historical chain it separates blocks claimed by current
+files, blocks marked free, and allocated blocks without a corroborated
+owner. A currently claimed anode does not prove a deleted file's former
+layout. A free bitmap bit does not prove that old file contents survived.
+A missing or invalid historical chain is reported as unverified, not as
+damage to a current file. The report lists up to eight entries and
+summarizes the whole bounded pass, without restoring anything. PFS/2
+and Undelete are outside this audit. For a mounted logical source the
+read-only audit first isolates overlapping filesystems. It never writes
+a repair to that source.
+
+The reserved-area report reconciles bitmap entries with the root cluster,
+root extension, linked bitmap blocks, anode index and linked anode
+blocks, live directories and linked deleted-directory blocks. Index-linked
+anode blocks count as occupied metadata even if no live file uses them.
+Dolly lists up to eight ranges of occupied metadata without confirmed
+ownership (sectors relative to the partition). It does not infer a role
+from an isolated signature or release these blocks. The index walk is
+capped at 4,096 metadata reads. A referenced block marked free is a
+finding even if the free-block counter agrees with the bitmap; skipped
+checks are marked as partial.
+
 Disk Vet and RDB Recovery use a shared read-only image reader. If the
 actual file handler supports the extended 64-bit size and position packets,
 Dolly verifies the image length and end-of-file before scanning. Without
 those packets, the legacy reader remains limited to verified sizes below
 2 GiB. Large-image qualification is tracked in the [test matrix](TEST_MATRIX.md#current-candidate-disk-vet-rdb-recovery-and-undelete).
-This is separate from the portable scanner's limit of 2,097,152 filesystem blocks per audit
-(1 GiB at 512 bytes per block) and 4,096 pending directory entries.
-A scan that exceeds either scanner limit is reported as incomplete,
-not clean.
+The OFS/FFS and SFS audit ceiling remains 2,097,152 filesystem blocks
+(1 GiB at 512 bytes per block). PFS/3 has its own 8 GiB limit and
+bounded directory, anode and link checks. A scan that exceeds its
+filesystem or memory limits is not reported as clean.
 The diagnostic log distinguishes size and queue limits, memory
 allocation failures, and inaccessible or short reads. An RDB extent past
 the known end of the image may indicate a truncated image or damaged RDB;

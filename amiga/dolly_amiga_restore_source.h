@@ -30,6 +30,11 @@ typedef struct DollyAmigaRestoreSource {
 DollyBlockStatus dolly_amiga_restore_source_open(DollyAmigaRestoreSource *source,
                          const DollyEndpoint *image,
                          uint32_t sector_bytes,struct Window *parent);
+/* Restricted conversion reader and noninteractive metadata probe; the former
+ * caps decoded size before opening the members of a recognized image set. */
+DollyBlockStatus dolly_amiga_conversion_source_open(DollyAmigaRestoreSource *source,
+                         const DollyEndpoint *image,struct Window *parent);
+DollyBlockStatus dolly_amiga_conversion_source_probe(const DollyEndpoint *image,int *dly);
 /* Open an existing raw file under an exclusive DOS lock. The reader owns
  * the file and its parent lock, which is returned for volume identification. */
 DollyBlockStatus dolly_amiga_open_working_raw(const char *path,DollyBlockSource **blocks,

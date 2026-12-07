@@ -21,6 +21,7 @@
 #include "dolly_amiga_surface_scan.h"
 #include "dolly_amiga_log_view.h"
 #include "dolly_amiga_image.h"
+#include "dolly_amiga_image_convert.h"
 #include "dolly_amiga_io_settings.h"
 #include "dolly_operation_pointer.h"
 #include "dolly_amiga_transfer.h"
@@ -162,6 +163,10 @@ static UWORD transfer_operation;
 static char transfer_from[72],transfer_to[72];
 static unsigned char scan_result,image_result;
 static DollyAmigaImage image;
+static DollyAmigaImageConvert conversion;
+static int conversion_result,conversion_source_valid;
+static DollyImageFormat conversion_source_format;
+static const char *conversion_probe_error;
 static uint64_t transfer_fault_at,transfer_fault_total;
 static DollyDemoView main_view, sheep_view;
 static DollyEndpoint selected_source,selected_target;
@@ -182,7 +187,7 @@ static const char *demo_descriptions[]={
     "Copy blocks from source to destination.",
     "Restore a file image to a destination.",
     "Create an image file from a selected source.",
-    "Disk Vet: read-only OFS/FFS metadata audit.",
+    "Disk Vet: audit OFS/FFS or supported SFS metadata.",
     "RDB Recovery: review surviving PART evidence without writing."
 };
 static STRPTR image_types[]={(STRPTR)"RAW image",(STRPTR)"IFF DOLY",NULL};
@@ -211,7 +216,27 @@ static UWORD primary_operation(void) {
     return selected_operation==DOLLY_DEMO_RDB_RECOVERY?DOLLY_DEMO_DISK_VET:selected_operation;
 }
 static unsigned berserk_mode=0; /* Future explicit opt-in; NORMAL only for now. */
+static int converting_files(void) {
+    return selected_operation==DOLLY_DEMO_COPY && copy_mode==0u &&
+           selected_source.kind==DOLLY_ENDPOINT_FILE;
+}
+static DollyImageFormat convert_target_format(void) {
+    return conversion_source_format==DOLLY_IMAGE_IFF_DOLY?
+           DOLLY_IMAGE_RAW:DOLLY_IMAGE_IFF_DOLY;
+}
+static void refresh_convert_source(void) {
+    conversion_source_valid=0;
+    conversion_probe_error=NULL;
+    if(converting_files()) {
+        conversion_source_valid=dolly_amiga_convert_probe(&selected_source,
+                                     &conversion_source_format,&conversion_probe_error);
+        /* A destination chosen for another encoding is never reused. */
+        dolly_endpoint_clear(&selected_target);
+    }
+}
 static unsigned source_mode_mask(void) {
+    if(selected_operation==DOLLY_DEMO_DISK_VET && vet_mode==VET_HISTORY_MODE)
+        return DOLLY_MODE_BIT(DOLLY_MODE_FILE);
     if(selected_operation==DOLLY_DEMO_COPY && copy_mode!=0u)
         return dolly_smart_copy_modes();
     return dolly_allowed_modes((DollyDemoOperation)selected_operation,
@@ -229,6 +254,7 @@ static unsigned destination_mode_mask(void) {
 }
 
 static int destination_button_available(void) {
+    if(converting_files())return AslBase && conversion_source_valid;
     if(selected_operation==DOLLY_DEMO_CREATE_IMAGE)
         return AslBase && destination_mode_mask();
     return destination_mode_mask()!=0u;
@@ -379,6 +405,12 @@ static CopyBackend selected_copy_backend(void) {
 }
 
 static int can_start_operation(void) {
+    if(!dolly_mode_allowed(source_mode_mask(),dolly_endpoint_mode(&selected_source)))
+        return 0;
+    if(converting_files())
+        return AslBase && conversion_source_valid &&
+               selected_target.image_format==convert_target_format() &&
+               dolly_demo_can_start(DOLLY_DEMO_COPY,&selected_source,&selected_target);
     if(selected_operation==DOLLY_DEMO_COPY && copy_mode!=0u)
         return dolly_smart_copy_can_start(&selected_source,&selected_target) &&
                selected_copy_backend()!=COPY_BACKEND_UNAVAILABLE;
@@ -413,6 +445,15 @@ static unsigned operation_options(DollyOperationOption options[2]) {
              compression_type,shape_raw_only || !image_type};
         return 2;
     case DOLLY_DEMO_COPY:
+        if(converting_files()) {
+            static STRPTR to_flat[]={(STRPTR)"Convert to flat",NULL};
+            static STRPTR to_dly[]={(STRPTR)"Convert to IFF DOLY",NULL};
+            static STRPTR not_valid[]={(STRPTR)"Convert image",NULL};
+            options[0]=(DollyOperationOption){MAIN_COPY_MODE_ID,
+                !conversion_source_valid?not_valid:
+                convert_target_format()==DOLLY_IMAGE_RAW?to_flat:to_dly,0,1};
+            return 1;
+        }
         options[0]=(DollyOperationOption){MAIN_COPY_MODE_ID,copy_modes,copy_mode,0};
         return 1;
     case DOLLY_DEMO_DISK_VET:
@@ -466,6 +507,7 @@ static uint64_t operation_now(void) {
 }
 
 static uint64_t operation_payload_bytes(void) {
+    if(conversion_result)return conversion.processed*conversion.sector_bytes;
     if(scan_result)return surface.processed*surface.sector_bytes;
     if(image_result)
         return image.reader.processed>=image.resume_until?
@@ -538,13 +580,18 @@ static unsigned transfer_check_percent(void) {
 
 static void update_main_status(void) {
     int need=dolly_demo_needs_target((DollyDemoOperation)selected_operation);
-    int can=dolly_demo_can_start((DollyDemoOperation)selected_operation,
-                                &selected_source,&selected_target);
+    int can=can_start_operation();
     if(quit_blocked && operation_active())
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   "Operation in progress. Cannot quit.");
     else if(operation.state==DOLLY_OP_PAUSED)
         text_copy(main_view.status_label,sizeof(main_view.status_label),"Operation paused.");
+    else if(converting_files() && conversion_result)
+        text_copy(main_view.status_label,sizeof(main_view.status_label),
+                  conversion.failure?conversion.failure:
+                  operation.state==DOLLY_OP_COMPLETED?"Image conversion complete.":
+                  operation.state==DOLLY_OP_CANCELLED?"Conversion cancelled.":
+                  "Converting and verifying image...");
     else if(transfer_result && selected_operation==transfer_operation) {
         if(transfer.failure)
             snprintf(main_view.status_label,sizeof(main_view.status_label),"%.*s%s",
@@ -624,6 +671,17 @@ static void update_main_status(void) {
             text_copy(main_view.status_label,sizeof(main_view.status_label),
                       "Operation in progress.");
     }
+    else if(converting_files()) {
+        const char *detail=!conversion_source_valid?
+            (conversion_probe_error?conversion_probe_error:"Unsupported image source."):
+            !AslBase?"File conversion requires asl.library.":
+            !selected_target.kind?
+                (convert_target_format()==DOLLY_IMAGE_RAW?
+                      "IFF DOLY source. Choose a new flat image file.":
+                      "Flat RAW/HDF/ADF source. Choose a new IFF DOLY file."):
+            can?"Ready to convert disk image.":"Choose a different destination file.";
+        text_copy(main_view.status_label,sizeof(main_view.status_label),detail);
+    }
     else if(selected_source.kind==DOLLY_ENDPOINT_FILE && source_file_status[0] &&
             dolly_mode_allowed(source_mode_mask(),DOLLY_MODE_FILE))
         text_copy(main_view.status_label,sizeof(main_view.status_label),source_file_status);
@@ -633,7 +691,9 @@ static void update_main_status(void) {
     else if(selected_operation==DOLLY_DEMO_DISK_VET)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   can?(vet_mode==VET_HISTORY_MODE?"Ready to scan for deleted files (read-only).":
-                       "Ready for read-only filesystem audit."):"Select a RAW, ADF or RDB HDF image.");
+                       "Ready for read-only filesystem audit."):
+                       vet_mode==VET_HISTORY_MODE?"Select a RAW, ADF or RDB HDF image.":
+                       "Select a disk, partition, logical device or image.");
     else if(selected_operation==DOLLY_DEMO_RDB_RECOVERY)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   can?"Ready for read-only RDB Recovery.":"Select an offline disk or a plain RAW/HDF image.");
@@ -753,7 +813,8 @@ static int counter_available(void) {
     return operation.state==DOLLY_OP_RUNNING || operation.state==DOLLY_OP_PAUSED ||
            (operation.total_blocks &&
             ((scan_result && selected_operation==DOLLY_DEMO_SCAN) ||
-             (image_result && selected_operation==DOLLY_DEMO_CREATE_IMAGE)));
+             (image_result && selected_operation==DOLLY_DEMO_CREATE_IMAGE) ||
+             (conversion_result && converting_files())));
 }
 static int bitmap_progress=-1;
 
@@ -1425,7 +1486,7 @@ static void draw_sheep_static(void) {
     progress_counts(&shown,&total);
     const unsigned count=dolly_sheep_grid_count(d->grid,total);
     const unsigned completed=dolly_sheep_grid_rank(shown,total,count);
-    const char *heading=transfer_result?
+    const char *heading=conversion_result?"Converting image...":transfer_result?
                        (validating_restore()?(transfer.job.resume_read?"Checking checkpoint...":
                                              "Validating IFF DOLY..."):
                         transfer.restoring?"Restoring image...":transfer.resizing?"Cloning partition...":"Copying sectors..."):
@@ -1646,14 +1707,15 @@ static void format_operation_summary(char text[OPERATION_SUMMARY_SIZE],const cha
                        transfer_result && transfer.sfs_export_path[0]?transfer.sfs_export_path:selected_target.path;
     const char *name=selected_operation==DOLLY_DEMO_RDB_RECOVERY?
                      (const char *)vet_modes[1]:(const char *)demo_operations[primary_operation()];
-    const char *amount=scan_result?"Range bytes checked":image_result?"Input bytes imaged":"Bytes copied";
-    uint32_t sector=scan_result?surface.sector_bytes:image_result?image.reader.sector_bytes:
+    const char *amount=conversion_result?"Image data verified":scan_result?"Range bytes checked":image_result?"Input bytes imaged":"Bytes copied";
+    uint32_t sector=conversion_result?conversion.sector_bytes:scan_result?surface.sector_bytes:image_result?image.reader.sector_bytes:
                                                             transfer.target.sector_bytes;
     uint64_t bytes=operation.completed_blocks*sector;
     char completed[21],total[21],byte_count[21];
     size_t used;
     char mode[48];
-    if(transfer_result && transfer.sfs_export_path[0])name="Prepare SFS working image";
+    if(conversion_result)name="Convert disk image";
+    else if(transfer_result && transfer.sfs_export_path[0])name="Prepare SFS working image";
     else if(transfer_result && transfer.image.apple_template)name="Import Macintosh FileDisk";
     else if(selected_operation==DOLLY_DEMO_COPY) {
         snprintf(mode,sizeof(mode),"Copy (%s)",(const char *)copy_modes[copy_mode]);
@@ -1695,15 +1757,15 @@ static void format_operation_summary(char text[OPERATION_SUMMARY_SIZE],const cha
             snprintf(text+used,OPERATION_SUMMARY_SIZE-used,"\nIFF DOLY bytes validated: %s.",checked);
         }
     }
-    if(image_result && strcmp(result,"Completed")==0) {
-        dolly_surface_log_decimal(byte_count,image.closed_bytes);
+    if((image_result || conversion_result) && strcmp(result,"Completed")==0) {
+        dolly_surface_log_decimal(byte_count,conversion_result?conversion.output_bytes:image.closed_bytes);
         used=strlen(text);
         snprintf(text+used,OPERATION_SUMMARY_SIZE-used,"\nOutput file bytes: %s.",byte_count);
     }
     if(operation_timing.frequency) {
         char elapsed[32],active[32],rate[32];
         uint64_t work=dolly_operation_timing_work(&operation_timing,operation_timing.end);
-        uint64_t payload=image_result || transfer_result?operation_payload_bytes():bytes;
+        uint64_t payload=conversion_result || image_result || transfer_result?operation_payload_bytes():bytes;
         uint32_t frequency=operation_timing.frequency;
         format_duration(elapsed,dolly_operation_timing_elapsed(&operation_timing,operation_timing.end)/frequency);
         format_duration(active,work/frequency);
@@ -1746,7 +1808,7 @@ static void show_operation_summary(const char *result,const char *detail) {
 static void ask_stop(void) {
     char reason[580];
     snprintf(reason,sizeof(reason),"%s\nSource: \"%s\"\nDestination: \"%s\"",
-             scan_result?"Surface Scan":image_result?"Create Image":
+             conversion_result?"Convert disk image":scan_result?"Surface Scan":image_result?"Create Image":
              transfer.sfs_export_path[0]?"Prepare SFS working image":transfer.restoring?"Restore Image":"Copy",
              selected_source.path[0]?selected_source.path:main_view.source_label,
              scan_result?"-":transfer_result && transfer.sfs_export_path[0]?transfer.sfs_export_path:
@@ -1761,7 +1823,8 @@ static void ask_stop(void) {
                                          reason,"Abort","Resume",NULL)==1;
     if(stopped) {
         finish_operation_timing();
-        if(image.file)dolly_image_cancel(&image);
+        if(conversion_result)dolly_amiga_convert_cancel(&conversion);
+        else if(image.file)dolly_image_cancel(&image);
         else if(transfer.opened)dolly_amiga_transfer_close(&transfer);
         else dolly_surface_close(&surface);
         (void)dolly_operation_cancel(&operation);
@@ -1771,7 +1834,9 @@ static void ask_stop(void) {
     }
     refresh_main_selection();
     if(stopped) {
-        const char *detail=image_result?image.failure:NULL;
+        const char *detail=conversion_result?
+            (conversion.failure?conversion.failure:"No output file was published."):
+            image_result?image.failure:NULL;
         if(transfer_result && transfer.sfs_export_path[0])
             detail=transfer.failure?transfer.failure:"No working image was published.";
         else if(transfer_result)
@@ -1821,6 +1886,7 @@ static void begin_checkpoint_resume(void) {
     quit_blocked=0;
     scan_result=0;
     transfer_result=kind==DOLLY_RESUME_TRANSFER;
+    conversion_result=0;
     image_result=kind==DOLLY_RESUME_IMAGE;
     medium_modes[0]=dolly_endpoint_mode(&selected_source);
     medium_modes[1]=dolly_endpoint_mode(&selected_target);
@@ -1910,7 +1976,13 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                     dolly_picker_close(&source_picker);
                 update_main_actions();
             } else if(id==MAIN_TARGET_ID && can_select && destination_button_available()) {
-                if(selected_operation==DOLLY_DEMO_CREATE_IMAGE) {
+                if(converting_files()) {
+                    if(dolly_amiga_pick_file(v->window,&selected_target,1)) {
+                        conversion_result=0;
+                        selected_target.image_format=convert_target_format();
+                        refresh_main_selection();
+                    }
+                } else if(selected_operation==DOLLY_DEMO_CREATE_IMAGE) {
                     if(dolly_amiga_pick_file(v->window,&selected_target,1)) {
                         selected_target.image_format=selected_image_format();
                         refresh_main_selection();
@@ -1929,7 +2001,8 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                         vet_mode=VET_AUDIT_MODE;
                         medium_modes[0]=DOLLY_MODE_FILE;
                     }
-                    transfer_result=0;
+                    transfer_result=conversion_result=0;
+                    refresh_convert_source();
                     shape_raw_only=selected_operation==DOLLY_DEMO_CREATE_IMAGE &&
                                    dolly_image_source_requires_raw(&selected_source,v->window);
                     if(selected_operation==DOLLY_DEMO_CREATE_IMAGE)
@@ -1945,6 +2018,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                     unsigned role=id==MAIN_SOURCE_MODE_ID?0u:1u;
                     if(code<v->mode_count[role] && medium_modes[role]!=v->mode_ids[role][code]) {
                         medium_modes[role]=v->mode_ids[role][code];
+                        conversion_result=0;
                         if(!role) {
                             dolly_endpoint_clear(&selected_source);
                             dolly_endpoint_clear(&selected_target);
@@ -1965,11 +2039,12 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                       primary_operation()==DOLLY_DEMO_DISK_VET) {
                 vet_mode=code;
                 selected_operation=code==VET_RDB_MODE?DOLLY_DEMO_RDB_RECOVERY:DOLLY_DEMO_DISK_VET;
-                /* RDB Recovery also offers Physical device; rebuild the cycle. */
+                /* Each diagnostic action has its own source modes. */
                 relayout=1;
             } else if(id==MAIN_COPY_MODE_ID && code<3u && can_select &&
-                      selected_operation==DOLLY_DEMO_COPY) {
+                      selected_operation==DOLLY_DEMO_COPY && !converting_files()) {
                 copy_mode=code;
+                conversion_result=0;
                 if(!dolly_mode_allowed(source_mode_mask(),dolly_endpoint_mode(&selected_source))) {
                     dolly_endpoint_clear(&selected_source);
                     source_file_status[0]=0;
@@ -1991,7 +2066,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                     const int opened=vet_mode==VET_HISTORY_MODE?
                         dolly_amiga_disk_vet_history(v->window,selected_source.path,MAIN_DETAILS_ID,MAIN_STOP_ID,
                                                    show_diagnostic_progress,v):
-                        dolly_amiga_disk_vet(v->window,selected_source.path,MAIN_DETAILS_ID,MAIN_STOP_ID,
+                        dolly_amiga_disk_vet(v->window,&selected_source,MAIN_DETAILS_ID,MAIN_STOP_ID,
                                            show_diagnostic_progress,v);
                     if(!opened)
                         dolly_amiga_easy_request(v->window,"Dolly","Could not open Disk Vet.","OK",NULL,NULL);
@@ -2006,7 +2081,8 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                     uint64_t total=0;
                     scan_result=(unsigned char)(selected_operation==DOLLY_DEMO_SCAN);
                     image_result=(unsigned char)(selected_operation==DOLLY_DEMO_CREATE_IMAGE);
-                    transfer_result=selected_operation==DOLLY_DEMO_COPY ||
+                    conversion_result=converting_files();
+                    transfer_result=(selected_operation==DOLLY_DEMO_COPY && !conversion_result) ||
                                     selected_operation==DOLLY_DEMO_RESTORE;
                     sheep_reset_markers();
                     dolly_amiga_log_view_close();
@@ -2036,6 +2112,12 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                             selected_target.image_format=DOLLY_IMAGE_RAW;
                             relayout=1;
                         }
+                    } else if(conversion_result) {
+                        if(dolly_amiga_convert_open(&conversion,&selected_source,&selected_target,v->window))
+                            total=conversion.total;
+                        else if(conversion.failure)
+                            dolly_amiga_easy_request(v->window,"Dolly - Conversion blocked",
+                                                     conversion.failure,"OK",NULL,NULL);
                     } else if(transfer_result) {
                         dolly_inventory_view_close(&inventory_view);
                         transfer_operation=selected_operation;
@@ -2203,8 +2285,9 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                 update_main_actions();
         }
         if(source_picker.changed) {
-            transfer_result=0;
+            transfer_result=conversion_result=0;
             selected_source=source_picker.result;
+            refresh_convert_source();
             if(selected_operation==DOLLY_DEMO_CREATE_IMAGE) {
                 shape_raw_only=dolly_image_source_requires_raw(&selected_source,main_view.window);
                 selected_target.image_format=selected_image_format();
@@ -2231,7 +2314,18 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
         if(sheep_view.window)process_view(&sheep_view,0,&quit);
         dolly_inventory_view_pump(&inventory_view);
         dolly_amiga_log_view_pump();
-        if(!quit && transfer.opened && operation.state==DOLLY_OP_RUNNING) {
+        if(!quit && conversion.internal && operation.state==DOLLY_OP_RUNNING) {
+            unsigned old=sheep_progress();
+            int state=dolly_amiga_convert_step(&conversion);
+            (void)dolly_operation_progress(&operation,conversion.processed,0,0);
+            if(state<=0) {
+                finish_operation_timing();
+                (void)dolly_operation_finish(&operation,state==0);
+                refresh_main_selection();
+            }
+            progress_view_update(old,0);
+            if(state<=0)show_operation_summary(state<0?"Failed":"Completed",conversion.failure);
+        } else if(!quit && transfer.opened && operation.state==DOLLY_OP_RUNNING) {
             unsigned old=sheep_progress();
             int finished,was_validating=validating_restore();
             uint64_t fault_at,fault_total;
@@ -2379,6 +2473,7 @@ cleanup:
     close_operation_clock();
     dolly_amiga_transfer_close(&transfer);
     dolly_image_cancel(&image);
+    dolly_amiga_convert_cancel(&conversion);
     dolly_amiga_log_view_close();
     dolly_surface_close(&surface);
     dolly_surface_log_clear(&surface.log);

@@ -1,0 +1,86 @@
+# Disk Vet: Alpha 8 repair coverage
+
+This distinguishes implemented source/method combinations from
+end-to-end test evidence. A supported combination does not guarantee
+that any particular damaged filesystem can be repaired.
+
+## Source and method
+
+| Source selected in Dolly | OFS/FFS | SFS/0 and SFS/2 | PFS/3 |
+| --- | --- | --- | --- |
+| File | New image; no in-place write | New RDB HDF; no in-place write | New RDB HDF; no in-place write |
+| Whole device | New image; in-place on approved offline RDB disk | Same | Same |
+| Partition | New image; in-place on exact RDB partition of approved offline disk | Whole-disk HDF; in-place on exact partition of approved offline RDB disk | Same |
+| Logical device | New image when device geometry and isolation are confirmed; no in-place write | Whole-disk HDF for matching RDB volume; no in-place write | Same |
+
+- A new HDF for an RDB volume contains the whole backing disk. A plain
+  OFS/FFS direct volume with two reserved blocks can instead become a
+  raw volume image. A logical device without a matching, usable RDB
+  does not qualify for an SFS/PFS repair copy. The copy needs a separate
+  device or enough RAM. It does not overwrite the source or an existing file.
+- In-place means the supported fixed offline ROM `scsi.device` path
+  with 512-byte sectors and a conventional verified RDB. Any DOS
+  registration on that unit prevents in-place writes. A logical
+  source remains copy-only; to write to the original, make it offline
+  and select it as a physical disk or RDB partition. No direct in-place
+  edit of HDFs or stand-alone ADFs is implemented in Disk Vet.
+- Image repair: OFS/FFS and SFS under 2 GiB; PFS/3 up to 8 GiB with
+  suitable file-handler support. In-place: the offline device backend
+  requires capacity below 4 GiB; the SFS planner additionally retains
+  its under-2-GiB disk limit.
+
+## Repair types
+
+| Filesystem | Repairable conditions in the current implementation |
+| --- | --- |
+| OFS/FFS DOS/0–7 | Isolated root checksum, only when the proposed repair passes the supported metadata checks. Bitmap for DOS/0, /1, /3, /5 and /7; DOS/2, /4 and /6 are audit-only for bitmaps. Additional DOS/5 cache rebuild and DOS/7 external-comment detachment under their specific validation rules. |
+| SFS/0 v3 and SFS/2 v4 | One reconstructible root, or verified allocation bitmap marking confirmed owners as used (and correcting the count when needed). No freeing unknown allocations or rebuilding both roots from candidate data. |
+| PFS/3 with a PFS/1 on-disk root | Verified free-data-block counter correction only. PFS/2 and broad PFS bitmap/tree reconstruction are not covered. |
+
+Single-sector undo can remain in RAM until the Disk Vet window closes.
+Multi-sector writes require a verified persistent journal. DVM3 is
+used for SFS and PFS; existing FFS backup formats remain supported.
+Unknown/torn sectors and wrong disk or geometry refuse restore.
+
+## Verified on disposable images
+
+Host: 52/52 PASS including DVM3 apply, re-derived undo, interruptions,
+fabricated journal patches, non-idle and torn-sector refusals.
+MC68000 build passed.
+
+WinUAE on AmigaOS 3.2, 68030, ROM IDE and UAE-backed test disks:
+
+| Scenario | Verified result |
+| --- | --- |
+| SFS/0 bad first root, whole unit | New HDF matched healthy reference byte for byte. Offline write passed re-audit; session undo restored the original bytes exactly after emulator exit. |
+| SFS/2 bitmap and count, direct partition | Copy contained the whole backing HDF and matched the healthy reference; source stayed unchanged. Offline write changed the three reviewed sectors; new HDF was byte-exact. DVM3 restored the original after a cold start. |
+| PFS/3 counter, whole offline unit | In-place correction re-audited clean and was byte-exact against the healthy reference after exit. |
+| PFS/3 counter, registered logical device | No in-place option. Cancel before whole-disk isolation left the source unchanged. Verified output HDF matched the healthy reference. The damaged source was registered but not successfully mounted by PFS3AIO. |
+| DOS/5 bitmap, offline direct partition | New HDF and offline write both matched the healthy reference. Existing FFS journal path passed. |
+
+The last PFS/3 logical run used the build with scoped preview and
+whole-disk isolation confirmation. The other cases used the preceding
+build with the same write/rollback code, before that preview change.
+
+## AmigaOS 3.1 regression and mounted-source safeguards
+
+Candidate 5b07ae7 executable (SHA-256
+`0fe2bc9d23f731786304eebfc92ab5fdd8d893bcb0005aca54e42a4545de179c`),
+WinUAE on AmigaOS 3.1 (dos.library V40) and 3.2 (V47), test disks only.
+
+| Scenario | Verified result |
+| --- | --- |
+| 3.1 File repair to a new image | DOS/5 cache, SFS/0 first root, SFS/2 bitmap and count, PFS/3 count: four byte-exact results, four clean re-audits, no input changes. |
+| 3.1 in-place, whole offline ROM device | DOS/5 bitmap, SFS/0 first root, SFS/2 bitmap and count, and PFS/3 count passed re-audit. DOS/5, SFS/2 and PFS/3 matched their healthy references after exit. SFS/0 session undo restored the exact damaged input after exit. SFS/2 used a persistent DVM3 journal. |
+| 3.2 mounted logical SFS/0 | After audit the source remained mounted. During the copy destination requester it was inhibited and the source path could not be chosen. No staging/output was created; the original returned to AmigaDOS, and its marker file was readable. A retry to RAM produced a byte-exact HDF. Input hash unchanged. |
+| 3.2 mounted logical SFS/2 | Completed 64 MiB HDF with the 64 KiB batch matched the reference. On retry, Stop after a 9,306-block increase in RAM-disk allocation left no staged or final file, released the mount inhibit, and left the input hash unchanged. |
+
+The initial tight SFS/0 IDE fixture on 3.1 was refused because the
+reported device capacity did not cover the RDB partition. The retest
+used a disposable HDF with extra trailing space (no RDB or volume
+geometry changes). Padded SFS/PFS fixtures were compared against
+identically padded references. No physical media or AmigaOS 2.x
+runtime tests were run. These are representative cases, not a claim
+that every filesystem variant, controller, and source permutation
+was exercised. Unsupported repair forms and in-place source limits
+remain as listed above.

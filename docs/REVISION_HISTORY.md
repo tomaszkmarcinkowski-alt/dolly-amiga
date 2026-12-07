@@ -3,6 +3,31 @@
 Each entry covers the changes since the preceding public release. Test builds
 are included in the public revision that first ships their changes.
 
+## Alpha 8 prerelease
+
+[GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.8) · [Full change list since Alpha 7](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.7...v0.1.0-alpha.8)
+
+- **Image conversion:** use Copy → File to File to convert supported
+  disk images to a different format. Dolly checks the output format and
+  size limit, then verifies a new staged image without writing to the source.
+- **Disk Vet:** audit supported images, devices, partitions and logical
+  volumes. Repair verified OFS/FFS root checksums and allocation bitmaps,
+  rebuild a supported DOS/5 directory cache, or explicitly detach an
+  irreparable DOS/7 comment. Disk Vet leaves the discarded comment block
+  allocated; it does not recover its text.
+- **SFS and PFS/3:** repair one reconstructible SFS root, corroborated SFS
+  allocation bits, or the verified PFS/3 free-data count. Supported paths
+  include a new HDF and eligible offline RDB devices or partitions.
+  Historical SFS export to a separate volume is marked unverified.
+- **Offline repair and undo:** for eligible one-sector repairs, choose a
+  journal file or undo held only in this Disk Vet session. Multi-sector
+  repairs require a verified journal on a separate persistent volume.
+  Session-only undo is lost on closing Disk Vet or restarting.
+
+See [Disk Vet repair coverage](DISK_VET_REPAIR_COVERAGE.md) for the exact
+support matrix and [Alpha 8 qualification](TEST_MATRIX.md#alpha-8-qualification)
+for what was checked.
+
 ## Alpha 7 prerelease
 
 [GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.7) · [Full change list since Alpha 6](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.6...v0.1.0-alpha.7)

@@ -3,8 +3,12 @@
 #include "dolly_amiga_fonts.h"
 #include "dolly_amiga_progress.h"
 #include "dolly_amiga_diagnostic_file.h"
+#include "dolly_amiga_surface_scan.h"
+#include "dolly_amiga_image.h"
+#include "dolly_amiga_transfer_guard.h"
 #include "dolly_disk_vet.h"
 #include "dolly_rdb_review.h"
+#include "dolly_rdb.h"
 #include "dolly_rdb_rebuild.h"
 #include "dolly_checksum.h"
 #include "dolly_amiga_endpoint_picker.h"
@@ -12,6 +16,7 @@
 #include "dolly_amiga_requester.h"
 #include "dolly_amiga_dialog_style.h"
 #include "dolly_surface_log.h"
+#include <exec/memory.h>
 #include <dos/dos.h>
 #include <dos/dosextens.h>
 #include <graphics/rastport.h>
@@ -31,13 +36,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 extern struct Library *AslBase;
 
 /* Default rail and arrow dimensions of the GadTools LISTVIEW used by
  * the device picker. The font still determines the visible row count. */
 enum { VET_LIST_RAIL_WIDTH=16,VET_LIST_ARROW_HEIGHT=8 };
-enum { VET_STOP=601,VET_SAVE,VET_PARTITIONS=606,VET_SCAN,VET_CANCEL,VET_SCROLL,VET_HIDE,VET_FOUND,VET_UNDELETE,VET_SELECTED,VET_ABORT, LOG_LINES=192,LOG_COLS=116 };
+enum { VET_STOP=601,VET_SAVE,VET_PARTITIONS=606,VET_SCAN,VET_CANCEL,VET_SCROLL,VET_HIDE,VET_FOUND,VET_UNDELETE,VET_SELECTED,VET_ABORT,VET_REPAIR,VET_SFS_EXPORT, LOG_LINES=192,LOG_COLS=116 };
 typedef struct VetPaint {
     const char *status;
     uint64_t sectors;
@@ -82,13 +88,31 @@ typedef struct VetWindow {
     struct List pick_rows[2];
     uint64_t selected_bytes;
     unsigned selected,processed,recovered;
-    DollyVetLayout history_layout;
+    DollyVetLayout history_layout,repair_layout;
+    DollyVetSfsCatalog *sfs_catalog;
+    int sfs_requested,sfs_modal;
+    uint64_t repair_bytes,repair_size;
+#ifdef DOLLY_VET_MEMORY_QA
+    ULONG fast_baseline,fast_minimum;
+    int sample_fast;
+#endif
+    DollyScannedRdbDisk *vet_disk;
+    DollyBlockSource *vet_disk_reader;
+    DollyVetJournal *vet_undo;
+    DollyVetBitmapJournal *vet_session;
+    int vet_restore_offer,vet_native_repair,vet_copy_repair,vet_raw_copy;
+    DollyPhysicalEntry vet_device;
+    const DollyEndpoint *vet_selected;
+    uint64_t vet_capacity;
+    char vet_device_name[112];
+    uint32_t vet_disk_map;
+    char vet_backup[256];
     char target_path[256],recovery_name[256];
     char history_result[80];
     DollyVetStage stage;
     DollyRdbRebuild draft;
     uint32_t recovery_fingerprint;
-    int rdb_action;
+    int rdb_action,native_audit,repair_available,repair_requested,repair_phase;
     int running,paused,stop_now,close_now,changed,reached_end;
     const char *path,*result;
     VetPaint paint;
@@ -113,9 +137,11 @@ static LONG footer_counter_width(const VetWindow *v,struct RastPort *rp,int sele
 static int layout(VetWindow *);
 static void close_view(VetWindow *);
 static void run_undelete_export(VetWindow *);
+static void run_sfs_export(VetWindow *);
 static void run_rdb_action(VetWindow *);
+static void run_repair_copy(VetWindow *);
 
-static const char *const stages[]={"Source","Root","Bitmap","Directory / files","Scanning free blocks"};
+static const char *const stages[]={"Source","Root","Bitmap","Directory / files","Scanning free blocks","Scanning SFS metadata"};
 
 static unsigned tree_lines(const VetWindow *v) {
     return v->tree_visible?dolly_vet_undelete_tree_rows(v->tree)+2u:0u;
@@ -222,11 +248,13 @@ static unsigned audit_total(const VetWindow *v) {
 }
 
 static unsigned audit_progress(const VetWindow *v) {
-    return (!v->running && !v->stop_now && v->reached_end)?audit_total(v):(unsigned)v->stage;
+    if(!v->running && !v->stop_now && v->reached_end)return audit_total(v);
+    return v->stage==DOLLY_VET_SFS_SURVEY?2u:(unsigned)v->stage;
 }
 
 static const char *view_status(const VetWindow *v) {
     if(!v->running || (v->mode==VET_RDB))return v->paused?"Paused":v->result;
+    if(v->repair_phase)return v->result;
     if(v->export_mode)return v->stage==DOLLY_VET_HISTORY?"Recovering files":"Rechecking source";
     return stages[v->stage];
 }
@@ -299,7 +327,8 @@ static void draw(VetWindow *v,int refresh) {
     p->valid=1;
     v->changed=0;
 
-    const uint64_t sector_count=v->export_mode?v->processed:v->bytes/512u;
+    const uint64_t sector_count=(v->repair_phase==2 || v->repair_phase==4)?v->repair_bytes/512u:
+                                v->export_mode?v->processed:v->bytes/512u;
     const int capped=v->omitted!=0;
     if(!status_changed && p->sectors==sector_count && p->capped==capped)return;
     ULONG now_s,now_us;
@@ -309,7 +338,8 @@ static void draw(VetWindow *v,int refresh) {
         char count[21];
         dolly_surface_log_decimal(count,sector_count);
         if(v->export_mode)snprintf(info,sizeof(info),"Files: %u/%u",v->processed,v->selected);
-        else snprintf(info,sizeof(info),"%s: %s%s",(v->mode==VET_RDB)?"Sectors scanned":"Sectors read",
+        else snprintf(info,sizeof(info),"%s: %s%s",v->repair_phase==2?"Sectors copied":
+                      (v->mode==VET_RDB)?"Sectors scanned":"Sectors read",
                       count,capped?"  (log capped)":"");
         paint_line(rp,pen,v->x,v->count_y,v->count_right-v->x+1,info);
         p->sectors=sector_count;p->capped=capped;
@@ -321,7 +351,12 @@ static void draw(VetWindow *v,int refresh) {
      * sectors. RDB Recovery keeps its sector percentage. */
     const ULONG span=(ULONG)dolly_amiga_progress_span(v->x,v->right);
     const char *caption;
-    if(v->export_mode) {
+    if((v->repair_phase==2 || v->repair_phase==4)) {
+        filled=v->repair_size?(ULONG)(v->repair_bytes*span/v->repair_size):0u;
+        snprintf(progress,sizeof(progress),"%lu%%",
+                 (unsigned long)(v->repair_size?v->repair_bytes*100u/v->repair_size:0u));
+        caption=progress;
+    } else if(v->export_mode) {
         filled=v->selected?span*v->processed/v->selected:0u;
         snprintf(progress,sizeof(progress),"%u%%",v->selected?v->processed*100u/v->selected:0u);
         caption=progress;
@@ -367,19 +402,26 @@ static void save_log(VetWindow *v) {
     char path[256],partial[261],summary[310],count[21];
     BPTR dest=0,fh=0;
     int ok=0,wrote=0;
-    if(!AslBase || !v->source_lock)return;
+    if(!AslBase || (!v->source_lock && !v->native_audit))return;
     f=(struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
         ASL_FuncFlags,(ULONG)FILF_SAVE,ASLFR_Window,(ULONG)v->w,
         ASLFR_TitleText,(ULONG)((v->mode==VET_RDB)?"Save RDB Recovery log":
                         v->mode==VET_HISTORY?"Save Undelete log":"Save Disk Vet log"),
+        ASLFR_InitialDrawer,(ULONG)(v->native_audit?"RAM:":""),
         ASLFR_InitialFile,(ULONG)((v->mode==VET_RDB)?"dolly-rdb-recovery.txt":
                           v->mode==VET_HISTORY?"dolly-undelete.txt":"dolly-disk-vet.txt"),TAG_DONE);
     if(!f)return;
     if(!AslRequest(f,NULL))goto out;
     if(!f->fr_File || !*f->fr_File || strpbrk((const char *)f->fr_File,":/"))goto out;
     dest=Lock(f->fr_Drawer && *f->fr_Drawer?f->fr_Drawer:(STRPTR)"",ACCESS_READ);
-    if(!dest || SameLock(v->source_lock,dest)!=LOCK_DIFFERENT) {
-        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Choose another volume for the log (e.g. RAM:).");
+    DollyPhysicalEntry log_device;
+    uint64_t start,length;
+    if(!dest || (v->native_audit?
+        dolly_physical_from_lock(dest,&log_device,&start,&length)!=2:
+        SameLock(v->source_lock,dest)!=LOCK_DIFFERENT)) {
+        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,v->native_audit?
+                 "For a device audit, save the log in RAM:.":
+                 "Choose another volume for the log (e.g. RAM:).");
         goto out;
     }
     if(!NameFromLock(dest,(STRPTR)path,sizeof(path)) ||
@@ -394,7 +436,7 @@ static void save_log(VetWindow *v) {
     snprintf(summary,sizeof(summary),"Source: %s",v->path);
     ok=write_line(fh,(v->mode==VET_RDB)?"Dolly RDB Recovery (read-only draft)":
                   v->mode==VET_HISTORY?"Dolly Undelete (read-only)":
-                  "Dolly Disk Vet (read-only metadata audit)") && write_line(fh,summary);
+                  "Dolly Disk Vet report (source read-only)") && write_line(fh,summary);
     snprintf(summary,sizeof(summary),"Result: %s; %s: %s",v->result,
              (v->mode==VET_RDB)?"sectors scanned":"sectors read",count);
     ok=ok && write_line(fh,summary);
@@ -419,8 +461,9 @@ out:
 
 static void notify_parent(VetWindow *v,int refresh) {
     if(v->update)v->update(v->update_context,v->w?DOLLY_DIAGNOSTIC_VIEW_VISIBLE:
-        DOLLY_DIAGNOSTIC_VIEW_HIDDEN,v->export_mode?v->processed:selecting_files(v)?0u:(v->mode==VET_RDB)?v->bytes/512u:audit_progress(v),
-        v->export_mode?v->selected:(v->mode==VET_RDB)?v->total_sectors:audit_total(v),view_status(v),v->running,refresh);
+        DOLLY_DIAGNOSTIC_VIEW_HIDDEN,(v->repair_phase==2 || v->repair_phase==4)?v->repair_bytes:v->export_mode?v->processed:selecting_files(v)?0u:(v->mode==VET_RDB)?v->bytes/512u:audit_progress(v),
+        (v->repair_phase==2 || v->repair_phase==4)?v->repair_size:v->export_mode?v->selected:
+        (v->mode==VET_RDB)?v->total_sectors:audit_total(v),view_status(v),v->running,refresh);
 }
 
 static void sync_scroll(VetWindow *v) {
@@ -457,7 +500,7 @@ static void pump_parent(VetWindow *v) {
     }
 }
 
-static int choose_target(VetWindow *v) {
+static int choose_target(VetWindow *v,const char *label) {
     if(!v->w || !AslBase || !v->source_lock)return 0;
     struct FileRequester *f=AllocAslRequestTags(ASL_FileRequest,TAG_DONE);
     if(!f)return 0;
@@ -465,7 +508,7 @@ static int choose_target(VetWindow *v) {
     /* V37 ASL exposes directory-only and save mode as legacy flags. */
     const int legacy_asl=AslBase->lib_Version<38;
     const int ok=AslRequestTags(f,ASLFR_Window,(ULONG)v->w,
-        ASLFR_TitleText,(ULONG)"Select Undelete target directory",ASLFR_PositiveText,(ULONG)"Use",
+        ASLFR_TitleText,(ULONG)label,ASLFR_PositiveText,(ULONG)"Use",
         ASLFR_InitialDrawer,(ULONG)(v->target_lock?v->target_path:"RAM:"),
         legacy_asl?ASL_FuncFlags:TAG_IGNORE,(ULONG)FILF_SAVE,
         legacy_asl?ASL_ExtFlags1:TAG_IGNORE,(ULONG)FIL1F_NOFILES,
@@ -481,7 +524,8 @@ static int choose_target(VetWindow *v) {
                         NameFromLock(lock,path,sizeof(path));
         if(fib)FreeDosObject(DOS_FIB,fib);
         if(!valid) {
-            dolly_amiga_easy_request(v->w,"Dolly - Undelete target","Choose an existing directory on a different volume.",
+            dolly_amiga_easy_request(v->w,v->mode==VET_HISTORY?"Dolly - Undelete target":"Dolly - Export target",
+                                     "Choose an existing directory on a different volume.",
                                      "OK",NULL,NULL);
             if(lock)UnLock(lock);
         } else {
@@ -559,14 +603,20 @@ static void pump(VetWindow *v) {
             }
         } else if(cls==IDCMP_CLOSEWINDOW || (cls==IDCMP_GADGETUP && id==VET_HIDE)) {
             if(v->running)close_view(v);
-            else v->close_now=1;
+            else if(!v->vet_session || dolly_amiga_easy_request(v->w,"Warning - Discard undo",
+                "No repair journal was saved. Closing Disk Vet discards the in-memory undo.",
+                "Close anyway","Stay open",NULL)==1)v->close_now=1;
             break;
         } else if(cls==IDCMP_GADGETUP && id==VET_STOP && v->running) {
             if((v->mode==VET_RDB)){v->paused=!v->paused;resize=1;}
             else v->stop_now=1;
         } else if(cls==IDCMP_GADGETUP && id==VET_STOP && v->mode==VET_RDB && v->reached_end && (v->source_lock || v->recovery_file || v->recovery_disk) && !v->running)
             v->rdb_action=1;
-        else if(cls==IDCMP_GADGETUP && id==VET_SAVE && !v->running)save_log(v);
+        else if(!resize && !v->detached && cls==IDCMP_GADGETUP &&
+                id==VET_REPAIR && !v->running && v->repair_available)v->repair_requested=1;
+        else if(!resize && !v->detached && cls==IDCMP_GADGETUP && id==VET_SFS_EXPORT &&
+                !v->running && !v->sfs_modal)v->sfs_requested=1;
+        else if(cls==IDCMP_GADGETUP && id==VET_SAVE && !v->running && !v->sfs_modal)save_log(v);
         else if(!resize && !v->detached && selecting_files(v) && cls==IDCMP_GADGETUP) {
             if(id==VET_FOUND || id==VET_SELECTED)
                 pick_click(v,id==VET_SELECTED,code,sec,micros);
@@ -576,7 +626,7 @@ static void pump(VetWindow *v) {
                     dolly_amiga_easy_request(v->w,"Warning - FFS Undelete",
                         "FFS data blocks have no ownership or checksum.\n"
                         "Free blocks can contain overwritten data.\nProceed with best-effort recovery?",
-                        "Continue","Cancel",NULL)==1) && choose_target(v))v->export_requested=1;
+                        "Continue","Cancel",NULL)==1) && choose_target(v,"Select Undelete target directory"))v->export_requested=1;
             }
         }
         else if(!resize && id==VET_SCROLL && !v->detached) {
@@ -615,6 +665,12 @@ static void wait_if_paused(VetWindow *v) {
 static int tick(void *ctx,DollyVetStage stage,uint64_t bytes) {
     VetWindow *v=ctx;
     const int phase=stage!=v->stage;
+#ifdef DOLLY_VET_MEMORY_QA
+    if(v->sample_fast) {
+        const ULONG now=AvailMem(MEMF_FAST);
+        if(now<v->fast_minimum)v->fast_minimum=now;
+    }
+#endif
     v->stage=stage;v->bytes=bytes;
     if(phase || (++v->polls&31u)==0u || v->polls==1u) {
         pump(v);
@@ -636,33 +692,30 @@ typedef struct VetPartitionRow {
     char text[100];
 } VetPartitionRow;
 
-static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned count) {
-    VetWindow *v=ctx;
+static int pick_vet_rows(VetWindow *v,VetPartitionRow *items,unsigned count,
+                         const char *title,const char *action,int multiple) {
     struct Window *w=NULL;
-    struct Gadget *gadgets=NULL,*last,*scan;
+    struct Gadget *gadgets=NULL,*last,*scan,*listview;
     APTR visual=NULL;
     struct NewGadget ng={0};
     struct List rows;
-    VetPartitionRow *items=calloc(count,sizeof(*items));
     int result=-2,selected=-1,done=0;
+    unsigned mask=0;
     pump(v);
-    if(v->stop_now){result=-1;goto out;}
+    if(v->stop_now || v->close_now){result=-1;goto out;}
     if(!items)goto out;
     draw(v,0);
     NewList(&rows);
     for(unsigned i=0;i<count;++i) {
-        char sectors[21];
-        dolly_surface_log_decimal(sectors,choices[i].layout.length/512u);
-        snprintf(items[i].text,sizeof(items[i].text),"#%u %s  DOS/%u  %s sect.",
-                 choices[i].number,choices[i].name[0]?choices[i].name:"(unnamed)",
-                 (unsigned)(choices[i].layout.dos_type&255u),sectors);
         items[i].node.ln_Name=items[i].text;
         AddTail(&rows,&items[i].node);
     }
     struct Screen *screen=v->parent->WScreen;
     struct RastPort measure=screen->RastPort;
     SetFont(&measure,dolly_amiga_font(0));
-    const LONG row=measure.TxHeight+6L,button_w=dolly_amiga_dialog_button_width(&measure,"Cancel");
+    const LONG row=measure.TxHeight+6L,cancel_w=dolly_amiga_dialog_button_width(&measure,"Cancel");
+    const LONG action_w=dolly_amiga_dialog_button_width(&measure,action);
+    const LONG button_w=cancel_w>action_w?cancel_w:action_w;
     const LONG width=screen->Width-24L<520?screen->Width-24L:520;
     const LONG height=156L+4L*(row-14);
     if(width<2*button_w+28 || height+screen->BarHeight+4>screen->Height)goto out;
@@ -670,7 +723,7 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
     visual=GetVisualInfo(screen,TAG_DONE);
     if(!visual)goto out;
     w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
-        WA_Title,(ULONG)"Select OFS/FFS partition",WA_Width,(ULONG)width,WA_Height,(ULONG)height,
+        WA_Title,(ULONG)title,WA_Width,(ULONG)width,WA_Height,(ULONG)height,
         WA_Left,(ULONG)((screen->Width-width)/2),WA_Top,(ULONG)screen->BarHeight+3UL,
         WA_CloseGadget,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_SmartRefresh,TRUE,WA_Activate,TRUE,
         WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW,TAG_DONE);
@@ -687,7 +740,8 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
     last=CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&rows,
         GTLV_ShowSelected,(ULONG)NULL,GTLV_Selected,(ULONG)~0UL,TAG_DONE);
     if(!last)goto out;
-    last=dolly_amiga_dialog_button(last,visual,right-2*button_w-6,footer,button_w,row,VET_SCAN,"Scan",1);
+    listview=last;
+    last=dolly_amiga_dialog_button(last,visual,right-2*button_w-6,footer,button_w,row,VET_SCAN,action,1);
     if(!last)goto out;
     scan=last;
     last=dolly_amiga_dialog_button(last,visual,right-button_w,footer,button_w,row,VET_CANCEL,"Cancel",0);
@@ -700,7 +754,7 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
         struct IntuiMessage *m;
         dolly_amiga_frame_wait((1UL<<w->UserPort->mp_SigBit)|view_signals(v));
         pump(v);
-        if(v->stop_now){result=-1;break;}
+        if(v->stop_now || v->close_now){result=-1;break;}
         if(v->changed)draw(v,0);
         while(!done && (m=dolly_amiga_frame_message(w->UserPort))!=NULL) {
             const ULONG cls=m->Class;
@@ -715,15 +769,47 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
             GT_ReplyIMsg(m);
             if(cls==IDCMP_CLOSEWINDOW || id==VET_CANCEL){result=-1;done=1;}
             else if(id==VET_PARTITIONS && (unsigned)code<count) {
-                selected=(int)code;
-                GT_SetGadgetAttrs(scan,w,NULL,GA_Disabled,FALSE,TAG_DONE);
-            } else if(id==VET_SCAN && selected>=0){result=selected;done=1;}
+                if(multiple) {
+                    const unsigned bit=1u<<code;
+                    mask^=bit;
+                    GT_SetGadgetAttrs(listview,w,NULL,GTLV_Labels,(ULONG)-1,TAG_DONE);
+                    items[code].text[1]=(mask&bit)?'x':' ';
+                    /* Reveal the changed row without pinning every click to
+                     * the top of the list. */
+                    GT_SetGadgetAttrs(listview,w,NULL,GTLV_Labels,(ULONG)&rows,
+                                      GTLV_Selected,(ULONG)code,TAG_DONE);
+                } else selected=(int)code;
+                GT_SetGadgetAttrs(scan,w,NULL,GA_Disabled,multiple && !mask,TAG_DONE);
+            } else if(id==VET_SCAN && (multiple?mask!=0:selected>=0)){
+                result=multiple?(int)mask:selected;done=1;
+            }
         }
     }
 out:
     if(w)dolly_amiga_frame_close(w);
     if(gadgets)FreeGadgets(gadgets);
     if(visual)FreeVisualInfo(visual);
+
+    return result;
+}
+
+static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned count) {
+    VetWindow *v=ctx;
+    VetPartitionRow *items=calloc(count,sizeof(*items));
+    if(!items)return -2;
+    int has_other_fs=0;
+    for(unsigned i=0;i<count;++i) {
+        const uint32_t family=choices[i].layout.dos_type>>8;
+        const int sfs=family==UINT32_C(0x534653),pfs=family==UINT32_C(0x504653);
+        has_other_fs|=sfs || pfs;
+        char sectors[21];
+        dolly_surface_log_decimal(sectors,choices[i].layout.length/512u);
+        snprintf(items[i].text,sizeof(items[i].text),"#%u %s  %s/%u  %s sect.",
+                 choices[i].number,choices[i].name[0]?choices[i].name:"(unnamed)",
+                 sfs?"SFS":pfs?"PFS":"DOS",(unsigned)(choices[i].layout.dos_type&255u),sectors);
+    }
+    const int result=pick_vet_rows(v,items,count,
+        has_other_fs?"Select filesystem partition":"Select OFS/FFS partition","Scan",0);
     free(items);
     if(result==-1)v->stop_now=1;
     if(result==-2)add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Cannot open the partition picker.");
@@ -839,14 +925,20 @@ static int layout(VetWindow *v) {
         if(!last)return 0;
         v->recover=last;
     } else {
-        last=button(last,&ng,footer.action_x,v->controls,footer.button_w,footer.controls_h,VET_STOP,
+        const int repair=v->mode==VET_AUDIT && !v->running && v->repair_available && AslBase;
+        const int sfs_export=v->mode==VET_AUDIT && !v->running && AslBase &&
+            v->source_lock && v->sfs_catalog && v->sfs_catalog->count;
+        last=button(last,&ng,footer.action_x,v->controls,footer.button_w,footer.controls_h,
+                    sfs_export?VET_SFS_EXPORT:repair?VET_REPAIR:VET_STOP,
+                    sfs_export?(repair?"Actions...":"Export..."):repair?((v->vet_undo || v->vet_session)?"Undo repair...":v->vet_restore_offer?"Restore...":"Repair..."):
                     (v->mode==VET_RDB)?(!v->running && v->reached_end && (v->source_lock || v->recovery_file || v->recovery_disk)?"RDB...":
                         (v->paused?"Resume":"Pause")):"Stop",
-                        !v->running && (!v->reached_end || !(v->source_lock || v->recovery_file || v->recovery_disk) || !AslBase));
+                    !sfs_export && !repair && !v->running && (v->mode!=VET_RDB || !v->reached_end ||
+                          !(v->source_lock || v->recovery_file || v->recovery_disk) || !AslBase));
         if(!last)return 0;
         v->stop=last;
         last=button(last,&ng,footer.log_x,v->controls,footer.button_w,footer.controls_h,VET_SAVE,"Save log...",
-                     v->running || !AslBase || !v->source_lock);
+                     v->running || !AslBase || (!v->source_lock && !v->native_audit));
         if(!last)return 0;
         v->save=last;
         last=button(last,&ng,footer.hide_x,v->controls,footer.button_w,footer.controls_h,VET_HIDE,
@@ -1397,6 +1489,190 @@ static void run_undelete_export(VetWindow *v) {
     dolly_amiga_easy_request(v->w?v->w:v->parent,"Dolly - Undelete result",summary,"OK",NULL,NULL);
 }
 
+typedef struct SfsFileExport {
+    VetWindow *view;
+    const DollyVetSfsCandidate *items[DOLLY_VET_SFS_CATALOG_MAX];
+    BPTR drawer,part;
+    unsigned next;
+    char folder[288],completed[288];
+    char names[DOLLY_VET_SFS_CATALOG_MAX][32];
+} SfsFileExport;
+
+static int sfs_target_error(VetWindow *v,const char *action,LONG code) {
+    char line[LOG_COLS];
+    snprintf(line,sizeof(line),"SFS export: %s (DOS error %ld).",action,(long)code);
+    add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,line);
+    return 0;
+}
+
+static int sfs_close_file(SfsFileExport *out) {
+    if(!out->part)return 1;
+    const int ok=Close(out->part)!=0;
+    out->part=0;
+    return ok || sfs_target_error(out->view,"cannot close a provisional file",IoErr());
+}
+
+static int sfs_export_drawer(SfsFileExport *out) {
+    VetWindow *v=out->view;
+    char base[sizeof(v->target_path)],name[32];
+    if(!NameFromLock(v->target_lock,base,sizeof(base)))
+        return sfs_target_error(v,"cannot resolve the target directory",IoErr());
+    for(unsigned i=0;i<10000u;++i) {
+        snprintf(name,sizeof(name),"Dolly-SFS-%04u",i);
+        strcpy(out->completed,base);
+        if(!AddPart(out->completed,name,sizeof(out->completed)))
+            return sfs_target_error(v,"target path is too long",0);
+        if(path_unused(out->completed)) {
+            snprintf(name,sizeof(name),"Dolly-SFS-%04u.partial",i);
+            strcpy(out->folder,base);
+            if(!AddPart(out->folder,name,sizeof(out->folder)))
+                return sfs_target_error(v,"target path is too long",0);
+            out->drawer=CreateDir(out->folder);
+            if(out->drawer)break;
+            const LONG err=IoErr();
+            if(err!=ERROR_OBJECT_EXISTS)return sfs_target_error(v,"cannot create the export drawer",err);
+        }
+        if((i&31u)==31u) {
+            pump(v);
+            if(v->stop_now)return 0;
+        }
+    }
+    return (out->drawer && SameLock(v->source_lock,out->drawer)==LOCK_DIFFERENT) ||
+           sfs_target_error(v,"cannot isolate a new export drawer",0);
+}
+
+static int sfs_stage_file(void *ctx,unsigned index,const unsigned char *data,uint32_t bytes) {
+    SfsFileExport *out=ctx;
+    VetWindow *v=out->view;
+    if(v->stop_now)return 0;
+    if(!v->target_lock || !v->source_lock ||
+       SameLock(v->source_lock,v->target_lock)!=LOCK_DIFFERENT)
+        return sfs_target_error(v,"target volume is no longer separate",0);
+    if(!out->drawer && !sfs_export_drawer(out))return 0;
+    if(index>=DOLLY_VET_SFS_CATALOG_MAX || index>out->next ||
+       (out->next && index+1u<out->next))return 0;
+    if(index==out->next) {
+        if(!sfs_close_file(out))return 0;
+        char path[320],name[32];
+        const char *base=out->items[index]->name;
+        /* Never create former directory paths. Use a short fallback for
+         * long names or output names already taken (including case aliases). */
+        for(unsigned attempt=0;attempt<=DOLLY_VET_SFS_CATALOG_MAX+1u;++attempt) {
+            if(!attempt && valid_export_name(base) && strlen(base)<=19u)
+                snprintf(name,sizeof(name),"%.19s.unverified",base);
+            else snprintf(name,sizeof(name),"item-%02u-%02u.unverified",index+1u,attempt);
+            strcpy(path,out->folder);
+            if(!AddPart(path,name,sizeof(path)))
+                return sfs_target_error(v,"target path is too long",0);
+            if(path_unused(path))break;
+        }
+        if(!path_unused(path) || !(out->part=Open(path,MODE_NEWFILE)))
+            return sfs_target_error(v,"cannot open a provisional file",IoErr());
+        strcpy(out->names[out->next++],name);
+    }
+    return (out->part && Write(out->part,(APTR)data,(LONG)bytes)==(LONG)bytes) ||
+           sfs_target_error(v,"cannot write a provisional file",IoErr());
+}
+
+static void sfs_discard_export(SfsFileExport *out) {
+    for(unsigned i=0;i<out->next;++i) {
+        char path[320];
+        strcpy(path,out->folder);
+        if(!AddPart(path,out->names[i],sizeof(path)) || !DeleteFile(path))
+            sfs_target_error(out->view,"could not remove a provisional file; do not use it",IoErr());
+    }
+    if(!DeleteFile(out->folder))
+        sfs_target_error(out->view,"could not remove the .partial drawer; do not use it",IoErr());
+}
+
+static void run_sfs_export(VetWindow *v) {
+    v->sfs_requested=0;
+    if(!v->w || !AslBase || !v->source_lock || !v->sfs_catalog || !v->sfs_catalog->count)return;
+    if(v->repair_available) {
+        int action=dolly_amiga_easy_request(v->w,"Dolly - SFS actions",
+            "Export unverified historical bytes, or open the separate repair action?",
+            "Export...","Repair...","Cancel");
+        if(action==2){v->repair_requested=1;return;}
+        if(action!=1)return;
+    }
+    const unsigned count=v->sfs_catalog->count;
+    VetPartitionRow *items=calloc(count,sizeof(*items));
+    if(!items) {
+        dolly_amiga_easy_request(v->w,"Dolly - SFS export","Not enough memory to list the files.",
+                                 "OK",NULL,NULL);
+        return;
+    }
+    for(unsigned i=0;i<count;++i) {
+        const DollyVetSfsCandidate *item=&v->sfs_catalog->items[i];
+        char size[21];
+        dolly_surface_log_decimal(size,item->size);
+        snprintf(items[i].text,sizeof(items[i].text),"[ ] %u  %.57s  (%s B)",i+1u,item->name,size);
+    }
+    v->sfs_modal=1;v->stop_now=0;
+    const int picked=pick_vet_rows(v,items,count,"Select SFS files (click to toggle)","Export...",
+                                   1);
+    v->sfs_modal=0;
+    free(items);
+    if(picked<=0 || !v->w || v->close_now)return;
+    SfsFileExport out={.view=v};
+    unsigned selected=0;
+    for(unsigned i=0;i<count;++i)
+        if((unsigned)picked&(1u<<i))out.items[selected++]=&v->sfs_catalog->items[i];
+    char prompt[371];
+    snprintf(prompt,sizeof(prompt),"Export %u selected file(s) as .unverified?\n"
+        "Free blocks may contain different bytes.\n"
+        "Choose a directory on a separate volume. The image stays read-only.",selected);
+    if(dolly_amiga_easy_request(v->w,"Warning - SFS export",prompt,
+                               "Continue","Cancel",NULL)!=1 ||
+       !choose_target(v,"Select SFS export destination"))return;
+
+    v->running=1;v->repair_phase=1;v->stop_now=0;v->bytes=0;v->polls=0;
+    v->stage=DOLLY_VET_SOURCE;v->result="Rechecking SFS export";v->paint.valid=0;
+    if(!layout(v))close_view(v);
+    draw(v,0);
+    notify_parent(v,0);
+    BPTR lock=DupLock(v->source_lock),f=lock?OpenFromLock(lock):0;
+    if(lock && !f)UnLock(lock);
+    DollyBlockSource *source=NULL;
+    uint64_t size=0;
+    DollyAmigaDiagnosticFile reader={0};
+    const DollyVetHooks hooks={v,tick,NULL};
+    DollyVetSfsExportResult result=DOLLY_VET_SFS_EXPORT_REJECTED;
+    if(f && dolly_amiga_diagnostic_open(&reader,f,&source,&size)==DOLLY_BLOCK_OK)
+        result=dolly_vet_sfs_export_batch(source,&hooks,out.items,selected,sfs_stage_file,&out);
+    dolly_block_close(source);
+    dolly_amiga_diagnostic_dispose(&reader);
+    if(f)Close(f);
+    const int closed=sfs_close_file(&out);
+    pump(v);
+    int ok=0;
+    if(out.drawer) {
+        const int separate=SameLock(v->source_lock,out.drawer)==LOCK_DIFFERENT &&
+                           SameLock(v->source_lock,v->target_lock)==LOCK_DIFFERENT;
+        UnLock(out.drawer);
+        if(closed && out.next==selected && result==DOLLY_VET_SFS_EXPORT_UNVERIFIED && !v->stop_now) {
+            if(!separate || !path_unused(out.completed))
+                sfs_target_error(v,"cannot confirm a new destination drawer",IoErr());
+            else if(!(ok=Rename(out.folder,out.completed)!=0))
+                sfs_target_error(v,"cannot finalize the staged drawer",IoErr());
+        }
+        if(!ok)sfs_discard_export(&out);
+    }
+    v->repair_phase=0;
+    v->result=ok?"SFS export saved (.unverified)":v->stop_now?"SFS export cancelled":
+        result==DOLLY_VET_SFS_EXPORT_REJECTED?"SFS export refused: source changed or could not be verified":
+        "SFS export failed: destination error";
+    if(ok) {
+        char line[LOG_COLS];
+        snprintf(line,sizeof(line),"Saved %u file(s) in %.90s",selected,out.completed);
+        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
+    }
+    finish_diagnostic_view(v);
+    char summary[425];
+    snprintf(summary,sizeof(summary),"%s.%s%.315s",v->result,ok?"\n":"",ok?out.completed:"");
+    dolly_amiga_easy_request(v->w?v->w:v->parent,"Dolly - SFS export",summary,"OK",NULL,NULL);
+}
+
 static int choose_rdb_unit(VetWindow *v,DollyEndpoint *target) {
     DollyEndpointPicker *picker=calloc(1,sizeof(*picker));
     if(!picker)return 0;
@@ -1667,15 +1943,1221 @@ static void run_rdb_action(VetWindow *v) {
     dolly_amiga_easy_request(v->w?v->w:v->parent,"Reconstructed RDB",message,"OK",NULL,NULL);
 }
 
+static void audit_result(VetWindow *v,DollyVetReport r) {
+    v->bytes=r.bytes_read;
+    v->reached_end=r.reached_end && r.outcome!=DOLLY_VET_INCOMPLETE;
+    switch(r.outcome) {
+    case DOLLY_VET_CHECKED:v->result="No issues in the checks performed";break;
+    case DOLLY_VET_FINDINGS:v->result=r.reached_end?"Issues found":"Issues found; checks not completed";break;
+    case DOLLY_VET_INCOMPLETE:v->result="Audit incomplete";break;
+    case DOLLY_VET_STOPPED:v->result="Stopped; partial log";break;
+    }
+}
+
+/* Present the selected device extent as a bounded byte-addressed reader.
+ * The disk audit requests a four-byte DosType, but raw device I/O always
+ * transfers complete sectors. The existing surface reader checks isolation
+ * on every request and applies the driver's DMA and addressing rules. */
+static DollyBlockReadResult audit_device_read(void *context,uint64_t offset,
+                                      void *buffer,size_t bytes) {
+    DollySurfaceScan *scan=context;
+    unsigned char *out=buffer;
+    size_t done=0;
+    while(done<bytes) {
+        const uint64_t absolute=scan->first_lba*512u+offset+done;
+        const size_t within=(size_t)(absolute%512u),left=bytes-done;
+        if(!within && left>=512u) {
+            size_t n=left-left%512u;
+            if(n>scan->transfer_bytes)n=scan->transfer_bytes;
+            DollyBlockReadResult r=dolly_surface_read(scan,absolute,out+done,n);
+            if(r.status!=DOLLY_BLOCK_OK)return (DollyBlockReadResult){r.status,done+r.bytes_read};
+            done+=n;
+        } else {
+            const size_t n=left<512u-within?left:512u-within;
+            const DollyBlockReadResult r=dolly_surface_read(scan,absolute-within,scan->buffer,512u);
+            if(r.status!=DOLLY_BLOCK_OK)return (DollyBlockReadResult){r.status,done};
+            memcpy(out+done,(unsigned char *)scan->buffer+within,n);
+            done+=n;
+        }
+    }
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,done};
+}
+
+/* SFS stores absolute byte offsets in both roots. Keep those coordinates
+ * without exposing sectors outside the guarded partition/volume. */
+static DollyBlockReadResult audit_device_absolute_read(void *context,uint64_t offset,
+                                      void *buffer,size_t bytes) {
+    const DollySurfaceScan *scan=context;
+    const uint64_t start=scan->first_lba*512u,length=scan->total*512u;
+    if(offset<start || offset-start>length || bytes>length-(offset-start))
+        return (DollyBlockReadResult){DOLLY_BLOCK_ERANGE,0};
+    return audit_device_read(context,offset-start,buffer,bytes);
+}
+
+static void audit_device_no_close(void *context) {(void)context;}
+
+static void run_device_audit(VetWindow *v,const DollyEndpoint *endpoint) {
+    DollySurfaceScan scan={0};
+    DollyWarnings warnings={0};
+    DollyBlockSource *source=NULL;
+    DollyDosFsGeometry fs={0};
+    const char *why=NULL;
+    const DollyVetHooks hooks={v,tick,add_line};
+    DollyEndpoint strict=*endpoint;
+    strict.outside_range=DOLLY_RANGE_STRICT;
+    v->result="Audit incomplete";
+    if(!dolly_surface_open(&scan,&strict,v->w,DOLLY_IO_SOURCE,0,&warnings)) {
+        why=scan.failure?scan.failure:"Cannot open the selected range read-only.";
+        goto done;
+    }
+    const uint64_t start=scan.first_lba*512u,length=scan.total*512u;
+    if(endpoint->kind==DOLLY_ENDPOINT_LOGICAL) {
+        DollyPhysicalEntry current;
+        uint64_t first,bytes;
+        ULONG sector;
+        if(!dolly_logical_extent_fs(endpoint->path,&current,&first,&bytes,&sector,NULL,&fs) ||
+           strcmp(current.driver,scan.device.driver) || current.unit!=scan.device.unit ||
+           first!=start || bytes!=length || sector!=512u) {
+            why="Cannot verify the logical device's filesystem geometry.";
+            goto done;
+        }
+    }
+    if(scan.is_rdb_partition) {
+        if(scan.rdb_size_block!=512u || scan.rdb_sectors_per_block!=1u ||
+           scan.rdb_sector_origin || scan.rdb_overlaps_reserved) {
+            why="Unsupported RDB partition geometry.";
+            goto done;
+        }
+        if(endpoint->kind==DOLLY_ENDPOINT_LOGICAL &&
+           (fs.reserved!=scan.rdb_reserved_blocks || fs.preallocated!=scan.rdb_preallocated_blocks ||
+            fs.dos_type!=scan.rdb_dos_type)) {
+            why="Logical device filesystem geometry does not match its RDB partition.";
+            goto done;
+        }
+        fs=(DollyDosFsGeometry){scan.rdb_reserved_blocks,scan.rdb_preallocated_blocks,
+                                scan.rdb_dos_type};
+    } else if(endpoint->kind==DOLLY_ENDPOINT_PARTITION) {
+        fs.reserved=2u; /* Plain OFS/FFS inside a non-RDB partition. */
+    }
+    if(endpoint->kind!=DOLLY_ENDPOINT_UNIT && !fs.dos_type && fs.preallocated) {
+        why="Unsupported preallocated filesystem blocks.";
+        goto done;
+    }
+    if(!dolly_warnings_review(v->w,&warnings)) {
+        why="Audit cancelled before reading filesystem metadata.";
+        goto done;
+    }
+    if(!dolly_amiga_guard_read(&scan.mount_guard,v->w,&scan.device,start,length,0)) {
+        why="Cannot isolate the selected source for a consistent audit.";
+        goto done;
+    }
+    if(dolly_block_open_backend(start+length,audit_device_absolute_read,
+                                audit_device_no_close,&scan,&source)
+         !=DOLLY_BLOCK_OK) {
+        why="Cannot open the bounded audit reader.";
+        goto done;
+    }
+    DollyVetReport result;
+    if(endpoint->kind==DOLLY_ENDPOINT_UNIT)
+        result=dolly_vet_disk_pick_layout(source,&hooks,pick_partition,v,&v->repair_layout);
+    else {
+        const DollyVetLayout layout={start,length,512u,fs.reserved,fs.dos_type};
+        result=fs.dos_type?dolly_vet_device_volume(source,&layout,fs.preallocated,&hooks):
+                          dolly_vet_volume(source,&layout,&hooks);
+        v->repair_layout=layout;
+        v->repair_layout.dos_type=result.dos_type;
+    }
+    audit_result(v,result);
+    if(!dolly_amiga_read_guard_check(scan.mount_guard))
+        why="Source filesystem changed during the audit.";
+    else if(result.outcome==DOLLY_VET_FINDINGS && !v->stop_now) {
+        v->vet_device=scan.device;
+        v->vet_capacity=scan.geometry.block_count*512u;
+        snprintf(v->vet_device_name,sizeof(v->vet_device_name),"%s",scan.device_name);
+        v->vet_raw_copy=endpoint->kind!=DOLLY_ENDPOINT_UNIT && !scan.is_rdb_partition &&
+            (v->repair_layout.dos_type>>8)==UINT32_C(0x444f53) && fs.reserved==2u;
+    }
+done:
+    dolly_block_close(source);
+    dolly_surface_close(&scan);
+    dolly_surface_log_clear(&scan.log);
+    dolly_warnings_clear(&warnings);
+    if(why) {
+        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
+        v->result="Audit incomplete";
+        v->reached_end=0;
+    }
+}
+
+static int same_vet_layout(const DollyVetLayout *a,const DollyVetLayout *b) {
+    return a->start==b->start && a->length==b->length && a->block_bytes==b->block_bytes &&
+           a->reserved==b->reserved && a->dos_type==b->dos_type;
+}
+
+static int select_repair_partition(void *ctx,const DollyVetPartition *choices,unsigned count) {
+    VetWindow *v=ctx;
+    for(unsigned i=0;i<count;++i)
+        if(same_vet_layout(&choices[i].layout,&v->repair_layout))return (int)i;
+    return -2;
+}
+
+static int vet_logical_binding(const VetWindow *v) {
+    if(!v->vet_selected || v->vet_selected->kind!=DOLLY_ENDPOINT_LOGICAL)return 1;
+    DollyPhysicalEntry device;
+    DollyDosFsGeometry fs;
+    uint64_t start,length;
+    ULONG block;
+    return dolly_logical_extent_fs(v->path,&device,&start,&length,&block,NULL,&fs) &&
+        !strcmp(device.driver,v->vet_device.driver) && device.unit==v->vet_device.unit &&
+        start==v->repair_layout.start && length==v->repair_layout.length && block==512u &&
+        fs.reserved==v->repair_layout.reserved && fs.dos_type==v->repair_layout.dos_type;
+}
+
+typedef struct VetCopyPreview {
+    DollySurfaceScan *scan;
+    uint64_t start,length,prefix;
+} VetCopyPreview;
+
+static DollyBlockReadResult native_copy_preview_read(void *context,uint64_t offset,
+                                                     void *buffer,size_t bytes) {
+    VetCopyPreview *p=context;
+    if((offset<=p->prefix && bytes<=p->prefix-offset) ||
+       (offset>=p->start && offset-p->start<=p->length && bytes<=p->length-(offset-p->start)))
+        return audit_device_read(p->scan,offset,buffer,bytes);
+    return (DollyBlockReadResult){DOLLY_BLOCK_ERANGE,0};
+}
+
+static const char *open_native_copy(VetWindow *v,DollySurfaceScan *scan,DollyBlockSource **source,
+                                    DollyVetLayout *layout,VetCopyPreview *preview) {
+    if(!vet_logical_binding(v))return "The selected logical device changed.";
+    *layout=v->repair_layout;
+    if(v->vet_disk_reader) {
+        if(!dolly_amiga_recheck_scanned_rdb_disk(v->vet_disk))
+            return "The scanned offline disk changed.";
+        *source=v->vet_disk_reader; /* Owned by the audit window. */
+        return NULL;
+    }
+    if(!v->vet_capacity || !v->vet_selected)return "No verified backing device.";
+    DollyEndpoint endpoint=*v->vet_selected;
+    if(!v->vet_raw_copy) {
+        endpoint.kind=DOLLY_ENDPOINT_UNIT;
+        snprintf(endpoint.path,sizeof(endpoint.path),"%s / Unit %lu",
+                 v->vet_device.driver,(unsigned long)v->vet_device.unit);
+    }
+    endpoint.outside_range=DOLLY_RANGE_STRICT;
+    DollyWarnings warnings={0};
+    const int opened=dolly_surface_open(scan,&endpoint,v->w,DOLLY_IO_SOURCE,0,&warnings);
+    /* Preflight is read-only and uses the same conservative DMA defaults.
+     * Display warnings for the actual copy; no write has started. */
+    const int reviewed=opened && (preview || dolly_warnings_review(v->w,&warnings));
+    dolly_warnings_clear(&warnings);
+    if(!reviewed)return opened?"Copy cancelled before opening the source.":scan->failure?
+                        scan->failure:"Could not open the backing device.";
+    const uint64_t start=scan->first_lba*512u,length=scan->total*512u;
+    if(scan->geometry.block_count*512u!=v->vet_capacity ||
+       strcmp(scan->device_name,v->vet_device_name) ||
+       strcmp(scan->device.driver,v->vet_device.driver) || scan->device.unit!=v->vet_device.unit ||
+       (v->vet_raw_copy && (start!=layout->start || length!=layout->length)) ||
+       (!v->vet_raw_copy && (start || length!=v->vet_capacity)))
+        return "The backing device or selected extent changed.";
+    /* Previewing a repair of a selected volume must not inhibit other
+     * volumes on its disk. The preview can see only the selected extent
+     * and RDB metadata; the actual whole-device copy locks the full range. */
+    const int scoped=preview && !v->vet_raw_copy &&
+        v->vet_selected->kind!=DOLLY_ENDPOINT_UNIT && layout->start;
+    if(!preview && v->vet_selected->kind!=DOLLY_ENDPOINT_UNIT && !v->vet_raw_copy &&
+       dolly_amiga_easy_request(v->w,"Disk Vet - Backing disk",
+            "The repaired image includes the whole backing disk. Dolly must temporarily isolate all of its volumes.",
+            "Continue","Cancel",NULL)!=1)
+        return "Copy cancelled before isolating the backing disk.";
+    if(!vet_logical_binding(v) ||
+       !dolly_amiga_guard_read(&scan->mount_guard,v->w,&scan->device,
+                              scoped?layout->start:start,scoped?layout->length:length,0))
+        return "Could not isolate the backing device for a consistent repair copy.";
+    if(scoped) {
+        const uint64_t cap=16u*1024u*1024u;
+        *preview=(VetCopyPreview){scan,layout->start,layout->length,
+                                 layout->start<cap?layout->start:cap};
+    }
+    if(dolly_block_open_backend(length,scoped?native_copy_preview_read:audit_device_read,
+                            audit_device_no_close,scoped?(void *)preview:(void *)scan,source)!=DOLLY_BLOCK_OK)
+        return "Could not allocate the repair copy reader.";
+    if(v->vet_raw_copy)layout->start=0; /* A raw OFS/FFS volume has no embedded RDB. */
+    return NULL;
+}
+
+static int native_copy_separate(VetWindow *v,BPTR drawer) {
+    DollyPhysicalEntry target;
+    uint64_t start,length;
+    const int kind=dolly_physical_from_lock(drawer,&target,&start,&length);
+    if(kind==2)return 1; /* Explicitly recognized RAM: (not a durable journal). */
+    if(kind!=1 || !length)return 0;
+    return target.unit!=v->vet_device.unit || strcasecmp(target.driver,v->vet_device.driver)!=0;
+}
+
+static int eligible_repair_copy(VetWindow *v,DollyBlockSource *source,const DollyVetLayout *selected) {
+    const uint64_t size=dolly_block_size(source);
+    if(!size || size%512u || selected->block_bytes!=512u ||
+       size>(selected->dos_type==UINT32_C(0x50465303)?DOLLY_VET_PFS_COPY_MAX_BYTES:INT32_MAX))return 0;
+    /* Validate that the exact audited extent belongs to the source used
+     * for the copy, not merely a matching DosType on another partition. */
+    const DollyVetHooks check={v,tick,NULL};
+    DollyVetLayout found={0};
+    const DollyVetLayout previous=v->repair_layout;
+    v->repair_layout=*selected;
+    const DollyVetReport r=dolly_vet_image_pick_layout(source,&check,select_repair_partition,v,&found);
+    v->repair_layout=previous;
+    if(r.outcome!=DOLLY_VET_FINDINGS || !same_vet_layout(&found,selected))return 0;
+    DollyVetRootChecksumPlan *candidate=malloc(sizeof(*candidate));
+    if(!candidate)return 0;
+    DollyVetSfsBitmapCopyPlan sfs={0};
+    DollyVetBitmapPlan bitmap={0};
+    DollyVetCachePlan cache={0};
+    DollyVetCommentDetach comment={0};
+    int ok=0;
+    if((selected->dos_type>>8)==UINT32_C(0x534653))
+        ok=dolly_vet_plan_sfs_bitmap_copy(source,selected,&check,&sfs) ||
+           dolly_vet_plan_sfs_root_copy(source,selected,&check,candidate);
+    else if(selected->dos_type==UINT32_C(0x50465303))
+        ok=dolly_vet_plan_pfs_counter_copy(source,selected,&check,candidate);
+    else
+        ok=dolly_vet_plan_ffs_copy(source,selected,&check,candidate,&bitmap,&cache,&comment)!=DOLLY_VET_FFS_COPY_NONE;
+    dolly_vet_sfs_bitmap_copy_free(&sfs);
+    dolly_vet_bitmap_plan_free(&bitmap);
+    dolly_vet_cache_plan_free(&cache);
+    free(candidate);
+    return ok && !v->stop_now;
+}
+
+static void probe_native_copy(VetWindow *v) {
+    if(!v->vet_capacity || !AslBase || v->stop_now || !v->w)return;
+    DollySurfaceScan scan={0};
+    DollyBlockSource *source=NULL;
+    DollyVetLayout copy_layout={0};
+    VetCopyPreview preview={0};
+    const DollyVetStage stage=v->stage;
+    const uint64_t bytes=v->bytes;
+    if(!open_native_copy(v,&scan,&source,&copy_layout,&preview))
+        v->vet_copy_repair=eligible_repair_copy(v,source,&copy_layout) &&
+                           dolly_amiga_read_guard_check(scan.mount_guard);
+    if(source!=v->vet_disk_reader)dolly_block_close(source);
+    dolly_surface_close(&scan);
+    dolly_surface_log_clear(&scan.log);
+    v->bytes=bytes;v->stage=stage;
+}
+
+/* A native write is limited to a conventional RDB at sector zero on an
+ * already offline fixed disk. Audit for all other endpoint types stays read-only. */
+static int vet_native_map(VetWindow *v,uint32_t *hash) {
+    unsigned char sector[512];
+    DollyBlockSource *src=v->vet_disk_reader;
+    const uint64_t start=v->repair_layout.start;
+    const uint64_t legacy_prefix=(uint64_t)DOLLY_RDB_PLACEMENT_MAX_SECTORS*512u;
+    const int legacy=(v->repair_layout.dos_type>>8)==UINT32_C(0x444f53);
+    if(start<legacy_prefix || !dolly_amiga_recheck_scanned_rdb_disk(v->vet_disk) ||
+       dolly_block_read(src,0,sector,sizeof(sector)).status!=DOLLY_BLOCK_OK ||
+       memcmp(sector,"RDSK",4u) || (sector[510]==0x55u && sector[511]==0xaau))
+        return 0;
+    /* Fingerprint all declared RDB sectors, including embedded handlers.
+     * Keep the original bounds and fingerprint for DVM1/DVM2. */
+    const uint32_t hi=((uint32_t)sector[132]<<24)|((uint32_t)sector[133]<<16)|
+                      ((uint32_t)sector[134]<<8)|sector[135];
+    const uint64_t declared=((uint64_t)hi+1u)*512u;
+    if((legacy && declared>legacy_prefix) || declared>start || declared>16u*1024u*1024u)return 0;
+    const uint64_t prefix=declared>legacy_prefix?declared:legacy_prefix;
+    DollyChecksum state;
+    dolly_checksum_init(&state);
+    /* Same RDB bytes, fewer device commands; the offline reader rechecks
+     * registration, open count and change number on every batch. */
+    enum { MAP_BATCH=4096 };
+    unsigned char *map=malloc(MAP_BATCH);
+    if(!map)return 0;
+    int ok=1;
+    for(uint64_t off=0;off<prefix && ok;) {
+        const size_t n=prefix-off<MAP_BATCH?(size_t)(prefix-off):MAP_BATCH;
+        ok=dolly_block_read(src,off,map,n).status==DOLLY_BLOCK_OK &&
+           !dolly_checksum_update(&state,map,n);
+        off+=n;
+    }
+    free(map);
+    if(!ok)return 0;
+    /* DVM1/DVM2 also fingerprint the unchanged OFS/FFS boot sector.
+     * For SFS the partition's first sector can itself be the repair. */
+    if((v->repair_layout.dos_type>>8)==UINT32_C(0x444f53) &&
+       (dolly_block_read(src,start,sector,sizeof(sector)).status!=DOLLY_BLOCK_OK ||
+        dolly_checksum_update(&state,sector,sizeof(sector))))return 0;
+    *hash=dolly_checksum_final(&state);
+    return 1;
+}
+
+static int vet_special_type(uint32_t type) {
+    return type==UINT32_C(0x53465300) || type==UINT32_C(0x53465302) ||
+           type==UINT32_C(0x50465303);
+}
+
+static int selected_offline_partition_matches(const DollyEndpoint *ep,const char *label,
+                                              DollyBlockSource *source) {
+    DollyRdb *rdb=malloc(sizeof(*rdb));
+    if(!rdb)return 0;
+    int match=0;
+    if(dolly_rdb_scan(source,0,512u,DOLLY_RDB_PLACEMENT_MAX_SECTORS,rdb)==DOLLY_RDB_OK &&
+       ep->partition<rdb->partition_count) {
+        const DollyPartition *part=&rdb->partitions[ep->partition];
+        match=!strcmp(part->name,label) && part->start_bytes==ep->partition_start_bytes &&
+            part->length_bytes==ep->partition_length_bytes &&
+            (!ep->selected_rdb_dos_type || part->dos_type==ep->selected_rdb_dos_type);
+    }
+    free(rdb);
+    return match;
+}
+
+static int select_native_partition(void *ctx,const DollyVetPartition *choices,unsigned count) {
+    VetWindow *v=ctx;
+    for(unsigned i=0;i<count;++i)
+        if(choices[i].layout.start==v->vet_selected->partition_start_bytes &&
+           choices[i].layout.length==v->vet_selected->partition_length_bytes &&
+           (!v->vet_selected->selected_rdb_dos_type ||
+            choices[i].layout.dos_type==v->vet_selected->selected_rdb_dos_type))
+            return (int)i;
+    return -2;
+}
+
+static void probe_offline_actions(VetWindow *v,DollyVetOutcome outcome) {
+    const uint32_t type=v->repair_layout.dos_type;
+    if(!AslBase || v->stop_now || !v->w || !vet_native_map(v,&v->vet_disk_map))return;
+    if((type>>8)==UINT32_C(0x444f53)) {
+        if(outcome==DOLLY_VET_FINDINGS || (outcome==DOLLY_VET_CHECKED && v->reached_end)) {
+            v->vet_native_repair=1;
+            v->vet_restore_offer=outcome==DOLLY_VET_CHECKED;
+        }
+    } else if(vet_special_type(type)) {
+        if(outcome==DOLLY_VET_FINDINGS) {
+            const DollyVetStage stage=v->stage;
+            const uint64_t bytes=v->bytes;
+            const DollyVetHooks check={v,tick,NULL};
+            DollyVetBitmapJournal *j=malloc(sizeof(*j));
+            const int eligible=j && dolly_vet_special_journal_plan(v->vet_disk_reader,&v->repair_layout,
+                                               &check,v->path,v->vet_disk_map,j);
+            free(j);
+            v->stage=stage;v->bytes=bytes;
+            if(eligible && !v->stop_now) {v->vet_native_repair=1;return;}
+        }
+        /* A partially applied journal can make the current audit
+         * incomplete. Offer restore, never a speculative forward write. */
+        if(!v->stop_now) {v->vet_native_repair=1;v->vet_restore_offer=1;}
+    }
+}
+
+static int audit_offline_repair_disk(VetWindow *v,const DollyEndpoint *ep) {
+    if(ep->kind!=DOLLY_ENDPOINT_UNIT && ep->kind!=DOLLY_ENDPOINT_PARTITION)return 0;
+    char driver[DOLLY_PHYS_DRIVER_LEN];
+    ULONG unit;
+    const char *tail=dolly_amiga_parse_unit(ep->path,driver,sizeof(driver),&unit);
+    if(!tail || (ep->kind==DOLLY_ENDPOINT_UNIT && *tail) ||
+       (ep->kind==DOLLY_ENDPOINT_PARTITION && !*tail) ||
+       dolly_amiga_open_scanned_rdb_disk(driver,unit,&v->vet_disk,&v->vet_disk_reader))return 0;
+    if(ep->kind==DOLLY_ENDPOINT_PARTITION &&
+       !selected_offline_partition_matches(ep,tail+3,v->vet_disk_reader)) {
+        dolly_block_close(v->vet_disk_reader);v->vet_disk_reader=NULL;
+        dolly_amiga_close_scanned_rdb_disk(v->vet_disk);v->vet_disk=NULL;
+        return 0;
+    }
+    const DollyVetHooks hooks={v,tick,add_line};
+    const DollyVetReport r=dolly_vet_disk_pick_layout(v->vet_disk_reader,&hooks,
+        ep->kind==DOLLY_ENDPOINT_PARTITION?select_native_partition:pick_partition,v,&v->repair_layout);
+    if(ep->kind==DOLLY_ENDPOINT_PARTITION &&
+       (v->repair_layout.start!=ep->partition_start_bytes ||
+        v->repair_layout.length!=ep->partition_length_bytes ||
+        (ep->selected_rdb_dos_type && ep->selected_rdb_dos_type!=v->repair_layout.dos_type))) {
+        dolly_block_close(v->vet_disk_reader);v->vet_disk_reader=NULL;
+        dolly_amiga_close_scanned_rdb_disk(v->vet_disk);v->vet_disk=NULL;
+        memset(&v->repair_layout,0,sizeof(v->repair_layout));
+        return 0;
+    }
+    audit_result(v,r);
+    if(r.outcome==DOLLY_VET_FINDINGS) {
+        snprintf(v->vet_device.driver,sizeof(v->vet_device.driver),"%s",driver);
+        v->vet_device.unit=unit;
+        v->vet_capacity=dolly_block_size(v->vet_disk_reader);
+    }
+    probe_offline_actions(v,r.outcome);
+    return 1;
+}
+
+static int vet_native_plan(VetWindow *v,DollyVetRootChecksumPlan *plan) {
+    uint32_t hash;
+    DollyVetLayout selected={0};
+    const DollyVetHooks check={v,tick,NULL};
+    if(!vet_native_map(v,&hash) || hash!=v->vet_disk_map)return 0;
+    const DollyVetReport r=dolly_vet_disk_pick_layout(v->vet_disk_reader,&check,
+                                      select_repair_partition,v,&selected);
+    return r.outcome==DOLLY_VET_FINDINGS && !v->stop_now &&
+           same_vet_layout(&selected,&v->repair_layout) &&
+           dolly_vet_repair_root_checksum(v->vet_disk_reader,&selected,&check,plan);
+}
+
+static int read_vet_backup(const char *path,unsigned char *packet,DollyVetJournal *journal) {
+    BPTR lock=Lock((STRPTR)path,ACCESS_READ),file=0;
+    struct FileInfoBlock *info=AllocDosObject(DOS_FIB,NULL);
+    if(lock && info && Examine(lock,info) && info->fib_DirEntryType<0 &&
+       info->fib_Size==DOLLY_VET_JOURNAL_BYTES)file=OpenFromLock(lock);
+    if(info)FreeDosObject(DOS_FIB,info);
+    if(!file) {
+        if(lock)UnLock(lock);
+        return 0;
+    }
+    unsigned char trailing;
+    const int ok=Read(file,packet,DOLLY_VET_JOURNAL_BYTES)==DOLLY_VET_JOURNAL_BYTES &&
+                 Read(file,&trailing,1)==0;
+    return Close(file) && ok && dolly_vet_journal_decode(packet,DOLLY_VET_JOURNAL_BYTES,journal);
+}
+
+static int vet_journal_progress(void *context,uint64_t checked) {
+    VetWindow *v=context;
+    v->repair_bytes=checked;
+    pump(v);
+    draw(v,0);
+    notify_parent(v,0);
+    return !v->stop_now && v->w;
+}
+
+static int vet_journal_matches(VetWindow *v,const DollyVetJournal *j) {
+    uint64_t root;
+    return j->disk_bytes==dolly_block_size(v->vet_disk_reader) &&
+           j->map_crc==v->vet_disk_map && !strcmp(j->endpoint,v->path) &&
+           same_vet_layout(&j->layout,&v->repair_layout) &&
+           dolly_vet_root_sector_offset(v->vet_disk_reader,&v->repair_layout,&root) &&
+           root==j->plan.offset;
+}
+
+static void run_repair_native_single(VetWindow *v) {
+    v->repair_requested=0;
+    if(!v->repair_available || !v->w || !AslBase)return;
+    const int reuse=v->vet_undo!=NULL,undo=reuse || v->vet_restore_offer;
+    const char *why="Disk or partition changed, or no isolated checksum repair passed verification. No sectors written.";
+    BPTR drawer=0;
+    DollyVetJournal *j=reuse?v->vet_undo:calloc(1,sizeof(*j));
+    DollyVetRootChecksumPlan *check=NULL;
+    unsigned char *packet=NULL;
+    char path[256]={0},warning[760];
+    uint32_t hash;
+    v->running=1;v->stop_now=0;v->repair_phase=1;
+    v->result=undo?"Checking whether restore is safe":"Checking whether a repair is safe";
+    if(!layout(v) || !j)goto done;
+    notify_parent(v,0);
+    if(!vet_native_map(v,&hash) || hash!=v->vet_disk_map)goto done;
+    if(!undo) {
+        if(!vet_native_plan(v,&j->plan) || !v->w || v->stop_now)goto done;
+        why="Cancelled. No sectors written.";
+        const LONG choice=dolly_amiga_easy_request(v->w,"Disk Vet - Sector backup",
+          "Save the original sector to a .dvb backup file?\n\n"
+          "Without a file you can only undo while this Disk Vet window remains open.",
+          "Save backup","No file","Cancel");
+        if(choice!=1 && choice!=2)goto done;
+        if(choice==1) {
+            why="Backup cancelled or not on a separate persistent volume. No sectors written.";
+            if(!dolly_amiga_pick_named_rdb_save(v->w,"Save original sector","disk-vet-sector.dvb",path) ||
+               !(drawer=dolly_amiga_lock_rdb_drawer(path)))goto done;
+            BPTR ram=Lock((STRPTR)"RAM:",ACCESS_READ);
+            const int separate=ram && SameLock(drawer,ram)==LOCK_DIFFERENT;
+            if(ram)UnLock(ram);
+            if(!separate || !dolly_amiga_recheck_scanned_rdb_disk(v->vet_disk))goto done;
+        }
+        if(strlen(v->path)>=sizeof(j->endpoint))goto done;
+        j->disk_bytes=(uint32_t)dolly_block_size(v->vet_disk_reader);
+        j->map_crc=v->vet_disk_map;
+        j->layout=v->repair_layout;
+        strcpy(j->endpoint,v->path);
+    } else {
+        if(reuse)strcpy(path,v->vet_backup);
+        else {
+            why="Selection cancelled. No sectors written.";
+            if(!dolly_amiga_pick_named_backup_open(v->w,"Select sector backup","disk-vet-sector.dvb",path))goto done;
+            why="Invalid, damaged or older sector backup. No sectors written.";
+            packet=malloc(DOLLY_VET_JOURNAL_BYTES);
+            if(!packet || !read_vet_backup(path,packet,j))goto done;
+        }
+        why="Backup does not match the scanned disk, partition or root sector. No sectors written.";
+        if(!vet_journal_matches(v,j))goto done;
+    }
+    snprintf(warning,sizeof(warning),"%s\nDisk: %s\nAbsolute LBA: %lu\nBackup: %s\n\n%s",
+        undo?"Restore the original sector (including the bad checksum)?":"Repair the OFS/FFS root-block checksum on disk?",
+        v->path,(unsigned long)(j->plan.offset/512u),*path?path:"None (in-memory undo only)",
+        undo?"The entire disk must match the backup except for the verified repair. The disk stays offline.":
+        drawer?"A verified backup is saved first. A single sector is written. The disk stays offline.":
+               "No backup file will be saved. Closing Disk Vet or restarting removes the ability to undo.");
+    why="Cancelled. No sectors written.";
+    if(dolly_amiga_easy_request(v->w,undo?"Warning - Undo disk repair":"Warning - Repair disk",
+                              warning,undo?"Restore sector":"Write sector","Cancel",NULL)!=1)goto done;
+    pump(v);
+    if(v->stop_now || !v->w)goto done;
+
+    v->repair_phase=4;v->repair_size=j->disk_bytes;v->repair_bytes=0;
+    v->result=undo?"Comparing the disk with the backup":"Fingerprinting the original disk";
+    why="Disk comparison failed or stopped. No sectors written.";
+    if(!dolly_vet_journal_disk_crc(v->vet_disk_reader,&j->plan,undo,vet_journal_progress,v,&hash) ||
+       (undo && hash!=j->disk_crc))goto done;
+    v->repair_phase=1;
+    if(!undo) {
+        j->disk_crc=hash;
+        if(drawer) {
+            why="Could not save and verify the backup. No sectors written.";
+            packet=malloc(DOLLY_VET_JOURNAL_BYTES);
+            if(!packet || !dolly_vet_journal_encode(j,packet,DOLLY_VET_JOURNAL_BYTES))goto done;
+            const DollyRdbRecoveryFile output={drawer,path};
+            if(!dolly_amiga_save_rdb_recovery((void *)&output,packet,DOLLY_VET_JOURNAL_BYTES))goto done;
+        }
+        why="Not enough memory to verify the repair. No sectors written.";
+        check=malloc(sizeof(*check));
+        if(!check)goto done;
+        why="Disk or selected root changed after review. No sectors written.";
+        v->result="Checking whether a repair is safe";
+        if(!vet_native_plan(v,check) || check->offset!=j->plan.offset ||
+           memcmp(check->before,j->plan.before,512u) || memcmp(check->after,j->plan.after,512u))goto done;
+    }
+    pump(v);
+    why="Offline or sector verification failed. No sectors written.";
+    if(v->stop_now || !v->w || !vet_native_map(v,&hash) || hash!=v->vet_disk_map)goto done;
+    DollyVetSectorIO io;
+    dolly_amiga_scanned_vet_io(v->vet_disk,j->plan.offset,&io);
+    const DollyVetSectorResult result=dolly_vet_root_sector_write(&j->plan,&io,1,undo);
+    if(result==DOLLY_VET_SECTOR_REFUSED)goto done;
+    if(!undo) {
+        v->vet_undo=j;
+        strcpy(v->vet_backup,path);
+    }
+    why=*path?"The sector write could not be verified. Keep the backup and do not mount the disk.":
+              "The sector write could not be verified. Keep Disk Vet open and do not mount the disk.";
+    if(result!=DOLLY_VET_SECTOR_VERIFIED)goto done;
+    if(undo) {
+        v->vet_undo=NULL;
+        v->vet_restore_offer=0;
+        v->reached_end=1;
+    } else {
+        const DollyVetHooks verify={v,tick,add_line};
+        v->result="Auditing repaired disk";
+        const DollyVetReport final=dolly_vet_volume(v->vet_disk_reader,&v->repair_layout,&verify);
+        why=*path?"The sector was written, but the final audit did not pass. Keep the disk offline and keep the backup.":
+                  "The sector was written, but the final audit did not pass. Keep Disk Vet open and the disk offline.";
+        if(final.outcome!=DOLLY_VET_CHECKED || !final.reached_end || final.issues ||
+           !vet_native_map(v,&hash) || hash!=v->vet_disk_map)goto done;
+        v->reached_end=1;
+    }
+    why=NULL;
+done:
+    if(drawer)UnLock(drawer);
+    free(packet);free(check);
+    if(j!=v->vet_undo)free(j);
+    v->repair_phase=0;v->stop_now=0;
+    v->result=why?"Disk repair action not completed":
+              undo?"Original sector restored and verified":"Disk repair written and audited";
+    if(why)add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
+    finish_diagnostic_view(v);
+    if(v->w)dolly_amiga_easy_request(v->w,"Dolly - Disk repair",why?why:v->result,"OK",NULL,NULL);
+}
+
+static int read_bitmap_backup(const char *path,DollyVetBitmapJournal *j) {
+    BPTR lock=Lock((STRPTR)path,ACCESS_READ),file=0;
+    struct FileInfoBlock *info=AllocDosObject(DOS_FIB,NULL);
+    LONG bytes=0;
+    if(lock && info && Examine(lock,info) && info->fib_DirEntryType<0 &&
+       info->fib_Size>=DOLLY_VET_BITMAP_JOURNAL_MIN && info->fib_Size<=DOLLY_VET_BITMAP_JOURNAL_MAX) {
+        bytes=info->fib_Size;file=OpenFromLock(lock);
+    }
+    if(info)FreeDosObject(DOS_FIB,info);
+    if(!file) {
+        if(lock)UnLock(lock);
+        return 0;
+    }
+    unsigned char trailing,*packet=malloc((size_t)bytes);
+    const int ok=packet && Read(file,packet,bytes)==bytes && Read(file,&trailing,1)==0 &&
+                 dolly_vet_bitmap_journal_decode(packet,(size_t)bytes,j);
+    const int closed=Close(file)!=0;
+    free(packet);
+    return closed && ok;
+}
+
+/* Return false only when a bitmap plan is not applicable, allowing the
+ * isolated root checksum repair to keep its original behavior. */
+static int run_repair_native_bitmap(VetWindow *v,int undo) {
+    unsigned char *packet=NULL;
+    BPTR drawer=0;
+    char path[256]={0},warning[800];
+    int session_only=undo==2;
+    DollyVetBitmapJournal *j=session_only?v->vet_session:calloc(1,sizeof(*j));
+    DollyVetBitmapPlan plan={0};
+    DollyVetCommentDetach comment={0};
+    uint32_t hash;
+    int handled=1,written=0;
+    const char *why="Disk or partition changed. No sectors written.";
+    v->running=1;v->stop_now=0;v->repair_phase=1;
+    v->result=undo?"Checking whether restore is safe":"Checking whether filesystem repair is safe";
+    if(!j || !layout(v))goto done;
+    notify_parent(v,0);
+    if(!vet_native_map(v,&hash) || hash!=v->vet_disk_map)goto done;
+    if(undo) {
+        if(!session_only) {
+            why="Selection cancelled. No sectors written.";
+            if(!dolly_amiga_pick_named_backup_open(v->w,"Select filesystem repair journal","disk-vet-bitmap.dvm",path))goto done;
+            why="Invalid or damaged filesystem repair journal. No sectors written.";
+            if(!read_bitmap_backup(path,j))goto done;
+        }
+        why="Journal does not match the offline disk or selected partition. No sectors written.";
+        if(j->disk_bytes!=dolly_block_size(v->vet_disk_reader) || j->map_crc!=hash ||
+           strcmp(j->endpoint,v->path) || !same_vet_layout(&j->layout,&v->repair_layout))goto done;
+    } else {
+        const DollyVetHooks check={v,tick,NULL};
+        DollyVetLayout selected={0};
+        DollyVetReport r=dolly_vet_disk_pick_layout(v->vet_disk_reader,&check,
+                                      select_repair_partition,v,&selected);
+        if(v->stop_now || !v->w || !same_vet_layout(&selected,&v->repair_layout))goto done;
+        if(r.outcome!=DOLLY_VET_FINDINGS) {
+            handled=0;goto done;
+        }
+        if(vet_special_type(selected.dos_type)) {
+            why="No filesystem repair could be revalidated. No sectors written.";
+            if(!dolly_vet_special_journal_plan(v->vet_disk_reader,&selected,&check,
+                                              v->path,hash,j))goto done;
+        } else if(dolly_vet_bitmap_plan(v->vet_disk_reader,&selected,&check,&plan) && plan.count) {
+            if(!dolly_vet_bitmap_journal_build(v->vet_disk_reader,&selected,&plan,v->path,hash,j))goto done;
+        } else if(v->stop_now || !v->w)goto done;
+        else if(!dolly_vet_metadata_journal_plan(v->vet_disk_reader,&selected,&check,
+                                                v->path,hash,j,&comment)) {
+            if(!v->stop_now && v->w)handled=0;
+            goto done;
+        }
+        const int bitmap=j->kind==DOLLY_VET_JOURNAL_BITMAP;
+        if(dolly_vet_repair_can_omit_file(j)) {
+            why="Cancelled. No sectors written.";
+            const LONG pick=dolly_amiga_easy_request(v->w,"Disk Vet - Repair backup",
+                "Save a rollback file, or keep undo only until Disk Vet closes?\n"
+                "A file is recommended: a restart loses in-memory undo.",
+                "Save journal","Session only","Cancel");
+            if(pick!=1 && pick!=2)goto done;
+            session_only=pick==2;
+        }
+        if(!session_only) {
+            why="Choose a new journal on a separate persistent volume. No sectors written.";
+            if(!dolly_amiga_pick_named_rdb_save(v->w,bitmap?"Save bitmap rollback journal":"Save metadata repair journal",
+               bitmap?"disk-vet-bitmap.dvm":"disk-vet-metadata.dvm",path) ||
+               !(drawer=dolly_amiga_lock_rdb_drawer(path)))goto done;
+            BPTR ram=Lock((STRPTR)"RAM:",ACCESS_READ);
+            const int separate=ram && SameLock(drawer,ram)==LOCK_DIFFERENT;
+            if(ram)UnLock(ram);
+            if(!separate || !dolly_amiga_recheck_scanned_rdb_disk(v->vet_disk))goto done;
+        }
+    }
+    const int bitmap=j->kind==DOLLY_VET_JOURNAL_BITMAP;
+    const char *description=undo?(bitmap?"Restore the original bitmap and root sectors?":
+                                    "Restore the original metadata and root sectors?"):
+        j->kind==DOLLY_VET_JOURNAL_SFS_ROOT?"Rebuild the damaged SFS root on the scanned offline disk?":
+        j->kind==DOLLY_VET_JOURNAL_SFS_BITMAP?"Correct the verified SFS allocation on the scanned offline disk?":
+        j->kind==DOLLY_VET_JOURNAL_PFS_COUNTER?"Correct the PFS/3 free-block count on the scanned offline disk?":
+        j->kind==DOLLY_VET_JOURNAL_CACHE?"Rebuild the DOS/5 directory cache on the scanned disk?":
+        j->kind==DOLLY_VET_JOURNAL_COMMENT?"Discard the damaged DOS/7 comment on the scanned disk?":
+        j->layout.dos_type>UINT32_C(0x444f5301)?
+        "Repair the FFS bitmap without freeing unclassified blocks?":
+        "Rebuild the OFS/FFS allocation bitmap on this disk?";
+    char identity[154]={0};
+    if(comment.block)
+        snprintf(identity,sizeof(identity),"Entry: %.107s; comment block: %lu\n",
+                 comment.name,(unsigned long)comment.block);
+    snprintf(warning,sizeof(warning),"%s\nDisk: %.175s\n%s%s: %lu; repair sectors: %u\nJournal: %.180s\n\n%s",
+        description,v->path,identity,vet_special_type(j->layout.dos_type)?"Last repair LBA":"Root LBA",
+        (unsigned long)(j->root.offset/512u),
+        vet_special_type(j->layout.dos_type)?j->count+1u:(j->count?j->count:1u),
+        session_only?"None (undo in memory)":path,
+        undo?"The disk must match the journal. Keep the disk offline; this restores the original damage.":
+        session_only?(comment.block?
+        "The damaged comment will be discarded; its block remains allocated. Undo is lost if Disk Vet closes or the Amiga restarts.":
+        "Undo is lost if Disk Vet closes or the Amiga restarts. No file will be saved."):
+        comment.block?"The comment will be lost on the disk. Its old block remains allocated. The verified journal is saved first. Do not mount an interrupted disk.":
+        "A verified rollback journal is saved first. Do not mount the disk during or after an interrupted repair.");
+    why="Cancelled. No sectors written.";
+    const char *title=undo?(bitmap?"Warning - Restore bitmap":"Warning - Restore metadata"):
+        bitmap?"Warning - Repair bitmap":"Warning - Repair metadata";
+    const char *action=undo?(bitmap?"Restore bitmap":"Restore metadata"):
+        comment.block?"Discard comment":bitmap?"Write bitmap":
+        vet_special_type(j->layout.dos_type)?"Write repair":"Rebuild cache";
+    if(dolly_amiga_easy_request(v->w,title,warning,action,"Cancel",NULL)!=1)goto done;
+    v->repair_phase=4;v->repair_size=j->disk_bytes;v->repair_bytes=0;
+    if(!undo) {
+        v->result="Fingerprinting the original disk";
+        why="Disk comparison failed or stopped. No sectors written.";
+        if(!vet_native_map(v,&hash) || hash!=j->map_crc) {
+            why="Disk is no longer offline or its partition map changed. No sectors written.";
+            goto done;
+        }
+        if(!dolly_vet_bitmap_disk_crc(v->vet_disk_reader,j,0,vet_journal_progress,v,&j->disk_crc)) {
+            why=v->stop_now || !v->w?"Disk comparison stopped. No sectors written.":
+                "Could not verify the original disk bytes. No sectors written.";
+            goto done;
+        }
+        if(!session_only) {
+            const size_t size=dolly_vet_bitmap_journal_size(j);
+            packet=size?malloc(size):NULL;
+            why="Could not save, flush and verify the journal on the backup volume. No sectors written.";
+            if(!packet || !dolly_vet_bitmap_journal_encode(j,packet,size))goto done;
+            const DollyRdbRecoveryFile output={drawer,path};
+            if(!dolly_amiga_save_durable_vet_journal(&output,packet,(ULONG)size))goto done;
+            /* Replan after the journal is durable: a changed filesystem
+             * must not be repaired using even a newly fingerprinted stale plan. */
+            /* DVM2 replays and compares its semantic plan inside the shared
+             * write gate, including on cold rollback from a partial state. */
+            if(bitmap) {
+                DollyVetBitmapPlan again={0};
+                DollyVetBitmapJournal *comparison=calloc(1,sizeof(*comparison));
+                const DollyVetHooks check={v,tick,NULL};
+                v->repair_phase=1;
+                v->result="Rechecking the repair plan";
+                why="The repair plan changed after review. No sectors written.";
+                int unchanged=comparison && dolly_vet_bitmap_plan(v->vet_disk_reader,&v->repair_layout,&check,&again) &&
+                   dolly_vet_bitmap_journal_build(v->vet_disk_reader,&v->repair_layout,&again,v->path,j->map_crc,comparison) &&
+                   comparison->count==j->count && comparison->root.offset==j->root.offset &&
+                   !memcmp(comparison->root.before,j->root.before,512u);
+                for(unsigned i=0;unchanged && i<j->count;++i)
+                    unchanged=comparison->page[i].offset==j->page[i].offset &&
+                      !memcmp(comparison->page[i].before,j->page[i].before,512u) &&
+                      !memcmp(comparison->page[i].after,j->page[i].after,512u);
+                free(comparison);dolly_vet_bitmap_plan_free(&again);
+                if(!unchanged)goto done;
+            }
+        }
+    }
+    why="The disk changed, is mounted, or did not match the journal. No sectors written.";
+    if(v->stop_now || !v->w || !vet_native_map(v,&hash) || hash!=j->map_crc)goto done;
+    v->repair_phase=4;v->repair_bytes=0;
+    v->result=undo?"Comparing the disk with the journal":"Verifying the disk before repair";
+    DollyVetSectorIO io;
+    dolly_amiga_scanned_bitmap_io(v->vet_disk,j,&io);
+    const DollyVetSectorResult result=session_only?
+        dolly_vet_repair_session_write(v->vet_disk_reader,j,&io,undo!=0,vet_journal_progress,v):
+        dolly_vet_bitmap_disk_write(v->vet_disk_reader,j,&io,1,undo,vet_journal_progress,v);
+    dolly_amiga_scanned_bitmap_io(v->vet_disk,NULL,&io);
+    if(result==DOLLY_VET_SECTOR_REFUSED)goto done;
+    written=1;
+    if(session_only && !undo)v->vet_session=j;
+    why=session_only?
+        "Write interrupted or not verified. Keep Disk Vet open and the disk offline; try Undo repair.":
+        "Write interrupted or not verified. Keep the journal. Do not mount the disk; use Restore journal.";
+    if(result!=DOLLY_VET_SECTOR_VERIFIED)goto done;
+    v->result=undo?"Verifying original disk bytes":"Auditing the repaired disk";
+    if(undo) {
+        v->repair_bytes=0;
+        if(!dolly_vet_bitmap_disk_crc(v->vet_disk_reader,j,0,vet_journal_progress,v,&hash) ||
+           hash!=j->disk_crc)goto done;
+    } else {
+        v->repair_phase=1;
+        const DollyVetHooks check={v,tick,add_line};
+        DollyVetLayout audited={0};
+        const DollyVetReport audit=vet_special_type(v->repair_layout.dos_type)?
+            dolly_vet_disk_pick_layout(v->vet_disk_reader,&check,select_repair_partition,v,&audited):
+            dolly_vet_volume(v->vet_disk_reader,&v->repair_layout,&check);
+        if(vet_special_type(v->repair_layout.dos_type) &&
+           !same_vet_layout(&audited,&v->repair_layout))goto done;
+        if(audit.outcome!=DOLLY_VET_CHECKED || !audit.reached_end || audit.issues ||
+           !vet_native_map(v,&hash) || hash!=j->map_crc)goto done;
+    }
+    if(undo && session_only)v->vet_session=NULL;
+    v->vet_restore_offer=!undo && !session_only;
+    v->reached_end=1;
+    why=NULL;
+done:
+    if(drawer)UnLock(drawer);
+    const int was_bitmap=!j || j->kind==DOLLY_VET_JOURNAL_BITMAP;
+    free(packet);
+    if(j!=v->vet_session)free(j);
+    dolly_vet_bitmap_plan_free(&plan);
+    v->repair_phase=0;
+    if(!handled) {v->running=0;return 0;}
+    v->stop_now=0;
+    v->result=why?(was_bitmap?"Bitmap action not completed":"Metadata action not completed"):
+        undo?(was_bitmap?"Original bitmap restored and verified":"Original metadata restored and verified"):
+        was_bitmap?"Bitmap repaired and audited":"Metadata repaired and audited";
+    if(why)add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
+    if(written && *path)add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,path);
+    finish_diagnostic_view(v);
+    if(v->w)dolly_amiga_easy_request(v->w,was_bitmap?"Dolly - Bitmap repair":"Dolly - Metadata repair",
+                                    why?why:v->result,"OK",NULL,NULL);
+    return 1;
+}
+
+static void run_repair_native(VetWindow *v) {
+    v->repair_requested=0;
+    if(!v->repair_available || !v->w || !AslBase)return;
+    if(v->vet_undo) {run_repair_native_single(v);return;}
+    if(v->vet_session) {run_repair_native_bitmap(v,2);return;}
+    if(v->vet_restore_offer && vet_special_type(v->repair_layout.dos_type)) {
+        if(dolly_amiga_easy_request(v->w,"Disk Vet - Restore backup",
+            "Restore a verified repair journal to this offline disk?","Restore journal","Cancel",NULL)==1)
+            run_repair_native_bitmap(v,1);
+    } else if(v->vet_restore_offer) {
+        LONG pick=dolly_amiga_easy_request(v->w,"Disk Vet - Restore backup",
+                     "Choose which kind of backup to restore.",
+                     "Repair journal","Sector backup","Cancel");
+        if(pick==1)run_repair_native_bitmap(v,1);
+        else if(pick==2)run_repair_native_single(v);
+    } else {
+        LONG pick=dolly_amiga_easy_request(v->w,"Disk Vet - Offline disk",
+                     "Repair the diagnosed damage, or restore a previous filesystem repair?",
+                     "Repair","Restore journal","Cancel");
+        if(pick==1 && !run_repair_native_bitmap(v,0) &&
+           !vet_special_type(v->repair_layout.dos_type))run_repair_native_single(v);
+        else if(pick==2)run_repair_native_bitmap(v,1);
+    }
+}
+
+static BPTR choose_repair_copy(VetWindow *v,char name[256],char path[256]) {
+    BPTR drawer=0;
+    struct FileRequester *f=(struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
+        ASL_FuncFlags,(ULONG)FILF_SAVE,ASLFR_Window,(ULONG)v->w,
+        ASLFR_TitleText,(ULONG)"Save repaired image copy",
+        ASLFR_InitialFile,(ULONG)"repaired.hdf",TAG_DONE);
+    if(!f)return 0;
+    if(AslRequest(f,NULL) && f->fr_File && *f->fr_File &&
+       strlen((const char *)f->fr_File)<256u && !strpbrk((const char *)f->fr_File,":/") &&
+       strcmp((const char *)f->fr_File,".") && strcmp((const char *)f->fr_File,"..")) {
+        drawer=Lock(f->fr_Drawer && *f->fr_Drawer?f->fr_Drawer:(STRPTR)"",ACCESS_READ);
+        if(drawer) {
+            strcpy(name,(const char *)f->fr_File);
+            if(!NameFromLock(drawer,(STRPTR)path,256) || !AddPart((STRPTR)path,(STRPTR)name,256)) {
+                UnLock(drawer);
+                drawer=0;
+            }
+        }
+    }
+    FreeAslRequest(f);
+    return drawer;
+}
+
+static int same_sfs_bitmap_copy(DollyBlockSource *source,const DollyVetLayout *layout,
+                                 const DollyVetHooks *hooks,const DollyVetSfsBitmapCopyPlan *expected) {
+    DollyVetSfsBitmapCopyPlan again={0};
+    int same=dolly_vet_plan_sfs_bitmap_copy(source,layout,hooks,&again) && again.count==expected->count;
+    for(unsigned i=0;same && i<again.count;++i) {
+        const DollyVetRootChecksumPlan *a=&again.patches[i],*b=&expected->patches[i];
+        same=a->offset==b->offset && !memcmp(a->before,b->before,512u) &&
+                                     !memcmp(a->after,b->after,512u);
+    }
+    dolly_vet_sfs_bitmap_copy_free(&again);
+    return same;
+}
+
+enum { REPAIR_COPY_BATCH = 16u * 1024u, SFS_COPY_BATCH = 64u * 1024u };
+
+static size_t sfs_bitmap_copy_batch(void) {
+    /* Three buffers (source, immediate readback, final compare). Leave
+     * Fast RAM for the ownership graph, plan revalidation and the GUI.
+     * AvailMem is advisory; the actual allocations can still fail. */
+    const ULONG overhead=2u*1024u; /* writer state and allocator overhead */
+    const ULONG reserve=384u*1024u;
+    return AvailMem(MEMF_FAST)>=3u*SFS_COPY_BATCH+overhead+reserve &&
+           AvailMem(MEMF_FAST|MEMF_LARGEST)>=SFS_COPY_BATCH+overhead ?
+           SFS_COPY_BATCH:REPAIR_COPY_BATCH;
+}
+
+static void run_repair_copy(VetWindow *v) {
+    v->repair_requested=0;
+    if(!v->repair_available || (!v->source_lock && !v->vet_copy_repair) || !AslBase || !v->w)return;
+    const char *why="Could not reopen the original image read-only.";
+    BPTR lock=v->source_lock?DupLock(v->source_lock):0,f=lock?OpenFromLock(lock):0,drawer=0;
+    if(lock && !f)UnLock(lock);
+    DollySurfaceScan device_scan={0};
+    const DollyVetLayout original_layout=v->repair_layout;
+    DollyAmigaDiagnosticFile reader={0};
+    DollyBlockSource *source=NULL,*staged=NULL;
+    DollyRawOutput *output=NULL;
+    DollyVetRootChecksumPlan *plan=malloc(sizeof(*plan));
+    DollyVetBitmapPlan bitmap={0},readback={0};
+    DollyVetSfsBitmapCopyPlan sfs_bitmap={0};
+    DollyVetCommentDetach comment={0};
+    DollyVetCachePlan cache={0};
+    const DollyVetRootChecksumPlan *patches=plan;
+    unsigned count=1;
+    int use_bitmap=0,use_sfs=0,use_pfs=0;
+    size_t batch=REPAIR_COPY_BATCH;
+    unsigned char *buf=NULL,*compare=NULL;
+    uint64_t size=0;
+    char name[256],path[256],warning[680];
+    DollyVetLayout selected_layout={0};
+    const DollyVetHooks check={v,tick,NULL}, verify={v,tick,add_line};
+    v->stop_now=0;v->running=1;v->reached_end=0;v->repair_phase=1;
+    v->result="Checking whether a repair is safe";
+    if(!layout(v)){why="Could not display repair progress.";goto done;}
+    notify_parent(v,0);
+    if(v->native_audit) {
+        DollyVetLayout copy_layout;
+        why=open_native_copy(v,&device_scan,&source,&copy_layout,NULL);
+        if(why)goto done;
+        size=dolly_block_size(source);
+        v->repair_layout=copy_layout;
+    } else if(!f || dolly_amiga_diagnostic_open(&reader,f,&source,&size)!=DOLLY_BLOCK_OK)goto done;
+    const int pfs_source=v->repair_layout.dos_type==UINT32_C(0x50465303);
+    why=pfs_source?"Only a complete flat PFS repair image up to 8 GiB can be copied.":
+                   "Only a complete flat image smaller than 2 GiB can be copied.";
+    if(!size || size%512u || size>(pfs_source?DOLLY_VET_PFS_COPY_MAX_BYTES:INT32_MAX))goto done;
+    if(size>INT32_MAX)batch=128u*1024u;
+    why="Not enough memory to plan a repair.";
+    if(!plan)goto done;
+    const DollyVetReport old=dolly_vet_image_pick_layout(source,&check,select_repair_partition,v,&selected_layout);
+    why="No supported repair could be verified. No file was written.";
+    if(old.outcome!=DOLLY_VET_FINDINGS || !same_vet_layout(&selected_layout,&v->repair_layout))goto done;
+    use_sfs=(selected_layout.dos_type>>8)==UINT32_C(0x534653);
+    use_pfs=selected_layout.dos_type==UINT32_C(0x50465303);
+    if(use_pfs) {
+        if(!dolly_vet_plan_pfs_counter_copy(source,&selected_layout,&check,plan))goto done;
+    } else if(use_sfs) {
+        if(dolly_vet_plan_sfs_bitmap_copy(source,&selected_layout,&check,&sfs_bitmap)) {
+            patches=sfs_bitmap.patches;
+            count=sfs_bitmap.count;
+            for(unsigned i=0;i<count;++i)
+                add_line(v,DOLLY_VET_INFO,(uint32_t)(patches[i].offset/512u),
+                         "SFS allocation repair: proposed absolute image sector.");
+        } else if(!dolly_vet_plan_sfs_root_copy(source,&selected_layout,&check,plan))goto done;
+    } else {
+        const DollyVetFfsCopyKind kind=dolly_vet_plan_ffs_copy(source,&selected_layout,
+                                                &check,plan,&bitmap,&cache,&comment);
+        if(kind==DOLLY_VET_FFS_COPY_NONE)goto done;
+        if(kind==DOLLY_VET_FFS_COPY_BITMAP || kind==DOLLY_VET_FFS_COPY_CACHE) {
+            use_bitmap=kind==DOLLY_VET_FFS_COPY_BITMAP;
+            patches=use_bitmap?bitmap.patches:cache.patches;
+            count=use_bitmap?bitmap.count:cache.count;
+            for(unsigned i=0;i<count;++i)
+                add_line(v,DOLLY_VET_INFO,(uint32_t)(patches[i].offset/512u),
+                         use_bitmap?"Bitmap repair: proposed absolute image sector.":
+                                    "Directory cache rebuild: proposed absolute image sector.");
+        }
+    }
+    why="Repair copy cancelled. No file was written.";
+    if(v->stop_now || !v->w || !(drawer=choose_repair_copy(v,name,path)))goto done;
+    if(v->native_audit && !native_copy_separate(v,drawer)) {
+        why="Choose a destination on a different physical device or in RAM:.";
+        goto done;
+    }
+    if(use_pfs) {
+        unsigned long before=0,after=0;
+        for(unsigned i=68u;i<72u;++i) {
+            before=(before<<8)|plan->before[i];
+            after=(after<<8)|plan->after[i];
+        }
+        snprintf(warning,sizeof(warning),
+                 "Correct the PFS/3 free-block counter in a new copy?\n"
+                 "Free data blocks: %lu -> %lu; image sector: %lu\n"
+                 "Source (read-only): %.150s\nNew copy: %.150s\n\n"
+                 "Only the counter changes. The bitmap and file contents are not modified.",
+                 before,after,(unsigned long)(plan->offset/512u),v->path,path);
+    } else if(sfs_bitmap.count)
+        snprintf(warning,sizeof(warning),
+                 "Correct the SFS allocation bitmap in a new copy?\n"
+                 "Metadata sectors: %u (including free-block counter if needed).\n"
+                 "Source (read-only): %.150s\nNew copy: %.150s\n\n"
+                 "Only blocks with confirmed owners will be marked used. "
+                 "No blocks are freed and file contents are unchanged.",
+                 count,v->path,path);
+    else if(use_sfs)
+        snprintf(warning,sizeof(warning),
+                 "Rebuild one SFS root in a new copy?\n"
+                 "Image sector: %lu\nSource (read-only): %.150s\nNew copy: %.150s\n\n"
+                 "The other root and its referenced metadata were checked. "
+                 "Only the damaged root sector changes. File contents were not checked.",
+                 (unsigned long)(plan->offset/512u),v->path,path);
+    else if(use_bitmap)
+        snprintf(warning,sizeof(warning),
+                 "Rebuild the OFS/FFS bitmap in a new copy?\n\n"
+                 "Source (read-only): %s\nNew copy: %s\n\n"
+                 "%u metadata sector(s); %lu blocks marked used, %lu marked free. "
+                 "Unreferenced blocks may contain recoverable data. Keep the original unchanged.",
+                 v->path,path,count,(unsigned long)bitmap.newly_used,(unsigned long)bitmap.newly_free);
+    else if(cache.count)
+        snprintf(warning,sizeof(warning),
+                 "Rebuild the DOS/5 directory cache in a new copy?\n"
+                 "Directory block: %lu; cache sectors to replace: %u\n"
+                 "Source (read-only): %.160s\nNew copy: %.160s\n\n"
+                 "Only existing cache sectors will change. "
+                 "The bitmap, files and original image stay unchanged.",
+                 (unsigned long)cache.directory,count,v->path,path);
+    else if(comment.block)
+        snprintf(warning,sizeof(warning),
+                 "Discard the damaged external comment in a new copy?\n"
+                 "Entry: %.107s\nComment block: %lu; entry sector: %lu\n"
+                 "Source (read-only): %.140s\nNew copy: %.140s\n\n"
+                 "The comment will be lost in the copy. Its old block stays allocated. "
+                 "The entry, file data and source will be preserved.",
+                 comment.name,(unsigned long)comment.block,(unsigned long)(plan->offset/512u),
+                 v->path,path);
+    else
+        snprintf(warning,sizeof(warning),
+                 "Repair the root-block checksum at image sector %lu?\n\n"
+                 "Source (read-only): %s\nNew copy: %s\n\n"
+                 "Only the checksum word changes. The original and any existing file are not overwritten.",
+                 (unsigned long)(plan->offset/512u),v->path,path);
+    if(v->native_audit) {
+        char bytes[21];
+        dolly_surface_log_decimal(bytes,size);
+        const size_t used=strlen(warning);
+        snprintf(warning+used,sizeof(warning)-used,"\n\nCopies %s (%s bytes).",
+                 v->vet_raw_copy?"the selected volume":"the whole backing disk",bytes);
+    }
+    if(dolly_amiga_easy_request(v->w,comment.block?"Warning - Discard comment":
+        cache.count?"Warning - Rebuild cache":"Warning - Repair image copy",
+        warning,comment.block?"Discard in copy":"Write copy","Cancel",NULL)!=1)goto done;
+    if(v->stop_now)goto done;
+    if(v->native_audit && (!native_copy_separate(v,drawer) ||
+                           !dolly_amiga_read_guard_check(device_scan.mount_guard))) {
+        why="The source or destination changed. No file was written.";
+        goto done;
+    }
+    if(sfs_bitmap.count && !same_sfs_bitmap_copy(source,&selected_layout,&check,&sfs_bitmap)) {
+        why="Source changed or the SFS bitmap repair could not be revalidated.";
+        goto done;
+    }
+    if(sfs_bitmap.count)batch=sfs_bitmap_copy_batch();
+    for(;;) {
+        int memory_shortage=0;
+        if(!(buf=malloc(batch)) || ((use_pfs || sfs_bitmap.count || v->native_audit) && !(compare=malloc(batch)))) {
+            memory_shortage=1;
+            why="Not enough memory to copy the image.";
+        } else if(sfs_bitmap.count)
+            why=dolly_amiga_raw_output_open_sfs_copy(&output,drawer,name,size,(uint32_t)batch,
+                                                    &memory_shortage);
+        else
+            why=use_pfs?dolly_amiga_raw_output_open_pfs_copy(&output,drawer,name,size,(uint32_t)batch):
+                        dolly_amiga_raw_output_open(&output,drawer,name,size,(uint32_t)batch);
+        if(!memory_shortage || !sfs_bitmap.count || batch!=SFS_COPY_BATCH || output)break;
+        /* No staging exists yet. Only allocation failures permit a retry. */
+        free(buf);buf=NULL;
+        free(compare);compare=NULL;
+        batch=REPAIR_COPY_BATCH;
+    }
+    if(why)goto done;
+    if(sfs_bitmap.count) {
+        char line[64];
+        snprintf(line,sizeof(line),"Repair copy batch size: %lu KiB.",(unsigned long)(batch/1024u));
+        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
+    }
+    v->result="Writing and verifying the repaired copy";
+    v->repair_phase=2;v->repair_size=size;v->repair_bytes=0;
+    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Writing a new image; the original stays read-only.");
+    while(v->repair_bytes<size) {
+        const uint64_t off=v->repair_bytes;
+        const size_t n=size-off<batch?(size_t)(size-off):batch;
+        pump(v);
+        if(v->stop_now){why="Repair copy stopped; no final file was published.";goto done;}
+        if(dolly_block_read(source,off,buf,n).status!=DOLLY_BLOCK_OK) {
+            why="Could not completely read the source.";goto done;
+        }
+        for(unsigned i=0;i<count;++i) {
+            const DollyVetRootChecksumPlan *p=&patches[i];
+            if(p->offset<off || p->offset>=off+n)continue;
+            unsigned char *sector=buf+(size_t)(p->offset-off);
+            if(memcmp(sector,p->before,512u)) {
+                why="Source changed after repair review.";goto done;
+            }
+            memcpy(sector,p->after,512u);
+        }
+        if(dolly_amiga_raw_output_write(output,off,buf,n,1)!=DOLLY_WRITE_VERIFIED) {
+            why="Could not write or verify the new image.";goto done;
+        }
+        v->repair_bytes+=n;
+        draw(v,0);
+    }
+    v->repair_phase=3;v->result="Auditing the repaired copy";
+    v->stage=DOLLY_VET_SOURCE;
+    DollyVetLayout staged_layout={0};
+    why="The repaired copy did not pass the audit; no final file was published.";
+    if(dolly_block_open_backend(size,dolly_amiga_raw_output_read,
+                          audit_device_no_close,output,&staged)!=DOLLY_BLOCK_OK)goto done;
+    const DollyVetReport final=dolly_vet_image_pick_layout(staged,&verify,select_repair_partition,v,&staged_layout);
+    if(final.outcome!=DOLLY_VET_CHECKED || !final.reached_end || final.issues ||
+       !same_vet_layout(&staged_layout,&selected_layout))goto done;
+    if(sfs_bitmap.count) {
+        if(!same_sfs_bitmap_copy(source,&selected_layout,&check,&sfs_bitmap)) {
+            why="Source changed or the SFS bitmap repair could not be revalidated.";
+            goto done;
+        }
+    } else if(use_sfs || use_pfs) {
+        DollyVetRootChecksumPlan *again=malloc(sizeof(*again));
+        const int same=again && (use_pfs?
+            dolly_vet_plan_pfs_counter_copy(source,&selected_layout,&check,again):
+            dolly_vet_plan_sfs_root_copy(source,&selected_layout,&check,again)) &&
+            plan->offset==again->offset && !memcmp(plan->before,again->before,512u) &&
+            !memcmp(plan->after,again->after,512u);
+        free(again);
+        if(!same){why="Source changed or the repair could not be revalidated.";goto done;}
+    }
+    if(use_pfs || sfs_bitmap.count || v->native_audit) {
+        why="Source changed or the corrected copy differs from the reviewed repair.";
+        v->result="Comparing the repaired copy with the original";
+        v->repair_phase=2;v->repair_bytes=0;
+        while(v->repair_bytes<size) {
+            const uint64_t off=v->repair_bytes;
+            const size_t n=size-off<batch?(size_t)(size-off):batch;
+            pump(v);
+            if(v->stop_now){why="Repair copy stopped; no final file was published.";goto done;}
+            if(dolly_block_read(source,off,buf,n).status!=DOLLY_BLOCK_OK ||
+               dolly_block_read(staged,off,compare,n).status!=DOLLY_BLOCK_OK)goto done;
+            for(unsigned i=0;i<count;++i) {
+                const DollyVetRootChecksumPlan *p=&patches[i];
+                if(p->offset<off || p->offset>=off+n)continue;
+                unsigned char *sector=buf+(size_t)(p->offset-off);
+                if(memcmp(sector,p->before,512u))goto done;
+                memcpy(sector,p->after,512u);
+            }
+            if(memcmp(buf,compare,n))goto done;
+            v->repair_bytes+=n;
+            draw(v,0);
+        }
+    }
+    if(use_bitmap && (!dolly_vet_bitmap_plan(staged,&staged_layout,&check,&readback) ||
+                     readback.count!=0))goto done;
+    dolly_block_close(staged);staged=NULL;
+    pump(v);
+    if(v->stop_now)goto done;
+    if(v->native_audit && (!native_copy_separate(v,drawer) ||
+        !dolly_amiga_read_guard_check(device_scan.mount_guard) ||
+        (v->vet_disk && !dolly_amiga_recheck_scanned_rdb_disk(v->vet_disk)))) {
+        why="The source or destination changed. No final file was published.";
+        goto done;
+    }
+    why=dolly_amiga_raw_output_close(&output,1);
+done:;
+    dolly_block_close(staged);
+    const int cache_rebuilt=cache.count!=0;
+    dolly_vet_cache_plan_free(&cache);
+    dolly_vet_sfs_bitmap_copy_free(&sfs_bitmap);
+    dolly_vet_bitmap_plan_free(&bitmap);dolly_vet_bitmap_plan_free(&readback);
+    const char *cleanup=dolly_amiga_raw_output_close(&output,0);
+    if(cleanup)why=cleanup;
+    if(drawer)UnLock(drawer);
+    if(source!=v->vet_disk_reader)dolly_block_close(source);
+    dolly_surface_close(&device_scan);
+    dolly_surface_log_clear(&device_scan.log);
+    v->repair_layout=original_layout;
+    dolly_amiga_diagnostic_dispose(&reader);
+    if(f)Close(f);
+    free(buf);free(compare);free(plan);
+    if(!why){v->repair_available=v->native_audit;v->reached_end=1;}
+    v->repair_phase=0;
+    v->result=why?"Repair copy not saved":comment.block?
+        "Comment detached in verified copy; source unchanged":cache_rebuilt?
+        "Directory cache rebuilt in verified copy; source unchanged":
+        "Repaired copy saved and verified; source unchanged";
+    if(why)add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
+    finish_diagnostic_view(v);
+    if(v->w)dolly_amiga_easy_request(v->w,"Dolly - Repair copy",why?why:v->result,"OK",NULL,NULL);
+}
+
 static int disk_metadata_window(struct Window *parent,const char *path,VetMode mode,int physical,
-                                unsigned details_id,unsigned stop_id,DollyDiagnosticViewUpdate update,void *context) {
+                                unsigned details_id,unsigned stop_id,DollyDiagnosticViewUpdate update,void *context,
+                                const DollyEndpoint *native_audit) {
     if(!parent || !path || !*path)return 0;
     VetWindow *v=calloc(1,sizeof(*v));
     if(!v)return 0;
     struct Screen *screen=parent->WScreen;
     const ULONG parent_mask=parent->IDCMPFlags;
     BPTR f=0;
-    v->mode=mode;v->parent=parent;
+    v->mode=mode;v->parent=parent;v->native_audit=native_audit!=NULL;
+    v->vet_selected=native_audit;
     v->details_id=details_id;v->stop_id=stop_id;v->update=update;v->update_context=context;
     v->path=path;v->running=1;v->result="Not analyzed";
     int ok=setup(v,screen),masked=0;
@@ -1700,7 +3182,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
             } else UnLock(image_lock);
         }
     }
-    if(!physical && !f) {
+    if(!physical && !native_audit && !f) {
         v->source_lock=Lock((STRPTR)path,ACCESS_READ);
         if(v->source_lock) {
             BPTR image_lock=DupLock(v->source_lock);
@@ -1711,7 +3193,12 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
     uint64_t size=0;
     DollyAmigaDiagnosticFile reader={0};
     DollyBlockStatus status=f?dolly_amiga_diagnostic_open(&reader,f,&source,&size):DOLLY_BLOCK_EIO;
-    if(physical) {
+    if(native_audit) {
+        if(!audit_offline_repair_disk(v,native_audit))run_device_audit(v,native_audit);
+        probe_native_copy(v);
+        v->repair_available=v->vet_native_repair || v->vet_copy_repair;
+    }
+    else if(physical) {
         char driver[DOLLY_PHYS_DRIVER_LEN];
         ULONG unit;
         const char *tail=dolly_amiga_parse_unit(path,driver,sizeof(driver),&unit);
@@ -1732,14 +3219,54 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
         dolly_block_close(source);
     } else if(status==DOLLY_BLOCK_OK) {
         const DollyVetHooks hooks={v,tick,add_line};
-        const DollyVetReport r=dolly_vet_image_pick(source,&hooks,pick_partition,v);
-        v->bytes=r.bytes_read;
-        v->reached_end=r.reached_end && r.outcome!=DOLLY_VET_INCOMPLETE;
-        switch(r.outcome) {
-        case DOLLY_VET_CHECKED:v->result="No issues in the checks performed";break;
-        case DOLLY_VET_FINDINGS:v->result=r.reached_end?"Issues found":"Issues found; checks not completed";break;
-        case DOLLY_VET_INCOMPLETE:v->result="Audit incomplete";break;
-        case DOLLY_VET_STOPPED:v->result="Stopped; partial log";break;
+        if(AslBase && v->source_lock)v->sfs_catalog=calloc(1,sizeof(*v->sfs_catalog));
+#ifdef DOLLY_VET_MEMORY_QA
+        v->fast_baseline=v->fast_minimum=AvailMem(MEMF_FAST);
+        v->sample_fast=1;
+#endif
+        const DollyVetReport r=dolly_vet_image_pick_catalog(source,&hooks,pick_partition,v,
+                                                             &v->repair_layout,v->sfs_catalog);
+#ifdef DOLLY_VET_MEMORY_QA
+        v->sample_fast=0;
+        char memline[116];
+        snprintf(memline,sizeof(memline),"QA Fast RAM bytes: before %lu, minimum sampled %lu, after %lu.",
+                 (unsigned long)v->fast_baseline,(unsigned long)v->fast_minimum,
+                 (unsigned long)AvailMem(MEMF_FAST));
+        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,memline);
+#endif
+        audit_result(v,r);
+        const uint32_t family=v->repair_layout.dos_type>>8;
+        if(r.outcome==DOLLY_VET_FINDINGS && AslBase && v->source_lock &&
+           size && !(size%512u) &&
+           size<=(v->repair_layout.dos_type==UINT32_C(0x50465303)?
+                    DOLLY_VET_PFS_COPY_MAX_BYTES:INT32_MAX) &&
+           v->repair_layout.block_bytes==512u) {
+            const DollyVetStage audit_stage=v->stage;
+            const DollyVetHooks preflight={v,tick,NULL};
+            DollyVetRootChecksumPlan *candidate=malloc(sizeof(*candidate));
+            if(candidate) {
+                if(family==UINT32_C(0x534653)) {
+                    DollyVetSfsBitmapCopyPlan sfs_bitmap={0};
+                    v->repair_available=dolly_vet_plan_sfs_bitmap_copy(source,&v->repair_layout,
+                        &preflight,&sfs_bitmap) || dolly_vet_plan_sfs_root_copy(source,&v->repair_layout,
+                        &preflight,candidate);
+                    dolly_vet_sfs_bitmap_copy_free(&sfs_bitmap);
+                } else if(v->repair_layout.dos_type==UINT32_C(0x50465303))
+                    v->repair_available=dolly_vet_plan_pfs_counter_copy(source,&v->repair_layout,
+                                                                       &preflight,candidate);
+                else if(family==UINT32_C(0x444f53)) {
+                    DollyVetBitmapPlan bitmap={0};
+                    DollyVetCachePlan cache={0};
+                    DollyVetCommentDetach comment={0};
+                    v->repair_available=dolly_vet_plan_ffs_copy(source,&v->repair_layout,
+                        &preflight,candidate,&bitmap,&cache,&comment)!=DOLLY_VET_FFS_COPY_NONE;
+                    dolly_vet_cache_plan_free(&cache);
+                    dolly_vet_bitmap_plan_free(&bitmap);
+                }
+                free(candidate);
+            }
+            if(v->stop_now)v->repair_available=0;
+            v->stage=audit_stage;v->bytes=r.bytes_read;
         }
         dolly_block_close(source);
     } else {
@@ -1760,11 +3287,27 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
         dolly_amiga_frame_wait(mask);
         pump(v);
         if(v->export_requested && !v->close_now)run_undelete_export(v);
+        if(v->sfs_requested && !v->close_now)run_sfs_export(v);
         if(v->rdb_action && !v->close_now)run_rdb_action(v);
+        if(v->repair_requested && !v->close_now) {
+            if(v->vet_native_repair && v->vet_copy_repair && !v->vet_undo && !v->vet_session &&
+               !v->vet_restore_offer) {
+                v->repair_requested=0;
+                const LONG mode=dolly_amiga_easy_request(v->w,"Disk Vet - Repair method",
+                    "Write a new image or open the separate offline disk repair actions?",
+                    "Repair to image","Offline actions","Cancel");
+                if(mode==1)run_repair_copy(v);
+                else if(mode==2)run_repair_native(v);
+            } else if(v->vet_native_repair)run_repair_native(v);
+            else run_repair_copy(v);
+        }
         if(v->changed && !v->close_now)draw(v,0);
     }
 done:
     if(v->recovery_file)Close(v->recovery_file);
+    free(v->vet_undo);free(v->vet_session);free(v->sfs_catalog);
+    dolly_block_close(v->vet_disk_reader);
+    dolly_amiga_close_scanned_rdb_disk(v->vet_disk);
     dolly_block_close(v->recovery_disk_reader);
     dolly_amiga_close_scanned_rdb_disk(v->recovery_disk);
     if(v->source_lock)UnLock(v->source_lock);
@@ -1779,17 +3322,19 @@ done:
     return ok;
 }
 
-int dolly_amiga_disk_vet(struct Window *parent,const char *path,unsigned details_id,unsigned stop_id,
+int dolly_amiga_disk_vet(struct Window *parent,const DollyEndpoint *source,unsigned details_id,unsigned stop_id,
                         DollyDiagnosticViewUpdate update,void *context) {
-    return disk_metadata_window(parent,path,VET_AUDIT,0,details_id,stop_id,update,context);
+    if(!source || source->kind==DOLLY_ENDPOINT_NONE)return 0;
+    return disk_metadata_window(parent,source->path,VET_AUDIT,0,details_id,stop_id,update,context,
+                                source->kind==DOLLY_ENDPOINT_FILE?NULL:source);
 }
 
 int dolly_amiga_disk_vet_history(struct Window *parent,const char *path,unsigned details_id,unsigned stop_id,
                                 DollyDiagnosticViewUpdate update,void *context) {
-    return disk_metadata_window(parent,path,VET_HISTORY,0,details_id,stop_id,update,context);
+    return disk_metadata_window(parent,path,VET_HISTORY,0,details_id,stop_id,update,context,NULL);
 }
 
 int dolly_amiga_rdb_recovery(struct Window *parent,const char *path,int physical,unsigned details_id,unsigned stop_id,
                             DollyDiagnosticViewUpdate update,void *context) {
-    return disk_metadata_window(parent,path,VET_RDB,physical,details_id,stop_id,update,context);
+    return disk_metadata_window(parent,path,VET_RDB,physical,details_id,stop_id,update,context,NULL);
 }
