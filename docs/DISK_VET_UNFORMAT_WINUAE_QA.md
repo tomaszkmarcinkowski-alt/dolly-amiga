@@ -29,3 +29,24 @@ as new AmigaDOS files and reads them back. It tests the native requesters,
 cold IFF reload and C transaction together, but it does not demonstrate
 device exclusivity, raw-sector persistence, real-device Stop in the
 production interface, or automatic recovery after surprise power loss.
+
+## Results (2026-12-08, native build 9f5b02d)
+
+- WinUAE AmigaOS 3.1 and 3.2: Stop after the first real metadata patch
+  in the private image, Yes, ASL Save, cold restart of the entire
+  emulator process, then Resume. Both output images matched all 139,264
+  bytes of the clean PFS/3 reference. Both exported IFF files matched
+  each other.
+- WinUAE AmigaOS 3.2: No and Yes → ASL Cancel each left the guarded
+  image and produced no resume file. The two changed sectors in these
+  interrupted copies were LBA 16 (partition start with ABRT) and 22
+  (expected first metadata patch). The RDB and neighbors were unchanged.
+- Windows host SHA-256 for each input stayed constant. Quick:
+  `0a124878e466dc2a7bc3f9034ab1cac4ab12a1f414655223a15da0a67d8bad40`;
+  reference and both resumed images:
+  `06815ee55c75d50a05168ac9eede842e9cc15d299c824c4652aa0c0238bc00c5`.
+  Exported IFF:
+  `8846c10f567b2269ac7aeb21ed388c0b42690a30bd462b41be245f315c881e32`.
+- This series qualifies the PFS/3 copy workflow only. SFS on the
+  guarded path still has host coverage; selective DOS/1 has not been
+  integrated with this guard; no native raw-device write was attempted.
