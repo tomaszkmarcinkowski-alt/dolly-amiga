@@ -59,3 +59,18 @@ both inputs remained unchanged. This host test did not invoke the
 native Quick Format command, mount the restored output in WinUAE,
 or exercise a physical Amiga. The portable core also compiled for
 MC68000; the POSIX CLI remains host-only.
+
+Genuine compact PFS3AIO positive: on WinUAE AmigaOS 3.2, the
+pre-format PFQA0: image was mounted and its `Ref/Ref.bin` contents
+verified. `SYS:System/Format DRIVE PFQA0: NAME QuickPFS QUICK NOICONS`
+on a disposable copy produced an empty volume. After WinUAE closed,
+the before/after inputs differed only at absolute LBAs 514, 515, 516,
+530, 532, 534, 536, 538 and 552 (all reserved PFS metadata).
+The host CLI independently qualified two old entries and restored
+a verified new HDF byte-identical to the before image. The source
+and reference SHA-256 digests stayed unchanged. The after image digest
+was `d6b29b2e136918c01020f2feb056646ed0845a1af198b6b0c637c786a9534b28`;
+the restored image digest was the reference digest shown above.
+This verifies the host path against actual native Quick Format
+output, not a native Unformat UI or a cold mount of the restored
+image.
