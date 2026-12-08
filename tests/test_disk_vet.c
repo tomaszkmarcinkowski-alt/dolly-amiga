@@ -58,6 +58,7 @@ typedef struct Fixture {
     unsigned pfs_data_ranges,pfs_data_capped,stop_in_pfs_data;
     char pfs_counter_preview[116];
     unsigned pfs_preview_withheld,pfs_root_reads,changing_pfs_root;
+    unsigned sfs_endpoint_reads,change_sfs_endpoint_on_read;
 } Fixture;
 
 static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
@@ -86,6 +87,9 @@ static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
     memcpy(dst,data+(size_t)off,bytes);
     if(f->sfs_simulation_changed && f->sfs_free_preview[0] && off==(SECOND+34u)*BS && bytes==BS)
         ((unsigned char *)dst)[12]^=1u;
+    if(f->change_sfs_endpoint_on_read && off==(BOTH-1u)*BS && bytes==BS &&
+       ++f->sfs_endpoint_reads==f->change_sfs_endpoint_on_read)
+        ((unsigned char *)dst)[4]^=1u;
     if(f->changing_pfs_root && off==(START+2u)*BS && bytes==BS &&
        ++f->pfs_root_reads==2u)
         ((unsigned char *)dst)[71]^=1u;
@@ -1548,13 +1552,21 @@ static void verify_sfs_double_checksum(Fixture clean,uint32_t type) {
     assert(plan[0].offset==SECOND*BS && plan[1].offset==(BOTH-1u)*BS);
     assert(!memcmp(plan[0].before,first,BS) && !memcmp(plan[0].after,reference[0],BS));
     assert(!memcmp(plan[1].before,end,BS) && !memcmp(plan[1].after,expected_end,BS));
-    f=clean;assert(!plan_sfs(&f,type,&single)); /* Native journal still uses the one-root planner. */
+    f=clean;assert(!plan_sfs(&f,type,&single));
+    DollyVetBitmapJournal *journal=malloc(sizeof(*journal));
+    DollyBlockSource *native=NULL;
+    f=clean;
+    assert(journal && dolly_block_open_backend(f.bytes,get,close_noop,&f,&native)==DOLLY_BLOCK_OK);
+    assert(!dolly_vet_special_journal_plan(native,&layout,NULL,"scsi.device / Unit 1",77u,journal));
+    dolly_block_close(native);free(journal);
     memcpy(first,plan[0].after,BS);memcpy(end,plan[1].after,BS);
     f=clean;DollyVetReport r=run_with(&f,choose);
     assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && !r.issues);
     first[4]^=1u;end[6]^=8u;
 
     f=clean;f.bad_block=BOTH-1u;assert(!plan_sfs_double(&f,&layout,plan));
+    f=clean;f.change_sfs_endpoint_on_read=2u;
+    assert(!plan_sfs_double(&f,&layout,plan)); /* Never mask an on-read change under the overlay. */
     f=clean;f.cancel_after=7u*BS;assert(!plan_sfs_double(&f,&layout,plan));
     ++layout.reserved;
     f=clean;assert(!plan_sfs_double(&f,&layout,plan));
