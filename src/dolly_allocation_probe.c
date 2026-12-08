@@ -403,29 +403,30 @@ static void pfs_survey_missing_mi(AllocationProbe *probe,const PfsReservedMap *m
 #define SURVEY(level,block,message) \
     do {if(!pfs_reserved_note(notify,context,DOLLY_PFS_AUDIT_##level,block,message))return;}while(0)
     if(slots>32768u) {
-        SURVEY(INFO,2u,"PFS MI survey withheld: reserved area exceeds the scan budget.");
+        SURVEY(INFO,2u,"PFS MI survey skipped: reserved area too large.");
         return;
     }
     for(uint32_t b=map->first+map->cluster;b<map->end;b+=map->stride) {
         SURVEY(POLL,UINT32_MAX,NULL);
         if(!read_extent(probe,b,scratch,512u)) {
-            SURVEY(INFO,b,"PFS MI survey incomplete: a reserved slot was unreadable.");
+            SURVEY(INFO,b,"PFS MI survey: reserved slot unreadable.");
             return;
         }
         if(memcmp(scratch,"MI",2u) || word(scratch+8)!=seq)continue;
         if(pfs_reserved_free(map,(b-map->first)/map->stride)) {
             if(historical++<4u)
-                SURVEY(INFO,b,"PFS free-slot MI signature: possible historical evidence, not a candidate.");
+                SURVEY(INFO,b,"PFS free-slot MI signature: not a candidate.");
         } else {
             candidate=b;++used;
             if(used<=4u)
-                SURVEY(INFO,b,"PFS allocated MI signature: not yet corroborated.");
+                SURVEY(INFO,b,"PFS allocated MI signature: not corroborated.");
         }
     }
     if(used!=1u) {
-        snprintf(line,sizeof(line),"PFS MI slot %lu: %lu allocated signature(s), %lu free signature(s); no unique candidate.",
+        snprintf(line,sizeof(line),"PFS MI slot %lu: %lu allocated, %lu free.",
                  (unsigned long)seq,(unsigned long)used,(unsigned long)historical);
         SURVEY(INFO,2u,line);
+        SURVEY(INFO,2u,"PFS MI: no unique candidate; no repair offered.");
         return;
     }
     const uint32_t active=pages_for(pages,per_index);
@@ -462,11 +463,13 @@ static void pfs_survey_missing_mi(AllocationProbe *probe,const PfsReservedMap *m
         if(!read_extent(probe,3u+off/512u,scratch,512u) ||
            memcmp(map->bitmap+off,scratch,512u))goto uncorroborated;
     }
-    SURVEY(INFO,candidate,"PFS MI: sole candidate consistent with surviving metadata; active generation unverified.");
-    SURVEY(INFO,candidate,"PFS missing index link is not repaired by this read-only survey.");
+    SURVEY(INFO,candidate,"PFS MI: sole candidate fits surviving metadata.");
+    SURVEY(INFO,candidate,"PFS MI: active generation unverified.");
+    SURVEY(INFO,candidate,"PFS MI: read-only survey; no repair offered.");
     return;
 uncorroborated:
-    SURVEY(INFO,candidate,"PFS MI: allocated signature could not be corroborated; no repair offered.");
+    SURVEY(INFO,candidate,"PFS MI: allocated candidate not corroborated.");
+    SURVEY(INFO,candidate,"PFS MI: read-only survey; no repair offered.");
 #undef SURVEY
 }
 

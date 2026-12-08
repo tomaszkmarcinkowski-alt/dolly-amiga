@@ -458,7 +458,9 @@ enabled by the survey. The feature ships in PFS plugin revision 9
 (PFS audit operation revision 4).
 
 Host regression covers unique, competing and free-only signatures,
-incorrect child sequence, unreadable slot, changing root and Stop.
+incorrect child sequence, unreadable slot, changing root and Stop. Survey messages are at most
+55 characters before the log's prefix, with “active generation
+unverified” on its own line for narrow screens.
 The normal audit stays incomplete (or stops), neither repair planner
 nor the in-place journal accepts the missing link, and sources stay
 byte-for-byte unchanged. The MC68000 application and module QA build

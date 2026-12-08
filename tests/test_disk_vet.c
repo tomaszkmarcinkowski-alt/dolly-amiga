@@ -58,7 +58,7 @@ typedef struct Fixture {
     unsigned pfs_data_ranges,pfs_data_capped,stop_in_pfs_data;
     char pfs_counter_preview[116];
     unsigned pfs_preview_withheld,pfs_root_reads,changing_pfs_root;
-    unsigned mi_corroborated,mi_historical,mi_allocated,mi_corroborated_block;
+    unsigned mi_corroborated,mi_historical,mi_allocated,mi_corroborated_block,mi_generation_unverified;
     int mi_no_unique,mi_no_repair,mi_uncorroborated,mi_read_failed,stop_missing_mi_survey;
     unsigned change_pfs_index_on_read,changed_pfs_index_offset,pfs_index_reads;
     unsigned sfs_endpoint_reads,change_sfs_endpoint_on_read;
@@ -104,13 +104,16 @@ static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
 static void close_noop(void *p) {(void)p;}
 static void line(void *p,DollyVetLevel severity,uint32_t block,const char *s) {
     Fixture *f=p;
+    if(!strncmp(s,"PFS MI",6u) || strstr(s,"PFS allocated MI signature:") ||
+       strstr(s,"PFS free-slot MI signature:"))assert(strlen(s)<=55u);
     if(strstr(s,"PFS allocated MI signature:"))++f->mi_allocated;
     if(strstr(s,"PFS free-slot MI signature:"))++f->mi_historical;
-    if(strstr(s,"active generation unverified")) {++f->mi_corroborated;f->mi_corroborated_block=block;}
+    if(strstr(s,"sole candidate fits surviving metadata")) {++f->mi_corroborated;f->mi_corroborated_block=block;}
+    if(!strcmp(s,"PFS MI: active generation unverified."))++f->mi_generation_unverified;
     if(strstr(s,"no unique candidate"))f->mi_no_unique=1;
-    if(strstr(s,"index link is not repaired"))f->mi_no_repair=1;
-    if(strstr(s,"signature could not be corroborated"))f->mi_uncorroborated=1;
-    if(strstr(s,"reserved slot was unreadable"))f->mi_read_failed=1;
+    if(strstr(s,"no repair offered"))f->mi_no_repair=1;
+    if(strstr(s,"allocated candidate not corroborated"))f->mi_uncorroborated=1;
+    if(strstr(s,"reserved slot unreadable"))f->mi_read_failed=1;
     assert(s && *s);
     ++f->lines;
     if(strstr(s,"candidate; ownership unknown")) {
@@ -4316,13 +4319,13 @@ static void verify_pfs_missing_mi_survey(void) {
         assert(!memcmp(original,data,sizeof(data)));
         assert(!r.reached_end && r.issues==1u);
         assert(r.outcome==(defect==6u?DOLLY_VET_STOPPED:DOLLY_VET_INCOMPLETE));
-        assert(f.mi_corroborated==(defect==0u));
+        assert(f.mi_corroborated==(defect==0u) && f.mi_generation_unverified==(defect==0u));
         if(defect==0u) {
             assert(f.mi_historical==1u && f.mi_allocated==1u &&
                    f.mi_corroborated_block==linked && f.mi_no_repair);
         }
-        if(defect==1u)assert(f.mi_allocated==2u && f.mi_no_unique);
-        if(defect==2u || defect==5u)assert(f.mi_uncorroborated);
+        if(defect==1u)assert(f.mi_allocated==2u && f.mi_no_unique && f.mi_no_repair);
+        if(defect==2u || defect==5u)assert(f.mi_uncorroborated && f.mi_no_repair);
         if(defect==3u)assert(f.mi_historical==2u && !f.mi_allocated && f.mi_no_unique);
         if(defect==4u)assert(f.mi_read_failed);
         f=init(START+4096u);
