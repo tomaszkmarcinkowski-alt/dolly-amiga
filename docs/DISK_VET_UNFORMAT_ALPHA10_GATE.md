@@ -337,3 +337,32 @@ Quick Format pairs (SFS/0, SFS/2, PFS/3, nine patches each); all six input
 SHA-256 hashes were unchanged. Both changed C sources compile with
 MC68000 warnings treated as errors. This is not a WinUAE runtime test of
 the new write code, and the release gate remains closed.
+
+### Ordinary OpenDevice does not provide the required interlock
+
+WinUAE 6.0.3.0, AmigaOS 3.1 and 3.2, disposable read-only HDF:
+two distinct Amiga processes held independent handles for the same
+unit at the same time and both read the known sectors. This happened
+with UAE hardfile emulation (`uaehf.device`, unit 2) and with built-in
+IDE emulation (`scsi.device`, unit 0). The first process successfully
+read sector 16 after the second process returned. The diagnostic only
+sends CMD_READ, and the complete HDF SHA-256 remained
+`0a124878e466dc2a7bc3f9034ab1cac4ab12a1f414655223a15da0a67d8bad40`
+after all four runs. Source: `amiga/dolly_uaehf_lock_qa.c`
+(`UaeLockQA2` with optional `IDE` argument). Not a test of all device
+flags, cache durability, or a physical controller.
+
+This is consistent with the [AmigaOS OpenDevice autodoc](https://developer.amigaos3.net/autodocs/exec.library/OpenDevice.html):
+flags and any exclusive-open semantics are driver-specific. The
+[upstream WinUAE hardfile implementation](https://github.com/tonioni/WinUAE/blob/master/hardfile.cpp#L2493-L2532)
+does not impose a competing-open check in this path.
+[Its CMD_UPDATE implementation](https://github.com/tonioni/WinUAE/blob/master/hardfile.cpp#L2789-L2795)
+is also a no-op; a success status from it cannot qualify durable flush.
+
+A service boot can remove ordinary filesystem claimants, but booting
+from a different volume alone neither prevents automount nor prevents
+another raw client from opening the unit. The qualified design needs
+continued lock ownership, negative competing-access tests, stable
+media identity and independently verified durability. A normal
+Workbench path needs a cooperating driver with an enforceable reserve
+operation. No fallback to a plain device handle is permitted.
