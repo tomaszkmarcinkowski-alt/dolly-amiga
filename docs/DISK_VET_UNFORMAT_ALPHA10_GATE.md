@@ -266,3 +266,40 @@ against loss of the original media; a same-medium journal is designed for
 interruption, not whole-media failure. Do not equate its checksum with the
 trusted authorization receipt. For the native gate the device/backend must
 provide a durable flush and exclusive access to both approved ranges.
+
+#### Current decision: optional external IFF on Stop
+
+This replaces the service-partition/same-medium journal proposal above.
+Only the target partition is writable by Unformat; in particular, no extra
+sectors on the source disk, RDB flag changes, or code/metadata overwrites
+outside the intended repair. Arm and verify the four-byte ABRT guard in
+partition sector 0 **before** the first filesystem write. An aborted
+write must stay marked even if the user declines a resume file, cancels
+ASL, has no ASL, or the file cannot be verified. Do not mark a cancelled
+read-only scan or a transaction that completed and passed audit.
+
+Planned Stop flow: quiesce raw writes, verify the guard, then present
+an ordinary native Intuition Yes/No question (No is the safe default).
+Only Yes opens the existing ASL save picker. Save and flush to a
+separate physical medium, then read back; do not overwrite an existing
+approved transaction silently. No/Cancel saves nothing and does not
+remove ABRT. If the device connection is lost or the guard readback is
+uncertain, report that rather than claiming that ABRT was set.
+
+The portable `FORM DURF` codec now wraps an appropriate DUF1 or DUR1
+packet with HEAD (v1, engine, original DosType, sector size and byte
+extent), PRE0 (exact original 512 bytes), END0 (exact verified intended
+512 bytes), TXN (inner packet), and SHA2 (structural integrity digest).
+It checks the exact file length and ordered chunks, sizes, IFF padding,
+and consistency of the explicit original DosType with both sector
+images. The digest does **not** make a stored packet authoritative.
+Actual rederivation, stable media identity and trusted authorization
+remain the responsibility of the recovery engine. The codec is tested on
+host and builds for MC68000; it is not connected to a GUI or native
+device writer yet.
+
+The Stop export is available only if Dolly reaches the requester. It
+does not by itself promise recovery after sudden power loss or a reset
+before export; ABRT is a mount guard, not a reconstruction record. Keep
+the Alpha 10 gate until native stop/resume and the agreed cold-interruption
+cases are qualified.

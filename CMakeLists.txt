@@ -911,3 +911,12 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME unformat_part_guard_host_model
     COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/test_unformat_part_guard.py)
 endif()
+
+# Container-only codec. It does not expose a native write or recovery action.
+add_executable(test-unformat-resume-iff tests/test_unformat_resume_iff.c
+  src/dolly_unformat_resume_iff.c)
+target_link_libraries(test-unformat-resume-iff PRIVATE dollysha256)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-unformat-resume-iff PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+add_test(NAME unformat_resume_iff_container COMMAND test-unformat-resume-iff)
