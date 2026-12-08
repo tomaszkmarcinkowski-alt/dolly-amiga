@@ -35,7 +35,7 @@ that any particular damaged filesystem can be repaired.
 | --- | --- |
 | OFS/FFS DOS/0–7 | Isolated root checksum, only when the proposed repair passes the supported metadata checks. Bitmap for DOS/0–7; DOS/2, /4 and /6 also support offline bitmap repair with DVM3 undo (host-tested). Additional DOS/4 and /5 cache rebuild and DOS/6 and /7 external-comment detachment in a new image or on a supported offline RDB device, under their specific validation rules. |
 | SFS/0 v3 and SFS/2 v4 | One reconstructible root, or verified allocation bitmap marking confirmed owners as used (and correcting the count when needed). Two endpoint checksums in a new HDF or on a supported offline RDB device, when both bodies survive and agree on geometry and live metadata. No freeing unknown allocations or rebuilding erased or contradictory roots from candidate data. |
-| PFS/3 with a PFS/1 on-disk root | Verified free-data counter correction and confirmed-owner bitmap repair. An isolated bad sequence on a still-rooted bitmap index can be corrected in a new RDB HDF. Missing, detached or ambiguous indexes are diagnostic-only; PFS/2 is not covered. |
+| PFS/3 with a PFS/1 on-disk root | Verified free-data counter correction and confirmed-owner bitmap repair. An isolated bad sequence on a still-rooted bitmap index can be corrected in a new RDB HDF or on a verified offline RDB disk/partition. Missing, detached or ambiguous indexes are diagnostic-only; PFS/2 is not covered. |
 
 Single-sector undo can remain in RAM until the Disk Vet window closes.
 Multi-sector writes require a verified persistent journal. DVM3 is
@@ -324,14 +324,17 @@ restored the full damaged fixture including trailing space.
 
 ## Development: PFS/3 rooted bitmap index sequence
 
-File-mode repair to a new flat RDB HDF can correct the out-of-range
+Repair to a new flat RDB HDF or on a verified offline RDB disk/partition can correct the incorrect
 sequence of an allocated bitmap index (MI) still referenced by the
 active root. The bitmap-page sequences, geometry, and complete active
 allocation/ownership audit must corroborate it; plausible alternatives
 and other faults are refused. Only the sequence field in one sector is
 changed. The source is revalidated, and a strict audit and whole-image
-comparison must pass before publishing the local copy. No index
-pointers change, and this action is never a native in-place write.
+comparison must pass before publishing the local copy. No index pointers
+change. The native action re-derives the exact same plan before apply and
+undo, changes only the sequence field (bytes 8–11) in one sector, and
+verifies the entire offline disk. It offers a DVM3 journal on separate
+persistent storage or session-only undo; restart undo requires the file.
 It requires PFS plugin revision 8 for the new repair request.
 
 Host (54/54) includes compact and super layouts, wrong or missing
@@ -341,8 +344,17 @@ MC68000 Release build passed. WinUAE / AmigaOS 3.1 and 3.2, code
 single index slot (sector 550); both repaired copies matched the healthy
 reference SHA-256 `96b8fbf0249cf7ba4b6c81dd6ae590a0465d82711ede9a21e491b7822bdc3e20`.
 Cancel produced no output; misstating a child-page sequence as well
-withheld the repair. The source hashes were unchanged. Native
-super-index and physical hardware were not tested for this action.
+withheld the repair. The source hashes were unchanged. The offline extension passed 55/55 host tests: compact and
+super-index fixtures, including an untouched neighboring FFS partition,
+verified application, session-only and persistent undo, interrupted
+writes, and refusal of a plausible but unanchored journal patch.
+MC68000 Release passed. In WinUAE on AmigaOS 3.1 and 3.2, the stock
+compact fixture repaired at LBA 550 and matched complete healthy
+references, then restored exactly from a 1,536-byte journal after
+a cold restart. The 3.1 test HDF had trailing zero padding to accommodate
+the emulated IDE capacity. On 3.2, Cancel and contradictory bitmap-page
+sequencing both left the complete HDF unchanged. No native super-index
+or physical hardware tests were run.
 
 ## Unified regression of the production rescue QA build
 

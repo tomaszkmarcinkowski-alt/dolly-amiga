@@ -4302,11 +4302,6 @@ static void verify_pfs_index_sequence_repair(void) {
         assert(plan.before[11]==42u && plan.after[11]==0u);
         assert(!memcmp(plan.before,plan.after,11u) &&
                !memcmp(plan.before+12u,plan.after+12u,500u));
-        DollyBlockSource *src=NULL;
-        f=init(START+blocks);
-        assert(dolly_block_open_backend(f.bytes,get,close_noop,&f,&src)==DOLLY_BLOCK_OK);
-        assert(!dolly_vet_special_journal_plan(src,&layout,NULL,"fixture",0,j));
-        dolly_block_close(src); /* This sequence correction cannot become a DVM3. */
         memcpy(data+plan.offset,plan.after,BS);
         f=init(START+blocks);
         assert(run(&f).outcome==DOLLY_VET_CHECKED);
@@ -4343,6 +4338,16 @@ static void verify_pfs_index_sequence_repair(void) {
             }
             if(defect==8u)f.stop_in_pfs_data=2u;
             assert(!plan_pfs_index_sequence(&f,&layout,&plan));
+            DollyBlockSource *src=NULL;
+            assert(dolly_block_open_backend(f.bytes,get,close_noop,&f,&src)==DOLLY_BLOCK_OK);
+            if(defect==4u || defect==5u || defect==8u) {
+                /* The dedicated planner already exercises transient changes/Stop. */
+                dolly_block_close(src);
+                continue;
+            }
+            assert(!dolly_vet_special_journal_plan(src,&layout,NULL,"fixture",0,j));
+            assert(!dolly_vet_bitmap_journal_size(j));
+            dolly_block_close(src);
         }
     }
     free(j);
@@ -4479,23 +4484,25 @@ static void verify_special_journal(void) {
     DollyVetBitmapJournal *j=malloc(sizeof(*j)),*loaded=malloc(sizeof(*loaded));
     unsigned char *packet=malloc(DOLLY_VET_BITMAP_JOURNAL_MAX);
     assert(j && loaded && packet);
-    for(unsigned mode=0;mode<10u;++mode) {
+    for(unsigned mode=0;mode<12u;++mode) {
 #ifdef DOLLY_VET_NATIVE_QA
-        if(mode==5u)continue; /* compact fixture needs three 2 MiB images */
+        if(mode==5u || mode==10u)continue; /* compact fixture needs three 2 MiB images */
 #endif
         const int pfs_bitmap=mode>=5u && mode<8u;
-        const int sfs_pair=mode>=8u;
+        const int sfs_pair=mode==8u || mode==9u;
+        const int pfs_index=mode>=10u;
+        const unsigned mi=mode==10u?5u:6u;
         const uint32_t type=mode>=4u && !sfs_pair?PFS3:UINT32_C(0x53465300)+2u*(mode%2u);
-        const unsigned start=mode<4u || sfs_pair || mode==6u?SECOND:START;
-        const unsigned blocks=mode==5u?4096u:NB;
+        const unsigned start=mode<4u || sfs_pair || mode==6u || mode==11u?SECOND:START;
+        const unsigned blocks=mode==5u || mode==10u?4096u:NB;
         const DollyVetLayout l={start*BS,blocks*BS,BS,2u,type};
         const size_t size=(start+blocks)*BS;
         unsigned char *disk=calloc(1,size),*healthy=calloc(1,size),*damaged=calloc(1,size);
         assert(disk && healthy && damaged);
-        if(mode==6u) {
+        if(mode==6u || mode==11u) {
             pfs_counter_multi_fixture();
             put(fs(SECOND,2),17u,107u);
-        } else if(mode>=4u && !sfs_pair)pfs_audit_fixture(mode!=5u);
+        } else if(mode>=4u && !sfs_pair)pfs_audit_fixture(mode!=5u && mode!=10u);
         else {
             const unsigned sfs2=mode%2u;
             two_parts();
@@ -4515,7 +4522,8 @@ static void verify_special_journal(void) {
         if(pfs_bitmap)fs(start,mode==5u?16u:20u)[0]='K';
         const size_t stored=size<sizeof(data)?size:sizeof(data);
         memcpy(healthy,data,stored);
-        if(mode==4u)put(fs(START,2),17u,106u);
+        if(pfs_index)put(fs(start,mi),2u,42u);
+        else if(mode==4u)put(fs(START,2),17u,106u);
         else if(pfs_bitmap) {
             const unsigned page=mode==5u?6u:8u;
             fs(start,page)[12]|=0x80u;
@@ -4539,6 +4547,7 @@ static void verify_special_journal(void) {
         assert(dolly_vet_special_journal_plan(src,&l,NULL,"scsi.device / Unit 1",77u,j));
         assert(j->kind==(pfs_bitmap?DOLLY_VET_JOURNAL_PFS_BITMAP:
             mode==4u?DOLLY_VET_JOURNAL_PFS_COUNTER:
+            pfs_index?DOLLY_VET_JOURNAL_PFS_INDEX_SEQUENCE:
             sfs_pair?DOLLY_VET_JOURNAL_SFS_DOUBLE_CHECKSUM:
             mode<2u?DOLLY_VET_JOURNAL_SFS_ROOT:DOLLY_VET_JOURNAL_SFS_BITMAP));
         assert(j->count==(mode==2u || mode==3u || mode==5u || mode==6u || sfs_pair?1u:0u));
@@ -4546,6 +4555,10 @@ static void verify_special_journal(void) {
             const unsigned first=mode==5u?6u:8u;
             if(j->count)assert(j->page[0].offset==(start+first)*BS);
             assert(j->root.offset==(start+(mode==5u?7u:mode==6u?2u:8u))*BS);
+        }
+        if(pfs_index) {
+            assert(j->root.offset==(start+mi)*BS &&
+                   j->root.before[11]==42u && j->root.after[11]==0u);
         }
         if(sfs_pair) {
             assert(j->page[0].offset==(BOTH-1u)*BS && j->root.offset==SECOND*BS);
@@ -4583,6 +4596,13 @@ static void verify_special_journal(void) {
             p->after[0]=0;
             assert(dolly_vet_bitmap_journal_size(loaded));
             assert(dolly_vet_bitmap_disk_crc(src,loaded,0,NULL,NULL,&loaded->disk_crc));
+            assert(dolly_vet_bitmap_disk_write(src,loaded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_REFUSED);
+            assert(!tx.writes && !memcmp(disk,damaged,size));
+            assert(dolly_vet_bitmap_journal_decode(packet,encoded,loaded));
+        }
+        if(pfs_index) {
+            loaded->root.after[11]=1u; /* plausible ordinal, but not the anchored slot */
+            assert(dolly_vet_bitmap_journal_size(loaded)==encoded);
             assert(dolly_vet_bitmap_disk_write(src,loaded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_REFUSED);
             assert(!tx.writes && !memcmp(disk,damaged,size));
             assert(dolly_vet_bitmap_journal_decode(packet,encoded,loaded));

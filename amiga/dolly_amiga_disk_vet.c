@@ -2444,6 +2444,13 @@ static int native_copy_separate(VetWindow *v,BPTR drawer) {
     return target.unit!=v->vet_device.unit || strcasecmp(target.driver,v->vet_device.driver)!=0;
 }
 
+/* The ordinary PFS audit cannot follow an index with the wrong ordinal.
+ * Only the dedicated planner may turn this incomplete scan into a write plan. */
+static int pfs_index_repair_candidate(uint32_t type,DollyVetOutcome outcome) {
+    return type==UINT32_C(0x50465303) &&
+           (outcome==DOLLY_VET_INCOMPLETE || outcome==DOLLY_VET_FINDINGS);
+}
+
 static int pfs_repair_copy_available(DollyBlockSource *source,const DollyVetLayout *layout,
     const DollyVetHooks *hooks,DollyVetRootChecksumPlan *candidate) {
     DollyVetPfsBitmapCopyPlan plan={0};
@@ -2474,7 +2481,8 @@ static int eligible_repair_copy(VetWindow *v,DollyBlockSource *source,const Doll
     v->repair_layout=*selected;
     const DollyVetReport r=dolly_vet_image_pick_layout(source,&check,select_repair_partition,v,&found);
     v->repair_layout=previous;
-    if(r.outcome!=DOLLY_VET_FINDINGS || !same_vet_layout(&found,selected))return 0;
+    const int pfs_index=pfs_index_repair_candidate(selected->dos_type,r.outcome);
+    if((r.outcome!=DOLLY_VET_FINDINGS && !pfs_index) || !same_vet_layout(&found,selected))return 0;
     DollyVetRootChecksumPlan *candidate=malloc(sizeof(*candidate));
     if(!candidate)return 0;
     DollyVetSfsBitmapCopyPlan sfs={0};
@@ -2486,7 +2494,8 @@ static int eligible_repair_copy(VetWindow *v,DollyBlockSource *source,const Doll
         ok=dolly_vet_plan_sfs_bitmap_copy(source,selected,&check,&sfs) ||
            sfs_root_copy_available(source,selected,&check,candidate);
     else if(selected->dos_type==UINT32_C(0x50465303))
-        ok=pfs_repair_copy_available(source,selected,&check,candidate);
+        ok=(r.outcome==DOLLY_VET_FINDINGS && pfs_repair_copy_available(source,selected,&check,candidate)) ||
+           (pfs_index && !v->stop_now && dolly_vet_plan_pfs_index_sequence_copy(source,selected,&check,candidate));
     else
         ok=dolly_vet_plan_ffs_copy(source,selected,&check,candidate,&bitmap,&cache,&comment)!=DOLLY_VET_FFS_COPY_NONE;
     dolly_vet_sfs_bitmap_copy_free(&sfs);
@@ -2603,7 +2612,7 @@ static void probe_offline_actions(VetWindow *v,DollyVetOutcome outcome) {
             v->vet_restore_offer=outcome==DOLLY_VET_CHECKED;
         }
     } else if(vet_special_type(type)) {
-        if(outcome==DOLLY_VET_FINDINGS) {
+        if(outcome==DOLLY_VET_FINDINGS || pfs_index_repair_candidate(type,outcome)) {
             const DollyVetStage stage=v->stage;
             const uint64_t bytes=v->bytes;
             const DollyVetHooks check={v,tick,NULL};
@@ -2647,7 +2656,7 @@ static int audit_offline_repair_disk(VetWindow *v,const DollyEndpoint *ep) {
         return 0;
     }
     audit_result(v,r);
-    if(r.outcome==DOLLY_VET_FINDINGS) {
+    if(r.outcome==DOLLY_VET_FINDINGS || pfs_index_repair_candidate(v->repair_layout.dos_type,r.outcome)) {
         snprintf(v->vet_device.driver,sizeof(v->vet_device.driver),"%s",driver);
         v->vet_device.unit=unit;
         v->vet_capacity=dolly_block_size(v->vet_disk_reader);
@@ -2883,7 +2892,7 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
         DollyVetReport r=dolly_vet_disk_pick_layout(v->vet_disk_reader,&check,
                                       select_repair_partition,v,&selected);
         if(v->stop_now || !v->w || !same_vet_layout(&selected,&v->repair_layout))goto done;
-        if(r.outcome!=DOLLY_VET_FINDINGS) {
+        if(r.outcome!=DOLLY_VET_FINDINGS && !pfs_index_repair_candidate(selected.dos_type,r.outcome)) {
             handled=0;goto done;
         }
         if(vet_special_type(selected.dos_type)) {
@@ -2926,6 +2935,7 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
         j->kind==DOLLY_VET_JOURNAL_SFS_DOUBLE_CHECKSUM?"Correct both SFS root checksums on the scanned offline disk?":
         j->kind==DOLLY_VET_JOURNAL_SFS_BITMAP?"Correct the verified SFS allocation on the scanned offline disk?":
         j->kind==DOLLY_VET_JOURNAL_PFS_COUNTER?"Correct the PFS/3 free-block count on the scanned offline disk?":
+        j->kind==DOLLY_VET_JOURNAL_PFS_INDEX_SEQUENCE?"Correct the PFS/3 bitmap index sequence on the scanned offline disk?":
         j->kind==DOLLY_VET_JOURNAL_PFS_BITMAP?"Mark verified live PFS/3 blocks allocated on the scanned offline disk?":
         j->kind==DOLLY_VET_JOURNAL_CACHE?"Rebuild the OFS/FFS directory cache on the scanned disk?":
         j->kind==DOLLY_VET_JOURNAL_COMMENT?"Discard the damaged OFS/FFS comment on the scanned disk?":
@@ -3205,8 +3215,7 @@ static void run_repair_copy(VetWindow *v) {
     if(!plan)goto done;
     const DollyVetReport old=dolly_vet_image_pick_layout(source,&check,select_repair_partition,v,&selected_layout);
     why="No supported repair could be verified. No file was written.";
-    const int try_pfs_index=!v->native_audit && pfs_source &&
-        (old.outcome==DOLLY_VET_INCOMPLETE || old.outcome==DOLLY_VET_FINDINGS);
+    const int try_pfs_index=pfs_index_repair_candidate(v->repair_layout.dos_type,old.outcome);
     if((old.outcome!=DOLLY_VET_FINDINGS && !try_pfs_index) ||
        !same_vet_layout(&selected_layout,&v->repair_layout))goto done;
     use_sfs=(selected_layout.dos_type>>8)==UINT32_C(0x534653);
@@ -3635,8 +3644,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
 #endif
         audit_result(v,r);
         const uint32_t family=v->repair_layout.dos_type>>8;
-        const int try_pfs_index=v->repair_layout.dos_type==UINT32_C(0x50465303) &&
-            (r.outcome==DOLLY_VET_INCOMPLETE || r.outcome==DOLLY_VET_FINDINGS);
+        const int try_pfs_index=pfs_index_repair_candidate(v->repair_layout.dos_type,r.outcome);
         if((r.outcome==DOLLY_VET_FINDINGS || try_pfs_index) && AslBase && v->source_lock &&
            size && !(size%512u) &&
            size<=(v->repair_layout.dos_type==UINT32_C(0x50465303)?
