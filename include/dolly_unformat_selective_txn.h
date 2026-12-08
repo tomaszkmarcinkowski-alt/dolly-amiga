@@ -42,4 +42,19 @@ DollyVetSectorResult dolly_unformat_selective_execute(const DollyVetSectorIO *,
     DollyBlockSource *trusted_reference,const DollyVetLayout *,
     const void *packet,size_t packet_bytes,int undo,
     DollyUnformatSelectiveDurable,void *,const DollyVetHooks *);
+
+typedef enum DollyUnformatSelectiveMode {
+    DOLLY_UNFORMAT_SELECTIVE_APPLY,
+    DOLLY_UNFORMAT_SELECTIVE_RESUME,
+    DOLLY_UNFORMAT_SELECTIVE_UNDO
+} DollyUnformatSelectiveMode;
+/* Portable guarded DOS/1 transaction, no native device adapter. The
+ * receipt covers all of DURF, including the DUF1 and original boot block.
+ * Every callback must bind the same continuously locked OFFLINE disk.
+ * The boot block's unchanged tail is reverified before ABRT is cleared.
+ * offer signals explicit Stop with approved, verified guarded state only. */
+DollyVetSectorResult dolly_unformat_selective_execute_guarded(const DollyVetSectorIO *,
+    uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
+    const void *,size_t,DollyUnformatSelectiveMode,DollyUnformatSelectiveDurable,void *,
+    const DollyVetHooks *,int *);
 #endif

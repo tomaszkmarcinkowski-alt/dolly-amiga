@@ -1,4 +1,5 @@
 #include "dolly_unformat_selective_txn.h"
+#include "dolly_unformat_resume_iff.h"
 #include "dolly_rdb.h"
 #include "dolly_sha256.h"
 #include <stdlib.h>
@@ -136,10 +137,17 @@ int dolly_unformat_selective_journal_decode(const void *bytes,size_t n,DollyUnfo
     return 0;
 }
 
+typedef struct BootGuard {
+    DollyUnformatResumeIff iff;
+    int armed;
+} BootGuard;
+static const unsigned char abrt[4]={'A','B','R','T'};
+
 typedef struct Live {
     const DollyVetSectorIO *io;
     const DollyUnformatSelectiveJournal *j;
     int normalize;
+    const BootGuard *boot;
     unsigned char dirty[BS];
 } Live;
 typedef struct Progress {
@@ -157,9 +165,18 @@ static void emit(void *context,DollyVetLevel level,uint32_t block,const char *s)
     if(p->outer && p->outer->line)p->outer->line(p->outer->context,level,block,s);
 }
 static void leave(void *context) {(void)context;}
-static int read_sector(const Live *v,uint64_t off,unsigned char p[BS]) {
+static int physical_read(const Live *v,uint64_t off,unsigned char p[BS]) {
     return off<=v->j->disk_bytes-BS && v->io->idle(v->io->context) &&
            v->io->read(v->io->context,off,p,BS);
+}
+static int read_sector(const Live *v,uint64_t off,unsigned char p[BS]) {
+    if(!physical_read(v,off,p))return 0;
+    if(v->boot && v->boot->armed && off==v->boot->iff.start) {
+        const unsigned char *original=v->boot->iff.original_sector;
+        if(memcmp(p,abrt,4u) || memcmp(p+4u,original+4u,BS-4u))return 0;
+        memcpy(p,original,4u);
+    }
+    return 1;
 }
 static unsigned at_sector(const DollyUnformatSelectiveJournal *j,uint64_t offset) {
     for(unsigned i=0;i<j->plan.count;++i)if(j->plan.patch[i].offset==offset)return i;
@@ -357,85 +374,153 @@ done:
     free(plan);free(headers);
     return ok;
 }
+static int write_physical(const Live *v,uint64_t off,const unsigned char b[BS],int *attempted) {
+    const DollyVetSectorIO *io=v->io;
+    unsigned char check[BS];
+    if(!io->idle(io->context))return 0;
+    *attempted=1;
+    return io->write(io->context,off,b,BS) && io->flush(io->context) &&
+           physical_read(v,off,check) && !memcmp(check,b,BS);
+}
 static int write_checked(const Live *v,uint64_t offset,const unsigned char before[BS],
                          const unsigned char after[BS],int *attempted) {
-    const DollyVetSectorIO *io=v->io;
     unsigned char now[BS];
-    if(!read_sector(v,offset,now) || memcmp(now,before,BS))return 0;
-    *attempted=1;
-    return io->idle(io->context) && io->write(io->context,offset,after,BS) &&
-           io->flush(io->context) && read_sector(v,offset,now) && !memcmp(now,after,BS);
+    return read_sector(v,offset,now) && !memcmp(now,before,BS) &&
+           write_physical(v,offset,after,attempted);
+}
+
+static DollyVetSectorResult execute(const DollyVetSectorIO *io,
+    uint64_t bytes,const unsigned char id[32],DollyBlockSource *ref,const DollyVetLayout *reference,
+    const void *input,size_t length,DollyUnformatSelectiveMode mode,DollyUnformatSelectiveDurable store,
+    void *store_context,const DollyVetHooks *hooks,int guarded,int *offer) {
+    const int apply=mode==DOLLY_UNFORMAT_SELECTIVE_APPLY,undo=mode==DOLLY_UNFORMAT_SELECTIVE_UNDO;
+    if(offer)*offer=0;
+    if(!store || !input || !ref || !layout_ok(reference,dolly_block_size(ref)) ||
+       (!apply && !undo && mode!=DOLLY_UNFORMAT_SELECTIVE_RESUME) ||
+       (!guarded && !apply && !undo) || !setup_io(io,bytes,id))return DOLLY_VET_SECTOR_REFUSED;
+    const size_t max=guarded?DOLLY_UNFORMAT_RESUME_IFF_MAX_PAYLOAD+2u*BS+128u:MAX_PACKET;
+    if(length>max || length<HEADER+2u*RECORD+DIGEST)return DOLLY_VET_SECTOR_REFUSED;
+    DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
+    unsigned char *receipt=malloc(length),*approved=malloc(length);
+    DollyBlockSource *normal=NULL,*live=NULL;
+    DollyVetSectorResult result=DOLLY_VET_SECTOR_REFUSED;
+    int attempted=0,armed_verified=0;
+    BootGuard boot={0};
+    Progress p={hooks,0},committed={NULL,0};
+    Live a={.io=io,.j=j,.boot=guarded?&boot:NULL};
+    Live b={.io=io,.j=j,.normalize=1,.boot=a.boot};
+    DollyVetLayout actual;
+    DiskState current;
+    if(!j || !receipt || !approved)goto done;
+    memcpy(receipt,input,length);memcpy(approved,input,length);
+    const void *packet=approved;
+    size_t packet_bytes=length;
+    if(guarded) {
+        if(!dolly_unformat_resume_iff_decode(approved,length,&boot.iff) ||
+           boot.iff.engine!=DOLLY_UNFORMAT_RESUME_DUF1 ||
+           memcmp(boot.iff.original_sector,boot.iff.final_sector,BS))goto done;
+        packet=boot.iff.payload;packet_bytes=boot.iff.payload_size;
+        boot.armed=!apply;
+    }
+    if(!dolly_unformat_selective_journal_decode(packet,packet_bytes,j) || j->disk_bytes!=bytes ||
+       memcmp(j->media_id,id,DIGEST) || !layout_same(&j->reference,reference) ||
+       (guarded && (boot.iff.start!=j->target.start || boot.iff.length!=j->target.length)))
+        goto done;
+    if(!apply && (!store(store_context,DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED,receipt,length) ||
+                  memcmp(receipt,approved,length)))goto done;
+    dirty_root(&a);memcpy(b.dirty,a.dirty,BS);
+    if(dolly_block_open_backend(bytes,live_read,leave,&a,&live)!=DOLLY_BLOCK_OK ||
+       dolly_block_open_backend(bytes,live_read,leave,&b,&normal)!=DOLLY_BLOCK_OK ||
+       !rdb_layout(live,j->partition,&actual) || !layout_same(&actual,&j->target) ||
+       !state(&a,&current) || (apply && current.root!=0) ||
+       !fully_verified(&a,normal,&p) || !verify_reference(ref,j,&p) ||
+       !rederive(normal,ref,j,&p))goto done;
+    if(apply && (!store(store_context,DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED,receipt,length) ||
+                 memcmp(receipt,approved,length)))goto done;
+    if(!fully_verified(&a,normal,&p) || !verify_reference(ref,j,&p) ||
+       !state(&a,&current) || (apply && current.root!=0) ||
+       !progress(&p,DOLLY_VET_HISTORY,bytes))goto done;
+
+    if(guarded) {
+        unsigned char bytes0[BS];
+        if(!read_sector(&a,j->target.start,bytes0) ||
+           memcmp(bytes0,boot.iff.original_sector,BS))goto done;
+        if(apply) {
+            memcpy(bytes0,abrt,4u);
+            if(!write_physical(&a,j->target.start,bytes0,&attempted))goto done;
+            boot.armed=1;
+        }
+        armed_verified=1;
+    }
+
+    /* Legacy DUF1 retains its non-cancellable dirty-root protocol. Only
+     * the guarded variant can stop once the boot sector is protected. */
+    Progress *writing=guarded?&p:&committed;
+    const DollyVetRootChecksumPlan *root=&j->plan.patch[j->plan.count-1u];
+    const unsigned count=j->plan.count-1u;
+    if(current.root!=(undo?0:1)) {
+        if(current.root!=2) {
+            const unsigned char *old=current.root==0?root->before:root->after;
+            if(!progress(writing,DOLLY_VET_HISTORY,root->offset) ||
+               !write_checked(&a,root->offset,old,a.dirty,&attempted))goto done;
+        }
+        if(undo) {
+            for(unsigned i=current.prefix;i>0;--i) {
+                const DollyVetRootChecksumPlan *patch=&j->plan.patch[i-1u];
+                if(!progress(writing,DOLLY_VET_HISTORY,patch->offset) ||
+                   !write_checked(&a,patch->offset,patch->after,patch->before,&attempted))goto done;
+            }
+        } else {
+            for(unsigned i=current.prefix;i<count;++i) {
+                const DollyVetRootChecksumPlan *patch=&j->plan.patch[i];
+                if(!progress(writing,DOLLY_VET_HISTORY,patch->offset) ||
+                   !write_checked(&a,patch->offset,patch->before,patch->after,&attempted))goto done;
+            }
+        }
+        if(!fully_verified(&a,normal,writing) || !state(&a,&current) ||
+           current.root!=2 || current.prefix!=(undo?0u:count) ||
+           !progress(writing,DOLLY_VET_HISTORY,root->offset) ||
+           !write_checked(&a,root->offset,a.dirty,undo?root->before:root->after,&attempted))
+            goto done;
+    }
+    const DollyVetHooks audit_hooks={writing,progress,NULL};
+    const DollyVetReport audit=dolly_vet_validate_ffs(live,&j->target,0u,
+        guarded?&audit_hooks:NULL,NULL,NULL,NULL);
+    if(audit.outcome!=DOLLY_VET_CHECKED || !audit.reached_end || audit.issues ||
+       audit.dos_type!=DOS1 || !fully_verified(&a,normal,writing) ||
+       !state(&a,&current) || current.root!=(undo?0:1) || !io->idle(io->context))goto done;
+    if(guarded) {
+        unsigned char bytes0[BS];
+        if(!verify_reference(ref,j,writing) ||
+           !read_sector(&a,j->target.start,bytes0) ||
+           memcmp(bytes0,boot.iff.final_sector,BS) ||
+           !write_physical(&a,j->target.start,boot.iff.final_sector,&attempted))goto done;
+    }
+    result=DOLLY_VET_SECTOR_VERIFIED;
+done:
+    if(offer && armed_verified && p.stopped && result!=DOLLY_VET_SECTOR_VERIFIED) {
+        unsigned char bytes0[BS];
+        *offer=read_sector(&a,j->target.start,bytes0) && state(&a,&current) &&
+               fully_verified(&a,normal,&committed) && verify_reference(ref,j,&committed);
+    }
+    dolly_block_close(normal);dolly_block_close(live);
+    free(j);free(receipt);free(approved);
+    return attempted && result!=DOLLY_VET_SECTOR_VERIFIED?DOLLY_VET_SECTOR_UNCERTAIN:result;
 }
 
 DollyVetSectorResult dolly_unformat_selective_execute(const DollyVetSectorIO *io,
     uint64_t bytes,const unsigned char id[32],DollyBlockSource *ref,const DollyVetLayout *reference,
     const void *packet,size_t length,int undo,DollyUnformatSelectiveDurable store,void *store_context,
     const DollyVetHooks *hooks) {
-    if(!store || !packet || length>MAX_PACKET || length<HEADER+2u*RECORD+DIGEST ||
-       !ref || !layout_ok(reference,dolly_block_size(ref)) ||
-       (undo!=0 && undo!=1) || !setup_io(io,bytes,id))return DOLLY_VET_SECTOR_REFUSED;
-    DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
-    unsigned char *receipt=malloc(length),*guard=malloc(length);
-    DollyBlockSource *normal=NULL,*live=NULL;
-    DollyVetSectorResult result=DOLLY_VET_SECTOR_REFUSED;
-    int attempted=0;
-    if(!j || !receipt || !guard)goto done;
-    memcpy(receipt,packet,length);memcpy(guard,packet,length);
-    if(!dolly_unformat_selective_journal_decode(guard,length,j) || j->disk_bytes!=bytes ||
-       memcmp(j->media_id,id,DIGEST) || !layout_same(&j->reference,reference))goto done;
-    if(undo && (!store(store_context,DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED,receipt,length) ||
-                memcmp(receipt,guard,length)))goto done;
-    Live a={.io=io,.j=j},b={.io=io,.j=j,.normalize=1};
-    dirty_root(&a);memcpy(b.dirty,a.dirty,BS);
-    Progress p={hooks,0};
-    DollyVetLayout actual;
-    DiskState current;
-    if(dolly_block_open_backend(bytes,live_read,leave,&a,&live)!=DOLLY_BLOCK_OK ||
-       dolly_block_open_backend(bytes,live_read,leave,&b,&normal)!=DOLLY_BLOCK_OK ||
-       !rdb_layout(live,j->partition,&actual) || !layout_same(&actual,&j->target) ||
-       !state(&a,&current) || (!undo && current.root!=0) ||
-       !fully_verified(&a,normal,&p) || !verify_reference(ref,j,&p) ||
-       !rederive(normal,ref,j,&p))goto done;
-    if(!undo && (!store(store_context,DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED,receipt,length) ||
-                 memcmp(receipt,guard,length)))goto done;
-    /* A store callback and a late mutation are not trusted as part of the proof. */
-    if(!fully_verified(&a,normal,&p) || !verify_reference(ref,j,&p) ||
-       !state(&a,&current) || (!undo && current.root!=0) ||
-       !progress(&p,DOLLY_VET_HISTORY,bytes))goto done;
+    if(undo!=0 && undo!=1)return DOLLY_VET_SECTOR_REFUSED;
+    return execute(io,bytes,id,ref,reference,packet,length,
+                   undo?DOLLY_UNFORMAT_SELECTIVE_UNDO:DOLLY_UNFORMAT_SELECTIVE_APPLY,
+                   store,store_context,hooks,0,NULL);
+}
 
-    Progress committed={NULL,0};
-    const DollyVetRootChecksumPlan *root=&j->plan.patch[j->plan.count-1u];
-    if(!undo || current.root!=0) {
-        if(current.root!=2) {
-            const unsigned char *old=current.root==0?root->before:root->after;
-            if(!write_checked(&a,root->offset,old,a.dirty,&attempted))goto done;
-        }
-        const unsigned count=j->plan.count-1u;
-        if(undo) {
-            for(unsigned i=current.prefix;i>0;--i) {
-                const DollyVetRootChecksumPlan *patch=&j->plan.patch[i-1u];
-                if(!write_checked(&a,patch->offset,patch->after,patch->before,&attempted))goto done;
-            }
-        } else {
-            for(unsigned i=0;i<count;++i) {
-                const DollyVetRootChecksumPlan *patch=&j->plan.patch[i];
-                if(!write_checked(&a,patch->offset,patch->before,patch->after,&attempted))goto done;
-            }
-        }
-        /* Catch unexpected changes before publishing a valid root. */
-        if(!fully_verified(&a,normal,&committed) || !state(&a,&current) ||
-           current.root!=2 || current.prefix!=(undo?0u:count) ||
-           !write_checked(&a,root->offset,a.dirty,undo?root->before:root->after,&attempted))
-            goto done;
-    }
-    /* A write is not cancellable once started; verify actual media anew. */
-    const DollyVetReport audit=dolly_vet_validate_ffs(live,&j->target,0u,NULL,NULL,NULL,NULL);
-    if(audit.outcome!=DOLLY_VET_CHECKED || !audit.reached_end || audit.issues ||
-       audit.dos_type!=DOS1 || !fully_verified(&a,normal,&committed) ||
-       !state(&a,&current) || current.root!=(undo?0:1) || !io->idle(io->context))goto done;
-    result=DOLLY_VET_SECTOR_VERIFIED;
-done:
-    dolly_block_close(normal);dolly_block_close(live);
-    free(j);free(receipt);free(guard);
-    return attempted && result!=DOLLY_VET_SECTOR_VERIFIED?DOLLY_VET_SECTOR_UNCERTAIN:result;
+DollyVetSectorResult dolly_unformat_selective_execute_guarded(const DollyVetSectorIO *io,
+    uint64_t bytes,const unsigned char id[32],DollyBlockSource *ref,const DollyVetLayout *reference,
+    const void *iff,size_t length,DollyUnformatSelectiveMode mode,DollyUnformatSelectiveDurable store,
+    void *store_context,const DollyVetHooks *hooks,int *offer) {
+    return execute(io,bytes,id,ref,reference,iff,length,mode,store,store_context,hooks,1,offer);
 }

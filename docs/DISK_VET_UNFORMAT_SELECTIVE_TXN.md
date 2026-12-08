@@ -91,3 +91,23 @@ AmigaOS-formatted two-partition HDF restored `Sub/Large.bin` or
 Both originals and both whole-memory undo results matched byte-for-byte.
 Both source images on disk retained their original SHA-256; no real
 device or WinUAE write was attempted.
+
+## Optional DURF resume on guarded DOS/1
+
+The portable guarded entry point authenticates the complete IFF envelope,
+not only its DUF1 payload. The selected partition's boot sector is not part
+of the selective filesystem patch set: PRE0 and END0 must be identical.
+Dolly's transaction changes only its four DosType bytes to ABRT and checks
+the physical readback before setting the dirty root or touching metadata.
+The read view substitutes the original four bytes only for an exact
+guarded sector. It refuses an unrecognized tail, prefix, geometry or
+receipt. It restores the real DosType last, after a fresh audit and both
+digest checks. The legacy, unguarded DUF1 path is still non-cancellable
+once it starts writing.
+
+The guarded host harness covers five explicit Stop boundaries with both
+cold Resume and Undo at each, 24 injected forward-write/flush failures,
+unrecognized guard tails and malformed or unapproved envelopes.
+A cancelled preflight performs no writes; a media error does not offer a
+resume file. A missing or unreadable ABRT is not treated as a restartable
+state. None of these tests provides native raw-device authority.

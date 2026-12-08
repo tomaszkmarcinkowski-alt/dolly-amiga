@@ -2,6 +2,7 @@
  * Run only with two dedicated, disposable WinUAE directory drives.
  * The memory backend models a disk; outputs are new ordinary files. */
 #include "dolly_unformat_reference_txn.h"
+#include "dolly_unformat_selective_txn.h"
 #include "dolly_unformat_resume_iff.h"
 #include <dos/dos.h>
 #include <intuition/intuition.h>
@@ -22,9 +23,10 @@ typedef struct Blob { unsigned char *buf; size_t len; } Blob;
 typedef struct QA {
     Blob disk,ref,receipt;
     unsigned writes;
-    int ask_stop,asked;
+    int ask_stop,asked,ffs;
 } QA;
 static const unsigned char identity[32]="Dolly private DURF WinUAE QA v1";
+static const DollyVetLayout ffs_ref={0,128u*BS,BS,2,UINT32_C(0x444f5301)};
 static const char work[]="DURFTEST:", export_dir[]="DURFSAVE:";
 
 static int load(const char *path,Blob *b) {
@@ -84,12 +86,16 @@ static DollyBlockReadResult reference_read(void *ctx,uint64_t at,void *out,size_
     return (DollyBlockReadResult){DOLLY_BLOCK_OK,len};
 }
 static void leave_open(void *ctx) {(void)ctx;}
-static int match_receipt(void *ctx,DollyUnformatReferenceDurability mode,const void *in,size_t len) {
-    const QA *q=ctx;
-    (void)mode;
+static int receipt_matches(const QA *q,const void *in,size_t len) {
     /* Exact fixture approval is provisioned separately by this QA's PLAN
      * step. This models a receipt; it is not a storage authentication API. */
     return len==q->receipt.len && !memcmp(in,q->receipt.buf,len);
+}
+static int match_receipt(void *ctx,DollyUnformatReferenceDurability mode,const void *in,size_t len) {
+    (void)mode;return receipt_matches(ctx,in,len);
+}
+static int match_ffs_receipt(void *ctx,DollyUnformatSelectiveDurability mode,const void *in,size_t len) {
+    (void)mode;return receipt_matches(ctx,in,len);
 }
 static LONG question(const char *message,const char *buttons) {
     struct EasyStruct e={sizeof(e),0,(STRPTR)"Dolly Unformat - private QA",
@@ -99,7 +105,7 @@ static LONG question(const char *message,const char *buttons) {
 static int stop_poll(void *ctx,DollyVetStage stage,uint64_t offset) {
     QA *q=ctx;
     (void)stage;(void)offset;
-    if(!q->ask_stop || q->writes<2 || q->asked)return 1;
+    if(!q->ask_stop || q->writes<(q->ffs?3u:2u) || q->asked)return 1;
     q->asked=1;
     return question("The test copy is marked ABRT.\nStop after the first patch?","Continue|Stop")==1;
 }
@@ -148,12 +154,35 @@ done:
     free(txn.buf);free(j);
     return ok;
 }
+static int prepare_ffs(QA *q,const DollyVetSectorIO *io,DollyBlockSource *ref,Blob *iff) {
+    /* Known synthetic QA fixture: one file selected by exact header #67.
+     * The real UI selection and physical adapter are not linked here. */
+    const DollyUnformatFfsSelectedHeader keep={67u,q->ref.buf+67u*BS};
+    DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
+    if(!j)return 0;
+    int ok=0;
+    Blob txn={0};
+    if(dolly_unformat_selective_prepare(io,q->disk.len,identity,1u,ref,&ffs_ref,&keep,1u,NULL,j)
+        !=DOLLY_UNFORMAT_FFS_READY)goto done;
+    txn.len=dolly_unformat_selective_journal_size(j);
+    txn.buf=malloc(txn.len);
+    if(!txn.buf || !dolly_unformat_selective_journal_encode(j,txn.buf,txn.len))goto done;
+    const unsigned char *p=q->disk.buf+(size_t)j->target.start;
+    const DollyUnformatResumeIff view={j->target.start,j->target.length,ffs_ref.dos_type,
+        DOLLY_UNFORMAT_RESUME_DUF1,p,p,txn.buf,txn.len};
+    iff->len=dolly_unformat_resume_iff_size(&view);
+    iff->buf=malloc(iff->len);
+    ok=iff->buf && dolly_unformat_resume_iff_encode(&view,iff->buf,iff->len);
+done:
+    free(txn.buf);free(j);
+    return ok;
+}
 int main(int argc,char **argv) {
-    if(argc!=2)return 20;
+    if(argc<2 || argc>3 || (argc==3 && strcmp(argv[2],"FFS")))return 20;
     const int plan=!strcmp(argv[1],"PLAN"),stop=!strcmp(argv[1],"STOP");
     if(!plan && !stop && strcmp(argv[1],"RESUME"))return 20;
-    QA q={0};
-    Blob iff={0};
+    QA q={.ffs=argc==3};
+    Blob iff={0},expected={0};
     DollyBlockSource *ref=NULL;
     char path[PATH_CAP];
     int rc=20,eligible=0;
@@ -163,12 +192,12 @@ int main(int argc,char **argv) {
     if(e)UnLock(e);
     if(!separate || !working_path(stop || plan?"quick.hdf":"stopped.hdf",path) ||
        !load(path,&q.disk) || !working_path("reference.hdf",path) || !load(path,&q.ref) ||
-       q.disk.len!=q.ref.len ||
+       (q.ffs?q.ref.len!=ffs_ref.length:q.disk.len!=q.ref.len) ||
        dolly_block_open_backend(q.ref.len,reference_read,leave_open,&q,&ref)!=DOLLY_BLOCK_OK)
         goto done;
     const DollyUnformatReferenceOffline off={{&q,memory_ok,memory_ok,sector_read,sector_write},exclusive};
     if(plan) {
-        if(prepare(&q,&off,ref,&iff) && working_path("approved.iff",path) && save_new(path,&iff)) {
+        if((q.ffs?prepare_ffs(&q,&off.sector,ref,&iff):prepare(&q,&off,ref,&iff)) && working_path("approved.iff",path) && save_new(path,&iff)) {
             puts("PLAN: fixture approval stored; no writes to the image.");rc=0;
         }
         goto done;
@@ -177,20 +206,26 @@ int main(int argc,char **argv) {
     if(stop) {
         IntuitionBase=(void *)OpenLibrary("intuition.library",39);
         AslBase=OpenLibrary("asl.library",39);
-        if(!IntuitionBase || !AslBase || !prepare(&q,&off,ref,&iff))goto done;
+        if(!IntuitionBase || !AslBase ||
+           !(q.ffs?prepare_ffs(&q,&off.sector,ref,&iff):prepare(&q,&off,ref,&iff)))goto done;
         q.ask_stop=1;
-    } else if(!load("DURFSAVE:resume.iff",&iff))goto done;
+    } else if(!load("DURFSAVE:resume.iff",&iff) ||
+              (q.ffs && (!working_path("expected.hdf",path) || !load(path,&expected))))goto done;
     const DollyVetHooks h={&q,stop_poll,NULL};
-    const DollyVetSectorResult result=dolly_unformat_reference_execute_guarded(&off,q.disk.len,
+    const DollyVetSectorResult result=q.ffs?dolly_unformat_selective_execute_guarded(&off.sector,
+        q.disk.len,identity,ref,&ffs_ref,iff.buf,iff.len,
+        stop?DOLLY_UNFORMAT_SELECTIVE_APPLY:DOLLY_UNFORMAT_SELECTIVE_RESUME,
+        match_ffs_receipt,&q,&h,&eligible):dolly_unformat_reference_execute_guarded(&off,q.disk.len,
         identity,ref,iff.buf,iff.len,stop?DOLLY_UNFORMAT_REFERENCE_APPLY:DOLLY_UNFORMAT_REFERENCE_RESUME,
         match_receipt,&q,&h,&eligible);
+    const Blob *target=q.ffs?&expected:&q.ref;
     if(stop && eligible && result==DOLLY_VET_SECTOR_UNCERTAIN &&
        working_path("stopped.hdf",path) && save_new(path,&q.disk)) {
         const int saved=export_iff(&iff);
         printf("STOP: image copy saved; IFF export = %d.\n",saved);
         rc=saved>=0?0:20;
     } else if(!stop && !eligible && result==DOLLY_VET_SECTOR_VERIFIED &&
-              q.disk.len==q.ref.len && !memcmp(q.disk.buf,q.ref.buf,q.disk.len) &&
+              q.disk.len==target->len && !memcmp(q.disk.buf,target->buf,q.disk.len) &&
               working_path("resumed.hdf",path) && save_new(path,&q.disk)) {
         puts("RESUME: verified byte-identical to reference.");rc=0;
     }
@@ -198,7 +233,7 @@ done:
     if(AslBase)CloseLibrary(AslBase);
     if(IntuitionBase)CloseLibrary((struct Library *)IntuitionBase);
     if(ref)dolly_block_close(ref);
-    free(iff.buf);free(q.disk.buf);free(q.ref.buf);free(q.receipt.buf);
+    free(expected.buf);free(iff.buf);free(q.disk.buf);free(q.ref.buf);free(q.receipt.buf);
     if(rc)puts("QA refused or failed; do not treat any new output as verified.");
     return rc;
 }
