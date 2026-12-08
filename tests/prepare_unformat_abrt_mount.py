@@ -15,7 +15,7 @@ CASES = (
     ("part-nomount", False, False, True),
     ("part-abrt-nomount", False, True, True),
 )
-TYPES = {b"DOS\7", b"SFS\0", b"SFS\2", b"PFS\3", b"PDS\3"}
+TYPES = {b"DOS\5", b"DOS\7", b"SFS\0", b"SFS\2", b"PFS\3", b"PDS\3"}
 
 
 def require(ok, what):

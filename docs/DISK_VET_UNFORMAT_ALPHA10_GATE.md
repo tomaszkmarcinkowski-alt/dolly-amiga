@@ -129,3 +129,50 @@ start each variant and distinguish registered drive, handler activation,
 NDOS appearance and actual readable mount. Verify whole HDFs unchanged
 after read-only test runs. These are mount-behavior checks, not approval
 to change real media or to enable Dolly's native writer.
+
+#### Cold-start results (2026-12-08)
+
+WinUAE, AmigaOS 3.1 (dos.library 40.3) and 3.2 (47.30), using disposable
+read-only HDF attachments. All 35 qualified boots used one test image
+at a time. Verified the full image SHA-256 after each boot; all matched
+their expected fixture. Read each healthy control's known file through
+AmigaDOS and checked its bytes against a retained reference. The FFS
+control payload (9,999 bytes) was the same in both runs. The SFS marker
+was 33,000 bytes and the PFS reference file 24,576 bytes.
+
+| OS / filesystem | Controller | Healthy control | First sector ABRT | PART ABRT only | PART NoMount only | PART ABRT + NoMount |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3.1 DOS/5 | UAE | Mounted, file verified | Unreadable, device listed | Device listed only | Not listed | Not listed |
+| 3.2 DOS/7 | UAE | Mounted, file verified | Invalid/unknown, device listed | Device listed only | Not listed | Not listed |
+| 3.1 SFS/0 and SFS/2 | IDE | Mounted, files verified | Not a DOS disk, device listed | Device listed only | Not listed | Not listed |
+| 3.2 SFS/0 and SFS/2 | IDE | Mounted, files verified | Not a DOS disk, device listed | Device listed only | Not listed | Not listed |
+| 3.1 and 3.2 PFS/3 | IDE | Mounted, files verified | Not a DOS disk, device listed | Device listed only | Not listed | Not listed |
+
+"Device listed only" means `Assign` listed the device but `Info` had
+no corresponding disk or volume. "Not listed" means neither command listed
+the target device/volume after boot. This does not disclose internal handler
+state or rule out a deliberate raw open or manual Mount.
+
+Two negative controls were excluded before scoring: the AmigaOS 3.1
+DOS/7 fixture did not mount, so DOS/5 was used on 3.1 instead; the original
+PFS fixture lacked a boot-loadable handler. For the scored PFS matrix the
+existing PFS3AIO 19.2 handler (SHA-256
+`185fae785d0f6e15a1936ecb44e4cb18a21b6f701094c57edbd331e5f9a16047`)
+was placed in checked, dedicated RDB reserve blocks of the **QA copy**
+(FSHD LBA 2, LSEG 3–123, partition begins on LBA 512). Bootstrap
+layout follows the [RDB documentation](https://wiki.amigaos.net/wiki/Expansion_Library).
+The original PFS HDF and every sector inside the partition were unchanged
+when constructing the healthy baseline; each scored variant had the same
+handler and differed only at the tested first partition sector or PART
+sector. The healthy boot-loadable PFS control SHA-256 is
+`2f31779ec49285ea75d5e6ed56bc4b019a5a4e1251e2cf220c50105d2421242b`.
+Per-boot profiles and logs are retained with the private QA fixtures.
+
+Use **NoMount + PART ABRT** as the candidate *persistent boot guard*:
+NoMount suppressed the normal DOS device entry in all seven environments;
+ABRT identifies the Dolly marker. A first-sector marker alone still left a
+visible invalid device, and a PART tag alone did not remove the DOS entry.
+No Dolly write path, concurrent-access isolation, deliberate Mount, damaged
+PART, or reboot-and-resume/undo was exercised by this matrix. The Alpha 10
+release gate still requires the separate exclusive native backend and a durable,
+independently authenticated transaction. Do not rerun this matrix unchanged.
