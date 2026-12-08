@@ -55,7 +55,12 @@ INQUIRY bytes and geometry. These checks are useful but do not acquire an
 exclusive lock, prevent later mounts, or distinguish two otherwise identical
 disks. A mount or open-count check is a snapshot, not an exclusion guarantee.
 A unit number, device model, volume name, or successful `Inhibit()` is not
-sufficient to enable the two new transaction engines.
+sufficient to enable the two new transaction engines. The documented
+[Exec open flags](https://wiki.amigaos.net/wiki/Exec_Device_I/O) are
+device-specific, and the [classic SCSI example](https://wiki.amigaos.net/wiki/SCSI_Device)
+opens a unit without an exclusivity option. The [RDB documentation](https://wiki.amigaos.net/wiki/Expansion_Library)
+says a `PBFF_NOMOUNT` partition can still be mounted manually, so this
+flag is not a general write interlock.
 
 A native backend must independently establish (1) continuous exclusive
 access for the complete transaction, (2) a stable identity checked on apply
