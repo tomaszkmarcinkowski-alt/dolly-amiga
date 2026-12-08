@@ -581,6 +581,13 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 add_test(NAME unformat_ffs_proof COMMAND test-unformat-ffs)
 
+add_executable(test-unformat-selection tests/test_unformat_selection.c src/dolly_unformat_selection.c)
+target_include_directories(test-unformat-selection PRIVATE ${PROJECT_SOURCE_DIR}/include)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-unformat-selection PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+add_test(NAME unformat_file_review COMMAND test-unformat-selection)
+
 add_executable(test-sfs-rescue-hdf tests/test_sfs_rescue_hdf.c src/dolly_sfs_rescue_hdf.c)
 target_include_directories(test-sfs-rescue-hdf PRIVATE ${PROJECT_SOURCE_DIR}/include)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")

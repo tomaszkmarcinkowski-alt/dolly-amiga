@@ -1,0 +1,103 @@
+#include "dolly_unformat_selection.h"
+#include <stdlib.h>
+
+enum { REVIEW_LIMIT=4096, PATH_LIMIT=1023 };
+
+static unsigned fold(unsigned ch,int international)
+{
+    if(ch>='a' && ch<='z')return ch-32u;
+    if(international && ch>=224u && ch<=254u && ch!=247u)return ch-32u;
+    return ch;
+}
+
+static int path_valid(const char *p)
+{
+    if(!p || !*p)return 0;
+    unsigned total=0,size=0;
+    const char *start=p;
+    for(;;++p) {
+        const unsigned ch=(unsigned char)*p;
+        if(!ch || ch=='/') {
+            if(!size || (size==1u && start[0]=='.') ||
+               (size==2u && start[0]=='.' && start[1]=='.'))return 0;
+            if(!ch)return 1;
+            start=p+1;size=0;
+        } else {
+            if(ch==':' || ch<32u || ch==127u || ch==92u || size==255u)return 0;
+            ++size;
+        }
+        if(++total>PATH_LIMIT)return 0;
+    }
+}
+
+static int path_order(const DollyUnformatRow *a,const DollyUnformatRow *b,int *overlap)
+{
+    const unsigned char *p=(const unsigned char *)a->file->path;
+    const unsigned char *q=(const unsigned char *)b->file->path;
+    while(*p && *q && fold(*p,a->international)==fold(*q,b->international)){++p;++q;}
+    if(overlap)*overlap=(!*p && (!*q || *q=='/')) || (!*q && *p=='/');
+    return (int)fold(*p,a->international)-(int)fold(*q,b->international);
+}
+
+static int date_valid(const DollyUnformatDate *d)
+{
+    return d->days>=0 && d->minutes<1440u && d->ticks<3000u;
+}
+
+static int sorted(const void *x,const void *y)
+{
+    const DollyUnformatRow *a=x,*b=y;
+    const int path=path_order(a,b,NULL);
+    if(path)return path;
+    const DollyUnformatDate *p=&a->file->modified,*q=&b->file->modified;
+    const int pd=date_valid(p),qd=date_valid(q);
+    if(pd!=qd)return qd-pd;
+    if(pd) {
+        if(p->days!=q->days)return p->days>q->days?-1:1;
+        if(p->minutes!=q->minutes)return p->minutes>q->minutes?-1:1;
+        if(p->ticks!=q->ticks)return p->ticks>q->ticks?-1:1;
+    }
+    const uint32_t ab=a->file->source_block,bb=b->file->source_block;
+    if(ab!=bb)return ab<bb?-1:1;
+    return (a->input_index>b->input_index)-(a->input_index<b->input_index);
+}
+
+int dolly_unformat_review(const DollyUnformatFile *files,size_t count,int international,DollyUnformatRow *rows)
+{
+    if(count>REVIEW_LIMIT || (count && (!files || !rows)))return 0;
+    for(size_t i=0;i<count;++i)
+        if(!path_valid(files[i].path) || (unsigned)files[i].eligibility>DOLLY_UNFORMAT_UNVERIFIED)
+            return 0;
+    if(!count)return 1;
+    for(size_t i=0;i<count;++i)rows[i]=(DollyUnformatRow){&files[i],i,0,0,0,!!international};
+    qsort(rows,count,sizeof(*rows),sorted);
+    for(size_t i=0;i<count;) {
+        size_t end=i+1u;
+        while(end<count && !path_order(&rows[i],&rows[end],NULL))++end;
+        for(size_t at=i;at<end;++at) {
+            rows[at].version=(unsigned)(at-i+1u);
+            rows[at].versions=(unsigned)(end-i);
+        }
+        i=end;
+    }
+    return 1;
+}
+
+DollyUnformatSelectResult dolly_unformat_choose(DollyUnformatRow *rows,size_t count,
+                                                size_t row,int selected)
+{
+    if(!rows || row>=count || count>REVIEW_LIMIT)return DOLLY_UNFORMAT_SELECT_REFUSED;
+    if(!selected) {
+        rows[row].selected=0;
+        return DOLLY_UNFORMAT_SELECT_OK;
+    }
+    if(!rows[row].file || rows[row].file->eligibility!=DOLLY_UNFORMAT_REBUILD_ELIGIBLE)
+        return DOLLY_UNFORMAT_SELECT_REFUSED;
+    for(size_t i=0;i<count;++i)if(i!=row && rows[i].selected) {
+        int overlap;
+        (void)path_order(&rows[row],&rows[i],&overlap);
+        if(overlap)return DOLLY_UNFORMAT_SELECT_COLLISION;
+    }
+    rows[row].selected=1;
+    return DOLLY_UNFORMAT_SELECT_OK;
+}

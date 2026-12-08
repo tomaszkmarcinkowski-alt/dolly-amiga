@@ -75,3 +75,14 @@ DVM3 journal. DOS/6 and DOS/7 changed only 1145 and 1144, with a 3,072-byte
 journal. A changed subdirectory cache or external comment is explicitly
 rejected. Synthetic RDB transaction tests cover apply, freshly decoded undo,
 interruption, and torn-sector refusal across all eight variants.
+
+### DOS/4–7 in WinUAE
+
+The pre-PFS-probe candidate (`ef95fd7` code; executable SHA-256
+`f4723dfc49589d241df38054908dfb96f5a3d0fa1d353b8e6f845e5601843f76`)
+passed all eight GUI apply/cold-undo cycles: DOS/4, /5, /6 and /7 on both
+3.1 and 3.2. All sixteen whole-image comparisons matched their expected
+states exactly. DVM3 journal sizes were 4,608 B for cached DOS/4 and /5
+and 3,072 B for DOS/6 and /7. Reference HDFs, fixtures, and packaged
+binaries were unchanged. The test material uses controlled
+quick-format effects on native filesystem images.

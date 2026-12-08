@@ -119,3 +119,17 @@ not native PFS3AIO Format results. A real before/after pair and a guarded
 transaction with write, cold undo and mount verification are still needed.
 SFS needs its own rooted administrative-space scope check; unlike PFS,
 its metadata is not qualified merely by restricting it to one prefix.
+
+### Measured deltas on native SFS quick-format pairs
+
+The existing AmigaOS 3.2/SmartFilesystem QA fixtures preserve complete
+before, immediately-after-Quick-Format, and after-new-file images.
+Comparing the complete 15,872-sector partition showed **exactly nine**
+changed sectors on both SFS/0 and SFS/2 immediately after Quick Format,
+with no bytes changed outside that partition. Relative LBAs were
+0 and 15871 (roots), 2 (ADMC), 3 and 8 (OBJC), 4 (HTAB), 6 (BNDC),
+7 (NDC), and 34 (BTMP). The corresponding sector type tags agreed; tags
+alone are not sufficient to authorize a write. After the new-file step,
+3,072 additional sectors differed (relative range 196–3267). This is
+a real positive candidate for independent-reference qualification and a
+real negative pair for the post-format-write guard. No source was modified.
