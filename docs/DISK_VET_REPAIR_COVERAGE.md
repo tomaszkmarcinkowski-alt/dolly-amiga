@@ -34,7 +34,7 @@ that any particular damaged filesystem can be repaired.
 | Filesystem | Repairable conditions in the current implementation |
 | --- | --- |
 | OFS/FFS DOS/0–7 | Isolated root checksum, only when the proposed repair passes the supported metadata checks. Bitmap for DOS/0–7; DOS/2, /4 and /6 also support offline bitmap repair with DVM3 undo (host-tested). Additional DOS/4 and /5 cache rebuild and DOS/6 and /7 external-comment detachment in a new image or on a supported offline RDB device, under their specific validation rules. |
-| SFS/0 v3 and SFS/2 v4 | One reconstructible root, or verified allocation bitmap marking confirmed owners as used (and correcting the count when needed). Two endpoint checksums in a new HDF only, when both bodies survive and agree on geometry and live metadata. No freeing unknown allocations or rebuilding erased or contradictory roots from candidate data. |
+| SFS/0 v3 and SFS/2 v4 | One reconstructible root, or verified allocation bitmap marking confirmed owners as used (and correcting the count when needed). Two endpoint checksums in a new HDF or on a supported offline RDB device, when both bodies survive and agree on geometry and live metadata. No freeing unknown allocations or rebuilding erased or contradictory roots from candidate data. |
 | PFS/3 with a PFS/1 on-disk root | Verified free-data counter correction and confirmed-owner bitmap repair. An isolated bad sequence on a still-rooted bitmap index can be corrected in a new RDB HDF. Missing, detached or ambiguous indexes are diagnostic-only; PFS/2 is not covered. |
 
 Single-sector undo can remain in RAM until the Disk Vet window closes.
@@ -422,3 +422,28 @@ DVM2 restore (4,096 and 2,560 bytes respectively, on a separate guest
 volume) restored the original images in full (9DF1925F… and 1E2DF4F4…).
 The preserved source images remained unchanged. This test did not cover
 AmigaOS 3.1, AmigaOS 2.x or physical hardware.
+
+## SFS/0 and SFS/2: both root checksums offline
+
+The offline action reuses the full validator from the image-copy path.
+It changes only the two checksum words, and only when both root bodies
+agree and the proposed filesystem passes a clean live-metadata audit.
+It does not recover erased root bodies or elect a winner between
+conflicting copies. A verified persistent DVM3 journal on another
+volume is required; the backup root is written first, then the primary.
+Restore re-derives the exact plan from the journal preimage, works in
+reverse order, and refuses torn or unknown bytes.
+
+Host suite: 55/55, including both variants, full-image equality after
+repair and undo, interrupted application or restore after each sector,
+no-journal and non-idle refusals, and rejection of conflicting roots.
+MC68000 Release build passed.
+
+WinUAE on AmigaOS 3.2 (dos.library 47.30), using separately preserved
+8 MiB RDB sources and disposable offline ROM-IDE unit 0 copies: the
+repaired SFS/0 and SFS/2 images matched independent expected images
+(SHA-256 A3790645… and E58E9F72…). Only sectors 512 and 16383 changed
+on each; each 3072-byte journal restored the entire damaged preimage
+after an emulator restart (96067042… and 4CE0C804…). Preserved sources
+were unchanged. This native action was not run on AmigaOS 3.1, AmigaOS
+2.x or real hardware.

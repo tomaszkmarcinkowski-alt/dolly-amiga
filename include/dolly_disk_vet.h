@@ -183,7 +183,8 @@ typedef enum DollyVetJournalKind {
     DOLLY_VET_JOURNAL_SFS_BITMAP,
     DOLLY_VET_JOURNAL_PFS_COUNTER,
     DOLLY_VET_JOURNAL_OFS_BITMAP,
-    DOLLY_VET_JOURNAL_PFS_BITMAP
+    DOLLY_VET_JOURNAL_PFS_BITMAP,
+    DOLLY_VET_JOURNAL_SFS_DOUBLE_CHECKSUM
 } DollyVetJournalKind;
 typedef struct DollyVetBitmapJournal {
     uint32_t disk_bytes,disk_crc,map_crc;

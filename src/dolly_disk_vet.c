@@ -1192,7 +1192,8 @@ static int valid_metadata_pages(const DollyVetBitmapJournal *j) {
 
 static int special_journal_kind(uint32_t kind) {
     return kind==DOLLY_VET_JOURNAL_SFS_ROOT || kind==DOLLY_VET_JOURNAL_SFS_BITMAP ||
-           kind==DOLLY_VET_JOURNAL_PFS_COUNTER || kind==DOLLY_VET_JOURNAL_PFS_BITMAP;
+           kind==DOLLY_VET_JOURNAL_PFS_COUNTER || kind==DOLLY_VET_JOURNAL_PFS_BITMAP ||
+           kind==DOLLY_VET_JOURNAL_SFS_DOUBLE_CHECKSUM;
 }
 
 static int ofs_bitmap_type(uint32_t type) {
@@ -1209,6 +1210,7 @@ static int valid_special_journal(const DollyVetBitmapJournal *j) {
     const uint64_t start=j->layout.start,end=start+j->layout.length;
     const uint32_t type=j->layout.dos_type;
     const int pfs_bitmap=j->kind==DOLLY_VET_JOURNAL_PFS_BITMAP;
+    const int sfs_pair=j->kind==DOLLY_VET_JOURNAL_SFS_DOUBLE_CHECKSUM;
     if(j->kind==DOLLY_VET_JOURNAL_PFS_COUNTER || pfs_bitmap) {
         if(!pfs_audit_type(type) || j->layout.reserved!=2u || j->layout.length/512u<4u)
             return 0;
@@ -1219,6 +1221,7 @@ static int valid_special_journal(const DollyVetBitmapJournal *j) {
            j->layout.length/512u<2u || j->layout.length/512u>BLOCK_LIMIT)return 0;
         if(j->kind==DOLLY_VET_JOURNAL_SFS_ROOT &&
            (j->count || (j->root.offset!=start && j->root.offset!=end-512u)))return 0;
+        if(sfs_pair && (j->count!=1u || j->page[0].offset!=end-512u || j->root.offset!=start))return 0;
         if(j->kind==DOLLY_VET_JOURNAL_SFS_BITMAP &&
            j->count>SFS_SIMULATION_MAP_PAGES)return 0;
     }
@@ -1226,6 +1229,15 @@ static int valid_special_journal(const DollyVetBitmapJournal *j) {
         const DollyVetRootChecksumPlan *p=i==j->count?&j->root:&j->page[i];
         if(p->offset%512u || p->offset<start || p->offset>=end ||
            !memcmp(p->before,p->after,512u))return 0;
+        if(sfs_pair) {
+            const uint32_t bias=type==UINT32_C(0x53465302)?2u:1u;
+            const uint32_t own=i==j->count?0u:(uint32_t)(j->layout.length/512u-1u);
+            uint32_t sum=bias;
+            for(unsigned k=0;k<128u;++k)sum+=word(p->after,k);
+            if(word(p->before,0)!=type || word(p->before,2u)!=own || sum ||
+               memcmp(p->before,p->after,4u) || memcmp(p->before+8u,p->after+8u,504u))
+                return 0;
+        }
         if(pfs_bitmap) {
             /* Structural checks here; verify_repair_plan independently
              * proves exact bitmap addresses, payload bits and root count. */
@@ -1401,7 +1413,20 @@ int dolly_vet_special_journal_plan(DollyBlockSource *s,const DollyVetLayout *lay
             dolly_vet_sfs_bitmap_copy_free(&plan);
         } else {
             j->kind=DOLLY_VET_JOURNAL_SFS_ROOT;
-            if(guard.stopped || !dolly_vet_plan_sfs_root_copy(s,layout,&check,&j->root))goto reject;
+            if(guard.stopped)goto reject;
+            if(!dolly_vet_plan_sfs_root_copy(s,layout,&check,&j->root)) {
+                if(guard.stopped)goto reject;
+                DollyVetRootChecksumPlan *pair=malloc(2u*sizeof(*pair));
+                const int ok=pair && dolly_vet_plan_sfs_double_checksum_copy(s,layout,&check,pair);
+                if(ok) {
+                    j->kind=DOLLY_VET_JOURNAL_SFS_DOUBLE_CHECKSUM;
+                    j->count=1u;
+                    /* Backup first, primary last; rollback reverses this order. */
+                    j->page[0]=pair[1];j->root=pair[0];
+                }
+                free(pair);
+                if(!ok)goto reject;
+            }
         }
     }
     if(valid_bitmap_journal(j) && poll(&v))return 1;

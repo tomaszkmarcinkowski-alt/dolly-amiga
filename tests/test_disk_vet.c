@@ -1574,7 +1574,11 @@ static void verify_sfs_double_checksum(Fixture clean,uint32_t type) {
     DollyBlockSource *native=NULL;
     f=clean;
     assert(journal && dolly_block_open_backend(f.bytes,get,close_noop,&f,&native)==DOLLY_BLOCK_OK);
-    assert(!dolly_vet_special_journal_plan(native,&layout,NULL,"scsi.device / Unit 1",77u,journal));
+    assert(dolly_vet_special_journal_plan(native,&layout,NULL,"scsi.device / Unit 1",77u,journal));
+    assert(journal->kind==DOLLY_VET_JOURNAL_SFS_DOUBLE_CHECKSUM && journal->count==1u &&
+           journal->root.offset==plan[0].offset && journal->page[0].offset==plan[1].offset);
+    assert(!memcmp(journal->root.after,plan[0].after,BS));
+    assert(!memcmp(journal->page[0].after,plan[1].after,BS));
     dolly_block_close(native);free(journal);
     memcpy(first,plan[0].after,BS);memcpy(end,plan[1].after,BS);
     f=clean;DollyVetReport r=run_with(&f,choose);
@@ -4475,13 +4479,14 @@ static void verify_special_journal(void) {
     DollyVetBitmapJournal *j=malloc(sizeof(*j)),*loaded=malloc(sizeof(*loaded));
     unsigned char *packet=malloc(DOLLY_VET_BITMAP_JOURNAL_MAX);
     assert(j && loaded && packet);
-    for(unsigned mode=0;mode<8u;++mode) {
+    for(unsigned mode=0;mode<10u;++mode) {
 #ifdef DOLLY_VET_NATIVE_QA
         if(mode==5u)continue; /* compact fixture needs three 2 MiB images */
 #endif
-        const int pfs_bitmap=mode>=5u;
-        const uint32_t type=mode>=4u?PFS3:UINT32_C(0x53465300)+2u*(mode%2u);
-        const unsigned start=mode<4u || mode==6u?SECOND:START;
+        const int pfs_bitmap=mode>=5u && mode<8u;
+        const int sfs_pair=mode>=8u;
+        const uint32_t type=mode>=4u && !sfs_pair?PFS3:UINT32_C(0x53465300)+2u*(mode%2u);
+        const unsigned start=mode<4u || sfs_pair || mode==6u?SECOND:START;
         const unsigned blocks=mode==5u?4096u:NB;
         const DollyVetLayout l={start*BS,blocks*BS,BS,2u,type};
         const size_t size=(start+blocks)*BS;
@@ -4490,7 +4495,7 @@ static void verify_special_journal(void) {
         if(mode==6u) {
             pfs_counter_multi_fixture();
             put(fs(SECOND,2),17u,107u);
-        } else if(mode>=4u)pfs_audit_fixture(mode!=5u);
+        } else if(mode>=4u && !sfs_pair)pfs_audit_fixture(mode!=5u);
         else {
             const unsigned sfs2=mode%2u;
             two_parts();
@@ -4517,6 +4522,8 @@ static void verify_special_journal(void) {
             if(mode==5u)fs(start,page+1u)[12]|=0x80u; /* bitmap pages only */
             if(mode==6u)put(fs(start,2),17u,108u); /* bitmap and root count */
             /* Mode 7: one bitmap sector; recorded count is already right. */
+        } else if(sfs_pair) {
+            fs(SECOND,0)[4]^=1u;fs(SECOND,NB-1u)[6]^=8u;
         } else if(mode<2u)fs(SECOND,NB-1u)[4]^=1u;
         else {
             unsigned char *bt=fs(SECOND,34),*obj=fs(SECOND,3);
@@ -4532,12 +4539,19 @@ static void verify_special_journal(void) {
         assert(dolly_vet_special_journal_plan(src,&l,NULL,"scsi.device / Unit 1",77u,j));
         assert(j->kind==(pfs_bitmap?DOLLY_VET_JOURNAL_PFS_BITMAP:
             mode==4u?DOLLY_VET_JOURNAL_PFS_COUNTER:
+            sfs_pair?DOLLY_VET_JOURNAL_SFS_DOUBLE_CHECKSUM:
             mode<2u?DOLLY_VET_JOURNAL_SFS_ROOT:DOLLY_VET_JOURNAL_SFS_BITMAP));
-        assert(j->count==(mode==2u || mode==3u || mode==5u || mode==6u?1u:0u));
+        assert(j->count==(mode==2u || mode==3u || mode==5u || mode==6u || sfs_pair?1u:0u));
         if(pfs_bitmap) {
             const unsigned first=mode==5u?6u:8u;
             if(j->count)assert(j->page[0].offset==(start+first)*BS);
             assert(j->root.offset==(start+(mode==5u?7u:mode==6u?2u:8u))*BS);
+        }
+        if(sfs_pair) {
+            assert(j->page[0].offset==(BOTH-1u)*BS && j->root.offset==SECOND*BS);
+            disk[(BOTH-1u)*BS+100u]^=1u;
+            assert(!dolly_vet_special_journal_plan(src,&l,NULL,"scsi.device / Unit 1",77u,loaded));
+            disk[(BOTH-1u)*BS+100u]^=1u;
         }
         assert(dolly_vet_bitmap_disk_crc(src,j,0,NULL,NULL,&j->disk_crc));
         const size_t encoded=dolly_vet_bitmap_journal_size(j);

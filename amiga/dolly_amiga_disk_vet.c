@@ -2923,6 +2923,7 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
     const char *description=undo?(bitmap?"Restore the original bitmap and root sectors?":
                                     "Restore the original metadata and root sectors?"):
         j->kind==DOLLY_VET_JOURNAL_SFS_ROOT?"Rebuild the damaged SFS root on the scanned offline disk?":
+        j->kind==DOLLY_VET_JOURNAL_SFS_DOUBLE_CHECKSUM?"Correct both SFS root checksums on the scanned offline disk?":
         j->kind==DOLLY_VET_JOURNAL_SFS_BITMAP?"Correct the verified SFS allocation on the scanned offline disk?":
         j->kind==DOLLY_VET_JOURNAL_PFS_COUNTER?"Correct the PFS/3 free-block count on the scanned offline disk?":
         j->kind==DOLLY_VET_JOURNAL_PFS_BITMAP?"Mark verified live PFS/3 blocks allocated on the scanned offline disk?":
