@@ -59,3 +59,14 @@ with `SFSEXPORT PARTITION=1 CONTAINER=8 NAME=Marker.bin` to an explicitly new
 filesystem with no independent reference, keep the restored filename marked
 `.unverified`: coherent metadata does not prove that the payload survived.
 An AmigaOS cold mount is separate from the host consistency check.
+
+## WinUAE cold-mount qualification
+
+Both fresh DOS/1 RDB HDFs identified by the hashes above were cold-mounted
+read-only in WinUAE on each of AmigaOS 3.1 (dos.library 40.3) and AmigaOS 3.2
+(dos.library 47.30). AmigaDOS read back the file independently from each
+volume to a separate destination. All four readbacks were 33,000 bytes and
+matched the reference SHA-256 above. The full HDF hashes remained unchanged
+after both runs. These are native mount and readback results for the fresh
+FFS target images; they do not qualify a native SFS writer, a new production
+Dolly command or physical Amiga hardware.
