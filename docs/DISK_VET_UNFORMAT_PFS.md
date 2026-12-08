@@ -49,3 +49,13 @@ cancel, failed scratch write/readback, source mutation during copy,
 source-path aliases and refusing to replace an existing destination.
 The synthetic cases are not a claim about all PFS3AIO formatter versions
 or a physical-media qualification.
+
+The host CLI also passed with a modeled empty state based on the
+existing native PFS3AIO compact reference (partition PFQA0). Only
+LBAs 514, 515, 542 and 548 differed, all in reserved metadata. The
+staged output matched the independently retained reference exactly
+(SHA-256 `96b8fbf0249cf7ba4b6c81dd6ae590a0465d82711ede9a21e491b7822bdc3e20`);
+both inputs remained unchanged. This host test did not invoke the
+native Quick Format command, mount the restored output in WinUAE,
+or exercise a physical Amiga. The portable core also compiled for
+MC68000; the POSIX CLI remains host-only.
