@@ -9,6 +9,15 @@ view rather than a new window family. After the read-only scan:
   block; missing or invalid dates come last, also ordered by source block.
   Keep numbers stable as rows move. Numbering is display-only, not a rename
   and not a signal that file data survived.
+- Same-named sibling directories with different surviving header keys get
+  draft names such as `Work [1]` and `Work [2]`. Rank by directory DateStamp
+  (newest first; missing dates last; block key breaks ties). Existing names
+  reserve their numbers, including a literal `Work [1]`. Files keep the
+  directory identity referenced by their checked parent chain, not whichever
+  directory has the closest date. A currently allocated ancestor might
+  reuse the old directory sector, so Unformat stops that chain and labels it
+  with `unknowndir-NNNN`; Undelete keeps its original behavior. A surviving
+  free header is still a lead, not proof of historical ownership.
 - **Selected for rebuild** on the right, with the existing double-click
   behavior and selected count/bytes. Start empty. Do not silently overwrite
   or replace a selected version: at most one candidate per case-equivalent
@@ -34,7 +43,8 @@ case folding, unknown dates, eligibility, duplicate and file/directory
 conflicts, and safe relative paths. `Actions > Review files` uses the real
 Undelete scanner restricted to the already selected offline RDB partition.
 It feeds the same file rows, ListViews, resize, double-click moves, counters
-and Abort confirmation as Undelete. Disk Vet adapts the row order, version
+and Abort confirmation as Undelete. The Unformat-specific scan action requires
+revision 2 of the Undelete API in `ffs.plugin`. Disk Vet adapts the row order, version
 labels and action only. Dates are read from checksum-verified
 headers for DOS/0–7. DOS/6–7 use the LNFS timestamp at longwords 113–115
 per the [AmigaOS LNFS layout](https://wiki.amigaos.net/wiki/DCFS_and_LNFS_Low_Level_Data_Structures),

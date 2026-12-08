@@ -1,4 +1,5 @@
 #include "dolly_unformat_selection.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -45,12 +46,8 @@ static int date_valid(const DollyUnformatDate *d)
     return d->days>=0 && d->minutes<1440u && d->ticks<3000u;
 }
 
-static int sorted(const void *x,const void *y)
+static int date_order(const DollyUnformatDate *p,const DollyUnformatDate *q)
 {
-    const DollyUnformatRow *a=x,*b=y;
-    const int path=path_order(a,b,NULL);
-    if(path)return path;
-    const DollyUnformatDate *p=&a->file->modified,*q=&b->file->modified;
     const int pd=date_valid(p),qd=date_valid(q);
     if(pd!=qd)return qd-pd;
     if(pd) {
@@ -58,6 +55,16 @@ static int sorted(const void *x,const void *y)
         if(p->minutes!=q->minutes)return p->minutes>q->minutes?-1:1;
         if(p->ticks!=q->ticks)return p->ticks>q->ticks?-1:1;
     }
+    return 0;
+}
+
+static int sorted(const void *x,const void *y)
+{
+    const DollyUnformatRow *a=x,*b=y;
+    const int path=path_order(a,b,NULL);
+    if(path)return path;
+    const int d=date_order(&a->file->modified,&b->file->modified);
+    if(d)return d;
     const uint32_t ab=a->file->source_block,bb=b->file->source_block;
     if(ab!=bb)return ab<bb?-1:1;
     return (a->input_index>b->input_index)-(a->input_index<b->input_index);
@@ -164,11 +171,12 @@ static uint32_t date_word(const unsigned char *p,unsigned word)
     return (uint32_t)p[0]<<24 | (uint32_t)p[1]<<16 | (uint32_t)p[2]<<8 | p[3];
 }
 
-DollyUnformatDate dolly_unformat_ffs_display_date(const unsigned char p[512],uint32_t type,uint32_t block)
+static DollyUnformatDate ffs_date(const unsigned char p[512],uint32_t type,
+                                  uint32_t block,uint32_t secondary)
 {
     const DollyUnformatDate unknown={-1,0,0};
     if(!p || type<UINT32_C(0x444f5300) || type>UINT32_C(0x444f5307) ||
-       date_word(p,0)!=2u || date_word(p,1)!=block || date_word(p,127)!=UINT32_MAX-2u)
+       date_word(p,0)!=2u || date_word(p,1)!=block || date_word(p,127)!=secondary)
         return unknown;
     uint32_t sum=0;
     for(unsigned i=0;i<128u;++i)sum+=date_word(p,i);
@@ -177,4 +185,87 @@ DollyUnformatDate dolly_unformat_ffs_display_date(const unsigned char p[512],uin
     const uint32_t d=date_word(p,word),m=date_word(p,word+1u),t=date_word(p,word+2u);
     if(sum || d>INT32_MAX || m>=1440u || t>=3000u || !(d|m|t))return unknown;
     return (DollyUnformatDate){(int32_t)d,(uint16_t)m,(uint16_t)t};
+}
+
+DollyUnformatDate dolly_unformat_ffs_display_date(const unsigned char p[512],uint32_t type,uint32_t block)
+{
+    return ffs_date(p,type,block,UINT32_MAX-2u);
+}
+
+DollyUnformatDate dolly_unformat_ffs_directory_date(const unsigned char p[512],uint32_t type,uint32_t block)
+{
+    return ffs_date(p,type,block,2u);
+}
+
+typedef struct DraftNameKey {
+    DollyUnformatName *node;
+    int international;
+} DraftNameKey;
+
+static int name_group(const void *x,const void *y)
+{
+    const DraftNameKey *a=x,*b=y;
+    if(a->node->parent!=b->node->parent)return a->node->parent<b->node->parent?-1:1;
+    const unsigned char *p=(const unsigned char *)a->node->name;
+    const unsigned char *q=(const unsigned char *)b->node->name;
+    while(*p && *q && fold(*p,a->international)==fold(*q,a->international)){++p;++q;}
+    return (int)fold(*p,a->international)-(int)fold(*q,a->international);
+}
+
+static int name_rank(const void *x,const void *y)
+{
+    const int group=name_group(x,y);
+    if(group)return group;
+    const DraftNameKey *a=x,*b=y;
+    const int d=date_order(&a->node->modified,&b->node->modified);
+    if(d)return d;
+    const uint32_t ab=a->node->source_block,bb=b->node->source_block;
+    return ab==bb?0:ab<bb?-1:1;
+}
+
+int dolly_unformat_number_dirs(DollyUnformatName *nodes,size_t count,int intl)
+{
+    /* The scan admits <=10,000 files of depth <=16 plus unknown parents. */
+    enum { NAME_LIMIT=180000, NAME_ROOM=272 };
+    if(count>NAME_LIMIT || (count && !nodes))return 0;
+    if(!count)return 1;
+    DraftNameKey *keys=calloc(count,sizeof(*keys));
+    if(!keys)return 0;
+    int ok=0;
+    for(size_t i=0;i<count;++i) {
+        DollyUnformatName *n=&nodes[i];
+        if(!n->name || !*n->name || strlen(n->name)>255u || strchr(n->name,'/') ||
+           (n->parent!=SIZE_MAX && n->parent>=i))goto done;
+        keys[i]=(DraftNameKey){n,!!intl};
+        n->number=0;
+    }
+    qsort(keys,count,sizeof(*keys),name_rank);
+    for(size_t i=0;i<count;) {
+        size_t end=i+1u,dirs=keys[i].node->directory?1u:0u;
+        while(end<count && !name_group(&keys[i],&keys[end]))
+            dirs+=keys[end++].node->directory?1u:0u;
+        /* Also disambiguate a directory from a file of the same name. */
+        if(dirs && end-i>1u) {
+            unsigned next=0;
+            for(size_t k=i;k<end;++k)if(keys[k].node->directory) {
+                DollyUnformatName *n=keys[k].node;
+                char alias[NAME_ROOM];
+                DollyUnformatName probe={.name=alias,.parent=n->parent};
+                const DraftNameKey key={&probe,!!intl};
+                /* Reserve all original names, even if not selected. A new
+                 * alias with a different base cannot share this suffix. */
+                do {
+                    if(++next>2u*NAME_LIMIT)goto done;
+                    const int len=snprintf(alias,sizeof(alias),"%s [%u]",n->name,next);
+                    if(len<0 || (size_t)len>=sizeof(alias))goto done;
+                } while(bsearch(&key,keys,count,sizeof(*keys),name_group));
+                n->number=next;
+            }
+        }
+        i=end;
+    }
+    ok=1;
+done:
+    free(keys);
+    return ok;
 }

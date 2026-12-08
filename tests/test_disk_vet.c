@@ -2162,16 +2162,21 @@ static void orphan(unsigned b,uint32_t bytes,const unsigned *data_blocks,unsigne
     sum(p,5,128);
 }
 
-static DollyVetHistoryReport run_history(Fixture *f,Evidence *e) {
+static DollyVetHistoryReport run_history_mode(Fixture *f,Evidence *e,int historical_dirs_only) {
     f->history=1;
     const DollyVetHooks hooks={f,poll,line};
     DollyBlockSource *s=NULL;
     memcpy(original,data,sizeof(data));
     assert(dolly_block_open_backend(f->bytes,get,close_noop,f,&s)==DOLLY_BLOCK_OK);
-    DollyVetHistoryReport r=dolly_vet_history_image_pick(s,&hooks,NULL,NULL,remember_evidence,e);
+    DollyVetHistoryReport r=dolly_undelete_scan_engine(&dolly_vet_undelete_audit_services,
+        s,&hooks,NULL,NULL,remember_evidence,e,historical_dirs_only);
     dolly_block_close(s);
     assert(memcmp(original,data,sizeof(data))==0);
     return r;
+}
+
+static DollyVetHistoryReport run_history(Fixture *f,Evidence *e) {
+    return run_history_mode(f,e,0);
 }
 
 static void verify_undelete_read_boundary(void) {
@@ -2311,6 +2316,25 @@ static void verify_undelete_paths(void) {
                row->block==expected[i].b && row->depth==expected[i].depth && row->kind==expected[i].kind);
     }
     assert(!dolly_vet_undelete_tree_row(e.tree,n) && !dolly_vet_undelete_tree_add(e.tree,&e.found));
+    dolly_vet_undelete_tree_close(e.tree);
+
+    /* A currently linked directory might occupy a reused sector. Normal
+     * Undelete keeps that clue; Unformat must not call it historical. */
+    f=init(NB);
+    e=(Evidence){.tree=dolly_vet_undelete_tree_open()};
+    assert(run_history_mode(&f,&e,1).complete && dolly_vet_undelete_tree_seal(e.tree));
+    unsigned retained=0,unresolved=0;
+    for(unsigned i=0;i<dolly_vet_undelete_tree_rows(e.tree);++i) {
+        const DollyVetUndeleteRow *row=dolly_vet_undelete_tree_row(e.tree,i);
+        assert(row->index==i);
+        if(row->block==83 && row->kind==DOLLY_VET_UNDELETE_FILE)
+            unresolved=row->parent && row->parent->block==DIR &&
+                       row->parent->kind==DOLLY_VET_UNDELETE_UNKNOWN;
+        if(row->block==80 && row->kind==DOLLY_VET_UNDELETE_FILE)
+            retained=row->parent && row->parent->block==71 &&
+                     row->parent->kind==DOLLY_VET_UNDELETE_DIRECTORY;
+    }
+    assert(retained && unresolved);
     dolly_vet_undelete_tree_close(e.tree);
 }
 

@@ -74,6 +74,33 @@ static void check_draft(void)
     assert(!dolly_unformat_draft(rows,6,draft_node,&draft) && draft.i==0);
 }
 
+static void check_numbered_dirs(void)
+{
+    DollyUnformatName n[]={
+        {"Work",SIZE_MAX,64,{3000,0,0},1,0},
+        {"WORK",SIZE_MAX,65,{4000,0,0},1,0},
+        {"Work [1]",SIZE_MAX,66,{0},0,0},
+        {"Log",0,70,{0},1,0},
+        {"Log",1,71,{0},1,0},
+        {"Doc",3,80,{0},0,0},
+        {"Doc",4,81,{0},0,0},
+        {"Work",SIZE_MAX,98,{-1,0,0},1,0},
+        {"Log",1,72,{0},1,0}
+    };
+    assert(dolly_unformat_number_dirs(n,sizeof(n)/sizeof(*n),1));
+    assert(n[1].number==2 && n[0].number==3 && n[7].number==4);
+    assert(n[3].number==0 && n[4].number==1 && n[8].number==2);
+    assert(!n[5].number && !n[6].number);
+    n[6].parent=6;
+    assert(!dolly_unformat_number_dirs(n,sizeof(n)/sizeof(*n),1));
+
+    unsigned char f[512]={0};
+    put(f,0,2);put(f,1,7);put(f,127,2);put(f,113,4000);
+    put(f,5,0u-(2u+7u+2u+4000u));
+    assert(dolly_unformat_ffs_display_date(f,UINT32_C(0x444f5307),7).days<0);
+    assert(dolly_unformat_ffs_directory_date(f,UINT32_C(0x444f5307),7).days==4000);
+    assert(dolly_unformat_ffs_directory_date(f,UINT32_C(0x444f5307),8).days<0);
+}
 int main(void)
 {
     const DollyUnformatFile files[]={
@@ -115,5 +142,6 @@ int main(void)
     assert(dolly_unformat_review(0,0,0,0));
     check_date();
     check_draft();
+    check_numbered_dirs();
     return 0;
 }

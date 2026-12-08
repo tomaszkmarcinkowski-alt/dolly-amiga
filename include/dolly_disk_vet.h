@@ -299,7 +299,7 @@ typedef struct DollyVetUndeleteRow {
     char name[DOLLY_VET_HISTORY_NAME_MAX+1];
     uint32_t block,size,stamp;
     int recoverable;
-    unsigned depth;
+    unsigned depth,index; /* index assigned at seal, matching tree_row() */
     DollyVetUndeleteKind kind;
 } DollyVetUndeleteRow;
 DollyVetUndeleteTree *dolly_vet_undelete_tree_open(void);

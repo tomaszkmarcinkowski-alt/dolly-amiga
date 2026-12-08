@@ -72,7 +72,7 @@ static uint32_t history_mix(uint32_t stamp,uint32_t word_value) {
     return (stamp^word_value)*UINT32_C(16777619);
 }
 
-static void history_path(HistoryAudit *v,DollyVetHistoryCandidate *c) {
+static void history_path(HistoryAudit *v,DollyVetHistoryCandidate *c,int historical_dirs_only) {
     DollyVetHistoryPath *path=&c->path;
     uint32_t b=c->parent;
     while(b!=v->audit.root) {
@@ -80,7 +80,7 @@ static void history_path(HistoryAudit *v,DollyVetHistoryCandidate *c) {
         for(unsigned i=0;i<path->depth;++i)if(path->dir[i].block==b)goto invalid_chain;
         int free_now=0;
         if(!block_valid(v,b) || !block_free(v,b,&free_now) ||
-           (!free_now && !map_contains(v->audit.metadata,b)) ||
+           (!free_now && (historical_dirs_only || !map_contains(v->audit.metadata,b))) ||
            !read_block(v,b,v->audit.scratch))break;
         const unsigned char *p=v->audit.scratch;
         if(word(p,0)!=2u || word(p,1)!=b || word(p,127)!=2u ||
@@ -302,7 +302,8 @@ bad_chain:
 
 DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditServices *api,
     DollyBlockSource *s,const DollyVetHooks *hooks,
-    DollyVetPick pick,void *pick_context,DollyVetHistoryFound found,void *found_context) {
+    DollyVetPick pick,void *pick_context,DollyVetHistoryFound found,void *found_context,
+    int historical_dirs_only) {
     enum { DISPLAY_LIMIT=128 };
     HistoryAudit v={.api=api};
     DollyVetHistoryReport out={0};
@@ -344,7 +345,7 @@ DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditService
                     if(match>0) {
                         if(++out.candidates>DISPLAY_LIMIT)++out.omitted;
                         else if(found) {
-                            history_path(&v,&c);
+                            history_path(&v,&c,historical_dirs_only);
                             if(status(&v)!=DOLLY_VET_STOPPED)found(found_context,&c);
                             if(failed(&v))break;
                         }
@@ -397,7 +398,7 @@ DollyVetReport dolly_undelete_read_engine(const DollyUndeleteAuditServices *api,
             if(!block_free(&v,b,&free_now))break;
             if(free_now)match=history_candidate(&v,b,&c,&work,&target,NULL,0);
         }
-        if(match>0 && dolly_vet_history_exportable(&c))history_path(&v,&c);
+        if(match>0 && dolly_vet_history_exportable(&c))history_path(&v,&c,0);
         if(match<0 || !poll(&v) || status(&v)==DOLLY_VET_INCOMPLETE) {
             sink->finish(sink->context,i,DOLLY_VET_UNDELETE_INTERRUPTED);
             break;

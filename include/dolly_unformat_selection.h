@@ -53,6 +53,20 @@ typedef int (*DollyUnformatDraftNode)(void *ctx,const char *path,size_t len,
 int dolly_unformat_draft(const DollyUnformatRow *,size_t count,
                           DollyUnformatDraftNode emit,void *ctx);
 
+/* Read-only draft names. Siblings are identified by their actual parent
+ * row, not by an inferred path string. Non-directory rows reserve names. */
+typedef struct DollyUnformatName {
+    const char *name;
+    size_t parent; /* index in this array or SIZE_MAX for volume root */
+    uint32_t source_block;
+    DollyUnformatDate modified;
+    int directory;
+    unsigned number; /* output: zero for unique names */
+} DollyUnformatName;
+int dolly_unformat_number_dirs(DollyUnformatName *,size_t count,int international);
+
+DollyUnformatDate dolly_unformat_ffs_directory_date(const unsigned char [512],
+                                                     uint32_t dos_type,uint32_t block);
 /* Reads a checksum-verified DOS/0..7 file header's modification date. */
 DollyUnformatDate dolly_unformat_ffs_display_date(const unsigned char [512],uint32_t dos_type,uint32_t block);
 

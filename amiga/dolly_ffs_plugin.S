@@ -29,7 +29,7 @@ _dolly_plugin_header:
     .long DOLLY_OPERATION_MANIFEST_BYTES,DOLLY_OPERATION_ABI,DOLLY_OPERATION_OFS_FFS_VET,DOLLY_OFS_FFS_VET_REVISION
     .long ffs_audit - _dolly_plugin_header
     .ascii "DOLO"
-    .long DOLLY_OPERATION_MANIFEST_BYTES,DOLLY_OPERATION_ABI,DOLLY_OPERATION_UNDELETE,1
+    .long DOLLY_OPERATION_MANIFEST_BYTES,DOLLY_OPERATION_ABI,DOLLY_OPERATION_UNDELETE,DOLLY_UNDELETE_REVISION
     .long ffs_undelete - _dolly_plugin_header
 ffs_undelete:
     jmp _dolly_undelete_plugin_entry

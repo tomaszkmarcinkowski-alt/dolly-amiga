@@ -303,6 +303,7 @@ const char *dolly_amiga_operation_filename(uint32_t id) {
 }
 
 static uint32_t minimum_operation_revision(uint32_t id) {
+    if(id==DOLLY_OPERATION_UNDELETE)return DOLLY_UNDELETE_REVISION;
     if(id==DOLLY_OPERATION_SFS_VET)return DOLLY_SFS_VET_REVISION;
     if(id==DOLLY_OPERATION_OFS_FFS_VET)return DOLLY_OFS_FFS_VET_REVISION;
     return 0;

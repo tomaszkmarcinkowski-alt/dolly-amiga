@@ -1994,8 +1994,9 @@ fail:
     return 0;
 }
 
-static void undelete_preorder(const UndeleteNode *node,const DollyVetUndeleteRow **rows,unsigned *pos) {
+static void undelete_preorder(UndeleteNode *node,const DollyVetUndeleteRow **rows,unsigned *pos) {
     for(;node;node=node->next) {
+        node->row.index=*pos;
         rows[(*pos)++]=&node->row;
         undelete_preorder(node->child,rows,pos);
     }
