@@ -459,3 +459,32 @@ on each; each 3072-byte journal restored the entire damaged preimage
 after an emulator restart (96067042… and 4CE0C804…). Preserved sources
 were unchanged. This native action was not run on AmigaOS 3.1, AmigaOS
 2.x or real hardware.
+
+## Final offline-transaction regression on one build
+
+All ten repair/restore cycles used the same `c5dabcf` MC68000 GUI
+(SHA-256 `4f84181782eee39acaf636cbc586fed04ddaa43543a02db9218be8ad15171b1f`)
+and the same verified plugin binaries. Each cycle used an isolated
+WinUAE RDB disk as `scsi.device` unit 0 and a journal on a different
+guest volume. The complete repaired image matched its reference, and
+loading the journal after restarting WinUAE restored the complete
+original image. The fixture and binary manifest still matched after all
+runs; OS 3.1 reference copies were padded where necessary for emulated
+IDE capacity.
+
+| Disk Vet offline action | Persistent journal | WinUAE / AmigaOS 3.1 | WinUAE / AmigaOS 3.2 |
+| --- | --- | --- | --- |
+| DOS/4 directory cache rebuild | DVM2 / 4,096 B | Pass | Pass |
+| DOS/6 damaged external comment detachment | DVM2 / 2,560 B | Pass | Pass |
+| SFS/0 two root checksums | DVM3 / 3,072 B | Pass | Pass |
+| SFS/2 two root checksums | DVM3 / 3,072 B | Pass | Pass |
+| PFS/3 bitmap and free-count repair with a neighboring partition | DVM3 / 3,072 B | Pass | Pass |
+
+The PFS/3 fixture had two real filesystem partitions. On both OS versions
+only LBAs 514 and 548 of the selected first partition differed from the
+original after repair; the entire second partition was unchanged. On 3.2,
+Stop during repair preflight produced neither a write nor a journal.
+The host suite also passed 55/55, including simulated interrupted writes;
+a separate host run against this two-partition fixture verified clean
+apply, fresh journal decode and exact rollback. No physical hardware
+or AmigaOS 2.x was tested, and no release was published.
