@@ -402,3 +402,39 @@ source hashes were unchanged. The SFS/0 and SFS/2 exported payloads
 matched the separate native references, at 786,432 and 1,589,248
 bytes respectively. This does not authenticate historical data or
 permit writing new roots over incomplete evidence.
+
+### Missing PFS/3 bitmap index link: read-only feasibility
+
+The PFS3AIO [update path](https://github.com/tonioni/pfs3aio/blob/master/update.c)
+writes bitmap and bitmap index blocks before the root commit; the old
+locations are freed as part of the root update. The
+[`indexblock` structure](https://github.com/tonioni/pfs3aio/blob/master/pfs3disk.h)
+has a type, stamp, sequence and pointers, but no backlink to the
+committed root or field that independently identifies its generation.
+An intact-looking newer stamp alone is not evidence that the root
+ever committed that index.
+
+Host counterexample, constructed on the native compact PFS3AIO HDF:
+copy the 1 KiB MI at LBA 550 verbatim to LBA 552. Pairing each index
+with its root pointer and changing only the corresponding two
+reserved-map bits yields two distinct images, both passing the
+strict audit with zero issues. If both slots are instead marked used,
+neither hypothetical pointer yields a complete audit: the other slot
+has no confirmed owner.
+
+If the pointer is erased and the first map survives, only LBA 550 is
+consistent with that map. The same bytes can also result from the
+second state losing its pointer and retaining the first state's
+reservation byte. Both damaged inputs had SHA-256
+`a33e6508cd3e98a94adc61d948c6bec541c81e3cd711c968244ccadb8fee44a4`.
+This is a constructed ambiguity test, not a native power-loss test.
+The existing sequence repair correctly withheld a plan on all damaged
+inputs; all hashes remained stable during the read-only run.
+
+An offline survey may report a sole candidate consistent with the
+surviving reserved map and verified live ownership, while explicitly
+leaving its commit generation unverified. A free-slot signature is
+historical evidence, not a fallback. No automatic reconstruction from
+a missing pointer is justified by the survey alone. Independent evidence
+must bind the missing linkage to the same committed filesystem state
+before a verified reconstruction can be proposed.
