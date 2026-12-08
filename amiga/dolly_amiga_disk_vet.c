@@ -2623,10 +2623,10 @@ static void probe_offline_actions(VetWindow *v,DollyVetOutcome outcome) {
     const uint32_t type=v->repair_layout.dos_type;
     if(!AslBase || v->stop_now || !v->w || !vet_native_map(v,&v->vet_disk_map))return;
     if(v->mode==VET_UNFORMAT) {
-        if(type>=UINT32_C(0x444f5300) && type<=UINT32_C(0x444f5303))
+        if(type>=UINT32_C(0x444f5300) && type<=UINT32_C(0x444f5307))
             v->vet_native_repair=1;
         else
-            add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Unformat requires a DOS/0-3 RDB partition.");
+            add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Unformat requires a DOS/0-7 RDB partition.");
         return;
     }
     if((type>>8)==UINT32_C(0x444f53)) {
@@ -2960,7 +2960,7 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
             why="Reference does not prove a clean pre-format state. No sectors written.";
             if(!dolly_unformat_ffs_journal_plan(v->vet_disk_reader,&v->repair_layout,reference,
                  &reference_layout,&check,v->path,hash,j) || v->stop_now || !v->w)goto done;
-            add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Reference matches outside the proposed root and bitmap changes.");
+            add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Reference matches outside the proposed filesystem metadata changes.");
         } else {
             DollyVetReport r=dolly_vet_disk_pick_layout(v->vet_disk_reader,&check,
                                           select_repair_partition,v,&selected);
@@ -3006,7 +3006,7 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
     }
     const int bitmap=(j->kind==DOLLY_VET_JOURNAL_BITMAP || j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP);
     const char *description=unformat?
-        (undo?"Restore the state before Unformat?":"Replace the current root and bitmap with the verified pre-format metadata?"):
+        (undo?"Restore the state before Unformat?":"Restore the verified pre-format root, allocation map and any eligible root cache?"):
         undo?(bitmap?"Restore the original bitmap and root sectors?":
                                     "Restore the original metadata and root sectors?"):
         j->kind==DOLLY_VET_JOURNAL_SFS_ROOT?"Rebuild the damaged SFS root on the scanned offline disk?":

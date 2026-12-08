@@ -423,8 +423,8 @@ static const char *vet_audit_unavailable(void) {
         if(audit_plugin_errors[0])return audit_plugin_errors[0];
         const uint32_t type=selected_source.selected_rdb_dos_type;
         if(!AslBase)return "Unformat requires asl.library.";
-        return type && (type<UINT32_C(0x444f5300) || type>UINT32_C(0x444f5303))?
-               "Unformat currently requires an offline DOS/0-3 RDB partition.":NULL;
+        return type && (type<UINT32_C(0x444f5300) || type>UINT32_C(0x444f5307))?
+               "Unformat currently requires an offline DOS/0-7 RDB partition.":NULL;
     }
     if(vet_mode==VET_VALIDATE_MODE) {
         if(audit_plugin_errors[0])return audit_plugin_errors[0];

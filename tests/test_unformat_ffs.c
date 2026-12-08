@@ -4,7 +4,7 @@
 #include <string.h>
 
 enum { BS = 512, N = 128, ROOT = 64, MAP = 65, DIR = 66,
-       FH = 67, PAYLOAD = 68, SKIP = 16 };
+       FH = 67, PAYLOAD = 68, RCACHE = 69, DCACHE = 70, COMMENT = 71, SKIP = 16 };
 static unsigned char reference[N][BS], target[N + SKIP + 1][BS];
 static DollyUnformatFfsPlan plan;
 
@@ -57,6 +57,28 @@ static void fresh(unsigned char root[BS], unsigned char map[BS], int quick)
     }
     sum(map, 0);
 }
+static uint32_t get(const unsigned char *p, unsigned w)
+{
+    p+=4u*w;
+    return (uint32_t)p[0]<<24 | (uint32_t)p[1]<<16 | (uint32_t)p[2]<<8 | p[3];
+}
+static void claim(unsigned char *map,unsigned block)
+{
+    const unsigned i=block-2u, w=1u+i/32u;
+    put(map,w,get(map,w)&~(UINT32_C(1)<<(i%32u)));sum(map,0);
+}
+static void cache(unsigned char *p,unsigned sector,unsigned owner,unsigned entry)
+{
+    memset(p,0,BS);put(p,0,33);put(p,1,sector);put(p,2,owner);
+    if(entry) {
+        put(p,3,1);
+        unsigned char *record=p+24;
+        put(record,0,entry);put(record,1,entry==FH?1u:0u);
+        record[22]=(unsigned char)(entry==DIR?2:253);
+        record[23]=1;record[24]=(unsigned char)(entry==DIR?'d':'f');
+    }
+    sum(p,5);
+}
 static void fixture(unsigned type)
 {
     memset(reference, 0, sizeof(reference));
@@ -71,9 +93,28 @@ static void fixture(unsigned type)
         put(p, 0, 8); put(p, 1, FH); put(p, 2, 1); put(p, 3, 1);
         p[24] = 0xaa; sum(p, 5);
     } else p[0] = 0xaa;
+    if(type==4u || type==5u) {
+        reference[DIR][432]=1;reference[DIR][433]='d';put(d,126,DCACHE);sum(d,5);
+        reference[FH][432]=1;reference[FH][433]='f';sum(f,5);
+        put(reference[ROOT],126,RCACHE);sum(reference[ROOT],5);
+        cache(reference[RCACHE],RCACHE,ROOT,DIR);
+        cache(reference[DCACHE],DCACHE,DIR,FH);
+        claim(reference[MAP],RCACHE);claim(reference[MAP],DCACHE);
+    }
+    if(type>=6u) {
+        d[328]=1;d[329]='d';sum(d,5);
+        f[328]=1;f[329]='f';put(f,110,COMMENT);sum(f,5);
+        unsigned char *c=reference[COMMENT];
+        put(c,0,64);put(c,1,COMMENT);put(c,2,FH);
+        c[24]=1;c[25]='X';sum(c,5);claim(reference[MAP],COMMENT);
+    }
     memset(target, 0xff, sizeof(target));
     memcpy(target + SKIP, reference, sizeof(reference));
     fresh(target[SKIP + ROOT], target[SKIP + MAP], 1);
+    if(type==4u || type==5u) {
+        cache(target[SKIP + RCACHE],RCACHE,ROOT,0);
+        claim(target[SKIP + MAP],RCACHE);
+    }
 }
 static int stop_during_compare(void *unused, DollyVetStage stage, uint64_t bytes)
 {
@@ -94,13 +135,14 @@ static int read_live(void *arg, uint64_t off, void *b, size_t n)
 static int write_live(void *arg, uint64_t off, const void *b, size_t n)
 {
     Tx *t = arg;
-    assert(n == BS && (off == (SKIP + ROOT) * BS || off == (SKIP + MAP) * BS));
+    assert(n == BS && (off == (SKIP + ROOT) * BS || off == (SKIP + MAP) * BS ||
+                       off == (SKIP + RCACHE) * BS));
     if (t->writes == t->allowed) return 0;
     ++t->writes;
     memcpy(t->fixture->data + (size_t)off, b, n);
     return 1;
 }
-static void rdb(void)
+static void rdb(unsigned type)
 {
     unsigned char *h = target[0], *p = target[1];
     memset(target, 0, SKIP * BS);
@@ -109,28 +151,34 @@ static void rdb(void)
     memcpy(p, "PART", 4); put(p, 1, 128); put(p, 4, UINT32_MAX);
     p[36] = 3; memcpy(p + 37, "DH0", 3);
     put(p, 32, 16); put(p, 33, 128); put(p, 35, 1); put(p, 36, 1); put(p, 37, 16);
-    put(p, 38, 2); put(p, 41, 1); put(p, 42, 8); put(p, 48, UINT32_C(0x444f5301)); sum(p, 2);
+    put(p, 38, 2); put(p, 41, 1); put(p, 42, 8); put(p, 48, UINT32_C(0x444f5300)+type); sum(p, 2);
 }
 static void transaction(DollyBlockSource *s, DollyBlockSource *ref, Fixture *a,
-                        DollyVetLayout *ls, const DollyVetLayout *rs)
+                        DollyVetLayout *ls, const DollyVetLayout *rs, unsigned type)
 {
     static unsigned char snapshot[sizeof(target)], packet[DOLLY_VET_BITMAP_JOURNAL_MAX];
     static DollyVetBitmapJournal j, decoded;
-    fixture(1);
-    rdb();
+    fixture(type);
+    rdb(type);
     memcpy(snapshot, target, sizeof(target));
     a->start = 0;
     a->length = sizeof(target);
-    ls->dos_type = UINT32_C(0x444f5301);
+    ls->dos_type = UINT32_C(0x444f5300)+type;
     const DollyVetLayout bad = {ls->start + BS, ls->length, BS, 2, ls->dos_type};
     assert(!dolly_unformat_ffs_journal_plan(s, &bad, ref, rs, NULL, "test/0/DH0", 42, &j));
     assert(dolly_unformat_ffs_journal_plan(s, ls, ref, rs, NULL, "test/0/DH0", 42, &j));
-    assert(j.count == 1 && j.kind == DOLLY_VET_JOURNAL_FFS_UNFORMAT);
+    const unsigned patches=type==4u || type==5u ? 3u : 2u;
+    assert(j.count == patches-1u && j.kind == DOLLY_VET_JOURNAL_FFS_UNFORMAT);
+    if(patches==3u) {
+        decoded=j;
+        decoded.page[1].offset=(SKIP+DCACHE)*BS;
+        assert(!dolly_vet_bitmap_journal_size(&decoded));
+    }
     assert(dolly_vet_bitmap_disk_crc(s, &j, 0, NULL, NULL, &j.disk_crc));
     const size_t size = dolly_vet_bitmap_journal_size(&j);
-    assert(size == 3072 && dolly_vet_bitmap_journal_encode(&j, packet, size));
+    assert(size == 1536u*patches && dolly_vet_bitmap_journal_encode(&j, packet, size));
     assert(!dolly_vet_repair_can_omit_file(&j));
-    Tx tx = {a, 2, 0, 0};
+    Tx tx = {a, patches, 0, 0};
     const DollyVetSectorIO io = {&tx, offline, offline, read_live, write_live};
     assert(dolly_vet_bitmap_disk_write(s, &j, &io, 1, 0, NULL, NULL) == DOLLY_VET_SECTOR_REFUSED);
     assert(dolly_unformat_ffs_disk_write(s, ref, rs, &j, &io, 0, 0, NULL, NULL) == DOLLY_VET_SECTOR_REFUSED);
@@ -145,11 +193,11 @@ static void transaction(DollyBlockSource *s, DollyBlockSource *ref, Fixture *a,
     reference[PAYLOAD][0] ^= 1;
     assert(!tx.writes && !memcmp(snapshot, target, sizeof(target)));
     assert(dolly_unformat_ffs_disk_write(s, ref, rs, &j, &io, 1, 0, NULL, NULL) == DOLLY_VET_SECTOR_VERIFIED);
-    assert(tx.writes == 2 && !memcmp(target + SKIP, reference, sizeof(reference)));
+    assert(tx.writes == patches && !memcmp(target + SKIP, reference, sizeof(reference)));
     assert(dolly_vet_bitmap_journal_decode(packet, size, &decoded));
     tx.writes = 0;
     assert(dolly_unformat_ffs_disk_write(s, ref, rs, &decoded, &io, 1, 1, NULL, NULL) == DOLLY_VET_SECTOR_VERIFIED);
-    assert(tx.writes == 2 && !memcmp(snapshot, target, sizeof(target)));
+    assert(tx.writes == patches && !memcmp(snapshot, target, sizeof(target)));
     tx.allowed = 1; tx.writes = 0;
     assert(dolly_unformat_ffs_disk_write(s, ref, rs, &j, &io, 1, 0, NULL, NULL) == DOLLY_VET_SECTOR_UNCERTAIN);
     assert(tx.writes == 1);
@@ -170,11 +218,13 @@ int main(void)
     assert(dolly_block_open_backend(sizeof(target), read_bounded, leave_open, &a, &live) == DOLLY_BLOCK_OK);
     assert(dolly_block_open_backend(sizeof(reference), read_bounded, leave_open, &b, &old) == DOLLY_BLOCK_OK);
     DollyVetLayout ls = {a.start, a.length, BS, 2, 0}, rs = {0, b.length, BS, 2, 0};
-    for (unsigned type = 0; type <= 3; ++type) {
+    for (unsigned type = 0; type <= 7; ++type) {
         fixture(type);
         assert(dolly_unformat_ffs_plan(live, &ls, old, &rs, NULL, &plan) == DOLLY_UNFORMAT_FFS_READY);
-        assert(plan.count == 2 && plan.patches[0].offset == (SKIP + MAP) * BS);
-        assert(plan.patches[1].offset == (SKIP + ROOT) * BS);
+        assert(plan.count == (type==4u || type==5u ? 3u : 2u));
+        assert(plan.patches[0].offset == (SKIP + MAP) * BS);
+        assert(plan.patches[plan.count-1u].offset == (SKIP + ROOT) * BS);
+        if(plan.count==3u)assert(plan.patches[1].offset == (SKIP + RCACHE) * BS);
         for (unsigned i = 0; i < plan.count; ++i) {
             unsigned char *sec = target[plan.patches[i].offset / BS];
             assert(!memcmp(sec, plan.patches[i].before, BS));
@@ -212,9 +262,15 @@ int main(void)
     assert(dolly_unformat_ffs_plan(live, &ls, old, &rs, &stop, &plan) == DOLLY_UNFORMAT_FFS_STOPPED && !plan.count);
     fixture(1);
     assert(dolly_unformat_ffs_plan(live, &ls, NULL, &rs, NULL, &plan) == DOLLY_UNFORMAT_FFS_REFUSED && !plan.count);
-    transaction(live, old, &a, &ls, &rs);
+    fixture(5);
+    target[SKIP + DCACHE][40]^=1; /* not a root cache in the current tree */
+    assert(dolly_unformat_ffs_plan(live, &ls, old, &rs, NULL, &plan) == DOLLY_UNFORMAT_FFS_REFUSED);
+    fixture(7);
+    target[SKIP + COMMENT][25]^=1; /* external comment is not restore authority */
+    assert(dolly_unformat_ffs_plan(live, &ls, old, &rs, NULL, &plan) == DOLLY_UNFORMAT_FFS_REFUSED);
+    for(unsigned type=0;type<=7u;++type) transaction(live, old, &a, &ls, &rs,type);
     dolly_block_close(live);
     dolly_block_close(old);
-    puts("OFS/FFS Unformat: four variants, exact overlay, overwritten data, bad/missing reference and Stop");
+    puts("OFS/FFS Unformat: eight variants, exact overlay, overwritten data, bad/missing reference and Stop");
     return 0;
 }

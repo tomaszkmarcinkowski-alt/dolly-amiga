@@ -1242,7 +1242,7 @@ static int valid_special_journal(const DollyVetBitmapJournal *j) {
     const uint32_t type=j->layout.dos_type;
     if(j->kind==DOLLY_VET_JOURNAL_FFS_UNFORMAT) {
         const DollyVetRootChecksumPlan *r=&j->root;
-        if(type<DOS0 || type>DOS0+3u || j->layout.reserved<2u ||
+        if(type<DOS0 || type>DOS0+7u || j->layout.reserved<2u ||
            j->layout.reserved>=j->layout.length/512u || !bitmap_at(j,r->offset) ||
            !memcmp(r->before,r->after,512u) || !valid_checksum(r->before,128u) ||
            !valid_checksum(r->after,128u) || word(r->before,0)!=2u ||
@@ -1257,6 +1257,9 @@ static int valid_special_journal(const DollyVetBitmapJournal *j) {
             entries|=word(r->after,i)!=0;
         }
         if(!entries)return 0;
+        const int cached=type==DOS0+4u || type==DOS0+5u;
+        const uint32_t cache=cached?word(r->before,126u):0;
+        if(cached && (!cache || cache!=word(r->after,126u)))return 0;
         for(unsigned i=0;i<j->count;++i) {
             const DollyVetRootChecksumPlan *p=&j->page[i];
             if(!bitmap_at(j,p->offset) || p->offset==r->offset ||
@@ -1266,7 +1269,13 @@ static int valid_special_journal(const DollyVetBitmapJournal *j) {
             unsigned rooted=0;
             const uint32_t n=(uint32_t)((p->offset-start)/512u);
             for(unsigned k=79u;k<104u;++k)rooted|=word(r->before,k)==n;
-            if(!rooted)return 0;
+            if(!rooted) {
+                const uint32_t root=(uint32_t)((r->offset-start)/512u);
+                if(!cache || cache!=n || word(p->before,0)!=33u || word(p->after,0)!=33u ||
+                   word(p->before,1u)!=n || word(p->after,1u)!=n ||
+                   word(p->before,2u)!=root || word(p->after,2u)!=root ||
+                   word(p->before,3u) || word(p->before,4u))return 0;
+            }
         }
         return 1;
     }
@@ -1515,7 +1524,7 @@ int dolly_unformat_ffs_journal_plan(DollyBlockSource *s,const DollyVetLayout *la
     const uint64_t size=dolly_block_size(s);
     if(!s || !layout || !ref || !ref_layout || !endpoint || !*endpoint ||
        strlen(endpoint)>=sizeof(j->endpoint) || size>UINT32_MAX || size%512u ||
-       layout->dos_type<DOS0 || layout->dos_type>DOS0+3u)return 0;
+       layout->dos_type<DOS0 || layout->dos_type>DOS0+7u)return 0;
     Vet v={.source=s,.hooks=hooks};
     if(!prepare_image(&v,pick_repair_layout,(void *)layout) ||
        !same_repair_layout(&v.layout,layout))return 0;

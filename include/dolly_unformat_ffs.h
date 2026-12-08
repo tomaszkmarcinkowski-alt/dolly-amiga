@@ -16,10 +16,10 @@ typedef struct DollyUnformatFfsPlan {
     DollyVetRootChecksumPlan patches[DOLLY_UNFORMAT_FFS_MAX_PATCHES];
 } DollyUnformatFfsPlan;
 
-/* Builds a read-only proposal for a freshly quick-formatted DOS/0..3
+/* Builds a read-only proposal for a freshly quick-formatted DOS/0..7
  * volume and an independently trusted pre-format reference. Both audits
  * must pass, the current tree must be empty and the old one nonempty.
- * All bytes outside the shared root and inline bitmap pages must match.
+ * All bytes outside the shared root, inline bitmap pages and qualifying root cache must match.
  * No journal/write authority is conferred by READY. */
 DollyUnformatFfsResult dolly_unformat_ffs_plan(DollyBlockSource *,
     const DollyVetLayout *, DollyBlockSource *, const DollyVetLayout *,

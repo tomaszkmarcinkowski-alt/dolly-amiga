@@ -18,11 +18,15 @@ and its reference must have the same size, boot sector, root sector
 location and inline bitmap page list. Both audits must be complete and
 clean. The selected volume's root must be empty and the reference must
 contain live entries. All other bytes, including payload and unowned
-space, must match. A previous backup is evidence only if it represents
+space, must match. For directory-cache variants DOS/4 and DOS/5, the
+empty post-format root cache may also be replaced, but only when both
+roots refer to the same cache sector and both filesystem audits accept
+its ownership and contents. Subdirectory cache blocks, file comments,
+and any extended portions of the old root cache must remain unchanged. A previous backup is evidence only if it represents
 the intended state; no name or timestamp is used as proof.
 
-The proposal writes only rooted bitmap pages, then the root, after explicit
-approval. A durable, read-back-verified DVM3 journal on another volume is
+The proposal writes only rooted bitmap pages and an eligible root cache,
+then the root, after explicit approval. A durable, read-back-verified DVM3 journal on another volume is
 mandatory. Dolly rederives the exact plan from both retained sources and
 checks the entire offline disk fingerprint before use. The normal Disk Vet
 repair route cannot apply an Unformat journal. **Undo Unformat**, including
@@ -30,14 +34,13 @@ after restart, requires the DVM3 file and the same pre-format partition image.
 Dolly restores only exact before/after sector states; unknown or torn
 bytes fail closed. Keep the disk unmounted until the action is verified.
 
-Coverage is DOS/0 through /3, 512-byte blocks, inline bitmap pages and
+Coverage is DOS/0 through /7, 512-byte blocks, inline bitmap pages and
 unchanged geometry. This deliberately rejects some otherwise recoverable
-volumes if their format changed other blocks. DOS/4–7, extended bitmap
-lists and SFS/PFS are outside this writer. Scan-only evidence may help with
+volumes if their format changed other blocks. Extended bitmap lists and SFS/PFS are outside this writer. Scan-only evidence may help with
 read-only reporting or file export to another volume but does not authorize
 a write on its own.
 
-Host test `unformat_ffs_proof`: four variants, exact overlay and selected
+Host test `unformat_ffs_proof`: eight variants, exact overlay and selected
 partition bounds; two prior histories with an identical post-format image;
 already nonempty destination, changed FFS payload despite a clean metadata
 audit, corrupt/missing reference and cancellation; DVM3 apply, freshly
@@ -61,3 +64,14 @@ The 3.1 fixture was padded to 16 MiB for ROM IDE geometry; the partition
 data and expected two mutations were identical. Whole-file comparisons
 included the trailing padding. The read-only reference, both ADF control
 inputs, and all packaged binaries/plugins retained their hashes.
+
+## DOS/4–7 host qualification
+
+On four additional controlled quick-format cases based on native
+Amiga-created partitions, applying the exact proposal to an in-memory
+overlay reproduced each complete disk image byte for byte. DOS/4 and DOS/5
+changed LBAs 1130 (root cache), 1145 (bitmap) and 1144 (root), with a 4,608-byte
+DVM3 journal. DOS/6 and DOS/7 changed only 1145 and 1144, with a 3,072-byte
+journal. A changed subdirectory cache or external comment is explicitly
+rejected. Synthetic RDB transaction tests cover apply, freshly decoded undo,
+interruption, and torn-sector refusal across all eight variants.

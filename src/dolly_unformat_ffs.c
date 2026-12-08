@@ -2,7 +2,7 @@
 #include <string.h>
 
 enum { SECTOR = 512, WORDS = 128, FIRST_BUCKET = 6, BITMAP_FLAG = 78,
-       FIRST_MAP = 79, MAP_EXT = 104, BITS_PER_MAP = 4064 };
+       FIRST_MAP = 79, MAP_EXT = 104, ROOT_CACHE = 126, BITS_PER_MAP = 4064 };
 
 static uint32_t beword(const unsigned char *p, unsigned w)
 {
@@ -78,7 +78,7 @@ DollyUnformatFfsResult dolly_unformat_ffs_plan(DollyBlockSource *cur,
         !read_sector(cur, c->start, live) || !read_sector(ref, r->start, old) ||
         memcmp(live, old, SECTOR)) return DOLLY_UNFORMAT_FFS_REFUSED;
     const uint32_t type = beword(live, 0);
-    if (type < UINT32_C(0x444f5300) || type > UINT32_C(0x444f5303)) goto refused;
+    if (type < UINT32_C(0x444f5300) || type > UINT32_C(0x444f5307)) goto refused;
     const uint32_t blocks = (uint32_t)(c->length / SECTOR);
     const unsigned maps = (blocks - c->reserved - 1u) / BITS_PER_MAP + 1u;
     if (maps > DOLLY_VET_BITMAP_MAX_PAGES ||
@@ -87,6 +87,11 @@ DollyUnformatFfsResult dolly_unformat_ffs_plan(DollyBlockSource *cur,
         beword(live_root, MAP_EXT) || beword(old_root, MAP_EXT)) goto refused;
     for (unsigned i = 0; i < maps; ++i)
         if (beword(live_root, FIRST_MAP + i) != beword(old_root, FIRST_MAP + i)) goto refused;
+
+    const uint32_t cache = type == UINT32_C(0x444f5304) ||
+                           type == UINT32_C(0x444f5305) ? beword(live_root, ROOT_CACHE) : 0;
+    if ((type == UINT32_C(0x444f5304) || type == UINT32_C(0x444f5305)) &&
+        (!cache || cache != beword(old_root, ROOT_CACHE))) goto refused;
 
     DollyVetReport report = dolly_vet_volume(cur, c, &audit);
     if (!checked(report, type)) goto refused;
@@ -108,7 +113,16 @@ DollyUnformatFfsResult dolly_unformat_ffs_plan(DollyBlockSource *cur,
         if (!memcmp(live, old, SECTOR)) continue;
         unsigned map = 0;
         while (map < maps && beword(old_root, FIRST_MAP + map) != i) ++map;
-        if (map == maps) goto refused;
+        if (map == maps) {
+            /* The quick-formatted root owns one empty cache block. It
+             * cannot authorize a different root's cache or other metadata. */
+            if (i != cache || beword(live, 0) != 33u || beword(old, 0) != 33u ||
+                beword(live, 1) != i || beword(old, 1) != i ||
+                beword(live, 2) != (root - c->start) / SECTOR ||
+                beword(old, 2) != beword(live, 2) ||
+                beword(live, 3) || beword(live, 4)) goto refused;
+        }
+        if (out->count >= DOLLY_UNFORMAT_FFS_MAX_PATCHES - 1u) goto refused;
         propose(out, c->start + off, live, old);
     }
     if (!scan_poll(&scan, DOLLY_VET_HISTORY, c->length * 2u) ||
