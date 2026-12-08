@@ -190,9 +190,9 @@ static unsigned cache_upper(unsigned c) {
     return ((c>='a' && c<='z') || (c>=224u && c<=254u && c!=247u))?c-32u:c;
 }
 
-static int cache_hash_matches(const unsigned char *name,uint32_t bucket) {
+static int intl_hash_matches(const unsigned char *name,unsigned max_len,uint32_t bucket) {
     const unsigned n=name[0];
-    if(!n || n>30u)return 0;
+    if(!n || n>max_len)return 0;
     unsigned h=n;
     for(unsigned i=1;i<=n;++i) {
         const unsigned c=name[i];
@@ -282,7 +282,7 @@ static int cached_directory(Vet *v,uint32_t dir) {
             if(!push(v,entry,dir) || !read_entry(v,entry,dir))return 0;
             if(((v->bitmap_plan_mode && verify_dos4_cache(v)) ||
                 (v->cache_rebuild && dir==v->cache_rebuild->directory)) &&
-               !cache_hash_matches(v->buf+432u,i-6u)) {
+               !intl_hash_matches(v->buf+432u,30u,i-6u)) {
                 emit(v,DOLLY_VET_ISSUE,entry,"Directory entry does not match its international hash bucket.");
                 return 0;
             }
@@ -301,16 +301,17 @@ static int cached_directory(Vet *v,uint32_t dir) {
     return 0;
 }
 
-/* For DOS/2 plans, remember the bucket without growing the directory
+/* For DOS/2 and DOS/6 plans, remember the bucket without growing the directory
  * queue: only the low 21 bits can be used by a valid parent block. */
 enum { VET_PARENT_BITS=21u, VET_PARENT_MASK=(1u<<VET_PARENT_BITS)-1u };
-static int verify_dos2_hash(const Vet *v) {
-    return v->bitmap_plan_mode && v->report.dos_type==DOS0+2u;
+static int verify_queued_hash(const Vet *v) {
+    return v->bitmap_plan_mode &&
+           (v->report.dos_type==DOS0+2u || v->report.dos_type==DOS0+6u);
 }
 
 static int push_hash_root(Vet *v,uint32_t entry,uint32_t parent,uint32_t bucket) {
     if(!push(v,entry,parent))return 0;
-    if(entry && verify_dos2_hash(v))
+    if(entry && verify_queued_hash(v))
         v->queue[v->pending-1u].parent=parent|(bucket<<VET_PARENT_BITS);
     return 1;
 }
@@ -450,7 +451,7 @@ static void audit(Vet *v) {
     v->pages_count=(v->report.blocks-l->reserved-1u)/coverage+1u;
     if(v->bitmap_plan_mode && (!bitmap_copy_repair_type(v->report.dos_type) ||
        v->pages_count>ROOT_PAGES || l->block_bytes!=512u)) {
-        emit(v,DOLLY_VET_LIMIT,0,"Bitmap repair requires DOS/0 through /5 or /7, 512-byte blocks, and inline bitmap pages.");
+        emit(v,DOLLY_VET_LIMIT,0,"Bitmap repair requires DOS/0 through /7, 512-byte blocks, and inline bitmap pages.");
         return;
     }
     v->cached_page=UINT32_MAX;
@@ -537,12 +538,13 @@ static void audit(Vet *v) {
     if(!read_block(v,root,v->buf) || !directory(v,root))return;
     while(v->pending) {
         const VetEntry e=v->queue[--v->pending];
-        const int check_hash=verify_dos2_hash(v);
+        const int check_hash=verify_queued_hash(v);
         const uint32_t parent=check_hash?e.parent&VET_PARENT_MASK:e.parent;
         if(!expect_used(v,e.block) || !read_entry(v,e.block,parent))return;
         const uint32_t bucket=e.parent>>VET_PARENT_BITS;
-        if(check_hash && !cache_hash_matches(v->buf+432u,bucket)) {
-            emit(v,DOLLY_VET_ISSUE,e.block,"DOS/2 entry does not match its international hash bucket.");
+        if(check_hash && !intl_hash_matches(v->buf+(long_names?328u:432u),
+                                               long_names?107u:30u,bucket)) {
+            emit(v,DOLLY_VET_ISSUE,e.block,"Entry name does not match its international hash bucket.");
             return;
         }
         const uint32_t kind=word(v->buf,v->words-1u);

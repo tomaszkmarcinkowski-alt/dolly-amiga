@@ -814,6 +814,8 @@ int dolly_vet_bitmap_plan(DollyBlockSource *source,const DollyVetLayout *layout,
     if(!p->patches)goto done;
     const uint32_t coverage=127u*32u;
     const int reclaim=v.report.dos_type<=DOS0+1u;
+    const int lnfs_ofs=v.report.dos_type==DOS0+6u;
+    uint32_t used=0;
     v.stage=DOLLY_VET_BITMAP;
     for(uint32_t page=0;page<v.pages_count;++page) {
         DollyVetRootChecksumPlan *patch=&p->patches[p->count];
@@ -832,6 +834,7 @@ int dolly_vet_bitmap_plan(DollyBlockSource *source,const DollyVetLayout *layout,
                 const int claimed=(v.claimed[b/8u]>>(b%8u))&1u;
                 if(claimed && (bits&bit)){bits&=~bit;++p->newly_used;}
                 else if(reclaim && !claimed && !(bits&bit)){bits|=bit;++p->newly_free;}
+                if(lnfs_ofs && !(bits&bit))++used;
             }
             set_word(patch->after,field,bits);
         }
@@ -842,13 +845,18 @@ int dolly_vet_bitmap_plan(DollyBlockSource *source,const DollyVetLayout *layout,
     root->offset=layout->start+(uint64_t)v.root*512u;
     if(!read_block(&v,v.root,root->before) || memcmp(root->before,root_snapshot,512u))goto done;
     const uint32_t flag=word(root->before,78u);
-    if(flag==0u) {
-        p->invalid_bitmap=1;
+    if(flag!=0u && flag!=UINT32_MAX)goto done;
+    if(flag==0u)p->invalid_bitmap=1;
+    /* Keep LNFS NumBlocksUsed in sync after a proven bitmap repair.
+     * Do not turn a counter mismatch alone into a repair proposal. */
+    const int update_used=lnfs_ofs && (p->count || flag==0u) && word(root->before,117u)!=used;
+    if(flag==0u || update_used) {
         memcpy(root->after,root->before,512u);
         set_word(root->after,78u,UINT32_MAX);
+        if(update_used)set_word(root->after,117u,used);
         set_sector_checksum(root->after,5u);
         ++p->count;
-    } else if(flag!=UINT32_MAX)goto done;
+    }
     ok=poll(&v) && clean_overlay(source,layout,hooks,p->patches,p->count);
 done:
     (void)finish(&v);

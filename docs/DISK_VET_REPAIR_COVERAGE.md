@@ -33,7 +33,7 @@ that any particular damaged filesystem can be repaired.
 
 | Filesystem | Repairable conditions in the current implementation |
 | --- | --- |
-| OFS/FFS DOS/0–7 | Isolated root checksum, only when the proposed repair passes the supported metadata checks. Bitmap for DOS/0, /1, /3, /5 and /7; DOS/2, /4 and /6 are audit-only for bitmaps. Additional DOS/5 cache rebuild and DOS/7 external-comment detachment under their specific validation rules. |
+| OFS/FFS DOS/0–7 | Isolated root checksum, only when the proposed repair passes the supported metadata checks. Bitmap for DOS/0–7; DOS/2, /4 and /6 bitmap repair is copy-only. Additional DOS/5 cache rebuild and DOS/7 external-comment detachment under their specific validation rules. |
 | SFS/0 v3 and SFS/2 v4 | One reconstructible root, or verified allocation bitmap marking confirmed owners as used (and correcting the count when needed). No freeing unknown allocations or rebuilding both roots from candidate data. |
 | PFS/3 with a PFS/1 on-disk root | Verified free-data-block counter correction only. PFS/2 and broad PFS bitmap/tree reconstruction are not covered. |
 
@@ -173,3 +173,42 @@ blocks) matched the original payload. A separately damaged cache
 date with a valid cache-sector checksum blocked the repair in the GUI.
 Both input image hashes were unchanged. No physical Amiga or 3.1 runtime
 coverage is claimed for this stage.
+
+
+## Development: DOS/6 (OFS long names) bitmap repair to a copy
+
+Before proposing a copy, Disk Vet walks the live directory tree, checks
+international hash buckets for names up to 107 bytes, validates inline
+and external comments, and checks OFS data headers, ownership, sequence,
+checksums and forward links. It marks only confirmed live blocks used,
+preserves unknown allocations, and synchronizes the LNFS root allocation
+count when a bitmap is repaired. It does not repair or discard damaged
+comments or names, and does not create an offline bitmap journal.
+
+The MC68000 GUI and FFS plugin built and 54/54 host tests passed. Host
+regression includes a wrong hash bucket, broken OFS chain, aliased or
+invalid external comment, conflicting inline comment, unclassified
+allocation and unchanged sectors outside the volume.
+
+In WinUAE / AmigaOS 3.2, the GUI corrected an OFS data block and an
+external comment block plus the root used-block count. The new image
+matched the reference SHA-256
+`582f84684aa5d0cb3bb0ef845cd3b811415d7b47f0a5b0208c7a411b92f08bcb`.
+The original image was unchanged. With a wrong external comment owner
+and a valid sector checksum, Disk Vet logged the issue and withheld
+the repair option.
+
+Readback was repeated with a file created by FastFileSystem 47.4 on
+AmigaOS 3.2, with a 106-byte on-disk name and a 63-byte external comment.
+The older ADF fixture's 107-byte path could not be opened even from the
+unmodified floppy in this environment, so that fixture was used only for
+image comparison, not as evidence of path lookup. With the native file,
+Disk Vet corrected two allocation bits in the bitmap. Relative to the
+untouched reference, the only differences were the stale root count
+(182 to 1696, the total allocated bits in the repaired bitmap) and its
+checksum. The source was unchanged. After a cold read-only mount,
+AmigaOS listed the original long name and comment, and a complete
+9,860-byte read matched the original SHA-256
+`bcac9c319404725850d5a93547f35f7dbabaf45174c7df0d75a10090f815b6d7`.
+Disk Vet re-audited a separate copy of the output without findings.
+No physical Amiga or AmigaOS 3.1 runtime test was run for DOS/6.

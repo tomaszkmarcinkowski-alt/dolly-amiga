@@ -2348,7 +2348,8 @@ static int vet_native_map(VetWindow *v,uint32_t *hash) {
 }
 
 static int vet_copy_only_bitmap(uint32_t type) {
-    return type==UINT32_C(0x444f5302) || type==UINT32_C(0x444f5304);
+    return type==UINT32_C(0x444f5302) || type==UINT32_C(0x444f5304) ||
+           type==UINT32_C(0x444f5306);
 }
 
 static int vet_special_type(uint32_t type) {
