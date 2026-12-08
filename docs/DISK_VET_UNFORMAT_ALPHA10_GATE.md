@@ -72,3 +72,26 @@ that the new prerequisites have been met. If any of these prerequisites
 cannot be established, leave the original unchanged and offer new-HDF
 recovery instead. Witness absence, identity mismatch, and torn sectors
 must not become override prompts.
+
+### Maintenance-mode feasibility
+
+The [AmigaOS 3 OpenDevice autodoc](https://developer.amigaos3.net/autodocs/exec.library/OpenDevice.html)
+allows driver-specific exclusive modes, not a generic exclusive-open flag.
+The documented [trackfile.device](https://developer.amigaos3.net/autodocs/trackfile.device/)
+supports floppy-size ADF images, not these RDB hard disks. An AmigaDOS
+maintenance boot and pre-existing NoMount flags can reduce accidental
+mounts but do not reserve the raw device. Holding a file lock on an HDF
+would test the transaction on an image, not establish that the real-disk
+backend can isolate a disk. Do not silently substitute either for device
+qualification.
+
+A feasible continuation is to target one explicitly supported controller
+or maintenance backend rather than all shielded/offline units
+generically. Before exposing it, demonstrate that a competing DOS mount
+or second raw open/write is rejected while the job runs, the original
+media is positively identified after reboot, and reboot cannot activate
+an intermediate filesystem before verified Resume/Undo. Use disposable
+WinUAE copies for those rejection/rollback tests. No supported adapter
+with those guarantees has been identified in the current checkout.
+The alternative is to explicitly defer the **new** raw-device modes and
+qualify the existing image recovery paths for an Alpha 10 candidate.
