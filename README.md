@@ -25,6 +25,7 @@ Use the matching modules from a fresh installation drawer. See the
 ## What's new in Alpha 8
 
 - **Disk Vet** audits supported OFS/FFS, SFS/0, SFS/2 and PFS/3 images, disks, partitions and logical devices. It can write verified fixes to a new image or, for eligible offline RDB disks and partitions, repair in place.
+- **Unformat** can rebuild selected OFS/FFS files into a new FFS HDF, and recover SFS/0, SFS/2 and PFS/3 to a new HDF when a trusted pre-format reference proves the exact change. [OFS/FFS file selection](docs/DISK_VET_UNFORMAT_REBUILD_HDF.md) · [SFS/PFS reference-assisted recovery](docs/DISK_VET_UNFORMAT_REFERENCE_GUI.md).
 - **Targeted filesystem repairs** include OFS/FFS bitmap, checksum, directory cache and comment fixes under specific conditions; SFS root or corroborated bitmap fixes; and correction of the PFS/3 free-data counter. See the [repair coverage matrix](docs/DISK_VET_REPAIR_COVERAGE.md) for precise limitations.
 - **Copy → File to File** converts supported disk images to a different encoding, checks size limits up front and verifies the new output before publication to its final filename.
 

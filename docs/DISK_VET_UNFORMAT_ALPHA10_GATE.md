@@ -1,0 +1,41 @@
+# Alpha 10 Unformat release gate (working record)
+
+## Verified paths in the current branch
+
+- Selective offline OFS/FFS scan, version and directory selection, and
+  rebuild to a fresh FFS HDF. Exact GUI write and cold readback on
+  AmigaOS 3.1 and 3.2, including both numbered directories and excluding
+  the unchosen file version. No selective in-place write is exposed.
+  See [native test details](DISK_VET_UNFORMAT_REBUILD_HDF.md).
+- Exact same-geometry OFS/FFS reference restore and cold undo are a
+  separate existing route, not a way to apply a selective preview.
+- SFS/0, SFS/2, and PFS/3 with a trusted whole-disk pre-format reference:
+  6/6 GUI runs in WinUAE 3.1/3.2 restored to new images matching the
+  archived originals byte-for-byte; all inputs unchanged. Native PFS/3
+  cold readback matched. SFS cold checks tracked separately. No
+  scan-only or in-place writer is exposed. See [GUI scope](DISK_VET_UNFORMAT_REFERENCE_GUI.md).
+- Integrated host suite: 61/61 as of the PFS read-only patch integration.
+  The separate native fixture host matrix passed 20 SFS refusal tests,
+  including data written after Quick Format.
+
+## Do not mark the release ready before closing or explicitly deferring these
+
+1. **Selective in place:** trusted-reference-only DOS/1 planner proof
+   (`8130cf2`) is read-only. Complete the separate journal/apply/undo
+   safety proof before adding a device entry point. Test each interrupted
+   state, rollback after cold restart, revalidation after reference,
+   outside-sector, media, or selection changes, and unchanged neighbors.
+   Do not route a selected subset through the existing exact-restore action.
+2. **SFS/PFS in place:** full-reference staged HDF is ready. SFS has a
+   bounded exact patch list, PFS has independent ordered patch proof
+   (`93546b7`). Neither authorizes real writes. A durable, independent
+   journal, authenticated recovery evidence, verified sector ordering
+   with the source kept offline, and rederivation after cold restart
+   must precede any native apply/undo. Do not mount intermediate states.
+   Do not infer the old tree from internally consistent stale blocks.
+3. **Final candidate:** rerun the consolidated host and WinUAE tests
+   for the actual candidate, including refusal/cancel/rollback paths,
+   and record firmware, plugin compatibility, and exact package hash.
+   No AmigaOS 2.x or real Amiga runtime claims. Prepare the separate
+   Polish BBCode announcement with verified links only after URLs exist.
+   No push or publication has been authorized by this round of work.
