@@ -1,0 +1,170 @@
+#include "dolly_unformat_pfs.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { SECTOR=512, START=16, PART_BLOCKS=128, NEIGHBOR=START+PART_BLOCKS,
+       BYTES=(NEIGHBOR+128)*SECTOR };
+#define PFS1 UINT32_C(0x50465301)
+#define PFS3 UINT32_C(0x50465303)
+typedef struct Disk {
+    unsigned char bytes[BYTES];
+    unsigned writes;
+    int bad_write,bad_read,mutate_other;
+    struct Disk *other;
+} Disk;
+
+static void put(unsigned char *p,unsigned word,uint32_t v) {
+    p+=4u*word;p[0]=(unsigned char)(v>>24);p[1]=(unsigned char)(v>>16);
+    p[2]=(unsigned char)(v>>8);p[3]=(unsigned char)v;
+}
+
+static uint32_t get(const unsigned char *p,unsigned word) {
+    p+=4u*word;return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];
+}
+
+static void sum(unsigned char *p) {
+    put(p,2,0);
+    uint32_t acc=0;
+    for(unsigned n=0;n<64u;++n)acc+=get(p,n);
+    put(p,2,0u-acc);
+}
+
+static unsigned char *block(Disk *d,unsigned b) {return d->bytes+b*SECTOR;}
+
+static void part(unsigned char *p,unsigned lo,unsigned hi,unsigned next,uint32_t type,char name) {
+    memcpy(p,"PART",4);put(p,1,64);put(p,4,next);
+    p[36]=1;p[37]=(unsigned char)name;
+    put(p,32,16);put(p,33,128);put(p,35,1);put(p,36,1);put(p,37,16);
+    put(p,38,2);put(p,41,lo);put(p,42,hi);put(p,48,type);sum(p);
+}
+
+static void fixture(Disk *reference,Disk *current,int super) {
+    memset(reference,0,sizeof(*reference));
+    unsigned char *h=block(reference,0);
+    memcpy(h,"RDSK",4);put(h,1,64);put(h,4,512);put(h,7,1);
+    put(h,16,BYTES/(16u*SECTOR));put(h,17,16);put(h,18,1);sum(h);
+    part(block(reference,1),1u,8u,2u,PFS3,'A');
+    part(block(reference,2),9u,16u,UINT32_MAX,UINT32_C(0x444f5301),'B');
+    memset(block(reference,NEIGHBOR+1),0xaa,SECTOR); /* Neighbor must match exactly. */
+    put(block(reference,START),0,PFS1);
+    unsigned char *root=block(reference,START+2),*reserve=block(reference,START+3),
+                  *ext=block(reference,START+4);
+    const unsigned end=super?20u:12u,width=super?1024u:512u,idx=super?6u:5u,page=super?8u:6u;
+    const unsigned ib=super?12u:8u,ab=super?14u:9u,db=super?16u:10u;
+    put(root,0,PFS1);put(root,1,1u|16u|32u|(super?128u:0u));
+    put(root,13,end-1u);put(root,14,2u);put(root,15,super?1u:2u);
+    put(root,16,width<<16|2u);put(root,17,PART_BLOCKS-end-1u);put(root,21,PART_BLOCKS);
+    put(root,22,4u);put(root,24,idx);
+    memcpy(reserve,"BM",2);
+    reserve[12]=super?0u:0x04u;reserve[13]=super?0x80u:0x40u;
+    memcpy(ext,"EX",2);
+    memcpy(block(reference,START+idx),"MI",2);put(block(reference,START+idx),3,page);
+    unsigned char *bitmap=block(reference,START+page);
+    memcpy(bitmap,"BM",2);memset(bitmap+12,0xff,width-12u);bitmap[12]=0x7fu;
+    if(super) {
+        put(ext,16,10u);memcpy(block(reference,START+10),"SB",2);
+        put(block(reference,START+10),3,ib);
+    } else put(root,29,ib);
+    memcpy(block(reference,START+ib),"IB",2);put(block(reference,START+ib),3,ab);
+    unsigned char *anode=block(reference,START+ab);
+    memcpy(anode,"AB",2);
+    put(anode+16+5u*12u,0,1u);put(anode+16+5u*12u,1,db);
+    put(anode+16+6u*12u,0,1u);put(anode+16+6u*12u,1,end);
+    unsigned char *dir=block(reference,START+db);
+    memcpy(dir,"DB",2);put(dir,3,5u);
+    unsigned char *entry=dir+20u;
+    entry[0]=20u;entry[1]=253u;put(entry+2,0,6u);put(entry+6,0,512u);
+    entry[17]=1u;entry[18]='F';
+    memset(block(reference,START+end),0x6a,SECTOR);
+    memcpy(current,reference,sizeof(*current));
+    block(current,START+db)[20]=0;
+    block(current,START+page)[12]=0xff;
+    put(block(current,START+2),17,PART_BLOCKS-end);
+}
+
+static void leave_open(void *raw) {(void)raw;}
+static DollyBlockReadResult read_at(void *raw,uint64_t at,void *buf,size_t n) {
+    Disk *d=raw;
+    if(d->bad_read)return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+    memcpy(buf,d->bytes+at,n);
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,n};
+}
+
+static int write_at(void *raw,uint64_t at,const void *buf,size_t n) {
+    Disk *d=raw;
+    ++d->writes;
+    if(d->bad_write)return 0;
+    if(d->mutate_other && d->writes==1u)block(d->other,NEIGHBOR+1)[123]^=1u;
+    memcpy(d->bytes+at,buf,n);
+    return 1;
+}
+
+static int flush(void *raw) {(void)raw;return 1;}
+static int stop_stage(void *raw,DollyUnformatPfsStage stage,uint64_t at,uint64_t total) {
+    (void)at;(void)total;return *(const DollyUnformatPfsStage *)raw!=stage;
+}
+
+static void output(const char *path,const Disk *d) {
+    FILE *f=fopen(path,"wbx");
+    assert(f && fwrite(d->bytes,1,sizeof(d->bytes),f)==sizeof(d->bytes) && fclose(f)==0);
+}
+
+int main(int argc,char **argv) {
+    Disk *current=calloc(1,sizeof(*current)),*reference=calloc(1,sizeof(*reference)),
+         *staged=calloc(1,sizeof(*staged));
+    assert(current && reference && staged);
+    if(argc==3) {
+        fixture(reference,current,0);output(argv[1],current);output(argv[2],reference);
+        free(current);free(reference);free(staged);return 0;
+    }
+    assert(argc==1);
+    DollyBlockSource *live=NULL,*ref=NULL;
+    assert(dolly_block_open_backend(BYTES,read_at,leave_open,current,&live)==DOLLY_BLOCK_OK);
+    assert(dolly_block_open_backend(BYTES,read_at,leave_open,reference,&ref)==DOLLY_BLOCK_OK);
+    const DollyUnformatPfsScratch scratch={staged,write_at,flush,read_at};
+    for(int super=0;super<=1;++super) {
+        fixture(reference,current,super);
+        DollyUnformatPfsPlan p,other;
+        assert(dolly_unformat_pfs_probe(live,ref,0u,NULL,NULL,&p)==DOLLY_UNFORMAT_PFS_REFUSED);
+        assert(dolly_unformat_pfs_probe(live,ref,2u,NULL,NULL,&p)==DOLLY_UNFORMAT_PFS_REFUSED);
+        assert(dolly_unformat_pfs_probe(live,ref,1u,NULL,NULL,&p)==DOLLY_UNFORMAT_PFS_READY);
+        assert(p.scope.changed_metadata==3u && p.scope.reference_entries==1u);
+        assert(dolly_unformat_pfs_stage(live,ref,&p,&scratch,NULL,NULL)==DOLLY_UNFORMAT_PFS_READY);
+        assert(!memcmp(staged->bytes,reference->bytes,BYTES) &&
+               !memcmp(staged->bytes+NEIGHBOR*SECTOR,current->bytes+NEIGHBOR*SECTOR,
+                       BYTES-NEIGHBOR*SECTOR));
+        block(current,NEIGHBOR+1)[1]^=1u;
+        assert(dolly_unformat_pfs_probe(live,ref,1u,NULL,NULL,&other)==DOLLY_UNFORMAT_PFS_REFUSED);
+        block(current,NEIGHBOR+1)[1]^=1u;
+        block(current,START+(super?20u:12u))[1]^=1u;
+        assert(dolly_unformat_pfs_probe(live,ref,1u,NULL,NULL,&other)==DOLLY_UNFORMAT_PFS_REFUSED);
+        block(current,START+(super?20u:12u))[1]^=1u;
+        block(current,START)[4]^=1u;
+        assert(dolly_unformat_pfs_probe(live,ref,1u,NULL,NULL,&other)==DOLLY_UNFORMAT_PFS_REFUSED);
+        block(current,START)[4]^=1u;
+        block(current,1)[37]='X';sum(block(current,1)); /* RDB changed */
+        assert(dolly_unformat_pfs_probe(live,ref,1u,NULL,NULL,&other)==DOLLY_UNFORMAT_PFS_REFUSED);
+        block(current,1)[37]='A';sum(block(current,1));
+
+        staged->writes=0;other=p;other.reference_crc^=1u;
+        assert(dolly_unformat_pfs_stage(live,ref,&other,&scratch,NULL,NULL)==DOLLY_UNFORMAT_PFS_REFUSED);
+        assert(!staged->writes);
+        DollyUnformatPfsStage cancel=DOLLY_UNFORMAT_PFS_COPY;
+        assert(dolly_unformat_pfs_stage(live,ref,&p,&scratch,stop_stage,&cancel)==DOLLY_UNFORMAT_PFS_STOPPED);
+        assert(!staged->writes);
+        staged->bad_write=1;
+        assert(dolly_unformat_pfs_stage(live,ref,&p,&scratch,NULL,NULL)==DOLLY_UNFORMAT_PFS_STAGE_ERROR);
+        staged->bad_write=0;staged->bad_read=1;
+        assert(dolly_unformat_pfs_stage(live,ref,&p,&scratch,NULL,NULL)==DOLLY_UNFORMAT_PFS_STAGE_ERROR);
+        staged->bad_read=0;staged->mutate_other=1;staged->other=current;staged->writes=0;
+        assert(dolly_unformat_pfs_stage(live,ref,&p,&scratch,NULL,NULL)==DOLLY_UNFORMAT_PFS_STAGE_ERROR);
+        staged->mutate_other=0;block(current,NEIGHBOR+1)[123]^=1u;
+        assert(dolly_unformat_pfs_probe(live,ref,1u,NULL,NULL,&other)==DOLLY_UNFORMAT_PFS_READY &&
+               other.current_crc==p.current_crc && other.reference_crc==p.reference_crc);
+    }
+    dolly_block_close(live);dolly_block_close(ref);free(current);free(reference);free(staged);
+    puts("PFS/3 Unformat staging proof and refusal cases passed.");
+    return 0;
+}
