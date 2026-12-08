@@ -272,3 +272,10 @@ compact PFS3AIO fixture. One case changed only the bitmap sector (LBA
 514). Both passed a clean re-audit and matched the healthy reference
 byte for byte. Restoring each saved DVM3 journal in a separate process
 restored the corresponding damaged image byte for byte.
+
+Extended deleted-directory regression: if the strict audit stops at
+a live block marked free, metadata it did not reach (such as the two
+PFS3AIO deleted-directory blocks) is reported under partial reserved
+ownership. The separate repair proof continues through those links
+without accepting unverified ownership. It proposes a correction only
+when the deleted-directory ownership checks also pass.

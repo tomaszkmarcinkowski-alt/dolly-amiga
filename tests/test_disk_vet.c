@@ -4134,6 +4134,36 @@ static void verify_pfs_bitmap_copy(void) {
     assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && r.issues==0u);
 }
 
+static void verify_pfs_bitmap_with_deleted_directory(void) {
+    const DollyVetLayout layout={START*BS,NB*BS,BS,2u,PFS3};
+    pfs_audit_fixture(1);
+    unsigned char *root=fs(START,2),*ext=fs(START,4),*page=fs(START,8);
+    put(root,1u,1u|8u|16u|32u|128u|256u); /* Hard disk + extended DD. */
+    put(root,13u,23u);                      /* Two additional 1 KiB reserved slots. */
+    put(root,17u,103u);
+    pfs_live_anode(fs(START,14),6u,1u,24u,0u); /* Live file after both DDs. */
+    ext[55]=2u;
+    put(ext,36u,20u);put(ext,37u,22u);
+    memcpy(fs(START,20),"DD",2u);memcpy(fs(START,22),"DD",2u);
+    put(fs(START,22),2u,1u);
+    Fixture f=init(START+NB);
+    assert(run(&f).outcome==DOLLY_VET_CHECKED);
+    page[12]|=0x80u;
+    f=init(START+NB);
+    DollyVetReport r=run(&f);
+    assert(r.outcome==DOLLY_VET_FINDINGS && !r.reached_end &&
+           f.pfs_reserved_partial && strstr(f.pfs_reserved_range,"-23"));
+    DollyVetPfsBitmapCopyPlan plan={0};
+    f=init(START+NB);
+    assert(plan_pfs_bitmap(&f,&layout,&plan) && plan.count==1u && plan.newly_used==1u);
+    assert(plan.patches[0].offset==(START+8u)*BS);
+    dolly_vet_pfs_bitmap_copy_free(&plan);
+    /* If the DD ownership is truly unverified, the planner cannot waive it. */
+    put(ext,37u,0u);
+    f=init(START+NB);
+    assert(!plan_pfs_bitmap(&f,&layout,&plan));
+}
+
 static void verify_pfs_index_damage_fail_closed(void) {
     DollyVetBitmapJournal *j=malloc(sizeof(*j));
     assert(j);
@@ -4464,6 +4494,7 @@ int main(int argc,char **argv) {
         verify_pfs_live_ownership();
         verify_pfs_counter_copy();
         verify_pfs_counter_multi();
+        verify_pfs_bitmap_with_deleted_directory();
         verify_pfs_index_damage_fail_closed();
         verify_sfs_rdb_audit();
         verify_special_journal();
@@ -4501,6 +4532,7 @@ int main(int argc,char **argv) {
     verify_pfs_counter_copy();
     verify_pfs_counter_multi();
     verify_pfs_bitmap_copy();
+    verify_pfs_bitmap_with_deleted_directory();
     verify_pfs_index_damage_fail_closed();
     verify_pfs_large_image_limits();
     verify_root_checksum_plan();
