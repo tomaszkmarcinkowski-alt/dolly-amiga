@@ -194,6 +194,19 @@ typedef int (*DollyPfsAuditNotify)(void *,DollyPfsAuditLevel,uint32_t,const char
 int dolly_pfs3_audit(DollyBlockSource *,uint64_t start,uint64_t length,
                       DollyPfsAuditNotify,void *);
 
+/* Read-only reference-assisted scope check. Both PFS/3 states must be
+ * clean, have the same reserved/data boundaries, and differ only inside
+ * the reserved metadata area (not even the boot sectors may differ).
+ * The live tree must be empty and the trusted reference nonempty.
+ * The result cannot be submitted to a writer. */
+typedef struct DollyPfsUnformatReport {
+    uint32_t first_metadata, past_metadata, changed_metadata;
+    uint32_t reference_entries;
+} DollyPfsUnformatReport;
+int dolly_pfs3_unformat_scope(DollyBlockSource *current,uint64_t current_start,
+    DollyBlockSource *reference,uint64_t reference_start,uint64_t length,
+    DollyPfsAuditNotify,void *,DollyPfsUnformatReport *);
+
 /* Typed evidence, not a repair authorization. Filled only after the
  * isolated mismatch and stable root have been verified. */
 typedef struct DollyPfsCounterEvidence {

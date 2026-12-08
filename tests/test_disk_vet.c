@@ -1,4 +1,5 @@
 #include "dolly_disk_vet.h"
+#include "dolly_allocation_probe.h"
 #include "dolly_undelete_engine.h"
 #include <assert.h>
 #include <stdio.h>
@@ -3621,6 +3622,61 @@ static void pfs_audit_fixture(int super) {
     pfs_live_entry(sub+40,253,10,0);
 }
 
+typedef struct PfsUnformatProbe {
+    const unsigned char *data;
+    size_t cap;
+} PfsUnformatProbe;
+static DollyBlockReadResult pfs_unformat_read(void *ctx,uint64_t off,void *dst,size_t bytes) {
+    const PfsUnformatProbe *image=ctx;
+    assert(off>=START*BS && off<=image->cap && bytes<=image->cap-off);
+    const size_t have=off>=sizeof(data)?0u:sizeof(data)-(size_t)off;
+    const size_t n=have<bytes?have:bytes;
+    if(n)memcpy(dst,image->data+(size_t)off,n);
+    if(bytes>n)memset((unsigned char *)dst+n,0,bytes-n);
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,bytes};
+}
+
+static int pfs_unformat_stop(void *ctx,DollyPfsAuditLevel level,uint32_t block,const char *msg) {
+    (void)ctx;(void)block;(void)msg;
+    return level!=DOLLY_PFS_AUDIT_POLL;
+}
+
+static void verify_pfs_unformat_scope(void) {
+    for(int super=0;super<=1;++super) {
+        const unsigned n=super?NB:4096u;
+        const size_t cap=(START+n)*BS;
+        const uint64_t start=START*BS,bytes=n*BS;
+        pfs_audit_fixture(super);
+        memcpy(original,data,sizeof(data));
+        PfsUnformatProbe current={data,cap}, before={original,cap};
+        DollyBlockSource *live=NULL,*ref=NULL;
+        assert(dolly_block_open_backend(cap,pfs_unformat_read,close_noop,&current,&live)==DOLLY_BLOCK_OK);
+        assert(dolly_block_open_backend(cap,pfs_unformat_read,close_noop,&before,&ref)==DOLLY_BLOCK_OK);
+        DollyPfsUnformatReport report={0};
+        assert(!dolly_pfs3_unformat_scope(live,start,ref,start,bytes,NULL,NULL,&report));
+        fs(START,super?16u:10u)[20]=0; /* no live root entries */
+        unsigned char *reserve=fs(START,3);
+        if(super)reserve[13]=0x80;else reserve[13]=0x7c;
+        put(fs(START,2),15,super?1u:5u);
+        put(fs(START,2),17,super?108u:4080u);
+        fs(START,super?8u:6u)[12]=0xff;
+        if(!super)fs(START,7)[12]=0xff;
+        assert(dolly_pfs3_unformat_scope(live,start,ref,start,bytes,NULL,NULL,&report));
+        assert(report.first_metadata==2u && report.past_metadata==(super?20u:16u) &&
+               report.changed_metadata==(super?4u:5u) && report.reference_entries==4u);
+        assert(!dolly_pfs3_unformat_scope(live,start,ref,start,bytes,pfs_unformat_stop,NULL,&report));
+        assert(!report.changed_metadata);
+        fs(START,super?20u:16u)[0]^=1; /* payload damaged despite a clean current audit */
+        assert(!dolly_pfs3_unformat_scope(live,start,ref,start,bytes,NULL,NULL,&report));
+        assert(!report.changed_metadata);
+        fs(START,super?20u:16u)[0]^=1;
+        fs(START,1)[50]^=1; /* boot code and any unknown data are excluded */
+        assert(!dolly_pfs3_unformat_scope(live,start,ref,start,bytes,NULL,NULL,&report));
+        assert(!report.changed_metadata);
+        dolly_block_close(live);dolly_block_close(ref);
+    }
+}
+
 static void verify_pfs_allocation_audit(void) {
     Fixture f;
     DollyVetReport r;
@@ -4771,6 +4827,7 @@ int main(int argc,char **argv) {
             assert(dolly_vet_device_volume(source,&l,0u,NULL).outcome==DOLLY_VET_INCOMPLETE);
             dolly_block_close(source);
             verify_pfs_allocation_audit();
+    verify_pfs_unformat_scope();
         } else verify_sfs_rdb_audit();
         verify_ffs_undelete_read();
         puts("Missing filesystem isolated; other filesystem checks passed");
@@ -4778,6 +4835,7 @@ int main(int argc,char **argv) {
     }
     if(no_ffs) {
         verify_pfs_allocation_audit();
+    verify_pfs_unformat_scope();
         verify_sfs_rdb_audit();
         puts("OFS/FFS and Undelete safely unavailable; SFS/PFS checks passed");
         return 0;
@@ -4795,6 +4853,7 @@ int main(int argc,char **argv) {
     if(argc==2 && !strcmp(argv[1],"module")) {
         verify_independent_ffs_validate();
         verify_pfs_allocation_audit();
+    verify_pfs_unformat_scope();
         verify_pfs_live_ownership();
         verify_pfs_counter_copy();
         verify_pfs_counter_multi();
@@ -4830,6 +4889,7 @@ int main(int argc,char **argv) {
     assert(argc==1);
     verify_independent_ffs_validate();
     verify_pfs_allocation_audit();
+    verify_pfs_unformat_scope();
     verify_pfs_live_ownership();
     verify_pfs_deleted_ownership();
     verify_pfs_hard_links();

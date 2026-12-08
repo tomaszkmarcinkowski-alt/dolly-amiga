@@ -95,3 +95,27 @@ reference), a pair of distinguishable preimages with identical observations
 where no plan is produced, discarded/overwritten files, metadata reused by
 post-format activity, shutdown/restart rollback, and unchanged neighbouring
 partitions. A sound refusal is a supported result, not a successful write.
+
+## PFS/3 reference-assisted scope probe
+
+The host now has a read-only scope probe that uses typed evidence from the
+normal PFS/3 auditor. Both images must have a complete, clean reserved-map,
+directory/anode and data-ownership audit. The current live tree must be
+empty and claim no data blocks; the reference must contain live entries.
+The tested root options and reserved area geometry must agree. For a
+filesystem with stored geometry, the reader offsets must agree with the
+stored partition positions. The probe compares the entire selected extent:
+even one payload, boot-sector or other non-reserved difference rejects it.
+It reports the count of changed reserved sectors and never produces a
+journal or authorizes I/O writes.
+
+Host controls cover compact and super-index layouts. Resetting the root
+directory and allocation maps on disposable fixtures yielded four or five
+changed reserved sectors only. The same structurally clean post-format
+fixtures were then modified in an old payload sector or in a boot sector;
+both changes caused refusal. A nonempty current tree and cancellation also
+produce no result. These are controlled synthetic quick-format effects,
+not native PFS3AIO Format results. A real before/after pair and a guarded
+transaction with write, cold undo and mount verification are still needed.
+SFS needs its own rooted administrative-space scope check; unlike PFS,
+its metadata is not qualified merely by restricting it to one prefix.
