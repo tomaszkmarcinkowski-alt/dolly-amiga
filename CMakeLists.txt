@@ -344,7 +344,7 @@ if(DOLLY_NATIVE_ONLY)
 
     # Two concurrent views share a single C99 OperationSession.
     add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c amiga/dolly_amiga_about.c amiga/dolly_amiga_progress.c amiga/dolly_amiga_disk_vet.c
-      amiga/dolly_amiga_diagnostic_file.c amiga/dolly_amiga_raw_output.c src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_sfs_rescue_hdf.c amiga/dolly_amiga_vet_audit.c
+      amiga/dolly_amiga_diagnostic_file.c amiga/dolly_amiga_raw_output.c src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_unformat_selection.c src/dolly_sfs_rescue_hdf.c amiga/dolly_amiga_vet_audit.c
       src/dolly_rdb_review.c src/dolly_rdb_rebuild.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c
       amiga/dolly_amiga_endpoint_picker.c

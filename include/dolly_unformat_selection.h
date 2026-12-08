@@ -40,4 +40,12 @@ typedef enum DollyUnformatSelectResult {
 int dolly_unformat_review(const DollyUnformatFile *,size_t count,int international,DollyUnformatRow *);
 DollyUnformatSelectResult dolly_unformat_choose(DollyUnformatRow *,size_t count,
                                                 size_t row,int selected);
+/* Preview selection never grants a right to write. An export-only row
+ * may be included in the draft; the actual rebuild gate still rejects it. */
+DollyUnformatSelectResult dolly_unformat_preview_choose(DollyUnformatRow *,size_t count,size_t row,int selected);
+
+/* Reads a verified classic DOS/0..5 header's modification date.
+ * DOS/6 and DOS/7 are unavailable until their distinct layout is verified. */
+DollyUnformatDate dolly_unformat_ffs_display_date(const unsigned char [512],uint32_t dos_type,uint32_t block);
+
 #endif

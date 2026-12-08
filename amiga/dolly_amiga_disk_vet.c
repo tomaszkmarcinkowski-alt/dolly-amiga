@@ -1,4 +1,5 @@
 #include "dolly_unformat_ffs.h"
+#include "dolly_unformat_selection.h"
 #include "dolly_amiga_operation_plugin.h"
 #include "dolly_amiga_frame.h"
 #include "dolly_amiga_disk_vet.h"
@@ -90,6 +91,9 @@ typedef struct VetWindow {
     DollyVetUndeleteTree *tree;
     int tree_visible,export_requested,export_mode;
     VetPickRow *files,*last_clicked;
+    DollyUnformatFile *review_files;
+    DollyUnformatRow *review_rows;
+    char **review_paths;
     unsigned file_count,last_list;
     ULONG click_seconds,click_micros;
     struct List pick_rows[2];
@@ -298,6 +302,10 @@ static void selected_label(char *buf,size_t cap,unsigned n,uint64_t bytes) {
     snprintf(buf,cap,"Selected files: %u (%s.%u %s)",n,whole,(unsigned)(tenths%10u),name);
 }
 
+static int reviewing_unformat(const VetWindow *v) {
+    return v->mode==VET_UNFORMAT && v->review_rows!=NULL;
+}
+
 static void draw_selection(VetWindow *v,int full) {
     VetPaint *p=&v->paint;
     struct RastPort *rp=v->w->RPort;
@@ -307,6 +315,7 @@ static void draw_selection(VetWindow *v,int full) {
         snprintf(line,sizeof(line),"Source: %s",v->path);
         paint_line(rp,pen,v->x+2,v->y,v->right-v->x-3,line);
         paint_line(rp,pen,v->x+2,v->y+v->h+1,v->right-v->x-3,
+                   reviewing_unformat(v)?"Double-click for preview. [-] Not recoverable.":
                    "Double-click to move files. [-] Not recoverable.");
         dolly_amiga_draw_progress(rp,v->visual,pen,v->x,v->bar,v->right,v->bar_h,0,"0%",1,1);
     }
@@ -585,6 +594,14 @@ static void pick_click(VetWindow *v,unsigned pane,unsigned index,ULONG sec,ULONG
     v->last_clicked=twice?NULL:row;
     v->last_list=pane;v->click_seconds=sec;v->click_micros=micros;
     if(!twice || !row->item->recoverable)return;
+    if(reviewing_unformat(v) &&
+        dolly_unformat_preview_choose(v->review_rows,v->file_count,(size_t)(row-v->files),!row->picked)
+           !=DOLLY_UNFORMAT_SELECT_OK) {
+        dolly_amiga_easy_request(v->w,"Unformat - Selection conflict",
+            "A selected file already uses this path or conflicts with one of its directories.",
+            "OK",NULL,NULL);
+        return;
+    }
     for(unsigned i=0;i<2;++i)
         GT_SetGadgetAttrs(v->pick_list[i],v->w,NULL,GTLV_Labels,(ULONG)~0UL,TAG_DONE);
     row->picked^=1u;
@@ -595,7 +612,7 @@ static void pick_click(VetWindow *v,unsigned pane,unsigned index,ULONG sec,ULONG
     for(unsigned i=0;i<2;++i)
         GT_SetGadgetAttrs(v->pick_list[i],v->w,NULL,GTLV_Labels,(ULONG)&v->pick_rows[i],
                           clear_highlight,(ULONG)~0UL,TAG_DONE);
-    GT_SetGadgetAttrs(v->recover,v->w,NULL,GA_Disabled,(ULONG)(!v->selected || !AslBase),TAG_DONE);
+    GT_SetGadgetAttrs(v->recover,v->w,NULL,GA_Disabled,(ULONG)(!v->selected || (!reviewing_unformat(v) && !AslBase)),TAG_DONE);
     v->changed=1;
 }
 
@@ -622,7 +639,8 @@ static void pump(VetWindow *v) {
         GT_ReplyIMsg(m);
         if(selecting_files(v) && (cls==IDCMP_CLOSEWINDOW ||
             (!resize && !v->detached && cls==IDCMP_GADGETUP && id==VET_ABORT))) {
-            if(dolly_amiga_easy_request(v->w,"Dolly - Abort Undelete",
+            if(dolly_amiga_easy_request(v->w,reviewing_unformat(v)?"Dolly - Abort Unformat review":"Dolly - Abort Undelete",
+                reviewing_unformat(v)?"Discard the Unformat draft? No sectors have been written.":
                 "Abort Undelete and discard these scan results?\nNo files will be recovered.",
                 "Yes","No",NULL)==1) {
                 v->close_now=1;
@@ -649,6 +667,14 @@ static void pump(VetWindow *v) {
                 pick_click(v,id==VET_SELECTED,code,sec,micros);
             else if(id==VET_UNDELETE && v->selected) {
                 v->last_clicked=NULL;
+                if(reviewing_unformat(v)) {
+                    char preview[216];
+                    snprintf(preview,sizeof(preview),
+                        "Draft: %u file%s selected.\nReview full paths in the right-hand list.\n"
+                        "Historical contents are not verified. No sectors are written.",
+                        v->selected,v->selected==1u?"":"s");
+                    dolly_amiga_easy_request(v->w,"Unformat - Rebuild preview",preview,"OK",NULL,NULL);
+                } else
                 if((!(v->history_layout.dos_type&1u) ||
                     dolly_amiga_easy_request(v->w,"Warning - FFS Undelete",
                         "FFS data blocks have no ownership or checksum.\n"
@@ -948,7 +974,7 @@ static int layout(VetWindow *v) {
             ng.ng_Width=(WORD)(i?span-width:width);
             ng.ng_Height=(WORD)height;
             ng.ng_GadgetID=i?VET_SELECTED:VET_FOUND;
-            ng.ng_GadgetText=(STRPTR)(i?"Selected for recovery":"Items found");
+            ng.ng_GadgetText=(STRPTR)(i?(reviewing_unformat(v)?"Selected for rebuild":"Selected for recovery"):"Items found");
             ng.ng_Flags=PLACETEXT_ABOVE;
             last=CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&v->pick_rows[i],
                 show_highlight,(ULONG)NULL,TAG_DONE);
@@ -960,7 +986,8 @@ static int layout(VetWindow *v) {
                     VET_ABORT,"Abort",0);
         if(!last)return 0;
         last=button(last,&ng,recover_x,v->controls,footer.button_w,footer.controls_h,
-                    VET_UNDELETE,"Undelete",!v->selected || !AslBase || !v->source_lock);
+                    VET_UNDELETE,reviewing_unformat(v)?"Review...":"Undelete",
+                    !v->selected || (!reviewing_unformat(v) && (!AslBase || !v->source_lock)));
         if(!last)return 0;
         v->recover=last;
     } else {
@@ -1293,7 +1320,12 @@ static void history_candidate(void *ctx,const DollyVetHistoryCandidate *c) {
 
 static void free_pick_rows(VetWindow *v) {
     for(unsigned i=0;i<v->file_count;++i)free(v->files[i].node.ln_Name);
-    free(v->files);v->files=NULL;v->file_count=0;
+    if(v->review_paths)for(unsigned i=0;i<v->file_count;++i)free(v->review_paths[i]);
+    free(v->review_paths);v->review_paths=NULL;
+    free(v->files);v->files=NULL;v->file_count=0;v->last_clicked=NULL;
+    free(v->review_rows);v->review_rows=NULL;
+    free(v->review_files);v->review_files=NULL;
+    v->selected=0;v->selected_bytes=0;
 }
 
 static int init_pick_rows(VetWindow *v) {
@@ -1330,6 +1362,54 @@ static int init_pick_rows(VetWindow *v) {
     return 1;
 }
 
+static int prepare_unformat_review(VetWindow *v,DollyBlockSource *source) {
+    const unsigned n=v->file_count;
+    if(!n)return 1;
+    VetPickRow *sorted=calloc(n,sizeof(*sorted));
+    v->review_paths=calloc(n,sizeof(*v->review_paths));
+    v->review_files=calloc(n,sizeof(*v->review_files));
+    v->review_rows=calloc(n,sizeof(*v->review_rows));
+    if(!sorted || !v->review_paths || !v->review_files || !v->review_rows)goto fail;
+    for(unsigned i=0;i<n;++i) {
+        const VetPickRow *r=&v->files[i];
+        const char *path=r->node.ln_Name+(r->item->recoverable?0u:4u);
+        v->review_paths[i]=malloc(strlen(path)+1u);
+        if(!v->review_paths[i])goto fail;
+        strcpy(v->review_paths[i],path);
+        unsigned char sector[512];
+        DollyUnformatDate date={-1,0,0};
+        const uint64_t relative=(uint64_t)r->item->block*512u;
+        if(relative<v->history_layout.length &&
+           dolly_block_read(source,v->history_layout.start+relative,sector,sizeof(sector)).status==DOLLY_BLOCK_OK)
+            date=dolly_unformat_ffs_display_date(sector,v->history_layout.dos_type,r->item->block);
+        v->review_files[i]=(DollyUnformatFile){v->review_paths[i],r->item->block,r->item->size,date,
+            r->item->recoverable?DOLLY_UNFORMAT_EXPORT_ONLY:DOLLY_UNFORMAT_UNVERIFIED};
+    }
+    const unsigned variant=v->history_layout.dos_type&255u;
+    if(!dolly_unformat_review(v->review_files,n,variant>=2u,v->review_rows))goto fail;
+    for(unsigned i=0;i<n;++i) {
+        const DollyUnformatRow *r=&v->review_rows[i];
+        const VetPickRow *old=&v->files[r->input_index];
+        const char *path=old->node.ln_Name;
+        const size_t size=strlen(path)+16u;
+        char *label=malloc(size);
+        if(!label)goto fail;
+        if(r->versions>1u)snprintf(label,size,"[%u] %s",r->version,path);
+        else strcpy(label,path);
+        sorted[i].item=old->item;sorted[i].node.ln_Name=label;
+    }
+    for(unsigned i=0;i<n;++i)free(v->files[i].node.ln_Name);
+    free(v->files);v->files=sorted;
+    build_pick_lists(v);
+    return 1;
+fail:
+    if(sorted)for(unsigned i=0;i<n;++i)free(sorted[i].node.ln_Name);
+    free(sorted);free_pick_rows(v);
+    return 0;
+}
+
+static int select_repair_partition(void *,const DollyVetPartition *,unsigned);
+
 static const char *run_undelete_module(uint32_t action,const void *request) {
     BPTR segment;
     uint32_t offset;
@@ -1346,7 +1426,8 @@ static void run_history(VetWindow *v,DollyBlockSource *source) {
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Read-only: unlinked file headers, not proof of a quick format.");
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"OFS matches confirm structure only; original contents are not verified.");
     DollyVetHistoryReport r={0};
-    const DollyUndeleteScan scan={source,&hooks,pick_partition,v,history_candidate,v,&r};
+    const DollyUndeleteScan scan={source,&hooks,v->mode==VET_UNFORMAT?select_repair_partition:pick_partition,
+                                 v,history_candidate,v,&r};
     const char *why=run_undelete_module(DOLLY_UNDELETE_SCAN,&scan);
     if(why)add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
     v->reached_end=r.complete;v->history_layout=r.layout;
@@ -1362,7 +1443,8 @@ static void run_history(VetWindow *v,DollyBlockSource *source) {
         v->tree_visible=1;
         v->top=0;
         v->paint.valid=0;
-        if(r.complete && !init_pick_rows(v))
+        if(r.complete && (!init_pick_rows(v) ||
+           (v->mode==VET_UNFORMAT && !prepare_unformat_review(v,source))))
             add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Not enough memory to display the selection lists.");
     }
     if(r.candidates>v->history_logged) {
@@ -3160,9 +3242,28 @@ static void run_repair_native(VetWindow *v) {
     if(!v->repair_available || !v->w || !AslBase)return;
     if(v->mode==VET_UNFORMAT) {
         const LONG pick=dolly_amiga_easy_request(v->w,"Disk Vet - Unformat OFS/FFS",
-            "A trusted partition image from before quick format is required. The selected disk must stay offline.",
-            "Review Unformat","Undo Unformat","Cancel");
-        if(pick==1 || pick==2)run_repair_native_bitmap(v,pick==2);
+            "Scan for a rebuild preview, or use a trusted pre-format image for an exact restore.",
+            "Review files","Reference actions","Cancel");
+        if(pick==1) {
+            if(dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE)) {
+                dolly_amiga_operation_warn(DOLLY_OPERATION_UNDELETE);
+                return;
+            }
+            if(v->tree) {
+                dolly_vet_undelete_tree_close(v->tree);v->tree=NULL;
+                v->tree_visible=0;
+            }
+            v->running=1;v->stop_now=0;v->history_logged=0;v->tree_missing=0;
+            v->bytes=0;v->stage=DOLLY_VET_SOURCE;
+            if(!layout(v)) {v->running=0;return;}
+            run_history(v,v->vet_disk_reader);
+            finish_diagnostic_view(v);
+        } else if(pick==2) {
+            const LONG reference=dolly_amiga_easy_request(v->w,"Disk Vet - Reference actions",
+                "A trusted partition image from before quick format is required. The selected disk must stay offline.",
+                "Restore reference","Undo Unformat","Cancel");
+            if(reference==1 || reference==2)run_repair_native_bitmap(v,reference==2);
+        }
         return;
     }
     if(v->vet_undo) {run_repair_native_single(v);return;}

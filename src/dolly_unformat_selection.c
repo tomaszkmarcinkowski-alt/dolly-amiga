@@ -83,15 +83,16 @@ int dolly_unformat_review(const DollyUnformatFile *files,size_t count,int intern
     return 1;
 }
 
-DollyUnformatSelectResult dolly_unformat_choose(DollyUnformatRow *rows,size_t count,
-                                                size_t row,int selected)
+static DollyUnformatSelectResult choose(DollyUnformatRow *rows,size_t count,
+                                        size_t row,int selected,int preview)
 {
     if(!rows || row>=count || count>REVIEW_LIMIT)return DOLLY_UNFORMAT_SELECT_REFUSED;
     if(!selected) {
         rows[row].selected=0;
         return DOLLY_UNFORMAT_SELECT_OK;
     }
-    if(!rows[row].file || rows[row].file->eligibility!=DOLLY_UNFORMAT_REBUILD_ELIGIBLE)
+    if(!rows[row].file || (rows[row].file->eligibility!=DOLLY_UNFORMAT_REBUILD_ELIGIBLE &&
+       !(preview && rows[row].file->eligibility==DOLLY_UNFORMAT_EXPORT_ONLY)))
         return DOLLY_UNFORMAT_SELECT_REFUSED;
     for(size_t i=0;i<count;++i)if(i!=row && rows[i].selected) {
         int overlap;
@@ -100,4 +101,33 @@ DollyUnformatSelectResult dolly_unformat_choose(DollyUnformatRow *rows,size_t co
     }
     rows[row].selected=1;
     return DOLLY_UNFORMAT_SELECT_OK;
+}
+
+DollyUnformatSelectResult dolly_unformat_choose(DollyUnformatRow *r,size_t n,size_t i,int s)
+{
+    return choose(r,n,i,s,0);
+}
+
+DollyUnformatSelectResult dolly_unformat_preview_choose(DollyUnformatRow *r,size_t n,size_t i,int s)
+{
+    return choose(r,n,i,s,1);
+}
+
+static uint32_t date_word(const unsigned char *p,unsigned word)
+{
+    p+=4u*word;
+    return (uint32_t)p[0]<<24 | (uint32_t)p[1]<<16 | (uint32_t)p[2]<<8 | p[3];
+}
+
+DollyUnformatDate dolly_unformat_ffs_display_date(const unsigned char p[512],uint32_t type,uint32_t block)
+{
+    const DollyUnformatDate unknown={-1,0,0};
+    if(!p || type<UINT32_C(0x444f5300) || type>UINT32_C(0x444f5305) ||
+       date_word(p,0)!=2u || date_word(p,1)!=block || date_word(p,127)!=UINT32_MAX-2u)
+        return unknown;
+    uint32_t sum=0;
+    for(unsigned i=0;i<128u;++i)sum+=date_word(p,i);
+    const uint32_t d=date_word(p,105),m=date_word(p,106),t=date_word(p,107);
+    if(sum || d>INT32_MAX || m>=1440u || t>=3000u || !(d|m|t))return unknown;
+    return (DollyUnformatDate){(int32_t)d,(uint16_t)m,(uint16_t)t};
 }

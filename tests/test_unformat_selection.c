@@ -5,6 +5,25 @@
 #define HOLD DOLLY_UNFORMAT_UNVERIFIED
 #define OLD DOLLY_UNFORMAT_EXPORT_ONLY
 
+static void put(unsigned char *p,unsigned n,uint32_t v) {
+    p+=4u*n;p[0]=(unsigned char)(v>>24);p[1]=(unsigned char)(v>>16);
+    p[2]=(unsigned char)(v>>8);p[3]=(unsigned char)v;
+}
+
+static void check_date(void) {
+    unsigned char f[512]={0};
+    const uint32_t type=UINT32_C(0x444f5304),last=UINT32_MAX-2u,stamp=3642u;
+    put(f,0,2);put(f,1,7);put(f,127,last);
+    put(f,105,stamp);put(f,106,1080u);put(f,107,2999u);
+    put(f,5,0u-(2u+7u+last+stamp+1080u+2999u));
+    const DollyUnformatDate d=dolly_unformat_ffs_display_date(f,type,7);
+    assert(d.days==3642 && d.minutes==1080 && d.ticks==2999);
+    assert(dolly_unformat_ffs_display_date(f,type,8).days<0);
+    assert(dolly_unformat_ffs_display_date(f,UINT32_C(0x444f5307),7).days<0);
+    f[431]^=1;
+    assert(dolly_unformat_ffs_display_date(f,type,7).days<0);
+}
+
 int main(void)
 {
     const DollyUnformatFile files[]={
@@ -28,6 +47,8 @@ int main(void)
     assert(rows[6].input_index==2 && rows[6].version==5);
     assert(rows[7].input_index==6 && rows[7].versions==1);
     assert(dolly_unformat_choose(rows,8,2,1)==DOLLY_UNFORMAT_SELECT_REFUSED);
+    assert(dolly_unformat_preview_choose(rows,8,2,1)==DOLLY_UNFORMAT_SELECT_OK);
+    assert(dolly_unformat_preview_choose(rows,8,2,0)==DOLLY_UNFORMAT_SELECT_OK);
     assert(dolly_unformat_choose(rows,8,3,1)==DOLLY_UNFORMAT_SELECT_OK);
     assert(dolly_unformat_choose(rows,8,1,1)==DOLLY_UNFORMAT_SELECT_COLLISION);
     assert(dolly_unformat_choose(rows,8,4,1)==DOLLY_UNFORMAT_SELECT_COLLISION);
@@ -42,5 +63,6 @@ int main(void)
     const DollyUnformatFile invalid[]={{"a/../b",1,0,{0},OK}};
     assert(!dolly_unformat_review(invalid,1,0,rows));
     assert(dolly_unformat_review(0,0,0,0));
+    check_date();
     return 0;
 }

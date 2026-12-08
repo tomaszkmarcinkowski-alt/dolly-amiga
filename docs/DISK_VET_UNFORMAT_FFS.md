@@ -11,7 +11,7 @@ not disambiguate these cases. FFS payload is opaque to the metadata audit;
 being readable or currently unallocated does not prove its old content.
 
 Choose **Disk Vet > Unformat OFS/FFS**, select an offline RDB disk/partition,
-and select **Actions > Review Unformat**. This mode requires a trusted raw
+and select **Actions > Reference actions > Restore reference**. This mode requires a trusted raw
 image of the *partition*, produced before the quick format. A whole RDB
 disk image is not the reference accepted here. The selected OFS/FFS volume
 and its reference must have the same size, boot sector, root sector
