@@ -343,3 +343,54 @@ reference SHA-256 `96b8fbf0249cf7ba4b6c81dd6ae590a0465d82711ede9a21e491b7822bdc3
 Cancel produced no output; misstating a child-page sequence as well
 withheld the repair. The source hashes were unchanged. Native
 super-index and physical hardware were not tested for this action.
+
+## Unified regression of the production rescue QA build
+
+Host release build from the exact `5552100` source: **55/55** tests.
+Every binary, plugin and fixture in that QA kit matched its SHA-256
+manifest. WinUAE AmigaOS 3.1 (dos.library 40.3) and 3.2 (47.30) used
+the same MC68000 GUI at 640×256 (SHA-256
+`bf2cf0102f17744d1a9d06b30bf146d17af306f2b882edb0c12b60c6287a1826`).
+
+| Check | Result on each AmigaOS version |
+| --- | --- |
+| DOS/4 cache, DOS/6 external comment, SFS/0 and SFS/2 dual-root checksums, PFS/3 rooted index sequence | Five new HDFs matched their intended complete references byte for byte. |
+| PFS/3 wrong index and child sequence; PFS/3 missing index link; SFS/2 rootless allocation conflict | Read-only diagnostics; no recovery write was offered. |
+| SFS/2 linked file rescue with both roots erased | The fresh DOS/1 HDF matched the previously cold-mounted rescue reference. |
+
+**18/18** across both WinUAE versions. All nine sources were unchanged.
+This matrix covers file-based GUI operations. See [production rescue
+qualification](DISK_VET_SFS_RECOVER_TO_HDF.md) for positive SFS/0 export,
+independent cold mounts, collision/readback and aborted-output checks.
+
+The host also ran the exact production read-only planners against 13
+actual-format fixture images. Five repair images matched their references.
+The compact PFS/3 bitmap copy changed only LBAs 548 and 514 and passed a
+full re-audit. The PFS/3 missing-link, both-allocated and stale-only
+fixtures and the index-plus-child corruption all refused repair, as did
+attempted checksum repair of fully erased SFS roots. The host catalog,
+guarded export, new DOS/1 serializer and target audit regenerated both
+native rescue images byte for byte (SHA-256
+`33c3faf345ae60910d613cda8f3fefe9e8cddcf619231f2358bfed93ae139f1f`);
+the conflicting source had no candidate and produced no file. All 13
+fixture hashes were unchanged.
+
+For the compact PFS/3 image, host DVM3 apply on a disposable memory copy
+matched the clean standalone copy across the entire image. A fresh reader
+and freshly decoded 3,072-byte journal undid it byte for byte. Missing
+journal approval, an active source and unrelated media changes were
+refused without writes. The host suite separately tested interrupted
+writes, corrupt and fabricated journals, and recovery of allowed partial
+apply states. These host checks do not substitute for an emulator restart.
+
+On AmigaOS 3.2, the unified build additionally applied an offline DOS/6
+bitmap repair through the GUI. The full 9,510,912-byte padded RDB work
+copy matched the repaired reference (SHA-256
+`36cc0e160a63d76e653a2c30be63eac1615bdc25923f4ffed18fef63cb60e9e9`).
+A persistent 3,072-byte DVM3 journal was saved to a separate volume. After
+a cold restart, loading that journal for the same emulated
+`scsi.device` unit 0 restored the complete original bytes (SHA-256
+`2f8c70de2c930117eb15b17a2d3fe1d2565509e08036df502ea639bb49a6f00d`).
+This case used an offline disposable WinUAE unit, not a physical disk.
+No AmigaOS 2.x or real Amiga hardware tests were performed; nothing was
+published.
