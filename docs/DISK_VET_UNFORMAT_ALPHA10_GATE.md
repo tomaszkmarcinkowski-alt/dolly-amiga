@@ -232,3 +232,37 @@ backing media (not a cooperative HDF advisory lock), and an exclusive
 driver protocol rejecting new and queued Amiga I/O from other handles.
 This would be controller-specific, not a change to stock scsi.device.
 No PiStorm device or physical media was accessed.
+
+#### Revised direction: partition-sector marker and same-medium journal
+
+The earlier PART/NoMount experiment and host model are retained as evidence,
+not as the intended product path. The current direction is to change only
+bytes 0–3 of the selected partition's sector 0 to ABRT while it is incomplete.
+Do not write disk LBA 0 unless it is itself the qualified partition start;
+do not change PART, flags, or the remaining 508 bytes to store a journal.
+Keep the original DosType explicitly in the journal together with the entire
+original sector and exact intended final sector. Returning to a readable
+filesystem is the last verified sector write. The guard does not replace
+exclusive access.
+
+Read-only inspection of seven QA HDFs (DOS/4–7, SFS/0, SFS/2, PFS/3) found
+DosEnvec size 16, so no de_BootBlocks field was present. Nevertheless
+[AmigaOS documents both boot paths](https://wiki.amigaos.net/wiki/SCSI_Device#Amiga_BootStrap):
+without de_BootBlocks a hard-disk boot node uses BootPoint; a qualifying
+nonzero de_BootBlocks can load executable boot blocks from the beginning of
+a partition. The two SFS samples each had 19 nonzero bytes after DosType,
+and [SFScheck treats block 0 as a root block](https://github.com/henrikstengaard/smartfilesystem-src/blob/master/SFScheck/SFScheck.c#L815-L837).
+No universal free space in sector 0 follows from absence of boot code.
+
+Prefer an explicitly provisioned journal area on the same physical disk,
+disjoint from the target filesystem, RDB structures, handlers, and all other
+partitions; a dedicated service partition is one option. Treat its layout
+and extent as validated inputs, not inferred from zero-filled sectors.
+The journal must survive reset and be discoverable without mounting the
+incomplete volume. Validate/persist/read back it before writing ABRT,
+retain it until the final sector is verified, and never repartition a
+recovery disk implicitly. An optional copy on another medium would protect
+against loss of the original media; a same-medium journal is designed for
+interruption, not whole-media failure. Do not equate its checksum with the
+trusted authorization receipt. For the native gate the device/backend must
+provide a durable flush and exclusive access to both approved ranges.
