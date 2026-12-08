@@ -53,17 +53,24 @@ typedef int (*DollyUnformatDraftNode)(void *ctx,const char *path,size_t len,
 int dolly_unformat_draft(const DollyUnformatRow *,size_t count,
                           DollyUnformatDraftNode emit,void *ctx);
 
-/* Read-only draft names. Siblings are identified by their actual parent
- * row, not by an inferred path string. Non-directory rows reserve names. */
+/* Read-only draft names. Siblings are identified by their actual parent.
+ * Files' numbers are display-only; directories' numbers become draft names. */
+typedef enum DollyUnformatNameKind {
+    DOLLY_UNFORMAT_NAME_RESERVED, DOLLY_UNFORMAT_NAME_DIRECTORY, DOLLY_UNFORMAT_NAME_FILE
+} DollyUnformatNameKind;
 typedef struct DollyUnformatName {
     const char *name;
     size_t parent; /* index in this array or SIZE_MAX for volume root */
     uint32_t source_block;
     DollyUnformatDate modified;
-    int directory;
+    DollyUnformatNameKind kind;
     unsigned number; /* output: zero for unique names */
 } DollyUnformatName;
-int dolly_unformat_number_dirs(DollyUnformatName *,size_t count,int international);
+enum { DOLLY_UNFORMAT_NAME_MAX=107 };
+unsigned dolly_unformat_ffs_name_limit(uint32_t dos_type);
+int dolly_unformat_version_name(char *out,size_t cap,const char *name,
+                               unsigned number,unsigned limit);
+int dolly_unformat_number_names(DollyUnformatName *,size_t count,int international,unsigned limit);
 
 DollyUnformatDate dolly_unformat_ffs_directory_date(const unsigned char [512],
                                                      uint32_t dos_type,uint32_t block);

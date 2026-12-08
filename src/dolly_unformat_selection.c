@@ -223,42 +223,99 @@ static int name_rank(const void *x,const void *y)
     return ab==bb?0:ab<bb?-1:1;
 }
 
-int dolly_unformat_number_dirs(DollyUnformatName *nodes,size_t count,int intl)
+unsigned dolly_unformat_ffs_name_limit(uint32_t type)
 {
-    /* The scan admits <=10,000 files of depth <=16 plus unknown parents. */
-    enum { NAME_LIMIT=180000, NAME_ROOM=272 };
-    if(count>NAME_LIMIT || (count && !nodes))return 0;
+    if(type<UINT32_C(0x444f5300) || type>UINT32_C(0x444f5307))return 0;
+    return (type&255u)>=6u ? DOLLY_UNFORMAT_NAME_MAX : 30u;
+}
+
+int dolly_unformat_version_name(char *out,size_t cap,const char *name,
+                               unsigned number,unsigned limit)
+{
+    if(!out || !name || !limit || limit>DOLLY_UNFORMAT_NAME_MAX)return -1;
+    char suffix[16];
+    const int n=number?snprintf(suffix,sizeof(suffix),"_%03u",number):0;
+    const size_t raw=strlen(name);
+    if(!raw || n<0 || (size_t)n>=sizeof(suffix) || (unsigned)n>=limit ||
+       (!number && raw>limit))return -1;
+    size_t len=raw, room=limit-(size_t)n;
+    if(len>room)len=room;
+    if(cap<=len+(size_t)n)return -1;
+    memcpy(out,name,len);
+    if(n)memcpy(out+len,suffix,(size_t)n);
+    out[len+(size_t)n]=0;
+    return (int)(len+(size_t)n);
+}
+
+typedef struct DraftNameSlot {
+    const char *name;
+    size_t parent;
+    int owned;
+} DraftNameSlot;
+
+static DraftNameSlot *name_slot(DraftNameSlot *table,size_t mask,
+                                 size_t parent,const char *name,int intl)
+{
+    const unsigned char *p=(const unsigned char *)name;
+    uint32_t hash=UINT32_C(2166136261)^(uint32_t)parent;
+    for(;*p;++p)hash=(hash^fold(*p,intl))*UINT32_C(16777619);
+    for(size_t pos=hash&mask;;pos=(pos+1u)&mask) {
+        DraftNameSlot *slot=&table[pos];
+        if(!slot->name)return slot;
+        if(slot->parent==parent) {
+            const unsigned char *q=(const unsigned char *)slot->name;
+            p=(const unsigned char *)name;
+            while(*p && *q && fold(*p,intl)==fold(*q,intl)){++p;++q;}
+            if(!*p && !*q)return slot;
+        }
+    }
+}
+
+int dolly_unformat_number_names(DollyUnformatName *nodes,size_t count,int intl,unsigned limit)
+{
+    enum { NAME_LIMIT=180000 };
+    if(count>NAME_LIMIT || (count && !nodes) || !limit || limit>DOLLY_UNFORMAT_NAME_MAX)return 0;
     if(!count)return 1;
+    size_t slots=4;
+    while(slots<4u*count)slots*=2u;
     DraftNameKey *keys=calloc(count,sizeof(*keys));
-    if(!keys)return 0;
+    DraftNameSlot *reserved=calloc(slots,sizeof(*reserved));
     int ok=0;
+    if(!keys || !reserved)goto done;
     for(size_t i=0;i<count;++i) {
         DollyUnformatName *n=&nodes[i];
-        if(!n->name || !*n->name || strlen(n->name)>255u || strchr(n->name,'/') ||
-           (n->parent!=SIZE_MAX && n->parent>=i))goto done;
+        if(!n->name || !*n->name || strlen(n->name)>limit || strchr(n->name,'/') ||
+           (unsigned)n->kind>DOLLY_UNFORMAT_NAME_FILE || (n->parent!=SIZE_MAX && n->parent>=i))goto done;
         keys[i]=(DraftNameKey){n,!!intl};
         n->number=0;
+        *name_slot(reserved,slots-1u,n->parent,n->name,intl)=(DraftNameSlot){n->name,n->parent,0};
     }
     qsort(keys,count,sizeof(*keys),name_rank);
     for(size_t i=0;i<count;) {
-        size_t end=i+1u,dirs=keys[i].node->directory?1u:0u;
-        while(end<count && !name_group(&keys[i],&keys[end]))
-            dirs+=keys[end++].node->directory?1u:0u;
-        /* Also disambiguate a directory from a file of the same name. */
-        if(dirs && end-i>1u) {
+        size_t end=i,dirs=0,files=0;
+        do {
+            dirs+=keys[end].node->kind==DOLLY_UNFORMAT_NAME_DIRECTORY;
+            files+=keys[end].node->kind==DOLLY_UNFORMAT_NAME_FILE;
+        } while(++end<count && !name_group(&keys[i],&keys[end]));
+        for(unsigned kind=DOLLY_UNFORMAT_NAME_DIRECTORY;kind<=DOLLY_UNFORMAT_NAME_FILE;++kind) {
+            if(kind==DOLLY_UNFORMAT_NAME_DIRECTORY?(!dirs || end-i<=1u):files<=1u)continue;
             unsigned next=0;
-            for(size_t k=i;k<end;++k)if(keys[k].node->directory) {
+            for(size_t k=i;k<end;++k)if((unsigned)keys[k].node->kind==kind) {
                 DollyUnformatName *n=keys[k].node;
-                char alias[NAME_ROOM];
-                DollyUnformatName probe={.name=alias,.parent=n->parent};
-                const DraftNameKey key={&probe,!!intl};
-                /* Reserve all original names, even if not selected. A new
-                 * alias with a different base cannot share this suffix. */
+                char alias[DOLLY_UNFORMAT_NAME_MAX+1];
+                DraftNameSlot *slot;
+                int len;
                 do {
                     if(++next>2u*NAME_LIMIT)goto done;
-                    const int len=snprintf(alias,sizeof(alias),"%s [%u]",n->name,next);
-                    if(len<0 || (size_t)len>=sizeof(alias))goto done;
-                } while(bsearch(&key,keys,count,sizeof(*keys),name_group));
+                    len=dolly_unformat_version_name(alias,sizeof(alias),n->name,next,limit);
+                    if(len<0)goto done;
+                    slot=name_slot(reserved,slots-1u,n->parent,alias,intl);
+                    /* Truncation can make different base names collide. */
+                } while(slot->name);
+                char *owned=malloc((size_t)len+1u);
+                if(!owned)goto done;
+                memcpy(owned,alias,(size_t)len+1u);
+                *slot=(DraftNameSlot){owned,n->parent,1};
                 n->number=next;
             }
         }
@@ -266,6 +323,7 @@ int dolly_unformat_number_dirs(DollyUnformatName *nodes,size_t count,int intl)
     }
     ok=1;
 done:
-    free(keys);
+    if(reserved)for(size_t i=0;i<slots;++i)if(reserved[i].owned)free((void *)reserved[i].name);
+    free(reserved);free(keys);
     return ok;
 }

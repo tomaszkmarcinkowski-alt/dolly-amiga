@@ -76,23 +76,45 @@ static void check_draft(void)
 
 static void check_numbered_dirs(void)
 {
+    const DollyUnformatNameKind dir=DOLLY_UNFORMAT_NAME_DIRECTORY,file=DOLLY_UNFORMAT_NAME_FILE;
     DollyUnformatName n[]={
-        {"Work",SIZE_MAX,64,{3000,0,0},1,0},
-        {"WORK",SIZE_MAX,65,{4000,0,0},1,0},
-        {"Work [1]",SIZE_MAX,66,{0},0,0},
-        {"Log",0,70,{0},1,0},
-        {"Log",1,71,{0},1,0},
-        {"Doc",3,80,{0},0,0},
-        {"Doc",4,81,{0},0,0},
-        {"Work",SIZE_MAX,98,{-1,0,0},1,0},
-        {"Log",1,72,{0},1,0}
+        {"Work",SIZE_MAX,64,{3000,0,0},dir,0},
+        {"WORK",SIZE_MAX,65,{4000,0,0},dir,0},
+        {"Work_001",SIZE_MAX,66,{0},file,0},
+        {"Log",0,70,{0},dir,0},
+        {"Log",1,71,{0},dir,0},
+        {"Doc",3,80,{0},file,0},
+        {"Doc",4,81,{0},file,0},
+        {"Work",SIZE_MAX,98,{-1,0,0},dir,0},
+        {"Log",1,72,{0},dir,0},
+        {"Doc",4,82,{23,0,0},file,0}
     };
-    assert(dolly_unformat_number_dirs(n,sizeof(n)/sizeof(*n),1));
+    assert(dolly_unformat_number_names(n,sizeof(n)/sizeof(*n),1,30));
     assert(n[1].number==2 && n[0].number==3 && n[7].number==4);
     assert(n[3].number==0 && n[4].number==1 && n[8].number==2);
-    assert(!n[5].number && !n[6].number);
+    assert(!n[5].number && n[6].number==2 && n[9].number==1);
     n[6].parent=6;
-    assert(!dolly_unformat_number_dirs(n,sizeof(n)/sizeof(*n),1));
+    assert(!dolly_unformat_number_names(n,sizeof(n)/sizeof(*n),1,30));
+
+    const char *x="ABCDEFGHIJKLMNOPQRSTUVWXYZ1234",*y="abcdefghijklmnopqrstuvwxyz5678";
+    DollyUnformatName cut[]={
+        {x,SIZE_MAX,1,{2,0,0},dir,0},{x,SIZE_MAX,2,{3,0,0},dir,0},
+        {y,SIZE_MAX,3,{1,0,0},dir,0},{y,SIZE_MAX,4,{4,0,0},dir,0},
+        {"abcdefghijklmnopqrstuvwxyz_001",SIZE_MAX,5,{0},file,0}
+    };
+    assert(dolly_unformat_number_names(cut,sizeof(cut)/sizeof(*cut),1,30));
+    assert(cut[1].number==2 && cut[0].number==3);
+    assert(cut[3].number==4 && cut[2].number==5);
+    char alias[DOLLY_UNFORMAT_NAME_MAX+1],ln[DOLLY_UNFORMAT_NAME_MAX+1];
+    memset(ln,'a',DOLLY_UNFORMAT_NAME_MAX);ln[DOLLY_UNFORMAT_NAME_MAX]=0;
+    assert(dolly_unformat_ffs_name_limit(UINT32_C(0x444f5305))==30);
+    assert(dolly_unformat_ffs_name_limit(UINT32_C(0x444f5307))==107);
+    assert(dolly_unformat_version_name(alias,sizeof(alias),x,2,30)==30);
+    assert(!strcmp(alias,"ABCDEFGHIJKLMNOPQRSTUVWXYZ_002"));
+    assert(dolly_unformat_version_name(alias,sizeof(alias),ln,1000,107)==107);
+    assert(!strcmp(alias+102,"_1000"));
+    assert(dolly_unformat_version_name(alias,30,x,2,30)<0);
+    assert(dolly_unformat_version_name(alias,sizeof(alias),ln,0,30)<0);
 
     unsigned char f[512]={0};
     put(f,0,2);put(f,1,7);put(f,127,2);put(f,113,4000);

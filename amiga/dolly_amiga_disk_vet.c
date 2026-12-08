@@ -683,7 +683,7 @@ static void pump(VetWindow *v) {
                     if(dolly_unformat_draft(v->review_rows,v->file_count,count_unformat_node,&count) &&
                        count.files==v->selected)
                         snprintf(preview,sizeof(preview),
-                            "Draft: %u file%s, %u folder%s.\nReview full paths in the right-hand list.\n"
+                            "Draft: %u file%s, %u folder%s.\nThe right-hand list shows the selected versions.\n"
                             "Historical contents are not verified. No sectors are written.",
                             count.files,count.files==1u?"":"s",count.dirs,count.dirs==1u?"":"s");
                     else
@@ -1343,29 +1343,35 @@ static void free_pick_rows(VetWindow *v) {
     v->selected=0;v->selected_bytes=0;
 }
 
-static unsigned review_suffix(char buf[16],const DollyVetUndeleteRow *r,
-                              const DollyUnformatName *names) {
-    const unsigned number=names?names[r->index].number:0;
-    return number?(unsigned)snprintf(buf,16," [%u]",number):0;
+static const char *history_name_component(const DollyVetUndeleteRow *r,
+    const DollyUnformatName *names,unsigned limit,int show_file,char alias[DOLLY_UNFORMAT_NAME_MAX+1]) {
+    const unsigned number=names && (show_file || r->kind!=DOLLY_VET_UNDELETE_FILE)?
+                          names[r->index].number:0;
+    if(!number)return r->name;
+    return dolly_unformat_version_name(alias,DOLLY_UNFORMAT_NAME_MAX+1,r->name,
+                                       number,limit)>=0?alias:NULL;
 }
 
-/* Shared full-path construction; only Unformat provides numbered aliases. */
+/* Shared full-path construction. File numbers are only display labels. */
 static char *history_pick_path(const DollyVetUndeleteRow *row,
-                               const DollyUnformatName *names,unsigned prefix) {
+    const DollyUnformatName *names,unsigned limit,int show_file,unsigned prefix) {
     size_t size=prefix+1u;
-    char suffix[16];
-    for(const DollyVetUndeleteRow *r=row;r;r=r->parent)
-        size+=strlen(r->name)+review_suffix(suffix,r,names)+(r!=row);
+    char alias[DOLLY_UNFORMAT_NAME_MAX+1];
+    for(const DollyVetUndeleteRow *r=row;r;r=r->parent) {
+        const char *part=history_name_component(r,names,limit,show_file,alias);
+        if(!part)return NULL;
+        size+=strlen(part)+(r!=row);
+    }
     char *path=malloc(size);
     if(!path)return NULL;
     char *end=path+size-1u;
     *end=0;
     for(const DollyVetUndeleteRow *r=row;r;r=r->parent) {
         if(r!=row)*--end='/';
-        const unsigned n=review_suffix(suffix,r,names);
-        if(n){end-=n;memcpy(end,suffix,n);}
-        const size_t len=strlen(r->name);
-        end-=len;memcpy(end,r->name,len);
+        const char *part=history_name_component(r,names,limit,show_file,alias);
+        if(!part){free(path);return NULL;}
+        const size_t len=strlen(part);
+        end-=len;memcpy(end,part,len);
     }
     if(prefix)memcpy(path,"[-] ",prefix);
     return path;
@@ -1382,7 +1388,7 @@ static int init_pick_rows(VetWindow *v) {
     for(unsigned i=0;i<rows;++i) {
         const DollyVetUndeleteRow *r=dolly_vet_undelete_tree_row(v->tree,i);
         if(r->kind!=DOLLY_VET_UNDELETE_FILE)continue;
-        char *path=history_pick_path(r,NULL,r->recoverable?0u:4u);
+        char *path=history_pick_path(r,NULL,0,0,r->recoverable?0u:4u);
         if(!path){free_pick_rows(v);return 0;}
         VetPickRow *file=&v->files[v->file_count++];
         file->item=r;file->node.ln_Name=path;
@@ -1408,6 +1414,7 @@ static int prepare_unformat_review(VetWindow *v,DollyBlockSource *source) {
     const unsigned n=v->file_count, rows=dolly_vet_undelete_tree_rows(v->tree);
     if(!n)return 1;
     const unsigned variant=v->history_layout.dos_type&255u;
+    const unsigned limit=dolly_unformat_ffs_name_limit(v->history_layout.dos_type);
     VetPickRow *sorted=calloc(n,sizeof(*sorted));
     DollyUnformatName *names=calloc(rows,sizeof(*names));
     v->review_paths=calloc(n,sizeof(*v->review_paths));
@@ -1416,29 +1423,26 @@ static int prepare_unformat_review(VetWindow *v,DollyBlockSource *source) {
     if(!sorted || !names || !v->review_paths || !v->review_files || !v->review_rows)goto fail;
     for(unsigned i=0;i<rows;++i) {
         const DollyVetUndeleteRow *r=dolly_vet_undelete_tree_row(v->tree,i);
-        const int dir=r->kind==DOLLY_VET_UNDELETE_DIRECTORY;
+        const DollyUnformatNameKind kind=r->kind==DOLLY_VET_UNDELETE_DIRECTORY?
+            DOLLY_UNFORMAT_NAME_DIRECTORY:r->kind==DOLLY_VET_UNDELETE_FILE?
+            DOLLY_UNFORMAT_NAME_FILE:DOLLY_UNFORMAT_NAME_RESERVED;
         names[i]=(DollyUnformatName){r->name,r->parent?r->parent->index:SIZE_MAX,r->block,
-            dir?unformat_row_date(v,source,r):(DollyUnformatDate){-1,0,0},dir,0};
+            kind?unformat_row_date(v,source,r):(DollyUnformatDate){-1,0,0},kind,0};
     }
-    if(!dolly_unformat_number_dirs(names,rows,variant>=2u))goto fail;
+    if(!dolly_unformat_number_names(names,rows,variant>=2u,limit))goto fail;
     for(unsigned i=0;i<n;++i) {
         const DollyVetUndeleteRow *r=v->files[i].item;
-        v->review_paths[i]=history_pick_path(r,names,0);
+        v->review_paths[i]=history_pick_path(r,names,limit,0,0);
         if(!v->review_paths[i])goto fail;
         v->review_files[i]=(DollyUnformatFile){v->review_paths[i],r->block,r->size,
-            unformat_row_date(v,source,r),r->recoverable?DOLLY_UNFORMAT_EXPORT_ONLY:DOLLY_UNFORMAT_UNVERIFIED};
+            names[r->index].modified,r->recoverable?DOLLY_UNFORMAT_EXPORT_ONLY:DOLLY_UNFORMAT_UNVERIFIED};
     }
     if(!dolly_unformat_review(v->review_files,n,variant>=2u,v->review_rows))goto fail;
     for(unsigned i=0;i<n;++i) {
         const DollyUnformatRow *r=&v->review_rows[i];
         const VetPickRow *old=&v->files[r->input_index];
-        const char *path=r->file->path;
-        const char *prefix=old->item->recoverable?"":"[-] ";
-        const size_t size=strlen(path)+20u;
-        char *label=malloc(size);
+        char *label=history_pick_path(old->item,names,limit,1,old->item->recoverable?0u:4u);
         if(!label)goto fail;
-        if(r->versions>1u)snprintf(label,size,"[%u] %s%s",r->version,prefix,path);
-        else snprintf(label,size,"%s%s",prefix,path);
         sorted[i].item=old->item;sorted[i].node.ln_Name=label;
     }
     for(unsigned i=0;i<n;++i)free(v->files[i].node.ln_Name);

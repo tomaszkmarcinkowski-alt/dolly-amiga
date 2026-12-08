@@ -4,15 +4,17 @@ Use the existing resizable Disk Vet/Undelete progress and two-list GadTools
 view rather than a new window family. After the read-only scan:
 
 - **Items found** on the left shows relative paths and evidence. Display
-  alternates for the same destination as `[1]`, `[2]` etc., newest valid
+  alternates for the same destination with `_001`, `_002` etc., newest valid
   modification DateStamp first. Equal valid times are ordered by source
   block; missing or invalid dates come last, also ordered by source block.
   Keep numbers stable as rows move. Numbering is display-only, not a rename
   and not a signal that file data survived.
 - Same-named sibling directories with different surviving header keys get
-  draft names such as `Work [1]` and `Work [2]`. Rank by directory DateStamp
-  (newest first; missing dates last; block key breaks ties). Existing names
-  reserve their numbers, including a literal `Work [1]`. Files keep the
+  draft names such as `Work_001` and `Work_002`. Rank by directory DateStamp
+  (newest first; missing dates last; block key breaks ties). Generated names fit 30 bytes (DOS/0–5) or 107 bytes (DOS/6–7).
+  Shorten only the end of the base name, never the number. Preserve every
+  original name, including a literal `Work_001`, and skip suffixes that
+  would collide after truncation. Files keep the
   directory identity referenced by their checked parent chain, not whichever
   directory has the closest date. A currently allocated ancestor might
   reuse the old directory sector, so Unformat stops that chain and labels it
