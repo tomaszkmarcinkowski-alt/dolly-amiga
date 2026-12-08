@@ -55,3 +55,33 @@ exactly at the 8 MiB cap, using multiple inline bitmap pages. Both the collision
 and cap images passed a clean read-only Dolly Disk Vet audit. The collision
 fixture does not imply that an ordinary
 native SFS directory can create case-only duplicate entries.
+
+## WinUAE production workflow
+
+The MC68000 QA kit from `5552100` was tested at 640×256 on AmigaOS 3.1
+(dos.library 40.3) and AmigaOS 3.2 (dos.library 47.30). From the Disk Vet
+GUI, 3.1 recovered the rootless SFS/0 source into `SFS0-31.hdf`, and 3.2
+recovered the rootless SFS/2 source into `SFS2-32.hdf`. Each output was
+created on a separate volume. Both images were 1,310,720 bytes and matched
+SHA-256 `33c3faf345ae60910d613cda8f3fefe9e8cddcf619231f2358bfed93ae139f1f`.
+
+The SFS/0 result cold-mounted read-only on 3.2 and the SFS/2 result on 3.1.
+In each case, AmigaDOS `C:Copy` independently read the recovered file and
+manifest. Both 33,000-byte payloads matched the original marker exactly
+(SHA-256 `93424adbea0d11338455f50f725d08072cbe0d1598d0c18ab6f67e2708d62b44`).
+The manifests recorded the exact name `Marker.bin`, partition 1 and
+relative metadata block 8. Both image hashes remained unchanged after the
+readbacks. All three source images, including the conflict control, also
+retained their original hashes.
+
+On 3.1, an existing destination was unchanged and no `.part` drawer
+remained. Stop left neither a final image nor a `.part` drawer; whether
+staging had begun before Stop was not independently observed. The SFS/2
+bitmap-conflict control offered no Recover to HDF action.
+
+The separate synthetic collision HDF also cold-mounted read-only on both
+systems. All four numbered files and the manifest matched their known
+digests on both systems, and the HDF hash remained unchanged. This tests
+handling of long names and case-only pairs at the serializer boundary; it
+does not imply that a real SFS directory accepts case-only duplicate names.
+No physical Amiga or AmigaOS 2.x was tested. Nothing was released.
