@@ -212,3 +212,25 @@ AmigaOS listed the original long name and comment, and a complete
 `bcac9c319404725850d5a93547f35f7dbabaf45174c7df0d75a10090f815b6d7`.
 Disk Vet re-audited a separate copy of the output without findings.
 No physical Amiga or AmigaOS 3.1 runtime test was run for DOS/6.
+
+## Combined development regression: AmigaOS 3.1 and 3.2
+
+WinUAE on dos.library 40.3 and 47.30 ran the same MC68000 GUI
+and modules from the rootless export build (code commit `1d624e1`).
+GUI SHA-256:
+`08f7f2da507c2e8cdca17cf049bafdfab01429c9ea454de53f33e62a007a5542`.
+Disk Vet worked on offline HDFs in File mode. This matrix does not
+qualify in-place writes or physical devices.
+
+| Case | Outcome on both AmigaOS versions |
+| --- | --- |
+| OFS DOS/2, DOS/4, DOS/6 bitmap | Three new HDFs matched their healthy references. |
+| Compact PFS/3 bitmap | The new HDF matched the healthy reference. |
+| SFS/0 and SFS/2 with both roots zeroed | The 33,000-byte file exported as `.unverified` in each case and matched the original. |
+| SFS/2 linked data marked free | No Repair or Export option. |
+| OFS DOS/4 stale cache and DOS/6 incorrect comment owner | Neither case offered repair. |
+| SFS/2 after partial overwrite, with the old extent records present | Only the untouched historical file was selectable. It exported as `.unverified` and matched all 32,768 original bytes. |
+
+The full output SHA-256 matched across the two OS versions for each
+image or exported payload. Source SHA-256 values were unchanged.
+No runtime tests on AmigaOS 2.x or physical Amiga hardware.
