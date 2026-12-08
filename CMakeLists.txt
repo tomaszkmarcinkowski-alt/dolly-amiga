@@ -855,3 +855,16 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-unformat-ffs-selective PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 endif()
 add_test(NAME unformat_ffs_selective_proof COMMAND test-unformat-ffs-selective)
+
+# Bounded PFS Unformat patch proof; no device adapter.
+target_sources(dollyunformatpfs PRIVATE src/dolly_unformat_pfs_patch.c)
+add_executable(test-unformat-pfs-patch tests/test_unformat_pfs_patch.c)
+target_link_libraries(test-unformat-pfs-patch PRIVATE dollyunformatpfs)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-unformat-pfs-patch PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+if(Python3_Interpreter_FOUND)
+  add_test(NAME unformat_pfs_patch_read_only
+    COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/test_unformat_pfs_patch.py
+      $<TARGET_FILE:test-unformat-pfs-patch> $<TARGET_FILE:test-unformat-pfs>)
+endif()
