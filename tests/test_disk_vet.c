@@ -4043,6 +4043,41 @@ static void verify_pfs_bitmap_copy(void) {
     assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && r.issues==0u);
 }
 
+static void verify_pfs_index_damage_fail_closed(void) {
+    DollyVetBitmapJournal *j=malloc(sizeof(*j));
+    assert(j);
+    for(unsigned mode=0;mode<3u;++mode) {
+        const DollyVetLayout layout={START*BS,4096u*BS,BS,2u,PFS3};
+        pfs_audit_fixture(0);
+        /* Reserved slot 12 is free. COW or quick-format may leave
+         * a plausible historical MI with a greater datestamp here. */
+        const unsigned index=5u,stale=12u;
+        memcpy(fs(START,stale),fs(START,index),BS);
+        put(fs(START,stale),1u,200u);
+        if(mode==0u)put(fs(START,2),24u,0u);         /* lost root link */
+        if(mode==1u)put(fs(START,2),24u,stale);      /* root points into a free slot */
+        if(mode==2u)put(fs(START,index),2u,1u);     /* rooted index has wrong sequence */
+        fs(START,6)[12]|=0x80u; /* plausible live ownership issue, downstream */
+        Fixture f=init(START+4096u);
+        DollyVetReport r=run(&f);
+        assert(!r.reached_end && r.issues);
+        f=init(START+4096u);
+        DollyVetRootChecksumPlan counter;
+        assert(!plan_pfs_counter(&f,&layout,&counter));
+        DollyVetPfsBitmapCopyPlan plan={0};
+        f=init(START+4096u);
+        assert(!plan_pfs_bitmap(&f,&layout,&plan));
+        f=init(START+4096u);
+        DollyBlockSource *src=NULL;
+        assert(dolly_block_open_backend(f.bytes,get,close_noop,&f,&src)==DOLLY_BLOCK_OK);
+        memcpy(original,data,sizeof(data));
+        assert(!dolly_vet_special_journal_plan(src,&layout,NULL,"fixture",0,j));
+        assert(!dolly_vet_bitmap_journal_size(j) && !memcmp(original,data,sizeof(data)));
+        dolly_block_close(src);
+    }
+    free(j);
+}
+
 typedef struct SparsePfsLimits {
     uint64_t size,start;
     unsigned volume_reads;
@@ -4338,6 +4373,7 @@ int main(int argc,char **argv) {
         verify_pfs_live_ownership();
         verify_pfs_counter_copy();
         verify_pfs_counter_multi();
+        verify_pfs_index_damage_fail_closed();
         verify_sfs_rdb_audit();
         verify_special_journal();
         verify_undelete_read_boundary();
@@ -4374,6 +4410,7 @@ int main(int argc,char **argv) {
     verify_pfs_counter_copy();
     verify_pfs_counter_multi();
     verify_pfs_bitmap_copy();
+    verify_pfs_index_damage_fail_closed();
     verify_pfs_large_image_limits();
     verify_root_checksum_plan();
     verify_bitmap_rebuild();

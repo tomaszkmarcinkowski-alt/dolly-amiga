@@ -255,3 +255,20 @@ evidence of membership in the active metadata generation. Repair would
 need a uniquely verifiable current linkage from the root, full ownership
 reconciliation, and a clean independent overlay audit; otherwise Disk
 Vet reports incomplete coverage rather than synthesizing a tree.
+
+PFS index test cases cover a missing root link, a root link into a
+free reserved slot, and a wrong linked sequence, while a higher-stamped
+historical index remains readable. Neither the copy planner nor the
+in-place journal accepts these cases. As PFS copy-on-write can leave
+old blocks behind, a higher datestamp must not be used by itself to
+pick a replacement. A potentially narrower future case is correction
+of the sequence field of an already rooted allocated bitmap index,
+with unchanged pointers and independently corroborating child-page
+sequences. That is not equivalent to reconstructing a missing index.
+
+The in-place transaction was also tested on the host against a genuine
+compact PFS3AIO fixture. One case changed only the bitmap sector (LBA
+548); the other changed that sector and then the root counter (LBA
+514). Both passed a clean re-audit and matched the healthy reference
+byte for byte. Restoring each saved DVM3 journal in a separate process
+restored the corresponding damaged image byte for byte.
