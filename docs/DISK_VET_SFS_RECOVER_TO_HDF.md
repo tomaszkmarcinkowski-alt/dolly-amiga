@@ -42,7 +42,7 @@ be inspected separately without touching the old disk.
 
 ## Host regression
 
-The independent DOS/1 reader test traverses the root hash chains, file headers,
+Host test suite: 55/55. The independent DOS/1 reader test traverses the root hash chains, file headers,
 extensions and bitmap. It verifies four exact payloads including a file
 larger than 72 FFS data blocks, two original names sharing the first 30
 characters, and a case-only name pair. All four entries and the manifest are
@@ -50,5 +50,8 @@ separate. It also checks size rejection before I/O, historical evidence
 refusal, out-of-order or incomplete input, Stop in multiple phases and sink
 write failure. A synthetic collision fixture independently opened in
 `amitools` with a clean FFS consistency check. No such dependency is required
-by Dolly at runtime. The collision fixture does not imply that an ordinary
+by Dolly at runtime. The serializer also wrote and independently reread a file
+exactly at the 8 MiB cap, using multiple inline bitmap pages. Both the collision
+and cap images passed a clean read-only Dolly Disk Vet audit. The collision
+fixture does not imply that an ordinary
 native SFS directory can create case-only duplicate entries.

@@ -146,7 +146,7 @@ static unsigned char *extract(const Volume *v,const char *name,uint32_t *length)
     }
     assert(header && block && word(block,127)==UINT32_MAX-2u);
     *length=word(block,81);
-    assert(*length<=FIRST_SIZE || name[0]=='R');
+    assert(*length && *length<=(uint64_t)v->blocks*SECTOR);
     unsigned char *payload=calloc(1,(size_t)*length+1u);
     assert(payload);
     uint32_t offset=0;
@@ -180,7 +180,7 @@ static DollySfsRescueHdf *new_writer(const DollyVetSfsCandidate *const *items,
     DollySfsRescueHdf *h=NULL;
     assert(!dolly_sfs_rescue_hdf_plan(items,count,&h) && h);
     uint64_t size=dolly_sfs_rescue_hdf_size(h);
-    assert(size>=4u*SECTOR && size<=16u*1024u*1024u);
+    assert(size>=4u*SECTOR && size<=20u*1024u*1024u);
     m->size=(size_t)size;
     m->data=calloc(1,m->size);
     assert(m->data);
@@ -250,6 +250,26 @@ static void test_failures(const DollyVetSfsCandidate *const *items) {
     dolly_sfs_rescue_hdf_free(h);free(m.data);
 }
 
+static void verify_cap_image(const DollyVetSfsCandidate *const *items) {
+    Output m={0};
+    DollySfsRescueHdf *h=new_writer(items,1u,&m);
+    assert(dolly_sfs_rescue_hdf_begin(h,write_image,poll,&m));
+    unsigned char chunk[8192];
+    memset(chunk,0x6a,sizeof(chunk));
+    for(uint32_t offset=0;offset<items[0]->size;offset+=sizeof(chunk))
+        assert(dolly_sfs_rescue_hdf_stage(h,0,chunk,sizeof(chunk)));
+    assert(dolly_sfs_rescue_hdf_finish(h) && m.written==m.size);
+    const Volume v=open_volume(&m);
+    const unsigned char *root=vol_block(&v,v.root);
+    assert(word(root,80)); /* This case must span multiple inline bitmap pages. */
+    uint32_t length=0;
+    unsigned char *data=extract(&v,"item-01.unverified",&length);
+    assert(length==items[0]->size);
+    for(uint32_t i=0;i<length;++i)assert(data[i]==0x6a);
+    free(data);
+    dolly_sfs_rescue_hdf_free(h);free(m.data);
+}
+
 int main(int argc,char **argv) {
     assert(argc==1 || argc==2);
     assert(!strncmp(original_names[0],original_names[1],30));
@@ -280,6 +300,7 @@ int main(int argc,char **argv) {
     assert(!dolly_sfs_rescue_hdf_plan(items,1u,&h) && h);
     assert(dolly_sfs_rescue_hdf_size(h)>cap);
     dolly_sfs_rescue_hdf_free(h);
+    verify_cap_image(items);
     candidates[0].size=file_sizes[0];
 
     Output m={0};
