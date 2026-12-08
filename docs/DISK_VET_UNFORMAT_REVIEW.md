@@ -95,3 +95,13 @@ matched its starting value (`46cb8b6c8a0535fbde2abcd17eb5dbb76e576ffffec21deb692
 The 3.2 preview was left open. The 57 host tests passed, including a
 currently allocated parent becoming unresolved for Unformat but not for
 Undelete and a literal numbered name reserving its suffix.
+
+Suffix and length follow-up (MC68000 executable SHA-256
+`69f82d54abc489a8e1441770fe77848ceb1d544c384cc3dccbdf6fc06f27967d`):
+in WinUAE AmigaOS 3.2, 30-byte DOS/4 names were shortened to 26 base bytes
+plus `_001` / `_002` in both file labels and directory draft names. The
+two numbered directories stayed separate; choosing both display versions
+of one original file still produced a selection conflict. The accepted
+draft reported three files in total and two folders; the result directory
+remained empty. All 57 host tests passed, including suffix collisions
+between different truncated stems and the 107-byte LNFS limit.
