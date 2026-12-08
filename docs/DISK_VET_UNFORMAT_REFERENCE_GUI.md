@@ -35,8 +35,24 @@ The trusted reference SHA-256 values were:
 
 PFS/3 was additionally cold-mounted read-only in WinUAE 3.2 using the
 native PFS handler; all 24,576 bytes of `Ref/Ref.bin` matched the control.
-SFS/0 and SFS/2 output comparisons prove exact reconstruction; this run
-did not separately cold-mount those two results. The integrated host
-suite passed; the SFS native-fixture host matrix exercised 20 additional
-refusals, including both actual post-format writes. This is not a
-claim of physical-Amiga or AmigaOS 2.x testing.
+The integrated host suite passed; the SFS native-fixture host matrix
+exercised 20 additional refusals, including both actual post-format writes.
+
+### Independent SFS readback after cold start
+
+The two actual SFS GUI outputs produced on AmigaOS 3.2 were cold-mounted
+separately in WinUAE on each of AmigaOS 3.1 (dos.library 40.3) and 3.2
+(dos.library 47.30). WinUAE was configured to attach the HDF read-only
+over IDE. Each session listed 10 files and copied all 10 with AmigaDOS
+to a separate output directory. Dolly was not involved in the readback.
+
+| Payload on the recovered volume | Size | Matched in all four mounts |
+| --- | ---: | --- |
+| `Marker.bin` | 33,000 bytes | SHA-256 `93424adbea0d11338455f50f725d08072cbe0d1598d0c18ab6f67e2708d62b44` |
+| `OldBlock.bin` | 1,572,864 bytes | Exact original payload, SHA-256 `df2c52c3cd1c0bc5c226048ad93a7224c72132dbdaa5df77e0d772f1d0e71578` |
+| `OldTree/Ref00.bin` through `Ref07.bin` | 32,768 bytes each | All eight exact copies of the original shared test payload, SHA-256 `46c24654ed1ec8ad1fd8021f57bfa7680abef1c1e068959111b81c1fe45f4bbb` |
+
+Both entire HDFs still matched the trusted images byte-for-byte after
+the four mounts. This qualifies the new-image readback, not in-place
+writing, enforcement of guest write protection, physical Amiga hardware
+or AmigaOS 2.x.
