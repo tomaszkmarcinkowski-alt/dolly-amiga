@@ -95,6 +95,9 @@ typedef struct DollyVetPfsBitmapCopyPlan {
 int dolly_vet_plan_pfs_bitmap_copy(DollyBlockSource *,const DollyVetLayout *,
     const DollyVetHooks *,DollyVetPfsBitmapCopyPlan *);
 void dolly_vet_pfs_bitmap_copy_free(DollyVetPfsBitmapCopyPlan *);
+/* Copy-only correction of the sequence of a corroborated, rooted MI. */
+int dolly_vet_plan_pfs_index_sequence_copy(DollyBlockSource *,const DollyVetLayout *,
+    const DollyVetHooks *,DollyVetRootChecksumPlan *);
 typedef struct DollyVetCommentDetach {
     uint32_t block; /* Unusable external comment; relative to the volume. */
     char name[108]; /* Display-safe owner name. */

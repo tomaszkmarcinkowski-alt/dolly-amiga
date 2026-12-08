@@ -32,6 +32,7 @@ typedef struct Vet {
     unsigned partition_number;
     DollyVetSfsBitmapCopyPlan *sfs_bitmap_copy;
     DollyPfsBitmapEvidence *pfs_bitmap;
+    DollyPfsIndexSequenceEvidence *pfs_index_sequence;
 } Vet;
 
 #include "dolly_vet_reader.inc"
@@ -96,7 +97,8 @@ static int pfs_audit_type(uint32_t dos) {return dos==UINT32_C(0x50465303);}
 static void audit_module(Vet *v,DollyPfsCounterEvidence *counter) {
     const int sfs=sfs_audit_type(v->layout.dos_type);
     DollyVetAuditState state={
-        .version=v->pfs_bitmap?DOLLY_VET_PFS_BITMAP_REQUEST_VERSION:
+        .version=v->pfs_index_sequence?DOLLY_VET_PFS_INDEX_SEQUENCE_REQUEST_VERSION:
+            v->pfs_bitmap?DOLLY_VET_PFS_BITMAP_REQUEST_VERSION:
             (sfs && (v->sfs_export || v->sfs_catalog))?
             DOLLY_VET_SFS_EXPORT_REQUEST_VERSION:DOLLY_VET_AUDIT_REQUEST_VERSION,
         .size=sizeof(state),
@@ -108,6 +110,7 @@ static void audit_module(Vet *v,DollyPfsCounterEvidence *counter) {
         .sfs_bitmap_copy=v->sfs_bitmap_copy,.pfs={.pfs_counter=counter}
     };
     if(v->pfs_bitmap)state.pfs.pfs_bitmap=v->pfs_bitmap;
+    if(v->pfs_index_sequence)state.pfs.index_sequence=v->pfs_index_sequence;
     const char *why=dolly_vet_audit_dispatch(&state);
     if(!why) {
         v->report=state.report;
@@ -638,6 +641,62 @@ int dolly_vet_plan_pfs_bitmap_copy(DollyBlockSource *source,const DollyVetLayout
 reject:
     dolly_vet_pfs_bitmap_copy_free(plan);
     return 0;
+}
+
+int dolly_vet_plan_pfs_index_sequence_copy(DollyBlockSource *source,const DollyVetLayout *layout,
+    const DollyVetHooks *hooks,DollyVetRootChecksumPlan *plan) {
+    if(!plan)return 0;
+    memset(plan,0,sizeof(*plan));
+    const uint64_t size=dolly_block_size(source);
+    if(!source || !layout || !pfs_audit_type(layout->dos_type) || !layout->start ||
+       layout->block_bytes!=512u || layout->reserved!=2u || size%512u ||
+       size>DOLLY_VET_PFS_COPY_MAX_BYTES)return 0;
+    Vet before={.source=source,.hooks=hooks};
+    if(!prepare_image(&before,pick_repair_layout,(void *)layout) ||
+       !same_repair_layout(&before.layout,layout))return 0;
+    DollyPfsIndexSequenceEvidence *ev=calloc(1,sizeof(*ev));
+    if(!ev)return 0;
+    int ok=0;
+    before.pfs_index_sequence=ev;
+    audit_pfs(&before);
+    const DollyVetReport old=finish(&before);
+    if(!old.reached_end || old.outcome!=DOLLY_VET_FINDINGS || old.issues!=1u ||
+       word(ev->root,0)!=UINT32_C(0x50465301) || memcmp(ev->index,"MI",2u) ||
+       (ev->width!=512u && ev->width!=1024u) || ev->expected>=104u ||
+       word(ev->root,24u+ev->expected)!=ev->sector ||
+       word(ev->index,2u)==ev->expected)goto done;
+    const uint32_t first=word(ev->root,14u),last=word(ev->root,13u),
+                   cluster=word(ev->root,16u)&65535u;
+    if(first!=2u || ev->sector<first+cluster || ev->sector>last ||
+       ev->width/512u-1u>last-ev->sector || last>=layout->length/512u)
+        goto done;
+
+    plan->offset=layout->start+(uint64_t)ev->sector*512u;
+    memcpy(plan->before,ev->index,512u);
+    memcpy(plan->after,ev->index,512u);
+    set_word(plan->after,2u,ev->expected);
+    DollyVetRepairOverlay overlay={.source=source,.patches=plan,.count=1u,
+                                 .audit_parent=&before};
+    DollyBlockSource *view=NULL;
+    if(dolly_block_open_backend(size,repair_overlay_read,leave_open,&overlay,&view)!=DOLLY_BLOCK_OK)
+        goto done;
+    Vet staged={.source=view,.hooks=hooks,.layout=*layout};
+    audit_pfs(&staged);
+    const DollyVetReport verified=finish(&staged);
+    dolly_block_close(view);
+    if(verified.outcome!=DOLLY_VET_CHECKED || !verified.reached_end || verified.issues)
+        goto done;
+    unsigned char live[512];
+    if(dolly_block_read(source,layout->start+1024u,live,sizeof(live)).status!=DOLLY_BLOCK_OK ||
+       memcmp(ev->root,live,sizeof(live)))goto done;
+    for(uint32_t off=0;off<ev->width;off+=512u)
+        if(dolly_block_read(source,plan->offset+off,live,sizeof(live)).status!=DOLLY_BLOCK_OK ||
+           memcmp(ev->index+off,live,sizeof(live)))goto done;
+    ok=poll(&before);
+done:
+    free(ev);
+    if(!ok)memset(plan,0,sizeof(*plan));
+    return ok;
 }
 
 int dolly_vet_root_sector_offset(DollyBlockSource *source,const DollyVetLayout *layout,

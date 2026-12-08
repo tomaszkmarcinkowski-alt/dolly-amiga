@@ -215,6 +215,14 @@ typedef struct DollyPfsBitmapEvidence {
 int dolly_pfs3_audit_bitmap(DollyBlockSource *,uint64_t,uint64_t,
     DollyPfsAuditNotify,void *,DollyPfsBitmapEvidence *);
 
+/* Target supplied by the active root, never by scanning orphan blocks. */
+typedef struct DollyPfsIndexSequenceEvidence {
+    uint32_t sector, width, expected;
+    unsigned char index[1024], root[512];
+} DollyPfsIndexSequenceEvidence;
+int dolly_pfs3_audit_index_sequence(DollyBlockSource *,uint64_t,uint64_t,
+    DollyPfsAuditNotify,void *,DollyPfsIndexSequenceEvidence *);
+
 typedef struct DollySfsResizeReport {
     DollyAllocationReport allocation;
     uint32_t source_fingerprint,staged_fingerprint;

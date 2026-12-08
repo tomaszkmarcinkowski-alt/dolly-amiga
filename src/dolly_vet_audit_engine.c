@@ -2194,9 +2194,14 @@ static void audit_pfs(Vet *v) {
         emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Cannot open the PFS audit reader.");
         return;
     }
-    v->report.reached_end=v->version==DOLLY_VET_PFS_BITMAP_REQUEST_VERSION?
-        dolly_pfs3_audit_bitmap(counted,l->start,l->length,pfs_audit_message,v,v->pfs.pfs_bitmap):
-        dolly_pfs3_audit_counter(counted,l->start,l->length,pfs_audit_message,v,v->pfs.pfs_counter);
+    if(v->version==DOLLY_VET_PFS_INDEX_SEQUENCE_REQUEST_VERSION)
+        v->report.reached_end=dolly_pfs3_audit_index_sequence(counted,l->start,l->length,
+                                                        pfs_audit_message,v,v->pfs.index_sequence);
+    else if(v->version==DOLLY_VET_PFS_BITMAP_REQUEST_VERSION)
+        v->report.reached_end=dolly_pfs3_audit_bitmap(counted,l->start,l->length,
+                                                       pfs_audit_message,v,v->pfs.pfs_bitmap);
+    else v->report.reached_end=dolly_pfs3_audit_counter(counted,l->start,l->length,
+                                                       pfs_audit_message,v,v->pfs.pfs_counter);
     dolly_block_close(counted);
 }
 
@@ -2226,6 +2231,8 @@ int dolly_vet_audit_engine(DollyVetAuditState *state) {
         const uint32_t type=state->layout.dos_type;
         if((type!=UINT32_C(0x53465300) && type!=UINT32_C(0x53465302)) ||
            (!state->sfs_export && !state->sfs_catalog))return 0;
+    } else if(state->version==DOLLY_VET_PFS_INDEX_SEQUENCE_REQUEST_VERSION) {
+        if(state->layout.dos_type!=UINT32_C(0x50465303) || !state->pfs.index_sequence)return 0;
     } else if(state->version!=DOLLY_VET_PFS_BITMAP_REQUEST_VERSION ||
               state->layout.dos_type!=UINT32_C(0x50465303))return 0;
     switch(state->layout.dos_type) {

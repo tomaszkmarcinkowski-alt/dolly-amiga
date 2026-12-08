@@ -347,8 +347,9 @@ static void pfs_audit_stored_geometry(const unsigned char *,const unsigned char 
  * corresponding range was read. Sparse maps are not zero-filled here. */
 static int pfs_audit_run(DollyBlockSource *source,uint64_t start,uint64_t length,
     DollyPfsAuditNotify notify,void *context,DollyPfsCounterEvidence *evidence,
-    DollyPfsBitmapEvidence *repair) {
+    DollyPfsBitmapEvidence *repair,DollyPfsIndexSequenceEvidence *seq_fix) {
     if(evidence)memset(evidence,0,sizeof(*evidence));
+    if(seq_fix)memset(seq_fix,0,sizeof(*seq_fix));
     DollyPfs3ResizeReport stored={0};
     unsigned char root[512],*index=NULL,*bitmap=NULL,*free_data_bits=NULL,*live_data_bits=NULL;
     uint32_t super_indexes[PFS_SUPER_ANODE_INDEXES];
@@ -356,6 +357,7 @@ static int pfs_audit_run(DollyBlockSource *source,uint64_t start,uint64_t length
     char line[116];
     PfsReservedMap map={0};
     DollyBlockStatus status=DOLLY_BLOCK_OK;
+    int seq_complete=0;
     int complete=0,data_complete=0; /* 0 unverified, 1 reconciled, -1 unresolved */
     uint32_t present=0,covered=0,reported=0,problems[PFS_REF_IO+1]={0};
     static const char *const reason[]={
@@ -412,9 +414,17 @@ static int pfs_audit_run(DollyBlockSource *source,uint64_t start,uint64_t length
     const uint32_t coverage=(map.width-BITMAP_HEADER)*8u;
     const uint32_t per_index=(map.width-BITMAP_HEADER)/4u;
     const uint32_t pages=pages_for(blocks-map.end,coverage);
-    if(pages_for(pages,per_index)>(super?PFS_SUPER_BITMAP_INDEXES:PFS_SMALL_BITMAP_INDEXES)) {
+    const uint32_t active_indexes=pages_for(pages,per_index);
+    const uint32_t root_indexes=super?PFS_SUPER_BITMAP_INDEXES:PFS_SMALL_BITMAP_INDEXES;
+    if(active_indexes>root_indexes) {
         NOTE(LIMIT,2u,"PFS data bitmap exceeds the supported index layout.");
         goto done;
+    }
+    if(seq_fix) {
+        /* No nonzero pointers outside known geometry. The active root
+         * must give an unambiguous owner for each legitimate group. */
+        for(uint32_t n=active_indexes;n<root_indexes;++n)
+            if(word(root+PFS_BITMAP_INDEX_OFFSET+4u*n))goto done;
     }
     NOTE(INFO,2u,super?"PFS/1 root: super index.":"PFS/1 root: compact index.");
     uint32_t reserved_free;
@@ -499,7 +509,19 @@ static int pfs_audit_run(DollyBlockSource *source,uint64_t start,uint64_t length
         const uint32_t idx=word(root+PFS_BITMAP_INDEX_OFFSET+4u*seq);
         const uint32_t count=pages-base<per_index?pages-base:per_index;
         const PfsAuditRef mi=pfs_check_ref(&probe,&map,idx,index,"MI",seq);
-        if(mi!=PFS_REF_OK) {
+        int check_group=0;
+        if(seq_fix && mi==PFS_REF_BAD_HEADER && !memcmp(index,"MI",2) &&
+           !seq_fix->sector && word(index+8)>=active_indexes &&
+           word(index+4)<=word(root+8)) {
+            /* The index is already linked and allocated, and its old
+             * ordinal cannot describe a different live index slot. */
+            check_group=1;
+            seq_fix->sector=idx;seq_fix->width=map.width;seq_fix->expected=seq;
+            memcpy(seq_fix->index,index,map.width);
+            for(uint32_t j=count;j<per_index;++j)
+                if(word(index+BITMAP_HEADER+4u*j))goto done;
+            NOTE(ISSUE,idx,"PFS rooted data bitmap index has an invalid sequence.");
+        } else if(mi!=PFS_REF_OK) {
             ++problems[mi];
             if(reported++<8u) {
                 snprintf(line,sizeof(line),"PFS data bitmap index %lu: %s.",
@@ -509,7 +531,7 @@ static int pfs_audit_run(DollyBlockSource *source,uint64_t start,uint64_t length
             }
             continue;
         }
-        (void)pfs_claim_reserved(&map,idx);
+        if(!pfs_claim_reserved(&map,idx) && seq_fix)goto done;
         for(uint32_t j=0;j<count;++j) {
             const uint32_t page=word(index+BITMAP_HEADER+4u*j);
             const PfsAuditRef bm=pfs_check_ref(&probe,&map,page,bitmap,"BM",base+j);
@@ -523,7 +545,8 @@ static int pfs_audit_run(DollyBlockSource *source,uint64_t start,uint64_t length
                 }
                 continue;
             }
-            (void)pfs_claim_reserved(&map,page);
+            if(!pfs_claim_reserved(&map,page) && seq_fix)goto done;
+            if(check_group && word(bitmap+4)>word(index+4))goto done;
             const uint32_t first=map.end+(base+j)*coverage;
             const uint32_t span=blocks-first<coverage?blocks-first:coverage;
             count_page(&probe,bitmap+BITMAP_HEADER,first,coverage);
@@ -582,6 +605,18 @@ static int pfs_audit_run(DollyBlockSource *source,uint64_t start,uint64_t length
         NOTE(LIMIT,UINT32_MAX,"PFS data ownership reconciliation is incomplete.");
     }
     complete=complete && data_complete==1;
+    if(seq_fix) {
+        const uint64_t cylinder=(uint64_t)stored.stored_heads*stored.stored_blocks_per_track;
+        if(!complete || !seq_fix->sector || data_counter_differs ||
+           reserved_free!=word(root+60) || !stored_geometry_ok ||
+           ((options&PFS_STORED_GEOMETRY) && (!cylinder || start/512u%cylinder ||
+                   start/512u/cylinder!=stored.stored_low_cyl))) {
+            seq_fix->width=0;
+        } else {
+            memcpy(seq_fix->root,root,sizeof(root));
+            seq_complete=1;
+        }
+    }
     if(repair && complete && live_data_bits && reserved_free==word(root+60) && stored_geometry_ok) {
         if(options&PFS_STORED_GEOMETRY) {
             const uint64_t cylinder=(uint64_t)stored.stored_heads*stored.stored_blocks_per_track;
@@ -669,19 +704,28 @@ done:
     free(index);
     free(bitmap);
 #undef NOTE
+    if(seq_fix) {
+        if(!seq_complete)memset(seq_fix,0,sizeof(*seq_fix));
+        return seq_complete;
+    }
     return repair?repair->newly_used!=0:complete;
 }
 
 int dolly_pfs3_audit_counter(DollyBlockSource *source,uint64_t start,uint64_t length,
     DollyPfsAuditNotify notify,void *context,DollyPfsCounterEvidence *evidence) {
-    return pfs_audit_run(source,start,length,notify,context,evidence,NULL);
+    return pfs_audit_run(source,start,length,notify,context,evidence,NULL,NULL);
 }
 
 int dolly_pfs3_audit_bitmap(DollyBlockSource *source,uint64_t start,uint64_t length,
     DollyPfsAuditNotify notify,void *context,DollyPfsBitmapEvidence *repair) {
     if(!repair || !repair->patch)return 0;
     repair->newly_used=0;
-    return pfs_audit_run(source,start,length,notify,context,NULL,repair);
+    return pfs_audit_run(source,start,length,notify,context,NULL,repair,NULL);
+}
+
+int dolly_pfs3_audit_index_sequence(DollyBlockSource *source,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify notify,void *context,DollyPfsIndexSequenceEvidence *seq_fix) {
+    return seq_fix && pfs_audit_run(source,start,length,notify,context,NULL,NULL,seq_fix);
 }
 
 int dolly_pfs3_audit(DollyBlockSource *source,uint64_t start,uint64_t length,

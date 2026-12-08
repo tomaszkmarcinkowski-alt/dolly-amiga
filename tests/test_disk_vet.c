@@ -58,6 +58,7 @@ typedef struct Fixture {
     unsigned pfs_data_ranges,pfs_data_capped,stop_in_pfs_data;
     char pfs_counter_preview[116];
     unsigned pfs_preview_withheld,pfs_root_reads,changing_pfs_root;
+    unsigned change_pfs_index_on_read,changed_pfs_index_offset,pfs_index_reads;
     unsigned sfs_endpoint_reads,change_sfs_endpoint_on_read;
 } Fixture;
 
@@ -90,6 +91,9 @@ static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
     if(f->change_sfs_endpoint_on_read && off==(BOTH-1u)*BS && bytes==BS &&
        ++f->sfs_endpoint_reads==f->change_sfs_endpoint_on_read)
         ((unsigned char *)dst)[4]^=1u;
+    if(f->change_pfs_index_on_read && off==f->changed_pfs_index_offset && bytes>=BS &&
+       ++f->pfs_index_reads==f->change_pfs_index_on_read)
+        ((unsigned char *)dst)[11]^=1u;
     if(f->changing_pfs_root && off==(START+2u)*BS && bytes==BS &&
        ++f->pfs_root_reads==2u)
         ((unsigned char *)dst)[71]^=1u;
@@ -4199,6 +4203,82 @@ static void verify_pfs_index_damage_fail_closed(void) {
     free(j);
 }
 
+static int plan_pfs_index_sequence(Fixture *f,const DollyVetLayout *layout,
+                                   DollyVetRootChecksumPlan *plan) {
+    DollyBlockSource *src=NULL;
+    const DollyVetHooks h={f,poll,line};
+    assert(dolly_block_open_backend(f->bytes,get,close_noop,f,&src)==DOLLY_BLOCK_OK);
+    memcpy(original,data,sizeof(data));
+    const int ok=dolly_vet_plan_pfs_index_sequence_copy(src,layout,&h,plan);
+    assert(!memcmp(original,data,sizeof(data)));
+    dolly_block_close(src);
+    if(!ok)assert(!plan->offset);
+    return ok;
+}
+
+static void verify_pfs_index_sequence_repair(void) {
+    DollyVetRootChecksumPlan plan;
+    DollyVetBitmapJournal *j=malloc(sizeof(*j));
+    assert(j);
+    for(unsigned super=0;super<=1u;++super) {
+        const unsigned blocks=super?NB:4096u,index=super?6u:5u,page=super?8u:6u;
+        const DollyVetLayout layout={START*BS,blocks*BS,BS,2u,PFS3};
+        pfs_audit_fixture((int)super);
+        Fixture f=init(START+blocks);
+        assert(!plan_pfs_index_sequence(&f,&layout,&plan)); /* valid ordinal */
+        put(fs(START,index),2u,42u);
+        f=init(START+blocks);
+        assert(plan_pfs_index_sequence(&f,&layout,&plan));
+        assert(plan.offset==(START+index)*BS);
+        assert(plan.before[11]==42u && plan.after[11]==0u);
+        assert(!memcmp(plan.before,plan.after,11u) &&
+               !memcmp(plan.before+12u,plan.after+12u,500u));
+        DollyBlockSource *src=NULL;
+        f=init(START+blocks);
+        assert(dolly_block_open_backend(f.bytes,get,close_noop,&f,&src)==DOLLY_BLOCK_OK);
+        assert(!dolly_vet_special_journal_plan(src,&layout,NULL,"fixture",0,j));
+        dolly_block_close(src); /* This sequence correction cannot become a DVM3. */
+        memcpy(data+plan.offset,plan.after,BS);
+        f=init(START+blocks);
+        assert(run(&f).outcome==DOLLY_VET_CHECKED);
+
+        for(unsigned defect=0;defect<9u;++defect) {
+            pfs_audit_fixture((int)super);
+            put(fs(START,index),2u,42u);
+            f=init(START+blocks);
+            if(defect==0u)put(fs(START,page),2u,42u); /* child disagrees with anchored slot */
+            if(defect==1u)put(fs(START,2),24u,0u); /* no attached MI */
+            if(defect==2u)fs(START,page)[12]|=0x80u; /* additional live allocation fault */
+            if(defect==3u)put(fs(START,index),8u,page); /* out-of-geometry pointer */
+            if(defect==4u)f.changing_pfs_root=1; /* root changes while overlay is read */
+            if(defect==5u) { /* torn MI second read / final preimage */
+                f.change_pfs_index_on_read=2u;
+                f.changed_pfs_index_offset=(START+index)*BS;
+            }
+            if(defect==6u)put(fs(START,page),1u,1u); /* child from future generation */
+            if(defect==7u) {
+                /* A second plausible MI is genuinely allocated but unattached.
+                 * The fully reconciled reserved map must reject it. */
+                if(super) {
+                    put(fs(START,2),13u,21u);
+                    pfs_live_anode(fs(START,14),6u,1u,22u,0u);
+                    put(fs(START,2),17u,105u);
+                    memcpy(fs(START,20),fs(START,index),BS);
+                    put(fs(START,20),2u,0u);
+                } else {
+                    fs(START,3)[13]&=~0x20u;
+                    put(fs(START,2),15u,3u);
+                    memcpy(fs(START,12),fs(START,index),BS);
+                    put(fs(START,12),2u,0u);
+                }
+            }
+            if(defect==8u)f.stop_in_pfs_data=2u;
+            assert(!plan_pfs_index_sequence(&f,&layout,&plan));
+        }
+    }
+    free(j);
+}
+
 typedef struct SparsePfsLimits {
     uint64_t size,start;
     unsigned volume_reads;
@@ -4496,6 +4576,7 @@ int main(int argc,char **argv) {
         verify_pfs_counter_multi();
         verify_pfs_bitmap_with_deleted_directory();
         verify_pfs_index_damage_fail_closed();
+        verify_pfs_index_sequence_repair();
         verify_sfs_rdb_audit();
         verify_special_journal();
         verify_undelete_read_boundary();
@@ -4534,6 +4615,7 @@ int main(int argc,char **argv) {
     verify_pfs_bitmap_copy();
     verify_pfs_bitmap_with_deleted_directory();
     verify_pfs_index_damage_fail_closed();
+    verify_pfs_index_sequence_repair();
     verify_pfs_large_image_limits();
     verify_root_checksum_plan();
     verify_bitmap_rebuild();
