@@ -74,3 +74,47 @@ the restored image digest was the reference digest shown above.
 This verifies the host path against actual native Quick Format
 output, not a native Unformat UI or a cold mount of the restored
 image.
+
+## Bounded read-only sector patch evidence
+
+A separate portable planner derives at most 26 exact, changed 512-byte
+sectors from the same reference-assisted scope. Every offset is absolute
+within the source disk. It records the current bytes and their exact
+reference replacements, with no writes, and refuses an oversized set
+rather than truncating it. A fresh strict PFS audit must pass on a
+read-only overlay that checks every touched preimage. A separate complete
+byte comparison of that overlay must match the trusted reference,
+including all non-metadata bytes; the planner also checks both raw input
+fingerprints against the initial proof. Neither the source, reference,
+nor any physical disk receives a write command.
+
+Plan order is deterministic: changed reserved sectors outside the root
+cluster in ascending LBA order, then changed tail sectors of the root
+cluster (including the reserved bitmap), then the root header sector if
+it changed. The ordering is for a future, explicitly offline
+transaction only. It is not safe to mount a partially applied volume.
+PFS normally commits the entire root cluster; writing its header last
+does not make the cluster atomic or make intermediate allocations safe.
+
+A future apply/undo path must keep every DOS device/volume on the disk
+offline and unregistered; bind the exact disk, RDB partition and trusted
+reference; independently rederive the vetted plan; require a verified
+persistent external journal before writing; and flush and read back
+each write. Undo must check the complete original per-sector preimage
+and postimage and restore in reverse order. Interrupted states are
+eligible for review only if every touched sector matches one of its
+two exact images and no unrelated bytes changed; a torn or unknown
+sector refuses automatic writers. After a cold restart, keep the target
+offline until a complete revalidation and clean result or verified exact
+rollback. That workflow is not part of this planner and has not been
+qualified here.
+
+Host tests exercised the generated image and genuine WinUAE AmigaOS 3.2
+Quick Format inputs from the previous section. The genuine plan ordered
+its absolute LBAs as 516, 530, 532, 534, 536, 538, 552, 515, 514.
+Independent scratch-only application matched the full trusted reference;
+reversing the changes in that scratch buffer matched the exact quick
+image. Tests withheld evidence on payload or neighboring changes, read
+failure, post-probe mutation, cancellation, and an over-budget metadata
+set. The MC68000 compiler accepted the portable planner; no emulator
+or physical device writes were performed.
