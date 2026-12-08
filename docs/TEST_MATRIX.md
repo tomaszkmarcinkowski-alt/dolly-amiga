@@ -7,9 +7,9 @@ combined OFS/FFS, PFS and SFS test batch.
 
 | Path | Evidence so far | Not covered by these results |
 | --- | --- | --- |
-| OFS/FFS selection and rebuild to fresh HDF | WinUAE 3.1/3.2 cold readback of three selected files, including two distinct recovered directory versions; unselected file omitted and original images unchanged | Only DOS/4 → DOS/3 was run through the native GUI; DOS/1, DOS/3 and DOS/7 output formats were audited on the host |
+| OFS/FFS selection and rebuild to fresh HDF | WinUAE 3.1/3.2 cold readback of three selected files, including two distinct recovered directory versions; unselected file omitted and original images unchanged | Additional DOS/7→DOS/7 ASL Cancel and long-name exact readback on 3.2; DOS/1 output format audited on host |
 | SFS/0, SFS/2 and PFS/3 with a trusted pre-format reference | Six WinUAE GUI restores, all resulting HDFs byte-identical to their trusted references; 40 SFS cold-read comparisons on 3.1/3.2 and a PFS/3 cold read on 3.2 | No reference-free reconstruction, no source writes |
-| Selective DOS/1 journal apply/undo | Host simulation at each write boundary; known complete sectors can be rolled back, torn sectors are refused | No native implementation of exclusive device access or test of direct writes |
+| In-place transaction prototypes | Host simulations: selective DOS/1 apply/undo; exact-reference SFS/0, SFS/2 and PFS/3 apply/resume/undo; torn sectors refused | No native implementation of exclusive device access or test of direct writes |
 
 See the [Alpha 10 release gate](DISK_VET_UNFORMAT_ALPHA10_GATE.md) for
 specific remaining checks and the exact records. No AmigaOS 2.x or

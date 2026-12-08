@@ -3,9 +3,10 @@
 ## Verified paths in the current branch
 
 - Selective offline OFS/FFS scan, version and directory selection, and
-  rebuild to a fresh FFS HDF. Exact GUI write and cold readback on
-  AmigaOS 3.1 and 3.2, including both numbered directories and excluding
-  the unchosen file version. No selective in-place write is exposed.
+  rebuild to a fresh FFS HDF. Native GUI write and exact cold readback
+  on AmigaOS 3.1 and 3.2 included both numbered directories and excluded
+  the unchosen file version. DOS/7 added ASL cancellation and exact
+  cold recovery of a long-name file on 3.2. No selective in-place write is exposed.
   See [native test details](DISK_VET_UNFORMAT_REBUILD_HDF.md).
 - Exact same-geometry OFS/FFS reference restore and cold undo are a
   separate existing route, not a way to apply a selective preview.
@@ -15,7 +16,7 @@
   cold readback matched. SFS/0 and SFS/2 each cold-mounted read-only on
   AmigaOS 3.1 and 3.2 and passed 40 file comparisons in all. No
   scan-only or in-place writer is exposed. See [GUI scope](DISK_VET_UNFORMAT_REFERENCE_GUI.md).
-- Integrated host suite: 61/61 as of the PFS read-only patch integration.
+- Integrated host suite: 64/64 including the new transaction engines.
   The separate native fixture host matrix passed 20 SFS refusal tests,
   including data written after Quick Format.
 
@@ -32,7 +33,9 @@
    subset through the existing exact-restore action.
 2. **SFS/PFS in place:** full-reference staged HDF is ready. SFS has a
    bounded exact patch list, PFS has independent ordered patch proof
-   (`93546b7`). Neither authorizes real writes. A durable, independent
+   (`93546b7`). Portable DUR1 passed apply, resume, and undo on simulated
+   devices using native SFS/0, SFS/2 and PFS/3 Quick Format pairs.
+   This is not a native writer. A durable, independent
    journal, authenticated recovery evidence, verified sector ordering
    with the source kept offline, and rederivation after cold restart
    must precede any native apply/undo. Do not mount intermediate states.
