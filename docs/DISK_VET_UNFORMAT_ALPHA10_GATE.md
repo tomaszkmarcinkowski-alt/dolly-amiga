@@ -366,3 +366,29 @@ continued lock ownership, negative competing-access tests, stable
 media identity and independently verified durability. A normal
 Workbench path needs a cooperating driver with an enforceable reserve
 operation. No fallback to a plain device handle is permitted.
+
+### One-partition AmigaDOS Inhibit
+
+The existing mount catalogue and Inhibit wrapper were run under
+WinUAE 6.0.3.0 with both AmigaOS 3.1 and 3.2. The read-only test HDF
+had two active DOS/1 partitions on the same unit: QAOFF at LBAs
+16–143 and QANEXT at LBAs 144–271. After inhibiting QAOFF by its
+checked DOS device name, neither a new file open nor a read on an
+existing file handle worked on it. Its DOS device entry and handler
+remained registered without a published volume. QANEXT remained
+readable throughout. Inhibit(FALSE) restored file access on QAOFF.
+The raw device could still read the selected partition boot sector
+while its filesystem was inhibited. The HDF SHA-256 stayed
+`75868acd60e29a638596958f14f23d18fbbf9794a70998d01e52554366621c09`.
+The probe sends no raw writes.
+
+Use Inhibit as **filesystem isolation** for only the exact selected
+device/partition. Per the [AmigaOS Inhibit autodoc](https://developer.amigaos3.net/autodocs/dos.library/Inhibit.html),
+the argument identifies a DOS device and the packet stops its handler,
+not other Exec clients. It does not replace the raw-device interlock.
+Revalidate driver, unit, extent, format, startup and handler immediately
+before acquiring it and throughout any future permitted write. Decline
+ambiguous aliases, remounts or unknown overlaps, and never release an
+inhibit that Dolly did not acquire. Keep an unverified write offline.
+Use only checked shutdown on handlers that support it; do not use
+forced removal as a fallback. Restore RDB is out of this scope.
