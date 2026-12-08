@@ -1,4 +1,4 @@
-# Disk Vet: Alpha 8 repair coverage
+# Disk Vet: repair coverage and development tests
 
 This distinguishes implemented source/method combinations from
 end-to-end test evidence. A supported combination does not guarantee
@@ -34,12 +34,12 @@ that any particular damaged filesystem can be repaired.
 | Filesystem | Repairable conditions in the current implementation |
 | --- | --- |
 | OFS/FFS DOS/0–7 | Isolated root checksum, only when the proposed repair passes the supported metadata checks. Bitmap for DOS/0–7; DOS/2, /4 and /6 also support offline bitmap repair with DVM3 undo (host-tested). Additional DOS/4 and /5 cache rebuild and DOS/6 and /7 external-comment detachment under their specific validation rules. DOS/4 and /6 metadata repairs are copy-only. |
-| SFS/0 v3 and SFS/2 v4 | One reconstructible root, or verified allocation bitmap marking confirmed owners as used (and correcting the count when needed). No freeing unknown allocations or rebuilding both roots from candidate data. |
-| PFS/3 with a PFS/1 on-disk root | Verified free-data-block counter correction only. PFS/2 and broad PFS bitmap/tree reconstruction are not covered. |
+| SFS/0 v3 and SFS/2 v4 | One reconstructible root, or verified allocation bitmap marking confirmed owners as used (and correcting the count when needed). Two endpoint checksums in a new HDF only, when both bodies survive and agree on geometry and live metadata. No freeing unknown allocations or rebuilding erased or contradictory roots from candidate data. |
+| PFS/3 with a PFS/1 on-disk root | Verified free-data counter correction and confirmed-owner bitmap repair. Missing, detached or ambiguous indexes are diagnostic-only; PFS/2 is not covered. |
 
 Single-sector undo can remain in RAM until the Disk Vet window closes.
 Multi-sector writes require a verified persistent journal. DVM3 is
-used for SFS and PFS; existing FFS backup formats remain supported.
+used for SFS, PFS and the extended DOS/2, /4 and /6 bitmap repair; existing FFS backup formats remain supported.
 Unknown/torn sectors and wrong disk or geometry refuse restore.
 
 ## Verified on disposable images
@@ -119,7 +119,7 @@ original file byte for byte. The neighboring-partition test was performed
 on the host, not in this emulator mount case. No AmigaOS 3.1 or physical
 Amiga execution of this change is claimed.
 
-## Development: DOS/2 (international OFS) bitmap repair to a copy
+## First DOS/2 (international OFS) bitmap copy qualification
 
 The copy workflow now supports 512-byte DOS/2 volumes with inline bitmap
 pages. The plan verifies directory ownership and international name hash
@@ -127,8 +127,7 @@ buckets as well as OFS data headers, owner, sequence, checksum and linked
 data chain. The bitmap marks confirmed live blocks allocated without
 freeing blocks that have no verified owner. The staged copy is re-audited
 and compared with the source, allowing only reviewed sector changes.
-DOS/2 bitmap journal creation or replay and in-place writes are not
-enabled. The pre-existing root checksum path is unchanged.
+This earlier build did not yet support DOS/2 bitmap journals or in-place writes. The pre-existing root checksum path is unchanged.
 
 Host coverage: valid non-ASCII hash, wrong hash bucket, broken OFS owner,
 sequence, chain and checksum, invalid bitmap flag, preserved unknown
@@ -147,15 +146,14 @@ original name and by looking up its uppercase accented character.
 Host regression suite passed 54/54; the MC68000 GUI and OFS/FFS plugin
 built successfully. No physical Amiga or AmigaOS 3.1 runtime test here.
 
-## Development: DOS/4 (OFS directory cache) bitmap repair to a copy
+## First DOS/4 (OFS directory cache) bitmap copy qualification
 
 The copy-only DOS/4 path additionally verifies the rooted directory cache
 chains and records, including agreement with the directory entries about
 type, name, size, protection, date and comment. It checks the international
 hash buckets and OFS data headers, owner, checksum, sequence and links.
 It can mark a confirmed directory-cache or file-data block as used; it
-does not rebuild a damaged cache, free unknown blocks, or offer any new
-in-place writes. As with DOS/2, existing root-checksum repair is independent.
+did not yet rebuild a damaged cache or offer in-place writes. Unknown blocks were not freed. As with DOS/2, existing root-checksum repair is independent.
 
 Host tests preserved an unclassified allocation and all sectors outside
 the volume, refused an offline bitmap journal, and withheld the copy on
@@ -175,15 +173,14 @@ Both input image hashes were unchanged. No physical Amiga or 3.1 runtime
 coverage is claimed for this stage.
 
 
-## Development: DOS/6 (OFS long names) bitmap repair to a copy
+## First DOS/6 (OFS long names) bitmap copy qualification
 
 Before proposing a copy, Disk Vet walks the live directory tree, checks
 international hash buckets for names up to 107 bytes, validates inline
 and external comments, and checks OFS data headers, ownership, sequence,
 checksums and forward links. It marks only confirmed live blocks used,
 preserves unknown allocations, and synchronizes the LNFS root allocation
-count when a bitmap is repaired. It does not repair or discard damaged
-comments or names, and does not create an offline bitmap journal.
+count when a bitmap is repaired. This earlier build did not detach damaged comments or create an offline bitmap journal.
 
 The MC68000 GUI and FFS plugin built and 54/54 host tests passed. Host
 regression includes a wrong hash bucket, broken OFS chain, aliased or
@@ -246,8 +243,7 @@ Wrong endpoints/maps, a raised free bit, a forged patch, unrelated disk
 changes, a mounted/registered unit, and torn sectors are not accepted as
 safe writes. Host tests exercise compact and super indexes, a neighboring
 partition, simulated interruptions during apply/undo, and forged data
-sector changes. This in-place bitmap change does not yet have a WinUAE
-or physical Amiga qualification result.
+sector changes. The integrated WinUAE verification is below; no physical Amiga test was run.
 
 An absent or damaged PFS index is not repaired by this path. An orphaned
 bitmap page or anode/index block with a matching type and sequence is not
@@ -279,3 +275,52 @@ PFS3AIO deleted-directory blocks) is reported under partial reserved
 ownership. The separate repair proof continues through those links
 without accepting unverified ownership. It proposes a correction only
 when the deleted-directory ownership checks also pass.
+
+
+## Integrated backlog candidate
+
+Host regression: 54/54 at `84a59db`. On disposable native-format
+fixtures, offline DOS/2, DOS/4 and DOS/6 bitmap apply matched the
+healthy references in full and DVM3 undo restored the damaged originals.
+The journal preserves unknown allocations. Failed preconditions,
+unrelated changes and torn writes are refused.
+
+DOS/4 cache rebuild in a new image repacks directory-derived records
+into existing owned cache blocks without touching file data or freeing
+space. DOS/6 may detach a damaged external comment in a new image:
+the damaged comment is lost from the file's metadata, but the old
+block remains allocated and its contents are left intact.
+
+SFS/0 v3 and SFS/2 v4 may repair both endpoint checksums in a new image
+only when both bodies survive, agree on geometry and links, and a full
+independent audit of the proposed image is clean. This is not a
+reconstruction of fully erased or contradictory root blocks. Without
+sufficient evidence, Disk Vet reports candidates and may offer a
+separate unverified file export, not a filesystem write.
+
+WinUAE on AmigaOS 3.1, integrated build `d1a0b93`: four copy workflows
+(DOS/4 cache, DOS/6 external comment, and both SFS endpoint checksums
+on SFS/0 and SFS/2) matched their independent expected images byte
+for byte. All four sources were unchanged.
+
+A genuine PFS3AIO 19.2 5 GiB super-index image with one live block
+incorrectly marked free was repaired on AmigaOS 3.1. The source
+was unchanged and the complete output SHA-256 matched the healthy
+reference: `bb000703def34d7ba47202487eabf92a6d7049241bd616a4743c6e3c6a3ad7b6`.
+On a fresh AmigaOS 3.2 boot, mounting a disposable duplicate with PFS3AIO
+and reading the 24,576-byte Reference/Ref.bin matched the original
+payload. The duplicate was writable because the driver attempts a write
+on mount; the verified result and source were not exposed to writes.
+
+On AmigaOS 3.2, a separate compact PFS/3 device fixture passed offline
+apply and persistent DVM3 undo after an emulator restart. The applied
+image differed from the damaged input only at LBAs 514 and 548, matched
+the healthy reference including trailing space, and undo restored the
+full damaged image exactly.
+
+AmigaOS 3.2 also passed DOS/6 offline bitmap apply and DVM3 undo after
+a restart. The partition was relocated beyond the 256-sector legacy
+write guard for this test without modifying its filesystem; the
+unrelocated short-prefix image only offered a repair copy. The full
+offline output matched the independently relocated reference. Undo
+restored the full damaged fixture including trailing space.

@@ -389,3 +389,16 @@ RAM: matched the original SHA-256
 All nine scan inputs retained their original SHA-256. No SFS root was
 rebuilt. A free block still cannot prove data was not overwritten
 and freed again earlier.
+
+
+### Linked export with detached transaction fragments
+
+On WinUAE / AmigaOS 3.1, two native rootless quick-format fixtures
+retained detached transaction fragments. Disk Vet accepted the
+independently corroborated linked file only after finding a clean
+anchored transaction marker and checking that the detached fragments
+were in free data blocks. It did not replay any transaction. Both
+source hashes were unchanged. The SFS/0 and SFS/2 exported payloads
+matched the separate native references, at 786,432 and 1,589,248
+bytes respectively. This does not authenticate historical data or
+permit writing new roots over incomplete evidence.
