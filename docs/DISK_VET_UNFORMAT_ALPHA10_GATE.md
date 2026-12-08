@@ -176,3 +176,59 @@ No Dolly write path, concurrent-access isolation, deliberate Mount, damaged
 PART, or reboot-and-resume/undo was exercised by this matrix. The Alpha 10
 release gate still requires the separate exclusive native backend and a durable,
 independently authenticated transaction. Do not rerun this matrix unchanged.
+
+#### Guard transaction host model (2026-12-08)
+
+The Python tests now exercise a **separate outer guard** around approved,
+ordered filesystem patches on a mock offline unit. They do not enable native
+I/O. The model accepts one checksummed PART in a whole-disk 512-byte RDB;
+the existing filesystems' planners remain responsible for which sectors
+may be changed and in what order. The independent durable store and
+retained lock in the model are simulated contracts, not implementations.
+
+- The canonical receipt binds media identity/capacity, PART location, exact
+  original and derived guarded PART, approved sector order, and both
+  normalized whole-disk digests. The guard preserves the descriptor apart
+  from ABRT, NoMount, removal of Bootable, and its checksum.
+- Apply requires a durable approval before the first write. The guarded
+  PART must flush and read back before writing filesystem data. Resume and
+  undo replay only from verified exact prefixes. An unguarded original
+  cannot silently resume; it needs an explicitly reapproved Apply.
+- Audit is passed the logical whole disk with its original PART overlaid.
+  The original PART is physically restored **last**, after the terminal
+  disk matches the approved state. An authenticated cold repeat whose goal
+  was already reached writes nothing. A torn/unrecognized PART, wrong
+  medium, lost lock, bad digest or altered packet is not an override path.
+- Host tests include 45 interruptions at guard, payload and finalization
+  writes (before write, full write retained, torn write, failed flush or
+  lost lock across apply and undo), plus stale receipt, unexpected sectors,
+  invalid position, failed guard readback and failed final audit. Each
+  torn/unknown state refused subsequent writes. Three additional passes
+  exercised the envelope over the retained single-partition WinUAE SFS/0,
+  SFS/2 and PFS/3 Quick Format pairs on a **host mock**, recovering either
+  terminal image byte-for-byte after an interruption. This does not test
+  the order required by their actual filesystem engines or a native
+  durable receipt. Full host CTest: 65/65.
+
+For the next native step, reuse the existing filesystem planners through a
+guarded, range-checked I/O adapter rather than copying the mock's test
+patch ordering. Integrate the auxiliary receipt as one atomic authorization
+envelope and keep it through cold recovery. The adapter must hold the
+actual device lock independently of the model, while projecting the
+original PART read-only to the inner planner and never allowing it to write
+outside the approved partition. A guard release must consume the inner
+engine's terminal audit, not a GUI success indication.
+
+#### Additional backend check
+
+[PiStorm PiSCSI upstream](https://github.com/captain-amygdala/pistorm)
+is a real candidate for a cooperating backend: it can map an HDF or a raw
+host block device through an Amiga-side driver. It is not a qualifying
+unmodified backend: its [mapping code](https://github.com/captain-amygdala/pistorm/blob/main/platforms/amiga/piscsi/piscsi.c#L333-L378)
+opens the backing object for shared read/write and goes on to discover
+partitions. A PiSCSI-based prototype would need a deliberately unmapped/
+offline maintenance unit, an enforced host ownership handle for raw
+backing media (not a cooperative HDF advisory lock), and an exclusive
+driver protocol rejecting new and queued Amiga I/O from other handles.
+This would be controller-specific, not a change to stock scsi.device.
+No PiStorm device or physical media was accessed.

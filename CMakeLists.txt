@@ -905,3 +905,9 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/test_unformat_reference_txn.py
       $<TARGET_FILE:test-unformat-reference-txn> $<TARGET_FILE:test-unformat-pfs>)
 endif()
+
+# Host-only crash model for a persistent RDB PART guard. It performs no device I/O.
+if(Python3_Interpreter_FOUND)
+  add_test(NAME unformat_part_guard_host_model
+    COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/test_unformat_part_guard.py)
+endif()
