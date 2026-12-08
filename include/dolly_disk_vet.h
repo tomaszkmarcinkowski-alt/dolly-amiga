@@ -167,7 +167,7 @@ DollyVetSectorResult dolly_vet_root_sector_write(const DollyVetRootChecksumPlan 
 /* Durable journal for offline filesystem repairs. Root transitions are
  * derived from its exact preimage: dirty (flag 0), final (flag all ones). */
 enum { DOLLY_VET_BITMAP_MAX_PAGES=25, DOLLY_VET_BITMAP_JOURNAL_MIN=1024,
-       DOLLY_VET_BITMAP_JOURNAL_MAX=1024+1536*DOLLY_VET_BITMAP_MAX_PAGES };
+       DOLLY_VET_BITMAP_JOURNAL_MAX=1536*(DOLLY_VET_BITMAP_MAX_PAGES+1) };
 typedef enum DollyVetJournalKind {
     DOLLY_VET_JOURNAL_BITMAP,
     DOLLY_VET_JOURNAL_CACHE,
@@ -175,7 +175,8 @@ typedef enum DollyVetJournalKind {
     DOLLY_VET_JOURNAL_SFS_ROOT,
     DOLLY_VET_JOURNAL_SFS_BITMAP,
     DOLLY_VET_JOURNAL_PFS_COUNTER,
-    DOLLY_VET_JOURNAL_OFS_BITMAP
+    DOLLY_VET_JOURNAL_OFS_BITMAP,
+    DOLLY_VET_JOURNAL_PFS_BITMAP
 } DollyVetJournalKind;
 typedef struct DollyVetBitmapJournal {
     uint32_t disk_bytes,disk_crc,map_crc;

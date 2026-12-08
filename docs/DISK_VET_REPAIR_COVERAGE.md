@@ -85,13 +85,13 @@ that every filesystem variant, controller, and source permutation
 was exercised. Unsupported repair forms and in-place source limits
 remain as listed above.
 
-## Development: PFS/3 data bitmap copy repair
+## Development: PFS/3 data bitmap repair
 
-In a fresh flat RDB image copy only, Disk Vet can clear free bits for
-blocks with confirmed live file owners and reconcile the free-data
-counter. It never frees a block, rewrites an allocation index, edits a
-file, or offers this repair in place. The existing counter-only repair
-remains independent. The bitmap repair needs a matching PFS plugin
+Disk Vet can clear free bits for blocks with confirmed live file owners
+and reconcile the free-data counter, either in a fresh flat RDB image
+copy or on a supported offline RDB device/partition. It never frees a
+block, rewrites an allocation index or edits a file. The existing
+counter-only repair remains independent. The bitmap repair needs a matching PFS plugin
 (revision 7). The Alpha 9 PFS plugin can still audit and plan counter-only
 repairs but cannot produce the bitmap proposal.
 
@@ -234,3 +234,24 @@ qualify in-place writes or physical devices.
 The full output SHA-256 matched across the two OS versions for each
 image or exported payload. Source SHA-256 values were unchanged.
 No runtime tests on AmigaOS 2.x or physical Amiga hardware.
+
+For an offline in-place bitmap repair, DVM3 stores the exact verified
+512-byte preimages and postimages (up to 26 sectors, versus 32 for a
+repair copy). A single changed sector allows session-only undo; multiple
+sectors require a verified persistent journal on a separate durable
+volume. Disk Vet independently re-derives the exact authorized offsets
+and bytes from the normalized preimage for apply and undo. It writes the
+bitmap before the root counter, if it changes, and rolls back in reverse.
+Wrong endpoints/maps, a raised free bit, a forged patch, unrelated disk
+changes, a mounted/registered unit, and torn sectors are not accepted as
+safe writes. Host tests exercise compact and super indexes, a neighboring
+partition, simulated interruptions during apply/undo, and forged data
+sector changes. This in-place bitmap change does not yet have a WinUAE
+or physical Amiga qualification result.
+
+An absent or damaged PFS index is not repaired by this path. An orphaned
+bitmap page or anode/index block with a matching type and sequence is not
+evidence of membership in the active metadata generation. Repair would
+need a uniquely verifiable current linkage from the root, full ownership
+reconciliation, and a clean independent overlay audit; otherwise Disk
+Vet reports incomplete coverage rather than synthesizing a tree.
