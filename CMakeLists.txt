@@ -890,3 +890,18 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-unformat-selective-txn PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 endif()
 add_test(NAME unformat_selective_txn_cold_undo COMMAND test-unformat-selective-txn)
+
+# Reference-assisted SFS/PFS recovery protocol on a mock offline disk only.
+add_executable(test-unformat-reference-txn tests/test_unformat_reference_txn.c
+  src/dolly_unformat_reference_txn.c src/dolly_unformat_sfs.c
+  src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_vet_ffs_engine.c
+  src/dolly_vet_audit_host.c src/dolly_vet_audit_engine.c)
+target_link_libraries(test-unformat-reference-txn PRIVATE dollyunformatpfs dollysha256)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-unformat-reference-txn PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+if(Python3_Interpreter_FOUND)
+  add_test(NAME unformat_reference_offline_transaction
+    COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/test_unformat_reference_txn.py
+      $<TARGET_FILE:test-unformat-reference-txn> $<TARGET_FILE:test-unformat-pfs>)
+endif()

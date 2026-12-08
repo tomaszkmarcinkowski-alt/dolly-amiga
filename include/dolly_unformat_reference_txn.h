@@ -1,0 +1,69 @@
+#ifndef DOLLY_UNFORMAT_REFERENCE_TXN_H
+#define DOLLY_UNFORMAT_REFERENCE_TXN_H
+#include "dolly_disk_vet.h"
+#include "dolly_sha256.h"
+
+enum { DOLLY_UNFORMAT_REFERENCE_MAX_PATCHES=64, DOLLY_UNFORMAT_REFERENCE_ID_BYTES=32 };
+typedef struct DollyUnformatReferenceJournal {
+    uint64_t disk_bytes,root_end,area_end;
+    unsigned partition;
+    DollyVetLayout layout;
+    unsigned char media_id[DOLLY_UNFORMAT_REFERENCE_ID_BYTES];
+    unsigned char original_sha256[DOLLY_SHA256_BYTES],reference_sha256[DOLLY_SHA256_BYTES];
+    unsigned count;
+    DollyVetRootChecksumPlan patches[DOLLY_UNFORMAT_REFERENCE_MAX_PATCHES];
+} DollyUnformatReferenceJournal;
+
+typedef struct DollyUnformatReferenceOffline {
+    DollyVetSectorIO sector;
+    /* Adapter must retain exclusive access with NO mounted or registered
+     * volumes, auto-mount inhibited, and bind the actual medium's stable
+     * identity and capacity. The callback rechecks that state; unit/driver
+     * strings or idle in the absence of a retained lock are insufficient. */
+    int (*exclusive)(void *,const unsigned char media_id[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],
+                     uint64_t disk_bytes);
+} DollyUnformatReferenceOffline;
+
+typedef enum DollyUnformatReferenceResult {
+    DOLLY_UNFORMAT_REFERENCE_REFUSED=0,
+    DOLLY_UNFORMAT_REFERENCE_READY,
+    DOLLY_UNFORMAT_REFERENCE_STOPPED
+} DollyUnformatReferenceResult;
+typedef enum DollyUnformatReferenceMode {
+    DOLLY_UNFORMAT_REFERENCE_APPLY,
+    DOLLY_UNFORMAT_REFERENCE_RESUME,
+    DOLLY_UNFORMAT_REFERENCE_UNDO
+} DollyUnformatReferenceMode;
+typedef enum DollyUnformatReferenceDurability {
+    DOLLY_UNFORMAT_REFERENCE_PERSIST_APPROVED,
+    DOLLY_UNFORMAT_REFERENCE_AUTHENTICATE_STORED
+} DollyUnformatReferenceDurability;
+/* PERSIST requires exact approval, exclusive independent durable storage,
+ * flush, readback and a retained trusted receipt tied to this packet.
+ * AUTHENTICATE verifies that same receipt after cold start. A checksum or
+ * an ordinary file read is NOT approval or authentication. */
+typedef int (*DollyUnformatReferenceDurable)(void *,DollyUnformatReferenceDurability,
+                                              const void *,size_t);
+
+/* Prepare reads only; it creates no backup and confers no write authority.
+ * The whole-disk reference must be trusted independently beforehand. */
+DollyUnformatReferenceResult dolly_unformat_reference_prepare(
+    const DollyUnformatReferenceOffline *,uint64_t disk_bytes,
+    const unsigned char media_id[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],
+    unsigned partition,DollyBlockSource *trusted_reference,const DollyVetHooks *,
+    DollyUnformatReferenceJournal *);
+size_t dolly_unformat_reference_journal_size(const DollyUnformatReferenceJournal *);
+int dolly_unformat_reference_journal_encode(const DollyUnformatReferenceJournal *,void *,size_t);
+int dolly_unformat_reference_journal_decode(const void *,size_t,DollyUnformatReferenceJournal *);
+
+/* This portable contract has no native adapter. Never mount an interrupted
+ * image. A failed operation after any write attempt returns UNCERTAIN.
+ * Keep independent reference + approved journal and stay offline until
+ * successful full verification or rollback. The reference stays immutable. */
+DollyVetSectorResult dolly_unformat_reference_execute(
+    const DollyUnformatReferenceOffline *,uint64_t disk_bytes,
+    const unsigned char media_id[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],DollyBlockSource *trusted_reference,
+    const void *packet,size_t,DollyUnformatReferenceMode,DollyUnformatReferenceDurable,void *,
+    const DollyVetHooks *);
+
+#endif

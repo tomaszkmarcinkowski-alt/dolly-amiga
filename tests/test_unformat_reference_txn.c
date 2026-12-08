@@ -1,0 +1,218 @@
+#include "dolly_unformat_reference_txn.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const unsigned char identity[32]={9,17,45};
+typedef struct File { unsigned char *data;size_t bytes; } File;
+typedef enum Fault { NONE,BEFORE,AFTER,TORN,FLUSH } Fault;
+typedef struct Mock {
+    unsigned char *live,*saved_packet;
+    size_t size,packet_bytes;
+    const unsigned char *old,*ref;
+    unsigned writes,persisted,authenticated,fail_at;
+    int online,allow_store,break_lock,mutate_at_receipt,packet_mutate;
+    Fault fault;
+    uint64_t torn_byte;
+} Mock;
+
+static File load(const char *path) {
+    FILE *f=fopen(path,"rb");
+    assert(f && !fseek(f,0,SEEK_END));
+    const long n=ftell(f);
+    assert(n>0 && !fseek(f,0,SEEK_SET));
+    unsigned char *b=malloc((size_t)n);
+    assert(b && fread(b,1,(size_t)n,f)==(size_t)n && fclose(f)==0);
+    return (File){b,(size_t)n};
+}
+static int exclusive(void *opaque,const unsigned char id[32],uint64_t bytes) {
+    const Mock *m=opaque;
+    return !m->online && bytes==m->size && !memcmp(id,identity,sizeof(identity));
+}
+static int idle(void *opaque) {return !((const Mock *)opaque)->online;}
+static int flush(void *opaque) {
+    Mock *m=opaque;
+    if(m->fault==FLUSH && m->writes==m->fail_at) {m->fault=NONE;return 0;}
+    return !m->online;
+}
+static int read_sector(void *opaque,uint64_t at,void *buf,size_t n) {
+    const Mock *m=opaque;
+    assert(!m->online && n==512u && at%512u==0 && at+n<=m->size);
+    memcpy(buf,m->live+at,n);
+    return 1;
+}
+static int write_sector(void *opaque,uint64_t at,const void *buf,size_t n) {
+    Mock *m=opaque;
+    assert(!m->online && n==512u && at%512u==0 && at+n<=m->size);
+    assert(m->persisted || m->authenticated);
+    ++m->writes;
+    if(m->writes==m->fail_at) {
+        if(m->fault==BEFORE)return 0;
+        if(m->fault==AFTER){memcpy(m->live+at,buf,n);return 0;}
+        if(m->fault==TORN) {
+            assert(m->torn_byte>=at && m->torn_byte<at+n);
+            m->live[m->torn_byte]^=0x40;return 0;
+        }
+    }
+    memcpy(m->live+at,buf,n);
+    return 1;
+}
+static DollyBlockReadResult read_file(void *opaque,uint64_t at,void *buf,size_t n) {
+    const File *f=opaque;
+    memcpy(buf,f->data+at,n);
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,n};
+}
+static void leave_open(void *opaque) {(void)opaque;}
+static int store(void *opaque,DollyUnformatReferenceDurability request,const void *packet,size_t n) {
+    Mock *m=opaque;
+    if(!m->allow_store || m->online || n!=m->packet_bytes)return 0;
+    if(request==DOLLY_UNFORMAT_REFERENCE_PERSIST_APPROVED) {
+        memcpy(m->saved_packet,packet,n);
+        ++m->persisted;
+    } else {
+        if(memcmp(m->saved_packet,packet,n))return 0;
+        ++m->authenticated;
+    }
+    if(m->mutate_at_receipt)m->live[m->size-1u]^=1u;
+    if(m->break_lock)m->online=1;
+    if(m->packet_mutate)((unsigned char *)packet)[n-1u]^=1u;
+    return 1;
+}
+static void set_prefix(Mock *m,const DollyUnformatReferenceJournal *j,unsigned n) {
+    memcpy(m->live,m->old,m->size);
+    m->writes=m->fail_at=m->persisted=m->authenticated=0;
+    m->online=m->break_lock=m->mutate_at_receipt=m->packet_mutate=0;
+    m->fault=NONE;m->allow_store=1;
+    for(unsigned i=0;i<n;++i)
+        memcpy(m->live+j->patches[i].offset,j->patches[i].after,512u);
+}
+static int stop_now(void *unused,DollyVetStage stage,uint64_t at) {
+    (void)unused;(void)stage;(void)at;return 0;
+}
+static int stop_after_write(void *opaque,DollyVetStage stage,uint64_t at) {
+    const Mock *m=opaque;
+    (void)stage;(void)at;return m->writes==0;
+}
+
+
+int main(int argc,char **argv) {
+    assert(argc==3);
+    File current=load(argv[1]),reference=load(argv[2]);
+    assert(current.bytes==reference.bytes);
+    Mock m={.old=current.data,.ref=reference.data,.size=current.bytes,.allow_store=1};
+    m.live=malloc(m.size);
+    DollyUnformatReferenceJournal *j=malloc(sizeof(*j)),*decoded=malloc(sizeof(*decoded));
+    assert(m.live && j && decoded);
+    memcpy(m.live,m.old,m.size);
+    DollyBlockSource *ref=NULL;
+    assert(dolly_block_open_backend(reference.bytes,read_file,leave_open,&reference,&ref)==DOLLY_BLOCK_OK);
+    const DollyUnformatReferenceOffline off={{&m,idle,flush,read_sector,write_sector},exclusive};
+    const DollyVetHooks stop={NULL,stop_now,NULL};
+    assert(dolly_unformat_reference_prepare(&off,m.size,identity,1u,ref,&stop,j)==DOLLY_UNFORMAT_REFERENCE_STOPPED);
+    assert(!j->count && !m.writes);
+    assert(dolly_unformat_reference_prepare(&off,m.size,identity,1u,ref,NULL,j)==DOLLY_UNFORMAT_REFERENCE_READY);
+    assert(j->count>=3u && !m.writes && !memcmp(m.live,m.old,m.size));
+
+    const size_t n=dolly_unformat_reference_journal_size(j);
+    unsigned char *packet=malloc(n),*forge=malloc(n);
+    m.saved_packet=malloc(n);m.packet_bytes=n;
+    assert(packet && forge && m.saved_packet && n);
+    assert(dolly_unformat_reference_journal_encode(j,packet,n) &&
+           dolly_unformat_reference_journal_decode(packet,n,decoded) &&
+           dolly_unformat_reference_journal_encode(decoded,forge,n) && !memcmp(packet,forge,n));
+    assert(!dolly_unformat_reference_journal_decode(packet,n-1u,decoded));
+    #define EXEC(mode,bytes) dolly_unformat_reference_execute(&off,m.size,identity,ref,(bytes),n,(mode),store,&m,NULL)
+    #define APPLY DOLLY_UNFORMAT_REFERENCE_APPLY
+    #define RESUME DOLLY_UNFORMAT_REFERENCE_RESUME
+    #define UNDO DOLLY_UNFORMAT_REFERENCE_UNDO
+    #define EXACT(val) assert(!memcmp(m.live,(val),m.size))
+    memcpy(forge,packet,n);forge[n-1u]^=1u;
+    assert(EXEC(APPLY,forge)==DOLLY_VET_SECTOR_REFUSED);
+    assert(!m.persisted && !m.writes);
+    unsigned char wrong_id[32];
+    memcpy(wrong_id,identity,sizeof(wrong_id));wrong_id[31]=7u;
+    assert(dolly_unformat_reference_execute(&off,m.size,wrong_id,ref,packet,n,APPLY,store,&m,NULL)==
+           DOLLY_VET_SECTOR_REFUSED);
+    m.allow_store=0;
+    assert(EXEC(APPLY,packet)==DOLLY_VET_SECTOR_REFUSED);
+    assert(!m.persisted && !m.writes);
+    m.allow_store=1;m.break_lock=1;
+    assert(EXEC(APPLY,packet)==DOLLY_VET_SECTOR_REFUSED);
+    assert(m.online && !m.writes);
+    set_prefix(&m,j,0u);m.mutate_at_receipt=1;
+    assert(EXEC(APPLY,packet)==DOLLY_VET_SECTOR_REFUSED && !m.writes);
+    assert(m.live[m.size-1u]!=(m.old[m.size-1u]));
+    set_prefix(&m,j,0u);m.packet_mutate=1;
+    memcpy(forge,packet,n);
+    assert(EXEC(APPLY,forge)==DOLLY_VET_SECTOR_REFUSED && !m.writes);
+
+    set_prefix(&m,j,0u);
+    memcpy(forge,packet,n);forge[160u+8u+512u+17u]^=1u;
+    dolly_sha256_once(forge,n-32u,forge+n-32u);
+    memcpy(m.saved_packet,forge,n); /* Simulated receipt cannot cure invented bytes. */
+    assert(dolly_unformat_reference_journal_decode(forge,n,decoded));
+    assert(EXEC(RESUME,forge)==DOLLY_VET_SECTOR_REFUSED);
+    assert(!m.writes && !m.authenticated);EXACT(m.old);
+    reference.data[reference.bytes-1u]^=1u;
+    assert(EXEC(APPLY,packet)==DOLLY_VET_SECTOR_REFUSED && !m.writes);
+    reference.data[reference.bytes-1u]^=1u;
+    m.live[m.size-1u]^=1u;
+    assert(EXEC(APPLY,packet)==DOLLY_VET_SECTOR_REFUSED && !m.writes);
+    set_prefix(&m,j,0u);
+    const DollyVetRootChecksumPlan *second=&j->patches[1];
+    memcpy(m.live+second->offset,second->after,512u); /* Non-prefix mix. */
+    memcpy(m.saved_packet,packet,n);
+    assert(EXEC(UNDO,packet)==DOLLY_VET_SECTOR_REFUSED && !m.writes);
+
+    set_prefix(&m,j,0u);
+    assert(EXEC(APPLY,packet)==DOLLY_VET_SECTOR_VERIFIED && m.writes==j->count);EXACT(m.ref);
+    m.persisted=m.writes=0; /* Cold operation carries only the authorized serialized record. */
+    assert(EXEC(UNDO,packet)==DOLLY_VET_SECTOR_VERIFIED && m.writes==j->count);EXACT(m.old);
+
+    set_prefix(&m,j,0u);
+    const DollyVetHooks after_write={&m,stop_after_write,NULL};
+    assert(dolly_unformat_reference_execute(&off,m.size,identity,ref,packet,n,APPLY,store,&m,&after_write)==
+           DOLLY_VET_SECTOR_UNCERTAIN);
+    assert(m.writes==1u);
+    m.persisted=m.writes=0;
+    assert(EXEC(UNDO,packet)==DOLLY_VET_SECTOR_VERIFIED && m.writes==1u);EXACT(m.old);
+
+    const unsigned step=m.size>1024u*1024u?(j->count-1u):1u;
+    for(unsigned depth=0;depth<=j->count;depth+=step) {
+        set_prefix(&m,j,depth);
+        if(depth)assert(EXEC(APPLY,packet)==DOLLY_VET_SECTOR_REFUSED && !m.writes);
+        assert(EXEC(RESUME,packet)==DOLLY_VET_SECTOR_VERIFIED && m.writes==j->count-depth);
+        EXACT(m.ref);
+        set_prefix(&m,j,depth);
+        assert(EXEC(UNDO,packet)==DOLLY_VET_SECTOR_VERIFIED && m.writes==depth);
+        EXACT(m.old);
+    }
+    const unsigned faults[]={1u,j->count/2u,j->count};
+    const unsigned slots=m.size>1024u*1024u?1u:3u;
+    for(unsigned direction=0;direction<2u;++direction)
+        for(unsigned slot=0;slot<slots;++slot)for(Fault f=BEFORE;f<=FLUSH;++f) {
+            const unsigned write=faults[slot],i=direction?j->count-write:write-1u;
+            set_prefix(&m,j,direction?j->count:0u);
+            const DollyVetRootChecksumPlan *p=&j->patches[i];
+            unsigned torn=0;
+            while(torn<512u && p->before[torn]!=p->after[torn])++torn;
+            assert(torn<512u);
+            m.torn_byte=p->offset+torn;m.fail_at=write;m.fault=f;
+            assert(EXEC(direction?UNDO:APPLY,packet)==DOLLY_VET_SECTOR_UNCERTAIN);
+            assert(m.writes==write);
+            m.writes=m.fail_at=m.persisted=m.authenticated=0;m.fault=NONE;
+            if(f==TORN) {
+                assert(EXEC(UNDO,packet)==DOLLY_VET_SECTOR_REFUSED && !m.writes);
+                assert(EXEC(RESUME,packet)==DOLLY_VET_SECTOR_REFUSED && !m.writes);
+            } else {
+                assert(EXEC(UNDO,packet)==DOLLY_VET_SECTOR_VERIFIED);
+                EXACT(m.old);
+            }
+        }
+    printf("DUR1 mock validated %u exact patches for %08lx; normalized preimage, cold resume/undo and refusal cases passed.\n",
+           j->count,(unsigned long)j->layout.dos_type);
+    dolly_block_close(ref);free(current.data);free(reference.data);free(m.live);
+    free(packet);free(forge);free(m.saved_packet);free(j);free(decoded);
+    return 0;
+}

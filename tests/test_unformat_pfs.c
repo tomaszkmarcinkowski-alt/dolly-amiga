@@ -44,6 +44,7 @@ static void fixture(Disk *reference,Disk *current,int super) {
     memset(reference,0,sizeof(*reference));
     unsigned char *h=block(reference,0);
     memcpy(h,"RDSK",4);put(h,1,64);put(h,4,512);put(h,7,1);
+    put(h,6,UINT32_MAX);put(h,8,UINT32_MAX);put(h,9,UINT32_MAX);put(h,33,15u);
     put(h,16,BYTES/(16u*SECTOR));put(h,17,16);put(h,18,1);sum(h);
     part(block(reference,1),1u,8u,2u,PFS3,'A');
     part(block(reference,2),9u,16u,UINT32_MAX,UINT32_C(0x444f5301),'B');
