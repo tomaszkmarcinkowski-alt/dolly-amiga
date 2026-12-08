@@ -32,7 +32,8 @@ static int valid_view(const DollyUnformatResumeIff *v) {
     if(v->engine==DOLLY_UNFORMAT_RESUME_DUR1)
         return (v->original_dos_type==UINT32_C(0x53465300) ||
                 v->original_dos_type==UINT32_C(0x53465302) ||
-                v->original_dos_type==UINT32_C(0x50465303)) &&
+                v->original_dos_type==UINT32_C(0x50465303) ||
+                v->original_dos_type==UINT32_C(0x50465301)) &&
                !memcmp(v->payload,"DUR1\r\n\032\n",8);
     return 0;
 }

@@ -1,4 +1,5 @@
 #include "dolly_unformat_reference_txn.h"
+#include "dolly_unformat_resume_iff.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,7 +15,8 @@ typedef struct Mock {
     unsigned writes,persisted,authenticated,fail_at;
     int online,allow_store,break_lock,mutate_at_receipt,packet_mutate;
     Fault fault;
-    uint64_t torn_byte;
+    uint64_t torn_byte,guard_at;
+    unsigned stop_at, unmarked_at;
 } Mock;
 
 static File load(const char *path) {
@@ -47,6 +49,10 @@ static int write_sector(void *opaque,uint64_t at,const void *buf,size_t n) {
     assert(!m->online && n==512u && at%512u==0 && at+n<=m->size);
     assert(m->persisted || m->authenticated);
     ++m->writes;
+    if(m->guard_at) {
+        if(at!=m->guard_at)assert(!memcmp(m->live+m->guard_at,"ABRT",4u));
+        else if(memcmp(buf,"ABRT",4u))m->unmarked_at=m->writes;
+    }
     if(m->writes==m->fail_at) {
         if(m->fault==BEFORE)return 0;
         if(m->fault==AFTER){memcpy(m->live+at,buf,n);return 0;}
@@ -83,7 +89,7 @@ static void set_prefix(Mock *m,const DollyUnformatReferenceJournal *j,unsigned n
     memcpy(m->live,m->old,m->size);
     m->writes=m->fail_at=m->persisted=m->authenticated=0;
     m->online=m->break_lock=m->mutate_at_receipt=m->packet_mutate=0;
-    m->fault=NONE;m->allow_store=1;
+    m->fault=NONE;m->allow_store=1;m->unmarked_at=0;
     for(unsigned i=0;i<n;++i)
         memcpy(m->live+j->patches[i].offset,j->patches[i].after,512u);
 }
@@ -93,6 +99,11 @@ static int stop_now(void *unused,DollyVetStage stage,uint64_t at) {
 static int stop_after_write(void *opaque,DollyVetStage stage,uint64_t at) {
     const Mock *m=opaque;
     (void)stage;(void)at;return m->writes==0;
+}
+
+static int guarded_stop(void *opaque,DollyVetStage stage,uint64_t at) {
+    const Mock *m=opaque;
+    (void)stage;(void)at;return m->writes<m->stop_at;
 }
 
 
@@ -210,6 +221,66 @@ int main(int argc,char **argv) {
                 EXACT(m.old);
             }
         }
+
+    /* Guarded DURF approval covers the exact envelope, not merely its
+     * payload. Full-file comparisons include the RDB and neighbors. */
+    m.guard_at=j->layout.start;
+    const unsigned char *o=m.old+m.guard_at;
+    const uint32_t type=(uint32_t)o[0]<<24|(uint32_t)o[1]<<16|(uint32_t)o[2]<<8|o[3];
+    const DollyUnformatResumeIff env={j->layout.start,j->layout.length,type,
+        DOLLY_UNFORMAT_RESUME_DUR1,m.old+m.guard_at,m.ref+m.guard_at,packet,n};
+    const size_t envelope_bytes=dolly_unformat_resume_iff_size(&env);
+    unsigned char *envelope=malloc(envelope_bytes),*other=malloc(envelope_bytes);
+    free(m.saved_packet);m.saved_packet=malloc(envelope_bytes);m.packet_bytes=envelope_bytes;
+    assert(envelope_bytes && envelope && other && m.saved_packet);
+    assert(dolly_unformat_resume_iff_encode(&env,envelope,envelope_bytes));
+    int offer=-1;
+    const DollyVetHooks live_stop={&m,guarded_stop,NULL};
+    #define GUARDED(mode,hooks,blob) dolly_unformat_reference_execute_guarded(&off,m.size,identity,ref,(blob),m.packet_bytes,(mode),store,&m,(hooks),&offer)
+    set_prefix(&m,j,0u);
+    assert(GUARDED(APPLY,&stop,envelope)==DOLLY_VET_SECTOR_REFUSED && !offer && !m.writes);
+    EXACT(m.old);
+    assert(GUARDED(APPLY,NULL,envelope)==DOLLY_VET_SECTOR_VERIFIED && !offer);
+    assert(m.writes==j->count+2u && m.unmarked_at==m.writes);EXACT(m.ref);
+    m.persisted=m.writes=0;
+    assert(GUARDED(RESUME,NULL,envelope)==DOLLY_VET_SECTOR_REFUSED && !m.writes && !offer);
+    EXACT(m.ref);
+
+    const unsigned stop_slots[]={1u,j->count/2u,j->count+1u};
+    for(unsigned t=0;t<sizeof(stop_slots)/sizeof(*stop_slots);++t) {
+        set_prefix(&m,j,0u);
+        m.stop_at=stop_slots[t];
+        assert(GUARDED(APPLY,&live_stop,envelope)==DOLLY_VET_SECTOR_UNCERTAIN && offer);
+        assert(m.writes==m.stop_at && !m.unmarked_at && !memcmp(m.live+m.guard_at,"ABRT",4u));
+        if(t==0) {
+            assert(!memcmp(m.live,m.old,(size_t)m.guard_at));
+            assert(!memcmp(m.live+m.guard_at+4,m.old+m.guard_at+4,m.size-(size_t)m.guard_at-4u));
+            memcpy(other,envelope,envelope_bytes);other[envelope_bytes-1u]^=1u;
+            assert(GUARDED(RESUME,NULL,other)==DOLLY_VET_SECTOR_REFUSED && !offer);
+            assert(m.writes==m.stop_at);
+            m.live[m.guard_at+9u]^=1u;
+            assert(GUARDED(RESUME,NULL,envelope)==DOLLY_VET_SECTOR_REFUSED && !offer);
+            assert(m.writes==m.stop_at);
+            m.live[m.guard_at+9u]^=1u;
+        }
+        m.persisted=m.writes=0;
+        assert(GUARDED(t==1u?UNDO:RESUME,NULL,envelope)==DOLLY_VET_SECTOR_VERIFIED && !offer);
+        assert(m.unmarked_at==m.writes && m.authenticated);
+        EXACT(t==1u?m.old:m.ref);
+    }
+    set_prefix(&m,j,0u);
+    m.fault=BEFORE;m.fail_at=j->count+2u;
+    assert(GUARDED(APPLY,NULL,envelope)==DOLLY_VET_SECTOR_UNCERTAIN && !offer);
+    assert(!memcmp(m.live+m.guard_at,"ABRT",4u));
+    m.writes=m.fail_at=m.persisted=0;m.fault=NONE;
+    assert(GUARDED(RESUME,NULL,envelope)==DOLLY_VET_SECTOR_VERIFIED && m.writes==1u);
+    EXACT(m.ref);
+    set_prefix(&m,j,0u);
+    m.fault=FLUSH;m.fail_at=1u;
+    assert(GUARDED(APPLY,NULL,envelope)==DOLLY_VET_SECTOR_UNCERTAIN && !offer && m.writes==1u);
+    assert(!memcmp(m.live+m.guard_at,"ABRT",4u));
+
+    free(envelope);free(other);
     printf("DUR1 mock validated %u exact patches for %08lx; normalized preimage, cold resume/undo and refusal cases passed.\n",
            j->count,(unsigned long)j->layout.dos_type);
     dolly_block_close(ref);free(current.data);free(reference.data);free(m.live);

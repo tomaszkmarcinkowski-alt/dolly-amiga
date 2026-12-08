@@ -303,3 +303,37 @@ does not by itself promise recovery after sudden power loss or a reset
 before export; ABRT is a mount guard, not a reconstruction record. Keep
 the Alpha 10 gate until native stop/resume and the agreed cold-interruption
 cases are qualified.
+
+#### Guarded DUR1 transaction prototype (host only)
+
+`dolly_unformat_reference_execute_guarded` joins the IFF envelope to the
+portable SFS/PFS transaction. It verifies the whole DURF receipt plus the
+inner patch plan and the bound partition. It preserves the actual sector-0
+signature, including PFS\x01 on the tested PFS/3 partition (the RDB's
+registered DosType is PFS\x03). It does not derive the four original bytes
+from the RDB. Writing ABRT uses a read-modify-write with flush/readback;
+the other 508 bytes stay intact when the guard is first written.
+
+For SFS the primary root patch updates the sector while leaving ABRT in
+place. The transaction's private audit view can reconstruct either exact
+approved root from the matching physical tail. Undo keeps the same guard.
+The original or final readable signature is physically restored only
+after the terminal digest, filesystem audit and exclusive-lock checks.
+An unrecognized/torn guarded sector or patch prefix is refused, not
+guessed. An unverified write or flush is not claimed to have set ABRT.
+A Stop after arming can signal export eligibility; an ordinary I/O error
+or a Stop before arming does not. No native requester or backend uses it.
+
+The guarded host tests inject Stop immediately after arming, in the
+middle of a patch prefix and before the final audit, then resume or undo
+with a fresh call and compare the entire medium. They also cover invalid
+IFF, an altered guarded tail, guard flush failure and loss of the last
+write before it reaches the disk. The receipt and lock in these tests are
+mocks, not proof of AmigaOS device exclusivity or a durable export.
+
+Host CTest: 66/66 with the compact generated PFS/3 fixture included.
+The same in-memory harness also passed on three disposable WinUAE 3.2
+Quick Format pairs (SFS/0, SFS/2, PFS/3, nine patches each); all six input
+SHA-256 hashes were unchanged. Both changed C sources compile with
+MC68000 warnings treated as errors. This is not a WinUAE runtime test of
+the new write code, and the release gate remains closed.

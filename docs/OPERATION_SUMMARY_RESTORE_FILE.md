@@ -21,15 +21,8 @@ agreed; its summary reports the result without asking twice.
   or cleaning staging data, capture the verified progress and retain
   any data the checkpoint needs. Do not offer unsupported transfer
   shapes or treat a partly written batch as verified.
-- **Restore RDB:** belongs in the pattern. Its original recovery copy
-  must still be written and verified **before** any RDB sector is changed.
-  The current Inventory writer is synchronous and has no user cancel
-  point once the RDB write loop begins. Introduce cancellation only at
-  a verified boundary with an actionable recovery record; never interrupt
-  an active sector I/O or create a later restore file as a substitute for
-  the pre-write copy. If the operation never wrote or an automatic
-  rollback restored everything, do not imply further recovery is needed.
-  Keep the original recovery copy on failure regardless of the summary.
+- **Restore RDB:** explicitly out of scope; leave the operation, pre-write
+  recovery copy and existing UI unchanged.
 - **Backup RDB/MBR, Surface Scan, and Convert:** use the same summary
   styling but no restore checkbox unless a resumable state actually
   exists. Save Log is separate, and Backup's saved path is its result.

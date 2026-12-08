@@ -66,4 +66,16 @@ DollyVetSectorResult dolly_unformat_reference_execute(
     const void *packet,size_t,DollyUnformatReferenceMode,DollyUnformatReferenceDurable,void *,
     const DollyVetHooks *);
 
+/* Portable test adapter; not native write authority. The receipt callback
+ * here covers the entire DURF (with DUR1 inside), held immutable by the
+ * caller for the entire call. APPLY starts unmarked;
+ * RESUME/UNDO require an exact guarded prefix. offer is set only after
+ * explicit Stop with the ABRT and prefix still readable under the lock.
+ * Expose an IFF export only if the caller can verify durable storage. */
+DollyVetSectorResult dolly_unformat_reference_execute_guarded(
+    const DollyUnformatReferenceOffline *,uint64_t,
+    const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],DollyBlockSource *,
+    const void *,size_t,DollyUnformatReferenceMode,DollyUnformatReferenceDurable,void *,
+    const DollyVetHooks *,int *);
+
 #endif
