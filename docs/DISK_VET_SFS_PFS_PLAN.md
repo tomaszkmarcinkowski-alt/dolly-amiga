@@ -466,3 +466,13 @@ nor the in-place journal accepts the missing link, and sources stay
 byte-for-byte unchanged. The MC68000 application and module QA build
 were also verified; these host checks alone do not claim WinUAE or
 physical hardware execution.
+
+WinUAE qualification of the final wording (build `d376d69`):
+AmigaOS 3.1 (DOS 40.3) and 3.2 (DOS 47.30), both at 640×256.
+All three cases passed on each system. One allocated candidate was
+corroborated, with separate, fully visible “active generation
+unverified” and “no repair offered” lines. Two allocated signatures
+yielded no unique candidate; free-only signatures did not qualify as
+candidates. In all cases Disk Vet reported an incomplete audit,
+showed no Repair gadget, and left each source SHA-256 unchanged.
+AmigaOS 2.x and physical Amigas were not tested.
