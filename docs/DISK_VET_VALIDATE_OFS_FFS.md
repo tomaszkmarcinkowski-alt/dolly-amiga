@@ -60,3 +60,11 @@ Both ADFs and all binaries matched their SHA-256 manifest after the
 scans. These are read-only GUI results from AmigaOS 3.2, not evidence of
 a Validate-initiated repair write. AmigaOS 3.1, AmigaOS 2.x and physical
 hardware were not tested in this run.
+
+### Follow-up on the combined build
+
+WinUAE AmigaOS 3.1 (dos.library 40.3) repeated both GUI cases and saved
+logs on the combined Validate + Unformat build. The pristine ADF reported
+zero findings; the invalid bitmap flag was reported without stopping the
+ownership walk. Both ADFs remained byte-identical. No Validate-triggered
+repair write was exercised in this test.

@@ -1,7 +1,7 @@
 # Disk Vet: evidence-assisted OFS/FFS Unformat
 
 Status: candidate feature, not released. The MC68000 build and host tests
-pass. WinUAE apply/cold-undo qualification is tracked separately.
+pass. WinUAE AmigaOS 3.1 and 3.2 apply and cold undo passed for DOS/1.
 
 Quick format can replace the root's hash table and allocation bitmap without
 erasing the file headers and payload. The same readable header can therefore
@@ -44,3 +44,20 @@ audit, corrupt/missing reference and cancellation; DVM3 apply, freshly
 decoded undo, abrupt interruption and torn-sector refusal. Also checks no
 write with a wrong reference, a registered/active target, a missing durable
 journal, or a change outside the selected partition.
+
+## WinUAE 3.1 and 3.2
+
+On AmigaOS 3.1 (dos.library 40.3) and 3.2 (47.30), the GUI used the offline ROM IDE
+target, a write-protected pre-format partition image, and a separate
+writable journal drawer. The target was based on a native DOS/1 partition
+with its root hash table reset and its allocation map set to an empty
+volume (controlled quick-format effect, not a fresh native Format command).
+Apply changed only the two expected sectors (bitmap 1145, root 1144) and
+matched the entire pre-format HDF byte-for-byte. The 3,072-byte DVM3
+journal and reference were accepted on a fresh emulator launch and the
+entire HDF matched the post-format original after Undo Unformat.
+
+The 3.1 fixture was padded to 16 MiB for ROM IDE geometry; the partition
+data and expected two mutations were identical. Whole-file comparisons
+included the trailing padding. The read-only reference, both ADF control
+inputs, and all packaged binaries/plugins retained their hashes.

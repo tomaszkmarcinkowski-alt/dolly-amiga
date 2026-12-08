@@ -319,6 +319,12 @@ commands and working image requirements, see [Device writes](DEVICE_WRITE.md#hos
 
 ## Disk Vet
 
+Disk Vet also offers [Validate OFS/FFS](DISK_VET_VALIDATE_OFS_FFS.md),
+a read-only ownership check when the OS validator cannot finish, and
+[Unformat OFS/FFS](DISK_VET_UNFORMAT_FFS.md), a reference-assisted
+offline action for a narrow class of quick-format cases. Neither action
+guesses at metadata that the scan cannot disambiguate.
+
 Select **Disk Vet**, then **Filesystem audit** (the default).
 The same Cycle also offers **RDB Recovery** and **Undelete**.
 
