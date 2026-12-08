@@ -298,10 +298,10 @@ reconstruction of fully erased or contradictory root blocks. Without
 sufficient evidence, Disk Vet reports candidates and may offer a
 separate unverified file export, not a filesystem write.
 
-WinUAE on AmigaOS 3.1, integrated build `d1a0b93`: four copy workflows
+WinUAE on AmigaOS 3.1 and 3.2, integrated build `d1a0b93`: four copy workflows
 (DOS/4 cache, DOS/6 external comment, and both SFS endpoint checksums
 on SFS/0 and SFS/2) matched their independent expected images byte
-for byte. All four sources were unchanged.
+for byte on each OS. All four sources were unchanged.
 
 A genuine PFS3AIO 19.2 5 GiB super-index image with one live block
 incorrectly marked free was repaired on AmigaOS 3.1. The source
