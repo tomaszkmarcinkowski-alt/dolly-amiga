@@ -107,4 +107,14 @@ Host tests cover compact and super indexes, a two-page change, optional
 counter adjustment, wrong extent, cancellation, changed root, refusal
 with unknown allocated blocks, and leaving a neighboring partition
 untouched. A native-format PFS/3 test image repaired on the host matched
-its healthy reference byte for byte. Emulator qualification is separate.
+its healthy reference byte for byte.
+
+WinUAE / AmigaOS 3.2 (DOS 47.30), development build e14071d: Disk Vet
+repaired that compact-index PFS/3 fixture from the GUI into a new HDF.
+The complete output SHA-256 matched the healthy reference
+(`96b8fbf0249cf7ba4b6c81dd6ae590a0465d82711ede9a21e491b7822bdc3e20`);
+the source SHA-256 was unchanged. After a cold restart, PFS3AIO mounted
+the repaired copy read-only. The 24,576-byte Ref/Ref.bin matched the
+original file byte for byte. The neighboring-partition test was performed
+on the host, not in this emulator mount case. No AmigaOS 3.1 or physical
+Amiga execution of this change is claimed.
