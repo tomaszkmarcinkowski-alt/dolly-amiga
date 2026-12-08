@@ -12,7 +12,8 @@
 - SFS/0, SFS/2, and PFS/3 with a trusted whole-disk pre-format reference:
   6/6 GUI runs in WinUAE 3.1/3.2 restored to new images matching the
   archived originals byte-for-byte; all inputs unchanged. Native PFS/3
-  cold readback matched. SFS cold checks tracked separately. No
+  cold readback matched. SFS/0 and SFS/2 each cold-mounted read-only on
+  AmigaOS 3.1 and 3.2 and passed 40 file comparisons in all. No
   scan-only or in-place writer is exposed. See [GUI scope](DISK_VET_UNFORMAT_REFERENCE_GUI.md).
 - Integrated host suite: 61/61 as of the PFS read-only patch integration.
   The separate native fixture host matrix passed 20 SFS refusal tests,
@@ -25,7 +26,10 @@
    safety proof before adding a device entry point. Test each interrupted
    state, rollback after cold restart, revalidation after reference,
    outside-sector, media, or selection changes, and unchanged neighbors.
-   Do not route a selected subset through the existing exact-restore action.
+   The portable DUF1 engine now passes 32 interrupted apply/undo cases,
+   including exact rollback of known full-sector states and refusal of torn
+   sectors. Its native adapter is still missing. Do not route a selected
+   subset through the existing exact-restore action.
 2. **SFS/PFS in place:** full-reference staged HDF is ready. SFS has a
    bounded exact patch list, PFS has independent ordered patch proof
    (`93546b7`). Neither authorizes real writes. A durable, independent
@@ -39,3 +43,24 @@
    No AmigaOS 2.x or real Amiga runtime claims. Prepare the separate
    Polish BBCode announcement with verified links only after URLs exist.
    No push or publication has been authorized by this round of work.
+
+### Native device gate
+
+The current native RDB scanner retains an `IORequest`, checks for registered
+partitions and changes in the driver's open count, and compares standard
+INQUIRY bytes and geometry. These checks are useful but do not acquire an
+exclusive lock, prevent later mounts, or distinguish two otherwise identical
+disks. A mount or open-count check is a snapshot, not an exclusion guarantee.
+A unit number, device model, volume name, or successful `Inhibit()` is not
+sufficient to enable the two new transaction engines.
+
+A native backend must independently establish (1) continuous exclusive
+access for the complete transaction, (2) a stable identity checked on apply
+and cold recovery, and (3) a backup on independent durable storage plus a
+trusted receipt that binds the exact previously approved journal packet.
+A journal's own checksum cannot serve as that receipt. The existing
+exact-reference OFS/FFS route is separate; its availability is not evidence
+that the new prerequisites have been met. If any of these prerequisites
+cannot be established, leave the original unchanged and offer new-HDF
+recovery instead. Witness absence, identity mismatch, and torn sectors
+must not become override prompts.
