@@ -30,3 +30,17 @@ A selective in-place mode needs a same-geometry plan that keeps every
 originally live/untouched sector in scope, durable interruption recovery,
 and re-audit of both the staged and written outcomes. The fresh HDF
 formatter must not be used as a native sector patch.
+
+## Native qualification
+
+MC68000 executable `17fc592450428c568306bae30db5e1f0db53e6b3561d9aa66f88ef87323a9493`
+rebuilt three selected files from a DOS/4 fixture into a DOS/3 HDF in
+WinUAE on both AmigaOS 3.1 (dos.library 40.3) and 3.2 (47.30).
+The two independently created 1,310,720-byte outputs matched exactly
+(SHA-256 `7b4d5dab536d17477f13f859029c124f6a69e216ccdaa9322245a575258dd5a9`).
+Cold read-only mounts on both systems listed exactly two numbered folders
+and three files (an unselected alternative was absent). The six guest
+readbacks matched their eight-byte source payloads independently.
+The original HDFs had unchanged full-image hashes, including the 3.1
+geometry padding. Host-generated DOS/1, DOS/3 and DOS/7 images also passed
+the ownership inspector. DOS/7 cold mount is not part of this test.
