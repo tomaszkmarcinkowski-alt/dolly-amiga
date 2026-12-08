@@ -3109,6 +3109,19 @@ static void verify_dos4_bitmap_copy(void) {
     r[24u+17u]^=1u;sum(r,5,128);
     const DollyVetReport stale=dolly_vet_volume(src,&l,NULL);
     assert(stale.outcome==DOLLY_VET_FINDINGS && stale.issues==1u && !stale.reached_end);
+    memcpy(damaged,disk,BYTES);
+    assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==
+           DOLLY_VET_FFS_COPY_CACHE);
+    assert(cache.count==1u && cache.directory==ROOT &&
+           cache.patches[0].offset==PREFIX+ROOTCACHE*BS);
+    assert(!memcmp(disk,damaged,BYTES));
+    assert(!dolly_vet_metadata_journal_plan(src,&l,NULL,"scsi.device / Unit 1",77u,j,NULL));
+    memcpy(r,cache.patches[0].after,BS);
+    assert(!memcmp(disk,pristine,BYTES));
+    dolly_vet_cache_plan_free(&cache);
+    r[24u+17u]^=1u;sum(r,5,128);
+    disk[PREFIX+PAYLOAD*BS+24u]^=1u; /* OFS payload checksum is not valid. */
+    assert(!dolly_vet_plan_cache_rebuild(src,&l,NULL,&cache) && !cache.patches);
     dolly_block_close(src);free(j);free(damaged);free(pristine);free(disk);
 }
 
@@ -3169,6 +3182,23 @@ static void verify_dos6_bitmap_copy(void) {
         assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==DOLLY_VET_FFS_COPY_NONE);
         assert(!plan.patches && !plan.count);
     }
+    memcpy(disk,pristine,BYTES);
+    unsigned char *c=disk+PREFIX+LN_COMMENT*BS,*f=disk+PREFIX+FILEHDR*BS;
+    put(c,2,DIR);sum(c,5,128); /* Correct checksum but contradictory owner. */
+    memcpy(damaged,disk,BYTES);
+    assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==
+           DOLLY_VET_FFS_COPY_COMMENT);
+    assert(comment.block==LN_COMMENT && root.offset==PREFIX+FILEHDR*BS);
+    assert(!memcmp(disk,damaged,BYTES));
+    assert(!dolly_vet_metadata_journal_plan(src,&l,NULL,"scsi.device / Unit 1",77u,j,NULL));
+    put(damaged+root.offset,COMMENT_PTR,0u);sum(damaged+root.offset,5,128);
+    memcpy(f,root.after,BS);
+    assert(!memcmp(disk,damaged,BYTES)); /* Includes retained allocation and old comment. */
+    const DollyVetReport clean=dolly_vet_volume(src,&l,NULL);
+    assert(clean.outcome==DOLLY_VET_CHECKED && clean.reached_end && !clean.issues);
+    memcpy(disk,pristine,BYTES);put(c,2,DIR);sum(c,5,128);
+    disk[PREFIX+PAYLOAD*BS+24u]^=1u;
+    assert(!dolly_vet_plan_comment_detach(src,&l,NULL,&root,&comment) && !comment.block);
     dolly_block_close(src);free(j);free(damaged);free(pristine);free(disk);
 }
 

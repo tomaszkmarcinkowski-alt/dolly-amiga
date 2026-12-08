@@ -3078,7 +3078,7 @@ static void run_repair_copy(VetWindow *v) {
                  v->path,path,count,(unsigned long)bitmap.newly_used,(unsigned long)bitmap.newly_free);
     else if(cache.count)
         snprintf(warning,sizeof(warning),
-                 "Rebuild the DOS/5 directory cache in a new copy?\n"
+                 "Rebuild the directory cache in a new copy?\n"
                  "Directory block: %lu; cache sectors to replace: %u\n"
                  "Source (read-only): %.160s\nNew copy: %.160s\n\n"
                  "Only existing cache sectors will change. "

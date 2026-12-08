@@ -754,7 +754,8 @@ int dolly_vet_plan_comment_detach(DollyBlockSource *source,const DollyVetLayout 
     if(!patch || !comment)return 0;
     memset(patch,0,sizeof(*patch));
     memset(comment,0,sizeof(*comment));
-    if(!source || !layout || layout->block_bytes!=512u || layout->dos_type!=DOS0+7u)return 0;
+    if(!source || !layout || layout->block_bytes!=512u ||
+       (layout->dos_type!=DOS0+6u && layout->dos_type!=DOS0+7u))return 0;
     Vet v={.source=source,.hooks=hooks,.layout=*layout,
            .comment_patch=patch,.comment_detach=comment};
     dolly_vet_ffs_audit(&v);
@@ -783,7 +784,8 @@ int dolly_vet_plan_cache_rebuild(DollyBlockSource *source,const DollyVetLayout *
     const DollyVetHooks *hooks,DollyVetCachePlan *p) {
     if(!p || p->patches)return 0;
     memset(p,0,sizeof(*p));
-    if(!source || !layout || layout->block_bytes!=512u || layout->dos_type!=DOS0+5u)return 0;
+    if(!source || !layout || layout->block_bytes!=512u ||
+       (layout->dos_type!=DOS0+4u && layout->dos_type!=DOS0+5u))return 0;
     Vet initial={.source=source,.hooks=hooks,.layout=*layout,.bad_cache_owner=&p->directory};
     dolly_vet_ffs_audit(&initial);
     DollyVetReport old=finish(&initial);
@@ -793,7 +795,7 @@ int dolly_vet_plan_cache_rebuild(DollyBlockSource *source,const DollyVetLayout *
     Vet trial={.source=source,.hooks=hooks,.layout=*layout,.cache_rebuild=p};
     dolly_vet_ffs_audit(&trial);
     DollyVetReport checked=finish(&trial);
-    if(!p->count || checked.outcome!=DOLLY_VET_CHECKED || !checked.reached_end)goto refuse;
+    if(!p->count || checked.outcome!=DOLLY_VET_CHECKED || !checked.reached_end || checked.issues)goto refuse;
     if(clean_overlay(source,layout,hooks,p->patches,p->count))return 1;
 refuse:
     dolly_vet_cache_plan_free(p);

@@ -33,7 +33,7 @@ that any particular damaged filesystem can be repaired.
 
 | Filesystem | Repairable conditions in the current implementation |
 | --- | --- |
-| OFS/FFS DOS/0–7 | Isolated root checksum, only when the proposed repair passes the supported metadata checks. Bitmap for DOS/0–7; DOS/2, /4 and /6 bitmap repair is copy-only. Additional DOS/5 cache rebuild and DOS/7 external-comment detachment under their specific validation rules. |
+| OFS/FFS DOS/0–7 | Isolated root checksum, only when the proposed repair passes the supported metadata checks. Bitmap for DOS/0–7; DOS/2, /4 and /6 bitmap repair is copy-only. Additional DOS/4 and /5 cache rebuild and DOS/6 and /7 external-comment detachment under their specific validation rules. DOS/4 and /6 metadata repairs are copy-only. |
 | SFS/0 v3 and SFS/2 v4 | One reconstructible root, or verified allocation bitmap marking confirmed owners as used (and correcting the count when needed). No freeing unknown allocations or rebuilding both roots from candidate data. |
 | PFS/3 with a PFS/1 on-disk root | Verified free-data-block counter correction only. PFS/2 and broad PFS bitmap/tree reconstruction are not covered. |
 

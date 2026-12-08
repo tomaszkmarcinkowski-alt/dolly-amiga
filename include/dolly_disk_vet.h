@@ -95,7 +95,7 @@ typedef struct DollyVetCommentDetach {
     uint32_t block; /* Unusable external comment; relative to the volume. */
     char name[108]; /* Display-safe owner name. */
 } DollyVetCommentDetach;
-/* Read-only proposal for a new DOS/7 image copy. Only a verified entry's
+/* Read-only proposal for a new DOS/6 or DOS/7 image copy. Only a verified entry's
  * comment pointer and checksum change. Never frees the old comment block. */
 int dolly_vet_plan_comment_detach(DollyBlockSource *,const DollyVetLayout *,
                                  const DollyVetHooks *,DollyVetRootChecksumPlan *,
@@ -105,7 +105,7 @@ typedef struct DollyVetCachePlan {
     unsigned count;
     uint32_t directory;
 } DollyVetCachePlan;
-/* DOS/5, 512-byte blocks, one directory, up to 8 already-owned cache
+/* DOS/4 or DOS/5, 512-byte blocks, one directory, up to 8 already-owned cache
  * blocks. Read-only proposal for a verified copy, never reallocates. */
 int dolly_vet_plan_cache_rebuild(DollyBlockSource *,const DollyVetLayout *,
                                 const DollyVetHooks *,DollyVetCachePlan *);

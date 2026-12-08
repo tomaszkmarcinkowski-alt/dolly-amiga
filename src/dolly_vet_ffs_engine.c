@@ -280,7 +280,7 @@ static int cached_directory(Vet *v,uint32_t dir) {
         uint32_t entry=word(v->dircache,i);
         while(entry) {
             if(!push(v,entry,dir) || !read_entry(v,entry,dir))return 0;
-            if(((v->bitmap_plan_mode && verify_dos4_cache(v)) ||
+            if((((v->bitmap_plan_mode || v->cache_rebuild) && verify_dos4_cache(v)) ||
                 (v->cache_rebuild && dir==v->cache_rebuild->directory)) &&
                !intl_hash_matches(v->buf+432u,30u,i-6u)) {
                 emit(v,DOLLY_VET_ISSUE,entry,"Directory entry does not match its international hash bucket.");
@@ -305,8 +305,8 @@ static int cached_directory(Vet *v,uint32_t dir) {
  * queue: only the low 21 bits can be used by a valid parent block. */
 enum { VET_PARENT_BITS=21u, VET_PARENT_MASK=(1u<<VET_PARENT_BITS)-1u };
 static int verify_queued_hash(const Vet *v) {
-    return v->bitmap_plan_mode &&
-           (v->report.dos_type==DOS0+2u || v->report.dos_type==DOS0+6u);
+    return (v->bitmap_plan_mode && v->report.dos_type==DOS0+2u) ||
+           ((v->bitmap_plan_mode || v->comment_patch) && v->report.dos_type==DOS0+6u);
 }
 
 static int push_hash_root(Vet *v,uint32_t entry,uint32_t parent,uint32_t bucket) {
@@ -375,7 +375,8 @@ static int file_blocks(Vet *v,uint32_t header) {
     const uint32_t size=word(v->buf,v->words-47u);
     const uint32_t count=size/payload+(size%payload!=0u);
     uint32_t current=header,seen=0;
-    const int verify_ofs=v->bitmap_plan_mode && !(v->report.dos_type&1u);
+    const int verify_ofs=!(v->report.dos_type&1u) &&
+        (v->bitmap_plan_mode || v->cache_rebuild || v->comment_patch);
     uint32_t chain=verify_ofs?word(v->buf,4u):0u;
     for(;;) {
         const uint32_t n=word(v->buf,2u);
@@ -398,6 +399,7 @@ static int file_blocks(Vet *v,uint32_t header) {
                     return 0;
                 }
                 chain=word(v->bitmap,4u);
+                v->cached_page=UINT32_MAX; /* OFS scratch buffer was overwritten */
             }
         }
         seen+=n;
