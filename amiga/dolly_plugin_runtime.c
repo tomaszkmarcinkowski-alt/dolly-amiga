@@ -22,6 +22,14 @@ int strcmp(const char *left,const char *right) {
     return (unsigned char)*left-(unsigned char)*right;
 }
 
+int strncmp(const char *left,const char *right,size_t n) {
+    for(;n;--n,++left,++right) {
+        const int difference=(unsigned char)*left-(unsigned char)*right;
+        if(difference || !*left)return difference;
+    }
+    return 0;
+}
+
 void qsort(void *base,size_t count,size_t size,int (*compare)(const void *,const void *)) {
     dolly_plugin_host->sort(base,count,size,compare);
 }

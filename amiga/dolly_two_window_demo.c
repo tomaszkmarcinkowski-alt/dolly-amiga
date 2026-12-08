@@ -1,3 +1,4 @@
+#include "dolly_amiga_operation_plugin.h"
 #include "dolly_amiga_frame.h"
 #include "dolly_amiga_group_frame.h"
 #include "dolly_amiga_transfer_guard.h"
@@ -201,6 +202,7 @@ static STRPTR copy_modes[]={
 enum { VET_AUDIT_MODE, VET_RDB_MODE, VET_HISTORY_MODE, VET_MODE_COUNT };
 static STRPTR vet_modes[]={(STRPTR)"Filesystem audit",(STRPTR)"RDB Recovery",(STRPTR)"Undelete",NULL};
 static unsigned vet_mode;
+static const char *undelete_unavailable,*diagnostics_unavailable,*rdb_unavailable;
 static unsigned image_type,compression_type,copy_mode;
 static int shape_raw_only;
 static DollyImageFormat selected_image_format(void) {
@@ -397,6 +399,7 @@ static CopyBackend selected_copy_backend(void) {
     const uint32_t capabilities=dolly_amiga_plugin_capabilities(type);
     if(capabilities&dolly_plugin_copy_slots(resize,source_bytes,target_bytes))
         return COPY_BACKEND_MODULE;
+    if(!capabilities && dolly_amiga_vet_plugin_id(type))return COPY_BACKEND_UNAVAILABLE;
     if(dolly_allocation_family(type)!=DOLLY_ALLOCATION_UNKNOWN ||
        (resize && (capabilities&(1u<<DOLLY_PLUGIN_PREVIEW_SLOT)) &&
         (!source_bytes || !target_bytes || source_bytes!=target_bytes)))
@@ -404,7 +407,36 @@ static CopyBackend selected_copy_backend(void) {
     return COPY_BACKEND_UNAVAILABLE;
 }
 
+static const uint32_t audit_plugins[]={DOLLY_OPERATION_OFS_FFS_VET,
+    DOLLY_OPERATION_SFS_VET,DOLLY_OPERATION_PFS_VET};
+static const char *audit_plugin_errors[3];
+
+static void refresh_vet_plugins(void) {
+    for(unsigned i=0;i<3u;++i)audit_plugin_errors[i]=dolly_amiga_operation_status(audit_plugins[i]);
+}
+
+static const char *vet_audit_unavailable(void) {
+    if(selected_operation!=DOLLY_DEMO_DISK_VET || vet_mode!=VET_AUDIT_MODE)return NULL;
+    const uint32_t id=dolly_amiga_vet_plugin_id(selected_source.selected_rdb_dos_type);
+    for(unsigned i=0;i<3u;++i)
+        if(id==audit_plugins[i])return audit_plugin_errors[i];
+    if(audit_plugin_errors[0] && audit_plugin_errors[1] && audit_plugin_errors[2])
+        return "Disk Vet requires an OFS/FFS, SFS or PFS audit plugin.";
+    return NULL;
+}
+
+static unsigned plugin_notice_count;
+static void show_plugin_notice(const char *body) {
+    ++plugin_notice_count;
+    dolly_amiga_easy_request(main_view.window,"Dolly - Plugin unavailable",body,"OK",NULL,NULL);
+}
+
 static int can_start_operation(void) {
+    if(vet_audit_unavailable())return 0;
+    if(selected_operation==DOLLY_DEMO_RDB_RECOVERY && rdb_unavailable)return 0;
+    if((selected_operation==DOLLY_DEMO_SCAN || selected_operation==DOLLY_DEMO_INVENTORY) && diagnostics_unavailable)return 0;
+    if(selected_operation==DOLLY_DEMO_DISK_VET && vet_mode==VET_HISTORY_MODE && undelete_unavailable)
+        return 0;
     if(!dolly_mode_allowed(source_mode_mask(),dolly_endpoint_mode(&selected_source)))
         return 0;
     if(converting_files())
@@ -645,6 +677,8 @@ static void update_main_status(void) {
     else if(selected_operation==DOLLY_DEMO_CREATE_IMAGE && image_result &&
             operation.state==DOLLY_OP_CANCELLED)
         text_copy(main_view.status_label,sizeof(main_view.status_label),"Image cancelled.");
+    else if((selected_operation==DOLLY_DEMO_SCAN || selected_operation==DOLLY_DEMO_INVENTORY) && diagnostics_unavailable)
+        text_copy(main_view.status_label,sizeof(main_view.status_label),diagnostics_unavailable);
     else if(scan_result && selected_operation==DOLLY_DEMO_SCAN && surface.failure)
         text_copy(main_view.status_label,sizeof(main_view.status_label),surface.failure);
     else if(scan_result && selected_operation==DOLLY_DEMO_SCAN &&
@@ -682,6 +716,12 @@ static void update_main_status(void) {
             can?"Ready to convert disk image.":"Choose a different destination file.";
         text_copy(main_view.status_label,sizeof(main_view.status_label),detail);
     }
+    else if(vet_audit_unavailable())
+        text_copy(main_view.status_label,sizeof(main_view.status_label),vet_audit_unavailable());
+    else if(selected_operation==DOLLY_DEMO_DISK_VET && vet_mode==VET_HISTORY_MODE && undelete_unavailable)
+        text_copy(main_view.status_label,sizeof(main_view.status_label),undelete_unavailable);
+    else if(selected_operation==DOLLY_DEMO_RDB_RECOVERY && rdb_unavailable)
+        text_copy(main_view.status_label,sizeof(main_view.status_label),rdb_unavailable);
     else if(selected_source.kind==DOLLY_ENDPOINT_FILE && source_file_status[0] &&
             dolly_mode_allowed(source_mode_mask(),DOLLY_MODE_FILE))
         text_copy(main_view.status_label,sizeof(main_view.status_label),source_file_status);
@@ -780,7 +820,12 @@ static const char *main_group_hint(const DollyDemoView *v) {
 static void render_main_status(int hover) {
     DollyDemoView *v=&main_view;
     if(!v->window || (v->gadgets_detached && v->status))return;
-    const char *hint=hover?main_group_hint(v):NULL;
+    const int plugin_blocked=vet_audit_unavailable() ||
+        (selected_operation==DOLLY_DEMO_DISK_VET && vet_mode==VET_HISTORY_MODE && undelete_unavailable) ||
+        (selected_operation==DOLLY_DEMO_RDB_RECOVERY && rdb_unavailable) ||
+        ((selected_operation==DOLLY_DEMO_SCAN || selected_operation==DOLLY_DEMO_INVENTORY) &&
+          diagnostics_unavailable);
+    const char *hint=hover && !plugin_blocked?main_group_hint(v):NULL;
     char next[sizeof(v->shown_status)];
     text_copy(next,sizeof(next),hint?hint:v->status_label);
     clip_main(next,v->l.main_status_right-v->l.main_status_left-8);
@@ -1997,8 +2042,11 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                        id==MAIN_TARGET_MODE_ID)) {
                 if(id==MAIN_OPERATION_ID && code<=DOLLY_DEMO_DISK_VET) {
                     selected_operation=code;
+                    if(selected_operation==DOLLY_DEMO_SCAN || selected_operation==DOLLY_DEMO_INVENTORY)
+                        diagnostics_unavailable=dolly_amiga_operation_status(DOLLY_OPERATION_DIAGNOSTICS);
                     if(selected_operation==DOLLY_DEMO_DISK_VET) {
                         vet_mode=VET_AUDIT_MODE;
+                        refresh_vet_plugins();
                         medium_modes[0]=DOLLY_MODE_FILE;
                     }
                     transfer_result=conversion_result=0;
@@ -2038,7 +2086,15 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
             } else if(id==MAIN_VET_MODE_ID && code<VET_MODE_COUNT && can_select &&
                       primary_operation()==DOLLY_DEMO_DISK_VET) {
                 vet_mode=code;
+                if(vet_mode==VET_AUDIT_MODE)refresh_vet_plugins();
+                if(vet_mode==VET_HISTORY_MODE) {
+                    undelete_unavailable=dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE);
+                    if(!undelete_unavailable)
+                        undelete_unavailable=dolly_amiga_operation_status(DOLLY_OPERATION_OFS_FFS_VET);
+                }
                 selected_operation=code==VET_RDB_MODE?DOLLY_DEMO_RDB_RECOVERY:DOLLY_DEMO_DISK_VET;
+                if(vet_mode==VET_RDB_MODE)
+                    rdb_unavailable=dolly_amiga_operation_status(DOLLY_OPERATION_RDB_RECOVERY);
                 /* Each diagnostic action has its own source modes. */
                 relayout=1;
             } else if(id==MAIN_COPY_MODE_ID && code<3u && can_select &&
@@ -2059,8 +2115,10 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                       can_start_operation()) {
                 quit_blocked=0;
                 if(selected_operation==DOLLY_DEMO_INVENTORY) {
+                    const unsigned notices=plugin_notice_count;
                     if(!dolly_inventory_view_open(&inventory_view,
-                                                   public_screen,&selected_source))
+                                                   public_screen,&selected_source) &&
+                       notices==plugin_notice_count)
                         dolly_amiga_easy_request(v->window,"Dolly","Could not open Sheep Inventory.","OK",NULL,NULL);
                 } else if(selected_operation==DOLLY_DEMO_DISK_VET) {
                     const int opened=vet_mode==VET_HISTORY_MODE?
@@ -2090,8 +2148,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                     dolly_operation_timing_start(&operation_timing,operation_now(),timing_frequency);
                     if(scan_result) {
                         DollyWarnings warnings={0};
-                        if(dolly_surface_open(&surface,&selected_source,main_view.window,
-                                              DOLLY_IO_SOURCE,1,&warnings)) {
+                        if(dolly_surface_scan_open(&surface,&selected_source,main_view.window,&warnings)) {
                             if(dolly_amiga_guard_read(&surface.mount_guard,main_view.window,
                                    &surface.device,surface.first_lba*surface.sector_bytes,
                                    surface.total*surface.sector_bytes,0) &&
@@ -2263,9 +2320,16 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
     screen_info=GetScreenDrawInfo(public_screen);
     if(!screen_info)goto cleanup;
     prefs_error=dolly_amiga_prefs_load(argc,argv);
+    undelete_unavailable=dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE);
+    if(!undelete_unavailable)
+        undelete_unavailable=dolly_amiga_operation_status(DOLLY_OPERATION_OFS_FFS_VET);
+    diagnostics_unavailable=dolly_amiga_operation_status(DOLLY_OPERATION_DIAGNOSTICS);
+    rdb_unavailable=dolly_amiga_operation_status(DOLLY_OPERATION_RDB_RECOVERY);
     if(!dolly_amiga_fonts_init(public_screen) || !open_main_with_fallback())
         goto cleanup;
     dolly_amiga_plugin_init();
+    refresh_vet_plugins();
+    dolly_amiga_operation_notifier(show_plugin_notice);
     open_operation_clock();
     if(prefs_error)dolly_amiga_easy_request(main_view.window,"Dolly - Preferences",prefs_error,
                                           "OK",NULL,NULL);

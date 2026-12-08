@@ -108,9 +108,15 @@ typedef struct DollyRdbSurveyHooks {
 } DollyRdbSurveyHooks;
 
 /* May enter a review shortlist, not a reconstruction writer. */
-int dolly_rdb_candidate_shortlisted(const DollyRdbCandidate *);
+static inline int dolly_rdb_candidate_shortlisted(const DollyRdbCandidate *c) {
+    return c && c->relation==DOLLY_CANDIDATE_NO_EARLIER_OVERLAP &&
+           !c->later_conflict && c->part.status!=DOLLY_PART_CONFLICT && !c->part.settings_conflict;
+}
 /* Use exact-evidence rows only when the complete report has zero plan flags. */
-int dolly_rdb_candidate_plan_member(const DollyRdbCandidate *);
+static inline int dolly_rdb_candidate_plan_member(const DollyRdbCandidate *c) {
+    return c && c->relation!=DOLLY_CANDIDATE_UNASSESSED &&
+           c->relation!=DOLLY_CANDIDATE_CONTAINED && c->part.status==DOLLY_PART_CORROBORATES;
+}
 
 /* Probe each boot-sector start in the specified range; follow metadata within
  * the image, including beyond the search range. Never opens a write handle. */

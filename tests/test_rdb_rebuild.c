@@ -82,6 +82,24 @@ int main(void) {
     assert(!memcmp(draft.replacement+BS,image+BS,BS) &&
            !memcmp(draft.replacement+4*BS,image+4*BS,BS) &&
            draft.replacement[5*BS+49]==7);
+    /* The host verifies the result of the module independently before
+     * exposing either export or write. Valid checksums alone are not authorization. */
+    assert(dolly_rdb_rebuild_validate(&draft,src,prefix,CYL,&r,rows,2));
+    draft.replacement[5*BS+49]^=1; /* outside all approved metadata slots */
+    assert(!dolly_rdb_rebuild_validate(&draft,src,prefix,CYL,&r,rows,2));
+    draft.replacement[5*BS+49]^=1;
+    unsigned char *part1=draft.replacement+2*BS;
+    const uint32_t previous_checksum=get(part1,2);
+    put(part1,2,previous_checksum-1u);put(part1,45,get(part1,45)+1u);
+    assert(!dolly_rdb_rebuild_validate(&draft,src,prefix,CYL,&r,rows,2));
+    put(part1,2,previous_checksum);put(part1,45,get(part1,45)-1u);
+    draft.original[7*BS]^=1;
+    assert(!dolly_rdb_rebuild_validate(&draft,src,prefix,CYL,&r,rows,2));
+    draft.original[7*BS]^=1;
+    ++draft.disk_bytes;
+    assert(!dolly_rdb_rebuild_validate(&draft,src,prefix,CYL,&r,rows,2));
+    --draft.disk_bytes;
+    assert(dolly_rdb_rebuild_validate(&draft,src,prefix,CYL,&r,rows,2));
     static unsigned char packet[(1+2*CYL)*BS];
     DollyRdbRebuild decoded={0};
     uint32_t fingerprint=0;

@@ -237,8 +237,49 @@ if(DOLLY_NATIVE_ONLY)
     endfunction()
 
     dolly_native_plugin(ffs src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c src/dolly_ffs_findings.c src/dolly_format.c)
+    target_sources(dolly-ffs-plugin PRIVATE amiga/dolly_ffs_vet_plugin_runtime.c src/dolly_vet_ffs_engine.c
+      amiga/dolly_undelete_plugin_runtime.c src/dolly_undelete_engine.c)
+    set_property(SOURCE src/dolly_undelete_engine.c APPEND PROPERTY COMPILE_OPTIONS -Os)
+    target_compile_definitions(dolly-ffs-plugin PRIVATE DOLLY_UNDELETE_SUMMARY_ONLY)
+    target_compile_options(dolly-ffs-plugin PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(dolly-ffs-plugin PRIVATE -Wl,--gc-sections)
     dolly_native_plugin(pfs src/dolly_allocation_probe.c src/dolly_pfs3_resize.c src/dolly_format.c)
     dolly_native_plugin(sfs src/dolly_allocation_probe.c src/dolly_format.c)
+    foreach(fs sfs pfs)
+      target_sources(dolly-${fs}-plugin PRIVATE amiga/dolly_disk_vet_plugin_runtime.c
+        src/dolly_vet_audit_engine.c src/dolly_checksum.c)
+    endforeach()
+    target_compile_definitions(dolly-sfs-plugin PRIVATE DOLLY_AUDIT_SFS_ONLY)
+    target_compile_definitions(dolly-pfs-plugin PRIVATE DOLLY_AUDIT_PFS_ONLY)
+    set_property(SOURCE src/dolly_rdb_rebuild_plan.c APPEND PROPERTY COMPILE_OPTIONS -Os)
+    dolly_native_plugin(rdb_recovery src/dolly_rdb_survey.c src/dolly_rdb_rebuild_plan.c)
+    target_compile_options(dolly-rdb_recovery-plugin PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(dolly-rdb_recovery-plugin PRIVATE -Wl,--gc-sections)
+    # Inventory text generation is not in the timed scan loop.
+    set_property(SOURCE src/dolly_inventory_engine.c APPEND PROPERTY COMPILE_OPTIONS -Os)
+    dolly_native_plugin(diagnostics src/dolly_surface_engine.c src/dolly_inventory_engine.c)
+    target_compile_options(dolly-diagnostics-plugin PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(dolly-diagnostics-plugin PRIVATE -Wl,--gc-sections)
+    # Size comparison only: isolate the same engines in two files without
+    # exposing these modules in the production Plugins catalogue.
+    foreach(kind surface inventory)
+      add_executable(dolly-diag-split-${kind} EXCLUDE_FROM_ALL amiga/dolly_diagnostics_plugin.S
+        amiga/dolly_diagnostics_plugin_runtime.c amiga/dolly_plugin_runtime.c)
+      target_include_directories(dolly-diag-split-${kind} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+      target_compile_options(dolly-diag-split-${kind} PRIVATE -m68000 -ffreestanding -fno-builtin
+        -ffunction-sections -fdata-sections)
+      target_link_options(dolly-diag-split-${kind} PRIVATE -m68000 -nostdlib
+        -Wl,-e,_dolly_plugin_header,--gc-sections)
+      target_link_libraries(dolly-diag-split-${kind} PRIVATE gcc nix13)
+      set_target_properties(dolly-diag-split-${kind} PROPERTIES OUTPUT_NAME ${kind} SUFFIX ".plugin"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/SplitPlugins")
+    endforeach()
+    target_sources(dolly-diag-split-surface PRIVATE src/dolly_surface_engine.c)
+    target_compile_definitions(dolly-diag-split-surface PRIVATE DOLLY_DIAG_SURFACE_ONLY
+      DOLLY_DIAG_SEGMENT_ID=0x53555246)
+    target_sources(dolly-diag-split-inventory PRIVATE src/dolly_inventory_engine.c)
+    target_compile_definitions(dolly-diag-split-inventory PRIVATE DOLLY_DIAG_INVENTORY_ONLY
+      DOLLY_DIAG_SEGMENT_ID=0x494e5654)
     foreach(target dolly-pfs-plugin dolly-sfs-plugin)
       target_compile_options(${target} PRIVATE -Os -ffunction-sections -fdata-sections)
       target_link_options(${target} PRIVATE -Wl,--gc-sections)
@@ -249,7 +290,47 @@ if(DOLLY_NATIVE_ONLY)
     target_compile_options(dolly-plugin-probe PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-plugin-probe PRIVATE -m68000)
     target_link_libraries(dolly-plugin-probe PRIVATE dollydosargs dollypaths amiga)
-    add_dependencies(dolly-plugin-probe dolly-ffs-plugin dolly-pfs-plugin dolly-sfs-plugin)
+    add_dependencies(dolly-plugin-probe dolly-ffs-plugin dolly-pfs-plugin dolly-sfs-plugin dolly-diagnostics-plugin dolly-rdb_recovery-plugin)
+
+    add_executable(dolly-operation-qa EXCLUDE_FROM_ALL amiga/dolly_plugin_probe.c
+      amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c src/dolly_block_source.c
+      src/dolly_disk_vet.c amiga/dolly_amiga_vet_audit.c src/dolly_rdb.c src/dolly_allocation_probe.c)
+    target_compile_definitions(dolly-operation-qa PRIVATE DOLLY_OPERATION_QA)
+    target_compile_options(dolly-operation-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror
+      -ffunction-sections -fdata-sections)
+    target_link_options(dolly-operation-qa PRIVATE -m68000 -Wl,--gc-sections)
+    target_link_libraries(dolly-operation-qa PRIVATE dollydosargs dollypaths dollychecksum amiga)
+    add_dependencies(dolly-operation-qa dolly-ffs-plugin)
+
+    add_executable(dolly-vet-module-qa EXCLUDE_FROM_ALL tests/test_disk_vet.c
+      src/dolly_disk_vet.c src/dolly_undelete_engine.c src/dolly_undelete_host.c
+      amiga/dolly_amiga_vet_audit.c amiga/dolly_amiga_plugin_catalog.c
+      src/dolly_plugin_catalog.c src/dolly_block_source.c src/dolly_rdb.c src/dolly_file_source.c)
+    target_compile_definitions(dolly-vet-module-qa PRIVATE DOLLY_VET_NATIVE_QA)
+    target_compile_options(dolly-vet-module-qa PRIVATE -m68000 -UNDEBUG
+      -ffunction-sections -fdata-sections -Wall -Wextra -Wpedantic -Werror)
+    target_link_options(dolly-vet-module-qa PRIVATE -m68000 -Wl,--gc-sections)
+    target_link_libraries(dolly-vet-module-qa PRIVATE dollypaths dollychecksum amiga)
+    add_dependencies(dolly-vet-module-qa dolly-ffs-plugin dolly-sfs-plugin dolly-pfs-plugin)
+
+    add_executable(dolly-vet-module-bench EXCLUDE_FROM_ALL tests/bench_vet_module_amiga.c
+      src/dolly_disk_vet.c amiga/dolly_amiga_vet_audit.c amiga/dolly_amiga_plugin_catalog.c
+      src/dolly_plugin_catalog.c src/dolly_block_source.c src/dolly_rdb.c src/dolly_file_source.c)
+    target_compile_options(dolly-vet-module-bench PRIVATE -m68000
+      -ffunction-sections -fdata-sections -Wall -Wextra -Wpedantic -Werror)
+    target_link_options(dolly-vet-module-bench PRIVATE -m68000 -Wl,--gc-sections)
+    target_link_libraries(dolly-vet-module-bench PRIVATE dollypaths dollychecksum amiga)
+    add_dependencies(dolly-vet-module-bench dolly-ffs-plugin dolly-sfs-plugin dolly-pfs-plugin)
+
+    add_executable(dolly-surface-qa EXCLUDE_FROM_ALL tests/test_surface_engine.c
+      src/dolly_surface_engine.c src/dolly_plugin_catalog.c src/dolly_block_source.c
+      amiga/dolly_amiga_plugin_catalog.c)
+    target_include_directories(dolly-surface-qa PRIVATE ${PROJECT_SOURCE_DIR}/amiga)
+    target_compile_definitions(dolly-surface-qa PRIVATE DOLLY_SURFACE_NATIVE_QA)
+    target_compile_options(dolly-surface-qa PRIVATE -m68000 -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
+    target_link_options(dolly-surface-qa PRIVATE -m68000)
+    target_link_libraries(dolly-surface-qa PRIVATE dollypaths amiga)
+    add_dependencies(dolly-surface-qa dolly-diagnostics-plugin)
 
     # Dolly also uses this source for allocation previews and volume metadata.
     # Split its sections so the native linker can discard the plugin-only planners.
@@ -263,8 +344,8 @@ if(DOLLY_NATIVE_ONLY)
 
     # Two concurrent views share a single C99 OperationSession.
     add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c amiga/dolly_amiga_about.c amiga/dolly_amiga_progress.c amiga/dolly_amiga_disk_vet.c
-      amiga/dolly_amiga_diagnostic_file.c amiga/dolly_amiga_raw_output.c src/dolly_disk_vet.c
-      src/dolly_rdb_survey.c src/dolly_rdb_review.c src/dolly_rdb_rebuild.c
+      amiga/dolly_amiga_diagnostic_file.c amiga/dolly_amiga_raw_output.c src/dolly_disk_vet.c amiga/dolly_amiga_vet_audit.c
+      src/dolly_rdb_review.c src/dolly_rdb_rebuild.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c
       amiga/dolly_amiga_endpoint_picker.c
       amiga/dolly_amiga_dos_devices.c
@@ -361,7 +442,8 @@ target_link_libraries(dolly-rdb PRIVATE dollydosargs dollyrdb)
 add_executable(test-rdb-survey tests/test_rdb_survey.c src/dolly_rdb_survey.c)
 target_link_libraries(test-rdb-survey PRIVATE dollyblock)
 add_test(NAME rdb_survey_core_read_only COMMAND test-rdb-survey)
-add_executable(test-rdb-rebuild tests/test_rdb_rebuild.c src/dolly_rdb_rebuild.c src/dolly_rdb_survey.c src/dolly_checksum.c)
+add_executable(test-rdb-rebuild tests/test_rdb_rebuild.c src/dolly_rdb_rebuild.c src/dolly_rdb_survey.c src/dolly_checksum.c
+  src/dolly_rdb_rebuild_plan.c src/dolly_rdb_rebuild_host.c)
 target_link_libraries(test-rdb-rebuild PRIVATE dollyrdb)
 add_test(NAME rdb_rebuild_export_and_safe_write COMMAND test-rdb-rebuild)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -447,6 +529,18 @@ add_executable(test-surface-log tests/test_surface_log.c amiga/dolly_surface_log
 target_include_directories(test-surface-log PRIVATE ${PROJECT_SOURCE_DIR}/amiga)
 target_link_libraries(test-surface-log PRIVATE dollyblock)
 add_test(NAME surface_log COMMAND test-surface-log)
+add_executable(test-surface-engine tests/test_surface_engine.c src/dolly_surface_engine.c)
+target_include_directories(test-surface-engine PRIVATE ${PROJECT_SOURCE_DIR}/include)
+add_test(NAME surface_scan_engine COMMAND test-surface-engine)
+add_executable(test-inventory-engine tests/test_inventory_engine.c src/dolly_inventory_engine.c)
+target_include_directories(test-inventory-engine PRIVATE ${PROJECT_SOURCE_DIR}/include)
+add_test(NAME inventory_diagnostic_rows COMMAND test-inventory-engine)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-inventory-engine PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
+endif()
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-surface-engine PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
+endif()
 
 # Strict streaming IFF FORM DOLY envelope inspection.
 add_library(dollyiff STATIC src/dolly_iff.c)
@@ -461,12 +555,16 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dollydlyreader PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 include(cmake/DollyImage.cmake)
-add_executable(dolly-vet src/dolly_vet_inspect.c src/dolly_disk_vet.c src/dolly_allocation_probe.c)
+add_executable(dolly-vet src/dolly_vet_inspect.c src/dolly_disk_vet.c src/dolly_vet_ffs_engine.c src/dolly_allocation_probe.c
+  src/dolly_vet_audit_host.c src/dolly_vet_audit_engine.c
+  src/dolly_undelete_engine.c src/dolly_undelete_host.c)
 target_link_libraries(dolly-vet PRIVATE dollydosargs dollyrdb dollyblock dollychecksum)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dolly-vet PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
-add_executable(test-disk-vet tests/test_disk_vet.c src/dolly_disk_vet.c src/dolly_allocation_probe.c)
+add_executable(test-disk-vet tests/test_disk_vet.c src/dolly_disk_vet.c src/dolly_vet_ffs_engine.c src/dolly_allocation_probe.c
+  src/dolly_vet_audit_host.c src/dolly_vet_audit_engine.c
+  src/dolly_undelete_engine.c src/dolly_undelete_host.c)
 target_link_libraries(test-disk-vet PRIVATE dollyrdb dollyblock dollychecksum)
 add_test(NAME disk_vet_readonly_metadata COMMAND test-disk-vet)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")

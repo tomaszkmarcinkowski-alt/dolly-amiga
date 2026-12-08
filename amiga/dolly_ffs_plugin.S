@@ -1,4 +1,5 @@
 #include "dolly_plugin_api.h"
+#include "dolly_operation_plugin.h"
 
     .text
     .globl _dolly_plugin_header
@@ -7,7 +8,7 @@ _dolly_plugin_header:
     .long DOLLY_PLUGIN_MANIFEST_BYTES + 8 * 8
     .long DOLLY_PLUGIN_ABI
     .long 0x444f5300
-    .long 6
+    .long 8
     .long 8
     .set dos_type,0x444f5300
     .rept 8
@@ -23,6 +24,17 @@ _dolly_plugin_header:
     .long ffs_operation - _dolly_plugin_header
     .long ffs_operation - _dolly_plugin_header
     .long 0,0,0
+
+    .ascii "DOLO"
+    .long DOLLY_OPERATION_MANIFEST_BYTES,DOLLY_OPERATION_ABI,DOLLY_OPERATION_OFS_FFS_VET,DOLLY_OFS_FFS_VET_REVISION
+    .long ffs_audit - _dolly_plugin_header
+    .ascii "DOLO"
+    .long DOLLY_OPERATION_MANIFEST_BYTES,DOLLY_OPERATION_ABI,DOLLY_OPERATION_UNDELETE,1
+    .long ffs_undelete - _dolly_plugin_header
+ffs_undelete:
+    jmp _dolly_undelete_plugin_entry
+ffs_audit:
+    jmp _dolly_ffs_vet_plugin_entry
 
 ffs_operation:
     jmp _dolly_ffs_plugin_entry

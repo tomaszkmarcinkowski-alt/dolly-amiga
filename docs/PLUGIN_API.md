@@ -10,6 +10,10 @@ CMake target `dolly-plugin-probe` builds `Plugins/ffs.plugin`,
 the probe with `LOAD` on
 AmigaOS to check discovery and loading.
 
+Current modules also provide audit and recovery entry points; see
+[Operation modules](OPERATION_PLUGIN_API.md). The earlier revision
+descriptions below cover the unchanged Smart Copy and resize contract.
+
 ## Discovery
 
 Put each module in `PROGDIR:Plugins/` with a name such as `ffs.plugin`.

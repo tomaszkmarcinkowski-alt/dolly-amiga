@@ -1,4 +1,5 @@
 #include "dolly_plugin_catalog.h"
+#include "dolly_operation_plugin.h"
 #include <string.h>
 
 static uint32_t word(const unsigned char *p) {
@@ -82,4 +83,103 @@ uint32_t dolly_plugin_capabilities(const DollyPluginDescriptor *descriptor,uint3
         if(word(entry)==dos_type)return word(entry+4);
     }
     return 0;
+}
+
+/* Operation descriptors are intentionally not visible to the DosType catalogue. */
+int dolly_operation_plugin_decode(const void *prefix,size_t bytes,uint32_t operation,
+                                  DollyPluginDescriptor *out) {
+    const unsigned char *p=prefix;
+    *out=(DollyPluginDescriptor){0};
+    if(!p || bytes<28u || word(p)!=1011u || word(p+4) || word(p+12))return 0;
+    const uint32_t count=word(p+8);
+    if(!count || count>DOLLY_PLUGIN_MAX_HUNKS || word(p+16)!=count-1u)return 0;
+    const size_t pos=20u+4u*count;
+    if(bytes<pos+8u+DOLLY_OPERATION_MANIFEST_BYTES ||
+       (word(p+20)&0xc0000000u) || word(p+pos)!=1001u)return 0;
+    const uint32_t words=word(p+pos+4);
+    if(words>word(p+20))return 0;
+    const uint32_t code_bytes=words*4u;
+    const unsigned char *d=p+pos+8u;
+    uint32_t base=0,number=1,selected=0;
+    uint32_t family=0;
+    if(operation==DOLLY_OPERATION_OFS_FFS_VET || operation==DOLLY_OPERATION_UNDELETE) {
+        family=UINT32_C(0x444f5300);
+        number=2;
+        selected=operation==DOLLY_OPERATION_UNDELETE;
+    } else if(operation==DOLLY_OPERATION_SFS_VET)family=UINT32_C(0x53465300);
+    else if(operation==DOLLY_OPERATION_PFS_VET)family=UINT32_C(0x50465300);
+    if(family) {
+        DollyPluginDescriptor fs;
+        if(!dolly_plugin_decode(prefix,bytes,&fs) || fs.code_bytes!=code_bytes ||
+           word(fs.descriptor+12)!=family)return 0;
+        base=fs.descriptor_bytes;
+    }
+    const uint32_t total=base+number*DOLLY_OPERATION_MANIFEST_BYTES;
+    if(bytes-pos-8u<total || code_bytes<total+2u)return 0;
+    uint32_t offsets[2]={0};
+    for(uint32_t i=0;i<number;i++) {
+        const unsigned char *op=d+base+i*DOLLY_OPERATION_MANIFEST_BYTES;
+        const uint32_t id=number==2?(i?DOLLY_OPERATION_UNDELETE:DOLLY_OPERATION_OFS_FFS_VET):operation;
+        const uint32_t offset=word(op+20);
+        if(memcmp(op,"DOLO",4) ||
+           word(op+4)!=DOLLY_OPERATION_MANIFEST_BYTES || word(op+8)!=DOLLY_OPERATION_ABI ||
+           !id || word(op+12)!=id || !word(op+16) ||
+           !entry_valid(offset,total,code_bytes) || (i && offset==offsets[0]))return 0;
+        offsets[i]=offset;
+    }
+    if(base) {
+        const unsigned char *table=d+base-DOLLY_PLUGIN_TABLE_BYTES;
+        for(unsigned i=0;i<8;i++) {
+            const uint32_t offset=word(table+8u+4u*i);
+            if(offset && offset<total)return 0;
+        }
+    }
+    out->code_bytes=code_bytes;
+    out->descriptor_bytes=total;
+    out->operation_offset=offsets[selected];
+    out->ffs_audit_offset=number==2?offsets[0]:0;
+    memcpy(out->descriptor,d,total);
+    return 1;
+}
+
+DollyPluginVersion dolly_operation_plugin_version(const void *prefix,size_t bytes,uint32_t id) {
+    DollyPluginVersion v={0};
+    const unsigned char *p=prefix;
+    if(!p || bytes<28u || word(p)!=1011u || word(p+4) || word(p+12))return v;
+    const uint32_t count=word(p+8);
+    if(!count || count>DOLLY_PLUGIN_MAX_HUNKS || word(p+16)!=count-1u)return v;
+    const size_t pos=20u+4u*count;
+    if(bytes<pos+8u || (word(p+20)&0xc0000000u) || word(p+pos)!=1001u ||
+       word(p+pos+4)>word(p+20))return v;
+    p+=pos+8u;
+    bytes-=pos+8u;
+    const size_t code_bytes=4u*word(p-4);
+    if(bytes>code_bytes)bytes=code_bytes;
+    size_t off=0;
+    if(bytes>=DOLLY_PLUGIN_MANIFEST_BYTES && !memcmp(p,"DOLP",4)) {
+        v.filesystem_abi=word(p+8);
+        v.filesystem_revision=word(p+16);
+        const uint32_t variants=word(p+20);
+        if(variants>DOLLY_PLUGIN_MAX_VARIANTS)return v;
+        const size_t manifest=DOLLY_PLUGIN_MANIFEST_BYTES+8u*variants;
+        if(word(p+4)!=manifest || bytes<manifest+DOLLY_PLUGIN_TABLE_BYTES ||
+           memcmp(p+manifest,"DOPT",4) ||
+           word(p+manifest+4)!=DOLLY_PLUGIN_TABLE_BYTES)return v;
+        off=manifest+DOLLY_PLUGIN_TABLE_BYTES;
+    }
+    for(unsigned i=0;i<2u && bytes-off>=DOLLY_OPERATION_MANIFEST_BYTES;++i) {
+        const unsigned char *op=p+off;
+        if(memcmp(op,"DOLO",4) || word(op+4)!=DOLLY_OPERATION_MANIFEST_BYTES)break;
+        if(word(op+12)==id) {
+            v.operation_abi=word(op+8);
+            v.operation_revision=word(op+16);
+            break;
+        }
+        off+=DOLLY_OPERATION_MANIFEST_BYTES;
+    }
+    return v;
+}
+
+uint32_t dolly_operation_plugin_offset(const DollyPluginDescriptor *desc) {
+    return desc->operation_offset;
 }

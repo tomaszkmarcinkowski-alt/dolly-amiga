@@ -1,4 +1,5 @@
 #include "dolly_amiga_surface_scan.h"
+#include "dolly_amiga_operation_plugin.h"
 #include "dolly_amiga_transfer_guard.h"
 #include "dolly_amiga_io_settings.h"
 #include "dolly_amiga_destructive.h"
@@ -20,6 +21,8 @@ static void report_dma(DollyDmaStatus status,const char *message,void *user) {
 }
 
 void dolly_surface_close(DollySurfaceScan *scan) {
+    dolly_amiga_diagnostics_release(&scan->scan_module);
+    scan->scan_entry=0;
     if(scan->source)dolly_block_close(scan->source);
     free(scan->buffer);
     scan->source=NULL;
@@ -254,54 +257,64 @@ DollyBlockReadResult dolly_surface_read(DollySurfaceScan *scan,uint64_t offset,
     return (DollyBlockReadResult){DOLLY_BLOCK_OK,bytes};
 }
 
+int dolly_surface_scan_open(DollySurfaceScan *scan,const DollyEndpoint *source,
+                            struct Window *parent,DollyWarnings *warnings) {
+    BPTR segment;
+    uint32_t entry;
+    const char *failure=dolly_amiga_diagnostics_acquire(&segment,&entry);
+    if(failure) {
+        dolly_surface_close(scan);
+        dolly_surface_log_clear(&scan->log);
+        memset(scan,0,sizeof(*scan));
+        scan->failure=failure;
+        return 0;
+    }
+    if(!dolly_surface_open(scan,source,parent,DOLLY_IO_SOURCE,1,warnings)) {
+        dolly_amiga_diagnostics_release(&segment);
+        return 0;
+    }
+    scan->scan_module=segment;
+    scan->scan_entry=entry;
+    return 1;
+}
+
+static DollyBlockStatus surface_read_step(void *context,uint64_t lba,uint32_t count) {
+    DollySurfaceScan *scan=context;
+    if(!scan->sector_bytes || !count || lba<scan->first_lba ||
+       lba-scan->first_lba>=scan->total || count>scan->total-(lba-scan->first_lba) ||
+       count>scan->transfer_bytes/scan->sector_bytes ||
+       lba>UINT64_MAX/scan->sector_bytes)
+        return DOLLY_BLOCK_ERANGE;
+    const size_t bytes=(size_t)count*scan->sector_bytes;
+    const DollyBlockReadResult r=dolly_surface_read(scan,lba*scan->sector_bytes,scan->buffer,bytes);
+    return r.status==DOLLY_BLOCK_OK && r.bytes_read!=bytes?DOLLY_BLOCK_ESHORT:r.status;
+}
+
+static void surface_event_step(void *context,DollySurfaceEventKind kind,uint64_t lba,
+                               uint32_t count,DollyBlockStatus status) {
+    DollySurfaceScan *scan=context;
+    dolly_surface_log_add(&scan->log,kind,lba,count,status);
+}
+
 void dolly_surface_step(DollySurfaceScan *scan) {
-    DollyBlockReadResult read;
-    uint32_t batch,count;
-    uint64_t lba;
     if(!scan->source || scan->failure || scan->processed>=scan->total)return;
-    batch=scan->transfer_bytes/scan->sector_bytes;
-    lba=scan->first_lba+scan->processed;
-    if(!batch)batch=1;
-    count=scan->fallback?1u:batch;
-    if(count>scan->total-scan->processed)count=(uint32_t)(scan->total-scan->processed);
-    if(scan->outside_range==DOLLY_RANGE_ZERO_FILL) {
-        uint64_t driver_end=scan->geometry.block_count;
-        if(lba>=driver_end) {
-            dolly_surface_log_add(&scan->log,DOLLY_SURFACE_UNREADABLE,
-                                  lba,count,DOLLY_BLOCK_ERANGE);
-            scan->errors+=count;
-            scan->processed+=count;
-            return;
-        }
-        if(count>driver_end-lba)count=(uint32_t)(driver_end-lba);
+    DollySurfaceWork w={
+        .first_lba=scan->first_lba,.total=scan->total,.device_end=scan->geometry.block_count,
+        .processed=scan->processed,.batch=scan->transfer_bytes/scan->sector_bytes,
+        .fallback=scan->fallback,.errors=scan->errors,.retries=scan->retries,
+        .retry_pending=scan->retry_pending,.max_retries=scan->max_retries,
+        .outside_zero_fill=scan->outside_range==DOLLY_RANGE_ZERO_FILL
+    };
+    const DollySurfaceStep call={&w,scan,surface_read_step,surface_event_step};
+    if(!dolly_amiga_operation_call(scan->scan_module,scan->scan_entry,DOLLY_SURFACE_SCAN_STEP,&call,NULL)) {
+        scan->failure="Cannot run the Surface Scan plugin.";
+        return;
     }
-    read=dolly_surface_read(scan,lba*scan->sector_bytes,
-                         scan->buffer,(size_t)count*scan->sector_bytes);
-    if(read.status!=DOLLY_BLOCK_OK) {
-        if(read.status!=DOLLY_BLOCK_EIO && read.status!=DOLLY_BLOCK_ESHORT) {
-            dolly_surface_log_add(&scan->log,DOLLY_SURFACE_ABORTED,
-                                  lba,count,read.status);
-            if(!scan->failure)scan->failure=dolly_block_status_name(read.status);
-            return;
-        }
-        if(count>1u) {
-            dolly_surface_log_add(&scan->log,DOLLY_SURFACE_BATCH_FAILED,
-                                  lba,count,read.status);
-            scan->fallback=count;
-            return;
-        }
-        if(scan->retry_pending<scan->max_retries) {
-            dolly_surface_log_add(&scan->log,DOLLY_SURFACE_RETRY,lba,1,read.status);
-            ++scan->retry_pending;
-            ++scan->retries;
-            return;
-        }
-        dolly_surface_log_add(&scan->log,DOLLY_SURFACE_UNREADABLE,lba,1,read.status);
-        ++scan->errors;
-    } else if(scan->retry_pending) {
-        dolly_surface_log_add(&scan->log,DOLLY_SURFACE_RECOVERED,lba,1,read.status);
-    }
-    scan->retry_pending=0;
-    if(scan->fallback)--scan->fallback;
-    scan->processed+=count;
+    scan->processed=w.processed;
+    scan->fallback=w.fallback;
+    scan->errors=w.errors;
+    scan->retries=w.retries;
+    scan->retry_pending=w.retry_pending;
+    if(w.failure!=DOLLY_BLOCK_OK && !scan->failure)
+        scan->failure=dolly_block_status_name(w.failure);
 }

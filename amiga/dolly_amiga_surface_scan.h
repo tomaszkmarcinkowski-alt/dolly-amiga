@@ -5,10 +5,13 @@
 #include "dolly_surface_log.h"
 #include "dolly_amiga_physical_catalog.h"
 #include "dolly_amiga_warnings.h"
+#include <dos/dos.h>
 #define DOLLY_MEDIA_TRANSFER_BYTES 16384u
 
 typedef struct DollySurfaceScan {
     DollyBlockSource *source;
+    BPTR scan_module; /* Only Surface Scan, never plain transfer readers. */
+    uint32_t scan_entry;
     void *buffer;
     uint64_t first_lba,total,processed;
     uint32_t sector_bytes,transfer_bytes,fallback,errors,retries;
@@ -37,6 +40,7 @@ typedef enum DollyIoRole {
 } DollyIoRole;
 int dolly_surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
                        struct Window *parent,DollyIoRole role,int configure,DollyWarnings *warnings);
+int dolly_surface_scan_open(DollySurfaceScan *,const DollyEndpoint *,struct Window *,DollyWarnings *);
 int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
                             const DollyMediaGeometry *geometry);
 DollyBlockReadResult dolly_surface_read(DollySurfaceScan *scan,uint64_t offset,

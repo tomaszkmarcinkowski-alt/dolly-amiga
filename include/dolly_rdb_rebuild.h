@@ -16,6 +16,12 @@ typedef struct DollyRdbRebuild {
  * still be present on the image after explicit approval of every row. */
 const char *dolly_rdb_rebuild(DollyBlockSource *,const unsigned char *,unsigned,
     const DollyRdbSurveyReport *,const DollyRdbCandidate *,unsigned,DollyRdbRebuild *);
+/* The recipe only builds bytes from a reread of the captured prefix.
+ * Never pass a recipe result to a writer before host validation. */
+const char *dolly_rdb_rebuild_plan(DollyBlockSource *,const unsigned char *,unsigned,
+    const DollyRdbSurveyReport *,const DollyRdbCandidate *,unsigned,DollyRdbRebuild *);
+int dolly_rdb_rebuild_validate(const DollyRdbRebuild *,DollyBlockSource *,const unsigned char *,
+    unsigned,const DollyRdbSurveyReport *,const DollyRdbCandidate *,unsigned);
 void dolly_rdb_rebuild_free(DollyRdbRebuild *);
 
 /* Writer is deliberately separated from review. This entry point requires

@@ -1,5 +1,19 @@
 # Installation and directory conventions — Dolly
 
+## Install Dolly Alpha 9
+
+1. Download the [MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.9/Dolly-Alpha9-m68k.zip)
+   and its [SHA-256 file](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.9/Dolly-Alpha9-m68k.zip.sha256). Extract into a **fresh** Amiga drawer. On the host,
+   run `sha256sum -c Dolly-Alpha9-m68k.zip.sha256`, then from the extracted directory use
+   `sha256sum -c SHA256SUMS.txt` to verify the individual files.
+2. Keep Dolly.info and the five files in Plugins/ alongside Dolly. Use this
+   bundle's modules, not a mixture from previous releases. No DOLLY: assign
+   is required. Preferences format 10 is unchanged.
+3. For write tests, use disposable copies. Save a journal to a separate
+   persistent volume for undo after restarting, or for any multi-sector
+   in-place repair. Missing or incompatible modules affect only the
+   operations that depend on them.
+
 ## Install Dolly Alpha 8
 
 1. Download the [MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.8/Dolly-Alpha8-m68k.zip)
@@ -219,3 +233,20 @@ The details must be paged or wrapped to fit the mandatory 640×256 Topaz/8 GadTo
 ## Main executable self-check (no bootstrap executable)
 
 Dolly performs the CRC32/version check of its **own actual executable file** after startup, before enabling disk operations. The expected CRC32 and release ID are **embedded in that executable itself** during post-link stamping. The standard `$VER:` string remains available for AmigaDOS `C:Version`. The Installer packages the program and creates the `DOLLY:` assign; it installs **no manifest or extra verifier program for the main executable**. This detects accidental file damage but cannot protect code before it starts executing. See [Integrity](INTEGRITY.md).
+
+The filesystem module directory contains one plugin per filesystem family:
+
+- `ffs.plugin` (revision 8): OFS/FFS Smart Copy, resize, Disk Vet and Undelete.
+- `sfs.plugin` (revision 7): SFS/0 and SFS/2 Smart Copy, resize and Disk Vet.
+- `pfs.plugin` (revision 6): PFS/3 Smart Copy, resize and Disk Vet.
+
+Use the matching modules from the same package. Older versions can still
+advertise Smart Copy/resize, but lack the audit or Undelete entries.
+The previous `ffs_vet.plugin`, `disk_vet.plugin` and `undelete.plugin`
+are no longer used and can be removed when upgrading. Missing or
+incompatible modules leave their own audits incomplete and cannot
+authorize repairs. Other filesystem modules remain independent.
+
+`diagnostics.plugin` still supplies Surface Scan and Sheep Inventory.
+`rdb_recovery.plugin` supplies RDB Recovery; its planner does not write
+to devices or images. See the [operation module ABI](OPERATION_PLUGIN_API.md).

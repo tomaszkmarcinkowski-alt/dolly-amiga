@@ -2,9 +2,25 @@
 
 Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga computers. The native interface uses Intuition and GadTools and targets MC68000 and AmigaOS 2.04 or later.
 
-[Dolly Alpha 8 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.8) · [Download MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.8/Dolly-Alpha8-m68k.zip) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.8/Dolly-Alpha8-m68k.zip.sha256) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.7...v0.1.0-alpha.8)
+[Dolly Alpha 9 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.9) · [Download MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.9/Dolly-Alpha9-m68k.zip) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.9/Dolly-Alpha9-m68k.zip.sha256) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.8...v0.1.0-alpha.9)
 
-[Installation](docs/INSTALLATION.md#install-dolly-alpha-8) · [Revision history](docs/REVISION_HISTORY.md#alpha-8-prerelease) · [Test matrix](docs/TEST_MATRIX.md#alpha-8-qualification)
+[Installation](docs/INSTALLATION.md#install-dolly-alpha-9) · [Revision history](docs/REVISION_HISTORY.md#alpha-9-prerelease) · [Test matrix](docs/TEST_MATRIX.md#alpha-9-qualification)
+
+## What's new in Alpha 9
+
+The main program still handles device I/O, confirmations, verification and
+undo. Optional modules are now grouped by responsibility: one each for OFS/FFS,
+SFS and PFS/3, plus Diagnostics (Surface Scan and Sheep Inventory) and RDB
+Recovery. Undelete uses the same OFS/FFS module as Disk Vet.
+
+Missing or incompatible plugins disable the affected actions once their
+dependency is known. The other features remain usable. If Dolly discovers
+the problem at launch of an action, the Intuition requester names the plugin
+and shows the detected and required interface versions.
+
+Use the matching modules from a fresh installation drawer. See the
+[installation guide](docs/INSTALLATION.md#install-dolly-alpha-9) and
+[qualification notes](docs/TEST_MATRIX.md#alpha-9-qualification).
 
 ## What's new in Alpha 8
 

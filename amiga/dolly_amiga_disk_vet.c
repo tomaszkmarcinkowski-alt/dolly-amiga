@@ -1,3 +1,4 @@
+#include "dolly_amiga_operation_plugin.h"
 #include "dolly_amiga_frame.h"
 #include "dolly_amiga_disk_vet.h"
 #include "dolly_amiga_fonts.h"
@@ -8,6 +9,7 @@
 #include "dolly_amiga_transfer_guard.h"
 #include "dolly_disk_vet.h"
 #include "dolly_rdb_review.h"
+#include "dolly_rdb_operation.h"
 #include "dolly_rdb.h"
 #include "dolly_rdb_rebuild.h"
 #include "dolly_checksum.h"
@@ -80,6 +82,8 @@ typedef struct VetWindow {
     uint64_t bytes,total_sectors;
     VetMode mode;
     unsigned history_logged,tree_missing;
+    BPTR operation_segment;
+    uint32_t operation_offset;
     DollyVetUndeleteTree *tree;
     int tree_visible,export_requested,export_mode;
     VetPickRow *files,*last_clicked;
@@ -690,6 +694,7 @@ static struct Gadget *button(struct Gadget *last,struct NewGadget *ng,
 typedef struct VetPartitionRow {
     struct Node node;
     char text[100];
+    int unavailable;
 } VetPartitionRow;
 
 static int pick_vet_rows(VetWindow *v,VetPartitionRow *items,unsigned count,
@@ -778,8 +783,8 @@ static int pick_vet_rows(VetWindow *v,VetPartitionRow *items,unsigned count,
                      * the top of the list. */
                     GT_SetGadgetAttrs(listview,w,NULL,GTLV_Labels,(ULONG)&rows,
                                       GTLV_Selected,(ULONG)code,TAG_DONE);
-                } else selected=(int)code;
-                GT_SetGadgetAttrs(scan,w,NULL,GA_Disabled,multiple && !mask,TAG_DONE);
+                } else selected=items[code].unavailable?-1:(int)code;
+                GT_SetGadgetAttrs(scan,w,NULL,GA_Disabled,multiple?!mask:selected<0,TAG_DONE);
             } else if(id==VET_SCAN && (multiple?mask!=0:selected>=0)){
                 result=multiple?(int)mask:selected;done=1;
             }
@@ -798,12 +803,23 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
     VetPartitionRow *items=calloc(count,sizeof(*items));
     if(!items)return -2;
     int has_other_fs=0;
+    const unsigned unavailable=v->mode==VET_HISTORY?0u:
+        (dolly_amiga_operation_status(DOLLY_OPERATION_OFS_FFS_VET)?1u:0u) |
+        (dolly_amiga_operation_status(DOLLY_OPERATION_SFS_VET)?2u:0u) |
+        (dolly_amiga_operation_status(DOLLY_OPERATION_PFS_VET)?4u:0u);
     for(unsigned i=0;i<count;++i) {
         const uint32_t family=choices[i].layout.dos_type>>8;
         const int sfs=family==UINT32_C(0x534653),pfs=family==UINT32_C(0x504653);
         has_other_fs|=sfs || pfs;
         char sectors[21];
         dolly_surface_log_decimal(sectors,choices[i].layout.length/512u);
+        items[i].unavailable=(unavailable&(sfs?2u:pfs?4u:1u))!=0;
+        if(items[i].unavailable) {
+            const uint32_t module=dolly_amiga_vet_plugin_id(choices[i].layout.dos_type);
+            snprintf(items[i].text,sizeof(items[i].text),"#%u %.22s [requires %s]",
+                     choices[i].number,choices[i].name,dolly_amiga_operation_filename(module));
+            continue;
+        }
         snprintf(items[i].text,sizeof(items[i].text),"#%u %s  %s/%u  %s sect.",
                  choices[i].number,choices[i].name[0]?choices[i].name:"(unnamed)",
                  sfs?"SFS":pfs?"PFS":"DOS",(unsigned)(choices[i].layout.dos_type&255u),sectors);
@@ -1160,7 +1176,13 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
     }
     const DollyRdbSurveyHooks hooks={&review,survey_tick,log_recovery_candidate};
     dolly_checksum_init(&review.checksum);
-    const DollyRdbSurveyReport r=dolly_rdb_survey_observed(source,0,v->total_sectors,&hooks,observe_recovery);
+    DollyRdbSurveyReport r={0};
+    const DollyRdbScanRequest scan={source,0,v->total_sectors,&hooks,observe_recovery,&r};
+    if(!dolly_amiga_operation_call(v->operation_segment,v->operation_offset,DOLLY_RDB_OP_SCAN,&scan,NULL)) {
+        free(snapshot);free(review.rows);
+        v->result="Cannot run the RDB Recovery plugin";
+        return;
+    }
     v->bytes=r.sectors_scanned*512u;
     v->reached_end=r.relationships_checked;
     pump(v);
@@ -1201,9 +1223,21 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
                              i?"new PART":"RDSK",r.plan.placement.sector[i]);
                     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
                 }
-                const char *why=snapshot?dolly_rdb_rebuild(source,snapshot,captured,&r,review.rows,
-                                    review.count,&v->draft):"Cannot capture source metadata for export.";
-                if(why)add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
+                const char *why="Cannot capture source metadata for export.";
+                if(snapshot) {
+                    const DollyRdbDraftRequest request={source,snapshot,captured,&r,review.rows,
+                                                        review.count,&v->draft,&why};
+                    if(!dolly_amiga_operation_call(v->operation_segment,v->operation_offset,
+                                                   DOLLY_RDB_OP_DRAFT,&request,NULL))
+                        why="Cannot plan the RDB with the installed plugin.";
+                    else if(!why && !dolly_rdb_rebuild_validate(&v->draft,source,snapshot,captured,
+                                                               &r,review.rows,review.count))
+                        why="Independent reread rejected the reconstructed RDB.";
+                }
+                if(why) {
+                    dolly_rdb_rebuild_free(&v->draft);
+                    add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
+                }
                 else {
                     v->recovery_fingerprint=dolly_checksum_final(&review.checksum);
                     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"RDB... offers file export or explicit disk write.");
@@ -1271,13 +1305,25 @@ static int init_pick_rows(VetWindow *v) {
     return 1;
 }
 
+static const char *run_undelete_module(uint32_t action,const void *request) {
+    BPTR segment;
+    uint32_t offset;
+    const char *why=dolly_amiga_operation_open(DOLLY_OPERATION_UNDELETE,&segment,&offset);
+    if(why)return why;
+    const int ok=dolly_amiga_operation_call(segment,offset,action,request,&dolly_vet_undelete_audit_services);
+    UnLoadSeg(segment);
+    return ok?NULL:"Could not run the Undelete plugin.";
+}
+
 static void run_history(VetWindow *v,DollyBlockSource *source) {
     const DollyVetHooks hooks={v,tick,add_line};
     v->tree=dolly_vet_undelete_tree_open();
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Read-only: unlinked file headers, not proof of a quick format.");
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"OFS matches confirm structure only; original contents are not verified.");
-    const DollyVetHistoryReport r=dolly_vet_history_image_pick(source,&hooks,pick_partition,v,
-                                                             history_candidate,v);
+    DollyVetHistoryReport r={0};
+    const DollyUndeleteScan scan={source,&hooks,pick_partition,v,history_candidate,v,&r};
+    const char *why=run_undelete_module(DOLLY_UNDELETE_SCAN,&scan);
+    if(why)add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
     v->reached_end=r.complete;v->history_layout=r.layout;
     const char *outcome=r.stopped?"Stopped":r.complete?"Complete":"Incomplete";
     const int sealed=dolly_vet_undelete_tree_seal(v->tree);
@@ -1469,7 +1515,9 @@ static void run_undelete_export(VetWindow *v) {
     if(f && dolly_amiga_diagnostic_open(&reader,f,&source,&size)==DOLLY_BLOCK_OK) {
         const DollyVetHooks hooks={v,tick,add_line};
         const DollyVetUndeleteSink sink={&e,export_stage,export_finish};
-        result=dolly_vet_undelete_read(source,&v->history_layout,&hooks,requests,n,&sink);
+        const DollyUndeleteRead read_request={source,&v->history_layout,&hooks,requests,n,&sink,&result};
+        const char *why=run_undelete_module(DOLLY_UNDELETE_READ,&read_request);
+        if(why)add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
         dolly_block_close(source);
     } else add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Could not reopen the source read-only.");
     dolly_amiga_diagnostic_dispose(&reader);
@@ -3153,6 +3201,15 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
     if(!parent || !path || !*path)return 0;
     VetWindow *v=calloc(1,sizeof(*v));
     if(!v)return 0;
+    if(mode==VET_HISTORY || mode==VET_RDB) {
+        const char *why=mode==VET_HISTORY?dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE):
+            dolly_amiga_operation_open(DOLLY_OPERATION_RDB_RECOVERY,&v->operation_segment,&v->operation_offset);
+        if(why) {
+            if(mode==VET_HISTORY)dolly_amiga_operation_warn(DOLLY_OPERATION_UNDELETE);
+            free(v);
+            return 1; /* Error already shown; do not open the Disk Vet window. */
+        }
+    }
     struct Screen *screen=parent->WScreen;
     const ULONG parent_mask=parent->IDCMPFlags;
     BPTR f=0;
@@ -3278,6 +3335,12 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
         v->result=(v->mode==VET_RDB)?"Recovery survey incomplete":
                   mode==VET_HISTORY?"Undelete incomplete":"Audit incomplete";
     }
+    /* Outputs are plain host-allocated bytes. No module is needed by
+     * post-survey ASL, recheck, backup, undo or physical/image writers. */
+    if(mode==VET_RDB && v->operation_segment) {
+        UnLoadSeg(v->operation_segment);
+        v->operation_segment=0;
+    }
     dolly_amiga_diagnostic_dispose(&reader);
     if(f && f!=v->recovery_file)Close(f);
     finish_diagnostic_view(v);
@@ -3317,6 +3380,7 @@ done:
     if(masked)(void)ModifyIDCMP(parent,parent_mask);
     if(update && masked)update(context,DOLLY_DIAGNOSTIC_VIEW_CLOSED,0,0,NULL,0,0);
     dolly_vet_undelete_tree_close(v->tree);
+    if(v->operation_segment)UnLoadSeg(v->operation_segment);
     dolly_rdb_rebuild_free(&v->draft);
     free(v);
     return ok;

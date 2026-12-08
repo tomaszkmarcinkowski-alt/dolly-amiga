@@ -250,10 +250,6 @@ static void correlate_part(const Survey *s,DollyRdbCandidate *c) {
     }
 }
 
-int dolly_rdb_candidate_shortlisted(const DollyRdbCandidate *c) {
-    return c && c->relation==DOLLY_CANDIDATE_NO_EARLIER_OVERLAP &&
-           !c->later_conflict && c->part.status!=DOLLY_PART_CONFLICT && !c->part.settings_conflict;
-}
 
 /* Midpoint estimates are not proven extents. Use only the broader
  * metadata bounds, in half-open sector intervals. For two starts A < B,
@@ -303,10 +299,6 @@ static void check_relationships(Survey *s) {
     s->report.possible_overlap=possible;
 }
 
-int dolly_rdb_candidate_plan_member(const DollyRdbCandidate *c) {
-    return c && c->relation!=DOLLY_CANDIDATE_UNASSESSED &&
-           c->relation!=DOLLY_CANDIDATE_CONTAINED && c->part.status==DOLLY_PART_CORROBORATES;
-}
 
 /* Midpoint estimates and broad bitmap bounds are not exact extents.
  * Reconcile again with exact, compatible PART extents when every

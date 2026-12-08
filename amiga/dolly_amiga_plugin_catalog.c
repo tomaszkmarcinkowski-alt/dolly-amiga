@@ -1,4 +1,5 @@
 #include "dolly_amiga_plugin_catalog.h"
+#include "dolly_amiga_operation_plugin.h"
 #include <dos/dosextens.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
@@ -76,15 +77,33 @@ int dolly_amiga_plugin_scan(DollyPluginDiscovered visit,void *context) {
     return complete;
 }
 
-BPTR dolly_amiga_plugin_open(const char *path,const DollyPluginDescriptor *descriptor) {
+typedef enum PluginLoadResult {
+    PLUGIN_LOAD_OK, PLUGIN_LOAD_FAILED, PLUGIN_LOAD_NO_MEMORY, PLUGIN_LOAD_MISMATCH
+} PluginLoadResult;
+
+static BPTR open_checked_plugin(const char *path,const DollyPluginDescriptor *descriptor,
+                                PluginLoadResult *result) {
+    SetIoErr(0);
     BPTR segment=LoadSeg(path);
-    if(!segment)return 0;
+    if(!segment) {
+        const LONG why=IoErr();
+        *result=why==ERROR_NO_FREE_STORE ? PLUGIN_LOAD_NO_MEMORY : PLUGIN_LOAD_FAILED;
+        return 0;
+    }
     const ULONG *link=(const ULONG *)BADDR(segment);
     size_t overhead=2u*sizeof(*link);
-    if(link[-1]>=overhead && dolly_plugin_check_loaded(descriptor,link+1,link[-1]-overhead))
+    if(link[-1]>=overhead && dolly_plugin_check_loaded(descriptor,link+1,link[-1]-overhead)) {
+        *result=PLUGIN_LOAD_OK;
         return segment;
+    }
     UnLoadSeg(segment);
+    *result=PLUGIN_LOAD_MISMATCH;
     return 0;
+}
+
+BPTR dolly_amiga_plugin_open(const char *path,const DollyPluginDescriptor *descriptor) {
+    PluginLoadResult result;
+    return open_checked_plugin(path,descriptor,&result);
 }
 
 enum { CATALOG_MAX=16 };
@@ -146,6 +165,38 @@ const char *dolly_amiga_plugin_missing(uint32_t type) {
     return "No filesystem plugin offers this operation for the source DosType.";
 }
 
+static const char *filesystem_load_error(const char *path,PluginLoadResult result) {
+    static char message[224];
+    const char *name=strrchr(path,'/');
+    name=name?name+1:path;
+    struct Process *process=(struct Process *)FindTask(NULL);
+    APTR old_window=process->pr_WindowPtr;
+    process->pr_WindowPtr=(APTR)-1;
+    BPTR file=Open((STRPTR)path,MODE_OLDFILE);
+    const LONG error=file?0:IoErr();
+    DollyPluginVersion version={0};
+    if(file) {
+        unsigned char prefix[DOLLY_PLUGIN_PREFIX_MAX];
+        const LONG bytes=Read(file,prefix,sizeof(prefix));
+        Close(file);
+        if(bytes>0)version=dolly_operation_plugin_version(prefix,(size_t)bytes,0);
+    }
+    process->pr_WindowPtr=old_window;
+    const char *why=result==PLUGIN_LOAD_NO_MEMORY?"Not enough memory to load the plugin.":
+        result==PLUGIN_LOAD_MISMATCH?"The loaded plugin did not match its catalog entry.":
+        "Could not load the filesystem plugin.";
+    if(version.filesystem_abi)
+        snprintf(message,sizeof(message),"%s\nFound: filesystem ABI %lu (rev %lu).\nRequired: filesystem ABI %u.\n%s",
+                 name,(unsigned long)version.filesystem_abi,(unsigned long)version.filesystem_revision,
+                 (unsigned)DOLLY_PLUGIN_ABI,why);
+    else
+        snprintf(message,sizeof(message),"%s\nFound: %s.\nRequired: filesystem ABI %u.\n%s",
+                 name,error==ERROR_OBJECT_NOT_FOUND || error==ERROR_DIR_NOT_FOUND ||
+                      error==ERROR_DEVICE_NOT_MOUNTED?"not installed":"version not readable",
+                 (unsigned)DOLLY_PLUGIN_ABI,why);
+    return message;
+}
+
 const char *dolly_amiga_plugin_select(uint32_t dos_type,unsigned slot,DollyAmigaPlugin *module) {
     if(slot>DOLLY_PLUGIN_SHRINK_SLOT)
         return "Invalid filesystem plugin operation.";
@@ -157,8 +208,9 @@ const char *dolly_amiga_plugin_select(uint32_t dos_type,unsigned slot,DollyAmiga
         found=entry;
     }
     if(!found)return NULL;
-    BPTR segment=dolly_amiga_plugin_open(found->path,&found->descriptor);
-    if(!segment)return "Cannot load the installed filesystem plugin.";
+    PluginLoadResult result;
+    BPTR segment=open_checked_plugin(found->path,&found->descriptor,&result);
+    if(!segment)return filesystem_load_error(found->path,result);
     const unsigned char *p=found->descriptor.descriptor+found->descriptor.descriptor_bytes-
                            DOLLY_PLUGIN_TABLE_BYTES+12u+4u*slot;
     uint32_t offset=(uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];
@@ -194,4 +246,210 @@ void dolly_amiga_plugin_close(DollyAmigaPlugin *module) {
             --entries[module->catalog_index].loaded_segments;
     }
     *module=(DollyAmigaPlugin){0};
+}
+
+static void (*operation_notice)(const char *);
+
+void dolly_amiga_operation_notifier(void (*notify)(const char *)) {
+    operation_notice=notify;
+}
+
+uint32_t dolly_amiga_vet_plugin_id(uint32_t type) {
+    if((type>>8)==UINT32_C(0x444f53) && (type&255u)<8u)return DOLLY_OPERATION_OFS_FFS_VET;
+    if(type==UINT32_C(0x53465300) || type==UINT32_C(0x53465302))return DOLLY_OPERATION_SFS_VET;
+    if(type==UINT32_C(0x50465303))return DOLLY_OPERATION_PFS_VET;
+    return 0;
+}
+
+static const struct OperationModule {
+    uint32_t id;
+    const char *paths[2];
+    const char *missing,*unreadable,*invalid;
+} modules[]={
+    {DOLLY_OPERATION_UNDELETE,{"PROGDIR:Plugins/ffs.plugin","DOLLY:Plugins/ffs.plugin"},
+     "Undelete requires a compatible ffs.plugin in Plugins next to Dolly.",
+     "Cannot read the installed OFS/FFS plugin.",
+     "The installed ffs.plugin does not support this version of Undelete."},
+    {DOLLY_OPERATION_DIAGNOSTICS,{"PROGDIR:Plugins/diagnostics.plugin","DOLLY:Plugins/diagnostics.plugin"},
+     "Surface Scan and Inventory require diagnostics.plugin.",
+     "Cannot read the installed Diagnostics plugin.",
+     "The installed Diagnostics plugin is invalid or incompatible."},
+    {DOLLY_OPERATION_RDB_RECOVERY,{"PROGDIR:Plugins/rdb_recovery.plugin","DOLLY:Plugins/rdb_recovery.plugin"},
+     "RDB Recovery requires rdb_recovery.plugin.",
+     "Cannot read the installed RDB Recovery plugin.",
+     "The installed RDB Recovery plugin is invalid or incompatible."},
+    {DOLLY_OPERATION_SFS_VET,{"PROGDIR:Plugins/sfs.plugin","DOLLY:Plugins/sfs.plugin"},
+     "SFS checks require a compatible sfs.plugin.",
+     "Cannot read the installed SFS audit plugin.",
+     "The installed sfs.plugin lacks a compatible Disk Vet audit."},
+    {DOLLY_OPERATION_PFS_VET,{"PROGDIR:Plugins/pfs.plugin","DOLLY:Plugins/pfs.plugin"},
+     "PFS checks require a compatible pfs.plugin.",
+     "Cannot read the installed PFS audit plugin.",
+     "The installed pfs.plugin lacks a compatible Disk Vet audit."},
+    {DOLLY_OPERATION_OFS_FFS_VET,{"PROGDIR:Plugins/ffs.plugin","DOLLY:Plugins/ffs.plugin"},
+     "OFS/FFS checks and Undelete require ffs.plugin in Plugins next to Dolly.",
+     "Cannot read the installed OFS/FFS audit plugin.",
+     "The installed OFS/FFS audit plugin is invalid or incompatible."}
+};
+static const struct OperationModule *operation_module(uint32_t id) {
+    for(unsigned i=0;i<sizeof(modules)/sizeof(*modules);++i)
+        if(id==modules[i].id)return &modules[i];
+    return NULL;
+}
+
+const char *dolly_amiga_operation_filename(uint32_t id) {
+    const struct OperationModule *module=operation_module(id);
+    return module?module->paths[0]+sizeof("PROGDIR:Plugins/")-1u:"";
+}
+
+static void notify_operation(const struct OperationModule *module,const char *error,
+                             DollyPluginVersion version,int present) {
+    char body[324],found[128];
+    const uint32_t id=module->id;
+    const int filesystem=id!=DOLLY_OPERATION_DIAGNOSTICS && id!=DOLLY_OPERATION_RDB_RECOVERY;
+    if(!present)snprintf(found,sizeof(found),"not installed");
+    else if(version.operation_abi && filesystem && version.filesystem_abi)
+        snprintf(found,sizeof(found),"filesystem ABI %lu (rev %lu), operation ABI %lu (rev %lu)",
+            (unsigned long)version.filesystem_abi,(unsigned long)version.filesystem_revision,
+            (unsigned long)version.operation_abi,(unsigned long)version.operation_revision);
+    else if(version.operation_abi)
+        snprintf(found,sizeof(found),"operation ABI %lu (rev %lu)",
+            (unsigned long)version.operation_abi,(unsigned long)version.operation_revision);
+    else if(version.filesystem_abi)
+        snprintf(found,sizeof(found),"filesystem ABI %lu (rev %lu), required operation not advertised",
+            (unsigned long)version.filesystem_abi,(unsigned long)version.filesystem_revision);
+    else snprintf(found,sizeof(found),"version not readable");
+    if(filesystem)
+        snprintf(body,sizeof(body),"%s\nFound: %s\nRequired: filesystem ABI %u, operation ABI %u.\n%s",
+                 dolly_amiga_operation_filename(id),found,(unsigned)DOLLY_PLUGIN_ABI,(unsigned)DOLLY_OPERATION_ABI,error);
+    else
+        snprintf(body,sizeof(body),"%s\nFound: %s\nRequired: operation ABI %u.\n%s",
+                 dolly_amiga_operation_filename(id),found,(unsigned)DOLLY_OPERATION_ABI,error);
+    operation_notice(body);
+}
+
+static const char *resolve_operation(uint32_t id,BPTR *segment,uint32_t *offset,int notify) {
+    if(segment)*segment=0;
+    if(offset)*offset=0;
+    const struct OperationModule *module=operation_module(id);
+    if(!module)return "Unknown operation plugin.";
+    int present=0;
+    DollyPluginVersion version={0};
+    static const char no_memory[]="Not enough memory to load the operation plugin.";
+    static const char load_failed[]="Could not load the installed operation plugin.";
+    const char *error=module->missing;
+    struct Process *process=(struct Process *)FindTask(NULL);
+    APTR old_window=process->pr_WindowPtr;
+    process->pr_WindowPtr=(APTR)-1;
+    for(unsigned i=0;i<sizeof(module->paths)/sizeof(module->paths[0]);++i) {
+        BPTR file=Open((STRPTR)module->paths[i],MODE_OLDFILE);
+        if(!file) {
+            const LONG why=IoErr();
+            if(why==ERROR_OBJECT_NOT_FOUND || why==ERROR_DIR_NOT_FOUND ||
+               why==ERROR_DEVICE_NOT_MOUNTED)continue;
+            present=1;
+            error=why==ERROR_NO_FREE_STORE ? no_memory : module->unreadable;
+            break;
+        }
+        present=1;
+        unsigned char prefix[DOLLY_PLUGIN_PREFIX_MAX];
+        const LONG bytes=Read(file,prefix,sizeof(prefix));
+        const LONG read_error=bytes<0 ? IoErr() : 0;
+        Close(file);
+        if(bytes<0) {
+            error=read_error==ERROR_NO_FREE_STORE ? no_memory : module->unreadable;
+            break;
+        }
+        DollyPluginDescriptor desc;
+        if(notify && operation_notice)version=dolly_operation_plugin_version(prefix,(size_t)bytes,id);
+        error=module->invalid;
+        if(!dolly_operation_plugin_decode(prefix,(size_t)bytes,id,&desc))break;
+        if(segment) {
+            PluginLoadResult result;
+            *segment=open_checked_plugin(module->paths[i],&desc,&result);
+            if(!*segment) {
+                if(result==PLUGIN_LOAD_NO_MEMORY)error=no_memory;
+                else if(result==PLUGIN_LOAD_FAILED)error=load_failed;
+                break;
+            }
+            *offset=dolly_operation_plugin_offset(&desc);
+        }
+        error=NULL;
+        break;
+    }
+    process->pr_WindowPtr=old_window;
+    if(error && notify && operation_notice)notify_operation(module,error,version,present);
+    return error;
+}
+
+const char *dolly_amiga_operation_status(uint32_t id) { return resolve_operation(id,NULL,NULL,0); }
+
+const char *dolly_amiga_operation_open(uint32_t id,BPTR *segment,uint32_t *offset) {
+    return resolve_operation(id,segment,offset,1);
+}
+
+void dolly_amiga_operation_warn(uint32_t id) { (void)resolve_operation(id,NULL,NULL,1); }
+
+static BPTR active_undelete_segment;
+static uint32_t active_ffs_audit;
+
+int dolly_amiga_undelete_audit(void *state) {
+    if(!active_undelete_segment)return -1;
+    return dolly_amiga_operation_call(active_undelete_segment,active_ffs_audit,
+                                     DOLLY_VET_OP_OFS_FFS,state,NULL);
+}
+
+static uint32_t plugin_word(const unsigned char *p) {
+    return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];
+}
+
+int dolly_amiga_operation_call(BPTR segment,uint32_t offset,uint32_t action,const void *args,
+                              const DollyUndeleteAuditServices *audit) {
+    if(!segment)return 0;
+    const unsigned char *code=(const unsigned char *)BADDR(segment)+sizeof(ULONG);
+    DollyOperationEntry entry=(DollyOperationEntry)(uintptr_t)(code+offset);
+    const DollyOperationHost operation_services={sizeof(DollyOperationHost),&services,audit};
+    if(!audit)return entry(&operation_services,action,args);
+    /* Only Undelete accepts audit callbacks. Borrow the FFS image while
+     * those callbacks run; opening it again would double its RAM cost.
+     * resolve_operation checked both extensions against the loaded image. */
+    if(active_undelete_segment || memcmp(code,"DOLP",4))return 0;
+    const unsigned char *first=code+plugin_word(code+4)+DOLLY_PLUGIN_TABLE_BYTES;
+    if(plugin_word(first+12)!=DOLLY_OPERATION_OFS_FFS_VET ||
+       plugin_word(first+DOLLY_OPERATION_MANIFEST_BYTES+12)!=DOLLY_OPERATION_UNDELETE ||
+       plugin_word(first+DOLLY_OPERATION_MANIFEST_BYTES+20)!=offset)return 0;
+    active_undelete_segment=segment;
+    active_ffs_audit=plugin_word(first+20);
+    const int ok=entry(&operation_services,action,args);
+    active_undelete_segment=0;
+    active_ffs_audit=0;
+    return ok;
+}
+
+
+/* One verified segment can serve both views. All calls are synchronous on
+ * Dolly's GUI task; the last client releases the segment. */
+static BPTR diagnostics_segment;
+static uint32_t diagnostics_entry;
+static unsigned diagnostics_users;
+
+const char *dolly_amiga_diagnostics_acquire(BPTR *segment,uint32_t *offset) {
+    *segment=0;*offset=0;
+    if(!diagnostics_users) {
+        const char *why=dolly_amiga_operation_open(DOLLY_OPERATION_DIAGNOSTICS,
+                                                   &diagnostics_segment,&diagnostics_entry);
+        if(why)return why;
+    }
+    ++diagnostics_users;
+    *segment=diagnostics_segment;*offset=diagnostics_entry;
+    return NULL;
+}
+
+void dolly_amiga_diagnostics_release(BPTR *segment) {
+    if(*segment && *segment==diagnostics_segment && diagnostics_users && !--diagnostics_users) {
+        UnLoadSeg(diagnostics_segment);
+        diagnostics_segment=0;
+        diagnostics_entry=0;
+    }
+    *segment=0;
 }

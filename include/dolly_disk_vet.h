@@ -247,7 +247,7 @@ typedef struct DollyVetHistoryCandidate {
     uint32_t ofs_verified; /* subset of free_blocks; structural agreement only */
     uint32_t ffs_sampled; /* free raw blocks read for a change check, not historical ownership */
     char name[DOLLY_VET_HISTORY_NAME_MAX+1];
-    const DollyVetHistoryReference *references; /* borrowed for the found callback */
+    const DollyVetHistoryReference *references; /* Optional; native UI uses aggregate counts. */ /* borrowed for the found callback */
     DollyVetHistoryPath path;
 } DollyVetHistoryCandidate;
 typedef void (*DollyVetHistoryFound)(void *,const DollyVetHistoryCandidate *);

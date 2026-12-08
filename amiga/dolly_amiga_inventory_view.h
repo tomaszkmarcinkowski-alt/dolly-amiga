@@ -6,19 +6,18 @@
  * displayed as unverified, not silently treated as empty.
  */
 #include "dolly_endpoint.h"
+#include "dolly_inventory_engine.h"
 #include "dolly_amiga_partition_scan.h"
 #include <intuition/intuition.h>
 #include <intuition/screens.h>
 #include <libraries/gadtools.h>
 #include <exec/lists.h>
 #define DOLLY_INVENTORY_ROWS (DOLLY_PART_MAX + 1u)
-#define DOLLY_INVENTORY_DETAILS 10u
-#define DOLLY_INVENTORY_DETAIL_BYTES 96u
-#define DOLLY_INVENTORY_HEADER_ROWS 5u
-#define DOLLY_INVENTORY_HEADER_BYTES 176u
 typedef struct DollyNativeInventoryView {
     struct Window *window;
     APTR visual;
+    BPTR module;
+    uint32_t module_entry;
     struct Gadget *gadgets;
     struct Menu *menu;
     struct List rows;
@@ -38,8 +37,6 @@ typedef struct DollyNativeInventoryView {
     char driver[64];
     ULONG unit;
     char device_info[112];
-    char chs_info[112];
-    char geometry_info[160];
     char status[112];
     unsigned count;
     unsigned selected_partition;

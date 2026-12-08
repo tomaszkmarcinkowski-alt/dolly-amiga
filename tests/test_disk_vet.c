@@ -1,4 +1,5 @@
 #include "dolly_disk_vet.h"
+#include "dolly_undelete_engine.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1985,6 +1986,34 @@ static DollyVetHistoryReport run_history(Fixture *f,Evidence *e) {
     return r;
 }
 
+static void verify_undelete_read_boundary(void) {
+    fixture(START,DOS0+1u);
+    Fixture f=init(BOTH);f.history=1;
+    DollyBlockSource *source=NULL;
+    assert(dolly_block_open_backend(f.bytes,get,close_noop,&f,&source)==DOLLY_BLOCK_OK);
+    const DollyVetLayout layout={START*BS,NB*BS,BS,2,DOS0+1u};
+    const DollyVetHooks hooks={&f,poll,line};
+    const DollyUndeleteAuditServices *api=&dolly_vet_undelete_audit_services;
+    DollyUndeleteAudit a;
+    api->begin(source,&layout,&hooks,NULL,NULL,&a);
+    assert(a.state && a.current.outcome==DOLLY_VET_CHECKED && a.current.reached_end);
+    assert(a.layout.start==START*BS && a.layout.length==NB*BS && a.metadata && a.claimed && a.scratch);
+    const uint64_t end=a.layout.start+a.layout.length;
+    unsigned char sector[BS];
+    assert(api->read(a.state,end-BS,sector,BS,NB-1u));
+    const unsigned reads=f.reads;
+    assert(!api->read(a.state,a.layout.start-1u,sector,1u,0));
+    assert(!api->read(a.state,end-1u,sector,2u,NB-1u));
+    assert(!api->read(a.state,UINT64_MAX,sector,1u,NB));
+    int is_free=0;
+    assert(!api->block_free(a.state,0,&is_free) && !api->block_free(a.state,NB,&is_free));
+    assert(f.reads==reads);
+    DollyVetReport result;
+    api->finish(a.state,&result);
+    assert(result.outcome==DOLLY_VET_INCOMPLETE);
+    dolly_block_close(source);
+}
+
 static void verify_vet_history(void) {
     const unsigned ffs_data[]={MAP,PAYLOAD,85,84},duplicate[]={86,86};
     Evidence e={0};
@@ -3795,6 +3824,90 @@ static void verify_special_journal(void) {
 }
 
 int main(int argc,char **argv) {
+#ifdef DOLLY_VET_NATIVE_QA
+    const int no_auditors=argc==2 && !strcmp(argv[1],"missing");
+    const int no_sfs_pfs=argc==2 && !strcmp(argv[1],"no-sfs-pfs");
+    const int no_ffs=argc==2 && !strcmp(argv[1],"no-ffs");
+    const int no_sfs=argc==2 && !strcmp(argv[1],"no-sfs");
+    const int no_pfs=argc==2 && !strcmp(argv[1],"no-pfs");
+    if(no_auditors || no_sfs_pfs || no_pfs) {
+        pfs_audit_fixture(1);Fixture absent=init(NB+START);
+        const DollyVetReport result=run(&absent);
+        assert(result.outcome==DOLLY_VET_INCOMPLETE && !result.reached_end);
+        assert(strstr(absent.last_limit,"PFS audit plugin") ||
+               strstr(absent.last_limit,"pfs.plugin"));
+        put(fs(START,2),17,106u);
+        DollyVetRootChecksumPlan plan;
+        const DollyVetLayout layout={START*BS,NB*BS,512u,2u,PFS3};
+        absent=init(NB+START);
+        assert(!plan_pfs_counter(&absent,&layout,&plan));
+    }
+    if(no_auditors || no_ffs) {
+        fixture(0,DOS0+1u);Fixture ffs=init(NB);
+        DollyVetReport ffs_result=run(&ffs);
+        assert(ffs_result.outcome==DOLLY_VET_INCOMPLETE && !ffs_result.reached_end);
+        assert(strstr(ffs.last_limit,"OFS/FFS audit plugin") ||
+               strstr(ffs.last_limit,"ffs.plugin"));
+        Evidence evidence={0};
+        ffs=init(NB);
+        DollyVetHistoryReport history=run_history(&ffs,&evidence);
+        assert(!history.complete && !evidence.count && history.current.outcome==DOLLY_VET_INCOMPLETE);
+        DollyBlockSource *source=NULL;
+        const DollyVetLayout ffs_layout={0,NB*BS,BS,2,DOS0+1u};
+        assert(dolly_block_open_backend(ffs.bytes,get,close_noop,&ffs,&source)==DOLLY_BLOCK_OK);
+        DollyVetBitmapPlan bitmap={0};
+        assert(!dolly_vet_bitmap_plan(source,&ffs_layout,NULL,&bitmap) && !bitmap.patches);
+        dolly_block_close(source);
+    }
+    if(no_sfs || no_pfs) {
+        if(no_sfs) {
+            /* The SFS-specific fixture needs no bytes written to a device. */
+            DollyVetLayout l={0,NB*BS,BS,2,UINT32_C(0x53465300)};
+            Fixture f=init(NB);
+            DollyBlockSource *source=NULL;
+            assert(dolly_block_open_backend(f.bytes,get,close_noop,&f,&source)==DOLLY_BLOCK_OK);
+            assert(dolly_vet_device_volume(source,&l,0u,NULL).outcome==DOLLY_VET_INCOMPLETE);
+            dolly_block_close(source);
+            verify_pfs_allocation_audit();
+        } else verify_sfs_rdb_audit();
+        verify_ffs_undelete_read();
+        puts("Missing filesystem isolated; other filesystem checks passed");
+        return 0;
+    }
+    if(no_ffs) {
+        verify_pfs_allocation_audit();
+        verify_sfs_rdb_audit();
+        puts("OFS/FFS and Undelete safely unavailable; SFS/PFS checks passed");
+        return 0;
+    }
+    if(no_sfs_pfs) {
+        verify_ffs_undelete_read();
+        verify_bitmap_rebuild();
+        puts("SFS/PFS safely unavailable; OFS/FFS and Undelete checks passed");
+        return 0;
+    }
+    if(no_auditors) {
+        puts("Both audit plugins unavailable; OFS/FFS and PFS repairs refused");
+        return 0;
+    }
+    if(argc==2 && !strcmp(argv[1],"module")) {
+        verify_pfs_allocation_audit();
+        verify_pfs_live_ownership();
+        verify_pfs_counter_copy();
+        verify_pfs_counter_multi();
+        verify_sfs_rdb_audit();
+        verify_special_journal();
+        verify_undelete_read_boundary();
+        verify_ffs_undelete_read();
+        verify_root_checksum_plan();
+        verify_bitmap_rebuild();
+        verify_cache_rebuild();
+        verify_comment_detach();
+        puts("Disk Vet OFS/FFS/SFS/PFS operation modules passed");
+        return 0;
+    }
+#endif
+
     if(argc==3 && !strcmp(argv[1],"--write-pfs-counter-multi-fixture")) {
         pfs_counter_multi_fixture();
         FILE *out=fopen(argv[2],"wb");
@@ -3828,6 +3941,7 @@ int main(int argc,char **argv) {
     verify_metadata_journal();
     verify_metadata_session_undo();
     verify_special_journal();
+    verify_undelete_read_boundary();
     verify_vet_history();
     verify_undelete_paths();
     verify_undelete_read();

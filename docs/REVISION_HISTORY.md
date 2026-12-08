@@ -3,6 +3,26 @@
 Each entry covers the changes since the preceding public release. Test builds
 are included in the public revision that first ships their changes.
 
+## Alpha 9 prerelease
+
+[GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.9) · [Full change list since Alpha 8](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.8...v0.1.0-alpha.9)
+
+Changes since Alpha 8:
+
+- OFS/FFS Smart Copy, resizing, Disk Vet and Undelete share one filesystem
+  module. SFS and PFS/3 each have their own module for copying, resizing and
+  Disk Vet. Surface Scan and Sheep Inventory share Diagnostics; read-only RDB
+  Recovery planning uses its own module.
+- Disk Vet and Undelete reuse the same OFS/FFS validation code. Native
+  Undelete needs less working memory than the initial grouped build.
+- The GUI disables affected operations when the required module is missing
+  or incompatible. If an attempted operation cannot load its module, the
+  Intuition requester identifies the module and its required and detected
+  interface versions, where readable.
+- The existing filesystem repair scope is unchanged. The core retains write,
+  verification and journal handling. See the
+  [qualification notes](TEST_MATRIX.md#alpha-9-qualification).
+
 ## Alpha 8 prerelease
 
 [GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.8) · [Full change list since Alpha 7](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.7...v0.1.0-alpha.8)

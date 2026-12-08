@@ -2019,8 +2019,16 @@ const char *dolly_sfs_audit_roots(DollyBlockSource *source,uint64_t start,uint64
             audit->object=word(roots+104);audit->extent=word(roots+108);
             audit->index=word(roots+112);
             DollySfsVolume volume={0};
-            audit->allocation_problem=probe_allocation(source,start,length,dos_type,block_bytes,0,
-                length,volume_start,&report,NULL,NULL,NULL,1,&volume,NULL,NULL);
+            /* SFS DosType was validated above; use the existing strict
+             * SFS probe directly so no PFS copy/resize path is linked here. */
+            unsigned char *scratch=malloc(block_bytes);
+            if(!scratch) audit->allocation_problem="Not enough memory for allocation analysis.";
+            else {
+                audit->allocation_problem=probe_sfs(&probe,scratch,dos_type,1,&volume);
+                free(scratch);
+                if(!audit->allocation_problem)
+                    audit->allocation_problem=finish_allocation(&probe,&report);
+            }
             audit->allocation_checked=!audit->allocation_problem;
             audit->counter_mismatch=audit->allocation_problem==sfs_free_count_mismatch;
         }

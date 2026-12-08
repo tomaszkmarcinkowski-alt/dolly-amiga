@@ -1,4 +1,4 @@
-#include "dolly_plugin_api.h"
+#include "dolly_operation_plugin.h"
 
     .text
     .globl _dolly_plugin_header
@@ -7,7 +7,7 @@ _dolly_plugin_header:
     .long DOLLY_PLUGIN_MANIFEST_BYTES + 8
     .long DOLLY_PLUGIN_ABI
     .long 0x50465300
-    .long 5
+    .long 6
     .long 1
     .long 0x50465303
     .long (1 << DOLLY_PLUGIN_PREVIEW_SLOT) + (1 << DOLLY_PLUGIN_COPY_SLOT) + (1 << DOLLY_PLUGIN_GROW_SLOT) + (1 << DOLLY_PLUGIN_SHRINK_SLOT)
@@ -19,6 +19,12 @@ _dolly_plugin_header:
     .long pfs_operation - _dolly_plugin_header
     .long pfs_operation - _dolly_plugin_header
     .long 0,0,0
+
+    .ascii "DOLO"
+    .long DOLLY_OPERATION_MANIFEST_BYTES,DOLLY_OPERATION_ABI,DOLLY_OPERATION_PFS_VET,1
+    .long pfs_audit - _dolly_plugin_header
+pfs_audit:
+    jmp _dolly_disk_vet_plugin_entry
 
 pfs_operation:
     jmp _dolly_pfs_plugin_entry

@@ -4,40 +4,7 @@
 #include "dolly_dma_policy.h"
 #include "dolly_rdb.h"
 #include <dos/dos.h>
-#define DOLLY_PART_MAX 16u
-typedef struct DollyNativePartition {
-    char label[40];     /* RDB drive name, or explicit MBR entry */
-    char summary[160];  /* formatted from validated on-disk fields */
-    uint64_t start_bytes,length_bytes;
-    ULONG descriptor_block;
-    ULONG low_cyl,high_cyl,fs_block_bytes,sectors_per_block,reserved_blocks,preallocated_blocks,dos_type;
-    ULONG rdb_heads,rdb_blocks_per_track,rdb_sector_origin;
-    ULONG max_transfer,dma_mask;
-    DollyIoHints io_hints;
-    int32_t boot_priority;
-    unsigned char dos_type_present,boot_priority_present;
-    unsigned char max_transfer_present,dma_mask_present;
-    UBYTE mbr_type;
-    UBYTE mbr_slot;
-    UBYTE mbr_active;
-    UBYTE mbr_container;
-    unsigned char is_rdb,outside_media;
-    unsigned char rdb_bootable,rdb_automount,rdb_overlaps_reserved;
-} DollyNativePartition;
-typedef enum DollyNativePartitionFormat {
-    DOLLY_NATIVE_PARTITION_NONE,
-    DOLLY_NATIVE_PARTITION_RDB,
-    DOLLY_NATIVE_PARTITION_MBR
-} DollyNativePartitionFormat;
-typedef struct DollyNativePartitionMap {
-    unsigned count;
-    DollyNativePartitionFormat format;
-    ULONG rdb_header_block;
-    ULONG rdb_backup_blocks; /* raw prefix length in 512-byte blocks */
-    unsigned char mbr_backup_available,rdb_capacity_mismatch,no_partition_table;
-    char status[96];
-    DollyNativePartition parts[DOLLY_PART_MAX];
-} DollyNativePartitionMap;
+#include "dolly_native_partition.h"
 /* Called ONLY after Query verified the specific driver/unit and geometry.
  * Reads at most 16 RDB discovery sectors and a bounded chain of 16
  * PART blocks, or an MBR boot sector; never writes a disk.

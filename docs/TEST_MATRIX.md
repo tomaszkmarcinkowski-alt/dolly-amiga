@@ -3,6 +3,32 @@
 Use the [filesystem qualification plan](FILESYSTEM_TEST_PLAN.md) for the
 combined OFS/FFS, PFS and SFS test batch.
 
+## Alpha 9 qualification
+
+- The MC68000 build and 54 host tests pass. Runtime coverage below is for
+  the pre-version-bump build at bd73725; package smoke results are separate.
+- Exact MC68000 ZIP: archive integrity and all file checksums passed. The
+  extracted build reported Dolly 9.0, launched in WinUAE / AmigaOS 3.2 and
+  completed a clean DOS/7 Disk Vet audit. The five plugin binaries match the
+  preceding runtime qualification.
+- WinUAE / AmigaOS 3.1: confirmed per-family isolation for missing OFS/FFS,
+  SFS and PFS/3, plus native Intuition messages for an absent FFS module
+  and an incompatible operation ABI. The compatible filesystem checks
+  remained available.
+- WinUAE / AmigaOS 3.2, DOS 47.30: GUI smoke of all five modules. Disk Vet
+  passed on DOS/7 and healthy SFS/2 and detected a known PFS/3 count
+  discrepancy. DOS/7 Undelete recovered 2,097,664 bytes, matching the test
+  file. RDB Recovery prepared a read-only draft; no RDB was written.
+  Surface Scan read 4,032 sectors without errors or retries, and Sheep
+  Inventory read the same test disk's RDB.
+- On disposable images in WinUAE / AmigaOS 3.2, SFS/0 repair-to-copy and
+  offline in-place root repair each matched the healthy image byte for byte.
+  Restore from a separate persisted journal after restarting WinUAE matched
+  the complete damaged pre-image. PFS/3 free-count repair to a new image
+  matched the healthy reference and passed repeat audit. Source images were
+  unchanged. This is representative coverage, not a new complete repair matrix.
+- AmigaOS 2.x and physical Amigas were not tested.
+
 ## Alpha 8 qualification
 
 - Host Release: 52/52 PASS. MC68000 Dolly and all three filesystem plugins
