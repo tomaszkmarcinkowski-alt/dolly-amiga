@@ -2074,7 +2074,7 @@ static int pfs_audit_message(void *ctx,DollyPfsAuditLevel level,uint32_t block,c
     return poll(v);
 }
 
-static void audit_pfs_with_counter(Vet *v,DollyPfsCounterEvidence *counter) {
+static void audit_pfs(Vet *v) {
     DollyBlockSource *counted=NULL;
     const DollyVetLayout *l=&v->layout;
     v->report.dos_type=l->dos_type;
@@ -2087,7 +2087,9 @@ static void audit_pfs_with_counter(Vet *v,DollyPfsCounterEvidence *counter) {
         emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Cannot open the PFS audit reader.");
         return;
     }
-    v->report.reached_end=dolly_pfs3_audit_counter(counted,l->start,l->length,pfs_audit_message,v,counter);
+    v->report.reached_end=v->version==DOLLY_VET_PFS_BITMAP_REQUEST_VERSION?
+        dolly_pfs3_audit_bitmap(counted,l->start,l->length,pfs_audit_message,v,v->pfs.pfs_bitmap):
+        dolly_pfs3_audit_counter(counted,l->start,l->length,pfs_audit_message,v,v->pfs.pfs_counter);
     dolly_block_close(counted);
 }
 
@@ -2108,7 +2110,9 @@ static int verify_sfs_bitmap_simulation(Vet *v,const SfsBitmapSimulation *sim) {
 #endif
 
 int dolly_vet_audit_engine(DollyVetAuditState *state) {
-    if(!state || state->size!=sizeof(*state) || state->version!=DOLLY_VET_AUDIT_REQUEST_VERSION ||
+    if(!state || state->size!=sizeof(*state) || (state->version!=DOLLY_VET_AUDIT_REQUEST_VERSION &&
+       (state->version!=DOLLY_VET_PFS_BITMAP_REQUEST_VERSION ||
+        state->layout.dos_type!=UINT32_C(0x50465303))) ||
        !state->source || !state->layout.block_bytes)return 0;
     switch(state->layout.dos_type) {
 
@@ -2121,7 +2125,7 @@ int dolly_vet_audit_engine(DollyVetAuditState *state) {
 #endif
 #if !defined(DOLLY_AUDIT_SFS_ONLY)
     case UINT32_C(0x50465303):
-        audit_pfs_with_counter(state,state->pfs_counter);
+        audit_pfs(state);
         return 1;
 #endif
     default:

@@ -2243,6 +2243,15 @@ static int native_copy_separate(VetWindow *v,BPTR drawer) {
     return target.unit!=v->vet_device.unit || strcasecmp(target.driver,v->vet_device.driver)!=0;
 }
 
+static int pfs_repair_copy_available(DollyBlockSource *source,const DollyVetLayout *layout,
+    const DollyVetHooks *hooks,DollyVetRootChecksumPlan *candidate) {
+    DollyVetPfsBitmapCopyPlan plan={0};
+    const int ok=dolly_vet_plan_pfs_counter_copy(source,layout,hooks,candidate) ||
+        dolly_vet_plan_pfs_bitmap_copy(source,layout,hooks,&plan);
+    dolly_vet_pfs_bitmap_copy_free(&plan);
+    return ok;
+}
+
 static int eligible_repair_copy(VetWindow *v,DollyBlockSource *source,const DollyVetLayout *selected) {
     const uint64_t size=dolly_block_size(source);
     if(!size || size%512u || selected->block_bytes!=512u ||
@@ -2267,7 +2276,7 @@ static int eligible_repair_copy(VetWindow *v,DollyBlockSource *source,const Doll
         ok=dolly_vet_plan_sfs_bitmap_copy(source,selected,&check,&sfs) ||
            dolly_vet_plan_sfs_root_copy(source,selected,&check,candidate);
     else if(selected->dos_type==UINT32_C(0x50465303))
-        ok=dolly_vet_plan_pfs_counter_copy(source,selected,&check,candidate);
+        ok=pfs_repair_copy_available(source,selected,&check,candidate);
     else
         ok=dolly_vet_plan_ffs_copy(source,selected,&check,candidate,&bitmap,&cache,&comment)!=DOLLY_VET_FFS_COPY_NONE;
     dolly_vet_sfs_bitmap_copy_free(&sfs);
@@ -2891,6 +2900,20 @@ static int same_sfs_bitmap_copy(DollyBlockSource *source,const DollyVetLayout *l
     return same;
 }
 
+static int same_pfs_bitmap_copy(DollyBlockSource *source,const DollyVetLayout *layout,
+                                 const DollyVetHooks *hooks,const DollyVetPfsBitmapCopyPlan *expected) {
+    DollyVetPfsBitmapCopyPlan again={0};
+    int same=dolly_vet_plan_pfs_bitmap_copy(source,layout,hooks,&again) &&
+             again.count==expected->count && again.newly_used==expected->newly_used;
+    for(unsigned i=0;same && i<again.count;++i) {
+        const DollyVetRootChecksumPlan *a=&again.patches[i],*b=&expected->patches[i];
+        same=a->offset==b->offset && !memcmp(a->before,b->before,512u) &&
+                                     !memcmp(a->after,b->after,512u);
+    }
+    dolly_vet_pfs_bitmap_copy_free(&again);
+    return same;
+}
+
 enum { REPAIR_COPY_BATCH = 16u * 1024u, SFS_COPY_BATCH = 64u * 1024u };
 
 static size_t sfs_bitmap_copy_batch(void) {
@@ -2918,6 +2941,7 @@ static void run_repair_copy(VetWindow *v) {
     DollyVetRootChecksumPlan *plan=malloc(sizeof(*plan));
     DollyVetBitmapPlan bitmap={0},readback={0};
     DollyVetSfsBitmapCopyPlan sfs_bitmap={0};
+    DollyVetPfsBitmapCopyPlan pfs_bitmap={0};
     DollyVetCommentDetach comment={0};
     DollyVetCachePlan cache={0};
     const DollyVetRootChecksumPlan *patches=plan;
@@ -2953,7 +2977,15 @@ static void run_repair_copy(VetWindow *v) {
     use_sfs=(selected_layout.dos_type>>8)==UINT32_C(0x534653);
     use_pfs=selected_layout.dos_type==UINT32_C(0x50465303);
     if(use_pfs) {
-        if(!dolly_vet_plan_pfs_counter_copy(source,&selected_layout,&check,plan))goto done;
+        if(!dolly_vet_plan_pfs_counter_copy(source,&selected_layout,&check,plan)) {
+            if(v->stop_now || !dolly_vet_plan_pfs_bitmap_copy(source,&selected_layout,&check,&pfs_bitmap))
+                goto done;
+            patches=pfs_bitmap.patches;
+            count=pfs_bitmap.count;
+            for(unsigned i=0;i<count;++i)
+                add_line(v,DOLLY_VET_INFO,(uint32_t)(patches[i].offset/512u),
+                         "PFS allocation repair: proposed absolute image sector.");
+        }
     } else if(use_sfs) {
         if(dolly_vet_plan_sfs_bitmap_copy(source,&selected_layout,&check,&sfs_bitmap)) {
             patches=sfs_bitmap.patches;
@@ -2982,7 +3014,14 @@ static void run_repair_copy(VetWindow *v) {
         why="Choose a destination on a different physical device or in RAM:.";
         goto done;
     }
-    if(use_pfs) {
+    if(pfs_bitmap.count)
+        snprintf(warning,sizeof(warning),
+                 "Correct the PFS/3 data allocation bitmap in a new copy?\n"
+                 "Blocks marked used: %lu; metadata sectors: %u (including counter if needed).\n"
+                 "Source (read-only): %.150s\nNew copy: %.150s\n\n"
+                 "Only blocks with confirmed live owners are marked used. No blocks are freed.",
+                 (unsigned long)pfs_bitmap.newly_used,count,v->path,path);
+    else if(use_pfs) {
         unsigned long before=0,after=0;
         for(unsigned i=68u;i<72u;++i) {
             before=(before<<8)|plan->before[i];
@@ -3123,6 +3162,11 @@ static void run_repair_copy(VetWindow *v) {
             why="Source changed or the SFS bitmap repair could not be revalidated.";
             goto done;
         }
+    } else if(pfs_bitmap.count) {
+        if(!same_pfs_bitmap_copy(source,&selected_layout,&check,&pfs_bitmap)) {
+            why="Source changed or the PFS bitmap repair could not be revalidated.";
+            goto done;
+        }
     } else if(use_sfs || use_pfs) {
         DollyVetRootChecksumPlan *again=malloc(sizeof(*again));
         const int same=again && (use_pfs?
@@ -3173,6 +3217,7 @@ done:;
     const int cache_rebuilt=cache.count!=0;
     dolly_vet_cache_plan_free(&cache);
     dolly_vet_sfs_bitmap_copy_free(&sfs_bitmap);
+    dolly_vet_pfs_bitmap_copy_free(&pfs_bitmap);
     dolly_vet_bitmap_plan_free(&bitmap);dolly_vet_bitmap_plan_free(&readback);
     const char *cleanup=dolly_amiga_raw_output_close(&output,0);
     if(cleanup)why=cleanup;
@@ -3309,7 +3354,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
                         &preflight,candidate);
                     dolly_vet_sfs_bitmap_copy_free(&sfs_bitmap);
                 } else if(v->repair_layout.dos_type==UINT32_C(0x50465303))
-                    v->repair_available=dolly_vet_plan_pfs_counter_copy(source,&v->repair_layout,
+                    v->repair_available=pfs_repair_copy_available(source,&v->repair_layout,
                                                                        &preflight,candidate);
                 else if(family==UINT32_C(0x444f53)) {
                     DollyVetBitmapPlan bitmap={0};

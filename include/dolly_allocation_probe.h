@@ -205,6 +205,16 @@ typedef struct DollyPfsCounterEvidence {
 int dolly_pfs3_audit_counter(DollyBlockSource *,uint64_t start,uint64_t length,
     DollyPfsAuditNotify,void *,DollyPfsCounterEvidence *);
 
+/* Read-only proposal. The callback receives partition-relative 512-byte
+ * metadata sectors. Discard all proposals unless the audit succeeds. */
+typedef struct DollyPfsBitmapEvidence {
+    int (*patch)(void *,uint32_t,const unsigned char *,const unsigned char *);
+    void *context;
+    uint32_t newly_used;
+} DollyPfsBitmapEvidence;
+int dolly_pfs3_audit_bitmap(DollyBlockSource *,uint64_t,uint64_t,
+    DollyPfsAuditNotify,void *,DollyPfsBitmapEvidence *);
+
 typedef struct DollySfsResizeReport {
     DollyAllocationReport allocation;
     uint32_t source_fingerprint,staged_fingerprint;

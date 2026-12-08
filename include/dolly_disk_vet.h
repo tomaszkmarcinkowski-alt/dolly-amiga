@@ -82,6 +82,15 @@ void dolly_vet_sfs_bitmap_copy_free(DollyVetSfsBitmapCopyPlan *);
 #define DOLLY_VET_PFS_COPY_MAX_BYTES (UINT64_C(8)*1024u*1024u*1024u)
 int dolly_vet_plan_pfs_counter_copy(DollyBlockSource *,const DollyVetLayout *,
                                     const DollyVetHooks *,DollyVetRootChecksumPlan *);
+typedef struct DollyVetPfsBitmapCopyPlan {
+    DollyVetRootChecksumPlan *patches;
+    unsigned count;
+    uint32_t newly_used;
+} DollyVetPfsBitmapCopyPlan;
+/* Complete, clean shadow audit required; only for a new RDB image copy. */
+int dolly_vet_plan_pfs_bitmap_copy(DollyBlockSource *,const DollyVetLayout *,
+    const DollyVetHooks *,DollyVetPfsBitmapCopyPlan *);
+void dolly_vet_pfs_bitmap_copy_free(DollyVetPfsBitmapCopyPlan *);
 typedef struct DollyVetCommentDetach {
     uint32_t block; /* Unusable external comment; relative to the volume. */
     char name[108]; /* Display-safe owner name. */

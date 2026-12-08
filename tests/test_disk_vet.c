@@ -3642,6 +3642,71 @@ static void verify_pfs_counter_multi(void) {
     assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && f.pfs_super);
 }
 
+static int plan_pfs_bitmap(Fixture *f,const DollyVetLayout *layout,DollyVetPfsBitmapCopyPlan *plan) {
+    DollyBlockSource *source=NULL;
+    const DollyVetHooks hooks={f,poll,line};
+    assert(dolly_block_open_backend(f->bytes,get,close_noop,f,&source)==DOLLY_BLOCK_OK);
+    memcpy(original,data,sizeof(data));
+    const int ok=dolly_vet_plan_pfs_bitmap_copy(source,layout,&hooks,plan);
+    assert(memcmp(original,data,sizeof(data))==0);
+    dolly_block_close(source);
+    if(!ok)assert(!plan->patches && !plan->count && !plan->newly_used);
+    return ok;
+}
+
+static void verify_pfs_bitmap_copy(void) {
+    DollyVetPfsBitmapCopyPlan plan={0};
+    for(int super=0;super<=1;++super) {
+        const unsigned blocks=super?NB:4096u, page=super?8u:6u;
+        const DollyVetLayout layout={START*BS,blocks*BS,512u,2u,PFS3};
+        pfs_audit_fixture(super);
+        Fixture f=init(START+blocks);
+        assert(!plan_pfs_bitmap(&f,&layout,&plan)); /* healthy */
+        fs(START,page)[12]|=0x80u;
+        if(!super)fs(START,page+1u)[12]|=0x80u;
+        if(super)put(fs(START,2),17,108u);
+        f=init(START+blocks);
+        assert(plan_pfs_bitmap(&f,&layout,&plan));
+        assert(plan.newly_used==(super?1u:2u) && plan.count==2u);
+        assert(plan.patches[0].offset==(START+page)*BS);
+        if(super)assert(plan.patches[1].offset==(START+2u)*BS);
+        else assert(plan.patches[1].offset==(START+page+1u)*BS);
+        for(unsigned i=0;i<plan.count;++i)
+            memcpy(data+plan.patches[i].offset,plan.patches[i].after,512u);
+        dolly_vet_pfs_bitmap_copy_free(&plan);
+        f=init(START+blocks);
+        assert(run(&f).outcome==DOLLY_VET_CHECKED);
+
+        fs(START,page)[12]|=0x80u;
+        DollyVetLayout shifted=layout;shifted.start+=BS;
+        f=init(START+blocks);
+        assert(!plan_pfs_bitmap(&f,&shifted,&plan)); /* wrong partition */
+        f=init(START+blocks);f.stop_in_pfs_data=2;
+        assert(!plan_pfs_bitmap(&f,&layout,&plan)); /* cancelled */
+        f=init(START+blocks);f.changing_pfs_root=1;
+        assert(!plan_pfs_bitmap(&f,&layout,&plan)); /* unstable root */
+        fs(START,page)[12]&=~0x20u;
+        f=init(START+blocks);
+        assert(!plan_pfs_bitmap(&f,&layout,&plan)); /* unknown allocated owner */
+    }
+    const DollyVetLayout layout={(uint64_t)SECOND*BS,NB*BS,512u,2u,PFS3};
+    pfs_counter_multi_fixture();
+    fs(SECOND,8)[12]|=0x80u;
+    Fixture f=init(BOTH);
+    assert(plan_pfs_bitmap(&f,&layout,&plan) && plan.newly_used==1u && plan.count==2u);
+    for(unsigned i=0;i<plan.count;++i) {
+        assert(plan.patches[i].offset>=layout.start &&
+               plan.patches[i].offset<layout.start+layout.length);
+        memcpy(data+plan.patches[i].offset,plan.patches[i].after,512u);
+    }
+    assert(!memcmp(original,data,SECOND*BS));
+    assert(!memcmp(fs(SECOND,20),"Keep PFS file data unchanged",28u));
+    dolly_vet_pfs_bitmap_copy_free(&plan);
+    f=init(BOTH);f.selection=1;
+    DollyVetReport r=run_with(&f,choose);
+    assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && r.issues==0u);
+}
+
 typedef struct SparsePfsLimits {
     uint64_t size,start;
     unsigned volume_reads;
@@ -3930,6 +3995,7 @@ int main(int argc,char **argv) {
     verify_pfs_counter_preview();
     verify_pfs_counter_copy();
     verify_pfs_counter_multi();
+    verify_pfs_bitmap_copy();
     verify_pfs_large_image_limits();
     verify_root_checksum_plan();
     verify_bitmap_rebuild();

@@ -84,3 +84,27 @@ runtime tests were run. These are representative cases, not a claim
 that every filesystem variant, controller, and source permutation
 was exercised. Unsupported repair forms and in-place source limits
 remain as listed above.
+
+## Development: PFS/3 data bitmap copy repair
+
+In a fresh flat RDB image copy only, Disk Vet can clear free bits for
+blocks with confirmed live file owners and reconcile the free-data
+counter. It never frees a block, rewrites an allocation index, edits a
+file, or offers this repair in place. The existing counter-only repair
+remains independent. The bitmap repair needs a matching PFS plugin
+(revision 7). The Alpha 9 PFS plugin can still audit and plan counter-only
+repairs but cannot produce the bitmap proposal.
+
+The proposal requires a complete reserved and live data ownership audit,
+stable bitmap and root preimages, and a clean strict audit of the proposed
+overlay. It refuses overlapping claims, unknown allocations, unreadable
+or missing bitmap pages, postponed operations, unsupported layouts and
+more than 32 changed metadata sectors. Source and staged copy are
+compared with only the reviewed sector changes allowed before publication
+of the copy. Original and otherwise unaffected partitions are preserved.
+
+Host tests cover compact and super indexes, a two-page change, optional
+counter adjustment, wrong extent, cancellation, changed root, refusal
+with unknown allocated blocks, and leaving a neighboring partition
+untouched. A native-format PFS/3 test image repaired on the host matched
+its healthy reference byte for byte. Emulator qualification is separate.

@@ -31,6 +31,7 @@ typedef struct Vet {
     DollyVetSfsCatalog *sfs_catalog;
     unsigned partition_number;
     DollyVetSfsBitmapCopyPlan *sfs_bitmap_copy;
+    DollyPfsBitmapEvidence *pfs_bitmap;
 } Vet;
 
 #include "dolly_vet_reader.inc"
@@ -94,14 +95,16 @@ static int pfs_audit_type(uint32_t dos) {return dos==UINT32_C(0x50465303);}
 
 static void audit_module(Vet *v,DollyPfsCounterEvidence *counter) {
     DollyVetAuditState state={
-        .version=DOLLY_VET_AUDIT_REQUEST_VERSION,.size=sizeof(state),
+        .version=v->pfs_bitmap?DOLLY_VET_PFS_BITMAP_REQUEST_VERSION:DOLLY_VET_AUDIT_REQUEST_VERSION,
+        .size=sizeof(state),
         .source=v->source,.hooks=v->hooks,.layout=v->layout,.report=v->report,
         .stage=v->stage,.last_read_status=v->last_read_status,.incomplete=v->incomplete,
         .stopped=v->stopped,.sfs_export=v->sfs_export,
         .sfs_export_count=v->sfs_export_count,.sfs_catalog=v->sfs_catalog,
         .partition_number=v->partition_number,
-        .sfs_bitmap_copy=v->sfs_bitmap_copy,.pfs_counter=counter
+        .sfs_bitmap_copy=v->sfs_bitmap_copy,.pfs={.pfs_counter=counter}
     };
+    if(v->pfs_bitmap)state.pfs.pfs_bitmap=v->pfs_bitmap;
     const char *why=dolly_vet_audit_dispatch(&state);
     if(!why) {
         v->report=state.report;
@@ -552,6 +555,84 @@ int dolly_vet_plan_pfs_counter_copy(DollyBlockSource *source,const DollyVetLayou
            !memcmp(root,plan->before,512u))return 1;
     }
     memset(plan,0,sizeof(*plan));
+    return 0;
+}
+
+void dolly_vet_pfs_bitmap_copy_free(DollyVetPfsBitmapCopyPlan *plan) {
+    if(!plan)return;
+    free(plan->patches);
+    memset(plan,0,sizeof(*plan));
+}
+
+enum { PFS_BITMAP_PATCH_LIMIT=32 };
+typedef struct PfsBitmapCollect {
+    DollyVetPfsBitmapCopyPlan *plan;
+    const DollyVetLayout *layout;
+    uint32_t last_reserved;
+} PfsBitmapCollect;
+
+static int collect_pfs_bitmap_patch(void *ctx,uint32_t sector,
+    const unsigned char *before,const unsigned char *after) {
+    PfsBitmapCollect *c=ctx;
+    DollyVetPfsBitmapCopyPlan *plan=c->plan;
+    if(sector<2u || sector>c->last_reserved || sector>=c->layout->length/512u ||
+       plan->count>=PFS_BITMAP_PATCH_LIMIT || !memcmp(before,after,512u))return 0;
+    if(sector==2u) {
+        if(memcmp(before,after,68u) || memcmp(before+72u,after+72u,440u))return 0;
+    } else {
+        for(unsigned j=0;j<512u;++j)if(after[j]&~before[j])return 0;
+    }
+    const uint64_t offset=c->layout->start+(uint64_t)sector*512u;
+    for(unsigned i=0;i<plan->count;++i)if(plan->patches[i].offset==offset)return 0;
+    DollyVetRootChecksumPlan *patch=realloc(plan->patches,(plan->count+1u)*sizeof(*patch));
+    if(!patch)return 0;
+    plan->patches=patch;
+    patch+=plan->count++;
+    patch->offset=offset;
+    memcpy(patch->before,before,512u);memcpy(patch->after,after,512u);
+    return 1;
+}
+
+int dolly_vet_plan_pfs_bitmap_copy(DollyBlockSource *source,const DollyVetLayout *layout,
+    const DollyVetHooks *hooks,DollyVetPfsBitmapCopyPlan *plan) {
+    if(!plan)return 0;
+    memset(plan,0,sizeof(*plan));
+    const uint64_t size=dolly_block_size(source);
+    if(!source || !layout || !pfs_audit_type(layout->dos_type) || !layout->start ||
+       layout->block_bytes!=512u || layout->reserved!=2u || size%512u ||
+       size>DOLLY_VET_PFS_COPY_MAX_BYTES)return 0;
+    Vet before={.source=source,.hooks=hooks};
+    if(!prepare_image(&before,pick_repair_layout,(void *)layout) ||
+       !same_repair_layout(&before.layout,layout))return 0;
+    unsigned char raw[512];
+    if(!read_at(&before,layout->start+1024u,raw,sizeof(raw),2u) ||
+       word(raw,0)!=UINT32_C(0x50465301))return 0;
+    PfsBitmapCollect collect={plan,layout,word(raw,13u)};
+    DollyPfsBitmapEvidence evidence={.patch=collect_pfs_bitmap_patch,.context=&collect};
+    before.pfs_bitmap=&evidence;
+    audit_pfs(&before);
+    const DollyVetReport old=finish(&before);
+    if(!old.reached_end || old.outcome!=DOLLY_VET_FINDINGS || old.issues>2u ||
+       !plan->count || !evidence.newly_used)goto reject;
+
+    DollyVetRepairOverlay overlay={.source=source,.patches=plan->patches,.count=plan->count,
+                                  .audit_parent=&before};
+    DollyBlockSource *view=NULL;
+    if(dolly_block_open_backend(size,repair_overlay_read,leave_open,&overlay,&view)!=DOLLY_BLOCK_OK)
+        goto reject;
+    Vet staged={.source=view,.hooks=hooks,.layout=*layout};
+    audit_pfs(&staged);
+    const DollyVetReport verified=finish(&staged);
+    dolly_block_close(view);
+    if(verified.outcome!=DOLLY_VET_CHECKED || !verified.reached_end || verified.issues)goto reject;
+    for(unsigned i=0;i<plan->count;++i)
+        if(!read_at(&before,plan->patches[i].offset,raw,sizeof(raw),DOLLY_VET_NO_BLOCK) ||
+           memcmp(raw,plan->patches[i].before,sizeof(raw)))goto reject;
+    if(!poll(&before))goto reject;
+    plan->newly_used=evidence.newly_used;
+    return 1;
+reject:
+    dolly_vet_pfs_bitmap_copy_free(plan);
     return 0;
 }
 

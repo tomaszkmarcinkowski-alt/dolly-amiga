@@ -6,6 +6,7 @@
 /* Synchronous request and host-owned buffers. Neither a source writer nor a
  * destination handle is exposed; generated patches are only proposals. */
 #define DOLLY_VET_AUDIT_REQUEST_VERSION 1u
+#define DOLLY_VET_PFS_BITMAP_REQUEST_VERSION 2u
 enum { SFS_SURVEY_BATCH=16, SFS_SURVEY_MAP_BITS=(512-12)*8, SFS_SURVEY_EXTENTS=256 };
 enum { SFS_SIMULATION_MAP_PAGES=16 };
 typedef struct SfsExportPlan SfsExportPlan;
@@ -35,7 +36,10 @@ typedef struct DollyVetAuditState {
     unsigned partition_number;
     uint32_t sfs_snapshot;
     DollyVetSfsBitmapCopyPlan *sfs_bitmap_copy;
-    DollyPfsCounterEvidence *pfs_counter;
+    union {
+        DollyPfsCounterEvidence *pfs_counter;
+        DollyPfsBitmapEvidence *pfs_bitmap; /* PFS-only request version 2. */
+    } pfs;
 } DollyVetAuditState;
 
 int dolly_vet_audit_engine(DollyVetAuditState *);
