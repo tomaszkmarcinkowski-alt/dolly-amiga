@@ -41,3 +41,22 @@ Host checks cover an intact volume, invalid bitmap flag, invalid bitmap
 page checksum, unconfirmed allocations, referenced free blocks, conflicting
 owners, cancellation, and exclusion of a neighboring non-OFS/FFS
 partition. The test verifies the complete input stays byte-identical.
+
+## Qualification of e1f2da7
+
+Host suite **55/55** passed on the exact commit. The MC68000 GUI, matching
+plugins and native test harness cross-compiled. The private WinUAE 3.2
+build (dos.library 47.30) exercised the actual Disk Vet cycle, source
+file selection, Validate, and Save log on two DOS/1 ADF copies:
+
+| Source state | Result |
+| --- | --- |
+| Healthy | Completed; zero referenced-free blocks, zero unknown owners and zero unchecked bitmap pages. |
+| Root marks allocation bitmap invalid | Flag reported; reachable directory and file ownership still checked. Untrusted bitmap bits were not classified. No Repair button on this fixture. |
+
+The binary SHA-256 was
+`a6c3c2e477ce2b6469e033e0d5672530a3ab32fe43fa255e7dba3523862d35c0`.
+Both ADFs and all binaries matched their SHA-256 manifest after the
+scans. These are read-only GUI results from AmigaOS 3.2, not evidence of
+a Validate-initiated repair write. AmigaOS 3.1, AmigaOS 2.x and physical
+hardware were not tested in this run.
