@@ -135,3 +135,14 @@ sequence, chain and checksum, invalid bitmap flag, preserved unknown
 allocation and unchanged sectors before and after the volume. The repair
 fixture used for native tests is adapted from a known-good, Amiga-formatted
 DOS/0 volume: its type and one file name/hash bucket were changed to DOS/2.
+
+WinUAE / AmigaOS 3.2 (DOS 47.30), development build 6e010c7:
+cancelling the Warning produced no output; accepting repaired one bitmap
+sector, marking one owned block used and freeing zero blocks. The full
+output SHA-256 matched the healthy reference
+(`f449831a371f351c8ee7a8ee1c1e25b7656409af92f9f1f6317cffc4c2fba4b8`);
+the source SHA-256 was unchanged. After a cold restart the new image was
+mounted read-only, and the 9,999-byte file was read and verified using its
+original name and by looking up its uppercase accented character.
+Host regression suite passed 54/54; the MC68000 GUI and OFS/FFS plugin
+built successfully. No physical Amiga or AmigaOS 3.1 runtime test here.
