@@ -2200,6 +2200,9 @@ static void audit_pfs(Vet *v) {
     else if(v->version==DOLLY_VET_PFS_BITMAP_REQUEST_VERSION)
         v->report.reached_end=dolly_pfs3_audit_bitmap(counted,l->start,l->length,
                                                        pfs_audit_message,v,v->pfs.pfs_bitmap);
+    else if(!v->pfs.pfs_counter && v->hooks && v->hooks->line)
+        v->report.reached_end=dolly_pfs3_audit_with_missing_mi_survey(counted,l->start,l->length,
+                                                                     pfs_audit_message,v);
     else v->report.reached_end=dolly_pfs3_audit_counter(counted,l->start,l->length,
                                                        pfs_audit_message,v,v->pfs.pfs_counter);
     dolly_block_close(counted);

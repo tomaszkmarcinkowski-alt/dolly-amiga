@@ -205,6 +205,11 @@ typedef struct DollyPfsCounterEvidence {
 int dolly_pfs3_audit_counter(DollyBlockSource *,uint64_t start,uint64_t length,
     DollyPfsAuditNotify,void *,DollyPfsCounterEvidence *);
 
+/* Optional diagnostics only: survey one missing PFS/3 MI link without
+ * satisfying the live audit or producing patches. */
+int dolly_pfs3_audit_with_missing_mi_survey(DollyBlockSource *,uint64_t,uint64_t,
+    DollyPfsAuditNotify,void *);
+
 /* Read-only proposal. The callback receives partition-relative 512-byte
  * metadata sectors. Discard all proposals unless the audit succeeds. */
 typedef struct DollyPfsBitmapEvidence {

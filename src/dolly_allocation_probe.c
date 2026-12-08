@@ -345,9 +345,134 @@ static void pfs_audit_stored_geometry(const unsigned char *,const unsigned char 
 
 /* Don't derive free space from total minus occupied unless the whole
  * corresponding range was read. Sparse maps are not zero-filled here. */
+static int pfs_audit_run(DollyBlockSource *,uint64_t,uint64_t,DollyPfsAuditNotify,void *,
+    DollyPfsCounterEvidence *,DollyPfsBitmapEvidence *,DollyPfsIndexSequenceEvidence *,int);
+
+typedef struct PfsMiOverlay {
+    DollyBlockSource *source;
+    uint64_t root_word;
+    unsigned char pointer[4];
+    DollyPfsAuditNotify notify;
+    void *context;
+    int issue,stopped;
+} PfsMiOverlay;
+
+static void pfs_put_word(unsigned char *buf,uint32_t value) {
+    buf[0]=(unsigned char)(value>>24);buf[1]=(unsigned char)(value>>16);
+    buf[2]=(unsigned char)(value>>8);buf[3]=(unsigned char)value;
+}
+
+static DollyBlockReadResult pfs_mi_overlay_read(void *raw,uint64_t off,void *buf,size_t n) {
+    PfsMiOverlay *o=raw;
+    const DollyBlockReadResult result=dolly_block_read(o->source,off,buf,n);
+    if(result.status==DOLLY_BLOCK_OK) {
+        for(unsigned b=0;b<sizeof(o->pointer);++b) {
+            const uint64_t at=o->root_word+b;
+            if(at>=off && at-off<n) {
+                unsigned char *dst=(unsigned char *)buf+(size_t)(at-off);
+                if(*dst)return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+                *dst=o->pointer[b];
+            }
+        }
+    }
+    return result;
+}
+
+static int pfs_mi_hypothetical(void *raw,DollyPfsAuditLevel level,uint32_t block,const char *line) {
+    PfsMiOverlay *o=raw;
+    (void)block;(void)line;
+    if(level==DOLLY_PFS_AUDIT_ISSUE || level==DOLLY_PFS_AUDIT_LIMIT)o->issue=1;
+    if(!pfs_reserved_note(o->notify,o->context,DOLLY_PFS_AUDIT_POLL,UINT32_MAX,NULL))
+        o->stopped=1;
+    return !o->stopped;
+}
+
+static void pfs_mi_leave_open(void *raw) {(void)raw;}
+
+/* A consistent hypothesis supplies no previously missing link to the
+ * actual audit or the repair planner. The surviving reserved map is
+ * evidence of allocation, not proof of which generation committed it. */
+static void pfs_survey_missing_mi(AllocationProbe *probe,const PfsReservedMap *map,
+    const unsigned char *root,uint32_t seq,uint32_t pages,unsigned char *index,
+    unsigned char *scratch,DollyPfsAuditNotify notify,void *context) {
+    const uint32_t per_index=(map->width-BITMAP_HEADER)/4u,base=seq*per_index;
+    const uint32_t children=pages-base<per_index?pages-base:per_index;
+    const uint32_t slots=(map->end-map->first-map->cluster)/map->stride;
+    uint32_t candidate=0,used=0,historical=0;
+    char line[116];
+#define SURVEY(level,block,message) \
+    do {if(!pfs_reserved_note(notify,context,DOLLY_PFS_AUDIT_##level,block,message))return;}while(0)
+    if(slots>32768u) {
+        SURVEY(INFO,2u,"PFS MI survey withheld: reserved area exceeds the scan budget.");
+        return;
+    }
+    for(uint32_t b=map->first+map->cluster;b<map->end;b+=map->stride) {
+        SURVEY(POLL,UINT32_MAX,NULL);
+        if(!read_extent(probe,b,scratch,512u)) {
+            SURVEY(INFO,b,"PFS MI survey incomplete: a reserved slot was unreadable.");
+            return;
+        }
+        if(memcmp(scratch,"MI",2u) || word(scratch+8)!=seq)continue;
+        if(pfs_reserved_free(map,(b-map->first)/map->stride)) {
+            if(historical++<4u)
+                SURVEY(INFO,b,"PFS free-slot MI signature: possible historical evidence, not a candidate.");
+        } else {
+            candidate=b;++used;
+            if(used<=4u)
+                SURVEY(INFO,b,"PFS allocated MI signature: not yet corroborated.");
+        }
+    }
+    if(used!=1u) {
+        snprintf(line,sizeof(line),"PFS MI slot %lu: %lu allocated signature(s), %lu free signature(s); no unique candidate.",
+                 (unsigned long)seq,(unsigned long)used,(unsigned long)historical);
+        SURVEY(INFO,2u,line);
+        return;
+    }
+    const uint32_t active=pages_for(pages,per_index);
+    const uint32_t indexes=(word(root+4)&PFS_SUPER_INDEX)?PFS_SUPER_BITMAP_INDEXES:PFS_SMALL_BITMAP_INDEXES;
+    for(uint32_t n=active;n<indexes;++n)
+        if(word(root+PFS_BITMAP_INDEX_OFFSET+4u*n))goto uncorroborated;
+    if(!read_extent(probe,candidate,index,map->width) || memcmp(index,"MI",2u) ||
+       word(index+8)!=seq || word(index+4)>word(root+8))goto uncorroborated;
+    for(uint32_t n=0;n<per_index;++n) {
+        const uint32_t ptr=word(index+BITMAP_HEADER+4u*n);
+        SURVEY(POLL,UINT32_MAX,NULL);
+        if(n<children) {
+            if(pfs_check_ref(probe,map,ptr,scratch,"BM",base+n)!=PFS_REF_OK ||
+               word(scratch+4)>word(index+4))goto uncorroborated;
+        } else if(ptr)goto uncorroborated;
+    }
+
+    PfsMiOverlay overlay={.source=probe->source,
+        .root_word=probe->start+1024u+PFS_BITMAP_INDEX_OFFSET+4u*seq,
+        .notify=notify,.context=context};
+    pfs_put_word(overlay.pointer,candidate);
+    DollyBlockSource *view=NULL;
+    if(dolly_block_open_backend(dolly_block_size(probe->source),pfs_mi_overlay_read,
+         pfs_mi_leave_open,&overlay,&view)!=DOLLY_BLOCK_OK)goto uncorroborated;
+    const int complete=pfs_audit_run(view,probe->start,probe->length,pfs_mi_hypothetical,
+                                    &overlay,NULL,NULL,NULL,0);
+    dolly_block_close(view);
+    if(overlay.stopped)return;
+    if(!complete || overlay.issue ||
+       !read_extent(probe,candidate,scratch,map->width) || memcmp(index,scratch,map->width) ||
+       !read_extent(probe,2u,scratch,512u) || memcmp(root,scratch,512u))goto uncorroborated;
+    for(uint32_t off=0;off<map->bitmap_bytes;off+=512u) {
+        SURVEY(POLL,UINT32_MAX,NULL);
+        if(!read_extent(probe,3u+off/512u,scratch,512u) ||
+           memcmp(map->bitmap+off,scratch,512u))goto uncorroborated;
+    }
+    SURVEY(INFO,candidate,"PFS MI: sole candidate consistent with surviving metadata; active generation unverified.");
+    SURVEY(INFO,candidate,"PFS missing index link is not repaired by this read-only survey.");
+    return;
+uncorroborated:
+    SURVEY(INFO,candidate,"PFS MI: allocated signature could not be corroborated; no repair offered.");
+#undef SURVEY
+}
+
 static int pfs_audit_run(DollyBlockSource *source,uint64_t start,uint64_t length,
     DollyPfsAuditNotify notify,void *context,DollyPfsCounterEvidence *evidence,
-    DollyPfsBitmapEvidence *repair,DollyPfsIndexSequenceEvidence *seq_fix) {
+    DollyPfsBitmapEvidence *repair,DollyPfsIndexSequenceEvidence *seq_fix,int survey) {
     if(evidence)memset(evidence,0,sizeof(*evidence));
     if(seq_fix)memset(seq_fix,0,sizeof(*seq_fix));
     DollyPfs3ResizeReport stored={0};
@@ -359,6 +484,7 @@ static int pfs_audit_run(DollyBlockSource *source,uint64_t start,uint64_t length
     DollyBlockStatus status=DOLLY_BLOCK_OK;
     int seq_complete=0;
     int complete=0,data_complete=0; /* 0 unverified, 1 reconciled, -1 unresolved */
+    uint32_t missing_mi=0,missing_seq=0;
     uint32_t present=0,covered=0,reported=0,problems[PFS_REF_IO+1]={0};
     static const char *const reason[]={
         NULL,"missing pointer","invalid or free reserved block","wrong signature or sequence","read error"
@@ -522,6 +648,7 @@ static int pfs_audit_run(DollyBlockSource *source,uint64_t start,uint64_t length
                 if(word(index+BITMAP_HEADER+4u*j))goto done;
             NOTE(ISSUE,idx,"PFS rooted data bitmap index has an invalid sequence.");
         } else if(mi!=PFS_REF_OK) {
+            if(mi==PFS_REF_MISSING) {++missing_mi;missing_seq=seq;}
             ++problems[mi];
             if(reported++<8u) {
                 snprintf(line,sizeof(line),"PFS data bitmap index %lu: %s.",
@@ -593,6 +720,15 @@ static int pfs_audit_run(DollyBlockSource *source,uint64_t start,uint64_t length
                                      index,bitmap,notify,context))
             complete=pfs_audit_tree(&probe,&map,root,super?super_indexes:NULL,free_data_bits,
                                     &history,bitmap,index,&data_complete,repair?&live_data_bits:NULL,notify,context);
+    }
+    if(survey && missing_mi==1u && reported==1u && extension_ok && !pending &&
+       stored_geometry_ok && reserved_free==word(root+60) && (options&PFS_HARDDISK)) {
+        const uint64_t cylinder=(uint64_t)stored.stored_heads*stored.stored_blocks_per_track;
+        if(!(options&PFS_STORED_GEOMETRY) || (cylinder && !(start/512u%cylinder) &&
+             start/512u/cylinder==stored.stored_low_cyl)) {
+            free(free_data_bits);free_data_bits=NULL;
+            pfs_survey_missing_mi(&probe,&map,root,missing_seq,pages,index,bitmap,notify,context);
+        }
     }
     if(!data_complete) {
         snprintf(line,sizeof(line),"PFS data ownership coverage is partial: %lu allocated in %lu/%lu mapped blocks.",
@@ -713,19 +849,24 @@ done:
 
 int dolly_pfs3_audit_counter(DollyBlockSource *source,uint64_t start,uint64_t length,
     DollyPfsAuditNotify notify,void *context,DollyPfsCounterEvidence *evidence) {
-    return pfs_audit_run(source,start,length,notify,context,evidence,NULL,NULL);
+    return pfs_audit_run(source,start,length,notify,context,evidence,NULL,NULL,0);
 }
 
 int dolly_pfs3_audit_bitmap(DollyBlockSource *source,uint64_t start,uint64_t length,
     DollyPfsAuditNotify notify,void *context,DollyPfsBitmapEvidence *repair) {
     if(!repair || !repair->patch)return 0;
     repair->newly_used=0;
-    return pfs_audit_run(source,start,length,notify,context,NULL,repair,NULL);
+    return pfs_audit_run(source,start,length,notify,context,NULL,repair,NULL,0);
 }
 
 int dolly_pfs3_audit_index_sequence(DollyBlockSource *source,uint64_t start,uint64_t length,
     DollyPfsAuditNotify notify,void *context,DollyPfsIndexSequenceEvidence *seq_fix) {
-    return seq_fix && pfs_audit_run(source,start,length,notify,context,NULL,NULL,seq_fix);
+    return seq_fix && pfs_audit_run(source,start,length,notify,context,NULL,NULL,seq_fix,0);
+}
+
+int dolly_pfs3_audit_with_missing_mi_survey(DollyBlockSource *source,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify notify,void *context) {
+    return pfs_audit_run(source,start,length,notify,context,NULL,NULL,NULL,1);
 }
 
 int dolly_pfs3_audit(DollyBlockSource *source,uint64_t start,uint64_t length,

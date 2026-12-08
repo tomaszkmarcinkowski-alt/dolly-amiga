@@ -58,6 +58,8 @@ typedef struct Fixture {
     unsigned pfs_data_ranges,pfs_data_capped,stop_in_pfs_data;
     char pfs_counter_preview[116];
     unsigned pfs_preview_withheld,pfs_root_reads,changing_pfs_root;
+    unsigned mi_corroborated,mi_historical,mi_allocated,mi_corroborated_block;
+    int mi_no_unique,mi_no_repair,mi_uncorroborated,mi_read_failed,stop_missing_mi_survey;
     unsigned change_pfs_index_on_read,changed_pfs_index_offset,pfs_index_reads;
     unsigned sfs_endpoint_reads,change_sfs_endpoint_on_read;
 } Fixture;
@@ -102,6 +104,13 @@ static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
 static void close_noop(void *p) {(void)p;}
 static void line(void *p,DollyVetLevel severity,uint32_t block,const char *s) {
     Fixture *f=p;
+    if(strstr(s,"PFS allocated MI signature:"))++f->mi_allocated;
+    if(strstr(s,"PFS free-slot MI signature:"))++f->mi_historical;
+    if(strstr(s,"active generation unverified")) {++f->mi_corroborated;f->mi_corroborated_block=block;}
+    if(strstr(s,"no unique candidate"))f->mi_no_unique=1;
+    if(strstr(s,"index link is not repaired"))f->mi_no_repair=1;
+    if(strstr(s,"signature could not be corroborated"))f->mi_uncorroborated=1;
+    if(strstr(s,"reserved slot was unreadable"))f->mi_read_failed=1;
     assert(s && *s);
     ++f->lines;
     if(strstr(s,"candidate; ownership unknown")) {
@@ -239,6 +248,7 @@ static int poll(void *p,DollyVetStage stage,uint64_t bytes) {
     else assert(stage<=(f->history?DOLLY_VET_HISTORY:DOLLY_VET_ENTRIES));
     if(f->stop_in_sfs_live && stage==DOLLY_VET_ENTRIES)return 0;
     if(f->sfs_simulation_stop && f->sfs_free_preview[0])return 0;
+    if(f->stop_missing_mi_survey && f->mi_allocated)return 0;
     if(f->stop_in_pfs_data && f->pfs_tree && !--f->stop_in_pfs_data)return 0;
     if(stage==DOLLY_VET_HISTORY) {
         ++f->history_polls;
@@ -4279,6 +4289,56 @@ static void verify_pfs_index_sequence_repair(void) {
     free(j);
 }
 
+static void verify_pfs_missing_mi_survey(void) {
+    const DollyVetLayout layout={START*BS,4096u*BS,BS,2u,PFS3};
+    DollyVetBitmapJournal *j=malloc(sizeof(*j));
+    assert(j);
+    for(unsigned defect=0;defect<7u;++defect) {
+        pfs_audit_fixture(0);
+        const unsigned linked=5u,historical=12u;
+        memcpy(fs(START,historical),fs(START,linked),BS);
+        put(fs(START,2),24u,0u);
+        Fixture f=init(START+4096u);
+        if(defect==1u) { /* two allocated, equivalent MI signatures */
+            fs(START,3)[13]&=~0x20u;
+            put(fs(START,2),15u,3u);
+        }
+        if(defect==2u)put(fs(START,6),2u,7u); /* bad child sequence */
+        if(defect==3u) { /* both MI signatures free */
+            fs(START,3)[12]|=0x10u;
+            put(fs(START,2),15u,5u);
+        }
+        if(defect==4u)f.bad_block=START+12u; /* incomplete reserved survey */
+        if(defect==5u)f.changing_pfs_root=1;
+        if(defect==6u)f.stop_missing_mi_survey=1;
+        memcpy(original,data,sizeof(data));
+        DollyVetReport r=run(&f);
+        assert(!memcmp(original,data,sizeof(data)));
+        assert(!r.reached_end && r.issues==1u);
+        assert(r.outcome==(defect==6u?DOLLY_VET_STOPPED:DOLLY_VET_INCOMPLETE));
+        assert(f.mi_corroborated==(defect==0u));
+        if(defect==0u) {
+            assert(f.mi_historical==1u && f.mi_allocated==1u &&
+                   f.mi_corroborated_block==linked && f.mi_no_repair);
+        }
+        if(defect==1u)assert(f.mi_allocated==2u && f.mi_no_unique);
+        if(defect==2u || defect==5u)assert(f.mi_uncorroborated);
+        if(defect==3u)assert(f.mi_historical==2u && !f.mi_allocated && f.mi_no_unique);
+        if(defect==4u)assert(f.mi_read_failed);
+        f=init(START+4096u);
+        DollyBlockSource *src=NULL;
+        assert(dolly_block_open_backend(f.bytes,get,close_noop,&f,&src)==DOLLY_BLOCK_OK);
+        DollyVetRootChecksumPlan seq;
+        DollyVetPfsBitmapCopyPlan plan;
+        assert(!dolly_vet_plan_pfs_index_sequence_copy(src,&layout,NULL,&seq));
+        assert(!dolly_vet_plan_pfs_bitmap_copy(src,&layout,NULL,&plan));
+        assert(!dolly_vet_special_journal_plan(src,&layout,NULL,"fixture",0,j));
+        dolly_block_close(src);
+        assert(!memcmp(original,data,sizeof(data)));
+    }
+    free(j);
+}
+
 typedef struct SparsePfsLimits {
     uint64_t size,start;
     unsigned volume_reads;
@@ -4577,6 +4637,7 @@ int main(int argc,char **argv) {
         verify_pfs_bitmap_with_deleted_directory();
         verify_pfs_index_damage_fail_closed();
         verify_pfs_index_sequence_repair();
+        verify_pfs_missing_mi_survey();
         verify_sfs_rdb_audit();
         verify_special_journal();
         verify_undelete_read_boundary();
@@ -4616,6 +4677,7 @@ int main(int argc,char **argv) {
     verify_pfs_bitmap_with_deleted_directory();
     verify_pfs_index_damage_fail_closed();
     verify_pfs_index_sequence_repair();
+    verify_pfs_missing_mi_survey();
     verify_pfs_large_image_limits();
     verify_root_checksum_plan();
     verify_bitmap_rebuild();

@@ -438,3 +438,29 @@ historical evidence, not a fallback. No automatic reconstruction from
 a missing pointer is justified by the survey alone. Independent evidence
 must bind the missing linkage to the same committed filesystem state
 before a verified reconstruction can be proposed.
+
+Disk Vet now reports this evidence for supported offline PFS/3 audits
+with one missing (zero) MI pointer, a validated reserved map and no
+additional index/page failure. The cancellable survey is restricted
+to the selected partition and at most 32,768 reserved slots. It lists
+up to four allocated and four free-slot signatures. Free-slot
+signatures are possible historical evidence, never repair candidates.
+
+Only a sole allocated signature can receive the stronger
+“consistent with surviving metadata; active generation unverified”
+classification. It must have the expected bitmap children and stamps
+with no extra pointers, pass the full strict audit in a temporary
+read-only overlay, and survive rereading the root, index and reserved
+map. Multiple signatures, failed checks, interruption or a scan beyond
+the budget do not certify a candidate. The original audit remains
+incomplete; no repair plan, write button or rollback journal is
+enabled by the survey. The feature ships in PFS plugin revision 9
+(PFS audit operation revision 4).
+
+Host regression covers unique, competing and free-only signatures,
+incorrect child sequence, unreadable slot, changing root and Stop.
+The normal audit stays incomplete (or stops), neither repair planner
+nor the in-place journal accepts the missing link, and sources stay
+byte-for-byte unchanged. The MC68000 application and module QA build
+were also verified; these host checks alone do not claim WinUAE or
+physical hardware execution.
