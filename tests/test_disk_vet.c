@@ -3231,6 +3231,57 @@ static void verify_dos2_bitmap_copy(void) {
     dolly_block_close(src);free(j);free(damaged);free(pristine);free(disk);
 }
 
+static void verify_extended_ofs_metadata_transaction(DollyBlockSource *src,
+    const DollyVetLayout *l,DollyVetBitmapJournal *j,unsigned char *disk,
+    const unsigned char *damaged,const unsigned char *expected,size_t bytes) {
+    DollyVetBitmapJournal *decoded=malloc(sizeof(*decoded));
+    DollyVetCommentDetach c={0};
+    const int cache=l->dos_type==DOS0+4u;
+    assert(decoded);
+    assert(dolly_vet_metadata_journal_plan(src,l,NULL,"scsi.device / Unit 1",77u,j,&c));
+    assert(j->kind==(cache?DOLLY_VET_JOURNAL_CACHE:DOLLY_VET_JOURNAL_COMMENT));
+    assert(j->count==1u && c.block==(cache?0u:LN_COMMENT));
+    assert(!memcmp(j->root.before,j->root.after,BS));
+    assert(dolly_vet_bitmap_disk_crc(src,j,0,NULL,NULL,&j->disk_crc));
+    const size_t size=dolly_vet_bitmap_journal_size(j);
+    unsigned char *packet=malloc(size);
+    assert(packet && dolly_vet_bitmap_journal_encode(j,packet,size) &&
+           !memcmp(packet,"DVM2",4) && dolly_vet_bitmap_journal_decode(packet,size,decoded));
+    BitmapTransaction tx={.disk=disk,.root=j->root.offset,.online=1};
+    const DollyVetSectorIO io={&tx,bitmap_tx_idle,bitmap_tx_flush,bitmap_tx_read,bitmap_tx_write};
+    assert(dolly_vet_bitmap_disk_write(src,decoded,&io,0,0,NULL,NULL)==DOLLY_VET_SECTOR_REFUSED);
+    assert(!tx.writes && !memcmp(disk,damaged,bytes));
+    assert(dolly_vet_bitmap_disk_write(src,decoded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+    assert(tx.writes==3u && !memcmp(disk,expected,bytes));
+    assert(dolly_vet_volume(src,l,NULL).outcome==DOLLY_VET_CHECKED);
+    assert(dolly_vet_bitmap_journal_decode(packet,size,decoded)); /* New session. */
+    assert(dolly_vet_bitmap_disk_write(src,decoded,&io,1,1,NULL,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+    assert(!memcmp(disk,damaged,bytes));
+    for(unsigned fail=1;fail<=3u;++fail)for(int mode=1;mode<=4;++mode) {
+        memcpy(disk,damaged,bytes);
+        tx=(BitmapTransaction){.disk=disk,.root=j->root.offset,.online=1,.fail_at=fail,.fail_kind=mode};
+        assert(dolly_vet_bitmap_disk_write(src,decoded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_UNCERTAIN);
+        assert(dolly_vet_bitmap_journal_decode(packet,size,decoded));
+        tx=(BitmapTransaction){.disk=disk,.root=j->root.offset,.online=1};
+        const DollyVetSectorResult restored=dolly_vet_bitmap_disk_write(src,decoded,&io,1,1,NULL,NULL);
+        if(mode==4)assert(restored==DOLLY_VET_SECTOR_REFUSED && !tx.writes);
+        else assert(restored==DOLLY_VET_SECTOR_VERIFIED && !memcmp(disk,damaged,bytes));
+    }
+    memcpy(disk,damaged,bytes);
+    assert(dolly_vet_repair_can_omit_file(decoded));
+    tx=(BitmapTransaction){.disk=disk,.root=j->root.offset,.online=1,.session_only=1};
+    assert(dolly_vet_repair_session_write(src,decoded,&io,0,NULL,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+    assert(tx.writes==1u && !memcmp(disk,expected,bytes));
+    assert(dolly_vet_repair_session_write(src,decoded,&io,1,NULL,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+    assert(tx.writes==2u && !memcmp(disk,damaged,bytes));
+    disk[bytes-1]^=1u;
+    tx=(BitmapTransaction){.disk=disk,.root=j->root.offset,.online=1};
+    assert(dolly_vet_bitmap_disk_write(src,decoded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_REFUSED);
+    assert(!tx.writes);
+    disk[bytes-1]^=1u;
+    free(packet);free(decoded);
+}
+
 static void verify_dos4_bitmap_copy(void) {
     enum { PREFIX=START*BS, BYTES=(NB+START+8u)*BS };
     const DollyVetLayout l={PREFIX,NB*BS,BS,2,DOS0+4u};
@@ -3289,7 +3340,7 @@ static void verify_dos4_bitmap_copy(void) {
     assert(cache.count==1u && cache.directory==ROOT &&
            cache.patches[0].offset==PREFIX+ROOTCACHE*BS);
     assert(!memcmp(disk,damaged,BYTES));
-    assert(!dolly_vet_metadata_journal_plan(src,&l,NULL,"scsi.device / Unit 1",77u,j,NULL));
+    verify_extended_ofs_metadata_transaction(src,&l,j,disk,damaged,pristine,BYTES);
     memcpy(r,cache.patches[0].after,BS);
     assert(!memcmp(disk,pristine,BYTES));
     dolly_vet_cache_plan_free(&cache);
@@ -3364,13 +3415,14 @@ static void verify_dos6_bitmap_copy(void) {
            DOLLY_VET_FFS_COPY_COMMENT);
     assert(comment.block==LN_COMMENT && root.offset==PREFIX+FILEHDR*BS);
     assert(!memcmp(disk,damaged,BYTES));
-    assert(!dolly_vet_metadata_journal_plan(src,&l,NULL,"scsi.device / Unit 1",77u,j,NULL));
-    put(damaged+root.offset,COMMENT_PTR,0u);sum(damaged+root.offset,5,128);
+    memcpy(pristine,damaged,BYTES);
+    put(pristine+root.offset,COMMENT_PTR,0u);sum(pristine+root.offset,5,128);
+    verify_extended_ofs_metadata_transaction(src,&l,j,disk,damaged,pristine,BYTES);
     memcpy(f,root.after,BS);
-    assert(!memcmp(disk,damaged,BYTES)); /* Includes retained allocation and old comment. */
+    assert(!memcmp(disk,pristine,BYTES)); /* Includes retained allocation and old comment. */
     const DollyVetReport clean=dolly_vet_volume(src,&l,NULL);
     assert(clean.outcome==DOLLY_VET_CHECKED && clean.reached_end && !clean.issues);
-    memcpy(disk,pristine,BYTES);put(c,2,DIR);sum(c,5,128);
+    memcpy(disk,damaged,BYTES);
     disk[PREFIX+PAYLOAD*BS+24u]^=1u;
     assert(!dolly_vet_plan_comment_detach(src,&l,NULL,&root,&comment) && !comment.block);
     dolly_block_close(src);free(j);free(damaged);free(pristine);free(disk);

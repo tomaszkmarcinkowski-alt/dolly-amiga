@@ -1153,13 +1153,21 @@ static int bitmap_at(const DollyVetBitmapJournal *j,uint64_t off) {
            off<j->layout.start+j->layout.length;
 }
 
+static int cache_journal_type(uint32_t type) {
+    return type==DOS0+4u || type==DOS0+5u;
+}
+
+static int comment_journal_type(uint32_t type) {
+    return type==DOS0+6u || type==DOS0+7u;
+}
+
 static int valid_metadata_pages(const DollyVetBitmapJournal *j) {
     if(!j->count || word(j->root.before,78u)!=UINT32_MAX)return 0;
     const int cache=j->kind==DOLLY_VET_JOURNAL_CACHE;
     if(cache) {
-        if(j->layout.dos_type!=DOS0+5u || j->count>CACHE_REPAIR_MAX_BLOCKS)return 0;
+        if(!cache_journal_type(j->layout.dos_type) || j->count>CACHE_REPAIR_MAX_BLOCKS)return 0;
     } else if(j->kind!=DOLLY_VET_JOURNAL_COMMENT ||
-              j->layout.dos_type!=DOS0+7u || j->count!=1u)return 0;
+              !comment_journal_type(j->layout.dos_type) || j->count!=1u)return 0;
     for(unsigned i=0;i<j->count;++i) {
         const DollyVetRootChecksumPlan *p=&j->page[i];
         if(!bitmap_at(j,p->offset) || p->offset==j->root.offset ||
@@ -1245,8 +1253,9 @@ static int valid_bitmap_journal(const DollyVetBitmapJournal *j) {
        j->count>DOLLY_VET_BITMAP_MAX_PAGES)return 0;
     if(special_journal_kind((uint32_t)j->kind))return valid_special_journal(j);
     if(j->layout.reserved<2u || j->layout.reserved>=j->layout.length/512u ||
-       (j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP?
-          !ofs_bitmap_type(j->layout.dos_type):!bitmap_repair_type(j->layout.dos_type)) ||
+       !bitmap_copy_repair_type(j->layout.dos_type) ||
+       (j->kind==DOLLY_VET_JOURNAL_BITMAP && !bitmap_repair_type(j->layout.dos_type)) ||
+       (j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP && !ofs_bitmap_type(j->layout.dos_type)) ||
        !bitmap_at(j,j->root.offset))return 0;
     const unsigned char *root=j->root.before;
     const uint32_t flag=word(root,78u);
@@ -1323,7 +1332,7 @@ int dolly_vet_metadata_journal_plan(DollyBlockSource *s,const DollyVetLayout *la
     uint64_t root;
     if(comment)memset(comment,0,sizeof(*comment));
     if(!s || !layout || !j || !endpoint || strlen(endpoint)>=sizeof(j->endpoint) ||
-       (layout->dos_type!=DOS0+5u && layout->dos_type!=DOS0+7u) ||
+       (!cache_journal_type(layout->dos_type) && !comment_journal_type(layout->dos_type)) ||
        size>UINT32_MAX || !dolly_vet_root_sector_offset(s,layout,&root))return 0;
     memset(j,0,sizeof(*j));
     j->disk_bytes=(uint32_t)size;j->layout=*layout;j->map_crc=map_crc;
@@ -1332,7 +1341,7 @@ int dolly_vet_metadata_journal_plan(DollyBlockSource *s,const DollyVetLayout *la
     if(dolly_block_read(s,root,j->root.before,512u).status!=DOLLY_BLOCK_OK ||
        word(j->root.before,78u)!=UINT32_MAX)return 0;
     bitmap_root_version(j,j->root.after,UINT32_MAX);
-    if(layout->dos_type==DOS0+5u) {
+    if(cache_journal_type(layout->dos_type)) {
         DollyVetCachePlan cache={0};
         if(!dolly_vet_plan_cache_rebuild(s,layout,hooks,&cache))return 0;
         j->count=cache.count;j->kind=DOLLY_VET_JOURNAL_CACHE;

@@ -196,7 +196,7 @@ typedef struct DollyVetBitmapJournal {
 } DollyVetBitmapJournal;
 int dolly_vet_bitmap_journal_build(DollyBlockSource *,const DollyVetLayout *,
     const DollyVetBitmapPlan *,const char *endpoint,uint32_t map_crc,DollyVetBitmapJournal *);
-/* Plans a DOS/5 cache rebuild or DOS/7 comment detachment on an exact
+/* Plans a DOS/4 or DOS/5 cache rebuild or DOS/6 or DOS/7 comment detachment on an exact
  * selected layout. The same plan must be reproduced before write or rollback. */
 int dolly_vet_metadata_journal_plan(DollyBlockSource *,const DollyVetLayout *,
     const DollyVetHooks *,const char *endpoint,uint32_t map_crc,DollyVetBitmapJournal *,

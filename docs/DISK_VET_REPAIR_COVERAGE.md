@@ -33,7 +33,7 @@ that any particular damaged filesystem can be repaired.
 
 | Filesystem | Repairable conditions in the current implementation |
 | --- | --- |
-| OFS/FFS DOS/0–7 | Isolated root checksum, only when the proposed repair passes the supported metadata checks. Bitmap for DOS/0–7; DOS/2, /4 and /6 also support offline bitmap repair with DVM3 undo (host-tested). Additional DOS/4 and /5 cache rebuild and DOS/6 and /7 external-comment detachment under their specific validation rules. DOS/4 and /6 metadata repairs are copy-only. |
+| OFS/FFS DOS/0–7 | Isolated root checksum, only when the proposed repair passes the supported metadata checks. Bitmap for DOS/0–7; DOS/2, /4 and /6 also support offline bitmap repair with DVM3 undo (host-tested). Additional DOS/4 and /5 cache rebuild and DOS/6 and /7 external-comment detachment in a new image or on a supported offline RDB device, under their specific validation rules. |
 | SFS/0 v3 and SFS/2 v4 | One reconstructible root, or verified allocation bitmap marking confirmed owners as used (and correcting the count when needed). Two endpoint checksums in a new HDF only, when both bodies survive and agree on geometry and live metadata. No freeing unknown allocations or rebuilding erased or contradictory roots from candidate data. |
 | PFS/3 with a PFS/1 on-disk root | Verified free-data counter correction and confirmed-owner bitmap repair. An isolated bad sequence on a still-rooted bitmap index can be corrected in a new RDB HDF. Missing, detached or ambiguous indexes are diagnostic-only; PFS/2 is not covered. |
 
@@ -394,3 +394,31 @@ a cold restart, loading that journal for the same emulated
 This case used an offline disposable WinUAE unit, not a physical disk.
 No AmigaOS 2.x or real Amiga hardware tests were performed; nothing was
 published.
+
+## DOS/4 and DOS/6 offline metadata repair
+
+Disk Vet can use the existing DVM2 transaction for DOS/4 directory-cache
+rebuild and DOS/6 damaged external-comment detachment on supported offline
+RDB devices. As with DOS/5 and DOS/7, it recomputes the exact repair from
+the preimage before writing or restoring. It does not free the detached
+comment block, change file data or mount the source. When exactly one
+sector changes, undo can remain in RAM; multi-sector repairs still need a
+verified journal on another durable volume.
+
+Host tests exercised both formats with and without a persistent journal,
+a fresh journal decode for rollback, interrupted writes at each of the
+three durable write steps, rejection of torn sectors, and a refusal on
+an unrelated change outside the selected partition. Successful apply and
+undo matched the expected full disk, including the unchanged partition
+prefix and trailing space. Host suite 55/55; MC68000 build passed.
+
+WinUAE on AmigaOS 3.2 (dos.library 47.30), using disposable full RDB
+images as offline ROM-IDE unit 0, exercised the new native actions. The
+DOS/4 cache repair changed only two intended sectors; the DOS/6 comment
+repair changed only the intended file-header sector and retained the
+old comment block. Both entire repaired images matched independent
+reference copies (SHA-256 EC8E9C99… and F725B79B…). A cold restart and
+DVM2 restore (4,096 and 2,560 bytes respectively, on a separate guest
+volume) restored the original images in full (9DF1925F… and 1E2DF4F4…).
+The preserved source images remained unchanged. This test did not cover
+AmigaOS 3.1, AmigaOS 2.x or physical hardware.

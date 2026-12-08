@@ -2926,8 +2926,8 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
         j->kind==DOLLY_VET_JOURNAL_SFS_BITMAP?"Correct the verified SFS allocation on the scanned offline disk?":
         j->kind==DOLLY_VET_JOURNAL_PFS_COUNTER?"Correct the PFS/3 free-block count on the scanned offline disk?":
         j->kind==DOLLY_VET_JOURNAL_PFS_BITMAP?"Mark verified live PFS/3 blocks allocated on the scanned offline disk?":
-        j->kind==DOLLY_VET_JOURNAL_CACHE?"Rebuild the DOS/5 directory cache on the scanned disk?":
-        j->kind==DOLLY_VET_JOURNAL_COMMENT?"Discard the damaged DOS/7 comment on the scanned disk?":
+        j->kind==DOLLY_VET_JOURNAL_CACHE?"Rebuild the OFS/FFS directory cache on the scanned disk?":
+        j->kind==DOLLY_VET_JOURNAL_COMMENT?"Discard the damaged OFS/FFS comment on the scanned disk?":
         j->layout.dos_type>UINT32_C(0x444f5301)?
         "Repair the OFS/FFS bitmap without freeing unclassified blocks?":
         "Rebuild the OFS/FFS allocation bitmap on this disk?";
