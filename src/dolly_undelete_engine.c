@@ -7,6 +7,7 @@
 typedef struct HistoryAudit {
     const DollyUndeleteAuditServices *api;
     DollyUndeleteAudit audit;
+    int historical_dirs_only;
 } HistoryAudit;
 
 static int poll(HistoryAudit *v) { return v->api->poll(v->audit.state); }
@@ -87,6 +88,8 @@ static void history_path(HistoryAudit *v,DollyVetHistoryCandidate *c,int histori
            (word(p,126) && !(v->audit.current.dos_type==DOS0+4u || v->audit.current.dos_type==DOS0+5u)) ||
            !valid_checksum(p,128u) || !history_name(v,p,path->dir[path->depth].name))break;
         path->dir[path->depth++].block=b;
+        if(historical_dirs_only)for(unsigned w=0;w<128u;++w)
+            c->stamp=history_mix(c->stamp,word(p,w));
         b=word(p,125);
     }
     path->unresolved=b!=v->audit.root;
@@ -207,7 +210,7 @@ static int history_candidate(HistoryAudit *v,uint32_t block,DollyVetHistoryCandi
     if(!history_name(v,p,c->name))return 0;
     c->header=block;c->parent=parent;c->size=len;
     c->stamp=history_mix(word(p,5),block);
-    if(!ofs)c->stamp=history_block_stamp(v->audit.current.dos_type,block,p);
+    if(!ofs || v->historical_dirs_only)c->stamp=history_block_stamp(v->audit.current.dos_type,block,p);
     /* A unique chain plus data cannot exceed the audited volume. This
      * bounds arithmetic and allocations from a bogus size field. */
     if(total+ext_max>=v->audit.current.blocks-v->audit.layout.reserved)goto bad_chain;
@@ -282,7 +285,8 @@ static int history_candidate(HistoryAudit *v,uint32_t block,DollyVetHistoryCandi
                word(p,3)==used && word(p,4)==(i+1u<n?ref_block(&refs[i+1u]):0u) &&
                valid_checksum(p,128u)) {
                 ++c->ofs_verified;ref_set_role(ref,DOLLY_VET_HISTORY_OFS_MATCH);
-                c->stamp=history_mix(c->stamp,word(p,5));
+                c->stamp=v->historical_dirs_only?history_block_stamp(c->stamp,b,p):
+                         history_mix(c->stamp,word(p,5));
                 history_stage(target,p+24u,used);
             }
         } else {
@@ -305,7 +309,7 @@ DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditService
     DollyVetPick pick,void *pick_context,DollyVetHistoryFound found,void *found_context,
     int historical_dirs_only) {
     enum { DISPLAY_LIMIT=128 };
-    HistoryAudit v={.api=api};
+    HistoryAudit v={.api=api,.historical_dirs_only=historical_dirs_only};
     DollyVetHistoryReport out={0};
     api->begin(s,NULL,hooks,pick,pick_context,&v.audit);
     out.current=v.audit.current;out.layout=v.audit.layout;
@@ -371,7 +375,7 @@ DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditService
 DollyVetReport dolly_undelete_read_engine(const DollyUndeleteAuditServices *api,
     DollyBlockSource *s,const DollyVetLayout *layout,
     const DollyVetHooks *hooks,const DollyVetUndeleteRequest *requests,unsigned count,
-    const DollyVetUndeleteSink *sink) {
+    const DollyVetUndeleteSink *sink,int historical_dirs_only) {
     DollyVetReport result={.outcome=DOLLY_VET_INCOMPLETE};
     if(!s || !layout || !requests || !sink || !sink->write || !sink->finish || !count || count>128u) {
         if(hooks && hooks->line)
@@ -380,7 +384,7 @@ DollyVetReport dolly_undelete_read_engine(const DollyUndeleteAuditServices *api,
             result.outcome=DOLLY_VET_STOPPED;
         return result;
     }
-    HistoryAudit v={.api=api};
+    HistoryAudit v={.api=api,.historical_dirs_only=historical_dirs_only};
     api->begin(s,layout,hooks,NULL,NULL,&v.audit);
     if(!v.audit.state)return v.audit.current;
     if(v.audit.current.outcome!=DOLLY_VET_CHECKED || !v.audit.current.reached_end)goto finish;
@@ -398,7 +402,7 @@ DollyVetReport dolly_undelete_read_engine(const DollyUndeleteAuditServices *api,
             if(!block_free(&v,b,&free_now))break;
             if(free_now)match=history_candidate(&v,b,&c,&work,&target,NULL,0);
         }
-        if(match>0 && dolly_vet_history_exportable(&c))history_path(&v,&c,0);
+        if(match>0 && dolly_vet_history_exportable(&c))history_path(&v,&c,historical_dirs_only);
         if(match<0 || !poll(&v) || status(&v)==DOLLY_VET_INCOMPLETE) {
             sink->finish(sink->context,i,DOLLY_VET_UNDELETE_INTERRUPTED);
             break;

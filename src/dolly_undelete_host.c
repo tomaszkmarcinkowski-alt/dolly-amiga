@@ -9,5 +9,5 @@ DollyVetReport dolly_vet_undelete_read(DollyBlockSource *s,const DollyVetLayout 
     const DollyVetHooks *hooks,const DollyVetUndeleteRequest *requests,unsigned count,
     const DollyVetUndeleteSink *sink) {
     return dolly_undelete_read_engine(&dolly_vet_undelete_audit_services,s,layout,
-                                     hooks,requests,count,sink);
+                                     hooks,requests,count,sink,0);
 }

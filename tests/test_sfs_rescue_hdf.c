@@ -103,7 +103,7 @@ static void expect_allocated(const Volume *v,uint32_t block) {
     assert(!(word(bitmap,1u+bit/32u)&(UINT32_C(1)<<(bit%32u))));
 }
 
-static Volume open_volume(const Output *m) {
+static Volume open_volume_type(const Output *m,uint32_t type) {
     const unsigned char *rdb=sector_at(m,0);
     assert(word(rdb,0)==UINT32_C(0x5244534b) && word(rdb,4)==SECTOR);
     assert(word(rdb,1)>=5 && word(rdb,1)<=128);
@@ -112,13 +112,13 @@ static Volume open_volume(const Output *m) {
     assert(word(part,0)==UINT32_C(0x50415254) && word(part,4)==UINT32_MAX);
     assert(word(part,1)>=49 && word(part,1)<=128);
     check_sum(part,word(part,1));
-    assert(word(part,38)==2 && word(part,48)==UINT32_C(0x444f5301));
+    assert(word(part,38)==2 && word(part,48)==type);
     uint32_t per_cyl=word(part,35)*word(part,37);
     assert(per_cyl && word(part,42)>word(part,41));
     Volume v={m,word(part,41)*per_cyl,(word(part,42)-word(part,41)+1u)*per_cyl,0};
     assert(v.start+v.blocks==m->size/SECTOR);
     const unsigned char *boot=vol_block(&v,0);
-    assert(word(boot,0)==UINT32_C(0x444f5301));
+    assert(word(boot,0)==type);
     v.root=(v.blocks+1u)/2u;
     const unsigned char *root=vol_block(&v,v.root);
     assert(word(root,0)==2 && word(root,3)==72 && word(root,127)==1);
@@ -129,21 +129,31 @@ static Volume open_volume(const Output *m) {
     return v;
 }
 
-static unsigned char *extract(const Volume *v,const char *name,uint32_t *length) {
-    const unsigned char *root=vol_block(v,v->root);
+static Volume open_volume(const Output *m) {
+    return open_volume_type(m,UINT32_C(0x444f5301));
+}
+
+static uint32_t child(const Volume *v,uint32_t parent,const char *name,int lnfs) {
+    const unsigned char *dir=vol_block(v,parent);
+    const unsigned off=lnfs?328u:432u;
     const size_t name_len=strlen(name);
     unsigned chain=0;
-    uint32_t header=word(root,6u+name_hash(name));
-    const unsigned char *block=NULL;
+    uint32_t header=word(dir,6u+name_hash(name));
     while(header) {
-        assert(++chain<=FIXTURES+1u);
+        assert(++chain<=DOLLY_REBUILD_HDF_MAX_ENTRIES);
         expect_allocated(v,header);
-        block=vol_block(v,header);
-        assert(word(block,0)==2 && word(block,1)==header && word(block,125)==v->root);
+        const unsigned char *block=vol_block(v,header);
+        assert(word(block,0)==2 && word(block,1)==header && word(block,125)==parent);
         check_sum(block,128);
-        if(block[432]==name_len && !memcmp(block+433,name,name_len))break;
+        if(block[off]==name_len && !memcmp(block+off+1,name,name_len))return header;
         header=word(block,124);
     }
+    return 0;
+}
+
+static unsigned char *extract_at(const Volume *v,uint32_t parent,const char *name,int lnfs,uint32_t *length) {
+    const uint32_t header=child(v,parent,name,lnfs);
+    const unsigned char *block=vol_block(v,header);
     assert(header && block && word(block,127)==UINT32_MAX-2u);
     *length=word(block,81);
     assert(*length && *length<=(uint64_t)v->blocks*SECTOR);
@@ -173,6 +183,10 @@ static unsigned char *extract(const Volume *v,const char *name,uint32_t *length)
     } while(1);
     assert(offset==*length);
     return payload;
+}
+
+static unsigned char *extract(const Volume *v,const char *name,uint32_t *length) {
+    return extract_at(v,v->root,name,0,length);
 }
 
 static DollySfsRescueHdf *new_writer(const DollyVetSfsCandidate *const *items,
@@ -270,8 +284,53 @@ static void verify_cap_image(const DollyVetSfsCandidate *const *items) {
     dolly_sfs_rescue_hdf_free(h);free(m.data);
 }
 
+static void verify_unformat_tree(unsigned variant,const char *path) {
+    const uint32_t src=UINT32_C(0x444f5300)+variant;
+    const uint32_t type=UINT32_C(0x444f5301)+(variant>=6u?6u:variant>=2u?2u:0u);
+    char long_name[108];
+    memset(long_name,'b',sizeof(long_name)-1u);long_name[107]=0;
+    const char *name=variant>=6u?long_name:"AAAA";
+    DollyRebuildHdfEntry entries[]={
+        {"Flock_001",0,-1,1},{"Notes",0,0,1},{name,FIRST_SIZE,1,0},
+        {"Flock_002",0,-1,1},{name,8194,3,0},{"Empty",0,1,0}
+    };
+    DollySfsRescueHdf *h=NULL;
+    assert(!dolly_rebuild_hdf_plan(entries,6,src,&h) && h);
+    Output m={.size=(size_t)dolly_sfs_rescue_hdf_size(h)};
+    m.data=calloc(1,m.size);
+    assert(m.data && dolly_sfs_rescue_hdf_begin(h,write_image,poll,&m));
+    assert(send_file(h,0) && send_file(h,1) && dolly_sfs_rescue_hdf_stage(h,2,NULL,0));
+    assert(dolly_sfs_rescue_hdf_finish(h) && m.written==m.size);
+    const Volume v=open_volume_type(&m,type);
+    const uint32_t first=child(&v,v.root,"Flock_001",variant>=6u);
+    const uint32_t second=child(&v,v.root,"Flock_002",variant>=6u);
+    const uint32_t nested=child(&v,first,"Notes",variant>=6u);
+    assert(first && second && nested);
+    assert(!child(&v,v.root,name,variant>=6u));
+    const uint32_t zero=child(&v,nested,"Empty",variant>=6u);
+    assert(zero && word(vol_block(&v,zero),81)==0u && word(vol_block(&v,zero),4)==0u);
+    for(unsigned i=0;i<2;++i) {
+        uint32_t actual;
+        unsigned char *found=extract_at(&v,i?second:nested,name,variant>=6u,&actual);
+        assert(actual==file_sizes[i]);
+        for(uint32_t j=0;j<actual;++j)assert(found[j]==expected_byte(i,j));
+        free(found);
+    }
+    if(path && (variant==0u || variant==4u || variant==7u)) {
+        char file[512];
+        assert(snprintf(file,sizeof(file),"%s/rebuild-dos%u.hdf",path,(unsigned)(type&255u))>0);
+        FILE *f=fopen(file,"wb");
+        assert(f && fwrite(m.data,1,m.size,f)==m.size && fclose(f)==0);
+    }
+    dolly_sfs_rescue_hdf_free(h);free(m.data);
+    entries[5].name=name; /* Conflict under same original parent. */
+    assert(dolly_rebuild_hdf_plan(entries,6,src,&h) && !h);
+    entries[5].name="Empty";entries[5].parent=2; /* File cannot become parent. */
+    assert(dolly_rebuild_hdf_plan(entries,6,src,&h) && !h);
+}
+
 int main(int argc,char **argv) {
-    assert(argc==1 || argc==2);
+    assert(argc>=1 && argc<=3);
     assert(!strncmp(original_names[0],original_names[1],30));
     assert(strcmp(original_names[0],original_names[1]));
     assert(strcmp(original_names[2],original_names[3]));
@@ -309,11 +368,12 @@ int main(int argc,char **argv) {
     for(unsigned i=0;i<FIXTURES;++i)assert(send_file(h,i));
     assert(dolly_sfs_rescue_hdf_finish(h) && m.written==m.size && m.writes);
     verify_metadata_and_payloads(&m);
-    if(argc==2) {
+    if(argc>=2) {
         FILE *f=fopen(argv[1],"wb");
         assert(f && fwrite(m.data,1,m.size,f)==m.size && fclose(f)==0);
     }
     dolly_sfs_rescue_hdf_free(h);free(m.data);
     test_failures(items);
+    for(unsigned variant=0;variant<8u;++variant)verify_unformat_tree(variant,argc==3?argv[2]:NULL);
     return 0;
 }
