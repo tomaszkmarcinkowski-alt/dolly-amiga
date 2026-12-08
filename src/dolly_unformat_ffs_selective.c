@@ -1,0 +1,314 @@
+#include "dolly_unformat_ffs_selective.h"
+#include <stdlib.h>
+#include <string.h>
+
+#define DOS1 UINT32_C(0x444f5301)
+#define FILE_ENTRY (UINT32_MAX-2u)
+enum { BS=512, BUCKET_START=6, BUCKETS=72, MAP_START=79, NEXT_HASH=124,
+       PARENT=125, ENTRY_TYPE=127, NAME_BYTE=432, NAME_MAX=30,
+       BITS_PER_MAP=4064, DIRECTORY_SCAN_LIMIT=131072 };
+
+typedef struct Node {
+    uint32_t block,parent,kind,next;
+    unsigned included;
+    unsigned char original[BS],after[BS];
+} Node;
+typedef struct Review {
+    const DollyVetHooks *outer;
+    DollyBlockSource *current,*ref;
+    const DollyVetLayout *c,*r;
+    DollyUnformatFfsSelectivePlan *out;
+    uint64_t base,last;
+    uint32_t root,blocks;
+    unsigned count,scanned;
+    int stopped;
+    Node nodes[DOLLY_UNFORMAT_FFS_SELECT_MAX_ENTRIES];
+} Review;
+
+static uint32_t word(const unsigned char *p,unsigned n) {
+    p+=4u*n;
+    return (uint32_t)p[0]<<24 | (uint32_t)p[1]<<16 | (uint32_t)p[2]<<8 | p[3];
+}
+static void put(unsigned char *p,unsigned n,uint32_t v) {
+    p+=4u*n;
+    p[0]=(unsigned char)(v>>24);p[1]=(unsigned char)(v>>16);
+    p[2]=(unsigned char)(v>>8);p[3]=(unsigned char)v;
+}
+static uint32_t sum(const unsigned char *p) {
+    uint32_t n=0;
+    for(unsigned i=0;i<BS/4u;++i)n+=word(p,i);
+    return n;
+}
+static void checksum(unsigned char *p) {
+    put(p,5u,0u);
+    put(p,5u,0u-sum(p));
+}
+static int poll(void *context,DollyVetStage stage,uint64_t relative) {
+    Review *q=context;
+    if(relative>q->last)q->last=relative;
+    if(!q->stopped && q->outer && q->outer->poll &&
+       !q->outer->poll(q->outer->context,stage,q->base+q->last))q->stopped=1;
+    return !q->stopped;
+}
+static void next_stage(Review *q) {
+    q->base+=q->last;
+    q->last=0;
+}
+static void line(void *context,DollyVetLevel level,uint32_t block,const char *s) {
+    const Review *q=context;
+    if(q->outer && q->outer->line)q->outer->line(q->outer->context,level,block,s);
+}
+static int read_sector(Review *q,int reference,uint32_t block,unsigned char p[BS]) {
+    const DollyVetLayout *l=reference?q->r:q->c;
+    DollyBlockSource *s=reference?q->ref:q->current;
+    return block<q->blocks && poll(q,DOLLY_VET_HISTORY,q->last+BS) &&
+           dolly_block_read(s,l->start+(uint64_t)block*BS,p,BS).status==DOLLY_BLOCK_OK;
+}
+static int active_block(const Review *q,uint32_t block) {
+    return block>=q->c->reserved && block<q->blocks;
+}
+static Node *node_by_block(Review *q,uint32_t block) {
+    for(unsigned i=0;i<q->count;++i)if(q->nodes[i].block==block)return &q->nodes[i];
+    return NULL;
+}
+static unsigned folded(unsigned b) { return b>='a' && b<='z'?b-32u:b; }
+static int valid_name(const unsigned char *p,unsigned *bucket) {
+    unsigned n=p[NAME_BYTE];
+    if(!n || n>NAME_MAX || (n==1 && p[NAME_BYTE+1u]=='.') ||
+       (n==2 && !memcmp(p+NAME_BYTE+1u,"..",2u)))return 0;
+    unsigned h=n;
+    for(unsigned i=0;i<n;++i) {
+        const unsigned b=p[NAME_BYTE+1u+i];
+        if(b<32u || b==127u || b==':' || b=='/' || b==92u)return 0;
+        h=(h*13u+folded(b))&2047u;
+    }
+    *bucket=h%BUCKETS;
+    return 1;
+}
+static int case_equivalent(const Node *a,const Node *b) {
+    const unsigned n=a->original[NAME_BYTE];
+    if(n!=b->original[NAME_BYTE])return 0;
+    for(unsigned i=1;i<=n;++i)
+        if(folded(a->original[NAME_BYTE+i])!=folded(b->original[NAME_BYTE+i]))return 0;
+    return 1;
+}
+static int entry(Review *q,uint32_t block,unsigned char p[BS]) {
+    return active_block(q,block) && block!=q->root &&
+           read_sector(q,1,block,p) && !sum(p) && word(p,0)==2u &&
+           word(p,1)==block && (word(p,ENTRY_TYPE)==2u || word(p,ENTRY_TYPE)==FILE_ENTRY);
+}
+
+/* Read exact selected metadata; collect only its existing ancestors.
+ * Membership in the original root-derived hash chains is proved below. */
+static int collect(Review *q,const DollyUnformatFfsSelectedHeader *s) {
+    uint32_t block=s->block,kind=FILE_ENTRY;
+    for(unsigned depth=0;depth<DOLLY_UNFORMAT_FFS_SELECT_MAX_ENTRIES;++depth) {
+        Node *n=node_by_block(q,block);
+        if(n)return kind==2u && n->kind==2u;
+        if(q->count>=DOLLY_UNFORMAT_FFS_SELECT_MAX_ENTRIES)return 0;
+        n=&q->nodes[q->count++];
+        n->block=block;
+        unsigned bucket;
+        if(!entry(q,block,n->original) || word(n->original,ENTRY_TYPE)!=kind ||
+           !valid_name(n->original,&bucket) ||
+           (kind==FILE_ENTRY && memcmp(s->exact_header,n->original,BS)))return 0;
+        n->parent=word(n->original,PARENT);
+        n->kind=kind;
+        memcpy(n->after,n->original,BS);
+        if(n->parent==q->root)return 1;
+        if(!active_block(q,n->parent) || n->parent==block)return 0;
+        block=n->parent;
+        kind=2u;
+    }
+    return 0;
+}
+static int node_order(const void *av,const void *bv) {
+    const Node *a=av,*b=bv;
+    return a->block==b->block?0:a->block<b->block?-1:1;
+}
+
+static int rooted(Review *q,const Node *n) {
+    for(unsigned depth=0;depth<q->count;++depth) {
+        if(n->parent==q->root)return 1;
+        n=node_by_block(q,n->parent);
+        if(!n || n->kind!=2u)return 0;
+    }
+    return 0;
+}
+
+static int prune(Review *q,uint32_t parent,const unsigned char old[BS],unsigned char after[BS]) {
+    unsigned char sector[BS];
+    for(unsigned b=0;b<BUCKETS;++b) {
+        uint32_t block=word(old,BUCKET_START+b);
+        Node *last=NULL;
+        put(after,BUCKET_START+b,0u);
+        while(block) {
+            unsigned actual;
+            if(++q->scanned>DIRECTORY_SCAN_LIMIT || !entry(q,block,sector) ||
+               word(sector,PARENT)!=parent || !valid_name(sector,&actual) || b!=actual)
+                return 0;
+            Node *n=node_by_block(q,block);
+            if(n) {
+                if(n->parent!=parent || n->included || memcmp(n->original,sector,BS))return 0;
+                if(last)last->next=block;
+                else put(after,BUCKET_START+b,block);
+                n->included=1;
+                last=n;
+            }
+            block=word(sector,NEXT_HASH);
+        }
+        if(last)last->next=0u;
+    }
+    return 1;
+}
+static int append(DollyUnformatFfsSelectivePlan *out,uint64_t offset,
+                  const unsigned char before[BS],const unsigned char after[BS]) {
+    if(!memcmp(before,after,BS))return 1;
+    if(out->count>=DOLLY_UNFORMAT_FFS_SELECT_MAX_PATCHES)return 0;
+    for(unsigned i=0;i<out->count;++i)if(out->patch[i].offset==offset)return 0;
+    DollyVetRootChecksumPlan *p=out->patch+out->count++;
+    p->offset=offset;
+    memcpy(p->before,before,BS);
+    memcpy(p->after,after,BS);
+    return 1;
+}
+static DollyBlockReadResult overlay(void *context,uint64_t offset,void *buffer,size_t size) {
+    Review *q=context;
+    unsigned char *dst=buffer;
+    DollyBlockReadResult r=dolly_block_read(q->current,offset,dst,size);
+    if(r.status!=DOLLY_BLOCK_OK)return r;
+    for(unsigned i=0;i<q->out->count;++i) {
+        const DollyVetRootChecksumPlan *p=&q->out->patch[i];
+        if(p->offset+BS<=offset || offset+size<=p->offset)continue;
+        const uint64_t first=p->offset>offset?p->offset:offset;
+        const uint64_t last=p->offset+BS<offset+size?p->offset+BS:offset+size;
+        /* Never mask a changed before-image under the overlay. */
+        const size_t n=(size_t)(last-first),d=(size_t)(first-offset),b=(size_t)(first-p->offset);
+        if(memcmp(dst+d,p->before+b,n))return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0u};
+        memcpy(dst+d,p->after+b,n);
+    }
+    return r;
+}
+static void leave_open(void *context) {(void)context;}
+static int checked(DollyVetReport r) {
+    return r.outcome==DOLLY_VET_CHECKED && r.reached_end && !r.issues && r.dos_type==DOS1;
+}
+static int geometry(DollyBlockSource *s,const DollyVetLayout *l) {
+    if(!s || !l || l->dos_type!=DOS1 || l->block_bytes!=BS ||
+       l->start%BS || l->length%BS || l->reserved<2u || l->length/BS<=l->reserved)
+        return 0;
+    const uint64_t size=dolly_block_size(s);
+    return l->start<=size && l->length<=size-l->start &&
+           l->length/BS<=UINT32_MAX &&
+           l->length/BS-l->reserved<=DOLLY_VET_BITMAP_MAX_PAGES*BITS_PER_MAP;
+}
+DollyUnformatFfsResult dolly_unformat_ffs_selective_plan(
+    DollyBlockSource *cur,const DollyVetLayout *c,DollyBlockSource *ref,const DollyVetLayout *r,
+    const DollyUnformatFfsSelectedHeader *selected,unsigned selected_count,
+    const DollyVetHooks *hooks,DollyUnformatFfsSelectivePlan *out) {
+    if(!out)return DOLLY_UNFORMAT_FFS_REFUSED;
+    out->count=out->files=out->directories=0;
+    if(!geometry(cur,c) || !geometry(ref,r) || cur==ref ||
+       r->length!=c->length || r->reserved!=c->reserved ||
+       !selected || !selected_count || selected_count>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)
+        return DOLLY_UNFORMAT_FFS_REFUSED;
+    for(unsigned i=0;i<selected_count;++i)if(!selected[i].exact_header)return DOLLY_UNFORMAT_FFS_REFUSED;
+
+    Review *q=calloc(1,sizeof(*q));
+    DollyUnformatFfsPlan *proof=malloc(sizeof(*proof));
+    DollyBlockSource *view=NULL;
+    DollyVetBitmapPlan bitmap={0};
+    unsigned char old_root[BS],live_root[BS],after_root[BS],before[BS];
+    DollyUnformatFfsResult result=DOLLY_UNFORMAT_FFS_REFUSED;
+    if(!q || !proof)goto done;
+    q->outer=hooks;q->current=cur;q->ref=ref;q->c=c;q->r=r;q->out=out;
+    q->blocks=(uint32_t)(c->length/BS);
+    const DollyVetHooks chain={q,poll,line};
+    result=dolly_unformat_ffs_plan(cur,c,ref,r,&chain,proof);
+    if(result!=DOLLY_UNFORMAT_FFS_READY)goto done;
+    result=DOLLY_UNFORMAT_FFS_REFUSED;
+    if(!proof->count)goto done;
+    const DollyVetRootChecksumPlan *root=proof->patches+proof->count-1u;
+    q->root=(uint32_t)((root->offset-c->start)/BS);
+    next_stage(q);
+    if(!checked(dolly_vet_validate_ffs(cur,c,0u,&chain,NULL,NULL,NULL)))goto done;
+    next_stage(q);
+    if(!checked(dolly_vet_validate_ffs(ref,r,0u,&chain,NULL,NULL,NULL)))goto done;
+    next_stage(q);
+    if(!read_sector(q,0,q->root,live_root) || memcmp(live_root,root->before,BS) ||
+       !read_sector(q,1,q->root,old_root) || memcmp(old_root,root->after,BS))goto done;
+    for(unsigned i=0;i<selected_count;++i)if(!collect(q,&selected[i]))goto done;
+    qsort(q->nodes,q->count,sizeof(q->nodes[0]),node_order);
+    for(unsigned i=0;i<q->count;++i) {
+        if(!rooted(q,&q->nodes[i]))goto done;
+        for(unsigned j=0;j<i;++j)
+            if(q->nodes[i].parent==q->nodes[j].parent &&
+               case_equivalent(q->nodes+i,q->nodes+j))goto done;
+    }
+
+    /* Keep the current quick-format label, timestamps and non-tree data. */
+    memcpy(after_root,live_root,BS);
+    if(!prune(q,q->root,old_root,after_root))goto done;
+    for(unsigned i=0;i<q->count;++i) {
+        Node *n=&q->nodes[i];
+        if(n->kind==2u && !prune(q,n->block,n->original,n->after))goto done;
+    }
+    for(unsigned i=0;i<q->count;++i) {
+        Node *n=&q->nodes[i];
+        if(!n->included || !read_sector(q,0,n->block,before) || memcmp(before,n->original,BS))
+            goto done;
+        put(n->after,NEXT_HASH,n->next);checksum(n->after);
+        if(!append(out,c->start+(uint64_t)n->block*BS,before,n->after))goto done;
+    }
+    checksum(after_root);
+    /* Temporarily put the proposed root before bitmap pages so the
+     * ordinary ownership planner sees the reconstructed tree. */
+    const unsigned root_at=out->count;
+    if(!append(out,root->offset,live_root,after_root) || out->count!=root_at+1u ||
+       dolly_block_open_backend(dolly_block_size(cur),overlay,leave_open,q,&view)!=DOLLY_BLOCK_OK)
+        goto done;
+    next_stage(q);
+    const DollyVetHooks quiet={q,poll,NULL};
+    if(!dolly_vet_bitmap_plan(view,c,&quiet,&bitmap) || !bitmap.count || bitmap.newly_free)
+        goto done;
+    const unsigned maps=(q->blocks-c->reserved-1u)/BITS_PER_MAP+1u;
+    for(unsigned i=0;i<bitmap.count;++i) {
+        const DollyVetRootChecksumPlan *p=bitmap.patches+i;
+        unsigned m=0;
+        while(m<maps && p->offset!=c->start+(uint64_t)word(live_root,MAP_START+m)*BS)++m;
+        if(m==maps || !append(out,p->offset,p->before,p->after))goto done;
+    }
+    memmove(out->patch+root_at,out->patch+root_at+1u,
+            bitmap.count*sizeof(out->patch[0]));
+    --out->count;
+    if(!append(out,root->offset,live_root,after_root))goto done;
+    next_stage(q);
+    if(!checked(dolly_vet_validate_ffs(view,c,0u,&chain,NULL,NULL,NULL)))goto done;
+    for(unsigned i=0;i<out->count;++i) {
+        const DollyVetRootChecksumPlan *p=out->patch+i;
+        if(!read_sector(q,0,(uint32_t)((p->offset-c->start)/BS),before) ||
+           memcmp(p->before,before,BS))goto done;
+    }
+    out->files=selected_count;
+    out->directories=q->count-selected_count;
+    result=DOLLY_UNFORMAT_FFS_READY;
+done:
+    dolly_block_close(view);
+    dolly_vet_bitmap_plan_free(&bitmap);
+    free(proof);
+    if(q && q->stopped)result=DOLLY_UNFORMAT_FFS_STOPPED;
+    free(q);
+    if(result!=DOLLY_UNFORMAT_FFS_READY)out->count=out->files=out->directories=0;
+    return result;
+}
+int dolly_unformat_ffs_selective_same(const DollyUnformatFfsSelectivePlan *a,
+                                    const DollyUnformatFfsSelectivePlan *b) {
+    if(!a || !b || !a->count || a->count>DOLLY_UNFORMAT_FFS_SELECT_MAX_PATCHES ||
+       a->count!=b->count || a->files!=b->files || a->directories!=b->directories)return 0;
+    for(unsigned i=0;i<a->count;++i) {
+        const DollyVetRootChecksumPlan *p=a->patch+i,*q=b->patch+i;
+        if(p->offset!=q->offset || memcmp(p->before,q->before,BS) || memcmp(p->after,q->after,BS))
+            return 0;
+    }
+    return 1;
+}

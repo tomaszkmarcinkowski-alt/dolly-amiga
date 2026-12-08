@@ -833,3 +833,14 @@ if(UNIX AND Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/test_unformat_pfs_cli.py
       $<TARGET_FILE:dolly-unformat-pfs> $<TARGET_FILE:test-unformat-pfs>)
 endif()
+
+# Read-only same-geometry OFS/FFS selective Unformat proof (no writer).
+add_executable(test-unformat-ffs-selective tests/test_unformat_ffs_selective.c
+  src/dolly_unformat_ffs_selective.c src/dolly_unformat_ffs.c src/dolly_disk_vet.c
+  src/dolly_vet_ffs_engine.c src/dolly_allocation_probe.c
+  src/dolly_vet_audit_host.c src/dolly_vet_audit_engine.c)
+target_link_libraries(test-unformat-ffs-selective PRIVATE dollyrdb dollyblock dollychecksum)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-unformat-ffs-selective PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+add_test(NAME unformat_ffs_selective_proof COMMAND test-unformat-ffs-selective)
