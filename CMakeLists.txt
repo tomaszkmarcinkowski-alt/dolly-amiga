@@ -868,3 +868,14 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/test_unformat_pfs_patch.py
       $<TARGET_FILE:test-unformat-pfs-patch> $<TARGET_FILE:test-unformat-pfs>)
 endif()
+
+# Portable SHA-256 for independently approved recovery transaction journals.
+add_library(dollysha256 STATIC src/dolly_sha256.c)
+target_include_directories(dollysha256 PUBLIC ${PROJECT_SOURCE_DIR}/include)
+add_executable(test-sha256 tests/test_sha256.c)
+target_link_libraries(test-sha256 PRIVATE dollysha256)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(dollysha256 PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  target_compile_options(test-sha256 PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+add_test(NAME unformat_sha256_vectors COMMAND test-sha256)
