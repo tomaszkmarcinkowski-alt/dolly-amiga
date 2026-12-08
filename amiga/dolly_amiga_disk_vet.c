@@ -2349,7 +2349,7 @@ static int vet_native_map(VetWindow *v,uint32_t *hash) {
     return 1;
 }
 
-static int vet_copy_only_bitmap(uint32_t type) {
+static int vet_extended_ofs_bitmap(uint32_t type) {
     return type==UINT32_C(0x444f5302) || type==UINT32_C(0x444f5304) ||
            type==UINT32_C(0x444f5306);
 }
@@ -2390,17 +2390,6 @@ static void probe_offline_actions(VetWindow *v,DollyVetOutcome outcome) {
     const uint32_t type=v->repair_layout.dos_type;
     if(!AslBase || v->stop_now || !v->w || !vet_native_map(v,&v->vet_disk_map))return;
     if((type>>8)==UINT32_C(0x444f53)) {
-        if(vet_copy_only_bitmap(type) && outcome==DOLLY_VET_FINDINGS) {
-            const DollyVetStage stage=v->stage;
-            const uint64_t bytes=v->bytes;
-            const DollyVetHooks check={v,tick,NULL};
-            DollyVetRootChecksumPlan *root=malloc(sizeof(*root));
-            v->vet_native_repair=root && dolly_vet_repair_root_checksum(v->vet_disk_reader,
-                                            &v->repair_layout,&check,root) && !v->stop_now;
-            free(root);
-            v->stage=stage;v->bytes=bytes;
-            return;
-        }
         if(outcome==DOLLY_VET_FINDINGS || (outcome==DOLLY_VET_CHECKED && v->reached_end)) {
             v->vet_native_repair=1;
             v->vet_restore_offer=outcome==DOLLY_VET_CHECKED;
@@ -2693,8 +2682,7 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
             why="No filesystem repair could be revalidated. No sectors written.";
             if(!dolly_vet_special_journal_plan(v->vet_disk_reader,&selected,&check,
                                               v->path,hash,j))goto done;
-        } else if(!vet_copy_only_bitmap(selected.dos_type) &&
-                  dolly_vet_bitmap_plan(v->vet_disk_reader,&selected,&check,&plan) && plan.count) {
+        } else if(dolly_vet_bitmap_plan(v->vet_disk_reader,&selected,&check,&plan) && plan.count) {
             if(!dolly_vet_bitmap_journal_build(v->vet_disk_reader,&selected,&plan,v->path,hash,j))goto done;
         } else if(v->stop_now || !v->w)goto done;
         else if(!dolly_vet_metadata_journal_plan(v->vet_disk_reader,&selected,&check,
@@ -2702,7 +2690,7 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
             if(!v->stop_now && v->w)handled=0;
             goto done;
         }
-        const int bitmap=j->kind==DOLLY_VET_JOURNAL_BITMAP;
+        const int bitmap=(j->kind==DOLLY_VET_JOURNAL_BITMAP || j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP);
         if(dolly_vet_repair_can_omit_file(j)) {
             why="Cancelled. No sectors written.";
             const LONG pick=dolly_amiga_easy_request(v->w,"Disk Vet - Repair backup",
@@ -2723,7 +2711,7 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
             if(!separate || !dolly_amiga_recheck_scanned_rdb_disk(v->vet_disk))goto done;
         }
     }
-    const int bitmap=j->kind==DOLLY_VET_JOURNAL_BITMAP;
+    const int bitmap=(j->kind==DOLLY_VET_JOURNAL_BITMAP || j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP);
     const char *description=undo?(bitmap?"Restore the original bitmap and root sectors?":
                                     "Restore the original metadata and root sectors?"):
         j->kind==DOLLY_VET_JOURNAL_SFS_ROOT?"Rebuild the damaged SFS root on the scanned offline disk?":
@@ -2732,16 +2720,18 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
         j->kind==DOLLY_VET_JOURNAL_CACHE?"Rebuild the DOS/5 directory cache on the scanned disk?":
         j->kind==DOLLY_VET_JOURNAL_COMMENT?"Discard the damaged DOS/7 comment on the scanned disk?":
         j->layout.dos_type>UINT32_C(0x444f5301)?
-        "Repair the FFS bitmap without freeing unclassified blocks?":
+        "Repair the OFS/FFS bitmap without freeing unclassified blocks?":
         "Rebuild the OFS/FFS allocation bitmap on this disk?";
     char identity[154]={0};
     if(comment.block)
         snprintf(identity,sizeof(identity),"Entry: %.107s; comment block: %lu\n",
                  comment.name,(unsigned long)comment.block);
+    const unsigned repair_sectors=vet_special_type(j->layout.dos_type)?j->count+1u:
+        j->count+!!memcmp(j->root.before,j->root.after,512u);
     snprintf(warning,sizeof(warning),"%s\nDisk: %.175s\n%s%s: %lu; repair sectors: %u\nJournal: %.180s\n\n%s",
         description,v->path,identity,vet_special_type(j->layout.dos_type)?"Last repair LBA":"Root LBA",
         (unsigned long)(j->root.offset/512u),
-        vet_special_type(j->layout.dos_type)?j->count+1u:(j->count?j->count:1u),
+        repair_sectors,
         session_only?"None (undo in memory)":path,
         undo?"The disk must match the journal. Keep the disk offline; this restores the original damage.":
         session_only?(comment.block?
@@ -2840,7 +2830,7 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
     why=NULL;
 done:
     if(drawer)UnLock(drawer);
-    const int was_bitmap=!j || j->kind==DOLLY_VET_JOURNAL_BITMAP;
+    const int was_bitmap=!j || (j->kind==DOLLY_VET_JOURNAL_BITMAP || j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP);
     free(packet);
     if(j!=v->vet_session)free(j);
     dolly_vet_bitmap_plan_free(&plan);
@@ -3028,7 +3018,8 @@ static void run_repair_copy(VetWindow *v) {
         }
     }
     compare_copy=use_pfs || sfs_bitmap.count || v->native_audit ||
-        (use_bitmap && vet_copy_only_bitmap(selected_layout.dos_type));
+        ((use_bitmap || cache.count || comment.block) &&
+         vet_extended_ofs_bitmap(selected_layout.dos_type));
     why="Repair copy cancelled. No file was written.";
     if(v->stop_now || !v->w || !(drawer=choose_repair_copy(v,name,path)))goto done;
     if(v->native_audit && !native_copy_separate(v,drawer)) {

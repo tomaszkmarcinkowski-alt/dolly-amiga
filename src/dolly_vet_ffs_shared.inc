@@ -7,8 +7,7 @@ static inline int valid_checksum(const unsigned char *p,uint32_t words) {
 
 static inline int ofsffs(uint32_t dos) { return dos>=DOS0 && dos<=DOS0+7u; }
 
-/* A staged image is the only destination for new DOS/2, DOS/4 and DOS/6 bitmap repairs.
- * Keep journal acceptance separate from read-only plan construction. */
+/* Separate legacy DVM1 types from OFS variants requiring a DVM3 journal. */
 static inline int bitmap_repair_type(uint32_t dos) {
     return dos==DOS0 || (ofsffs(dos) && (dos&1u));
 }

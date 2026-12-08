@@ -1072,6 +1072,16 @@ static int special_journal_kind(uint32_t kind) {
            kind==DOLLY_VET_JOURNAL_PFS_COUNTER;
 }
 
+static int ofs_bitmap_type(uint32_t type) {
+    return type==DOS0+2u || type==DOS0+4u || type==DOS0+6u;
+}
+
+/* Filesystem-special journals have no root-dirty state. Extended OFS
+ * stores the final root explicitly, but still uses that state on writes. */
+static int explicit_journal_root(uint32_t kind) {
+    return special_journal_kind(kind) || kind==DOLLY_VET_JOURNAL_OFS_BITMAP;
+}
+
 static int valid_special_journal(const DollyVetBitmapJournal *j) {
     const uint64_t start=j->layout.start,end=start+j->layout.length;
     const uint32_t type=j->layout.dos_type;
@@ -1104,7 +1114,9 @@ static int valid_bitmap_journal(const DollyVetBitmapJournal *j) {
        j->count>DOLLY_VET_BITMAP_MAX_PAGES)return 0;
     if(special_journal_kind((uint32_t)j->kind))return valid_special_journal(j);
     if(j->layout.reserved<2u || j->layout.reserved>=j->layout.length/512u ||
-       !bitmap_repair_type(j->layout.dos_type) || !bitmap_at(j,j->root.offset))return 0;
+       (j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP?
+          !ofs_bitmap_type(j->layout.dos_type):!bitmap_repair_type(j->layout.dos_type)) ||
+       !bitmap_at(j,j->root.offset))return 0;
     const unsigned char *root=j->root.before;
     const uint32_t flag=word(root,78u);
     if((!j->count && flag==UINT32_MAX) || (flag && flag!=UINT32_MAX) ||
@@ -1112,8 +1124,15 @@ static int valid_bitmap_journal(const DollyVetBitmapJournal *j) {
        !valid_checksum(root,128u))return 0;
     unsigned char final[512];
     bitmap_root_version(j,final,UINT32_MAX);
+    if(j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP && j->layout.dos_type==DOS0+6u) {
+        const uint32_t used=word(j->root.after,117u);
+        if(used>j->layout.length/512u-j->layout.reserved)return 0;
+        set_word(final,117u,used);
+        set_sector_checksum(final,5u);
+    }
     if(memcmp(final,j->root.after,512u))return 0;
-    if(j->kind!=DOLLY_VET_JOURNAL_BITMAP)return valid_metadata_pages(j);
+    if(j->kind!=DOLLY_VET_JOURNAL_BITMAP && j->kind!=DOLLY_VET_JOURNAL_OFS_BITMAP)
+        return valid_metadata_pages(j);
     if(word(root,104u))return 0;
     const uint32_t blocks=(uint32_t)(j->layout.length/512u),coverage=127u*32u;
     const uint32_t pages=(blocks-j->layout.reserved-1u)/coverage+1u;
@@ -1141,27 +1160,29 @@ int dolly_vet_bitmap_journal_build(DollyBlockSource *s,const DollyVetLayout *lay
     const uint64_t size=dolly_block_size(s);
     uint64_t root;
     if(!s || !layout || !j || !plan || !plan->patches || !plan->count ||
-       !bitmap_repair_type(layout->dos_type) || plan->count>DOLLY_VET_BITMAP_MAX_PAGES+1u ||
+       !bitmap_copy_repair_type(layout->dos_type) || plan->count>DOLLY_VET_BITMAP_MAX_PAGES+1u ||
        size>UINT32_MAX || !endpoint || strlen(endpoint)>=sizeof(j->endpoint) ||
        !dolly_vet_root_sector_offset(s,layout,&root))return 0;
     memset(j,0,sizeof(*j));
     j->disk_bytes=(uint32_t)size;j->layout=*layout;j->map_crc=map_crc;
     strcpy(j->endpoint,endpoint);
     j->root.offset=root;
+    if(ofs_bitmap_type(layout->dos_type))j->kind=DOLLY_VET_JOURNAL_OFS_BITMAP;
     if(dolly_block_read(s,root,j->root.before,512u).status!=DOLLY_BLOCK_OK)return 0;
     bitmap_root_version(j,j->root.after,UINT32_MAX);
     int had_root=0;
     for(unsigned i=0;i<plan->count;++i) {
         const DollyVetRootChecksumPlan *p=&plan->patches[i];
         if(p->offset==root) {
-            if(had_root++ || memcmp(p->before,j->root.before,512u) ||
-               memcmp(p->after,j->root.after,512u))return 0;
+            if(had_root++ || memcmp(p->before,j->root.before,512u))return 0;
+            if(layout->dos_type==DOS0+6u)memcpy(j->root.after,p->after,512u);
+            else if(memcmp(p->after,j->root.after,512u))return 0;
         } else {
             if(j->count>=DOLLY_VET_BITMAP_MAX_PAGES)return 0;
             j->page[j->count++]=*p;
         }
     }
-    return had_root==(word(j->root.before,78u)==0) && valid_bitmap_journal(j);
+    return had_root==!!memcmp(j->root.before,j->root.after,512u) && valid_bitmap_journal(j);
 }
 
 int dolly_vet_metadata_journal_plan(DollyBlockSource *s,const DollyVetLayout *layout,
@@ -1238,14 +1259,14 @@ reject:
 
 size_t dolly_vet_bitmap_journal_size(const DollyVetBitmapJournal *j) {
     return valid_bitmap_journal(j)?
-        1024u+1536u*j->count+(special_journal_kind((uint32_t)j->kind)?512u:0u):0;
+        1024u+1536u*j->count+(explicit_journal_root((uint32_t)j->kind)?512u:0u):0;
 }
 
 int dolly_vet_bitmap_journal_encode(const DollyVetBitmapJournal *j,void *data,size_t bytes) {
     if(!data || !bytes || bytes!=dolly_vet_bitmap_journal_size(j))return 0;
     unsigned char *p=data;
     memset(p,0,bytes);
-    const int special=special_journal_kind((uint32_t)j->kind);
+    const int special=explicit_journal_root((uint32_t)j->kind);
     memcpy(p,special?"DVM3":j->kind==DOLLY_VET_JOURNAL_BITMAP?"DVM1":"DVM2",4u);
     if(j->kind!=DOLLY_VET_JOURNAL_BITMAP)journal_put(p,11,(uint32_t)j->kind);
     journal_put(p,1,j->disk_bytes);journal_put(p,2,j->disk_crc);journal_put(p,3,j->map_crc);
@@ -1276,7 +1297,7 @@ int dolly_vet_bitmap_journal_decode(const void *data,size_t bytes,DollyVetBitmap
     const int metadata=!memcmp(p,"DVM2",4u);
     const int special=!memcmp(p,"DVM3",4u);
     if((!legacy && !metadata && !special) || (metadata && kind!=DOLLY_VET_JOURNAL_CACHE &&
-        kind!=DOLLY_VET_JOURNAL_COMMENT) || (special && !special_journal_kind(kind)) ||
+        kind!=DOLLY_VET_JOURNAL_COMMENT) || (special && !explicit_journal_root(kind)) ||
        count>DOLLY_VET_BITMAP_MAX_PAGES ||
        bytes!=1024u+1536u*count+(special?512u:0u))return 0;
     DollyChecksum crc;
@@ -1376,7 +1397,7 @@ static int verify_repair_plan(DollyBlockSource *s,const DollyVetBitmapJournal *j
     const DollyVetHooks hooks={&vc,verify_metadata_poll,NULL};
     int ok=0;
     if(again) {
-        if(j->kind==DOLLY_VET_JOURNAL_BITMAP) {
+        if(j->kind==DOLLY_VET_JOURNAL_BITMAP || j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP) {
             DollyVetBitmapPlan bitmap={0};
             ok=dolly_vet_bitmap_plan(before,&j->layout,&hooks,&bitmap) &&
                 dolly_vet_bitmap_journal_build(before,&j->layout,&bitmap,

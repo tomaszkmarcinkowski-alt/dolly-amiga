@@ -113,7 +113,7 @@ void dolly_vet_cache_plan_free(DollyVetCachePlan *);
 
 
 /* DOS/0 through /7; 512-byte blocks, inline bitmap page list.
- * DOS/2, /4 and /6 proposals are for new copies only; no journal support.
+ * DOS/2, /4 and /6 use checked OFS bitmap journals (DVM3).
  * Only DOS/0 and /1 reclaim allocated blocks without a reachable owner. */
 typedef struct DollyVetBitmapPlan {
     DollyVetRootChecksumPlan *patches;
@@ -174,7 +174,8 @@ typedef enum DollyVetJournalKind {
     DOLLY_VET_JOURNAL_COMMENT,
     DOLLY_VET_JOURNAL_SFS_ROOT,
     DOLLY_VET_JOURNAL_SFS_BITMAP,
-    DOLLY_VET_JOURNAL_PFS_COUNTER
+    DOLLY_VET_JOURNAL_PFS_COUNTER,
+    DOLLY_VET_JOURNAL_OFS_BITMAP
 } DollyVetJournalKind;
 typedef struct DollyVetBitmapJournal {
     uint32_t disk_bytes,disk_crc,map_crc;
