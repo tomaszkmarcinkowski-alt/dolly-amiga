@@ -3,6 +3,7 @@
  * The memory backend models a disk; outputs are new ordinary files. */
 #include "dolly_unformat_reference_txn.h"
 #include "dolly_unformat_selective_txn.h"
+#include "dolly_amiga_physical_catalog.h"
 #include "dolly_unformat_resume_iff.h"
 #include <dos/dos.h>
 #include <intuition/intuition.h>
@@ -14,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 struct IntuitionBase *IntuitionBase;
 struct Library *AslBase;
@@ -24,6 +26,10 @@ typedef struct QA {
     Blob disk,ref,receipt;
     unsigned writes;
     int ask_stop,asked,ffs;
+    int loss_at, loss_mode, injected, owns_inhibit, lost;
+    DollyPhysicalEntry unit;
+    DollyMountedVolume selected;
+    DollyMountList snapshots;
 } QA;
 static const unsigned char identity[32]="Dolly private DURF WinUAE QA v1";
 static const DollyVetLayout ffs_ref={0,128u*BS,BS,2,UINT32_C(0x444f5301)};
@@ -60,23 +66,72 @@ static int working_path(const char *name,char path[PATH_CAP]) {
     strcpy(path,work);
     return AddPart(path,name,PATH_CAP)!=0;
 }
+/* Component under test: the AmigaDOS filesystem guard, not a raw
+ * exclusive-open claim. Each actual write below is still confined to RAM. */
+static int snapshot(QA *q,int want_volume) {
+    DollyMountList *s=&q->snapshots;
+    if(!dolly_amiga_mounted_extents(&q->unit,16u*BS,128u*BS,1,s) || s->count!=1)
+        return 0;
+    const DollyMountedVolume *m=&s->entries[0];
+    const DollyMountedVolume *p=&q->selected;
+    return m->entry==p->entry && m->handler==p->handler && m->handler &&
+           !strcasecmp(m->device,p->device) && m->start==p->start && m->length==p->length &&
+           m->block_bytes==p->block_bytes && m->dos_type==p->dos_type &&
+           (want_volume?m->volume[0] && !strcmp(m->volume,p->volume):!m->volume[0]);
+}
+static int acquire_inhibit(QA *q) {
+    DollyDosFsGeometry fs;
+    uint64_t start,len;
+    ULONG block;
+    if(!dolly_logical_extent_fs("QAOFF:",&q->unit,&start,&len,&block,NULL,&fs) ||
+       strcasecmp(q->unit.driver,"uaehf.device") || start!=16u*BS || len!=128u*BS ||
+       block!=BS || fs.dos_type!=ffs_ref.dos_type ||
+       !dolly_amiga_mounted_extents(&q->unit,start,len,1,&q->snapshots) ||
+       q->snapshots.count!=1)return 0;
+    q->selected=q->snapshots.entries[0];
+    if(strcasecmp(q->selected.device,"QAOFF:") || q->selected.start!=start ||
+       q->selected.length!=len || !snapshot(q,1) ||
+       !dolly_amiga_inhibit_mount(&q->selected,1))return 0;
+    q->owns_inhibit=1;
+    return snapshot(q,0);
+}
+static int io_guard(QA *q) {
+    if(!q->disk.buf)return 0;
+    if(!q->loss_mode)return 1;
+    if(!q->owns_inhibit || q->lost || !snapshot(q,0)) {
+        q->lost=1;
+        return 0;
+    }
+    return 1;
+}
+static void inject_loss(QA *q) {
+    /* Only the disposable read-only shadow device is affected. */
+    if(q->owns_inhibit && dolly_amiga_inhibit_mount(&q->selected,0)) {
+        BPTR file=Open("QAOFF:DIR/AN",MODE_OLDFILE);
+        if(file)Close(file);
+        q->injected=file!=0 && snapshot(q,1);
+        /* Keep the token marked owned in the simulation. The next guard
+         * check must independently detect that its volume reappeared. */
+    }
+}
 static int exclusive(void *ctx,const unsigned char id[32],uint64_t size) {
     const QA *q=ctx;
     /* This callback is valid ONLY for this invocation's private malloc. */
     return q->disk.buf && size==q->disk.len && !memcmp(id,identity,sizeof(identity));
 }
-static int memory_ok(void *ctx) {return ((QA *)ctx)->disk.buf!=NULL;}
+static int memory_ok(void *ctx) {return io_guard(ctx);}
 static int sector_read(void *ctx,uint64_t at,void *out,size_t len) {
-    const QA *q=ctx;
-    if(at>q->disk.len || len>q->disk.len-at || at%BS || len!=BS)return 0;
+    QA *q=ctx;
+    if(!io_guard(q) || at>q->disk.len || len>q->disk.len-at || at%BS || len!=BS)return 0;
     memcpy(out,q->disk.buf+(size_t)at,len);
     return 1;
 }
 static int sector_write(void *ctx,uint64_t at,const void *in,size_t len) {
     QA *q=ctx;
-    if(at>q->disk.len || len>q->disk.len-at || at%BS || len!=BS)return 0;
+    if(!io_guard(q) || at>q->disk.len || len>q->disk.len-at || at%BS || len!=BS)return 0;
     memcpy(q->disk.buf+(size_t)at,in,len);
     ++q->writes;
+    if(q->loss_mode && q->loss_at>0 && q->writes==(unsigned)q->loss_at)inject_loss(q);
     return 1;
 }
 static DollyBlockReadResult reference_read(void *ctx,uint64_t at,void *out,size_t len) {
@@ -95,7 +150,11 @@ static int match_receipt(void *ctx,DollyUnformatReferenceDurability mode,const v
     (void)mode;return receipt_matches(ctx,in,len);
 }
 static int match_ffs_receipt(void *ctx,DollyUnformatSelectiveDurability mode,const void *in,size_t len) {
-    (void)mode;return receipt_matches(ctx,in,len);
+    QA *q=ctx;
+    const int ok=receipt_matches(q,in,len);
+    if(ok && q->loss_mode && !q->loss_at && mode==DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED)
+        inject_loss(q);
+    return ok;
 }
 static LONG question(const char *message,const char *buttons) {
     struct EasyStruct e={sizeof(e),0,(STRPTR)"Dolly Unformat - private QA",
@@ -180,7 +239,10 @@ done:
 int main(int argc,char **argv) {
     if(argc<2 || argc>3 || (argc==3 && strcmp(argv[2],"FFS")))return 20;
     const int plan=!strcmp(argv[1],"PLAN"),stop=!strcmp(argv[1],"STOP");
-    if(!plan && !stop && strcmp(argv[1],"RESUME"))return 20;
+    const int loss0=!strcmp(argv[1],"LOSS0"),loss3=!strcmp(argv[1],"LOSS3");
+    const int loss=loss0||loss3;
+    if(!plan && !stop && !loss && strcmp(argv[1],"RESUME"))return 20;
+    if(loss && argc!=3)return 20;
     QA q={.ffs=argc==3};
     Blob iff={0},expected={0};
     DollyBlockSource *ref=NULL;
@@ -190,7 +252,7 @@ int main(int argc,char **argv) {
     const int separate=w && e && SameLock(w,e)==LOCK_DIFFERENT;
     if(w)UnLock(w);
     if(e)UnLock(e);
-    if(!separate || !working_path(stop || plan?"quick.hdf":"stopped.hdf",path) ||
+    if(!separate || !working_path(stop || plan || loss?"quick.hdf":"stopped.hdf",path) ||
        !load(path,&q.disk) || !working_path("reference.hdf",path) || !load(path,&q.ref) ||
        (q.ffs?q.ref.len!=ffs_ref.length:q.disk.len!=q.ref.len) ||
        dolly_block_open_backend(q.ref.len,reference_read,leave_open,&q,&ref)!=DOLLY_BLOCK_OK)
@@ -203,7 +265,11 @@ int main(int argc,char **argv) {
         goto done;
     }
     if(!working_path("approved.iff",path) || !load(path,&q.receipt))goto done;
-    if(stop) {
+    if(loss) {
+        if(!prepare_ffs(&q,&off.sector,ref,&iff))goto done;
+        q.loss_mode=1;q.loss_at=loss3?3:0;
+        if(!acquire_inhibit(&q))goto done;
+    } else if(stop) {
         IntuitionBase=(void *)OpenLibrary("intuition.library",39);
         AslBase=OpenLibrary("asl.library",39);
         if(!IntuitionBase || !AslBase ||
@@ -214,12 +280,22 @@ int main(int argc,char **argv) {
     const DollyVetHooks h={&q,stop_poll,NULL};
     const DollyVetSectorResult result=q.ffs?dolly_unformat_selective_execute_guarded(&off.sector,
         q.disk.len,identity,ref,&ffs_ref,iff.buf,iff.len,
-        stop?DOLLY_UNFORMAT_SELECTIVE_APPLY:DOLLY_UNFORMAT_SELECTIVE_RESUME,
+        (stop || loss)?DOLLY_UNFORMAT_SELECTIVE_APPLY:DOLLY_UNFORMAT_SELECTIVE_RESUME,
         match_ffs_receipt,&q,&h,&eligible):dolly_unformat_reference_execute_guarded(&off,q.disk.len,
         identity,ref,iff.buf,iff.len,stop?DOLLY_UNFORMAT_REFERENCE_APPLY:DOLLY_UNFORMAT_REFERENCE_RESUME,
         match_receipt,&q,&h,&eligible);
     const Blob *target=q.ffs?&expected:&q.ref;
-    if(stop && eligible && result==DOLLY_VET_SECTOR_UNCERTAIN &&
+    if(loss) {
+        const DollyVetSectorResult want=loss3?DOLLY_VET_SECTOR_UNCERTAIN:DOLLY_VET_SECTOR_REFUSED;
+        /* The host verifies the exact extent, not just the write counter. */
+        const unsigned char *boot=q.disk.buf+16u*BS;
+        if(q.injected && q.lost && !eligible && result==want &&
+           q.writes==(unsigned)q.loss_at && !memcmp(boot,loss3?"ABRT":"DOS\1",4) &&
+           (!loss3 || (working_path("loss3.hdf",path) && save_new(path,&q.disk)))) {
+            printf("LOSS%d: filesystem remounted; stopped at %u writes with no resume offer.\n",q.loss_at,q.writes);
+            rc=0;
+        }
+    } else if(stop && eligible && result==DOLLY_VET_SECTOR_UNCERTAIN &&
        working_path("stopped.hdf",path) && save_new(path,&q.disk)) {
         const int saved=export_iff(&iff);
         printf("STOP: image copy saved; IFF export = %d.\n",saved);
@@ -230,6 +306,9 @@ int main(int argc,char **argv) {
         puts("RESUME: verified byte-identical to reference.");rc=0;
     }
 done:
+    /* Loss injection released the disposable inhibit already; no second
+     * release. An ordinary failed test relinquishes only its own inhibit. */
+    if(q.owns_inhibit && !q.injected)(void)dolly_amiga_inhibit_mount(&q.selected,0);
     if(AslBase)CloseLibrary(AslBase);
     if(IntuitionBase)CloseLibrary((struct Library *)IntuitionBase);
     if(ref)dolly_block_close(ref);

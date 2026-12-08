@@ -50,3 +50,26 @@ production interface, or automatic recovery after surprise power loss.
 - This series qualifies the PFS/3 copy workflow only. SFS on the
   guarded path still has host coverage; selective DOS/1 has not been
   integrated with this guard; no native raw-device write was attempted.
+
+## Loss of one-partition Inhibit during selective DOS/1 Unformat
+
+The private harness now has `LOSS0 FFS` and `LOSS3 FFS` modes. It
+monitors the real AmigaDOS mount catalogue for the read-only QAOFF:
+shadow partition while all transaction writes remain in a separate
+private memory disk. Both 3.1 and 3.2 passed:
+
+- With the volume restored after approval and before writing, the write
+  count was zero and no resume file was offered.
+- With the volume restored after three simulated sector writes, there
+  were no further writes and no resume offer. The diagnostic copy still
+  contained ABRT; the only differences were LBAs 16, 80 and 83.
+- Both QA hardfile volumes were accessible after the injection, the
+  export directory was empty and the mounted HDF SHA-256 stayed
+  `75868acd60e29a638596958f14f23d18fbbf9794a70998d01e52554366621c09`.
+
+The test requires exactly the expected DOS/1 partition registration
+and aborts permanently for that invocation if its volume returns or
+the observed registration no longer matches. It does not claim
+quiescence for an arbitrary handler, detect transient changes between
+observations, or enforce exclusivity against other raw clients.
+There is no production or physical write adapter in this test.

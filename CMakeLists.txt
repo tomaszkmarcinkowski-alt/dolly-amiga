@@ -220,6 +220,7 @@ if(DOLLY_NATIVE_ONLY)
     target_link_libraries(dollyamigawrite PUBLIC dollyblocktarget)
     # Private WinUAE QA only. The target has a memory backend and is not packaged.
     add_executable(dolly-unformat-guard-qa EXCLUDE_FROM_ALL amiga/dolly_unformat_guard_qa.c
+      amiga/dolly_amiga_physical_catalog.c
       src/dolly_block_source.c src/dolly_rdb.c src/dolly_disk_vet.c
       src/dolly_unformat_reference_txn.c src/dolly_unformat_resume_iff.c src/dolly_sha256.c
       src/dolly_unformat_selective_txn.c src/dolly_unformat_ffs_selective.c
