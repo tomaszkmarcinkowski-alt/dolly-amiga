@@ -616,6 +616,16 @@ static void pick_click(VetWindow *v,unsigned pane,unsigned index,ULONG sec,ULONG
     v->changed=1;
 }
 
+typedef struct VetDraftCount { unsigned files,dirs; } VetDraftCount;
+static int count_unformat_node(void *ctx,const char *path,size_t len,
+                               const DollyUnformatFile *file) {
+    VetDraftCount *count=ctx;
+    (void)path;(void)len;
+    if(file)++count->files;
+    else ++count->dirs;
+    return 1;
+}
+
 static void pump(VetWindow *v) {
     struct IntuiMessage *m;
     int resize=0;
@@ -668,11 +678,16 @@ static void pump(VetWindow *v) {
             else if(id==VET_UNDELETE && v->selected) {
                 v->last_clicked=NULL;
                 if(reviewing_unformat(v)) {
+                    VetDraftCount count={0};
                     char preview[216];
-                    snprintf(preview,sizeof(preview),
-                        "Draft: %u file%s selected.\nReview full paths in the right-hand list.\n"
-                        "Historical contents are not verified. No sectors are written.",
-                        v->selected,v->selected==1u?"":"s");
+                    if(dolly_unformat_draft(v->review_rows,v->file_count,count_unformat_node,&count) &&
+                       count.files==v->selected)
+                        snprintf(preview,sizeof(preview),
+                            "Draft: %u file%s, %u folder%s.\nReview full paths in the right-hand list.\n"
+                            "Historical contents are not verified. No sectors are written.",
+                            count.files,count.files==1u?"":"s",count.dirs,count.dirs==1u?"":"s");
+                    else
+                        strcpy(preview,"The selected files do not form a consistent draft. No sectors were written.");
                     dolly_amiga_easy_request(v->w,"Unformat - Rebuild preview",preview,"OK",NULL,NULL);
                 } else
                 if((!(v->history_layout.dos_type&1u) ||

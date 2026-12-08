@@ -44,8 +44,16 @@ DollyUnformatSelectResult dolly_unformat_choose(DollyUnformatRow *,size_t count,
  * may be included in the draft; the actual rebuild gate still rejects it. */
 DollyUnformatSelectResult dolly_unformat_preview_choose(DollyUnformatRow *,size_t count,size_t row,int selected);
 
-/* Reads a verified classic DOS/0..5 header's modification date.
- * DOS/6 and DOS/7 are unavailable until their distinct layout is verified. */
+/* Walks the proposed tree without disk I/O. Parent directories precede
+ * files, and case-equivalent parent paths are emitted once. A directory
+ * path is the first len bytes of path; file is NULL for directories.
+ * A file node carries the exact selected header key and evidence. */
+typedef int (*DollyUnformatDraftNode)(void *ctx,const char *path,size_t len,
+                                       const DollyUnformatFile *file);
+int dolly_unformat_draft(const DollyUnformatRow *,size_t count,
+                          DollyUnformatDraftNode emit,void *ctx);
+
+/* Reads a checksum-verified DOS/0..7 file header's modification date. */
 DollyUnformatDate dolly_unformat_ffs_display_date(const unsigned char [512],uint32_t dos_type,uint32_t block);
 
 #endif

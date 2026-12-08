@@ -35,11 +35,16 @@ conflicts, and safe relative paths. `Actions > Review files` uses the real
 Undelete scanner restricted to the already selected offline RDB partition.
 It feeds the same file rows, ListViews, resize, double-click moves, counters
 and Abort confirmation as Undelete. Disk Vet adapts the row order, version
-labels and action only. Classic DOS/0–5 dates are read from checksum-verified
-headers; there is no DOS/6–7 date interpretation in this build. Invalid or
-unavailable dates rank last.
+labels and action only. Dates are read from checksum-verified
+headers for DOS/0–7. DOS/6–7 use the LNFS timestamp at longwords 113–115
+per the [AmigaOS LNFS layout](https://wiki.amigaos.net/wiki/DCFS_and_LNFS_Low_Level_Data_Structures),
+checked against file headers on the native-derived DOS/6 and DOS/7 reference
+fixtures. Invalid or unavailable dates rank last.
 
-**Review...** is a no-write preview, not a reconstruction writer.
+**Review...** walks a read-only proposed tree from the exact selected header
+identities; the preview reports file and distinct parent-folder counts. It
+rejects repeated source headers or inconsistent paths before traversing the
+draft. This tree is not a reconstruction writer.
 Structurally recoverable but historically unverified rows can be included
 in the draft only; the strict rebuild eligibility check never accepts them.
 No selected-files metadata writer is active. **Reference actions** contains

@@ -1,5 +1,6 @@
 #include "dolly_unformat_selection.h"
 #include <stdlib.h>
+#include <string.h>
 
 enum { REVIEW_LIMIT=4096, PATH_LIMIT=1023 };
 
@@ -113,6 +114,50 @@ DollyUnformatSelectResult dolly_unformat_preview_choose(DollyUnformatRow *r,size
     return choose(r,n,i,s,1);
 }
 
+int dolly_unformat_draft(const DollyUnformatRow *rows,size_t count,
+                          DollyUnformatDraftNode emit,void *ctx)
+{
+    if(!emit || count>REVIEW_LIMIT || (count && !rows))return 0;
+    const DollyUnformatRow *prev=NULL;
+    for(size_t i=0;i<count;++i) {
+        const DollyUnformatRow *r=&rows[i];
+        if(!r->selected)continue;
+        if(!r->file || !path_valid(r->file->path) ||
+           (r->file->eligibility!=DOLLY_UNFORMAT_REBUILD_ELIGIBLE &&
+            r->file->eligibility!=DOLLY_UNFORMAT_EXPORT_ONLY))return 0;
+        if(prev) {
+            /* A descendant can be separated from an ancestor by entries
+             * with e.g. a space before '/'. Check all selected ancestors. */
+            if(prev->international!=r->international || path_order(prev,r,NULL)>=0)return 0;
+            for(size_t j=0;j<i;++j)if(rows[j].selected) {
+                int overlap;
+                (void)path_order(&rows[j],r,&overlap);
+                if(overlap || rows[j].file->source_block==r->file->source_block)return 0;
+            }
+        }
+        prev=r;
+    }
+    prev=NULL;
+    for(size_t i=0;i<count;++i) {
+        const DollyUnformatRow *r=&rows[i];
+        if(!r->selected)continue;
+        const char *path=r->file->path;
+        size_t common=0;
+        if(prev) {
+            const char *old=prev->file->path;
+            while(path[common] && old[common] &&
+                  fold((unsigned char)path[common],r->international)==
+                  fold((unsigned char)old[common],r->international))++common;
+        }
+        for(const char *p=path;*p;++p)
+            if(*p=='/' && (size_t)(p-path)>=common &&
+               !emit(ctx,path,(size_t)(p-path),NULL))return 0;
+        if(!emit(ctx,path,strlen(path),r->file))return 0;
+        prev=r;
+    }
+    return 1;
+}
+
 static uint32_t date_word(const unsigned char *p,unsigned word)
 {
     p+=4u*word;
@@ -122,12 +167,14 @@ static uint32_t date_word(const unsigned char *p,unsigned word)
 DollyUnformatDate dolly_unformat_ffs_display_date(const unsigned char p[512],uint32_t type,uint32_t block)
 {
     const DollyUnformatDate unknown={-1,0,0};
-    if(!p || type<UINT32_C(0x444f5300) || type>UINT32_C(0x444f5305) ||
+    if(!p || type<UINT32_C(0x444f5300) || type>UINT32_C(0x444f5307) ||
        date_word(p,0)!=2u || date_word(p,1)!=block || date_word(p,127)!=UINT32_MAX-2u)
         return unknown;
     uint32_t sum=0;
     for(unsigned i=0;i<128u;++i)sum+=date_word(p,i);
-    const uint32_t d=date_word(p,105),m=date_word(p,106),t=date_word(p,107);
+    /* LNFS shares its NaC and DateStamp layout across file/dir entries. */
+    const unsigned word=(type&255u)>=6u ? 113u : 105u;
+    const uint32_t d=date_word(p,word),m=date_word(p,word+1u),t=date_word(p,word+2u);
     if(sum || d>INT32_MAX || m>=1440u || t>=3000u || !(d|m|t))return unknown;
     return (DollyUnformatDate){(int32_t)d,(uint16_t)m,(uint16_t)t};
 }
