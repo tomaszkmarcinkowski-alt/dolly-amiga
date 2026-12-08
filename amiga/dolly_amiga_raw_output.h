@@ -21,5 +21,7 @@ DollyBlockWriteStatus dolly_amiga_raw_output_write(void *out,uint64_t offset,
 /* Read already verified, staged bytes before publication. */
 DollyBlockReadResult dolly_amiga_raw_output_read(void *out,uint64_t offset,
                                                 void *buffer,size_t bytes);
+/* Flush, close and reopen a complete (<2 GiB) private stage read-only. */
+int dolly_amiga_raw_output_reopen_readonly(DollyRawOutput *);
 const char *dolly_amiga_raw_output_close(DollyRawOutput **out,int publish);
 #endif

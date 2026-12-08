@@ -9,7 +9,7 @@ enum { CHUNK=1024, DRAWER=2, STAGE=3, FILE_HANDLE=4 };
 static uint64_t position,size,last_write,wanted;
 static BPTR cwd;
 static int legacy_seeks,file64_seeks,renamed,cleaned,exists,fail64,bad_end,
-           short_write,wrong_extent,bad_read,begin64,closed,alloc_fail,created,protected_volume;
+           short_write,wrong_extent,bad_read,begin64,closed,alloc_fail,created,protected_volume,fail_reopen;
 static unsigned char chunk[CHUNK],disk[CHUNK];
 static size_t stored;
 static struct MsgPort port;
@@ -21,7 +21,7 @@ static void *output_calloc(size_t count,size_t size) {
 static void reset(void) {
     position=size=last_write=wanted=0;cwd=DRAWER;
     legacy_seeks=file64_seeks=renamed=cleaned=exists=fail64=bad_end=
-        short_write=wrong_extent=bad_read=begin64=closed=alloc_fail=created=protected_volume=0;
+        short_write=wrong_extent=bad_read=begin64=closed=alloc_fail=created=protected_volume=fail_reopen=0;
     stored=0;memset(chunk,0x6a,sizeof(chunk));
 }
 
@@ -34,7 +34,12 @@ BPTR DupLock(BPTR p) {return p;}
 BPTR CreateDir(STRPTR name) {assert(!strcmp(name,"test.hdf.part"));++created;return STAGE;}
 BPTR CurrentDir(BPTR p) {BPTR old=cwd;cwd=p;return old;}
 BPTR Open(STRPTR name,LONG mode) {
-    assert(cwd==STAGE && !strcmp(name,"image") && mode==MODE_READWRITE);
+    assert(cwd==STAGE && !strcmp(name,"image") && (mode==MODE_READWRITE || mode==MODE_OLDFILE));
+    if(mode==MODE_OLDFILE) {
+        assert(closed);
+        if(fail_reopen)return 0;
+        position=0;
+    }
     return FILE_HANDLE;
 }
 LONG IoErr(void) {return ERROR_OBJECT_NOT_FOUND;}
@@ -66,7 +71,7 @@ LONG Seek(BPTR p,LONG off,LONG mode) {
     assert(p==FILE_HANDLE);++legacy_seeks;
     assert(position<=INT32_MAX);
     const LONG prev=(LONG)position;
-    position=(uint64_t)(mode==OFFSET_BEGINNING?off:prev+off);
+    position=mode==OFFSET_END?size+(uint64_t)off:(uint64_t)(mode==OFFSET_BEGINNING?off:prev+off);
     return prev;
 }
 
@@ -142,6 +147,21 @@ int main(void) {
     assert(!dolly_amiga_raw_output_open(&o,DRAWER,"test.hdf",CHUNK,CHUNK));
     assert(dolly_amiga_raw_output_write(o,0,chunk,CHUNK,1)==DOLLY_WRITE_VERIFIED);
     assert(!dolly_amiga_raw_output_close(&o,1) && renamed && legacy_seeks==1 && !begin64);
+    reset();
+    assert(!dolly_amiga_raw_output_open(&o,DRAWER,"test.hdf",CHUNK,CHUNK));
+    assert(!dolly_amiga_raw_output_reopen_readonly(o)); /* Not yet complete. */
+    assert(dolly_amiga_raw_output_write(o,0,chunk,CHUNK,1)==DOLLY_WRITE_VERIFIED);
+    assert(dolly_amiga_raw_output_reopen_readonly(o) && closed==1);
+    unsigned char reopened[CHUNK];
+    assert(dolly_amiga_raw_output_read(o,0,reopened,sizeof(reopened)).status==DOLLY_BLOCK_OK);
+    assert(!memcmp(reopened,chunk,sizeof(reopened)));
+    assert(!dolly_amiga_raw_output_close(&o,1) && renamed && closed==2);
+    reset();
+    assert(!dolly_amiga_raw_output_open(&o,DRAWER,"test.hdf",CHUNK,CHUNK));
+    assert(dolly_amiga_raw_output_write(o,0,chunk,CHUNK,1)==DOLLY_WRITE_VERIFIED);
+    fail_reopen=1;
+    assert(!dolly_amiga_raw_output_reopen_readonly(o) && closed==1);
+    assert(dolly_amiga_raw_output_close(&o,1) && !renamed && cleaned==2);
     /* A large allocation failure permits a retry without staging.
      * Target collisions and write protection never permit this retry. */
     reset();

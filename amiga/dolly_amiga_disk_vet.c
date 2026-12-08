@@ -1,4 +1,6 @@
 #include "dolly_unformat_ffs.h"
+#include "dolly_unformat_sfs.h"
+#include "dolly_unformat_pfs.h"
 #include "dolly_unformat_selection.h"
 #include "dolly_amiga_operation_plugin.h"
 #include "dolly_amiga_frame.h"
@@ -1091,7 +1093,7 @@ static int setup(VetWindow *v,struct Screen *screen) {
         WA_Title,(ULONG)((v->mode==VET_RDB)?"Dolly - RDB Recovery":
                         v->mode==VET_HISTORY?"Dolly - Undelete":
                         v->mode==VET_VALIDATE?"Dolly - Validate OFS/FFS":
-                        v->mode==VET_UNFORMAT?"Dolly - Unformat OFS/FFS":"Dolly - Disk Vet"),
+                        v->mode==VET_UNFORMAT?(v->native_audit?"Dolly - Unformat OFS/FFS":"Dolly - Unformat SFS/PFS"):"Dolly - Disk Vet"),
         WA_Width,(ULONG)width,WA_Height,(ULONG)height,WA_Left,(ULONG)left,WA_Top,(ULONG)y,
         WA_CloseGadget,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,
         WA_SizeGadget,TRUE,WA_SizeBBottom,TRUE,
@@ -3574,6 +3576,160 @@ done:;
     }
 }
 
+typedef struct ReferenceHdfOutput {
+    SfsHdfOutput base;
+    uint64_t written;
+} ReferenceHdfOutput;
+
+static int unformat_sfs_write(void *ctx,const void *data,size_t bytes) {
+    ReferenceHdfOutput *out=ctx;
+    if(!sfs_hdf_write(&out->base,out->written,data,bytes))return 0;
+    out->written+=bytes;
+    return 1;
+}
+
+static int unformat_pfs_write(void *ctx,uint64_t offset,const void *data,size_t bytes) {
+    ReferenceHdfOutput *out=ctx;
+    return sfs_hdf_write(&out->base,offset,data,bytes);
+}
+
+static int unformat_pfs_flush(void *ctx) {
+    ReferenceHdfOutput *out=ctx;
+    return dolly_amiga_raw_output_reopen_readonly(out->base.raw);
+}
+
+static DollyBlockReadResult unformat_pfs_read(void *ctx,uint64_t offset,void *data,size_t bytes) {
+    ReferenceHdfOutput *out=ctx;
+    return dolly_amiga_raw_output_read(out->base.raw,offset,data,bytes);
+}
+
+static int unformat_pfs_poll(void *ctx,DollyUnformatPfsStage phase,uint64_t done,uint64_t total) {
+    VetWindow *v=ctx;
+    if(phase==DOLLY_UNFORMAT_PFS_COPY) {
+        v->repair_phase=2;v->repair_bytes=done;v->repair_size=total;
+        v->result="Staging the verified reference";
+    } else {
+        v->repair_phase=phase==DOLLY_UNFORMAT_PFS_PROVE?1:3;
+        v->result=phase==DOLLY_UNFORMAT_PFS_PROVE?"Proving the quick-format limits":
+                                                 "Verifying the staged HDF";
+    }
+    return tick(v,DOLLY_VET_SOURCE,done);
+}
+
+static BPTR open_shared_image(BPTR lock) {
+    const BPTR copy=lock?DupLock(lock):0;
+    const BPTR file=copy?OpenFromLock(copy):0;
+    if(copy && !file)UnLock(copy);
+    return file;
+}
+
+static void run_unformat_reference_hdf(VetWindow *v) {
+    v->repair_requested=0;
+    if(!v->w || !AslBase || !v->source_lock || !vet_special_type(v->repair_layout.dos_type))return;
+    if(dolly_amiga_easy_request(v->w,"Warning - Reference-assisted Unformat",
+        "Use an independently trusted whole-disk HDF from before Quick Format.\n"
+        "The current image must still be empty. Dolly refuses changed data or an incompatible layout.\n"
+        "Both input images remain unchanged.",
+        "Select reference","Cancel",NULL)!=1)return;
+    char reference_path[256],name[256],path[256];
+    if(!dolly_amiga_pick_named_backup_open(v->w,"Select trusted pre-format HDF","pre-format.hdf",reference_path))
+        return;
+    BPTR old=Lock((STRPTR)reference_path,ACCESS_READ),drawer=0,files[2]={0};
+    DollyAmigaDiagnosticFile readers[2]={{0}};
+    DollyBlockSource *sources[2]={0},*staged=NULL;
+    DollyUnformatSfsPlan *sfs_plan=NULL;
+    DollyUnformatPfsPlan pfs_plan={0};
+    ReferenceHdfOutput out={.base={.view=v}};
+    const uint32_t type=v->repair_layout.dos_type;
+    const int pfs=type==UINT32_C(0x50465303);
+    const char *why="Choose a different input file for the trusted reference.";
+    if(!old || SameLock(old,v->source_lock)==LOCK_SAME)goto done;
+    uint64_t sizes[2]={0};
+    files[0]=open_shared_image(v->source_lock);files[1]=open_shared_image(old);
+    why="Could not open both HDF inputs read-only.";
+    for(unsigned i=0;i<2;++i)
+        if(!files[i] || dolly_amiga_diagnostic_open(&readers[i],files[i],&sources[i],&sizes[i])!=DOLLY_BLOCK_OK)
+            goto done;
+    why="Unformat to HDF requires equal-sized images smaller than 2 GiB.";
+    if(!sizes[0] || sizes[0]!=sizes[1] || sizes[0]>INT32_MAX)goto done;
+    v->running=1;v->repair_phase=1;v->stop_now=0;v->bytes=0;v->polls=0;
+    v->stage=DOLLY_VET_SOURCE;v->result="Comparing the offline images";v->paint.valid=0;
+    if(!layout(v)){why="Could not open the progress view.";goto done;}
+    notify_parent(v,0);
+    const DollyVetHooks check={v,tick,NULL};
+    DollyVetLayout limits[2]={{0}};
+    unsigned changes=0;
+    why="The trusted image, format state or unchanged sectors did not pass verification.";
+    if(pfs) {
+        if(dolly_unformat_pfs_probe(sources[0],sources[1],0,unformat_pfs_poll,v,&pfs_plan)!=DOLLY_UNFORMAT_PFS_READY ||
+           pfs_plan.start!=v->repair_layout.start || pfs_plan.length!=v->repair_layout.length)goto done;
+        changes=pfs_plan.scope.changed_metadata;
+    } else {
+        for(unsigned i=0;i<2;++i) {
+            const DollyVetReport audit=dolly_vet_image_pick_layout(sources[i],&check,NULL,NULL,&limits[i]);
+            if(audit.outcome!=DOLLY_VET_CHECKED || !audit.reached_end || audit.issues ||
+               limits[i].dos_type!=type || limits[i].start!=v->repair_layout.start ||
+               limits[i].length!=v->repair_layout.length)goto done;
+        }
+        sfs_plan=malloc(sizeof(*sfs_plan));
+        if(!sfs_plan || dolly_unformat_sfs_plan(sources[0],&limits[0],sources[1],&limits[1],&check,sfs_plan)!=
+                        DOLLY_UNFORMAT_SFS_READY)goto done;
+        changes=sfs_plan->count;
+    }
+    why="Unformat to HDF cancelled. No final image was saved.";
+    if(v->stop_now || !v->w)goto done;
+    char review[180];
+    snprintf(review,sizeof(review),"The images differ in %u supported metadata sector(s).\n"
+             "Save the audited result as a new HDF on another volume?",changes);
+    if(dolly_amiga_easy_request(v->w,"Unformat - Verify proposal",review,"Save new HDF...","Cancel",NULL)!=1 ||
+       !(drawer=choose_image_copy(v,name,path,"Save reference-assisted Unformat HDF","Unformat.hdf")))goto done;
+    why="Choose a new file on a different volume from both inputs.";
+    if(SameLock(v->source_lock,drawer)!=LOCK_DIFFERENT || SameLock(old,drawer)!=LOCK_DIFFERENT ||
+       !path_unused(path))goto done;
+    v->repair_phase=2;v->repair_size=sizes[0];v->repair_bytes=0;v->result="Staging the verified reference";
+    why=dolly_amiga_raw_output_open(&out.base.raw,drawer,name,sizes[0],REPAIR_COPY_BATCH);
+    if(why)goto done;
+    why="The new HDF was not verified. No final image was saved.";
+    if(pfs) {
+        const DollyUnformatPfsScratch scratch={&out,unformat_pfs_write,unformat_pfs_flush,unformat_pfs_read};
+        if(dolly_unformat_pfs_stage(sources[0],sources[1],&pfs_plan,&scratch,unformat_pfs_poll,v)!=
+           DOLLY_UNFORMAT_PFS_READY)goto done;
+    } else {
+        if(dolly_unformat_sfs_stage(sources[0],&limits[0],sources[1],&limits[1],&check,sfs_plan,
+                                    unformat_sfs_write,&out)!=DOLLY_UNFORMAT_SFS_READY ||
+           !dolly_amiga_raw_output_reopen_readonly(out.base.raw) ||
+           dolly_block_open_backend(sizes[0],dolly_amiga_raw_output_read,audit_device_no_close,
+                                    out.base.raw,&staged)!=DOLLY_BLOCK_OK)goto done;
+        v->repair_phase=3;v->result="Verifying the staged HDF";
+        if(dolly_unformat_sfs_verify(staged,sources[1],&limits[1],&check)!=DOLLY_UNFORMAT_SFS_READY)goto done;
+    }
+    dolly_block_close(staged);staged=NULL;
+    why="The destination changed. No final image was saved.";
+    if(v->stop_now || SameLock(v->source_lock,drawer)!=LOCK_DIFFERENT ||
+       SameLock(old,drawer)!=LOCK_DIFFERENT || !path_unused(path))goto done;
+    why=dolly_amiga_raw_output_close(&out.base.raw,1);
+done:;
+    dolly_block_close(staged);
+    for(unsigned i=0;i<2;++i) {
+        dolly_block_close(sources[i]);
+        dolly_amiga_diagnostic_dispose(&readers[i]);
+        if(files[i])Close(files[i]);
+    }
+    if(out.base.why)why=out.base.why;
+    if(v->stop_now && why)why="Unformat stopped. No final image was saved.";
+    const char *cleanup=dolly_amiga_raw_output_close(&out.base.raw,0);
+    if(cleanup)why=cleanup;
+    if(drawer)UnLock(drawer);
+    if(old)UnLock(old);
+    free(sfs_plan);
+    v->repair_phase=0;
+    v->result=why?"Reference HDF not saved":"Reference HDF saved and verified; inputs unchanged";
+    add_line(v,why?DOLLY_VET_LIMIT:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,why?why:path);
+    finish_diagnostic_view(v);
+    if(v->w)dolly_amiga_easy_request(v->w,"Dolly - Reference-assisted Unformat",why?why:v->result,
+                                    "OK",NULL,NULL);
+}
+
 static void run_repair_copy(VetWindow *v) {
     v->repair_requested=0;
     if(!v->repair_available || (!v->source_lock && !v->vet_copy_repair) || !AslBase || !v->w)return;
@@ -4042,6 +4198,16 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
     } else if(status==DOLLY_BLOCK_OK && v->mode==VET_RDB) {
         run_recovery(v,source,size);
         dolly_block_close(source);
+    } else if(status==DOLLY_BLOCK_OK && mode==VET_UNFORMAT) {
+        const DollyVetHooks check={v,tick,add_line};
+        const DollyVetReport report=dolly_vet_image_pick_layout(source,&check,NULL,NULL,&v->repair_layout);
+        audit_result(v,report);
+        v->repair_available=AslBase && report.outcome==DOLLY_VET_CHECKED && report.reached_end &&
+                            vet_special_type(v->repair_layout.dos_type) && v->repair_layout.start!=0u;
+        if(!v->repair_available)
+            add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
+                "This image path requires a clean SFS/0, SFS/2 or PFS/3 RDB image.");
+        dolly_block_close(source);
     } else if(status==DOLLY_BLOCK_OK && mode==VET_HISTORY) {
         run_history(v,source);
         dolly_block_close(source);
@@ -4142,7 +4308,8 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
                     "Repair to image","Offline actions","Cancel");
                 if(mode==1)run_repair_copy(v);
                 else if(mode==2)run_repair_native(v);
-            } else if(v->vet_native_repair)run_repair_native(v);
+            } else if(v->mode==VET_UNFORMAT && !v->native_audit)run_unformat_reference_hdf(v);
+            else if(v->vet_native_repair)run_repair_native(v);
             else run_repair_copy(v);
         }
         if(v->changed && !v->close_now)draw(v,0);
@@ -4188,13 +4355,14 @@ int dolly_amiga_disk_vet_validate(struct Window *parent,const DollyEndpoint *sou
 
 int dolly_amiga_disk_vet_unformat(struct Window *parent,const DollyEndpoint *source,unsigned details_id,
                                   unsigned stop_id,DollyDiagnosticViewUpdate update,void *context) {
-    if(!source || (source->kind!=DOLLY_ENDPOINT_UNIT && source->kind!=DOLLY_ENDPOINT_PARTITION))return 0;
-    if(dolly_amiga_operation_status(DOLLY_OPERATION_OFS_FFS_VET)) {
+    if(!source || (source->kind!=DOLLY_ENDPOINT_UNIT && source->kind!=DOLLY_ENDPOINT_PARTITION &&
+                   source->kind!=DOLLY_ENDPOINT_FILE))return 0;
+    if(source->kind!=DOLLY_ENDPOINT_FILE && dolly_amiga_operation_status(DOLLY_OPERATION_OFS_FFS_VET)) {
         dolly_amiga_operation_warn(DOLLY_OPERATION_OFS_FFS_VET);
         return 1;
     }
     return disk_metadata_window(parent,source->path,VET_UNFORMAT,0,details_id,stop_id,
-                                update,context,source);
+                                update,context,source->kind==DOLLY_ENDPOINT_FILE?NULL:source);
 }
 
 int dolly_amiga_disk_vet_history(struct Window *parent,const char *path,unsigned details_id,unsigned stop_id,

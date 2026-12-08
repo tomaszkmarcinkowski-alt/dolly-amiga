@@ -19,7 +19,7 @@ struct DollyRawOutput {
     BPTR drawer,staging,file;
     uint64_t size,written;
     uint32_t batch;
-    int wide,failed;
+    int wide,failed,created_file;
     DollyAmigaDiagnosticFile position;
     char name[256],partial[261],staged_file[267];
     unsigned char readback[];
@@ -43,7 +43,7 @@ const char *dolly_amiga_raw_output_close(DollyRawOutput **out,int publish) {
             !Rename((STRPTR)output->staged_file,(STRPTR)output->name)))
             error="Cannot publish the working image. The final name may be in use.";
         if(!publish || error) {
-            if(output->file && !DeleteFile((STRPTR)output->staged_file))
+            if(output->created_file && !DeleteFile((STRPTR)output->staged_file))
                 error="Incomplete working image remains in its .part drawer.";
         }
         UnLock(output->staging);
@@ -89,6 +89,7 @@ static const char *raw_output_open(DollyRawOutput **out,BPTR drawer,const char *
     }
     CurrentDir(previous);
     if(!output->file)return "The working image or its .part drawer already exists or cannot be created.";
+    output->created_file=1;
     if(output->wide && dolly_amiga_file64_begin_empty(&output->position,output->file)!=DOLLY_BLOCK_OK) {
         output->failed=1;
         return "The destination file handler cannot verify 64-bit positions and file sizes.";
@@ -160,4 +161,22 @@ DollyBlockReadResult dolly_amiga_raw_output_read(void *context,uint64_t offset,
     if((size_t)read!=bytes)output->failed=1;
     return (DollyBlockReadResult){(size_t)read==bytes?DOLLY_BLOCK_OK:DOLLY_BLOCK_ESHORT,
                                   (size_t)read};
+}
+
+
+int dolly_amiga_raw_output_reopen_readonly(DollyRawOutput *output) {
+    if(!output || output->wide || output->failed || !output->file ||
+       output->written!=output->size || !output->staging)return 0;
+    const int flushed=Flush(output->file)!=0;
+    const int closed=Close(output->file)!=0;
+    output->file=0;
+    if(flushed && closed) {
+        const BPTR initial=CurrentDir(output->staging);
+        output->file=Open((STRPTR)"image",MODE_OLDFILE);
+        CurrentDir(initial);
+        if(output->file && Seek(output->file,0,OFFSET_END)!=-1 &&
+           Seek(output->file,0,OFFSET_BEGINNING)==(LONG)output->size)return 1;
+    }
+    output->failed=1;
+    return 0;
 }

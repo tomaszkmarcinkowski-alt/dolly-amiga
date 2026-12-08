@@ -344,7 +344,7 @@ if(DOLLY_NATIVE_ONLY)
 
     # Two concurrent views share a single C99 OperationSession.
     add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c amiga/dolly_amiga_about.c amiga/dolly_amiga_progress.c amiga/dolly_amiga_disk_vet.c
-      amiga/dolly_amiga_diagnostic_file.c amiga/dolly_amiga_raw_output.c src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_unformat_selection.c src/dolly_sfs_rescue_hdf.c amiga/dolly_amiga_vet_audit.c
+      amiga/dolly_amiga_diagnostic_file.c amiga/dolly_amiga_raw_output.c src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_unformat_selection.c src/dolly_sfs_rescue_hdf.c src/dolly_unformat_sfs.c src/dolly_unformat_pfs.c amiga/dolly_amiga_vet_audit.c
       src/dolly_rdb_review.c src/dolly_rdb_rebuild.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c
       amiga/dolly_amiga_endpoint_picker.c
@@ -832,6 +832,17 @@ if(UNIX AND Python3_Interpreter_FOUND)
   add_test(NAME unformat_pfs_cli_guarded_output
     COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/test_unformat_pfs_cli.py
       $<TARGET_FILE:dolly-unformat-pfs> $<TARGET_FILE:test-unformat-pfs>)
+endif()
+
+# Reference-assisted SFS Unformat, host adapter only.
+if(UNIX)
+  add_executable(dolly-unformat-sfs src/dolly_unformat_sfs_cli.c src/dolly_unformat_sfs.c
+    src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_vet_ffs_engine.c src/dolly_allocation_probe.c
+    src/dolly_vet_audit_host.c src/dolly_vet_audit_engine.c)
+  target_link_libraries(dolly-unformat-sfs PRIVATE dollyrdb dollyblock dollychecksum)
+  if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(dolly-unformat-sfs PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  endif()
 endif()
 
 # Read-only same-geometry OFS/FFS selective Unformat proof (no writer).
