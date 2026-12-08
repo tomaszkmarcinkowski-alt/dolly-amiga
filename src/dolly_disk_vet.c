@@ -1127,7 +1127,7 @@ int dolly_vet_bitmap_journal_build(DollyBlockSource *s,const DollyVetLayout *lay
     const uint64_t size=dolly_block_size(s);
     uint64_t root;
     if(!s || !layout || !j || !plan || !plan->patches || !plan->count ||
-       plan->count>DOLLY_VET_BITMAP_MAX_PAGES+1u ||
+       !bitmap_repair_type(layout->dos_type) || plan->count>DOLLY_VET_BITMAP_MAX_PAGES+1u ||
        size>UINT32_MAX || !endpoint || strlen(endpoint)>=sizeof(j->endpoint) ||
        !dolly_vet_root_sector_offset(s,layout,&root))return 0;
     memset(j,0,sizeof(*j));

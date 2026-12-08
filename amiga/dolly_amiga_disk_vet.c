@@ -2383,6 +2383,17 @@ static void probe_offline_actions(VetWindow *v,DollyVetOutcome outcome) {
     const uint32_t type=v->repair_layout.dos_type;
     if(!AslBase || v->stop_now || !v->w || !vet_native_map(v,&v->vet_disk_map))return;
     if((type>>8)==UINT32_C(0x444f53)) {
+        if(type==UINT32_C(0x444f5302) && outcome==DOLLY_VET_FINDINGS) {
+            const DollyVetStage stage=v->stage;
+            const uint64_t bytes=v->bytes;
+            const DollyVetHooks check={v,tick,NULL};
+            DollyVetRootChecksumPlan *root=malloc(sizeof(*root));
+            v->vet_native_repair=root && dolly_vet_repair_root_checksum(v->vet_disk_reader,
+                                            &v->repair_layout,&check,root) && !v->stop_now;
+            free(root);
+            v->stage=stage;v->bytes=bytes;
+            return;
+        }
         if(outcome==DOLLY_VET_FINDINGS || (outcome==DOLLY_VET_CHECKED && v->reached_end)) {
             v->vet_native_repair=1;
             v->vet_restore_offer=outcome==DOLLY_VET_CHECKED;
@@ -2675,7 +2686,8 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
             why="No filesystem repair could be revalidated. No sectors written.";
             if(!dolly_vet_special_journal_plan(v->vet_disk_reader,&selected,&check,
                                               v->path,hash,j))goto done;
-        } else if(dolly_vet_bitmap_plan(v->vet_disk_reader,&selected,&check,&plan) && plan.count) {
+        } else if(selected.dos_type!=UINT32_C(0x444f5302) &&
+                  dolly_vet_bitmap_plan(v->vet_disk_reader,&selected,&check,&plan) && plan.count) {
             if(!dolly_vet_bitmap_journal_build(v->vet_disk_reader,&selected,&plan,v->path,hash,j))goto done;
         } else if(v->stop_now || !v->w)goto done;
         else if(!dolly_vet_metadata_journal_plan(v->vet_disk_reader,&selected,&check,
@@ -2946,7 +2958,7 @@ static void run_repair_copy(VetWindow *v) {
     DollyVetCachePlan cache={0};
     const DollyVetRootChecksumPlan *patches=plan;
     unsigned count=1;
-    int use_bitmap=0,use_sfs=0,use_pfs=0;
+    int use_bitmap=0,use_sfs=0,use_pfs=0,compare_copy=0;
     size_t batch=REPAIR_COPY_BATCH;
     unsigned char *buf=NULL,*compare=NULL;
     uint64_t size=0;
@@ -3008,6 +3020,8 @@ static void run_repair_copy(VetWindow *v) {
                                     "Directory cache rebuild: proposed absolute image sector.");
         }
     }
+    compare_copy=use_pfs || sfs_bitmap.count || v->native_audit ||
+        (use_bitmap && selected_layout.dos_type==UINT32_C(0x444f5302));
     why="Repair copy cancelled. No file was written.";
     if(v->stop_now || !v->w || !(drawer=choose_repair_copy(v,name,path)))goto done;
     if(v->native_audit && !native_copy_separate(v,drawer)) {
@@ -3101,7 +3115,7 @@ static void run_repair_copy(VetWindow *v) {
     if(sfs_bitmap.count)batch=sfs_bitmap_copy_batch();
     for(;;) {
         int memory_shortage=0;
-        if(!(buf=malloc(batch)) || ((use_pfs || sfs_bitmap.count || v->native_audit) && !(compare=malloc(batch)))) {
+        if(!(buf=malloc(batch)) || (compare_copy && !(compare=malloc(batch)))) {
             memory_shortage=1;
             why="Not enough memory to copy the image.";
         } else if(sfs_bitmap.count)
@@ -3177,7 +3191,7 @@ static void run_repair_copy(VetWindow *v) {
         free(again);
         if(!same){why="Source changed or the repair could not be revalidated.";goto done;}
     }
-    if(use_pfs || sfs_bitmap.count || v->native_audit) {
+    if(compare_copy) {
         why="Source changed or the corrected copy differs from the reviewed repair.";
         v->result="Comparing the repaired copy with the original";
         v->repair_phase=2;v->repair_bytes=0;

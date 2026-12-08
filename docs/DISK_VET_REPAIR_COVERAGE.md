@@ -118,3 +118,20 @@ the repaired copy read-only. The 24,576-byte Ref/Ref.bin matched the
 original file byte for byte. The neighboring-partition test was performed
 on the host, not in this emulator mount case. No AmigaOS 3.1 or physical
 Amiga execution of this change is claimed.
+
+## Development: DOS/2 (international OFS) bitmap repair to a copy
+
+The copy workflow now supports 512-byte DOS/2 volumes with inline bitmap
+pages. The plan verifies directory ownership and international name hash
+buckets as well as OFS data headers, owner, sequence, checksum and linked
+data chain. The bitmap marks confirmed live blocks allocated without
+freeing blocks that have no verified owner. The staged copy is re-audited
+and compared with the source, allowing only reviewed sector changes.
+DOS/2 bitmap journal creation or replay and in-place writes are not
+enabled. The pre-existing root checksum path is unchanged.
+
+Host coverage: valid non-ASCII hash, wrong hash bucket, broken OFS owner,
+sequence, chain and checksum, invalid bitmap flag, preserved unknown
+allocation and unchanged sectors before and after the volume. The repair
+fixture used for native tests is adapted from a known-good, Amiga-formatted
+DOS/0 volume: its type and one file name/hash bucket were changed to DOS/2.
