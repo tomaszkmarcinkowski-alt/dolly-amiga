@@ -351,3 +351,39 @@ A third SFS/2 image had one linked file-data bit marked free with a
 valid bitmap checksum. Neither the GUI nor the CLI offered an export.
 All three input hashes were unchanged. This tests file extraction,
 not root reconstruction or successful mounting of a rootless image.
+
+### Quick-format and partial overwrite regression
+
+AmigaOS 3.2 and WinUAE, using the build from the rootless export
+qualification. Disk Vet audited nine offline, rootless image copies:
+before quick format, after quick format and after native reuse for
+SFS/0 and SFS/2; two newly produced partial-overwrite copies; and an
+SFS/2 partial-overwrite control with stale extent records restored.
+Across the native snapshots the old references were not presented as
+linked after formatting; a new write appeared as a linked candidate.
+The eight native snapshots did not offer export. A reachable file
+without fully corroborated metadata is not necessarily exportable.
+
+The two partial writes used equally fresh, already quick-formatted
+copies, and their new payloads were independently read back unchanged.
+A separate partition-relative block comparison verified the following
+against the pre-format images and the new allocation bitmap:
+
+| Variant and old file | Old extent | Blocks changed and reallocated | Blocks unchanged and free |
+| --- | --- | --- | --- |
+| SFS/0 OldBlock.bin | 196–3267 | 196–1731 (1536) | 1536 |
+| SFS/2 Ref00.bin | 3268–3331 | 3268–3299 (32) | 32 |
+
+The unmodified SFS/2 partial case attributed Ref00.bin's old start to
+the new linked file, not to Ref00.bin. The separate control placed the
+original Ref00.bin and Ref01.bin extent records in one free ADMC slot,
+without changing either file's data or allocation bits. Disk Vet reported
+Ref00.bin as historical with 32 free and 32 allocated blocks and withheld
+it despite the complete old chain. Ref01.bin had 64 free blocks and was
+the only selectable export. Its 32,768-byte `Ref01.bin.unverified` in
+RAM: matched the original SHA-256
+`46c24654ed1ec8ad1fd8021f57bfa7680abef1c1e068959111b81c1fe45f4bbb`.
+
+All nine scan inputs retained their original SHA-256. No SFS root was
+rebuilt. A free block still cannot prove data was not overwritten
+and freed again earlier.
