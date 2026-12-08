@@ -199,8 +199,8 @@ static STRPTR compression_types[]={
 static STRPTR copy_modes[]={
     (STRPTR)"Sector-to-sector",(STRPTR)"Smart Copy",(STRPTR)"Clone and resize",NULL
 };
-enum { VET_AUDIT_MODE, VET_RDB_MODE, VET_HISTORY_MODE, VET_VALIDATE_MODE, VET_MODE_COUNT };
-static STRPTR vet_modes[]={(STRPTR)"Filesystem audit",(STRPTR)"RDB Recovery",(STRPTR)"Undelete",(STRPTR)"Validate OFS/FFS",NULL};
+enum { VET_AUDIT_MODE, VET_RDB_MODE, VET_HISTORY_MODE, VET_VALIDATE_MODE, VET_UNFORMAT_MODE, VET_MODE_COUNT };
+static STRPTR vet_modes[]={(STRPTR)"Filesystem audit",(STRPTR)"RDB Recovery",(STRPTR)"Undelete",(STRPTR)"Validate OFS/FFS",(STRPTR)"Unformat OFS/FFS",NULL};
 static unsigned vet_mode;
 static const char *undelete_unavailable,*diagnostics_unavailable,*rdb_unavailable;
 static unsigned image_type,compression_type,copy_mode;
@@ -237,6 +237,8 @@ static void refresh_convert_source(void) {
     }
 }
 static unsigned source_mode_mask(void) {
+    if(selected_operation==DOLLY_DEMO_DISK_VET && vet_mode==VET_UNFORMAT_MODE)
+        return DOLLY_MODE_BIT(DOLLY_MODE_PHYSICAL)|DOLLY_MODE_BIT(DOLLY_MODE_PARTITION);
     if(selected_operation==DOLLY_DEMO_DISK_VET && vet_mode==VET_HISTORY_MODE)
         return DOLLY_MODE_BIT(DOLLY_MODE_FILE);
     if(selected_operation==DOLLY_DEMO_COPY && copy_mode!=0u)
@@ -417,6 +419,13 @@ static void refresh_vet_plugins(void) {
 
 static const char *vet_audit_unavailable(void) {
     if(selected_operation!=DOLLY_DEMO_DISK_VET)return NULL;
+    if(vet_mode==VET_UNFORMAT_MODE) {
+        if(audit_plugin_errors[0])return audit_plugin_errors[0];
+        const uint32_t type=selected_source.selected_rdb_dos_type;
+        if(!AslBase)return "Unformat requires asl.library.";
+        return type && (type<UINT32_C(0x444f5300) || type>UINT32_C(0x444f5303))?
+               "Unformat currently requires an offline DOS/0-3 RDB partition.":NULL;
+    }
     if(vet_mode==VET_VALIDATE_MODE) {
         if(audit_plugin_errors[0])return audit_plugin_errors[0];
         const uint32_t type=selected_source.selected_rdb_dos_type;
@@ -739,8 +748,10 @@ static void update_main_status(void) {
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   can?(vet_mode==VET_HISTORY_MODE?"Ready to scan for deleted files (read-only).":
                        vet_mode==VET_VALIDATE_MODE?"Ready for independent read-only OFS/FFS validation.":
+                       vet_mode==VET_UNFORMAT_MODE?"Ready to review an offline OFS/FFS partition.":
                        "Ready for read-only filesystem audit."):
                        vet_mode==VET_HISTORY_MODE?"Select a RAW, ADF or RDB HDF image.":
+                       vet_mode==VET_UNFORMAT_MODE?"Select an offline RDB disk or partition.":
                        "Select a disk, partition, logical device or image.");
     else if(selected_operation==DOLLY_DEMO_RDB_RECOVERY)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
@@ -2094,7 +2105,8 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
             } else if(id==MAIN_VET_MODE_ID && code<VET_MODE_COUNT && can_select &&
                       primary_operation()==DOLLY_DEMO_DISK_VET) {
                 vet_mode=code;
-                if(vet_mode==VET_AUDIT_MODE || vet_mode==VET_VALIDATE_MODE)refresh_vet_plugins();
+                if(vet_mode==VET_AUDIT_MODE || vet_mode==VET_VALIDATE_MODE || vet_mode==VET_UNFORMAT_MODE)
+                    refresh_vet_plugins();
                 if(vet_mode==VET_HISTORY_MODE) {
                     undelete_unavailable=dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE);
                     if(!undelete_unavailable)
@@ -2132,6 +2144,9 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                     const int opened=vet_mode==VET_HISTORY_MODE?
                         dolly_amiga_disk_vet_history(v->window,selected_source.path,MAIN_DETAILS_ID,MAIN_STOP_ID,
                                                    show_diagnostic_progress,v):
+                        vet_mode==VET_UNFORMAT_MODE?
+                        dolly_amiga_disk_vet_unformat(v->window,&selected_source,MAIN_DETAILS_ID,MAIN_STOP_ID,
+                                                     show_diagnostic_progress,v):
                         vet_mode==VET_VALIDATE_MODE?
                         dolly_amiga_disk_vet_validate(v->window,&selected_source,MAIN_DETAILS_ID,MAIN_STOP_ID,
                                                      show_diagnostic_progress,v):

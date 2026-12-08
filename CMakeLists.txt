@@ -294,7 +294,7 @@ if(DOLLY_NATIVE_ONLY)
 
     add_executable(dolly-operation-qa EXCLUDE_FROM_ALL amiga/dolly_plugin_probe.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c src/dolly_block_source.c
-      src/dolly_disk_vet.c amiga/dolly_amiga_vet_audit.c src/dolly_rdb.c src/dolly_allocation_probe.c)
+      src/dolly_disk_vet.c src/dolly_unformat_ffs.c amiga/dolly_amiga_vet_audit.c src/dolly_rdb.c src/dolly_allocation_probe.c)
     target_compile_definitions(dolly-operation-qa PRIVATE DOLLY_OPERATION_QA)
     target_compile_options(dolly-operation-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror
       -ffunction-sections -fdata-sections)
@@ -303,7 +303,7 @@ if(DOLLY_NATIVE_ONLY)
     add_dependencies(dolly-operation-qa dolly-ffs-plugin)
 
     add_executable(dolly-vet-module-qa EXCLUDE_FROM_ALL tests/test_disk_vet.c
-      src/dolly_disk_vet.c src/dolly_undelete_engine.c src/dolly_undelete_host.c
+      src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_undelete_engine.c src/dolly_undelete_host.c
       amiga/dolly_amiga_vet_audit.c amiga/dolly_amiga_plugin_catalog.c
       src/dolly_plugin_catalog.c src/dolly_block_source.c src/dolly_rdb.c src/dolly_file_source.c)
     target_compile_definitions(dolly-vet-module-qa PRIVATE DOLLY_VET_NATIVE_QA)
@@ -314,7 +314,7 @@ if(DOLLY_NATIVE_ONLY)
     add_dependencies(dolly-vet-module-qa dolly-ffs-plugin dolly-sfs-plugin dolly-pfs-plugin)
 
     add_executable(dolly-vet-module-bench EXCLUDE_FROM_ALL tests/bench_vet_module_amiga.c
-      src/dolly_disk_vet.c amiga/dolly_amiga_vet_audit.c amiga/dolly_amiga_plugin_catalog.c
+      src/dolly_disk_vet.c src/dolly_unformat_ffs.c amiga/dolly_amiga_vet_audit.c amiga/dolly_amiga_plugin_catalog.c
       src/dolly_plugin_catalog.c src/dolly_block_source.c src/dolly_rdb.c src/dolly_file_source.c)
     target_compile_options(dolly-vet-module-bench PRIVATE -m68000
       -ffunction-sections -fdata-sections -Wall -Wextra -Wpedantic -Werror)
@@ -344,7 +344,7 @@ if(DOLLY_NATIVE_ONLY)
 
     # Two concurrent views share a single C99 OperationSession.
     add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c amiga/dolly_amiga_about.c amiga/dolly_amiga_progress.c amiga/dolly_amiga_disk_vet.c
-      amiga/dolly_amiga_diagnostic_file.c amiga/dolly_amiga_raw_output.c src/dolly_disk_vet.c src/dolly_sfs_rescue_hdf.c amiga/dolly_amiga_vet_audit.c
+      amiga/dolly_amiga_diagnostic_file.c amiga/dolly_amiga_raw_output.c src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_sfs_rescue_hdf.c amiga/dolly_amiga_vet_audit.c
       src/dolly_rdb_review.c src/dolly_rdb_rebuild.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c
       amiga/dolly_amiga_endpoint_picker.c
@@ -555,14 +555,14 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dollydlyreader PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 include(cmake/DollyImage.cmake)
-add_executable(dolly-vet src/dolly_vet_inspect.c src/dolly_disk_vet.c src/dolly_vet_ffs_engine.c src/dolly_allocation_probe.c
+add_executable(dolly-vet src/dolly_vet_inspect.c src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_vet_ffs_engine.c src/dolly_allocation_probe.c
   src/dolly_vet_audit_host.c src/dolly_vet_audit_engine.c
   src/dolly_undelete_engine.c src/dolly_undelete_host.c)
 target_link_libraries(dolly-vet PRIVATE dollydosargs dollyrdb dollyblock dollychecksum)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dolly-vet PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
-add_executable(test-disk-vet tests/test_disk_vet.c src/dolly_disk_vet.c src/dolly_vet_ffs_engine.c src/dolly_allocation_probe.c
+add_executable(test-disk-vet tests/test_disk_vet.c src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_vet_ffs_engine.c src/dolly_allocation_probe.c
   src/dolly_vet_audit_host.c src/dolly_vet_audit_engine.c
   src/dolly_undelete_engine.c src/dolly_undelete_host.c)
 target_link_libraries(test-disk-vet PRIVATE dollyrdb dollyblock dollychecksum)
@@ -570,6 +570,16 @@ add_test(NAME disk_vet_readonly_metadata COMMAND test-disk-vet)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-disk-vet PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 endif()
+
+add_executable(test-unformat-ffs tests/test_unformat_ffs.c
+  src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_vet_ffs_engine.c src/dolly_allocation_probe.c
+  src/dolly_vet_audit_host.c src/dolly_vet_audit_engine.c
+  src/dolly_undelete_engine.c src/dolly_undelete_host.c)
+target_link_libraries(test-unformat-ffs PRIVATE dollyrdb dollyblock dollychecksum)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-unformat-ffs PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+add_test(NAME unformat_ffs_proof COMMAND test-unformat-ffs)
 
 add_executable(test-sfs-rescue-hdf tests/test_sfs_rescue_hdf.c src/dolly_sfs_rescue_hdf.c)
 target_include_directories(test-sfs-rescue-hdf PRIVATE ${PROJECT_SOURCE_DIR}/include)

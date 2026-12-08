@@ -1,3 +1,4 @@
+#include "dolly_unformat_ffs.h"
 #include "dolly_amiga_operation_plugin.h"
 #include "dolly_amiga_frame.h"
 #include "dolly_amiga_disk_vet.h"
@@ -57,7 +58,7 @@ typedef struct VetPaint {
     char caption[12];
 } VetPaint;
 
-typedef enum VetMode { VET_AUDIT, VET_RDB, VET_HISTORY, VET_VALIDATE } VetMode;
+typedef enum VetMode { VET_AUDIT, VET_RDB, VET_HISTORY, VET_VALIDATE, VET_UNFORMAT } VetMode;
 
 typedef struct VetPickRow {
     struct Node node;
@@ -963,12 +964,12 @@ static int layout(VetWindow *v) {
         if(!last)return 0;
         v->recover=last;
     } else {
-        const int repair=(v->mode==VET_AUDIT || v->mode==VET_VALIDATE) && !v->running && v->repair_available && AslBase;
+        const int repair=(v->mode==VET_AUDIT || v->mode==VET_VALIDATE || v->mode==VET_UNFORMAT) && !v->running && v->repair_available && AslBase;
         const int sfs_export=v->mode==VET_AUDIT && !v->running && AslBase &&
             v->source_lock && v->sfs_catalog && v->sfs_catalog->count;
         last=button(last,&ng,footer.action_x,v->controls,footer.button_w,footer.controls_h,
                     sfs_export?VET_SFS_EXPORT:repair?VET_REPAIR:VET_STOP,
-                    sfs_export?((repair || has_sfs_linked_files(v))?"Actions...":"Export..."):repair?((v->vet_undo || v->vet_session)?"Undo repair...":v->vet_restore_offer?"Restore...":"Repair..."):
+                    sfs_export?((repair || has_sfs_linked_files(v))?"Actions...":"Export..."):repair?(v->mode==VET_UNFORMAT?"Actions...":(v->vet_undo || v->vet_session)?"Undo repair...":v->vet_restore_offer?"Restore...":"Repair..."):
                     (v->mode==VET_RDB)?(!v->running && v->reached_end && (v->source_lock || v->recovery_file || v->recovery_disk)?"RDB...":
                         (v->paused?"Resume":"Pause")):"Stop",
                     !sfs_export && !repair && !v->running && (v->mode!=VET_RDB || !v->reached_end ||
@@ -1042,7 +1043,8 @@ static int setup(VetWindow *v,struct Screen *screen) {
     v->w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
         WA_Title,(ULONG)((v->mode==VET_RDB)?"Dolly - RDB Recovery":
                         v->mode==VET_HISTORY?"Dolly - Undelete":
-                        v->mode==VET_VALIDATE?"Dolly - Validate OFS/FFS":"Dolly - Disk Vet"),
+                        v->mode==VET_VALIDATE?"Dolly - Validate OFS/FFS":
+                        v->mode==VET_UNFORMAT?"Dolly - Unformat OFS/FFS":"Dolly - Disk Vet"),
         WA_Width,(ULONG)width,WA_Height,(ULONG)height,WA_Left,(ULONG)left,WA_Top,(ULONG)y,
         WA_CloseGadget,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,
         WA_SizeGadget,TRUE,WA_SizeBBottom,TRUE,
@@ -2620,6 +2622,13 @@ static int select_native_partition(void *ctx,const DollyVetPartition *choices,un
 static void probe_offline_actions(VetWindow *v,DollyVetOutcome outcome) {
     const uint32_t type=v->repair_layout.dos_type;
     if(!AslBase || v->stop_now || !v->w || !vet_native_map(v,&v->vet_disk_map))return;
+    if(v->mode==VET_UNFORMAT) {
+        if(type>=UINT32_C(0x444f5300) && type<=UINT32_C(0x444f5303))
+            v->vet_native_repair=1;
+        else
+            add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Unformat requires a DOS/0-3 RDB partition.");
+        return;
+    }
     if((type>>8)==UINT32_C(0x444f53)) {
         if(outcome==DOLLY_VET_FINDINGS || (outcome==DOLLY_VET_CHECKED && v->reached_end)) {
             int repair=outcome==DOLLY_VET_FINDINGS;
@@ -2901,7 +2910,11 @@ static int read_bitmap_backup(const char *path,DollyVetBitmapJournal *j) {
  * isolated root checksum repair to keep its original behavior. */
 static int run_repair_native_bitmap(VetWindow *v,int undo) {
     unsigned char *packet=NULL;
-    BPTR drawer=0;
+    BPTR drawer=0,ref_file=0;
+    DollyBlockSource *reference=NULL;
+    DollyAmigaDiagnosticFile ref_reader={0};
+    DollyVetLayout reference_layout={0};
+    const int unformat=v->mode==VET_UNFORMAT;
     char path[256]={0},warning[800];
     int session_only=undo==2;
     DollyVetBitmapJournal *j=session_only?v->vet_session:calloc(1,sizeof(*j));
@@ -2915,6 +2928,21 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
     if(!j || !layout(v))goto done;
     notify_parent(v,0);
     if(!vet_native_map(v,&hash) || hash!=v->vet_disk_map)goto done;
+    if(unformat) {
+        char ref_path[256];
+        why="Select a trusted RAW backup of the partition from before the quick format.";
+        if(!dolly_amiga_pick_named_backup_open(v->w,"Select pre-format partition image",
+                                               "pre-format.hdf",ref_path))goto done;
+        BPTR lock=Lock((STRPTR)ref_path,ACCESS_READ);
+        ref_file=lock?OpenFromLock(lock):0;
+        if(lock && !ref_file)UnLock(lock);
+        uint64_t size=0;
+        why="A raw reference with the same partition length is required. No sectors written.";
+        if(!ref_file || dolly_amiga_diagnostic_open(&ref_reader,ref_file,&reference,&size)!=DOLLY_BLOCK_OK ||
+           size!=v->repair_layout.length)goto done;
+        reference_layout=v->repair_layout;
+        reference_layout.start=0;
+    }
     if(undo) {
         if(!session_only) {
             why="Selection cancelled. No sectors written.";
@@ -2923,30 +2951,37 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
             if(!read_bitmap_backup(path,j))goto done;
         }
         why="Journal does not match the offline disk or selected partition. No sectors written.";
-        if(j->disk_bytes!=dolly_block_size(v->vet_disk_reader) || j->map_crc!=hash ||
+        if((j->kind==DOLLY_VET_JOURNAL_FFS_UNFORMAT)!=unformat || j->disk_bytes!=dolly_block_size(v->vet_disk_reader) || j->map_crc!=hash ||
            strcmp(j->endpoint,v->path) || !same_vet_layout(&j->layout,&v->repair_layout))goto done;
     } else {
         const DollyVetHooks check={v,tick,NULL};
         DollyVetLayout selected={0};
-        DollyVetReport r=dolly_vet_disk_pick_layout(v->vet_disk_reader,&check,
-                                      select_repair_partition,v,&selected);
-        if(v->stop_now || !v->w || !same_vet_layout(&selected,&v->repair_layout))goto done;
-        if(r.outcome!=DOLLY_VET_FINDINGS && !pfs_index_repair_candidate(selected.dos_type,r.outcome)) {
-            handled=0;goto done;
-        }
-        if(vet_special_type(selected.dos_type)) {
-            why="No filesystem repair could be revalidated. No sectors written.";
-            if(!dolly_vet_special_journal_plan(v->vet_disk_reader,&selected,&check,
-                                              v->path,hash,j))goto done;
-        } else if(dolly_vet_bitmap_plan(v->vet_disk_reader,&selected,&check,&plan) && plan.count) {
-            why="Validate will not release blocks with unconfirmed owners. No sectors written.";
-            if(!validate_keeps_allocations(v,&plan))goto done;
-            if(!dolly_vet_bitmap_journal_build(v->vet_disk_reader,&selected,&plan,v->path,hash,j))goto done;
-        } else if(v->stop_now || !v->w)goto done;
-        else if(!dolly_vet_metadata_journal_plan(v->vet_disk_reader,&selected,&check,
-                                                v->path,hash,j,&comment)) {
-            if(!v->stop_now && v->w)handled=0;
-            goto done;
+        if(unformat) {
+            why="Reference does not prove a clean pre-format state. No sectors written.";
+            if(!dolly_unformat_ffs_journal_plan(v->vet_disk_reader,&v->repair_layout,reference,
+                 &reference_layout,&check,v->path,hash,j) || v->stop_now || !v->w)goto done;
+            add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Reference matches outside the proposed root and bitmap changes.");
+        } else {
+            DollyVetReport r=dolly_vet_disk_pick_layout(v->vet_disk_reader,&check,
+                                          select_repair_partition,v,&selected);
+            if(v->stop_now || !v->w || !same_vet_layout(&selected,&v->repair_layout))goto done;
+            if(r.outcome!=DOLLY_VET_FINDINGS && !pfs_index_repair_candidate(selected.dos_type,r.outcome)) {
+                handled=0;goto done;
+            }
+            if(vet_special_type(selected.dos_type)) {
+                why="No filesystem repair could be revalidated. No sectors written.";
+                if(!dolly_vet_special_journal_plan(v->vet_disk_reader,&selected,&check,
+                                                  v->path,hash,j))goto done;
+            } else if(dolly_vet_bitmap_plan(v->vet_disk_reader,&selected,&check,&plan) && plan.count) {
+                why="Validate will not release blocks with unconfirmed owners. No sectors written.";
+                if(!validate_keeps_allocations(v,&plan))goto done;
+                if(!dolly_vet_bitmap_journal_build(v->vet_disk_reader,&selected,&plan,v->path,hash,j))goto done;
+            } else if(v->stop_now || !v->w)goto done;
+            else if(!dolly_vet_metadata_journal_plan(v->vet_disk_reader,&selected,&check,
+                                                    v->path,hash,j,&comment)) {
+                if(!v->stop_now && v->w)handled=0;
+                goto done;
+            }
         }
         const int bitmap=(j->kind==DOLLY_VET_JOURNAL_BITMAP || j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP);
         if(dolly_vet_repair_can_omit_file(j)) {
@@ -2960,8 +2995,8 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
         }
         if(!session_only) {
             why="Choose a new journal on a separate persistent volume. No sectors written.";
-            if(!dolly_amiga_pick_named_rdb_save(v->w,bitmap?"Save bitmap rollback journal":"Save metadata repair journal",
-               bitmap?"disk-vet-bitmap.dvm":"disk-vet-metadata.dvm",path) ||
+            if(!dolly_amiga_pick_named_rdb_save(v->w,unformat?"Save Unformat rollback journal":bitmap?"Save bitmap rollback journal":"Save metadata repair journal",
+               unformat?"dolly-unformat.dvm":bitmap?"disk-vet-bitmap.dvm":"disk-vet-metadata.dvm",path) ||
                !(drawer=dolly_amiga_lock_rdb_drawer(path)))goto done;
             BPTR ram=Lock((STRPTR)"RAM:",ACCESS_READ);
             const int separate=ram && SameLock(drawer,ram)==LOCK_DIFFERENT;
@@ -2970,7 +3005,9 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
         }
     }
     const int bitmap=(j->kind==DOLLY_VET_JOURNAL_BITMAP || j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP);
-    const char *description=undo?(bitmap?"Restore the original bitmap and root sectors?":
+    const char *description=unformat?
+        (undo?"Restore the state before Unformat?":"Replace the current root and bitmap with the verified pre-format metadata?"):
+        undo?(bitmap?"Restore the original bitmap and root sectors?":
                                     "Restore the original metadata and root sectors?"):
         j->kind==DOLLY_VET_JOURNAL_SFS_ROOT?"Rebuild the damaged SFS root on the scanned offline disk?":
         j->kind==DOLLY_VET_JOURNAL_SFS_DOUBLE_CHECKSUM?"Correct both SFS root checksums on the scanned offline disk?":
@@ -2994,16 +3031,17 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
         (unsigned long)(j->root.offset/512u),
         repair_sectors,
         session_only?"None (undo in memory)":path,
-        undo?"The disk must match the journal. Keep the disk offline; this restores the original damage.":
+        undo?(unformat?"The disk and the pre-format reference must match the journal. The disk stays offline.":
+                        "The disk must match the journal. Keep the disk offline; this restores the original damage."):
         session_only?(comment.block?
         "The damaged comment will be discarded; its block remains allocated. Undo is lost if Disk Vet closes or the Amiga restarts.":
         "Undo is lost if Disk Vet closes or the Amiga restarts. No file will be saved."):
         comment.block?"The comment will be lost on the disk. Its old block remains allocated. The verified journal is saved first. Do not mount an interrupted disk.":
         "A verified rollback journal is saved first. Do not mount the disk during or after an interrupted repair.");
     why="Cancelled. No sectors written.";
-    const char *title=undo?(bitmap?"Warning - Restore bitmap":"Warning - Restore metadata"):
+    const char *title=unformat?"Warning - Unformat OFS/FFS":undo?(bitmap?"Warning - Restore bitmap":"Warning - Restore metadata"):
         bitmap?"Warning - Repair bitmap":"Warning - Repair metadata";
-    const char *action=undo?(bitmap?"Restore bitmap":"Restore metadata"):
+    const char *action=unformat?(undo?"Undo Unformat":"Write Unformat"):undo?(bitmap?"Restore bitmap":"Restore metadata"):
         comment.block?"Discard comment":bitmap?"Write bitmap":
         vet_special_type(j->layout.dos_type)?"Write repair":"Rebuild cache";
     if(dolly_amiga_easy_request(v->w,title,warning,action,"Cancel",NULL)!=1)goto done;
@@ -3058,7 +3096,9 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
     v->result=undo?"Comparing the disk with the journal":"Verifying the disk before repair";
     DollyVetSectorIO io;
     dolly_amiga_scanned_bitmap_io(v->vet_disk,j,&io);
-    const DollyVetSectorResult result=session_only?
+    const DollyVetSectorResult result=unformat?
+        dolly_unformat_ffs_disk_write(v->vet_disk_reader,reference,&reference_layout,j,&io,1,undo,
+                                      vet_journal_progress,v):session_only?
         dolly_vet_repair_session_write(v->vet_disk_reader,j,&io,undo!=0,vet_journal_progress,v):
         dolly_vet_bitmap_disk_write(v->vet_disk_reader,j,&io,1,undo,vet_journal_progress,v);
     dolly_amiga_scanned_bitmap_io(v->vet_disk,NULL,&io);
@@ -3091,6 +3131,9 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
     v->reached_end=1;
     why=NULL;
 done:
+    dolly_block_close(reference);
+    dolly_amiga_diagnostic_dispose(&ref_reader);
+    if(ref_file)Close(ref_file);
     if(drawer)UnLock(drawer);
     const int was_bitmap=!j || (j->kind==DOLLY_VET_JOURNAL_BITMAP || j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP);
     free(packet);
@@ -3099,13 +3142,15 @@ done:
     v->repair_phase=0;
     if(!handled) {v->running=0;return 0;}
     v->stop_now=0;
-    v->result=why?(was_bitmap?"Bitmap action not completed":"Metadata action not completed"):
+    v->result=unformat?(why?"Unformat action not completed":
+                       undo?"Unformat undone and verified":"Unformat written and audited"):
+        why?(was_bitmap?"Bitmap action not completed":"Metadata action not completed"):
         undo?(was_bitmap?"Original bitmap restored and verified":"Original metadata restored and verified"):
         was_bitmap?"Bitmap repaired and audited":"Metadata repaired and audited";
     if(why)add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
     if(written && *path)add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,path);
     finish_diagnostic_view(v);
-    if(v->w)dolly_amiga_easy_request(v->w,was_bitmap?"Dolly - Bitmap repair":"Dolly - Metadata repair",
+    if(v->w)dolly_amiga_easy_request(v->w,unformat?"Dolly - Unformat OFS/FFS":was_bitmap?"Dolly - Bitmap repair":"Dolly - Metadata repair",
                                     why?why:v->result,"OK",NULL,NULL);
     return 1;
 }
@@ -3113,6 +3158,13 @@ done:
 static void run_repair_native(VetWindow *v) {
     v->repair_requested=0;
     if(!v->repair_available || !v->w || !AslBase)return;
+    if(v->mode==VET_UNFORMAT) {
+        const LONG pick=dolly_amiga_easy_request(v->w,"Disk Vet - Unformat OFS/FFS",
+            "A trusted partition image from before quick format is required. The selected disk must stay offline.",
+            "Review Unformat","Undo Unformat","Cancel");
+        if(pick==1 || pick==2)run_repair_native_bitmap(v,pick==2);
+        return;
+    }
     if(v->vet_undo) {run_repair_native_single(v);return;}
     if(v->vet_session) {run_repair_native_bitmap(v,2);return;}
     if(v->vet_restore_offer && vet_special_type(v->repair_layout.dos_type)) {
@@ -3650,8 +3702,13 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
     DollyAmigaDiagnosticFile reader={0};
     DollyBlockStatus status=f?dolly_amiga_diagnostic_open(&reader,f,&source,&size):DOLLY_BLOCK_EIO;
     if(native_audit) {
-        if(!audit_offline_repair_disk(v,native_audit))run_device_audit(v,native_audit);
-        probe_native_copy(v);
+        if(!audit_offline_repair_disk(v,native_audit)) {
+            if(mode==VET_UNFORMAT) {
+                v->result="Unformat requires an offline RDB disk";
+                add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,v->result);
+            } else run_device_audit(v,native_audit);
+        }
+        if(mode!=VET_UNFORMAT)probe_native_copy(v);
         if(mode==VET_VALIDATE && v->vet_restore_offer && v->vet_copy_repair) {
             v->vet_native_repair=0;
             v->vet_restore_offer=0;
@@ -3813,6 +3870,17 @@ int dolly_amiga_disk_vet_validate(struct Window *parent,const DollyEndpoint *sou
     }
     return disk_metadata_window(parent,source->path,VET_VALIDATE,0,details_id,stop_id,update,context,
                                 source->kind==DOLLY_ENDPOINT_FILE?NULL:source);
+}
+
+int dolly_amiga_disk_vet_unformat(struct Window *parent,const DollyEndpoint *source,unsigned details_id,
+                                  unsigned stop_id,DollyDiagnosticViewUpdate update,void *context) {
+    if(!source || (source->kind!=DOLLY_ENDPOINT_UNIT && source->kind!=DOLLY_ENDPOINT_PARTITION))return 0;
+    if(dolly_amiga_operation_status(DOLLY_OPERATION_OFS_FFS_VET)) {
+        dolly_amiga_operation_warn(DOLLY_OPERATION_OFS_FFS_VET);
+        return 1;
+    }
+    return disk_metadata_window(parent,source->path,VET_UNFORMAT,0,details_id,stop_id,
+                                update,context,source);
 }
 
 int dolly_amiga_disk_vet_history(struct Window *parent,const char *path,unsigned details_id,unsigned stop_id,
