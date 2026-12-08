@@ -161,3 +161,15 @@ Host tests preserved an unclassified allocation and all sectors outside
 the volume, refused an offline bitmap journal, and withheld the copy on
 a wrong owner, loop, stale cache date/protection/comment, bad checksum or
 omitted record. The full host suite passed 54/54.
+
+WinUAE / AmigaOS 3.2, build a38f34b: using an Amiga-formatted DOS/4 image
+with a multi-block directory cache, Disk Vet corrected two allocation
+bits in one sector (cache block 947 and OFS data block 953). The whole
+copy matched the healthy reference SHA-256
+`caeddbb8b38d5094f6e9427945e5df4081bdfd11eea7527c7bde57c99658130b`.
+After a cold restart, read-only mounting and reading the complete
+83,583-byte Flock/Nested/Longish-name (including both file extension
+blocks) matched the original payload. A separately damaged cache
+date with a valid cache-sector checksum blocked the repair in the GUI.
+Both input image hashes were unchanged. No physical Amiga or 3.1 runtime
+coverage is claimed for this stage.

@@ -3037,6 +3037,11 @@ static void verify_dos4_bitmap_copy(void) {
         assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==DOLLY_VET_FFS_COPY_NONE);
         assert(!plan.patches && !plan.count);
     }
+    memcpy(disk,pristine,BYTES);
+    unsigned char *r=disk+PREFIX+ROOTCACHE*BS;
+    r[24u+17u]^=1u;sum(r,5,128);
+    const DollyVetReport stale=dolly_vet_volume(src,&l,NULL);
+    assert(stale.outcome==DOLLY_VET_FINDINGS && stale.issues==1u && !stale.reached_end);
     dolly_block_close(src);free(j);free(damaged);free(pristine);free(disk);
 }
 

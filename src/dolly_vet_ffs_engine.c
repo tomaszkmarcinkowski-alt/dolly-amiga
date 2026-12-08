@@ -104,7 +104,7 @@ static VetEntry *find_entry(Vet *v,unsigned lo,uint32_t block) {
 }
 
 static int verify_dos4_cache(const Vet *v) {
-    return v->bitmap_plan_mode && v->report.dos_type==DOS0+4u;
+    return v->layout.block_bytes==512u && v->report.dos_type==DOS0+4u;
 }
 
 static int check_cache_record(Vet *v,const unsigned char *r,uint32_t name_len,
@@ -280,7 +280,8 @@ static int cached_directory(Vet *v,uint32_t dir) {
         uint32_t entry=word(v->dircache,i);
         while(entry) {
             if(!push(v,entry,dir) || !read_entry(v,entry,dir))return 0;
-            if((verify_dos4_cache(v) || (v->cache_rebuild && dir==v->cache_rebuild->directory)) &&
+            if(((v->bitmap_plan_mode && verify_dos4_cache(v)) ||
+                (v->cache_rebuild && dir==v->cache_rebuild->directory)) &&
                !cache_hash_matches(v->buf+432u,i-6u)) {
                 emit(v,DOLLY_VET_ISSUE,entry,"Directory entry does not match its international hash bucket.");
                 return 0;
