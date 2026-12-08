@@ -1511,6 +1511,84 @@ static void verify_sfs_live_ownership(Fixture clean,uint32_t type) {
     }
 }
 
+static int plan_sfs_double(Fixture *f,const DollyVetLayout *layout,
+                           DollyVetRootChecksumPlan plan[2]) {
+    DollyBlockSource *source=NULL;
+    const DollyVetHooks hooks={f,poll,NULL};
+    memcpy(original,data,sizeof(data));
+    assert(dolly_block_open_backend(f->bytes,get,close_noop,f,&source)==DOLLY_BLOCK_OK);
+    const int ok=dolly_vet_plan_sfs_double_checksum_copy(source,layout,&hooks,plan);
+    dolly_block_close(source);
+    assert(!memcmp(original,data,sizeof(data)));
+    if(!ok) {
+        const unsigned char *p=(const unsigned char *)plan;
+        for(size_t n=0;n<2u*sizeof(*plan);++n)assert(p[n]==0);
+    }
+    return ok;
+}
+
+static void verify_sfs_double_checksum(Fixture clean,uint32_t type) {
+    DollyVetRootChecksumPlan plan[2],single;
+    DollyVetLayout layout={SECOND*BS,NB*BS,512u,2u,type};
+    unsigned char *first=fs(SECOND,0),*end=fs(SECOND,NB-1u),*obj=fs(SECOND,3);
+    unsigned char *map=fs(SECOND,34),*txn=fs(SECOND,5);
+    unsigned char reference[5][BS];
+    memcpy(reference[2],obj,BS);memcpy(reference[3],map,BS);memcpy(reference[4],txn,BS);
+    /* Each root's legitimate sequence can differ. The exact preimage
+     * and every byte outside of the two checksum words must survive. */
+    memcpy(reference[0],first,BS);memcpy(reference[1],end,BS);
+    end[15]^=1u;sfs_seal(end,type,NB-1u,type);
+    unsigned char expected_end[BS];memcpy(expected_end,end,BS);
+    Fixture f=clean;
+    assert(!plan_sfs_double(&f,&layout,plan));
+    first[4]^=1u;
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan));
+    end[6]^=8u;
+    f=clean;assert(plan_sfs_double(&f,&layout,plan));
+    assert(plan[0].offset==SECOND*BS && plan[1].offset==(BOTH-1u)*BS);
+    assert(!memcmp(plan[0].before,first,BS) && !memcmp(plan[0].after,reference[0],BS));
+    assert(!memcmp(plan[1].before,end,BS) && !memcmp(plan[1].after,expected_end,BS));
+    f=clean;assert(!plan_sfs(&f,type,&single)); /* Native journal still uses the one-root planner. */
+    memcpy(first,plan[0].after,BS);memcpy(end,plan[1].after,BS);
+    f=clean;DollyVetReport r=run_with(&f,choose);
+    assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && !r.issues);
+    first[4]^=1u;end[6]^=8u;
+
+    f=clean;f.bad_block=BOTH-1u;assert(!plan_sfs_double(&f,&layout,plan));
+    f=clean;f.cancel_after=7u*BS;assert(!plan_sfs_double(&f,&layout,plan));
+    ++layout.reserved;
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan));
+    --layout.reserved;
+    end[100]^=1u;
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan)); /* Conflicting anchors. */
+    end[100]^=1u;
+    const unsigned saved=end[13];
+    first[13]=end[13]=99u;
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan));
+    first[13]=end[13]=(unsigned char)saved;
+    first[47]^=1u;end[47]^=1u;
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan)); /* Consistent but wrong geometry. */
+    first[47]^=1u;end[47]^=1u;
+    obj[4]^=1u;
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan)); /* No valid live root object. */
+    obj[4]^=1u;
+    sfs_seal(txn,0x54524641u,5u,type);
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan)); /* Pending transaction. */
+    memcpy(txn,reference[4],BS);
+    /* Both roots can agree and still point at an invalid live tree. */
+    uint32_t previous=word(first,28u);
+    put(first,28u,4u);put(end,28u,4u);
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan)); /* Hash table is not an index. */
+    put(first,28u,previous);put(end,28u,previous);
+    sfs_test_alloc(map,80u,1,type);sfs_seal(map,0x42544d50u,34u,type);
+    put(obj,121,word(reference[2],121)-1u);sfs_seal(obj,0x4f424a43u,3u,type);
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan)); /* Unknown allocation despite matching count. */
+    memcpy(map,reference[3],BS);memcpy(obj,reference[2],BS);
+    memset(first,0,BS);memset(end,0,BS);
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan));
+    memcpy(first,reference[0],BS);memcpy(end,reference[1],BS);
+}
+
 static void verify_sfs_rdb_audit(void) {
     for(unsigned variant=0;variant<=2u;variant+=2u) {
         const uint32_t type=UINT32_C(0x53465300)+variant;
@@ -1561,6 +1639,7 @@ static void verify_sfs_rdb_audit(void) {
         device=clean;device.forbid_end=SECOND;device.cancel_after=4u*BS;
         assert(run_device_volume(&device,&direct,1u).outcome==DOLLY_VET_STOPPED);
 
+        verify_sfs_double_checksum(clean,type);
         verify_sfs_live_ownership(clean,type);
         verify_sfs_live_branch_encoding(clean,type);
 

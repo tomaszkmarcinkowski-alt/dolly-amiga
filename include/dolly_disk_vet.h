@@ -65,6 +65,10 @@ int dolly_vet_repair_root_checksum(DollyBlockSource *,const DollyVetLayout *,
  * anchors are accepted. Failure returns an empty plan. */
 int dolly_vet_plan_sfs_root_copy(DollyBlockSource *,const DollyVetLayout *,
                                  const DollyVetHooks *,DollyVetRootChecksumPlan *);
+/* Copy only. Both endpoint roots must agree except for their own block,
+ * checksum and sequence. Caller provides room for exactly two patches. */
+int dolly_vet_plan_sfs_double_checksum_copy(DollyBlockSource *,const DollyVetLayout *,
+    const DollyVetHooks *,DollyVetRootChecksumPlan patches[2]);
 typedef struct DollyVetSfsBitmapCopyPlan {
     DollyVetRootChecksumPlan *patches;
     unsigned count;

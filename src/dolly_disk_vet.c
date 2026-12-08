@@ -20,7 +20,7 @@ typedef struct Vet {
     uint32_t words, pages_count, cached_page, root;
     unsigned char *buf, *bitmap, *claimed, *current_metadata;
     uint32_t *pages;
-    int incomplete, stopped,history_mode,bitmap_plan_mode;
+    int incomplete, stopped,history_mode,bitmap_plan_mode,sfs_verify_only;
     unsigned char *bitmap_root_snapshot;
     DollyVetRootChecksumPlan *comment_patch;
     DollyVetCommentDetach *comment_detach;
@@ -102,7 +102,7 @@ static void audit_module(Vet *v,DollyPfsCounterEvidence *counter) {
         .size=sizeof(state),
         .source=v->source,.hooks=v->hooks,.layout=v->layout,.report=v->report,
         .stage=v->stage,.last_read_status=v->last_read_status,.incomplete=v->incomplete,
-        .stopped=v->stopped,.sfs_export=sfs?v->sfs_export:NULL,
+        .stopped=v->stopped,.sfs_verify_only=v->sfs_verify_only,.sfs_export=sfs?v->sfs_export:NULL,
         .sfs_export_count=sfs?v->sfs_export_count:0u,.sfs_catalog=sfs?v->sfs_catalog:NULL,
         .partition_number=v->partition_number,
         .sfs_bitmap_copy=v->sfs_bitmap_copy,.pfs={.pfs_counter=counter}
@@ -747,6 +747,62 @@ done:
     free(roots);
     if(!ok)memset(plan,0,sizeof(*plan));
     return ok;
+}
+
+int dolly_vet_plan_sfs_double_checksum_copy(DollyBlockSource *source,const DollyVetLayout *layout,
+    const DollyVetHooks *hooks,DollyVetRootChecksumPlan patches[2]) {
+    if(!patches)return 0;
+    memset(patches,0,2u*sizeof(*patches));
+    const uint64_t size=dolly_block_size(source);
+    if(!source || !layout || !sfs_audit_type(layout->dos_type) || !layout->start ||
+       layout->block_bytes!=512u || !size || size%512u || size>INT32_MAX ||
+       layout->length<1024u || layout->length/512u>BLOCK_LIMIT)return 0;
+    Vet original={.source=source,.hooks=hooks};
+    if(!prepare_image(&original,pick_repair_layout,(void *)layout) ||
+       !same_repair_layout(&original.layout,layout))return 0;
+    original.stage=DOLLY_VET_ROOT;
+    const uint32_t type=layout->dos_type;
+    const uint32_t last=(uint32_t)(layout->length/512u)-1u;
+    const uint32_t bias=type==UINT32_C(0x53465302)?2u:1u;
+    for(unsigned i=0;i<2u;++i) {
+        const uint32_t block=i?last:0u;
+        DollyVetRootChecksumPlan *p=&patches[i];
+        p->offset=layout->start+512u*(uint64_t)block;
+        if(!read_block(&original,block,p->before) ||
+           word(p->before,0u)!=type || word(p->before,2u)!=block)goto reject;
+        memcpy(p->after,p->before,512u);
+        set_sector_checksum(p->after,1u);
+        set_word(p->after,1u,word(p->after,1u)-bias);
+        if(word(p->after,1u)==word(p->before,1u))goto reject;
+    }
+    const unsigned char *first=patches[0].before,*end=patches[1].before;
+    /* Never elect a winner between contradictory roots and never fill
+     * unknown fields. The own block and sequence are retained as read. */
+    if(memcmp(first+12u,end+12u,2u) || memcmp(first+16u,end+16u,496u))goto reject;
+
+    DollyVetRepairOverlay overlay={.source=source,.patches=patches,.count=2u,
+                                  .audit_parent=&original};
+    DollyBlockSource *view=NULL;
+    if(dolly_block_open_backend(size,repair_overlay_read,leave_open,&overlay,&view)!=DOLLY_BLOCK_OK)
+        goto reject;
+    /* The corrected pair must fit RDB geometry and pass the normal
+     * mounted-tree, journal, admin, extents and allocation audit. Detached
+     * signatures or historical files do not provide evidence for repair. */
+    Vet staged={.source=view,.hooks=hooks,.layout=*layout,.sfs_verify_only=1};
+    audit_sfs(&staged);
+    const DollyVetReport result=finish(&staged);
+    dolly_block_close(view);
+    if(result.outcome!=DOLLY_VET_CHECKED || !result.reached_end || result.issues ||
+       original.incomplete || original.stopped)goto reject;
+
+    unsigned char raw[512];
+    for(unsigned i=0;i<2u;++i)
+        if(!read_at(&original,patches[i].offset,raw,sizeof(raw),i?last:0u) ||
+           memcmp(raw,patches[i].before,sizeof(raw)))goto reject;
+    if(poll(&original))return 1;
+reject:
+    memset(patches,0,2u*sizeof(*patches));
+    return 0;
 }
 
 int dolly_vet_plan_comment_detach(DollyBlockSource *source,const DollyVetLayout *layout,
