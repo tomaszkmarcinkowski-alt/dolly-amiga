@@ -716,7 +716,10 @@ static const char *sfs_survey_graph(Vet *v,const SfsSurvey *scan,unsigned char *
          * This supplies read-only evidence, never authority to replay. */
         for(unsigned j=0;j<scan->seen[SURVEY_TRST];++j) {
             uint32_t b=scan->trst[j],bit=b%SFS_SURVEY_MAP_BITS;
-            if(b/SFS_SURVEY_MAP_BITS==i && !(page[12u+bit/8u]&(128u>>(bit%8u))))
+            if(b/SFS_SURVEY_MAP_BITS!=i)continue;
+            if(b<v->layout.reserved || b>=g->last)
+                return "SFS links not corroborated: TRST outside the data area.";
+            if(!(page[12u+bit/8u]&(128u>>(bit%8u))))
                 return "SFS links not corroborated: TRST outside the clean marker is allocated.";
         }
         /* Bitmap pages must themselves be allocated, even across a map boundary. */
@@ -1735,11 +1738,13 @@ static const char *sfs_survey_links(Vet *v,const SfsSurvey *scan,unsigned char *
         /* Linked export requires stricter coverage than the historical
          * report: a unique rootless tree, an ADMC chain and a clean
          * journal, and every indexed extent tied to a reached file.
-         * A native first extent may use previous=0. When the strict
-         * walk fails, retain the older diagnostic and historical paths. */
+         * Detached TRST blocks can be ignored only after the graph has
+         * established a clean marker and checked that every fragment is
+         * free; the extent walk requires all exported ranges allocated.
+         * No transaction is replayed. A native first extent may use
+         * previous=0. On failure retain the older diagnostic/report path. */
         const int try_linked=complete_read && !anchor && g->admin &&
-            !scan->seen[SURVEY_ROOT] && !scan->seen[SURVEY_TRST] &&
-            (v->sfs_catalog || v->sfs_export);
+            !scan->seen[SURVEY_ROOT] && (v->sfs_catalog || v->sfs_export);
         SfsExtentSurvey *linked=try_linked?sfs_survey_check_data(v,g,scan,page,0,1):NULL;
         SfsExtentSurvey *checked=linked?linked:
             ((!anchor || g->admin) && !v->stopped)?

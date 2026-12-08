@@ -710,6 +710,22 @@ static void verify_sfs_survey_admin(uint32_t type,Fixture clean,unsigned char *d
     assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED && !linked_out.used);
     sfs_test_extent(tree+16u,50u,1u,0u,0u,sfs2);
     sfs_seal(tree,0x424e4443u,TREE,type);
+    /* A detached TRST is not a replayable transaction. A clean marker
+     * and a free data-area bit allow the linked export, but not replay. */
+    unsigned char *journal=fs(SECOND,61u), *tx=fs(SECOND,5u);
+    sfs_seal(journal,0x54525354u,61u,type);
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_UNVERIFIED &&
+           linked_out.used==503u);
+    linked_out=(SfsExportTest){0};
+    sfs_test_alloc(map,61u,1,type);sfs_seal(map,0x42544d50u,NEW_MAP,type);
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED &&
+           !linked_out.used);
+    sfs_test_alloc(map,61u,0,type);sfs_seal(map,0x42544d50u,NEW_MAP,type);
+    sfs_seal(tx,0x54524641u,5u,type);
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED &&
+           !linked_out.used);
+    sfs_seal(tx,0x54524f4bu,5u,type);
+    memset(journal,0,BS);
     memcpy(fs(SECOND,1u),stray_root,BS);
     assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED && !linked_out.used);
     free(linked_catalog);

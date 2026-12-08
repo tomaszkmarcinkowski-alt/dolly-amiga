@@ -259,7 +259,9 @@ the provisional drawer is finalized only after every payload agrees.
 When neither root is usable, a linked regular file can also qualify for
 unverified export. This requires a complete read, a unique candidate
 tree and extent index, matching object and hash links, the administrative
-map and allocation bitmap, and no competing root or transaction fragments.
+map and allocation bitmap, and no competing root or unresolved journal.
+A detached TRST is tolerated only with a clean transaction marker and
+a free data-area bitmap bit. Its bytes are never replayed.
 All indexed extents must have a corroborated reachable owner; the selected
 file has a complete non-overlapping allocated chain. A surviving payload
 cannot be established from metadata. The same staging and revalidation
