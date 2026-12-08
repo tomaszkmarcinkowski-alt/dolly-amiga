@@ -1,0 +1,441 @@
+#include "dolly_unformat_selective_txn.h"
+#include "dolly_rdb.h"
+#include "dolly_sha256.h"
+#include <stdlib.h>
+#include <string.h>
+
+#define DOS1 UINT32_C(0x444f5301)
+enum { BS=512, DIGEST=32, HEADER=256, RECORD=8+2*BS,
+       MAX_PACKET=HEADER+DOLLY_UNFORMAT_FFS_SELECT_MAX_PATCHES*RECORD+DIGEST };
+static const unsigned char magic[8]={'D','U','F','1',13,10,26,10};
+
+static uint32_t get32(const unsigned char *p) {
+    return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];
+}
+static uint64_t get64(const unsigned char *p) {
+    return (uint64_t)get32(p)<<32|get32(p+4);
+}
+static void put32(unsigned char *p,uint32_t v) {
+    p[0]=(unsigned char)(v>>24);p[1]=(unsigned char)(v>>16);
+    p[2]=(unsigned char)(v>>8);p[3]=(unsigned char)v;
+}
+static void put64(unsigned char *p,uint64_t v) {
+    put32(p,(uint32_t)(v>>32));put32(p+4,(uint32_t)v);
+}
+
+static int nonzero(const unsigned char *p,unsigned n) {
+    unsigned any=0;
+    for(unsigned i=0;i<n;++i)any|=p[i];
+    return any!=0;
+}
+static int layout_ok(const DollyVetLayout *l,uint64_t disk) {
+    return l && l->dos_type==DOS1 && l->block_bytes==BS && l->reserved>=2u &&
+           l->start<=disk && l->length<=disk-l->start && !(l->start%BS) &&
+           !(l->length%BS) && l->length/BS>l->reserved &&
+           l->length/BS-l->reserved<=DOLLY_VET_BITMAP_MAX_PAGES*4064u;
+}
+static int layout_same(const DollyVetLayout *a,const DollyVetLayout *b) {
+    return a->start==b->start && a->length==b->length && a->block_bytes==b->block_bytes &&
+           a->reserved==b->reserved && a->dos_type==b->dos_type;
+}
+static void put_layout(unsigned char *p,const DollyVetLayout *l) {
+    put64(p,l->start);put64(p+8,l->length);put32(p+16,l->block_bytes);
+    put32(p+20,l->reserved);put32(p+24,l->dos_type);
+}
+static DollyVetLayout get_layout(const unsigned char *p) {
+    return (DollyVetLayout){get64(p),get64(p+8),get32(p+16),get32(p+20),get32(p+24)};
+}
+static int root_ok(const DollyVetRootChecksumPlan *p) {
+    uint32_t before=0,after=0,entries=0;
+    for(unsigned i=0;i<128u;++i) {
+        const uint32_t a=get32(p->before+4u*i),b=get32(p->after+4u*i);
+        before+=a;after+=b;
+        if(i>=6u && i<78u){if(a)return 0;entries|=b;}
+        else if(i!=5u && a!=b)return 0;
+    }
+    return !before && !after && entries && get32(p->before)==2u &&
+           get32(p->before+12)==72u && get32(p->before+312)==UINT32_MAX &&
+           !get32(p->before+416) && get32(p->before+508)==1u;
+}
+static int journal_ok(const DollyUnformatSelectiveJournal *j) {
+    if(!j || !j->partition || j->partition>DOLLY_RDB_MAX_PARTITIONS ||
+       !layout_ok(&j->target,j->disk_bytes) || !layout_ok(&j->reference,UINT64_MAX) ||
+       j->target.start<16u*BS || j->disk_bytes>UINT32_MAX || j->disk_bytes%BS ||
+       j->target.length!=j->reference.length || j->target.reserved!=j->reference.reserved ||
+       !nonzero(j->media_id,DIGEST) || !nonzero(j->disk_sha256,DIGEST) ||
+       !nonzero(j->reference_sha256,DIGEST) || !j->selected_count ||
+       j->selected_count>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES ||
+       j->plan.files!=j->selected_count ||
+       j->plan.directories>DOLLY_UNFORMAT_FFS_SELECT_MAX_ENTRIES-j->selected_count ||
+       j->plan.count<2u || j->plan.count>DOLLY_UNFORMAT_FFS_SELECT_MAX_PATCHES)
+        return 0;
+    for(unsigned i=0;i<DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES;++i) {
+        if(i<j->selected_count) {
+            if(j->selected[i]<j->target.reserved || j->selected[i]>=j->target.length/BS ||
+               (i && j->selected[i-1u]>=j->selected[i]))return 0;
+        } else if(j->selected[i])return 0;
+    }
+    const uint64_t first=j->target.start+(uint64_t)j->target.reserved*BS;
+    const uint64_t last=j->target.start+j->target.length-BS;
+    for(unsigned i=0;i<j->plan.count;++i) {
+        const DollyVetRootChecksumPlan *p=j->plan.patch+i;
+        if(p->offset<first || p->offset>last || p->offset%BS ||
+           !memcmp(p->before,p->after,BS))return 0;
+        for(unsigned k=0;k<i;++k)if(j->plan.patch[k].offset==p->offset)return 0;
+    }
+    return root_ok(&j->plan.patch[j->plan.count-1u]);
+}
+size_t dolly_unformat_selective_journal_size(const DollyUnformatSelectiveJournal *j) {
+    return journal_ok(j)?HEADER+j->plan.count*RECORD+DIGEST:0;
+}
+int dolly_unformat_selective_journal_encode(const DollyUnformatSelectiveJournal *j,void *out,size_t n) {
+    if(!out || !n || n!=dolly_unformat_selective_journal_size(j))return 0;
+    unsigned char *b=out;
+    memcpy(b,magic,8);put32(b+8,(uint32_t)n);put64(b+12,j->disk_bytes);
+    put_layout(b+20,&j->target);put_layout(b+48,&j->reference);
+    put32(b+76,j->partition);put32(b+80,j->selected_count);
+    put32(b+84,j->plan.count);put32(b+88,j->plan.files);put32(b+92,j->plan.directories);
+    memcpy(b+96,j->media_id,DIGEST);memcpy(b+128,j->disk_sha256,DIGEST);
+    memcpy(b+160,j->reference_sha256,DIGEST);
+    for(unsigned i=0;i<DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES;++i)put32(b+192+4u*i,j->selected[i]);
+    for(unsigned i=0;i<j->plan.count;++i) {
+        unsigned char *r=b+HEADER+i*RECORD;
+        put64(r,j->plan.patch[i].offset);
+        memcpy(r+8,j->plan.patch[i].before,BS);
+        memcpy(r+8+BS,j->plan.patch[i].after,BS);
+    }
+    dolly_sha256_once(b,n-DIGEST,b+n-DIGEST);
+    return 1;
+}
+int dolly_unformat_selective_journal_decode(const void *bytes,size_t n,DollyUnformatSelectiveJournal *j) {
+    if(!j)return 0;
+    j->plan.count=0;
+    const unsigned char *p=bytes;
+    if(!p || n<HEADER+2u*RECORD+DIGEST || n>MAX_PACKET ||
+       memcmp(p,magic,8) || n!=get32(p+8))return 0;
+    const uint32_t count=get32(p+84);
+    if(count>DOLLY_UNFORMAT_FFS_SELECT_MAX_PATCHES || HEADER+count*RECORD+DIGEST!=n)
+        return 0;
+    unsigned char digest[DIGEST];
+    dolly_sha256_once(p,n-DIGEST,digest);
+    if(memcmp(digest,p+n-DIGEST,DIGEST))return 0;
+    j->disk_bytes=get64(p+12);j->target=get_layout(p+20);j->reference=get_layout(p+48);
+    j->partition=get32(p+76);j->selected_count=get32(p+80);
+    j->plan.count=count;j->plan.files=get32(p+88);j->plan.directories=get32(p+92);
+    memcpy(j->media_id,p+96,DIGEST);memcpy(j->disk_sha256,p+128,DIGEST);
+    memcpy(j->reference_sha256,p+160,DIGEST);
+    for(unsigned i=0;i<DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES;++i)j->selected[i]=get32(p+192+4u*i);
+    for(unsigned i=0;i<count;++i) {
+        const unsigned char *r=p+HEADER+i*RECORD;
+        j->plan.patch[i].offset=get64(r);
+        memcpy(j->plan.patch[i].before,r+8,BS);
+        memcpy(j->plan.patch[i].after,r+8+BS,BS);
+    }
+    if(journal_ok(j))return 1;
+    j->plan.count=0;
+    return 0;
+}
+
+typedef struct Live {
+    const DollyVetSectorIO *io;
+    const DollyUnformatSelectiveJournal *j;
+    int normalize;
+    unsigned char dirty[BS];
+} Live;
+typedef struct Progress {
+    const DollyVetHooks *outer;
+    int stopped;
+} Progress;
+static int progress(void *context,DollyVetStage stage,uint64_t n) {
+    Progress *p=context;
+    if(!p->stopped && p->outer && p->outer->poll &&
+       !p->outer->poll(p->outer->context,stage,n))p->stopped=1;
+    return !p->stopped;
+}
+static void emit(void *context,DollyVetLevel level,uint32_t block,const char *s) {
+    Progress *p=context;
+    if(p->outer && p->outer->line)p->outer->line(p->outer->context,level,block,s);
+}
+static void leave(void *context) {(void)context;}
+static int read_sector(const Live *v,uint64_t off,unsigned char p[BS]) {
+    return off<=v->j->disk_bytes-BS && v->io->idle(v->io->context) &&
+           v->io->read(v->io->context,off,p,BS);
+}
+static unsigned at_sector(const DollyUnformatSelectiveJournal *j,uint64_t offset) {
+    for(unsigned i=0;i<j->plan.count;++i)if(j->plan.patch[i].offset==offset)return i;
+    return j->plan.count;
+}
+static int classify(const Live *v,unsigned i,const unsigned char now[BS]) {
+    const DollyVetRootChecksumPlan *p=v->j->plan.patch+i;
+    if(!memcmp(now,p->before,BS))return 0;
+    if(!memcmp(now,p->after,BS))return 1;
+    if(i==v->j->plan.count-1u && !memcmp(now,v->dirty,BS))return 2;
+    return -1;
+}
+static DollyBlockReadResult live_read(void *context,uint64_t off,void *dst,size_t n) {
+    const Live *v=context;
+    unsigned char p[BS],*d=dst;
+    size_t done=0;
+    while(done<n) {
+        const size_t start=(size_t)((off+done)%BS);
+        const uint64_t sector=off+done-start;
+        size_t k=BS-start;
+        if(k>n-done)k=n-done;
+        if(!read_sector(v,sector,p))return (DollyBlockReadResult){DOLLY_BLOCK_EIO,done};
+        if(v->normalize && sector>=v->j->target.start &&
+           sector-v->j->target.start<v->j->target.length) {
+            const unsigned i=at_sector(v->j,sector);
+            if(i<v->j->plan.count) {
+                if(classify(v,i,p)<0)return (DollyBlockReadResult){DOLLY_BLOCK_EIO,done};
+                memcpy(p,v->j->plan.patch[i].before,BS);
+            }
+        }
+        memcpy(d+done,p+start,k);done+=k;
+    }
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,done};
+}
+
+static int interval_overlap(uint64_t a,uint64_t n,uint64_t b,uint64_t k) {
+    return a<b+k && b<a+n;
+}
+
+/* Deliberately excludes RDBs with relocation, disk-resident handlers,
+ * or drive-init chains, so no additional disk metadata can be hidden
+ * within a nominally matched target extent. */
+static int rdb_layout(DollyBlockSource *s,unsigned part,DollyVetLayout *out) {
+    unsigned char block[BS];
+    DollyRdb *map=malloc(sizeof(*map));
+    int ok=0;
+    if(!map || !part || dolly_block_size(s)<16u*BS ||
+       dolly_rdb_scan(s,0u,BS,16u,map)!=DOLLY_RDB_OK || map->header_block ||
+       part>map->partition_count ||
+       dolly_block_read(s,0,block,BS).status!=DOLLY_BLOCK_OK ||
+       get32(block+4)<38u || get32(block+128)!=0u ||
+       get32(block+24)!=UINT32_MAX || get32(block+32)!=UINT32_MAX ||
+       get32(block+36)!=UINT32_MAX)goto done;
+    const uint32_t rdb_high=get32(block+132);
+    const uint64_t metadata_end=((uint64_t)rdb_high+1u)*BS;
+    for(unsigned k=1;k<16u;++k) {
+        if(dolly_block_read(s,(uint64_t)k*BS,block,BS).status!=DOLLY_BLOCK_OK ||
+           !memcmp(block,"RDSK",4))goto done;
+    }
+    for(unsigned i=0;i<map->partition_count;++i) {
+        const DollyPartition *p=map->partitions+i;
+        if(!p->low_cylinder || p->start_bytes<16u*BS ||
+           p->start_bytes<metadata_end || !p->descriptor_block ||
+           p->descriptor_block>rdb_high)goto done;
+        for(unsigned k=0;k<i;++k) {
+            const DollyPartition *q=map->partitions+k;
+            if(interval_overlap(p->start_bytes,p->length_bytes,q->start_bytes,q->length_bytes))
+                goto done;
+        }
+    }
+    const DollyPartition *p=map->partitions+part-1u;
+    *out=(DollyVetLayout){p->start_bytes,p->length_bytes,BS,p->reserved_blocks,p->dos_type};
+    ok=p->dos_type_present && p->block_size_longwords==BS/4u && p->sectors_per_block==1u &&
+       !p->sector_origin && !p->preallocated_blocks && layout_ok(out,dolly_block_size(s));
+done:
+    free(map);
+    return ok;
+}
+static int digest_reader(DollyBlockSource *s,uint64_t start,uint64_t length,
+                         Progress *p,unsigned char out[DIGEST]) {
+    DollySha256 sha;dolly_sha256_init(&sha);
+    unsigned char bytes[BS];
+    for(uint64_t n=0;n<length;n+=BS) {
+        if(!progress(p,DOLLY_VET_HISTORY,n) ||
+           dolly_block_read(s,start+n,bytes,BS).status!=DOLLY_BLOCK_OK)return 0;
+        dolly_sha256_update(&sha,bytes,BS);
+    }
+    dolly_sha256_final(&sha,out);
+    return progress(p,DOLLY_VET_HISTORY,length);
+}
+static int verify_reference(DollyBlockSource *s,const DollyUnformatSelectiveJournal *j,Progress *p) {
+    unsigned char d[DIGEST];
+    return digest_reader(s,j->reference.start,j->reference.length,p,d) &&
+           !memcmp(d,j->reference_sha256,DIGEST);
+}
+static int setup_io(const DollyVetSectorIO *io,uint64_t bytes,const unsigned char *id) {
+    return io && io->idle && io->flush && io->read && io->write && id && nonzero(id,DIGEST) &&
+           bytes>=16u*BS && !(bytes%BS) && bytes<=UINT32_MAX &&
+           io->idle(io->context) && io->flush(io->context) && io->idle(io->context);
+}
+static void dirty_root(Live *v) {
+    const DollyVetRootChecksumPlan *p=&v->j->plan.patch[v->j->plan.count-1u];
+    memcpy(v->dirty,p->before,BS);
+    put32(v->dirty+312,0);
+    put32(v->dirty+20,0);
+    uint32_t sum=0;
+    for(unsigned i=0;i<128u;++i)sum+=get32(v->dirty+4u*i);
+    put32(v->dirty+20,0u-sum);
+}
+
+DollyUnformatFfsResult dolly_unformat_selective_prepare(const DollyVetSectorIO *io,
+    uint64_t bytes,const unsigned char id[32],unsigned part,DollyBlockSource *ref,
+    const DollyVetLayout *reference,const DollyUnformatFfsSelectedHeader *wanted,unsigned n,
+    const DollyVetHooks *hooks,DollyUnformatSelectiveJournal *out) {
+    if(!out)return DOLLY_UNFORMAT_FFS_REFUSED;
+    out->plan.count=0;
+    if(!setup_io(io,bytes,id) || !ref || !layout_ok(reference,dolly_block_size(ref)) ||
+       !wanted || !n || n>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)return DOLLY_UNFORMAT_FFS_REFUSED;
+    out->disk_bytes=bytes;out->reference=*reference;out->partition=part;
+    memcpy(out->media_id,id,DIGEST);
+    out->selected_count=n;
+    memset(out->selected,0,sizeof(out->selected));
+    for(unsigned i=0;i<n;++i) {
+        unsigned k=i;
+        while(k && out->selected[k-1u]>wanted[i].block) {
+            out->selected[k]=out->selected[k-1u];--k;
+        }
+        out->selected[k]=wanted[i].block;
+    }
+    Live v={.io=io,.j=out};
+    DollyBlockSource *disk=NULL;
+    Progress progress_state={hooks,0};
+    const DollyVetHooks scoped={&progress_state,progress,emit};
+    DollyUnformatFfsResult result=DOLLY_UNFORMAT_FFS_REFUSED;
+    if(dolly_block_open_backend(bytes,live_read,leave,&v,&disk)!=DOLLY_BLOCK_OK ||
+       !rdb_layout(disk,part,&out->target) ||
+       !digest_reader(disk,0u,bytes,&progress_state,out->disk_sha256) ||
+       !digest_reader(ref,reference->start,reference->length,&progress_state,out->reference_sha256))
+        goto done;
+    result=dolly_unformat_ffs_selective_plan(disk,&out->target,ref,reference,wanted,n,
+                                            &scoped,&out->plan);
+    if(result==DOLLY_UNFORMAT_FFS_READY) {
+        unsigned char check[DIGEST];
+        if(!journal_ok(out) || !digest_reader(disk,0u,bytes,&progress_state,check) ||
+           memcmp(check,out->disk_sha256,DIGEST) || !verify_reference(ref,out,&progress_state))
+            result=DOLLY_UNFORMAT_FFS_REFUSED;
+    }
+done:
+    dolly_block_close(disk);
+    if(progress_state.stopped)result=DOLLY_UNFORMAT_FFS_STOPPED;
+    if(result!=DOLLY_UNFORMAT_FFS_READY)out->plan.count=0;
+    return result;
+}
+
+/* Cold recovery only recognizes states reachable under the published
+ * protocol. Non-root after images always form a prefix. A valid original
+ * root belongs with none of them, a valid recovered root with all. */
+typedef struct DiskState { unsigned prefix;int root; } DiskState;
+static int state(const Live *disk,DiskState *s) {
+    unsigned char raw[BS];
+    s->prefix=0;s->root=-1;
+    for(unsigned i=0;i<disk->j->plan.count;++i) {
+        if(!read_sector(disk,disk->j->plan.patch[i].offset,raw))return 0;
+        const int n=classify(disk,i,raw);
+        if(n<0)return 0;
+        if(i==disk->j->plan.count-1u)s->root=n;
+        else if(n) {if(s->prefix!=i || n!=1)return 0;++s->prefix;}
+    }
+    return s->root==2 || (s->root==0 && !s->prefix) ||
+           (s->root==1 && s->prefix==disk->j->plan.count-1u);
+}
+static int fully_verified(const Live *disk,DollyBlockSource *normal,Progress *p) {
+    unsigned char d[DIGEST];
+    return digest_reader(normal,0u,disk->j->disk_bytes,p,d) &&
+           !memcmp(d,disk->j->disk_sha256,DIGEST);
+}
+static int rederive(DollyBlockSource *normal,DollyBlockSource *ref,
+                    const DollyUnformatSelectiveJournal *j,Progress *p) {
+    DollyUnformatFfsSelectivePlan *plan=malloc(sizeof(*plan));
+    unsigned char *headers=malloc(j->selected_count*BS);
+    DollyUnformatFfsSelectedHeader wanted[DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES];
+    const DollyVetHooks hooks={p,progress,NULL};
+    int ok=0;
+    if(!headers || !plan)goto done;
+    for(unsigned i=0;i<j->selected_count;++i) {
+        unsigned char *h=headers+i*BS;
+        if(dolly_block_read(ref,j->reference.start+(uint64_t)j->selected[i]*BS,
+                           h,BS).status!=DOLLY_BLOCK_OK)goto done;
+        wanted[i]=(DollyUnformatFfsSelectedHeader){j->selected[i],h};
+    }
+    ok=dolly_unformat_ffs_selective_plan(normal,&j->target,ref,&j->reference,
+                wanted,j->selected_count,&hooks,plan)==DOLLY_UNFORMAT_FFS_READY &&
+       dolly_unformat_ffs_selective_same(&j->plan,plan);
+done:
+    free(plan);free(headers);
+    return ok;
+}
+static int write_checked(const Live *v,uint64_t offset,const unsigned char before[BS],
+                         const unsigned char after[BS],int *attempted) {
+    const DollyVetSectorIO *io=v->io;
+    unsigned char now[BS];
+    if(!read_sector(v,offset,now) || memcmp(now,before,BS))return 0;
+    *attempted=1;
+    return io->idle(io->context) && io->write(io->context,offset,after,BS) &&
+           io->flush(io->context) && read_sector(v,offset,now) && !memcmp(now,after,BS);
+}
+
+DollyVetSectorResult dolly_unformat_selective_execute(const DollyVetSectorIO *io,
+    uint64_t bytes,const unsigned char id[32],DollyBlockSource *ref,const DollyVetLayout *reference,
+    const void *packet,size_t length,int undo,DollyUnformatSelectiveDurable store,void *store_context,
+    const DollyVetHooks *hooks) {
+    if(!store || !packet || length>MAX_PACKET || length<HEADER+2u*RECORD+DIGEST ||
+       !ref || !layout_ok(reference,dolly_block_size(ref)) ||
+       (undo!=0 && undo!=1) || !setup_io(io,bytes,id))return DOLLY_VET_SECTOR_REFUSED;
+    DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
+    unsigned char *receipt=malloc(length),*guard=malloc(length);
+    DollyBlockSource *normal=NULL,*live=NULL;
+    DollyVetSectorResult result=DOLLY_VET_SECTOR_REFUSED;
+    int attempted=0;
+    if(!j || !receipt || !guard)goto done;
+    memcpy(receipt,packet,length);memcpy(guard,packet,length);
+    if(!dolly_unformat_selective_journal_decode(guard,length,j) || j->disk_bytes!=bytes ||
+       memcmp(j->media_id,id,DIGEST) || !layout_same(&j->reference,reference))goto done;
+    if(undo && (!store(store_context,DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED,receipt,length) ||
+                memcmp(receipt,guard,length)))goto done;
+    Live a={.io=io,.j=j},b={.io=io,.j=j,.normalize=1};
+    dirty_root(&a);memcpy(b.dirty,a.dirty,BS);
+    Progress p={hooks,0};
+    DollyVetLayout actual;
+    DiskState current;
+    if(dolly_block_open_backend(bytes,live_read,leave,&a,&live)!=DOLLY_BLOCK_OK ||
+       dolly_block_open_backend(bytes,live_read,leave,&b,&normal)!=DOLLY_BLOCK_OK ||
+       !rdb_layout(live,j->partition,&actual) || !layout_same(&actual,&j->target) ||
+       !state(&a,&current) || (!undo && current.root!=0) ||
+       !fully_verified(&a,normal,&p) || !verify_reference(ref,j,&p) ||
+       !rederive(normal,ref,j,&p))goto done;
+    if(!undo && (!store(store_context,DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED,receipt,length) ||
+                 memcmp(receipt,guard,length)))goto done;
+    /* A store callback and a late mutation are not trusted as part of the proof. */
+    if(!fully_verified(&a,normal,&p) || !verify_reference(ref,j,&p) ||
+       !state(&a,&current) || (!undo && current.root!=0) ||
+       !progress(&p,DOLLY_VET_HISTORY,bytes))goto done;
+
+    Progress committed={NULL,0};
+    const DollyVetRootChecksumPlan *root=&j->plan.patch[j->plan.count-1u];
+    if(!undo || current.root!=0) {
+        if(current.root!=2) {
+            const unsigned char *old=current.root==0?root->before:root->after;
+            if(!write_checked(&a,root->offset,old,a.dirty,&attempted))goto done;
+        }
+        const unsigned count=j->plan.count-1u;
+        if(undo) {
+            for(unsigned i=current.prefix;i>0;--i) {
+                const DollyVetRootChecksumPlan *patch=&j->plan.patch[i-1u];
+                if(!write_checked(&a,patch->offset,patch->after,patch->before,&attempted))goto done;
+            }
+        } else {
+            for(unsigned i=0;i<count;++i) {
+                const DollyVetRootChecksumPlan *patch=&j->plan.patch[i];
+                if(!write_checked(&a,patch->offset,patch->before,patch->after,&attempted))goto done;
+            }
+        }
+        /* Catch unexpected changes before publishing a valid root. */
+        if(!fully_verified(&a,normal,&committed) || !state(&a,&current) ||
+           current.root!=2 || current.prefix!=(undo?0u:count) ||
+           !write_checked(&a,root->offset,a.dirty,undo?root->before:root->after,&attempted))
+            goto done;
+    }
+    /* A write is not cancellable once started; verify actual media anew. */
+    const DollyVetReport audit=dolly_vet_validate_ffs(live,&j->target,0u,NULL,NULL,NULL,NULL);
+    if(audit.outcome!=DOLLY_VET_CHECKED || !audit.reached_end || audit.issues ||
+       audit.dos_type!=DOS1 || !fully_verified(&a,normal,&committed) ||
+       !state(&a,&current) || current.root!=(undo?0:1) || !io->idle(io->context))goto done;
+    result=DOLLY_VET_SECTOR_VERIFIED;
+done:
+    dolly_block_close(normal);dolly_block_close(live);
+    free(j);free(receipt);free(guard);
+    return attempted && result!=DOLLY_VET_SECTOR_VERIFIED?DOLLY_VET_SECTOR_UNCERTAIN:result;
+}

@@ -1,0 +1,45 @@
+#ifndef DOLLY_UNFORMAT_SELECTIVE_TXN_H
+#define DOLLY_UNFORMAT_SELECTIVE_TXN_H
+#include "dolly_unformat_ffs_selective.h"
+
+enum { DOLLY_UNFORMAT_SELECTIVE_DIGEST_BYTES=32 };
+typedef struct DollyUnformatSelectiveJournal {
+    uint64_t disk_bytes;
+    DollyVetLayout target,reference;
+    uint32_t partition; /* One-based position in checked RDB PART chain. */
+    unsigned selected_count;
+    uint32_t selected[DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES];
+    /* Opaque stable media identity from the caller, not an address/unit string. */
+    unsigned char media_id[32],disk_sha256[32],reference_sha256[32];
+    DollyUnformatFfsSelectivePlan plan;
+} DollyUnformatSelectiveJournal;
+
+typedef enum DollyUnformatSelectiveDurability {
+    DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED,
+    DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED
+} DollyUnformatSelectiveDurability;
+/* PERSIST must confirm the approved exact binary packet was saved,
+ * flushed, and re-read on an independent durable store. AUTHENTICATE
+ * must establish the same immutable trusted receipt (e.g. authenticated
+ * checkpoint), not just validate its internal checksum or reopen a path. */
+typedef int (*DollyUnformatSelectiveDurable)(void *,DollyUnformatSelectiveDurability,
+                                              const void *,size_t);
+
+DollyUnformatFfsResult dolly_unformat_selective_prepare(const DollyVetSectorIO *,
+    uint64_t disk_bytes,const unsigned char media_id[32],unsigned partition,
+    DollyBlockSource *trusted_reference,const DollyVetLayout *,
+    const DollyUnformatFfsSelectedHeader *,unsigned,const DollyVetHooks *,
+    DollyUnformatSelectiveJournal *);
+size_t dolly_unformat_selective_journal_size(const DollyUnformatSelectiveJournal *);
+int dolly_unformat_selective_journal_encode(const DollyUnformatSelectiveJournal *,void *,size_t);
+int dolly_unformat_selective_journal_decode(const void *,size_t,DollyUnformatSelectiveJournal *);
+
+/* Every callback must bind the same continuously locked OFFLINE disk and
+ * the caller must keep both readers stable. No direct physical/GUI adapter
+ * exists. After first attempted write, any failure is UNCERTAIN. */
+DollyVetSectorResult dolly_unformat_selective_execute(const DollyVetSectorIO *,
+    uint64_t disk_bytes,const unsigned char media_id[32],
+    DollyBlockSource *trusted_reference,const DollyVetLayout *,
+    const void *packet,size_t packet_bytes,int undo,
+    DollyUnformatSelectiveDurable,void *,const DollyVetHooks *);
+#endif

@@ -1,0 +1,288 @@
+#include "dolly_unformat_selective_txn.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { BS=512, NB=128, BASE=16, NEIGHBOR=BASE+NB, DISK=NEIGHBOR+NB,
+       ROOT=64, MAP=65, DIR=66, KEEP=67, KEEP_DATA=68, OTHER=69, OTHER_DATA=70,
+       W_KEEP=(BASE+KEEP)*BS, W_MAP=(BASE+MAP)*BS, W_ROOT=(BASE+ROOT)*BS };
+#define DOS1 UINT32_C(0x444f5301)
+static unsigned char media[32]={0x9b,0x24,0x67,0x31};
+static unsigned char ref[NB][BS],disk[DISK][BS],original[DISK][BS],recovered[DISK][BS],snap[DISK][BS];
+static DollyUnformatSelectiveJournal j,loaded;
+static const DollyVetLayout flat={0,NB*BS,BS,2,DOS1};
+
+static uint32_t word(const unsigned char *p,unsigned n) {
+    p+=4u*n;return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];
+}
+static void put(unsigned char *p,unsigned n,uint32_t v) {
+    p+=4u*n;p[0]=(unsigned char)(v>>24);p[1]=(unsigned char)(v>>16);
+    p[2]=(unsigned char)(v>>8);p[3]=(unsigned char)v;
+}
+static void check(unsigned char *p,unsigned at,unsigned words) {
+    uint32_t sum=0;put(p,at,0);
+    for(unsigned i=0;i<words;++i)sum+=word(p,i);
+    put(p,at,0u-sum);
+}
+static unsigned hash(const char *p) {
+    unsigned h=(unsigned)strlen(p);
+    for(;*p;++p)h=(h*13u+(unsigned)*p)&2047u;
+    return 6u+h%72u;
+}
+static void name(unsigned char *p,const char *s) {
+    p[432]=(unsigned char)strlen(s);memcpy(p+433,s,p[432]);
+}
+static void entry(unsigned block,unsigned parent,unsigned data,const char *label) {
+    unsigned char *p=ref[block];
+    put(p,0,2);put(p,1,block);put(p,125,parent);put(p,127,data?UINT32_MAX-2u:2u);
+    name(p,label);
+    if(data){put(p,2,1);put(p,4,data);put(p,77,data);put(p,81,1);ref[data][0]=(unsigned char)data;}
+    check(p,5,128);
+}
+static void claim(unsigned char *map,unsigned block) {
+    const unsigned i=block-2u,w=1u+i/32u;
+    put(map,w,word(map,w)&~(UINT32_C(1)<<(i%32u)));check(map,0,128);
+}
+static void root(unsigned char *p,const char *label) {
+    memset(p,0,BS);put(p,0,2);put(p,3,72);put(p,78,UINT32_MAX);
+    put(p,79,MAP);put(p,127,1);name(p,label);check(p,5,128);
+}
+static void part(unsigned sector,unsigned low,unsigned high,unsigned next) {
+    unsigned char *p=disk[sector];
+    memcpy(p,"PART",4);put(p,1,64);put(p,4,next);
+    p[36]=1;p[37]=(unsigned char)('0'+sector);
+    put(p,32,16);put(p,33,128);put(p,35,1);put(p,36,1);put(p,37,16);
+    put(p,38,2);put(p,41,low);put(p,42,high);put(p,48,DOS1);
+    check(p,2,64);
+}
+static void fixture(void) {
+    memset(ref,0,sizeof(ref));memset(disk,0,sizeof(disk));
+    put(ref[0],0,DOS1);put(ref[0],2,ROOT);root(ref[ROOT],"OLD");
+    entry(DIR,ROOT,0,"DIR");entry(KEEP,DIR,KEEP_DATA,"AN");entry(OTHER,DIR,OTHER_DATA,"BA");
+    assert(hash("AN")==hash("BA"));
+    put(ref[ROOT],hash("DIR"),DIR);check(ref[ROOT],5,128);
+    put(ref[DIR],hash("AN"),KEEP);check(ref[DIR],5,128);
+    put(ref[KEEP],124,OTHER);check(ref[KEEP],5,128);
+    for(unsigned w=1;w<=4;++w)put(ref[MAP],w,UINT32_MAX);
+    for(unsigned b=ROOT;b<=OTHER_DATA;++b)claim(ref[MAP],b);
+    memcpy(disk[BASE],ref,sizeof(ref));
+    root(disk[BASE+ROOT],"CURRENT");
+    for(unsigned w=1;w<=4;++w)put(disk[BASE+MAP],w,UINT32_MAX);
+    claim(disk[BASE+MAP],ROOT);claim(disk[BASE+MAP],MAP);
+    memset(disk[NEIGHBOR],0x57,NB*BS);
+    unsigned char *h=disk[0];
+    memcpy(h,"RDSK",4);put(h,1,64);put(h,4,BS);
+    put(h,6,UINT32_MAX);put(h,7,1);put(h,8,UINT32_MAX);put(h,9,UINT32_MAX);
+    put(h,16,DISK/16);put(h,17,16);put(h,18,1);put(h,33,BASE-1);
+    check(h,2,64);
+    part(1,1,8,2);part(2,9,16,UINT32_MAX);
+    memcpy(original,disk,sizeof(original));
+}
+
+typedef struct Tx {
+    unsigned attempts,writes,flushes,persist_count,auth_count;
+    unsigned fail_at,fail_mode; /* 1: before; 2: after; 3: torn; 4: failed flush */
+    int fail_flush,online,allow_store,allow_auth,corrupt_after_store,mutate_packet,stray_write;
+    unsigned char *store;size_t store_size;
+    uint64_t offsets[64];
+} Tx;
+static int offline(void *context) {return !((Tx *)context)->online;}
+static int read_io(void *context,uint64_t off,void *dst,size_t n) {
+    (void)context;
+    assert(off<sizeof(disk) && !(off%BS) && n==BS);
+    memcpy(dst,&disk[0][0]+off,n);return 1;
+}
+static int flush(void *context) {
+    Tx *t=context;++t->flushes;
+    if(t->fail_flush){t->fail_flush=0;return 0;}
+    return 1;
+}
+static int write_io(void *context,uint64_t off,const void *src,size_t n) {
+    Tx *t=context;
+    assert(n==BS && (off==W_KEEP || off==W_MAP || off==W_ROOT));
+    assert(t->store && t->store_size && t->attempts<64u);
+    if(off!=W_ROOT)assert(word(disk[BASE+ROOT],78u)==0u);
+    t->offsets[t->attempts++]=off;
+    if(t->attempts==t->fail_at) {
+        if(t->fail_mode==1u)return 0;
+        if(t->fail_mode==3u) {
+            disk[off/BS][123]^=1u;++t->writes;return 0;
+        }
+    }
+    memcpy(disk[off/BS],src,n);++t->writes;
+    if(t->stray_write && off==W_KEEP)disk[NEIGHBOR][7]^=1u;
+    if(t->attempts==t->fail_at) {
+        if(t->fail_mode==2u)return 0;
+        if(t->fail_mode==4u)t->fail_flush=1;
+    }
+    return 1;
+}
+static int store(void *context,DollyUnformatSelectiveDurability action,const void *p,size_t n) {
+    Tx *t=context;
+    assert(!t->attempts);
+    if(action==DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED) {
+        ++t->auth_count;
+        return t->allow_auth && t->store_size==n && !memcmp(t->store,p,n);
+    }
+    assert(action==DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED);
+    ++t->persist_count;
+    if(!t->allow_store)return 0;
+    free(t->store);t->store=malloc(n);assert(t->store);
+    memcpy(t->store,p,n);t->store_size=n;
+    if(t->corrupt_after_store)disk[NEIGHBOR][7]^=1u;
+    if(t->mutate_packet) {
+        /* Directly simulate a faulty store that changes its borrowed packet. */
+        ((unsigned char *)p)[275]^=1u;
+        return 1;
+    }
+    return !memcmp(t->store,p,n);
+}
+static void reset(Tx *t,unsigned fail_at,unsigned fail_mode) {
+    t->attempts=t->writes=t->flushes=t->persist_count=t->auth_count=0;
+    t->fail_at=fail_at;t->fail_mode=fail_mode;t->fail_flush=0;
+    t->online=0;t->allow_store=t->allow_auth=1;t->corrupt_after_store=t->mutate_packet=t->stray_write=0;
+}
+static DollyBlockReadResult read_ref(void *ctx,uint64_t off,void *dst,size_t n) {
+    (void)ctx;
+    assert(off<=sizeof(ref) && n<=sizeof(ref)-off);
+    memcpy(dst,&ref[0][0]+off,n);
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,n};
+}
+static void leave(void *ctx) {(void)ctx;}
+static int stop(void *ctx,DollyVetStage stage,uint64_t n) {
+    (void)ctx;(void)stage;(void)n;return 0;
+}
+static DollyVetSectorResult run_id(Tx *tx,DollyBlockSource *r,const unsigned char id[32],
+    const unsigned char *p,size_t n,int undo,const DollyVetHooks *hooks) {
+    const DollyVetSectorIO io={tx,offline,flush,read_io,write_io};
+    return dolly_unformat_selective_execute(&io,sizeof(disk),id,r,&flat,p,n,undo,store,tx,hooks);
+}
+static DollyVetSectorResult run(Tx *tx,DollyBlockSource *r,const unsigned char *p,size_t n,int undo) {
+    return run_id(tx,r,media,p,n,undo,NULL);
+}
+static void expected_recovered(void) {
+    memcpy(recovered,original,sizeof(recovered));
+    assert(j.plan.count==3u && j.plan.files==1u && j.plan.directories==1u);
+    const uint64_t expected[]={W_KEEP,W_MAP,W_ROOT};
+    for(unsigned i=0;i<j.plan.count;++i) {
+        const DollyVetRootChecksumPlan *p=j.plan.patch+i;
+        assert(p->offset==expected[i] && !memcmp(p->before,recovered[p->offset/BS],BS));
+        memcpy(recovered[p->offset/BS],p->after,BS);
+    }
+}
+int main(int argc,char **argv) {
+    fixture();
+    DollyBlockSource *r=NULL;
+    assert(dolly_block_open_backend(sizeof(ref),read_ref,leave,NULL,&r)==DOLLY_BLOCK_OK);
+    Tx tx={0};reset(&tx,0,0);
+    const DollyVetSectorIO io={&tx,offline,flush,read_io,write_io};
+    const DollyUnformatFfsSelectedHeader keep={KEEP,ref[KEEP]};
+    assert(dolly_unformat_selective_prepare(&io,sizeof(disk),media,1,r,&flat,&keep,1,NULL,&j)
+           ==DOLLY_UNFORMAT_FFS_READY);
+    expected_recovered();
+    const size_t n=dolly_unformat_selective_journal_size(&j);
+    unsigned char *packet=malloc(n),*other=malloc(n);
+    assert(packet && other && n==256u+3u*1032u+32u);
+    assert(dolly_unformat_selective_journal_encode(&j,packet,n));
+    assert(dolly_unformat_selective_journal_decode(packet,n,&loaded) &&
+           dolly_unformat_ffs_selective_same(&j.plan,&loaded.plan));
+    if(argc==2) {
+        FILE *f=fopen(argv[1],"wb");assert(f && fwrite(packet,1,n,f)==n && !fclose(f));
+        f=fopen("unformat-selective-fixture-disk.bin","wb");
+        assert(f && fwrite(original,1,sizeof(original),f)==sizeof(original) && !fclose(f));
+        f=fopen("unformat-selective-fixture-ref.bin","wb");
+        assert(f && fwrite(ref,1,sizeof(ref),f)==sizeof(ref) && !fclose(f));
+    }
+    assert(!dolly_unformat_selective_journal_decode(packet,n-1u,&loaded));
+    memcpy(other,packet,n);other[300]^=1;
+    assert(!dolly_unformat_selective_journal_decode(other,n,&loaded));
+    assert(run(&tx,r,packet,n,1)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && tx.auth_count==1u);
+    reset(&tx,0,0);tx.allow_store=0;
+    assert(run(&tx,r,packet,n,0)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts);
+    reset(&tx,0,0);tx.online=1;
+    assert(run(&tx,r,packet,n,0)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !tx.persist_count);
+    reset(&tx,0,0);unsigned char mismatched[32]={2};
+    assert(run_id(&tx,r,mismatched,packet,n,0,NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts);
+    const DollyVetHooks cancel={NULL,stop,NULL};
+    assert(run_id(&tx,r,media,packet,n,0,&cancel)==DOLLY_VET_SECTOR_REFUSED &&
+           !tx.attempts && !tx.persist_count);
+    reset(&tx,0,0);tx.corrupt_after_store=1;
+    assert(run(&tx,r,packet,n,0)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && tx.persist_count==1u);
+    memcpy(disk,original,sizeof(disk));
+    reset(&tx,0,0);tx.mutate_packet=1;
+    assert(run(&tx,r,packet,n,0)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && tx.persist_count==1u);
+    /* Validly re-encoded but semantically fabricated patch or selection. */
+    loaded=j;loaded.plan.patch[0].after[13]^=1u;
+    assert(dolly_unformat_selective_journal_encode(&loaded,other,n));
+    reset(&tx,0,0);
+    assert(run(&tx,r,other,n,0)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !tx.persist_count);
+    loaded=j;loaded.selected[0]=OTHER;
+    assert(dolly_unformat_selective_journal_encode(&loaded,other,n));
+    assert(run(&tx,r,other,n,0)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !tx.persist_count);
+    ref[KEEP_DATA][4]^=1u;
+    assert(run(&tx,r,packet,n,0)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts);
+    ref[KEEP_DATA][4]^=1u;
+
+    reset(&tx,0,0);tx.stray_write=1;
+    assert(run(&tx,r,packet,n,0)==DOLLY_VET_SECTOR_UNCERTAIN &&
+           tx.attempts==j.plan.count && word(disk[BASE+ROOT],78u)==0u);
+    reset(&tx,0,0);
+    assert(run(&tx,r,packet,n,1)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts);
+
+    const unsigned transitions=j.plan.count+1u;
+    for(unsigned mode=0;mode<=4u;++mode) {
+        for(unsigned k=1u;k<=transitions;++k) {
+            if(!mode && k!=1u)continue;
+            memcpy(disk,original,sizeof(disk));
+            reset(&tx,mode?k:0u,mode);
+            const DollyVetSectorResult forward=run(&tx,r,packet,n,0);
+            assert(forward==(mode?DOLLY_VET_SECTOR_UNCERTAIN:DOLLY_VET_SECTOR_VERIFIED));
+            assert(tx.persist_count==1u && tx.offsets[0]==W_ROOT);
+            assert(!memcmp(disk[NEIGHBOR],original[NEIGHBOR],NB*BS));
+            if(!mode)assert(!memcmp(disk,recovered,sizeof(disk)));
+            memcpy(snap,disk,sizeof(snap));
+            reset(&tx,0,0);
+            const DollyVetSectorResult undo=run(&tx,r,packet,n,1);
+            if(mode==3u)assert(undo==DOLLY_VET_SECTOR_REFUSED && !tx.attempts &&
+                                !memcmp(disk,snap,sizeof(disk)));
+            else assert(undo==DOLLY_VET_SECTOR_VERIFIED && !memcmp(disk,original,sizeof(disk)));
+        }
+    }
+    for(unsigned mode=1u;mode<=4u;++mode)for(unsigned k=1u;k<=transitions;++k) {
+        memcpy(disk,recovered,sizeof(disk));
+        reset(&tx,k,mode);
+        assert(run(&tx,r,packet,n,1)==DOLLY_VET_SECTOR_UNCERTAIN && tx.offsets[0]==W_ROOT);
+        memcpy(snap,disk,sizeof(snap));
+        reset(&tx,0,0);
+        const DollyVetSectorResult undo=run(&tx,r,packet,n,1);
+        if(mode==3u)assert(undo==DOLLY_VET_SECTOR_REFUSED && !tx.attempts &&
+                            !memcmp(disk,snap,sizeof(disk)));
+        else assert(undo==DOLLY_VET_SECTOR_VERIFIED && !memcmp(disk,original,sizeof(disk)));
+    }
+    memcpy(disk,recovered,sizeof(disk));
+    reset(&tx,0,0);tx.allow_auth=0;
+    assert(run(&tx,r,packet,n,1)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts);
+    reset(&tx,0,0);disk[NEIGHBOR][7]^=1u;
+    assert(run(&tx,r,packet,n,1)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts);
+    disk[NEIGHBOR][7]^=1u;disk[0][100]^=1u;
+    assert(run(&tx,r,packet,n,1)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts);
+    disk[0][100]^=1u;
+    memcpy(disk[BASE+KEEP],original[BASE+KEEP],BS); /* Valid final root with illegal partial body. */
+    assert(run(&tx,r,packet,n,1)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts);
+    /* Individually recognized sectors in impossible non-prefix order are also refused. */
+    memcpy(disk[BASE+ROOT],original[BASE+ROOT],BS);
+    put(disk[BASE+ROOT],78u,0u);check(disk[BASE+ROOT],5u,128u);
+    assert(run(&tx,r,packet,n,1)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts);
+    memcpy(disk,original,sizeof(disk));
+    assert(run(&tx,r,packet,n,1)==DOLLY_VET_SECTOR_VERIFIED && !tx.attempts);
+    assert(!dolly_unformat_selective_prepare(&io,sizeof(disk),media,2u,r,&flat,&keep,1,NULL,&loaded));
+    part(2u,8u,16u,UINT32_MAX); /* Both RDB PART checksums still pass but extents overlap. */
+    assert(!dolly_unformat_selective_prepare(&io,sizeof(disk),media,1u,r,&flat,&keep,1,NULL,&loaded));
+    memcpy(disk,original,sizeof(disk));
+    memcpy(disk[3],"RDSK",4u); /* No secondary RDB signature is accepted. */
+    assert(!dolly_unformat_selective_prepare(&io,sizeof(disk),media,1u,r,&flat,&keep,1,NULL,&loaded));
+    free(tx.store);free(packet);free(other);dolly_block_close(r);
+    puts("Selective Unformat DUF1: cold apply/undo, 32 interrupted transitions, torn/refusal gates PASS.");
+    return 0;
+}

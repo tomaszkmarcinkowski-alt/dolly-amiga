@@ -1,0 +1,93 @@
+# DUF1: selective DOS/1 Unformat journal prototype
+
+This is a portable transaction for the read-only selective OFS/FFS
+proof, not a feature wired to a physical device or the Dolly GUI. It
+does not extend the DVM3 format. The existing native exact-reference
+restore and fresh-HDF export are unchanged.
+
+`dolly_unformat_selective_prepare` accepts a retained offline
+`DollyVetSectorIO`, stable nonempty 32-byte media identity supplied by
+the caller, a one-based RDB partition index, trusted old reference and
+explicit selected file header keys with their trusted exact bytes. The
+new journal keeps the keys in canonical order, exact pre- and post-images
+of the proposed sectors, both layouts, and two SHA-256 bindings:
+the entire current disk before the operation (including all untouched
+sectors, RDB and neighbors), and the exact trusted reference extent.
+Media identity is separate from the on-disk fingerprint: restoring a
+byte-identical different disk or changing the opaque media identity is
+not permitted. Geometry and partition coordinates are validated again
+from the actual RDB. Only sector-zero conventional, nonoverlapping RDBs
+with 512-byte sectors, below 4 GiB, and no disk-resident handler,
+bad-block replacement or drive-init chain are eligible.
+
+DUF1 uses big-endian fields, a 256-byte header, 1,032-byte ordered patch
+records (64-bit offset, 512-byte before, 512-byte after), and trailing
+SHA-256 of the entire serialized body. It rejects alternate length,
+duplicate/unaligned/out-of-extent sectors, noncanonical header keys,
+and structurally invalid root pairs. The digest is **not authentication**.
+On Apply, the caller's `PERSIST_APPROVED` callback must bind the exact
+user-approved packet to a verified independent persistent store,
+flush and read it back; on Undo it must authenticate the stored packet
+against the original approval/immutable trusted receipt, not merely
+confirm a checksum or trust whatever packet was found at a path. If
+that guarantee is unavailable, the caller must refuse. No native
+durable approval/receipt provider is implemented here.
+
+`dolly_unformat_selective_execute` reads the disk through those same
+retained I/O callbacks. It independently recomputes the disk and
+reference bindings, reopens the normalized exact preimage, reads the
+selected header bytes again from the immutable trusted reference,
+rederives the complete selective reconstruction, and byte-compares
+every ordered patch. The disk and reference bindings are verified again
+before attempting the first write. This catches changes while a
+durability/approval callback was active. Cancellation is only supported
+before sector writes begin.
+
+## Whole-sector writing and cold undo
+
+- On Apply, all sectors must initially match their original bytes.
+  Write the original empty root with the allocation bitmap flag clear
+  and a corrected checksum, then write the ordered file/directory and
+  bitmap sectors, then publish the recovered root **last**.
+- A cold Undo accepts an already-original disk, the fully recovered
+  disk, or that exact dirty root and a contiguous prefix of verified
+  postimage sectors. It rejects unknown/torn sectors and even a
+  mixture of known images that is impossible under the protocol.
+  Disable the root before Undo of a complete operation, restore the
+  changed body in reverse order, then publish the original root last.
+- Every write is flush/readback verified. A failed operation after
+  the first attempted write is **uncertain**, never best-effort
+  continuation. A valid cold retry can reverse only known whole sectors.
+  A whole-disk digest and exact write-prefix check must pass with the
+  root still disabled before the final root can become valid.
+  An independently verified final filesystem audit plus full normalized
+  disk digest and exact final root/body state are required for success.
+- Keep the entire device offline throughout, including after any crash
+  or uncertainty. An invalid bitmap flag does not prevent an operating
+  system from trying to validate a mounted volume. A future adapter must
+  prevent automount/revalidation and provide a stable identity; a journal
+  does not make an unattended reboot or mounted repair safe.
+
+## Qualification
+
+The host fixture has an explicit two-partition RDB, one nested selected
+file sharing a directory hash bucket with an unselected file, and three
+patch sectors besides the temporary invalid-root transition. The test
+covers each of the four write positions, on apply and undo, in four
+failure modes: refusal before issuing a write, known full-sector
+mutation followed by reported error, torn/unknown mutation, and failed
+flush after mutation (32 injected transitions). Non-torn prefixes rolled
+back byte-exactly; torn sectors were detected and refused with no further
+write. The neighboring partition stayed byte-identical. Additional
+refusals cover online/misidentified targets, changed reference bytes,
+changes outside the target or in the RDB, unsupported RDB topology,
+cancellation, fake but internally checksummed plans or selections,
+malformed or unauthenticated packets, mutation inside the durable
+callback, and impossible prefix order. A simulated stray write into
+the neighboring volume keeps the root disabled and refuses rollback.
+Separate host runs against disposable memory copies of a native
+AmigaOS-formatted two-partition HDF restored `Sub/Large.bin` or
+`Small.txt`, then reopened the flat reference and performed cold undo.
+Both originals and both whole-memory undo results matched byte-for-byte.
+Both source images on disk retained their original SHA-256; no real
+device or WinUAE write was attempted.
