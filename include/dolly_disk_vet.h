@@ -52,6 +52,11 @@ DollyVetReport dolly_vet_image_pick_layout(DollyBlockSource *,const DollyVetHook
 /* Device readers keep their existing filesystem scope; PFS/3 is image-only. */
 DollyVetReport dolly_vet_disk_pick_layout(DollyBlockSource *,const DollyVetHooks *,
                               DollyVetPick,void *pick_context,DollyVetLayout *);
+/* Read-only independent OFS/FFS validation. With layout NULL, detect a
+ * flat volume or offer only eligible OFS/FFS RDB partitions. With a
+ * direct layout, the caller must isolate the volume for consistent reads. */
+DollyVetReport dolly_vet_validate_ffs(DollyBlockSource *,const DollyVetLayout *,
+    uint32_t preallocated,const DollyVetHooks *,DollyVetPick,void *,DollyVetLayout *);
 typedef struct DollyVetRootChecksumPlan {
     uint64_t offset; /* Absolute byte offset of the root sector. */
     unsigned char before[512],after[512];

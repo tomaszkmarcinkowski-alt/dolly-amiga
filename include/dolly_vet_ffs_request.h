@@ -4,6 +4,8 @@
 #include "dolly_disk_vet.h"
 
 #define DOLLY_VET_FFS_REQUEST_VERSION 1u
+/* Same state layout; version 2 opts in to independent ownership validation. */
+#define DOLLY_VET_FFS_VALIDATE_VERSION 2u
 
 /* Borrowed source and synchronous hooks. Evidence and scratch are allocated
  * with the host allocator, and may be inspected after the segment unloads.

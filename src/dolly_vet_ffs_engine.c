@@ -45,8 +45,48 @@ static int mark_metadata(Vet *v,uint32_t block,uint32_t owner) {
 
 #include "dolly_vet_ffs_bitmap.inc"
 
+/* Reconcile only after a complete ownership traversal. In particular,
+ * do not label allocations as unowned when links could not be followed. */
+static void validate_allocation(Vet *v,uint32_t bitmap_flag) {
+    const uint32_t coverage=(v->words-1u)*32u;
+    unsigned referenced_free=0,unexplained=0,unknown=0;
+    for(uint32_t i=0;i<v->pages_count;++i) {
+        if(!poll(v))return;
+        if(!load_page(v,i)) {
+            if(v->stopped)return;
+            ++unknown;
+            continue;
+        }
+        if(bitmap_flag!=UINT32_MAX)continue;
+        const uint32_t first=v->layout.reserved+i*coverage;
+        const uint32_t left=v->report.blocks-first;
+        const uint32_t n=left<coverage?left:coverage;
+        for(uint32_t j=0;j<n;++j) {
+            if(!(j&511u) && !poll(v))return;
+            const uint32_t block=first+j;
+            const unsigned claimed=(v->claimed[block/8u]>>(block&7u))&1u;
+            const unsigned free_block=(word(v->bitmap,1u+j/32u)>>(j&31u))&1u;
+            if(claimed && free_block) {
+                if(referenced_free++<8u)
+                    emit(v,DOLLY_VET_ISSUE,block,"Referenced block is marked free in the bitmap.");
+            } else if(!claimed && !free_block) {
+                if(unexplained++<8u)
+                    emit(v,DOLLY_VET_ISSUE,block,"Allocated block has no confirmed owner; left untouched.");
+            }
+        }
+    }
+    if(bitmap_flag!=UINT32_MAX) {
+        emit(v,DOLLY_VET_INFO,v->root,"Ownership checked; invalid bitmap flag prevents trusting any allocation bits.");
+    } else {
+        char message[116];
+        snprintf(message,sizeof(message),"Bitmap comparison: %u referenced free, %u unknown owners, %u unchecked pages.",
+                 referenced_free,unexplained,unknown);
+        emit(v,DOLLY_VET_INFO,v->root,message);
+    }
+}
+
 static int expect_used(Vet *v,uint32_t b) {
-    if(v->bitmap_plan_mode)return 1; /* ownership is independent of damaged bits */
+    if(v->bitmap_plan_mode || v->version==DOLLY_VET_FFS_VALIDATE_VERSION)return 1;
     const uint32_t coverage=(v->words-1u)*32u;
     const uint32_t bit=b-v->layout.reserved;
     if(!load_page(v,bit/coverage))return 0;
@@ -482,9 +522,10 @@ static void audit(Vet *v) {
     emit(v,DOLLY_VET_INFO,root,"Root header and checksum verified.");
     v->stage=DOLLY_VET_BITMAP;
     const uint32_t bitmap_flag=word(v->buf,v->words-50u);
+    const int validate=v->version==DOLLY_VET_FFS_VALIDATE_VERSION;
     if(bitmap_flag!=UINT32_MAX && !(v->bitmap_plan_mode && bitmap_flag==0u)) {
         emit(v,DOLLY_VET_ISSUE,root,"The root marks the allocation bitmap as invalid.");
-        return;
+        if(!validate)return;
     }
     for(uint32_t i=0;i<ROOT_PAGES;++i) {
         uint32_t b=word(v->buf,v->words-49u+i);
@@ -515,7 +556,7 @@ static void audit(Vet *v) {
         emit(v,DOLLY_VET_ISSUE,root,"Unexpected trailing bitmap extension.");
         return;
     }
-    if(!v->bitmap_plan_mode) {
+    if(!v->bitmap_plan_mode && !validate) {
         for(uint32_t i=0;i<v->pages_count;++i)if(!load_page(v,i))return;
         for(uint32_t i=l->reserved/8u;i<(v->report.blocks+7u)/8u;++i) {
             if((i&511u)==0u && !poll(v))return;
@@ -560,6 +601,8 @@ static void audit(Vet *v) {
             emit(v,DOLLY_VET_LIMIT,e.block,"Hard links, soft links and other special entries are not followed.");
         }
     }
+    if(validate && !v->incomplete)validate_allocation(v,bitmap_flag);
+    if(v->stopped)return;
     v->report.reached_end=1;
     if(v->dircache)emit(v,DOLLY_VET_INFO,root,"Directory cache records matched the reachable entries.");
     if(long_names)emit(v,DOLLY_VET_INFO,root,"Long names and comment blocks checked for regular entries.");
@@ -567,7 +610,8 @@ static void audit(Vet *v) {
 }
 
 int dolly_vet_ffs_engine(DollyVetFfsState *v) {
-    if(!v || v->version!=DOLLY_VET_FFS_REQUEST_VERSION || v->size!=sizeof(*v) ||
+    if(!v || (v->version!=DOLLY_VET_FFS_REQUEST_VERSION &&
+       v->version!=DOLLY_VET_FFS_VALIDATE_VERSION) || v->size!=sizeof(*v) ||
        !v->source)return 0;
     audit(v);
     free(v->queue);v->queue=NULL;

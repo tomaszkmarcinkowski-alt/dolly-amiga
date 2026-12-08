@@ -62,6 +62,8 @@ typedef struct Fixture {
     int mi_no_unique,mi_no_repair,mi_uncorroborated,mi_read_failed,stop_missing_mi_survey;
     unsigned change_pfs_index_on_read,changed_pfs_index_offset,pfs_index_reads;
     unsigned sfs_endpoint_reads,change_sfs_endpoint_on_read;
+    unsigned validates_bitmap,validate_unknown_owner,validate_free_claim,validate_walk,
+        validate_conflict,validate_bad_checksum;
 } Fixture;
 
 static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
@@ -116,6 +118,12 @@ static void line(void *p,DollyVetLevel severity,uint32_t block,const char *s) {
     if(strstr(s,"reserved slot unreadable"))f->mi_read_failed=1;
     assert(s && *s);
     ++f->lines;
+    if(strstr(s,"Bitmap comparison:"))++f->validates_bitmap;
+    if(strstr(s,"Allocated block has no confirmed owner"))++f->validate_unknown_owner;
+    if(strstr(s,"Referenced block is marked free"))++f->validate_free_claim;
+    if(strstr(s,"Reachable directory and file references checked"))++f->validate_walk;
+    if(strstr(s,"conflicting ownership"))++f->validate_conflict;
+    if(strstr(s,"Invalid allocation bitmap checksum"))++f->validate_bad_checksum;
     if(strstr(s,"candidate; ownership unknown")) {
         ++f->sfs_candidates;
         if(block==1u)++f->sfs_stray_root;
@@ -4651,6 +4659,72 @@ static void verify_special_journal(void) {
     free(j);free(loaded);free(packet);
 }
 
+static DollyVetReport independently_validate(Fixture *f,const DollyVetLayout *direct,
+    DollyVetPick pick,DollyVetLayout *selected) {
+    DollyBlockSource *source=NULL;
+    const DollyVetHooks hooks={f,poll,line};
+    assert(dolly_block_open_backend(f->bytes,get,close_noop,f,&source)==DOLLY_BLOCK_OK);
+    memcpy(original,data,sizeof(data));
+    const DollyVetReport r=dolly_vet_validate_ffs(source,direct,0u,&hooks,pick,f,selected);
+    dolly_block_close(source);
+    assert(!memcmp(original,data,sizeof(data)));
+    return r;
+}
+
+static void verify_independent_ffs_validate(void) {
+    fixture(0,DOS0+1u);
+    Fixture f=init(NB);
+    DollyVetLayout selected={0};
+    const DollyVetLayout direct={0,NB*BS,BS,2,DOS0+1u};
+    DollyVetReport r=independently_validate(&f,&direct,NULL,&selected);
+    assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && f.validates_bitmap==1);
+    assert(selected.dos_type==DOS0+1u && f.validate_walk==1);
+    used(PAYLOAD,0);used(PAYLOAD+5u,1);
+    f=init(NB);
+    r=independently_validate(&f,NULL,NULL,NULL);
+    assert(r.outcome==DOLLY_VET_FINDINGS && r.reached_end && r.issues==2u);
+    assert(f.validate_free_claim==1 && f.validate_unknown_owner==1);
+    put(block(ROOT),78,0);sum(block(ROOT),5,128);
+    f=init(NB);
+    r=run(&f);
+    assert(r.outcome==DOLLY_VET_FINDINGS && !r.reached_end);
+    f=init(NB);
+    r=independently_validate(&f,NULL,NULL,NULL);
+    assert(r.outcome==DOLLY_VET_FINDINGS && r.reached_end && r.issues==1u);
+    assert(f.validate_walk==1 && !f.validates_bitmap && !f.validate_unknown_owner &&
+           !f.validate_free_claim);
+    /* Invalid header flag does not hide a second, independent ownership conflict. */
+    put(block(DIR),7,FILEHDR);sum(block(DIR),5,128);
+    f=init(NB);
+    r=independently_validate(&f,NULL,NULL,NULL);
+    assert(r.outcome==DOLLY_VET_FINDINGS && !r.reached_end && f.validate_conflict==1);
+    assert(!f.validate_walk && !f.validates_bitmap && !f.validate_unknown_owner);
+    fixture(0,DOS0+1u);
+    block(MAP)[0]^=1u;
+    f=init(NB);
+    r=independently_validate(&f,NULL,NULL,NULL);
+    assert(r.outcome==DOLLY_VET_FINDINGS && r.reached_end && f.validate_bad_checksum==1);
+    assert(f.validate_walk==1 && !f.validate_unknown_owner);
+    f=init(NB);
+    f.cancel_after=512u;
+    r=independently_validate(&f,NULL,NULL,NULL);
+    assert(r.outcome==DOLLY_VET_STOPPED && !r.reached_end);
+    fixture(START,DOS0+1u);
+    two_part_rdb(DOS0+1u);
+    put(block(2),48,UINT32_C(0x50465303));sum(block(2),2,64);
+    f=init(BOTH);
+    f.selection=0;
+    f.forbid_start=SECOND;f.forbid_end=BOTH;
+    r=independently_validate(&f,NULL,choose,&selected);
+    assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && selected.start==START*BS);
+    assert(f.choice_count==1u && f.first_choice_number==1u);
+    put(block(1),48,UINT32_C(0x53465300));sum(block(1),2,64);
+    f=init(BOTH);
+    r=independently_validate(&f,NULL,choose,&selected);
+    assert(r.outcome==DOLLY_VET_INCOMPLETE && !r.reached_end && !f.picks &&
+           !selected.length && strstr(f.last_limit,"No supported OFS/FFS"));
+}
+
 int main(int argc,char **argv) {
 #ifdef DOLLY_VET_NATIVE_QA
     const int no_auditors=argc==2 && !strcmp(argv[1],"missing");
@@ -4719,6 +4793,7 @@ int main(int argc,char **argv) {
         return 0;
     }
     if(argc==2 && !strcmp(argv[1],"module")) {
+        verify_independent_ffs_validate();
         verify_pfs_allocation_audit();
         verify_pfs_live_ownership();
         verify_pfs_counter_copy();
@@ -4753,6 +4828,7 @@ int main(int argc,char **argv) {
     }
     if(argc==3) {verify_long_payload(argv[1],argv[2]);return 0;}
     assert(argc==1);
+    verify_independent_ffs_validate();
     verify_pfs_allocation_audit();
     verify_pfs_live_ownership();
     verify_pfs_deleted_ownership();

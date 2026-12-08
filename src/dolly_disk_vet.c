@@ -20,7 +20,7 @@ typedef struct Vet {
     uint32_t words, pages_count, cached_page, root;
     unsigned char *buf, *bitmap, *claimed, *current_metadata;
     uint32_t *pages;
-    int incomplete, stopped,history_mode,bitmap_plan_mode,sfs_verify_only;
+    int incomplete, stopped,history_mode,bitmap_plan_mode,sfs_verify_only,validate_ffs;
     unsigned char *bitmap_root_snapshot;
     DollyVetRootChecksumPlan *comment_patch;
     DollyVetCommentDetach *comment_detach;
@@ -42,7 +42,8 @@ typedef struct Vet {
  * The plugin returns only observations and plain, host-allocated scratch. */
 static void dolly_vet_ffs_audit(Vet *v) {
     DollyVetFfsState state={
-        .version=DOLLY_VET_FFS_REQUEST_VERSION,.size=sizeof(state),
+        .version=v->validate_ffs?DOLLY_VET_FFS_VALIDATE_VERSION:DOLLY_VET_FFS_REQUEST_VERSION,
+        .size=sizeof(state),
         .source=v->source,.hooks=v->hooks,.layout=v->layout,.report=v->report,
         .stage=v->stage,.last_read_status=v->last_read_status,
         .incomplete=v->incomplete,.stopped=v->stopped,
@@ -231,7 +232,7 @@ static int rdb_pick(Vet *v,uint64_t size,DollyVetPick pick,void *context) {
         const DollyPartition *p=&rdb->partitions[i];
         if(!poll(v))goto done;
         if(p->block_size_longwords!=128u || p->sectors_per_block!=1u)continue;
-        if((v->history_mode && !ofsffs(p->dos_type)) ||
+        if(((v->history_mode || v->validate_ffs) && !ofsffs(p->dos_type)) ||
            !filesystem_geometry(p->dos_type,p->reserved_blocks,p->preallocated_blocks,
                                 p->sector_origin,p->length_bytes/512u))continue;
         const uint32_t limit=filesystem_limit(p->dos_type);
@@ -247,7 +248,7 @@ static int rdb_pick(Vet *v,uint64_t size,DollyVetPick pick,void *context) {
     if(!count) {
         emit(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,oversized?
              "No eligible partition: candidate exceeds its filesystem audit size limit.":
-             (v->history_mode?"No supported OFS/FFS partition in the RDB image.":
+             ((v->history_mode || v->validate_ffs)?"No supported OFS/FFS partition in the RDB image.":
               "No supported OFS/FFS, SFS or PFS/3 partition in the RDB source."));
         goto done;
     }
@@ -288,6 +289,33 @@ static int prepare_image(Vet *v,DollyVetPick pick,void *context) {
     if(ofsffs(word(first,0)))v->layout=(DollyVetLayout){0,size,512u,2u,word(first,0)};
     else if(!rdb_pick(v,size,pick,context))return 0;
     return !v->stopped;
+}
+
+DollyVetReport dolly_vet_validate_ffs(DollyBlockSource *s,const DollyVetLayout *direct,
+    uint32_t preallocated,const DollyVetHooks *hooks,DollyVetPick pick,void *context,
+    DollyVetLayout *selected) {
+    Vet v={.source=s,.hooks=hooks,.validate_ffs=1};
+    if(selected)memset(selected,0,sizeof(*selected));
+    if(!direct) {
+        if(!prepare_image(&v,pick,context))return finish(&v);
+    } else {
+        const uint64_t size=dolly_block_size(s);
+        if(!s || preallocated || direct->block_bytes!=512u ||
+           direct->reserved<2u || direct->start%512u || direct->length%512u ||
+           direct->length/512u<=direct->reserved ||
+           direct->start>size || direct->length>size-direct->start ||
+           (direct->dos_type && !ofsffs(direct->dos_type))) {
+            emit(&v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Validate requires supported OFS/FFS geometry and DosType.");
+            return finish(&v);
+        }
+        v.layout=*direct;
+    }
+    dolly_vet_ffs_audit(&v);
+    if(selected) {
+        *selected=v.layout;
+        if(!selected->dos_type)selected->dos_type=v.report.dos_type;
+    }
+    return finish(&v);
 }
 
 static DollyVetReport vet_pick_catalog(DollyBlockSource *s,const DollyVetHooks *hooks,
