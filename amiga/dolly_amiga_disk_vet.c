@@ -143,6 +143,16 @@ static void close_view(VetWindow *);
 static void run_undelete_export(VetWindow *);
 static void run_sfs_export(VetWindow *);
 static void run_rdb_action(VetWindow *);
+static int same_pfs_index_sequence_copy(DollyBlockSource *source,const DollyVetLayout *layout,
+    const DollyVetHooks *hooks,const DollyVetRootChecksumPlan *plan) {
+    DollyVetRootChecksumPlan *again=malloc(sizeof(*again));
+    const int same=again && dolly_vet_plan_pfs_index_sequence_copy(source,layout,hooks,again) &&
+        again->offset==plan->offset && !memcmp(again->before,plan->before,512u) &&
+        !memcmp(again->after,plan->after,512u);
+    free(again);
+    return same;
+}
+
 static void run_repair_copy(VetWindow *);
 
 static const char *const stages[]={"Source","Root","Bitmap","Directory / files","Scanning free blocks","Scanning SFS metadata"};
@@ -2977,7 +2987,7 @@ static void run_repair_copy(VetWindow *v) {
     DollyVetCachePlan cache={0};
     const DollyVetRootChecksumPlan *patches=plan;
     unsigned count=1;
-    int use_bitmap=0,use_sfs=0,use_pfs=0,compare_copy=0;
+    int use_bitmap=0,use_sfs=0,use_pfs=0,pfs_index_sequence=0,compare_copy=0;
     size_t batch=REPAIR_COPY_BATCH;
     unsigned char *buf=NULL,*compare=NULL;
     uint64_t size=0;
@@ -3004,18 +3014,31 @@ static void run_repair_copy(VetWindow *v) {
     if(!plan)goto done;
     const DollyVetReport old=dolly_vet_image_pick_layout(source,&check,select_repair_partition,v,&selected_layout);
     why="No supported repair could be verified. No file was written.";
-    if(old.outcome!=DOLLY_VET_FINDINGS || !same_vet_layout(&selected_layout,&v->repair_layout))goto done;
+    const int try_pfs_index=!v->native_audit && pfs_source &&
+        (old.outcome==DOLLY_VET_INCOMPLETE || old.outcome==DOLLY_VET_FINDINGS);
+    if((old.outcome!=DOLLY_VET_FINDINGS && !try_pfs_index) ||
+       !same_vet_layout(&selected_layout,&v->repair_layout))goto done;
     use_sfs=(selected_layout.dos_type>>8)==UINT32_C(0x534653);
     use_pfs=selected_layout.dos_type==UINT32_C(0x50465303);
     if(use_pfs) {
-        if(!dolly_vet_plan_pfs_counter_copy(source,&selected_layout,&check,plan)) {
-            if(v->stop_now || !dolly_vet_plan_pfs_bitmap_copy(source,&selected_layout,&check,&pfs_bitmap))
-                goto done;
-            patches=pfs_bitmap.patches;
-            count=pfs_bitmap.count;
-            for(unsigned i=0;i<count;++i)
-                add_line(v,DOLLY_VET_INFO,(uint32_t)(patches[i].offset/512u),
-                         "PFS allocation repair: proposed absolute image sector.");
+        if(old.outcome!=DOLLY_VET_FINDINGS ||
+           !dolly_vet_plan_pfs_counter_copy(source,&selected_layout,&check,plan)) {
+            if(v->stop_now)goto done;
+            if(old.outcome==DOLLY_VET_FINDINGS &&
+               dolly_vet_plan_pfs_bitmap_copy(source,&selected_layout,&check,&pfs_bitmap)) {
+                patches=pfs_bitmap.patches;
+                count=pfs_bitmap.count;
+                for(unsigned i=0;i<count;++i)
+                    add_line(v,DOLLY_VET_INFO,(uint32_t)(patches[i].offset/512u),
+                             "PFS allocation repair: proposed absolute image sector.");
+            } else {
+                if(v->stop_now || !try_pfs_index ||
+                   !dolly_vet_plan_pfs_index_sequence_copy(source,&selected_layout,&check,plan))
+                    goto done;
+                pfs_index_sequence=1;
+                add_line(v,DOLLY_VET_INFO,(uint32_t)(plan->offset/512u),
+                         "PFS bitmap index sequence repair: proposed absolute image sector.");
+            }
         }
     } else if(use_sfs) {
         if(dolly_vet_plan_sfs_bitmap_copy(source,&selected_layout,&check,&sfs_bitmap)) {
@@ -3063,6 +3086,19 @@ static void run_repair_copy(VetWindow *v) {
                  "Source (read-only): %.150s\nNew copy: %.150s\n\n"
                  "Only blocks with confirmed live owners are marked used. No blocks are freed.",
                  (unsigned long)pfs_bitmap.newly_used,count,v->path,path);
+    else if(pfs_index_sequence) {
+        unsigned long before=0,after=0;
+        for(unsigned i=8u;i<12u;++i) {
+            before=(before<<8)|plan->before[i];
+            after=(after<<8)|plan->after[i];
+        }
+        snprintf(warning,sizeof(warning),
+                 "Correct the PFS/3 bitmap index sequence in a new copy?\n"
+                 "Sequence: %lu -> %lu; image sector: %lu\n"
+                 "Source (read-only): %.150s\nNew copy: %.150s\n\n"
+                 "The root link and bitmap pages agree. Only the sequence number changes.",
+                 before,after,(unsigned long)(plan->offset/512u),v->path,path);
+    }
     else if(use_pfs) {
         unsigned long before=0,after=0;
         for(unsigned i=68u;i<72u;++i) {
@@ -3149,6 +3185,10 @@ static void run_repair_copy(VetWindow *v) {
         why="Source changed or the SFS bitmap repair could not be revalidated.";
         goto done;
     }
+    if(pfs_index_sequence && !same_pfs_index_sequence_copy(source,&selected_layout,&check,plan)) {
+        why="Source changed or the PFS bitmap index could not be revalidated.";
+        goto done;
+    }
     if(sfs_double && !same_sfs_double_copy(source,&selected_layout,&check,sfs_double)) {
         why="Source changed or both SFS root checksums could not be revalidated.";
         goto done;
@@ -3220,6 +3260,11 @@ static void run_repair_copy(VetWindow *v) {
     } else if(pfs_bitmap.count) {
         if(!same_pfs_bitmap_copy(source,&selected_layout,&check,&pfs_bitmap)) {
             why="Source changed or the PFS bitmap repair could not be revalidated.";
+            goto done;
+        }
+    } else if(pfs_index_sequence) {
+        if(!same_pfs_index_sequence_copy(source,&selected_layout,&check,plan)) {
+            why="Source changed or the PFS bitmap index could not be revalidated.";
             goto done;
         }
     } else if(sfs_double) {
@@ -3399,7 +3444,9 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
 #endif
         audit_result(v,r);
         const uint32_t family=v->repair_layout.dos_type>>8;
-        if(r.outcome==DOLLY_VET_FINDINGS && AslBase && v->source_lock &&
+        const int try_pfs_index=v->repair_layout.dos_type==UINT32_C(0x50465303) &&
+            (r.outcome==DOLLY_VET_INCOMPLETE || r.outcome==DOLLY_VET_FINDINGS);
+        if((r.outcome==DOLLY_VET_FINDINGS || try_pfs_index) && AslBase && v->source_lock &&
            size && !(size%512u) &&
            size<=(v->repair_layout.dos_type==UINT32_C(0x50465303)?
                     DOLLY_VET_PFS_COPY_MAX_BYTES:INT32_MAX) &&
@@ -3415,8 +3462,11 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
                         &preflight,candidate);
                     dolly_vet_sfs_bitmap_copy_free(&sfs_bitmap);
                 } else if(v->repair_layout.dos_type==UINT32_C(0x50465303))
-                    v->repair_available=pfs_repair_copy_available(source,&v->repair_layout,
-                                                                       &preflight,candidate);
+                    v->repair_available=(r.outcome==DOLLY_VET_FINDINGS &&
+                        pfs_repair_copy_available(source,&v->repair_layout,&preflight,candidate)) ||
+                        (try_pfs_index && !v->stop_now &&
+                         dolly_vet_plan_pfs_index_sequence_copy(source,&v->repair_layout,
+                                                              &preflight,candidate));
                 else if(family==UINT32_C(0x444f53)) {
                     DollyVetBitmapPlan bitmap={0};
                     DollyVetCachePlan cache={0};
