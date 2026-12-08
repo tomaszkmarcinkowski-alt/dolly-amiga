@@ -344,7 +344,7 @@ if(DOLLY_NATIVE_ONLY)
 
     # Two concurrent views share a single C99 OperationSession.
     add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c amiga/dolly_amiga_about.c amiga/dolly_amiga_progress.c amiga/dolly_amiga_disk_vet.c
-      amiga/dolly_amiga_diagnostic_file.c amiga/dolly_amiga_raw_output.c src/dolly_disk_vet.c amiga/dolly_amiga_vet_audit.c
+      amiga/dolly_amiga_diagnostic_file.c amiga/dolly_amiga_raw_output.c src/dolly_disk_vet.c src/dolly_sfs_rescue_hdf.c amiga/dolly_amiga_vet_audit.c
       src/dolly_rdb_review.c src/dolly_rdb_rebuild.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c
       amiga/dolly_amiga_endpoint_picker.c
@@ -570,6 +570,13 @@ add_test(NAME disk_vet_readonly_metadata COMMAND test-disk-vet)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-disk-vet PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 endif()
+
+add_executable(test-sfs-rescue-hdf tests/test_sfs_rescue_hdf.c src/dolly_sfs_rescue_hdf.c)
+target_include_directories(test-sfs-rescue-hdf PRIVATE ${PROJECT_SOURCE_DIR}/include)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-sfs-rescue-hdf PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+add_test(NAME sfs_rescue_hdf COMMAND test-sfs-rescue-hdf)
 
 add_executable(test-ffs-analyze tests/test_ffs_analyze.c src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c src/dolly_ffs_findings.c src/dolly_format.c src/dolly_clone_names.c)
 target_link_libraries(test-ffs-analyze PRIVATE dollyblock)
