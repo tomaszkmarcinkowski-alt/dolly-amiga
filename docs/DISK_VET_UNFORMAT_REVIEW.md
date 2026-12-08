@@ -58,3 +58,15 @@ displayed both ranked rows, moved one on double-click, rejected a second
 selection for that same path and opened the preview. The full HDF remained
 byte-identical and no journal or output file was created. All 57 host tests
 and the MC68000 build passed.
+
+Selected-tree preview qualification (MC68000 executable SHA-256
+`2b796ab58916f71a599f884c58d586df1ec237d71e5bc112fee05224579fb4ea`):
+in WinUAE AmigaOS 3.1 (dos.library 40.3) and 3.2 (47.30), choosing version
+[1] of the DOS/4 duplicate left [2] in the source list; **Review...** then
+reported one file and one folder. Neither result directory contained output.
+A cold whole-image SHA-256 comparison on 3.1 matched the original
+16 MiB padded fixture (`fea06b0741b9223f50e05c5828747b9e13d4d3bcee8f37585d6b3e3555ce7d51`).
+The 3.2 instance was left open, so a cold hash was not taken there.
+The LNFS date helper was also checked at host level against the previously
+generated DOS/6 and DOS/7 native reference snapshots. The full host suite
+passed (57/57); no real-Amiga or OS 2.x tests were run.
