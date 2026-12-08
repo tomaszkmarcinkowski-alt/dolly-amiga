@@ -6,6 +6,8 @@
 #include "dolly_amiga_diagnostic_file.h"
 #include "dolly_amiga_surface_scan.h"
 #include "dolly_amiga_image.h"
+#include "dolly_amiga_raw_output.h"
+#include "dolly_sfs_rescue_hdf.h"
 #include "dolly_amiga_transfer_guard.h"
 #include "dolly_disk_vet.h"
 #include "dolly_rdb_review.h"
@@ -142,6 +144,14 @@ static int layout(VetWindow *);
 static void close_view(VetWindow *);
 static void run_undelete_export(VetWindow *);
 static void run_sfs_export(VetWindow *);
+static void audit_device_no_close(void *);
+static BPTR choose_image_copy(VetWindow *,char [256],char [256],const char *,const char *);
+
+static int has_sfs_linked_files(const VetWindow *v) {
+    if(v->sfs_catalog)for(unsigned i=0;i<v->sfs_catalog->count;++i)
+        if(v->sfs_catalog->items[i].evidence==DOLLY_VET_SFS_LINKED)return 1;
+    return 0;
+}
 static void run_rdb_action(VetWindow *);
 static int same_pfs_index_sequence_copy(DollyBlockSource *source,const DollyVetLayout *layout,
     const DollyVetHooks *hooks,const DollyVetRootChecksumPlan *plan) {
@@ -956,7 +966,7 @@ static int layout(VetWindow *v) {
             v->source_lock && v->sfs_catalog && v->sfs_catalog->count;
         last=button(last,&ng,footer.action_x,v->controls,footer.button_w,footer.controls_h,
                     sfs_export?VET_SFS_EXPORT:repair?VET_REPAIR:VET_STOP,
-                    sfs_export?(repair?"Actions...":"Export..."):repair?((v->vet_undo || v->vet_session)?"Undo repair...":v->vet_restore_offer?"Restore...":"Repair..."):
+                    sfs_export?((repair || has_sfs_linked_files(v))?"Actions...":"Export..."):repair?((v->vet_undo || v->vet_session)?"Undo repair...":v->vet_restore_offer?"Restore...":"Repair..."):
                     (v->mode==VET_RDB)?(!v->running && v->reached_end && (v->source_lock || v->recovery_file || v->recovery_disk)?"RDB...":
                         (v->paused?"Resume":"Pause")):"Stop",
                     !sfs_export && !repair && !v->running && (v->mode!=VET_RDB || !v->reached_end ||
@@ -1643,17 +1653,188 @@ static void sfs_discard_export(SfsFileExport *out) {
         sfs_target_error(out->view,"could not remove the .partial drawer; do not use it",IoErr());
 }
 
+typedef struct SfsHdfOutput {
+    VetWindow *view;
+    DollySfsRescueHdf *plan;
+    DollyRawOutput *raw;
+    BPTR drawer;
+    const char *name,*why;
+    int started;
+} SfsHdfOutput;
+
+static int sfs_hdf_poll(void *context) {
+    SfsHdfOutput *out=context;
+    pump(out->view);
+    return !out->view->stop_now && !out->view->close_now;
+}
+
+static int sfs_hdf_write(void *context,uint64_t offset,const void *data,size_t bytes) {
+    SfsHdfOutput *out=context;
+    if(!sfs_hdf_poll(out))return 0;
+    if(dolly_amiga_raw_output_write(out->raw,offset,data,bytes,1)!=DOLLY_WRITE_VERIFIED) {
+        out->why="Could not write or verify the new rescue HDF.";
+        return 0;
+    }
+    out->view->repair_bytes=offset+bytes;
+    draw(out->view,0);
+    return 1;
+}
+
+static int sfs_hdf_separate(const SfsHdfOutput *out) {
+    return out->view->source_lock && out->drawer &&
+           SameLock(out->view->source_lock,out->drawer)==LOCK_DIFFERENT;
+}
+
+static int sfs_stage_to_hdf(void *context,unsigned index,const unsigned char *data,uint32_t bytes) {
+    SfsHdfOutput *out=context;
+    if(!sfs_hdf_poll(out))return 0;
+    if(!out->started) {
+        if(!sfs_hdf_separate(out)) {
+            out->why="Choose a destination on a different volume from the source.";
+            return 0;
+        }
+        /* The batch has validated the entire selection before this callback.
+         * Do not create any staging file for a refused source or selection. */
+        const uint64_t size=dolly_sfs_rescue_hdf_size(out->plan);
+        out->why=dolly_amiga_raw_output_open(&out->raw,out->drawer,out->name,size,
+                                             DOLLY_SFS_RESCUE_HDF_BATCH);
+        if(out->why)return 0;
+        out->view->repair_phase=2;
+        out->view->repair_size=size;
+        out->view->repair_bytes=0;
+        out->view->result="Writing and verifying the new rescue HDF";
+        if(!dolly_sfs_rescue_hdf_begin(out->plan,sfs_hdf_write,sfs_hdf_poll,out))return 0;
+        out->started=1;
+    }
+    return dolly_sfs_rescue_hdf_stage(out->plan,index,data,bytes);
+}
+
+static void run_sfs_hdf(VetWindow *v,const DollyVetSfsCandidate *const *items,unsigned count) {
+    DollySfsRescueHdf *plan=NULL;
+    const char *why=dolly_sfs_rescue_hdf_plan(items,count,&plan);
+    if(why) {
+        dolly_sfs_rescue_hdf_free(plan);
+        dolly_amiga_easy_request(v->w,"Dolly - SFS recovery",why,"OK",NULL,NULL);
+        return;
+    }
+    char name[256],path[256],message[384];
+    snprintf(message,sizeof(message),"Recover %u linked file(s) into a new DOS/1 (FFS) HDF?\n"
+        "File contents are not proven. Recovered files are numbered .unverified.\n"
+        "Recovery-manifest.txt lists the original filenames.\n"
+        "The source stays read-only. Choose a new file on a different volume.",count);
+    BPTR drawer=0;
+    if(dolly_amiga_easy_request(v->w,"Warning - Recover to HDF",message,
+                               "Continue","Cancel",NULL)==1)
+        drawer=choose_image_copy(v,name,path,"Save new SFS rescue HDF","SFS-rescue.hdf");
+    if(!drawer) {
+        dolly_sfs_rescue_hdf_free(plan);
+        return;
+    }
+
+    SfsHdfOutput out={.view=v,.plan=plan,.drawer=drawer,.name=name};
+    if(!sfs_hdf_separate(&out) || !path_unused(path)) {
+        const char *rule=sfs_hdf_separate(&out)?"Choose a new file name; existing files are not replaced.":
+            "Choose a destination on a different volume from the source.";
+        dolly_amiga_easy_request(v->w,"Dolly - SFS recovery",rule,"OK",NULL,NULL);
+        UnLock(drawer);
+        dolly_sfs_rescue_hdf_free(plan);
+        return;
+    }
+
+    v->running=1;v->repair_phase=1;v->stop_now=0;v->bytes=0;v->polls=0;
+    v->stage=DOLLY_VET_SOURCE;v->result="Rechecking selected SFS files";v->paint.valid=0;
+    if(!layout(v))close_view(v);
+    draw(v,0);
+    notify_parent(v,0);
+    BPTR lock=DupLock(v->source_lock),f=lock?OpenFromLock(lock):0;
+    if(lock && !f)UnLock(lock);
+    DollyBlockSource *source=NULL,*staged=NULL;
+    uint64_t size=0;
+    DollyAmigaDiagnosticFile reader={0};
+    const DollyVetHooks verify={v,tick,NULL};
+    why="Could not reopen the source image read-only.";
+    if(!f || dolly_amiga_diagnostic_open(&reader,f,&source,&size)!=DOLLY_BLOCK_OK)goto done;
+    why="SFS recovery refused: the source changed or could not be verified.";
+    if(dolly_vet_sfs_export_batch(source,&verify,items,count,sfs_stage_to_hdf,&out)!=
+       DOLLY_VET_SFS_EXPORT_UNVERIFIED || !out.started) {
+        if(out.why)why=out.why;
+        goto done;
+    }
+    why="The staged HDF could not be completed.";
+    if(!dolly_sfs_rescue_hdf_finish(plan)) {
+        if(out.why)why=out.why;
+        goto done;
+    }
+    v->repair_phase=3;v->stage=DOLLY_VET_SOURCE;v->bytes=0;
+    v->result="Auditing the new DOS/1 rescue HDF";
+    draw(v,0);
+    const uint64_t output_size=dolly_sfs_rescue_hdf_size(plan);
+    why="The new HDF did not pass the filesystem audit. No final image was saved.";
+    if(dolly_block_open_backend(output_size,dolly_amiga_raw_output_read,
+                               audit_device_no_close,out.raw,&staged)!=DOLLY_BLOCK_OK)goto done;
+    DollyVetLayout checked={0};
+    const DollyVetReport result=dolly_vet_image_pick_layout(staged,&verify,NULL,NULL,&checked);
+    if(result.outcome!=DOLLY_VET_CHECKED || !result.reached_end || result.issues ||
+       checked.dos_type!=UINT32_C(0x444f5301) || checked.block_bytes!=512u || checked.reserved!=2u ||
+       !checked.start || checked.start>=output_size || checked.length!=output_size-checked.start)
+        goto done;
+    dolly_block_close(staged);staged=NULL;
+    if(!sfs_hdf_poll(&out))goto done;
+    why="The destination changed or the image name is already in use.";
+    if(!sfs_hdf_separate(&out) || !path_unused(path))goto done;
+    why=dolly_amiga_raw_output_close(&out.raw,1);
+done:;
+    dolly_block_close(staged);
+    dolly_block_close(source);
+    dolly_amiga_diagnostic_dispose(&reader);
+    if(f)Close(f);
+    if(why && v->stop_now)why="SFS recovery stopped. No final image was saved.";
+    const char *cleanup=dolly_amiga_raw_output_close(&out.raw,0);
+    if(cleanup)why=cleanup;
+    UnLock(drawer);
+    dolly_sfs_rescue_hdf_free(plan);
+    v->repair_phase=0;
+    v->result=why?"Rescue HDF not saved":"Rescue HDF saved and verified; source unchanged";
+    if(why)add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
+    else {
+        char line[LOG_COLS];
+        snprintf(line,sizeof(line),"Saved %u unverified file(s) in %.80s",count,path);
+        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
+    }
+    finish_diagnostic_view(v);
+    if(v->w) {
+        if(!why)snprintf(message,sizeof(message),"%s.\n%.255s",v->result,path);
+        dolly_amiga_easy_request(v->w,"Dolly - SFS recovery",why?why:message,"OK",NULL,NULL);
+    }
+}
+
 static void run_sfs_export(VetWindow *v) {
     v->sfs_requested=0;
     if(!v->w || !AslBase || !v->source_lock || !v->sfs_catalog || !v->sfs_catalog->count)return;
+    const int linked=has_sfs_linked_files(v);
     if(v->repair_available) {
         int action=dolly_amiga_easy_request(v->w,"Dolly - SFS actions",
-            "Export unverified file bytes, or open the separate repair action?",
-            "Export...","Repair...","Cancel");
+            "Recover unverified file bytes, or open the separate repair action?",
+            linked?"Files...":"Export...","Repair...","Cancel");
         if(action==2){v->repair_requested=1;return;}
         if(action!=1)return;
     }
-    const unsigned count=v->sfs_catalog->count;
+    int to_hdf=0;
+    if(linked) {
+        const int action=dolly_amiga_easy_request(v->w,"Dolly - SFS files",
+            "Export unverified files to a directory,\n"
+            "or recover linked files into a new DOS/1 HDF.",
+            "Export...","Recover to HDF...","Cancel");
+        if(!action)return;
+        to_hdf=action==2;
+    }
+    const DollyVetSfsCandidate *candidates[DOLLY_VET_SFS_CATALOG_MAX];
+    unsigned count=0;
+    for(unsigned i=0;i<v->sfs_catalog->count;++i) {
+        const DollyVetSfsCandidate *item=&v->sfs_catalog->items[i];
+        if(!to_hdf || item->evidence==DOLLY_VET_SFS_LINKED)candidates[count++]=item;
+    }
+    if(!count)return;
     VetPartitionRow *items=calloc(count,sizeof(*items));
     if(!items) {
         dolly_amiga_easy_request(v->w,"Dolly - SFS export","Not enough memory to list the files.",
@@ -1661,23 +1842,31 @@ static void run_sfs_export(VetWindow *v) {
         return;
     }
     for(unsigned i=0;i<count;++i) {
-        const DollyVetSfsCandidate *item=&v->sfs_catalog->items[i];
-        char size[21];
+        const DollyVetSfsCandidate *item=candidates[i];
+        char size[21],label[45];
+        const size_t name_len=strlen(item->name);
         dolly_surface_log_decimal(size,item->size);
-        snprintf(items[i].text,sizeof(items[i].text),"[ ] %s %lu:%.44s (%s B)",
+        if(name_len>44u)snprintf(label,sizeof(label),"%.25s...%.16s",
+                                item->name,item->name+name_len-16u);
+        else snprintf(label,sizeof(label),"%.44s",item->name);
+        snprintf(items[i].text,sizeof(items[i].text),"[ ] %02u %s %lu:%s (%s B)",i+1u,
                  item->evidence==DOLLY_VET_SFS_LINKED?"Linked":"Old",
-                 (unsigned long)item->container,item->name,size);
+                 (unsigned long)item->container,label,size);
     }
     v->sfs_modal=1;v->stop_now=0;
-    const int picked=pick_vet_rows(v,items,count,"Select SFS files (click to toggle)","Export...",
-                                   1);
+    const int picked=pick_vet_rows(v,items,count,"Select SFS files (click to toggle)",
+                                   to_hdf?"Recover...":"Export...",1);
     v->sfs_modal=0;
     free(items);
     if(picked<=0 || !v->w || v->close_now)return;
     SfsFileExport out={.view=v};
     unsigned selected=0;
     for(unsigned i=0;i<count;++i)
-        if((unsigned)picked&(1u<<i))out.items[selected++]=&v->sfs_catalog->items[i];
+        if((unsigned)picked&(1u<<i))out.items[selected++]=candidates[i];
+    if(to_hdf) {
+        run_sfs_hdf(v,out.items,selected);
+        return;
+    }
     char prompt[371];
     snprintf(prompt,sizeof(prompt),"Export %u selected file(s) as .unverified?\n"
         "Metadata cannot prove the original bytes survived.\n"
@@ -2893,12 +3082,13 @@ static void run_repair_native(VetWindow *v) {
     }
 }
 
-static BPTR choose_repair_copy(VetWindow *v,char name[256],char path[256]) {
+static BPTR choose_image_copy(VetWindow *v,char name[256],char path[256],
+                              const char *title,const char *initial_name) {
     BPTR drawer=0;
     struct FileRequester *f=(struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
         ASL_FuncFlags,(ULONG)FILF_SAVE,ASLFR_Window,(ULONG)v->w,
-        ASLFR_TitleText,(ULONG)"Save repaired image copy",
-        ASLFR_InitialFile,(ULONG)"repaired.hdf",TAG_DONE);
+        ASLFR_TitleText,(ULONG)title,
+        ASLFR_InitialFile,(ULONG)initial_name,TAG_DONE);
     if(!f)return 0;
     if(AslRequest(f,NULL) && f->fr_File && *f->fr_File &&
        strlen((const char *)f->fr_File)<256u && !strpbrk((const char *)f->fr_File,":/") &&
@@ -3074,7 +3264,7 @@ static void run_repair_copy(VetWindow *v) {
         ((use_bitmap || cache.count || comment.block) &&
          vet_extended_ofs_bitmap(selected_layout.dos_type));
     why="Repair copy cancelled. No file was written.";
-    if(v->stop_now || !v->w || !(drawer=choose_repair_copy(v,name,path)))goto done;
+    if(v->stop_now || !v->w || !(drawer=choose_image_copy(v,name,path,"Save repaired image copy","repaired.hdf")))goto done;
     if(v->native_audit && !native_copy_separate(v,drawer)) {
         why="Choose a destination on a different physical device or in RAM:.";
         goto done;
