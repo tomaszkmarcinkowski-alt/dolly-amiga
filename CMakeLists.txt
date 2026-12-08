@@ -218,6 +218,17 @@ if(DOLLY_NATIVE_ONLY)
     target_include_directories(dollyamigawrite PUBLIC ${PROJECT_SOURCE_DIR}/amiga)
     target_compile_options(dollyamigawrite PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(dollyamigawrite PUBLIC dollyblocktarget)
+    # Private WinUAE QA only. The target has a memory backend and is not packaged.
+    add_executable(dolly-unformat-guard-qa EXCLUDE_FROM_ALL amiga/dolly_unformat_guard_qa.c
+      src/dolly_block_source.c src/dolly_rdb.c src/dolly_disk_vet.c
+      src/dolly_unformat_reference_txn.c src/dolly_unformat_resume_iff.c src/dolly_sha256.c
+      src/dolly_unformat_pfs.c src/dolly_unformat_pfs_patch.c src/dolly_unformat_sfs.c
+      src/dolly_unformat_ffs.c src/dolly_vet_ffs_engine.c src/dolly_allocation_probe.c
+      src/dolly_vet_audit_host.c src/dolly_vet_audit_engine.c)
+    target_include_directories(dolly-unformat-guard-qa PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    target_compile_options(dolly-unformat-guard-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
+    target_link_options(dolly-unformat-guard-qa PRIVATE -m68000)
+    target_link_libraries(dolly-unformat-guard-qa PRIVATE dollychecksum amiga)
     add_executable(dolly-screen-smoke amiga/dolly_screen_smoke.c)
     target_compile_options(dolly-screen-smoke PRIVATE
       -m68000 -Wall -Wextra -Wpedantic -Werror)

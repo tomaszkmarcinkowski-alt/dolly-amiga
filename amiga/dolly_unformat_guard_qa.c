@@ -1,0 +1,204 @@
+/* Private emulator harness. No device I/O; no production write authority.
+ * Run only with two dedicated, disposable WinUAE directory drives.
+ * The memory backend models a disk; outputs are new ordinary files. */
+#include "dolly_unformat_reference_txn.h"
+#include "dolly_unformat_resume_iff.h"
+#include <dos/dos.h>
+#include <intuition/intuition.h>
+#include <libraries/asl.h>
+#include <proto/asl.h>
+#include <proto/dos.h>
+#include <proto/exec.h>
+#include <proto/intuition.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct IntuitionBase *IntuitionBase;
+struct Library *AslBase;
+
+enum { BS=512, LIMIT=512*1024, PATH_CAP=256 };
+typedef struct Blob { unsigned char *buf; size_t len; } Blob;
+typedef struct QA {
+    Blob disk,ref,receipt;
+    unsigned writes;
+    int ask_stop,asked;
+} QA;
+static const unsigned char identity[32]="Dolly private DURF WinUAE QA v1";
+static const char work[]="DURFTEST:", export_dir[]="DURFSAVE:";
+
+static int load(const char *path,Blob *b) {
+    FILE *f=fopen(path,"rb");
+    if(!f)return 0;
+    long len=-1;
+    if(!fseek(f,0,SEEK_END))len=ftell(f);
+    if(len>0 && len<=LIMIT && !fseek(f,0,SEEK_SET)) {
+        b->buf=malloc((size_t)len);
+        if(b->buf && fread(b->buf,1,(size_t)len,f)==(size_t)len)b->len=(size_t)len;
+    }
+    const int ok=fclose(f)==0 && b->len!=0;
+    if(!ok){free(b->buf);*b=(Blob){0};}
+    return ok;
+}
+static int save_new(const char *path,const Blob *b) {
+    BPTR exists=Lock(path,ACCESS_READ);
+    if(exists){UnLock(exists);return 0;}
+    if(IoErr()!=ERROR_OBJECT_NOT_FOUND)return 0;
+    BPTR f=Open(path,MODE_NEWFILE);
+    if(!f)return 0;
+    const int written=Write(f,b->buf,(LONG)b->len)==(LONG)b->len && Flush(f);
+    const int closed=Close(f)!=0;
+    Blob check={0};
+    const int ok=written && closed && load(path,&check) && check.len==b->len &&
+                 !memcmp(check.buf,b->buf,b->len);
+    free(check.buf);
+    return ok;
+}
+static int working_path(const char *name,char path[PATH_CAP]) {
+    strcpy(path,work);
+    return AddPart(path,name,PATH_CAP)!=0;
+}
+static int exclusive(void *ctx,const unsigned char id[32],uint64_t size) {
+    const QA *q=ctx;
+    /* This callback is valid ONLY for this invocation's private malloc. */
+    return q->disk.buf && size==q->disk.len && !memcmp(id,identity,sizeof(identity));
+}
+static int memory_ok(void *ctx) {return ((QA *)ctx)->disk.buf!=NULL;}
+static int sector_read(void *ctx,uint64_t at,void *out,size_t len) {
+    const QA *q=ctx;
+    if(at>q->disk.len || len>q->disk.len-at || at%BS || len!=BS)return 0;
+    memcpy(out,q->disk.buf+(size_t)at,len);
+    return 1;
+}
+static int sector_write(void *ctx,uint64_t at,const void *in,size_t len) {
+    QA *q=ctx;
+    if(at>q->disk.len || len>q->disk.len-at || at%BS || len!=BS)return 0;
+    memcpy(q->disk.buf+(size_t)at,in,len);
+    ++q->writes;
+    return 1;
+}
+static DollyBlockReadResult reference_read(void *ctx,uint64_t at,void *out,size_t len) {
+    const QA *q=ctx;
+    if(at>q->ref.len || len>q->ref.len-at)return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+    memcpy(out,q->ref.buf+(size_t)at,len);
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,len};
+}
+static void leave_open(void *ctx) {(void)ctx;}
+static int match_receipt(void *ctx,DollyUnformatReferenceDurability mode,const void *in,size_t len) {
+    const QA *q=ctx;
+    (void)mode;
+    /* Exact fixture approval is provisioned separately by this QA's PLAN
+     * step. This models a receipt; it is not a storage authentication API. */
+    return len==q->receipt.len && !memcmp(in,q->receipt.buf,len);
+}
+static LONG question(const char *message,const char *buttons) {
+    struct EasyStruct e={sizeof(e),0,(STRPTR)"Dolly Unformat - private QA",
+                         (STRPTR)message,(STRPTR)buttons};
+    return EasyRequestArgs(NULL,&e,NULL,NULL);
+}
+static int stop_poll(void *ctx,DollyVetStage stage,uint64_t offset) {
+    QA *q=ctx;
+    (void)stage;(void)offset;
+    if(!q->ask_stop || q->writes<2 || q->asked)return 1;
+    q->asked=1;
+    return question("The test copy is marked ABRT.\nStop after the first patch?","Continue|Stop")==1;
+}
+static int export_iff(const Blob *iff) {
+    if(question("Unformat stopped. The test image remains marked ABRT.\nSave an IFF file for resuming?","Yes|No")!=1)
+        return 0;
+    struct FileRequester *f=AllocAslRequestTags(ASL_FileRequest,TAG_DONE);
+    if(!f)return -1;
+    int result=0;
+    if(AslRequestTags(f,ASLFR_TitleText,(ULONG)"Save restore file",
+                       ASLFR_InitialDrawer,(ULONG)export_dir,
+                       ASLFR_InitialFile,(ULONG)"resume.iff",
+                       ASLFR_DoSaveMode,TRUE,TAG_DONE)) {
+        char path[PATH_CAP];
+        BPTR selected=Lock(f->fr_Drawer,ACCESS_READ),expected=Lock(export_dir,ACCESS_READ);
+        result=-1;
+        if(selected && expected && SameLock(selected,expected)==LOCK_SAME &&
+           f->fr_File && *f->fr_File && !strchr((const char *)f->fr_File,':') && !strchr((const char *)f->fr_File,'/')) {
+            strcpy(path,export_dir);
+            if(AddPart(path,f->fr_File,PATH_CAP) && save_new(path,iff))result=1;
+        }
+        if(selected)UnLock(selected);
+        if(expected)UnLock(expected);
+    }
+    FreeAslRequest(f);
+    return result;
+}
+static int prepare(QA *q,const DollyUnformatReferenceOffline *off,DollyBlockSource *ref,Blob *iff) {
+    DollyUnformatReferenceJournal *j=malloc(sizeof(*j));
+    if(!j)return 0;
+    Blob txn={0};
+    int ok=0;
+    if(dolly_unformat_reference_prepare(off,q->disk.len,identity,1u,ref,NULL,j)!=DOLLY_UNFORMAT_REFERENCE_READY)
+        goto done;
+    txn.len=dolly_unformat_reference_journal_size(j);
+    txn.buf=malloc(txn.len);
+    if(!txn.buf || !dolly_unformat_reference_journal_encode(j,txn.buf,txn.len))goto done;
+    const unsigned char *p=q->disk.buf+(size_t)j->layout.start;
+    const uint32_t type=(uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];
+    const DollyUnformatResumeIff v={j->layout.start,j->layout.length,type,DOLLY_UNFORMAT_RESUME_DUR1,
+        p,q->ref.buf+(size_t)j->layout.start,txn.buf,txn.len};
+    iff->len=dolly_unformat_resume_iff_size(&v);
+    iff->buf=malloc(iff->len);
+    ok=iff->buf && dolly_unformat_resume_iff_encode(&v,iff->buf,iff->len);
+done:
+    free(txn.buf);free(j);
+    return ok;
+}
+int main(int argc,char **argv) {
+    if(argc!=2)return 20;
+    const int plan=!strcmp(argv[1],"PLAN"),stop=!strcmp(argv[1],"STOP");
+    if(!plan && !stop && strcmp(argv[1],"RESUME"))return 20;
+    QA q={0};
+    Blob iff={0};
+    DollyBlockSource *ref=NULL;
+    char path[PATH_CAP];
+    int rc=20,eligible=0;
+    BPTR w=Lock(work,ACCESS_READ),e=Lock(export_dir,ACCESS_READ);
+    const int separate=w && e && SameLock(w,e)==LOCK_DIFFERENT;
+    if(w)UnLock(w);
+    if(e)UnLock(e);
+    if(!separate || !working_path(stop || plan?"quick.hdf":"stopped.hdf",path) ||
+       !load(path,&q.disk) || !working_path("reference.hdf",path) || !load(path,&q.ref) ||
+       q.disk.len!=q.ref.len ||
+       dolly_block_open_backend(q.ref.len,reference_read,leave_open,&q,&ref)!=DOLLY_BLOCK_OK)
+        goto done;
+    const DollyUnformatReferenceOffline off={{&q,memory_ok,memory_ok,sector_read,sector_write},exclusive};
+    if(plan) {
+        if(prepare(&q,&off,ref,&iff) && working_path("approved.iff",path) && save_new(path,&iff)) {
+            puts("PLAN: fixture approval stored; no writes to the image.");rc=0;
+        }
+        goto done;
+    }
+    if(!working_path("approved.iff",path) || !load(path,&q.receipt))goto done;
+    if(stop) {
+        IntuitionBase=(void *)OpenLibrary("intuition.library",39);
+        AslBase=OpenLibrary("asl.library",39);
+        if(!IntuitionBase || !AslBase || !prepare(&q,&off,ref,&iff))goto done;
+        q.ask_stop=1;
+    } else if(!load("DURFSAVE:resume.iff",&iff))goto done;
+    const DollyVetHooks h={&q,stop_poll,NULL};
+    const DollyVetSectorResult result=dolly_unformat_reference_execute_guarded(&off,q.disk.len,
+        identity,ref,iff.buf,iff.len,stop?DOLLY_UNFORMAT_REFERENCE_APPLY:DOLLY_UNFORMAT_REFERENCE_RESUME,
+        match_receipt,&q,&h,&eligible);
+    if(stop && eligible && result==DOLLY_VET_SECTOR_UNCERTAIN &&
+       working_path("stopped.hdf",path) && save_new(path,&q.disk)) {
+        const int saved=export_iff(&iff);
+        printf("STOP: image copy saved; IFF export = %d.\n",saved);
+        rc=saved>=0?0:20;
+    } else if(!stop && !eligible && result==DOLLY_VET_SECTOR_VERIFIED &&
+              q.disk.len==q.ref.len && !memcmp(q.disk.buf,q.ref.buf,q.disk.len) &&
+              working_path("resumed.hdf",path) && save_new(path,&q.disk)) {
+        puts("RESUME: verified byte-identical to reference.");rc=0;
+    }
+done:
+    if(AslBase)CloseLibrary(AslBase);
+    if(IntuitionBase)CloseLibrary((struct Library *)IntuitionBase);
+    if(ref)dolly_block_close(ref);
+    free(iff.buf);free(q.disk.buf);free(q.ref.buf);free(q.receipt.buf);
+    if(rc)puts("QA refused or failed; do not treat any new output as verified.");
+    return rc;
+}
