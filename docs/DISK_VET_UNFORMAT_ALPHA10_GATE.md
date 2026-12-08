@@ -95,3 +95,37 @@ WinUAE copies for those rejection/rollback tests. No supported adapter
 with those guarantees has been identified in the current checkout.
 The alternative is to explicitly defer the **new** raw-device modes and
 qualify the existing image recovery paths for an Alpha 10 candidate.
+
+### ABRT experiment: persistent interrupted-operation marker
+
+A marker written only after Stop cannot help after power loss. Evaluate a
+deliberate guard **before** the first filesystem write: save the original
+checksummed PART sector and proposed guard in a verified independent
+journal, write and verify a guarded PART (candidate: DosType `ABRT` and
+`PBFF_NOMOUNT`), then retain it through apply/resume/undo until the final
+state has passed an independent audit. Restore the original PART last.
+Neither the filesystem's first four bytes nor the guarded PART alone
+enforces exclusive access during a live session. Do not mount intermediate
+states; a forced mount is outside this guard. A torn PART, an unmatched
+journal or a wrong disk must refuse normal resume; never blindly recreate
+the original PART or restore other sectors. The existing journal engines
+currently do not authorize any PART writes.
+
+Dolly could recognize the guarded PART on startup and ask for an authenticated
+journal to Resume or Undo. Bind the journal to stable media identity, original
+and guarded PART sectors and exact transaction; don't assume that unused bytes
+or zero-filled sectors are free to repurpose. Keep recovery data on an
+independent durable device, not on the target. An on-target locator is
+optional only if a proven, explicitly allocated storage scheme exists.
+
+Host fixture preparation (not an AmigaOS result): twenty disposable RDB HDFs
+(4 families: DOS/7, SFS/0, SFS/2, PFS/3; 5 cases each). The healthy mountable
+control is compared to first-partition-sector ABRT only, PART ABRT only,
+PART NoMount only and both PART flags; variants differ from their controls
+in exactly the intended single sector. All PART checksums pass.
+WinUAE 3.1/3.2 next: use a verified controller and installed filesystem,
+prove each control actually auto-mounts and reads a known file, then cold
+start each variant and distinguish registered drive, handler activation,
+NDOS appearance and actual readable mount. Verify whole HDFs unchanged
+after read-only test runs. These are mount-behavior checks, not approval
+to change real media or to enable Dolly's native writer.
