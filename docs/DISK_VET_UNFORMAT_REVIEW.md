@@ -80,3 +80,16 @@ The 3.2 instance was left open, so a cold hash was not taken there.
 The LNFS date helper was also checked at host level against the previously
 generated DOS/6 and DOS/7 native reference snapshots. The full host suite
 passed (57/57); no real-Amiga or OS 2.x tests were run.
+
+Numbered-directory qualification (MC68000 executable SHA-256
+`355700096a3ead7aca1e8aaac999c6974a2adaebef5e5a2484f342d40c711bde`):
+the DOS/4 test fixture had two free, checksummed Flock headers (867 and
+1127). File keys 943 and 945 carry different parent keys, and their dates
+were deliberately ordered opposite their parent dates. In WinUAE 3.1 and
+3.2, both `Flock [1]/AAA-Duplicate` and `Flock [2]/AAA-Duplicate` could
+be selected at once; the draft reported 2 files and 2 folders. Both output
+directories remained empty; after closing 3.1 its whole-image SHA-256
+matched its starting value (`46cb8b6c8a0535fbde2abcd17eb5dbb76e576ffffec21deb69232c997ecbd8f0`).
+The 3.2 preview was left open. The 57 host tests passed, including a
+currently allocated parent becoming unresolved for Unformat but not for
+Undelete and a literal numbered name reserving its suffix.
