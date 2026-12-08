@@ -1,0 +1,322 @@
+#include "dolly_unformat_sfs.h"
+#include <stdlib.h>
+#include <string.h>
+
+enum { SECTOR = 512, CHUNK = 16384, MAP_SPAN = 4000, MAP_HEADER = 12 };
+#define SFS0 UINT32_C(0x53465300)
+#define SFS2 UINT32_C(0x53465302)
+#define OBJC UINT32_C(0x4f424a43)
+#define ADMC UINT32_C(0x41444d43)
+#define BTMP UINT32_C(0x42544d50)
+#define HTAB UINT32_C(0x48544142)
+#define BNDC UINT32_C(0x424e4443)
+#define NDC  UINT32_C(0x4e444320)
+
+typedef struct Scan {
+    const DollyVetHooks *outer;
+    uint64_t base;
+    int stopped;
+} Scan;
+
+typedef struct Layout {
+    uint32_t type, last, admin, object, extent, index, bitmaps, pages;
+    uint32_t dir, hash;
+} Layout;
+
+static uint32_t beword(const unsigned char *p, unsigned off)
+{
+    p += off;
+    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static int read_bytes(DollyBlockSource *s, uint64_t off, void *p, size_t n)
+{
+    return dolly_block_read(s, off, p, n).status == DOLLY_BLOCK_OK;
+}
+
+static int on_poll(void *context, DollyVetStage stage, uint64_t n)
+{
+    Scan *s = context;
+    if (s->outer && s->outer->poll &&
+        !s->outer->poll(s->outer->context, stage, s->base + n)) {
+        s->stopped = 1;
+        return 0;
+    }
+    return 1;
+}
+
+static void on_line(void *context, DollyVetLevel level, uint32_t block, const char *line)
+{
+    const Scan *s = context;
+    if (s->outer && s->outer->line)
+        s->outer->line(s->outer->context, level, block, line);
+}
+
+static int same_extent(const DollyVetLayout *a, const DollyVetLayout *b)
+{
+    return a->start == b->start && a->length == b->length &&
+           a->block_bytes == b->block_bytes && a->reserved == b->reserved &&
+           a->dos_type == b->dos_type;
+}
+
+static int clean(DollyBlockSource *s, const DollyVetLayout *l, Scan *scan)
+{
+    const DollyVetHooks hooks = {scan, on_poll, on_line};
+    DollyVetLayout selected = {0};
+    const DollyVetReport r = dolly_vet_image_pick_layout(s, &hooks, NULL, NULL, &selected);
+    scan->base += r.bytes_read;
+    return same_extent(l, &selected) && r.outcome == DOLLY_VET_CHECKED &&
+           r.reached_end && !r.issues && r.dos_type == l->dos_type;
+}
+
+static int zeroes(const unsigned char *p, unsigned count)
+{
+    for (unsigned i = 0; i < count; ++i)
+        if (p[i]) return 0;
+    return 1;
+}
+
+static int header(const unsigned char *p, uint32_t id, uint32_t at, uint32_t type)
+{
+    uint32_t sum = type == SFS2 ? 2u : 1u;
+    if (beword(p, 0) != id || beword(p, 8) != at) return 0;
+    for (unsigned i = 0; i < SECTOR; i += 4u) sum += beword(p, i);
+    return sum == 0;
+}
+
+static int same_roots(const unsigned char *now, const unsigned char *old)
+{
+    /* Creation time and its checksum are the only differences permitted
+     * in either root. In particular all generation-independent options,
+     * absolute disk bounds, and rooted object anchors remain exact. */
+    return beword(now, 16u) > beword(old, 16u) &&
+           !memcmp(now, old, 4) && !memcmp(now + 8, old + 8, 8) &&
+           !memcmp(now + 20, old + 20, SECTOR - 20u);
+}
+
+static int compatible(DollyBlockSource *a, const DollyVetLayout *l,
+                      DollyBlockSource *b, const DollyVetLayout *r)
+{
+    return a && b && a != b && l && r && l->start == r->start && l->length == r->length &&
+           l->start != 0 && l->start % SECTOR == 0 && l->length % SECTOR == 0 &&
+           l->length / SECTOR > 40u && l->length / SECTOR <= UINT32_MAX &&
+           l->block_bytes == SECTOR && r->block_bytes == SECTOR && l->reserved == r->reserved &&
+           l->dos_type == r->dos_type && (l->dos_type == SFS0 || l->dos_type == SFS2) &&
+           dolly_block_size(a) == dolly_block_size(b) &&
+           dolly_block_size(a) % SECTOR == 0 && l->start <= dolly_block_size(a) &&
+           l->length <= dolly_block_size(a) - l->start;
+}
+
+static uint64_t blockat(const DollyVetLayout *l, uint32_t at)
+{
+    return l->start + (uint64_t)at * SECTOR;
+}
+
+static int scaffold(DollyBlockSource *s, const DollyVetLayout *l, const Layout *v, Scan *scan)
+{
+    unsigned char p[SECTOR];
+    const unsigned name = v->type == SFS2 ? 51u : 49u;
+    if (!read_bytes(s, blockat(l, v->hash), p, SECTOR) ||
+        !header(p, HTAB, v->hash, v->type) || beword(p, 12) != 1u) return 0;
+    unsigned hashes = 0;
+    for (unsigned i = 16u; i < SECTOR; i += 4u) {
+        const uint32_t n = beword(p, i);
+        if (n && n != 2u) return 0;
+        if (n) ++hashes;
+    }
+    if (hashes != 1u || !read_bytes(s, blockat(l, v->dir), p, SECTOR) ||
+        !header(p, OBJC, v->dir, v->type) || beword(p, 12) != 1u ||
+        beword(p, 16) || beword(p, 20) || beword(p, 28) != 2u ||
+        p[name-1u] != 0x87u || memcmp(p+name, ".recycled", sizeof(".recycled")) ||
+        !zeroes(p+name+sizeof(".recycled"), SECTOR-name-sizeof(".recycled"))) return 0;
+    if (!read_bytes(s, blockat(l, v->extent), p, SECTOR) ||
+        !header(p, BNDC, v->extent, v->type) ||
+        p[12] || p[13] || p[14] != 1u || p[15] != (v->type == SFS2 ? 16u : 14u) ||
+        !zeroes(p+16, SECTOR-16u)) return 0;
+    for (uint32_t i = 0; i < v->pages; ++i) {
+        const uint32_t first = i*MAP_SPAN, at = v->bitmaps + i;
+        if (!on_poll(scan, DOLLY_VET_BITMAP, (uint64_t)i * SECTOR) ||
+            !read_bytes(s, blockat(l, at), p, SECTOR) || !header(p, BTMP, at, v->type))
+            return 0;
+        for (uint32_t k = 0; k < MAP_SPAN && k <= v->last - first; ++k) {
+            const uint32_t block = k + first;
+            const int free_block = !!(p[MAP_HEADER + k/8u] & (0x80u >> (k%8u)));
+            if (free_block != (block >= v->bitmaps + v->pages && block != v->last))
+                return 0;
+        }
+    }
+    scan->base += (uint64_t)v->pages * SECTOR;
+    return 1;
+}
+
+static int setup(DollyBlockSource *cur, const DollyVetLayout *l, DollyBlockSource *ref,
+                 Scan *scan, Layout *v)
+{
+    unsigned char a[SECTOR], b[SECTOR];
+    v->type = l->dos_type;
+    v->last = (uint32_t)(l->length / SECTOR) - 1u;
+    v->pages = v->last / MAP_SPAN + 1u;
+    if (v->pages > DOLLY_UNFORMAT_SFS_MAX_PATCHES - 8u ||
+        !read_bytes(cur, l->start, a, SECTOR) || !read_bytes(ref, l->start, b, SECTOR) ||
+        !header(a, v->type, 0, v->type) || !header(b, v->type, 0, v->type) ||
+        !same_roots(a, b)) return 0;
+    v->bitmaps = beword(a, 96); v->admin = beword(a, 100); v->object = beword(a, 104);
+    v->extent = beword(a, 108); v->index = beword(a, 112);
+    if (v->admin != 2u || v->object != 3u || v->extent != 6u || v->index != 7u ||
+        v->bitmaps != 34u || v->pages >= v->last - v->bitmaps) return 0;
+    const uint32_t current_stamp = beword(a,16), reference_stamp = beword(b,16);
+    if (!read_bytes(cur, blockat(l,v->last), a, SECTOR) ||
+        !read_bytes(ref, blockat(l,v->last), b, SECTOR) ||
+        !header(a, v->type, v->last, v->type) || !header(b, v->type, v->last, v->type) ||
+        !same_roots(a, b) || beword(a,16) != current_stamp ||
+        beword(b,16) != reference_stamp) return 0;
+    if (!read_bytes(cur, blockat(l,v->object), a, SECTOR) ||
+        !read_bytes(ref, blockat(l,v->object), b, SECTOR) ||
+        !header(a, OBJC, v->object, v->type) || !header(b, OBJC, v->object, v->type)) return 0;
+    v->hash = beword(a, 36); v->dir = beword(a, 40);
+    if (v->hash != v->object+1u || v->dir != v->index+1u ||
+        v->hash != beword(b, 36) || v->dir != beword(b, 40) ||
+        beword(a, SECTOR-28u) != v->last - v->bitmaps - v->pages ||
+        beword(b, SECTOR-28u) >= beword(a, SECTOR-28u)) return 0;
+    return scaffold(cur, l, v, scan);
+}
+
+static uint32_t allowed(const Layout *v, uint32_t at)
+{
+    if (!at || at == v->last) return v->type;
+    if (at == v->admin) return ADMC;
+    if (at == v->object || at == v->dir) return OBJC;
+    if (at == v->hash) return HTAB;
+    if (at == v->extent) return BNDC;
+    if (at == v->index) return NDC;
+    if (at >= v->bitmaps && at-v->bitmaps < v->pages) return BTMP;
+    return 0;
+}
+
+static void propose(DollyUnformatSfsPlan *out, uint64_t off,
+                    const unsigned char *a, const unsigned char *b)
+{
+    DollyVetRootChecksumPlan *patch = out->patches + out->count++;
+    patch->offset = off;
+    memcpy(patch->before, a, SECTOR);
+    memcpy(patch->after, b, SECTOR);
+}
+
+DollyUnformatSfsResult dolly_unformat_sfs_plan(DollyBlockSource *cur,
+    const DollyVetLayout *l, DollyBlockSource *ref, const DollyVetLayout *r,
+    const DollyVetHooks *hooks, DollyUnformatSfsPlan *out)
+{
+    Scan scan = {hooks, 0, 0};
+    Layout v;
+    DollyUnformatSfsResult status = DOLLY_UNFORMAT_SFS_REFUSED;
+    if (!out) return status;
+    out->count = 0;
+    if (!compatible(cur, l, ref, r) || !on_poll(&scan,DOLLY_VET_SOURCE,0) ||
+        !setup(cur,l,ref,&scan,&v) || !clean(cur,l,&scan) || !clean(ref,r,&scan))
+        return scan.stopped ? DOLLY_UNFORMAT_SFS_STOPPED : status;
+    unsigned char *buf = malloc(2u * CHUNK);
+    if (!buf) return DOLLY_UNFORMAT_SFS_IO_ERROR;
+    const uint64_t size = dolly_block_size(cur);
+    for (uint64_t off = 0; off < size;) {
+        const size_t n = size-off < CHUNK ? (size_t)(size-off) : CHUNK;
+        if (!on_poll(&scan,DOLLY_VET_HISTORY,off)) goto done;
+        if (!read_bytes(cur,off,buf,n) || !read_bytes(ref,off,buf+CHUNK,n)) {
+            status = DOLLY_UNFORMAT_SFS_IO_ERROR;
+            goto done;
+        }
+        for (size_t j = 0; j < n; j += SECTOR) {
+            const uint64_t pos = off + j;
+            const unsigned char *a = buf+j, *b = buf+CHUNK+j;
+            if (!memcmp(a,b,SECTOR)) continue;
+            if (pos < l->start || pos-l->start >= l->length) goto done;
+            const uint32_t at = (uint32_t)((pos-l->start)/SECTOR);
+            const uint32_t id = allowed(&v,at);
+            if (!id || !header(a,id,at,v.type) || !header(b,id,at,v.type) ||
+                out->count == DOLLY_UNFORMAT_SFS_MAX_PATCHES) goto done;
+            propose(out,pos,a,b);
+        }
+        off += n;
+    }
+    if (out->count >= 2u && out->patches[0].offset == l->start &&
+        out->patches[out->count-1u].offset == blockat(l,v.last) &&
+        on_poll(&scan,DOLLY_VET_HISTORY,size)) status = DOLLY_UNFORMAT_SFS_READY;
+done:
+    free(buf);
+    if (status != DOLLY_UNFORMAT_SFS_READY) out->count = 0;
+    return scan.stopped ? DOLLY_UNFORMAT_SFS_STOPPED : status;
+}
+
+static int same_plan(const DollyUnformatSfsPlan *a, const DollyUnformatSfsPlan *b)
+{
+    if (a->count != b->count) return 0;
+    for (unsigned i = 0; i < a->count; ++i)
+        if (a->patches[i].offset != b->patches[i].offset ||
+            memcmp(a->patches[i].before,b->patches[i].before,SECTOR) ||
+            memcmp(a->patches[i].after,b->patches[i].after,SECTOR)) return 0;
+    return 1;
+}
+
+DollyUnformatSfsResult dolly_unformat_sfs_stage(DollyBlockSource *cur,
+    const DollyVetLayout *l, DollyBlockSource *ref, const DollyVetLayout *r,
+    const DollyVetHooks *hooks, const DollyUnformatSfsPlan *approved,
+    DollyUnformatSfsStage write_stage, void *opaque)
+{
+    if (!approved || !write_stage || !approved->count ||
+        approved->count > DOLLY_UNFORMAT_SFS_MAX_PATCHES) return DOLLY_UNFORMAT_SFS_REFUSED;
+    DollyUnformatSfsPlan *fresh = malloc(sizeof(*fresh));
+    if (!fresh) return DOLLY_UNFORMAT_SFS_IO_ERROR;
+    DollyUnformatSfsResult result = dolly_unformat_sfs_plan(cur,l,ref,r,hooks,fresh);
+    if (result != DOLLY_UNFORMAT_SFS_READY || !same_plan(approved,fresh)) {
+        free(fresh);
+        return result == DOLLY_UNFORMAT_SFS_READY ? DOLLY_UNFORMAT_SFS_REFUSED : result;
+    }
+    unsigned char *buf = malloc(2u * CHUNK);
+    if (!buf) { free(fresh); return DOLLY_UNFORMAT_SFS_IO_ERROR; }
+    Scan scan = {hooks, 0, 0};
+    const uint64_t size = dolly_block_size(cur);
+    unsigned patch = 0;
+    result = DOLLY_UNFORMAT_SFS_IO_ERROR;
+    for (uint64_t off = 0; off < size;) {
+        const size_t n = size-off < CHUNK ? (size_t)(size-off) : CHUNK;
+        if (!on_poll(&scan,DOLLY_VET_HISTORY,off) ||
+            !read_bytes(cur,off,buf,n) || !read_bytes(ref,off,buf+CHUNK,n)) goto done;
+        while (patch < fresh->count && fresh->patches[patch].offset-off < n) {
+            const DollyVetRootChecksumPlan *p = fresh->patches + patch++;
+            unsigned char *at = buf + (size_t)(p->offset-off);
+            if (memcmp(at,p->before,SECTOR)) { result = DOLLY_UNFORMAT_SFS_REFUSED; goto done; }
+            memcpy(at,p->after,SECTOR);
+        }
+        if (memcmp(buf,buf+CHUNK,n)) { result = DOLLY_UNFORMAT_SFS_REFUSED; goto done; }
+        if (!write_stage(opaque,buf,n)) goto done;
+        off += n;
+    }
+    if (patch == fresh->count && on_poll(&scan,DOLLY_VET_HISTORY,size))
+        result = DOLLY_UNFORMAT_SFS_READY;
+done:
+    free(buf);
+    free(fresh);
+    return scan.stopped ? DOLLY_UNFORMAT_SFS_STOPPED : result;
+}
+
+DollyUnformatSfsResult dolly_unformat_sfs_verify(DollyBlockSource *staged,
+    DollyBlockSource *ref, const DollyVetLayout *r, const DollyVetHooks *hooks)
+{
+    if (!compatible(staged,r,ref,r)) return DOLLY_UNFORMAT_SFS_REFUSED;
+    unsigned char *buf = malloc(2u * CHUNK);
+    if (!buf) return DOLLY_UNFORMAT_SFS_IO_ERROR;
+    Scan scan = {hooks, 0, 0};
+    const uint64_t size = dolly_block_size(staged);
+    DollyUnformatSfsResult result = DOLLY_UNFORMAT_SFS_IO_ERROR;
+    for (uint64_t off = 0; off < size;) {
+        const size_t n = size-off < CHUNK ? (size_t)(size-off) : CHUNK;
+        if (!on_poll(&scan,DOLLY_VET_HISTORY,off) ||
+            !read_bytes(staged,off,buf,n) || !read_bytes(ref,off,buf+CHUNK,n)) goto done;
+        if (memcmp(buf,buf+CHUNK,n)) { result = DOLLY_UNFORMAT_SFS_REFUSED; goto done; }
+        off += n;
+    }
+    scan.base = size;
+    result = clean(staged,r,&scan) ? DOLLY_UNFORMAT_SFS_READY : DOLLY_UNFORMAT_SFS_REFUSED;
+done:
+    free(buf);
+    return scan.stopped ? DOLLY_UNFORMAT_SFS_STOPPED : result;
+}

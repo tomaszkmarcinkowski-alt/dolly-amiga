@@ -1,0 +1,97 @@
+"""Run host reference-assisted Unformat on prior WinUAE SFS snapshots."""
+import hashlib
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+CASES = {
+    "sfs0": ("05717542743a8f3b1d760f4f27a5a0a6ef1df97d15bcf860bd03b65b1ab148d5",
+             "c95ae68bf828d6a94a9b334beac4d6641b5aed097abc59bc0eb6af78acb45483",
+             "49f481ad80e0988d9fa69ef5e3cb6f10bef9152bd34af4f66af61cbb2d1dbe12"),
+    "sfs2": ("5a77859aeaf9ddc0f483c26737e0d46c266c62ef8255c819fb1cc309c3cb631a",
+             "0bd8eb8a150093b7371805a76fe366345c3cde1338bda044670cd7fe4b23485f",
+             "2a057c3fe0922779561f18075e3287ce8cc855c1c59d9c7ae1a4311d479abcfd"),
+}
+NAMES = ("01-native-before.hdf", "02-native-quick.hdf", "03-native-after-write.hdf")
+DIFFS = [512, 514, 515, 516, 518, 519, 520, 546, 16383]
+
+
+def run(exe, args, success=True):
+    p = subprocess.run([exe, *args], capture_output=True, text=True, timeout=60)
+    if bool(p.returncode == 0) != success:
+        raise AssertionError((p.args, p.returncode, p.stdout, p.stderr))
+    return p.stdout
+
+
+def restore(exe, current, previous, dest, success=True):
+    return run(exe, ("--restore-from-trusted-reference", current, previous, dest),
+               success)
+
+
+def variant(exe, src, tag, scratch):
+    files = [src / tag / n for n in NAMES]
+    old, quick, reused = [p.read_bytes() for p in files]
+    assert (digest(old), digest(quick), digest(reused)) == CASES[tag]
+    assert [i // 512 for i in range(0, len(old), 512)
+            if old[i:i + 512] != quick[i:i + 512]] == DIFFS
+    before, formatted, after = files
+    out = scratch / "Recovered.hdf"
+    assert "9 rooted metadata sectors" in run(exe, ("--probe", formatted, before))
+    assert "Verified new HDF" in restore(exe, formatted, before, out)
+    assert out.read_bytes() == old
+    # Refusals must leave no output and no scratch file.
+    absent = scratch / "refused.hdf"
+    restore(exe, after, before, absent, success=False)
+    restore(exe, formatted, formatted, absent, success=False)
+    restore(exe, formatted, src / ("sfs2" if tag == "sfs0" else "sfs0") / NAMES[0],
+            absent, success=False)
+    assert not absent.exists()
+    # Existing paths, including alias and dangling symlink, must not be overwritten.
+    restore(exe, formatted, before, out, success=False)
+    assert out.read_bytes() == old
+    link = scratch / "alias.hdf"
+    link.hardlink_to(out)
+    restore(exe, formatted, before, link, success=False)
+    assert link.read_bytes() == old
+    dangling = scratch / "dangling.hdf"
+    dangling.symlink_to(scratch / "nonexistent.hdf")
+    restore(exe, formatted, before, dangling, success=False)
+    assert dangling.is_symlink() and not dangling.exists()
+
+    altered = scratch / "mutation.hdf"
+    for sector in (300, 2100, 16382):
+        mutated = bytearray(quick)
+        mutated[sector * 512 + 17] ^= 0x80
+        altered.write_bytes(mutated)
+        restore(exe, altered, before, absent, success=False)
+        assert not absent.exists() and altered.read_bytes() == mutated
+    # Change clean TROK to a checksum-valid transaction-in-progress marker.
+    tx = bytearray(quick)
+    at = 517 * 512
+    tx[at:at+4] = b"TRFA"
+    struct.pack_into(">I", tx, at + 4, 0)
+    bias = 1 if tag == "sfs0" else 2
+    struct.pack_into(">I", tx, at + 4, (-bias - sum(struct.unpack_from(">128I", tx, at)))
+                     & 0xFFFFFFFF)
+    altered.write_bytes(tx)
+    restore(exe, altered, before, absent, success=False)
+    assert not absent.exists() and altered.read_bytes() == tx
+    assert not list(scratch.glob("*.dolly-part-*"))
+    assert [digest(p.read_bytes()) for p in files] == list(CASES[tag])
+    print(f"{tag}: 9 patches, exact new image, 10 refusals, both inputs unchanged")
+
+
+if __name__ == "__main__":
+    exe, source = sys.argv[1:]
+    with tempfile.TemporaryDirectory(prefix="sfs-assisted-unformat-") as work:
+        for t in CASES:
+            p = Path(work) / t
+            p.mkdir()
+            variant(Path(exe).resolve(), Path(source).resolve(), t, p)
