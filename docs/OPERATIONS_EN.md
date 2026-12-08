@@ -563,7 +563,7 @@ files or replay transactions. In-place repair has separate offline-only rules.
 ### Rebuild the allocation bitmap in a new image (experimental)
 
 In **File** mode, **Repair...** can also rebuild a recognizably damaged
-bitmap on OFS/FFS (DOS/0, /1, /2, /3, /5 and /7) with 512-byte blocks and
+bitmap on OFS/FFS (DOS/0 through /5 and /7) with 512-byte blocks and
 up to 25 bitmap pages named directly in the root. It does not repair
 bitmap extension chains, directory-cache or long-name metadata itself,
 damaged directory topology, or unsupported links. It first traverses the file
@@ -575,8 +575,8 @@ trigger an automatic rebuild.
 
 The warning lists how many sectors and allocation bits would change.
 On DOS/0 and DOS/1, blocks without a reachable owner can become free. On
-DOS/2 (international OFS), DOS/3 (international FFS), DOS/5 (directory
-cache) and DOS/7 (long names), repair marks verified live blocks as allocated and preserves all other
+DOS/2 (international OFS), DOS/3 (international FFS), DOS/4 and /5
+(directory cache), and DOS/7 (long names), repair marks verified live blocks as allocated and preserves all other
 allocation bits; it does not recover free space. In those variants the
 audit also requires supported metadata to be consistent (including cache
 chains or comment blocks when present). Blocks without a reachable owner may still
@@ -660,8 +660,8 @@ consistent reachable file/directory tree with no unsupported entries.
 Only DOS/0 and DOS/1 can reclaim blocks without a reachable owner.
 DOS/3, DOS/5 and DOS/7 never introduce new free bits in a forward repair.
 Make a separate image first if you may want to recover deleted data.
-DOS/2 bitmap repair is available only in a new copy. DOS/4 and DOS/6
-remain audit-only for allocation bitmaps.
+DOS/2 and DOS/4 bitmap repairs are available only in new copies. DOS/6
+remains audit-only for allocation bitmaps.
 
 For a one-sector repair with no other on-disk changes, choose
 **Save journal** (recommended) or **Session only**. Session-only undo is

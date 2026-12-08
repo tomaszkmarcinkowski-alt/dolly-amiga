@@ -2990,6 +2990,56 @@ static void verify_dos2_bitmap_copy(void) {
     dolly_block_close(src);free(j);free(damaged);free(pristine);free(disk);
 }
 
+static void verify_dos4_bitmap_copy(void) {
+    enum { PREFIX=START*BS, BYTES=(NB+START+8u)*BS };
+    const DollyVetLayout l={PREFIX,NB*BS,BS,2,DOS0+4u};
+    unsigned char *disk=calloc(1,BYTES),*pristine=malloc(BYTES),*damaged=malloc(BYTES);
+    DollyVetBitmapJournal *j=malloc(sizeof(*j));
+    DollyBlockSource *src=NULL;
+    assert(disk && pristine && damaged && j);
+    assert(dolly_block_open_backend(BYTES,get_large_bitmap,close_noop,disk,&src)==DOLLY_BLOCK_OK);
+    DollyVetBitmapPlan plan={0};
+    DollyVetRootChecksumPlan root={0};
+    DollyVetCachePlan cache={0};
+    DollyVetCommentDetach comment={0};
+    fixture_cache(DOS0+4u);
+    put(block(ROOT),6,0u);put(block(ROOT),6+34u,DIR);sum(block(ROOT),5,128);
+    put(block(DIR),6,0u);put(block(DIR),6+60u,FILEHDR);sum(block(DIR),5,128);
+    put(block(PAYLOAD),0,8u);put(block(PAYLOAD),1,FILEHDR);
+    put(block(PAYLOAD),2,1u);put(block(PAYLOAD),3,1u);block(PAYLOAD)[24]=0xb6;
+    sum(block(PAYLOAD),5,128);
+    used(90u,1);
+    memset(disk,0x33,PREFIX);memset(disk+PREFIX+NB*BS,0x42,8u*BS);
+    memcpy(disk+PREFIX,data,NB*BS);memcpy(pristine,disk,BYTES);
+    assert(dolly_vet_volume(src,&l,NULL).outcome==DOLLY_VET_CHECKED);
+
+    used(PAYLOAD,0);used(TAILCACHE,0);
+    memcpy(disk+PREFIX,data,NB*BS);memcpy(damaged,disk,BYTES);
+    assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==DOLLY_VET_FFS_COPY_BITMAP);
+    assert(plan.count==1u && plan.newly_used==2u && !plan.newly_free);
+    assert(!dolly_vet_bitmap_journal_build(src,&l,&plan,"scsi.device / Unit 1",77u,j));
+    assert(!memcmp(disk,damaged,BYTES));
+    memcpy(disk+plan.patches[0].offset,plan.patches[0].after,BS);
+    assert(!memcmp(disk,pristine,BYTES));
+    dolly_vet_bitmap_plan_free(&plan);
+    assert(dolly_vet_volume(src,&l,NULL).outcome==DOLLY_VET_CHECKED);
+
+    for(unsigned defect=0;defect<7u;++defect) {
+        memcpy(disk,damaged,BYTES);
+        unsigned char *r=disk+PREFIX+ROOTCACHE*BS,*tail=disk+PREFIX+TAILCACHE*BS;
+        if(defect==0u){put(tail,2,DIR);sum(tail,5,128);}
+        if(defect==1u){put(tail,4,ROOTCACHE);sum(tail,5,128);}
+        if(defect==2u){r[24u+17u]^=1u;sum(r,5,128);}
+        if(defect==3u){r[24u+11u]^=1u;sum(r,5,128);}
+        if(defect==4u){r[24u+27u]=1u;r[24u+28u]='x';sum(r,5,128);}
+        if(defect==5u)r[27]^=1u;
+        if(defect==6u){put(r,3,0u);sum(r,5,128);}
+        assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==DOLLY_VET_FFS_COPY_NONE);
+        assert(!plan.patches && !plan.count);
+    }
+    dolly_block_close(src);free(j);free(damaged);free(pristine);free(disk);
+}
+
 static void verify_metadata_journal(void) {
     enum { PREFIX=START*BS, BYTES=(NB+START)*BS };
     unsigned char *disk=calloc(1,BYTES),*expected=malloc(BYTES),*damaged=malloc(BYTES);
@@ -4060,6 +4110,7 @@ int main(int argc,char **argv) {
     verify_multipage_bitmap();
     verify_newer_ffs_bitmap_transaction();
     verify_dos2_bitmap_copy();
+    verify_dos4_bitmap_copy();
     verify_comment_detach();
     verify_cache_rebuild();
     verify_ffs_copy_eligibility();

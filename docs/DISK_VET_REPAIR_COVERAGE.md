@@ -146,3 +146,18 @@ mounted read-only, and the 9,999-byte file was read and verified using its
 original name and by looking up its uppercase accented character.
 Host regression suite passed 54/54; the MC68000 GUI and OFS/FFS plugin
 built successfully. No physical Amiga or AmigaOS 3.1 runtime test here.
+
+## Development: DOS/4 (OFS directory cache) bitmap repair to a copy
+
+The copy-only DOS/4 path additionally verifies the rooted directory cache
+chains and records, including agreement with the directory entries about
+type, name, size, protection, date and comment. It checks the international
+hash buckets and OFS data headers, owner, checksum, sequence and links.
+It can mark a confirmed directory-cache or file-data block as used; it
+does not rebuild a damaged cache, free unknown blocks, or offer any new
+in-place writes. As with DOS/2, existing root-checksum repair is independent.
+
+Host tests preserved an unclassified allocation and all sectors outside
+the volume, refused an offline bitmap journal, and withheld the copy on
+a wrong owner, loop, stale cache date/protection/comment, bad checksum or
+omitted record. The full host suite passed 54/54.

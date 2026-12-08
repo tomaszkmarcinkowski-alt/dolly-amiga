@@ -112,8 +112,8 @@ int dolly_vet_plan_cache_rebuild(DollyBlockSource *,const DollyVetLayout *,
 void dolly_vet_cache_plan_free(DollyVetCachePlan *);
 
 
-/* DOS/0, /1, /2, /3, /5 or /7; 512-byte blocks, inline bitmap page list.
- * DOS/2 proposals are for new copies only and cannot be used for journals.
+/* DOS/0 through /5 or /7; 512-byte blocks, inline bitmap page list.
+ * DOS/2 and /4 proposals are for new copies only; no journal support.
  * Only DOS/0 and /1 reclaim allocated blocks without a reachable owner. */
 typedef struct DollyVetBitmapPlan {
     DollyVetRootChecksumPlan *patches;

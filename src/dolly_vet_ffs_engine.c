@@ -103,6 +103,10 @@ static VetEntry *find_entry(Vet *v,unsigned lo,uint32_t block) {
     return NULL;
 }
 
+static int verify_dos4_cache(const Vet *v) {
+    return v->bitmap_plan_mode && v->report.dos_type==DOS0+4u;
+}
+
 static int check_cache_record(Vet *v,const unsigned char *r,uint32_t name_len,
                               uint32_t dir,uint32_t cache,unsigned first) {
     const uint32_t block=word(r,0);
@@ -123,6 +127,18 @@ static int check_cache_record(Vet *v,const unsigned char *r,uint32_t name_len,
         word(r,1)!=(kind==2u?0u:word(v->buf,v->words-47u)))) {
         emit(v,DOLLY_VET_ISSUE,cache,"Directory cache type, name, or size disagrees with the entry.");
         return 0;
+    }
+    if(verify_dos4_cache(v) && (kind==2u || kind==UINT32_MAX-2u)) {
+        const unsigned char *comment=v->buf+328u;
+        const unsigned n=r[24u+name_len];
+        const unsigned days=(unsigned)r[16]<<8|r[17],
+                       mins=(unsigned)r[18]<<8|r[19],ticks=(unsigned)r[20]<<8|r[21];
+        if(n>79u || comment[0]!=n || memcmp(comment+1u,r+25u+name_len,n) ||
+           word(r,2)!=word(v->buf,80u) || days!=word(v->buf,105u) ||
+           mins!=word(v->buf,106u) || ticks!=word(v->buf,107u)) {
+            emit(v,DOLLY_VET_ISSUE,cache,"DOS/4 cache protection, date, or comment disagrees with the entry.");
+            return 0;
+        }
     }
     /* Block zero cannot be a directory. Mark the match without a second
      * volume-sized bitmap or changing the traversal queue's memory bound. */
@@ -264,7 +280,7 @@ static int cached_directory(Vet *v,uint32_t dir) {
         uint32_t entry=word(v->dircache,i);
         while(entry) {
             if(!push(v,entry,dir) || !read_entry(v,entry,dir))return 0;
-            if(v->cache_rebuild && dir==v->cache_rebuild->directory &&
+            if((verify_dos4_cache(v) || (v->cache_rebuild && dir==v->cache_rebuild->directory)) &&
                !cache_hash_matches(v->buf+432u,i-6u)) {
                 emit(v,DOLLY_VET_ISSUE,entry,"Directory entry does not match its international hash bucket.");
                 return 0;
@@ -433,7 +449,7 @@ static void audit(Vet *v) {
     v->pages_count=(v->report.blocks-l->reserved-1u)/coverage+1u;
     if(v->bitmap_plan_mode && (!bitmap_copy_repair_type(v->report.dos_type) ||
        v->pages_count>ROOT_PAGES || l->block_bytes!=512u)) {
-        emit(v,DOLLY_VET_LIMIT,0,"Bitmap repair requires DOS/0, /1, /2, /3, /5 or /7, 512-byte blocks, and inline bitmap pages.");
+        emit(v,DOLLY_VET_LIMIT,0,"Bitmap repair requires DOS/0 through /5 or /7, 512-byte blocks, and inline bitmap pages.");
         return;
     }
     v->cached_page=UINT32_MAX;

@@ -7,13 +7,13 @@ static inline int valid_checksum(const unsigned char *p,uint32_t words) {
 
 static inline int ofsffs(uint32_t dos) { return dos>=DOS0 && dos<=DOS0+7u; }
 
-/* A staged image is the only destination for new DOS/2 bitmap repair.
+/* A staged image is the only destination for new DOS/2 and DOS/4 bitmap repairs.
  * Keep journal acceptance separate from read-only plan construction. */
 static inline int bitmap_repair_type(uint32_t dos) {
     return dos==DOS0 || (ofsffs(dos) && (dos&1u));
 }
 static inline int bitmap_copy_repair_type(uint32_t dos) {
-    return bitmap_repair_type(dos) || dos==DOS0+2u;
+    return bitmap_repair_type(dos) || dos==DOS0+2u || dos==DOS0+4u;
 }
 
 static inline void set_word(unsigned char *p,uint32_t index,uint32_t value) {

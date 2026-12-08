@@ -2347,6 +2347,10 @@ static int vet_native_map(VetWindow *v,uint32_t *hash) {
     return 1;
 }
 
+static int vet_copy_only_bitmap(uint32_t type) {
+    return type==UINT32_C(0x444f5302) || type==UINT32_C(0x444f5304);
+}
+
 static int vet_special_type(uint32_t type) {
     return type==UINT32_C(0x53465300) || type==UINT32_C(0x53465302) ||
            type==UINT32_C(0x50465303);
@@ -2383,7 +2387,7 @@ static void probe_offline_actions(VetWindow *v,DollyVetOutcome outcome) {
     const uint32_t type=v->repair_layout.dos_type;
     if(!AslBase || v->stop_now || !v->w || !vet_native_map(v,&v->vet_disk_map))return;
     if((type>>8)==UINT32_C(0x444f53)) {
-        if(type==UINT32_C(0x444f5302) && outcome==DOLLY_VET_FINDINGS) {
+        if(vet_copy_only_bitmap(type) && outcome==DOLLY_VET_FINDINGS) {
             const DollyVetStage stage=v->stage;
             const uint64_t bytes=v->bytes;
             const DollyVetHooks check={v,tick,NULL};
@@ -2686,7 +2690,7 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
             why="No filesystem repair could be revalidated. No sectors written.";
             if(!dolly_vet_special_journal_plan(v->vet_disk_reader,&selected,&check,
                                               v->path,hash,j))goto done;
-        } else if(selected.dos_type!=UINT32_C(0x444f5302) &&
+        } else if(!vet_copy_only_bitmap(selected.dos_type) &&
                   dolly_vet_bitmap_plan(v->vet_disk_reader,&selected,&check,&plan) && plan.count) {
             if(!dolly_vet_bitmap_journal_build(v->vet_disk_reader,&selected,&plan,v->path,hash,j))goto done;
         } else if(v->stop_now || !v->w)goto done;
@@ -3021,7 +3025,7 @@ static void run_repair_copy(VetWindow *v) {
         }
     }
     compare_copy=use_pfs || sfs_bitmap.count || v->native_audit ||
-        (use_bitmap && selected_layout.dos_type==UINT32_C(0x444f5302));
+        (use_bitmap && vet_copy_only_bitmap(selected_layout.dos_type));
     why="Repair copy cancelled. No file was written.";
     if(v->stop_now || !v->w || !(drawer=choose_repair_copy(v,name,path)))goto done;
     if(v->native_audit && !native_copy_separate(v,drawer)) {
