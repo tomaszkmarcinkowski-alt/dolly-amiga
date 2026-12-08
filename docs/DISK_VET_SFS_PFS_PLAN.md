@@ -256,7 +256,14 @@ also offers export of up to 12 files in one selection on Amiga, with
 a separate destination volume and the same .unverified suffix. A
 single preflight survey and a single postflight survey serve all files;
 the provisional drawer is finalized only after every payload agrees.
-Both-roots-lost reconstruction remains future work.
+When neither root is usable, a linked regular file can also qualify for
+unverified export. This requires a complete read, a unique candidate
+tree and extent index, matching object and hash links, the administrative
+map and allocation bitmap, and no competing root or transaction fragments.
+All indexed extents must have a corroborated reachable owner; the selected
+file has a complete non-overlapping allocated chain. A surviving payload
+cannot be established from metadata. The same staging and revalidation
+rules apply. Rebuilding both roots remains out of scope.
 
 ## Scaling PFS/3 repair-to-copy beyond 2 GiB
 
@@ -325,3 +332,22 @@ file handlers and a full 8 GiB audit remain separate.
   includes the SFSSalv executable and change notes, not its source.
   SFScheck source is available and is a separate tool. Keep historical
   file export distinct from verified metadata repair.
+
+### Rootless linked-file export qualification
+
+Host tests cover both variants with native-style ADMC markers and an
+untagged first extent, non-sector-aligned EOF, source mutation between
+passes, wrong evidence class, a free bit on linked data, an unresolved
+extent owner, an invalid ADMC mode, and a competing root candidate.
+The CLI publishes only the exact byte count and does not overwrite
+earlier output. The host suite passed 54/54 and MC68000 built.
+
+In WinUAE / AmigaOS 3.2, both 8 MiB RDB images had their first and
+last SFS root sectors zeroed. Disk Vet offered Linked Marker.bin from
+each image and exported 33,000 bytes to a separate RAM: drawer as
+Marker.bin.unverified. Both hashes matched the original payload:
+`93424adbea0d11338455f50f725d08072cbe0d1598d0c18ab6f67e2708d62b44`.
+A third SFS/2 image had one linked file-data bit marked free with a
+valid bitmap checksum. Neither the GUI nor the CLI offered an export.
+All three input hashes were unchanged. This tests file extraction,
+not root reconstruction or successful mounting of a rootless image.

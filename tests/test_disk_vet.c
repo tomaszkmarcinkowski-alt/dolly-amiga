@@ -669,6 +669,57 @@ static void verify_sfs_survey_admin(uint32_t type,Fixture clean,unsigned char *d
     f=clean;run_with(&f,choose);
     assert(f.sfs_data_ok==1u && f.sfs_adm_ok==1u && !f.forbidden_reads);
 
+    /* Native-format ADMC and a zero previous pointer on the first
+     * allocated extent. Nothing here reconstructs either SFS root. */
+    unsigned char stray_root[BS];
+    memcpy(stray_root,fs(SECOND,1u),BS);memset(fs(SECOND,1u),0,BS);
+    admin[20]=2u;sfs_seal(admin,0x41444d43u,ADMIN,type);
+    sfs_test_extent(tree+16u,50u,1u,0u,0u,sfs2);
+    sfs_seal(tree,0x424e4443u,TREE,type);
+    put(one,4,sfs2?0u:503u);
+    if(sfs2){one[20]=1u;one[21]=247u;}
+    sfs_seal(dir,0x4f424a43u,TOP,type);
+    const DollyVetSfsExportRequest linked_request={2u,TOP,"One"};
+    DollyVetSfsCatalog *linked_catalog=calloc(1,sizeof(*linked_catalog));
+    assert(linked_catalog);
+    memset(fs(SECOND,50u),0x51,BS);
+    SfsExportTest linked_out={0};
+    sfs_test_catalog(clean,linked_catalog);
+    assert(linked_catalog->count==1u && linked_catalog->items[0].container==TOP &&
+           linked_catalog->items[0].evidence==DOLLY_VET_SFS_LINKED &&
+           linked_catalog->items[0].size==503u && !strcmp(linked_catalog->items[0].name,"One"));
+    assert(sfs_test_export_candidate(clean,&linked_catalog->items[0],&linked_out)==
+           DOLLY_VET_SFS_EXPORT_UNVERIFIED && linked_out.used==503u &&
+           !memcmp(linked_out.bytes,fs(SECOND,50u),503u));
+    sfs_test_write_export_fixture("linked",sfs2);
+    linked_out=(SfsExportTest){.mutate=1};
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED &&
+           linked_out.used==503u); /* staged, not publishable */
+    linked_out=(SfsExportTest){0};
+    linked_catalog->items[0].evidence=DOLLY_VET_SFS_HISTORICAL;
+    assert(sfs_test_export_candidate(clean,&linked_catalog->items[0],&linked_out)==
+           DOLLY_VET_SFS_EXPORT_REJECTED && !linked_out.used);
+    sfs_test_alloc(map,50u,0,type);sfs_seal(map,0x42544d50u,NEW_MAP,type);
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED && !linked_out.used);
+    sfs_test_alloc(map,50u,1,type);sfs_seal(map,0x42544d50u,NEW_MAP,type);
+    admin[20]=3u;sfs_seal(admin,0x41444d43u,ADMIN,type);
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED && !linked_out.used);
+    admin[20]=32u;sfs_seal(admin,0x41444d43u,ADMIN,type);
+    sfs_test_extent(tree+16u,50u,1u,0u,0x80000007u,sfs2);
+    sfs_seal(tree,0x424e4443u,TREE,type);
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED && !linked_out.used);
+    sfs_test_extent(tree+16u,50u,1u,0u,0u,sfs2);
+    sfs_seal(tree,0x424e4443u,TREE,type);
+    memcpy(fs(SECOND,1u),stray_root,BS);
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED && !linked_out.used);
+    free(linked_catalog);
+    memset(fs(SECOND,50u),0,BS);
+    put(one,4,sfs2?0u:512u);
+    if(sfs2){one[20]=2u;one[21]=0u;}
+    sfs_seal(dir,0x4f424a43u,TOP,type);
+    sfs_test_extent(tree+16u,50u,1u,0u,0x80000002u,sfs2);
+    sfs_seal(tree,0x424e4443u,TREE,type);
+
     unsigned char *older=history+24u;
     const unsigned name=sfs2?27u:25u;
     unsigned char *next=history+24u+((name+6u)&~1u);

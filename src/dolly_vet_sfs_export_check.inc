@@ -1,4 +1,5 @@
-static int sfs_export_all_free(Vet *v,const SfsExportPlan *p) {
+static int sfs_export_allocation_matches(Vet *v,const SfsExportPlan *p) {
+    const int needs_free=p->evidence==DOLLY_VET_SFS_HISTORICAL;
     unsigned char bitmap[512];
     uint32_t cached=UINT32_MAX;
     for(unsigned n=0;n<p->runs;++n) {
@@ -16,7 +17,7 @@ static int sfs_export_all_free(Vet *v,const SfsExportPlan *p) {
             }
             const uint32_t end=bit+count;
             for(;bit<end;++bit)
-                if(!(bitmap[12u+bit/8u]&(128u>>(bit%8u))))return 0;
+                if(((bitmap[12u+bit/8u]&(128u>>(bit%8u)))!=0)!=needs_free)return 0;
             pos+=count;
         }
     }

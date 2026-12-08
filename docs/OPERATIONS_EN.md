@@ -476,11 +476,12 @@ do not enable file recovery or writes.
 
 In the Amiga GUI, open the offline RDB image in **Disk Vet**. The
 **Export...** button appears after the audit only if there are eligible
-historical SFS files. If independent repair is also available, use
+SFS files. Rows identify linked candidates and historical records separately.
+If independent repair is also available, use
 **Actions... → Export...**. Click list rows to select/deselect up to 12
 eligible entries, then choose a drawer on a different Amiga volume from
-the source image. Keep the image offline: even a full chain in free
-blocks cannot prove the original bytes survived. Dolly checks the
+the source image. Keep the image offline: correct metadata cannot prove
+the original bytes survived. Dolly checks the
 selected partition once before copying, once afterward, and rereads
 each payload. Only if the entire selection passes does it rename
 the temporary drawer to `Dolly-SFS-nnnn`. The output files retain
@@ -501,9 +502,14 @@ log row `Block 10: SFS [Historical] Two` on RDB partition number 2:
 dolly-vet FROM=offline.hdf SFSEXPORT PARTITION=2 CONTAINER=10 NAME=Two TO=/recovery/Two.unverified
 ```
 
-The prototype uses the exact historical basename, not its inferred
-parent path. It rejects incomplete or conflicting chains and any
-referenced block not marked free. It stages the bytes to a new
+Use the exact basename, not its inferred parent path. A historical
+record requires a complete chain with every block marked free. When
+both SFS/0 or SFS/2 roots are unusable on an offline 512-byte-block
+RDB image, a linked regular file can instead qualify with a unique
+directory tree, corroborated administrative map and bitmap, a clean
+transaction marker and a complete non-overlapping allocated extent
+chain whose owner matches the file. No roots are rebuilt. A conflict
+or an incomplete read withholds export. Dolly stages the bytes to a new
 sibling `.partial` file, compares two surveys of the source and rereads
 the file ranges before publishing. The destination is never
 overwritten. A file left with a `.partial` suffix after an interrupted

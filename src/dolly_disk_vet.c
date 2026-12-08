@@ -94,13 +94,16 @@ static int sfs_audit_type(uint32_t dos) {
 static int pfs_audit_type(uint32_t dos) {return dos==UINT32_C(0x50465303);}
 
 static void audit_module(Vet *v,DollyPfsCounterEvidence *counter) {
+    const int sfs=sfs_audit_type(v->layout.dos_type);
     DollyVetAuditState state={
-        .version=v->pfs_bitmap?DOLLY_VET_PFS_BITMAP_REQUEST_VERSION:DOLLY_VET_AUDIT_REQUEST_VERSION,
+        .version=v->pfs_bitmap?DOLLY_VET_PFS_BITMAP_REQUEST_VERSION:
+            (sfs && (v->sfs_export || v->sfs_catalog))?
+            DOLLY_VET_SFS_EXPORT_REQUEST_VERSION:DOLLY_VET_AUDIT_REQUEST_VERSION,
         .size=sizeof(state),
         .source=v->source,.hooks=v->hooks,.layout=v->layout,.report=v->report,
         .stage=v->stage,.last_read_status=v->last_read_status,.incomplete=v->incomplete,
-        .stopped=v->stopped,.sfs_export=v->sfs_export,
-        .sfs_export_count=v->sfs_export_count,.sfs_catalog=v->sfs_catalog,
+        .stopped=v->stopped,.sfs_export=sfs?v->sfs_export:NULL,
+        .sfs_export_count=sfs?v->sfs_export_count:0u,.sfs_catalog=sfs?v->sfs_catalog:NULL,
         .partition_number=v->partition_number,
         .sfs_bitmap_copy=v->sfs_bitmap_copy,.pfs={.pfs_counter=counter}
     };
@@ -343,7 +346,7 @@ static int sfs_export_scan(Vet *v,SfsExportPlan *p,unsigned count) {
 static int sfs_export_same_plan(const SfsExportPlan *a,const SfsExportPlan *b) {
     return a->fingerprint==b->fingerprint && a->size==b->size && a->bitmap==b->bitmap &&
            a->layout.start==b->layout.start && a->layout.length==b->layout.length &&
-           a->layout.dos_type==b->layout.dos_type && a->runs==b->runs &&
+           a->layout.dos_type==b->layout.dos_type && a->runs==b->runs && a->evidence==b->evidence &&
            !memcmp(a->range,b->range,a->runs*sizeof(a->range[0]));
 }
 
@@ -396,8 +399,9 @@ static DollyVetSfsExportResult sfs_export_checked(DollyBlockSource *source,const
     for(unsigned i=0;i<count;++i)a[i].request=b[i].request=&requests[i];
     if(!sfs_export_scan(&v,a,count))goto done;
     for(unsigned i=0;i<count;++i)
-        if((expected && (expected[i]->snapshot!=a[i].fingerprint || expected[i]->size!=a[i].size)) ||
-           !sfs_export_all_free(&v,&a[i]))goto done;
+        if((expected && (expected[i]->snapshot!=a[i].fingerprint || expected[i]->size!=a[i].size ||
+                         expected[i]->evidence!=a[i].evidence)) ||
+           !sfs_export_allocation_matches(&v,&a[i]))goto done;
     for(unsigned i=0;i<count;++i) {
         const int copied=sfs_export_read_runs(&v,&a[i],buf,stage,context,i,&copied_crc[i]);
         if(copied<0)result=DOLLY_VET_SFS_EXPORT_TARGET_ERROR;
@@ -408,7 +412,7 @@ static DollyVetSfsExportResult sfs_export_checked(DollyBlockSource *source,const
     if(!sfs_export_scan(&v,b,count))goto done;
     for(unsigned i=0;i<count;++i) {
         uint32_t check_crc;
-        if(!sfs_export_same_plan(&a[i],&b[i]) || !sfs_export_all_free(&v,&b[i]) ||
+        if(!sfs_export_same_plan(&a[i],&b[i]) || !sfs_export_allocation_matches(&v,&b[i]) ||
            sfs_export_read_runs(&v,&b[i],buf,NULL,NULL,i,&check_crc)<=0 ||
            copied_crc[i]!=check_crc)goto done;
     }

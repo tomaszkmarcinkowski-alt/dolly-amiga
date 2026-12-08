@@ -406,7 +406,7 @@ static const char *sfs_survey_read_admin(Vet *v,SfsSurveyGraph *g,const SfsSurve
            !sfs_survey_load(v,g,page,block,SURVEY_ADMC) || word(page,4)!=prev ||
            /* The stock SFS format uses 2 here; both formats still
             * record 32 metadata slots in each 32-bit region mask. */
-           (page[20]!=SFS_SURVEY_ADMIN_SLOTS && !(g->live_audit && page[20]==2u)))
+           (page[20]!=SFS_SURVEY_ADMIN_SLOTS && page[20]!=2u))
             return "invalid or repeated ADMC block or chain link";
         if(!g->live_audit)visited[i]=1;
         linked[walked++]=block;
@@ -417,7 +417,7 @@ static const char *sfs_survey_read_admin(Vet *v,SfsSurveyGraph *g,const SfsSurve
                 continue;
             }
             if(base>=g->last || g->last-base<SFS_SURVEY_ADMIN_SLOTS ||
-               (g->live_audit && base<v->layout.reserved) ||
+               base<v->layout.reserved ||
                (base<g->map+g->pages && base+SFS_SURVEY_ADMIN_SLOTS>g->map))
                 return "administrative region overlaps the bitmap or volume bounds";
             for(unsigned j=0;j<admin->used;++j) {
@@ -1021,8 +1021,10 @@ static const char *sfs_survey_extent_bounds(Vet *v,SfsSurveyGraph *g,
     return NULL;
 }
 
+static const char *sfs_live_extent_owners(SfsSurveyGraph *,SfsExtentSurvey *,unsigned *);
+
 static const char *sfs_survey_data(Vet *v,SfsSurveyGraph *g,const SfsSurvey *scan,
-                                 SfsExtentSurvey *es,unsigned char *page,unsigned *files,uint32_t anchor) {
+                                 SfsExtentSurvey *es,unsigned char *page,unsigned *files,uint32_t anchor,int strict) {
     unsigned root;
     const unsigned nodes=scan->seen[SURVEY_BNDC];
     if(anchor) {
@@ -1053,10 +1055,11 @@ static const char *sfs_survey_data(Vet *v,SfsSurveyGraph *g,const SfsSurvey *sca
     }
     why=sfs_survey_extent_bounds(v,g,es,page);
     if(why)return why;
-    return sfs_survey_extent_owners(v,g,es,files);
+    return strict?sfs_live_extent_owners(g,es,files):sfs_survey_extent_owners(v,g,es,files);
 }
 
-static SfsExtentSurvey *sfs_survey_check_data(Vet *v,SfsSurveyGraph *g,const SfsSurvey *scan,unsigned char *page,uint32_t anchor) {
+static SfsExtentSurvey *sfs_survey_check_data(Vet *v,SfsSurveyGraph *g,const SfsSurvey *scan,
+                                               unsigned char *page,uint32_t anchor,int strict) {
     const unsigned nodes=scan->seen[SURVEY_BNDC];
     if(!nodes || nodes>SFS_SURVEY_BNDC_NODES) {
         emit(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,nodes?
@@ -1071,15 +1074,16 @@ static SfsExtentSurvey *sfs_survey_check_data(Vet *v,SfsSurveyGraph *g,const Sfs
     }
     unsigned files=0;
     const unsigned graph_blocks=g->used;
-    const char *why=sfs_survey_data(v,g,scan,es,page,&files,anchor);
+    const char *why=sfs_survey_data(v,g,scan,es,page,&files,anchor,strict);
     char line[116];
     if(!v->stopped) {
-        if(why)snprintf(line,sizeof(line),"SFS data ranges not corroborated: %s.",why);
+        if(why)snprintf(line,sizeof(line),strict?"SFS linked export withheld: %s.":
+                        "SFS data ranges not corroborated: %s.",why);
         else snprintf(line,sizeof(line),g->dirs>1u?
             "SFS data ranges: %u files checked across reachable directories; no conflicts found.":
             "SFS data ranges: %u top-level files checked; no conflicts found.",files);
         emit(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
-        if(why && es->conflict) {
+        if(!strict && why && es->conflict) {
             snprintf(line,sizeof(line),"SFS [Conflict] Allocation: %s; file ownership not assigned.",why);
             emit(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
         }
@@ -1576,21 +1580,94 @@ static void sfs_survey_export_plan(Vet *v,SfsSurveyGraph *g,const SfsExtentSurve
     p->layout=v->layout;
     p->bitmap=g->map;
     p->size=sfs_survey_file_bytes(match,g->sfs2);
+    p->evidence=DOLLY_VET_SFS_HISTORICAL;
     p->runs=trace.runs;
 }
 
 #include "dolly_vet_sfs_export_check.inc"
 
-static void sfs_survey_catalog(Vet *v,SfsSurveyGraph *g,const SfsExtentSurvey *old,
-                               unsigned char *page) {
+/* A linked rootless export needs the independently corroborated tree,
+ * ADMC, bitmap and extent index. An allocated bit alone never qualifies.
+ * Re-read the exact entry to preserve the byte size, including a partial
+ * last sector, and never reconstruct a destination path from disk names. */
+static void sfs_linked_export_plan(Vet *v,SfsSurveyGraph *g,SfsExtentSurvey *es,
+                                    unsigned char *page,SfsExportPlan *p) {
+    const char *name=p->request->name;
+    const size_t n=strlen(name);
+    if(!es || !n || n>DOLLY_VET_SFS_NAME_MAX)return;
+    const SfsSurveyEntry *entry=NULL;
+    for(unsigned i=0;i<g->count;++i) {
+        const SfsSurveyEntry *e=&g->entries[i];
+        if(e->owner==p->request->container && e->name_len==n &&
+           !memcmp(g->names+e->name_at,name,n)) {
+            if(entry)return;
+            entry=e;
+        }
+    }
+    if(!entry || !entry->regular || !entry->file_key || entry->conflict ||
+       !sfs_survey_path(g,entry,(char *)page+512u,512u*(SFS_SURVEY_BATCH-1u)) ||
+       !sfs_survey_load(v,g,page,entry->owner,SURVEY_OBJC) ||
+       word(page,3)!=entry->parent)return;
+    const unsigned no=g->sfs2?27u:25u;
+    uint64_t size=0;
+    for(size_t at=24u;at+8u<=512u;) {
+        const unsigned char *record=page+at;
+        const uint32_t id=word(record,1);
+        if(!id)break;
+        const size_t len=sfs_survey_record(record,512u-at,no);
+        if(!len)return;
+        if(id==entry->id) {
+            if((record[no-1u]&224u) || word(record,3)!=entry->file_key ||
+               strcmp((const char *)record+no,name))return;
+            size=sfs_survey_file_bytes(record,g->sfs2);
+            break;
+        }
+        at+=len;
+    }
+    if(!size || (size+511u)/512u!=entry->file_blocks)return;
+    uint32_t start=entry->file_key;
+    uint64_t blocks=0;
+    unsigned nr=0;
+    while(start) {
+        if(nr>=SFS_SURVEY_EXTENTS || !poll(v))return;
+        const SfsSurveyExtent *e=sfs_survey_extent_at(es,start,1);
+        if(!e || e->owner!=entry->id || !e->blocks)return;
+        p->range[nr].first=e->first;
+        p->range[nr++].blocks=e->blocks;
+        blocks+=e->blocks;
+        start=e->next;
+    }
+    if(blocks!=entry->file_blocks)return;
+    p->layout=v->layout;
+    p->bitmap=g->map;
+    p->size=size;
+    p->evidence=DOLLY_VET_SFS_LINKED;
+    p->runs=nr;
+}
+
+static void sfs_catalog_append(Vet *v,const SfsExportPlan *plan) {
     DollyVetSfsCatalog *list=v->sfs_catalog;
-    if(!old || !v->partition_number || v->incomplete)return;
+    if(!plan->runs || list->count>=DOLLY_VET_SFS_CATALOG_MAX ||
+       !sfs_export_allocation_matches(v,plan))return;
+    DollyVetSfsCandidate *row=&list->items[list->count++];
+    row->partition=v->partition_number;
+    row->container=plan->request->container;
+    row->snapshot=v->sfs_snapshot;
+    row->size=plan->size;
+    row->evidence=plan->evidence;
+    memcpy(row->name,plan->request->name,strlen(plan->request->name)+1u);
+}
+
+static void sfs_survey_catalog(Vet *v,SfsSurveyGraph *g,const SfsExtentSurvey *old,
+                               SfsExtentSurvey *linked,unsigned char *page) {
+    DollyVetSfsCatalog *list=v->sfs_catalog;
+    if((!old && !linked) || !v->partition_number || v->incomplete)return;
     SfsExportPlan *plan=calloc(1,sizeof(*plan));
     if(!plan)return;
     const unsigned name_offset=g->sfs2?27u:25u;
     /* Bound lookups even when several old containers are mostly stale. */
     unsigned attempts=0;
-    for(unsigned i=0;i<g->historical_count && !v->stopped && !v->incomplete;++i) {
+    for(unsigned i=0;old && i<g->historical_count && !v->stopped && !v->incomplete;++i) {
         const uint32_t block=g->historical[i];
         if(!sfs_survey_load(v,g,page,block,SURVEY_OBJC))break;
         for(size_t at=24u;at+8u<=512u && !v->stopped && !v->incomplete;) {
@@ -1606,15 +1683,23 @@ static void sfs_survey_catalog(Vet *v,SfsSurveyGraph *g,const SfsExtentSurvey *o
                 const DollyVetSfsExportRequest request={v->partition_number,block,name};
                 plan->runs=0;plan->request=&request;
                 sfs_survey_export_plan(v,g,old,page+512u,plan);
-                if(plan->runs && sfs_export_all_free(v,plan)) {
-                    DollyVetSfsCandidate *row=&list->items[list->count++];
-                    row->partition=v->partition_number;row->container=block;
-                    row->snapshot=v->sfs_snapshot;row->size=plan->size;
-                    memcpy(row->name,name,n+1u);
-                }
+                sfs_catalog_append(v,plan);
             }
             at+=length;
         }
+    }
+    for(unsigned i=0;linked && i<g->count && !v->stopped && !v->incomplete;++i) {
+        const SfsSurveyEntry *entry=&g->entries[i];
+        if(list->count==DOLLY_VET_SFS_CATALOG_MAX)break;
+        if(!entry->regular || !entry->file_key || !entry->name_len ||
+           entry->name_len>DOLLY_VET_SFS_NAME_MAX)continue;
+        char name[DOLLY_VET_SFS_NAME_MAX+1];
+        memcpy(name,g->names+entry->name_at,entry->name_len);
+        name[entry->name_len]=0;
+        const DollyVetSfsExportRequest request={v->partition_number,entry->owner,name};
+        plan->runs=0;plan->request=&request;
+        sfs_linked_export_plan(v,g,linked,page,plan);
+        sfs_catalog_append(v,plan);
     }
 done:
     free(plan);
@@ -1647,17 +1732,34 @@ static const char *sfs_survey_links(Vet *v,const SfsSurvey *scan,unsigned char *
         why=sfs_survey_graph(v,scan,page,g);
     }
     if(!why && !v->stopped) {
-        SfsExtentSurvey *checked=(!anchor || g->admin)?
-            sfs_survey_check_data(v,g,scan,page,anchor?anchor->extent:0):NULL;
-        SfsExtentSurvey *old=((!checked || anchor) && !v->stopped && complete_read)?
+        /* Linked export requires stricter coverage than the historical
+         * report: a unique rootless tree, an ADMC chain and a clean
+         * journal, and every indexed extent tied to a reached file.
+         * A native first extent may use previous=0. When the strict
+         * walk fails, retain the older diagnostic and historical paths. */
+        const int try_linked=complete_read && !anchor && g->admin &&
+            !scan->seen[SURVEY_ROOT] && !scan->seen[SURVEY_TRST] &&
+            (v->sfs_catalog || v->sfs_export);
+        SfsExtentSurvey *linked=try_linked?sfs_survey_check_data(v,g,scan,page,0,1):NULL;
+        SfsExtentSurvey *checked=linked?linked:
+            ((!anchor || g->admin) && !v->stopped)?
+            sfs_survey_check_data(v,g,scan,page,anchor?anchor->extent:0,0):NULL;
+        SfsExtentSurvey *old=((!checked || linked || anchor) && !v->stopped && complete_read)?
             sfs_survey_old_leaves(v,g,scan,page):NULL;
         if(!v->stopped) {
             if(v->sfs_export) {
                 if(!anchor || checked)
-                    for(unsigned i=0;i<v->sfs_export_count && !v->stopped && !v->incomplete;++i)
+                    for(unsigned i=0;i<v->sfs_export_count && !v->stopped && !v->incomplete;++i) {
                         sfs_survey_export_plan(v,g,old,page,&v->sfs_export[i]);
+                        if(linked && !v->sfs_export[i].runs)
+                            sfs_linked_export_plan(v,g,linked,page,&v->sfs_export[i]);
+                    }
             } else {
-                if(v->sfs_catalog && complete_read && (!anchor || checked))sfs_survey_catalog(v,g,old,page);
+                if(v->sfs_catalog && complete_read && (!anchor || checked)) {
+                    sfs_survey_catalog(v,g,old,linked,page);
+                    if(linked)emit(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,
+                        "SFS: linked files may qualify for unverified export; no roots will be rebuilt.");
+                }
                 if(!v->stopped)sfs_survey_manifest(v,g,page,checked,old,anchor!=NULL);
             }
         }
@@ -2110,10 +2212,17 @@ static int verify_sfs_bitmap_simulation(Vet *v,const SfsBitmapSimulation *sim) {
 #endif
 
 int dolly_vet_audit_engine(DollyVetAuditState *state) {
-    if(!state || state->size!=sizeof(*state) || (state->version!=DOLLY_VET_AUDIT_REQUEST_VERSION &&
-       (state->version!=DOLLY_VET_PFS_BITMAP_REQUEST_VERSION ||
-        state->layout.dos_type!=UINT32_C(0x50465303))) ||
-       !state->source || !state->layout.block_bytes)return 0;
+    if(!state || state->size!=sizeof(*state) || !state->source ||
+       !state->layout.block_bytes)return 0;
+    if(state->version==DOLLY_VET_AUDIT_REQUEST_VERSION) {
+        /* Version 1 used a different layout for export records. */
+        if(state->sfs_export || state->sfs_catalog)return 0;
+    } else if(state->version==DOLLY_VET_SFS_EXPORT_REQUEST_VERSION) {
+        const uint32_t type=state->layout.dos_type;
+        if((type!=UINT32_C(0x53465300) && type!=UINT32_C(0x53465302)) ||
+           (!state->sfs_export && !state->sfs_catalog))return 0;
+    } else if(state->version!=DOLLY_VET_PFS_BITMAP_REQUEST_VERSION ||
+              state->layout.dos_type!=UINT32_C(0x50465303))return 0;
     switch(state->layout.dos_type) {
 
 #if !defined(DOLLY_AUDIT_PFS_ONLY)

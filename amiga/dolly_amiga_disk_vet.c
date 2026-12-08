@@ -1638,7 +1638,7 @@ static void run_sfs_export(VetWindow *v) {
     if(!v->w || !AslBase || !v->source_lock || !v->sfs_catalog || !v->sfs_catalog->count)return;
     if(v->repair_available) {
         int action=dolly_amiga_easy_request(v->w,"Dolly - SFS actions",
-            "Export unverified historical bytes, or open the separate repair action?",
+            "Export unverified file bytes, or open the separate repair action?",
             "Export...","Repair...","Cancel");
         if(action==2){v->repair_requested=1;return;}
         if(action!=1)return;
@@ -1654,7 +1654,9 @@ static void run_sfs_export(VetWindow *v) {
         const DollyVetSfsCandidate *item=&v->sfs_catalog->items[i];
         char size[21];
         dolly_surface_log_decimal(size,item->size);
-        snprintf(items[i].text,sizeof(items[i].text),"[ ] %u  %.57s  (%s B)",i+1u,item->name,size);
+        snprintf(items[i].text,sizeof(items[i].text),"[ ] %s %lu:%.44s (%s B)",
+                 item->evidence==DOLLY_VET_SFS_LINKED?"Linked":"Old",
+                 (unsigned long)item->container,item->name,size);
     }
     v->sfs_modal=1;v->stop_now=0;
     const int picked=pick_vet_rows(v,items,count,"Select SFS files (click to toggle)","Export...",
@@ -1668,7 +1670,7 @@ static void run_sfs_export(VetWindow *v) {
         if((unsigned)picked&(1u<<i))out.items[selected++]=&v->sfs_catalog->items[i];
     char prompt[371];
     snprintf(prompt,sizeof(prompt),"Export %u selected file(s) as .unverified?\n"
-        "Free blocks may contain different bytes.\n"
+        "Metadata cannot prove the original bytes survived.\n"
         "Choose a directory on a separate volume. The image stays read-only.",selected);
     if(dolly_amiga_easy_request(v->w,"Warning - SFS export",prompt,
                                "Continue","Cancel",NULL)!=1 ||

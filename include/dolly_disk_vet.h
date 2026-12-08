@@ -322,18 +322,22 @@ typedef enum DollyVetSfsExportResult {
 } DollyVetSfsExportResult;
 typedef struct DollyVetSfsExportRequest {
     unsigned partition; /* one-based RDB position, mandatory even for one partition */
-    uint32_t container; /* historical OBJC block relative to the partition */
-    const char *name;   /* exact historical basename from the report */
+    uint32_t container; /* OBJC block relative to the partition */
+    const char *name;   /* exact basename from the report */
 } DollyVetSfsExportRequest;
 DollyVetSfsExportResult dolly_vet_sfs_export(DollyBlockSource *,const DollyVetHooks *,
     const DollyVetSfsExportRequest *,int (*stage)(void *,const unsigned char *,uint32_t),void *);
 
 enum { DOLLY_VET_SFS_CATALOG_MAX=12, DOLLY_VET_SFS_NAME_MAX=255 };
+typedef enum DollyVetSfsEvidence {
+    DOLLY_VET_SFS_HISTORICAL, DOLLY_VET_SFS_LINKED
+} DollyVetSfsEvidence;
 typedef struct DollyVetSfsCandidate {
     unsigned partition;
     uint32_t container, snapshot;
     uint64_t size;
     char name[DOLLY_VET_SFS_NAME_MAX+1];
+    DollyVetSfsEvidence evidence;
 } DollyVetSfsCandidate;
 typedef struct DollyVetSfsCatalog {
     unsigned count;

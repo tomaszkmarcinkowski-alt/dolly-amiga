@@ -7,17 +7,19 @@
  * destination handle is exposed; generated patches are only proposals. */
 #define DOLLY_VET_AUDIT_REQUEST_VERSION 1u
 #define DOLLY_VET_PFS_BITMAP_REQUEST_VERSION 2u
+#define DOLLY_VET_SFS_EXPORT_REQUEST_VERSION 3u
 enum { SFS_SURVEY_BATCH=16, SFS_SURVEY_MAP_BITS=(512-12)*8, SFS_SURVEY_EXTENTS=256 };
 enum { SFS_SIMULATION_MAP_PAGES=16 };
 typedef struct SfsExportPlan SfsExportPlan;
-/* Only an explicitly selected historical record can populate this plan.
- * The CLI does not use or recreate its on-disk parent path. */
+/* Only an explicitly selected record may populate this plan. The CLI
+ * does not use or recreate its on-disk parent path. */
 struct SfsExportPlan {
     const DollyVetSfsExportRequest *request;
     DollyVetLayout layout;
     uint64_t size;
     uint32_t bitmap, fingerprint;
     unsigned runs;
+    DollyVetSfsEvidence evidence;
     struct {uint32_t first,blocks;} range[SFS_SURVEY_EXTENTS];
 };
 

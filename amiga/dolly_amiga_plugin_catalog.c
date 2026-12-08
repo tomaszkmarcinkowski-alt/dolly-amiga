@@ -319,7 +319,11 @@ static void notify_operation(const struct OperationModule *module,const char *er
         snprintf(found,sizeof(found),"filesystem ABI %lu (rev %lu), required operation not advertised",
             (unsigned long)version.filesystem_abi,(unsigned long)version.filesystem_revision);
     else snprintf(found,sizeof(found),"version not readable");
-    if(filesystem)
+    if(id==DOLLY_OPERATION_SFS_VET)
+        snprintf(body,sizeof(body),"%s\nFound: %s\nRequired: filesystem ABI %u, operation ABI %u (rev %u or newer).\n%s",
+                 dolly_amiga_operation_filename(id),found,(unsigned)DOLLY_PLUGIN_ABI,
+                 (unsigned)DOLLY_OPERATION_ABI,(unsigned)DOLLY_SFS_VET_REVISION,error);
+    else if(filesystem)
         snprintf(body,sizeof(body),"%s\nFound: %s\nRequired: filesystem ABI %u, operation ABI %u.\n%s",
                  dolly_amiga_operation_filename(id),found,(unsigned)DOLLY_PLUGIN_ABI,(unsigned)DOLLY_OPERATION_ABI,error);
     else
@@ -361,9 +365,11 @@ static const char *resolve_operation(uint32_t id,BPTR *segment,uint32_t *offset,
             break;
         }
         DollyPluginDescriptor desc;
-        if(notify && operation_notice)version=dolly_operation_plugin_version(prefix,(size_t)bytes,id);
+        if((notify && operation_notice) || id==DOLLY_OPERATION_SFS_VET)
+            version=dolly_operation_plugin_version(prefix,(size_t)bytes,id);
         error=module->invalid;
-        if(!dolly_operation_plugin_decode(prefix,(size_t)bytes,id,&desc))break;
+        if(!dolly_operation_plugin_decode(prefix,(size_t)bytes,id,&desc) ||
+           (id==DOLLY_OPERATION_SFS_VET && version.operation_revision<DOLLY_SFS_VET_REVISION))break;
         if(segment) {
             PluginLoadResult result;
             *segment=open_checked_plugin(module->paths[i],&desc,&result);
