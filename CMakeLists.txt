@@ -218,6 +218,10 @@ if(DOLLY_NATIVE_ONLY)
     target_include_directories(dollyamigawrite PUBLIC ${PROJECT_SOURCE_DIR}/amiga)
     target_compile_options(dollyamigawrite PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(dollyamigawrite PUBLIC dollyblocktarget)
+    # Private controller baseline, never a production probe or writer.
+    add_executable(dolly-a4091-read-qa EXCLUDE_FROM_ALL amiga/dolly_a4091_read_qa.c)
+    target_compile_options(dolly-a4091-read-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
+    target_link_options(dolly-a4091-read-qa PRIVATE -m68000)
     # Private WinUAE QA only. The target has a memory backend and is not packaged.
     set(dolly_unformat_qa_sources
       amiga/dolly_unformat_guard_qa.c amiga/dolly_amiga_physical_catalog.c
