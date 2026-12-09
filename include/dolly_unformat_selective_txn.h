@@ -64,6 +64,15 @@ DollyVetSectorResult dolly_unformat_selective_execute_guarded(const DollyVetSect
 DollyVetSectorResult dolly_unformat_selective_verify_restore(const DollyVetSectorIO *,
     uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
     const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *);
+/* Read-only check after the boot marker was removed but the controller
+ * fence survived. RESUME expects the complete recovered filesystem;
+ * UNDO expects exact pre-state (also valid if the write never began).
+ * An ABRT boot, partial state, changed RDB or bad receipt never qualifies.
+ * Keep exclusive access across verification and fence clearance. */
+DollyVetSectorResult dolly_unformat_selective_verify_terminal(const DollyVetSectorIO *,
+    uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
+    const void *,size_t,DollyUnformatSelectiveMode,DollyUnformatSelectiveDurable,void *,
+    const DollyVetHooks *);
 /* Inspect a regular offline disk image, with an independently retained,
  * exact operator-approved IFF copy. This verifies image contents, not
  * physical media identity. None of the provided inputs is writable. */

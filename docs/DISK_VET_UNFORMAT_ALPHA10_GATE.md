@@ -497,3 +497,43 @@ does not exclude raw I/O to an Amiga device and cannot qualify in-place
 Unformat. Do not waive controller exclusion on the strength of the GUI
 test or implement driver-dependent exceptions to the admission checks.
 Alpha 10 remains withheld.
+
+### Persistent exclusion contract, including the last-write crash window
+
+A cooperating controller now has a portable, optional fence protocol.
+Load its trusted slot before registering any ordinary I/O entry point.
+An absent, corrupt, unreadable or wrong-media record is not a cleared
+record. The store must durably authenticate separate state transitions;
+tests use fixture-backed storage, not a production ledger. Arm the fence
+only after the exact recovery approval has been flushed and re-read:
+an owner using the fenced API cannot write even ABRT until this completes.
+During Stop, release the job's handle without clearing the fence. The
+controller still denies target reads (including crossing ranges) and
+all ordinary writes/flushes to the medium, while sibling reads work.
+All writes by a valid lease owner remain within the original partition;
+cold acquisition cannot change the fenced extent, size or medium.
+
+The marker on disk and the fence are deliberately separate. Never clear
+the latter based only on the absence of ABRT: a process or power loss can
+occur after the original DosType is restored but before cleanup. DOS/1 has
+a read-only exact-terminal verifier for this state. It authenticates
+approval, stable disk identity, RDB and neighbors, original boot bytes,
+exact completed (or reverted) patches, and an independent file-system
+audit. It refuses an ABRT boot and does not issue writes. The controller
+also flushes and re-reads the exact boot sector before accepting a trusted
+completion and persists the clear operation before admitting normal I/O.
+
+The integrated host regression uses three separately opened scratch
+files (backing disk, exact approved IFF, and controller fence). It parks
+on Stop, checks exclusion with no owner, reopens in a new epoch, and
+resumes or rolls back. It simulates another restart after the terminal
+write but before clearing the fence, rejects the wrong terminal state,
+mismatched receipt, and changed neighboring data, then verifies an exact
+recovery and clears the fence without further disk writes. This is not a
+power-loss test or evidence of live protection by an existing Amiga
+controller. MC68000 cross-builds pass. Before using on a source disk,
+qualify a backend that owns every access path and can load a trusted
+persistent fence before any mount, including a real emulator reboot
+test with a second RAW client and a DOS handler. Keep in-place writes
+disabled where that cannot be established; do not make a scsi.device
+exception. SFS/PFS terminal inspection is not implemented here.
