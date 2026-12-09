@@ -392,3 +392,31 @@ ambiguous aliases, remounts or unknown overlaps, and never release an
 inhibit that Dolly did not acquire. Keep an unverified write offline.
 Use only checked shutdown on handlers that support it; do not use
 forced removal as a fallback. Restore RDB is out of this scope.
+
+### Private cooperating-controller range gate
+
+`dolly_maintenance_lease` is a prototype for the controller worker, not a
+claim that an existing Amiga driver implements a lease. Its synchronous
+dispatcher owns one identified medium. It refuses overlapping normal
+I/O while a lease is active, including ranges that cross the boundary.
+Maintenance I/O is confined to the selected extent. Adjacent partitions
+can still use the same dispatcher. It rejects stale lease grants and
+requests (including after normal release), detaches on explicit media or
+session loss, and quarantines the unit on failed release flush.
+
+The host regression uses an actual disposable temporary backing file.
+It checks that rejected requests never reach that file, RDB and unrelated
+data remain unchanged, sibling writes go only to the sibling, and lease
+changes cannot enter while the backing operation is in flight. It tests
+flush failure, identity/capacity refusal, wrong alignment, and revoked or
+old requests. The core also cross-compiles for MC68000. It is not linked
+to a production binary and writes no guest or physical device.
+
+A future backend must make this worker the *only* dispatch path for the
+medium, including aliases, SCSI-direct, reset and any alternate geometry
+commands; unsupported paths must be rejected (not passed around the
+gate). Lease cookies are assigned by the driver; the host handle, media
+generation, and durability still must be backed by the controller. An
+unmodified uaehf/IDE or PiSCSI path is not a qualifying backend. Native
+mount, terminal audit, and durable cold authentication tests are separate
+gates. The prototype does not write RDB or select an Alpha 10 release.

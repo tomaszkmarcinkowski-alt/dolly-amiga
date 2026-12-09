@@ -933,3 +933,13 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-unformat-resume-iff PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 endif()
 add_test(NAME unformat_resume_iff_container COMMAND test-unformat-resume-iff)
+
+# Private cooperating-controller range gate. No production device adapter.
+if(UNIX)
+  add_executable(test-maintenance-lease tests/test_maintenance_lease.c src/dolly_maintenance_lease.c)
+  target_include_directories(test-maintenance-lease PRIVATE ${PROJECT_SOURCE_DIR}/include)
+  if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(test-maintenance-lease PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+  endif()
+  add_test(NAME maintenance_partition_lease COMMAND test-maintenance-lease)
+endif()
