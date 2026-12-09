@@ -485,3 +485,19 @@ This ledger belongs to an isolated known fixture and does not implement a
 hardware-backed identity or qualified power-failure storage. The private
 driver is not shipped. The result is not proof of an equivalent capability
 in stock IDE, SCSI or any physical controller.
+
+### AlfaPower / AT-Bus 2008 baseline (2026-12-09)
+
+The [official LIDE 40.12 distribution](https://github.com/LIV2/lide.device/releases/tag/Release-40.12)
+contains **lide-atbus.rom** for AT-Bus 2008 and clones. Booted that ROM
+under WinUAE 6.0.3.0 with its AlfaPower/AT-Bus 2008 expansion and
+AmigaOS 3.2 (dos.library 47.30). Connected only the scratch image as
+read-only IDE unit 0 (`ide0_alfapower`); the QA system volume used
+directory-backed UAE I/O, not IDE. The guest reported live
+`lide.device 40.12`. Disk Vet's read-only physical-source probe
+read and matched LBAs 0 and 16, reported 139264 bytes, rechecked its
+retained session, and verified both partitions within bounds. Image
+SHA-256 `2158c878e2e1e0c49c70bd3bcc86c3e91a7ccccecadd4e6adc36a273c50aa439`.
+No raw write was attempted. This demonstrates that the released driver
+and emulated controller are compatible in the tested setup, not that
+the released driver enforces maintenance exclusion or flush durability.
