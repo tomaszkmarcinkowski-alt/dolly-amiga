@@ -687,3 +687,12 @@ must not be treated as supporting the newer Unix serial TCP flag.
 On real hardware, a qualified serial transport and power-cut proof
 would be distinct from those emulator checks. No target access, RDB
 or PART modifications, or release permission follows from this work.
+
+[Cold boot with an authenticated assertion](DISK_VET_UNFORMAT_WINUAE_QA.md#cold-boot-with-an-authenticated-assertion-from-the-mutable-host-anchor)
+now connects the host authority to a private, read-only controller proof.
+The remaining emulator proof is the actual write transaction on a
+disposable image, with the independent mutable authority participating
+in arming and clearing, not just providing a pre-staged assertion. It
+must pass cold interruption, recovery, and a competing reader without
+touching RDB or adjacent sectors. This does not substitute for the
+production hardware and deployment requirements above.

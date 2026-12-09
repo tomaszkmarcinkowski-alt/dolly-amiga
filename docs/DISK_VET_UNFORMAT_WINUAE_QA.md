@@ -614,3 +614,33 @@ This establishes a cold-start comparison against evidence outside the
 HDF set, not resistance to restoring the host ROM/config, and not a
 runtime durable compare-and-advance. The separate private ROM project
 is not linked into Dolly and has no write or release capability.
+
+### Cold boot with an authenticated assertion from the mutable host anchor
+
+Private LIDE experiment 0c79556, ROM 40.93 SHA-256
+`dfb8a6ca68a97182fe3b2dfe7fa50d4073495f0e217084ac9a2e0f51713f9cae`.
+The host generated the response from a fresh SQLite read after advancing
+generation 1 to 2 through the tested transaction. The database never
+enters the emulator. The guest reads the host response and two copies
+of the record from a read-only auxiliary HDF; the transport is not the
+authority. The lab ROM pins a newly generated matrix challenge and MAC
+key, not a record tag or generation. The controller checks response
+authentication, freshness against the matrix challenge, exact
+generation and tag, the two frame copies and the target digest before
+any volume registration.
+
+Five cold WinUAE 6.0.3 / AmigaOS 3.2 boots (dos.library 47.30):
+the current assertion and current records permitted only sibling
+read/Lock. Two historical records with the current assertion, a full
+historical set with its previously signed assertion, a missing response
+and a corrupted MAC all quarantined the whole unit. The raw target,
+crossing and NSD64 target reads, writes, flush and Direct SCSI were
+denied. The target, all auxiliary HDFs and the ROM retained their
+before-test hashes.
+
+This is a pre-staged one-way boot fixture, not an interactive host
+service, one-time consumer, or protected key placement. The lab key and
+fresh challenge are shared across this five-scenario matrix. It tests
+a replay from an earlier challenge and image-only rollback; replay
+under a reused ROM challenge is outside the proof. No target or RDB
+write, lock clear, hardware flush, or power-cut durability was qualified.
