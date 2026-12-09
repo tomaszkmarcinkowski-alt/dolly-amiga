@@ -582,3 +582,32 @@ boot-order, durable-store failure and competing I/O before presenting
 the capability as supported. A successful emulator test alone cannot
 prove physical power-loss behavior. This audit introduces no dependency
 on this particular driver and no exception for stock `scsi.device`.
+
+### Portable external commit protocol (no native adapter)
+
+The next independent-store layer implements two exact authenticated
+mirrors and a separate rollback-resistant anchor holding the committed
+generation **and record tag**. Never select one good-looking mirror, use an
+older empty record, or silently provision a missing record. The trusted
+adapter must provide durable writes with reload, a protected MAC, an
+independent durable atomic compare-and-advance anchor, and one serialized
+controller. This is a contract, not implementation of any native
+storage medium or proof from WinUAE that physical flush is durable.
+
+The controller may arm only after separately approved recovery; it may
+clear only after the terminal verification and storage barrier. A failed
+store transition quarantines the current session. A cold load requires
+both exact mirrors and an unchanged, independently verified anchor. If
+an operation was interrupted and evidence disagrees, no ordinary
+admission or automatic reconciliation is attempted. The target's own
+sectors are not used to store this record. The optional IFF save on
+deliberate cancellation remains independent.
+
+Host tests inject failures and torn mirror writes at every boundary
+of arming and clearing, check stale and same-generation alternative
+records plus wrong geometry/domain/identity, and exercise the actual
+controller lease with target flush failure. The target never writes
+while unarmed, and flush failure leaves an active fence across a cold
+controller reopen. The production GUI remains unchanged. A future
+adapter must validate credential and anchor placement, fail closed on
+store errors, and qualify real durable updates and cold remount.

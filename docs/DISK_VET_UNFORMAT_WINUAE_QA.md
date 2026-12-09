@@ -565,3 +565,24 @@ physical media test, resume authority, or proof of media-cache durability.
 Next retain default quarantine until the independent store can be loaded
 and checked, then qualify its failure/restart behavior without changing
 RDB or relying on the optional Stop export.
+
+### AT-Bus ROM reads an independent test record before publication
+
+Built LIDE QA ROM 40.96, private driver commit `ef18a31`,
+SHA-256 `790d1e75b99d3ed5ff242dfd66e701431599aa8b2276696a24ab2d5dd98dc605`.
+Before ordinary I/O or DOS registration, the controller worker reads a
+sector from a separate read-only emulated service medium, checks framing,
+generation, target extent and checksum, then compares the whole target
+image to the record. The ROM has no hardcoded acceptable image hashes
+in this trial. It still cannot write or clear the fence; this fixture
+checksum is not authentication or a durable-store implementation.
+
+WinUAE 6.0.3.0 / AmigaOS 3.2 dos 47.30: six cold boots with a valid,
+missing, stale, shifted-range, wrong-content and corrupted record. Only
+the valid record allowed a DOS lock and raw read of the sibling volume;
+the target was still absent and unreadable. With each other record,
+the entire target was unreadable despite a valid DOS/1 marker, and no
+partition got registered. Direct SCSI, ordinary writes and CMD_UPDATE
+were refused with no bytes; all attached target and store SHA-256
+values were unchanged. The emulated store is not the optional external
+IFF and does not occupy space on the target disk.

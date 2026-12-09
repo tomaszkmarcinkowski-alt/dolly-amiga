@@ -1007,3 +1007,14 @@ if(NOT CMAKE_CROSSCOMPILING)
   endif()
   add_test(NAME maintenance_driver_admission COMMAND test-maintenance-admission)
 endif()
+
+# Portable external-store protocol tests only; no native adapter or write entry.
+if(NOT CMAKE_CROSSCOMPILING)
+  add_executable(test-maintenance-fence-store tests/test_maintenance_fence_store.c
+    src/dolly_maintenance_fence_store.c src/dolly_maintenance_lease.c)
+  target_link_libraries(test-maintenance-fence-store PRIVATE dollysha256)
+  if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(test-maintenance-fence-store PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+  endif()
+  add_test(NAME maintenance_external_fence_store COMMAND test-maintenance-fence-store)
+endif()
