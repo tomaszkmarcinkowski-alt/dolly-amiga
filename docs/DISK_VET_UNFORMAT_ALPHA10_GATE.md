@@ -732,3 +732,25 @@ fault injection at persistence boundaries, and real power-cut readback.
 Keep an unknown or failed capability audit-only. Do not write RDB/PART
 or other objects. Hardware tests require separate authorization; for
 now pause emulator-only repetition and retain the Alpha 10 release hold.
+
+### Worker integration without release registration
+
+The DOS/1 transaction now has one worker API that combines local
+capability admission, the stable-disk lease, exact independent approval
+before arming, in-range writes, and cold terminal sealing. It refuses to
+claim through the legacy unfenced endpoint. It never accepts a caller's
+separate boot-sector proof: the bytes for final readback come from the
+same authenticated IFF whose full filesystem and image were audited.
+Stop leaves the fence armed; a restore-file offer must not be presented
+until the worker parks successfully. Loss of access or an uncertain
+clear cannot be reported as success.
+
+The POSIX scratch-file integration exercises the shared API from initial
+claim through Stop, fresh epochs, Resume and Undo. Malformed or stale
+admission, a missing exact approval, an unexpected adjacent byte, and a
+refused external clear are rejected. The last case confirms a new epoch
+can still see the active fence before it legitimately clears, with no
+further target writes. This is worker code and evidence only. No driver
+advertises it to Dolly yet; no GUI action is enabled, and physical media
+identity, mount isolation from reset and power-loss durability are
+still unqualified. The Alpha 10 hold remains in place.
