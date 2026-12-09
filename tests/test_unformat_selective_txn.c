@@ -3,6 +3,7 @@
 #endif
 #include "dolly_unformat_selective_txn.h"
 #include "dolly_unformat_resume_iff.h"
+#include "dolly_unformat_persistence.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -192,6 +193,75 @@ static int stop_after(void *ctx,DollyVetStage stage,uint64_t n) {
     (void)stage;(void)n;
     const Tx *t=ctx;return t->attempts<t->stop_at;
 }
+/* Readback and the transport ACK both see volatile bytes. Only the
+ * explicit media barrier copies them to the independent cold image. */
+static unsigned char media_bytes[DISK][BS];
+static unsigned sync_at,sync_calls;
+static DollyUnformatSyncResult media_sync(void *context) {
+    (void)context;
+    if(++sync_calls==sync_at)return DOLLY_UNFORMAT_SYNC_ACK_ONLY;
+    memcpy(media_bytes,disk,sizeof(disk));
+    return DOLLY_UNFORMAT_SYNC_MEDIA_SYNCED;
+}
+
+static void persistence_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet,size_t n) {
+    const DollyUnformatResumeIff view={j.target.start,j.target.length,DOS1,DOLLY_UNFORMAT_RESUME_DUF1,
+        original[BASE],original[BASE],packet,n};
+    const size_t len=dolly_unformat_resume_iff_size(&view);
+    unsigned char *iff=malloc(len);
+    assert(len && iff && dolly_unformat_resume_iff_encode(&view,iff,len));
+    const DollyVetSectorIO transport={tx,offline,flush,read_io,write_io};
+    const unsigned writes=j.plan.count+3u;
+    /* Every explicit barrier, including the admission barrier, must stop
+     * an ACK-only backend. Run cold Resume after each admissible prefix. */
+    for(unsigned fail=0;fail<=writes+2u;++fail) {
+        memcpy(disk,original,sizeof(disk));
+        memcpy(media_bytes,original,sizeof(disk));
+        reset(tx,0u,0u);tx->guarded=1;
+        sync_calls=0;sync_at=fail;
+        DollyUnformatPersistence state;
+        DollyVetSectorIO io;
+        assert(!dolly_unformat_persistence_bind(&state,&transport,NULL,&io) && !io.write);
+        const int admitted=dolly_unformat_persistence_bind(&state,&transport,media_sync,&io);
+        int offer=0;
+        if(fail==1u) {
+            assert(!admitted && !io.write && !tx->attempts);
+            continue;
+        }
+        assert(admitted);
+        const DollyVetSectorResult applied=dolly_unformat_selective_execute_guarded(&io,sizeof(disk),
+            media,r,&flat,iff,len,DOLLY_UNFORMAT_SELECTIVE_APPLY,store,tx,NULL,&offer);
+        assert(!offer);
+        if(!fail) {
+            assert(applied==DOLLY_VET_SECTOR_VERIFIED && tx->attempts==writes &&
+                   !memcmp(media_bytes,recovered,sizeof(disk)));
+            continue;
+        }
+        if(fail==2u) {
+            assert(applied==DOLLY_VET_SECTOR_REFUSED && !tx->attempts && !io.idle(io.context));
+            continue;
+        }
+        assert(applied==DOLLY_VET_SECTOR_UNCERTAIN && tx->attempts==fail-2u &&
+               !io.idle(io.context) && !io.flush(io.context));
+        assert(!memcmp(media_bytes,original,BASE*BS) &&
+               !memcmp(media_bytes[NEIGHBOR],original[NEIGHBOR],NB*BS));
+        /* Drop the volatile cache. Until the ABRT write itself is durable
+         * a cold boot can only see the entire unchanged original. */
+        memcpy(disk,media_bytes,sizeof(disk));
+        if(fail==3u) {
+            assert(!memcmp(disk,original,sizeof(disk)));
+            continue;
+        }
+        assert(!memcmp(disk[BASE],"ABRT",4u));
+        reset(tx,0u,0u);tx->guarded=1;sync_at=0;sync_calls=0;
+        assert(dolly_unformat_persistence_bind(&state,&transport,media_sync,&io));
+        assert(dolly_unformat_selective_execute_guarded(&io,sizeof(disk),media,r,&flat,iff,len,
+                   DOLLY_UNFORMAT_SELECTIVE_RESUME,store,tx,NULL,&offer)==DOLLY_VET_SECTOR_VERIFIED);
+        assert(!offer && !memcmp(media_bytes,recovered,sizeof(disk)));
+    }
+    free(iff);
+}
+
 static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet,size_t n) {
     const DollyVetSectorIO io={tx,offline,flush,read_io,write_io};
     const DollyVetHooks h={tx,stop_after,NULL};
@@ -459,6 +529,7 @@ int main(int argc,char **argv) {
     memcpy(disk[3],"RDSK",4u); /* No secondary RDB signature is accepted. */
     assert(!dolly_unformat_selective_prepare(&io,sizeof(disk),media,1u,r,&flat,&keep,1,NULL,&loaded));
     guarded_cases(&tx,r,packet,n);
+    persistence_cases(&tx,r,packet,n);
     staged_apply_cases(r);
 #ifdef DOLLY_TEST_MAINTENANCE_POSIX
     file_backed_guarded(r);

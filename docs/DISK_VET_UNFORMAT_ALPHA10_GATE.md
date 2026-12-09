@@ -914,3 +914,29 @@ readback do not establish host power-loss durability. Keep a test of
 the ABRT/structure/DosType ordering separate from production write
 qualification. A QA-only durable backend could acknowledge a barrier
 after syncing the same backing file, not just by simulating success.
+
+### Transport acknowledgement versus durable media barrier
+
+The mounted DOS/1 WinUAE tests qualify DOS Inhibit, write order, and
+cold reopen, not persistence through power loss. A CMD_UPDATE success
+plus matching readback can both come from a volatile cache. Do not feed
+that sequence to the native transaction as proof of durability.
+
+The reusable `dolly_unformat_persistence_bind` adapter takes ordinary
+sector I/O and a separate, same-endpoint barrier supplied by a
+qualified backend. A missing provider or an ACK-only/error result
+at admission does not expose a writable transaction. A lost barrier
+during a transaction invalidates the session and prevents any further
+write. If the final DosType write was already submitted, its outcome
+is uncertain; preceding metadata passed their barriers. Physical sector atomicity and honest
+media synchronization remain requirements on the backend, not
+guarantees supplied by the adapter. This is separate from AmigaDOS
+Inhibit and from the optional user restore IFF.
+
+The DUF1 host regression now models independent volatile and durable
+images. It injects an ACK-only result at admission and at each
+transaction barrier; discards volatile bytes to simulate cold open;
+and checks original-before-ABRT or ABRT-until-complete behavior, exact
+cold resume, and unchanged RDB/neighbor. These are host-model results
+only. No native driver is qualified by this change; no production
+Unformat path or release gate is enabled.
