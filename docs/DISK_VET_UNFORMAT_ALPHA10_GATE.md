@@ -639,3 +639,15 @@ proof separate from a real Amiga deployment; the latter still requires
 an authority available before mount, protected credentials, durable
 compare-and-advance, and qualified target flush. No native writes are
 enabled.
+
+The separate-ROM test passed in four clean emulator processes
+([test matrix](DISK_VET_UNFORMAT_WINUAE_QA.md#cold-boot-with-independently-pinned-fixture-digest)):
+current evidence exposes only the sibling read path, while historical
+mirrors, mixed mirrors, and absent independent authority all quarantine
+the entire unit. This closes the startup/rollback logic test; the
+fixed test ROM digest cannot serve as a mutable authority. To qualify
+full writes, the remaining proof requires a reviewed deployment in
+which the driver is the only access path, mounts stay disabled from
+reset, the external authority persists authenticated transitions
+without rolling back with the target, and target and authority flush
+are tested over actual interruption. No release gate has been lifted.

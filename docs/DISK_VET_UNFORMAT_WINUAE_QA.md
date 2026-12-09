@@ -586,3 +586,31 @@ partition got registered. Direct SCSI, ordinary writes and CMD_UPDATE
 were refused with no bytes; all attached target and store SHA-256
 values were unchanged. The emulated store is not the optional external
 IFF and does not occupy space on the target disk.
+
+### Cold boot with independently pinned fixture digest
+
+Private LIDE experiment `db4e00f`, AmigaOS 3.2 dos.library 47.30,
+WinUAE 6.0.3 emulated AlfaPower/AT-Bus 2008. Both mirror frames are
+read together from the last two sectors of one dedicated, read-only
+auxiliary HDF, before publishing volumes. The expected digest is
+provisioned separately in the host-supplied test ROM, not read from
+either HDF. All four runs launched a new WinUAE process; no saved
+machine state was loaded.
+
+| Disk-record set | ROM authority | Target registered | Sibling DOS Lock/raw read |
+| --- | --- | --- | --- |
+| Current, matching mirrors | Current (40.95) | No | Yes |
+| Two intact historical mirrors | Current (40.95) | No | No |
+| Mixed current and historical mirror | Current (40.95) | No | No |
+| Current, matching mirrors | Digest absent (40.94) | No | No |
+
+The entire unit refused ordinary reads for the three failure cases.
+Target and crossing reads (including target NSD64), Direct SCSI, write
+and flush were rejected in all four cases. SHA-256 verified target,
+mirror images and ROMs unchanged. Exact test ROMs:
+40.95 `f6eb7fffebc6b79e8f0869af150d3c79bf5615dc6513d87e8ef93690de1fa2d3`;
+40.94 `5f6594a1a40d2e1214491c05d73ef1993e40df2572acc4e19aefff47d513939c`.
+This establishes a cold-start comparison against evidence outside the
+HDF set, not resistance to restoring the host ROM/config, and not a
+runtime durable compare-and-advance. The separate private ROM project
+is not linked into Dolly and has no write or release capability.
