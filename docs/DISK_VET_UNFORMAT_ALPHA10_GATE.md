@@ -952,3 +952,15 @@ prefix after intermediate barriers, or the complete expected HDF
 after the last. Each resumable state restores the expected HDF
 byte for byte. This verifies process-loss behavior and the host file
 API; it neither cuts host power nor qualifies WinUAE's stock driver.
+
+The same persistence adapter now has DUR1 coverage. Host tests used
+the saved WinUAE Quick Format/reference pairs for SFS/0, SFS/2 and
+PFS/3 (nine metadata patches per pair). For each pair, the mock
+downgraded the response to ACK-only at both pre-write checks and
+at each of eleven write barriers: 39 cutoffs across three formats.
+Discarding volatile bytes left the original unmodified or a valid
+ABRT checkpoint. Every surviving checkpoint supported both cold
+Resume and Undo with whole-image byte comparisons. All six input
+HDF SHA-256 values were unchanged. This tests the reference-assisted
+engine, not scan-only reconstruction, native SFS/PFS in-place
+writes, or durability on physical hardware.

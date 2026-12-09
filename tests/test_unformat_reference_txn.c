@@ -1,5 +1,6 @@
 #include "dolly_unformat_reference_txn.h"
 #include "dolly_unformat_resume_iff.h"
+#include "dolly_unformat_persistence.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +18,8 @@ typedef struct Mock {
     Fault fault;
     uint64_t torn_byte,guard_at;
     unsigned stop_at, unmarked_at;
+    unsigned char *durable;
+    unsigned cutoff, sync_calls;
 } Mock;
 
 static File load(const char *path) {
@@ -104,6 +107,80 @@ static int stop_after_write(void *opaque,DollyVetStage stage,uint64_t at) {
 static int guarded_stop(void *opaque,DollyVetStage stage,uint64_t at) {
     const Mock *m=opaque;
     (void)stage;(void)at;return m->writes<m->stop_at;
+}
+
+
+static DollyUnformatSyncResult sync_mock(void *opaque) {
+    Mock *m=opaque;
+    if(++m->sync_calls==m->cutoff)return DOLLY_UNFORMAT_SYNC_ACK_ONLY;
+    memcpy(m->durable,m->live,m->size);
+    return DOLLY_UNFORMAT_SYNC_MEDIA_SYNCED;
+}
+
+static int bound_exclusive(void *opaque,const unsigned char id[32],uint64_t bytes) {
+    const DollyUnformatPersistence *p=opaque;
+    return exclusive(p->transport.context,id,bytes);
+}
+
+static void check_persistence(Mock *m,const DollyUnformatReferenceJournal *j,DollyBlockSource *ref,
+                              const void *iff,size_t len) {
+    DollyUnformatPersistence state;
+    DollyUnformatReferenceOffline off={.exclusive=bound_exclusive};
+    const DollyVetSectorIO transport={m,idle,flush,read_sector,write_sector};
+    const unsigned last=j->count+2u;
+    m->durable=malloc(m->size);
+    unsigned char *checkpoint=malloc(m->size);
+    assert(m->durable && checkpoint);
+    /* Bind and transaction preflight each check the barrier before
+     * submission. After that, every write has its own barrier. */
+    for(unsigned cut=0;cut<=last+2u;++cut) {
+        set_prefix(m,j,0);
+        memcpy(m->durable,m->live,m->size);
+        m->cutoff=cut;m->sync_calls=0;
+        int offer=-1;
+        const int admitted=dolly_unformat_persistence_bind(&state,&transport,sync_mock,&off.sector);
+        if(cut==1u) {
+            assert(!admitted && !off.sector.write && !m->writes);
+            continue;
+        }
+        assert(admitted);
+        const DollyVetSectorResult result=dolly_unformat_reference_execute_guarded(&off,m->size,
+            identity,ref,iff,len,DOLLY_UNFORMAT_REFERENCE_APPLY,store,m,NULL,&offer);
+        assert(!offer);
+        if(!cut) {
+            assert(result==DOLLY_VET_SECTOR_VERIFIED && m->writes==last &&
+                   !memcmp(m->durable,m->ref,m->size));
+            continue;
+        }
+        if(cut==2u)assert(result==DOLLY_VET_SECTOR_REFUSED && !m->writes);
+        else assert(result==DOLLY_VET_SECTOR_UNCERTAIN && m->writes==cut-2u);
+        assert(!off.sector.idle(off.sector.context) && !off.sector.flush(off.sector.context));
+        memcpy(m->live,m->durable,m->size); /* Discard cache, including the last pending write. */
+        const uint64_t end=j->layout.start+j->layout.length;
+        assert(!memcmp(m->live,m->old,(size_t)j->layout.start) &&
+               !memcmp(m->live+end,m->old+end,m->size-(size_t)end));
+        if(cut<=3u) {
+            assert(!memcmp(m->live,m->old,m->size));
+            continue;
+        }
+        assert(!memcmp(m->live+j->layout.start,"ABRT",4));
+        memcpy(checkpoint,m->durable,m->size);
+        for(unsigned direction=0;direction<2u;++direction) {
+            memcpy(m->live,checkpoint,m->size);
+            m->writes=m->persisted=m->authenticated=0;
+            m->cutoff=m->sync_calls=0;
+            assert(dolly_unformat_persistence_bind(&state,&transport,sync_mock,&off.sector));
+            const DollyUnformatReferenceMode mode=direction?
+                DOLLY_UNFORMAT_REFERENCE_UNDO:DOLLY_UNFORMAT_REFERENCE_RESUME;
+            assert(dolly_unformat_reference_execute_guarded(&off,m->size,identity,ref,
+                        iff,len,mode,store,m,NULL,&offer)==DOLLY_VET_SECTOR_VERIFIED &&
+                   !offer && m->authenticated && m->unmarked_at==m->writes);
+            assert(!memcmp(m->durable,direction?m->old:m->ref,m->size));
+        }
+    }
+    printf("DUR1 persistence %08lx: %u ACK-only cutoffs; cold Resume and Undo exact.\n",
+           (unsigned long)j->layout.dos_type,last+2u);
+    free(checkpoint);free(m->durable);m->durable=NULL;
 }
 
 
@@ -280,6 +357,7 @@ int main(int argc,char **argv) {
     assert(GUARDED(APPLY,NULL,envelope)==DOLLY_VET_SECTOR_UNCERTAIN && !offer && m.writes==1u);
     assert(!memcmp(m.live+m.guard_at,"ABRT",4u));
 
+    check_persistence(&m,j,ref,envelope,envelope_bytes);
     free(envelope);free(other);
     printf("DUR1 mock validated %u exact patches for %08lx; normalized preimage, cold resume/undo and refusal cases passed.\n",
            j->count,(unsigned long)j->layout.dos_type);
