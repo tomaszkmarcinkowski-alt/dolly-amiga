@@ -166,8 +166,8 @@ action and checksums from the untrusted export do not authorize it.
 All four inputs are opened for reading. The approved contents, the
 interrupted prefix and the rest of the disk are checked against the
 same planner used for resume. This is an image-content match only:
-no physical-device identity, persistence, or write permission is
-attested and neither Resume nor Undo is enabled by it.
+no physical-device identity, persistence, or write permission on the
+source is attested. The subsequent copy actions have their own gate.
 
 WinUAE 6.0.3.0 / AmigaOS 3.2 (dos.library 47.30), native MC68000 build:
 accepted the known stopped IDE QA image with valid matching IFF,
@@ -175,3 +175,34 @@ rejected a one-byte modification and refused the same-volume approval
 copy. The five input SHA-256 digests were unchanged. No native target
 controller was attached. Host tests 67/67 include reference changes,
 wrong lengths, aliasing and byte-exact image comparisons after inspection.
+
+## Disk Vet GUI: resume or undo into a new HDF
+
+After a verified inspection, Resume and Undo can materialize a new image
+on a separate AmigaDOS volume. The original, reference and both IFFs
+remain read-only. Dolly writes a new temporary image, closes its shared
+handle, then opens that temporary file using an exclusive lock. It refuses
+unless a competing shared lock returns object-in-use and the extent is
+exact. This is a guest filesystem test only; it is not raw device
+exclusivity. See the [AmigaDOS file access documentation](https://wiki.amigaos.net/wiki/Basic_Input_and_Output_Programming)
+and [AmigaDOS ROM Kernel Reference Manual](https://www.aminet.net/docs/misc/rkrm-dos.pdf#page=75).
+The transaction checks the staged bytes again before writing any filesystem
+patches. Flush/readback checks each write; an independent read-only reopen
+must yield the same whole-image digest before Dolly assigns the final name.
+A failed or cancelled stage is never promoted to the final name.
+
+WinUAE 6.0.3.0 / AmigaOS 3.2 (dos.library 47.30), using a newly formatted
+guest FFS volume: two 516,096-byte outputs matched independent controls
+byte-for-byte, both immediately and after a clean reboot. Resume SHA-256
+was 0b8770a5787b81acbdb9f4db8f6d12efe29cc4ea7589812e5b88d4155693d593;
+Undo SHA-256 was
+bfb46cff3f89d525e0ebaa12f07a7c4a273bff8ae1240c6f6e0a97771674a34f.
+The interrupted image and three supporting files stayed unchanged.
+The source-volume destination was refused; the guest output volume
+contained only the two final HDFs. Earlier tests of upgrading a shared
+file handle with ChangeMode refused on all three tested handlers;
+the delivered implementation does not use that upgrade path.
+Host tests 67/67; these include rejection of an unhonored exclusive lock,
+wrong IFF, invalid mode and out-of-range staged writes. Fresh Apply,
+automatically persisted approval, raw devices and power-loss durability
+are not qualified by these tests.

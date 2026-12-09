@@ -250,6 +250,18 @@ static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet
             assert(!memcmp(disk,snap,sizeof(disk)));
             assert(RUN(RESUME,NULL,iff)==DOLLY_VET_SECTOR_REFUSED && !offer && !tx->attempts);
             tx->allow_auth=1;
+            memcpy(other,iff,len);
+            const DollyUnformatSelectiveMode copy_mode=direction?UNDO:RESUME;
+            other[len-1u]^=1u;
+            assert(dolly_unformat_selective_restore_staged_image(&io,sizeof(disk),r,iff,len,other,len,copy_mode,NULL)
+                   ==DOLLY_VET_SECTOR_REFUSED && !tx->attempts && !memcmp(disk,snap,sizeof(disk)));
+            other[len-1u]^=1u;
+            assert(dolly_unformat_selective_restore_staged_image(&io,sizeof(disk),r,iff,len,other,len,APPLY,NULL)
+                   ==DOLLY_VET_SECTOR_REFUSED && !tx->attempts && !memcmp(disk,snap,sizeof(disk)));
+            assert(dolly_unformat_selective_restore_staged_image(&io,sizeof(disk),r,iff,len,other,len,copy_mode,NULL)
+                   ==DOLLY_VET_SECTOR_VERIFIED && tx->attempts && !memcmp(disk,direction?original:recovered,sizeof(disk)));
+            memcpy(disk,snap,sizeof(disk));
+            reset(tx,0u,0u);tx->guarded=1;
             assert(RUN(direction?UNDO:RESUME,NULL,iff)==DOLLY_VET_SECTOR_VERIFIED && !offer);
             assert(tx->unmarked_at==tx->attempts && tx->attempts);
             assert(!memcmp(disk,direction?original:recovered,sizeof(disk)));

@@ -69,4 +69,10 @@ DollyVetSectorResult dolly_unformat_selective_verify_restore(const DollyVetSecto
  * physical media identity. None of the provided inputs is writable. */
 DollyVetSectorResult dolly_unformat_selective_inspect_image(DollyBlockSource *,
     DollyBlockSource *,const void *,size_t,const void *,size_t,const DollyVetHooks *);
+/* Resume or undo on a private, already materialized, unmounted image copy.
+ * The caller owns stable exclusive access. Never use as a device adapter;
+ * discard the scratch image if anything returns other than VERIFIED. */
+DollyVetSectorResult dolly_unformat_selective_restore_staged_image(const DollyVetSectorIO *,
+    uint64_t,DollyBlockSource *,const void *,size_t,const void *,size_t,
+    DollyUnformatSelectiveMode,const DollyVetHooks *);
 #endif

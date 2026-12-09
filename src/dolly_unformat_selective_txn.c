@@ -563,11 +563,11 @@ static int restore_image_match(void *context,DollyUnformatSelectiveDurability ac
            !memcmp(packet,c->approved,bytes);
 }
 
-DollyVetSectorResult dolly_unformat_selective_inspect_image(DollyBlockSource *image,
-    DollyBlockSource *reference,const void *restore,size_t size,const void *approved,
-    size_t approved_size,const DollyVetHooks *hooks) {
+static DollyVetSectorResult restore_image_common(DollyBlockSource *image,const DollyVetSectorIO *stage,
+    uint64_t disk_bytes,DollyBlockSource *reference,const void *restore,size_t size,
+    const void *approved,size_t approved_size,DollyUnformatSelectiveMode mode,const DollyVetHooks *hooks) {
     DollyUnformatResumeIff trusted;
-    if(!image || !reference || !restore || !approved || restore==approved ||
+    if((!image && !stage) || !reference || !restore || !approved || restore==approved ||
        size!=approved_size || size>DOLLY_UNFORMAT_RESUME_IFF_MAX_BYTES ||
        memcmp(restore,approved,size) || !dolly_unformat_resume_iff_decode(approved,size,&trusted) ||
        trusted.engine!=DOLLY_UNFORMAT_RESUME_DUF1)return DOLLY_VET_SECTOR_REFUSED;
@@ -580,9 +580,26 @@ DollyVetSectorResult dolly_unformat_selective_inspect_image(DollyBlockSource *im
         const DollyVetSectorIO reader={&ctx,restore_image_idle,NULL,restore_image_sector,NULL};
         /* This is an image-content match against the independent approval,
          * not physical identity or permission to write through a controller. */
-        result=dolly_unformat_selective_verify_restore(&reader,dolly_block_size(image),j->media_id,
+        if(stage)result=dolly_unformat_selective_execute_guarded(stage,disk_bytes,j->media_id,
+                   reference,&j->reference,restore,size,mode,restore_image_match,&ctx,hooks,NULL);
+        else result=dolly_unformat_selective_verify_restore(&reader,disk_bytes,j->media_id,
                    reference,&j->reference,restore,size,restore_image_match,&ctx,hooks);
     }
     free(j);
     return result;
+}
+
+DollyVetSectorResult dolly_unformat_selective_inspect_image(DollyBlockSource *image,
+    DollyBlockSource *reference,const void *restore,size_t size,const void *approved,
+    size_t approved_size,const DollyVetHooks *hooks) {
+    return restore_image_common(image,NULL,dolly_block_size(image),reference,restore,size,
+                         approved,approved_size,DOLLY_UNFORMAT_SELECTIVE_RESUME,hooks);
+}
+
+DollyVetSectorResult dolly_unformat_selective_restore_staged_image(const DollyVetSectorIO *stage,
+    uint64_t bytes,DollyBlockSource *reference,const void *restore,size_t size,const void *approved,
+    size_t approved_size,DollyUnformatSelectiveMode mode,const DollyVetHooks *hooks) {
+    if(mode!=DOLLY_UNFORMAT_SELECTIVE_RESUME && mode!=DOLLY_UNFORMAT_SELECTIVE_UNDO)
+        return DOLLY_VET_SECTOR_REFUSED;
+    return restore_image_common(NULL,stage,bytes,reference,restore,size,approved,approved_size,mode,hooks);
 }

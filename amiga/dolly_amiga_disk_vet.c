@@ -2,6 +2,7 @@
 #include "dolly_unformat_ffs_selective.h"
 #include "dolly_unformat_selective_txn.h"
 #include "dolly_unformat_resume_iff.h"
+#include "dolly_sha256.h"
 #include "dolly_unformat_sfs.h"
 #include "dolly_unformat_pfs.h"
 #include "dolly_unformat_selection.h"
@@ -3640,6 +3641,81 @@ static void restore_image_close(RestoreImageFile *f) {
     if(f->lock)UnLock(f->lock);
 }
 
+static int restore_stage_digest(VetWindow *v,DollyRawOutput *raw,uint64_t size,
+                                unsigned char *buf,size_t batch,unsigned char *digest) {
+    DollySha256 sha;
+    dolly_sha256_init(&sha);
+    for(uint64_t at=0;at<size;) {
+        const size_t n=size-at>batch?batch:(size_t)(size-at);
+        if(!tick(v,DOLLY_VET_SOURCE,at) ||
+           dolly_amiga_raw_output_read(raw,at,buf,n).status!=DOLLY_BLOCK_OK)return 0;
+        dolly_sha256_update(&sha,buf,n);
+        at+=n;
+        v->repair_bytes=at;
+    }
+    dolly_sha256_final(&sha,digest);
+    return 1;
+}
+
+static const char *restore_image_make_copy(VetWindow *v,RestoreImageFile *img,
+        RestoreImageFile *reference,RestoreImageFile *iff,RestoreImageFile *approved,
+        const void *packet,const void *trusted,DollyUnformatSelectiveMode mode) {
+    const int undo=mode==DOLLY_UNFORMAT_SELECTIVE_UNDO;
+    if(!v->w || v->stop_now)return "Unformat stopped. The original image was not changed.";
+    char name[256],path[256];
+    const BPTR drawer=choose_image_copy(v,name,path,undo?"Save Unformat undo HDF":"Save Unformat resumed HDF",
+                                         undo?"Unformat-Undo.hdf":"Unformat-Resumed.hdf");
+    if(!drawer)return "No new image was saved.";
+    const char *why="Choose a new file on a different volume from the inputs.";
+    DollyRawOutput *raw=NULL;
+    unsigned char *buf=NULL;
+    unsigned char before_close[DOLLY_SHA256_BYTES],after_open[DOLLY_SHA256_BYTES];
+    if(SameLock(img->lock,drawer)!=LOCK_DIFFERENT || SameLock(reference->lock,drawer)!=LOCK_DIFFERENT ||
+       SameLock(iff->lock,drawer)!=LOCK_DIFFERENT || SameLock(approved->lock,drawer)!=LOCK_DIFFERENT ||
+       !path_unused(path))goto done;
+    if(img->size>INT32_MAX) {why="The working HDF must be smaller than 2 GiB.";goto done;}
+    buf=malloc(REPAIR_COPY_BATCH);
+    if(!buf){why="Not enough memory to verify the working image.";goto done;}
+    why=dolly_amiga_raw_output_open(&raw,drawer,name,img->size,REPAIR_COPY_BATCH);
+    if(why)goto done;
+    v->result="Staging a private copy of the interrupted HDF";
+    v->repair_phase=2;v->repair_size=img->size;v->repair_bytes=0;
+    why="Could not stage and verify the interrupted HDF.";
+    for(uint64_t at=0;at<img->size;) {
+        const size_t n=img->size-at>REPAIR_COPY_BATCH?REPAIR_COPY_BATCH:(size_t)(img->size-at);
+        if(!tick(v,DOLLY_VET_SOURCE,at) ||
+           dolly_block_read(img->source,at,buf,n).status!=DOLLY_BLOCK_OK ||
+           dolly_amiga_raw_output_write(raw,at,buf,n,1)!=DOLLY_WRITE_VERIFIED)goto done;
+        at+=n;
+        v->repair_bytes=at;
+    }
+    why="The destination handler did not grant exclusive access to the staged file.";
+    if(!dolly_amiga_raw_output_sector_lease(raw))goto done;
+    const DollyVetSectorIO stage={raw,dolly_amiga_raw_output_sector_idle,dolly_amiga_raw_output_sector_flush,
+                                    dolly_amiga_raw_output_sector_read,dolly_amiga_raw_output_sector_write};
+    const DollyVetHooks check={v,tick,NULL};
+    v->result=undo?"Undoing Unformat on the private HDF":"Resuming Unformat on the private HDF";
+    v->repair_phase=1;
+    why="The private HDF could not be reconstructed and verified.";
+    if(dolly_unformat_selective_restore_staged_image(&stage,img->size,reference->source,
+        packet,(size_t)iff->size,trusted,(size_t)approved->size,mode,&check)!=DOLLY_VET_SECTOR_VERIFIED)
+        goto done;
+    v->result="Verifying the complete HDF before publication";
+    v->repair_phase=3;v->repair_bytes=0;
+    if(!restore_stage_digest(v,raw,img->size,buf,REPAIR_COPY_BATCH,before_close) ||
+       !dolly_amiga_raw_output_reopen_readonly(raw) ||
+       !restore_stage_digest(v,raw,img->size,buf,REPAIR_COPY_BATCH,after_open) ||
+       memcmp(before_close,after_open,sizeof(before_close)) || v->stop_now || !path_unused(path))goto done;
+    why=dolly_amiga_raw_output_close(&raw,1);
+done:;
+    const char *cleanup=dolly_amiga_raw_output_close(&raw,0);
+    if(cleanup)why=cleanup;
+    else if(v->stop_now && why)why="Unformat stopped. No final image was saved.";
+    free(buf);
+    UnLock(drawer);
+    return why;
+}
+
 static void run_restore_image_check(VetWindow *v) {
     v->repair_requested=0;
     if(!v->w || !AslBase || !v->restore_image_offer || !v->source_lock)return;
@@ -3652,6 +3728,7 @@ static void run_restore_image_check(VetWindow *v) {
     RestoreImageFile img={0},iff={0},approved={0},reference={0};
     unsigned char *packet=NULL,*trusted=NULL;
     int cancelled=0,running=0;
+    const char *success="Restore file matches the approved copy and the interrupted image.\nNo files were changed.";
     const char *status="Cannot open an input for reading. No files were changed.";
     if(!restore_image_pick(&iff,v->w,"Select the Unformat restore file","dolly-unformat.iff",&cancelled) ||
        !restore_image_pick(&approved,v->w,"Select the separately kept approved copy","approved.iff",&cancelled) ||
@@ -3674,15 +3751,28 @@ static void run_restore_image_check(VetWindow *v) {
     if(!layout(v))goto done;
     notify_parent(v,0);
     if(dolly_unformat_selective_inspect_image(img.source,reference.source,packet,(size_t)iff.size,
-                  trusted,(size_t)approved.size,&check)==DOLLY_VET_SECTOR_VERIFIED && !v->stop_now)
+                  trusted,(size_t)approved.size,&check)==DOLLY_VET_SECTOR_VERIFIED && !v->stop_now) {
         status=NULL;
+        if(v->w) {
+            const LONG action=dolly_amiga_easy_request(v->w,title,
+                "Restore file matches. Resume or undo on a new HDF?\nThe interrupted image will not be changed.",
+                "Resume to new HDF","Undo to new HDF","Close");
+            if(action==1 || action==2) {
+                status=restore_image_make_copy(v,&img,&reference,&iff,&approved,packet,trusted,
+                    action==1?DOLLY_UNFORMAT_SELECTIVE_RESUME:DOLLY_UNFORMAT_SELECTIVE_UNDO);
+                if(!status)success=action==1?"Unformat resumed and verified in a new HDF.":
+                                             "Unformat undone and verified in a new HDF.";
+            } else {
+                /* A successful check alone must not open another requester. */
+                cancelled=1;
+            }
+        }
+    }
 done:
     restore_image_close(&reference);restore_image_close(&approved);
     restore_image_close(&iff);restore_image_close(&img);
     free(trusted);free(packet);
-    if(cancelled)return;
-    const char *success="Restore file matches the approved copy and the interrupted image.\n"
-                        "No files were changed. This check does not enable writes.";
+    if(cancelled && !running)return;
     if(running) {
         if(v->stop_now)status="Check stopped. No files were changed.";
         v->repair_phase=0;
@@ -3691,7 +3781,7 @@ done:
     }
     const char *message=status?status:success;
     add_line(v,status?DOLLY_VET_LIMIT:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,message);
-    if(v->w)dolly_amiga_easy_request(v->w,title,message,"OK",NULL,NULL);
+    if(v->w && !cancelled)dolly_amiga_easy_request(v->w,title,message,"OK",NULL,NULL);
 }
 
 static void run_unformat_hdf(VetWindow *v) {

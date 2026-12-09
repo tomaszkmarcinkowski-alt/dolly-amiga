@@ -24,4 +24,10 @@ DollyBlockReadResult dolly_amiga_raw_output_read(void *out,uint64_t offset,
 /* Flush, close and reopen a complete (<2 GiB) private stage read-only. */
 int dolly_amiga_raw_output_reopen_readonly(DollyRawOutput *);
 const char *dolly_amiga_raw_output_close(DollyRawOutput **out,int publish);
+/* Private <2 GiB stage only, never opens or changes an existing target. */
+int dolly_amiga_raw_output_sector_lease(DollyRawOutput *);
+int dolly_amiga_raw_output_sector_idle(void *);
+int dolly_amiga_raw_output_sector_flush(void *);
+int dolly_amiga_raw_output_sector_read(void *,uint64_t,void *,size_t);
+int dolly_amiga_raw_output_sector_write(void *,uint64_t,const void *,size_t);
 #endif
