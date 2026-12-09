@@ -341,3 +341,40 @@ not prove exclusion of host-side edits, a second mapping, arbitrary
 memory access, or durability under power failure. This does not yet
 route DUF1/DUR1 through the installed Exec device or qualify the real
 Unformat production write path.
+
+### Full guarded transaction through the persistent Exec device
+
+The separate, non-packaged `dolly-unformat-exec-qa` target reuses the
+existing DUF1/DUR1 harness and installs the private Exec device; it
+does not link or call the previous message-port transaction endpoint.
+The worker locks and opens the fixed controller backing file without
+truncating it, compares its whole prestate against an independently
+retained control on the read-only approval volume, and installs the
+device only after exact comparison. The resume packet is independent
+of both of these. The lease is limited to LBA 16..143 on the fixed
+272-sector test fixture. Through real Exec DoIO and SendIO/WaitIO a
+second process could read the neighbor but not read/write the leased
+range, write a crossing range, write the neighbor, flush, format, or
+release. Both direct DOS file opens by the competing process and
+writes from the expired maintenance handle were refused.
+
+MC68000 Werror binary SHA-256
+`d8dde689002de36c5c2eecfaa24cc1ec6c8c7dee8b1db9df1dee877a606a208a`
+passed 12/12 operations: DOS/1 selective and PFS/3 reference-based
+Unformat, each on WinUAE AmigaOS 3.1 and 3.2, with a full emulator
+relaunch for each Resume and Undo. After Stop the boot magic was ABRT,
+all 139264 bytes matched the independent stopped control, and the IFF
+matched the separate trusted approval. After Resume the full
+image hashes were `7877aa23ae035f483a6eba8292b3ae57228db1100fc728d43450c27d1e108d22`
+(DOS/1) and `06815ee55c75d50a05168ac9eede842e9cc15d299c824c4652aa0c0238bc00c5`
+(PFS/3). Undo from an independently re-seeded interrupted copy matched
+the quick-format image exactly, including the neighbor and RDB.
+A negative test on 3.1 PFS/3 presented a valid receipt for the
+interrupted prestate while the full image was in the quick-format state:
+both Resume and Undo refused with return code 20 and zero changed bytes.
+
+The target was not mounted in these transaction runs; the separate
+mounted RAM fixture above is evidence of Inhibit only. A host-provisioned
+prestate and approval on a read-only emulator mapping are test controls,
+not product authentication or bypass-resistant physical media identity.
+No power-loss qualification or production write permission is inferred.

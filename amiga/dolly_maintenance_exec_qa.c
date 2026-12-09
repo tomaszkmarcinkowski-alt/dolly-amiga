@@ -1,6 +1,9 @@
 /* Private Exec device QA: fixed RAM or a dedicated disposable DOS file.
  * No ROM resident, disk mapping, autoload, raw media or production linkage. */
 #include "dolly_maintenance_lease.h"
+#ifdef DOLLY_QA_EXEC_TRANSACTION
+#include "dolly_maintenance_endpoint_qa.h"
+#endif
 #include <dos/dos.h>
 #include <dos/dosextens.h>
 #include <dos/dostags.h>
@@ -16,11 +19,18 @@
 
 enum { BS=512, FIRST=16*BS, LEN=8*BS, NEXT=FIRST+LEN, BYTES=32*BS };
 enum { MOUNT_BYTES=272*BS, MOUNT_LEN=128*BS, MAX_IO=32*BS };
-enum { QA_CLAIM=0x5d00, QA_RELEASE, QA_READ, QA_WRITE, QA_FLUSH };
+enum { QA_CLAIM=0x5d00, QA_RELEASE, QA_READ, QA_WRITE, QA_FLUSH, QA_PROBE };
 static const char name[]="dolly-test-maint.device";
-static const unsigned char id[32]="Private Dolly Exec RAM QA";
 enum { TRACE_MAX=96, QUEUE_MAX=8 };
+#ifdef DOLLY_QA_EXEC_TRANSACTION
+static const char backing_name[]="QACTRL:transaction.hdf";
+static const char backing_alias[]="QACTRL:TRANSACTION.HDF";
+static const unsigned char id[32]="Dolly private DURF WinUAE QA v1";
+#else
 static const char backing_name[]="QACTRL:exec-scratch.hdf";
+static const char backing_alias[]="QACTRL:EXEC-SCRATCH.HDF";
+static const unsigned char id[32]="Private Dolly Exec RAM QA";
+#endif
 typedef struct PendingIo {
     struct IOStdReq *io;
     UWORD cmd;
@@ -56,10 +66,13 @@ typedef struct QaDevice {
     int start_ok,stop,close_ok;
     BYTE started,finished;
     BPTR backing;
+    unsigned char binding[32];
 } QaDevice;
 
 static QaDevice *starting_device;
+#ifndef DOLLY_QA_EXEC_TRANSACTION
 static unsigned char scratch[BYTES],fixture[MOUNT_BYTES],reference[MOUNT_BYTES];
+#endif
 
 extern void dolly_qa_exec_open(void),dolly_qa_exec_close(void),dolly_qa_exec_expunge(void);
 extern void dolly_qa_exec_reserved(void),dolly_qa_exec_beginio(void),dolly_qa_exec_abortio(void);
@@ -84,7 +97,7 @@ LONG dolly_qa_exec_open_c(QaDevice *d,struct IORequest *io,ULONG unit) {
      * fixture task identities and their open objects for Close. The
      * handler issues I/O from a copy of the object returned by OpenDevice.
      * This convention never authorizes a maintenance command. */
-    if(d->capacity==MOUNT_BYTES && !d->gate.owner && !io->io_Message.mn_Length &&
+    if(d->capacity==MOUNT_BYTES && !d->worker && !d->gate.owner && !io->io_Message.mn_Length &&
        FindTask(NULL)!=d->maintenance_task) {
         for(unsigned i=0;i<2;++i)
             if(!d->legacy_io[i]){legacy=&d->legacy_io[i];break;}
@@ -131,14 +144,17 @@ ULONG dolly_qa_exec_expunge_c(QaDevice *d) {
 
 static void execute_io(QaDevice *d,struct IOStdReq *io,UWORD cmd,int from_owner) {
     const ULONG len=io->io_Length,at=io->io_Offset;
-    const int special=cmd>=QA_CLAIM && cmd<=QA_FLUSH;
+    const int special=cmd>=QA_CLAIM && cmd<=QA_PROBE;
     const int privileged=from_owner &&
         (io==d->maintenance_io || (cmd==QA_CLAIM && !d->maintenance_io));
     if(!special || privileged) {
         if(cmd==QA_CLAIM && !d->maintenance_io && d->next_cookie!=UINT64_MAX &&
            dolly_maintenance_acquire_stable_disk(&d->gate,++d->next_cookie,
-                d->gate.epoch,id,d->capacity,at,len)) {
+                d->gate.epoch,d->binding,d->capacity,at,len)) {
             d->maintenance_io=io;
+            io->io_Error=0;
+        } else if(cmd==QA_PROBE && d->gate.online && d->gate.owner==d->next_cookie &&
+                  d->maintenance_io==io) {
             io->io_Error=0;
         } else if(cmd==QA_RELEASE && dolly_maintenance_release(&d->gate,d->next_cookie,d->gate.epoch)) {
             /* Keep the I/O binding until Close, so a late maintenance
@@ -153,7 +169,7 @@ static void execute_io(QaDevice *d,struct IOStdReq *io,UWORD cmd,int from_owner)
                 io->io_Actual=len;
                 io->io_Error=0;
             } else io->io_Error=IOERR_UNITBUSY;
-        } else if(d->capacity==MOUNT_BYTES &&
+        } else if(d->capacity==MOUNT_BYTES && !d->worker &&
                   (cmd==TD_CHANGESTATE || cmd==TD_PROTSTATUS || cmd==TD_MOTOR ||
                    cmd==TD_CHANGENUM || cmd==CMD_CLEAR || cmd==TD_REMOVE || cmd==TD_SEEK)) {
             /* No removable media, motor or track cache. State and
@@ -196,7 +212,7 @@ void dolly_qa_exec_beginio_c(QaDevice *d,struct IOStdReq *io) {
     d->last_command=io->io_Command;
     d->last_len=io->io_Message.mn_Length;
     const UWORD wire=io->io_Command;
-    const int special=wire>=QA_CLAIM && wire<=QA_FLUSH;
+    const int special=wire>=QA_CLAIM && wire<=QA_PROBE;
     const struct Task *caller=FindTask(NULL);
     const int legacy=!io->io_Message.mn_Length && !special &&
         io->io_Device==&d->dev && caller!=d->maintenance_task &&
@@ -238,6 +254,23 @@ void dolly_qa_exec_beginio_c(QaDevice *d,struct IOStdReq *io) {
     Permit();
 }
 
+#ifdef DOLLY_QA_EXEC_TRANSACTION
+static int file_exact(BPTR h,ULONG size) {
+    /* Independent, read-only host-provisioned control for this specific
+     * session (quick-format or independently compared interrupted bytes).
+     * Compare on the already locked handle; no reopened mutable source. */
+    BPTR control=Open("QAAPP:prestate.hdf",MODE_OLDFILE);
+    if(!control)return 0;
+    unsigned char actual[BS],expected[BS],extra;
+    int ok=1;
+    for(ULONG pos=0;ok && pos<size;pos+=BS) {
+        ok=Read(h,actual,BS)==BS && Read(control,expected,BS)==BS &&
+           !memcmp(actual,expected,BS) && (pos!=0 || !memcmp(actual,"RDSK",4));
+    }
+    ok=ok && Read(h,&extra,1)==0 && Read(control,&extra,1)==0;
+    return Close(control)!=0 && ok;
+}
+#else
 static int file_exact(BPTR h,int written) {
     unsigned char block[BS],extra;
     if(Seek(h,0,OFFSET_BEGINNING)<0)return 0;
@@ -248,6 +281,8 @@ static int file_exact(BPTR h,int written) {
     }
     return Read(h,&extra,1)==0;
 }
+
+#endif
 
 static int file_io(void *ctx,DollyMaintenanceOp op,uint64_t at,uint64_t len,void *buf) {
     QaDevice *d=ctx;
@@ -276,7 +311,11 @@ static LONG persistent_worker(void) {
         d->backing=OpenFromLock(lock);
         if(!d->backing)UnLock(lock);
     }
+#ifdef DOLLY_QA_EXEC_TRANSACTION
+    d->start_ok=d->backing && file_exact(d->backing,d->capacity);
+#else
     d->start_ok=d->backing && file_exact(d->backing,0);
+#endif
     if(d->start_ok)d->worker=&p->pr_Task;
     Signal(d->maintenance_task,1ul<<d->started);
     if(d->start_ok)for(;;) {
@@ -332,7 +371,7 @@ static int stop_worker(QaDevice *d) {
     return d->close_ok;
 }
 
-static QaDevice *install(unsigned char *buffer,ULONG capacity,int persistent) {
+static QaDevice *install(unsigned char *buffer,ULONG capacity,int persistent,uint64_t epoch) {
     /* MakeLibrary takes absolute vector addresses followed by -1.
      * Each assembly entry converts Exec's register ABI to the C ABI. */
     const APTR vectors[]={
@@ -352,7 +391,8 @@ static QaDevice *install(unsigned char *buffer,ULONG capacity,int persistent) {
         d->maintenance_task=FindTask(NULL);
         d->next_cookie=1;
         d->contents=buffer;d->capacity=capacity;
-        d->installed=dolly_maintenance_init(&d->gate,id,capacity,BS,1,persistent?file_io:ram_io,d);
+        memcpy(d->binding,id,sizeof(d->binding));
+        d->installed=dolly_maintenance_init(&d->gate,d->binding,capacity,BS,epoch,persistent?file_io:ram_io,d);
     }
     Permit();
     if(d && d->installed && persistent && !launch_worker(d))d->installed=0;
@@ -392,21 +432,22 @@ static int command(Handle *h,UWORD cmd,ULONG at,ULONG len,void *data,int async) 
     return (BYTE)DoIO((struct IORequest *)h->io);
 }
 
+static int denied_dos_access(void) {
+    /* Independent DOS-process path to the exact known scratch object.
+     * Abort before lease/write if this handler does not hold exclusivity. */
+    BPTR l=Lock(backing_alias,SHARED_LOCK);
+    if(l){UnLock(l);return 0;}
+    if(IoErr()!=ERROR_OBJECT_IN_USE)return 0;
+    BPTR f=Open(backing_alias,MODE_OLDFILE);
+    if(f){Close(f);return 0;}
+    return IoErr()==ERROR_OBJECT_IN_USE;
+}
+
+#ifndef DOLLY_QA_EXEC_TRANSACTION
 static struct Task *console;
 static BYTE ready,finished;
 static struct Task *other;
 static int opened,competitor_pass,alternate_blocked,persistent_run;
-
-static int denied_dos_access(void) {
-    /* Independent DOS-process path to the exact known scratch object.
-     * Abort before lease/write if this handler does not hold exclusivity. */
-    BPTR l=Lock("QACTRL:EXEC-SCRATCH.HDF",SHARED_LOCK);
-    if(l){UnLock(l);return 0;}
-    if(IoErr()!=ERROR_OBJECT_IN_USE)return 0;
-    BPTR f=Open("QACTRL:EXEC-SCRATCH.HDF",MODE_OLDFILE);
-    if(f){Close(f);return 0;}
-    return IoErr()==ERROR_OBJECT_IN_USE;
-}
 
 static LONG competitor(void) {
     unsigned char block[2*BS]={0};
@@ -478,7 +519,7 @@ static int qualify_mount(void) {
                             !FindDosEntry(list,"DLYNXT",LDF_DEVICES);
     if(list)UnLockDosList(LDF_DEVICES|LDF_READ);
     if(!unused){checkpoint("FAIL names already used");p->pr_WindowPtr=old;return 20;}
-    QaDevice *d=install(fixture,sizeof(fixture),0);
+    QaDevice *d=install(fixture,sizeof(fixture),0,1);
     if(!d || !d->installed){checkpoint("FAIL device");p->pr_WindowPtr=old;return 20;}
     Handle keeper={0},normal={0};
     BPTR held=0;
@@ -568,7 +609,7 @@ int main(int argc,char **argv) {
     Handle keeper={0},invalid={0};
     int ok=0,isolated=0,snapshot=0,withdrawn=0,aborted=!persistent_run;
     memset(scratch+NEXT,0x57,BYTES-NEXT);
-    QaDevice *d=install(scratch,sizeof(scratch),persistent_run);
+    QaDevice *d=install(scratch,sizeof(scratch),persistent_run,1);
     if(!d)return 20;
     console=FindTask(NULL);
     ready=AllocSignal(-1);finished=AllocSignal(-1);
@@ -641,3 +682,103 @@ int main(int argc,char **argv) {
                              alternate_blocked,aborted,closed);
     return ok && isolated && snapshot && withdrawn && closed?0:20;
 }
+#else
+
+static QaDevice *txn_device;
+static Handle txn_keeper;
+static ULONG txn_first,txn_size,txn_length;
+static BYTE txn_done;
+static int txn_competed;
+
+static int txn_destroy(void) {
+    QaDevice *d=txn_device;
+    if(!d)return 0;
+    disconnect(&txn_keeper);
+    txn_keeper=(Handle){0};
+    Forbid();
+    if(d->installed)RemDevice(&d->dev);
+    const int withdrawn=!d->installed;
+    Permit();
+    if(!withdrawn) {
+        /* Do not return into unloaded CLI vectors. This device is only
+         * installed in intentionally disposable emulator profiles. */
+        puts("Exec transaction QA still open; close this QA emulator.");
+        for(;;)Wait(SIGBREAKF_CTRL_F);
+    }
+    const int closed=stop_worker(d);
+    const ULONG bytes=d->dev.dd_Library.lib_NegSize+d->dev.dd_Library.lib_PosSize;
+    FreeMem((char *)d-d->dev.dd_Library.lib_NegSize,bytes);
+    txn_device=NULL;
+    return closed;
+}
+
+int dolly_qa_endpoint_begin(const unsigned char *identity,uint64_t bytes,uint64_t at,
+                            uint64_t len,uint64_t epoch) {
+    if(txn_device || !identity || memcmp(identity,id,sizeof(id)) || bytes!=MOUNT_BYTES ||
+       at!=FIRST || len!=MOUNT_LEN || epoch<1 || epoch>3)return 0;
+    txn_first=(ULONG)at;txn_size=(ULONG)bytes;txn_length=(ULONG)len;
+    txn_device=install(NULL,txn_size,1,epoch);
+    if(txn_device && txn_device->installed && connect(&txn_keeper,0) &&
+       denied_dos_access() &&
+       command(&txn_keeper,QA_CLAIM,txn_first,txn_length,NULL,0)==0)return 1;
+    (void)txn_destroy();
+    return 0;
+}
+
+int dolly_qa_endpoint_live(void) {
+    return txn_keeper.opened && command(&txn_keeper,QA_PROBE,0,0,NULL,0)==0;
+}
+int dolly_qa_endpoint_read(uint64_t at,void *buf,size_t len) {
+    return txn_keeper.opened && buf && at<txn_size && len==BS &&
+           command(&txn_keeper,QA_READ,(ULONG)at,BS,buf,0)==0 && txn_keeper.io->io_Actual==BS;
+}
+int dolly_qa_endpoint_write(uint64_t at,const void *buf,size_t len) {
+    return txn_keeper.opened && buf && at<txn_size && len==BS &&
+           command(&txn_keeper,QA_WRITE,(ULONG)at,BS,(void *)buf,0)==0 && txn_keeper.io->io_Actual==BS;
+}
+int dolly_qa_endpoint_flush(void) {
+    return txn_keeper.opened && command(&txn_keeper,QA_FLUSH,0,0,NULL,0)==0;
+}
+
+static LONG txn_rival(void) {
+    struct Process *p=(struct Process *)FindTask(NULL);
+    p->pr_WindowPtr=(APTR)-1;
+    Handle h={0};
+    unsigned char sector[2*BS]={0};
+    const ULONG sibling=txn_first+txn_length;
+    txn_competed=&p->pr_Task!=txn_device->maintenance_task &&
+                 denied_dos_access() && connect(&h,0) &&
+                 command(&h,QA_PROBE,0,0,NULL,0)==IOERR_NOCMD &&
+                 command(&h,CMD_READ,txn_first,BS,sector,0)==IOERR_UNITBUSY &&
+                 command(&h,CMD_WRITE,txn_first,BS,sector,0)==IOERR_UNITBUSY &&
+                 command(&h,CMD_WRITE,txn_first-BS,2*BS,sector,1)==IOERR_UNITBUSY &&
+                 command(&h,CMD_WRITE,sibling,BS,sector,0)==IOERR_UNITBUSY &&
+                 command(&h,CMD_UPDATE,0,0,NULL,0)==IOERR_UNITBUSY &&
+                 command(&h,TD_FORMAT,sibling,BS,sector,0)==IOERR_NOCMD &&
+                 command(&h,QA_RELEASE,0,0,NULL,0)==IOERR_NOCMD &&
+                 command(&h,CMD_READ,sibling,BS,sector,1)==0 && h.io->io_Actual==BS;
+    disconnect(&h);
+    Forbid();
+    Signal(txn_device->maintenance_task,1ul<<txn_done);
+    return 0;
+}
+int dolly_qa_endpoint_compete(void) {
+    if(!txn_keeper.opened)return 0;
+    txn_done=AllocSignal(-1);
+    if(txn_done<0)return 0;
+    txn_competed=0;
+    if(CreateNewProcTags(NP_Entry,(ULONG)txn_rival,NP_Name,(ULONG)"Dolly private Exec rival",
+                         NP_StackSize,8192,TAG_DONE))Wait(1ul<<txn_done);
+    FreeSignal(txn_done);
+    return txn_competed;
+}
+int dolly_qa_endpoint_end(void) {
+    unsigned char sector[BS]={0};
+    if(!txn_keeper.opened)return 0;
+    const int released=command(&txn_keeper,QA_RELEASE,0,0,NULL,0)==0;
+    const int late_refused=released &&
+        command(&txn_keeper,QA_WRITE,txn_first,BS,sector,1)==IOERR_UNITBUSY;
+    const int closed=txn_destroy();
+    return released && late_refused && closed;
+}
+#endif

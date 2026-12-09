@@ -99,6 +99,9 @@ static int acquire_inhibit(QA *q) {
 }
 static int io_guard(QA *q) {
     if(!q->disk.buf && !q->endpoint)return 0;
+#ifdef DOLLY_QA_EXEC_TRANSACTION
+    if(q->endpoint && !dolly_qa_endpoint_live())return 0;
+#endif
     if(!q->loss_mode)return 1;
     if(!q->owns_inhibit || q->lost || !snapshot(q,0)) {
         q->lost=1;
@@ -118,7 +121,10 @@ static void inject_loss(QA *q) {
 }
 static int exclusive(void *ctx,const unsigned char id[32],uint64_t size) {
     const QA *q=ctx;
-    /* This callback is valid ONLY for this invocation's private malloc. */
+    /* This is private fixture authority only, not a physical interlock. */
+#ifdef DOLLY_QA_EXEC_TRANSACTION
+    if(q->endpoint && !dolly_qa_endpoint_live())return 0;
+#endif
     return (q->disk.buf || q->endpoint) && size==q->disk.len && !memcmp(id,identity,sizeof(identity));
 }
 static int memory_ok(void *ctx) {return io_guard(ctx);}

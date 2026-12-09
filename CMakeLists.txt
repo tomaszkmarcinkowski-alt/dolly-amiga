@@ -219,19 +219,27 @@ if(DOLLY_NATIVE_ONLY)
     target_compile_options(dollyamigawrite PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(dollyamigawrite PUBLIC dollyblocktarget)
     # Private WinUAE QA only. The target has a memory backend and is not packaged.
-    add_executable(dolly-unformat-guard-qa EXCLUDE_FROM_ALL amiga/dolly_unformat_guard_qa.c
-      amiga/dolly_amiga_physical_catalog.c amiga/dolly_maintenance_endpoint_qa.c
+    set(dolly_unformat_qa_sources
+      amiga/dolly_unformat_guard_qa.c amiga/dolly_amiga_physical_catalog.c
       src/dolly_maintenance_lease.c src/dolly_block_source.c src/dolly_rdb.c src/dolly_disk_vet.c
       src/dolly_unformat_reference_txn.c src/dolly_unformat_resume_iff.c src/dolly_sha256.c
       src/dolly_unformat_selective_txn.c src/dolly_unformat_ffs_selective.c
       src/dolly_unformat_pfs.c src/dolly_unformat_pfs_patch.c src/dolly_unformat_sfs.c
       src/dolly_unformat_ffs.c src/dolly_vet_ffs_engine.c src/dolly_allocation_probe.c
       src/dolly_vet_audit_host.c src/dolly_vet_audit_engine.c)
+    enable_language(ASM)
+    add_executable(dolly-unformat-guard-qa EXCLUDE_FROM_ALL ${dolly_unformat_qa_sources}
+      amiga/dolly_maintenance_endpoint_qa.c)
+    add_executable(dolly-unformat-exec-qa EXCLUDE_FROM_ALL ${dolly_unformat_qa_sources}
+      amiga/dolly_maintenance_exec_qa.c amiga/dolly_maintenance_exec_vectors_qa.S)
     target_compile_definitions(dolly-unformat-guard-qa PRIVATE DOLLY_QA_TRANSACTION_ENDPOINT)
-    target_include_directories(dolly-unformat-guard-qa PRIVATE ${PROJECT_SOURCE_DIR}/include)
-    target_compile_options(dolly-unformat-guard-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
-    target_link_options(dolly-unformat-guard-qa PRIVATE -m68000)
-    target_link_libraries(dolly-unformat-guard-qa PRIVATE dollychecksum amiga)
+    target_compile_definitions(dolly-unformat-exec-qa PRIVATE DOLLY_QA_EXEC_TRANSACTION)
+    foreach(qa_target IN ITEMS dolly-unformat-guard-qa dolly-unformat-exec-qa)
+      target_include_directories(${qa_target} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+      target_compile_options(${qa_target} PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
+      target_link_options(${qa_target} PRIVATE -m68000)
+      target_link_libraries(${qa_target} PRIVATE dollychecksum amiga)
+    endforeach()
     # Private two-client message-port test; never included in the release.
     add_executable(dolly-maintenance-endpoint-qa EXCLUDE_FROM_ALL
       amiga/dolly_maintenance_endpoint_qa.c src/dolly_maintenance_lease.c)
@@ -244,8 +252,7 @@ if(DOLLY_NATIVE_ONLY)
       -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-screen-smoke PRIVATE -m68000)
     target_link_libraries(dolly-screen-smoke PRIVATE amiga)
-    enable_language(ASM)
-    # Private registered Exec device test, backed by unused RAM only.
+    # Private registered Exec device test, with RAM and disposable file modes.
     add_executable(dolly-maintenance-exec-qa EXCLUDE_FROM_ALL
       amiga/dolly_maintenance_exec_qa.c amiga/dolly_maintenance_exec_vectors_qa.S
       src/dolly_maintenance_lease.c)

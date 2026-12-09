@@ -9,4 +9,7 @@ int dolly_qa_endpoint_write(uint64_t, const void *, size_t);
 int dolly_qa_endpoint_flush(void);
 int dolly_qa_endpoint_compete(void);
 int dolly_qa_endpoint_end(void);
+#ifdef DOLLY_QA_EXEC_TRANSACTION
+int dolly_qa_endpoint_live(void);
+#endif
 #endif
