@@ -1059,3 +1059,19 @@ ordinary GUI binary was unchanged bit-for-bit by the QA hook.
 
 This qualifies the combined DOS/1 GUI path for this WinUAE 3.2 fixture,
 not all filesystem variants, AmigaOS 3.1, or physical hardware.
+
+### AmigaOS 3.1 repeat
+
+The same DOS/1 fixture and two binaries passed on WinUAE / AmigaOS 3.1
+(`dos.library` V40). The real Stop gadget produced Warning; the
+unchecked **Save restore file** checkbox exposed **Select file...**
+only after enabling it. ASL exported a 4,524-byte IFF with SHA-256
+`a4886622185eab959aaa9af1d0a06c3d1a82cc7e3e770ce73b683a216373f9e4`.
+The stopped HDF matched the 3.2 stopped oracle byte-for-byte, including
+ABRT and the exact changed LBAs 512, 576 and 579. CURRENT was not
+mounted on cold start. The ordinary GUI resumed from the generated
+IFF with a separate approved copy and the original reference. The
+closed HDF matched the full final oracle `7cfde31e...`. On a further
+read-only boot, a binary copy of `1:DIR/AN` matched the expected
+single byte and SHA-256 `3f39d5c...`. No hardware test or additional
+filesystem variant was exercised.

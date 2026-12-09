@@ -1036,6 +1036,7 @@ Stop/Warning/ASL flow to run; cold Resume used the unmodified normal
 build and matched the full expected image. See
 [WinUAE results](DISK_VET_UNFORMAT_WINUAE_QA.md#gui-stop-optional-iff-and-cold-native-resume).
 The current Resume flow still asks for a separately kept approved
-copy of the IFF and the trusted pre-format reference. This does not
-expand native write coverage to other filesystem variants or qualify a
-release.
+copy of the IFF and the trusted pre-format reference. The same full workflow
+passed on AmigaOS 3.1, with byte-identical stopped and restored HDFs.
+This does not expand native write coverage to other filesystem variants
+or qualify a release.
