@@ -19,6 +19,13 @@ enum { MOUNT_BYTES=272*BS, MOUNT_LEN=128*BS, MAX_IO=32*BS };
 enum { QA_CLAIM=0x5d00, QA_RELEASE, QA_READ, QA_WRITE, QA_FLUSH };
 static const char name[]="dolly-test-maint.device";
 static const unsigned char id[32]="Private Dolly Exec RAM QA";
+enum { TRACE_MAX=96 };
+typedef struct CommandTrace {
+    ULONG at,len,actual;
+    UWORD wire,cmd,msglen;
+    BYTE error;
+    UBYTE bound,unit_ok,accepted,flags;
+} CommandTrace;
 typedef struct QaDevice {
     struct Device dev;
     struct Unit unit;
@@ -26,6 +33,7 @@ typedef struct QaDevice {
     struct Task *maintenance_task;
     struct IOStdReq *maintenance_io;
     struct IORequest *legacy_io[2];
+    struct Task *legacy_task[2];
     uint64_t next_cookie;
     int installed;
     unsigned writes;
@@ -34,6 +42,8 @@ typedef struct QaDevice {
     unsigned reads,updates,opens,denied_open,commands;
     ULONG last_unit;
     UWORD open_len,last_command,last_len;
+    unsigned trace_count;
+    CommandTrace trace[TRACE_MAX];
 } QaDevice;
 
 static unsigned char scratch[BYTES],fixture[MOUNT_BYTES],reference[MOUNT_BYTES];
@@ -58,8 +68,9 @@ LONG dolly_qa_exec_open_c(QaDevice *d,struct IORequest *io,ULONG unit) {
     struct IORequest **legacy=NULL;
     /* In the private MOUNT mode only, FFS 40.1 opens and starts its
      * device request with a zero message length. Bind at most the two
-     * fixture handlers' request objects; never allow unbound zero-length
-     * messages or use the legacy convention for a maintenance command. */
+     * fixture task identities and their open objects for Close. The
+     * handler issues I/O from a copy of the object returned by OpenDevice.
+     * This convention never authorizes a maintenance command. */
     if(d->capacity==MOUNT_BYTES && !d->gate.owner && !io->io_Message.mn_Length &&
        FindTask(NULL)!=d->maintenance_task) {
         for(unsigned i=0;i<2;++i)
@@ -67,7 +78,7 @@ LONG dolly_qa_exec_open_c(QaDevice *d,struct IORequest *io,ULONG unit) {
     }
     if(d->installed && !unit && (legacy || io->io_Message.mn_Length>=sizeof(struct IOStdReq)) &&
        d->dev.dd_Library.lib_OpenCnt!=65535u) {
-        if(legacy)*legacy=io;
+        if(legacy){*legacy=io;d->legacy_task[legacy-d->legacy_io]=FindTask(NULL);}
         ++d->dev.dd_Library.lib_OpenCnt;
         io->io_Unit=&d->unit;
         io->io_Error=0;
@@ -84,7 +95,11 @@ ULONG dolly_qa_exec_close_c(QaDevice *d,struct IORequest *io) {
             if(d->gate.owner)dolly_maintenance_revoke(&d->gate);
             d->maintenance_io=NULL;
         }
-        for(unsigned i=0;i<2;++i)if(d->legacy_io[i]==io)d->legacy_io[i]=NULL;
+        for(unsigned i=0;i<2;++i)
+            if(d->legacy_io[i]==io){
+                d->legacy_io[i]=NULL;
+                d->legacy_task[i]=NULL;
+            }
         --d->dev.dd_Library.lib_OpenCnt;
         io->io_Unit=NULL;
     }
@@ -112,9 +127,16 @@ void dolly_qa_exec_beginio_c(QaDevice *d,struct IOStdReq *io) {
     d->last_len=io->io_Message.mn_Length;
     const UWORD wire=io->io_Command;
     const int special=wire>=QA_CLAIM && wire<=QA_FLUSH;
+    const struct Task *caller=FindTask(NULL);
     const int legacy=!io->io_Message.mn_Length && !special &&
-        ((const struct IORequest *)io==d->legacy_io[0] ||
-         (const struct IORequest *)io==d->legacy_io[1]);
+        io->io_Device==&d->dev && caller!=d->maintenance_task &&
+        (caller==d->legacy_task[0] || caller==d->legacy_task[1]);
+    CommandTrace *t=NULL;
+    if(d->capacity==MOUNT_BYTES && d->trace_count<TRACE_MAX) {
+        t=&d->trace[d->trace_count++];
+        t->wire=t->cmd=wire;t->msglen=d->last_len;
+        t->bound=legacy;t->unit_ok=io->io_Unit==&d->unit;t->flags=io->io_Flags;
+    }
     if((legacy || io->io_Message.mn_Length>=sizeof(*io)) && io->io_Unit==&d->unit) {
         const ULONG len=io->io_Length,at=io->io_Offset;
         UWORD cmd=wire;
@@ -128,7 +150,8 @@ void dolly_qa_exec_beginio_c(QaDevice *d,struct IOStdReq *io) {
                 break;
             }
         }
-        const int privileged=FindTask(NULL)==d->maintenance_task &&
+        if(t){t->accepted=1;t->cmd=cmd;t->at=at;t->len=len;}
+        const int privileged=caller==d->maintenance_task &&
                              (io==d->maintenance_io || (cmd==QA_CLAIM && !d->maintenance_io));
         io->io_Actual=0;
         if(!special || privileged) {
@@ -164,6 +187,7 @@ void dolly_qa_exec_beginio_c(QaDevice *d,struct IOStdReq *io) {
             }
         }
     }
+    if(t){t->error=io->io_Error;if(t->accepted)t->actual=io->io_Actual;}
     if(!(io->io_Flags&IOF_QUICK))ReplyMsg(&io->io_Message);
     Permit();
 }
@@ -352,8 +376,18 @@ done:
              exact_ok,d->reads,d->writes,d->updates,d->opens,d->denied_open,d->commands,
              d->last_unit,d->open_len,d->last_command,d->last_len);
     disconnect(&normal);disconnect(&keeper);
-    (void)checkpoint(result);
+    /* Read the committed prefix only; keep printf out of the I/O vector. */
+    Forbid();
+    const unsigned trace_count=d->trace_count;
+    Permit();
+    for(unsigned i=0;i<trace_count;++i) {
+        const CommandTrace *t=&d->trace[i];
+        printf("io %u wire=%u cmd=%u msg=%u bound=%u unit=%u accepted=%u flags=%u at=%lu len=%lu error=%d actual=%lu\n",
+               i,t->wire,t->cmd,t->msglen,t->bound,t->unit_ok,t->accepted,t->flags,
+               t->at,t->len,t->error,t->actual);
+    }
     puts(result);fflush(stdout);
+    (void)checkpoint(result);
     p->pr_WindowPtr=old;
     if(resident)for(;;)Wait(SIGBREAKF_CTRL_F);
     RemDevice(&d->dev);

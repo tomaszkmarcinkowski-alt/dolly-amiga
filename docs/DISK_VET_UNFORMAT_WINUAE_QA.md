@@ -285,3 +285,27 @@ The separate raw SCRATCH regression still passed on both versions.
 A command-by-command trace must identify the first startup refusal
 rather than broadly relaxing request bounds. None of these tests
 qualify persistence, physical-device exclusion, or the Alpha 10 gate.
+
+### Mounted FFS: 3.1 request-copy compatibility
+
+The pre-fix 3.1 trace showed twelve valid-unit requests with zero message
+length, none matching the request object's address from OpenDevice. That
+included plain CMD_READ, so extended command mapping did not explain the
+failure. The RAM-only QA now recognizes ordinary legacy requests by the
+already-open fixture handler task and exact device/unit; it retains the
+original request for Close and does not permit privileged requests on
+the legacy path. The path is not a general compatibility concession for
+other devices. The bounded trace records numeric fields only; no
+addresses, payload, DOS calls or waits are added to BeginIO.
+
+The same MC68000 Werror binary
+(SHA-256 `54252b2d0997335ad73b933699e5d3078c1b9c0cd1e45cc40a2fa00d0eaf78bb`)
+passed SCRATCH and MOUNT on AmigaOS 3.1 (FFS 40.1, DOS 40.3;
+59 requests, 27 reads) and 3.2 (DOS 47.30; 62 requests, 30 reads).
+Each MOUNT performed exactly one authorized identical-sector write and
+three RAM update calls. Both rejected ordinary read and write to the
+leased partition, allowed the sibling read, and recovered the original
+marker after release and uninhibit. The RAM snapshot and original host
+fixture were unchanged. This validates the mount/interlock on a fixed RAM
+unit only, not a persistent storage backend, physical devices, or the
+production Unformat release gate.
