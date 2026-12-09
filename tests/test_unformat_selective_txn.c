@@ -288,6 +288,59 @@ static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet
     dolly_block_close(image);free(other);free(iff);
 }
 
+/* Exercise the staged Apply entry point from the same exact paths the UI
+ * reviews, not from a fixture-only encoder. */
+static void staged_apply_cases(DollyBlockSource *r) {
+    memcpy(disk,original,sizeof(disk));
+    DollyBlockSource *image=NULL;
+    assert(dolly_block_open_backend(sizeof(disk),read_image,leave,NULL,&image)==DOLLY_BLOCK_OK);
+    Tx tx={0};reset(&tx,0,0); tx.guarded=1;
+    const DollyVetSectorIO io={&tx,offline,flush,read_io,write_io};
+    const DollyVetHooks h={&tx,stop_after,NULL};
+    const DollyUnformatFfsSelectedHeader keep={KEEP,ref[KEEP]};
+    const char *path[]={"DIR/AN"},*wrong_path[]={"DIR/BA"};
+    DollyVetLayout wrong=j.target;wrong.start+=BS;
+    void *packet=NULL;
+    size_t n=0;
+    assert(dolly_unformat_selective_review_image(image,media,1,&j.target,r,&keep,wrong_path,1,
+           NULL,&packet,&n)==DOLLY_UNFORMAT_FFS_REFUSED && !packet && !n);
+    assert(dolly_unformat_selective_review_image(image,media,1,&wrong,r,&keep,path,1,
+           NULL,&packet,&n)==DOLLY_UNFORMAT_FFS_REFUSED && !packet && !n);
+    assert(dolly_unformat_selective_review_image(image,media,1,&j.target,r,&keep,path,1,
+           &h,&packet,&n)==DOLLY_UNFORMAT_FFS_STOPPED && !packet && !n);
+    assert(dolly_unformat_selective_review_image(image,media,1,&j.target,r,&keep,path,1,
+           NULL,&packet,&n)==DOLLY_UNFORMAT_FFS_READY && packet && n);
+    assert(!memcmp(disk,original,sizeof(disk)));
+    #define STAGE(id,layout,hooks) dolly_unformat_selective_apply_staged_image( \
+        &io,sizeof(disk),id,r,layout,packet,n,store,&tx,hooks,&offer)
+    int offer=-1;
+    unsigned char bad_id[32]={1};
+    assert(STAGE(bad_id,&j.target,NULL)==DOLLY_VET_SECTOR_REFUSED && !offer && !tx.attempts);
+    assert(STAGE(media,&wrong,NULL)==DOLLY_VET_SECTOR_REFUSED && !offer && !tx.attempts);
+    tx.allow_store=0;
+    assert(STAGE(media,&j.target,NULL)==DOLLY_VET_SECTOR_REFUSED && !offer && !tx.attempts);
+    tx.allow_store=1;
+    disk[NEIGHBOR][7]^=1u;
+    assert(STAGE(media,&j.target,NULL)==DOLLY_VET_SECTOR_REFUSED && !offer && !tx.attempts);
+    disk[NEIGHBOR][7]^=1u;
+    assert(!memcmp(disk,original,sizeof(disk)));
+    tx.stop_at=1;
+    assert(STAGE(media,&j.target,&h)==DOLLY_VET_SECTOR_UNCERTAIN && offer && tx.attempts==1u);
+    assert(!memcmp(disk[BASE],"ABRT",4u) && !memcmp(disk[BASE]+4,original[BASE]+4,BS-4));
+    assert(!memcmp(disk,original,BASE*BS));
+    assert(!memcmp(disk[BASE+1],original[BASE+1],(DISK-BASE-1)*BS));
+    reset(&tx,0,0);tx.guarded=1;
+    assert(dolly_unformat_selective_restore_staged_image(&io,sizeof(disk),r,packet,n,tx.store,
+           tx.store_size,DOLLY_UNFORMAT_SELECTIVE_RESUME,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+    assert(!memcmp(disk,recovered,sizeof(disk)));
+    memcpy(disk,original,sizeof(disk));
+    reset(&tx,0,0);tx.guarded=1;
+    assert(STAGE(media,&j.target,NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer);
+    assert(!memcmp(disk,recovered,sizeof(disk)));
+    #undef STAGE
+    dolly_block_close(image);free(tx.store);free(packet);
+}
+
 #ifdef DOLLY_TEST_MAINTENANCE_POSIX
 #include "maintenance_selective_adapter.inc"
 #endif
@@ -406,8 +459,9 @@ int main(int argc,char **argv) {
     memcpy(disk[3],"RDSK",4u); /* No secondary RDB signature is accepted. */
     assert(!dolly_unformat_selective_prepare(&io,sizeof(disk),media,1u,r,&flat,&keep,1,NULL,&loaded));
     guarded_cases(&tx,r,packet,n);
+    staged_apply_cases(r);
 #ifdef DOLLY_TEST_MAINTENANCE_POSIX
-    file_backed_guarded(r,packet,n);
+    file_backed_guarded(r);
 #endif
     free(tx.store);free(packet);free(other);dolly_block_close(r);
     puts("Selective Unformat DUF1: cold apply/undo, 32 interrupted transitions, torn/refusal gates PASS.");

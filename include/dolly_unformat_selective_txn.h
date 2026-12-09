@@ -75,4 +75,19 @@ DollyVetSectorResult dolly_unformat_selective_inspect_image(DollyBlockSource *,
 DollyVetSectorResult dolly_unformat_selective_restore_staged_image(const DollyVetSectorIO *,
     uint64_t,DollyBlockSource *,const void *,size_t,const void *,size_t,
     DollyUnformatSelectiveMode,const DollyVetHooks *);
+/* Read-only preparation of the exact reviewed selection and intended partition.
+ * id is the caller's nonzero transaction binding for this staged image (not
+ * physical media identity). READY returns a heap-allocated IFF for the caller
+ * to free. It is not approval and cannot grant write authority. */
+DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *,
+    const unsigned char id[32],unsigned,const DollyVetLayout *,DollyBlockSource *,
+    const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,const DollyVetHooks *,
+    void **,size_t *);
+/* Apply only to an unmounted, exclusively owned staged image. Require an
+ * operator-approved exact receipt durably persisted/re-read by the caller
+ * before writing ABRT. Preserve a stopped stage only if offer is true and
+ * the caller independently verifies the retained stage after reopening. */
+DollyVetSectorResult dolly_unformat_selective_apply_staged_image(const DollyVetSectorIO *,
+    uint64_t,const unsigned char id[32],DollyBlockSource *,const DollyVetLayout *,
+    const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *);
 #endif

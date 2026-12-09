@@ -206,3 +206,33 @@ Host tests 67/67; these include rejection of an unhonored exclusive lock,
 wrong IFF, invalid mode and out-of-range staged writes. Fresh Apply,
 automatically persisted approval, raw devices and power-loss durability
 are not qualified by these tests.
+
+### Staged DOS/1 Apply from the reviewed selection
+
+The read-only staged Apply preparation now binds each selected header to its
+exact reviewed path and to the caller's expected RDB partition and transaction
+binding. It produces the guarded IFF with the original 512-byte boot sector
+(including the original DosType), but does not approve an operation or write
+anything. The staged Apply adapter rechecks the supplied target layout,
+transaction binding, whole image, reference and exact patch set. It requires the
+caller's approved IFF to be persisted and re-read on an independent store
+before its first mutation (ABRT at the selected partition start).
+
+On controlled Stop the adapter only marks a stage eligible for retention if the
+core can verify the exact guarded state. An I/O failure alone does not qualify.
+The eventual GUI must verify a retained stage again after closing and reopening
+it, distinguish it from a completed image, and make the portable IFF export
+optional. Do not retain an uncertain stage as a final image. A separately
+durable approval is not interchangeable with that optional export. The
+staged adapter is not wired to Apply in the GUI and grants no raw device write
+authority.
+
+The host suite exercises complete Apply, Stop after the ABRT write and Resume
+to the exact expected image, with wrong path, extent, binding, unavailable
+approval and changed neighboring data refused before writes. The file-backed
+host harness also prepares from the checked selection, flushes the approved
+record, closes and reopens it read-only and compares its exact bytes before
+writing. It then tests Stop, reopens both files, and verifies Resume and Undo
+against complete control images. All 67 host tests passed; the MC68000 GUI
+and FFS plugin cross-built. No new WinUAE run or physical-device qualification
+is claimed for Apply.

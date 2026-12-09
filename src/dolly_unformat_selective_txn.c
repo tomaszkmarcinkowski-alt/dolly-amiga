@@ -290,13 +290,14 @@ static void dirty_root(Live *v) {
     put32(v->dirty+20,0u-sum);
 }
 
-DollyUnformatFfsResult dolly_unformat_selective_prepare(const DollyVetSectorIO *io,
+static DollyUnformatFfsResult prepare(const DollyVetSectorIO *io,
     uint64_t bytes,const unsigned char id[32],unsigned part,DollyBlockSource *ref,
     const DollyVetLayout *reference,const DollyUnformatFfsSelectedHeader *wanted,unsigned n,
-    const DollyVetHooks *hooks,DollyUnformatSelectiveJournal *out) {
+    const DollyVetHooks *hooks,DollyUnformatSelectiveJournal *out,
+    const DollyVetLayout *expected,const char *const *paths,unsigned char *boot) {
     if(!out)return DOLLY_UNFORMAT_FFS_REFUSED;
     out->plan.count=0;
-    if(!setup_io(io,bytes,id) || !ref || !layout_ok(reference,dolly_block_size(ref)) ||
+    if(!(expected?readable_io(io,bytes,id):setup_io(io,bytes,id)) || !ref || !layout_ok(reference,dolly_block_size(ref)) ||
        !wanted || !n || n>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)return DOLLY_UNFORMAT_FFS_REFUSED;
     out->disk_bytes=bytes;out->reference=*reference;out->partition=part;
     memcpy(out->media_id,id,DIGEST);
@@ -316,15 +317,20 @@ DollyUnformatFfsResult dolly_unformat_selective_prepare(const DollyVetSectorIO *
     DollyUnformatFfsResult result=DOLLY_UNFORMAT_FFS_REFUSED;
     if(dolly_block_open_backend(bytes,live_read,leave,&v,&disk)!=DOLLY_BLOCK_OK ||
        !rdb_layout(disk,part,&out->target) ||
+       (expected && !layout_same(expected,&out->target)) ||
+       (boot && (!physical_read(&v,out->target.start,boot) || get32(boot)!=DOS1)) ||
        !digest_reader(disk,0u,bytes,&progress_state,out->disk_sha256) ||
        !digest_reader(ref,reference->start,reference->length,&progress_state,out->reference_sha256))
         goto done;
-    result=dolly_unformat_ffs_selective_plan(disk,&out->target,ref,reference,wanted,n,
+    if(paths)result=dolly_unformat_ffs_selective_review(disk,&out->target,ref,reference,wanted,paths,n,
+                                                       &scoped,&out->plan);
+    else result=dolly_unformat_ffs_selective_plan(disk,&out->target,ref,reference,wanted,n,
                                             &scoped,&out->plan);
     if(result==DOLLY_UNFORMAT_FFS_READY) {
-        unsigned char check[DIGEST];
+        unsigned char check[DIGEST],again[BS];
         if(!journal_ok(out) || !digest_reader(disk,0u,bytes,&progress_state,check) ||
-           memcmp(check,out->disk_sha256,DIGEST) || !verify_reference(ref,out,&progress_state))
+           memcmp(check,out->disk_sha256,DIGEST) || !verify_reference(ref,out,&progress_state) ||
+           (boot && (!physical_read(&v,out->target.start,again) || memcmp(boot,again,BS))))
             result=DOLLY_UNFORMAT_FFS_REFUSED;
     }
 done:
@@ -332,6 +338,14 @@ done:
     if(progress_state.stopped)result=DOLLY_UNFORMAT_FFS_STOPPED;
     if(result!=DOLLY_UNFORMAT_FFS_READY)out->plan.count=0;
     return result;
+}
+
+
+DollyUnformatFfsResult dolly_unformat_selective_prepare(const DollyVetSectorIO *io,
+    uint64_t bytes,const unsigned char id[32],unsigned part,DollyBlockSource *ref,
+    const DollyVetLayout *reference,const DollyUnformatFfsSelectedHeader *wanted,unsigned n,
+    const DollyVetHooks *hooks,DollyUnformatSelectiveJournal *out) {
+    return prepare(io,bytes,id,part,ref,reference,wanted,n,hooks,out,NULL,NULL,NULL);
 }
 
 /* Cold recovery only recognizes states reachable under the published
@@ -602,4 +616,58 @@ DollyVetSectorResult dolly_unformat_selective_restore_staged_image(const DollyVe
     if(mode!=DOLLY_UNFORMAT_SELECTIVE_RESUME && mode!=DOLLY_UNFORMAT_SELECTIVE_UNDO)
         return DOLLY_VET_SECTOR_REFUSED;
     return restore_image_common(NULL,stage,bytes,reference,restore,size,approved,approved_size,mode,hooks);
+}
+
+DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *image,
+    const unsigned char id[32],unsigned part,const DollyVetLayout *expected,DollyBlockSource *ref,
+    const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned n,
+    const DollyVetHooks *hooks,void **out,size_t *out_size) {
+    if(out)*out=NULL;
+    if(out_size)*out_size=0;
+    if(!image || !ref || !expected || !paths || !out || !out_size)return DOLLY_UNFORMAT_FFS_REFUSED;
+    RestoreImageCheck ctx={.image=image};
+    const DollyVetSectorIO reader={&ctx,restore_image_idle,NULL,restore_image_sector,NULL};
+    const DollyVetLayout reference={0,dolly_block_size(ref),BS,expected->reserved,DOS1};
+    DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
+    if(!j)return DOLLY_UNFORMAT_FFS_REFUSED;
+    unsigned char boot[BS];
+    DollyUnformatFfsResult result=prepare(&reader,dolly_block_size(image),id,part,ref,
+                                         &reference,selected,n,hooks,j,expected,paths,boot);
+    unsigned char *payload=NULL;
+    if(result==DOLLY_UNFORMAT_FFS_READY) {
+        result=DOLLY_UNFORMAT_FFS_REFUSED;
+        const size_t len=dolly_unformat_selective_journal_size(j);
+        payload=len?malloc(len):NULL;
+        if(payload && dolly_unformat_selective_journal_encode(j,payload,len)) {
+            const DollyUnformatResumeIff iff={j->target.start,j->target.length,DOS1,
+                DOLLY_UNFORMAT_RESUME_DUF1,boot,boot,payload,len};
+            const size_t size=dolly_unformat_resume_iff_size(&iff);
+            void *packet=size?malloc(size):NULL;
+            if(packet && dolly_unformat_resume_iff_encode(&iff,packet,size)) {
+                *out=packet;*out_size=size;result=DOLLY_UNFORMAT_FFS_READY;
+            } else free(packet);
+        }
+    }
+    free(payload);free(j);
+    return result;
+}
+
+DollyVetSectorResult dolly_unformat_selective_apply_staged_image(const DollyVetSectorIO *stage,
+    uint64_t bytes,const unsigned char id[32],DollyBlockSource *reference,
+    const DollyVetLayout *expected,const void *packet,size_t size,DollyUnformatSelectiveDurable persist,
+    void *context,const DollyVetHooks *hooks,int *offer) {
+    if(offer)*offer=0;
+    if(!stage || !id || !reference || !expected || !persist || !packet)return DOLLY_VET_SECTOR_REFUSED;
+    DollyUnformatResumeIff iff;
+    if(!dolly_unformat_resume_iff_decode(packet,size,&iff) ||
+       iff.engine!=DOLLY_UNFORMAT_RESUME_DUF1)return DOLLY_VET_SECTOR_REFUSED;
+    DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
+    if(!j)return DOLLY_VET_SECTOR_REFUSED;
+    const DollyVetLayout flat={0,dolly_block_size(reference),BS,expected->reserved,DOS1};
+    const int ok=dolly_unformat_selective_journal_decode(iff.payload,iff.payload_size,j) &&
+                 layout_same(&j->reference,&flat) && layout_same(&j->target,expected);
+    free(j);
+    if(!ok)return DOLLY_VET_SECTOR_REFUSED;
+    return dolly_unformat_selective_execute_guarded(stage,bytes,id,reference,&flat,packet,size,
+               DOLLY_UNFORMAT_SELECTIVE_APPLY,persist,context,hooks,offer);
 }

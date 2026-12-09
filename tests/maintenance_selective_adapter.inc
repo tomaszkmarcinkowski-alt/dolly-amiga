@@ -12,6 +12,7 @@ typedef struct {
     unsigned writes;
     size_t bytes;
     const unsigned char *approved;
+    const char *receipt_path;
 } PrivateWorker;
 
 static int backing_io(void *data,DollyMaintenanceOp op,uint64_t at,uint64_t len,void *buf) {
@@ -64,8 +65,15 @@ static int trusted_test_receipt(void *data,DollyUnformatSelectiveDurability acti
     struct stat record;
     unsigned char *copy;
     if(n!=w->bytes || memcmp(w->approved,packet,n) || !reserved(w))return 0;
-    if(action==DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED &&
-       (w->writes || pwrite(w->receipt_fd,packet,n,0)!=(ssize_t)n || fsync(w->receipt_fd)))return 0;
+    if(action==DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED) {
+        struct stat original_record;
+        if(w->writes || fstat(w->receipt_fd,&original_record) ||
+           pwrite(w->receipt_fd,packet,n,0)!=(ssize_t)n || fsync(w->receipt_fd))return 0;
+        const int closed=close(w->receipt_fd);
+        w->receipt_fd=closed? -1:open(w->receipt_path,O_RDONLY|O_NOFOLLOW);
+        if(w->receipt_fd<0 || fstat(w->receipt_fd,&record) ||
+           original_record.st_dev!=record.st_dev || original_record.st_ino!=record.st_ino)return 0;
+    }
     if(fstat(w->receipt_fd,&record) || record.st_size!=(off_t)n)return 0;
     copy=malloc(n);
     assert(copy);
@@ -87,25 +95,36 @@ static int worker_start(PrivateWorker *w,const struct stat *identity,uint64_t ep
            dolly_maintenance_init(&w->gate,media,sizeof(disk),BS,w->epoch,backing_io,w) &&
            dolly_maintenance_acquire_stable_disk(&w->gate,w->token,w->epoch,media,sizeof(disk),W_BOOT,NB*BS);
 }
-static void file_backed_guarded(DollyBlockSource *r,const unsigned char *packet,size_t n) {
-    const DollyUnformatResumeIff envelope={j.target.start,j.target.length,DOS1,DOLLY_UNFORMAT_RESUME_DUF1,
-        original[BASE],original[BASE],packet,n};
-    const size_t size=dolly_unformat_resume_iff_size(&envelope);
-    unsigned char *iff=malloc(size);
-    assert(size && iff && dolly_unformat_resume_iff_encode(&envelope,iff,size));
+static DollyBlockReadResult guarded_image_read(void *data,uint64_t at,void *out,size_t len) {
+    if(len!=BS || at%BS || !guarded_read(data,at,out,len))
+        return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,len};
+}
+static void file_backed_guarded(DollyBlockSource *r) {
     for(unsigned undo=0;undo<2;++undo) {
         char file[]="/tmp/dolly-worker-disk-XXXXXX",receipt[]="/tmp/dolly-worker-receipt-XXXXXX";
         struct stat identity;
         PrivateWorker w={.disk_fd=mkstemp(file),.receipt_fd=mkstemp(receipt),
-                         .approved=iff,.bytes=size};
+                         .receipt_path=receipt};
         int offer=0;
         assert(w.disk_fd>=0 && w.receipt_fd>=0 && !fstat(w.disk_fd,&identity));
         assert(pwrite(w.disk_fd,original,sizeof(original),0)==sizeof(original) && !fsync(w.disk_fd));
         assert(worker_start(&w,&identity,10));
         const DollyVetSectorIO io={&w,reserved,guarded_flush,guarded_read,guarded_write};
         const DollyVetHooks stop={&w,allow_first_two_writes,NULL};
-        assert(dolly_unformat_selective_execute_guarded(&io,sizeof(disk),media,r,&flat,iff,size,
-              DOLLY_UNFORMAT_SELECTIVE_APPLY,trusted_test_receipt,&w,&stop,&offer)==DOLLY_VET_SECTOR_UNCERTAIN);
+        DollyBlockSource *image=NULL;
+        void *packet=NULL;
+        size_t size=0;
+        const DollyUnformatFfsSelectedHeader keep={KEEP,ref[KEEP]};
+        const char *paths[]={"DIR/AN"};
+        assert(dolly_block_open_backend(sizeof(disk),guarded_image_read,leave,&w,&image)==DOLLY_BLOCK_OK);
+        assert(dolly_unformat_selective_review_image(image,media,1,&j.target,r,&keep,paths,1,NULL,
+                    &packet,&size)==DOLLY_UNFORMAT_FFS_READY && packet && size);
+        dolly_block_close(image);
+        const unsigned char *iff=packet;
+        w.approved=iff;w.bytes=size;
+        assert(dolly_unformat_selective_apply_staged_image(&io,sizeof(disk),media,r,&j.target,iff,size,
+              trusted_test_receipt,&w,&stop,&offer)==DOLLY_VET_SECTOR_UNCERTAIN);
         assert(offer && w.writes==2 && guarded_read(&w,W_BOOT,snap[BASE],BS) && !memcmp(snap[BASE],"ABRT",4));
         /* Close and reopen both descriptors and establish a new controller
          * epoch. Guest cold reboot is intentionally not claimed. */
@@ -141,6 +160,6 @@ static void file_backed_guarded(DollyBlockSource *r,const unsigned char *packet,
         assert(dolly_maintenance_dispatch(&w.gate,1,w.epoch,0,DOLLY_MAINTENANCE_READ,0,sizeof(snap),snap));
         assert(!memcmp(snap,undo?original:recovered,sizeof(snap)));
         assert(!close(w.disk_fd) && !close(w.receipt_fd) && !unlink(file) && !unlink(receipt));
+        free(packet);
     }
-    free(iff);
 }
