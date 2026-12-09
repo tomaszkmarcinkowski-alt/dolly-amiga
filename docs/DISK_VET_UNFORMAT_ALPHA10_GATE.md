@@ -983,3 +983,24 @@ The entire HDF SHA-256 remained
 `bb00aacc71c1802f1693cb6f1dab3a7abf810c8f36324adf1a8ef95e109fd827`.
 The probe is not part of the production binary. No other driver or
 physical disk was tested.
+
+### Terminal DosType does not need a separate barrier
+
+Latest behavior supersedes the earlier QA requirement to separately
+flush the terminal write. The guarded DUF1 and DUR1 cores still
+synchronize and verify the initial ABRT and every rebuilt metadata
+write. They audit the result, write the real DosType last and keep the
+ordinary readback, but do not ask for another transaction-level
+durability confirmation. If the last write remains cached and is lost,
+only the marker reverts to ABRT; the audited metadata are already
+complete. Inhibit remains the DOS-level isolation, with no new
+post-commit fence. The normal transport and staged-HDF close/reopen
+behavior are unchanged.
+
+Regression tests keep the on-media and readback images distinct.
+They verify an exact, complete filesystem body with ABRT still on
+media after the terminal write was accepted; a later ordinary drain
+can expose the final DosType. Host file process-exit tests now
+exercise the five write barriers preceding the final marker, not a
+sixth explicit terminal barrier. Existing WinUAE traces with a
+terminal CMD_UPDATE remain historical evidence, not a new requirement.

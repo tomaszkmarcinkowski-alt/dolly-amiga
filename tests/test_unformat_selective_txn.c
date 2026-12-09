@@ -214,7 +214,7 @@ static void persistence_cases(Tx *tx,DollyBlockSource *r,const unsigned char *pa
     const unsigned writes=j.plan.count+3u;
     /* Every explicit barrier, including the admission barrier, must stop
      * an ACK-only backend. Run cold Resume after each admissible prefix. */
-    for(unsigned fail=0;fail<=writes+2u;++fail) {
+    for(unsigned fail=0;fail<=writes+1u;++fail) {
         memcpy(disk,original,sizeof(disk));
         memcpy(media_bytes,original,sizeof(disk));
         reset(tx,0u,0u);tx->guarded=1;
@@ -234,7 +234,11 @@ static void persistence_cases(Tx *tx,DollyBlockSource *r,const unsigned char *pa
         assert(!offer);
         if(!fail) {
             assert(applied==DOLLY_VET_SECTOR_VERIFIED && tx->attempts==writes &&
-                   !memcmp(media_bytes,recovered,sizeof(disk)));
+                   !memcmp(disk,recovered,sizeof(disk)) && sync_calls==writes+1u);
+            /* Only the final DosType may still be cached. */
+            assert(!memcmp(media_bytes[BASE],"ABRT",4u));
+            memcpy(media_bytes[BASE],recovered[BASE],4u);
+            assert(!memcmp(media_bytes,recovered,sizeof(disk)));
             continue;
         }
         if(fail==2u) {
@@ -257,7 +261,10 @@ static void persistence_cases(Tx *tx,DollyBlockSource *r,const unsigned char *pa
         assert(dolly_unformat_persistence_bind(&state,&transport,media_sync,&io));
         assert(dolly_unformat_selective_execute_guarded(&io,sizeof(disk),media,r,&flat,iff,len,
                    DOLLY_UNFORMAT_SELECTIVE_RESUME,store,tx,NULL,&offer)==DOLLY_VET_SECTOR_VERIFIED);
-        assert(!offer && !memcmp(media_bytes,recovered,sizeof(disk)));
+        assert(!offer && !memcmp(disk,recovered,sizeof(disk)) &&
+               !memcmp(media_bytes[BASE],"ABRT",4u));
+        memcpy(media_bytes[BASE],recovered[BASE],4u);
+        assert(!memcmp(media_bytes,recovered,sizeof(disk)));
     }
     free(iff);
 }
@@ -340,7 +347,9 @@ static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet
     for(unsigned mode=1;mode<=4u;++mode)for(unsigned t=1;t<=last+1u;++t) {
         memcpy(disk,original,sizeof(disk));
         reset(tx,t,mode);tx->guarded=1;
-        assert(RUN(APPLY,NULL,iff)==DOLLY_VET_SECTOR_UNCERTAIN && !offer && tx->attempts==t);
+        assert(RUN(APPLY,NULL,iff)==(t==last+1u && mode==4u?
+                   DOLLY_VET_SECTOR_VERIFIED:DOLLY_VET_SECTOR_UNCERTAIN) &&
+               !offer && tx->attempts==t);
         if(t==1u && mode==1u)assert(!memcmp(disk,original,sizeof(disk)));
         else if(t==last+1u && (mode==2u || mode==4u))
             assert(!memcmp(disk,recovered,sizeof(disk)));

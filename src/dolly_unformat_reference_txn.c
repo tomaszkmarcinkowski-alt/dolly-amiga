@@ -260,12 +260,12 @@ static int read_sector(const Live *v,uint64_t at,unsigned char out[BS]) {
     return physical_read(v,at,out) &&
            (!v->guard || !v->guard->armed || at!=v->guard->iff.start || guard_view(v->guard,out));
 }
-static int write_physical(const Live *v,uint64_t at,const unsigned char b[BS],int *attempted) {
+static int write_physical(const Live *v,uint64_t at,const unsigned char b[BS],int *attempted,int sync) {
     const DollyVetSectorIO *io=&v->io->sector;
     unsigned char check[BS];
     if(!locked(v))return 0;
     *attempted=1;
-    return io->write(io->context,at,b,BS) && locked(v) && io->flush(io->context) &&
+    return io->write(io->context,at,b,BS) && locked(v) && (!sync || io->flush(io->context)) &&
            physical_read(v,at,check) && !memcmp(check,b,BS);
 }
 static int classify(const DollyVetRootChecksumPlan *p,const unsigned char raw[BS]) {
@@ -426,9 +426,9 @@ static int write_checked(const Live *v,unsigned i,int undo,int *attempted) {
     if(v->guard && v->guard->armed && p->offset==v->guard->iff.start) {
         memcpy(b,to,BS);
         memcpy(b,abrt,4u);
-        return write_physical(v,p->offset,b,attempted);
+        return write_physical(v,p->offset,b,attempted,1);
     }
-    return write_physical(v,p->offset,to,attempted);
+    return write_physical(v,p->offset,to,attempted,1);
 }
 static int bound_guard(const DollyUnformatReferenceJournal *j,const Guard *g,DollyBlockSource *ref) {
     const DollyUnformatResumeIff *v=&g->iff;
@@ -502,7 +502,7 @@ static DollyVetSectorResult execute(const DollyUnformatReferenceOffline *io,
             if(memcmp(b,guard.iff.original_sector,BS) ||
                !forward_poll(&progress,DOLLY_VET_HISTORY,j->layout.start))goto done;
             memcpy(b,abrt,4u);
-            if(!write_physical(&actual,j->layout.start,b,&attempted))goto done;
+            if(!write_physical(&actual,j->layout.start,b,&attempted,1))goto done;
             guard.armed=1;
         }
         confirmed=1;
@@ -527,8 +527,11 @@ static DollyVetSectorResult execute(const DollyUnformatReferenceOffline *io,
     if(verified && iff) {
         unsigned char b[BS];
         const unsigned char *target=undo?guard.iff.original_sector:guard.iff.final_sector;
+        /* Metadata has passed its barriers. A delayed terminal write can
+         * leave ABRT, not a mountable partial filesystem. Keep readback
+         * but do not require another explicit durability barrier. */
         verified=read_sector(&actual,j->layout.start,b) && !memcmp(b,target,BS) &&
-                 write_physical(&actual,j->layout.start,target,&attempted);
+                 write_physical(&actual,j->layout.start,target,&attempted,0);
     }
 done:
     if(offer && confirmed && progress.stopped && !verified) {

@@ -133,7 +133,7 @@ static void check_persistence(Mock *m,const DollyUnformatReferenceJournal *j,Dol
     assert(m->durable && checkpoint);
     /* Bind and transaction preflight each check the barrier before
      * submission. After that, every write has its own barrier. */
-    for(unsigned cut=0;cut<=last+2u;++cut) {
+    for(unsigned cut=0;cut<=last+1u;++cut) {
         set_prefix(m,j,0);
         memcpy(m->durable,m->live,m->size);
         m->cutoff=cut;m->sync_calls=0;
@@ -149,7 +149,10 @@ static void check_persistence(Mock *m,const DollyUnformatReferenceJournal *j,Dol
         assert(!offer);
         if(!cut) {
             assert(result==DOLLY_VET_SECTOR_VERIFIED && m->writes==last &&
-                   !memcmp(m->durable,m->ref,m->size));
+                   !memcmp(m->live,m->ref,m->size) && m->sync_calls==last+1u);
+            assert(!memcmp(m->durable+j->layout.start,"ABRT",4u));
+            memcpy(m->durable+j->layout.start,m->ref+j->layout.start,512u);
+            assert(!memcmp(m->durable,m->ref,m->size));
             continue;
         }
         if(cut==2u)assert(result==DOLLY_VET_SECTOR_REFUSED && !m->writes);
@@ -175,11 +178,14 @@ static void check_persistence(Mock *m,const DollyUnformatReferenceJournal *j,Dol
             assert(dolly_unformat_reference_execute_guarded(&off,m->size,identity,ref,
                         iff,len,mode,store,m,NULL,&offer)==DOLLY_VET_SECTOR_VERIFIED &&
                    !offer && m->authenticated && m->unmarked_at==m->writes);
-            assert(!memcmp(m->durable,direction?m->old:m->ref,m->size));
+            const unsigned char *want=direction?m->old:m->ref;
+            assert(!memcmp(m->live,want,m->size) && !memcmp(m->durable+j->layout.start,"ABRT",4u));
+            memcpy(m->durable+j->layout.start,want+j->layout.start,512u);
+            assert(!memcmp(m->durable,want,m->size));
         }
     }
     printf("DUR1 persistence %08lx: %u ACK-only cutoffs; cold Resume and Undo exact.\n",
-           (unsigned long)j->layout.dos_type,last+2u);
+           (unsigned long)j->layout.dos_type,last+1u);
     free(checkpoint);free(m->durable);m->durable=NULL;
 }
 

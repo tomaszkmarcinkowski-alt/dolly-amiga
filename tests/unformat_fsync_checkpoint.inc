@@ -63,7 +63,7 @@ static void test_fsync_checkpoints(DollyBlockSource *r) {
     assert(len && iff && dolly_unformat_resume_iff_encode(&encoded,iff,len));
     const unsigned last=j.plan.count+3u;
     /* Kill before and after each barrier with a pending write. */
-    for(unsigned cut=1;cut<=last;++cut)for(int after=0;after<=1;++after) {
+    for(unsigned cut=1;cut<last;++cut)for(int after=0;after<=1;++after) {
         char file[]="/tmp/dolly-fsync-hdf-XXXXXX";
         FsyncFixture f={.fd=mkstemp(file),.cut_at=cut,.cut_after_sync=after};
         assert(f.fd>=0 && pwrite(f.fd,original,sizeof(original),0)==sizeof(original) &&
@@ -87,7 +87,6 @@ static void test_fsync_checkpoints(DollyBlockSource *r) {
         f.fd=open(file,O_RDWR|O_NOFOLLOW);
         assert(f.fd>=0 && checkpoint_idle(&f) && pread(f.fd,snap,sizeof(snap),0)==sizeof(snap));
         if(cut==1u && !after)assert(!memcmp(snap,original,sizeof(snap)));
-        else if(cut==last && after)assert(!memcmp(snap,recovered,sizeof(snap)));
         else {
             assert(!memcmp(snap[BASE],"ABRT",4u) && !memcmp(snap,original,BASE*BS) &&
                    !memcmp(snap[NEIGHBOR],original[NEIGHBOR],NB*BS));
@@ -101,10 +100,16 @@ static void test_fsync_checkpoints(DollyBlockSource *r) {
             assert(dolly_unformat_selective_execute_guarded(&io,sizeof(disk),media,r,&flat,iff,len,
                      DOLLY_UNFORMAT_SELECTIVE_RESUME,store,&f.receipt,NULL,NULL)
                      ==DOLLY_VET_SECTOR_VERIFIED);
+            assert(f.pending && f.offset==W_BOOT && !memcmp(f.bytes,recovered[BASE],BS));
+            assert(pread(f.fd,snap,sizeof(snap),0)==sizeof(snap) && !memcmp(snap[BASE],"ABRT",4u));
+            memcpy(snap[BASE],recovered[BASE],4u);
+            assert(!memcmp(snap,recovered,sizeof(snap)));
+            /* A later, ordinary cache drain can make the final tag visible. */
+            assert(checkpoint_sync(&f)==DOLLY_UNFORMAT_SYNC_MEDIA_SYNCED);
             assert(pread(f.fd,snap,sizeof(snap),0)==sizeof(snap) && !memcmp(snap,recovered,sizeof(snap)));
         }
         assert(close(f.fd)==0 && unlink(file)==0);
     }
-    printf("POSIX HDF: %u abrupt exits around fsync barriers, cold readback and Resume PASS.\n",2u*last);
+    printf("POSIX HDF: %u abrupt exits around fsync barriers, cold readback and Resume PASS.\n",2u*(last-1u));
     free(iff);free(payload);
 }

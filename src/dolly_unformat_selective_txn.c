@@ -391,19 +391,19 @@ done:
     free(plan);free(headers);
     return ok;
 }
-static int write_physical(const Live *v,uint64_t off,const unsigned char b[BS],int *attempted) {
+static int write_physical(const Live *v,uint64_t off,const unsigned char b[BS],int *attempted,int sync) {
     const DollyVetSectorIO *io=v->io;
     unsigned char check[BS];
     if(!io->idle(io->context))return 0;
     *attempted=1;
-    return io->write(io->context,off,b,BS) && io->flush(io->context) &&
+    return io->write(io->context,off,b,BS) && (!sync || io->flush(io->context)) &&
            physical_read(v,off,check) && !memcmp(check,b,BS);
 }
 static int write_checked(const Live *v,uint64_t offset,const unsigned char before[BS],
                          const unsigned char after[BS],int *attempted) {
     unsigned char now[BS];
     return read_sector(v,offset,now) && !memcmp(now,before,BS) &&
-           write_physical(v,offset,after,attempted);
+           write_physical(v,offset,after,attempted,1);
 }
 
 typedef enum {
@@ -487,7 +487,7 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
         }
         if(apply) {
             memcpy(bytes0,abrt,4u);
-            if(!write_physical(&a,j->target.start,bytes0,&attempted))goto done;
+            if(!write_physical(&a,j->target.start,bytes0,&attempted,1))goto done;
             boot.armed=1;
         }
         armed_verified=1;
@@ -531,10 +531,13 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
        !state(&a,&current) || current.root!=(undo?0:1) || !io->idle(io->context))goto done;
     if(guarded) {
         unsigned char bytes0[BS];
+        /* Metadata has passed its barriers. A delayed terminal write can
+         * leave ABRT, not a mountable partial filesystem. Keep readback
+         * but do not require another explicit durability barrier. */
         if(!verify_reference(ref,j,writing) ||
            !read_sector(&a,j->target.start,bytes0) ||
            memcmp(bytes0,boot.iff.final_sector,BS) ||
-           !write_physical(&a,j->target.start,boot.iff.final_sector,&attempted))goto done;
+           !write_physical(&a,j->target.start,boot.iff.final_sector,&attempted,0))goto done;
     }
     result=DOLLY_VET_SECTOR_VERIFIED;
 done:
