@@ -263,3 +263,18 @@ disk. The same-volume approval path was refused. The source disk image
 and the reference retained their original hashes. The 67 host tests passed
 and the MC68000 GUI and FFS plugin built. This test did not perform a raw
 write to the source controller.
+
+The same GUI build also passed actual Stop and portable restore export:
+the timed WinUAE run used the Stop gadget after approval. Reopening the
+interrupted 516,096-byte HDF showed ABRT in exactly the first four bytes
+of partition LBA 512; the other 508 boot-sector bytes and RDB were
+unchanged. Only LBAs 512, 576, 577 and 579 differed from the quick-formatted
+source. In the Warning window, checking `Save restore file` opened
+the path via `Select file...` and the exported FORM IFF matched the
+separately approved record byte for byte (SHA-256
+`8ba0ae74891799978075ea8f44ffa75ade623c99b4de4f1b3337fcc9b6d8ff80`).
+After closing WinUAE and booting a fresh instance, Check and Resume
+accepted these files and produced a complete HDF exactly equal to the
+independent expected image (`0b8770a5...`). Only LBAs 576, 577 and 579
+differed from the source; the original DosType was restored. The source
+and reference hashes did not change.
