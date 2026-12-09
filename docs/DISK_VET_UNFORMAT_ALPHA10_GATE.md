@@ -895,3 +895,22 @@ Whole-disk operations that change an RDB still need to retire stale
 partition registrations before resuming filesystem access: that is
 a layout refresh, not a raw-I/O security boundary. Existing paths
 must not automatically uninhibit a handler backed by changed geometry.
+
+
+### Source refusal and the WinUAE durability limit
+
+Dolly's shared source guard reports an in-use DOS device separately
+from other Inhibit failures. It does not poll after a refusal or
+release an Inhibit it did not acquire. Other returned DOS errors are
+shown numerically. A refusal before the DOS packet has no DOS error.
+
+For WinUAE 6.0.3, the [UAE hardfile CMD_UPDATE implementation](https://github.com/tonioni/WinUAE/blob/6030/hardfile.cpp#L2739-L2744),
+[emulated SCSI SYNCHRONIZE CACHE(10)](https://github.com/tonioni/WinUAE/blob/6030/hardfile.cpp#L2052-L2056),
+and [emulated IDE FLUSH CACHE/EXT](https://github.com/tonioni/WinUAE/blob/6030/ide.cpp#L1183-L1188)
+do not flush the backing file in those command handlers. Guest
+restarts on a disposable HDF can verify operation order and ordinary
+AmigaDOS remount behavior, but even successful flush replies and exact
+readback do not establish host power-loss durability. Keep a test of
+the ABRT/structure/DosType ordering separate from production write
+qualification. A QA-only durable backend could acknowledge a barrier
+after syncing the same backing file, not just by simulating success.

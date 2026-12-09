@@ -9,8 +9,10 @@ static struct DosList dos[4];
 static struct MsgPort ports[4];
 static const DollyPhysicalEntry dev={"uaehf.device",2,0};
 static DollyMountList census;
-static unsigned off[4],on[4],messages,fail_id,sticky_id,fail_resume;
+static unsigned off[4],on[4],messages,fail_id,sticky_id,fail_resume,hide_checks;
 static int unavailable,delayed;
+static LONG inhibit_error;
+static char last_message[150];
 
 int dolly_amiga_mounted_extents(const DollyPhysicalEntry *device,uint64_t start,
                                uint64_t bytes,int inactive,DollyMountList *out) {
@@ -21,12 +23,16 @@ int dolly_amiga_mounted_extents(const DollyPhysicalEntry *device,uint64_t start,
     return 1;
 }
 
-int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend) {
+int dolly_amiga_inhibit_mount_ex(const DollyMountedVolume *mount,int suspend,LONG *dos_error) {
     const unsigned i=(unsigned)(mount->entry-dos);
     assert(i<census.count && mount->handler==&ports[i]);
+    if(dos_error)*dos_error=0;
     if(suspend) {
         ++off[i];
-        if(i==fail_id)return 0;
+        if(i==fail_id) {
+            if(dos_error)*dos_error=inhibit_error;
+            return 0;
+        }
         if(i!=sticky_id && !delayed)census.entries[i].volume[0]=0;
     } else {
         ++on[i];
@@ -36,9 +42,14 @@ int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend) {
     return 1;
 }
 
+int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend) {
+    return dolly_amiga_inhibit_mount_ex(mount,suspend,0);
+}
+
 DollyMountHidden dolly_amiga_wait_mount_hidden(const DollyPhysicalEntry *device,
     const DollyMountedVolume *expected,ULONG attempts,DollyMountList *scratch) {
     assert(!strcmp(device->driver,dev.driver) && device->unit==2 && attempts==101);
+    ++hide_checks;
     DollyMountHidden state=DOLLY_MOUNT_HIDE_PENDING;
     for(unsigned i=0;i<attempts;++i) {
         *scratch=census;
@@ -57,6 +68,8 @@ int dolly_amiga_easy_request(struct Window *parent,const char *title,const char 
                             const char *first,const char *second,const char *third) {
     (void)parent;(void)second;(void)third;
     assert(title[0] && body[0] && !strcmp(first,"OK"));
+    assert(strlen(body)<sizeof(last_message));
+    strcpy(last_message,body);
     ++messages;
     return 1;
 }
@@ -78,7 +91,9 @@ static void reset(unsigned n) {
     memset(off,0,sizeof(off));
     memset(on,0,sizeof(on));
     fail_id=sticky_id=fail_resume=4;
-    unavailable=messages=delayed=0;
+    unavailable=messages=delayed=hide_checks=0;
+    inhibit_error=0;
+    last_message[0]=0;
     census.count=n;
     for(unsigned i=0;i<4;++i) {
         DollyMountedVolume *m=&census.entries[i];
@@ -135,7 +150,18 @@ int main(void) {
     assert(!acquire(&g,2) && !g && !off[0] && !off[1] && messages==1);
     reset(2);
     fail_id=1;
+    inhibit_error=ERROR_OBJECT_IN_USE;
     assert(!acquire(&g,0) && !g && off[0]==1 && off[1]==1 && on[0]==1 && !on[1]);
+    assert(messages==1 && hide_checks==1 && strstr(last_message,"DF1: is in use."));
+    reset(1);
+    fail_id=0;
+    inhibit_error=209;
+    assert(!acquire(&g,0) && !g && off[0]==1 && !on[0]);
+    assert(messages==1 && !hide_checks && strstr(last_message,"DOS error 209"));
+    reset(1);
+    fail_id=0; /* A refusal before sending the DOS packet has no DOS error. */
+    assert(!acquire(&g,0) && !g && off[0]==1 && !on[0]);
+    assert(messages==1 && !hide_checks && !strstr(last_message,"DOS error"));
     reset(1);
     sticky_id=0;
     assert(!acquire(&g,0) && !g && off[0]==1 && on[0]==1);

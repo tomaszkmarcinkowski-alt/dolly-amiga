@@ -75,6 +75,8 @@ typedef enum {
 DollyMountHidden dolly_amiga_wait_mount_hidden(const DollyPhysicalEntry *device,
     const DollyMountedVolume *expected,ULONG attempts,DollyMountList *scratch);
 
+/* dos_error is zero unless Inhibit itself supplies a DOS error. */
+int dolly_amiga_inhibit_mount_ex(const DollyMountedVolume *mount,int suspend,LONG *dos_error);
 int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend);
 int dolly_amiga_lock_uses_mount(BPTR lock,const DollyMountedVolume *mount);
 int dolly_amiga_file_uses_mount(BPTR file,const DollyMountedVolume *mount);

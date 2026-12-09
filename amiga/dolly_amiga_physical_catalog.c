@@ -404,12 +404,13 @@ DollyMountHidden dolly_amiga_wait_mount_hidden(const DollyPhysicalEntry *device,
     return DOLLY_MOUNT_HIDE_PENDING;
 }
 
-int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend) {
+int dolly_amiga_inhibit_mount_ex(const DollyMountedVolume *mount,int suspend,LONG *dos_error) {
     const ULONG flags=LDF_DEVICES|LDF_READ;
     struct DosList *list,*entry;
     char name[DOLLY_MOUNT_NAME];
     size_t length=strlen(mount->device);
     int same;
+    if(dos_error)*dos_error=0;
     if(length<2 || length>=sizeof(name) || mount->device[length-1]!=':')return 0;
     memcpy(name,mount->device,length-1);
     name[length-1]=0;
@@ -427,16 +428,25 @@ int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend) {
      * Un-inhibiting validates the disk again. Route failures back to Dolly
      * instead of opening an AmigaDOS requester during cleanup. */
     if(!same)return 0;
-    if(suspend)return Inhibit((STRPTR)mount->device,DOSTRUE)!=0;
+    if(suspend) {
+        const int inhibited=Inhibit((STRPTR)mount->device,DOSTRUE)!=0;
+        if(!inhibited && dos_error)*dos_error=IoErr();
+        return inhibited;
+    }
     {
         struct Process *process=(struct Process *)FindTask(NULL);
         APTR old_window=process->pr_WindowPtr;
         int resumed;
         process->pr_WindowPtr=(APTR)-1;
         resumed=Inhibit((STRPTR)mount->device,DOSFALSE)!=0;
+        if(!resumed && dos_error)*dos_error=IoErr();
         process->pr_WindowPtr=old_window;
         return resumed;
     }
+}
+
+int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend) {
+    return dolly_amiga_inhibit_mount_ex(mount,suspend,NULL);
 }
 
 const char *dolly_amiga_unmount_checked(const DollyMountedVolume *mount,LONG *dos_error) {

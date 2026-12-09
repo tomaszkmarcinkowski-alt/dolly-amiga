@@ -90,8 +90,18 @@ int dolly_amiga_guard_read(DollyReadGuard **guard,struct Window *parent,
         /* An empty registration may already be inhibited by someone else.
          * Observe it throughout the read, but never claim or release it. */
         if(!mount->volume[0])continue;
-        if(!dolly_amiga_inhibit_mount(mount,1)) {
-            snprintf(why,sizeof(why),"Cannot inhibit %.41s. The operation did not start.",mount->device);
+        LONG dos_error;
+        if(!dolly_amiga_inhibit_mount_ex(mount,1,&dos_error)) {
+            if(dos_error==ERROR_OBJECT_IN_USE)
+                snprintf(why,sizeof(why),
+                    "%.41s is in use. Close any open files, then try again.",mount->device);
+            else if(dos_error)
+                snprintf(why,sizeof(why),
+                    "Cannot inhibit %.41s (DOS error %ld). The operation did not start.",
+                    mount->device,(long)dos_error);
+            else
+                snprintf(why,sizeof(why),
+                    "Cannot inhibit %.41s. The operation did not start.",mount->device);
             goto blocked;
         }
         mount->suspended=1;
