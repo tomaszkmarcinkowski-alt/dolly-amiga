@@ -285,8 +285,9 @@ int main(int argc,char **argv) {
     const int batch=!strcmp(argv[1],"EBATCH");
 #ifdef DOLLY_QA_STOCK_TRANSACTION
     const int competitor=!strcmp(argv[1],"BUSY");
+    const int inspect=!strcmp(argv[1],"CHECK");
 #else
-    const int competitor=0;
+    const int competitor=0,inspect=0;
 #endif
     const int endpoint=competitor || batch || !strcmp(argv[1],"ESTOP") || !strcmp(argv[1],"ERESUME") || !strcmp(argv[1],"EUNDO");
     const int undo=!strcmp(argv[1],"EUNDO");
@@ -298,9 +299,9 @@ int main(int argc,char **argv) {
     const int loss0=!strcmp(argv[1],"LOSS0"),loss3=!strcmp(argv[1],"LOSS3");
     const int loss=loss0||loss3;
 #ifdef DOLLY_QA_STOCK_TRANSACTION
-    if(argc!=3 || (!plan && !endpoint))return 20;
+    if(argc!=3 || (!plan && !endpoint && !inspect))return 20;
 #endif
-    if(!plan && !stop && !loss && !endpoint && strcmp(argv[1],"RESUME"))return 20;
+    if(!plan && !stop && !loss && !endpoint && !inspect && strcmp(argv[1],"RESUME"))return 20;
     if(loss && argc!=3)return 20;
     QA q={.ffs=argc==3,.batch=batch};
     Blob iff={0},expected={0};
@@ -320,6 +321,19 @@ int main(int argc,char **argv) {
     if(plan) {
         if((q.ffs?prepare_ffs(&q,&off.sector,ref,&iff):prepare(&q,&off,ref,&iff)) && working_path("approved.iff",path) && save_new(path,&iff)) {
             puts("PLAN: fixture approval stored; no writes to the image.");rc=0;
+        }
+        goto done;
+    }
+    if(inspect) {
+        /* Cold inspection of an HDF copy: cannot acquire or write a controller. */
+        const DollyVetSectorIO reader={&q,memory_ok,NULL,sector_read,NULL};
+        if(!separate_controller_volume() || !load("QAAPP:approved.iff",&q.receipt) ||
+           !load("DURFSAVE:resume.iff",&iff))goto done;
+        const DollyVetSectorResult result=dolly_unformat_selective_verify_restore(
+            &reader,q.disk.len,identity,ref,&ffs_ref,iff.buf,iff.len,match_ffs_receipt,&q,NULL);
+        if(result==DOLLY_VET_SECTOR_VERIFIED && !q.writes) {
+            puts("CHECK: restore file, ABRT prefix and reference verified; no disk writes.");
+            rc=0;
         }
         goto done;
     }

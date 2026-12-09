@@ -129,3 +129,24 @@ a one-byte payload change was rejected. The selection remained available
 for retry and all three input hashes were unchanged. Host suite: 67/67.
 The separate native QA executable's controlled writes do not establish
 that this GUI action has authority to write a production device.
+
+## Read-only restore-file inspection
+
+The DOS/1 transaction now exposes a read-only inspection using the same
+cold-recovery checks as Resume before the first write. It requires the
+complete IFF to match an independently authenticated receipt, the same
+media identity, exact RDB partition and boot-sector tail with ABRT, an
+allowed prefix of sectors, the normalized full-disk digest, the trusted
+reference and an independently derived plan. The inspection never calls
+the writer, flush or receipt-persistence callback. Success is evidence
+about the inspected inputs, not authority to write or evidence of
+controller exclusivity.
+
+Host tests verified all five intentional Stop boundaries, including
+a separate file-backed run with the interrupted image and receipt both
+reopened read-only. Missing approval, changed receipt/envelope, a changed
+ABRT tail, a change to the neighboring partition and cancellation were
+refused; the full image was unchanged. All 67 host tests passed.
+A private stock QA executable exposes CHECK FFS for an interrupted HDF
+copy without opening a native device. It cross-builds for MC68000; this
+entry point has not yet been run in WinUAE and is not exposed in Dolly.

@@ -110,8 +110,15 @@ static void file_backed_guarded(DollyBlockSource *r,const unsigned char *packet,
         /* Close and reopen both descriptors and establish a new controller
          * epoch. Guest cold reboot is intentionally not claimed. */
         assert(!close(w.disk_fd) && !close(w.receipt_fd));
-        w.disk_fd=open(file,O_RDWR);w.receipt_fd=open(receipt,O_RDONLY);
+        w.disk_fd=open(file,O_RDONLY);w.receipt_fd=open(receipt,O_RDONLY);
         assert(w.disk_fd>=0 && w.receipt_fd>=0 && worker_start(&w,&identity,11));
+        assert(pread(w.disk_fd,snap,sizeof(snap),0)==sizeof(snap));
+        assert(dolly_unformat_selective_verify_restore(&io,sizeof(disk),media,r,&flat,iff,size,
+              trusted_test_receipt,&w,NULL)==DOLLY_VET_SECTOR_VERIFIED && !w.writes);
+        assert(pread(w.disk_fd,disk,sizeof(disk),0)==sizeof(disk) && !memcmp(snap,disk,sizeof(disk)));
+        assert(!close(w.disk_fd));
+        w.disk_fd=open(file,O_RDWR);
+        assert(w.disk_fd>=0 && worker_start(&w,&identity,12));
         assert(!dolly_maintenance_dispatch(&w.gate,11,10,1,DOLLY_MAINTENANCE_WRITE,W_BOOT,BS,original[BASE]));
         const DollyUnformatSelectiveMode mode=undo?DOLLY_UNFORMAT_SELECTIVE_UNDO:DOLLY_UNFORMAT_SELECTIVE_RESUME;
         w.approved=iff+1;w.bytes=size-1;

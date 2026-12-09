@@ -57,4 +57,11 @@ DollyVetSectorResult dolly_unformat_selective_execute_guarded(const DollyVetSect
     uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
     const void *,size_t,DollyUnformatSelectiveMode,DollyUnformatSelectiveDurable,void *,
     const DollyVetHooks *,int *);
+/* Inspect an interrupted DOS/1 state against the independent approved
+ * receipt, trusted reference, and original medium. Does not flush or write;
+ * VERIFIED describes this inspection only, never grants write authority.
+ * The caller must keep both read views stable during inspection. */
+DollyVetSectorResult dolly_unformat_selective_verify_restore(const DollyVetSectorIO *,
+    uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
+    const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *);
 #endif

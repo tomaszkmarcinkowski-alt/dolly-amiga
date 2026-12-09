@@ -199,11 +199,13 @@ static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet
     #define RESUME DOLLY_UNFORMAT_SELECTIVE_RESUME
     #define UNDO DOLLY_UNFORMAT_SELECTIVE_UNDO
     #define RUN(mode,hooks,b) dolly_unformat_selective_execute_guarded(&io,sizeof(disk),media,r,&flat,b,len,mode,store,tx,hooks,&offer)
+    #define INSPECT(hooks,b) dolly_unformat_selective_verify_restore(&io,sizeof(disk),media,r,&flat,b,len,store,tx,hooks)
     const unsigned last=j.plan.count+2u;  /* After valid root; before ABRT is removed. */
     memcpy(disk,original,sizeof(disk));
     reset(tx,0u,0u);tx->guarded=1;
     assert(RUN(APPLY,&h,iff)==DOLLY_VET_SECTOR_REFUSED && !offer && !tx->attempts);
     assert(!memcmp(disk,original,sizeof(disk)));
+    assert(INSPECT(NULL,iff)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
     for(unsigned t=1;t<=last;++t) {
         for(unsigned direction=0;direction<2u;++direction) {
             memcpy(disk,original,sizeof(disk));
@@ -213,12 +215,22 @@ static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet
             assert(!memcmp(disk,original,BASE*BS) && !memcmp(disk[NEIGHBOR],original[NEIGHBOR],NB*BS));
             memcpy(snap,disk,sizeof(disk));
             reset(tx,0u,0u);tx->guarded=1;
+            assert(INSPECT(NULL,iff)==DOLLY_VET_SECTOR_VERIFIED && !tx->attempts);
+            assert(!tx->persist_count && !tx->flushes && !memcmp(disk,snap,sizeof(disk)));
+            disk[NEIGHBOR][7]^=1u;
+            assert(INSPECT(NULL,iff)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
+            memcpy(disk,snap,sizeof(disk));
+            assert(INSPECT(&h,iff)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
             memcpy(other,iff,len);other[len-1u]^=1u;
+            assert(INSPECT(NULL,other)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
             assert(RUN(RESUME,NULL,other)==DOLLY_VET_SECTOR_REFUSED && !offer && !tx->attempts);
             disk[BASE][17]^=1u;
+            assert(INSPECT(NULL,iff)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
             assert(RUN(RESUME,NULL,iff)==DOLLY_VET_SECTOR_REFUSED && !offer && !tx->attempts);
             memcpy(disk,snap,sizeof(disk));
             tx->allow_auth=0;
+            assert(INSPECT(NULL,iff)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
+            assert(!memcmp(disk,snap,sizeof(disk)));
             assert(RUN(RESUME,NULL,iff)==DOLLY_VET_SECTOR_REFUSED && !offer && !tx->attempts);
             tx->allow_auth=1;
             assert(RUN(direction?UNDO:RESUME,NULL,iff)==DOLLY_VET_SECTOR_VERIFIED && !offer);

@@ -272,10 +272,13 @@ static int verify_reference(DollyBlockSource *s,const DollyUnformatSelectiveJour
     return digest_reader(s,j->reference.start,j->reference.length,p,d) &&
            !memcmp(d,j->reference_sha256,DIGEST);
 }
+static int readable_io(const DollyVetSectorIO *io,uint64_t bytes,const unsigned char *id) {
+    return io && io->idle && io->read && id && nonzero(id,DIGEST) &&
+           bytes>=16u*BS && !(bytes%BS) && bytes<=UINT32_MAX && io->idle(io->context);
+}
 static int setup_io(const DollyVetSectorIO *io,uint64_t bytes,const unsigned char *id) {
-    return io && io->idle && io->flush && io->read && io->write && id && nonzero(id,DIGEST) &&
-           bytes>=16u*BS && !(bytes%BS) && bytes<=UINT32_MAX &&
-           io->idle(io->context) && io->flush(io->context) && io->idle(io->context);
+    return readable_io(io,bytes,id) && io->flush && io->write &&
+           io->flush(io->context) && io->idle(io->context);
 }
 static void dirty_root(Live *v) {
     const DollyVetRootChecksumPlan *p=&v->j->plan.patch[v->j->plan.count-1u];
@@ -392,12 +395,14 @@ static int write_checked(const Live *v,uint64_t offset,const unsigned char befor
 static DollyVetSectorResult execute(const DollyVetSectorIO *io,
     uint64_t bytes,const unsigned char id[32],DollyBlockSource *ref,const DollyVetLayout *reference,
     const void *input,size_t length,DollyUnformatSelectiveMode mode,DollyUnformatSelectiveDurable store,
-    void *store_context,const DollyVetHooks *hooks,int guarded,int *offer) {
+    void *store_context,const DollyVetHooks *hooks,int guarded,int *offer,int verify_only) {
     const int apply=mode==DOLLY_UNFORMAT_SELECTIVE_APPLY,undo=mode==DOLLY_UNFORMAT_SELECTIVE_UNDO;
     if(offer)*offer=0;
     if(!store || !input || !ref || !layout_ok(reference,dolly_block_size(ref)) ||
        (!apply && !undo && mode!=DOLLY_UNFORMAT_SELECTIVE_RESUME) ||
-       (!guarded && !apply && !undo) || !setup_io(io,bytes,id))return DOLLY_VET_SECTOR_REFUSED;
+       (!guarded && !apply && !undo) ||
+       (verify_only?(!guarded || apply || !readable_io(io,bytes,id)):
+                    !setup_io(io,bytes,id)))return DOLLY_VET_SECTOR_REFUSED;
     const size_t max=guarded?DOLLY_UNFORMAT_RESUME_IFF_MAX_PAYLOAD+2u*BS+128u:MAX_PACKET;
     if(length>max || length<HEADER+2u*RECORD+DIGEST)return DOLLY_VET_SECTOR_REFUSED;
     DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
@@ -445,6 +450,10 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
         unsigned char bytes0[BS];
         if(!read_sector(&a,j->target.start,bytes0) ||
            memcmp(bytes0,boot.iff.original_sector,BS))goto done;
+        if(verify_only) {
+            result=DOLLY_VET_SECTOR_VERIFIED;
+            goto done;
+        }
         if(apply) {
             memcpy(bytes0,abrt,4u);
             if(!write_physical(&a,j->target.start,bytes0,&attempted))goto done;
@@ -515,12 +524,23 @@ DollyVetSectorResult dolly_unformat_selective_execute(const DollyVetSectorIO *io
     if(undo!=0 && undo!=1)return DOLLY_VET_SECTOR_REFUSED;
     return execute(io,bytes,id,ref,reference,packet,length,
                    undo?DOLLY_UNFORMAT_SELECTIVE_UNDO:DOLLY_UNFORMAT_SELECTIVE_APPLY,
-                   store,store_context,hooks,0,NULL);
+                   store,store_context,hooks,0,NULL,0);
 }
 
 DollyVetSectorResult dolly_unformat_selective_execute_guarded(const DollyVetSectorIO *io,
     uint64_t bytes,const unsigned char id[32],DollyBlockSource *ref,const DollyVetLayout *reference,
     const void *iff,size_t length,DollyUnformatSelectiveMode mode,DollyUnformatSelectiveDurable store,
     void *store_context,const DollyVetHooks *hooks,int *offer) {
-    return execute(io,bytes,id,ref,reference,iff,length,mode,store,store_context,hooks,1,offer);
+    return execute(io,bytes,id,ref,reference,iff,length,mode,store,store_context,hooks,1,offer,0);
+}
+
+
+DollyVetSectorResult dolly_unformat_selective_verify_restore(const DollyVetSectorIO *reader,
+    uint64_t bytes,const unsigned char id[32],DollyBlockSource *ref,const DollyVetLayout *reference,
+    const void *iff,size_t length,DollyUnformatSelectiveDurable authenticate,void *context,
+    const DollyVetHooks *hooks) {
+    if(!reader)return DOLLY_VET_SECTOR_REFUSED;
+    const DollyVetSectorIO read_only={reader->context,reader->idle,NULL,reader->read,NULL};
+    return execute(&read_only,bytes,id,ref,reference,iff,length,DOLLY_UNFORMAT_SELECTIVE_RESUME,
+                   authenticate,context,hooks,1,NULL,1);
 }
