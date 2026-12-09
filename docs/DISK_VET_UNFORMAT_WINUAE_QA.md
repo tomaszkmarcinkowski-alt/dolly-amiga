@@ -206,3 +206,42 @@ directory mapping, and DOS Flush plus close/readback is not a hardware
 durability guarantee. SFS, filesystem-mounted writes, production UI and
 physical device I/O were not tested by this run. The native write release
 gate remains closed.
+
+### Registered Exec device, RAM-only qualification
+
+`dolly-maintenance-exec-qa SCRATCH` does not use a raw disk, HDF, DOS
+device, startup file, resident module or system patch. Its short-lived
+`dolly-test-maint.device` is registered using
+[MakeLibrary](https://developer.amigaos3.net/autodocs/exec.library/MakeLibrary.html)
+and [AddDevice](https://developer.amigaos3.net/autodocs/exec.library/AddDevice.html).
+[RemDevice](https://developer.amigaos3.net/autodocs/exec.library/RemDevice.html)
+invokes Expunge, which refuses removal while there is an open request
+handle. Only after the last close is the node removed and its data
+freed by the test program.
+
+The simulated 32-sector medium lives solely in the test device's RAM.
+An independent AmigaDOS process opens unit 0 before maintenance claims
+LBA 16–23. The two processes submit ordinary Exec requests via both
+DoIO and SendIO/WaitIO. The driver's one dispatcher refuses protected
+reads/writes, crossing and sibling writes, foreign Update and Format,
+and foreign privileged requests; a sibling read still works. The
+maintenance handle changes one allowed sector, cannot write outside
+the claim, and cannot use a late maintenance request after release.
+The test compares every byte and checks that a second invocation can
+register and withdraw the same device name. Four runs passed: two
+consecutive invocations each in WinUAE AmigaOS 3.1 (dos.library 40.3)
+and 3.2 (47.30). Build: MC68000, warnings as errors, target excluded
+from release.
+
+This proves dispatch and registration/withdrawal in a real guest,
+not persistent I/O or mounted-filesystem behavior. The simulated
+medium is intentionally not exposed through any other driver or DOS
+mapping; process identity does not protect against arbitrary memory
+writes in classic AmigaOS. The RAM test completes synchronously under
+a short Forbid; do not make a DOS, controller, or flush call that can
+block in that region. A persistent implementation must serialize I/O
+and completion, and verify exclusion at the sole media owner before
+it can authorize direct writes. A disposable mounted DOS/1 fixture
+should next verify handler traffic before, during and after a claim
+and clean withdrawal without forcing an unmount. Native Alpha 10
+write access is not enabled.

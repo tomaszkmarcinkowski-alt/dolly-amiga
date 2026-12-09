@@ -245,6 +245,14 @@ if(DOLLY_NATIVE_ONLY)
     target_link_options(dolly-screen-smoke PRIVATE -m68000)
     target_link_libraries(dolly-screen-smoke PRIVATE amiga)
     enable_language(ASM)
+    # Private registered Exec device test, backed by unused RAM only.
+    add_executable(dolly-maintenance-exec-qa EXCLUDE_FROM_ALL
+      amiga/dolly_maintenance_exec_qa.c amiga/dolly_maintenance_exec_vectors_qa.S
+      src/dolly_maintenance_lease.c)
+    target_include_directories(dolly-maintenance-exec-qa PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    target_compile_options(dolly-maintenance-exec-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
+    target_link_options(dolly-maintenance-exec-qa PRIVATE -m68000)
+    target_link_libraries(dolly-maintenance-exec-qa PRIVATE amiga)
     function(dolly_native_plugin name)
       set(target dolly-${name}-plugin)
       add_executable(${target} EXCLUDE_FROM_ALL amiga/dolly_${name}_plugin.S
