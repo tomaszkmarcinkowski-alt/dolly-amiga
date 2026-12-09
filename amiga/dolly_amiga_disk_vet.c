@@ -4266,6 +4266,10 @@ typedef struct NativeUnformatResume {
     const unsigned char *approved;
     size_t packet_bytes;
     int inhibited,invalidated,applying;
+#ifdef DOLLY_QA_GUI_UNFORMAT
+    VetWindow *qa_stop_window;
+    unsigned qa_writes;
+#endif
 } NativeUnformatResume;
 
 static int native_resume_idle(void *context) {
@@ -4298,7 +4302,19 @@ static int native_resume_write(void *context,uint64_t offset,const void *data,si
     }
     /* The existing transport performs CMD_UPDATE and exact readback.
      * This request never inherits permission to write RDB or neighbors. */
-    return dolly_amiga_write_batch(&r->writer,offset-r->writer.start,data,bytes,1)==DOLLY_WRITE_VERIFIED;
+    const int verified=dolly_amiga_write_batch(&r->writer,offset-r->writer.start,data,bytes,1)==DOLLY_WRITE_VERIFIED;
+#ifdef DOLLY_QA_GUI_UNFORMAT
+    if(verified && r->qa_stop_window && ++r->qa_writes==3u) {
+        VetWindow *v=r->qa_stop_window;
+        v->result="QA: press Stop now (3 writes verified)";
+        for(unsigned n=0;n<1500u && !v->stop_now;++n) {
+            pump_parent(v);
+            pump(v);
+            Delay(1);
+        }
+    }
+#endif
+    return verified;
 }
 
 static int native_resume_flush(void *context) {
@@ -4377,6 +4393,14 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
        !native_resume_idle(r))goto done;
     why="The driver rejected CMD_UPDATE before the repair. No sectors were written.";
     if(!dolly_amiga_write_target_update(&r->writer))goto done;
+#ifdef DOLLY_QA_GUI_UNFORMAT
+    if(apply && r->writer.capacity==516096u && r->writer.start==262144u &&
+       r->writer.length==65536u && !strcmp(r->scan.device.driver,"scsi.device") &&
+       r->scan.device.unit==0) {
+        BPTR opt_in=Lock("QAAPP:stop-after-writes",ACCESS_READ);
+        if(opt_in) { UnLock(opt_in); r->qa_stop_window=v; }
+    }
+#endif
     const DollyVetSectorIO io={r,native_resume_idle,native_resume_flush,native_resume_read,native_resume_write};
     const DollyVetSectorResult result=apply?
         dolly_unformat_selective_apply_native(&io,r->writer.capacity,j->media_id,ref->source,

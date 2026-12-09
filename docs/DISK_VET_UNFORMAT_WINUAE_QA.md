@@ -1026,6 +1026,36 @@ Host suite 76/76. The native Apply test refuses withheld approval with
 zero writes and stops after three actual writes without invoking a
 durable approval sink. It checks ABRT was the first write, the neighbor
 was unchanged, an export is offered, and Resume restores DosType last
-and matches the independent full-disk oracle. The post-write Stop GUI,
-ASL export and subsequent cold Resume of that exported IFF are not yet
-qualified together in WinUAE. No physical tests or release.
+and matches the independent full-disk oracle.
+
+### GUI Stop, optional IFF, and cold native Resume
+
+WinUAE 6.0.3 / AmigaOS 3.2, on a fresh copy of the preceding DOS/1
+fixture. The non-default MC68000 QA target paused after three actual
+verified writes, using the explicit marker `QAAPP:stop-after-writes`
+on this 516,096-byte fixture. The pause does not inject a cancellation:
+the test activated the real Stop gadget in the Disk Vet window. The
+ordinary GUI binary was unchanged bit-for-bit by the QA hook.
+
+- The Warning displayed **Save restore file** unchecked, with no
+  **Select file...** action until the checkbox was activated. The
+  Disk Vet Stop gadget was disabled behind the Warning.
+- The ASL save requester exported a 4,524-byte IFF on RAM:. It was
+  copied off RAM for the restart, with a second separately mounted
+  copy to satisfy the current approved-copy input. SHA-256:
+  `9f4eb1d24c200bbd20336a483591808380f82393bc4973ef98ae713c9a3fb9d2`.
+- After closing the emulator, sector 512 retained ABRT, and only
+  LBAs 512, 576 and 579 differed from the fresh Quick Format fixture.
+  The stopped HDF SHA-256 was
+  `30ae60704b3ea96a47b29f0ac1641a7d5db5a7f598f5081cfcd7aa082c892fb6`.
+  No RDB or neighboring partition bytes changed.
+- On a new boot CURRENT was not mounted. The **ordinary** GUI verified
+  the saved IFF, separate approved copy and trusted reference, then
+  resumed on the selected partition. CURRENT mounted and the file
+  read back exactly. After closing WinUAE, the entire HDF matched
+  the preceding successful-Apply oracle `7cfde31e...`. On a further
+  boot with the image attached read-only, `1:DIR/AN` read back exactly
+  again.
+
+This qualifies the combined DOS/1 GUI path for this WinUAE 3.2 fixture,
+not all filesystem variants, AmigaOS 3.1, or physical hardware.

@@ -1025,3 +1025,17 @@ copied WinUAE 3.2 HDF. Explicit Stop after writes and recovery were
 checked by the host transaction test; the live Stop/Save/Resume chain
 is still a release item. No broader filesystem/controller qualification
 or publication is implied.
+
+### Latest DOS/1 emulated qualification
+
+The earlier read-only and missing-adapter entries describe historical
+states. The branch now provides DOS/1 selective Apply and Resume on
+the selected native RDB partition. In WinUAE 3.2, a private build that
+only adds an opt-in pause after three verified writes allowed the real
+Stop/Warning/ASL flow to run; cold Resume used the unmodified normal
+build and matched the full expected image. See
+[WinUAE results](DISK_VET_UNFORMAT_WINUAE_QA.md#gui-stop-optional-iff-and-cold-native-resume).
+The current Resume flow still asks for a separately kept approved
+copy of the IFF and the trusted pre-format reference. This does not
+expand native write coverage to other filesystem variants or qualify a
+release.
