@@ -451,6 +451,47 @@ static void staged_apply_cases(DollyBlockSource *r) {
     dolly_block_close(image);free(tx.store);free(packet);
 }
 
+/* An ABRT-only disk state cannot tell which file selection was approved
+ * before the stop. Two legitimately generated, distinct IFFs both pass
+ * the structural, reference and on-disk checks for that exact state. */
+static void single_iff_provenance_case(DollyBlockSource *r) {
+    memcpy(disk,original,sizeof(disk));
+    DollyBlockSource *image=NULL;
+    assert(dolly_block_open_backend(sizeof(disk),read_image,leave,NULL,&image)==DOLLY_BLOCK_OK);
+    Tx tx={0};reset(&tx,0,0);tx.guarded=1;tx.stop_at=1;
+    const DollyVetSectorIO io={&tx,offline,flush,read_io,write_io};
+    const DollyVetHooks h={&tx,stop_after,NULL};
+    const DollyUnformatFfsSelectedHeader keep={KEEP,ref[KEEP]},other={OTHER,ref[OTHER]};
+    const char *path_a[]={"DIR/AN"},*path_b[]={"DIR/BA"};
+    void *a=NULL,*b=NULL;
+    size_t an=0,bn=0;
+    assert(dolly_unformat_selective_review_image(image,media,1,&j.target,r,&keep,path_a,1,
+           NULL,&a,&an)==DOLLY_UNFORMAT_FFS_READY);
+    assert(dolly_unformat_selective_review_image(image,media,1,&j.target,r,&other,path_b,1,
+           NULL,&b,&bn)==DOLLY_UNFORMAT_FFS_READY);
+    assert(an!=bn || memcmp(a,b,an));
+    int offer=-1;
+    assert(dolly_unformat_selective_apply_staged_image(&io,sizeof(disk),media,r,&j.target,a,an,
+           store,&tx,&h,&offer)==DOLLY_VET_SECTOR_UNCERTAIN && offer && tx.attempts==1u);
+    memcpy(snap,original,sizeof(snap));
+    memcpy(snap[BASE],"ABRT",4);
+    assert(!memcmp(snap,disk,sizeof(disk)));
+    reset(&tx,0,0);tx.guarded=1;
+    assert(dolly_unformat_selective_verify_restore(&io,sizeof(disk),media,r,&flat,a,an,
+           store,&tx,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+    assert(dolly_unformat_selective_verify_restore(&io,sizeof(disk),media,r,&flat,b,bn,
+           store,&tx,NULL)==DOLLY_VET_SECTOR_REFUSED);
+    assert(!tx.attempts && !memcmp(snap,disk,sizeof(disk)));
+    free(tx.store);tx.store=malloc(bn);assert(tx.store);
+    memcpy(tx.store,b,bn);tx.store_size=bn;
+    /* Model accepting the displayed IFF as its own proof. Read-only proof of
+     * the alternative succeeds even though only A was actually started. */
+    assert(dolly_unformat_selective_verify_restore(&io,sizeof(disk),media,r,&flat,b,bn,
+           store,&tx,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+    assert(!tx.attempts && !memcmp(snap,disk,sizeof(disk)));
+    free(tx.store);free(a);free(b);dolly_block_close(image);
+}
+
 #ifdef DOLLY_TEST_MAINTENANCE_POSIX
 #include "maintenance_selective_adapter.inc"
 #include "unformat_fsync_checkpoint.inc"
@@ -572,6 +613,7 @@ int main(int argc,char **argv) {
     guarded_cases(&tx,r,packet,n);
     persistence_cases(&tx,r,packet,n);
     staged_apply_cases(r);
+    single_iff_provenance_case(r);
 #ifdef DOLLY_TEST_MAINTENANCE_POSIX
     file_backed_guarded(r);
     test_fsync_checkpoints(r);
