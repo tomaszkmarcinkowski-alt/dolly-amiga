@@ -836,3 +836,26 @@ device invokes it. The controller must serialize the callbacks and
 supply an epoch that changes on reset or loss of the media binding.
 The probe cannot substitute for that property, a persistent fence or
 power-cut verification.
+
+### Explain refusals without reopening a write route
+
+Disk Vet uses the native Intuition requester for an Unformat refusal
+and keeps the same reason in its log. It preserves the failure from
+opening an offline unit (rather than reporting every failure as the
+same offline-device instruction), and explains invalid selections,
+unverifiable partition identity and unavailable image/ASL inputs.
+Explicit Stop/Close remains distinct from a refusal.
+
+The physical Unformat menu's write action now shows the persistent
+guard limitation, without opening a journal or dispatching a write.
+The older offline reference/undo path is explicitly guarded against
+Unformat at its own entry point as well. This does not change ordinary
+Disk Vet filesystem repair or the write-to-new-HDF path.
+
+The unregistered ATA/RDB prototype exposes independent reasons for
+short identification, missing or different WWN, controller loss or
+session change, failed or changed metadata, invalid RDB, overlapping
+ranges and mismatched PART. Its message table has host tests and is
+ready to pass to the requester when the real controller is wired.
+Host tests passed 75/75 and the MC68000 GUI built; the new requester
+was not exercised interactively in this revision.

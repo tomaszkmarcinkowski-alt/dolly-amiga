@@ -33,10 +33,28 @@ typedef struct {
     DollyRdb parsed;
 } DollyAtaRdbScratch;
 
+typedef enum {
+    DOLLY_ATA_RDB_OK,
+    DOLLY_ATA_RDB_INVALID_SELECTION,
+    DOLLY_ATA_RDB_CONTROLLER_UNAVAILABLE,
+    DOLLY_ATA_RDB_SESSION_CHANGED,
+    DOLLY_ATA_RDB_IDENTIFY_READ_FAILED,
+    DOLLY_ATA_RDB_WWN_UNVERIFIABLE,
+    DOLLY_ATA_RDB_WWN_DIFFERENT,
+    DOLLY_ATA_RDB_METADATA_READ_FAILED,
+    DOLLY_ATA_RDB_METADATA_CHANGED,
+    DOLLY_ATA_RDB_INVALID_RDB,
+    DOLLY_ATA_RDB_OVERLAPPING,
+    DOLLY_ATA_RDB_PARTITION_DIFFERENT
+} DollyAtaRdbStatus;
+
+/* Short English reason for a native Intuition requester, NULL on success. */
+const char *dolly_maintenance_ata_rdb_reason(DollyAtaRdbStatus);
+
 /* Only the restricted DOS/1 in-place candidate is inspected. Reads are
  * limited to the first 16 sectors; unusual metadata placement is refused.
  * Success is an identity-only observation, never admission to write. */
-int dolly_maintenance_probe_ata_rdb(const DollyAtaReadProbe *,
+DollyAtaRdbStatus dolly_maintenance_probe_ata_rdb(const DollyAtaReadProbe *,
         const DollyAtaRdbExpected *, DollyAtaRdbScratch *, DollyMaintenanceOffer *);
 
 #endif

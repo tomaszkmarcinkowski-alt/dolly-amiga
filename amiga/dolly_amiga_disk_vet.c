@@ -2773,8 +2773,6 @@ static void probe_offline_actions(VetWindow *v,DollyVetOutcome outcome) {
     if(v->mode==VET_UNFORMAT) {
         if(type>=UINT32_C(0x444f5300) && type<=UINT32_C(0x444f5307))
             v->vet_native_repair=1;
-        else
-            add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Unformat requires a DOS/0-7 RDB partition.");
         return;
     }
     if((type>>8)==UINT32_C(0x444f53)) {
@@ -2823,19 +2821,22 @@ static void probe_offline_actions(VetWindow *v,DollyVetOutcome outcome) {
     }
 }
 
-static int audit_offline_repair_disk(VetWindow *v,const DollyEndpoint *ep) {
-    if(ep->kind!=DOLLY_ENDPOINT_UNIT && ep->kind!=DOLLY_ENDPOINT_PARTITION)return 0;
+static const char *audit_offline_repair_disk(VetWindow *v,const DollyEndpoint *ep) {
+    if(ep->kind!=DOLLY_ENDPOINT_UNIT && ep->kind!=DOLLY_ENDPOINT_PARTITION)
+        return "Select a physical disk or RDB partition.";
     char driver[DOLLY_PHYS_DRIVER_LEN];
     ULONG unit;
     const char *tail=dolly_amiga_parse_unit(ep->path,driver,sizeof(driver),&unit);
     if(!tail || (ep->kind==DOLLY_ENDPOINT_UNIT && *tail) ||
-       (ep->kind==DOLLY_ENDPOINT_PARTITION && !*tail) ||
-       dolly_amiga_open_scanned_vet_disk(driver,unit,&v->vet_disk,&v->vet_disk_reader))return 0;
+       (ep->kind==DOLLY_ENDPOINT_PARTITION && (strncmp(tail," / ",3) || !tail[3])))
+        return "The selected device or partition address is invalid.";
+    const char *why=dolly_amiga_open_scanned_vet_disk(driver,unit,&v->vet_disk,&v->vet_disk_reader);
+    if(why)return why;
     if(ep->kind==DOLLY_ENDPOINT_PARTITION &&
        !selected_offline_partition_matches(ep,tail+3,v->vet_disk_reader)) {
         dolly_block_close(v->vet_disk_reader);v->vet_disk_reader=NULL;
         dolly_amiga_close_scanned_rdb_disk(v->vet_disk);v->vet_disk=NULL;
-        return 0;
+        return "The selected partition no longer matches the disk's RDB.";
     }
     const DollyVetHooks hooks={v,tick,add_line};
     const DollyVetPick pick=ep->kind==DOLLY_ENDPOINT_PARTITION?select_native_partition:pick_partition;
@@ -2849,14 +2850,15 @@ static int audit_offline_repair_disk(VetWindow *v,const DollyEndpoint *ep) {
         dolly_block_close(v->vet_disk_reader);v->vet_disk_reader=NULL;
         dolly_amiga_close_scanned_rdb_disk(v->vet_disk);v->vet_disk=NULL;
         memset(&v->repair_layout,0,sizeof(v->repair_layout));
-        return 0;
+        return v->stop_now ? "Disk check stopped." :
+               "The scanned partition does not match the selected range or filesystem.";
     }
     audit_result(v,r);
     snprintf(v->vet_device.driver,sizeof(v->vet_device.driver),"%s",driver);
     v->vet_device.unit=unit;
     v->vet_capacity=dolly_block_size(v->vet_disk_reader);
     probe_offline_actions(v,r.outcome);
-    return 1;
+    return NULL;
 }
 
 static int vet_native_plan(VetWindow *v,DollyVetRootChecksumPlan *plan) {
@@ -3052,6 +3054,17 @@ static int read_bitmap_backup(const char *path,DollyVetBitmapJournal *j) {
     return closed && ok;
 }
 
+static void show_unformat_refusal(VetWindow *v,const char *reason) {
+    char body[340];
+    add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,reason);
+    snprintf(body,sizeof(body),"%s\n\nNo sectors were written.",reason);
+    if(v->w)dolly_amiga_easy_request(v->w,"Unformat - Cannot continue",body,"OK",NULL,NULL);
+}
+
+static const char unformat_write_unavailable[]=
+    "Writing Unformat to this disk is disabled. Dolly cannot verify "
+    "that the driver can keep the partition offline across a restart.";
+
 /* Return false only when a bitmap plan is not applicable, allowing the
  * isolated root checksum repair to keep its original behavior. */
 static int run_repair_native_bitmap(VetWindow *v,int undo) {
@@ -3061,6 +3074,13 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
     DollyAmigaDiagnosticFile ref_reader={0};
     DollyVetLayout reference_layout={0};
     const int unformat=v->mode==VET_UNFORMAT;
+    /* Do not fall back to the older reference journal for Unformat.
+     * Disk Vet repairs still use this path; the Unformat controller must
+     * enforce a persistent fence independently of AmigaDOS registration. */
+    if(unformat) {
+        show_unformat_refusal(v,unformat_write_unavailable);
+        return 1;
+    }
     char path[256]={0},warning[800];
     int session_only=undo==2;
     DollyVetBitmapJournal *j=session_only?v->vet_session:calloc(1,sizeof(*j));
@@ -3306,8 +3326,8 @@ static void run_repair_native(VetWindow *v) {
     if(!v->repair_available || !v->w || !AslBase)return;
     if(v->mode==VET_UNFORMAT) {
         const LONG pick=dolly_amiga_easy_request(v->w,"Disk Vet - Unformat OFS/FFS",
-            "Scan for a rebuild preview, or use a trusted pre-format image for an exact restore.",
-            "Review files","Reference actions","Cancel");
+            "Review the files for a rebuild, or check whether writing to this disk is available.",
+            "Review files","Write to disk...","Cancel");
         if(pick==1) {
             if(dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE)) {
                 dolly_amiga_operation_warn(DOLLY_OPERATION_UNDELETE);
@@ -3323,10 +3343,7 @@ static void run_repair_native(VetWindow *v) {
             run_history(v,v->vet_disk_reader);
             finish_diagnostic_view(v);
         } else if(pick==2) {
-            const LONG reference=dolly_amiga_easy_request(v->w,"Disk Vet - Reference actions",
-                "A trusted partition image from before quick format is required. The selected disk must stay offline.",
-                "Restore reference","Undo Unformat","Cancel");
-            if(reference==1 || reference==2)run_repair_native_bitmap(v,reference==2);
+            show_unformat_refusal(v,unformat_write_unavailable);
         }
         return;
     }
@@ -4712,11 +4729,20 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
     DollyAmigaDiagnosticFile reader={0};
     DollyBlockStatus status=f?dolly_amiga_diagnostic_open(&reader,f,&source,&size):DOLLY_BLOCK_EIO;
     if(native_audit) {
-        if(!audit_offline_repair_disk(v,native_audit)) {
+        const char *refusal=audit_offline_repair_disk(v,native_audit);
+        if(refusal) {
             if(mode==VET_UNFORMAT) {
-                v->result="Unformat requires an offline RDB disk";
-                add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,v->result);
+                v->result="Unformat check not completed";
+                if(!v->stop_now && !v->close_now)show_unformat_refusal(v,refusal);
             } else run_device_audit(v,native_audit);
+        } else if(mode==VET_UNFORMAT && !v->vet_native_repair &&
+                  !v->stop_now && !v->close_now) {
+            const uint32_t type=v->repair_layout.dos_type;
+            const char *why=!AslBase?"The ASL file requester library is unavailable.":
+                (type<UINT32_C(0x444f5300) || type>UINT32_C(0x444f5307))?
+                "Unformat on this disk needs an OFS/FFS RDB partition.":
+                "Dolly could not recheck the selected disk and partition after scanning.";
+            show_unformat_refusal(v,why);
         }
         if(mode!=VET_UNFORMAT)probe_native_copy(v);
         if(mode==VET_VALIDATE && v->vet_restore_offer && v->vet_copy_repair) {
@@ -4753,9 +4779,11 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
             audit_result(v,report);
             v->repair_available=AslBase && report.outcome==DOLLY_VET_CHECKED && report.reached_end &&
                                 vet_special_type(v->repair_layout.dos_type) && v->repair_layout.start!=0u;
-            if(!v->repair_available)
-                add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
-                    "This image path requires a clean SFS/0, SFS/2 or PFS/3 RDB image.");
+            if(!v->repair_available && !v->stop_now && !v->close_now) {
+                const char *why=!AslBase?"The ASL file requester library is unavailable.":
+                    "This path needs a clean SFS/0, SFS/2 or PFS/3 RDB image.";
+                show_unformat_refusal(v,why);
+            }
         }
         dolly_block_close(source);
     } else if(status==DOLLY_BLOCK_OK && mode==VET_HISTORY) {
@@ -4825,7 +4853,8 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
             status==DOLLY_BLOCK_EUNSUPPORTED?"File handler cannot verify this image size (64-bit file access unavailable).":
             status==DOLLY_BLOCK_ENOMEM?"Not enough memory to open the image reader.":
             "Cannot read the source file information.";
-        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
+        if(mode==VET_UNFORMAT && !v->close_now)show_unformat_refusal(v,why);
+        else add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
         v->result=(v->mode==VET_RDB)?"Recovery survey incomplete":
                   mode==VET_HISTORY?"Undelete incomplete":"Audit incomplete";
     }

@@ -10,7 +10,7 @@ typedef struct {
     unsigned mode;
 } Fixture;
 enum { NORMAL, NEW_UNIT, EPOCH_CHANGED, ID_CHANGED, CHANGED_RDB,
-       READ_FAIL, SHORT_ID, CHANGED_SIZE, NO_FINAL_VIEW, SHORT_BLOCK };
+       READ_FAIL, SHORT_ID, CHANGED_SIZE, NO_FINAL_VIEW, SHORT_BLOCK, MISSING_WWN };
 
 static void be32(unsigned char *p,uint32_t v)
 {
@@ -65,6 +65,7 @@ static size_t id_read(void *c,uint16_t *w,size_t n)
     w[0]=0x0040; w[84]=w[87]=0x4100;
     w[108]=0x5001;w[109]=0x2345;w[110]=0x6789;w[111]=0xabcd;
     if(f->ids==2 && f->mode==ID_CHANGED)w[111]^=1;
+    if(f->mode==MISSING_WWN)w[84]=0;
     return f->ids==2 && f->mode==SHORT_ID ? 255 : 256;
 }
 
@@ -89,17 +90,31 @@ int main(void)
     DollyMaintenanceOffer offer={0}, before={0};
     before.abi=41;
     reset(&f,NORMAL);
-    assert(dolly_maintenance_probe_ata_rdb(&p,&e,&s,&offer));
+    assert(dolly_maintenance_probe_ata_rdb(&p,&e,&s,&offer)==DOLLY_ATA_RDB_OK);
     assert(f.views==2 && f.ids==2 && f.reads==32);
     assert(offer.target.epoch==9 && offer.target.extent.first==META &&
            offer.target.extent.length==2*META);
     assert(dolly_maintenance_check_offer(DOLLY_MAINTENANCE_QUALIFIED,&offer.target,&offer)
            ==DOLLY_MAINTENANCE_ADMIT_CAPABILITIES);
-    for(unsigned reason=NEW_UNIT;reason<=SHORT_BLOCK;++reason) {
+    assert(!dolly_maintenance_ata_rdb_reason(DOLLY_ATA_RDB_OK));
+    for(unsigned i=DOLLY_ATA_RDB_INVALID_SELECTION;i<=DOLLY_ATA_RDB_PARTITION_DIFFERENT;++i)
+        assert(*dolly_maintenance_ata_rdb_reason((DollyAtaRdbStatus)i));
+
+    static const DollyAtaRdbStatus controller_failure[] = {
+        DOLLY_ATA_RDB_SESSION_CHANGED,DOLLY_ATA_RDB_SESSION_CHANGED,DOLLY_ATA_RDB_WWN_DIFFERENT,
+        DOLLY_ATA_RDB_METADATA_CHANGED,DOLLY_ATA_RDB_METADATA_READ_FAILED,DOLLY_ATA_RDB_IDENTIFY_READ_FAILED,
+        DOLLY_ATA_RDB_SESSION_CHANGED,DOLLY_ATA_RDB_CONTROLLER_UNAVAILABLE,DOLLY_ATA_RDB_METADATA_READ_FAILED,
+        DOLLY_ATA_RDB_WWN_UNVERIFIABLE
+    };
+    for(unsigned reason=NEW_UNIT;reason<=MISSING_WWN;++reason) {
         reset(&f,reason);offer=before;
-        assert(!dolly_maintenance_probe_ata_rdb(&p,&e,&s,&offer));
+        assert(dolly_maintenance_probe_ata_rdb(&p,&e,&s,&offer)==controller_failure[reason-NEW_UNIT]);
         assert(offer.abi==before.abi);
     }
+    static const DollyAtaRdbStatus rdb_failure[] = {
+        DOLLY_ATA_RDB_INVALID_RDB,DOLLY_ATA_RDB_PARTITION_DIFFERENT,DOLLY_ATA_RDB_PARTITION_DIFFERENT,
+        DOLLY_ATA_RDB_INVALID_RDB,DOLLY_ATA_RDB_OVERLAPPING,DOLLY_ATA_RDB_INVALID_RDB
+    };
     for(unsigned bad=0;bad<6;++bad) {
         reset(&f,NORMAL);offer=before;
         unsigned char *part=f.meta+BS;
@@ -109,14 +124,17 @@ int main(void)
         if(bad==3){be32(part+16,16);seal(part);} /* no read beyond metadata */
         if(bad==4){be32(part+16,2);seal(part);make_part(f.meta+2*BS,2,3);}
         if(bad==5)memcpy(f.meta+2*BS,"RDSK",4); /* ambiguous header */
-        assert(!dolly_maintenance_probe_ata_rdb(&p,&e,&s,&offer));
+        assert(dolly_maintenance_probe_ata_rdb(&p,&e,&s,&offer)==rdb_failure[bad]);
         assert(offer.abi==before.abi && f.reads==16);
     }
     reset(&f,NORMAL);e.unit.epoch=8;
-    assert(!dolly_maintenance_probe_ata_rdb(&p,&e,&s,&offer));
+    assert(dolly_maintenance_probe_ata_rdb(&p,&e,&s,&offer)==DOLLY_ATA_RDB_SESSION_CHANGED);
     assert(f.views==1 && f.ids==0 && f.reads==0);
     reset(&f,NORMAL);e.unit.epoch=9;e.enrolled_wwn^=1;
-    assert(!dolly_maintenance_probe_ata_rdb(&p,&e,&s,&offer));
+    assert(dolly_maintenance_probe_ata_rdb(&p,&e,&s,&offer)==DOLLY_ATA_RDB_WWN_DIFFERENT);
     assert(f.ids==1 && f.reads==0);
+    reset(&f,NORMAL);e.part_block=16;
+    assert(dolly_maintenance_probe_ata_rdb(&p,&e,&s,&offer)==DOLLY_ATA_RDB_INVALID_SELECTION);
+    assert(!f.views && !f.ids && !f.reads);
     return 0;
 }
