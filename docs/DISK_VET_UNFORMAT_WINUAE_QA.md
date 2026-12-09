@@ -921,3 +921,17 @@ offline-repair refusal. A read-only QA control can supply a private
 `PREFS=` file for this emulated unit with mask `0x00fffffe`, Chip/24-bit
 buffer flags, and a 512-byte maximum transfer. Do not edit the fixture's
 PART blocks after preparing its IFF: that would invalidate the disk digest.
+
+WinUAE 6.0.3 / AmigaOS 3.2 (dos.library 47.30), normal GUI at d72e40e:
+with the default QA profile the native requester and RAM log reported
+invalid I/O parameters and zero sectors read. With the private override,
+the same explicitly selected `scsi.device / Unit 0 / 1` was verified
+against the IFF, approved copy, and reference. The log reported 1,008
+sectors and no writes. The target still had no mounted CURRENT volume and
+SIBLING remained mounted. ASL Cancel returned to the view; choosing an
+unapproved input was refused. SHA-256 of the entire read-only HDF before
+and after all cases was
+`ee7d00844aefc4dc0eb4a69c840877892b4d644665c4b3459f07c2327abf297c`.
+The refusal log also exposed a stale success summary on early input
+rejection; the follow-up clears that summary without altering the earlier
+log entries.

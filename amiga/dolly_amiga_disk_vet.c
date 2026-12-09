@@ -4226,12 +4226,18 @@ done:
     restore_image_close(&iff);restore_image_close(&img);
     free(trusted);free(packet);
     if(cancelled && !running)return;
+    if(v->stop_now && running)status=native?"Check stopped. No sectors were written.":
+                                           "Check stopped. No files were changed.";
+    v->result=status?"Restore file not verified":native?"Restore file verified on partition":
+                     "Restore file verified on image";
     if(running) {
-        if(v->stop_now)status="Check stopped. No files were changed.";
         v->repair_phase=0;
-        v->result=status?"Restore file not verified":native?"Restore file verified on partition":
-                         "Restore file verified on image";
         finish_diagnostic_view(v);
+    } else {
+        /* Invalid IFFs are refused before scanning, after a previous check
+         * may have succeeded. Do not retain the old successful headline. */
+        v->bytes=0;
+        v->paint.valid=0;
     }
     const char *message=status?status:success;
     add_line(v,status?DOLLY_VET_LIMIT:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,message);
