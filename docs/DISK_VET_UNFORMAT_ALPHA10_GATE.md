@@ -940,3 +940,15 @@ and checks original-before-ABRT or ABRT-until-complete behavior, exact
 cold resume, and unchanged RDB/neighbor. These are host-model results
 only. No native driver is qualified by this change; no production
 Unformat path or release gate is enabled.
+
+The separate POSIX HDF integration uses a retained regular-file
+descriptor, a transport that can acknowledge a pending sector without
+submitting it, and `pwrite` plus `fsync` as its explicit barrier. A
+child process exits without normal cleanup immediately before or
+after each of the six barriers that carry a write. The parent
+reopens the same inode and checks all 12 resulting states: the
+untouched image before the first barrier, ABRT with a resumable exact
+prefix after intermediate barriers, or the complete expected HDF
+after the last. Each resumable state restores the expected HDF
+byte for byte. This verifies process-loss behavior and the host file
+API; it neither cuts host power nor qualifies WinUAE's stock driver.

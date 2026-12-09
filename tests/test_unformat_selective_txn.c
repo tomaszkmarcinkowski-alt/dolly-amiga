@@ -413,6 +413,7 @@ static void staged_apply_cases(DollyBlockSource *r) {
 
 #ifdef DOLLY_TEST_MAINTENANCE_POSIX
 #include "maintenance_selective_adapter.inc"
+#include "unformat_fsync_checkpoint.inc"
 #endif
 
 int main(int argc,char **argv) {
@@ -533,6 +534,7 @@ int main(int argc,char **argv) {
     staged_apply_cases(r);
 #ifdef DOLLY_TEST_MAINTENANCE_POSIX
     file_backed_guarded(r);
+    test_fsync_checkpoints(r);
 #endif
     free(tx.store);free(packet);free(other);dolly_block_close(r);
     puts("Selective Unformat DUF1: cold apply/undo, 32 interrupted transitions, torn/refusal gates PASS.");
