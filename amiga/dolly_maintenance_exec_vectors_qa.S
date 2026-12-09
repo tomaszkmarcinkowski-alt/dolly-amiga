@@ -38,8 +38,10 @@ _dolly_qa_exec_beginio:
 
     .globl _dolly_qa_exec_abortio
 _dolly_qa_exec_abortio:
-    /* BeginIO completes synchronously. No queued request to cancel. */
-    moveq #-3,%d0
+    move.l %a1,-(%sp)
+    move.l %a6,-(%sp)
+    jsr _dolly_qa_exec_abortio_c
+    addq.l #8,%sp
     rts
 
     .globl _dolly_qa_exec_make

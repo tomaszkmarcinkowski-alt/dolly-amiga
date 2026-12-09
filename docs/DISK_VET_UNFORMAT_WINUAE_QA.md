@@ -309,3 +309,35 @@ marker after release and uninhibit. The RAM snapshot and original host
 fixture were unchanged. This validates the mount/interlock on a fixed RAM
 unit only, not a persistent storage backend, physical devices, or the
 production Unformat release gate.
+
+### Persistent Exec queue: fixed scratch image
+
+In the private `PERSIST` mode, BeginIO enqueues a bounded request and
+clears IOF_QUICK; the DOS worker issues I/O outside Forbid. AbortIO
+removes a waiting request and replies once. If the worker already took
+the request, it retains the buffer and replies normally when done.
+The driver never maps the scratch file as a second disk. The worker
+obtains an exclusive write lock and converts it with
+[OpenFromLock](https://developer.amigaos3.net/autodocs/dos.library/OpenFromLock.html)
+without truncation. It proves all initial bytes on that handle before
+installing the device. A separate process tries shared Lock and
+MODE_OLDFILE on the same DOS path using a case variant. A failure to
+prove exclusivity prevents the maintenance claim. Binding is for this
+one opened file and fixture content; this is not physical media identity.
+
+WinUAE on AmigaOS 3.1 and 3.2, MC68000 Werror binary
+`08a76e4fb85944b5c17e61ae9a0ffad99a0623e376baf25fdf98bca7cc1cf93e`:
+both alternate DOS accesses returned OBJECT_IN_USE, the queued abort
+returned IOERR_ABORTED without touching the file, the independent Exec
+client was blocked in the leased partition, and the authorized write
+changed exactly LBA 16. The worker flushed, closed, and a distinct
+full emulator restart passed VERIFY. Host byte comparisons on both
+runs matched the entire 16384-byte expectation (SHA-256
+`035d8f77d7910a992be92b02fa6fe87dd7b794b00cf3ef0094014d2582e4c05a`).
+On 3.2, PERSIST rejected the already-modified file at startup without
+changing any bytes, and RAM SCRATCH regression passed. The holder is a
+DOS directory backed by a disposable host directory; the result does
+not prove exclusion of host-side edits, a second mapping, arbitrary
+memory access, or durability under power failure. This does not yet
+route DUF1/DUR1 through the installed Exec device or qualify the real
+Unformat production write path.

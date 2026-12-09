@@ -1,5 +1,5 @@
-/* Private RAM-only Exec device lifecycle and range interlock QA. No ROM
- * resident, disk mapping, autoload, media I/O or production linkage. */
+/* Private Exec device QA: fixed RAM or a dedicated disposable DOS file.
+ * No ROM resident, disk mapping, autoload, raw media or production linkage. */
 #include "dolly_maintenance_lease.h"
 #include <dos/dos.h>
 #include <dos/dosextens.h>
@@ -19,7 +19,13 @@ enum { MOUNT_BYTES=272*BS, MOUNT_LEN=128*BS, MAX_IO=32*BS };
 enum { QA_CLAIM=0x5d00, QA_RELEASE, QA_READ, QA_WRITE, QA_FLUSH };
 static const char name[]="dolly-test-maint.device";
 static const unsigned char id[32]="Private Dolly Exec RAM QA";
-enum { TRACE_MAX=96 };
+enum { TRACE_MAX=96, QUEUE_MAX=8 };
+static const char backing_name[]="QACTRL:exec-scratch.hdf";
+typedef struct PendingIo {
+    struct IOStdReq *io;
+    UWORD cmd;
+    int owner;
+} PendingIo;
 typedef struct CommandTrace {
     ULONG at,len,actual;
     UWORD wire,cmd,msglen;
@@ -44,8 +50,15 @@ typedef struct QaDevice {
     UWORD open_len,last_command,last_len;
     unsigned trace_count;
     CommandTrace trace[TRACE_MAX];
+    struct Task *worker;
+    PendingIo pending[QUEUE_MAX];
+    unsigned pending_count;
+    int start_ok,stop,close_ok;
+    BYTE started,finished;
+    BPTR backing;
 } QaDevice;
 
+static QaDevice *starting_device;
 static unsigned char scratch[BYTES],fixture[MOUNT_BYTES],reference[MOUNT_BYTES];
 
 extern void dolly_qa_exec_open(void),dolly_qa_exec_close(void),dolly_qa_exec_expunge(void);
@@ -109,11 +122,68 @@ ULONG dolly_qa_exec_close_c(QaDevice *d,struct IORequest *io) {
 ULONG dolly_qa_exec_expunge_c(QaDevice *d) {
     /* Exec calls this under Forbid. Allocation is owned by the CLI and
      * only freed after RemDevice returns and the node is unlinked. */
-    if(d->installed && !d->dev.dd_Library.lib_OpenCnt) {
+    if(d->installed && !d->dev.dd_Library.lib_OpenCnt && !d->pending_count) {
         Remove(&d->dev.dd_Library.lib_Node);
         d->installed=0;
     }
     return 0;
+}
+
+static void execute_io(QaDevice *d,struct IOStdReq *io,UWORD cmd,int from_owner) {
+    const ULONG len=io->io_Length,at=io->io_Offset;
+    const int special=cmd>=QA_CLAIM && cmd<=QA_FLUSH;
+    const int privileged=from_owner &&
+        (io==d->maintenance_io || (cmd==QA_CLAIM && !d->maintenance_io));
+    if(!special || privileged) {
+        if(cmd==QA_CLAIM && !d->maintenance_io && d->next_cookie!=UINT64_MAX &&
+           dolly_maintenance_acquire_stable_disk(&d->gate,++d->next_cookie,
+                d->gate.epoch,id,d->capacity,at,len)) {
+            d->maintenance_io=io;
+            io->io_Error=0;
+        } else if(cmd==QA_RELEASE && dolly_maintenance_release(&d->gate,d->next_cookie,d->gate.epoch)) {
+            /* Keep the I/O binding until Close, so a late maintenance
+             * request still reaches the gate as a maintenance request. */
+            io->io_Error=0;
+        } else if(cmd==CMD_READ || cmd==CMD_WRITE || cmd==QA_READ || cmd==QA_WRITE) {
+            if(!len || len%BS || len>MAX_IO)io->io_Error=IOERR_BADLENGTH;
+            else if(at%BS || at>=d->capacity || len>d->capacity-at || !io->io_Data)io->io_Error=IOERR_BADADDRESS;
+            else if(dolly_maintenance_dispatch(&d->gate,special?d->next_cookie:1,
+                    d->gate.epoch,special,(cmd==CMD_READ || cmd==QA_READ)?
+                    DOLLY_MAINTENANCE_READ:DOLLY_MAINTENANCE_WRITE,at,len,io->io_Data)) {
+                io->io_Actual=len;
+                io->io_Error=0;
+            } else io->io_Error=IOERR_UNITBUSY;
+        } else if(d->capacity==MOUNT_BYTES &&
+                  (cmd==TD_CHANGESTATE || cmd==TD_PROTSTATUS || cmd==TD_MOTOR ||
+                   cmd==TD_CHANGENUM || cmd==CMD_CLEAR || cmd==TD_REMOVE || cmd==TD_SEEK)) {
+            /* No removable media, motor or track cache. State and
+             * protection report disk present and ordinary writable media. */
+            if(cmd==TD_CHANGENUM)io->io_Actual=1;
+            io->io_Error=0;
+        } else if(cmd==CMD_UPDATE || cmd==QA_FLUSH) {
+            if(dolly_maintenance_dispatch(&d->gate,special?d->next_cookie:1,
+               d->gate.epoch,special,DOLLY_MAINTENANCE_FLUSH,0,0,NULL))io->io_Error=0;
+            else io->io_Error=IOERR_UNITBUSY;
+        }
+    }
+}
+
+LONG dolly_qa_exec_abortio_c(QaDevice *d,struct IOStdReq *io) {
+    Forbid();
+    for(unsigned i=0;i<d->pending_count;++i) {
+        if(d->pending[i].io!=io)continue;
+        for(unsigned j=i+1;j<d->pending_count;++j)d->pending[j-1]=d->pending[j];
+        --d->pending_count;
+        io->io_Actual=0;
+        io->io_Error=IOERR_ABORTED;
+        ReplyMsg(&io->io_Message);
+        Permit();
+        return 0;
+    }
+    /* Already running or replied. An in-flight DOS write cannot safely
+     * be cancelled; it owns the request until the worker replies. */
+    Permit();
+    return IOERR_NOCMD;
 }
 
 void dolly_qa_exec_beginio_c(QaDevice *d,struct IOStdReq *io) {
@@ -151,48 +221,118 @@ void dolly_qa_exec_beginio_c(QaDevice *d,struct IOStdReq *io) {
             }
         }
         if(t){t->accepted=1;t->cmd=cmd;t->at=at;t->len=len;}
-        const int privileged=caller==d->maintenance_task &&
-                             (io==d->maintenance_io || (cmd==QA_CLAIM && !d->maintenance_io));
         io->io_Actual=0;
-        if(!special || privileged) {
-            if(cmd==QA_CLAIM && !d->maintenance_io && d->next_cookie!=UINT64_MAX &&
-               dolly_maintenance_acquire_stable_disk(&d->gate,++d->next_cookie,
-                    d->gate.epoch,id,d->capacity,at,len)) {
-                d->maintenance_io=io;
-                io->io_Error=0;
-            } else if(cmd==QA_RELEASE && dolly_maintenance_release(&d->gate,d->next_cookie,d->gate.epoch)) {
-                /* Keep the I/O binding until Close, so a late maintenance
-                 * request still reaches the gate as a maintenance request. */
-                io->io_Error=0;
-            } else if(cmd==CMD_READ || cmd==CMD_WRITE || cmd==QA_READ || cmd==QA_WRITE) {
-                if(!len || len%BS || len>MAX_IO)io->io_Error=IOERR_BADLENGTH;
-                else if(at%BS || at>=d->capacity || len>d->capacity-at || !io->io_Data)io->io_Error=IOERR_BADADDRESS;
-                else if(dolly_maintenance_dispatch(&d->gate,special?d->next_cookie:1,
-                        d->gate.epoch,special,(cmd==CMD_READ || cmd==QA_READ)?
-                        DOLLY_MAINTENANCE_READ:DOLLY_MAINTENANCE_WRITE,at,len,io->io_Data)) {
-                    io->io_Actual=len;
-                    io->io_Error=0;
-                } else io->io_Error=IOERR_UNITBUSY;
-            } else if(d->capacity==MOUNT_BYTES &&
-                      (cmd==TD_CHANGESTATE || cmd==TD_PROTSTATUS || cmd==TD_MOTOR ||
-                       cmd==TD_CHANGENUM || cmd==CMD_CLEAR || cmd==TD_REMOVE || cmd==TD_SEEK)) {
-                /* No removable media, motor or track cache. State and
-                 * protection report disk present and ordinary writable media. */
-                if(cmd==TD_CHANGENUM)io->io_Actual=1;
-                io->io_Error=0;
-            } else if(cmd==CMD_UPDATE || cmd==QA_FLUSH) {
-                if(dolly_maintenance_dispatch(&d->gate,special?d->next_cookie:1,
-                   d->gate.epoch,special,DOLLY_MAINTENANCE_FLUSH,0,0,NULL))io->io_Error=0;
-                else io->io_Error=IOERR_UNITBUSY;
-            }
-        }
+        if(!d->worker)execute_io(d,io,cmd,caller==d->maintenance_task);
+        else if(d->pending_count<QUEUE_MAX && io->io_Message.mn_ReplyPort && !d->stop) {
+            /* The client retains the request/buffer until its one reply.
+             * Never do a DOS operation in the caller's BeginIO context. */
+            io->io_Flags&=(UBYTE)~IOF_QUICK;
+            d->pending[d->pending_count++]=(PendingIo){io,cmd,caller==d->maintenance_task};
+            Signal(d->worker,SIGBREAKF_CTRL_E);
+            Permit();
+            return;
+        } else io->io_Error=IOERR_UNITBUSY;
     }
     if(t){t->error=io->io_Error;if(t->accepted)t->actual=io->io_Actual;}
     if(!(io->io_Flags&IOF_QUICK))ReplyMsg(&io->io_Message);
     Permit();
 }
 
-static QaDevice *install(unsigned char *buffer,ULONG capacity) {
+static int file_exact(BPTR h,int written) {
+    unsigned char block[BS],extra;
+    if(Seek(h,0,OFFSET_BEGINNING)<0)return 0;
+    for(ULONG at=0;at<BYTES;at+=BS) {
+        if(Read(h,block,BS)!=BS)return 0;
+        const unsigned char expected=at>=NEXT?0x57:(written && at==FIRST?0x5a:0);
+        for(unsigned i=0;i<BS;++i)if(block[i]!=expected)return 0;
+    }
+    return Read(h,&extra,1)==0;
+}
+
+static int file_io(void *ctx,DollyMaintenanceOp op,uint64_t at,uint64_t len,void *buf) {
+    QaDevice *d=ctx;
+    int ok;
+    if(op==DOLLY_MAINTENANCE_FLUSH) {
+        ok=Flush(d->backing)!=0;
+        if(ok)++d->updates;
+    } else if(Seek(d->backing,(LONG)at,OFFSET_BEGINNING)<0)ok=0;
+    else if(op==DOLLY_MAINTENANCE_READ) {
+        ok=Read(d->backing,buf,(LONG)len)==(LONG)len;
+        if(ok)++d->reads;
+    } else {
+        ok=Write(d->backing,buf,(LONG)len)==(LONG)len;
+        if(ok)++d->writes;
+    }
+    if(!ok)dolly_maintenance_revoke(&d->gate);
+    return ok;
+}
+
+static LONG persistent_worker(void) {
+    QaDevice *d=starting_device;
+    struct Process *p=(struct Process *)FindTask(NULL);
+    p->pr_WindowPtr=(APTR)-1;
+    BPTR lock=Lock(backing_name,EXCLUSIVE_LOCK);
+    if(lock) {
+        d->backing=OpenFromLock(lock);
+        if(!d->backing)UnLock(lock);
+    }
+    d->start_ok=d->backing && file_exact(d->backing,0);
+    if(d->start_ok)d->worker=&p->pr_Task;
+    Signal(d->maintenance_task,1ul<<d->started);
+    if(d->start_ok)for(;;) {
+        Forbid();
+        if(!d->pending_count) {
+            const int stop=d->stop;
+            Permit();
+            if(stop)break;
+            Wait(SIGBREAKF_CTRL_E);
+            continue;
+        }
+        PendingIo req=d->pending[0];
+        for(unsigned i=1;i<d->pending_count;++i)d->pending[i-1]=d->pending[i];
+        --d->pending_count;
+        Permit();
+        execute_io(d,req.io,req.cmd,req.owner);
+        ReplyMsg(&req.io->io_Message);
+    }
+    d->close_ok=d->backing && Close(d->backing);
+    d->backing=0;
+    Forbid();
+    Signal(d->maintenance_task,1ul<<d->finished);
+    return 0;
+}
+
+static int launch_worker(QaDevice *d) {
+    d->started=AllocSignal(-1);d->finished=AllocSignal(-1);
+    if(d->started>=0 && d->finished>=0) {
+        starting_device=d;
+        if(CreateNewProcTags(NP_Entry,(ULONG)persistent_worker,NP_Name,(ULONG)"Dolly private sector worker",
+                             NP_StackSize,12288,TAG_DONE)) {
+            Wait(1ul<<d->started);
+            starting_device=NULL;
+            if(d->start_ok)return 1;
+            Wait(1ul<<d->finished);
+        }
+        starting_device=NULL;
+    }
+    if(d->started>=0)FreeSignal(d->started);
+    if(d->finished>=0)FreeSignal(d->finished);
+    return 0;
+}
+
+static int stop_worker(QaDevice *d) {
+    if(!d->worker)return 1;
+    Forbid();
+    d->stop=1;
+    Signal(d->worker,SIGBREAKF_CTRL_E);
+    Permit();
+    Wait(1ul<<d->finished);
+    FreeSignal(d->started);FreeSignal(d->finished);
+    d->worker=NULL;
+    return d->close_ok;
+}
+
+static QaDevice *install(unsigned char *buffer,ULONG capacity,int persistent) {
     /* MakeLibrary takes absolute vector addresses followed by -1.
      * Each assembly entry converts Exec's register ABI to the C ABI. */
     const APTR vectors[]={
@@ -212,10 +352,17 @@ static QaDevice *install(unsigned char *buffer,ULONG capacity) {
         d->maintenance_task=FindTask(NULL);
         d->next_cookie=1;
         d->contents=buffer;d->capacity=capacity;
-        d->installed=dolly_maintenance_init(&d->gate,id,capacity,BS,1,ram_io,d);
-        if(d->installed)AddDevice(&d->dev);
+        d->installed=dolly_maintenance_init(&d->gate,id,capacity,BS,1,persistent?file_io:ram_io,d);
     }
     Permit();
+    if(d && d->installed && persistent && !launch_worker(d))d->installed=0;
+    if(d && d->installed) {
+        Forbid();
+        if(FindName(&SysBase->DeviceList,(STRPTR)name))d->installed=0;
+        else AddDevice(&d->dev);
+        Permit();
+        if(!d->installed)(void)stop_worker(d);
+    }
     return d;
 }
 
@@ -248,7 +395,18 @@ static int command(Handle *h,UWORD cmd,ULONG at,ULONG len,void *data,int async) 
 static struct Task *console;
 static BYTE ready,finished;
 static struct Task *other;
-static int opened,competitor_pass;
+static int opened,competitor_pass,alternate_blocked,persistent_run;
+
+static int denied_dos_access(void) {
+    /* Independent DOS-process path to the exact known scratch object.
+     * Abort before lease/write if this handler does not hold exclusivity. */
+    BPTR l=Lock("QACTRL:EXEC-SCRATCH.HDF",SHARED_LOCK);
+    if(l){UnLock(l);return 0;}
+    if(IoErr()!=ERROR_OBJECT_IN_USE)return 0;
+    BPTR f=Open("QACTRL:EXEC-SCRATCH.HDF",MODE_OLDFILE);
+    if(f){Close(f);return 0;}
+    return IoErr()==ERROR_OBJECT_IN_USE;
+}
 
 static LONG competitor(void) {
     unsigned char block[2*BS]={0};
@@ -257,6 +415,7 @@ static LONG competitor(void) {
     opened=connect(&h,0);
     const int before=opened && command(&h,CMD_READ,FIRST,BS,block,0)==0 &&
                      h.io->io_Actual==BS && block[0]==0;
+    alternate_blocked=!persistent_run || denied_dos_access();
     Signal(console,1ul<<ready);
     Wait(SIGBREAKF_CTRL_E);
     if(before) {
@@ -319,7 +478,7 @@ static int qualify_mount(void) {
                             !FindDosEntry(list,"DLYNXT",LDF_DEVICES);
     if(list)UnLockDosList(LDF_DEVICES|LDF_READ);
     if(!unused){checkpoint("FAIL names already used");p->pr_WindowPtr=old;return 20;}
-    QaDevice *d=install(fixture,sizeof(fixture));
+    QaDevice *d=install(fixture,sizeof(fixture),0);
     if(!d || !d->installed){checkpoint("FAIL device");p->pr_WindowPtr=old;return 20;}
     Handle keeper={0},normal={0};
     BPTR held=0;
@@ -397,11 +556,19 @@ done:
 }
 int main(int argc,char **argv) {
     if(argc==2 && !strcmp(argv[1],"MOUNT"))return qualify_mount();
-    if(argc!=2 || strcmp(argv[1],"SCRATCH"))return 20;
+    if(argc==2 && !strcmp(argv[1],"VERIFY")) {
+        BPTR h=Open(backing_name,MODE_OLDFILE);
+        const int bytes=h && file_exact(h,1);
+        const int closed=h && Close(h);
+        printf("Exec persistent cold verify: exact=%d closed=%d\n",bytes,closed);
+        return bytes && closed?0:20;
+    }
+    persistent_run=argc==2 && !strcmp(argv[1],"PERSIST");
+    if(argc!=2 || (!persistent_run && strcmp(argv[1],"SCRATCH")))return 20;
     Handle keeper={0},invalid={0};
-    int ok=0,isolated=0,snapshot=0,withdrawn=0;
+    int ok=0,isolated=0,snapshot=0,withdrawn=0,aborted=!persistent_run;
     memset(scratch+NEXT,0x57,BYTES-NEXT);
-    QaDevice *d=install(scratch,sizeof(scratch));
+    QaDevice *d=install(scratch,sizeof(scratch),persistent_run);
     if(!d)return 20;
     console=FindTask(NULL);
     ready=AllocSignal(-1);finished=AllocSignal(-1);
@@ -409,14 +576,30 @@ int main(int argc,char **argv) {
        CreateNewProcTags(NP_Entry,(ULONG)competitor,NP_Name,(ULONG)"Dolly Exec QA second client",
                          NP_StackSize,8192,TAG_DONE)) {
         Wait(1ul<<ready);
-        const int leased=opened && command(&keeper,QA_CLAIM,FIRST,LEN,NULL,0)==0;
+        const int leased=opened && alternate_blocked && command(&keeper,QA_CLAIM,FIRST,LEN,NULL,0)==0;
         Signal(other,SIGBREAKF_CTRL_E);
         Wait(1ul<<finished);
         isolated=competitor_pass && other!=console;
         if(leased) {
             unsigned char block[BS];
+            memset(block,0xa5,sizeof(block));
+            if(persistent_run) {
+                /* A caller Forbid makes this a deterministic queued
+                 * abort, without ever waiting while scheduling is off. */
+                keeper.io->io_Command=QA_WRITE;
+                keeper.io->io_Offset=FIRST;
+                keeper.io->io_Length=BS;
+                keeper.io->io_Data=block;
+                Forbid();
+                SendIO((struct IORequest *)keeper.io);
+                const int sent_async=!(keeper.io->io_Flags&IOF_QUICK);
+                AbortIO((struct IORequest *)keeper.io);
+                Permit();
+                aborted=WaitIO((struct IORequest *)keeper.io)==IOERR_ABORTED &&
+                        sent_async && keeper.io->io_Actual==0 && d->writes==0;
+            }
             memset(block,0x5a,sizeof(block));
-            ok=command(&keeper,QA_WRITE,0,BS,block,1)==IOERR_UNITBUSY &&
+            ok=aborted &&command(&keeper,QA_WRITE,0,BS,block,1)==IOERR_UNITBUSY &&
                 command(&keeper,QA_WRITE,FIRST,BS,block,1)==0 &&
                 command(&keeper,QA_FLUSH,0,0,NULL,0)==0 &&
                 command(&keeper,QA_RELEASE,0,0,NULL,0)==0 &&
@@ -424,7 +607,7 @@ int main(int argc,char **argv) {
                 command(&keeper,CMD_READ,FIRST,BS,block,0)==0 && block[0]==0x5a;
         }
     }
-    snapshot=exact(d);
+    if(!persistent_run)snapshot=exact(d);
     disconnect(&invalid);
     /* Expunge cannot remove the still-open device. */
     if(keeper.opened) {
@@ -442,11 +625,19 @@ int main(int argc,char **argv) {
         puts("Exec device QA could not withdraw; reset this disposable emulator.");
         for(;;)Wait(SIGBREAKF_CTRL_F);
     }
+    const int closed=stop_worker(d);
+    if(persistent_run && closed && d->writes==1) {
+        BPTR h=Open(backing_name,MODE_OLDFILE);
+        snapshot=h && file_exact(h,1);
+        if(h && !Close(h))snapshot=0;
+    }
     const ULONG size=d->dev.dd_Library.lib_NegSize+d->dev.dd_Library.lib_PosSize;
     FreeMem((char *)d-d->dev.dd_Library.lib_NegSize,size);
     if(ready>=0)FreeSignal(ready);
     if(finished>=0)FreeSignal(finished);
     printf("Exec device QA: distinct task=%d isolated=%d exact=%d withdrawn=%d ok=%d\n",
            other!=NULL && other!=console,isolated,snapshot,withdrawn,ok);
-    return ok && isolated && snapshot && withdrawn?0:20;
+    if(persistent_run)printf("Exec persistent QA: blocked=%d abort=%d closed=%d\n",
+                             alternate_blocked,aborted,closed);
+    return ok && isolated && snapshot && withdrawn && closed?0:20;
 }
