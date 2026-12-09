@@ -112,3 +112,22 @@ bounded check before showing a mount-success message. An interrupted,
 confirmed ABRT partition is intentionally not expected to become a
 readable filesystem. Neither observed inhibition nor file visibility is
 a storage-controller reservation; no raw writes were enabled or tested.
+
+### Bounded DOS publication check
+
+The QA probe now verifies publication of the exact selected DOS device
+after Inhibit(FALSE). It checks the original registration and handler,
+device/unit, offset, length, block size, DosType and volume name;
+overlapping registrations aren't accepted. It uses a nonblocking DOS
+list snapshot, at most 21 observations separated by five ticks, and
+does not send an I/O request to the filesystem to check publication.
+Returned states are pending, published, or changed. Publication is not
+proof that a filesystem is healthy or that the medium has not changed.
+
+WinUAE 3.1 (SFS/2, PFS/3) and 3.2 (SFS/0, SFS/2, PFS/3): all five
+probe runs observed pending while inhibited, rejected a synthetic
+one-sector shift of the expected range, and confirmed the selected
+volume returned after release. The probe then opened the known file;
+independent AmigaDOS readback matched the complete marker, and all
+input HDF hashes were unchanged. This check is exercised in QA only;
+it does not enable physical in-place Unformat.

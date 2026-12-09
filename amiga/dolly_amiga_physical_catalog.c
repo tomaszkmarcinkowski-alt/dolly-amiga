@@ -302,10 +302,12 @@ static int mount_name(char out[DOLLY_MOUNT_NAME],BPTR name) {
     out[n+1]=0;
     return 1;
 }
-int dolly_amiga_mounted_extents(const DollyPhysicalEntry *device,uint64_t start,
-                               uint64_t bytes,int include_inactive,DollyMountList *out) {
+static int mounted_extents(const DollyPhysicalEntry *device,uint64_t start,
+                           uint64_t bytes,int include_inactive,DollyMountList *out,
+                           int nonblocking) {
     const ULONG flags=LDF_DEVICES|LDF_VOLUMES|LDF_READ;
-    struct DosList *list=LockDosList(flags),*entry=list;
+    struct DosList *list=nonblocking?AttemptLockDosList(flags):LockDosList(flags);
+    struct DosList *entry=list;
     int ok=1;
     out->count=0;
     if(!list)return 0;
@@ -350,6 +352,38 @@ int dolly_amiga_mounted_extents(const DollyPhysicalEntry *device,uint64_t start,
     }
     UnLockDosList(flags);
     return ok;
+}
+
+int dolly_amiga_mounted_extents(const DollyPhysicalEntry *device,uint64_t start,
+                               uint64_t bytes,int include_inactive,DollyMountList *out) {
+    return mounted_extents(device,start,bytes,include_inactive,out,0);
+}
+
+DollyMountPublication dolly_amiga_wait_mount_publication(const DollyPhysicalEntry *device,
+                                      const DollyMountedVolume *expected,ULONG attempts,
+                                      DollyMountList *scratch) {
+    if(!device || !expected || !scratch || !expected->entry || !expected->handler ||
+       !expected->length || expected->start>UINT64_MAX-expected->length ||
+       !expected->block_bytes || !expected->dos_type || !expected->device[0] ||
+       !expected->volume[0])return DOLLY_MOUNT_CHANGED;
+    /* AttemptLockDosList never waits on the handler. Keep this limited to
+     * an observation of DOS publication, not access or raw write authority. */
+    if(attempts>21u)attempts=21u;
+    for(ULONG i=0;i<attempts;++i) {
+        if(mounted_extents(device,expected->start,expected->length,1,scratch,1)) {
+            const DollyMountedVolume *current=&scratch->entries[0];
+            if(scratch->count!=1 || current->entry!=expected->entry ||
+               current->handler!=expected->handler || current->start!=expected->start ||
+               current->length!=expected->length || current->block_bytes!=expected->block_bytes ||
+               current->dos_type!=expected->dos_type || strcasecmp(current->device,expected->device))
+                return DOLLY_MOUNT_CHANGED;
+            if(current->volume[0])
+                return strcasecmp(current->volume,expected->volume)?
+                       DOLLY_MOUNT_CHANGED:DOLLY_MOUNT_PUBLISHED;
+        }
+        if(i+1u<attempts)Delay(5);
+    }
+    return DOLLY_MOUNT_PENDING;
 }
 
 int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend) {

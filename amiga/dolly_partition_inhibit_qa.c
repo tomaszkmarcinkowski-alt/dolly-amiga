@@ -93,14 +93,20 @@ int main(int argc,char **argv) {
         printf("pre-existing handle read=%ld\n",held_read);
         if(argc==3) {Close(held);held=0;}
     }
-    /* For other handlers, log read and registration behavior rather than
-     * presuming it must match FastFileSystem. A fresh open must still fail. */
-    if(!a && b && raw && (argc==3 || map))code=0;
+    const int hidden=dolly_amiga_wait_mount_publication(&d,&selected,1,&after);
+    DollyMountedVolume wrong=selected;
+    wrong.start+=512;
+    const int changed=dolly_amiga_wait_mount_publication(&d,&wrong,1,&after);
+    printf("held publication=%d wrong extent=%d\n",hidden,changed);
+    if(!a && b && raw && map && (!busy || held_read==-1) &&
+       hidden==DOLLY_MOUNT_PENDING && changed==DOLLY_MOUNT_CHANGED)code=0;
 done:
     if(suspended) {
         const int resumed=dolly_amiga_inhibit_mount(&selected,0);
-        const int a=visible(target),b=visible(sibling);
-        printf("resumed=%d target=%d sibling=%d\n",resumed,a,b);
+        const int published=resumed?dolly_amiga_wait_mount_publication(&d,&selected,21,&after):
+                                    DOLLY_MOUNT_PENDING;
+        const int a=published==DOLLY_MOUNT_PUBLISHED && visible(target),b=visible(sibling);
+        printf("resumed=%d target=%d sibling=%d publication=%d\n",resumed,a,b,published);
         if(!resumed || !a || !b)code=20;
     }
     if(held)Close(held);

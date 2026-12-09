@@ -52,6 +52,17 @@ typedef struct DollyMountList {
 /* Report active handlers on the selected unit whose ranges may overlap. */
 int dolly_amiga_mounted_extents(const DollyPhysicalEntry *device,uint64_t start,
                                uint64_t bytes,int include_inactive,DollyMountList *out);
+typedef enum {
+    DOLLY_MOUNT_PENDING=0,
+    DOLLY_MOUNT_PUBLISHED=1,
+    DOLLY_MOUNT_CHANGED=2
+} DollyMountPublication;
+/* Bounded observation after release. Does not send packets to the handler,
+ * prove readability, or replace a storage interlock. expected must not
+ * alias scratch and must be captured before the volume was inhibited. */
+DollyMountPublication dolly_amiga_wait_mount_publication(const DollyPhysicalEntry *device,
+                                      const DollyMountedVolume *expected,ULONG attempts,
+                                      DollyMountList *scratch);
 int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend);
 int dolly_amiga_lock_uses_mount(BPTR lock,const DollyMountedVolume *mount);
 int dolly_amiga_file_uses_mount(BPTR file,const DollyMountedVolume *mount);
