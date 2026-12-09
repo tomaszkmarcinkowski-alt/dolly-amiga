@@ -1,6 +1,10 @@
 /* Private Exec device QA: fixed RAM or a dedicated disposable DOS file.
  * No ROM resident, disk mapping, autoload, raw media or production linkage. */
 #include "dolly_maintenance_lease.h"
+#ifdef DOLLY_QA_BINDING_PROBE
+#include "dolly_maintenance_binding.h"
+enum { QA_BINDING = 0x5d10 };
+#endif
 #ifdef DOLLY_QA_EXEC_TRANSACTION
 #include "dolly_maintenance_endpoint_qa.h"
 #endif
@@ -157,6 +161,31 @@ static void execute_io(QaDevice *d,struct IOStdReq *io,UWORD cmd,int from_owner)
     const int special=cmd>=QA_CLAIM && cmd<=QA_LAST;
     const int privileged=from_owner &&
         (io==d->maintenance_io || (cmd==QA_CLAIM && !d->maintenance_io));
+#ifdef DOLLY_QA_BINDING_PROBE
+    if(cmd==QA_BINDING) {
+        /* Private protocol exercise against the already-bound scratch
+         * unit. This fixture reports only identity, never write capability. */
+        if(!from_owner || !d->gate.online || io->io_Device!=&d->dev)return;
+        if(len!=DOLLY_MAINTENANCE_BINDING_BYTES || !io->io_Data || at) {
+            io->io_Error=IOERR_BADLENGTH;
+            return;
+        }
+        unsigned char *p=io->io_Data;
+        uint64_t echo=0;
+        for(unsigned i=0;i<8;++i)echo=(echo<<8)|p[i];
+        for(unsigned i=8;i<len;++i)if(p[i])return;
+        DollyMaintenanceOffer observed={{{{0},d->gate.bytes,FIRST,LEN,d->gate.sector},
+                                         d->gate.epoch},
+                                        DOLLY_MAINTENANCE_CONTRACT_V1,
+                                        DOLLY_MAINTENANCE_MEDIA_ID};
+        memcpy(observed.target.extent.id,d->gate.id,sizeof(observed.target.extent.id));
+        if(dolly_maintenance_report_binding(p,len,echo,&observed)) {
+            io->io_Actual=len;
+            io->io_Error=0;
+        }
+        return;
+    }
+#endif
     if(!special || privileged) {
         if(cmd==QA_CLAIM && !d->maintenance_io && d->next_cookie!=UINT64_MAX &&
            dolly_maintenance_acquire_stable_disk(&d->gate,++d->next_cookie,
@@ -231,7 +260,11 @@ void dolly_qa_exec_beginio_c(QaDevice *d,struct IOStdReq *io) {
     d->last_command=io->io_Command;
     d->last_len=io->io_Message.mn_Length;
     const UWORD wire=io->io_Command;
-    const int special=wire>=QA_CLAIM && wire<=QA_LAST;
+    const int special=(wire>=QA_CLAIM && wire<=QA_LAST)
+#ifdef DOLLY_QA_BINDING_PROBE
+        || wire==QA_BINDING
+#endif
+        ;
     const struct Task *caller=FindTask(NULL);
     const int legacy=!io->io_Message.mn_Length && !special &&
         io->io_Device==&d->dev && caller!=d->maintenance_task &&
@@ -703,7 +736,41 @@ done:
     FreeMem((char *)d-d->dev.dd_Library.lib_NegSize,size);
     return ok?0:20;
 }
+#ifdef DOLLY_QA_BINDING_PROBE
+static int qualify_binding(void) {
+    QaDevice *d=install(scratch,BYTES,0,9);
+    if(!d)return 20;
+    Handle keeper={0};
+    unsigned char frame[DOLLY_MAINTENANCE_BINDING_BYTES]={1};
+    DollyMaintenanceTarget expected={{{0},BYTES,FIRST,LEN,BS},9};
+    DollyMaintenanceOffer decoded={0};
+    memcpy(expected.extent.id,id,sizeof(id));
+    const uint64_t echo=UINT64_C(0x0100000000000000);
+    const int ok=connect(&keeper,0) &&
+        command(&keeper,QA_BINDING,0,sizeof(frame)-1,frame,0)==IOERR_BADLENGTH &&
+        keeper.io->io_Actual==0 && frame[0]==1 &&
+        command(&keeper,QA_BINDING,0,sizeof(frame),frame,1)==0 &&
+        keeper.io->io_Actual==sizeof(frame) &&
+        dolly_maintenance_parse_binding(&decoded,frame,sizeof(frame),echo,&expected) &&
+        !dolly_maintenance_parse_binding(&decoded,frame,sizeof(frame),echo+1,&expected) &&
+        dolly_maintenance_check_offer(DOLLY_MAINTENANCE_FIXTURE,&expected,&decoded)==
+            DOLLY_MAINTENANCE_ADMIT_UNQUALIFIED &&
+        dolly_maintenance_check_offer(DOLLY_MAINTENANCE_QUALIFIED,&expected,&decoded)==
+            DOLLY_MAINTENANCE_ADMIT_CAPABILITIES &&
+        !d->gate.owner && !d->gate.fenced && !d->writes && !d->reads && !d->updates;
+    disconnect(&keeper);
+    RemDevice(&d->dev);
+    if(d->installed)for(;;)Wait(SIGBREAKF_CTRL_F);
+    const ULONG size=d->dev.dd_Library.lib_NegSize+d->dev.dd_Library.lib_PosSize;
+    FreeMem((char *)d-d->dev.dd_Library.lib_NegSize,size);
+    printf("Exec read-only binding: %s\n",ok?"PASS":"FAIL");
+    return ok?0:20;
+}
+#endif
 int main(int argc,char **argv) {
+#ifdef DOLLY_QA_BINDING_PROBE
+    if(argc==2 && !strcmp(argv[1],"BINDING"))return qualify_binding();
+#endif
     if(argc==2 && !strcmp(argv[1],"MOUNT"))return qualify_mount();
     if(argc==2 && !strcmp(argv[1],"VERIFY")) {
         BPTR h=Open(backing_name,MODE_OLDFILE);

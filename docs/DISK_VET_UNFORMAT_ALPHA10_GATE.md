@@ -754,3 +754,28 @@ further target writes. This is worker code and evidence only. No driver
 advertises it to Dolly yet; no GUI action is enabled, and physical media
 identity, mount isolation from reset and power-loss durability are
 still unqualified. The Alpha 10 hold remains in place.
+
+### Read-only driver binding (private Exec boundary)
+
+The private Exec QA target can report a fixed 96-byte big-endian DMB1
+frame for its already bound scratch unit, through the same serialized
+dispatch as its other commands. The query accepts only a correlation
+value; it does not accept a replacement identity, epoch, or extent.
+The reply describes the currently observed unit and its fixture
+partition. It reports only the media-ID bit, not durability, power-loss
+recovery, or write eligibility. The command allocates no lease, reads
+or writes no sectors, and does not change the fence. The QA CLI has a RAM-only BINDING mode to exercise this query. No production
+target is registered and no LIDE source is used.
+
+The receiver checks the exact length and ABI, known capability bits,
+zero reserved fields, correlation, nonzero identity and epoch, and
+exact bounds against an independently established expected target.
+There is no wire value for QUALIFIED. Correlation is not authentication
+and not protection against a driver impersonating a trusted endpoint.
+Qualification must still come from the release's reviewed local backend
+registration; even qualified, complete offers still need claim and
+revalidation after the query. A deployment needs a reviewed path to
+the already-open unit, a trustworthy independently bound media
+identity, and a non-reused controller epoch across rebinding. Those
+properties and persistent media barriers are not established by this
+scratch Exec fixture.

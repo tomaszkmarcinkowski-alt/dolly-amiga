@@ -292,7 +292,9 @@ if(DOLLY_NATIVE_ONLY)
     # Private registered Exec device test, with RAM and disposable file modes.
     add_executable(dolly-maintenance-exec-qa EXCLUDE_FROM_ALL
       amiga/dolly_maintenance_exec_qa.c amiga/dolly_maintenance_exec_vectors_qa.S
-      src/dolly_maintenance_lease.c)
+      src/dolly_maintenance_lease.c src/dolly_maintenance_binding.c
+      src/dolly_maintenance_admission.c)
+    target_compile_definitions(dolly-maintenance-exec-qa PRIVATE DOLLY_QA_BINDING_PROBE)
     target_include_directories(dolly-maintenance-exec-qa PRIVATE ${PROJECT_SOURCE_DIR}/include)
     target_compile_options(dolly-maintenance-exec-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-maintenance-exec-qa PRIVATE -m68000)
@@ -1018,6 +1020,13 @@ if(NOT CMAKE_CROSSCOMPILING)
     target_compile_options(test-maintenance-admission PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
   endif()
   add_test(NAME maintenance_driver_admission COMMAND test-maintenance-admission)
+  add_executable(test-maintenance-binding tests/test_maintenance_binding.c
+    src/dolly_maintenance_binding.c src/dolly_maintenance_admission.c)
+  target_include_directories(test-maintenance-binding PRIVATE ${PROJECT_SOURCE_DIR}/include)
+  if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(test-maintenance-binding PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+  endif()
+  add_test(NAME maintenance_driver_readonly_binding COMMAND test-maintenance-binding)
 endif()
 
 # Portable external-store protocol tests only; no native adapter or write entry.

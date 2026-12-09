@@ -38,6 +38,11 @@ typedef enum {
     DOLLY_MAINTENANCE_ADMIT_TARGET
 } DollyMaintenanceAdmission;
 
+/* Shared geometry and identity rules, neither function grants admission. */
+int dolly_maintenance_target_valid(const DollyMaintenanceTarget *);
+int dolly_maintenance_targets_match(const DollyMaintenanceTarget *,
+                                    const DollyMaintenanceTarget *);
+
 /* Local qualification is supplied by Dolly's reviewed backend integration,
  * never by an Exec reply, IFF or user setting. The offer comes from that
  * integration, as a decoded in-process descriptor, not a wire struct.
