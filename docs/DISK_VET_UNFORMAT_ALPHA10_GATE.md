@@ -705,3 +705,30 @@ fenced data path from reset, stable media identity instead of fixture
 geometry, a qualified flush, and a protected authority independent of
 the rollback domain. Do not remove the production gate based on either
 test or repeat this fixture as a substitute for that work.
+
+### Deployment decision after the isolated write proof
+
+| Path | What it can establish | What remains missing |
+| --- | --- | --- |
+| Amiga Early Startup or a standalone service boot with a stock driver | A different boot volume and omission of selected automatic mounts, without an RDB change. | No generic exclusive raw-I/O lease, replay-safe fence across a reset, or driver-independent check of durable flush. |
+| WinUAE only, with a host-side file barrier | A purpose-built emulator build could drain the real IDE queue and flush the exact backing handle before acknowledging. A cold offline host editor could instead own the exact HDF exclusively while WinUAE is closed. | The former changes the emulator; the latter changes the operating workflow and bypasses the controller. Neither qualifies a physical Amiga driver or medium. A second handle flushing a path is not a substitute for draining and ordering the emulator's writes. |
+| One qualified maintenance driver on real hardware | Can enforce the fence before device publication, using a distinct host reached independently of the target and a verified ATA flush/readback path. Dolly consumes the capability, not the driver name. | The actual controller, medium and independent recovery authority need selection and qualification. Do not infer persistence from an accepted command, immediate reads, or a guest restart. |
+
+References: [AmigaOS Early Startup](https://wiki.amigaos.net/wiki/AmigaOS_Manual%3A_Early_Startup),
+[Exec device I/O](https://wiki.amigaos.net/wiki/Exec_Device_I/O),
+[WinUAE 6.0.3 IDE FLUSH commands](https://github.com/tonioni/WinUAE/blob/6030/ide.cpp#L1183-L1188)
+and [Windows FlushFileBuffers](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-flushfilebuffers).
+WinUAE 6.0.3 also synthesizes the [IDE IDENTIFY serial](https://github.com/tonioni/WinUAE/blob/6030/ide.cpp#L484-L501);
+the emulator fixture's independently assigned identity is not proof of
+stable physical identity.
+
+Recommend an AlfaPower/AT-Bus pilot **if one is available**, since the
+read-only firmware path has already been exercised in WinUAE. A different
+controller can qualify against the same contract. Before any destructive
+test, identify the exact controller and expendable medium, the isolated
+authority reachable from boot, and the forward/undo reference images.
+Then require cold verification of the mount and competing I/O gate,
+fault injection at persistence boundaries, and real power-cut readback.
+Keep an unknown or failed capability audit-only. Do not write RDB/PART
+or other objects. Hardware tests require separate authorization; for
+now pause emulator-only repetition and retain the Alpha 10 release hold.
