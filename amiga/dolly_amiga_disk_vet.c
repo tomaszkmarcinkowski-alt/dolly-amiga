@@ -4005,14 +4005,32 @@ static int restore_fixture_enabled(void) {
     UnLock(marker);
     return 1;
 }
-static const char *restore_device_fixture(VetWindow *v,const RestoreImageFile *img,
-    const RestoreImageFile *ref,const void *packet,const void *approved,size_t bytes) {
+static const char *restore_device_fixture(VetWindow *v,uint64_t capacity,
+    const RestoreImageFile *ref,const void *packet,const void *approved,size_t bytes,int *cancelled) {
     const char *title="Test partition - Unformat";
-    if(!restore_fixture_enabled() || v->stop_now)return "Test partition is not enabled.";
-    if(dolly_amiga_easy_request(v->w,title,
-        "Resume on the disposable WinUAE test partition 1:?\n"
-        "The interrupted input HDF file will not be changed.",
-        "Write test partition","Cancel",NULL)!=1)return "No test partition was written.";
+    const DollyEndpoint *ep=v->vet_selected;
+    char driver[DOLLY_PHYS_DRIVER_LEN];
+    ULONG unit=0;
+    const char *tail=ep?dolly_amiga_parse_unit(ep->path,driver,sizeof(driver),&unit):NULL;
+    /* This adapter is intentionally restricted to our disposable HDF.
+     * The selected endpoint must match that exact adapter, not merely
+     * contain the same data somewhere else. Repeat the engine proof
+     * after confirmation, on the retained Inhibited test handle. */
+    if(!restore_fixture_enabled() || v->stop_now || !ep ||
+       ep->kind!=DOLLY_ENDPOINT_PARTITION || ep->partition!=0u ||
+       !tail || strcmp(tail," / 1") || strcmp(driver,"scsi.device") || unit!=0u ||
+       !dolly_unformat_selective_receipt_matches_partition(packet,bytes,
+             (unsigned)ep->partition+1u,ep->partition_start_bytes,ep->partition_length_bytes))
+        return "The selected partition is not the disposable WinUAE test partition.";
+    char confirm[360];
+    snprintf(confirm,sizeof(confirm),
+        "Resume Unformat on the selected WinUAE test partition?\n%.86s\n"
+        "This overwrites filesystem metadata on that test partition.",
+        ep->path);
+    if(dolly_amiga_easy_request(v->w,title,confirm,"Write test partition","Cancel",NULL)!=1) {
+        *cancelled=1;
+        return NULL;
+    }
     DollyUnformatResumeIff env;
     DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
     if(!j)return "No memory to verify the test restore file.";
@@ -4020,11 +4038,11 @@ static const char *restore_device_fixture(VetWindow *v,const RestoreImageFile *i
     if(dolly_unformat_resume_iff_decode(packet,bytes,&env) && env.engine==DOLLY_UNFORMAT_RESUME_DUF1 &&
        dolly_unformat_selective_journal_decode(env.payload,env.payload_size,j) &&
        !j->reference.start && j->reference.length==ref->size &&
-       dolly_qa_endpoint_begin(j->media_id,img->size,env.start,env.length,2)) {
+       dolly_qa_endpoint_begin(j->media_id,capacity,env.start,env.length,2)) {
         const DollyVetSectorIO io={NULL,fixture_sector_idle,fixture_sector_flush,
                                        fixture_sector_read,fixture_sector_write};
         RestoreFixtureApproval approval={approved,bytes};
-        const DollyVetSectorResult result=dolly_unformat_selective_execute_guarded(&io,img->size,
+        const DollyVetSectorResult result=dolly_unformat_selective_execute_guarded(&io,capacity,
             j->media_id,ref->source,&j->reference,packet,bytes,DOLLY_UNFORMAT_SELECTIVE_RESUME,
             fixture_restore_approval,&approval,NULL,NULL);
         const int ended=dolly_qa_endpoint_end();
@@ -4082,7 +4100,14 @@ static int offer_native_restore(VetWindow *v,const char **failure) {
 
 static const char *check_native_restore(VetWindow *v,const RestoreImageFile *iff,
     const RestoreImageFile *approved,const RestoreImageFile *ref,const void *packet,
-    const void *trusted,size_t bytes,const DollyVetHooks *hooks) {
+    const void *trusted,size_t bytes,const DollyVetHooks *hooks
+#ifdef DOLLY_QA_GUI_UNFORMAT
+    ,uint64_t *verified_capacity
+#endif
+    ) {
+#ifdef DOLLY_QA_GUI_UNFORMAT
+    *verified_capacity=0;
+#endif
     const DollyEndpoint *ep=v->vet_selected;
     DollySurfaceScan selected={0},disk={0};
     DollyWarnings warnings={0},disk_warnings={0};
@@ -4139,7 +4164,12 @@ static const char *check_native_restore(VetWindow *v,const RestoreImageFile *iff
     if(!name || strncmp(name," / ",3) || !selected_offline_partition_matches(ep,name+3,source))goto done;
     if(dolly_unformat_selective_inspect_image(source,ref->source,packet,bytes,trusted,bytes,
                                              hooks)==DOLLY_VET_SECTOR_VERIFIED &&
-       !v->stop_now && dolly_amiga_read_guard_check(disk.mount_guard))why=NULL;
+       !v->stop_now && dolly_amiga_read_guard_check(disk.mount_guard)) {
+#ifdef DOLLY_QA_GUI_UNFORMAT
+        *verified_capacity=capacity;
+#endif
+        why=NULL;
+    }
 done:
     dolly_block_close(source);
     dolly_surface_close(&disk);
@@ -4167,6 +4197,9 @@ static void run_restore_image_check(VetWindow *v) {
     RestoreImageFile img={0},iff={0},approved={0},reference={0};
     unsigned char *packet=NULL,*trusted=NULL;
     int cancelled=0,running=0;
+#ifdef DOLLY_QA_GUI_UNFORMAT
+    int qa_written=0;
+#endif
     const char *success="Restore file matches the approved copy and the interrupted image.\nNo files were changed.";
     const char *status="Cannot open an input for reading. No files were changed.";
     if(!restore_image_pick(&iff,v->w,"Select the Unformat restore file","dolly-unformat.iff",&cancelled) ||
@@ -4192,21 +4225,31 @@ static void run_restore_image_check(VetWindow *v) {
     if(!layout(v))goto done;
     notify_parent(v,0);
     if(native) {
-        status=check_native_restore(v,&iff,&approved,&reference,packet,trusted,(size_t)iff.size,&check);
+#ifdef DOLLY_QA_GUI_UNFORMAT
+        uint64_t verified_capacity=0;
+#endif
+        status=check_native_restore(v,&iff,&approved,&reference,packet,trusted,(size_t)iff.size,&check
+#ifdef DOLLY_QA_GUI_UNFORMAT
+                                    ,&verified_capacity
+#endif
+                                    );
         success="Restore file matches the selected partition and reference. No sectors were written.";
+#ifdef DOLLY_QA_GUI_UNFORMAT
+        if(!status && verified_capacity && v->w && restore_fixture_enabled()) {
+            status=restore_device_fixture(v,verified_capacity,&reference,packet,trusted,
+                                          (size_t)iff.size,&cancelled);
+            if(!status && !cancelled) {
+                qa_written=1;
+                success="Unformat resumed and verified on the selected test partition.";
+            }
+        }
+#endif
         goto done;
     }
     if(dolly_unformat_selective_inspect_image(img.source,reference.source,packet,(size_t)iff.size,
                   trusted,(size_t)approved.size,&check)==DOLLY_VET_SECTOR_VERIFIED && !v->stop_now) {
         status=NULL;
         if(v->w) {
-#ifdef DOLLY_QA_GUI_UNFORMAT
-            if(restore_fixture_enabled()) {
-                status=restore_device_fixture(v,&img,&reference,packet,trusted,(size_t)iff.size);
-                if(!status)success="Unformat resumed and verified on the test partition.";
-                goto done;
-            }
-#endif
             const LONG action=dolly_amiga_easy_request(v->w,title,
                 "Restore file matches. Resume or undo on a new HDF?\nThe interrupted image will not be changed.",
                 "Resume to new HDF","Undo to new HDF","Close");
@@ -4228,7 +4271,11 @@ done:
     if(cancelled && !running)return;
     if(v->stop_now && running)status=native?"Check stopped. No sectors were written.":
                                            "Check stopped. No files were changed.";
-    v->result=status?"Restore file not verified":native?"Restore file verified on partition":
+    v->result=status?"Restore file not verified":
+#ifdef DOLLY_QA_GUI_UNFORMAT
+                     qa_written?"Test partition resumed and verified":
+#endif
+                     native?"Restore file verified on partition":
                      "Restore file verified on image";
     if(running) {
         v->repair_phase=0;

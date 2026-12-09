@@ -935,3 +935,29 @@ and after all cases was
 The refusal log also exposed a stale success summary on early input
 rejection; the follow-up clears that summary without altering the earlier
 log entries.
+
+### Explicitly selected partition: private native Resume and cold readback
+
+The private writable QA target now offers Resume only after the actual
+selected-partition read-only path succeeds. The test confirmer repeats the
+selected device path and confirms before opening the retained writable
+test adapter. That adapter rechecks the exact stopped HDF, and DUF1
+rederives and verifies the transaction after Inhibit before it writes.
+Choosing an HDF file in the GUI no longer offers the fixture disk writer.
+The ordinary GUI binary was byte-identical to the earlier read-only
+build (SHA-256 `c70e473b9796b1f1bd29b11486c0f0c0ff4fc534ffd82515e6c232b63c566866`).
+
+WinUAE 6.0.3 / AmigaOS 3.2 selected `scsi.device / Unit 0 / 1` from the
+normal picker of the private QA binary. Cancel left CURRENT unmounted;
+the writable adapter later compared the full stopped prestate
+byte-for-byte before accepting the subsequent confirmed write. On
+confirmation CURRENT remounted immediately, SIBLING remained mounted,
+and all five separate inputs matched their original hashes. The entire
+scratch HDF matched the independent final oracle SHA-256
+`bb00aacc71c1802f1693cb6f1dab3a7abf810c8f36324adf1a8ef95e109fd827`.
+Only LBAs 512, 576 and 577 differed from the stopped HDF; sector 512
+returned to DOS/1. This list is a comparison, not a trace of write order.
+A new emulator process mapping the result read-only mounted both volumes
+and re-read the exact payload from `1:DIR/AN`. No physical-hardware
+or non-fixture writable endpoint was tested. Host tests 76/76; MC68000
+builds passed.
