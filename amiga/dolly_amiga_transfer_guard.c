@@ -95,6 +95,13 @@ int dolly_amiga_guard_read(DollyReadGuard **guard,struct Window *parent,
             goto blocked;
         }
         mount->suspended=1;
+        const DollyMountHidden hidden=dolly_amiga_wait_mount_hidden(&g->device,mount,101,&g->live);
+        if(hidden!=DOLLY_MOUNT_HIDDEN) {
+            snprintf(why,sizeof(why),hidden==DOLLY_MOUNT_HIDE_PENDING?
+                "The volume on %.41s did not disappear after Inhibit.":
+                "The DOS device %.41s changed while checking Inhibit.",mount->device);
+            goto blocked;
+        }
     }
     if(dolly_amiga_read_guard_check(g))return 1;
     strcpy(why,"The source filesystem did not go offline or its registration changed.");

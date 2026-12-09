@@ -63,6 +63,18 @@ typedef enum {
 DollyMountPublication dolly_amiga_wait_mount_publication(const DollyPhysicalEntry *device,
                                       const DollyMountedVolume *expected,ULONG attempts,
                                       DollyMountList *scratch);
+typedef enum {
+    DOLLY_MOUNT_HIDE_PENDING,
+    DOLLY_MOUNT_HIDDEN,
+    DOLLY_MOUNT_HIDE_CHANGED
+} DollyMountHidden;
+/* Observe a previously named volume after Inhibit. Poll up to roughly
+ * ten seconds, without a blocking DOS-list lock. The stable device entry,
+ * handler and extent identify the selected partition, not the label alone.
+ * Does not send packets, access sectors, or acquire the inhibit itself. */
+DollyMountHidden dolly_amiga_wait_mount_hidden(const DollyPhysicalEntry *device,
+    const DollyMountedVolume *expected,ULONG attempts,DollyMountList *scratch);
+
 int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend);
 int dolly_amiga_lock_uses_mount(BPTR lock,const DollyMountedVolume *mount);
 int dolly_amiga_file_uses_mount(BPTR file,const DollyMountedVolume *mount);

@@ -1,4 +1,5 @@
 #include "dolly_amiga_transfer_guard.h"
+#include "dolly_amiga_mount_snapshot.h"
 #include <assert.h>
 #include <string.h>
 
@@ -9,7 +10,7 @@ static struct MsgPort ports[4];
 static const DollyPhysicalEntry dev={"uaehf.device",2,0};
 static DollyMountList census;
 static unsigned off[4],on[4],messages,fail_id,sticky_id,fail_resume;
-static int unavailable;
+static int unavailable,delayed;
 
 int dolly_amiga_mounted_extents(const DollyPhysicalEntry *device,uint64_t start,
                                uint64_t bytes,int inactive,DollyMountList *out) {
@@ -26,13 +27,26 @@ int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend) {
     if(suspend) {
         ++off[i];
         if(i==fail_id)return 0;
-        if(i!=sticky_id)census.entries[i].volume[0]=0;
+        if(i!=sticky_id && !delayed)census.entries[i].volume[0]=0;
     } else {
         ++on[i];
         if(i==fail_resume)return 0;
         strcpy(census.entries[i].volume,"Data:");
     }
     return 1;
+}
+
+DollyMountHidden dolly_amiga_wait_mount_hidden(const DollyPhysicalEntry *device,
+    const DollyMountedVolume *expected,ULONG attempts,DollyMountList *scratch) {
+    assert(!strcmp(device->driver,dev.driver) && device->unit==2 && attempts==101);
+    DollyMountHidden state=DOLLY_MOUNT_HIDE_PENDING;
+    for(unsigned i=0;i<attempts;++i) {
+        *scratch=census;
+        state=dolly_amiga_classify_mount_hidden(expected,scratch);
+        if(state!=DOLLY_MOUNT_HIDE_PENDING)return state;
+        if(delayed && i==3)census.entries[0].volume[0]=0;
+    }
+    return state;
 }
 
 int dolly_amiga_lock_uses_mount(BPTR lock,const DollyMountedVolume *mount) {
@@ -64,7 +78,7 @@ static void reset(unsigned n) {
     memset(off,0,sizeof(off));
     memset(on,0,sizeof(on));
     fail_id=sticky_id=fail_resume=4;
-    unavailable=messages=0;
+    unavailable=messages=delayed=0;
     census.count=n;
     for(unsigned i=0;i<4;++i) {
         DollyMountedVolume *m=&census.entries[i];
@@ -86,6 +100,24 @@ static int acquire(DollyReadGuard **g,BPTR lock) {
 
 int main(void) {
     DollyReadGuard *g=0;
+    reset(2);
+    DollyMountedVolume expected=census.entries[0];
+    assert(dolly_amiga_classify_mount_hidden(&expected,&census)==DOLLY_MOUNT_HIDE_PENDING);
+    /* A different mounted partition can have exactly the same label. */
+    census.entries[0].volume[0]=0;
+    assert(dolly_amiga_classify_mount_hidden(&expected,&census)==DOLLY_MOUNT_HIDDEN);
+    census.entries[1].handler=census.entries[0].handler;
+    assert(dolly_amiga_classify_mount_hidden(&expected,&census)==DOLLY_MOUNT_HIDE_CHANGED);
+    reset(1);
+    census.entries[0].start+=512;
+    assert(dolly_amiga_classify_mount_hidden(&expected,&census)==DOLLY_MOUNT_HIDE_CHANGED);
+    reset(1);
+    delayed=1;
+    assert(acquire(&g,0));
+    assert(g && off[0]==1 && dolly_amiga_read_guard_check(g));
+    dolly_amiga_read_guard_close(&g);
+    assert(on[0]==1);
+
     reset(2);
     census.entries[1].volume[0]=0; /* Already offline; not ours to release. */
     assert(acquire(&g,0) && g && off[0]==1 && !off[1]);

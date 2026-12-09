@@ -859,3 +859,39 @@ ranges and mismatched PART. Its message table has host tests and is
 ready to pass to the requester when the real controller is wired.
 Host tests passed 75/75 and the MC68000 GUI built; the new requester
 was not exercised interactively in this revision.
+
+### Revised Dolly-wide AmigaDOS isolation policy
+
+The project now treats other software that submits its own raw sector
+writes, bypassing AmigaDOS, as outside the supported concurrent-use
+model. A driver that blocks such software is not an Unformat release
+requirement. The earlier persistent-controller experiments above
+remain useful evidence, not the current isolation design.
+
+For an active DOS filesystem, identify the DOS device entry and handler
+from the driver/unit and partition extent, then obtain Inhibit. For
+a previously identified volume, observe its disappearance for up
+to about ten seconds without holding the DOS list lock across a
+wait or packet. Other volumes may have identical labels: only the
+matching entry, handler and extent count. A changed registration,
+ambiguous shared handler, or a volume that stays visible must not
+be treated as success. Recheck just before proceeding; release only
+an Inhibit Dolly acquired. Checking a volume that was already absent
+does not give Dolly ownership of another program's Inhibit.
+
+For in-place Unformat, the new plan is to make ABRT durable before
+changing structures, then make the rebuilt structures durable and
+verify them before restoring DosType as the last commit. Confirming
+Inhibit does not attest to write durability. A separate raw-write
+interlock after restart is not part of this scope; an interrupted
+pre-commit filesystem must remain not mountable by ordinary FFS.
+Do not enable physical Unformat writes until the native path can
+demonstrate both the DOS behavior and the required write ordering.
+
+The first implementation applies the bounded disappearance check
+to the shared read guard (imaging, Surface Scan and Inventory). It
+does not yet replace destination unmount/re-registration logic.
+Whole-disk operations that change an RDB still need to retire stale
+partition registrations before resuming filesystem access: that is
+a layout refresh, not a raw-I/O security boundary. Existing paths
+must not automatically uninhibit a handler backed by changed geometry.

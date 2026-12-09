@@ -1,4 +1,5 @@
 #include "dolly_amiga_physical_catalog.h"
+#include "dolly_amiga_mount_snapshot.h"
 #include <exec/memory.h>
 #include <exec/execbase.h>
 #include <exec/resident.h>
@@ -386,6 +387,23 @@ DollyMountPublication dolly_amiga_wait_mount_publication(const DollyPhysicalEntr
     return DOLLY_MOUNT_PENDING;
 }
 
+DollyMountHidden dolly_amiga_wait_mount_hidden(const DollyPhysicalEntry *device,
+    const DollyMountedVolume *expected,ULONG attempts,DollyMountList *scratch) {
+    if(!device || !expected || !scratch || !expected->entry || !expected->handler ||
+       !expected->length || expected->start>UINT64_MAX-expected->length ||
+       !expected->block_bytes || !expected->device[0] || !expected->volume[0])
+        return DOLLY_MOUNT_HIDE_CHANGED;
+    if(attempts>101u)attempts=101u;
+    for(ULONG i=0;i<attempts;++i) {
+        if(mounted_extents(device,expected->start,expected->length,1,scratch,1)) {
+            const DollyMountHidden hidden=dolly_amiga_classify_mount_hidden(expected,scratch);
+            if(hidden!=DOLLY_MOUNT_HIDE_PENDING)return hidden;
+        }
+        if(i+1u<attempts)Delay(5);
+    }
+    return DOLLY_MOUNT_HIDE_PENDING;
+}
+
 int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend) {
     const ULONG flags=LDF_DEVICES|LDF_READ;
     struct DosList *list,*entry;
@@ -399,6 +417,11 @@ int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend) {
     if(!list)return 0;
     entry=FindDosEntry(list,(STRPTR)name,LDF_DEVICES);
     same=entry && entry==mount->entry && entry->dol_Task==mount->handler;
+    if(same && suspend && mount->handler) {
+        struct DosList *other=list;
+        while((other=NextDosEntry(other,LDF_DEVICES))!=NULL)
+            if(other!=entry && other->dol_Task==mount->handler) {same=0;break;}
+    }
     UnLockDosList(flags);
     /* DOS may send a packet and wait for the handler. Do not hold the list lock.
      * Un-inhibiting validates the disk again. Route failures back to Dolly
