@@ -4,7 +4,9 @@ import struct
 import sys
 
 BS=512
-source,target=map(Path,sys.argv[1:])
+source,target=map(Path,sys.argv[1:3])
+same_label=sys.argv[3:]==["--same-label"]
+assert not sys.argv[3:] or same_label
 b=bytearray(source.read_bytes())
 def at(i): return i*BS
 def get(i,o): return struct.unpack_from(">I",b,at(i)+o)[0]
@@ -23,7 +25,13 @@ name(1,36,b"QAOFF")
 name(2,36,b"QANEXT")
 checksum(1,8,64)
 checksum(2,8,64)
-name(208,432,b"Sibling")
+if same_label:
+    label=b[at(80)+433:at(80)+433+b[at(80)+432]]
+    name(208,432,label)
+    # Keep DOS volume identity distinct even with the same label.
+    put(208,484,get(80,484)+1)
+else:
+    name(208,432,b"Sibling")
 checksum(208,20,128)
 with target.open("xb") as f:
     f.write(b)

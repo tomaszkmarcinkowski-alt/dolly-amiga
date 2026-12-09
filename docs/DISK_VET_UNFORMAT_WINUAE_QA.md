@@ -725,3 +725,33 @@ probe SHA-256 was
 Host tests also checked the exact wire fields, malformed requests
 and rejected previous record sets. No real media ID, durable ATA
 flush, native write barrier or production path was qualified.
+
+## Native FFS Inhibit with an existing writer and duplicate labels
+
+`dolly_inhibit_open_writer_qa.c` using the shared DOS-list helper,
+WinUAE 6.0.3 and stock AmigaOS 3.1 (dos.library 40.3) and 3.2 (47.30).
+The disposable RDB image has devices QAOFF and QANEXT, distinct
+handler ports and creation dates, but both labels are CURRENT.
+On both systems:
+
+- With no writer, Inhibit succeeded, the target volume disappeared,
+  the same-label sibling was still readable and the target resumed.
+- A separate DOS process opened a file for writing and wrote 15 bytes.
+  With the handle open, Inhibit refused (IoErr 202); the test did not
+  try a second write on the unprotected volume.
+- An immediate retry after Close in an initial probe still refused.
+  In the final two runs, reattempting five seconds after Close
+  succeeded; only the target disappeared, the sibling stayed
+  readable, and after releasing Inhibit the file contained exactly
+  the original 15 bytes. Do not equate an accepted file-level Flush
+  with a physical persistence barrier.
+- Host comparison after closing each emulator changed only sectors
+  80, 81, 85 and 86, all inside the target FFS partition. RDB and sibling
+  were identical. The only test writes were ordinary DOS file I/O.
+
+Final probe SHA-256:
+`162909b0c98e78799a230997be7655fad4570ff148cf7d2b260e6df8d9f1be17`.
+Initial fixture SHA-256:
+`a0b23b47694d6a58b39e5d0fac2922755c801cd3e8b34829ed81c098b06c4c1a`.
+This establishes a refusal case and a positive DOS Inhibit case, not
+a physical write ordering or power-loss qualification.
