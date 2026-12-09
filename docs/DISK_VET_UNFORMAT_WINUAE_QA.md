@@ -157,3 +157,52 @@ cooperative client identity is not a security boundary. Its DOS
 and the host readback do not certify controller or power-loss durability.
 The probe is not yet attached to the transaction engine inside the guest.
 This result authorizes no native raw writes and changes no release flag.
+
+### Guarded DUF1 and DUR1 through the guest sector queue
+
+On 2026-12-09 the private `dolly-unformat-guard-qa` MC68000 target
+used the same message-port dispatcher as the two-client QA, but ran the
+actual guarded transaction engines. A separate AmigaDOS process services
+sector read/write/flush for an existing **unmounted disposable file**
+`QACTRL:transaction.hdf`. The chosen range and engine are constrained by
+the fixture packet. The engine authenticates the exact packet against
+`QAAPP:approved.iff`, from a separate read-only directory mapping;
+`DURFTEST:` is read-only and `DURFSAVE:` is a distinct export mapping.
+These are independently provisioned QA inputs, not production
+authentication or separate physical failure domains.
+
+For reproduction, provide the existing quick-format and reference pair
+(and independently prepared `expected.hdf` for selective FFS) on
+`DURFTEST:`. Mount the approval mapping read-only after producing the
+packet with the existing QA PLAN on a separate setup. Copy the quick
+image to the fixed scratch filename. Run `EBATCH [FFS]` to select the
+test stop without UI, export a DURF IFF, and verify ABRT. Restart the
+entire WinUAE process and run `ERESUME [FFS]`. Use a separate untouched
+copy of the stopped state plus its IFF for another full process restart
+and `EUNDO [FFS]`. The interactive `ESTOP` path uses the existing
+requesters; it was not exercised in this run.
+
+Both AmigaOS 3.1 (dos.library 40.3) and 3.2 (47.30), WinUAE 6.0.3:
+12 operation invocations, all passed. A different AmigaDOS process
+probed the same private queue before and after the operation under each
+lease. Unauthorized and crossing reads/writes, sibling writes, and
+control commands were refused as applicable, the non-overlapping read
+succeeded, and the former owner could not write after release.
+Windows independently compared all 139,264 bytes of every output. Each
+fixture produced identical hashes on both OS versions:
+
+| Fixture | ABRT change sectors | Resume SHA-256 (exact expected result) | Undo SHA-256 (exact Quick Format input) |
+| --- | --- | --- | --- |
+| Selective DOS/1 (DUF1) | 16, 80, 83 | `7877aa23ae035f483a6eba8292b3ae57228db1100fc728d43450c27d1e108d22` | `5776d3a4c3d7df74b3c5645518e8f5434ed81be57381ec97ea3e98fd1c9fc10d` |
+| PFS/3 (DUR1) | 16, 22 | `06815ee55c75d50a05168ac9eede842e9cc15d299c824c4652aa0c0238bc00c5` | `0a124878e466dc2a7bc3f9034ab1cac4ab12a1f414655223a15da0a67d8bad40` |
+
+The stopped file's first four bytes in the selected boot sector were
+ABRT, the exported IFF matched the prepared approval byte-for-byte, and
+the input mappings were unchanged. Host regression: 67/67; both native
+QA targets built with warnings as errors. Restart was clean process exit,
+not forced power loss. Role and epoch values are assigned in a private
+QA session; the dispatcher does not prevent bypass through the DOS
+directory mapping, and DOS Flush plus close/readback is not a hardware
+durability guarantee. SFS, filesystem-mounted writes, production UI and
+physical device I/O were not tested by this run. The native write release
+gate remains closed.

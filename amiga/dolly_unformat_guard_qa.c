@@ -1,7 +1,9 @@
 /* Private emulator harness. No device I/O; no production write authority.
  * Run only with two dedicated, disposable WinUAE directory drives.
- * The memory backend models a disk; outputs are new ordinary files. */
+ * The memory backend models a disk; E modes instead mutate only one
+ * explicitly provisioned disposable ordinary file on QACTRL:. */
 #include "dolly_unformat_reference_txn.h"
+#include "dolly_maintenance_endpoint_qa.h"
 #include "dolly_unformat_selective_txn.h"
 #include "dolly_amiga_physical_catalog.h"
 #include "dolly_unformat_resume_iff.h"
@@ -25,7 +27,7 @@ typedef struct Blob { unsigned char *buf; size_t len; } Blob;
 typedef struct QA {
     Blob disk,ref,receipt;
     unsigned writes;
-    int ask_stop,asked,ffs;
+    int ask_stop,asked,ffs,endpoint,batch;
     int loss_at, loss_mode, injected, owns_inhibit, lost;
     DollyPhysicalEntry unit;
     DollyMountedVolume selected;
@@ -96,7 +98,7 @@ static int acquire_inhibit(QA *q) {
     return snapshot(q,0);
 }
 static int io_guard(QA *q) {
-    if(!q->disk.buf)return 0;
+    if(!q->disk.buf && !q->endpoint)return 0;
     if(!q->loss_mode)return 1;
     if(!q->owns_inhibit || q->lost || !snapshot(q,0)) {
         q->lost=1;
@@ -117,19 +119,26 @@ static void inject_loss(QA *q) {
 static int exclusive(void *ctx,const unsigned char id[32],uint64_t size) {
     const QA *q=ctx;
     /* This callback is valid ONLY for this invocation's private malloc. */
-    return q->disk.buf && size==q->disk.len && !memcmp(id,identity,sizeof(identity));
+    return (q->disk.buf || q->endpoint) && size==q->disk.len && !memcmp(id,identity,sizeof(identity));
 }
 static int memory_ok(void *ctx) {return io_guard(ctx);}
+static int flush_ok(void *ctx) {
+    QA *q=ctx;
+    return io_guard(q) && (!q->endpoint || dolly_qa_endpoint_flush());
+}
 static int sector_read(void *ctx,uint64_t at,void *out,size_t len) {
     QA *q=ctx;
     if(!io_guard(q) || at>q->disk.len || len>q->disk.len-at || at%BS || len!=BS)return 0;
+    if(q->endpoint)return dolly_qa_endpoint_read(at,out,len);
     memcpy(out,q->disk.buf+(size_t)at,len);
     return 1;
 }
 static int sector_write(void *ctx,uint64_t at,const void *in,size_t len) {
     QA *q=ctx;
     if(!io_guard(q) || at>q->disk.len || len>q->disk.len-at || at%BS || len!=BS)return 0;
-    memcpy(q->disk.buf+(size_t)at,in,len);
+    if(q->endpoint) {
+        if(!dolly_qa_endpoint_write(at,in,len))return 0;
+    } else memcpy(q->disk.buf+(size_t)at,in,len);
     ++q->writes;
     if(q->loss_mode && q->loss_at>0 && q->writes==(unsigned)q->loss_at)inject_loss(q);
     return 1;
@@ -166,6 +175,7 @@ static int stop_poll(void *ctx,DollyVetStage stage,uint64_t offset) {
     (void)stage;(void)offset;
     if(!q->ask_stop || q->writes<(q->ffs?3u:2u) || q->asked)return 1;
     q->asked=1;
+    if(q->batch)return 0;
     return question("The test copy is marked ABRT.\nStop after the first patch?","Continue|Stop")==1;
 }
 static int export_iff(const Blob *iff) {
@@ -202,7 +212,8 @@ static int prepare(QA *q,const DollyUnformatReferenceOffline *off,DollyBlockSour
     txn.len=dolly_unformat_reference_journal_size(j);
     txn.buf=malloc(txn.len);
     if(!txn.buf || !dolly_unformat_reference_journal_encode(j,txn.buf,txn.len))goto done;
-    const unsigned char *p=q->disk.buf+(size_t)j->layout.start;
+    unsigned char p[BS];
+    if(!sector_read(q,j->layout.start,p,BS))goto done;
     const uint32_t type=(uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];
     const DollyUnformatResumeIff v={j->layout.start,j->layout.length,type,DOLLY_UNFORMAT_RESUME_DUR1,
         p,q->ref.buf+(size_t)j->layout.start,txn.buf,txn.len};
@@ -226,7 +237,8 @@ static int prepare_ffs(QA *q,const DollyVetSectorIO *io,DollyBlockSource *ref,Bl
     txn.len=dolly_unformat_selective_journal_size(j);
     txn.buf=malloc(txn.len);
     if(!txn.buf || !dolly_unformat_selective_journal_encode(j,txn.buf,txn.len))goto done;
-    const unsigned char *p=q->disk.buf+(size_t)j->target.start;
+    unsigned char p[BS];
+    if(!sector_read(q,j->target.start,p,BS))goto done;
     const DollyUnformatResumeIff view={j->target.start,j->target.length,ffs_ref.dos_type,
         DOLLY_UNFORMAT_RESUME_DUF1,p,p,txn.buf,txn.len};
     iff->len=dolly_unformat_resume_iff_size(&view);
@@ -236,14 +248,39 @@ done:
     free(txn.buf);free(j);
     return ok;
 }
+static int matches_disk(QA *q,const Blob *expected) {
+    unsigned char sector[BS];
+    if(!expected->buf || expected->len!=q->disk.len)return 0;
+    for(size_t at=0;at<expected->len;at+=BS)
+        if(!sector_read(q,at,sector,BS) || memcmp(sector,expected->buf+at,BS))return 0;
+    return 1;
+}
+static int separate_controller_volume(void) {
+    /* Inputs, immutable fixture approval, export and controller backing
+     * are separate WinUAE directory volumes, not partitions of the image. */
+    const char *names[]={work,export_dir,"QACTRL:","QAAPP:"};
+    BPTR locks[4]={0};
+    int ok=1;
+    for(size_t i=0;i<4 && ok;++i) {
+        locks[i]=Lock(names[i],SHARED_LOCK);
+        if(!locks[i])ok=0;
+        for(size_t j=0;j<i && ok;++j)
+            if(SameLock(locks[i],locks[j])!=LOCK_DIFFERENT)ok=0;
+    }
+    for(size_t i=0;i<4;++i)if(locks[i])UnLock(locks[i]);
+    return ok;
+}
 int main(int argc,char **argv) {
     if(argc<2 || argc>3 || (argc==3 && strcmp(argv[2],"FFS")))return 20;
-    const int plan=!strcmp(argv[1],"PLAN"),stop=!strcmp(argv[1],"STOP");
+    const int batch=!strcmp(argv[1],"EBATCH");
+    const int endpoint=batch || !strcmp(argv[1],"ESTOP") || !strcmp(argv[1],"ERESUME") || !strcmp(argv[1],"EUNDO");
+    const int undo=!strcmp(argv[1],"EUNDO");
+    const int plan=!strcmp(argv[1],"PLAN"),stop=!strcmp(argv[1],"STOP") || batch || !strcmp(argv[1],"ESTOP");
     const int loss0=!strcmp(argv[1],"LOSS0"),loss3=!strcmp(argv[1],"LOSS3");
     const int loss=loss0||loss3;
-    if(!plan && !stop && !loss && strcmp(argv[1],"RESUME"))return 20;
+    if(!plan && !stop && !loss && !endpoint && strcmp(argv[1],"RESUME"))return 20;
     if(loss && argc!=3)return 20;
-    QA q={.ffs=argc==3};
+    QA q={.ffs=argc==3,.batch=batch};
     Blob iff={0},expected={0};
     DollyBlockSource *ref=NULL;
     char path[PATH_CAP];
@@ -252,39 +289,70 @@ int main(int argc,char **argv) {
     const int separate=w && e && SameLock(w,e)==LOCK_DIFFERENT;
     if(w)UnLock(w);
     if(e)UnLock(e);
-    if(!separate || !working_path(stop || plan || loss?"quick.hdf":"stopped.hdf",path) ||
+    if(!separate || !working_path(endpoint || stop || plan || loss?"quick.hdf":"stopped.hdf",path) ||
        !load(path,&q.disk) || !working_path("reference.hdf",path) || !load(path,&q.ref) ||
        (q.ffs?q.ref.len!=ffs_ref.length:q.disk.len!=q.ref.len) ||
        dolly_block_open_backend(q.ref.len,reference_read,leave_open,&q,&ref)!=DOLLY_BLOCK_OK)
         goto done;
-    const DollyUnformatReferenceOffline off={{&q,memory_ok,memory_ok,sector_read,sector_write},exclusive};
+    const DollyUnformatReferenceOffline off={{&q,memory_ok,flush_ok,sector_read,sector_write},exclusive};
     if(plan) {
         if((q.ffs?prepare_ffs(&q,&off.sector,ref,&iff):prepare(&q,&off,ref,&iff)) && working_path("approved.iff",path) && save_new(path,&iff)) {
             puts("PLAN: fixture approval stored; no writes to the image.");rc=0;
         }
         goto done;
     }
-    if(!working_path("approved.iff",path) || !load(path,&q.receipt))goto done;
+    if(endpoint) {
+        DollyUnformatResumeIff approval={0};
+        if(!separate_controller_volume() || !load("QAAPP:approved.iff",&q.receipt) ||
+           !dolly_unformat_resume_iff_decode(q.receipt.buf,q.receipt.len,&approval) ||
+           approval.engine!=(q.ffs?DOLLY_UNFORMAT_RESUME_DUF1:DOLLY_UNFORMAT_RESUME_DUR1) ||
+           !dolly_qa_endpoint_begin(identity,q.disk.len,approval.start,approval.length,
+                                    stop?1u:(undo?3u:2u)))goto done;
+        q.endpoint=1;
+        if(!dolly_qa_endpoint_compete() || (stop && !matches_disk(&q,&q.disk)))goto done;
+    } else if(!working_path("approved.iff",path) || !load(path,&q.receipt))goto done;
     if(loss) {
         if(!prepare_ffs(&q,&off.sector,ref,&iff))goto done;
         q.loss_mode=1;q.loss_at=loss3?3:0;
         if(!acquire_inhibit(&q))goto done;
     } else if(stop) {
-        IntuitionBase=(void *)OpenLibrary("intuition.library",39);
-        AslBase=OpenLibrary("asl.library",39);
-        if(!IntuitionBase || !AslBase ||
+        if(!batch) {
+            IntuitionBase=(void *)OpenLibrary("intuition.library",39);
+            AslBase=OpenLibrary("asl.library",39);
+        }
+        if((!batch && (!IntuitionBase || !AslBase)) ||
            !(q.ffs?prepare_ffs(&q,&off.sector,ref,&iff):prepare(&q,&off,ref,&iff)))goto done;
         q.ask_stop=1;
     } else if(!load("DURFSAVE:resume.iff",&iff) ||
-              (q.ffs && (!working_path("expected.hdf",path) || !load(path,&expected))))goto done;
+              (q.ffs && !undo && (!working_path("expected.hdf",path) || !load(path,&expected))))goto done;
     const DollyVetHooks h={&q,stop_poll,NULL};
     const DollyVetSectorResult result=q.ffs?dolly_unformat_selective_execute_guarded(&off.sector,
         q.disk.len,identity,ref,&ffs_ref,iff.buf,iff.len,
-        (stop || loss)?DOLLY_UNFORMAT_SELECTIVE_APPLY:DOLLY_UNFORMAT_SELECTIVE_RESUME,
+        (stop || loss)?DOLLY_UNFORMAT_SELECTIVE_APPLY:(undo?DOLLY_UNFORMAT_SELECTIVE_UNDO:DOLLY_UNFORMAT_SELECTIVE_RESUME),
         match_ffs_receipt,&q,&h,&eligible):dolly_unformat_reference_execute_guarded(&off,q.disk.len,
-        identity,ref,iff.buf,iff.len,stop?DOLLY_UNFORMAT_REFERENCE_APPLY:DOLLY_UNFORMAT_REFERENCE_RESUME,
+        identity,ref,iff.buf,iff.len,stop?DOLLY_UNFORMAT_REFERENCE_APPLY:(undo?DOLLY_UNFORMAT_REFERENCE_UNDO:DOLLY_UNFORMAT_REFERENCE_RESUME),
         match_receipt,&q,&h,&eligible);
-    const Blob *target=q.ffs?&expected:&q.ref;
+    const Blob *target=undo?&q.disk:(q.ffs?&expected:&q.ref);
+    if(endpoint) {
+        unsigned char boot[BS];
+        DollyUnformatResumeIff packet={0};
+        const int competed=dolly_qa_endpoint_compete();
+        int verified=0;
+        if(stop && eligible && result==DOLLY_VET_SECTOR_UNCERTAIN)
+            verified=dolly_unformat_resume_iff_decode(iff.buf,iff.len,&packet) &&
+                     sector_read(&q,packet.start,boot,BS) && !memcmp(boot,"ABRT",4);
+        else if(!stop && !eligible && result==DOLLY_VET_SECTOR_VERIFIED)
+            verified=matches_disk(&q,target);
+        const int closed=dolly_qa_endpoint_end();
+        q.endpoint=0;
+        if(competed && verified && closed) {
+            const int saved=stop?(batch?save_new("DURFSAVE:resume.iff",&iff):export_iff(&iff)):0;
+            printf("ENDPOINT %s: isolated=1 closed=1 writes=%u submitted=%d.\n",argv[1],q.writes,saved);
+            rc=saved>=0 && (!batch || saved==1)?0:20;
+        } else printf("ENDPOINT result=%d offer=%d isolated=%d verified=%d closed=%d writes=%u\n",
+                      (int)result,eligible,competed,verified,closed,q.writes);
+        goto done;
+    }
     if(loss) {
         const DollyVetSectorResult want=loss3?DOLLY_VET_SECTOR_UNCERTAIN:DOLLY_VET_SECTOR_REFUSED;
         /* The host verifies the exact extent, not just the write counter. */
@@ -306,6 +374,7 @@ int main(int argc,char **argv) {
         puts("RESUME: verified byte-identical to reference.");rc=0;
     }
 done:
+    if(q.endpoint)(void)dolly_qa_endpoint_end();
     /* Loss injection released the disposable inhibit already; no second
      * release. An ordinary failed test relinquishes only its own inhibit. */
     if(q.owns_inhibit && !q.injected)(void)dolly_amiga_inhibit_mount(&q.selected,0);
