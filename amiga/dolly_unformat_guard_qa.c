@@ -170,6 +170,10 @@ static int match_ffs_receipt(void *ctx,DollyUnformatSelectiveDurability mode,con
     const int ok=receipt_matches(q,in,len);
     if(ok && q->loss_mode && !q->loss_at && mode==DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED)
         inject_loss(q);
+#ifdef DOLLY_QA_EXEC_FENCE
+    if(ok && q->endpoint && mode==DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED)
+        return dolly_qa_endpoint_arm();
+#endif
     return ok;
 }
 static LONG question(const char *message,const char *buttons) {
@@ -265,16 +269,20 @@ static int matches_disk(QA *q,const Blob *expected) {
 static int separate_controller_volume(void) {
     /* Inputs, immutable fixture approval, export and controller backing
      * are separate WinUAE directory volumes, not partitions of the image. */
-    const char *names[]={work,export_dir,"QACTRL:","QAAPP:"};
-    BPTR locks[4]={0};
+    const char *names[]={work,export_dir,"QACTRL:","QAAPP:",
+#ifdef DOLLY_QA_EXEC_FENCE
+                        "QAFENCE:"
+#endif
+    };
+    BPTR locks[sizeof(names)/sizeof(*names)]={0};
     int ok=1;
-    for(size_t i=0;i<4 && ok;++i) {
+    for(size_t i=0;i<sizeof(locks)/sizeof(*locks) && ok;++i) {
         locks[i]=Lock(names[i],SHARED_LOCK);
         if(!locks[i])ok=0;
         for(size_t j=0;j<i && ok;++j)
             if(SameLock(locks[i],locks[j])!=LOCK_DIFFERENT)ok=0;
     }
-    for(size_t i=0;i<4;++i)if(locks[i])UnLock(locks[i]);
+    for(size_t i=0;i<sizeof(locks)/sizeof(*locks);++i)if(locks[i])UnLock(locks[i]);
     return ok;
 }
 #ifdef DOLLY_QA_STOCK_TRANSACTION
@@ -289,10 +297,16 @@ int main(int argc,char **argv) {
 #else
     const int competitor=0,inspect=0;
 #endif
-    const int endpoint=competitor || batch || !strcmp(argv[1],"ESTOP") || !strcmp(argv[1],"ERESUME") || !strcmp(argv[1],"EUNDO");
+#ifdef DOLLY_QA_EXEC_FENCE
+    const int seal=!strcmp(argv[1],"ESEAL"),park_terminal=!strcmp(argv[1],"EPARK");
+#else
+    const int seal=0,park_terminal=0;
+#endif
+    const int endpoint=competitor || batch || seal || park_terminal ||
+        !strcmp(argv[1],"ESTOP") || !strcmp(argv[1],"ERESUME") || !strcmp(argv[1],"EUNDO");
     const int undo=!strcmp(argv[1],"EUNDO");
 #ifdef DOLLY_QA_EXEC_MOUNTED
-    if(argc!=3 || !endpoint || !(batch || undo || !strcmp(argv[1],"ERESUME")))return 20;
+    if(argc!=3 || !endpoint || !(batch || undo || seal || park_terminal || !strcmp(argv[1],"ERESUME")))return 20;
     ((struct Process *)FindTask(NULL))->pr_WindowPtr=(APTR)-1;
 #endif
     const int plan=!strcmp(argv[1],"PLAN"),stop=!strcmp(argv[1],"STOP") || batch || !strcmp(argv[1],"ESTOP");
@@ -343,7 +357,7 @@ int main(int argc,char **argv) {
            !dolly_unformat_resume_iff_decode(q.receipt.buf,q.receipt.len,&approval) ||
            approval.engine!=(q.ffs?DOLLY_UNFORMAT_RESUME_DUF1:DOLLY_UNFORMAT_RESUME_DUR1) ||
            !dolly_qa_endpoint_begin(identity,q.disk.len,approval.start,approval.length,
-                                    (stop || competitor)?1u:(undo?3u:2u)))goto done;
+                                    (stop || competitor)?1u:((undo || seal)?3u:2u)))goto done;
         q.endpoint=1;
 #ifdef DOLLY_QA_STOCK_TRANSACTION
         if(competitor) {
@@ -368,7 +382,9 @@ int main(int argc,char **argv) {
     } else if(!load("DURFSAVE:resume.iff",&iff) ||
               (q.ffs && !undo && (!working_path("expected.hdf",path) || !load(path,&expected))))goto done;
     const DollyVetHooks h={&q,stop_poll,NULL};
-    const DollyVetSectorResult result=q.ffs?dolly_unformat_selective_execute_guarded(&off.sector,
+    const DollyVetSectorResult result=seal?dolly_unformat_selective_verify_terminal(&off.sector,
+        q.disk.len,identity,ref,&ffs_ref,iff.buf,iff.len,DOLLY_UNFORMAT_SELECTIVE_RESUME,
+        match_ffs_receipt,&q,&h):q.ffs?dolly_unformat_selective_execute_guarded(&off.sector,
         q.disk.len,identity,ref,&ffs_ref,iff.buf,iff.len,
         (stop || loss)?DOLLY_UNFORMAT_SELECTIVE_APPLY:(undo?DOLLY_UNFORMAT_SELECTIVE_UNDO:DOLLY_UNFORMAT_SELECTIVE_RESUME),
         match_ffs_receipt,&q,&h,&eligible):dolly_unformat_reference_execute_guarded(&off,q.disk.len,
@@ -384,9 +400,13 @@ int main(int argc,char **argv) {
             verified=dolly_unformat_resume_iff_decode(iff.buf,iff.len,&packet) &&
                      sector_read(&q,packet.start,boot,BS) && !memcmp(boot,"ABRT",4);
         else if(!stop && !eligible && result==DOLLY_VET_SECTOR_VERIFIED)
-            verified=matches_disk(&q,target);
+            verified=(!seal || !q.writes) && matches_disk(&q,target);
 #ifdef DOLLY_QA_EXEC_MOUNTED
-        dolly_qa_endpoint_disposition(competed && verified?(stop?-1:(undo?2:1)):0);
+#ifdef DOLLY_QA_EXEC_FENCE
+        if(verified && !stop)verified=dolly_unformat_resume_iff_decode(iff.buf,iff.len,&packet) &&
+                                    dolly_qa_endpoint_terminal_boot(packet.final_sector,BS);
+#endif
+        dolly_qa_endpoint_disposition(competed && verified?((stop || park_terminal)?-1:(undo?2:1)):0);
 #endif
         const int closed=dolly_qa_endpoint_end();
         q.endpoint=0;

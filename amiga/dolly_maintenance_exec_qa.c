@@ -19,7 +19,12 @@
 
 enum { BS=512, FIRST=16*BS, LEN=8*BS, NEXT=FIRST+LEN, BYTES=32*BS };
 enum { MOUNT_BYTES=272*BS, MOUNT_LEN=128*BS, MAX_IO=32*BS };
-enum { QA_CLAIM=0x5d00, QA_RELEASE, QA_READ, QA_WRITE, QA_FLUSH, QA_PROBE };
+enum { QA_CLAIM=0x5d00, QA_RELEASE, QA_READ, QA_WRITE, QA_FLUSH, QA_PROBE, QA_ARM, QA_PARK, QA_FINISH };
+#ifdef DOLLY_QA_EXEC_FENCE
+#define QA_LAST QA_FINISH
+#else
+#define QA_LAST QA_PROBE
+#endif
 static const char name[]="dolly-test-maint.device";
 enum { TRACE_MAX=96, QUEUE_MAX=8 };
 #ifdef DOLLY_QA_EXEC_TRANSACTION
@@ -146,7 +151,7 @@ ULONG dolly_qa_exec_expunge_c(QaDevice *d) {
 
 static void execute_io(QaDevice *d,struct IOStdReq *io,UWORD cmd,int from_owner) {
     const ULONG len=io->io_Length,at=io->io_Offset;
-    const int special=cmd>=QA_CLAIM && cmd<=QA_PROBE;
+    const int special=cmd>=QA_CLAIM && cmd<=QA_LAST;
     const int privileged=from_owner &&
         (io==d->maintenance_io || (cmd==QA_CLAIM && !d->maintenance_io));
     if(!special || privileged) {
@@ -158,6 +163,15 @@ static void execute_io(QaDevice *d,struct IOStdReq *io,UWORD cmd,int from_owner)
         } else if(cmd==QA_PROBE && d->gate.online && d->gate.owner==d->next_cookie &&
                   d->maintenance_io==io) {
             io->io_Error=0;
+#ifdef DOLLY_QA_EXEC_FENCE
+        } else if(cmd==QA_ARM && dolly_maintenance_arm(&d->gate,d->next_cookie,d->gate.epoch)) {
+            io->io_Error=0;
+        } else if(cmd==QA_PARK && dolly_maintenance_park(&d->gate,d->next_cookie,d->gate.epoch)) {
+            io->io_Error=0;
+        } else if(cmd==QA_FINISH && dolly_maintenance_finish_verified(&d->gate,d->next_cookie,
+                                                        d->gate.epoch,io->io_Data,len)) {
+            io->io_Error=0;
+#endif
         } else if(cmd==QA_RELEASE && dolly_maintenance_release(&d->gate,d->next_cookie,d->gate.epoch)) {
             /* Keep the I/O binding until Close, so a late maintenance
              * request still reaches the gate as a maintenance request. */
@@ -214,7 +228,7 @@ void dolly_qa_exec_beginio_c(QaDevice *d,struct IOStdReq *io) {
     d->last_command=io->io_Command;
     d->last_len=io->io_Message.mn_Length;
     const UWORD wire=io->io_Command;
-    const int special=wire>=QA_CLAIM && wire<=QA_PROBE;
+    const int special=wire>=QA_CLAIM && wire<=QA_LAST;
     const struct Task *caller=FindTask(NULL);
     const int legacy=!io->io_Message.mn_Length && !special &&
         io->io_Device==&d->dev && caller!=d->maintenance_task &&
@@ -304,6 +318,55 @@ static int file_io(void *ctx,DollyMaintenanceOp op,uint64_t at,uint64_t len,void
     return ok;
 }
 
+#ifdef DOLLY_QA_EXEC_FENCE
+/* This exact private fixture's expected identity and extent are compiled
+ * in. The separate scratch ledger is initialized by the QA host, never
+ * created as a side effect of a missing or invalid record. This proves
+ * a cold guest reboot, not a physical power-loss-safe ledger. */
+static const char ledger[]="QAFENCE:fence.state";
+static const char ledger_clear[]="DOLLY-FENCE-CLEAR-v1";
+static const char ledger_active[]="DOLLY-FENCE-ACTIV-v1";
+
+static DollyFenceState ledger_state(BPTR f) {
+    char got[sizeof(ledger_clear)],extra;
+    if(!f || Seek(f,0,OFFSET_BEGINNING)<0 || Read(f,got,sizeof(got))!=(LONG)sizeof(got) ||
+       Read(f,&extra,1)!=0)return DOLLY_FENCE_UNCERTAIN;
+    if(!memcmp(got,ledger_clear,sizeof(got)))return DOLLY_FENCE_EMPTY;
+    if(!memcmp(got,ledger_active,sizeof(got)))return DOLLY_FENCE_ACTIVE;
+    return DOLLY_FENCE_UNCERTAIN;
+}
+
+static DollyFenceState read_ledger(void *ctx,DollyMaintenanceFence *out) {
+    const QaDevice *d=ctx;
+    const BPTR f=Open(ledger,MODE_OLDFILE);
+    const DollyFenceState s=ledger_state(f);
+    if(!f || !Close(f))return DOLLY_FENCE_UNCERTAIN;
+    if(s==DOLLY_FENCE_ACTIVE) {
+        memset(out,0,sizeof(*out));
+        memcpy(out->id,d->binding,sizeof(out->id));
+        out->bytes=d->capacity;out->first=FIRST;out->length=MOUNT_LEN;out->sector=BS;
+    }
+    return s;
+}
+
+static int write_ledger(void *ctx,DollyFenceChange mode,const DollyMaintenanceFence *wanted) {
+    const QaDevice *d=ctx;
+    if(wanted->bytes!=d->capacity || wanted->first!=FIRST || wanted->length!=MOUNT_LEN ||
+       wanted->sector!=BS || memcmp(wanted->id,d->binding,sizeof(wanted->id)))return 0;
+    const BPTR lock=Lock(ledger,ACCESS_WRITE);
+    const BPTR f=lock?OpenFromLock(lock):0;
+    if(!f){if(lock)UnLock(lock);return 0;}
+    const int arm=mode==DOLLY_FENCE_SET;
+    const int okay=ledger_state(f)==(arm?DOLLY_FENCE_EMPTY:DOLLY_FENCE_ACTIVE) &&
+                   Seek(f,0,OFFSET_BEGINNING)>=0 &&
+                   Write(f,(APTR)(arm?ledger_active:ledger_clear),sizeof(ledger_clear))==(LONG)sizeof(ledger_clear) &&
+                   Flush(f);
+    const int closed=Close(f)!=0;
+    DollyMaintenanceFence confirmed;
+    return okay && closed && read_ledger(ctx,&confirmed)==(arm?DOLLY_FENCE_ACTIVE:DOLLY_FENCE_EMPTY);
+}
+#endif
+
 static LONG persistent_worker(void) {
     QaDevice *d=starting_device;
     struct Process *p=(struct Process *)FindTask(NULL);
@@ -315,6 +378,10 @@ static LONG persistent_worker(void) {
     }
 #ifdef DOLLY_QA_EXEC_TRANSACTION
     d->start_ok=d->backing && file_exact(d->backing,d->capacity);
+#ifdef DOLLY_QA_EXEC_FENCE
+    if(d->start_ok)d->start_ok=dolly_maintenance_open_fenced(&d->gate,d->binding,d->capacity,BS,
+                                              d->gate.epoch,file_io,d,read_ledger,write_ledger,d);
+#endif
 #else
     d->start_ok=d->backing && file_exact(d->backing,0);
 #endif
@@ -691,6 +758,10 @@ static Handle txn_keeper;
 static ULONG txn_first,txn_size,txn_length;
 static BYTE txn_done;
 static int txn_competed;
+#ifdef DOLLY_QA_EXEC_FENCE
+static unsigned char terminal_boot[BS];
+static int terminal_expected;
+#endif
 #ifdef DOLLY_QA_EXEC_MOUNTED
 static int txn_resident,txn_inhibit,txn_disposition;
 static ULONG mount_open_error,sibling_error;
@@ -801,11 +872,31 @@ int dolly_qa_endpoint_begin(const unsigned char *identity,uint64_t bytes,uint64_
 #ifdef DOLLY_QA_EXEC_MOUNTED
        mount_fixture(txn_device,epoch) &&
 #endif
-       command(&txn_keeper,QA_CLAIM,txn_first,txn_length,NULL,0)==0)return 1;
+#ifdef DOLLY_QA_EXEC_FENCE
+       ((epoch==1u)==!txn_device->gate.fenced) &&
+       (!txn_device->gate.fenced || dolly_qa_endpoint_compete()) &&
+#endif
+       command(&txn_keeper,QA_CLAIM,txn_first,txn_length,NULL,0)==0) {
+#ifdef DOLLY_QA_EXEC_FENCE
+        printf("Fence at boot: epoch=%lu active=%u; pre-claim checks passed.\n",
+               (ULONG)epoch,txn_device->gate.fenced);
+#endif
+        return 1;
+    }
     (void)txn_destroy();
     return 0;
 }
 
+#ifdef DOLLY_QA_EXEC_FENCE
+int dolly_qa_endpoint_arm(void) {
+    return txn_keeper.opened && command(&txn_keeper,QA_ARM,0,0,NULL,0)==0;
+}
+int dolly_qa_endpoint_terminal_boot(const void *sector,size_t len) {
+    if(!sector || len!=BS)return 0;
+    memcpy(terminal_boot,sector,BS);
+    return terminal_expected=1;
+}
+#endif
 int dolly_qa_endpoint_live(void) {
     return txn_keeper.opened && command(&txn_keeper,QA_PROBE,0,0,NULL,0)==0;
 }
@@ -860,7 +951,17 @@ int dolly_qa_endpoint_compete(void) {
 int dolly_qa_endpoint_end(void) {
     unsigned char sector[BS]={0};
     if(!txn_keeper.opened)return 0;
+#ifdef DOLLY_QA_EXEC_FENCE
+    int released=0;
+    if(txn_disposition<0) {
+        released=command(&txn_keeper,QA_PARK,0,0,NULL,0)==0 && dolly_qa_endpoint_compete();
+        printf("Fence after park: rivals blocked=%d\n",released);
+    } else if(txn_disposition>0 && terminal_expected)
+        released=command(&txn_keeper,QA_FINISH,0,BS,terminal_boot,0)==0;
+    /* Any unverified exit revokes the owner at Close and retains the fence. */
+#else
     const int released=command(&txn_keeper,QA_RELEASE,0,0,NULL,0)==0;
+#endif
     const int late_refused=released &&
         command(&txn_keeper,QA_WRITE,txn_first,BS,sector,1)==IOERR_UNITBUSY;
 #ifdef DOLLY_QA_EXEC_MOUNTED

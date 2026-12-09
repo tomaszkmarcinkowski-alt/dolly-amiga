@@ -451,3 +451,37 @@ and the full HDF remained unchanged. This is native code in the emulator,
 not a production GUI, physical disk or mounted-target write test.
 The prototype's private fixture approval is not general production
 authorization. Alpha 10 remains unpublished.
+
+### Persistent exclusion in the private mounted driver (2026-12-09)
+
+The separate `dolly-unformat-fenced-qa` target reuses the Exec worker,
+known locked scratch file and two real FFS handlers. On AmigaOS 3.2
+under WinUAE 6.0.3.0 it loaded a separate, fixture-specific ledger before
+registering the device. It refused a corrupt ledger before Mount and did
+not modify the scratch disk or create a recovery export. For the valid
+case, the worker flushed/re-read the ledger before the first transaction
+write. An ordinary raw client was refused after the maintenance handle
+parked and again on cold boot before claiming a new lease. Normal target
+reads, crossing requests, normal writes (including sibling writes), and
+unexpected commands were refused; the sibling could still be read.
+
+| Guest boot | Verified result |
+| --- | --- |
+| Invalid ledger | No device admission, no writes, and no restore file. |
+| EBATCH | Stop after three verified writes; ABRT present; fixture stop image and independent IFF match exactly. |
+| EPARK (cold) | Resumed to exact expected FFS data; DOS/1 marker already restored, but durable fence deliberately retained. |
+| ESEAL (cold) | FFS handler still couldn't open the target before the lease even though DOS/1 was back; independent terminal verification and fence clearance allowed mounting and reading DIR/AN, with zero disk writes. |
+| EUNDO (separate cold replay of the exact stopped fixture and recorded fence) | Restored the quick-formatted image byte-for-byte; volume returned, with no DIR/AN. |
+
+The full 139,264-byte images match the earlier mounted controls: Stop
+`7c44a059a1ed6fd425aad9624dc2efd0c436b2d5a569ce995c6d92c43ba2a7c6`,
+resumed/sealed
+`c71845fc846a8242eb881c19aaf324e084764f17b06e8118a1da8801758b6311`,
+undo `5c3e17157b7b3e0314a6de775fb3cc1353d08dd44f955a705114735c2d3cedb7`.
+The RDB/PART blocks and all sibling sectors were unchanged throughout.
+The MC68000 Werror test executable SHA-256 was
+`c4ace39c957cfcbc2e6985978505417e7ddebd0cbbfa1df9d6df70fd6686fb0c`.
+This ledger belongs to an isolated known fixture and does not implement a
+hardware-backed identity or qualified power-failure storage. The private
+driver is not shipped. The result is not proof of an equivalent capability
+in stock IDE, SCSI or any physical controller.

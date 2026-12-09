@@ -249,6 +249,10 @@ if(DOLLY_NATIVE_ONLY)
     add_executable(dolly-unformat-mounted-qa EXCLUDE_FROM_ALL ${dolly_unformat_qa_sources}
       amiga/dolly_maintenance_exec_qa.c amiga/dolly_maintenance_exec_vectors_qa.S)
     target_compile_definitions(dolly-unformat-mounted-qa PRIVATE DOLLY_QA_EXEC_TRANSACTION DOLLY_QA_EXEC_MOUNTED)
+    add_executable(dolly-unformat-fenced-qa EXCLUDE_FROM_ALL ${dolly_unformat_qa_sources}
+      amiga/dolly_maintenance_exec_qa.c amiga/dolly_maintenance_exec_vectors_qa.S)
+    target_compile_definitions(dolly-unformat-fenced-qa PRIVATE DOLLY_QA_EXEC_TRANSACTION
+      DOLLY_QA_EXEC_MOUNTED DOLLY_QA_EXEC_FENCE)
     add_executable(dolly-unformat-stock-qa EXCLUDE_FROM_ALL ${dolly_unformat_qa_sources}
       amiga/dolly_maintenance_stock_qa.c amiga/dolly_amiga_partition_scan.c
       amiga/dolly_amiga_source.c src/dolly_io_plan.c)
@@ -256,7 +260,7 @@ if(DOLLY_NATIVE_ONLY)
     target_compile_options(dolly-unformat-stock-qa PRIVATE -ffunction-sections -fdata-sections)
     target_link_options(dolly-unformat-stock-qa PRIVATE -Wl,--gc-sections)
     target_link_libraries(dolly-unformat-stock-qa PRIVATE dollyamigawrite)
-    foreach(qa_target IN ITEMS dolly-unformat-guard-qa dolly-unformat-exec-qa dolly-unformat-mounted-qa dolly-unformat-stock-qa)
+    foreach(qa_target IN ITEMS dolly-unformat-guard-qa dolly-unformat-exec-qa dolly-unformat-mounted-qa dolly-unformat-fenced-qa dolly-unformat-stock-qa)
       target_include_directories(${qa_target} PRIVATE ${PROJECT_SOURCE_DIR}/include)
       target_compile_options(${qa_target} PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
       target_link_options(${qa_target} PRIVATE -m68000)

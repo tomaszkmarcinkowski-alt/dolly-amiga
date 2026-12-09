@@ -537,3 +537,11 @@ persistent fence before any mount, including a real emulator reboot
 test with a second RAW client and a DOS handler. Keep in-place writes
 disabled where that cannot be established; do not make a scsi.device
 exception. SFS/PFS terminal inspection is not implemented here.
+
+The private cooperating driver has now demonstrated cold target exclusion
+even **after** the original DOS/1 marker was restored, with admission
+deferred until exact read-only terminal verification. See
+[WinUAE proof and limitations](DISK_VET_UNFORMAT_WINUAE_QA.md#persistent-exclusion-in-the-private-mounted-driver-2026-12-09).
+This closes the private emulator protocol test, not the physical-device
+gate. A release must not recognize the QA driver or its ledger as a
+production capability.
