@@ -531,3 +531,37 @@ Still to verify with the AT-Bus maintenance backend:
 - Deliberate Stop may export the optional external IFF, but that file
   cannot replace an independent authoritative record persisted before
   the first write. Do not use spare sectors or modify RDB/PART.
+
+### AT-Bus pre-mount exclusion with an immutable QA record
+
+The separate MC68000 LIDE QA ROM 40.98 (local driver commit `96f8ff9`,
+ROM SHA-256 `cc73f110db298f1a2eadf7cf92e4e39cb70eb9928be1abb621e262404676b015`)
+scans the exact disposable 139264-byte image in the controller worker
+before publishing ordinary I/O or calling the ROM mounter. Its immutable
+ROM manifest contains the two valid whole-image digests. It authorizes
+no writes, cannot accept an uploaded record, and cannot clear quarantine.
+
+Three cold boots in WinUAE 6.0.3.0 / AmigaOS 3.2 (dos.library 47.30):
+
+| Attached image | Target registered | Sibling DOS volume lock |
+| --- | --- | --- |
+| Approved fixture, target bootable | No | Yes |
+| Approved fixture, target nonbootable | No | Yes |
+| One-byte-different image in the same slot and geometry | No | No |
+
+Both approved fixtures had a valid DOS/1 marker already present; the
+target PART was ineligible for registration without changing its flags.
+Ordinary 32-bit and NSD 64-bit target reads, a read spanning the fence,
+Direct SCSI, CMD_UPDATE and ordinary writes all returned UNITBUSY with
+zero bytes. On approved fixtures a raw sibling read and RDB read worked;
+on the unrecognized fixture every read was refused. All three HDFs were
+attached read-only and compared to their original full SHA-256 after each
+boot. No media or partition table was modified.
+
+This is evidence that the actual emulated controller's ROM mounter and
+I/O worker can enforce the same exclusion before Workbench incl. both
+partition registration paths. It is not a dynamic persistent store,
+physical media test, resume authority, or proof of media-cache durability.
+Next retain default quarantine until the independent store can be loaded
+and checked, then qualify its failure/restart behavior without changing
+RDB or relying on the optional Stop export.
