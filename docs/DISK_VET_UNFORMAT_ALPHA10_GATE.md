@@ -779,3 +779,35 @@ the already-open unit, a trustworthy independently bound media
 identity, and a non-reused controller epoch across rebinding. Those
 properties and persistent media barriers are not established by this
 scratch Exec fixture.
+
+### Candidate ATA identity, separate from the image hash
+
+The unlinked ATA qualification helper decodes the IEEE Registered
+64-bit WWN from normalized IDENTIFY DEVICE words 108–111. The helper
+requires valid and consistent WWN support indicators, validates the
+optional integrity checksum when present, and rejects incomplete
+pages, ATAPI and unsupported or reserved-looking identifiers.
+The CFA signature is recognized without treating it as proof of a WWN.
+See [T13 ATA8-ACS, §§7.16.7.54 and 7.16.7.82](https://crs.s3lab.io/cs4348/2022/fall/_static/read/hardware/ATA8-ACS.pdf#page=177)
+and [T10 SAT proposal 04-218r5](https://www.t10.org/ftp/t10/document.04/04-218r5.pdf#page=9).
+
+The matcher requires an independently enrolled WWN plus two reads
+from the same serialized controller binding. The worker must obtain
+fresh pages and separately revalidate epoch, unit, capacity, sector
+size and extent before use. The helper encodes a distinct ATA domain
+tag with the WWN for the existing 32-byte lease ID; no serial, image
+digest, controller slot or geometry is used as a fallback. A missing
+or unverified identifier keeps the path read-only. This rejects an
+ordinary media swap even when the bytes are an exact clone; identical
+or forged WWNs are not distinguished by the helper. A bridge that
+synthesizes identifiers, a stale cached page, or a hot-swap unobserved by
+the controller cannot qualify. Do not treat agreement as evidence of
+a trustworthy transport or release qualification.
+
+The synthetic vectors cover an independently enrolled match, short or
+contradictory replies, corrupt checksums, word-swapped data, ATAPI,
+CFA, duplicate input buffers, and a different WWN with the same model
+and capacity. Host suite 74/74 and strict MC68000 test build passed.
+No native controller was opened for this step. No device, GUI or
+shipping build calls this helper. The prior LIDE observation remains
+an image-only test; no production writes or publication are enabled.

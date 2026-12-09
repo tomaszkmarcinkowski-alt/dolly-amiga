@@ -1027,6 +1027,14 @@ if(NOT CMAKE_CROSSCOMPILING)
     target_compile_options(test-maintenance-binding PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
   endif()
   add_test(NAME maintenance_driver_readonly_binding COMMAND test-maintenance-binding)
+  add_executable(test-maintenance-ata-identity tests/test_maintenance_ata_identity.c
+    src/dolly_maintenance_ata_identity.c)
+  target_include_directories(test-maintenance-ata-identity PRIVATE ${PROJECT_SOURCE_DIR}/include)
+  if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(test-maintenance-ata-identity PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+  endif()
+  add_test(NAME maintenance_ata_wwn_identity COMMAND test-maintenance-ata-identity)
+
 endif()
 
 # Portable external-store protocol tests only; no native adapter or write entry.
