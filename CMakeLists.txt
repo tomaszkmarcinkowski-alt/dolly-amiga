@@ -447,6 +447,16 @@ if(DOLLY_NATIVE_ONLY)
     target_link_options(dolly-two-window-demo PRIVATE -m68000 -Wl,--gc-sections)
     target_link_libraries(dolly-two-window-demo PRIVATE
       dollyoperation dollyguimin dollyendpoint dollyamigawrite dollyrestoresource dollychecksum dollypaths amiga)
+    # Private smoke using the identical native Unformat refusal presenter.
+    add_executable(dolly-unformat-notice-qa EXCLUDE_FROM_ALL
+      amiga/dolly_unformat_notice_qa.c amiga/dolly_amiga_requester.c
+      amiga/dolly_amiga_frame.c amiga/dolly_amiga_fonts.c amiga/dolly_amiga_group_frame.c
+      amiga/dolly_amiga_io_settings.c src/dolly_maintenance_ata_rdb.c)
+    target_compile_options(dolly-unformat-notice-qa PRIVATE
+      -m68000 -Wall -Wextra -Wpedantic -Werror -ffunction-sections -fdata-sections)
+    target_link_options(dolly-unformat-notice-qa PRIVATE -m68000 -Wl,--gc-sections)
+    target_link_libraries(dolly-unformat-notice-qa PRIVATE dollyguimin amiga)
+
     # M1.23 independent diagnostic: enumerate without device I/O by
     # default; optional "--probe" sends only read-only queries.
     add_executable(dolly-physical-probe amiga/dolly_amiga_physical_probe.c)

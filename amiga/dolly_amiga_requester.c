@@ -649,6 +649,17 @@ int dolly_amiga_evidence_request(struct Window *parent,const char *title,const c
     return message_request(parent,title,body,accept,cancel,NULL,question,note);
 }
 
+const char dolly_amiga_unformat_write_unavailable[]=
+    "Writing Unformat to this disk is disabled. Dolly cannot yet confirm "
+    "that the rebuilt filesystem would be safely written before restoring its DosType.";
+
+void dolly_amiga_unformat_refusal_request(struct Window *parent,const char *reason) {
+    char body[340];
+    if(!parent || !reason || !*reason)return;
+    snprintf(body,sizeof(body),"%s\n\nNo sectors were written.",reason);
+    dolly_amiga_easy_request(parent,"Unformat - Cannot continue",body,"OK",NULL,NULL);
+}
+
 int dolly_amiga_easy_request(struct Window *parent,const char *title,const char *body,
                             const char *first,const char *second,const char *third) {
     const char *buttons[]={first,second,third};

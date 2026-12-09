@@ -3055,15 +3055,9 @@ static int read_bitmap_backup(const char *path,DollyVetBitmapJournal *j) {
 }
 
 static void show_unformat_refusal(VetWindow *v,const char *reason) {
-    char body[340];
     add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,reason);
-    snprintf(body,sizeof(body),"%s\n\nNo sectors were written.",reason);
-    if(v->w)dolly_amiga_easy_request(v->w,"Unformat - Cannot continue",body,"OK",NULL,NULL);
+    if(v->w)dolly_amiga_unformat_refusal_request(v->w,reason);
 }
-
-static const char unformat_write_unavailable[]=
-    "Writing Unformat to this disk is disabled. Dolly cannot verify "
-    "that the driver can keep the partition offline across a restart.";
 
 /* Return false only when a bitmap plan is not applicable, allowing the
  * isolated root checksum repair to keep its original behavior. */
@@ -3078,7 +3072,7 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
      * Disk Vet repairs still use this path; the Unformat controller must
      * enforce a persistent fence independently of AmigaDOS registration. */
     if(unformat) {
-        show_unformat_refusal(v,unformat_write_unavailable);
+        show_unformat_refusal(v,dolly_amiga_unformat_write_unavailable);
         return 1;
     }
     char path[256]={0},warning[800];
@@ -3343,7 +3337,7 @@ static void run_repair_native(VetWindow *v) {
             run_history(v,v->vet_disk_reader);
             finish_diagnostic_view(v);
         } else if(pick==2) {
-            show_unformat_refusal(v,unformat_write_unavailable);
+            show_unformat_refusal(v,dolly_amiga_unformat_write_unavailable);
         }
         return;
     }
