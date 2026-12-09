@@ -1029,3 +1029,9 @@ if(NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   endif()
   add_test(NAME maintenance_external_fence_restart COMMAND test-maintenance-fence-restart)
 endif()
+
+# Private QA host authority process tests, no application linkage.
+if(Python3_Interpreter_FOUND AND NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME maintenance_mutable_host_anchor
+    COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/test_maintenance_anchor_qa.py)
+endif()

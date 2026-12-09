@@ -651,3 +651,39 @@ which the driver is the only access path, mounts stay disabled from
 reset, the external authority persists authenticated transitions
 without rolling back with the target, and target and authority flush
 are tested over actual interruption. No release gate has been lifted.
+
+### Mutable authority: deployment options and next proof
+
+| Option | Useful proof | Not a qualification |
+| --- | --- | --- |
+| Host database outside the WinUAE image directory | Single atomic generation+tag compare-and-advance; fresh-process restart; restore HDFs while keeping the host authority current. | A whole Windows/VM snapshot can still revert both. The database, credentials and access rules are not exposed to the guest. |
+| Separate disk on the same emulated controller | Available before mount; useful for mirrors. | Not a separate rollback domain if restored with the target. WinUAE 6.0.3's successful emulated ATA flush is not proof of persistence on host power loss. |
+| Separate trusted host reached over native Amiga serial | Plausible independent authority without another driver opening the target. A boot helper on an independent system can use [serial.device](https://wiki.amigaos.net/wiki/Serial_Device) with a bounded wait. | Requires a cooperating driver that fences at reset, authenticated framing with freshness, protected credentials, a trusted host outside the rollback boundary, and a tested installation. Neither a serial path nor a hardware test is part of this candidate. |
+
+The default path is a **host-only QA authority first**. Its isolated SQLite
+fixture opens existing state only, validates the domain and exact old
+generation/tag, and commits the next tag in a single transaction using
+rollback journal and [synchronous=EXTRA](https://www.sqlite.org/pragma.html#pragma_synchronous).
+A successful response is emitted only after commit. Fresh subprocesses
+confirmed absence and corruption are refused; ending the writer before
+commit preserves its old value; dying after commit but before the reply
+requires a fresh read and exposes the new value; two simultaneous
+differing advances against the same prior state have one winner.
+Reverting the two fixture copies without reverting SQLite leaves the
+new tag authoritative. This uses actual host files and processes, but
+does not exercise the WinUAE transport, guest authentication, arbitrary
+power loss or the target's flush. The fixture uses no network service,
+is not installed, and is never linked into Dolly.
+
+Next bind the cold-start authority to the existing isolated emulator
+controller. Default is deny from driver initialization; late boot from
+an independent system can relay a bounded authenticated response, but
+the driver must validate the response before considering any mount.
+For WinUAE QA use a dedicated read-only exchange from the host, a fresh
+per-launch challenge or equivalent host-pinned freshness, and separate
+hashes for current and restored HDFs. No native availability is inferred:
+the [WinUAE 6.0.3 Windows serial implementation](https://github.com/tonioni/WinUAE/blob/6030/od-win32/serial_win32.cpp)
+must not be treated as supporting the newer Unix serial TCP flag.
+On real hardware, a qualified serial transport and power-cut proof
+would be distinct from those emulator checks. No target access, RDB
+or PART modifications, or release permission follows from this work.
