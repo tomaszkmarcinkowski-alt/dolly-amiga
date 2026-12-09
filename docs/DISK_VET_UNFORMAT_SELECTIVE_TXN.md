@@ -236,3 +236,19 @@ writing. It then tests Stop, reopens both files, and verifies Resume and Undo
 against complete control images. All 67 host tests passed; the MC68000 GUI
 and FFS plugin cross-built. No new WinUAE run or physical-device qualification
 is claimed for Apply.
+
+**Native GUI integration (staged HDF only).** From a scanned offline RDB
+disk choose the DOS/1 Unformat review, pick exact files, then use
+`Verify selection...` and `Apply to new HDF...`. The new HDF must be on
+a different destination from the raw source and reference. The approval
+record is an explicitly approved separate file on a recognized disk volume
+(not RAM:). Before ABRT, the adapter flushes the exact record, reopens it,
+then verifies it again under its final name. No existing image or raw
+device is opened for writing. The new working file remains a private
+stage until an exclusive file lock, exact plan, full transaction verification
+and close/reopen readback succeed. A stopped stage is retained only after
+full verification with ABRT; it is not a completed or mountable image.
+Only that Stop summary offers `Save restore file`; enabling it reveals an
+ASL save button. The independently kept approval record is still required
+for the currently implemented Check/Resume action. This workflow does not
+prove raw-device exclusivity or survival of an abrupt power loss.

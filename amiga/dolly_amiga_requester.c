@@ -742,9 +742,11 @@ DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
     return warning;
 }
 
-enum { WARN_LIST=1,WARN_ACTION,WARN_SETTINGS,WARN_NEXT,WARN_CANCEL,WARN_KEEP,WARN_MOUNT };
+enum { WARN_LIST=1,WARN_ACTION,WARN_SETTINGS,WARN_NEXT,WARN_CANCEL,WARN_KEEP,WARN_MOUNT, WARN_SAVE_RESTORE,WARN_SELECT_RESTORE };
 enum { WARN_MOUNT_WIDTH=26 };
 static const char mount_label[]="Mount destination volumes";
+static const char restore_label[]="Save restore file";
+static const char restore_pick[]="Select file...";
 typedef struct WarningView {
     struct Window *window;
     struct DrawInfo *info;
@@ -755,7 +757,7 @@ typedef struct WarningView {
     unsigned selected,page,lines_per_page,linked_warnings;
     unsigned remaining;
     char timed_label[40];
-    int mount_checked;
+    int mount_checked,restore_checked;
 } WarningView;
 
 static struct Gadget *warning_button(WarningView *v,struct Gadget *last,UWORD id,
@@ -839,6 +841,23 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
         last=CreateGadget(CHECKBOX_KIND,last,&ng,GTCB_Checked,(ULONG)v->mount_checked,TAG_DONE);
         if(!last)return 0;
     }
+    if(warnings->select_restore_file && warning==warnings->restore_summary) {
+        const LONG row=v->button_y-v->row-4;
+        ng.ng_LeftEdge=(WORD)(v->x+6);
+        ng.ng_TopEdge=(WORD)row;
+        ng.ng_Width=WARN_MOUNT_WIDTH;
+        ng.ng_Height=(WORD)v->row;
+        ng.ng_GadgetID=WARN_SAVE_RESTORE;
+        ng.ng_GadgetText=(STRPTR)restore_label;
+        ng.ng_Flags=PLACETEXT_RIGHT;
+        last=CreateGadget(CHECKBOX_KIND,last,&ng,GTCB_Checked,(ULONG)v->restore_checked,TAG_DONE);
+        if(!last)return 0;
+        if(v->restore_checked) {
+            const LONG width=TextLength(v->window->RPort,(STRPTR)restore_pick,strlen(restore_pick))+14;
+            last=warning_button(v,last,WARN_SELECT_RESTORE,v->x+v->width-width-6,row,width,restore_pick,0);
+            if(!last)return 0;
+        }
+    }
     AddGList(v->window,v->gadgets,(ULONG)-1,-1,NULL);
     return 1;
 }
@@ -893,6 +912,11 @@ static void measure_warning_view(WarningView *v,struct RastPort *rp,
     v->detail_min+=warning_label_width(rp,"More")+34;
     if(warnings->mount_destination) {
         LONG width=warning_label_width(rp,mount_label)+WARN_MOUNT_WIDTH+18;
+        if(width>v->detail_min)v->detail_min=width;
+    }
+    if(warnings->select_restore_file) {
+        const LONG width=warning_label_width(rp,restore_label)+
+                         warning_label_width(rp,restore_pick)+WARN_MOUNT_WIDTH+48;
         if(width>v->detail_min)v->detail_min=width;
     }
     if(v->detail_min<230)v->detail_min=230;
@@ -991,7 +1015,8 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
         if(rebuild) {
             unsigned needed=0;
             LONG text_bottom=v.button_y;
-            if(warnings->mount_destination && warning==warnings->mount_summary)
+            if((warnings->mount_destination && warning==warnings->mount_summary) ||
+               (warnings->select_restore_file && warning==warnings->restore_summary))
                 text_bottom-=v.row;
             v.lines_per_page=(text_bottom-v.y-9)/v.row;
             if(!wrap_lines(v.window->RPort,warning->text,v.width-12,NULL,&needed,768,1))break;
@@ -1039,6 +1064,13 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
                 v.selected=code;
                 v.page=0;
                 rebuild=1;
+            } else if(id==WARN_SAVE_RESTORE && warning==warnings->restore_summary &&
+                      warnings->select_restore_file) {
+                v.restore_checked=code!=0;
+                rebuild=1;
+            } else if(id==WARN_SELECT_RESTORE && warning==warnings->restore_summary &&
+                      warnings->select_restore_file && v.restore_checked) {
+                warnings->select_restore_file(v.window,warnings->restore_context);
             } else if(id==WARN_NEXT) {
                 if(++v.page*v.lines_per_page>=count)v.page=0;
                 paint_warning(&v,(const char (*)[97])lines,count,can_select && !remaining,warning->can_keep);

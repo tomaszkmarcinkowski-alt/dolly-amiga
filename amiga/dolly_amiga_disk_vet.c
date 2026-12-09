@@ -3352,11 +3352,11 @@ static void run_repair_native(VetWindow *v) {
     }
 }
 
-static BPTR choose_image_copy(VetWindow *v,char name[256],char path[256],
+static BPTR choose_image_copy_window(struct Window *parent,char name[256],char path[256],
                               const char *title,const char *initial_name) {
     BPTR drawer=0;
     struct FileRequester *f=(struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
-        ASL_FuncFlags,(ULONG)FILF_SAVE,ASLFR_Window,(ULONG)v->w,
+        ASL_FuncFlags,(ULONG)FILF_SAVE,ASLFR_Window,(ULONG)parent,
         ASLFR_TitleText,(ULONG)title,
         ASLFR_InitialFile,(ULONG)initial_name,TAG_DONE);
     if(!f)return 0;
@@ -3374,6 +3374,10 @@ static BPTR choose_image_copy(VetWindow *v,char name[256],char path[256],
     }
     FreeAslRequest(f);
     return drawer;
+}
+static BPTR choose_image_copy(VetWindow *v,char name[256],char path[256],
+                              const char *title,const char *initial_name) {
+    return choose_image_copy_window(v->w,name,path,title,initial_name);
 }
 
 static int same_sfs_bitmap_copy(DollyBlockSource *source,const DollyVetLayout *layout,
@@ -3499,6 +3503,10 @@ static void unformat_payload_done(void *ctx,unsigned i,DollyVetUndeleteResult re
     else ++r->finished;
 }
 
+static const char *run_unformat_apply_copy(VetWindow *,DollyBlockSource *,BPTR,
+    const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,
+    const DollyUnformatFfsSelectivePlan *);
+
 /* Verify the exact selected paths against the trusted old partition image.
  * No writable disk or IFF interface is exposed to this path. */
 static void run_unformat_verify_selection(VetWindow *v) {
@@ -3529,7 +3537,7 @@ static void run_unformat_verify_selection(VetWindow *v) {
     uint32_t hash;
     unsigned count=0;
     DollyUnformatFfsSelectedHeader selected[DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES];
-    const char *paths[DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES];
+    const char *paths[DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES]={0};
     int running=0;
     if(!file || dolly_amiga_diagnostic_open(&reader,file,&reference,&size)!=DOLLY_BLOCK_OK ||
        size!=v->history_layout.length)goto done;
@@ -3550,7 +3558,9 @@ static void run_unformat_verify_selection(VetWindow *v) {
         if(offset>size || 512u>size-offset ||
            dolly_block_read(reference,offset,header+512u*count,512u).status!=DOLLY_BLOCK_OK)
             goto done;
-        paths[count]=r->file->path;
+        char *reviewed=malloc(strlen(r->file->path)+1u);
+        if(!reviewed)goto done;
+        strcpy(reviewed,r->file->path);paths[count]=reviewed;
         selected[count]=(DollyUnformatFfsSelectedHeader){r->file->source_block,header+512u*count};
         ++count;
     }
@@ -3572,11 +3582,6 @@ static void run_unformat_verify_selection(VetWindow *v) {
              plan->files,plan->directories,plan->count);
     why=NULL;
 done:
-    dolly_block_close(reference);
-    dolly_amiga_diagnostic_dispose(&reader);
-    if(file)Close(file);
-    if(lock)UnLock(lock);
-    free(header);free(plan);
     if(running) {
         if(v->stop_now)why="Verification stopped. The disk was not written.";
         v->repair_phase=0;
@@ -3584,8 +3589,23 @@ done:
         add_line(v,why?DOLLY_VET_LIMIT:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,why?why:summary);
         finish_diagnostic_view(v);
     }
-    if(v->w)dolly_amiga_easy_request(v->w,"Unformat - Verify selection",why?why:summary,
-                                   "OK",NULL,NULL);
+    if(v->w && !why) {
+        const LONG action=dolly_amiga_easy_request(v->w,"Unformat - Verify selection",summary,
+                                                   "Apply to new HDF...","Close",NULL);
+        if(action==1) {
+            /* The reference lock, reader and selected headers must survive
+             * approval, preparation and application of the exact proposal. */
+            const char *result=run_unformat_apply_copy(v,reference,lock,selected,paths,count,plan);
+            if(result && v->w)dolly_amiga_easy_request(v->w,"Unformat - Apply to new HDF",
+                                                       result,"OK",NULL,NULL);
+        }
+    } else if(v->w)dolly_amiga_easy_request(v->w,"Unformat - Verify selection",why,"OK",NULL,NULL);
+    dolly_block_close(reference);
+    dolly_amiga_diagnostic_dispose(&reader);
+    if(file)Close(file);
+    if(lock)UnLock(lock);
+    for(unsigned i=0;i<count;++i)free((void *)paths[i]);
+    free(header);free(plan);
 }
 
 /* A marker is only a reason to offer inspection, never evidence that
@@ -3655,6 +3675,233 @@ static int restore_stage_digest(VetWindow *v,DollyRawOutput *raw,uint64_t size,
     }
     dolly_sha256_final(&sha,digest);
     return 1;
+}
+
+typedef struct UnformatApproval {
+    BPTR drawer;
+    const char *name,*path;
+    const void *packet;
+    size_t bytes;
+    unsigned char *readback;
+    int saved;
+} UnformatApproval;
+
+/* Reuse the new-file-only staging path. Verify the exact bytes both after
+ * reopening the stage and after publishing it under the chosen name. */
+static int save_unformat_packet(UnformatApproval *a) {
+    DollyRawOutput *raw=NULL;
+    int ok=!dolly_amiga_raw_output_open(&raw,a->drawer,a->name,a->bytes,a->bytes) &&
+           dolly_amiga_raw_output_write(raw,0,a->packet,a->bytes,1)==DOLLY_WRITE_VERIFIED &&
+           dolly_amiga_raw_output_reopen_readonly(raw) &&
+           dolly_amiga_raw_output_read(raw,0,a->readback,a->bytes).status==DOLLY_BLOCK_OK &&
+           !memcmp(a->packet,a->readback,a->bytes) && path_unused(a->path);
+    const char *result=dolly_amiga_raw_output_close(&raw,ok);
+    if(!ok || result)return 0;
+    RestoreImageFile written={0};
+    const BPTR published=Lock((STRPTR)a->path,ACCESS_READ);
+    ok=published && restore_image_open(&written,published) && written.size==a->bytes &&
+       dolly_block_read(written.source,0,a->readback,a->bytes).status==DOLLY_BLOCK_OK &&
+       !memcmp(a->packet,a->readback,a->bytes);
+    restore_image_close(&written);
+    if(published)UnLock(published);
+    return ok;
+}
+
+static int persist_unformat_approval(void *context,DollyUnformatSelectiveDurability action,
+                                    const void *packet,size_t bytes) {
+    UnformatApproval *a=context;
+    if(action!=DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED || a->saved ||
+       bytes!=a->bytes || memcmp(a->packet,packet,bytes))return 0;
+    return a->saved=save_unformat_packet(a);
+}
+
+static unsigned unformat_partition_for(DollyBlockSource *image,const DollyVetLayout *layout) {
+    DollyRdb *map=malloc(sizeof(*map));
+    unsigned chosen=0;
+    if(map && dolly_rdb_scan(image,0u,512u,16u,map)==DOLLY_RDB_OK)
+        for(unsigned i=0;i<map->partition_count;++i) {
+            const DollyPartition *p=map->partitions+i;
+            if(p->start_bytes==layout->start && p->length_bytes==layout->length &&
+               p->dos_type_present && p->dos_type==layout->dos_type &&
+               p->reserved_blocks==layout->reserved) {
+                if(chosen){chosen=0;break;}
+                chosen=i+1u;
+            }
+        }
+    free(map);
+    return chosen;
+}
+
+typedef struct UnformatExport {
+    VetWindow *view;
+    UnformatApproval *approved;
+} UnformatExport;
+
+static void export_unformat_restore_file(struct Window *parent,void *context) {
+    UnformatExport *export=context;
+    UnformatApproval *approved=export->approved;
+    char name[256],path[256];
+    const BPTR drawer=choose_image_copy_window(parent,name,path,"Save Unformat restore file","Unformat-restore.iff");
+    if(!drawer)return;
+    UnformatApproval file={drawer,name,path,approved->packet,approved->bytes,approved->readback,0};
+    const int ok=native_copy_separate(export->view,drawer) &&
+                 SameLock(approved->drawer,drawer)==LOCK_DIFFERENT &&
+                 path_unused(path) && save_unformat_packet(&file);
+    UnLock(drawer);
+    dolly_amiga_easy_request(parent,"Unformat - Save restore file",ok?"Restore file saved and verified.":
+        "Restore file was not saved and verified. Choose a new file outside the approval volume.",
+        "OK",NULL,NULL);
+}
+
+static void unformat_apply_summary(VetWindow *v,const char *status,
+    const char *image,UnformatApproval *approved) {
+    struct Window *parent=v->w?v->w:v->parent;
+    if(!parent)return;
+    const char *title="Warning - Unformat stopped";
+    char message[620];
+    snprintf(message,sizeof(message),
+        "%s\nWorking HDF (do not mount): %s\nApproval record: %s\n"
+        "The original disk was not written.",status,image,approved->path);
+    UnformatExport export={v,approved};
+    DollyWarnings warning={.window_title=title,.information_only=1,
+        .select_restore_file=export_unformat_restore_file,.restore_context=&export};
+    warning.restore_summary=dolly_warning_add(&warning,"Unformat stopped",message,NULL);
+    if(warning.restore_summary)(void)dolly_warnings_review(parent,&warning);
+    else dolly_amiga_easy_request(parent,title,message,"OK",NULL,NULL);
+    dolly_warnings_clear(&warning);
+}
+
+static const char *run_unformat_apply_copy(VetWindow *v,DollyBlockSource *reference,BPTR reference_lock,
+        const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned count,
+        const DollyUnformatFfsSelectivePlan *reviewed) {
+    DollyBlockSource *image=v->vet_disk_reader;
+    const uint64_t bytes=dolly_block_size(image);
+    const DollyVetLayout target=v->history_layout;
+    if(!v->w || v->stop_now || !bytes || bytes>INT32_MAX)return "No working HDF was created.";
+    char name[256],path[256],aname[256],apath[256],message[620];
+    const BPTR drawer=choose_image_copy(v,name,path,"Choose new Unformat working HDF","Unformat-working.hdf");
+    if(!drawer)return NULL;
+    BPTR receipt=0;
+    const char *why="Choose a new working HDF outside the source disk and reference volume.";
+    DollyRawOutput *raw=NULL;
+    DollyBlockSource *staged=NULL;
+    unsigned char *buf=NULL,*readback=NULL;
+    void *packet=NULL;
+    size_t packet_bytes=0;
+    int running=0,stopped=0,success=0;
+    UnformatApproval approval={0};
+    unsigned char id[32],before_close[32],after_open[32];
+    uint32_t map;
+    if(!native_copy_separate(v,drawer) || SameLock(reference_lock,drawer)!=LOCK_DIFFERENT ||
+       !path_unused(path))goto done;
+    receipt=choose_image_copy(v,aname,apath,"Choose independent Unformat approval record","Unformat-approved.iff");
+    if(!receipt){why=NULL;goto done;}
+    why="Choose a new approval file on a separate persistent disk volume, not RAM:.";
+    DollyPhysicalEntry record;
+    uint64_t record_start,record_length;
+    if(dolly_physical_from_lock(receipt,&record,&record_start,&record_length)!=1 || !record_length ||
+       !native_copy_separate(v,receipt) || SameLock(receipt,drawer)!=LOCK_DIFFERENT ||
+       SameLock(receipt,reference_lock)!=LOCK_DIFFERENT || !path_unused(apath))goto done;
+    snprintf(message,sizeof(message),
+        "Apply the verified selection (%u files) to a new working HDF?\n"
+        "Working HDF: %.170s\nApproval record: %.170s\n"
+        "The scanned disk will not be written.",count,path,apath);
+    if(dolly_amiga_easy_request(v->w,"Unformat - Approve exact selection",message,
+                               "Apply to new HDF","Cancel",NULL)!=1){why=NULL;goto done;}
+    /* The ID binds this operation; it is not an authentication key, a
+     * media serial number or evidence of exclusive raw device access. */
+    struct DateStamp stamp={0};
+    DateStamp(&stamp);
+    DollySha256 sha;
+    dolly_sha256_init(&sha);
+    dolly_sha256_update(&sha,&stamp,sizeof(stamp));
+    dolly_sha256_update(&sha,path,strlen(path)+1u);
+    dolly_sha256_update(&sha,apath,strlen(apath)+1u);
+    dolly_sha256_final(&sha,id);
+    const DollyVetHooks check={v,tick,NULL};
+    running=v->running=1;v->stop_now=0;v->polls=0;v->paint.valid=0;
+    v->result="Preparing exact Unformat selection";v->repair_phase=1;
+    why="The source or exact selection could not be verified.";
+    if(!layout(v) || !vet_native_map(v,&map) || map!=v->vet_disk_map)goto done;
+    notify_parent(v,0);
+    const unsigned part=unformat_partition_for(image,&target);
+    if(!part || dolly_unformat_selective_review_image(image,id,part,&target,reference,selected,paths,count,
+               &check,&packet,&packet_bytes)!=DOLLY_UNFORMAT_FFS_READY)goto done;
+    /* Do not silently substitute a newly derived plan after the user saw
+     * the reviewed plan, even if it happens to contain the same paths. */
+    DollyUnformatResumeIff envelope;
+    DollyUnformatSelectiveJournal *exact=malloc(sizeof(*exact));
+    const int matches=exact && dolly_unformat_resume_iff_decode(packet,packet_bytes,&envelope) &&
+        dolly_unformat_selective_journal_decode(envelope.payload,envelope.payload_size,exact) &&
+        dolly_unformat_ffs_selective_same(reviewed,&exact->plan);
+    free(exact);
+    if(!matches || !vet_native_map(v,&map) || map!=v->vet_disk_map)goto done;
+    buf=malloc(REPAIR_COPY_BATCH);readback=malloc(packet_bytes);
+    why="Not enough memory to stage and verify the working HDF.";
+    if(!buf || !readback)goto done;
+    approval=(UnformatApproval){receipt,aname,apath,packet,packet_bytes,readback,0};
+    why=dolly_amiga_raw_output_open(&raw,drawer,name,bytes,REPAIR_COPY_BATCH);
+    if(why)goto done;
+    v->result="Staging a private copy of the scanned disk";
+    v->repair_phase=2;v->repair_size=bytes;v->repair_bytes=0;
+    why="Could not stage and verify the source disk.";
+    for(uint64_t at=0;at<bytes;) {
+        const size_t n=bytes-at>REPAIR_COPY_BATCH?REPAIR_COPY_BATCH:(size_t)(bytes-at);
+        if(!tick(v,DOLLY_VET_SOURCE,at) ||
+           dolly_block_read(image,at,buf,n).status!=DOLLY_BLOCK_OK ||
+           dolly_amiga_raw_output_write(raw,at,buf,n,1)!=DOLLY_WRITE_VERIFIED)goto done;
+        at+=n;v->repair_bytes=at;
+    }
+    why="The destination handler did not grant exclusive access to the staged file.";
+    if(!dolly_amiga_raw_output_sector_lease(raw))goto done;
+    const DollyVetSectorIO stage={raw,dolly_amiga_raw_output_sector_idle,dolly_amiga_raw_output_sector_flush,
+                                     dolly_amiga_raw_output_sector_read,dolly_amiga_raw_output_sector_write};
+    v->result="Applying Unformat to the private HDF";v->repair_phase=1;
+    int offer=0;
+    const DollyVetSectorResult applied=dolly_unformat_selective_apply_staged_image(&stage,bytes,id,reference,
+           &target,packet,packet_bytes,persist_unformat_approval,&approval,&check,&offer);
+    why=approval.saved?"Could not safely finish the private HDF.":
+                        "Could not save and verify the approval record. No HDF sectors were patched.";
+    if(applied!=DOLLY_VET_SECTOR_VERIFIED && !(offer && approval.saved))goto done;
+    stopped=offer!=0;
+    /* Stop is already latched for a verified ABRT state. For its final
+     * readback, verify without polling that latched cancellation again. */
+    v->result=stopped?"Verifying the stopped HDF":"Verifying the finished HDF";
+    v->repair_phase=3;
+    why="Could not verify the private HDF after reopening it.";
+    if(stopped)v->stop_now=0;
+    if(!restore_stage_digest(v,raw,bytes,buf,REPAIR_COPY_BATCH,before_close) ||
+       !dolly_amiga_raw_output_reopen_readonly(raw) ||
+       !restore_stage_digest(v,raw,bytes,buf,REPAIR_COPY_BATCH,after_open) ||
+       memcmp(before_close,after_open,sizeof(before_close)))goto done;
+    if(stopped && (dolly_block_open_backend(bytes,dolly_amiga_raw_output_read,audit_device_no_close,
+                                             raw,&staged)!=DOLLY_BLOCK_OK ||
+                   dolly_unformat_selective_inspect_image(staged,reference,packet,packet_bytes,
+                                         readback,packet_bytes,&check)!=DOLLY_VET_SECTOR_VERIFIED))goto done;
+    dolly_block_close(staged);staged=NULL;
+    if(v->stop_now || !path_unused(path))goto done;
+    why=dolly_amiga_raw_output_close(&raw,1);
+    success=!why;
+done:;
+    dolly_block_close(staged);
+    const char *cleanup=dolly_amiga_raw_output_close(&raw,0);
+    if(cleanup)why=cleanup;
+    else if(v->stop_now && !success)why="Unformat stopped. The working HDF was not published.";
+    if(running) {
+        v->repair_phase=0;v->stop_now=0;
+        v->result=success?(stopped?"Verified stopped HDF retained with ABRT":
+                                  "Unformat completed and verified in a new HDF"):
+                           "Unformat did not complete; original disk unchanged";
+        finish_diagnostic_view(v);
+    }
+    if(success && stopped)unformat_apply_summary(v,"Unformat stopped after writing ABRT.",path,&approval);
+    else if(success)why="Unformat completed and verified in a new HDF. The original disk was not written.";
+    if(approval.saved && !success)
+        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"The saved approval record may remain; no final HDF was verified.");
+    free(packet);free(readback);free(buf);
+    if(receipt)UnLock(receipt);
+    UnLock(drawer);
+    return why;
 }
 
 static const char *restore_image_make_copy(VetWindow *v,RestoreImageFile *img,

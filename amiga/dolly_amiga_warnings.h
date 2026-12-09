@@ -30,6 +30,10 @@ typedef struct DollyWarnings {
     unsigned choice_capacity;
     int information_only; /* Browsable rows with a single Close button. */
     const char *action_all; /* Browsable rows with one action for the whole list. */
+    const DollyWarning *restore_summary;
+    /* Optional picker on a stopped-operation summary; not called on Close. */
+    void (*select_restore_file)(struct Window *,void *);
+    void *restore_context;
 } DollyWarnings;
 DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
                                const char *details,const char *button);
