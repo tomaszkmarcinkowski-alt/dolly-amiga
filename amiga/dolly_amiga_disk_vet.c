@@ -2681,9 +2681,13 @@ static int vet_native_map(VetWindow *v,uint32_t *hash) {
     unsigned char sector[512];
     DollyBlockSource *src=v->vet_disk_reader;
     const uint64_t start=v->repair_layout.start;
+    const uint64_t length=v->repair_layout.length;
+    const uint64_t capacity=dolly_block_size(src);
     const uint64_t legacy_prefix=(uint64_t)DOLLY_RDB_PLACEMENT_MAX_SECTORS*512u;
     const int legacy=(v->repair_layout.dos_type>>8)==UINT32_C(0x444f53);
-    if(start<legacy_prefix || !dolly_amiga_recheck_scanned_rdb_disk(v->vet_disk) ||
+    if(start<legacy_prefix || !length || start%512u || length%512u ||
+       start>capacity || length>capacity-start ||
+       !dolly_amiga_recheck_scanned_rdb_disk(v->vet_disk) ||
        dolly_block_read(src,0,sector,sizeof(sector)).status!=DOLLY_BLOCK_OK ||
        memcmp(sector,"RDSK",4u) || (sector[510]==0x55u && sector[511]==0xaau))
         return 0;

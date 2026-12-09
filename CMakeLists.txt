@@ -218,6 +218,14 @@ if(DOLLY_NATIVE_ONLY)
     target_include_directories(dollyamigawrite PUBLIC ${PROJECT_SOURCE_DIR}/amiga)
     target_compile_options(dollyamigawrite PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(dollyamigawrite PUBLIC dollyblocktarget)
+    # Private read-only verification of the same offline-disk entry point as Disk Vet.
+    add_executable(dolly-vet-driver-qa EXCLUDE_FROM_ALL amiga/dolly_vet_driver_qa.c
+      amiga/dolly_amiga_partition_scan.c amiga/dolly_amiga_physical_catalog.c
+      amiga/dolly_amiga_source.c src/dolly_block_source.c src/dolly_io_plan.c src/dolly_rdb.c)
+    target_compile_options(dolly-vet-driver-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror
+      -ffunction-sections -fdata-sections)
+    target_link_options(dolly-vet-driver-qa PRIVATE -m68000 -Wl,--gc-sections)
+    target_link_libraries(dolly-vet-driver-qa PRIVATE dollyamigawrite amiga)
     # Private controller baseline, never a production probe or writer.
     add_executable(dolly-a4091-read-qa EXCLUDE_FROM_ALL amiga/dolly_a4091_read_qa.c)
     target_compile_options(dolly-a4091-read-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)

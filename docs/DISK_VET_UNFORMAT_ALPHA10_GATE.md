@@ -461,3 +461,28 @@ This is not a new selective in-place write path. The earlier portable
 DUF1/DUR1 write/Stop/Resume design still needs live qualification under the
 common offline and verification rules. The controller study is test evidence,
 not a requirement to install proprietary or custom A4091 firmware.
+
+Private `dolly-vet-driver-qa` invokes the production Disk Vet open/recheck
+and the actual strict `dolly_rdb_scan` without any write API. In WinUAE
+6.0.3.0, unit 0 was readable offline but rejected after explicitly
+registering the target partition from its MountList. Six scored cases:
+
+| Configuration | Reported capacity | Offline RDB outcome | Registered |
+| --- | ---: | --- | --- |
+| AmigaOS 3.1, official A4091 42.39 | 272 sectors | Both partitions valid | Refused |
+| AmigaOS 3.1, built-in IDE | 252 sectors | Refused: second partition ends beyond source | Refused |
+| AmigaOS 3.2, built-in IDE | 272 sectors | Both partitions valid | Refused |
+
+The fixture has 272 sectors and two FFS partitions. Its two copied PART
+blocks had NoMount set and checksums recomputed **before** the test to
+switch off automatic mounting; the runtime probes did not write them or
+any other sectors. The same image SHA-256
+`2158c878e2e1e0c49c70bd3bcc86c3e91a7ccccecadd4e6adc36a273c50aa439`
+was verified before and after each run. AmigaOS 3.2/A4091 was not scored
+because the guest did not produce the probe log.
+A separate 16 MiB control on 3.1 IDE reported 16,773,120 bytes instead
+of the 16,777,216-byte file size. This is an observation in this emulator
+configuration, not a physical-driver workaround or a reason to widen the
+driver-reported capacity. The native write preflight also independently
+checks the entire selected partition against that capacity. This round
+did not qualify writing, flush or cold restart recovery.
