@@ -30,17 +30,21 @@ static int qa_inhibited(void) {
         dolly_amiga_wait_mount_hidden(&dev,&selected,1,&mounts)==DOLLY_MOUNT_HIDDEN;
 }
 
-static int acquire_mounted_fixture(void) {
+static int acquire_mounted_fixture(uint64_t phase) {
     LONG error=0;
     strcpy(dev.driver,driver);
     dev.unit=0;
     if(!dolly_amiga_mounted_extents(&dev,FIRST*BS,PART_SECTORS*BS,1,&mounts) ||
-       mounts.count!=1 || !mounts.entries[0].volume[0] ||
+       mounts.count!=1 || (phase==1 ? !mounts.entries[0].volume[0] : mounts.entries[0].volume[0]!=0) ||
        mounts.entries[0].start!=FIRST*BS || mounts.entries[0].length!=PART_SECTORS*BS ||
        mounts.entries[0].block_bytes!=BS || mounts.entries[0].dos_type!=0x444f5301UL)
         return 0;
     selected=mounts.entries[0];
-    printf("INHIBIT initial %s %s\n",selected.device,selected.volume);
+    printf("INHIBIT initial %s %s\n",selected.device,selected.volume[0]?selected.volume:"<none>");
+    /* The named FFS fixture is already ABRT after a cold Resume boot.
+     * Retain its exact handler/extent and compare publication to the expected
+     * post-commit name. The complete ABRT input is verified before writes. */
+    if(phase==2)strcpy(selected.volume,"CURRENT:");
     fflush(stdout);
     inhibited=dolly_amiga_inhibit_mount_ex(&selected,1,&error);
     const int hidden=inhibited &&
@@ -90,7 +94,7 @@ int dolly_qa_endpoint_begin(const unsigned char *id,uint64_t size,
     f=fopen("QAAPP:mounted","rb");
     const int mounted=f!=NULL;
     if(f && fclose(f))return 0;
-    if(mounted && (phase!=1 || !acquire_mounted_fixture())) {
+    if(mounted && (phase>2 || !acquire_mounted_fixture(phase))) {
         dolly_qa_endpoint_end();
         puts("STOCK refused: mounted fixture not verified.");
         return 0;

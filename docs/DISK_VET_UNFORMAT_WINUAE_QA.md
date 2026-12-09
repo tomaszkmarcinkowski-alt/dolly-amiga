@@ -808,8 +808,8 @@ Releasing Inhibit after Stop did not remount CURRENT. A separate boot
 with the stopped HDF mapped read-only still listed device `1` as
 `Invalid/unknown`, not a mounted CURRENT volume, and mounted Sibling
 normally. The HDF hash after that check was unchanged. This test does
-not qualify resume from an automount-enabled ABRT disk or persistence
-after power loss. Production in-place Unformat remains disabled.
+not qualify persistence after power loss; the separate Resume check
+is recorded below. Production in-place Unformat remains disabled.
 
 Probe SHA-256:
 `b69847d7b23a86daab97906127c298b9cbebf3469f2fc39acfe95afd91b78b3d`.
@@ -817,3 +817,29 @@ Stopped HDF:
 `ee7d00844aefc4dc0eb4a69c840877892b4d644665c4b3459f07c2327abf297c`.
 Restore IFF:
 `ca08c45f1bdadbefc0f67ca74b4a1ed2ac789a45456965261bb471d9bbd15b26`.
+
+### Cold Resume with automount still enabled
+
+WinUAE 6.0.3 / AmigaOS 3.2, on a fresh copy of the exact stopped HDF
+above. The probe opened the same registered partition with no volume
+published, obtained Inhibit and confirmed its exact backing DOS
+registration before writing. It used the exported IFF unmodified, with
+the initial approval on a separate read-only directory volume.
+
+Successful writes were LBA 577, then 576, then 512 (original DOS/1);
+each was followed by CMD_UPDATE and readback. ABRT was still present
+between writes. The resulting 516,096-byte HDF matched the independent
+expected image byte for byte; only the three specified sectors
+changed. The sibling partition and RDB did not change. CURRENT
+reappeared after release without reboot. A separate cold boot from
+the HDF mapped read-only also mounted CURRENT and Sibling and
+copied `1:DIR/AN` with the expected SHA-256; the image hash was unchanged.
+
+Probe SHA-256:
+`aff310c34a2dc2924d01ab0eee8e87e3acee6002970a3dd7683f766de676324f`.
+Result HDF:
+`bb00aacc71c1802f1693cb6f1dab3a7abf810c8f36324adf1a8ef95e109fd827`.
+File:
+`3f39d5c348e5b79d06e842c114e6cc571583bbf44e4b0ebfda1a01ec05745d43`.
+This is private fixture evidence, not a production GUI test, proof of
+physical crash durability, or a change to the release gate.
