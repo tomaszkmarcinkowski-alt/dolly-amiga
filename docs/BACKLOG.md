@@ -1119,3 +1119,29 @@ resizable Warning Review window and reports the Dolly build, detected CPU,
 free memory, and compatible plugins discovered at startup. It reports each
 plugin's embedded revision and current load state. Opening About leaves
 plugin load state unchanged.
+
+### DOL-085 — Research i zewnętrzny rejestr obejść dla sterowników dyskowych
+
+**Status:** backlog. Niezależne od domknięcia Unformat. Nie wprowadzamy
+listy dozwolonych sterowników w Disk Vet.
+
+1. Zebrać udokumentowane lub odtwarzalne problemy ze stabilnością I/O.
+   Zacząć od wymagań DMA (Chip/Fast RAM, 24-bitowe adresowanie, maska,
+   wyrównanie i przekroczenie granicy bufora), `MaxTransfer` i ograniczeń
+   rozmiaru pojedynczego żądania. Dodatkowo sprawdzić, gdzie ma to znaczenie,
+   zgodność 32/64-bitowych komend i zachowanie buforowania oraz flush.
+   Dla każdego problemu zapisać źródło, objaw, dotknięte operacje i zakres:
+   kontroler, rewizja sprzętu, nazwa i wersja sterownika, firmware i AmigaOS.
+   Wyraźnie rozdzielić wyniki WinUAE, sprzętu i niezweryfikowane zgłoszenia.
+2. Utworzyć wersjonowany rejestr w osobnym pliku danych, aktualizowanym
+   niezależnie od binarki Dolly. Każdy wpis ma mieć warunek dopasowania,
+   opis problemu, sprawdzone obejście, źródło i poziom weryfikacji. Oprzeć
+   projekt na [istniejącym prototypie profili DMA](DMA_SAFETY.md#source-grounded-controller-guidance-dol-069).
+   Brak wpisu, niejednoznaczność albo niepoprawny plik nie zmieniają
+   domyślnej ścieżki I/O. Zweryfikowany wpis może dostarczyć ostrzeżenie
+   lub ograniczenie dla konkretnej konfiguracji; nie omija wspólnych
+   kontroli i nie przyznaje uprawnienia do zapisu.
+
+**Warunek ukończenia:** da się rozróżnić wersję dotkniętą od niedotkniętej;
+testy pokrywają dopasowanie, brak dopasowania, konflikt wpisów, błędny plik
+i podanie źródła zastosowanego obejścia w logu.
