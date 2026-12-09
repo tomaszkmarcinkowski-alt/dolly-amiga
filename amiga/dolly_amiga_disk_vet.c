@@ -2,6 +2,9 @@
 #include "dolly_unformat_ffs_selective.h"
 #include "dolly_unformat_selective_txn.h"
 #include "dolly_unformat_resume_iff.h"
+#ifdef DOLLY_QA_GUI_UNFORMAT
+#include "dolly_maintenance_endpoint_qa.h"
+#endif
 #include "dolly_sha256.h"
 #include "dolly_unformat_sfs.h"
 #include "dolly_unformat_pfs.h"
@@ -3974,6 +3977,67 @@ done:;
     return why;
 }
 
+#ifdef DOLLY_QA_GUI_UNFORMAT
+typedef struct RestoreFixtureApproval { const void *packet;size_t bytes; } RestoreFixtureApproval;
+static int fixture_sector_idle(void *unused) {
+    (void)unused;return dolly_qa_endpoint_live();
+}
+static int fixture_sector_read(void *unused,uint64_t at,void *out,size_t bytes) {
+    (void)unused;return dolly_qa_endpoint_read(at,out,bytes);
+}
+static int fixture_sector_write(void *unused,uint64_t at,const void *data,size_t bytes) {
+    (void)unused;return dolly_qa_endpoint_write(at,data,bytes);
+}
+static int fixture_sector_flush(void *unused) {
+    (void)unused;return dolly_qa_endpoint_flush();
+}
+static int fixture_restore_approval(void *opaque,DollyUnformatSelectiveDurability action,
+                                    const void *packet,size_t bytes) {
+    const RestoreFixtureApproval *a=opaque;
+    return action==DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED &&
+           a->bytes==bytes && !memcmp(a->packet,packet,bytes);
+}
+static int restore_fixture_enabled(void) {
+    /* Second opt-in marker; the stock adapter independently checks the
+     * mounted marker, prestate, extent, driver/unit and on-disk fixture. */
+    BPTR marker=Lock("QAAPP:gui-device",ACCESS_READ);
+    if(!marker)return 0;
+    UnLock(marker);
+    return 1;
+}
+static const char *restore_device_fixture(VetWindow *v,const RestoreImageFile *img,
+    const RestoreImageFile *ref,const void *packet,const void *approved,size_t bytes) {
+    const char *title="Test partition - Unformat";
+    if(!restore_fixture_enabled() || v->stop_now)return "Test partition is not enabled.";
+    if(dolly_amiga_easy_request(v->w,title,
+        "Resume on the disposable WinUAE test partition 1:?\n"
+        "The interrupted input HDF file will not be changed.",
+        "Write test partition","Cancel",NULL)!=1)return "No test partition was written.";
+    DollyUnformatResumeIff env;
+    DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
+    if(!j)return "No memory to verify the test restore file.";
+    const char *why="Test restore file or partition did not match. No writes started.";
+    if(dolly_unformat_resume_iff_decode(packet,bytes,&env) && env.engine==DOLLY_UNFORMAT_RESUME_DUF1 &&
+       dolly_unformat_selective_journal_decode(env.payload,env.payload_size,j) &&
+       !j->reference.start && j->reference.length==ref->size &&
+       dolly_qa_endpoint_begin(j->media_id,img->size,env.start,env.length,2)) {
+        const DollyVetSectorIO io={NULL,fixture_sector_idle,fixture_sector_flush,
+                                       fixture_sector_read,fixture_sector_write};
+        RestoreFixtureApproval approval={approved,bytes};
+        const DollyVetSectorResult result=dolly_unformat_selective_execute_guarded(&io,img->size,
+            j->media_id,ref->source,&j->reference,packet,bytes,DOLLY_UNFORMAT_SELECTIVE_RESUME,
+            fixture_restore_approval,&approval,NULL,NULL);
+        const int ended=dolly_qa_endpoint_end();
+        why=!ended?"Test partition: could not release Inhibit.":
+            result==DOLLY_VET_SECTOR_VERIFIED?NULL:
+            result==DOLLY_VET_SECTOR_REFUSED?"Test partition failed recheck. No writes started.":
+            "Test partition write did not finish. Check the ABRT state.";
+    }
+    free(j);
+    return why;
+}
+#endif
+
 static void run_restore_image_check(VetWindow *v) {
     v->repair_requested=0;
     if(!v->w || !AslBase || !v->restore_image_offer || !v->source_lock)return;
@@ -4012,6 +4076,13 @@ static void run_restore_image_check(VetWindow *v) {
                   trusted,(size_t)approved.size,&check)==DOLLY_VET_SECTOR_VERIFIED && !v->stop_now) {
         status=NULL;
         if(v->w) {
+#ifdef DOLLY_QA_GUI_UNFORMAT
+            if(restore_fixture_enabled()) {
+                status=restore_device_fixture(v,&img,&reference,packet,trusted,(size_t)iff.size);
+                if(!status)success="Unformat resumed and verified on the test partition.";
+                goto done;
+            }
+#endif
             const LONG action=dolly_amiga_easy_request(v->w,title,
                 "Restore file matches. Resume or undo on a new HDF?\nThe interrupted image will not be changed.",
                 "Resume to new HDF","Undo to new HDF","Close");

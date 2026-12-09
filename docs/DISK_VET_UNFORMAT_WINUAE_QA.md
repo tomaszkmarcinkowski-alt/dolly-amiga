@@ -873,3 +873,26 @@ boot from the restored HDF mapped read-only, CURRENT and Sibling
 mounted and `DIR/AN` had the same expected hash. The input fixture,
 RDB and sibling were not modified. This is the private DOS/1 fixture
 path; production GUI in-place writing is still not enabled.
+
+### Disk Vet GUI on a disposable native IDE target
+
+The optional MC68000 `dolly-unformat-device-gui-qa` target reuses the GUI
+Check restore file path and the stock private endpoint. It requires a
+separate test opt-in, an exact independently approved IFF, the trusted
+reference and a matching full test HDF prestate, including its fixture
+marker. It accepts only the known geometry on the WinUAE test
+`scsi.device` unit 0, DOS device `1:`, and an unpublished DOS/1 volume.
+A separate dialog confirms the direct write. The ordinary GUI binary
+was rebuilt and had exactly the same hash as before this change.
+
+WinUAE 6.0.3 / AmigaOS 3.2, GUI QA binary SHA-256
+`873bc50280b36564c2d1006d0c6bc716e94803fabdcb7ac95eddbe1394c7ab74`:
+Cancel returned without mounting the ABRT target. On a second pass,
+confirming the write resumed the exact copied HDF. The original source
+HDF, two IFFs, prestate and reference hashes did not change. The result
+matched the expected whole disk (`bb00aacc71c1802f1693cb6f1dab3a7abf810c8f36324adf1a8ef95e109fd827`),
+and CURRENT mounted immediately after release. After a new WinUAE
+boot with the result attached read-only, CURRENT and Sibling mounted
+and `DIR/AN` matched the expected payload. This is native GUI-to-device
+integration for a disposable fixture, not a shipping selector or a
+test on physical hardware.

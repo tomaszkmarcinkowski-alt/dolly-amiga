@@ -447,6 +447,17 @@ if(DOLLY_NATIVE_ONLY)
     target_link_options(dolly-two-window-demo PRIVATE -m68000 -Wl,--gc-sections)
     target_link_libraries(dolly-two-window-demo PRIVATE
       dollyoperation dollyguimin dollyendpoint dollyamigawrite dollyrestoresource dollychecksum dollypaths amiga)
+    # Private disposable HDF controller exercise; not part of a default build.
+    get_target_property(dolly_unformat_gui_sources dolly-two-window-demo SOURCES)
+    add_executable(dolly-unformat-device-gui-qa EXCLUDE_FROM_ALL
+      ${dolly_unformat_gui_sources} amiga/dolly_maintenance_stock_qa.c)
+    target_compile_definitions(dolly-unformat-device-gui-qa PRIVATE
+      DOLLY_QA_GUI_UNFORMAT DOLLY_QA_EXEC_TRANSACTION DOLLY_QA_STOCK_TRANSACTION)
+    target_compile_options(dolly-unformat-device-gui-qa PRIVATE
+      -m68000 -Wall -Wextra -Wpedantic -Werror -ffunction-sections -fdata-sections)
+    target_link_options(dolly-unformat-device-gui-qa PRIVATE -m68000 -Wl,--gc-sections)
+    target_link_libraries(dolly-unformat-device-gui-qa PRIVATE
+      dollyoperation dollyguimin dollyendpoint dollyamigawrite dollyrestoresource dollychecksum dollypaths amiga)
     # Private smoke using the identical native Unformat refusal presenter.
     add_executable(dolly-unformat-notice-qa EXCLUDE_FROM_ALL
       amiga/dolly_unformat_notice_qa.c amiga/dolly_amiga_requester.c

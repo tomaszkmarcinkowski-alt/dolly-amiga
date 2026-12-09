@@ -43,6 +43,9 @@ static int acquire_mounted_fixture(uint64_t phase) {
        mounts.entries[0].block_bytes!=BS || mounts.entries[0].dos_type!=0x444f5301UL)
         return 0;
     selected=mounts.entries[0];
+#ifdef DOLLY_QA_GUI_UNFORMAT
+    if(phase!=2 || strcmp(driver,"scsi.device") || strcmp(selected.device,"1:"))return 0;
+#endif
     printf("INHIBIT initial %s %s\n",selected.device,selected.volume[0]?selected.volume:"<none>");
     /* The named FFS fixture is already ABRT after a cold Resume boot.
      * Retain its exact handler/extent and compare publication to the expected
@@ -97,6 +100,9 @@ int dolly_qa_endpoint_begin(const unsigned char *id,uint64_t size,
     f=fopen("QAAPP:mounted","rb");
     const int mounted=f!=NULL;
     if(f && fclose(f))return 0;
+#ifdef DOLLY_QA_GUI_UNFORMAT
+    if(!mounted)return 0;
+#endif
     if(mounted && (phase>2 || !acquire_mounted_fixture(phase))) {
         dolly_qa_endpoint_end();
         puts("STOCK refused: mounted fixture not verified.");
