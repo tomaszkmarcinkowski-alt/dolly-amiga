@@ -378,3 +378,35 @@ mounted RAM fixture above is evidence of Inhibit only. A host-provisioned
 prestate and approval on a read-only emulator mapping are test controls,
 not product authentication or bypass-resistant physical media identity.
 No power-loss qualification or production write permission is inferred.
+
+### Mounted FFS on the persistent controller
+
+The independent `dolly-unformat-mounted-qa` target uses the same
+locked file and two real mounted FFS handlers (not a second raw hardfile
+mapping). Its two-partition fixture replaces the previous neighbor
+sentinel with a known good DOS/1 sibling; the healthy/quick/stopped
+controls therefore all share exactly the same neighbor bytes. A new
+trusted plan was generated for that precise full-disk fixture. The
+target alone is inhibited before the worker grants the range lease.
+Stop leaves it inhibited. On a fresh restart Resume and Undo first see
+a readable sibling and an unreadable ABRT target (IO error 225,
+ERROR_NOT_A_DOS_DISK) before claiming it. It is reactivated only after
+the pipeline verifies terminal bytes and releases the worker's lease.
+
+WinUAE AmigaOS 3.1 and 3.2 passed all six stages with the same
+MC68000 Werror binary
+`1b692089b6633106dcb9eed44e4796a746097560bc4e277e16e186b563e1413a`.
+The target and sibling began readable on quick format; during Stop
+the target became unreadable but the sibling stayed readable.
+The cold Resume published the target and `DIR/AN`; cold Undo
+published the empty quick-format volume, without that file. Host
+comparisons covered all 139264 bytes, not just the changed sectors:
+Stop `7c44a059a1ed6fd425aad9624dc2efd0c436b2d5a569ce995c6d92c43ba2a7c6`,
+Resume `c71845fc846a8242eb881c19aaf324e084764f17b06e8118a1da8801758b6311`,
+Undo `5c3e17157b7b3e0314a6de775fb3cc1353d08dd44f955a705114735c2d3cedb7`.
+The sibling and RDB did not change. The generic `closed=1` log line
+means the maintenance handle and lease ended, not that the backing
+file closed in the guest: the installed device and worker stay alive
+with both FFS handlers until the emulator closes. This deliberately
+does not exercise force-unmount, physical-controller exclusion,
+a previously open file handle on the empty target, or power loss.

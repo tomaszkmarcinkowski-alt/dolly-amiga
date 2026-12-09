@@ -11,5 +11,9 @@ int dolly_qa_endpoint_compete(void);
 int dolly_qa_endpoint_end(void);
 #ifdef DOLLY_QA_EXEC_TRANSACTION
 int dolly_qa_endpoint_live(void);
+#ifdef DOLLY_QA_EXEC_MOUNTED
+void dolly_qa_endpoint_disposition(int);
+void dolly_qa_endpoint_park(int);
+#endif
 #endif
 #endif

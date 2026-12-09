@@ -64,6 +64,7 @@ typedef struct QaDevice {
     PendingIo pending[QUEUE_MAX];
     unsigned pending_count;
     int start_ok,stop,close_ok;
+    int mounted_profile,admit_legacy;
     BYTE started,finished;
     BPTR backing;
     unsigned char binding[32];
@@ -97,7 +98,8 @@ LONG dolly_qa_exec_open_c(QaDevice *d,struct IORequest *io,ULONG unit) {
      * fixture task identities and their open objects for Close. The
      * handler issues I/O from a copy of the object returned by OpenDevice.
      * This convention never authorizes a maintenance command. */
-    if(d->capacity==MOUNT_BYTES && !d->worker && !d->gate.owner && !io->io_Message.mn_Length &&
+    if(d->capacity==MOUNT_BYTES && (!d->worker || d->admit_legacy) &&
+       !io->io_Message.mn_Length &&
        FindTask(NULL)!=d->maintenance_task) {
         for(unsigned i=0;i<2;++i)
             if(!d->legacy_io[i]){legacy=&d->legacy_io[i];break;}
@@ -169,7 +171,7 @@ static void execute_io(QaDevice *d,struct IOStdReq *io,UWORD cmd,int from_owner)
                 io->io_Actual=len;
                 io->io_Error=0;
             } else io->io_Error=IOERR_UNITBUSY;
-        } else if(d->capacity==MOUNT_BYTES && !d->worker &&
+        } else if(d->capacity==MOUNT_BYTES && (!d->worker || d->mounted_profile) &&
                   (cmd==TD_CHANGESTATE || cmd==TD_PROTSTATUS || cmd==TD_MOTOR ||
                    cmd==TD_CHANGENUM || cmd==CMD_CLEAR || cmd==TD_REMOVE || cmd==TD_SEEK)) {
             /* No removable media, motor or track cache. State and
@@ -689,12 +691,88 @@ static Handle txn_keeper;
 static ULONG txn_first,txn_size,txn_length;
 static BYTE txn_done;
 static int txn_competed;
+#ifdef DOLLY_QA_EXEC_MOUNTED
+static int txn_resident,txn_inhibit,txn_disposition;
+static ULONG mount_open_error,sibling_error;
+static const char target_dos[]="DLYMNT:",sibling_dos[]="DLYNXT:";
+static const char recovered_dos[]="DLYMNT:DIR/AN";
+
+static int accessible(const char *path,ULONG *why) {
+    BPTR lock=Lock((CONST_STRPTR)path,SHARED_LOCK);
+    if(!lock){*why=(ULONG)IoErr();return 0;}
+    *why=0;
+    UnLock(lock);
+    return 1;
+}
+static int fresh_names(void) {
+    struct DosList *list=LockDosList(LDF_DEVICES|LDF_READ);
+    const int ok=list && !FindDosEntry(list,"DLYMNT",LDF_DEVICES) &&
+                         !FindDosEntry(list,"DLYNXT",LDF_DEVICES);
+    if(list)UnLockDosList(LDF_DEVICES|LDF_READ);
+    return ok;
+}
+static int mount_fixture(QaDevice *d,uint64_t epoch) {
+    if(!fresh_names())return 0;
+    /* Once Mount has run, the resident private worker and code must
+     * outlive the FFS tasks. The QA process parks, not force-unmounts. */
+    txn_resident=1;
+    d->mounted_profile=1;
+    d->admit_legacy=1;
+    const LONG one=SystemTags((CONST_STRPTR)"C:Mount DLYMNT: FROM QABIN:MountList",
+                     SYS_Input,Input(),SYS_Output,Output(),TAG_DONE);
+    const LONG two=SystemTags((CONST_STRPTR)"C:Mount DLYNXT: FROM QABIN:MountList",
+                     SYS_Input,Input(),SYS_Output,Output(),TAG_DONE);
+    const int target=accessible(target_dos,&mount_open_error);
+    const int sibling=accessible(sibling_dos,&sibling_error);
+    d->admit_legacy=0;
+    printf("Mounted start: terminal=%d target=%d error=%lu sibling=%d error=%lu reads=%u\n",
+           epoch!=1,target,mount_open_error,sibling,sibling_error,d->reads);
+    if(one || two || !sibling || target!=(epoch==1) || !d->reads)return 0;
+    txn_inhibit=Inhibit((CONST_STRPTR)target_dos,DOSTRUE)!=0;
+    return txn_inhibit && !accessible(target_dos,&mount_open_error) &&
+           accessible(sibling_dos,&sibling_error);
+}
+static int check_mounted_finish(void) {
+    ULONG why;
+    if(!txn_resident || !txn_inhibit || !txn_disposition)return 0;
+    if(txn_disposition<0) {
+        /* Stop leaves the same handler inhibited. The next fresh
+         * instance checks whether ABRT is readable before Inhibit. */
+        const int quiet=!accessible(target_dos,&why);
+        const int sibling=accessible(sibling_dos,&why);
+        printf("Mounted stop: target_off=%d sibling=%d\n",quiet,sibling);
+        return quiet && sibling;
+    }
+    if(!Inhibit((CONST_STRPTR)target_dos,FALSE))return 0;
+    txn_inhibit=0;
+    int target=0;
+    for(unsigned i=0;i<30 && !target;++i) {
+        target=accessible(target_dos,&why);
+        if(!target)Delay(5);
+    }
+    const int found=target && accessible(recovered_dos,&why);
+    const int sibling=accessible(sibling_dos,&why);
+    printf("Mounted finish: target=%d file=%d sibling=%d\n",target,found,sibling);
+    return target && sibling && found==(txn_disposition==1);
+}
+void dolly_qa_endpoint_disposition(int disposition) {
+    txn_disposition=disposition;
+}
+void dolly_qa_endpoint_park(int status) {
+    printf("EXECPARK code=%d\n",status);
+    fflush(stdout);
+    if(txn_resident)for(;;)Wait(SIGBREAKF_CTRL_F);
+}
+#endif
 
 static int txn_destroy(void) {
     QaDevice *d=txn_device;
     if(!d)return 0;
     disconnect(&txn_keeper);
     txn_keeper=(Handle){0};
+#ifdef DOLLY_QA_EXEC_MOUNTED
+    if(txn_resident)return 1;
+#endif
     Forbid();
     if(d->installed)RemDevice(&d->dev);
     const int withdrawn=!d->installed;
@@ -720,6 +798,9 @@ int dolly_qa_endpoint_begin(const unsigned char *identity,uint64_t bytes,uint64_
     txn_device=install(NULL,txn_size,1,epoch);
     if(txn_device && txn_device->installed && connect(&txn_keeper,0) &&
        denied_dos_access() &&
+#ifdef DOLLY_QA_EXEC_MOUNTED
+       mount_fixture(txn_device,epoch) &&
+#endif
        command(&txn_keeper,QA_CLAIM,txn_first,txn_length,NULL,0)==0)return 1;
     (void)txn_destroy();
     return 0;
@@ -770,6 +851,10 @@ int dolly_qa_endpoint_compete(void) {
     if(CreateNewProcTags(NP_Entry,(ULONG)txn_rival,NP_Name,(ULONG)"Dolly private Exec rival",
                          NP_StackSize,8192,TAG_DONE))Wait(1ul<<txn_done);
     FreeSignal(txn_done);
+#ifdef DOLLY_QA_EXEC_MOUNTED
+    if(txn_competed)txn_competed=txn_inhibit && !accessible(target_dos,&mount_open_error) &&
+                                accessible(sibling_dos,&sibling_error);
+#endif
     return txn_competed;
 }
 int dolly_qa_endpoint_end(void) {
@@ -778,7 +863,12 @@ int dolly_qa_endpoint_end(void) {
     const int released=command(&txn_keeper,QA_RELEASE,0,0,NULL,0)==0;
     const int late_refused=released &&
         command(&txn_keeper,QA_WRITE,txn_first,BS,sector,1)==IOERR_UNITBUSY;
+#ifdef DOLLY_QA_EXEC_MOUNTED
+    const int mounted_ok=released && late_refused && check_mounted_finish();
+#else
+    const int mounted_ok=1;
+#endif
     const int closed=txn_destroy();
-    return released && late_refused && closed;
+    return released && late_refused && closed && mounted_ok;
 }
 #endif

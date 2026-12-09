@@ -8,6 +8,7 @@
 #include "dolly_amiga_physical_catalog.h"
 #include "dolly_unformat_resume_iff.h"
 #include <dos/dos.h>
+#include <dos/dosextens.h>
 #include <intuition/intuition.h>
 #include <libraries/asl.h>
 #include <proto/asl.h>
@@ -281,6 +282,10 @@ int main(int argc,char **argv) {
     const int batch=!strcmp(argv[1],"EBATCH");
     const int endpoint=batch || !strcmp(argv[1],"ESTOP") || !strcmp(argv[1],"ERESUME") || !strcmp(argv[1],"EUNDO");
     const int undo=!strcmp(argv[1],"EUNDO");
+#ifdef DOLLY_QA_EXEC_MOUNTED
+    if(argc!=3 || !endpoint || !(batch || undo || !strcmp(argv[1],"ERESUME")))return 20;
+    ((struct Process *)FindTask(NULL))->pr_WindowPtr=(APTR)-1;
+#endif
     const int plan=!strcmp(argv[1],"PLAN"),stop=!strcmp(argv[1],"STOP") || batch || !strcmp(argv[1],"ESTOP");
     const int loss0=!strcmp(argv[1],"LOSS0"),loss3=!strcmp(argv[1],"LOSS3");
     const int loss=loss0||loss3;
@@ -349,6 +354,9 @@ int main(int argc,char **argv) {
                      sector_read(&q,packet.start,boot,BS) && !memcmp(boot,"ABRT",4);
         else if(!stop && !eligible && result==DOLLY_VET_SECTOR_VERIFIED)
             verified=matches_disk(&q,target);
+#ifdef DOLLY_QA_EXEC_MOUNTED
+        dolly_qa_endpoint_disposition(competed && verified?(stop?-1:(undo?2:1)):0);
+#endif
         const int closed=dolly_qa_endpoint_end();
         q.endpoint=0;
         if(competed && verified && closed) {
@@ -389,5 +397,8 @@ done:
     if(ref)dolly_block_close(ref);
     free(expected.buf);free(iff.buf);free(q.disk.buf);free(q.ref.buf);free(q.receipt.buf);
     if(rc)puts("QA refused or failed; do not treat any new output as verified.");
+#ifdef DOLLY_QA_EXEC_MOUNTED
+    dolly_qa_endpoint_park(rc);
+#endif
     return rc;
 }
