@@ -131,3 +131,29 @@ volume returned after release. The probe then opened the known file;
 independent AmigaDOS readback matched the complete marker, and all
 input HDF hashes were unchanged. This check is exercised in QA only;
 it does not enable physical in-place Unformat.
+
+## Private cooperating endpoint with two real guest clients
+
+Build the excluded native target `dolly-maintenance-endpoint-qa`.
+Run it with `SCRATCH` and an empty disposable directory drive named
+`QACTRL:`. It creates a new 32-sector file and refuses an existing path.
+The independent worker holds the file and dispatches sector requests
+from the console and a second AmigaDOS process over a private Exec
+message port; no raw drive is mapped or opened by this probe.
+
+On AmigaOS 3.1 (dos.library 40.3) and 3.2 (47.30), the second process was
+denied target reads, writes overlapping either part of its request range,
+sibling writes while the full-disk proof is frozen, and controller
+commands not allowed for that client. Reading the sibling stayed
+available. The owner was denied a write to LBA 0 and a stale lease write
+after release. Exactly one authorized write reached LBA 16; the worker
+closed successfully. Both complete files matched the independently
+constructed expected bytes (SHA-256
+`035d8f77d7910a992be92b02fa6fe87dd7b794b00cf3ef0094014d2582e4c05a`).
+
+The endpoint is a private process, not an installed device; its
+cooperative client identity is not a security boundary. Its DOS
+[Flush](https://developer.amigaos3.net/autodocs/dos.library/Flush.html)
+and the host readback do not certify controller or power-loss durability.
+The probe is not yet attached to the transaction engine inside the guest.
+This result authorizes no native raw writes and changes no release flag.

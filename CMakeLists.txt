@@ -231,6 +231,13 @@ if(DOLLY_NATIVE_ONLY)
     target_compile_options(dolly-unformat-guard-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-unformat-guard-qa PRIVATE -m68000)
     target_link_libraries(dolly-unformat-guard-qa PRIVATE dollychecksum amiga)
+    # Private two-client message-port test; never included in the release.
+    add_executable(dolly-maintenance-endpoint-qa EXCLUDE_FROM_ALL
+      amiga/dolly_maintenance_endpoint_qa.c src/dolly_maintenance_lease.c)
+    target_include_directories(dolly-maintenance-endpoint-qa PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    target_compile_options(dolly-maintenance-endpoint-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
+    target_link_options(dolly-maintenance-endpoint-qa PRIVATE -m68000)
+    target_link_libraries(dolly-maintenance-endpoint-qa PRIVATE amiga)
     add_executable(dolly-screen-smoke amiga/dolly_screen_smoke.c)
     target_compile_options(dolly-screen-smoke PRIVATE
       -m68000 -Wall -Wextra -Wpedantic -Werror)
