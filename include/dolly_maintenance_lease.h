@@ -17,7 +17,7 @@ typedef int (*DollyMaintenanceIo)(void *,DollyMaintenanceOp,uint64_t,uint64_t,vo
 typedef struct {
     unsigned char id[DOLLY_MAINTENANCE_ID_BYTES];
     uint64_t bytes,first,length,owner,last_owner,epoch;
-    unsigned sector,online,in_io;
+    unsigned sector,online,in_io,stable_disk;
     DollyMaintenanceIo io;
     void *context;
 } DollyMaintenanceLease;
@@ -26,6 +26,11 @@ typedef struct {
 int dolly_maintenance_init(DollyMaintenanceLease *,const unsigned char *,uint64_t,
                            unsigned,uint64_t,DollyMaintenanceIo,void *);
 int dolly_maintenance_acquire(DollyMaintenanceLease *,uint64_t,uint64_t,
+                              const unsigned char *,uint64_t,uint64_t,uint64_t);
+/* Transaction mode: owner may read the entire digest domain; its writes
+ * still cannot escape the partition. All non-owner writes are paused,
+ * including sibling writes, to keep the full-disk digest stable. */
+int dolly_maintenance_acquire_stable_disk(DollyMaintenanceLease *,uint64_t,uint64_t,
                               const unsigned char *,uint64_t,uint64_t,uint64_t);
 int dolly_maintenance_dispatch(DollyMaintenanceLease *,uint64_t,uint64_t,int lease_request,
                                DollyMaintenanceOp,uint64_t,uint64_t,void *);

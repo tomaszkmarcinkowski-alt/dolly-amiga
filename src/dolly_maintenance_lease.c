@@ -19,13 +19,24 @@ int dolly_maintenance_init(DollyMaintenanceLease *s,const unsigned char *id,
     return 1;
 }
 
-int dolly_maintenance_acquire(DollyMaintenanceLease *s,uint64_t owner,uint64_t epoch,
-                              const unsigned char *id,uint64_t bytes,uint64_t first,uint64_t len) {
+static int acquire(DollyMaintenanceLease *s,uint64_t owner,uint64_t epoch,
+                   const unsigned char *id,uint64_t bytes,uint64_t first,uint64_t len,
+                   unsigned stable_disk) {
     if(!s || !s->online || s->in_io || s->owner || owner<=s->last_owner || epoch!=s->epoch ||
        !id || memcmp(id,s->id,sizeof(s->id)) || bytes!=s->bytes ||
        !range(s,first,len))return 0;
-    s->owner=owner;s->last_owner=owner;s->first=first;s->length=len;
+    s->owner=owner;s->last_owner=owner;s->first=first;s->length=len;s->stable_disk=stable_disk;
     return 1;
+}
+
+int dolly_maintenance_acquire(DollyMaintenanceLease *s,uint64_t owner,uint64_t epoch,
+                              const unsigned char *id,uint64_t bytes,uint64_t first,uint64_t len) {
+    return acquire(s,owner,epoch,id,bytes,first,len,0);
+}
+
+int dolly_maintenance_acquire_stable_disk(DollyMaintenanceLease *s,uint64_t owner,uint64_t epoch,
+                              const unsigned char *id,uint64_t bytes,uint64_t first,uint64_t len) {
+    return acquire(s,owner,epoch,id,bytes,first,len,1);
 }
 
 int dolly_maintenance_dispatch(DollyMaintenanceLease *s,uint64_t client,uint64_t epoch,
@@ -42,8 +53,10 @@ int dolly_maintenance_dispatch(DollyMaintenanceLease *s,uint64_t client,uint64_t
         if(s->owner) {
             uint64_t end=first+len,reserved_end=s->first+s->length;
             if(client==s->owner) {
-                if(first<s->first || end>reserved_end)return 0;
-            } else if(first<reserved_end && s->first<end)return 0;
+                if((op!=DOLLY_MAINTENANCE_READ || !s->stable_disk) &&
+                   (first<s->first || end>reserved_end))return 0;
+            } else if((s->stable_disk && op==DOLLY_MAINTENANCE_WRITE) ||
+                      (first<reserved_end && s->first<end))return 0;
         }
     }
     s->in_io=1;
@@ -59,7 +72,7 @@ int dolly_maintenance_release(DollyMaintenanceLease *s,uint64_t owner,uint64_t e
         dolly_maintenance_revoke(s);
         return 0;
     }
-    s->owner=0;s->first=0;s->length=0;
+    s->owner=0;s->first=0;s->length=0;s->stable_disk=0;
     return 1;
 }
 

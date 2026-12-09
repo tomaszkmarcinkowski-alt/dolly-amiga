@@ -1,3 +1,6 @@
+#ifdef DOLLY_TEST_MAINTENANCE_POSIX
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "dolly_unformat_selective_txn.h"
 #include "dolly_unformat_resume_iff.h"
 #include <assert.h>
@@ -244,6 +247,10 @@ static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet
     free(other);free(iff);
 }
 
+#ifdef DOLLY_TEST_MAINTENANCE_POSIX
+#include "maintenance_selective_adapter.inc"
+#endif
+
 int main(int argc,char **argv) {
     fixture();
     DollyBlockSource *r=NULL;
@@ -358,6 +365,9 @@ int main(int argc,char **argv) {
     memcpy(disk[3],"RDSK",4u); /* No secondary RDB signature is accepted. */
     assert(!dolly_unformat_selective_prepare(&io,sizeof(disk),media,1u,r,&flat,&keep,1,NULL,&loaded));
     guarded_cases(&tx,r,packet,n);
+#ifdef DOLLY_TEST_MAINTENANCE_POSIX
+    file_backed_guarded(r,packet,n);
+#endif
     free(tx.store);free(packet);free(other);dolly_block_close(r);
     puts("Selective Unformat DUF1: cold apply/undo, 32 interrupted transitions, torn/refusal gates PASS.");
     return 0;

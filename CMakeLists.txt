@@ -902,6 +902,10 @@ target_link_libraries(test-unformat-selective-txn PRIVATE dollyrdb dollyblock do
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-unformat-selective-txn PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 endif()
+if(UNIX)
+  target_sources(test-unformat-selective-txn PRIVATE src/dolly_maintenance_lease.c)
+  target_compile_definitions(test-unformat-selective-txn PRIVATE DOLLY_TEST_MAINTENANCE_POSIX=1)
+endif()
 add_test(NAME unformat_selective_txn_cold_undo COMMAND test-unformat-selective-txn)
 
 # Reference-assisted SFS/PFS recovery protocol on a mock offline disk only.

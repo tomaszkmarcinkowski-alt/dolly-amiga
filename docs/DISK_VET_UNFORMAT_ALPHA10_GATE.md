@@ -420,3 +420,28 @@ generation, and durability still must be backed by the controller. An
 unmodified uaehf/IDE or PiSCSI path is not a qualifying backend. Native
 mount, terminal audit, and durable cold authentication tests are separate
 gates. The prototype does not write RDB or select an Alpha 10 release.
+
+### File-backed transaction integration (host QA only)
+
+The current DUF1 and DUR1 proofs digest an entire disk. The ordinary
+range-only lease from the previous checkpoint cannot back this contract:
+it denies owner reads outside the partition and permits sibling writes.
+The separate stable-disk lease grants the owner read access across the
+digest domain, never broadens the write range, and pauses other writes
+until the transaction finishes. Sibling reads remain available. Full
+live sibling writes would require a separately qualified partition-scoped
+journal format, not disabling the digest checks in this format.
+
+On POSIX, the selective DOS/1 harness now runs Stop, close/reopen, Resume
+and Undo on a file-backed worker using real pwrite, fsync and readback
+through that gate. The host rejects overlapping ordinary I/O (including
+a mutation immediately before each engine write), allows a sibling read
+and pauses sibling writes. The test stops after two writes with ABRT
+present. After reopening under a new epoch, a stale request, a mismatched
+approval, and an altered on-disk receipt are refused before another write.
+Resume and Undo independently match the full expected image byte for byte.
+
+These are scratch regular files and a fixture-trusted exact approval in
+the harness. Reopening descriptors under a new epoch is not a real guest
+reboot or independent receipt storage; nothing about a raw device or
+physical power failure is established. The production gate stays closed.
