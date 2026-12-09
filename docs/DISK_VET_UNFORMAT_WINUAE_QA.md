@@ -701,3 +701,27 @@ writes, or flushes and no lease or armed fence. Tests used a RAM-only
 unit, copied boot directories, and a read-only binary mount. This is
 native transport evidence, not proof of actual media identity,
 controller isolation, or physical storage durability.
+
+## AT-Bus controller observation, without write admission
+
+The separate LIDE QA revision cab06ff (ROM 40.92) exposes a queued
+observation of the already verified boot fixture. It does not expose
+Dolly's binding protocol: an image digest is evidence of the image
+contents at verification, not a stable device ID. This packet carries
+no capabilities, cannot arm or clear the fence, and does not issue
+disk I/O at query time.
+
+On two cold WinUAE 6.0.3 / AmigaOS 3.2 boots (dos.library 47.30),
+the current reference returned all 80 expected bytes including the
+request correlation, generation 2, the expected range, and the full
+image SHA-256 verified independently on the host. A malformed buffer
+was refused. Replaying the older mirrored records with the current
+assertion denied the observation entirely, without modifying the
+response buffer. Both runs preserved the SHA-256 of their target and
+auxiliary HDF files, which WinUAE mapped read-only. ROM SHA-256 was
+`b55e62bf3594a1789fbd86ad1636ab62d12f383c7274445c6d592f8885002760`;
+probe SHA-256 was
+`f78368b23425286ab839a52fba27756664460c989fbb861bf6d57e5dc9ea1468`.
+Host tests also checked the exact wire fields, malformed requests
+and rejected previous record sets. No real media ID, durable ATA
+flush, native write barrier or production path was qualified.
