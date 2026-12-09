@@ -253,6 +253,11 @@ if(DOLLY_NATIVE_ONLY)
       amiga/dolly_maintenance_exec_qa.c amiga/dolly_maintenance_exec_vectors_qa.S)
     target_compile_definitions(dolly-unformat-fenced-qa PRIVATE DOLLY_QA_EXEC_TRANSACTION
       DOLLY_QA_EXEC_MOUNTED DOLLY_QA_EXEC_FENCE)
+    add_executable(dolly-unformat-host-anchor-qa EXCLUDE_FROM_ALL ${dolly_unformat_qa_sources}
+      amiga/dolly_maintenance_exec_qa.c amiga/dolly_maintenance_host_rpc_qa.c
+      amiga/dolly_maintenance_exec_vectors_qa.S)
+    target_compile_definitions(dolly-unformat-host-anchor-qa PRIVATE DOLLY_QA_EXEC_TRANSACTION
+      DOLLY_QA_EXEC_MOUNTED DOLLY_QA_EXEC_FENCE DOLLY_QA_EXEC_HOST_ANCHOR)
     add_executable(dolly-unformat-stock-qa EXCLUDE_FROM_ALL ${dolly_unformat_qa_sources}
       amiga/dolly_maintenance_stock_qa.c amiga/dolly_amiga_partition_scan.c
       amiga/dolly_amiga_source.c src/dolly_io_plan.c)
@@ -260,7 +265,7 @@ if(DOLLY_NATIVE_ONLY)
     target_compile_options(dolly-unformat-stock-qa PRIVATE -ffunction-sections -fdata-sections)
     target_link_options(dolly-unformat-stock-qa PRIVATE -Wl,--gc-sections)
     target_link_libraries(dolly-unformat-stock-qa PRIVATE dollyamigawrite)
-    foreach(qa_target IN ITEMS dolly-unformat-guard-qa dolly-unformat-exec-qa dolly-unformat-mounted-qa dolly-unformat-fenced-qa dolly-unformat-stock-qa)
+    foreach(qa_target IN ITEMS dolly-unformat-guard-qa dolly-unformat-exec-qa dolly-unformat-mounted-qa dolly-unformat-fenced-qa dolly-unformat-host-anchor-qa dolly-unformat-stock-qa)
       target_include_directories(${qa_target} PRIVATE ${PROJECT_SOURCE_DIR}/include)
       target_compile_options(${qa_target} PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
       target_link_options(${qa_target} PRIVATE -m68000)
@@ -1034,4 +1039,6 @@ endif()
 if(Python3_Interpreter_FOUND AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME maintenance_mutable_host_anchor
     COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/test_maintenance_anchor_qa.py)
+  add_test(NAME maintenance_host_anchor_exchange
+    COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/test_maintenance_anchor_exchange_qa.py)
 endif()

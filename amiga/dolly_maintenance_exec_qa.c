@@ -319,6 +319,29 @@ static int file_io(void *ctx,DollyMaintenanceOp op,uint64_t at,uint64_t len,void
 }
 
 #ifdef DOLLY_QA_EXEC_FENCE
+#ifdef DOLLY_QA_EXEC_HOST_ANCHOR
+#include "dolly_maintenance_host_rpc_qa.h"
+
+static DollyFenceState read_ledger(void *ctx,DollyMaintenanceFence *out) {
+    const QaDevice *d=ctx;
+    const int state=dolly_qa_host_fence_exchange(DOLLY_QA_HOST_READ);
+    if(state==1)return DOLLY_FENCE_EMPTY;
+    if(state!=2)return DOLLY_FENCE_UNCERTAIN;
+    memset(out,0,sizeof(*out));
+    memcpy(out->id,d->binding,sizeof(out->id));
+    out->bytes=d->capacity;out->first=FIRST;out->length=MOUNT_LEN;out->sector=BS;
+    return DOLLY_FENCE_ACTIVE;
+}
+
+static int write_ledger(void *ctx,DollyFenceChange mode,const DollyMaintenanceFence *wanted) {
+    const QaDevice *d=ctx;
+    if(wanted->bytes!=d->capacity || wanted->first!=FIRST || wanted->length!=MOUNT_LEN ||
+       wanted->sector!=BS || memcmp(wanted->id,d->binding,sizeof(wanted->id)))return 0;
+    if(mode==DOLLY_FENCE_SET)return dolly_qa_host_fence_exchange(DOLLY_QA_HOST_ARM)==2;
+    if(mode==DOLLY_FENCE_CLEAR)return dolly_qa_host_fence_exchange(DOLLY_QA_HOST_CLEAR)==1;
+    return 0;
+}
+#else
 /* This exact private fixture's expected identity and extent are compiled
  * in. The separate scratch ledger is initialized by the QA host, never
  * created as a side effect of a missing or invalid record. This proves
@@ -365,6 +388,7 @@ static int write_ledger(void *ctx,DollyFenceChange mode,const DollyMaintenanceFe
     DollyMaintenanceFence confirmed;
     return okay && closed && read_ledger(ctx,&confirmed)==(arm?DOLLY_FENCE_ACTIVE:DOLLY_FENCE_EMPTY);
 }
+#endif
 #endif
 
 static LONG persistent_worker(void) {

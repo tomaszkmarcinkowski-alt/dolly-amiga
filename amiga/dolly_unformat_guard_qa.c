@@ -270,7 +270,9 @@ static int separate_controller_volume(void) {
     /* Inputs, immutable fixture approval, export and controller backing
      * are separate WinUAE directory volumes, not partitions of the image. */
     const char *names[]={work,export_dir,"QACTRL:","QAAPP:",
-#ifdef DOLLY_QA_EXEC_FENCE
+#ifdef DOLLY_QA_EXEC_HOST_ANCHOR
+                        "QAHOST:"
+#elif defined(DOLLY_QA_EXEC_FENCE)
                         "QAFENCE:"
 #endif
     };
@@ -353,7 +355,12 @@ int main(int argc,char **argv) {
     }
     if(endpoint) {
         DollyUnformatResumeIff approval={0};
-        if(!separate_controller_volume() || !load("QAAPP:approved.iff",&q.receipt) ||
+        const int volumes=separate_controller_volume();
+        const int approval_loaded=volumes && load("QAAPP:approved.iff",&q.receipt);
+#ifdef DOLLY_QA_EXEC_HOST_ANCHOR
+        printf("Host anchor QA preflight: distinct-volumes=%d approved-file=%d.\n",volumes,approval_loaded);
+#endif
+        if(!approval_loaded ||
            !dolly_unformat_resume_iff_decode(q.receipt.buf,q.receipt.len,&approval) ||
            approval.engine!=(q.ffs?DOLLY_UNFORMAT_RESUME_DUF1:DOLLY_UNFORMAT_RESUME_DUR1) ||
            !dolly_qa_endpoint_begin(identity,q.disk.len,approval.start,approval.length,
