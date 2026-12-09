@@ -501,3 +501,33 @@ SHA-256 `2158c878e2e1e0c49c70bd3bcc86c3e91a7ccccecadd4e6adc36a273c50aa439`.
 No raw write was attempted. This demonstrates that the released driver
 and emulated controller are compatible in the tested setup, not that
 the released driver enforces maintenance exclusion or flush durability.
+
+The separate 40.99 QA ROM (local LIDE branch commit `8ec3c51`,
+ROM SHA-256 `4d6a9ab6ea98832cb54de18ab3910df591e9c4320118403a2ef9770090930a62`)
+also booted. The same read-only test passed, and the guest probe's
+`CMD_UPDATE` returned success through the queued ATA command on unit 0.
+The read-only image hash was unchanged. Register-level host mocks also
+covered rejected/missing support, a busy or unavailable drive, device
+fault, unexpected DRQ, and timeout without treating any as a successful
+flush. No sector writes or mount-inhibition claims are part of this test.
+
+In the exact [WinUAE 6.0.3 ATA implementation](https://github.com/tonioni/WinUAE/blob/6030/ide.cpp#L1183-L1188)
+FLUSH CACHE/EXT signals completion without flushing the backing HDF.
+Its [default IDENTIFY serial](https://github.com/tonioni/WinUAE/blob/6030/ide.cpp#L484-L501)
+is shared across ordinary emulated disks. Do not use either success or
+that serial as production evidence.
+
+Still to verify with the AT-Bus maintenance backend:
+
+- Cold boot with DosType already restored but independent evidence
+  absent or unreadable: refuse both bootable and nonbootable mounts.
+  Include a legitimate sibling-read control and competing ordinary
+  raw I/O and Direct SCSI.
+- Swap a disposable HDF for a different one of identical geometry and
+  reported serial at the same slot. Refuse resume and confirm that
+  both image hashes are unchanged.
+- Inject a rejected or timed-out flush while already fenced. No progress
+  can be declared durable and ordinary access must remain blocked.
+- Deliberate Stop may export the optional external IFF, but that file
+  cannot replace an independent authoritative record persisted before
+  the first write. Do not use spare sectors or modify RDB/PART.
