@@ -142,7 +142,7 @@ from the console and a second AmigaDOS process over a private Exec
 message port; no raw drive is mapped or opened by this probe.
 
 On AmigaOS 3.1 (dos.library 40.3) and 3.2 (47.30), the second process was
-denied target reads, writes overlapping either part of its request range,
+denied target reads, writes inside or crossing into the reserved range,
 sibling writes while the full-disk proof is frozen, and controller
 commands not allowed for that client. Reading the sibling stayed
 available. The owner was denied a write to LBA 0 and a stale lease write
