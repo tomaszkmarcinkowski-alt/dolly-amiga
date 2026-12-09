@@ -148,5 +148,9 @@ reopened read-only. Missing approval, changed receipt/envelope, a changed
 ABRT tail, a change to the neighboring partition and cancellation were
 refused; the full image was unchanged. All 67 host tests passed.
 A private stock QA executable exposes CHECK FFS for an interrupted HDF
-copy without opening a native device. It cross-builds for MC68000; this
-entry point has not yet been run in WinUAE and is not exposed in Dolly.
+copy without opening a native device. It cross-builds for MC68000 and
+is not exposed in Dolly. In WinUAE 6.0.3.0 / AmigaOS 3.2, two fresh boots
+ran it against the actual stopped IDE QA image (SHA-256 1ae58d3a…);
+the matched external IFF was accepted and the copy with one byte changed
+was refused. Both launches used read-only input mappings and no target
+controller was attached. Host hashes confirmed inputs stayed unchanged.
