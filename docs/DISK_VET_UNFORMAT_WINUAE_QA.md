@@ -783,3 +783,37 @@ Probe SHA-256:
 This establishes guest write order and cold recovery in a test harness.
 It does not establish that the emulated driver made data durable on
 host power loss, or enable any production in-place write.
+
+## DOS/1 stock IDE: Inhibit, Stop and cold ABRT with automount enabled
+
+WinUAE 6.0.3 / AmigaOS 3.2, disposable 516,096-byte two-partition HDF.
+Clear NoMount in both PARTs of the initial and independent expected
+fixture, recompute their checksums, and generate a new fixture approval
+with the private `PLAN FFS` command. The packet covers the **whole**
+initial image; the original NoMount packet was refused with zero writes
+and the original volume reappeared after release.
+
+With a separate approval volume containing a `mounted` marker, the
+private stock `EBATCH FFS` probe requires a published DOS/1 volume for
+exactly the selected extent. It confirms successful Inhibit and checks
+the same DOS registration and handler have stopped publishing the
+volume before permitting the fixture-only direct writes. They start
+with ABRT (LBA 512), then touch LBAs 576 and 579. Each write is followed
+by CMD_UPDATE and exact readback. The HDF equals the independent
+stopped fixture byte for byte; the saved IFF equals the fresh approval.
+RDB and sibling bytes did not change. The sibling directory listing
+matches before and after the operation and after the cold boot.
+
+Releasing Inhibit after Stop did not remount CURRENT. A separate boot
+with the stopped HDF mapped read-only still listed device `1` as
+`Invalid/unknown`, not a mounted CURRENT volume, and mounted Sibling
+normally. The HDF hash after that check was unchanged. This test does
+not qualify resume from an automount-enabled ABRT disk or persistence
+after power loss. Production in-place Unformat remains disabled.
+
+Probe SHA-256:
+`b69847d7b23a86daab97906127c298b9cbebf3469f2fc39acfe95afd91b78b3d`.
+Stopped HDF:
+`ee7d00844aefc4dc0eb4a69c840877892b4d644665c4b3459f07c2327abf297c`.
+Restore IFF:
+`ca08c45f1bdadbefc0f67ca74b4a1ed2ac789a45456965261bb471d9bbd15b26`.

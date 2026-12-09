@@ -67,6 +67,10 @@ const char *dolly_amiga_open_scanned_rdb_disk(const char *driver,ULONG unit,
  * This session doesn't grant RDB write authority. */
 const char *dolly_amiga_open_scanned_vet_disk(const char *driver,ULONG unit,
     DollyScannedRdbDisk **session,DollyBlockSource **source);
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+const char *dolly_qa_open_inhibited_vet_disk(const char *,ULONG,int (*)(void),
+    DollyScannedRdbDisk **,DollyBlockSource **);
+#endif
 void dolly_amiga_close_scanned_rdb_disk(DollyScannedRdbDisk *session);
 int dolly_amiga_recheck_scanned_rdb_disk(DollyScannedRdbDisk *session);
 void dolly_amiga_scanned_rdb_io(DollyScannedRdbDisk *session,struct DollyRdbRebuildIO *io);

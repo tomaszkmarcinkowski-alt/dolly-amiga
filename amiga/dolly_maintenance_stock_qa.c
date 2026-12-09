@@ -4,7 +4,9 @@
 #include "dolly_maintenance_endpoint_qa.h"
 #include "dolly_amiga_partition_scan.h"
 #include "dolly_disk_vet.h"
+#include "dolly_amiga_physical_catalog.h"
 #include <exec/io.h>
+#include <dos/dosextens.h>
 #include <proto/exec.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,6 +20,36 @@ static uint64_t cap;
 static char driver[32];
 static int trace;
 
+static DollyPhysicalEntry dev;
+static DollyMountList mounts;
+static DollyMountedVolume selected;
+static int inhibited;
+
+static int qa_inhibited(void) {
+    return inhibited &&
+        dolly_amiga_wait_mount_hidden(&dev,&selected,1,&mounts)==DOLLY_MOUNT_HIDDEN;
+}
+
+static int acquire_mounted_fixture(void) {
+    LONG error=0;
+    strcpy(dev.driver,driver);
+    dev.unit=0;
+    if(!dolly_amiga_mounted_extents(&dev,FIRST*BS,PART_SECTORS*BS,1,&mounts) ||
+       mounts.count!=1 || !mounts.entries[0].volume[0] ||
+       mounts.entries[0].start!=FIRST*BS || mounts.entries[0].length!=PART_SECTORS*BS ||
+       mounts.entries[0].block_bytes!=BS || mounts.entries[0].dos_type!=0x444f5301UL)
+        return 0;
+    selected=mounts.entries[0];
+    printf("INHIBIT initial %s %s\n",selected.device,selected.volume);
+    fflush(stdout);
+    inhibited=dolly_amiga_inhibit_mount_ex(&selected,1,&error);
+    const int hidden=inhibited &&
+        dolly_amiga_wait_mount_hidden(&dev,&selected,101,&mounts)==DOLLY_MOUNT_HIDDEN;
+    printf("INHIBIT acquired=%d hidden=%d error=%ld\n",inhibited,hidden,error);
+    fflush(stdout);
+    return hidden;
+}
+
 int dolly_qa_endpoint_live(void) {
     return session && io.idle && io.idle(io.context);
 }
@@ -28,6 +60,17 @@ int dolly_qa_endpoint_end(void) {
     io=(DollyVetSectorIO){0};
     cap=0;
     trace=0;
+    if(!inhibited)return 1;
+    struct Process *self=(struct Process *)FindTask(NULL);
+    APTR previous=self->pr_WindowPtr;
+    self->pr_WindowPtr=(APTR)-1;
+    const int released=dolly_amiga_inhibit_mount(&selected,0);
+    self->pr_WindowPtr=previous;
+    inhibited=0;
+    printf("INHIBIT released=%d\n",released);
+    if(!released)return 0;
+    const DollyMountPublication published=dolly_amiga_wait_mount_publication(&dev,&selected,21,&mounts);
+    printf("INHIBIT publication=%d\n",(int)published);
     return 1;
 }
 
@@ -44,8 +87,18 @@ int dolly_qa_endpoint_begin(const unsigned char *id,uint64_t size,
     driver[n]=0;
     driver[strcspn(driver,"\r\n")]=0;
     if(strcmp(driver,"scsi.device") && strcmp(driver,"a4091.device"))return 0;
-    const char *why=dolly_amiga_open_scanned_vet_disk(driver,0,&session,&disk);
-    if(why){printf("STOCK refused: %s\n",why);return 0;}
+    f=fopen("QAAPP:mounted","rb");
+    const int mounted=f!=NULL;
+    if(f && fclose(f))return 0;
+    if(mounted && (phase!=1 || !acquire_mounted_fixture())) {
+        dolly_qa_endpoint_end();
+        puts("STOCK refused: mounted fixture not verified.");
+        return 0;
+    }
+    const char *why=mounted?
+        dolly_qa_open_inhibited_vet_disk(driver,0,qa_inhibited,&session,&disk):
+        dolly_amiga_open_scanned_vet_disk(driver,0,&session,&disk);
+    if(why){printf("STOCK refused: %s\n",why);dolly_qa_endpoint_end();return 0;}
     cap=dolly_block_size(disk);
     dolly_amiga_scanned_vet_io(session,start,&io);
     f=fopen("QAAPP:prestate.hdf","rb");

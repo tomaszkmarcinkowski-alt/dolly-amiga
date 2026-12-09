@@ -999,7 +999,19 @@ struct DollyScannedRdbDisk {
     unsigned vet_count;
     int opened,have_change_number,invalidated,rdb_write;
     UBYTE identity[28];
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+    int (*qa_inhibited)(void);
+#endif
 };
+
+static int scanned_disk_offline(const char *driver,ULONG unit,int (*qa_inhibited)(void)) {
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+    if(qa_inhibited)return qa_inhibited();
+#else
+    (void)qa_inhibited;
+#endif
+    return dolly_amiga_unit_registered(driver,unit)==0;
+}
 
 static int disk_change_number(DollyScannedRdbDisk *d,ULONG *number) {
     struct IOStdReq *io=&d->request->iotd_Req;
@@ -1019,7 +1031,13 @@ static int scanned_disk_idle(void *context) {
      * invalidates this entire session. A later idle result cannot revive it. */
     if(d->invalidated || !c->request->io_Device ||
        c->request->io_Device->dd_Library.lib_OpenCnt!=c->open_count ||
-       dolly_amiga_unit_registered(c->driver,c->unit)!=0 ||
+       !scanned_disk_offline(c->driver,c->unit,
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+                             d->qa_inhibited
+#else
+                             NULL
+#endif
+                            ) ||
        (d->have_change_number &&
         (!disk_change_number(d,&current) || current!=d->change_number))) {
         d->invalidated=1;
@@ -1096,13 +1114,13 @@ void dolly_amiga_close_scanned_rdb_disk(DollyScannedRdbDisk *d) {
     free(d);
 }
 
-static const char *open_scanned_disk(const char *driver,ULONG unit,int rdb_write,
+static const char *open_scanned_disk(const char *driver,ULONG unit,int rdb_write,int (*qa_inhibited)(void),
                               DollyScannedRdbDisk **session,DollyBlockSource **source) {
     *session=NULL;*source=NULL;
     if(!driver || !*driver || strlen(driver)>=DOLLY_PHYS_DRIVER_LEN)
         return "Invalid disk driver name.";
     if((rdb_write && strcmp(driver,"scsi.device")) ||
-       dolly_amiga_unit_registered(driver,unit)!=0)
+       !scanned_disk_offline(driver,unit,qa_inhibited))
         return rdb_write?
             "Choose an offline ROM scsi.device unit with no registered AmigaDOS partitions.":
             "Choose an offline disk unit with no registered AmigaDOS partitions.";
@@ -1127,6 +1145,9 @@ static const char *open_scanned_disk(const char *driver,ULONG unit,int rdb_write
      * and actual selected name must be used for all later mount checks. */
     strcpy(d->driver,driver);
     d->rdb_write=rdb_write;
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+    d->qa_inhibited=qa_inhibited;
+#endif
     d->disk.check=(RdbUnitCheck){d->driver,unit,io,io->io_Device->dd_Library.lib_OpenCnt};
     const uint64_t max_prefix=(uint64_t)DOLLY_RDB_PLACEMENT_MAX_SECTORS*BLK;
     d->disk.target=(DollyAmigaWriteTarget){io,d->dma,RDB_DISK_BATCH,size,0,
@@ -1149,13 +1170,21 @@ fail:
 
 const char *dolly_amiga_open_scanned_rdb_disk(const char *driver,ULONG unit,
                                DollyScannedRdbDisk **session,DollyBlockSource **source) {
-    return open_scanned_disk(driver,unit,1,session,source);
+    return open_scanned_disk(driver,unit,1,NULL,session,source);
 }
 
 const char *dolly_amiga_open_scanned_vet_disk(const char *driver,ULONG unit,
                                DollyScannedRdbDisk **session,DollyBlockSource **source) {
-    return open_scanned_disk(driver,unit,0,session,source);
+    return open_scanned_disk(driver,unit,0,NULL,session,source);
 }
+
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+/* Private mounted test only. Production offline policy is unchanged. */
+const char *dolly_qa_open_inhibited_vet_disk(const char *driver,ULONG unit,
+        int (*inhibited)(void),DollyScannedRdbDisk **session,DollyBlockSource **source) {
+    return open_scanned_disk(driver,unit,0,inhibited,session,source);
+}
+#endif
 
 static int scanned_disk_read_verify(void *context,uint64_t offset,void *data,size_t bytes) {
     DollyScannedRdbDisk *d=context;

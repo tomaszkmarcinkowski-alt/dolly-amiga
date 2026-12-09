@@ -16,7 +16,39 @@ def check_trace(path, expected, boundary):
     return data, writes
 
 
+def check_mounted(root):
+    boot = root / "Boot"
+    data, writes = check_trace(boot / "Mounted-Stop.log",
+                               ["512 41425254", "576 00000002", "579 00000002"],
+                               "STOCK EBATCH: offline=1 closed=1 writes=3 submitted=1")
+    if not (data.index("INHIBIT initial 1: CURRENT:") <
+            data.index("INHIBIT acquired=1 hidden=1 error=0") < writes[0][0] and
+            writes[-1][0] < data.index("INHIBIT released=1") <
+            data.index("INHIBIT publication=0")):
+        raise ValueError("unexpected Inhibit/Stop order")
+    before = (root / "Source/quick.hdf").read_bytes()
+    after = (root / "Scratch/transaction.hdf").read_bytes()
+    changed = [i // 512 for i in range(0, len(before), 512)
+               if before[i:i + 512] != after[i:i + 512]]
+    if changed != [512, 576, 579] or after != (root / "ExpectedStopped.hdf").read_bytes():
+        raise ValueError("unexpected stopped HDF")
+    if (root / "Export/resume.iff").read_bytes() != (root / "Approval/approved.iff").read_bytes():
+        raise ValueError("unexpected restore file")
+    sibling = (boot / "Mounted-SiblingBefore.txt").read_bytes()
+    if not sibling or sibling != (boot / "Mounted-SiblingAfter.txt").read_bytes() \
+            or sibling != (boot / "Cold-Sibling.txt").read_bytes():
+        raise ValueError("sibling listing differs")
+    cold = (boot / "Cold-Info.txt").read_text(encoding="ascii")
+    if "1         Invalid/unknown" not in cold or "Sibling [Mounted]" not in cold \
+            or "CURRENT [Mounted]" in cold:
+        raise ValueError("unexpected cold mount state")
+    print("DOS/1 stock WinUAE mounted Stop and cold ABRT: PASS")
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--mounted":
+        check_mounted(Path(sys.argv[2]))
+        return
     directory = Path(sys.argv[1])
     check_trace(directory / "Stop.log",
                 ["512 41425254", "576 00000002", "579 00000002"],
