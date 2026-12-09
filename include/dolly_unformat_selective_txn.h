@@ -64,4 +64,9 @@ DollyVetSectorResult dolly_unformat_selective_execute_guarded(const DollyVetSect
 DollyVetSectorResult dolly_unformat_selective_verify_restore(const DollyVetSectorIO *,
     uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
     const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *);
+/* Inspect a regular offline disk image, with an independently retained,
+ * exact operator-approved IFF copy. This verifies image contents, not
+ * physical media identity. None of the provided inputs is writable. */
+DollyVetSectorResult dolly_unformat_selective_inspect_image(DollyBlockSource *,
+    DollyBlockSource *,const void *,size_t,const void *,size_t,const DollyVetHooks *);
 #endif

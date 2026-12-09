@@ -1,5 +1,7 @@
 #include "dolly_unformat_ffs.h"
 #include "dolly_unformat_ffs_selective.h"
+#include "dolly_unformat_selective_txn.h"
+#include "dolly_unformat_resume_iff.h"
 #include "dolly_unformat_sfs.h"
 #include "dolly_unformat_pfs.h"
 #include "dolly_unformat_selection.h"
@@ -126,7 +128,7 @@ typedef struct VetWindow {
     DollyVetStage stage;
     DollyRdbRebuild draft;
     uint32_t recovery_fingerprint;
-    int rdb_action,native_audit,repair_available,repair_requested,repair_phase;
+    int rdb_action,native_audit,repair_available,repair_requested,repair_phase,restore_image_offer;
     int running,paused,stop_now,close_now,changed,reached_end;
     const char *path,*result;
     VetPaint paint;
@@ -3585,6 +3587,113 @@ done:
                                    "OK",NULL,NULL);
 }
 
+/* A marker is only a reason to offer inspection, never evidence that
+ * this image belongs to the supplied restore file. */
+static int has_dos1_abort_marker(DollyBlockSource *image) {
+    DollyRdb *map=malloc(sizeof(*map));
+    int found=0;
+    if(map && dolly_rdb_scan(image,0u,512u,16u,map)==DOLLY_RDB_OK)
+        for(unsigned i=0;i<map->partition_count && !found;++i) {
+            const DollyPartition *part=map->partitions+i;
+            unsigned char marker[4];
+            if(part->dos_type_present && part->dos_type==UINT32_C(0x444f5301) &&
+               part->length_bytes>=512u &&
+               dolly_block_read(image,part->start_bytes,marker,sizeof(marker)).status==DOLLY_BLOCK_OK)
+                found=!memcmp(marker,"ABRT",4);
+        }
+    free(map);
+    return found;
+}
+
+typedef struct RestoreImageFile {
+    BPTR lock,fh;
+    DollyBlockSource *source;
+    DollyAmigaDiagnosticFile reader;
+    uint64_t size;
+} RestoreImageFile;
+
+static int restore_image_open(RestoreImageFile *f,BPTR lock) {
+    f->lock=lock?DupLock(lock):0;
+    const BPTR file=f->lock?DupLock(f->lock):0;
+    f->fh=file?OpenFromLock(file):0;
+    if(file && !f->fh)UnLock(file);
+    return f->fh && dolly_amiga_diagnostic_open(&f->reader,f->fh,&f->source,&f->size)==DOLLY_BLOCK_OK;
+}
+
+static int restore_image_pick(RestoreImageFile *f,struct Window *parent,
+                              const char *title,const char *name,int *cancelled) {
+    char path[256];
+    if(!dolly_amiga_pick_named_backup_open(parent,title,name,path)) {
+        *cancelled=1;
+        return 0;
+    }
+    const BPTR lock=Lock((STRPTR)path,ACCESS_READ);
+    const int ok=restore_image_open(f,lock);
+    if(lock)UnLock(lock);
+    return ok;
+}
+
+static void restore_image_close(RestoreImageFile *f) {
+    dolly_block_close(f->source);
+    dolly_amiga_diagnostic_dispose(&f->reader);
+    if(f->fh)Close(f->fh);
+    if(f->lock)UnLock(f->lock);
+}
+
+static void run_restore_image_check(VetWindow *v) {
+    v->repair_requested=0;
+    if(!v->w || !AslBase || !v->restore_image_offer || !v->source_lock)return;
+    const char *title="Unformat - Check restore file";
+    if(dolly_amiga_easy_request(v->w,title,
+        "Check the restore file and the interrupted image without writing?\n"
+        "You will need the approved copy kept on a separate volume\n"
+        "and the original pre-format partition image.",
+        "Check restore file","Cancel",NULL)!=1)return;
+    RestoreImageFile img={0},iff={0},approved={0},reference={0};
+    unsigned char *packet=NULL,*trusted=NULL;
+    int cancelled=0,running=0;
+    const char *status="Cannot open an input for reading. No files were changed.";
+    if(!restore_image_pick(&iff,v->w,"Select the Unformat restore file","dolly-unformat.iff",&cancelled) ||
+       !restore_image_pick(&approved,v->w,"Select the separately kept approved copy","approved.iff",&cancelled) ||
+       !restore_image_pick(&reference,v->w,"Select the trusted pre-format partition image","pre-format.hdf",&cancelled) ||
+       !restore_image_open(&img,v->source_lock))goto done;
+    status="Select an approved copy from a different volume. No files were changed.";
+    if(SameLock(iff.lock,approved.lock)!=LOCK_DIFFERENT ||
+       SameLock(img.lock,approved.lock)!=LOCK_DIFFERENT)goto done;
+    status="The restore file or its approved copy does not match. No files were changed.";
+    if(!iff.size || iff.size!=approved.size || iff.size>DOLLY_UNFORMAT_RESUME_IFF_MAX_BYTES)goto done;
+    packet=malloc((size_t)iff.size);trusted=malloc((size_t)iff.size);
+    if(!packet || !trusted ||
+       dolly_block_read(iff.source,0,packet,(size_t)iff.size).status!=DOLLY_BLOCK_OK ||
+       dolly_block_read(approved.source,0,trusted,(size_t)iff.size).status!=DOLLY_BLOCK_OK ||
+       memcmp(packet,trusted,(size_t)iff.size))goto done;
+    const DollyVetHooks check={v,tick,NULL};
+    running=v->running=1;v->repair_phase=1;v->stop_now=0;v->bytes=0;v->polls=0;
+    v->stage=DOLLY_VET_SOURCE;v->result="Checking the interrupted image";v->paint.valid=0;
+    status="The interrupted image or reference could not be verified. No files were changed.";
+    if(!layout(v))goto done;
+    notify_parent(v,0);
+    if(dolly_unformat_selective_inspect_image(img.source,reference.source,packet,(size_t)iff.size,
+                  trusted,(size_t)approved.size,&check)==DOLLY_VET_SECTOR_VERIFIED && !v->stop_now)
+        status=NULL;
+done:
+    restore_image_close(&reference);restore_image_close(&approved);
+    restore_image_close(&iff);restore_image_close(&img);
+    free(trusted);free(packet);
+    if(cancelled)return;
+    const char *success="Restore file matches the approved copy and the interrupted image.\n"
+                        "No files were changed. This check does not enable writes.";
+    if(running) {
+        if(v->stop_now)status="Check stopped. No files were changed.";
+        v->repair_phase=0;
+        v->result=status?"Restore file not verified":"Restore file verified on image";
+        finish_diagnostic_view(v);
+    }
+    const char *message=status?status:success;
+    add_line(v,status?DOLLY_VET_LIMIT:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,message);
+    if(v->w)dolly_amiga_easy_request(v->w,title,message,"OK",NULL,NULL);
+}
+
 static void run_unformat_hdf(VetWindow *v) {
     v->export_requested=0;
     if(!v->w || !AslBase || !v->vet_disk_reader || !v->vet_disk || !v->review_rows || !v->selected)
@@ -4297,13 +4406,20 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
         dolly_block_close(source);
     } else if(status==DOLLY_BLOCK_OK && mode==VET_UNFORMAT) {
         const DollyVetHooks check={v,tick,add_line};
-        const DollyVetReport report=dolly_vet_image_pick_layout(source,&check,NULL,NULL,&v->repair_layout);
-        audit_result(v,report);
-        v->repair_available=AslBase && report.outcome==DOLLY_VET_CHECKED && report.reached_end &&
-                            vet_special_type(v->repair_layout.dos_type) && v->repair_layout.start!=0u;
-        if(!v->repair_available)
-            add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
-                "This image path requires a clean SFS/0, SFS/2 or PFS/3 RDB image.");
+        v->restore_image_offer=AslBase && has_dos1_abort_marker(source);
+        if(v->restore_image_offer) {
+            v->repair_available=v->reached_end=1;
+            v->result="Interrupted DOS/1 Unformat marker found";
+            add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
+        } else {
+            const DollyVetReport report=dolly_vet_image_pick_layout(source,&check,NULL,NULL,&v->repair_layout);
+            audit_result(v,report);
+            v->repair_available=AslBase && report.outcome==DOLLY_VET_CHECKED && report.reached_end &&
+                                vet_special_type(v->repair_layout.dos_type) && v->repair_layout.start!=0u;
+            if(!v->repair_available)
+                add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
+                    "This image path requires a clean SFS/0, SFS/2 or PFS/3 RDB image.");
+        }
         dolly_block_close(source);
     } else if(status==DOLLY_BLOCK_OK && mode==VET_HISTORY) {
         run_history(v,source);
@@ -4406,7 +4522,8 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
                     "Repair to image","Offline actions","Cancel");
                 if(mode==1)run_repair_copy(v);
                 else if(mode==2)run_repair_native(v);
-            } else if(v->mode==VET_UNFORMAT && !v->native_audit)run_unformat_reference_hdf(v);
+            } else if(v->restore_image_offer)run_restore_image_check(v);
+            else if(v->mode==VET_UNFORMAT && !v->native_audit)run_unformat_reference_hdf(v);
             else if(v->vet_native_repair)run_repair_native(v);
             else run_repair_copy(v);
         }

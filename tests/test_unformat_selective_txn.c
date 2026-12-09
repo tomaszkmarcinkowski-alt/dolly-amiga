@@ -160,6 +160,12 @@ static DollyBlockReadResult read_ref(void *ctx,uint64_t off,void *dst,size_t n) 
     memcpy(dst,&ref[0][0]+off,n);
     return (DollyBlockReadResult){DOLLY_BLOCK_OK,n};
 }
+static DollyBlockReadResult read_image(void *ctx,uint64_t off,void *dst,size_t n) {
+    (void)ctx;
+    assert(off<=sizeof(disk) && n<=sizeof(disk)-off);
+    memcpy(dst,&disk[0][0]+off,n);
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,n};
+}
 static void leave(void *ctx) {(void)ctx;}
 static int stop(void *ctx,DollyVetStage stage,uint64_t n) {
     (void)ctx;(void)stage;(void)n;return 0;
@@ -194,6 +200,8 @@ static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet
     const size_t len=dolly_unformat_resume_iff_size(&v);
     unsigned char *iff=malloc(len),*other=malloc(len);
     assert(len && iff && other && dolly_unformat_resume_iff_encode(&v,iff,len));
+    DollyBlockSource *image=NULL;
+    assert(dolly_block_open_backend(sizeof(disk),read_image,leave,NULL,&image)==DOLLY_BLOCK_OK);
     int offer=-1;
     #define APPLY DOLLY_UNFORMAT_SELECTIVE_APPLY
     #define RESUME DOLLY_UNFORMAT_SELECTIVE_RESUME
@@ -221,7 +229,16 @@ static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet
             assert(INSPECT(NULL,iff)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
             memcpy(disk,snap,sizeof(disk));
             assert(INSPECT(&h,iff)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
-            memcpy(other,iff,len);other[len-1u]^=1u;
+            memcpy(other,iff,len);
+            assert(dolly_unformat_selective_inspect_image(image,r,iff,len,other,len,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+            assert(dolly_unformat_selective_inspect_image(image,r,iff,len,iff,len,NULL)==DOLLY_VET_SECTOR_REFUSED);
+            assert(dolly_unformat_selective_inspect_image(image,r,iff,len,other,len-1u,NULL)==DOLLY_VET_SECTOR_REFUSED);
+            ref[KEEP_DATA][0]^=1u;
+            assert(dolly_unformat_selective_inspect_image(image,r,iff,len,other,len,NULL)==DOLLY_VET_SECTOR_REFUSED);
+            ref[KEEP_DATA][0]^=1u;
+            other[len-1u]^=1u;
+            assert(dolly_unformat_selective_inspect_image(image,r,iff,len,other,len,NULL)==DOLLY_VET_SECTOR_REFUSED);
+            assert(!memcmp(disk,snap,sizeof(disk)));
             assert(INSPECT(NULL,other)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
             assert(RUN(RESUME,NULL,other)==DOLLY_VET_SECTOR_REFUSED && !offer && !tx->attempts);
             disk[BASE][17]^=1u;
@@ -256,7 +273,7 @@ static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet
             assert(RUN(UNDO,NULL,iff)==DOLLY_VET_SECTOR_REFUSED && !offer && !tx->attempts);
         }
     }
-    free(other);free(iff);
+    dolly_block_close(image);free(other);free(iff);
 }
 
 #ifdef DOLLY_TEST_MAINTENANCE_POSIX
