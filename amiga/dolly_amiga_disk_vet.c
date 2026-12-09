@@ -4040,26 +4040,40 @@ static const char *restore_device_fixture(VetWindow *v,const RestoreImageFile *i
 
 /* Probe only the explicitly selected RDB PART, never another partition
  * carrying ABRT. The probe offers inspection, not authorization. */
-static int native_restore_marker(VetWindow *v,DollySurfaceScan *scan,DollyWarnings *warnings) {
+/* A readable non-ABRT sector is normal, but a failed probe is not:
+ * propagate the actual read/setup error rather than falling through to the
+ * unrelated offline-repair eligibility checks. */
+static int native_restore_marker(VetWindow *v,DollySurfaceScan *scan,DollyWarnings *warnings,
+                                 const char **failure) {
     const DollyEndpoint *ep=v->vet_selected;
+    *failure=NULL;
     if(!AslBase || !ep || ep->kind!=DOLLY_ENDPOINT_PARTITION ||
        ep->selected_rdb_dos_type!=UINT32_C(0x444f5301) ||
-       ep->outside_range!=DOLLY_RANGE_STRICT ||
-       !dolly_surface_open(scan,ep,v->w,DOLLY_IO_SOURCE,0,warnings))return 0;
+       ep->outside_range!=DOLLY_RANGE_STRICT)return 0;
+    if(!dolly_surface_open(scan,ep,v->w,DOLLY_IO_SOURCE,0,warnings)) {
+        *failure=scan->failure?scan->failure:"Cannot open the selected partition for reading.";
+        return 0;
+    }
+    if(!scan->is_rdb_partition || scan->rdb_dos_type!=UINT32_C(0x444f5301) ||
+       scan->rdb_size_block!=512u || scan->rdb_sectors_per_block!=1u ||
+       scan->rdb_sector_origin || scan->rdb_overlaps_reserved ||
+       scan->first_lba*512u!=ep->partition_start_bytes ||
+       scan->total*512u!=ep->partition_length_bytes) {
+        *failure="The selected DOS/1 partition did not match its current RDB geometry.";
+        return 0;
+    }
     unsigned char marker[4];
-    return scan->is_rdb_partition && scan->rdb_dos_type==UINT32_C(0x444f5301) &&
-        scan->rdb_size_block==512u && scan->rdb_sectors_per_block==1u &&
-        !scan->rdb_sector_origin && !scan->rdb_overlaps_reserved &&
-        scan->first_lba*512u==ep->partition_start_bytes &&
-        scan->total*512u==ep->partition_length_bytes &&
-        audit_device_read(scan,0,marker,sizeof(marker)).status==DOLLY_BLOCK_OK &&
-        !memcmp(marker,"ABRT",4);
+    if(audit_device_read(scan,0,marker,sizeof(marker)).status!=DOLLY_BLOCK_OK) {
+        *failure=scan->failure?scan->failure:"Cannot read sector zero of the selected partition.";
+        return 0;
+    }
+    return !memcmp(marker,"ABRT",4);
 }
 
-static int offer_native_restore(VetWindow *v) {
+static int offer_native_restore(VetWindow *v,const char **failure) {
     DollySurfaceScan scan={0};
     DollyWarnings warnings={0};
-    const int found=native_restore_marker(v,&scan,&warnings);
+    const int found=native_restore_marker(v,&scan,&warnings,failure);
     dolly_surface_close(&scan);
     dolly_surface_log_clear(&scan.log);
     dolly_warnings_clear(&warnings);
@@ -4078,7 +4092,11 @@ static const char *check_native_restore(VetWindow *v,const RestoreImageFile *iff
            (unsigned)ep->partition+1u,ep->partition_start_bytes,ep->partition_length_bytes))
         goto done;
     why="The selected partition changed or no longer has ABRT. No sectors were written.";
-    if(!native_restore_marker(v,&selected,&warnings))goto done;
+    const char *probe_failure=NULL;
+    if(!native_restore_marker(v,&selected,&warnings,&probe_failure)) {
+        if(probe_failure)why=probe_failure;
+        goto done;
+    }
     const uint64_t capacity=selected.geometry.block_count*512u;
     /* DUF1 authenticates the whole backing disk. Read sibling sectors but
      * only inhibit the selected extent. Simultaneous sibling changes cause
@@ -4900,10 +4918,14 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
     uint64_t size=0;
     DollyAmigaDiagnosticFile reader={0};
     DollyBlockStatus status=f?dolly_amiga_diagnostic_open(&reader,f,&source,&size):DOLLY_BLOCK_EIO;
-    if(native_audit && mode==VET_UNFORMAT && offer_native_restore(v)) {
+    const char *restore_probe_failure=NULL;
+    if(native_audit && mode==VET_UNFORMAT && offer_native_restore(v,&restore_probe_failure)) {
         v->restore_image_offer=v->repair_available=v->reached_end=1;
         v->result="Interrupted DOS/1 Unformat marker found on selected partition";
         add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
+    } else if(restore_probe_failure) {
+        v->result="Could not check the selected partition";
+        if(!v->stop_now && !v->close_now)show_unformat_refusal(v,restore_probe_failure);
     } else if(native_audit) {
         const char *refusal=audit_offline_repair_disk(v,native_audit);
         if(refusal) {

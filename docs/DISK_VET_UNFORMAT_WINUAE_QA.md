@@ -912,3 +912,12 @@ fail; sibling volumes are not inhibited merely to read the digest.
 Host suite: 76/76; the receipt scope test covers a matching target, wrong
 ordinal, shifted start, shorter extent and a truncated receipt. MC68000 GUI,
 FFS plugin and private QA target build successfully.
+
+The synthetic stock-transaction fixture was created with explicit zero
+`Mask` and `MaxTransfer` values in both PARTs. The ordinary surface reader
+correctly rejects these values before reading sector zero. Disk Vet now
+shows the actual probe error rather than falling through to the older
+offline-repair refusal. A read-only QA control can supply a private
+`PREFS=` file for this emulated unit with mask `0x00fffffe`, Chip/24-bit
+buffer flags, and a 512-byte maximum transfer. Do not edit the fixture's
+PART blocks after preparing its IFF: that would invalidate the disk digest.
