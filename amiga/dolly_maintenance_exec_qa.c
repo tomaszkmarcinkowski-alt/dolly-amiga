@@ -69,6 +69,9 @@ typedef struct QaDevice {
     PendingIo pending[QUEUE_MAX];
     unsigned pending_count;
     int start_ok,stop,close_ok;
+#ifdef DOLLY_QA_EXEC_HOST_ANCHOR
+    unsigned worker_stage;
+#endif
     int mounted_profile,admit_legacy;
     BYTE started,finished;
     BPTR backing;
@@ -395,14 +398,26 @@ static LONG persistent_worker(void) {
     QaDevice *d=starting_device;
     struct Process *p=(struct Process *)FindTask(NULL);
     p->pr_WindowPtr=(APTR)-1;
+#ifdef DOLLY_QA_EXEC_HOST_ANCHOR
+    d->worker_stage=1;
+#endif
     BPTR lock=Lock(backing_name,EXCLUSIVE_LOCK);
     if(lock) {
+#ifdef DOLLY_QA_EXEC_HOST_ANCHOR
+        d->worker_stage=2;
+#endif
         d->backing=OpenFromLock(lock);
         if(!d->backing)UnLock(lock);
     }
+#ifdef DOLLY_QA_EXEC_HOST_ANCHOR
+    if(d->backing)d->worker_stage=3;
+#endif
 #ifdef DOLLY_QA_EXEC_TRANSACTION
     d->start_ok=d->backing && file_exact(d->backing,d->capacity);
 #ifdef DOLLY_QA_EXEC_FENCE
+#ifdef DOLLY_QA_EXEC_HOST_ANCHOR
+    if(d->start_ok)d->worker_stage=4;
+#endif
     if(d->start_ok)d->start_ok=dolly_maintenance_open_fenced(&d->gate,d->binding,d->capacity,BS,
                                               d->gate.epoch,file_io,d,read_ledger,write_ledger,d);
 #endif
@@ -888,9 +903,20 @@ static int txn_destroy(void) {
 int dolly_qa_endpoint_begin(const unsigned char *identity,uint64_t bytes,uint64_t at,
                             uint64_t len,uint64_t epoch) {
     if(txn_device || !identity || memcmp(identity,id,sizeof(id)) || bytes!=MOUNT_BYTES ||
-       at!=FIRST || len!=MOUNT_LEN || epoch<1 || epoch>3)return 0;
+       at!=FIRST || len!=MOUNT_LEN || epoch<1 || epoch>3) {
+#ifdef DOLLY_QA_EXEC_HOST_ANCHOR
+        printf("Host anchor QA endpoint binding refused: bytes=%lu first=%lu length=%lu epoch=%lu.\n",
+               (ULONG)bytes,(ULONG)at,(ULONG)len,(ULONG)epoch);
+#endif
+        return 0;
+    }
     txn_first=(ULONG)at;txn_size=(ULONG)bytes;txn_length=(ULONG)len;
     txn_device=install(NULL,txn_size,1,epoch);
+#ifdef DOLLY_QA_EXEC_HOST_ANCHOR
+    printf("Host anchor QA install: installed=%d worker-stage=%u rpc-stage=%u.\n",
+           txn_device?txn_device->installed:0,txn_device?txn_device->worker_stage:0,
+           dolly_qa_host_fence_stage());
+#endif
     if(txn_device && txn_device->installed && connect(&txn_keeper,0) &&
        denied_dos_access() &&
 #ifdef DOLLY_QA_EXEC_MOUNTED

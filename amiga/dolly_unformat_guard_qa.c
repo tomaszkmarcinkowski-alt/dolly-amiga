@@ -357,12 +357,15 @@ int main(int argc,char **argv) {
         DollyUnformatResumeIff approval={0};
         const int volumes=separate_controller_volume();
         const int approval_loaded=volumes && load("QAAPP:approved.iff",&q.receipt);
+        const int decoded=approval_loaded &&
+            dolly_unformat_resume_iff_decode(q.receipt.buf,q.receipt.len,&approval);
+        const int engine_matches=decoded &&
+            approval.engine==(q.ffs?DOLLY_UNFORMAT_RESUME_DUF1:DOLLY_UNFORMAT_RESUME_DUR1);
 #ifdef DOLLY_QA_EXEC_HOST_ANCHOR
-        printf("Host anchor QA preflight: distinct-volumes=%d approved-file=%d.\n",volumes,approval_loaded);
+        printf("Host anchor QA preflight: distinct-volumes=%d approved-file=%d decoded=%d engine=%d.\n",
+               volumes,approval_loaded,decoded,engine_matches);
 #endif
-        if(!approval_loaded ||
-           !dolly_unformat_resume_iff_decode(q.receipt.buf,q.receipt.len,&approval) ||
-           approval.engine!=(q.ffs?DOLLY_UNFORMAT_RESUME_DUF1:DOLLY_UNFORMAT_RESUME_DUR1) ||
+        if(!engine_matches ||
            !dolly_qa_endpoint_begin(identity,q.disk.len,approval.start,approval.length,
                                     (stop || competitor)?1u:((undo || seal)?3u:2u)))goto done;
         q.endpoint=1;

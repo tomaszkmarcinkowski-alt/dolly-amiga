@@ -644,3 +644,41 @@ fresh challenge are shared across this five-scenario matrix. It tests
 a replay from an earlier challenge and image-only rollback; replay
 under a reused ROM challenge is outside the proof. No target or RDB
 write, lock clear, hardware flush, or power-cut durability was qualified.
+
+## Full write and cold resume with the mutable host authority
+
+Private MC68000 WinUAE 6.0.3 / AmigaOS 3.2 (dos.library 47.30),
+`dolly-unformat-host-anchor-qa` SHA-256
+`ae03522004ff98c70be7fdef46ed3fa531fd5c5e2b3c8ebe107ef62bb440dec4`.
+The actual Exec device locks a disposable RDB HDF as a DOS file,
+verifies the entire locked file against that phase's independent
+read-only oracle, then exchanges authenticated fixture messages with
+the Windows SQLite process. A separate direct native RPC probe
+confirmed that the directory mount can send and receive packets.
+An initial integrated refusal was caused by supplying the stopped
+oracle to a quick-format phase. The rejection occurred before making
+a request or writing to the image. Phase-matched oracles then passed:
+
+| New emulator process | Expected result evidenced by device and host logs | External state |
+| --- | --- | --- |
+| Host service absent | An actual request received no answer; device was not added, no IFF created, image unchanged | 1 EMPTY |
+| Stop | Target initially readable; after arm, rival read/write/flush on the target refused, sibling still readable. Three writes, optional IFF byte-identical to approval. | 2 ACTIVE |
+| Cold resume and park | Target stayed inaccessible, including after DOS/1 marker restoration; sibling still readable. Three writes, full HDF equals expected. | 2 ACTIVE |
+| Cold seal, host refuses | Terminal read verification passed, host rejected clear, target stayed unavailable; zero target writes. | 2 ACTIVE |
+| Cold seal, host permits | Same exact bytes; target, recovered file, and sibling readable; zero target writes. | 3 EMPTY |
+
+Stop changed only absolute LBAs 16, 80, 83; bytes 0–3 of LBA 16
+became ABRT and its remaining 508 bytes were unchanged. The final
+image differed from the quick-formatted control only at LBAs 80, 81,
+83. RDB/PART and the neighboring partition were unchanged. Full
+SHA-256 is `5c3e17157b7b3e0314a6de775fb3cc1353d08dd44f955a705114735c2d3cedb7`
+for no service, `7c44a059a1ed6fd425aad9624dc2efd0c436b2d5a569ce995c6d92c43ba2a7c6`
+after Stop, and `c71845fc846a8242eb881c19aaf324e084764f17b06e8118a1da8801758b6311`
+for resume, denied clear, and successful seal. Hashes were checked
+after closing the owned emulator process; the active worker's
+exclusive lock prevented the normal host hash reader during the run.
+
+This matrix exercised DOS/1, not SFS/PFS or the stock/physical ATA
+driver. It did not test a host power cut or whole-VM rollback, and
+its mailbox key is for a trusted lab only. No production write path
+or release flag is enabled.

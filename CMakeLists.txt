@@ -258,6 +258,12 @@ if(DOLLY_NATIVE_ONLY)
       amiga/dolly_maintenance_exec_vectors_qa.S)
     target_compile_definitions(dolly-unformat-host-anchor-qa PRIVATE DOLLY_QA_EXEC_TRANSACTION
       DOLLY_QA_EXEC_MOUNTED DOLLY_QA_EXEC_FENCE DOLLY_QA_EXEC_HOST_ANCHOR)
+    add_executable(dolly-maintenance-host-probe-qa EXCLUDE_FROM_ALL
+      amiga/dolly_maintenance_host_probe_qa.c amiga/dolly_maintenance_host_rpc_qa.c src/dolly_sha256.c)
+    target_include_directories(dolly-maintenance-host-probe-qa PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    target_compile_options(dolly-maintenance-host-probe-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
+    target_link_options(dolly-maintenance-host-probe-qa PRIVATE -m68000)
+    target_link_libraries(dolly-maintenance-host-probe-qa PRIVATE amiga)
     add_executable(dolly-unformat-stock-qa EXCLUDE_FROM_ALL ${dolly_unformat_qa_sources}
       amiga/dolly_maintenance_stock_qa.c amiga/dolly_amiga_partition_scan.c
       amiga/dolly_amiga_source.c src/dolly_io_plan.c)

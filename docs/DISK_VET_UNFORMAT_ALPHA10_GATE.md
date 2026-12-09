@@ -689,10 +689,19 @@ would be distinct from those emulator checks. No target access, RDB
 or PART modifications, or release permission follows from this work.
 
 [Cold boot with an authenticated assertion](DISK_VET_UNFORMAT_WINUAE_QA.md#cold-boot-with-an-authenticated-assertion-from-the-mutable-host-anchor)
-now connects the host authority to a private, read-only controller proof.
-The remaining emulator proof is the actual write transaction on a
-disposable image, with the independent mutable authority participating
-in arming and clearing, not just providing a pre-staged assertion. It
-must pass cold interruption, recovery, and a competing reader without
-touching RDB or adjacent sectors. This does not substitute for the
-production hardware and deployment requirements above.
+connects the host authority to a private, read-only ATA controller.
+[The separate Exec fixture](DISK_VET_UNFORMAT_WINUAE_QA.md#full-write-and-cold-resume-with-the-mutable-host-authority)
+then passed five WinUAE 3.2 sessions with live arming and clearing against
+the host database. A missing host answer prevents device registration;
+Stop writes ABRT and parks, cold resume restores the expected bytes
+without mounting, and only the authorized terminal step mounts the
+volume. This closes the isolated emulator transaction proof.
+
+The tests are complementary, not production coverage. The Exec fixture
+owns a pre-approved HDF file on a directory mount, not the ATA data path;
+the ATA boot proof cannot write or report durable flush. Neither uses
+production protected credentials. A deployable backend still needs one
+fenced data path from reset, stable media identity instead of fixture
+geometry, a qualified flush, and a protected authority independent of
+the rollback domain. Do not remove the production gate based on either
+test or repeat this fixture as a substitute for that work.
