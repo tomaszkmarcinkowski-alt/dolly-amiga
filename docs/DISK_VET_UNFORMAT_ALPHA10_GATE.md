@@ -811,3 +811,28 @@ and capacity. Host suite 74/74 and strict MC68000 test build passed.
 No native controller was opened for this step. No device, GUI or
 shipping build calls this helper. The prior LIDE observation remains
 an image-only test; no production writes or publication are enabled.
+
+### Combine disk identity with actual RDB extent
+
+The isolated DOS/1 read probe now brackets the RDB inspection with
+two fresh ATA IDENTIFY pages and checks the controller view (epoch,
+unit, sector size and capacity) before and after the operation.
+Both pages must match the independently enrolled WWN. It captures
+the first 16 sectors, parses just that bounded snapshot against the
+true capacity, checks the selected PART block and exact extent, then
+re-reads the metadata and compares every byte. A nonstandard PART
+chain outside these first 16 sectors, a second RDSK signature,
+checksum failure, an overlapping target or a mismatch returns no
+offer. The probe never reads a partition's data sectors.
+Even a successful probe reports media identity only, not a write path.
+
+Host tests exercised an exact match, epoch or unit change, different
+WWN with unchanged RDB, changed disk capacity, missing final view,
+short or failed reads, changed metadata, corrupt or shifted PART,
+overlap and ambiguous header. The complete host suite passed 75/75
+and the stand-alone test cross-linked for MC68000. The probe uses
+synthetic controller callbacks only; no shipping target or existing
+device invokes it. The controller must serialize the callbacks and
+supply an epoch that changes on reset or loss of the media binding.
+The probe cannot substitute for that property, a persistent fence or
+power-cut verification.

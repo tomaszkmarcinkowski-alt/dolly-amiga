@@ -1035,6 +1035,15 @@ if(NOT CMAKE_CROSSCOMPILING)
   endif()
   add_test(NAME maintenance_ata_wwn_identity COMMAND test-maintenance-ata-identity)
 
+  add_executable(test-maintenance-ata-rdb tests/test_maintenance_ata_rdb.c
+    src/dolly_maintenance_ata_rdb.c src/dolly_maintenance_ata_identity.c
+    src/dolly_maintenance_admission.c src/dolly_rdb.c src/dolly_block_source.c)
+  target_include_directories(test-maintenance-ata-rdb PRIVATE ${PROJECT_SOURCE_DIR}/include)
+  if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(test-maintenance-ata-rdb PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+  endif()
+  add_test(NAME maintenance_ata_rdb_identity COMMAND test-maintenance-ata-rdb)
+
 endif()
 
 # Portable external-store protocol tests only; no native adapter or write entry.
