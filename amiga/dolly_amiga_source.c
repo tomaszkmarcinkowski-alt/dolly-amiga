@@ -2,6 +2,7 @@
  * Host tests use a mock Exec API, not a real AmigaOS compiler or driver.
  */
 #include "dolly_amiga_source.h"
+#include "dolly_amiga_write.h"
 #include "dolly_io_plan.h"
 #include "dolly_dma_policy.h"
 #include <stdint.h>
@@ -258,8 +259,8 @@ int dolly_amiga_probe_rom_scsi(uint32_t unit) {
     return verified;
 }
 
-DollyBlockStatus dolly_amiga_open_device(const DollyAmigaDeviceOptions *opt,
-                                        DollyBlockSource **out){
+static DollyBlockStatus open_device(const DollyAmigaDeviceOptions *opt,
+    DollyBlockSource **out,DollyAmigaWriteTarget *writer,uint64_t start,uint64_t length) {
     DollyBlockStatus status;
     DollyAmigaContext *ctx;
     uint32_t sector,transfer;
@@ -351,7 +352,30 @@ DollyBlockStatus dolly_amiga_open_device(const DollyAmigaDeviceOptions *opt,
             close_ctx(ctx);return DOLLY_BLOCK_EUNSUPPORTED;
         }
     }
+    if(writer && opt->capacity_bytes>UINT64_C(0x100000000) &&
+       (!ctx->supports_nsd64 || !dolly_amiga_device_advertises_nsd64_write(ctx->request))) {
+        close_ctx(ctx);
+        return DOLLY_BLOCK_EUNSUPPORTED;
+    }
     status=dolly_block_open_backend(opt->capacity_bytes,read_device,close_ctx,ctx,out);
     if(status!=DOLLY_BLOCK_OK)close_ctx(ctx);
+    else if(writer)*writer=(DollyAmigaWriteTarget){ctx->request,ctx->bounce,transfer,
+        opt->capacity_bytes,start,length,sector,transfer,ctx->dma_mask,ctx->dma_alignment,
+        opt->capacity_bytes>UINT64_C(0x100000000)};
     return status;
+}
+
+DollyBlockStatus dolly_amiga_open_device(const DollyAmigaDeviceOptions *opt,DollyBlockSource **out) {
+    return open_device(opt,out,NULL,0,0);
+}
+
+DollyBlockStatus dolly_amiga_open_partition_io(const DollyAmigaDeviceOptions *opt,
+        uint64_t start,uint64_t length,DollyBlockSource **out,DollyAmigaWriteTarget *writer) {
+    if(out)*out=NULL;
+    if(!writer)return DOLLY_BLOCK_EINVAL;
+    *writer=(DollyAmigaWriteTarget){0};
+    if(!opt || !start || !length || (start%512u) || (length%512u) ||
+       start>opt->capacity_bytes || length>opt->capacity_bytes-start ||
+       opt->required_read_end!=opt->capacity_bytes)return DOLLY_BLOCK_EINVAL;
+    return open_device(opt,out,writer,start,length);
 }

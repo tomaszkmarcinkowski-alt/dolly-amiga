@@ -40,4 +40,9 @@ int dolly_amiga_device_advertises_nsd64_write(struct IOStdReq *request);
  * for large offsets. Other controllers need independent DMA verification. */
 DollyBlockStatus dolly_amiga_open_device(const DollyAmigaDeviceOptions *opts,
                                         DollyBlockSource **out);
+/* Shares the DMA-qualified reader and request; close the source only
+ * after the caller is done with the borrowed, partition-bounded writer. */
+struct DollyAmigaWriteTarget;
+DollyBlockStatus dolly_amiga_open_partition_io(const DollyAmigaDeviceOptions *,
+    uint64_t start,uint64_t length,DollyBlockSource **,struct DollyAmigaWriteTarget *);
 #endif

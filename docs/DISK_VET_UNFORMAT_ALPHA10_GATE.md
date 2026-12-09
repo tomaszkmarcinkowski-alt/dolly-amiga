@@ -1004,3 +1004,13 @@ can expose the final DosType. Host file process-exit tests now
 exercise the five write barriers preceding the final marker, not a
 sixth explicit terminal barrier. Existing WinUAE traces with a
 terminal CMD_UPDATE remain historical evidence, not a new requirement.
+
+### Latest: standard GUI native DOS/1 Resume (WinUAE)
+
+Supersedes earlier read-only/fixture-only statements **for the selected
+DOS/1 RDB partition Resume path**. The unreleased standard build has a
+bounded write adapter gated by separate confirmation, successful Inhibit,
+exact registration and DUF1 revalidation. A copied HDF in AmigaOS 3.2
+passed the native Resume and separate cold read-only verification; see
+the WinUAE QA log. This does not enable fresh native Apply, broad device
+qualification, or publication. Alpha 10 remains on hold.

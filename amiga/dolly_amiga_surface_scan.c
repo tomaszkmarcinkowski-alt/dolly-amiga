@@ -46,8 +46,9 @@ static void set_rdb_metadata(DollySurfaceScan *scan,const DollyNativePartition *
     scan->rdb_io=part->io_hints;
 }
 
-int dolly_surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
-                       struct Window *parent,DollyIoRole role,int configure,DollyWarnings *warnings) {
+static int surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
+    struct Window *parent,DollyIoRole role,int configure,DollyWarnings *warnings,
+    struct DollyAmigaWriteTarget *writer) {
     DollyPhysicalEntry device;
     DollyMediaGeometry geometry;
     DollyAmigaDeviceOptions opts;
@@ -219,7 +220,16 @@ int dolly_surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
     opts.verified_uae_ide=(uint8_t)uae_ide;
     opts.bypass_legacy_scsi_limit=(uint8_t)dolly_amiga_legacy_override();
     scan->failure=NULL;
-    status=dolly_amiga_open_device(&opts,&scan->source);
+    if(writer) {
+        if(!scan->is_rdb_partition || scan->rdb_overlaps_reserved ||
+           policy!=DOLLY_RANGE_STRICT) {
+            scan->failure="A bounded writable RDB partition is required.";
+            dolly_surface_close(scan);
+            return 0;
+        }
+        opts.required_read_end=capacity;
+        status=dolly_amiga_open_partition_io(&opts,start,length,&scan->source,writer);
+    } else status=dolly_amiga_open_device(&opts,&scan->source);
     if(status!=DOLLY_BLOCK_OK) {
         if(!scan->failure)
             scan->failure=status==DOLLY_BLOCK_EUNSUPPORTED?
@@ -234,6 +244,17 @@ int dolly_surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
     scan->effective_io=hints;
     scan->device=device;
     return 1;
+}
+
+int dolly_surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
+                       struct Window *parent,DollyIoRole role,int configure,DollyWarnings *warnings) {
+    return surface_open(scan,endpoint,parent,role,configure,warnings,NULL);
+}
+
+int dolly_surface_open_partition_io(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
+        struct Window *parent,DollyWarnings *warnings,struct DollyAmigaWriteTarget *writer) {
+    return endpoint->kind==DOLLY_ENDPOINT_PARTITION && writer &&
+           surface_open(scan,endpoint,parent,DOLLY_IO_DESTINATION,0,warnings,writer);
 }
 
 DollyBlockReadResult dolly_surface_read(DollySurfaceScan *scan,uint64_t offset,

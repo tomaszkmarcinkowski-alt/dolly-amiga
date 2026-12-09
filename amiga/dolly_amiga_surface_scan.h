@@ -40,6 +40,9 @@ typedef enum DollyIoRole {
 } DollyIoRole;
 int dolly_surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
                        struct Window *parent,DollyIoRole role,int configure,DollyWarnings *warnings);
+struct DollyAmigaWriteTarget;
+int dolly_surface_open_partition_io(DollySurfaceScan *,const DollyEndpoint *,
+    struct Window *,DollyWarnings *,struct DollyAmigaWriteTarget *);
 int dolly_surface_scan_open(DollySurfaceScan *,const DollyEndpoint *,struct Window *,DollyWarnings *);
 int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
                             const DollyMediaGeometry *geometry);

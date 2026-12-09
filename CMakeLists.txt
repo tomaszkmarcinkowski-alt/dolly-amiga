@@ -593,7 +593,7 @@ add_executable(test-amiga-mock tests/test_amiga_device_mock.c
   tests/amiga_mock/amiga_mock_exec.c amiga/dolly_amiga_source.c)
 target_compile_definitions(test-amiga-mock PRIVATE DOLLY_AMIGA_MOCK)
 target_include_directories(test-amiga-mock PRIVATE
-  ${PROJECT_SOURCE_DIR}/tests/amiga_mock ${PROJECT_SOURCE_DIR}/include)
+  ${PROJECT_SOURCE_DIR}/tests/amiga_mock ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/amiga)
 target_link_libraries(test-amiga-mock PRIVATE dollyblock dollyioplan dollydma)
 add_test(NAME amiga_exec_mock COMMAND test-amiga-mock)
 add_executable(test-amiga-write tests/test_amiga_write_mock.c amiga/dolly_amiga_write.c

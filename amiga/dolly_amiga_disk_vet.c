@@ -16,6 +16,8 @@
 #include "dolly_amiga_progress.h"
 #include "dolly_amiga_diagnostic_file.h"
 #include "dolly_amiga_surface_scan.h"
+#include "dolly_amiga_write.h"
+#include "dolly_amiga_mount_snapshot.h"
 #include "dolly_amiga_image.h"
 #include "dolly_amiga_raw_output.h"
 #include "dolly_sfs_rescue_hdf.h"
@@ -4181,6 +4183,153 @@ done:
     return why;
 }
 
+typedef struct NativeUnformatResume {
+    DollySurfaceScan scan;
+    DollyAmigaWriteTarget writer;
+    DollyMountList mounts;
+    DollyMountedVolume mount;
+    const DollyUnformatSelectiveJournal *journal;
+    const unsigned char *approved;
+    size_t packet_bytes;
+    int inhibited,invalidated;
+} NativeUnformatResume;
+
+static int native_resume_idle(void *context) {
+    NativeUnformatResume *r=context;
+    if(r->invalidated || !r->inhibited ||
+       !dolly_amiga_mounted_extents(&r->scan.device,r->writer.start,r->writer.length,1,&r->mounts) ||
+       r->mounts.count!=1 ||
+       dolly_amiga_classify_mount_hidden(&r->mount,&r->mounts)!=DOLLY_MOUNT_HIDDEN) {
+        r->invalidated=1;
+        return 0;
+    }
+    return 1;
+}
+
+static int native_resume_read(void *context,uint64_t offset,void *data,size_t bytes) {
+    NativeUnformatResume *r=context;
+    if(bytes!=512u || offset%512u || !native_resume_idle(r))return 0;
+    const DollyBlockReadResult got=dolly_surface_read(&r->scan,offset,data,bytes);
+    return got.status==DOLLY_BLOCK_OK && got.bytes_read==bytes;
+}
+
+static int native_resume_write(void *context,uint64_t offset,const void *data,size_t bytes) {
+    NativeUnformatResume *r=context;
+    if(bytes!=512u || offset%512u || offset<r->writer.start ||
+       offset-r->writer.start>r->writer.length-512u || !native_resume_idle(r))return 0;
+    if(offset!=r->writer.start) {
+        unsigned i=0;
+        while(i<r->journal->plan.count && r->journal->plan.patch[i].offset!=offset)++i;
+        if(i==r->journal->plan.count)return 0;
+    }
+    /* The existing transport performs CMD_UPDATE and exact readback.
+     * This request never inherits permission to write RDB or neighbors. */
+    return dolly_amiga_write_batch(&r->writer,offset-r->writer.start,data,bytes,1)==DOLLY_WRITE_VERIFIED;
+}
+
+static int native_resume_flush(void *context) {
+    /* write_batch already issues CMD_UPDATE before verified completion. */
+    return native_resume_idle(context);
+}
+
+static int native_resume_approve(void *context,DollyUnformatSelectiveDurability action,
+                                 const void *packet,size_t bytes) {
+    const NativeUnformatResume *r=context;
+    return action==DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED &&
+           bytes==r->packet_bytes && !memcmp(r->approved,packet,bytes);
+}
+
+static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
+    const RestoreImageFile *approved,const RestoreImageFile *ref,const void *packet,
+    const void *trusted,size_t bytes,const DollyVetHooks *hooks,int *may_have_written) {
+    const DollyEndpoint *ep=v->vet_selected;
+    DollyWarnings warnings={0};
+    NativeUnformatResume *r=calloc(1,sizeof(*r));
+    DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
+    DollyUnformatResumeIff env;
+    const char *why="Not enough memory to resume Unformat.";
+    if(!r || !j)goto done;
+    why="The restore file no longer matches the selected partition. No sectors were written.";
+    if(!dolly_unformat_selective_receipt_matches_partition(packet,bytes,
+           (unsigned)ep->partition+1u,ep->partition_start_bytes,ep->partition_length_bytes) ||
+       !dolly_unformat_resume_iff_decode(packet,bytes,&env) ||
+       !dolly_unformat_selective_journal_decode(env.payload,env.payload_size,j) ||
+       j->reference.start || j->reference.length!=ref->size)goto done;
+    r->journal=j;r->approved=trusted;r->packet_bytes=bytes;
+    why="Cannot open the selected partition for verified writes.";
+    if(!dolly_surface_open_partition_io(&r->scan,ep,v->w,&warnings,&r->writer)) {
+        if(r->scan.failure)why=r->scan.failure;
+        goto done;
+    }
+    if(!dolly_warnings_review(v->w,&warnings)) {
+        why="Resume cancelled before any write.";
+        goto done;
+    }
+    why="The selected partition changed or no longer starts with ABRT. No sectors were written.";
+    unsigned char marker[512];
+    if(r->writer.capacity!=j->disk_bytes || r->writer.start!=env.start ||
+       r->writer.length!=env.length ||
+       dolly_surface_read(&r->scan,r->writer.start,marker,sizeof(marker)).status!=DOLLY_BLOCK_OK ||
+       memcmp(marker,"ABRT",4))goto done;
+    why="Cannot identify a single DOS/1 handler for the selected partition. No sectors were written.";
+    if(!dolly_amiga_mounted_extents(&r->scan.device,r->writer.start,r->writer.length,1,&r->mounts) ||
+       r->mounts.count!=1)goto done;
+    r->mount=r->mounts.entries[0];
+    if(!r->mount.handler || !r->mount.entry || r->mount.start!=r->writer.start ||
+       r->mount.length!=r->writer.length || r->mount.block_bytes!=512u ||
+       r->mount.dos_type!=UINT32_C(0x444f5301))goto done;
+    why="Keep the restore file, approved copy and reference off the selected partition.";
+    if(dolly_amiga_lock_uses_mount(iff->lock,&r->mount) ||
+       dolly_amiga_lock_uses_mount(approved->lock,&r->mount) ||
+       dolly_amiga_lock_uses_mount(ref->lock,&r->mount))goto done;
+    if(v->stop_now || v->close_now) {
+        why="Resume cancelled before any write.";
+        goto done;
+    }
+    LONG dos_error=0;
+    why="Inhibit failed for the selected partition. No sectors were written.";
+    r->inhibited=dolly_amiga_inhibit_mount_ex(&r->mount,1,&dos_error);
+    if(!r->inhibited) {
+        if(dos_error==ERROR_OBJECT_IN_USE)
+            why="The selected partition is in use. Close any open files and try again.";
+        goto done;
+    }
+    why="The selected DOS volume did not go offline after Inhibit. No sectors were written.";
+    if((r->mount.volume[0] &&
+        dolly_amiga_wait_mount_hidden(&r->scan.device,&r->mount,101,&r->mounts)!=DOLLY_MOUNT_HIDDEN) ||
+       !native_resume_idle(r))goto done;
+    why="The driver rejected CMD_UPDATE before the repair. No sectors were written.";
+    if(!dolly_amiga_write_target_update(&r->writer))goto done;
+    const DollyVetSectorIO io={r,native_resume_idle,native_resume_flush,native_resume_read,native_resume_write};
+    const DollyVetSectorResult result=dolly_unformat_selective_execute_guarded(&io,
+        r->writer.capacity,j->media_id,ref->source,&j->reference,packet,bytes,
+        DOLLY_UNFORMAT_SELECTIVE_RESUME,native_resume_approve,r,hooks,NULL);
+    *may_have_written=result!=DOLLY_VET_SECTOR_REFUSED;
+    why=result==DOLLY_VET_SECTOR_VERIFIED?NULL:result==DOLLY_VET_SECTOR_REFUSED?
+        "Resume failed the final recheck. No sectors were written.":
+        "Resume did not finish. Check the partition and keep the restore file.";
+done:
+    if(r) {
+        dolly_surface_close(&r->scan);
+        dolly_surface_log_clear(&r->scan.log);
+        if(r->inhibited) {
+            /* The ABRT state must not provoke a system requester on
+             * release. Enable only the exact DOS entry we inhibited. */
+            struct Process *self=(struct Process *)FindTask(NULL);
+            APTR previous=self->pr_WindowPtr;
+            self->pr_WindowPtr=(APTR)-1;
+            const int released=dolly_amiga_inhibit_mount(&r->mount,0);
+            self->pr_WindowPtr=previous;
+            if(!released)why=*may_have_written?
+                "Could not release Inhibit. The selected partition may have been changed.":
+                "Could not release Inhibit. No sectors were written.";
+        }
+    }
+    dolly_warnings_clear(&warnings);
+    free(j);free(r);
+    return why;
+}
+
 static void run_restore_image_check(VetWindow *v) {
     v->repair_requested=0;
     const int native=v->native_audit;
@@ -4196,10 +4345,7 @@ static void run_restore_image_check(VetWindow *v) {
         "Check restore file","Cancel",NULL)!=1)return;
     RestoreImageFile img={0},iff={0},approved={0},reference={0};
     unsigned char *packet=NULL,*trusted=NULL;
-    int cancelled=0,running=0;
-#ifdef DOLLY_QA_GUI_UNFORMAT
-    int qa_written=0;
-#endif
+    int cancelled=0,running=0,written=0,may_have_written=0;
     const char *success="Restore file matches the approved copy and the interrupted image.\nNo files were changed.";
     const char *status="Cannot open an input for reading. No files were changed.";
     if(!restore_image_pick(&iff,v->w,"Select the Unformat restore file","dolly-unformat.iff",&cancelled) ||
@@ -4239,11 +4385,26 @@ static void run_restore_image_check(VetWindow *v) {
             status=restore_device_fixture(v,verified_capacity,&reference,packet,trusted,
                                           (size_t)iff.size,&cancelled);
             if(!status && !cancelled) {
-                qa_written=1;
+                written=may_have_written=1;
                 success="Unformat resumed and verified on the selected test partition.";
             }
+            goto done;
         }
 #endif
+        if(!status && v->w && !v->stop_now) {
+            char confirm[416];
+            snprintf(confirm,sizeof(confirm),
+                "Restore file matches the selected partition.\n%.92s\n"
+                "Resume in place? This rewrites filesystem metadata on that partition.",
+                v->vet_selected->path);
+            if(dolly_amiga_easy_request(v->w,"Warning - Resume Unformat",confirm,
+                                      "Resume on partition","Cancel",NULL)==1) {
+                status=run_native_resume(v,&iff,&approved,&reference,packet,trusted,
+                                         (size_t)iff.size,&check,&may_have_written);
+                written=!status;
+                if(written)success="Unformat resumed and verified on the selected partition.";
+            } else cancelled=1;
+        }
         goto done;
     }
     if(dolly_unformat_selective_inspect_image(img.source,reference.source,packet,(size_t)iff.size,
@@ -4269,13 +4430,10 @@ done:
     restore_image_close(&iff);restore_image_close(&img);
     free(trusted);free(packet);
     if(cancelled && !running)return;
-    if(v->stop_now && running)status=native?"Check stopped. No sectors were written.":
+    if(v->stop_now && running && !may_have_written)status=native?"Check stopped. No sectors were written.":
                                            "Check stopped. No files were changed.";
-    v->result=status?"Restore file not verified":
-#ifdef DOLLY_QA_GUI_UNFORMAT
-                     qa_written?"Test partition resumed and verified":
-#endif
-                     native?"Restore file verified on partition":
+    v->result=status?(may_have_written?"Resume not completed":"Restore file not verified"):
+                     written?"Unformat resumed and verified":native?"Restore file verified on partition":
                      "Restore file verified on image";
     if(running) {
         v->repair_phase=0;

@@ -961,3 +961,35 @@ A new emulator process mapping the result read-only mounted both volumes
 and re-read the exact payload from `1:DIR/AN`. No physical-hardware
 or non-fixture writable endpoint was tested. Host tests 76/76; MC68000
 builds passed.
+
+### Standard build: native Resume on the chosen DOS/1 RDB partition
+
+The standard GUI now follows a successful read-only IFF check with a
+separate overwrite confirmation naming the chosen PART. The native
+adapter uses the same DMA-validated Exec request for verification and
+writes; it does not depend on QA assigns, a fixed driver/unit, a fixed
+partition, or an external prestate HDF. It requires a single matching
+DOS registration and a successful Inhibit, observes the exact selected
+registration, and rederives the proposal with the trusted reference
+and approved IFF. Writes are limited to the selected partition's boot
+sector and the derived metadata patches. CMD_UPDATE is checked before
+the first write and the existing verified transport is used thereafter;
+there is no extra terminal engine barrier. An uncertain result tells
+the user to keep the restore file, not that no sectors changed.
+
+WinUAE 6.0.3 / AmigaOS 3.2, standard MC68000 GUI SHA-256
+`ace9f7e19b4173ab9430d9c3ee60aff6d6501207cc09546258641a62c54c97f0`:
+a fresh writable copy of the stopped DOS/1 HDF and a separate approved
+copy of the IFF were used, with no fixture prestate or enabling files
+on the mapped approval volume. Cancel left the target unmounted.
+Confirmation resumed the selected PART, remounted CURRENT, and did
+not disrupt SIBLING. All original inputs were unchanged. After closing
+WinUAE, the HDF matched the independent final oracle SHA-256
+`bb00aacc71c1802f1693cb6f1dab3a7abf810c8f36324adf1a8ef95e109fd827`;
+only LBAs 512, 576 and 577 changed from the stopped image. Readback on
+a new read-only WinUAE boot mounted both volumes and matched the
+recovered file byte-for-byte. Host suite 76/76, including acceptance
+of a bounded native request and refusal of READ64-only for large
+write-capable sessions. This is native Resume qualification for one
+emulated IDE fixture only, not a result for fresh native Apply,
+other controllers, incomplete native write interruptions, or a release.
