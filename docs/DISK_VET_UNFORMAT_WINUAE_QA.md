@@ -682,3 +682,22 @@ This matrix exercised DOS/1, not SFS/PFS or the stock/physical ATA
 driver. It did not test a host power cut or whole-VM rollback, and
 its mailbox key is for a trusted lab only. No production write path
 or release flag is enabled.
+
+## Read-only maintenance binding through Exec
+
+The private MC68000 `dolly-maintenance-exec-qa BINDING` command
+from 6e978aa passed twice on each of two fresh WinUAE 6.0.3 boots:
+AmigaOS 3.1 (dos.library 40.3) and AmigaOS 3.2 (47.30).
+The exact executable SHA-256 before and after the runs was
+`a427cc4b3c6de7e569ee83a253615198bb67b9b33750d8373f6bc80c0486be86`.
+
+Each invocation first requires Exec to reject the wrong buffer length,
+then accepts the correctly correlated reply describing the test unit.
+An incorrect correlation is rejected, the locally fixture-classified
+driver is not admitted for writes, and even a hypothetical locally
+qualified backend is denied because the fixture reports only identity.
+The result also requires the test unit to record zero block reads,
+writes, or flushes and no lease or armed fence. Tests used a RAM-only
+unit, copied boot directories, and a read-only binary mount. This is
+native transport evidence, not proof of actual media identity,
+controller isolation, or physical storage durability.
