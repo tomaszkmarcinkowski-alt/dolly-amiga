@@ -445,3 +445,19 @@ These are scratch regular files and a fixture-trusted exact approval in
 the harness. Reopening descriptors under a new epoch is not a real guest
 reboot or independent receipt storage; nothing about a raw device or
 physical power failure is established. The production gate stays closed.
+
+### Driver-neutral Disk Vet admission (2026-12-09)
+
+Disk Vet no longer requires a ROM `scsi.device` for opening a retained
+offline physical device or RDB partition. The same open request, fixed-disk
+and 512-byte-sector/32-bit capacity probe, DMA constraints, registration,
+open-count, change-number checks where available, and partition-map checks
+apply to every selected driver. Failure of a required command or verification
+is not a reason to bypass these checks. The opened driver name is retained for
+subsequent mount checks; the wrapper used by RDB Recovery and its independent
+RDB restore/write policies are unchanged.
+
+This is not a new selective in-place write path. The earlier portable
+DUF1/DUR1 write/Stop/Resume design still needs live qualification under the
+common offline and verification rules. The controller study is test evidence,
+not a requirement to install proprietary or custom A4091 firmware.

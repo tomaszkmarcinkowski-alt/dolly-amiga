@@ -63,6 +63,10 @@ typedef struct DollyScannedRdbDisk DollyScannedRdbDisk;
 struct DollyRdbRebuildIO;
 const char *dolly_amiga_open_scanned_rdb_disk(const char *driver,ULONG unit,
     DollyScannedRdbDisk **session,DollyBlockSource **source);
+/* Disk Vet uses media/geometry/offline checks, not a driver-name allowlist.
+ * This session doesn't grant RDB write authority. */
+const char *dolly_amiga_open_scanned_vet_disk(const char *driver,ULONG unit,
+    DollyScannedRdbDisk **session,DollyBlockSource **source);
 void dolly_amiga_close_scanned_rdb_disk(DollyScannedRdbDisk *session);
 int dolly_amiga_recheck_scanned_rdb_disk(DollyScannedRdbDisk *session);
 void dolly_amiga_scanned_rdb_io(DollyScannedRdbDisk *session,struct DollyRdbRebuildIO *io);

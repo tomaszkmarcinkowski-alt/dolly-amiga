@@ -993,10 +993,11 @@ struct DollyScannedRdbDisk {
     struct MsgPort *port;
     struct IOExtTD *request;
     UBYTE *dma;
+    char driver[DOLLY_PHYS_DRIVER_LEN];
     ULONG change_number;
     uint64_t vet_sector[DOLLY_VET_BITMAP_MAX_PAGES+1];
     unsigned vet_count;
-    int opened,have_change_number,invalidated;
+    int opened,have_change_number,invalidated,rdb_write;
     UBYTE identity[28];
 };
 
@@ -1095,12 +1096,16 @@ void dolly_amiga_close_scanned_rdb_disk(DollyScannedRdbDisk *d) {
     free(d);
 }
 
-/* Confirm ROM ownership on this exact request, not a separate probe. */
-const char *dolly_amiga_open_scanned_rdb_disk(const char *driver,ULONG unit,
-                               DollyScannedRdbDisk **session,DollyBlockSource **source) {
+static const char *open_scanned_disk(const char *driver,ULONG unit,int rdb_write,
+                              DollyScannedRdbDisk **session,DollyBlockSource **source) {
     *session=NULL;*source=NULL;
-    if(strcmp(driver,"scsi.device") || dolly_amiga_unit_registered(driver,unit)!=0)
-        return "Choose an offline ROM scsi.device unit with no registered AmigaDOS partitions.";
+    if(!driver || !*driver || strlen(driver)>=DOLLY_PHYS_DRIVER_LEN)
+        return "Invalid disk driver name.";
+    if((rdb_write && strcmp(driver,"scsi.device")) ||
+       dolly_amiga_unit_registered(driver,unit)!=0)
+        return rdb_write?
+            "Choose an offline ROM scsi.device unit with no registered AmigaDOS partitions.":
+            "Choose an offline disk unit with no registered AmigaDOS partitions.";
     DollyScannedRdbDisk *d=calloc(1,sizeof(*d));
     if(!d)return "Not enough memory to open the selected disk.";
     const char *why="Could not open the selected disk or allocate a safe DMA buffer.";
@@ -1112,11 +1117,17 @@ const char *dolly_amiga_open_scanned_rdb_disk(const char *driver,ULONG unit,
        OpenDevice((STRPTR)driver,unit,(struct IORequest *)d->request,0))goto fail;
     d->opened=1;
     struct IOStdReq *io=&d->request->iotd_Req;
-    why="Cannot verify a fixed ROM scsi.device disk with 512-byte sectors below 4 GiB.";
+    why=rdb_write?
+        "Cannot verify a fixed ROM scsi.device disk with 512-byte sectors below 4 GiB.":
+        "Cannot verify a fixed disk with 512-byte sectors below 4 GiB.";
     uint64_t size;
-    if(!dolly_amiga_is_rom_scsi_request((struct IORequest *)io) ||
+    if((rdb_write && !dolly_amiga_is_rom_scsi_request((struct IORequest *)io)) ||
        !scanned_disk_media(d,d->identity,&size))goto fail;
-    d->disk.check=(RdbUnitCheck){"scsi.device",unit,io,io->io_Device->dd_Library.lib_OpenCnt};
+    /* The selector's driver string is temporary; the same opened request
+     * and actual selected name must be used for all later mount checks. */
+    strcpy(d->driver,driver);
+    d->rdb_write=rdb_write;
+    d->disk.check=(RdbUnitCheck){d->driver,unit,io,io->io_Device->dd_Library.lib_OpenCnt};
     const uint64_t max_prefix=(uint64_t)DOLLY_RDB_PLACEMENT_MAX_SECTORS*BLK;
     d->disk.target=(DollyAmigaWriteTarget){io,d->dma,RDB_DISK_BATCH,size,0,
         size<max_prefix?size:max_prefix,BLK,RDB_DISK_BATCH,0x00fffffe,2,0};
@@ -1136,6 +1147,16 @@ fail:
     return why;
 }
 
+const char *dolly_amiga_open_scanned_rdb_disk(const char *driver,ULONG unit,
+                               DollyScannedRdbDisk **session,DollyBlockSource **source) {
+    return open_scanned_disk(driver,unit,1,session,source);
+}
+
+const char *dolly_amiga_open_scanned_vet_disk(const char *driver,ULONG unit,
+                               DollyScannedRdbDisk **session,DollyBlockSource **source) {
+    return open_scanned_disk(driver,unit,0,session,source);
+}
+
 static int scanned_disk_read_verify(void *context,uint64_t offset,void *data,size_t bytes) {
     DollyScannedRdbDisk *d=context;
     return scanned_disk_idle(d) && rebuild_read(&d->disk,offset,data,bytes);
@@ -1146,7 +1167,7 @@ static int scanned_disk_flush(void *context) {
 }
 static int scanned_disk_write(void *context,uint64_t offset,const void *data,size_t bytes) {
     DollyScannedRdbDisk *d=context;
-    return scanned_disk_idle(d) &&
+    return d->rdb_write && scanned_disk_idle(d) &&
            dolly_amiga_write_batch(&d->disk.target,offset,data,bytes,1)==DOLLY_WRITE_VERIFIED;
 }
 void dolly_amiga_scanned_rdb_io(DollyScannedRdbDisk *d,DollyRdbRebuildIO *io) {

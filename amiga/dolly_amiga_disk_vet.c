@@ -2819,7 +2819,7 @@ static int audit_offline_repair_disk(VetWindow *v,const DollyEndpoint *ep) {
     const char *tail=dolly_amiga_parse_unit(ep->path,driver,sizeof(driver),&unit);
     if(!tail || (ep->kind==DOLLY_ENDPOINT_UNIT && *tail) ||
        (ep->kind==DOLLY_ENDPOINT_PARTITION && !*tail) ||
-       dolly_amiga_open_scanned_rdb_disk(driver,unit,&v->vet_disk,&v->vet_disk_reader))return 0;
+       dolly_amiga_open_scanned_vet_disk(driver,unit,&v->vet_disk,&v->vet_disk_reader))return 0;
     if(ep->kind==DOLLY_ENDPOINT_PARTITION &&
        !selected_offline_partition_matches(ep,tail+3,v->vet_disk_reader)) {
         dolly_block_close(v->vet_disk_reader);v->vet_disk_reader=NULL;
