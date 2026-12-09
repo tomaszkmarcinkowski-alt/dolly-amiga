@@ -122,6 +122,25 @@ static int collect(Review *q,const DollyUnformatFfsSelectedHeader *s) {
     }
     return 0;
 }
+/* GUI names (including reconstructed directory aliases) must not be
+ * silently mapped to a different historical tree. Compare the selected
+ * display path to the exact root-anchored components just collected. */
+static int exact_path(Review *q,uint32_t block,const char *path) {
+    if(!path || !*path)return 0;
+    size_t end=strlen(path);
+    for(unsigned depth=0;depth<q->count;++depth) {
+        const Node *n=node_by_block(q,block);
+        if(!n)return 0;
+        size_t start=end;
+        while(start && path[start-1u]!='/')--start;
+        if(end-start!=n->original[NAME_BYTE] ||
+           memcmp(path+start,n->original+NAME_BYTE+1u,end-start))return 0;
+        if(n->parent==q->root)return start==0;
+        if(!start)return 0;
+        end=start-1u;block=n->parent;
+    }
+    return 0;
+}
 static int node_order(const void *av,const void *bv) {
     const Node *a=av,*b=bv;
     return a->block==b->block?0:a->block<b->block?-1:1;
@@ -202,10 +221,10 @@ static int geometry(DollyBlockSource *s,const DollyVetLayout *l) {
            l->length/BS<=UINT32_MAX &&
            l->length/BS-l->reserved<=DOLLY_VET_BITMAP_MAX_PAGES*BITS_PER_MAP;
 }
-DollyUnformatFfsResult dolly_unformat_ffs_selective_plan(
+static DollyUnformatFfsResult selective_plan(
     DollyBlockSource *cur,const DollyVetLayout *c,DollyBlockSource *ref,const DollyVetLayout *r,
-    const DollyUnformatFfsSelectedHeader *selected,unsigned selected_count,
-    const DollyVetHooks *hooks,DollyUnformatFfsSelectivePlan *out) {
+    const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,
+    unsigned selected_count,const DollyVetHooks *hooks,DollyUnformatFfsSelectivePlan *out) {
     if(!out)return DOLLY_UNFORMAT_FFS_REFUSED;
     out->count=out->files=out->directories=0;
     if(!geometry(cur,c) || !geometry(ref,r) || cur==ref ||
@@ -237,7 +256,9 @@ DollyUnformatFfsResult dolly_unformat_ffs_selective_plan(
     next_stage(q);
     if(!read_sector(q,0,q->root,live_root) || memcmp(live_root,root->before,BS) ||
        !read_sector(q,1,q->root,old_root) || memcmp(old_root,root->after,BS))goto done;
-    for(unsigned i=0;i<selected_count;++i)if(!collect(q,&selected[i]))goto done;
+    for(unsigned i=0;i<selected_count;++i)
+        if(!collect(q,&selected[i]) ||
+           (paths && !exact_path(q,selected[i].block,paths[i])))goto done;
     qsort(q->nodes,q->count,sizeof(q->nodes[0]),node_order);
     for(unsigned i=0;i<q->count;++i) {
         if(!rooted(q,&q->nodes[i]))goto done;
@@ -300,6 +321,22 @@ done:
     free(q);
     if(result!=DOLLY_UNFORMAT_FFS_READY)out->count=out->files=out->directories=0;
     return result;
+}
+DollyUnformatFfsResult dolly_unformat_ffs_selective_plan(
+    DollyBlockSource *cur,const DollyVetLayout *c,DollyBlockSource *ref,const DollyVetLayout *r,
+    const DollyUnformatFfsSelectedHeader *selected,unsigned count,const DollyVetHooks *hooks,
+    DollyUnformatFfsSelectivePlan *out) {
+    return selective_plan(cur,c,ref,r,selected,NULL,count,hooks,out);
+}
+DollyUnformatFfsResult dolly_unformat_ffs_selective_review(
+    DollyBlockSource *cur,const DollyVetLayout *c,DollyBlockSource *ref,const DollyVetLayout *r,
+    const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned count,
+    const DollyVetHooks *hooks,DollyUnformatFfsSelectivePlan *out) {
+    if(!paths) {
+        if(out)out->count=out->files=out->directories=0;
+        return DOLLY_UNFORMAT_FFS_REFUSED;
+    }
+    return selective_plan(cur,c,ref,r,selected,paths,count,hooks,out);
 }
 int dolly_unformat_ffs_selective_same(const DollyUnformatFfsSelectivePlan *a,
                                     const DollyUnformatFfsSelectivePlan *b) {

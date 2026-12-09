@@ -1,4 +1,5 @@
 #include "dolly_unformat_ffs.h"
+#include "dolly_unformat_ffs_selective.h"
 #include "dolly_unformat_sfs.h"
 #include "dolly_unformat_pfs.h"
 #include "dolly_unformat_selection.h"
@@ -91,7 +92,7 @@ typedef struct VetWindow {
     BPTR operation_segment;
     uint32_t operation_offset;
     DollyVetUndeleteTree *tree;
-    int tree_visible,export_requested,export_mode;
+    int tree_visible,export_requested,export_mode,verify_selection_requested;
     VetPickRow *files,*last_clicked;
     DollyUnformatFile *review_files;
     DollyUnformatRow *review_rows;
@@ -690,12 +691,15 @@ static void pump(VetWindow *v) {
                             count.files,count.files==1u?"":"s",count.dirs,count.dirs==1u?"":"s");
                     else
                         strcpy(preview,"The selected files do not form a consistent draft. No sectors were written.");
-                    const LONG choice=v->vet_disk_reader && AslBase && count.files==v->selected?
+                    const int can_export=v->vet_disk_reader && AslBase && count.files==v->selected;
+                    const int can_verify=can_export && v->history_layout.dos_type==UINT32_C(0x444f5301) &&
+                        v->selected<=DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES;
+                    const LONG choice=can_export?
                         dolly_amiga_easy_request(v->w,"Unformat - Rebuild preview",preview,
-                                                 "Save new HDF...","Back",NULL):
+                            "Save new HDF...",can_verify?"Verify selection...":"Back",can_verify?"Back":NULL):
                         dolly_amiga_easy_request(v->w,"Unformat - Rebuild preview",preview,"OK",NULL,NULL);
-                    if(choice==1 && count.files==v->selected && AslBase && v->vet_disk_reader)
-                        v->export_requested=1;
+                    if(choice==1 && can_export)v->export_requested=1;
+                    else if(choice==2 && can_verify)v->verify_selection_requested=1;
                 } else
                 if((!(v->history_layout.dos_type&1u) ||
                     dolly_amiga_easy_request(v->w,"Warning - FFS Undelete",
@@ -710,7 +714,7 @@ static void pump(VetWindow *v) {
             v->scroll_top=v->top;
             v->changed=1;
         }
-        if(v->close_now || v->export_requested || (v->stop_now && v->running))break;
+        if(v->close_now || v->export_requested || v->verify_selection_requested || (v->stop_now && v->running))break;
     }
     if(v->w && resize && !v->close_now) {
         if(!layout(v)) {
@@ -3492,6 +3496,95 @@ static void unformat_payload_done(void *ctx,unsigned i,DollyVetUndeleteResult re
     else ++r->finished;
 }
 
+/* Verify the exact selected paths against the trusted old partition image.
+ * No writable disk or IFF interface is exposed to this path. */
+static void run_unformat_verify_selection(VetWindow *v) {
+    v->verify_selection_requested=0;
+    if(!v->w || !AslBase || !v->vet_disk_reader || !v->vet_disk || !v->review_rows ||
+       v->history_layout.dos_type!=UINT32_C(0x444f5301) || !v->selected ||
+       v->selected>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)return;
+
+    if(dolly_amiga_easy_request(v->w,"Unformat - Verify selection",
+        "Select a trusted RAW partition image from before Quick Format.\n"
+        "Dolly will check these exact paths and their data without writing anything.",
+        "Select reference","Cancel",NULL)!=1)return;
+    char path[256];
+    if(!dolly_amiga_pick_named_backup_open(v->w,"Select pre-format partition image",
+                                          "pre-format.hdf",path))return;
+
+    DollyAmigaDiagnosticFile reader={0};
+    DollyBlockSource *reference=NULL;
+    DollyUnformatFfsSelectivePlan *plan=NULL;
+    unsigned char *header=NULL;
+    const BPTR lock=Lock((STRPTR)path,ACCESS_READ);
+    const BPTR copy=lock?DupLock(lock):0;
+    const BPTR file=copy?OpenFromLock(copy):0;
+    if(copy && !file)UnLock(copy);
+    char summary[216];
+    const char *why="Cannot read a compatible reference. The disk was not written.";
+    uint64_t size=0;
+    uint32_t hash;
+    unsigned count=0;
+    DollyUnformatFfsSelectedHeader selected[DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES];
+    const char *paths[DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES];
+    int running=0;
+    if(!file || dolly_amiga_diagnostic_open(&reader,file,&reference,&size)!=DOLLY_BLOCK_OK ||
+       size!=v->history_layout.length)goto done;
+    why="The scanned device or partition changed. The disk was not written.";
+    if(!vet_native_map(v,&hash) || hash!=v->vet_disk_map)goto done;
+    if(v->history_layout.start!=v->repair_layout.start ||
+       v->history_layout.length!=v->repair_layout.length ||
+       v->history_layout.reserved!=v->repair_layout.reserved)goto done;
+    why="The selected paths or file headers could not be verified. The disk was not written.";
+    plan=malloc(sizeof(*plan));header=malloc(512u*v->selected);
+    if(!plan || !header)goto done;
+    for(unsigned i=0;i<v->file_count;++i) {
+        const DollyUnformatRow *r=&v->review_rows[i];
+        if(!r->selected)continue;
+        if(!r->file || !r->file->path || count>=v->selected ||
+           !v->files[i].picked || r->file->source_block!=v->files[i].item->block)goto done;
+        const uint64_t offset=(uint64_t)r->file->source_block*512u;
+        if(offset>size || 512u>size-offset ||
+           dolly_block_read(reference,offset,header+512u*count,512u).status!=DOLLY_BLOCK_OK)
+            goto done;
+        paths[count]=r->file->path;
+        selected[count]=(DollyUnformatFfsSelectedHeader){r->file->source_block,header+512u*count};
+        ++count;
+    }
+    if(count!=v->selected)goto done;
+
+    const DollyVetLayout ref={0,size,512u,v->history_layout.reserved,v->history_layout.dos_type};
+    const DollyVetHooks check={v,tick,NULL};
+    running=v->running=1;v->repair_phase=1;v->stop_now=0;v->bytes=0;v->polls=0;
+    v->stage=DOLLY_VET_SOURCE;v->result="Verifying the selected original paths";v->paint.valid=0;
+    if(!layout(v))goto done;
+    notify_parent(v,0);
+    const DollyUnformatFfsResult proof=dolly_unformat_ffs_selective_review(
+        v->vet_disk_reader,&v->history_layout,reference,&ref,selected,paths,count,&check,plan);
+    if(proof!=DOLLY_UNFORMAT_FFS_READY || v->stop_now)goto done;
+    why="The scanned device or partition changed. The disk was not written.";
+    if(!vet_native_map(v,&hash) || hash!=v->vet_disk_map)goto done;
+    snprintf(summary,sizeof(summary),"Verified against the reference: %u file(s), %u folder(s).\n"
+             "%u sector(s) in the proposed reconstruction. The disk was not written.",
+             plan->files,plan->directories,plan->count);
+    why=NULL;
+done:
+    dolly_block_close(reference);
+    dolly_amiga_diagnostic_dispose(&reader);
+    if(file)Close(file);
+    if(lock)UnLock(lock);
+    free(header);free(plan);
+    if(running) {
+        if(v->stop_now)why="Verification stopped. The disk was not written.";
+        v->repair_phase=0;
+        v->result=why?"Selection not verified":"Selection verified; disk unchanged";
+        add_line(v,why?DOLLY_VET_LIMIT:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,why?why:summary);
+        finish_diagnostic_view(v);
+    }
+    if(v->w)dolly_amiga_easy_request(v->w,"Unformat - Verify selection",why?why:summary,
+                                   "OK",NULL,NULL);
+}
+
 static void run_unformat_hdf(VetWindow *v) {
     v->export_requested=0;
     if(!v->w || !AslBase || !v->vet_disk_reader || !v->vet_disk || !v->review_rows || !v->selected)
@@ -4297,6 +4390,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
         if(!mask)break;
         dolly_amiga_frame_wait(mask);
         pump(v);
+        if(v->verify_selection_requested && !v->close_now)run_unformat_verify_selection(v);
         if(v->export_requested && !v->close_now) {
             if(v->mode==VET_UNFORMAT)run_unformat_hdf(v);
             else run_undelete_export(v);

@@ -23,6 +23,12 @@ DollyUnformatFfsResult dolly_unformat_ffs_selective_plan(
     DollyBlockSource *,const DollyVetLayout *,DollyBlockSource *,const DollyVetLayout *,
     const DollyUnformatFfsSelectedHeader *,unsigned,const DollyVetHooks *,
     DollyUnformatFfsSelectivePlan *);
+/* Like plan(), also binds each header to the exact reviewed path.
+ * Refuses aliases, substituted parent paths and unknown directory guesses. */
+DollyUnformatFfsResult dolly_unformat_ffs_selective_review(
+    DollyBlockSource *,const DollyVetLayout *,DollyBlockSource *,const DollyVetLayout *,
+    const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,
+    const DollyVetHooks *,DollyUnformatFfsSelectivePlan *);
 int dolly_unformat_ffs_selective_same(const DollyUnformatFfsSelectivePlan *,
                                     const DollyUnformatFfsSelectivePlan *);
 #endif

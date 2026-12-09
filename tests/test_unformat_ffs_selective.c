@@ -96,18 +96,24 @@ static void fixture(void) {
     for(unsigned w=1;w<=4u;++w)put(live(MAP),w,UINT32_MAX);
     claim(live(MAP),ROOT);claim(live(MAP),MAP);checksum(live(MAP),0);
 }
-static DollyUnformatFfsResult run(const DollyUnformatFfsSelectedHeader *want,unsigned n,
-    const DollyVetHooks *hooks,DollyUnformatFfsSelectivePlan *out) {
+static DollyUnformatFfsResult run_paths(const DollyUnformatFfsSelectedHeader *want,
+    const char *const *paths,unsigned n,const DollyVetHooks *hooks,DollyUnformatFfsSelectivePlan *out) {
     DollyBlockSource *a=NULL,*b=NULL;
     Reader x={&cur[0][0],&c,0},y={&ref[0][0],&r,0};
     assert(dolly_block_open_backend(sizeof(cur),read_fenced,leave,&x,&a)==DOLLY_BLOCK_OK);
     assert(dolly_block_open_backend(sizeof(ref),read_fenced,leave,&y,&b)==DOLLY_BLOCK_OK);
     memcpy(before,cur,sizeof(cur));memcpy(ref_before,ref,sizeof(ref));
-    const DollyUnformatFfsResult result=dolly_unformat_ffs_selective_plan(a,&c,b,&r,want,n,hooks,out);
+    const DollyUnformatFfsResult result=paths?
+        dolly_unformat_ffs_selective_review(a,&c,b,&r,want,paths,n,hooks,out):
+        dolly_unformat_ffs_selective_plan(a,&c,b,&r,want,n,hooks,out);
     assert(!memcmp(before,cur,sizeof(cur)) && !memcmp(ref_before,ref,sizeof(ref)));
     if(result!=DOLLY_UNFORMAT_FFS_READY)assert(!out->count && !out->files && !out->directories);
     dolly_block_close(a);dolly_block_close(b);
     return result;
+}
+static DollyUnformatFfsResult run(const DollyUnformatFfsSelectedHeader *want,unsigned n,
+    const DollyVetHooks *hooks,DollyUnformatFfsSelectivePlan *out) {
+    return run_paths(want,NULL,n,hooks,out);
 }
 static int stop(void *ctx,DollyVetStage stage,uint64_t read) {
     unsigned *count=ctx;
@@ -182,6 +188,19 @@ int main(int argc,char **argv) {
     verify_shadow();
     assert(run(want,1,NULL,&again)==DOLLY_UNFORMAT_FFS_READY);
     assert(dolly_unformat_ffs_selective_same(&plan,&again));
+    const char *paths[]={"DIR/AN","TOP"};
+    assert(run_paths(want,paths,1,NULL,&again)==DOLLY_UNFORMAT_FFS_READY);
+    assert(dolly_unformat_ffs_selective_same(&plan,&again));
+    const char *bad_paths[]={"AN","OLD/AN","DIR_001/AN","unknown-dir-0001/AN",
+                             "DIR//AN","/DIR/AN","DIR/AN/","DIR/an",NULL};
+    for(size_t i=0;i<sizeof(bad_paths)/sizeof(bad_paths[0]);++i) {
+        const char *one[]={bad_paths[i]};
+        assert(run_paths(want,one,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+    }
+    assert(run_paths(want,paths,2,NULL,&again)==DOLLY_UNFORMAT_FFS_READY);
+    paths[1]="DIR/AN";
+    assert(run_paths(want,paths,2,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+    assert(run(want,1,NULL,&again)==DOLLY_UNFORMAT_FFS_READY);
     again.patch[0].before[4]^=1;
     assert(!dolly_unformat_ffs_selective_same(&plan,&again));
     assert(run(want,2,NULL,&plan)==DOLLY_UNFORMAT_FFS_READY);

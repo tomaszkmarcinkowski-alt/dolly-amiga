@@ -111,3 +111,21 @@ unrecognized guard tails and malformed or unapproved envelopes.
 A cancelled preflight performs no writes; a media error does not offer a
 resume file. A missing or unreadable ABRT is not treated as a restartable
 state. None of these tests provides native raw-device authority.
+
+## Native GUI selection proof
+
+The Disk Vet Unformat review can verify selected DOS/1 entries from an
+offline partition against a flat, trusted pre-format partition image.
+It checks both the exact original path and the header identity, then
+shows the sector count from an independently audited reconstruction
+plan. Review names numbered for display are not substitute identities.
+The action opens both inputs read-only. It neither creates an authorized
+restore file nor exposes any native write entry point.
+
+In WinUAE 6.0.3.0 with AmigaOS 3.2 and stock IDE, a review of the
+disposable two-partition RDB fixture verified one selected file and its
+ancestor folder, proposing three sector changes. A second reference with
+a one-byte payload change was rejected. The selection remained available
+for retry and all three input hashes were unchanged. Host suite: 67/67.
+The separate native QA executable's controlled writes do not establish
+that this GUI action has authority to write a production device.
