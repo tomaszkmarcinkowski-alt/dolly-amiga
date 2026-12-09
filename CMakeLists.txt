@@ -996,3 +996,14 @@ if(UNIX)
   endif()
   add_test(NAME maintenance_partition_lease COMMAND test-maintenance-lease)
 endif()
+
+# Driver-neutral admission preflight only. Not a native write entry point.
+if(NOT CMAKE_CROSSCOMPILING)
+  add_executable(test-maintenance-admission tests/test_maintenance_admission.c
+    src/dolly_maintenance_admission.c)
+  target_include_directories(test-maintenance-admission PRIVATE ${PROJECT_SOURCE_DIR}/include)
+  if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(test-maintenance-admission PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+  endif()
+  add_test(NAME maintenance_driver_admission COMMAND test-maintenance-admission)
+endif()

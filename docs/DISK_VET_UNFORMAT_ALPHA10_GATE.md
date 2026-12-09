@@ -545,3 +545,40 @@ deferred until exact read-only terminal verification. See
 This closes the private emulator protocol test, not the physical-device
 gate. A release must not recognize the QA driver or its ledger as a
 production capability.
+
+### Driver-neutral admission and a candidate IDE backend
+
+`dolly_maintenance_check_offer` is an isolated preflight for a future
+production backend. It rejects missing and unknown protocol versions, QA
+or unqualified backends, missing guarantees, invalid or mismatched
+geometry, a different medium, extent or stale session epoch. It takes no
+driver name. Local qualification must come from the reviewed integration;
+a driver advertising capability bits is not evidence that they work. A
+positive check is not a lease and cannot authorize a write. No production
+backend is registered, and the GUI and native write gate are unchanged.
+
+Source audit: [LIV2/lide.device at 06b2808](https://github.com/LIV2/lide.device/tree/06b28085f8a8702b7ee8965ab50ab21ad64cf63a)
+is a plausible **candidate to adapt**, not an already qualified backend.
+Three concrete integration points:
+
+1. Back both ordinary transfers (including 32/64-bit/format) and Direct
+   SCSI with the same per-medium admission decision. These are separate
+   paths in [iotask.c](https://github.com/LIV2/lide.device/blob/06b28085f8a8702b7ee8965ab50ab21ad64cf63a/iotask.c#L570-L655).
+   While fenced, reject passthrough until its behavior can be classified;
+   the initial qualification should cover only non-removable ATA, not ATAPI.
+2. Load an independently persisted, verified fence before device
+   publication and mounting; the audited [initialization](https://github.com/LIV2/lide.device/blob/06b28085f8a8702b7ee8965ab50ab21ad64cf63a/device.c#L1130-L1178)
+   does not do this. Require one controller owner, no alternate access
+   path to the same medium, and fail closed on reset or changed identity.
+3. Implement an actual storage durability barrier. This revision
+   [answers CMD_UPDATE immediately](https://github.com/LIV2/lide.device/blob/06b28085f8a8702b7ee8965ab50ab21ad64cf63a/device.c#L771-L782)
+   without issuing a media-cache flush, so a successful reply is not a
+   durability guarantee. The pilot needs an explicit ATA flush with
+   verified completion and a separate durable store available before mount.
+
+Keep any driver prototype separate from Dolly and disposable media
+isolated. Confirm a supported controller profile and test actual reset,
+boot-order, durable-store failure and competing I/O before presenting
+the capability as supported. A successful emulator test alone cannot
+prove physical power-loss behavior. This audit introduces no dependency
+on this particular driver and no exception for stock `scsi.device`.
