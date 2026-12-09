@@ -993,3 +993,39 @@ of a bounded native request and refusal of READ64-only for large
 write-capable sessions. This is native Resume qualification for one
 emulated IDE fixture only, not a result for fresh native Apply,
 other controllers, incomplete native write interruptions, or a release.
+
+### Standard build: fresh native selective Apply after Quick Format
+
+The selected DOS/1 PART can use the existing Unformat file picker on a
+mounted disk. The read-only review inhibits only the chosen extent.
+The **Apply in place** confirmation names the PART and retains the exact
+reviewed receipt in RAM. The native transaction reacquires Inhibit,
+reverifies the approved selection on its retained request, writes ABRT
+before changing filesystem metadata, and restores the original boot
+sector last. It does not create an IFF before writing. A verified Stop
+can offer the existing Warning checkbox **Save restore file** and ASL
+picker; a refusal before writing does not offer a restore file.
+Persisted approval for the staged HDF path is unchanged.
+
+WinUAE 6.0.3 / AmigaOS 3.2, standard MC68000 GUI SHA-256
+`cb8fca3889e2b2d1855e4fa7c1cf22b6599fa7b9092ce6b77e8e55b8722372c2`:
+a disposable writable copy of the quick-format fixture started at
+`373ae7fc1924c75dd26f9cf0d823dc0df58478b863706a246bba54bc3b2ffc45`.
+The actual two-list GUI found AN and BA. Selection of AN, reference
+verification and confirmed native Apply restored AN without creating an
+approval or restore file. The result matched the independently prepared
+whole-HDF oracle `7cfde31e741b3f5f4a3d54f60d93331b2bb73acb808362909183f688ad04f60e`.
+Only LBAs 576, 577 and 579 differed from the quick-formatted input,
+all inside the selected partition. Its boot sector returned to the
+original bytes; no physical write order is inferred from this diff.
+The control partition was already invalid in this fixture and its
+bytes were unchanged. A new read-only WinUAE process mounted CURRENT
+and re-read the expected byte from `1:DIR/AN`; the full HDF was unchanged.
+
+Host suite 76/76. The native Apply test refuses withheld approval with
+zero writes and stops after three actual writes without invoking a
+durable approval sink. It checks ABRT was the first write, the neighbor
+was unchanged, an export is offered, and Resume restores DosType last
+and matches the independent full-disk oracle. The post-write Stop GUI,
+ASL export and subsequent cold Resume of that exported IFF are not yet
+qualified together in WinUAE. No physical tests or release.

@@ -149,6 +149,13 @@ static int store(void *context,DollyUnformatSelectiveDurability action,const voi
     }
     return !memcmp(t->store,p,n);
 }
+static int approve_native(void *context,DollyUnformatSelectiveDurability action,const void *p,size_t n) {
+    Tx *t=context;
+    assert(!t->attempts);
+    assert(action==DOLLY_UNFORMAT_SELECTIVE_AUTHORIZE_VOLATILE);
+    ++t->auth_count;
+    return t->allow_auth && t->store_size==n && !memcmp(t->store,p,n);
+}
 static void reset(Tx *t,unsigned fail_at,unsigned fail_mode) {
     t->attempts=t->writes=t->flushes=t->persist_count=t->auth_count=0;
     t->fail_at=fail_at;t->fail_mode=fail_mode;t->fail_flush=0;
@@ -291,6 +298,24 @@ static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet
     assert(RUN(APPLY,&h,iff)==DOLLY_VET_SECTOR_REFUSED && !offer && !tx->attempts);
     assert(!memcmp(disk,original,sizeof(disk)));
     assert(INSPECT(NULL,iff)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
+    /* The reviewed IFF is kept in memory, never persisted before writing.
+     * Stop after actual metadata writes, keep ABRT, then resume exactly. */
+    free(tx->store);tx->store=malloc(len);assert(tx->store);
+    memcpy(tx->store,iff,len);tx->store_size=len;
+    reset(tx,0u,0u);tx->guarded=1;tx->allow_auth=0;
+    assert(dolly_unformat_selective_apply_native(&io,sizeof(disk),media,r,&flat,iff,len,
+               approve_native,tx,NULL,&offer)==DOLLY_VET_SECTOR_REFUSED &&
+           !offer && !tx->attempts && !tx->persist_count && tx->auth_count==1u);
+    assert(!memcmp(disk,original,sizeof(disk)));
+    reset(tx,0u,0u);tx->guarded=1;tx->allow_store=0;tx->stop_at=3;
+    assert(dolly_unformat_selective_apply_native(&io,sizeof(disk),media,r,&flat,iff,len,
+               approve_native,tx,&h,&offer)==DOLLY_VET_SECTOR_UNCERTAIN &&
+           offer && tx->attempts==3 && !tx->persist_count && tx->auth_count==1u);
+    assert(tx->offsets[0]==W_BOOT && !memcmp(disk[BASE],"ABRT",4u) &&
+           !memcmp(disk[NEIGHBOR],original[NEIGHBOR],NB*BS));
+    reset(tx,0u,0u);tx->guarded=1;
+    assert(RUN(RESUME,NULL,iff)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
+           tx->unmarked_at==tx->attempts && !memcmp(disk,recovered,sizeof(disk)));
     for(unsigned t=1;t<=last;++t) {
         for(unsigned direction=0;direction<2u;++direction) {
             memcpy(disk,original,sizeof(disk));

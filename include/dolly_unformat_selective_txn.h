@@ -16,7 +16,8 @@ typedef struct DollyUnformatSelectiveJournal {
 
 typedef enum DollyUnformatSelectiveDurability {
     DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED,
-    DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED
+    DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED,
+    DOLLY_UNFORMAT_SELECTIVE_AUTHORIZE_VOLATILE
 } DollyUnformatSelectiveDurability;
 /* PERSIST must confirm the approved exact binary packet was saved,
  * flushed, and re-read on an independent durable store. AUTHENTICATE
@@ -64,6 +65,12 @@ DollyVetSectorResult dolly_unformat_selective_execute_guarded(const DollyVetSect
 DollyVetSectorResult dolly_unformat_selective_verify_restore(const DollyVetSectorIO *,
     uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
     const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *);
+/* Confirmed fresh native Apply: the exact reviewed receipt stays in RAM.
+ * Unlike a staged HDF, no approved file is required before ABRT is written.
+ * An explicit Stop offers export only after the remaining state verifies. */
+DollyVetSectorResult dolly_unformat_selective_apply_native(const DollyVetSectorIO *,
+    uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
+    const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *);
 /* Read-only check after the boot marker was removed but the controller
  * fence survived. RESUME expects the complete recovered filesystem;
  * UNDO expects exact pre-state (also valid if the write never began).

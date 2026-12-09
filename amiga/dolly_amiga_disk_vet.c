@@ -120,6 +120,7 @@ typedef struct VetWindow {
 #endif
     DollyScannedRdbDisk *vet_disk;
     DollyBlockSource *vet_disk_reader;
+    DollySurfaceScan *unformat_scope;
     DollyVetJournal *vet_undo;
     DollyVetBitmapJournal *vet_session;
     int vet_restore_offer,vet_native_repair,vet_copy_repair,vet_raw_copy;
@@ -2699,7 +2700,8 @@ static int vet_native_map(VetWindow *v,uint32_t *hash) {
     const int legacy=(v->repair_layout.dos_type>>8)==UINT32_C(0x444f53);
     if(start<legacy_prefix || !length || start%512u || length%512u ||
        start>capacity || length>capacity-start ||
-       !dolly_amiga_recheck_scanned_rdb_disk(v->vet_disk) ||
+       !(v->unformat_scope?dolly_amiga_read_guard_check(v->unformat_scope->mount_guard):
+                            dolly_amiga_recheck_scanned_rdb_disk(v->vet_disk)) ||
        dolly_block_read(src,0,sector,sizeof(sector)).status!=DOLLY_BLOCK_OK ||
        memcmp(sector,"RDSK",4u) || (sector[510]==0x55u && sector[511]==0xaau))
         return 0;
@@ -2759,6 +2761,68 @@ static int selected_offline_partition_matches(const DollyEndpoint *ep,const char
     }
     free(rdb);
     return match;
+}
+
+/* A selected DOS/1 PART can be inspected with standard Inhibit,
+ * without asking unrelated volumes on the same unit to go offline. */
+static void close_unformat_scope(VetWindow *v) {
+    if(!v->unformat_scope)return;
+    dolly_block_close(v->vet_disk_reader);v->vet_disk_reader=NULL;
+    dolly_surface_close(v->unformat_scope);
+    dolly_surface_log_clear(&v->unformat_scope->log);
+    free(v->unformat_scope);v->unformat_scope=NULL;
+}
+
+static const char *open_unformat_scope(VetWindow *v,const DollyEndpoint *ep) {
+    DollySurfaceScan *whole=calloc(1,sizeof(*whole));
+    DollySurfaceScan one={0};
+    DollyWarnings part_warnings={0},disk_warnings={0};
+    const char *why="Could not open the selected partition for review.";
+    if(!whole || !dolly_surface_open(&one,ep,v->w,DOLLY_IO_SOURCE,0,&part_warnings) ||
+       !one.is_rdb_partition || one.rdb_overlaps_reserved || one.rdb_size_block!=512u ||
+       one.rdb_sectors_per_block!=1u || one.rdb_sector_origin ||
+       one.rdb_dos_type!=UINT32_C(0x444f5301) || one.rdb_preallocated_blocks)goto done;
+    char driver[DOLLY_PHYS_DRIVER_LEN];
+    ULONG unit=0;
+    const char *tail=dolly_amiga_parse_unit(ep->path,driver,sizeof(driver),&unit);
+    if(!tail || strncmp(tail," / ",3) || !tail[3])goto done;
+    DollyEndpoint full=*ep;
+    full.kind=DOLLY_ENDPOINT_UNIT;
+    snprintf(full.path,sizeof(full.path),"%s / Unit %lu",driver,(unsigned long)unit);
+    if(!dolly_surface_open(whole,&full,v->w,DOLLY_IO_SOURCE,0,&disk_warnings) ||
+       whole->geometry.block_count!=one.geometry.block_count ||
+       strcmp(whole->device_name,one.device_name) ||
+       !dolly_warnings_review(v->w,&disk_warnings) ||
+       !dolly_amiga_guard_read(&whole->mount_guard,v->w,&whole->device,
+                                ep->partition_start_bytes,ep->partition_length_bytes,0))
+        goto done;
+    const uint64_t bytes=whole->geometry.block_count*512u;
+    if(dolly_block_open_backend(bytes,audit_device_read,audit_device_no_close,whole,&v->vet_disk_reader)
+       !=DOLLY_BLOCK_OK)goto done;
+    v->unformat_scope=whole;
+    v->repair_layout=(DollyVetLayout){ep->partition_start_bytes,ep->partition_length_bytes,512u,
+                                     one.rdb_reserved_blocks,one.rdb_dos_type};
+    if(!selected_offline_partition_matches(ep,tail+3,v->vet_disk_reader) ||
+       !vet_native_map(v,&v->vet_disk_map)) {
+        close_unformat_scope(v);
+        whole=NULL;
+        goto done;
+    }
+    v->vet_device=whole->device;
+    v->vet_capacity=bytes;
+    whole=NULL;
+    why=NULL;
+done:
+    if(whole) {
+        dolly_surface_close(whole);
+        dolly_surface_log_clear(&whole->log);
+        free(whole);
+    }
+    dolly_surface_close(&one);
+    dolly_surface_log_clear(&one.log);
+    dolly_warnings_clear(&part_warnings);
+    dolly_warnings_clear(&disk_warnings);
+    return why;
 }
 
 static int select_native_partition(void *ctx,const DollyVetPartition *choices,unsigned count) {
@@ -3523,11 +3587,15 @@ static const char *run_unformat_apply_copy(VetWindow *,DollyBlockSource *,BPTR,
     const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,
     const DollyUnformatFfsSelectivePlan *);
 
+static void run_unformat_apply_native(VetWindow *,DollyBlockSource *,BPTR,
+    const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,
+    const DollyUnformatFfsSelectivePlan *);
+
 /* Verify the exact selected paths against the trusted old partition image.
  * No writable disk or IFF interface is exposed to this path. */
 static void run_unformat_verify_selection(VetWindow *v) {
     v->verify_selection_requested=0;
-    if(!v->w || !AslBase || !v->vet_disk_reader || !v->vet_disk || !v->review_rows ||
+    if(!v->w || !AslBase || !v->vet_disk_reader || (!v->vet_disk && !v->unformat_scope) || !v->review_rows ||
        v->history_layout.dos_type!=UINT32_C(0x444f5301) || !v->selected ||
        v->selected>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)return;
 
@@ -3555,7 +3623,9 @@ static void run_unformat_verify_selection(VetWindow *v) {
     DollyUnformatFfsSelectedHeader selected[DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES];
     const char *paths[DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES]={0};
     int running=0;
-    if(!file || dolly_amiga_diagnostic_open(&reader,file,&reference,&size)!=DOLLY_BLOCK_OK ||
+    if(!file || (v->unformat_scope &&
+        !dolly_amiga_read_guard_allows_lock(v->unformat_scope->mount_guard,lock)) ||
+       dolly_amiga_diagnostic_open(&reader,file,&reference,&size)!=DOLLY_BLOCK_OK ||
        size!=v->history_layout.length)goto done;
     why="The scanned device or partition changed. The disk was not written.";
     if(!vet_native_map(v,&hash) || hash!=v->vet_disk_map)goto done;
@@ -3607,8 +3677,12 @@ done:
     }
     if(v->w && !why) {
         const LONG action=dolly_amiga_easy_request(v->w,"Unformat - Verify selection",summary,
-                                                   "Apply to new HDF...","Close",NULL);
-        if(action==1) {
+                                                   "Apply to new HDF...",
+                                                   v->unformat_scope?"Apply in place...":"Close",
+                                                   v->unformat_scope?"Close":NULL);
+        if(action==2 && v->unformat_scope) {
+            run_unformat_apply_native(v,reference,lock,selected,paths,count,plan);
+        } else if(action==1) {
             /* The reference lock, reader and selected headers must survive
              * approval, preparation and application of the exact proposal. */
             const char *result=run_unformat_apply_copy(v,reference,lock,selected,paths,count,plan);
@@ -3761,7 +3835,7 @@ static void export_unformat_restore_file(struct Window *parent,void *context) {
     if(!drawer)return;
     UnformatApproval file={drawer,name,path,approved->packet,approved->bytes,approved->readback,0};
     const int ok=native_copy_separate(export->view,drawer) &&
-                 SameLock(approved->drawer,drawer)==LOCK_DIFFERENT &&
+                 (!approved->drawer || SameLock(approved->drawer,drawer)==LOCK_DIFFERENT) &&
                  path_unused(path) && save_unformat_packet(&file);
     UnLock(drawer);
     dolly_amiga_easy_request(parent,"Unformat - Save restore file",ok?"Restore file saved and verified.":
@@ -4191,7 +4265,7 @@ typedef struct NativeUnformatResume {
     const DollyUnformatSelectiveJournal *journal;
     const unsigned char *approved;
     size_t packet_bytes;
-    int inhibited,invalidated;
+    int inhibited,invalidated,applying;
 } NativeUnformatResume;
 
 static int native_resume_idle(void *context) {
@@ -4235,13 +4309,16 @@ static int native_resume_flush(void *context) {
 static int native_resume_approve(void *context,DollyUnformatSelectiveDurability action,
                                  const void *packet,size_t bytes) {
     const NativeUnformatResume *r=context;
-    return action==DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED &&
+    return action==(r->applying?DOLLY_UNFORMAT_SELECTIVE_AUTHORIZE_VOLATILE:
+                                DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED) &&
            bytes==r->packet_bytes && !memcmp(r->approved,packet,bytes);
 }
 
 static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
     const RestoreImageFile *approved,const RestoreImageFile *ref,const void *packet,
-    const void *trusted,size_t bytes,const DollyVetHooks *hooks,int *may_have_written) {
+    const void *trusted,size_t bytes,const DollyVetHooks *hooks,int *may_have_written,int *offer) {
+    const int apply=offer!=NULL;
+    if(offer)*offer=0;
     const DollyEndpoint *ep=v->vet_selected;
     DollyWarnings warnings={0};
     NativeUnformatResume *r=calloc(1,sizeof(*r));
@@ -4255,7 +4332,7 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
        !dolly_unformat_resume_iff_decode(packet,bytes,&env) ||
        !dolly_unformat_selective_journal_decode(env.payload,env.payload_size,j) ||
        j->reference.start || j->reference.length!=ref->size)goto done;
-    r->journal=j;r->approved=trusted;r->packet_bytes=bytes;
+    r->journal=j;r->approved=trusted;r->packet_bytes=bytes;r->applying=apply;
     why="Cannot open the selected partition for verified writes.";
     if(!dolly_surface_open_partition_io(&r->scan,ep,v->w,&warnings,&r->writer)) {
         if(r->scan.failure)why=r->scan.failure;
@@ -4265,12 +4342,12 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
         why="Resume cancelled before any write.";
         goto done;
     }
-    why="The selected partition changed or no longer starts with ABRT. No sectors were written.";
+    why="The selected partition or its boot sector changed. No sectors were written.";
     unsigned char marker[512];
     if(r->writer.capacity!=j->disk_bytes || r->writer.start!=env.start ||
        r->writer.length!=env.length ||
        dolly_surface_read(&r->scan,r->writer.start,marker,sizeof(marker)).status!=DOLLY_BLOCK_OK ||
-       memcmp(marker,"ABRT",4))goto done;
+       memcmp(marker,apply?env.original_sector:(const unsigned char *)"ABRT",apply?512u:4u))goto done;
     why="Cannot identify a single DOS/1 handler for the selected partition. No sectors were written.";
     if(!dolly_amiga_mounted_extents(&r->scan.device,r->writer.start,r->writer.length,1,&r->mounts) ||
        r->mounts.count!=1)goto done;
@@ -4279,8 +4356,8 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
        r->mount.length!=r->writer.length || r->mount.block_bytes!=512u ||
        r->mount.dos_type!=UINT32_C(0x444f5301))goto done;
     why="Keep the restore file, approved copy and reference off the selected partition.";
-    if(dolly_amiga_lock_uses_mount(iff->lock,&r->mount) ||
-       dolly_amiga_lock_uses_mount(approved->lock,&r->mount) ||
+    if((iff && dolly_amiga_lock_uses_mount(iff->lock,&r->mount)) ||
+       (approved && dolly_amiga_lock_uses_mount(approved->lock,&r->mount)) ||
        dolly_amiga_lock_uses_mount(ref->lock,&r->mount))goto done;
     if(v->stop_now || v->close_now) {
         why="Resume cancelled before any write.";
@@ -4301,9 +4378,11 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
     why="The driver rejected CMD_UPDATE before the repair. No sectors were written.";
     if(!dolly_amiga_write_target_update(&r->writer))goto done;
     const DollyVetSectorIO io={r,native_resume_idle,native_resume_flush,native_resume_read,native_resume_write};
-    const DollyVetSectorResult result=dolly_unformat_selective_execute_guarded(&io,
-        r->writer.capacity,j->media_id,ref->source,&j->reference,packet,bytes,
-        DOLLY_UNFORMAT_SELECTIVE_RESUME,native_resume_approve,r,hooks,NULL);
+    const DollyVetSectorResult result=apply?
+        dolly_unformat_selective_apply_native(&io,r->writer.capacity,j->media_id,ref->source,
+                  &j->reference,packet,bytes,native_resume_approve,r,hooks,offer):
+        dolly_unformat_selective_execute_guarded(&io,r->writer.capacity,j->media_id,ref->source,
+                  &j->reference,packet,bytes,DOLLY_UNFORMAT_SELECTIVE_RESUME,native_resume_approve,r,hooks,NULL);
     *may_have_written=result!=DOLLY_VET_SECTOR_REFUSED;
     why=result==DOLLY_VET_SECTOR_VERIFIED?NULL:result==DOLLY_VET_SECTOR_REFUSED?
         "Resume failed the final recheck. No sectors were written.":
@@ -4328,6 +4407,78 @@ done:
     dolly_warnings_clear(&warnings);
     free(j);free(r);
     return why;
+}
+
+static void run_unformat_apply_native(VetWindow *v,DollyBlockSource *reference,BPTR lock,
+    const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned count,
+    const DollyUnformatFfsSelectivePlan *reviewed) {
+    if(!v->w || !v->unformat_scope || v->stop_now)return;
+    char confirm[480];
+    snprintf(confirm,sizeof(confirm),
+        "Apply the verified selection (%u files) in place?\n%.105s\n"
+        "The partition will stay unavailable until Unformat finishes.\n"
+        "If you stop after writing begins, you can save a restore file.",count,v->path);
+    if(dolly_amiga_easy_request(v->w,"Warning - Apply Unformat",confirm,
+                               "Apply in place","Cancel",NULL)!=1)return;
+    const DollyVetHooks check={v,tick,NULL};
+    v->running=1;v->stop_now=0;v->polls=0;v->repair_phase=1;v->paint.valid=0;
+    v->result="Preparing exact Unformat selection";v->stage=DOLLY_VET_SOURCE;
+    const char *why="The partition or reviewed selection changed. No sectors were written.";
+    void *packet=NULL;
+    size_t bytes=0;
+    unsigned char *readback=NULL;
+    int changed=0,offer=0;
+    uint32_t map=0;
+    if(!layout(v) || !vet_native_map(v,&map) || map!=v->vet_disk_map)goto done;
+    notify_parent(v,0);
+    unsigned char id[32];
+    struct DateStamp stamp={0};
+    DateStamp(&stamp);
+    DollySha256 sha;
+    dolly_sha256_init(&sha);
+    dolly_sha256_update(&sha,&stamp,sizeof(stamp));
+    dolly_sha256_update(&sha,v->path,strlen(v->path)+1u);
+    dolly_sha256_final(&sha,id);
+    if(dolly_unformat_selective_review_image(v->vet_disk_reader,id,
+        (unsigned)v->vet_selected->partition+1u,&v->history_layout,reference,selected,paths,count,
+        &check,&packet,&bytes)!=DOLLY_UNFORMAT_FFS_READY || v->stop_now)goto done;
+    DollyUnformatResumeIff env;
+    DollyUnformatSelectiveJournal *exact=malloc(sizeof(*exact));
+    const int matches=exact && dolly_unformat_resume_iff_decode(packet,bytes,&env) &&
+        dolly_unformat_selective_journal_decode(env.payload,env.payload_size,exact) &&
+        dolly_unformat_ffs_selective_same(reviewed,&exact->plan);
+    free(exact);
+    if(!matches || !vet_native_map(v,&map) || map!=v->vet_disk_map)goto done;
+    close_unformat_scope(v);
+    free_pick_rows(v);
+    v->tree_visible=v->repair_available=v->vet_native_repair=0;
+    v->result="Applying Unformat to the selected partition";
+    if(!layout(v))goto done;
+    const RestoreImageFile ref={.source=reference,.lock=lock,.size=dolly_block_size(reference)};
+    why=run_native_resume(v,NULL,NULL,&ref,packet,packet,bytes,&check,&changed,&offer);
+done:;
+    const int stopped=v->stop_now;
+    if(stopped && !changed)why="Unformat stopped before any disk write.";
+    v->stop_now=0;v->repair_phase=0;
+    v->result=!why?"Unformat completed and verified":offer?"Unformat stopped; ABRT retained":
+               changed?"Unformat not completed":"Unformat not started";
+    if(why)add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
+    finish_diagnostic_view(v);
+    if(offer && stopped && (readback=malloc(bytes))!=NULL) {
+        UnformatApproval approval={.packet=packet,.bytes=bytes,.readback=readback};
+        UnformatExport export={v,&approval};
+        DollyWarnings warning={.window_title="Warning - Unformat stopped",.information_only=1,
+            .select_restore_file=export_unformat_restore_file,.restore_context=&export};
+        warning.restore_summary=dolly_warning_add(&warning,"Unformat stopped",
+            "The partition still has ABRT and is not ready to mount.\n"
+            "You can save a restore file on another disk.",NULL);
+        struct Window *parent=v->w?v->w:v->parent;
+        if(parent && warning.restore_summary)(void)dolly_warnings_review(parent,&warning);
+        dolly_warnings_clear(&warning);
+    } else if(v->w)dolly_amiga_easy_request(v->w,"Dolly - Unformat",
+        offer && stopped?"Unformat stopped with ABRT intact. Not enough memory to save the restore file.":
+        why?why:v->result,"OK",NULL,NULL);
+    free(readback);free(packet);
 }
 
 static void run_restore_image_check(VetWindow *v) {
@@ -4400,7 +4551,7 @@ static void run_restore_image_check(VetWindow *v) {
             if(dolly_amiga_easy_request(v->w,"Warning - Resume Unformat",confirm,
                                       "Resume on partition","Cancel",NULL)==1) {
                 status=run_native_resume(v,&iff,&approved,&reference,packet,trusted,
-                                         (size_t)iff.size,&check,&may_have_written);
+                                         (size_t)iff.size,&check,&may_have_written,NULL);
                 written=!status;
                 if(written)success="Unformat resumed and verified on the selected partition.";
             } else cancelled=1;
@@ -5137,6 +5288,18 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
     } else if(restore_probe_failure) {
         v->result="Could not check the selected partition";
         if(!v->stop_now && !v->close_now)show_unformat_refusal(v,restore_probe_failure);
+    } else if(native_audit && mode==VET_UNFORMAT && native_audit->kind==DOLLY_ENDPOINT_PARTITION &&
+              native_audit->selected_rdb_dos_type==UINT32_C(0x444f5301)) {
+        const char *refusal=open_unformat_scope(v,native_audit);
+        if(!refusal) {
+            if(dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE)) {
+                dolly_amiga_operation_warn(DOLLY_OPERATION_UNDELETE);
+                v->result="Unformat plugin unavailable";
+            } else run_history(v,v->vet_disk_reader);
+        } else {
+            v->result="Unformat check not completed";
+            if(!v->stop_now && !v->close_now)show_unformat_refusal(v,refusal);
+        }
     } else if(native_audit) {
         const char *refusal=audit_offline_repair_disk(v,native_audit);
         if(refusal) {
@@ -5307,6 +5470,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
 done:
     if(v->recovery_file)Close(v->recovery_file);
     free(v->vet_undo);free(v->vet_session);free(v->sfs_catalog);
+    close_unformat_scope(v);
     dolly_block_close(v->vet_disk_reader);
     dolly_amiga_close_scanned_rdb_disk(v->vet_disk);
     dolly_block_close(v->recovery_disk_reader);

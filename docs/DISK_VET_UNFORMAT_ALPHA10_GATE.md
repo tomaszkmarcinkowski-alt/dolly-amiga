@@ -1014,3 +1014,14 @@ exact registration and DUF1 revalidation. A copied HDF in AmigaOS 3.2
 passed the native Resume and separate cold read-only verification; see
 the WinUAE QA log. This does not enable fresh native Apply, broad device
 qualification, or publication. Alpha 10 remains on hold.
+
+### Latest: standard GUI fresh selective DOS/1 Apply (WinUAE)
+
+Fresh Apply is implemented for the verified selected DOS/1 RDB case
+with an independent pre-format reference. Only the exact reviewed
+selection can be committed; it needs no external IFF before writing.
+The normal build passed fresh Apply and a read-only cold check on a
+copied WinUAE 3.2 HDF. Explicit Stop after writes and recovery were
+checked by the host transaction test; the live Stop/Save/Resume chain
+is still a release item. No broader filesystem/controller qualification
+or publication is implied.
