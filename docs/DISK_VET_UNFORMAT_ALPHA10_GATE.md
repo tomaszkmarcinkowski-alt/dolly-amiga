@@ -486,3 +486,14 @@ configuration, not a physical-driver workaround or a reason to widen the
 driver-reported capacity. The native write preflight also independently
 checks the entire selected partition against that capacity. This round
 did not qualify writing, flush or cold restart recovery.
+
+### What the staged GUI test qualifies
+
+Selective DOS/1 Apply now works from the reviewed list to a new HDF:
+WinUAE 3.2 reproduced the independent full-image oracle from a read-only
+IDE source; a different native FFS volume held the approved record.
+The new HDF's filesystem lock excludes competing opens on that file. It
+does not exclude raw I/O to an Amiga device and cannot qualify in-place
+Unformat. Do not waive controller exclusion on the strength of the GUI
+test or implement driver-dependent exceptions to the admission checks.
+Alpha 10 remains withheld.
