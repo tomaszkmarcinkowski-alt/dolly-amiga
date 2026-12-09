@@ -1,5 +1,5 @@
 #include "dolly_maintenance_fence_store.h"
-#include "dolly_sha256.h"
+#include "maintenance_fence_fixture_mac.h"
 
 #include <assert.h>
 #include <string.h>
@@ -43,26 +43,9 @@ static int advance_anchor(void *c,const DollyFenceAnchor *old,const DollyFenceAn
     m->anchor=*next;
     return 1;
 }
-/* Fixture HMAC key. A production adapter must use protected credentials
- * independent of the target and ordinary file contents. */
-static int authenticate(void *context,const unsigned char *p,size_t n,unsigned char *out)
-{
-    const unsigned char key[4]={8,9,10,11};
-    unsigned char pad[64], inner[32];DollySha256 sha;
-    (void)context;
-    memset(pad,0x36,sizeof(pad));
-    for(size_t i=0;i<sizeof(key);++i)pad[i]^=key[i];
-    dolly_sha256_init(&sha);dolly_sha256_update(&sha,pad,sizeof(pad));dolly_sha256_update(&sha,p,n);
-    dolly_sha256_final(&sha,inner);
-    memset(pad,0x5c,sizeof(pad));
-    for(size_t i=0;i<sizeof(key);++i)pad[i]^=key[i];
-    dolly_sha256_init(&sha);dolly_sha256_update(&sha,pad,sizeof(pad));dolly_sha256_update(&sha,inner,sizeof(inner));
-    dolly_sha256_final(&sha,out);
-    return 1;
-}
 static DollyFenceStore store(Mock *m) {
     DollyFenceStore s={.context=m,.read_frame=read_frame,.persist_frame=persist_frame,
-        .read_anchor=read_anchor,.advance_anchor=advance_anchor,.authenticate=authenticate,
+        .read_anchor=read_anchor,.advance_anchor=advance_anchor,.authenticate=fixture_authenticate,
         .domain={0x42},.medium={.id={0x19},.bytes=131072,.sector=512}};
     return s;
 }
@@ -135,7 +118,7 @@ int main(void)
                 if(!result && s.failed)assert(dolly_fence_store_load(&s,&seen)==DOLLY_FENCE_UNCERTAIN);
                 const DollyFenceState cold=dolly_fence_store_load(&(DollyFenceStore){
                     .context=&m,.read_frame=read_frame,.read_anchor=read_anchor,
-                    .authenticate=authenticate,.domain={0x42},.medium=s.medium},&seen);
+                    .authenticate=fixture_authenticate,.domain={0x42},.medium=s.medium},&seen);
                 if(fail<=4 || (fail==5 && !tear))
                     assert(cold==(change==0?DOLLY_FENCE_EMPTY:DOLLY_FENCE_ACTIVE) && !result);
                 else if(fail<=9)

@@ -611,3 +611,31 @@ while unarmed, and flush failure leaves an active fence across a cold
 controller reopen. The production GUI remains unchanged. A future
 adapter must validate credential and anchor placement, fail closed on
 store errors, and qualify real durable updates and cold remount.
+
+#### Process restart and shared-snapshot negative control
+
+The Linux QA adapter uses three disposable files, with exact-length reads,
+file sync, atomic rename, and directory sync. A child exits immediately
+after each of the three persisted transitions; a new process loads the
+records from disk. Both arming and clearing were tested: one or two new
+mirrors with the previous anchor are uncertain; after the third persisted
+transition, fresh readers see the matching new state. Missing records
+are uncertain.
+
+The control experiment deliberately reinstalls both old mirrors: they
+are rejected when the newer anchor remains. Reverting the anchor too
+makes the older authenticated EMPTY record indistinguishable from the
+original. This is a confirmed limitation, not an accepted production
+behavior. Copies under the same VM/backup snapshot (including separate
+virtual drives) cannot provide a rollback-resistant anchor. The Linux
+adapter has a public fixture key and a single writer; it tests real
+process exits, not power loss, native media flush, or concurrent CAS.
+
+For the next emulator qualification, place the anchor outside the
+WinUAE snapshot and test the controller against a restored copy of both
+mirrors while that authority stays at the latest generation. Also test
+authority unavailable at startup: the target must not mount. Keep that
+proof separate from a real Amiga deployment; the latter still requires
+an authority available before mount, protected credentials, durable
+compare-and-advance, and qualified target flush. No native writes are
+enabled.

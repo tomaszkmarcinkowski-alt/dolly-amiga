@@ -1018,3 +1018,14 @@ if(NOT CMAKE_CROSSCOMPILING)
   endif()
   add_test(NAME maintenance_external_fence_store COMMAND test-maintenance-fence-store)
 endif()
+
+# POSIX restart and same-snapshot rollback negative control. Not shipped.
+if(NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(test-maintenance-fence-restart tests/test_maintenance_fence_restart.c
+    src/dolly_maintenance_fence_store.c src/dolly_maintenance_lease.c)
+  target_link_libraries(test-maintenance-fence-restart PRIVATE dollysha256)
+  if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(test-maintenance-fence-restart PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+  endif()
+  add_test(NAME maintenance_external_fence_restart COMMAND test-maintenance-fence-restart)
+endif()
