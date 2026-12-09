@@ -16,6 +16,7 @@ static DollyBlockSource *disk;
 static DollyVetSectorIO io;
 static uint64_t cap;
 static char driver[32];
+static int trace;
 
 int dolly_qa_endpoint_live(void) {
     return session && io.idle && io.idle(io.context);
@@ -26,6 +27,7 @@ int dolly_qa_endpoint_end(void) {
     dolly_amiga_close_scanned_rdb_disk(session);session=NULL;
     io=(DollyVetSectorIO){0};
     cap=0;
+    trace=0;
     return 1;
 }
 
@@ -59,26 +61,39 @@ int dolly_qa_endpoint_begin(const unsigned char *id,uint64_t size,
     }
     printf("STOCK %s capacity=%lu prestate=%d\n",driver,(unsigned long)cap,ok);
     if(!ok)dolly_qa_endpoint_end();
+    trace=ok;
     return ok;
 }
 
 int dolly_qa_endpoint_read(uint64_t at,void *out,size_t len) {
     if(!dolly_qa_endpoint_live() || len!=BS || at%BS || at>cap || len>cap-at)return 0;
     const DollyBlockReadResult r=dolly_block_read(disk,at,out,len);
-    return r.status==DOLLY_BLOCK_OK && r.bytes_read==len;
+    const int ok=r.status==DOLLY_BLOCK_OK && r.bytes_read==len;
+    if(ok && trace && at>=FIRST*BS && at<(FIRST+PART_SECTORS)*BS)
+        printf("ORDER R %lu %02x%02x%02x%02x\n",(unsigned long)(at/BS),
+               ((unsigned char *)out)[0],((unsigned char *)out)[1],
+               ((unsigned char *)out)[2],((unsigned char *)out)[3]);
+    return ok;
 }
 
 int dolly_qa_endpoint_write(uint64_t at,const void *in,size_t len) {
     if(!dolly_qa_endpoint_live() || at<FIRST*BS || at>=(FIRST+PART_SECTORS)*BS ||
        len!=BS || at%BS)return 0;
     dolly_amiga_scanned_vet_io(session,at,&io);
-    return io.write(io.context,at,in,len);
+    const int ok=io.write(io.context,at,in,len);
+    if(ok && trace)
+        printf("ORDER W %lu %02x%02x%02x%02x\n",(unsigned long)(at/BS),
+               ((const unsigned char *)in)[0],((const unsigned char *)in)[1],
+               ((const unsigned char *)in)[2],((const unsigned char *)in)[3]);
+    return ok;
 }
 
 int dolly_qa_endpoint_flush(void) {
     /* CMD_UPDATE + exact readback in the existing write path. This tests
      * only a clean emulator close/reopen, not power-loss durability. */
-    return dolly_qa_endpoint_live() && io.flush(io.context);
+    const int ok=dolly_qa_endpoint_live() && io.flush(io.context);
+    if(trace)printf("ORDER F %d\n",ok);
+    return ok;
 }
 
 int dolly_qa_endpoint_compete(void) {

@@ -755,3 +755,31 @@ Initial fixture SHA-256:
 `a0b23b47694d6a58b39e5d0fac2922755c801cd3e8b34829ed81c098b06c4c1a`.
 This establishes a refusal case and a positive DOS Inhibit case, not
 a physical write ordering or power-loss qualification.
+
+## Traced DOS/1 commit order on stock IDE
+
+WinUAE 6.0.3 / AmigaOS 3.2, three separate boots on a disposable
+516,096-byte HDF. The stock private probe logs successful sector
+writes, driver flush replies and sector readbacks. The exact trace
+passed `python3 tests/check_unformat_stock_order.py <logs-directory>`.
+The test uses the same fixed NoMount fixture as stock QA above, not
+a writable mounted production volume.
+
+- Stop: LBA 512 became ABRT, the driver accepted CMD_UPDATE and the
+  marker read back before writing LBAs 576 and 579. The complete HDF
+  matched the independent stopped fixture and the external IFF
+  matched the approved IFF exactly.
+- Cold Resume: the probe observed ABRT while writing LBAs 577 and
+  576 and verified each change after CMD_UPDATE. The final write
+  restored DOS/1 at LBA 512, followed by its own flush and readback.
+  The entire HDF matched the expected image, including the RDB and
+  neighboring partition.
+- A third cold boot mounted the image read-only, copied DIR/AN
+  with the expected hash and listed the sibling. The full HDF hash
+  remained unchanged.
+
+Probe SHA-256:
+`ef2f2dc574384367256beafcab5be818688cc5d6ed204c8fef557006201b9714`.
+This establishes guest write order and cold recovery in a test harness.
+It does not establish that the emulated driver made data durable on
+host power loss, or enable any production in-place write.
