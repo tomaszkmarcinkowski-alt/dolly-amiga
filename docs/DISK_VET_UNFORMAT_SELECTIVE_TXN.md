@@ -252,3 +252,14 @@ Only that Stop summary offers `Save restore file`; enabling it reveals an
 ASL save button. The independently kept approval record is still required
 for the currently implemented Check/Resume action. This workflow does not
 prove raw-device exclusivity or survival of an abrupt power loss.
+
+WinUAE 6.0.3.0 / AmigaOS 3.2 (dos.library 47.30): full Apply from the
+exact reviewed DOS/1 file list on the disposable read-only IDE input
+passed. The new 516,096-byte HDF on a native FFS work volume had SHA-256
+`0b8770a5787b81acbdb9f4db8f6d12efe29cc4ea7589812e5b88d4155693d593`
+and compared byte-for-byte with the independently retained expected image.
+The 4,524-byte approval record was saved on a distinct native FFS guest
+disk. The same-volume approval path was refused. The source disk image
+and the reference retained their original hashes. The 67 host tests passed
+and the MC68000 GUI and FFS plugin built. This test did not perform a raw
+write to the source controller.
