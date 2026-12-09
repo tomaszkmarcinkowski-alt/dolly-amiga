@@ -1,0 +1,46 @@
+DLYMNT:
+    FileSystem = QAOS:FastFileSystem
+    ForceLoad = 1
+    Activate = 1
+    BootPri = -128
+    Device = dolly-test-maint.device
+    Unit = 0
+    Flags = 0
+    Surfaces = 1
+    BlocksPerTrack = 16
+    SectorSize = 512
+    Reserved = 2
+    Interleave = 0
+    LowCyl = 1
+    HighCyl = 8
+    Buffers = 8
+    BufMemType = 1
+    MaxTransfer = 0x4000
+    Mask = 0x7FFFFFFE
+    DosType = 0x444F5301
+    StackSize = 4096
+    GlobVec = -1
+#
+DLYNXT:
+    FileSystem = QAOS:FastFileSystem
+    ForceLoad = 1
+    Activate = 1
+    BootPri = -128
+    Device = dolly-test-maint.device
+    Unit = 0
+    Flags = 0
+    Surfaces = 1
+    BlocksPerTrack = 16
+    SectorSize = 512
+    Reserved = 2
+    Interleave = 0
+    LowCyl = 9
+    HighCyl = 16
+    Buffers = 8
+    BufMemType = 1
+    MaxTransfer = 0x4000
+    Mask = 0x7FFFFFFE
+    DosType = 0x444F5301
+    StackSize = 4096
+    GlobVec = -1
+#

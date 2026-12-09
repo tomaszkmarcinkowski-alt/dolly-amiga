@@ -245,3 +245,43 @@ it can authorize direct writes. A disposable mounted DOS/1 fixture
 should next verify handler traffic before, during and after a claim
 and clean withdrawal without forcing an unmount. Native Alpha 10
 write access is not enabled.
+
+### Mounted DOS/1 exercise, partial matrix
+
+The private Exec QA target now has a `MOUNT` mode. It copies the
+139,264-byte two-partition fixture to RAM from `QABIN:fixture.hdf`
+(SHA-256 `75868acd60e29a638596958f14f23d18fbbf9794a70998d01e52554366621c09`).
+It loads the system's actual FFS from a separate read-only
+`QAOS:FastFileSystem` mapping. Use the corresponding licensed Install
+disk's handler, not a redistributed copy. The test uses the LF
+`tests/dolly_maintenance_exec_qa.mountlist` as `QABIN:MountList` and an
+empty dedicated writable `QARES:` for its result. Do not mount that
+HDF via another device in the same VM.
+
+AmigaOS 3.2 (dos.library 47.30), WinUAE: both DOS/1 partitions read
+successfully through the same registered driver. After
+[Inhibit](https://developer.amigaos3.net/autodocs/dos.library/Inhibit.html)
+on the first partition, a fresh file open and a read through a held
+file handle failed; a file on the second was still readable.
+An ordinary Exec handle could not read or write the claimed extent
+but could read the neighbor. The maintenance path rewrote the exact
+same boot sector in RAM, flushed and released the lease; only then
+did the test unwind Inhibit. The first file's contents matched their
+initial readback, and all fixture bytes matched the original.
+The final build logged 30 reads, one write, and three RAM updates.
+The original file checksum also matched on Windows. The driver
+and live FFS handlers remain resident until the dedicated
+emulator process exits; the test does not force a dismount.
+
+AmigaOS 3.1 (dos.library 40.3, disk FFS 40.1) is **not qualified**.
+Initially the sample driver rejected eight legacy Open calls that
+reported an IO message length of zero. Binding the two legacy
+request objects only in the private mounted test eliminated the
+Open errors, but FFS still did not reach a successful block read
+(12 calls, last wire command TD_REMOVE, no writes, input and RAM
+fixture unchanged). Supporting the bounded non-removable notification
+and recognized extended trackdisk commands did not change that result.
+The separate raw SCRATCH regression still passed on both versions.
+A command-by-command trace must identify the first startup refusal
+rather than broadly relaxing request bounds. None of these tests
+qualify persistence, physical-device exclusion, or the Alpha 10 gate.

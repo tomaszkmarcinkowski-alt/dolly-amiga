@@ -1,6 +1,8 @@
 /* Private RAM-only Exec device lifecycle and range interlock QA. No ROM
  * resident, disk mapping, autoload, media I/O or production linkage. */
 #include "dolly_maintenance_lease.h"
+#include <dos/dos.h>
+#include <dos/dosextens.h>
 #include <dos/dostags.h>
 #include <devices/trackdisk.h>
 #include <exec/devices.h>
@@ -13,6 +15,7 @@
 #include <string.h>
 
 enum { BS=512, FIRST=16*BS, LEN=8*BS, NEXT=FIRST+LEN, BYTES=32*BS };
+enum { MOUNT_BYTES=272*BS, MOUNT_LEN=128*BS, MAX_IO=32*BS };
 enum { QA_CLAIM=0x5d00, QA_RELEASE, QA_READ, QA_WRITE, QA_FLUSH };
 static const char name[]="dolly-test-maint.device";
 static const unsigned char id[32]="Private Dolly Exec RAM QA";
@@ -22,11 +25,18 @@ typedef struct QaDevice {
     DollyMaintenanceLease gate;
     struct Task *maintenance_task;
     struct IOStdReq *maintenance_io;
+    struct IORequest *legacy_io[2];
     uint64_t next_cookie;
     int installed;
     unsigned writes;
-    unsigned char contents[BYTES];
+    unsigned char *contents;
+    ULONG capacity;
+    unsigned reads,updates,opens,denied_open,commands;
+    ULONG last_unit;
+    UWORD open_len,last_command,last_len;
 } QaDevice;
+
+static unsigned char scratch[BYTES],fixture[MOUNT_BYTES],reference[MOUNT_BYTES];
 
 extern void dolly_qa_exec_open(void),dolly_qa_exec_close(void),dolly_qa_exec_expunge(void);
 extern void dolly_qa_exec_reserved(void),dolly_qa_exec_beginio(void),dolly_qa_exec_abortio(void);
@@ -34,20 +44,35 @@ extern QaDevice *dolly_qa_exec_make(const APTR *,ULONG);
 
 static int ram_io(void *ctx,DollyMaintenanceOp op,uint64_t at,uint64_t len,void *buf) {
     QaDevice *d=ctx;
-    if(op==DOLLY_MAINTENANCE_FLUSH)return 1;
-    if(op==DOLLY_MAINTENANCE_READ)memcpy(buf,d->contents+(size_t)at,(size_t)len);
+    if(op==DOLLY_MAINTENANCE_FLUSH){++d->updates;return 1;}
+    if(op==DOLLY_MAINTENANCE_READ){memcpy(buf,d->contents+(size_t)at,(size_t)len);++d->reads;}
     else {memcpy(d->contents+(size_t)at,buf,(size_t)len);++d->writes;}
     return 1;
 }
 
 LONG dolly_qa_exec_open_c(QaDevice *d,struct IORequest *io,ULONG unit) {
+    ++d->opens;
+    d->last_unit=unit;
+    d->open_len=io->io_Message.mn_Length;
     io->io_Error=IOERR_OPENFAIL;
-    if(d->installed && !unit && io->io_Message.mn_Length>=sizeof(struct IOStdReq) &&
+    struct IORequest **legacy=NULL;
+    /* In the private MOUNT mode only, FFS 40.1 opens and starts its
+     * device request with a zero message length. Bind at most the two
+     * fixture handlers' request objects; never allow unbound zero-length
+     * messages or use the legacy convention for a maintenance command. */
+    if(d->capacity==MOUNT_BYTES && !d->gate.owner && !io->io_Message.mn_Length &&
+       FindTask(NULL)!=d->maintenance_task) {
+        for(unsigned i=0;i<2;++i)
+            if(!d->legacy_io[i]){legacy=&d->legacy_io[i];break;}
+    }
+    if(d->installed && !unit && (legacy || io->io_Message.mn_Length>=sizeof(struct IOStdReq)) &&
        d->dev.dd_Library.lib_OpenCnt!=65535u) {
+        if(legacy)*legacy=io;
         ++d->dev.dd_Library.lib_OpenCnt;
         io->io_Unit=&d->unit;
         io->io_Error=0;
     }
+    if(io->io_Error)++d->denied_open;
     return io->io_Error;
 }
 
@@ -59,6 +84,7 @@ ULONG dolly_qa_exec_close_c(QaDevice *d,struct IORequest *io) {
             if(d->gate.owner)dolly_maintenance_revoke(&d->gate);
             d->maintenance_io=NULL;
         }
+        for(unsigned i=0;i<2;++i)if(d->legacy_io[i]==io)d->legacy_io[i]=NULL;
         --d->dev.dd_Library.lib_OpenCnt;
         io->io_Unit=NULL;
     }
@@ -81,17 +107,34 @@ void dolly_qa_exec_beginio_c(QaDevice *d,struct IOStdReq *io) {
     Forbid();
     io->io_Message.mn_Node.ln_Type=NT_MESSAGE;
     io->io_Error=IOERR_NOCMD;
-    if(io->io_Message.mn_Length>=sizeof(*io) && io->io_Unit==&d->unit) {
+    ++d->commands;
+    d->last_command=io->io_Command;
+    d->last_len=io->io_Message.mn_Length;
+    const UWORD wire=io->io_Command;
+    const int special=wire>=QA_CLAIM && wire<=QA_FLUSH;
+    const int legacy=!io->io_Message.mn_Length && !special &&
+        ((const struct IORequest *)io==d->legacy_io[0] ||
+         (const struct IORequest *)io==d->legacy_io[1]);
+    if((legacy || io->io_Message.mn_Length>=sizeof(*io)) && io->io_Unit==&d->unit) {
         const ULONG len=io->io_Length,at=io->io_Offset;
-        const UWORD cmd=io->io_Command;
+        UWORD cmd=wire;
+        /* The legacy FFS uses extended trackdisk commands on the bound,
+         * non-removable fixture. They carry no different data route. */
+        if(legacy) {
+            switch(wire) {
+            case ETD_READ: case ETD_WRITE: case ETD_UPDATE: case ETD_CLEAR:
+            case ETD_MOTOR: case ETD_SEEK:
+                cmd=wire&~TDF_EXTCOM;
+                break;
+            }
+        }
         const int privileged=FindTask(NULL)==d->maintenance_task &&
                              (io==d->maintenance_io || (cmd==QA_CLAIM && !d->maintenance_io));
-        const int special=cmd>=QA_CLAIM && cmd<=QA_FLUSH;
         io->io_Actual=0;
         if(!special || privileged) {
             if(cmd==QA_CLAIM && !d->maintenance_io && d->next_cookie!=UINT64_MAX &&
                dolly_maintenance_acquire_stable_disk(&d->gate,++d->next_cookie,
-                    d->gate.epoch,id,BYTES,at,len)) {
+                    d->gate.epoch,id,d->capacity,at,len)) {
                 d->maintenance_io=io;
                 io->io_Error=0;
             } else if(cmd==QA_RELEASE && dolly_maintenance_release(&d->gate,d->next_cookie,d->gate.epoch)) {
@@ -99,14 +142,21 @@ void dolly_qa_exec_beginio_c(QaDevice *d,struct IOStdReq *io) {
                  * request still reaches the gate as a maintenance request. */
                 io->io_Error=0;
             } else if(cmd==CMD_READ || cmd==CMD_WRITE || cmd==QA_READ || cmd==QA_WRITE) {
-                if(len!=BS && len!=2u*BS)io->io_Error=IOERR_BADLENGTH;
-                else if(at%BS || at>=BYTES || len>BYTES-at || !io->io_Data)io->io_Error=IOERR_BADADDRESS;
+                if(!len || len%BS || len>MAX_IO)io->io_Error=IOERR_BADLENGTH;
+                else if(at%BS || at>=d->capacity || len>d->capacity-at || !io->io_Data)io->io_Error=IOERR_BADADDRESS;
                 else if(dolly_maintenance_dispatch(&d->gate,special?d->next_cookie:1,
                         d->gate.epoch,special,(cmd==CMD_READ || cmd==QA_READ)?
                         DOLLY_MAINTENANCE_READ:DOLLY_MAINTENANCE_WRITE,at,len,io->io_Data)) {
                     io->io_Actual=len;
                     io->io_Error=0;
                 } else io->io_Error=IOERR_UNITBUSY;
+            } else if(d->capacity==MOUNT_BYTES &&
+                      (cmd==TD_CHANGESTATE || cmd==TD_PROTSTATUS || cmd==TD_MOTOR ||
+                       cmd==TD_CHANGENUM || cmd==CMD_CLEAR || cmd==TD_REMOVE || cmd==TD_SEEK)) {
+                /* No removable media, motor or track cache. State and
+                 * protection report disk present and ordinary writable media. */
+                if(cmd==TD_CHANGENUM)io->io_Actual=1;
+                io->io_Error=0;
             } else if(cmd==CMD_UPDATE || cmd==QA_FLUSH) {
                 if(dolly_maintenance_dispatch(&d->gate,special?d->next_cookie:1,
                    d->gate.epoch,special,DOLLY_MAINTENANCE_FLUSH,0,0,NULL))io->io_Error=0;
@@ -118,7 +168,7 @@ void dolly_qa_exec_beginio_c(QaDevice *d,struct IOStdReq *io) {
     Permit();
 }
 
-static QaDevice *install(void) {
+static QaDevice *install(unsigned char *buffer,ULONG capacity) {
     /* MakeLibrary takes absolute vector addresses followed by -1.
      * Each assembly entry converts Exec's register ABI to the C ABI. */
     const APTR vectors[]={
@@ -137,8 +187,8 @@ static QaDevice *install(void) {
         d->dev.dd_Library.lib_IdString=(APTR)"Dolly private maintenance QA";
         d->maintenance_task=FindTask(NULL);
         d->next_cookie=1;
-        memset(d->contents+NEXT,0x57,BYTES-NEXT);
-        d->installed=dolly_maintenance_init(&d->gate,id,BYTES,BS,1,ram_io,d);
+        d->contents=buffer;d->capacity=capacity;
+        d->installed=dolly_maintenance_init(&d->gate,id,capacity,BS,1,ram_io,d);
         if(d->installed)AddDevice(&d->dev);
     }
     Permit();
@@ -206,11 +256,118 @@ static int exact(const QaDevice *d) {
     return d->writes==1;
 }
 
+static LONG read_marker(const char *path,unsigned char dst[BS]) {
+    BPTR h=Open((CONST_STRPTR)path,MODE_OLDFILE);
+    if(!h)return -1;
+    const LONG n=Read(h,dst,BS);
+    Close(h);
+    return n;
+}
+static int load_fixture(void) {
+    BPTR f=Open("QABIN:fixture.hdf",MODE_OLDFILE);
+    unsigned char extra;
+    if(!f)return 0;
+    const int ok=Read(f,reference,sizeof(reference))==sizeof(reference) &&
+                 Read(f,&extra,1)==0 && !memcmp(reference,"RDSK",4) &&
+                 !memcmp(reference+FIRST,"DOS\1",4) &&
+                 !memcmp(reference+FIRST+MOUNT_LEN,"DOS\1",4);
+    Close(f);
+    if(ok)memcpy(fixture,reference,sizeof(fixture));
+    return ok;
+}
+static int checkpoint(const char *line) {
+    BPTR log=Open("QARES:mount-result.txt",MODE_NEWFILE);
+    if(!log)return 0;
+    const LONG len=(LONG)strlen(line);
+    const int ok=Write(log,(APTR)line,len)==len && Flush(log)!=0;
+    return Close(log)!=0 && ok;
+}
+static int qualify_mount(void) {
+    static const char target[]="DLYMNT:DIR/AN",sib[]="DLYNXT:DIR/AN";
+    struct Process *p=(struct Process *)FindTask(NULL);
+    APTR old=p->pr_WindowPtr;
+    p->pr_WindowPtr=(APTR)-1;
+    BPTR exists=Lock("QARES:mount-result.txt",SHARED_LOCK);
+    if(exists){UnLock(exists);p->pr_WindowPtr=old;return 20;}
+    if(!load_fixture()){checkpoint("FAIL fixture");p->pr_WindowPtr=old;return 20;}
+    struct DosList *list=LockDosList(LDF_DEVICES|LDF_READ);
+    const int unused=list && !FindDosEntry(list,"DLYMNT",LDF_DEVICES) &&
+                            !FindDosEntry(list,"DLYNXT",LDF_DEVICES);
+    if(list)UnLockDosList(LDF_DEVICES|LDF_READ);
+    if(!unused){checkpoint("FAIL names already used");p->pr_WindowPtr=old;return 20;}
+    QaDevice *d=install(fixture,sizeof(fixture));
+    if(!d || !d->installed){checkpoint("FAIL device");p->pr_WindowPtr=old;return 20;}
+    Handle keeper={0},normal={0};
+    BPTR held=0;
+    unsigned char marker[BS],neighbor[BS],scratch_read[BS];
+    char result[384];
+    int target_off=0,stale_off=0,sibling_ok=0,raw_ok=0,restored=0,exact_ok=0;
+    int inhibit=0,leased=0,write_ok=0,base=0,resident=0,stage=0;
+    if(!connect(&keeper,0) || !connect(&normal,0))goto done;
+    stage=1;
+    /* Once either Mount runs, keep executable storage alive until this
+     * isolated VM exits; dismount varies by FFS version. Never force it. */
+    resident=1;
+    if(SystemTags((CONST_STRPTR)"C:Mount DLYMNT: FROM QABIN:MountList",SYS_Input,Input(),SYS_Output,Output(),TAG_DONE)!=0 ||
+       SystemTags((CONST_STRPTR)"C:Mount DLYNXT: FROM QABIN:MountList",SYS_Input,Input(),SYS_Output,Output(),TAG_DONE)!=0)goto done;
+    stage=2;
+    const LONG n=read_marker(target,marker),m=read_marker(sib,neighbor);
+    base=n>0 && m>0 && d->reads>0;
+    if(!base || !(held=Open((CONST_STRPTR)target,MODE_OLDFILE)))goto done;
+    stage=3;
+    inhibit=Inhibit("DLYMNT:",DOSTRUE)!=0;
+    if(!inhibit)goto done;
+    leased=command(&keeper,QA_CLAIM,FIRST,MOUNT_LEN,NULL,0)==0;
+    if(!leased)goto done;
+    stage=4;
+    target_off=read_marker(target,scratch_read)<0;
+    stale_off=Read(held,scratch_read,1)<0;
+    Close(held);held=0;
+    sibling_ok=read_marker(sib,scratch_read)==m && !memcmp(neighbor,scratch_read,(size_t)m);
+    raw_ok=command(&normal,CMD_READ,FIRST,BS,scratch_read,1)==IOERR_UNITBUSY &&
+           command(&normal,CMD_WRITE,FIRST,BS,scratch_read,0)==IOERR_UNITBUSY &&
+           command(&normal,CMD_READ,FIRST+MOUNT_LEN,BS,scratch_read,1)==0 &&
+           !memcmp(scratch_read,reference+FIRST+MOUNT_LEN,BS);
+    /* Same-sector rewrite tests routing without leaving an inconsistent FFS. */
+    write_ok=command(&keeper,QA_READ,FIRST,BS,scratch_read,0)==0 &&
+             command(&keeper,QA_WRITE,FIRST,BS,scratch_read,1)==0 &&
+             command(&keeper,QA_FLUSH,0,0,NULL,0)==0;
+    if(!command(&keeper,QA_RELEASE,0,0,NULL,0)) {
+        leased=0;
+        if(Inhibit("DLYMNT:",FALSE))inhibit=0;
+        for(unsigned i=0;i<20 && !restored;++i) {
+            restored=read_marker(target,scratch_read)==n && !memcmp(marker,scratch_read,(size_t)n);
+            if(!restored)Delay(5);
+        }
+    }
+done:
+    if(held)Close(held);
+    if(leased && command(&keeper,QA_RELEASE,0,0,NULL,0)==0)leased=0;
+    if(inhibit && !leased)(void)Inhibit("DLYMNT:",FALSE);
+    exact_ok=!memcmp(reference,fixture,sizeof(fixture));
+    const int ok=base && target_off && stale_off && sibling_ok && raw_ok &&
+                 write_ok && restored && exact_ok && d->writes==1;
+    snprintf(result,sizeof(result),"MOUNT %s stage=%d base=%d target=%d old=%d sibling=%d raw=%d write=%d returned=%d exact=%d reads=%u writes=%u updates=%u opens=%u denied=%u commands=%u unit=%lu openlen=%u last=%u msglen=%u\n",
+             ok?"PASS":"FAIL",stage,base,target_off,stale_off,sibling_ok,raw_ok,write_ok,restored,
+             exact_ok,d->reads,d->writes,d->updates,d->opens,d->denied_open,d->commands,
+             d->last_unit,d->open_len,d->last_command,d->last_len);
+    disconnect(&normal);disconnect(&keeper);
+    (void)checkpoint(result);
+    puts(result);fflush(stdout);
+    p->pr_WindowPtr=old;
+    if(resident)for(;;)Wait(SIGBREAKF_CTRL_F);
+    RemDevice(&d->dev);
+    const ULONG size=d->dev.dd_Library.lib_NegSize+d->dev.dd_Library.lib_PosSize;
+    FreeMem((char *)d-d->dev.dd_Library.lib_NegSize,size);
+    return ok?0:20;
+}
 int main(int argc,char **argv) {
+    if(argc==2 && !strcmp(argv[1],"MOUNT"))return qualify_mount();
     if(argc!=2 || strcmp(argv[1],"SCRATCH"))return 20;
     Handle keeper={0},invalid={0};
     int ok=0,isolated=0,snapshot=0,withdrawn=0;
-    QaDevice *d=install();
+    memset(scratch+NEXT,0x57,BYTES-NEXT);
+    QaDevice *d=install(scratch,sizeof(scratch));
     if(!d)return 20;
     console=FindTask(NULL);
     ready=AllocSignal(-1);finished=AllocSignal(-1);
