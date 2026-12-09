@@ -410,3 +410,44 @@ file closed in the guest: the installed device and worker stay alive
 with both FFS handlers until the emulator closes. This deliberately
 does not exercise force-unmount, physical-controller exclusion,
 a previously open file handle on the empty target, or power loss.
+
+## Stock controller, selective FFS transactions (2026-12-09)
+
+The private `dolly-unformat-stock-qa` target reuses the actual Disk Vet
+retained-device open, offline recheck, bounded sector writes, and readback
+with the existing DUF1/IFF engine. It does not ship. It demands an exact
+separately provisioned prestate and a fixture marker, and accepts only
+partition LBAs 512–639 of the disposable test image. The independently
+relocated Quick Format, expected selected restore, and interrupted
+states are made by `tests/prepare_unformat_stock_qa.py`. Only those synthetic
+inputs set PART NoMount before the run; no operation changes the RDB,
+PART blocks, or sibling partition at 640–767. The image is 1,008 sectors.
+
+WinUAE 6.0.3.0, official A4091 42.39 on AmigaOS 3.1 and stock IDE on
+AmigaOS 3.2: both passed controlled Stop with an external IFF, cold
+Resume with the same IFF, and independent cold Undo. The actual Stop
+differs from Quick Format only at sectors 512, 576, and 579. All six
+whole-image comparisons after closing WinUAE cleanly passed:
+
+| State | SHA-256 |
+| --- | --- |
+| Stop (ABRT at LBA 512) | `1ae58d3a0f522da9c60218e04a45bed57b4d2add07fb33ad5d754eb80ca464c1` |
+| Resume | `0b8770a5787b81acbdb9f4db8f6d12efe29cc4ea7589812e5b88d4155693d593` |
+| Undo / original Quick Format | `bfb46cff3f89d525e0ebaa12f07a7c4a273bff8ae1240c6f6e0a97771674a34f` |
+
+The read-only BUSY check used a second ordinary Exec request. Both
+drivers allowed it to open, but the retained Disk Vet session detected
+the changed open count and could not be revived after the contender
+closed. Both copies remained byte-identical. This tests observed
+competition, not continuous exclusion of raw I/O. Tests do not claim
+power-loss durability: a successful CMD_UPDATE plus readback and a
+clean emulator exit are not proof that a real drive cache is durable.
+
+The final separate IDE read-only cold mount of the actual resumed
+image copied `DIR/AN` and listed the sibling. The copied byte matched
+the original allocation in the reference image (SHA-256
+`3f39d5c348e5b79d06e842c114e6cc571583bbf44e4b0ebfda1a01ec05745d43`),
+and the full HDF remained unchanged. This is native code in the emulator,
+not a production GUI, physical disk or mounted-target write test.
+The prototype's private fixture approval is not general production
+authorization. Alpha 10 remains unpublished.

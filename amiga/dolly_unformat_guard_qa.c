@@ -1,7 +1,7 @@
-/* Private emulator harness. No device I/O; no production write authority.
- * Run only with two dedicated, disposable WinUAE directory drives.
- * The memory backend models a disk; E modes instead mutate only one
- * explicitly provisioned disposable ordinary file on QACTRL:. */
+/* Private emulator harness; no production write authority.
+ * E modes only use one explicitly provisioned disposable WinUAE copy.
+ * The separate stock target requires a marker and exact expected prestate
+ * before writing. It must not be used with physical device pass-through. */
 #include "dolly_unformat_reference_txn.h"
 #include "dolly_maintenance_endpoint_qa.h"
 #include "dolly_unformat_selective_txn.h"
@@ -277,10 +277,18 @@ static int separate_controller_volume(void) {
     for(size_t i=0;i<4;++i)if(locks[i])UnLock(locks[i]);
     return ok;
 }
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+int dolly_qa_stock_competitor(void);
+#endif
 int main(int argc,char **argv) {
     if(argc<2 || argc>3 || (argc==3 && strcmp(argv[2],"FFS")))return 20;
     const int batch=!strcmp(argv[1],"EBATCH");
-    const int endpoint=batch || !strcmp(argv[1],"ESTOP") || !strcmp(argv[1],"ERESUME") || !strcmp(argv[1],"EUNDO");
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+    const int competitor=!strcmp(argv[1],"BUSY");
+#else
+    const int competitor=0;
+#endif
+    const int endpoint=competitor || batch || !strcmp(argv[1],"ESTOP") || !strcmp(argv[1],"ERESUME") || !strcmp(argv[1],"EUNDO");
     const int undo=!strcmp(argv[1],"EUNDO");
 #ifdef DOLLY_QA_EXEC_MOUNTED
     if(argc!=3 || !endpoint || !(batch || undo || !strcmp(argv[1],"ERESUME")))return 20;
@@ -289,6 +297,9 @@ int main(int argc,char **argv) {
     const int plan=!strcmp(argv[1],"PLAN"),stop=!strcmp(argv[1],"STOP") || batch || !strcmp(argv[1],"ESTOP");
     const int loss0=!strcmp(argv[1],"LOSS0"),loss3=!strcmp(argv[1],"LOSS3");
     const int loss=loss0||loss3;
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+    if(argc!=3 || (!plan && !endpoint))return 20;
+#endif
     if(!plan && !stop && !loss && !endpoint && strcmp(argv[1],"RESUME"))return 20;
     if(loss && argc!=3)return 20;
     QA q={.ffs=argc==3,.batch=batch};
@@ -318,8 +329,14 @@ int main(int argc,char **argv) {
            !dolly_unformat_resume_iff_decode(q.receipt.buf,q.receipt.len,&approval) ||
            approval.engine!=(q.ffs?DOLLY_UNFORMAT_RESUME_DUF1:DOLLY_UNFORMAT_RESUME_DUR1) ||
            !dolly_qa_endpoint_begin(identity,q.disk.len,approval.start,approval.length,
-                                    stop?1u:(undo?3u:2u)))goto done;
+                                    (stop || competitor)?1u:(undo?3u:2u)))goto done;
         q.endpoint=1;
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+        if(competitor) {
+            rc=dolly_qa_stock_competitor()?0:20;
+            goto done;
+        }
+#endif
         if(!dolly_qa_endpoint_compete() || (stop && !matches_disk(&q,&q.disk)))goto done;
     } else if(!working_path("approved.iff",path) || !load(path,&q.receipt))goto done;
     if(loss) {
@@ -361,7 +378,11 @@ int main(int argc,char **argv) {
         q.endpoint=0;
         if(competed && verified && closed) {
             const int saved=stop?(batch?save_new("DURFSAVE:resume.iff",&iff):export_iff(&iff)):0;
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+            printf("STOCK %s: offline=1 closed=1 writes=%u submitted=%d.\n",argv[1],q.writes,saved);
+#else
             printf("ENDPOINT %s: isolated=1 closed=1 writes=%u submitted=%d.\n",argv[1],q.writes,saved);
+#endif
             rc=saved>=0 && (!batch || saved==1)?0:20;
         } else printf("ENDPOINT result=%d offer=%d isolated=%d verified=%d closed=%d writes=%u\n",
                       (int)result,eligible,competed,verified,closed,q.writes);
