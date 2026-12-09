@@ -289,8 +289,12 @@ static int separate_controller_volume(void) {
 }
 #ifdef DOLLY_QA_STOCK_TRANSACTION
 int dolly_qa_stock_competitor(void);
+int dolly_qa_stock_cache_report(const char *);
 #endif
 int main(int argc,char **argv) {
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+    if(argc==3 && !strcmp(argv[1],"CACHECAP"))return dolly_qa_stock_cache_report(argv[2]);
+#endif
     if(argc<2 || argc>3 || (argc==3 && strcmp(argv[2],"FFS")))return 20;
     const int batch=!strcmp(argv[1],"EBATCH");
 #ifdef DOLLY_QA_STOCK_TRANSACTION

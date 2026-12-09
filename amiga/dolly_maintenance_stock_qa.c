@@ -5,7 +5,10 @@
 #include "dolly_amiga_partition_scan.h"
 #include "dolly_disk_vet.h"
 #include "dolly_amiga_physical_catalog.h"
+#include "dolly_scsi_cache_report.h"
 #include <exec/io.h>
+#include <exec/memory.h>
+#include <devices/scsidisk.h>
 #include <dos/dosextens.h>
 #include <proto/exec.h>
 #include <stdio.h>
@@ -170,4 +173,36 @@ int dolly_qa_stock_competitor(void) {
     if(port)DeleteMsgPort(port);
     printf("STOCK other open=%d observed=%d frozen=%d\n",opened,detected,!dolly_qa_endpoint_live());
     return detected && !dolly_qa_endpoint_live();
+}
+
+/* Private read-only diagnostic: no transaction, Inhibit, flush, mode
+ * change or WRITE is issued. Do not equate any answer with durability. */
+int dolly_qa_stock_cache_report(const char *driver_name) {
+    if(!driver_name || !*driver_name)return 20;
+    struct MsgPort *port=CreateMsgPort();
+    struct IOStdReq *req=port?(struct IOStdReq *)CreateIORequest(port,sizeof(*req)):NULL;
+    unsigned char *dma=AllocMem(128,MEMF_CHIP|MEMF_CLEAR);
+    const int opened=req && dma && !OpenDevice((STRPTR)driver_name,0,(struct IORequest *)req,0);
+    if(opened) {
+        struct SCSICmd sc={0};
+        unsigned char *cdb=dma+64;
+        dolly_scsi_cache_report_cdb(cdb);
+        sc.scsi_Data=(UWORD *)dma;sc.scsi_Length=DOLLY_SCSI_CACHE_REPORT_BYTES;
+        sc.scsi_Command=cdb;sc.scsi_CmdLength=DOLLY_SCSI_CACHE_CDB_BYTES;
+        sc.scsi_Flags=SCSIF_READ|SCSIF_AUTOSENSE;
+        sc.scsi_SenseData=dma+80;sc.scsi_SenseLength=32;
+        req->io_Command=HD_SCSICMD;req->io_Data=&sc;req->io_Length=sizeof(sc);
+        const int error=DoIO((struct IORequest *)req);
+        const DollyScsiCacheReport report=dolly_scsi_cache_parse_report(dma,sc.scsi_Actual,
+                                                                     error,sc.scsi_Status);
+        printf("CACHECAP %s unit=0 io=%d status=%u bytes=%lu report=%d qualified=0\n",
+               driver_name,error,(unsigned)sc.scsi_Status,(unsigned long)sc.scsi_Actual,(int)report);
+        if(sc.scsi_SenseActual>=14u)
+            printf("CACHECAP sense=%02x %02x %02x\n",dma[82]&15u,dma[92],dma[93]);
+        CloseDevice((struct IORequest *)req);
+    }
+    if(req)DeleteIORequest((struct IORequest *)req);
+    if(port)DeleteMsgPort(port);
+    if(dma)FreeMem(dma,128);
+    return opened?0:20;
 }

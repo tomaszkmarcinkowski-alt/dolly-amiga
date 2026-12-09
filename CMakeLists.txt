@@ -1085,3 +1085,10 @@ if(Python3_Interpreter_FOUND AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME maintenance_host_anchor_exchange
     COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/test_maintenance_anchor_exchange_qa.py)
 endif()
+
+add_executable(test-scsi-cache-report tests/test_scsi_cache_report.c)
+target_include_directories(test-scsi-cache-report PRIVATE ${PROJECT_SOURCE_DIR}/include)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-scsi-cache-report PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+add_test(NAME scsi_cache_report_readonly COMMAND test-scsi-cache-report)

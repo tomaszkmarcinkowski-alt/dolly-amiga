@@ -964,3 +964,22 @@ Resume and Undo with whole-image byte comparisons. All six input
 HDF SHA-256 values were unchanged. This tests the reference-assisted
 engine, not scan-only reconstruction, native SFS/PFS in-place
 writes, or durability on physical hardware.
+
+### Read-only cache command capability probe
+
+The private `CACHECAP` probe issues only SCSI
+[REPORT SUPPORTED OPERATION CODES](https://www.t10.org/ftp/t10/document.01/01-253r2.pdf#page=4)
+for SYNCHRONIZE CACHE(10); it never sends the actual cache sync, a
+write, an inhibit, or a mode change. Standard/vendor declarations,
+explicit negative replies, and an unavailable or malformed report
+are distinct. A declaration does not qualify the backing storage.
+
+On WinUAE 6.0.3 / AmigaOS 3.2, IDE `scsi.device` unit 0 with a
+disposable HDF configured read-only returned I/O error 45, SCSI
+status 02, zero bytes and sense 05/20/00 (unsupported operation
+code for the report). The probe left capability unknown, not
+"cache sync unsupported," since those are different commands.
+The entire HDF SHA-256 remained
+`bb00aacc71c1802f1693cb6f1dab3a7abf810c8f36324adf1a8ef95e109fd827`.
+The probe is not part of the production binary. No other driver or
+physical disk was tested.
