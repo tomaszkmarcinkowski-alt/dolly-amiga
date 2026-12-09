@@ -634,6 +634,20 @@ static DollyVetSectorResult restore_image_common(DollyBlockSource *image,const D
     return result;
 }
 
+int dolly_unformat_selective_receipt_matches_partition(const void *packet,size_t bytes,
+    unsigned partition,uint64_t start,uint64_t length) {
+    DollyUnformatResumeIff env;
+    if(!partition || !length || !dolly_unformat_resume_iff_decode(packet,bytes,&env) ||
+       env.engine!=DOLLY_UNFORMAT_RESUME_DUF1 || env.start!=start || env.length!=length)
+        return 0;
+    DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
+    if(!j)return 0;
+    const int ok=dolly_unformat_selective_journal_decode(env.payload,env.payload_size,j) &&
+        j->partition==partition && j->target.start==start && j->target.length==length;
+    free(j);
+    return ok;
+}
+
 DollyVetSectorResult dolly_unformat_selective_inspect_image(DollyBlockSource *image,
     DollyBlockSource *reference,const void *restore,size_t size,const void *approved,
     size_t approved_size,const DollyVetHooks *hooks) {

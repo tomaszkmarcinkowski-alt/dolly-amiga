@@ -73,6 +73,10 @@ DollyVetSectorResult dolly_unformat_selective_verify_terminal(const DollyVetSect
     uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
     const void *,size_t,DollyUnformatSelectiveMode,DollyUnformatSelectiveDurable,void *,
     const DollyVetHooks *);
+/* Check the receipt's 1-based RDB ordinal and byte extent against an
+ * explicit selection. This is a scope filter, not an authenticity check. */
+int dolly_unformat_selective_receipt_matches_partition(const void *,size_t,
+    unsigned,uint64_t,uint64_t);
 /* Inspect a regular offline disk image, with an independently retained,
  * exact operator-approved IFF copy. This verifies image contents, not
  * physical media identity. None of the provided inputs is writable. */

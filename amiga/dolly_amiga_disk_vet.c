@@ -4038,11 +4038,110 @@ static const char *restore_device_fixture(VetWindow *v,const RestoreImageFile *i
 }
 #endif
 
+/* Probe only the explicitly selected RDB PART, never another partition
+ * carrying ABRT. The probe offers inspection, not authorization. */
+static int native_restore_marker(VetWindow *v,DollySurfaceScan *scan,DollyWarnings *warnings) {
+    const DollyEndpoint *ep=v->vet_selected;
+    if(!AslBase || !ep || ep->kind!=DOLLY_ENDPOINT_PARTITION ||
+       ep->selected_rdb_dos_type!=UINT32_C(0x444f5301) ||
+       ep->outside_range!=DOLLY_RANGE_STRICT ||
+       !dolly_surface_open(scan,ep,v->w,DOLLY_IO_SOURCE,0,warnings))return 0;
+    unsigned char marker[4];
+    return scan->is_rdb_partition && scan->rdb_dos_type==UINT32_C(0x444f5301) &&
+        scan->rdb_size_block==512u && scan->rdb_sectors_per_block==1u &&
+        !scan->rdb_sector_origin && !scan->rdb_overlaps_reserved &&
+        scan->first_lba*512u==ep->partition_start_bytes &&
+        scan->total*512u==ep->partition_length_bytes &&
+        audit_device_read(scan,0,marker,sizeof(marker)).status==DOLLY_BLOCK_OK &&
+        !memcmp(marker,"ABRT",4);
+}
+
+static int offer_native_restore(VetWindow *v) {
+    DollySurfaceScan scan={0};
+    DollyWarnings warnings={0};
+    const int found=native_restore_marker(v,&scan,&warnings);
+    dolly_surface_close(&scan);
+    dolly_surface_log_clear(&scan.log);
+    dolly_warnings_clear(&warnings);
+    return found;
+}
+
+static const char *check_native_restore(VetWindow *v,const RestoreImageFile *iff,
+    const RestoreImageFile *approved,const RestoreImageFile *ref,const void *packet,
+    const void *trusted,size_t bytes,const DollyVetHooks *hooks) {
+    const DollyEndpoint *ep=v->vet_selected;
+    DollySurfaceScan selected={0},disk={0};
+    DollyWarnings warnings={0},disk_warnings={0};
+    DollyBlockSource *source=NULL;
+    const char *why="The restore file points to a different RDB partition. No sectors were written.";
+    if(!dolly_unformat_selective_receipt_matches_partition(packet,bytes,
+           (unsigned)ep->partition+1u,ep->partition_start_bytes,ep->partition_length_bytes))
+        goto done;
+    why="The selected partition changed or no longer has ABRT. No sectors were written.";
+    if(!native_restore_marker(v,&selected,&warnings))goto done;
+    const uint64_t capacity=selected.geometry.block_count*512u;
+    /* DUF1 authenticates the whole backing disk. Read sibling sectors but
+     * only inhibit the selected extent. Simultaneous sibling changes cause
+     * content verification to fail; no writing is implemented here. */
+    DollyEndpoint full=*ep;
+    full.kind=DOLLY_ENDPOINT_UNIT;
+    snprintf(full.path,sizeof(full.path),"%s / Unit %lu",selected.device.driver,
+             (unsigned long)selected.device.unit);
+    why="Cannot verify the backing disk. No sectors were written.";
+    if(!dolly_surface_open(&disk,&full,v->w,DOLLY_IO_SOURCE,0,&disk_warnings) ||
+       disk.total*512u!=capacity || disk.device.unit!=selected.device.unit ||
+       strcmp(disk.device.driver,selected.device.driver) ||
+       strcmp(disk.device_name,selected.device_name))goto done;
+    dolly_surface_close(&selected);
+    why="Checking the selected partition was cancelled.";
+    if(!dolly_warnings_review(v->w,&disk_warnings))goto done;
+    why="Keep all three input files off the selected partition and the approved copy on a separate volume.";
+    DollyMountList *mounts=malloc(sizeof(*mounts));
+    if(!mounts)goto done;
+    int separate=dolly_amiga_mounted_extents(&disk.device,ep->partition_start_bytes,
+                                            ep->partition_length_bytes,1,mounts);
+    for(unsigned i=0;separate && i<mounts->count;++i) {
+        const DollyMountedVolume *mount=&mounts->entries[i];
+        separate=!dolly_amiga_lock_uses_mount(iff->lock,mount) &&
+                 !dolly_amiga_lock_uses_mount(approved->lock,mount) &&
+                 !dolly_amiga_lock_uses_mount(ref->lock,mount);
+    }
+    free(mounts);
+    if(!separate)goto done;
+    why="Could not isolate the selected partition. No sectors were written.";
+    if(!dolly_amiga_guard_read(&disk.mount_guard,v->w,&disk.device,
+                              ep->partition_start_bytes,ep->partition_length_bytes,iff->lock))
+        goto done;
+    why="The selected partition or reference could not be verified. No sectors were written.";
+    if(dolly_block_open_backend(capacity,audit_device_read,audit_device_no_close,&disk,&source)
+        !=DOLLY_BLOCK_OK)goto done;
+    char driver[DOLLY_PHYS_DRIVER_LEN];
+    ULONG unit;
+    const char *name=dolly_amiga_parse_unit(ep->path,driver,sizeof(driver),&unit);
+    if(!name || strncmp(name," / ",3) || !selected_offline_partition_matches(ep,name+3,source))goto done;
+    if(dolly_unformat_selective_inspect_image(source,ref->source,packet,bytes,trusted,bytes,
+                                             hooks)==DOLLY_VET_SECTOR_VERIFIED &&
+       !v->stop_now && dolly_amiga_read_guard_check(disk.mount_guard))why=NULL;
+done:
+    dolly_block_close(source);
+    dolly_surface_close(&disk);
+    dolly_surface_close(&selected);
+    dolly_surface_log_clear(&disk.log);
+    dolly_surface_log_clear(&selected.log);
+    dolly_warnings_clear(&disk_warnings);
+    dolly_warnings_clear(&warnings);
+    return why;
+}
+
 static void run_restore_image_check(VetWindow *v) {
     v->repair_requested=0;
-    if(!v->w || !AslBase || !v->restore_image_offer || !v->source_lock)return;
+    const int native=v->native_audit;
+    if(!v->w || !AslBase || !v->restore_image_offer || (!native && !v->source_lock))return;
     const char *title="Unformat - Check restore file";
     if(dolly_amiga_easy_request(v->w,title,
+        native?"Check the restore file against the selected RDB partition?\n"
+        "No sectors will be written. Choose the independently kept approved copy\n"
+        "and the original pre-format partition image.":
         "Check the restore file and the interrupted image without writing?\n"
         "You will need the approved copy kept on a separate volume\n"
         "and the original pre-format partition image.",
@@ -4055,10 +4154,10 @@ static void run_restore_image_check(VetWindow *v) {
     if(!restore_image_pick(&iff,v->w,"Select the Unformat restore file","dolly-unformat.iff",&cancelled) ||
        !restore_image_pick(&approved,v->w,"Select the separately kept approved copy","approved.iff",&cancelled) ||
        !restore_image_pick(&reference,v->w,"Select the trusted pre-format partition image","pre-format.hdf",&cancelled) ||
-       !restore_image_open(&img,v->source_lock))goto done;
+       (!native && !restore_image_open(&img,v->source_lock)))goto done;
     status="Select an approved copy from a different volume. No files were changed.";
     if(SameLock(iff.lock,approved.lock)!=LOCK_DIFFERENT ||
-       SameLock(img.lock,approved.lock)!=LOCK_DIFFERENT)goto done;
+       (!native && SameLock(img.lock,approved.lock)!=LOCK_DIFFERENT))goto done;
     status="The restore file or its approved copy does not match. No files were changed.";
     if(!iff.size || iff.size!=approved.size || iff.size>DOLLY_UNFORMAT_RESUME_IFF_MAX_BYTES)goto done;
     packet=malloc((size_t)iff.size);trusted=malloc((size_t)iff.size);
@@ -4068,10 +4167,17 @@ static void run_restore_image_check(VetWindow *v) {
        memcmp(packet,trusted,(size_t)iff.size))goto done;
     const DollyVetHooks check={v,tick,NULL};
     running=v->running=1;v->repair_phase=1;v->stop_now=0;v->bytes=0;v->polls=0;
-    v->stage=DOLLY_VET_SOURCE;v->result="Checking the interrupted image";v->paint.valid=0;
+    v->stage=DOLLY_VET_SOURCE;
+    v->result=native?"Checking the selected RDB partition":"Checking the interrupted image";
+    v->paint.valid=0;
     status="The interrupted image or reference could not be verified. No files were changed.";
     if(!layout(v))goto done;
     notify_parent(v,0);
+    if(native) {
+        status=check_native_restore(v,&iff,&approved,&reference,packet,trusted,(size_t)iff.size,&check);
+        success="Restore file matches the selected partition and reference. No sectors were written.";
+        goto done;
+    }
     if(dolly_unformat_selective_inspect_image(img.source,reference.source,packet,(size_t)iff.size,
                   trusted,(size_t)approved.size,&check)==DOLLY_VET_SECTOR_VERIFIED && !v->stop_now) {
         status=NULL;
@@ -4105,7 +4211,8 @@ done:
     if(running) {
         if(v->stop_now)status="Check stopped. No files were changed.";
         v->repair_phase=0;
-        v->result=status?"Restore file not verified":"Restore file verified on image";
+        v->result=status?"Restore file not verified":native?"Restore file verified on partition":
+                         "Restore file verified on image";
         finish_diagnostic_view(v);
     }
     const char *message=status?status:success;
@@ -4793,7 +4900,11 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
     uint64_t size=0;
     DollyAmigaDiagnosticFile reader={0};
     DollyBlockStatus status=f?dolly_amiga_diagnostic_open(&reader,f,&source,&size):DOLLY_BLOCK_EIO;
-    if(native_audit) {
+    if(native_audit && mode==VET_UNFORMAT && offer_native_restore(v)) {
+        v->restore_image_offer=v->repair_available=v->reached_end=1;
+        v->result="Interrupted DOS/1 Unformat marker found on selected partition";
+        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
+    } else if(native_audit) {
         const char *refusal=audit_offline_repair_disk(v,native_audit);
         if(refusal) {
             if(mode==VET_UNFORMAT) {

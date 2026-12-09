@@ -896,3 +896,19 @@ boot with the result attached read-only, CURRENT and Sibling mounted
 and `DIR/AN` matched the expected payload. This is native GUI-to-device
 integration for a disposable fixture, not a shipping selector or a
 test on physical hardware.
+
+### Explicit RDB partition selection: read-only restore check
+
+The standard Disk Vet GUI can offer **Actions... → Check restore file** when
+the explicitly selected DOS/1 RDB partition starts with ABRT. It requires the
+existing IFF, its exact approved copy on a different volume, and the trusted
+pre-format partition image. It checks the selected PART ordinal and byte
+extent, re-reads the live RDB, and uses the existing DUF1 content verification.
+The check does not offer a write action and does not rely on QA fixture flags.
+Only the selected extent is guarded through DOS. The DUF1 disk digest also
+covers sibling sectors: concurrent changes there can cause verification to
+fail; sibling volumes are not inhibited merely to read the digest.
+
+Host suite: 76/76; the receipt scope test covers a matching target, wrong
+ordinal, shifted start, shorter extent and a truncated receipt. MC68000 GUI,
+FFS plugin and private QA target build successfully.

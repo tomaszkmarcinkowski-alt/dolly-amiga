@@ -307,6 +307,12 @@ static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet
             memcpy(disk,snap,sizeof(disk));
             assert(INSPECT(&h,iff)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
             memcpy(other,iff,len);
+            const uint64_t start=(uint64_t)BASE*BS,extent=j.target.length;
+            assert(dolly_unformat_selective_receipt_matches_partition(iff,len,1u,start,extent));
+            assert(!dolly_unformat_selective_receipt_matches_partition(iff,len,2u,start,extent));
+            assert(!dolly_unformat_selective_receipt_matches_partition(iff,len,1u,start+BS,extent));
+            assert(!dolly_unformat_selective_receipt_matches_partition(iff,len,1u,start,extent-BS));
+            assert(!dolly_unformat_selective_receipt_matches_partition(iff,len-1u,1u,start,extent));
             assert(dolly_unformat_selective_inspect_image(image,r,iff,len,other,len,NULL)==DOLLY_VET_SECTOR_VERIFIED);
             assert(dolly_unformat_selective_inspect_image(image,r,iff,len,iff,len,NULL)==DOLLY_VET_SECTOR_REFUSED);
             assert(dolly_unformat_selective_inspect_image(image,r,iff,len,other,len-1u,NULL)==DOLLY_VET_SECTOR_REFUSED);
