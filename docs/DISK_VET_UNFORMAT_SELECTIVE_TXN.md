@@ -278,3 +278,17 @@ accepted these files and produced a complete HDF exactly equal to the
 independent expected image (`0b8770a5...`). Only LBAs 576, 577 and 579
 differed from the source; the original DosType was restored. The source
 and reference hashes did not change.
+
+### GUI retest after removing the separate terminal barrier
+
+WinUAE 6.0.3 / AmigaOS 3.2 (dos.library 47.30), using the MC68000
+build for `438bdb4` (Dolly SHA-256
+`7d622a054f863f532b5f8e1114ddb42774dad9c199bce82980044ccc67f0acab`).
+Disk Vet accepted the stopped DOS/1 HDF and the matching external
+IFF through the normal GUI requesters. Resume to a new HDF and Undo
+to a new HDF on a separate guest FFS volume both matched the two
+independent 516,096-byte controls above, after the GUI's standard
+final reopen. Saving to the source volume was refused. The four
+input hashes were unchanged and the output volume showed only the
+expected final images, with no new temporary file left. This
+retest covers the staged file path, not GUI writing to a raw device.
