@@ -843,3 +843,33 @@ File:
 `3f39d5c348e5b79d06e842c114e6cc571583bbf44e4b0ebfda1a01ec05745d43`.
 This is private fixture evidence, not a production GUI test, proof of
 physical crash durability, or a change to the release gate.
+
+### Resume after removing the extra terminal barrier
+
+Repeated the automount-enabled DOS/1 cold Resume in WinUAE 6.0.3 /
+AmigaOS 3.2 with code revision `08fb17d` (probe SHA-256
+`cc6a8d10f993d4398bd355b728b1551ce91c7799a4a073e015aa0fd77c784e2e`).
+The verified trace was:
+
+```text
+ORDER W 577 c000000b
+ORDER F 1
+ORDER R 577 c000000b
+...
+ORDER W 576 00000002
+ORDER F 1
+ORDER R 576 00000002
+...
+ORDER W 512 444f5301
+ORDER R 512 444f5301
+```
+
+ABRT read back between writes. No separate transaction-level flush
+was sent after the terminal write; normal transport behavior remains
+unchanged. CURRENT mounted as soon as Inhibit was released. Only
+LBAs 512, 576, and 577 changed from the stopped image and the complete
+HDF matched the expected result byte for byte. After a separate cold
+boot from the restored HDF mapped read-only, CURRENT and Sibling
+mounted and `DIR/AN` had the same expected hash. The input fixture,
+RDB and sibling were not modified. This is the private DOS/1 fixture
+path; production GUI in-place writing is still not enabled.
