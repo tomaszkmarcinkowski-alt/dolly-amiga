@@ -73,3 +73,42 @@ the observed registration no longer matches. It does not claim
 quiescence for an arbitrary handler, detect transient changes between
 observations, or enforce exclusivity against other raw clients.
 There is no production or physical write adapter in this test.
+
+## Selected-volume Inhibit across SFS and PFS
+
+The standalone `amiga/dolly_partition_inhibit_qa.c` probe additionally
+accepts `SFS0 SFSTEST:Marker.bin`, `SFS2 SFSTEST:Marker.bin`, or
+`PFS3 PFQA0:Ref/Ref.bin`. It checks the exact registered name, geometry
+and DOS type before inhibiting. This is a private diagnostic, not shipped
+Dolly code. These cases use one read-only IDE RDB HDF at a time; the
+unaffected control is a file on the system volume (the previous DOS/1
+test separately covered a second partition on the same unit).
+
+Six runs in WinUAE 6.0.3.0, AmigaOS 3.1 (dos.library 40.3) and 3.2
+(47.30), held a file open before calling Inhibit. All six blocked a
+new DOS open and returned -1 from Read on the held handle. The selected
+DOS entry and handler remained registered, but the volume wasn't
+published. The system volume and a raw read of sector zero of the
+selected partition stayed available. PFS/3 used PFS3AIO 19.2; its
+on-media magic was PFS/1, distinct from its registered PFS/3 type.
+
+| Handler | 3.1 immediately after release | 3.2 immediately after release |
+| --- | --- | --- |
+| SFS/0 | Readable | Not yet readable |
+| SFS/2 | Not yet readable | Not yet readable |
+| PFS/3 | Readable | Readable |
+
+Inhibit(FALSE) returned true in all six runs. For the three immediate
+readability failures, the very next host-driven AmigaDOS read succeeded
+with the correct bytes (the diagnostic itself returned 20, as designed
+for an immediate failure). In all six, full-file markers matched before
+and after and SHA-256 confirmed each target HDF remained unchanged.
+The delayed observation does not measure remount latency precisely.
+
+Do not equate release acknowledgment with a healthy, accessible mount.
+For a completed or undone transaction, distinguish acknowledgment from
+verified republication of the exact selected device/extent, using a
+bounded check before showing a mount-success message. An interrupted,
+confirmed ABRT partition is intentionally not expected to become a
+readable filesystem. Neither observed inhibition nor file visibility is
+a storage-controller reservation; no raw writes were enabled or tested.
