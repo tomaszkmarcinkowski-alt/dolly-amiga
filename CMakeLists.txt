@@ -453,6 +453,10 @@ if(DOLLY_NATIVE_ONLY)
       ${dolly_unformat_gui_sources} amiga/dolly_maintenance_stock_qa.c)
     target_compile_definitions(dolly-unformat-device-gui-qa PRIVATE
       DOLLY_QA_GUI_UNFORMAT DOLLY_QA_EXEC_TRANSACTION DOLLY_QA_STOCK_TRANSACTION)
+    option(DOLLY_QA_LNFS_UNFORMAT "Enable native Unformat on two exact disposable LNFS fixtures" OFF)
+    if(DOLLY_QA_LNFS_UNFORMAT)
+      target_compile_definitions(dolly-unformat-device-gui-qa PRIVATE DOLLY_QA_LNFS_UNFORMAT)
+    endif()
     target_compile_options(dolly-unformat-device-gui-qa PRIVATE
       -m68000 -Wall -Wextra -Wpedantic -Werror -ffunction-sections -fdata-sections)
     target_link_options(dolly-unformat-device-gui-qa PRIVATE -m68000 -Wl,--gc-sections)

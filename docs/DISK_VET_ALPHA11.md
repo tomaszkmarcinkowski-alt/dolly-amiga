@@ -434,3 +434,25 @@ session: exactly the selected 106-byte name was present, the
 This is evidence for storage and lookup behavior in the tested DOS/6
 profile and for selective recovery on copies. No Dolly name rule was
 changed and native in-place writes remain disabled for DOS/6–7.
+
+### Private GUI Apply in place on disposable LNFS copies
+
+On WinUAE AmigaOS 3.2 (dos.library 47.30), a private MC68000 GUI
+candidate performed Apply in place on the DOS/6 native Format QUICK
+fixture (root file key 883, 106-byte name, 42-byte payload) and the
+DOS/7 archive-derived fixture (key 867, nested long name, 9999-byte
+payload and external comment). The target in each case was an
+emulated IDE HDF of 2192 sectors, selected PART LBA [264, 2024).
+Both whole HDFs matched the independent staged outputs exactly;
+the RDB and unused regions were unchanged. A cold read-only boot
+confirmed both payloads and the DOS/7 comment.
+
+The private option is OFF by default and affects only the private
+GUI executable. Apply is limited to the exact target and reference
+hashes, the named test selection and geometry, and a distinct QA
+opt-in. Without the opt-in the DOS/6 control remained byte-identical,
+including its real DosType. Resume and Start over were not enabled or
+tested in this private LNFS run. The ordinary GUI still allows native
+writes only for DOS/0–5, and neither physical hardware nor AmigaOS 2.x
+was used. Host tests passed 76/76; the ordinary GUI was built and
+verified without the QA opt-in path.

@@ -4437,6 +4437,29 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
        r->writer.length!=env.length ||
        dolly_surface_read(&r->scan,r->writer.start,marker,sizeof(marker)).status!=DOLLY_BLOCK_OK ||
        memcmp(marker,apply?env.original_sector:(const unsigned char *)"ABRT",apply?512u:4u))goto done;
+#if defined(DOLLY_QA_GUI_UNFORMAT) && defined(DOLLY_QA_LNFS_UNFORMAT)
+    if(dolly_unformat_selective_long_names(j->target.dos_type)) {
+        /* Private, single-use WinUAE profiles only: bind the precise
+         * pre-transaction image and reference, not merely the geometry. */
+        static const unsigned char expected[2][2][33]={
+            {"\x3e\xe2\x4c\x56\xcd\x9e\x51\x36\xcc\x57\x85\xd9\x53\xbd\x4a\x85\xca\xfd\xd4\xf2\xad\x17\x65\xec\x50\xd6\x6f\x48\x59\xe3\x09\x17",
+             "\x63\x6d\xe1\x65\xbf\xbb\x15\xf4\x48\x19\x00\xfe\x59\xf9\xfd\x33\xf3\xc6\xa1\x1c\x3f\x27\xd0\x75\xd4\x20\x1f\x46\xd8\x62\xc1\xd2"},
+            {"\x41\x34\x1e\xb4\x87\x70\x90\x5e\x82\x84\x36\x8c\xdc\xf1\xb3\xbf\x09\xbb\xcb\x1f\x76\x2c\x92\x69\x6c\x17\x0e\x70\x30\x38\x14\x90",
+             "\xbb\x49\x9b\xc7\xe0\x31\x6b\x0f\x45\x9d\x37\xb9\xdd\x0c\x7c\x64\xd7\x9b\x39\x16\x64\xf0\xa3\xac\xa3\x7b\x3e\xa6\x4d\x28\x83\x9d"},
+        };
+        const unsigned k=(unsigned)(j->target.dos_type&1u);
+        why="Not an approved disposable LNFS test image. No sectors were written.";
+        if(!apply || r->writer.capacity!=1122304u || r->writer.start!=135168u ||
+           r->writer.length!=901120u || strcmp(r->scan.device.driver,"scsi.device") ||
+           r->scan.device.unit || j->selected_count!=1u ||
+           j->selected[0]!=(k?867u:883u) ||
+           memcmp(j->disk_sha256,expected[k][0],32u) ||
+           memcmp(j->reference_sha256,expected[k][1],32u))goto done;
+        BPTR opt_in=Lock("QAAPP:lnfs-test",ACCESS_READ);
+        if(!opt_in)goto done;
+        UnLock(opt_in);
+    }
+#endif
     why="Cannot identify a single filesystem handler for the selected partition. No sectors were written.";
     if(!dolly_amiga_mounted_extents(&r->scan.device,r->writer.start,r->writer.length,1,&r->mounts) ||
        r->mounts.count!=1)goto done;

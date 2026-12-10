@@ -13,6 +13,9 @@ static inline int dolly_unformat_selective_long_names(uint32_t type) {
     return type==UINT32_C(0x444f5306) || type==UINT32_C(0x444f5307);
 }
 static inline int dolly_unformat_selective_native_apply_type(uint32_t type) {
+#if defined(DOLLY_QA_GUI_UNFORMAT) && defined(DOLLY_QA_LNFS_UNFORMAT)
+    if(dolly_unformat_selective_long_names(type))return 1;
+#endif
     return dolly_unformat_selective_type(type) || dolly_unformat_selective_cached(type);
 }
 static inline int dolly_unformat_selective_staged_type(uint32_t type) {
