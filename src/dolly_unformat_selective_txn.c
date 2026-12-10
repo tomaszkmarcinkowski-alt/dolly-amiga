@@ -408,7 +408,8 @@ static int write_checked(const Live *v,uint64_t offset,const unsigned char befor
 }
 
 typedef enum {
-    TRANSACT, TRANSACT_VOLATILE_APPLY, TRANSACT_VOLATILE_RESTART, INSPECT_ABORTED, INSPECT_TERMINAL
+    TRANSACT, TRANSACT_VOLATILE_APPLY, TRANSACT_VOLATILE_RESTART, TRANSACT_VOLATILE_FINAL,
+    INSPECT_ABORTED, INSPECT_ABORTED_FINAL, INSPECT_TERMINAL
 } SelectiveAccess;
 
 static DollyVetSectorResult execute(const DollyVetSectorIO *io,
@@ -417,9 +418,10 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
     void *store_context,const DollyVetHooks *hooks,int guarded,int *offer,SelectiveAccess access) {
     const int apply=mode==DOLLY_UNFORMAT_SELECTIVE_APPLY,undo=mode==DOLLY_UNFORMAT_SELECTIVE_UNDO;
     const int volatile_apply=access==TRANSACT_VOLATILE_APPLY;
-    const int restart=access==TRANSACT_VOLATILE_RESTART;
+    const int restart=access==TRANSACT_VOLATILE_RESTART || access==TRANSACT_VOLATILE_FINAL;
+    const int final_only=access==TRANSACT_VOLATILE_FINAL || access==INSPECT_ABORTED_FINAL;
     const int fresh=apply || restart;
-    const int inspecting=access==INSPECT_ABORTED || access==INSPECT_TERMINAL;
+    const int inspecting=access==INSPECT_ABORTED || access==INSPECT_ABORTED_FINAL || access==INSPECT_TERMINAL;
     if(offer)*offer=0;
     if((volatile_apply && (!guarded || !apply)) ||
        (restart && (!guarded || mode!=DOLLY_UNFORMAT_SELECTIVE_RESUME)) || !store || !input || !ref || !layout_ok(reference,dolly_block_size(ref)) ||
@@ -461,14 +463,14 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
     if(dolly_block_open_backend(bytes,live_read,leave,&a,&live)!=DOLLY_BLOCK_OK ||
        dolly_block_open_backend(bytes,live_read,leave,&b,&normal)!=DOLLY_BLOCK_OK ||
        !rdb_layout(live,j->partition,&actual) || !layout_same(&actual,&j->target) ||
-       !state(&a,&current) || (apply && current.root!=0) || (restart && current.root==1) ||
+       !state(&a,&current) || (apply && current.root!=0) || (final_only ? current.root!=1 : (restart && current.root==1)) ||
        !fully_verified(&a,normal,&p) || !verify_reference(ref,j,&p) ||
        !rederive(normal,ref,j,&p))goto done;
     if(fresh && (!store(store_context,(volatile_apply || restart)?DOLLY_UNFORMAT_SELECTIVE_AUTHORIZE_VOLATILE:
                                      DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED,receipt,length) ||
                  memcmp(receipt,approved,length)))goto done;
     if(!fully_verified(&a,normal,&p) || !verify_reference(ref,j,&p) ||
-       !state(&a,&current) || (apply && current.root!=0) || (restart && current.root==1) ||
+       !state(&a,&current) || (apply && current.root!=0) || (final_only ? current.root!=1 : (restart && current.root==1)) ||
        !progress(&p,DOLLY_VET_HISTORY,bytes))goto done;
 
     if(guarded) {
@@ -476,7 +478,7 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
         if(!read_sector(&a,j->target.start,bytes0) ||
            memcmp(bytes0,boot.iff.original_sector,BS))goto done;
         if(inspecting) {
-            if(access==INSPECT_TERMINAL) {
+            if(access==INSPECT_TERMINAL || access==INSPECT_ABORTED_FINAL) {
                 /* Crash after restoring the DosType but before the
                  * controller clears its persistent fence. No writes here. */
                 if(current.root!=(undo?0:1))goto done;
@@ -587,9 +589,10 @@ DollyVetSectorResult dolly_unformat_selective_apply_native(const DollyVetSectorI
 DollyVetSectorResult dolly_unformat_selective_restart_native(const DollyVetSectorIO *io,
     uint64_t bytes,const unsigned char id[32],DollyBlockSource *ref,const DollyVetLayout *reference,
     const void *iff,size_t length,DollyUnformatSelectiveDurable approve,
-    void *context,const DollyVetHooks *hooks,int *offer) {
+    void *context,const DollyVetHooks *hooks,int *offer,int final_only) {
     return execute(io,bytes,id,ref,reference,iff,length,DOLLY_UNFORMAT_SELECTIVE_RESUME,
-                   approve,context,hooks,1,offer,TRANSACT_VOLATILE_RESTART);
+                   approve,context,hooks,1,offer,
+                   final_only?TRANSACT_VOLATILE_FINAL:TRANSACT_VOLATILE_RESTART);
 }
 
 DollyVetSectorResult dolly_unformat_selective_verify_restore(const DollyVetSectorIO *reader,
@@ -726,7 +729,7 @@ DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *i
 DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource *raw,
     const unsigned char id[32],unsigned part,const DollyVetLayout *expected,DollyBlockSource *ref,
     const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned n,
-    const DollyVetHooks *hooks,void **out,size_t *out_size) {
+    const DollyVetHooks *hooks,void **out,size_t *out_size,int final_only) {
     if(!out || !out_size)return DOLLY_UNFORMAT_FFS_REFUSED;
     *out=NULL;*out_size=0;
     const uint64_t bytes=dolly_block_size(raw);
@@ -741,7 +744,9 @@ DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource 
     DollyUnformatRestartView candidate={.raw=raw,.start=expected->start};
     DollyUnformatFfsResult result=DOLLY_UNFORMAT_FFS_REFUSED;
     if(!patch || dolly_unformat_restart_open(&candidate,leave,&view)!=DOLLY_BLOCK_OK)goto done;
-    if(dolly_unformat_restart_dirty_root(view,expected,patch)) {
+    const DollyUnformatRestartRoot root_state=dolly_unformat_restart_root(view,expected,patch);
+    if((root_state==DOLLY_RESTART_FINAL_ROOT)!=!!final_only)goto done;
+    if(root_state) {
         if(!dolly_unformat_restart_empty_maps(view,expected,patch,&candidate.patch_count))goto done;
         const uint32_t root=(uint32_t)((patch[0].offset-expected->start)/BS);
         unsigned seen=0;
@@ -778,8 +783,9 @@ DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource 
         RestoreImageCheck proof={raw,*out,*out_size};
         const DollyVetSectorIO reader={&proof,restore_image_idle,NULL,restore_image_sector,NULL};
         const DollyVetLayout reference={0,expected->length,BS,expected->reserved,DOS1};
-        if(dolly_unformat_selective_verify_restore(&reader,bytes,id,ref,&reference,
-                *out,*out_size,restore_image_match,&proof,&check)!=DOLLY_VET_SECTOR_VERIFIED) {
+        if(execute(&reader,bytes,id,ref,&reference,*out,*out_size,DOLLY_UNFORMAT_SELECTIVE_RESUME,
+                restore_image_match,&proof,&check,1,NULL,
+                final_only?INSPECT_ABORTED_FINAL:INSPECT_ABORTED)!=DOLLY_VET_SECTOR_VERIFIED) {
             free(*out);*out=NULL;*out_size=0;
             result=DOLLY_UNFORMAT_FFS_REFUSED;
         }

@@ -136,3 +136,27 @@ only the pre-format reference, completed the plan. Result matched the
 independent image byte-for-byte (`7cfde31e741b…`), only LBAs 512, 576 and
 577 changed from the stopped image, and a cold read-only boot returned the
 exact DIR/AN payload. No physical hardware was tested.
+
+### Finish an already reconstructed DOS/1 filesystem still marked ABRT
+
+Start over also recognizes a checksummed, populated root as a possible
+completed reconstruction. The scan again previews an empty root and bitmap
+in memory, but the explicit **Finish in place...** option is separate from
+the partial-write action. It requires the selected paths, data, and complete
+on-disk tree and allocation map to match an exactly rederived plan using the
+trusted pre-format reference. Read-only inspection audits the actual final
+metadata, not the hypothetical empty view. The final-only writer repeats
+the checks under Inhibit and refuses both an incomplete write prefix and a
+different complete tree. It only permits writing the selected partition's
+boot sector, preserving every byte other than the original DosType. It
+does not read an old IFF or create a new HDF.
+
+Host: 76/76, including wrong selection, unexplained bitmap allocation, a
+regression to a dirty root after planning, cancellation, and exactly one
+boot-sector write on success. MC68000 GUI/plugin built. WinUAE / AmigaOS 3.2:
+a disposable copy of the exact reconstructed disk with ABRT reinstated
+(SHA `df390f42317a…`) was used for the test. Cancel preserved the selection,
+and **Restore DosType** completed on the second confirmation. Only four
+bytes differed (offsets 262144–262147), the full image matched the
+independent expected image (`7cfde31e741b…`), and a cold read-only boot
+returned the exact DIR/AN payload. No physical hardware was tested.

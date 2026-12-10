@@ -60,27 +60,35 @@ static inline void dolly_restart_put(unsigned char *p,unsigned word,uint32_t v) 
     p[2]=(unsigned char)(v>>8);p[3]=(unsigned char)v;
 }
 
-/* Return 1 only for the shape of the protocol's checksummed dirty empty
- * DOS/1 root. This is a read-only hypothesis, never authorization. */
-static inline int dolly_unformat_restart_dirty_root(DollyBlockSource *boot_view,
+typedef enum {
+    DOLLY_RESTART_NO_OVERLAY=0,DOLLY_RESTART_DIRTY_ROOT,DOLLY_RESTART_FINAL_ROOT
+} DollyUnformatRestartRoot;
+
+/* Recognize a checksummed dirty empty root or valid nonempty root.
+ * The derived empty version is a planning hypothesis, never authorization. */
+static inline DollyUnformatRestartRoot dolly_unformat_restart_root(DollyBlockSource *boot_view,
         const DollyVetLayout *layout,DollyVetRootChecksumPlan *patch) {
     if(layout->dos_type!=UINT32_C(0x444f5301) ||
        !dolly_vet_root_sector_offset(boot_view,layout,&patch->offset) ||
        dolly_block_read(boot_view,patch->offset,patch->before,512u).status!=DOLLY_BLOCK_OK)return 0;
     const unsigned char *p=patch->before;
     if(dolly_restart_word(p,0)!=2u || dolly_restart_word(p,3)!=72u ||
-       dolly_restart_word(p,78) || dolly_restart_word(p,104) || dolly_restart_word(p,127)!=1u)return 0;
-    uint32_t sum=0;
+       dolly_restart_word(p,104) || dolly_restart_word(p,127)!=1u)return 0;
+    const uint32_t flag=dolly_restart_word(p,78);
+    uint32_t sum=0,buckets=0;
     for(unsigned i=0;i<128u;++i) {
         const uint32_t w=dolly_restart_word(p,i);
-        if(i>=6u && i<78u && w)return 0;
+        if(i>=6u && i<78u)buckets|=w;
         sum+=w;
     }
-    if(sum)return 0;
+    if(sum || (buckets?flag!=UINT32_MAX:flag!=0u))return 0;
     memcpy(patch->after,p,512u);
+    for(unsigned i=6u;i<78u;++i)dolly_restart_put(patch->after,i,0u);
     dolly_restart_put(patch->after,78u,UINT32_MAX);
-    dolly_restart_put(patch->after,5u,dolly_restart_word(p,5u)+1u);
-    return 1;
+    sum=0;
+    for(unsigned i=0;i<128u;++i)if(i!=5u)sum+=dolly_restart_word(patch->after,i);
+    dolly_restart_put(patch->after,5u,0u-sum);
+    return buckets?DOLLY_RESTART_FINAL_ROOT:DOLLY_RESTART_DIRTY_ROOT;
 }
 /* The empty root owns only itself and its direct bitmap pages. Keep
  * bitmap padding unchanged. Any normalized page must be matched against

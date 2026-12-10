@@ -72,11 +72,11 @@ DollyVetSectorResult dolly_unformat_selective_apply_native(const DollyVetSectorI
     uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
     const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *);
 /* Start a newly confirmed plan on an already-ABRT partition. Any
- * existing writes must be an exact prefix of this plan. The new receipt
- * is approved in memory, not loaded from disk. */
+ * existing writes must be an exact prefix of this plan. final_only
+ * requires an already complete body and permits only the boot write. */
 DollyVetSectorResult dolly_unformat_selective_restart_native(const DollyVetSectorIO *,
     uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
-    const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *);
+    const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *,int final_only);
 /* Read-only check after the boot marker was removed but the controller
  * fence survived. RESUME expects the complete recovered filesystem;
  * UNDO expects exact pre-state (also valid if the write never began).
@@ -117,7 +117,7 @@ DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *,
 DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource *,
     const unsigned char[32],unsigned,const DollyVetLayout *,DollyBlockSource *,
     const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,
-    const DollyVetHooks *,void **,size_t *);
+    const DollyVetHooks *,void **,size_t *,int final_only);
 DollyVetSectorResult dolly_unformat_selective_apply_staged_image(const DollyVetSectorIO *,
     uint64_t,const unsigned char id[32],DollyBlockSource *,const DollyVetLayout *,
     const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *);

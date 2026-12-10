@@ -136,7 +136,7 @@ typedef struct VetWindow {
     DollyVetStage stage;
     DollyRdbRebuild draft;
     uint32_t recovery_fingerprint;
-    int rdb_action,native_audit,repair_available,repair_requested,repair_phase,restore_image_offer,restart_preview;
+    int rdb_action,native_audit,repair_available,repair_requested,repair_phase,restore_image_offer,restart_preview,restart_final;
     int running,paused,stop_now,close_now,changed,reached_end;
     const char *path,*result;
     VetPaint paint;
@@ -3686,7 +3686,7 @@ static void run_unformat_verify_selection(VetWindow *v) {
         why="The partition does not match the verified selection. The disk was not written.";
         const int valid=j && dolly_unformat_selective_review_restart(v->vet_disk_reader,id,
             (unsigned)v->vet_selected->partition+1u,&v->history_layout,reference,selected,paths,count,
-            &check,&receipt,&bytes)==DOLLY_UNFORMAT_FFS_READY &&
+            &check,&receipt,&bytes,v->restart_final)==DOLLY_UNFORMAT_FFS_READY &&
             dolly_unformat_resume_iff_decode(receipt,bytes,&env) &&
             dolly_unformat_selective_journal_decode(env.payload,env.payload_size,j);
         if(valid)*plan=j->plan;
@@ -3697,9 +3697,14 @@ static void run_unformat_verify_selection(VetWindow *v) {
         goto done;
     why="The scanned device or partition changed. The disk was not written.";
     if(!vet_native_map(v,&hash) || hash!=v->vet_disk_map)goto done;
-    snprintf(summary,sizeof(summary),"Verified against the reference: %u file(s), %u folder(s).\n"
-             "%u sector(s) in the proposed reconstruction. The disk was not written.",
-             plan->files,plan->directories,plan->count);
+    if(restart && v->restart_final)
+        snprintf(summary,sizeof(summary),"Completed filesystem verified: %u file(s), %u folder(s).\n"
+                 "Only the original DosType needs restoring. Nothing has been written.",
+                 plan->files,plan->directories);
+    else
+        snprintf(summary,sizeof(summary),"Verified against the reference: %u file(s), %u folder(s).\n"
+                 "%u sector(s) in the proposed reconstruction. The disk was not written.",
+                 plan->files,plan->directories,plan->count);
     why=NULL;
 done:
     if(running) {
@@ -3711,7 +3716,7 @@ done:
     }
     if(v->w && !why && restart) {
         if(dolly_amiga_easy_request(v->w,"Unformat - Verify selection",summary,
-                                   "Apply in place...","Back",NULL)==1)
+                                   v->restart_final?"Finish in place...":"Apply in place...","Back",NULL)==1)
             run_unformat_apply_native(v,reference,lock,selected,paths,count,plan);
     } else if(v->w && !why) {
         const LONG action=dolly_amiga_easy_request(v->w,"Unformat - Verify selection",summary,
@@ -4329,7 +4334,7 @@ typedef struct NativeUnformatResume {
     const DollyUnformatSelectiveJournal *journal;
     const unsigned char *approved;
     size_t packet_bytes;
-    int inhibited,invalidated,applying;
+    int inhibited,invalidated,applying,terminal_only;
 #ifdef DOLLY_QA_GUI_UNFORMAT
     VetWindow *qa_stop_window;
     unsigned qa_writes;
@@ -4360,6 +4365,7 @@ static int native_resume_write(void *context,uint64_t offset,const void *data,si
     if(bytes!=512u || offset%512u || offset<r->writer.start ||
        offset-r->writer.start>r->writer.length-512u || !native_resume_idle(r))return 0;
     if(offset!=r->writer.start) {
+        if(r->terminal_only)return 0;
         unsigned i=0;
         while(i<r->journal->plan.count && r->journal->plan.patch[i].offset!=offset)++i;
         if(i==r->journal->plan.count)return 0;
@@ -4412,7 +4418,7 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
        !dolly_unformat_resume_iff_decode(packet,bytes,&env) ||
        !dolly_unformat_selective_journal_decode(env.payload,env.payload_size,j) ||
        j->reference.start || j->reference.length!=ref->size)goto done;
-    r->journal=j;r->approved=trusted;r->packet_bytes=bytes;r->applying=fresh;
+    r->journal=j;r->approved=trusted;r->packet_bytes=bytes;r->applying=fresh;r->terminal_only=restart && v->restart_final;
     why="Cannot open the selected partition for verified writes.";
     if(!dolly_surface_open_partition_io(&r->scan,ep,v->w,&warnings,&r->writer)) {
         if(r->scan.failure)why=r->scan.failure;
@@ -4468,7 +4474,7 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
     const DollyVetSectorIO io={r,native_resume_idle,native_resume_flush,native_resume_read,native_resume_write};
     const DollyVetSectorResult result=restart?
         dolly_unformat_selective_restart_native(&io,r->writer.capacity,j->media_id,ref->source,
-                  &j->reference,packet,bytes,native_resume_approve,r,hooks,offer):
+                  &j->reference,packet,bytes,native_resume_approve,r,hooks,offer,r->terminal_only):
         apply?dolly_unformat_selective_apply_native(&io,r->writer.capacity,j->media_id,ref->source,
                   &j->reference,packet,bytes,native_resume_approve,r,hooks,offer):
         dolly_unformat_selective_execute_guarded(&io,r->writer.capacity,j->media_id,ref->source,
@@ -4504,12 +4510,17 @@ static void run_unformat_apply_native(VetWindow *v,DollyBlockSource *reference,B
     const DollyUnformatFfsSelectivePlan *reviewed) {
     if(!v->w || !v->unformat_scope || v->stop_now)return;
     char confirm[480];
-    snprintf(confirm,sizeof(confirm),
-        "Apply the verified selection (%u files) in place?\n%.105s\n"
-        "The partition will stay unavailable until Unformat finishes.\n"
-        "If you stop after writing begins, you can save a restore file.",count,v->path);
+    if(v->restart_final)
+        snprintf(confirm,sizeof(confirm),
+            "Restore the original DosType on this verified partition?\n%.105s\n"
+            "Only the first four bytes will change. No filesystem structures will be rewritten.",v->path);
+    else
+        snprintf(confirm,sizeof(confirm),
+            "Apply the verified selection (%u files) in place?\n%.105s\n"
+            "The partition will stay unavailable until Unformat finishes.\n"
+            "If you stop after writing begins, you can save a restore file.",count,v->path);
     if(dolly_amiga_easy_request(v->w,"Warning - Apply Unformat",confirm,
-                               "Apply in place","Cancel",NULL)!=1)return;
+                               v->restart_final?"Restore DosType":"Apply in place","Cancel",NULL)!=1)return;
     const DollyVetHooks check={v,tick,NULL};
     v->running=1;v->stop_now=0;v->polls=0;v->repair_phase=1;v->paint.valid=0;
     v->result="Preparing exact Unformat selection";v->stage=DOLLY_VET_SOURCE;
@@ -4532,7 +4543,7 @@ static void run_unformat_apply_native(VetWindow *v,DollyBlockSource *reference,B
     const DollyUnformatFfsResult prepared=v->restart_preview?
         dolly_unformat_selective_review_restart(v->vet_disk_reader,id,
             (unsigned)v->vet_selected->partition+1u,&v->history_layout,reference,selected,paths,count,
-            &check,&packet,&bytes):
+            &check,&packet,&bytes,v->restart_final):
         dolly_unformat_selective_review_image(v->vet_disk_reader,id,
             (unsigned)v->vet_selected->partition+1u,&v->history_layout,reference,selected,paths,count,
             &check,&packet,&bytes);
@@ -4586,7 +4597,7 @@ static void run_unformat_start_over(VetWindow *v) {
     close_unformat_scope(v);
     dolly_vet_undelete_tree_close(v->tree);v->tree=NULL;
     v->tree_visible=v->history_logged=v->tree_missing=v->reached_end=0;
-    v->restart_preview=1;
+    v->restart_preview=1;v->restart_final=0;
     v->running=1;v->stop_now=0;v->polls=0;v->bytes=0;v->stage=DOLLY_VET_SOURCE;
     v->result="Checking the interrupted partition";v->paint.valid=0;
     const char *why="Could not open the preview window. No sectors were written.";
@@ -4602,7 +4613,9 @@ static void run_unformat_start_over(VetWindow *v) {
     candidate=malloc((1u+DOLLY_VET_BITMAP_MAX_PAGES)*sizeof(*candidate));
     why="Not enough memory to inspect the interrupted filesystem. No sectors were written.";
     if(!candidate)goto done;
-    if(dolly_unformat_restart_dirty_root(preview,&v->repair_layout,candidate)) {
+    const DollyUnformatRestartRoot root_state=dolly_unformat_restart_root(preview,&v->repair_layout,candidate);
+    v->restart_final=root_state==DOLLY_RESTART_FINAL_ROOT;
+    if(root_state) {
         why="The interrupted root has an unreadable or inconsistent bitmap. No sectors were written.";
         if(!dolly_unformat_restart_empty_maps(preview,&v->repair_layout,candidate,&view.patch_count))
             goto done;
