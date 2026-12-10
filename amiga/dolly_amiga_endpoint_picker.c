@@ -614,7 +614,7 @@ static void update_partition_details(DollyEndpointPicker *p) {
         PickerGeometry g=picker_geometry(p);
         if(TextLength(p->window->RPort,(STRPTR)warning,strlen(warning))>
            g.value_w-g.partition_w-22) {
-            snprintf(warning,sizeof(warning),"Beyond driver limit: %s sectors (%s)",sectors,size);
+            snprintf(warning,sizeof(warning),"%s sectors past driver limit (%s)",sectors,size);
             strcpy(p->partition_info_display,warning);
         }
     }

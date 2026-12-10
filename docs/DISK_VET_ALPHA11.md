@@ -257,5 +257,27 @@ matched the first run. The DOS/5 rerun resumed from the 4524-byte FORM
 DURF and read `Nested/Data` after a cold read-only boot. No Dolly code
 change or global requester suppression was needed.
 
-No hardware testing, no AmigaOS 3.1 run and no qualification of
-native Start over for these variants.
+### AmigaOS 3.1: IDE capacity discrepancy and fresh Apply
+
+On WinUAE AmigaOS 3.1 (dos.library 40.3), the original 2192-sector
+HDF was visible in AmigaDOS, but Dolly got a 2016-sector capacity
+from the driver. The selected RDB partition spans LBA [264, 2024),
+so it extends eight sectors beyond the reported capacity. The
+short picker message now says “8 sectors past driver limit (4 KiB)”;
+the guard itself is unchanged.
+
+A read-only A/B test kept the controller and existing image bytes
+unchanged. Appending 832 zero sectors to a disposable copy enabled
+the partition selection while the unpadded control still refused it.
+This points to the reported capacity of the small emulated IDE disk,
+not an Unformat refusal after selection. Both copies remained byte
+identical to their respective inputs during this probe.
+
+With geometry-safe copies, the private candidate completed **fresh
+Apply in place** for DOS/4 and DOS/5 on 3.1. Both whole HDFs matched the
+padded host oracles byte for byte, and all bytes outside the selected
+partition were unchanged. A cold read-only boot recovered the 8-byte
+DOS/4 Flock/Flock-note-00 and the 9999-byte DOS/5 Nested/Data.
+Host regression: 76/76; MC68000 GUI build passed. Stop and IFF Resume
+are still qualified on 3.2 only for these variants; native Start over
+and physical hardware were not tested.
