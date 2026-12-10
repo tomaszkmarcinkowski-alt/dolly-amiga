@@ -6,6 +6,16 @@ Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga compu
 
 [Installation](docs/INSTALLATION.md#install-dolly-alpha-9) · [Revision history](docs/REVISION_HISTORY.md#alpha-9-prerelease) · [Test matrix](docs/TEST_MATRIX.md#alpha-9-qualification)
 
+## What's new in Alpha 10 (release candidate)
+
+- **Validate OFS/FFS** audits reachable directories and file blocks even when the allocation bitmap is invalid. The scan itself does not write.
+- **Unformat in place** restores selected files on an eligible offline DOS/1 RDB partition after Quick Format, using a trusted pre-format partition image. No output HDF is required for this mode.
+- After an interrupted write, **Resume** uses an external restore IFF and independent approval. **Start over…** can rederive a plan without the old IFF when the on-disk state matches it exactly. A trusted pre-format image is still required.
+- Existing reference-assisted recovery to a new image remains available for SFS/0, SFS/2 and PFS/3; it is not an in-place Unformat.
+
+See the [WinUAE and host qualification report](docs/ALPHA10_REGRESSION_243D394.md).
+The public download above remains Alpha 9 until a new prerelease is published.
+
 ## What's new in Alpha 9
 
 The main program still handles device I/O, confirmations, verification and
