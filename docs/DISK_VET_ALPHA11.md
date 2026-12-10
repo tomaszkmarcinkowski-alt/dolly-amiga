@@ -769,3 +769,22 @@ projected tree, both allocation maps, and the counters before the
 view can be used. The initial WinUAE Quick Format capture passes;
 the later capture with an overwritten anode is rejected. This
 preview does not emit a file or authorize an in-place write.
+
+#### Native mount of the projected PFS/3 candidate
+
+The test materialized the audited view into a fresh disposable HDF
+using **only the post-format capture as input**, without opening the
+pre-format HDF. Its only changes vs the capture were whole-HDF
+sectors 514 and 515 (root and reserved bitmap). The reconstructed
+HDF SHA-256 was
+`950e68de3177e00633361f90992d407789e80ed44c589fba09be5f0a587f99eb`.
+
+WinUAE AmigaOS 3.2 (dos.library 47.30, PFS3AIO 19.2) mounted it
+read-only and read `Ref/Ref.bin`. All 24,576 bytes matched the
+known-good payload captured before formatting. The read-only HDF
+did not change. On a separate writable clone AmigaOS successfully
+created a 131,072-byte file; after a cold read-only restart both
+files matched their expected payloads. The RDB and boot signature
+were unchanged. This validates the projected filesystem, not the
+native in-place transaction. Only disposable HDF files were used;
+no physical hardware testing.
