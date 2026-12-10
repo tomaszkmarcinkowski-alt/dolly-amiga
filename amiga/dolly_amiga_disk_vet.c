@@ -4449,7 +4449,7 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
         };
         const unsigned k=(unsigned)(j->target.dos_type&1u);
         why="Not an approved disposable LNFS test image. No sectors were written.";
-        if(!apply || r->writer.capacity!=1122304u || r->writer.start!=135168u ||
+        if(restart || r->writer.capacity!=1122304u || r->writer.start!=135168u ||
            r->writer.length!=901120u || strcmp(r->scan.device.driver,"scsi.device") ||
            r->scan.device.unit || j->selected_count!=1u ||
            j->selected[0]!=(k?867u:883u) ||
@@ -4506,6 +4506,14 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
         BPTR opt_in=Lock("QAAPP:stop-after-writes",ACCESS_READ);
         if(opt_in) { UnLock(opt_in); r->qa_stop_window=v; }
     }
+#ifdef DOLLY_QA_LNFS_UNFORMAT
+    /* The LNFS write path above already requires exact fixture hashes,
+     * geometry and selection. Arm only the explicitly paused Apply. */
+    if(apply && dolly_unformat_selective_long_names(j->target.dos_type)) {
+        BPTR opt_in=Lock("QAAPP:stop-after-writes",ACCESS_READ);
+        if(opt_in) { UnLock(opt_in); r->qa_stop_window=v; }
+    }
+#endif
 #endif
     const DollyVetSectorIO io={r,native_resume_idle,native_resume_flush,native_resume_read,native_resume_write};
     const DollyVetSectorResult result=restart?

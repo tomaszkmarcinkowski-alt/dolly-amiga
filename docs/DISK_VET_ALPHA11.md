@@ -456,3 +456,34 @@ tested in this private LNFS run. The ordinary GUI still allows native
 writes only for DOS/0–5, and neither physical hardware nor AmigaOS 2.x
 was used. Host tests passed 76/76; the ordinary GUI was built and
 verified without the QA opt-in path.
+
+### Private GUI Stop, IFF export and cold Resume
+
+WinUAE on AmigaOS 3.2 repeated both LNFS selections with a private
+pause-enabled candidate. The real Stop button ran after three
+verified writes. Independently reconstructed backing images at
+Stop matched byte for byte: the selected boot sector held ABRT,
+the root was marked dirty and the bitmap was written. No other
+sectors changed. The Warning checkbox opened the ASL save requester
+and exported a 3492-byte FORM DURF for each selection. The harness
+checked the stored DosType and selected header and supplied a
+separate SHA-256 approval file in the next session.
+
+After a cold restart, IFF Resume restored the original DosType and
+completed both HDFs. They matched the previous uninterrupted Apply
+copies byte for byte. A further cold read-only boot verified the
+42-byte DOS/6 file and the 9999-byte DOS/7 file plus its external
+comment. No system requester appeared.
+
+| Variant | Stopped HDF SHA-256 | Completed HDF SHA-256 |
+| --- | --- | --- |
+| DOS/6 | `9a8b0d6cee09da49236990c95e9cd75a8c7dcfe5f5ed5c8a5528d8e74977b479` | `cc0e1d394f7813c98580f5491134173576de21666bdfaa42222867a47a0ff202` |
+| DOS/7 | `30f4add772c0ac72be005627e7511e3b2962f914a065056d74d622e48417ff4b` | `6ba95640ded6e231aa40a730e13292ace558707a66c8ba59bafb285ac1964bcb` |
+
+The private candidate remained bound to the exact original HDF,
+reference, partition and selection. Its pause was removed before
+the Resume boot. The default executable rebuilt with the identical
+previous SHA-256 and omits the private path. Start over without the
+IFF is still unavailable for LNFS, and native DOS/6–7 writes remain
+disabled in the ordinary build pending promotion. Host tests passed
+76/76. No publication or physical-device test.
