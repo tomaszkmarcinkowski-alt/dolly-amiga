@@ -883,12 +883,30 @@ cycle, competing chain, truncated record, out-of-bounds or repeated
 destination, unsupported flags, and trailing data after the stream.
 The assisted path still rebuilds the exact earlier image.
 
-A detached transaction is historical evidence only. Its stream
-includes deltas against earlier metadata, not necessarily complete
-sectors; Quick Format overwrote some bases. A unique chain still
-does not identify the last generation. The survey does not decode
-or replay the stream, synthesize roots, write an image, or authorize
-an in-place change. Next: verify any decoded candidates against
-independent object, extent and allocation evidence in an audited
-read-only projection, rejecting cases where the preimage or
-ownership cannot be established.
+### What the detached records actually contain
+
+The survey now tests the 32-bit run encoding observed in these
+native captures. It reports separately how many words depend on a
+retained base, whether the decoded metadata passes its header,
+self-address and checksum checks, and whether it is byte-identical
+to a surviving sector. The original source documents the
+[analogous word-run encoding](https://github.com/henrikstengaard/smartfilesystem-src/blob/main/FS/asmsupport.s#L271-L505);
+the code does not try alternate encodings until a checksum passes.
+
+In each of the two test captures the zero-based records for blocks
+9 (HTAB) and 10 (OBJC) decode byte-for-byte to the surviving blocks,
+which match the pre-format copy used only by the test. The other
+seven records decode but fail metadata verification when using the
+current Quick Format sectors as their base, including BNDC (6) and
+NDC (7). Corrupting a run or literal inside the checksum-valid
+journal does not create positive evidence for that record. Host
+regression: 76/76; MC68000 build passed. No new emulator run.
+
+Do not reseal those seven blocks or replay the journal: unchanged
+words refer to a now-lost base, and the original checksum must not
+be discarded to make a guess look valid. Even the two exact blocks
+do not establish historical freshness or complete file ownership.
+Next: derive missing links from independent surviving metadata and
+check a read-only projection; where the missing links are ambiguous,
+leave the source untouched. Decoded sectors stay temporary and
+the survey cannot write or authorize a patch.

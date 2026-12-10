@@ -19,19 +19,29 @@ typedef struct DollyUnformatSfsPlan {
 
 enum { DOLLY_UNFORMAT_SFS_MAX_FRAGMENTS = 32 };
 
+typedef enum DollyUnformatSfsJournalBlock {
+    DOLLY_SFS_JOURNAL_ENCODING_UNSUPPORTED,
+    DOLLY_SFS_JOURNAL_BLOCK_INVALID,
+    DOLLY_SFS_JOURNAL_BLOCK_VALID,
+    DOLLY_SFS_JOURNAL_BLOCK_IDENTICAL
+} DollyUnformatSfsJournalBlock;
+
 typedef struct DollyUnformatSfsEvidence {
     uint32_t first_fragment;
     unsigned fragments, operations;
     struct {
         uint32_t block;
-        uint16_t encoded_bytes;
+        uint16_t encoded_bytes, retained_words;
         uint8_t from_zero;
+        DollyUnformatSfsJournalBlock decoded32;
     } targets[DOLLY_UNFORMAT_SFS_MAX_PATCHES];
 } DollyUnformatSfsEvidence;
 
 /* Read-only: find one bounded detached TRST operation stream on a
- * verified empty SFS Quick Format scaffold. READY describes framing,
- * not freshness, recoverability or approval. No decoding or replay. */
+ * verified empty SFS Quick Format scaffold. Report how each record
+ * decodes under the native 32-bit run format observed in test captures.
+ * READY describes framing, not freshness, recoverability or approval.
+ * Temporary decoded blocks are never exposed as a patch or replayed. */
 DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *,
     const DollyVetLayout *,const DollyVetHooks *,DollyUnformatSfsEvidence *);
 

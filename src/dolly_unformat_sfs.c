@@ -248,6 +248,41 @@ static int sfs_survey_scaffold(DollyBlockSource *s,const DollyVetLayout *l,Layou
            zeroes(p+12,SECTOR-12u) && scaffold(s,l,v,scan) && clean(s,l,scan);
 }
 
+/* The native samples use big-endian longword runs. Other SFS versions
+ * are known to use word runs; do not silently try alternate formats and
+ * promote whichever happens to give a valid additive checksum. */
+static int sfs_unpack_longword_runs(const unsigned char *p,size_t n,
+                                  unsigned char *block,int from_zero,uint16_t *retained)
+{
+    size_t read=0, written=0;
+    unsigned keeps=0;
+    while(read<n && written<SECTOR) {
+        const unsigned code=p[read++];
+        const unsigned words=(code&63u)+1u, span=4u*words, kind=code>>6;
+        if(span>SECTOR-written) return 0;
+        if(kind==3u) {
+            if(span>n-read)return 0;
+            memcpy(block+written,p+read,span);
+            read+=span;
+        } else if(kind==1u) {
+            if(from_zero)return 0; /* The from-zero encoder has no copy runs. */
+            keeps+=words;
+        } else memset(block+written,kind==2u?255:0,span);
+        written+=span;
+    }
+    if(read!=n || written!=SECTOR)return 0;
+    *retained=(uint16_t)keeps;
+    return 1;
+}
+
+static int sfs_journal_metadata(const unsigned char *p,uint32_t at,const Layout *v)
+{
+    const uint32_t type=beword(p,0), rooted=allowed(v,at);
+    return (rooted?type==rooted:
+            (type==ADMC || type==OBJC || type==HTAB || type==BNDC || type==NDC)) &&
+           header(p,type,at,v->type);
+}
+
 DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *s,const DollyVetLayout *l,
     const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out)
 {
@@ -314,9 +349,24 @@ DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *s,const Dolly
         const size_t span=OP_HEADER+(length|1u);
         if(!length || span>bytes-at || flags>1u || target<=previous || target>=v.last ||
            target==5u || fragment_slot(chain,used,target)!=used)goto done;
-        out->targets[out->operations].block=target;
-        out->targets[out->operations].encoded_bytes=(uint16_t)length;
-        out->targets[out->operations++].from_zero=(uint8_t)flags;
+        if(!on_poll(&scan,DOLLY_VET_HISTORY,l->length))goto done;
+        unsigned char current[SECTOR], decoded[SECTOR];
+        if(!read_bytes(s,blockat(l,target),current,SECTOR)) {
+            result=DOLLY_UNFORMAT_SFS_IO_ERROR;goto done;
+        }
+        if(flags)memset(decoded,0,SECTOR);
+        else memcpy(decoded,current,SECTOR);
+        const unsigned index=out->operations++;
+        out->targets[index].block=target;
+        out->targets[index].encoded_bytes=(uint16_t)length;
+        out->targets[index].from_zero=(uint8_t)flags;
+        if(sfs_unpack_longword_runs(buf+at+OP_HEADER,length,decoded,flags,
+                                    &out->targets[index].retained_words)) {
+            out->targets[index].decoded32=!sfs_journal_metadata(decoded,target,&v)?
+                DOLLY_SFS_JOURNAL_BLOCK_INVALID:
+                memcmp(decoded,current,SECTOR)?DOLLY_SFS_JOURNAL_BLOCK_VALID:
+                                               DOLLY_SFS_JOURNAL_BLOCK_IDENTICAL;
+        }
         previous=target;at+=span;
     }
     if(!out->operations)goto done;

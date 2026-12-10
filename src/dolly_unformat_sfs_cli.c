@@ -139,9 +139,15 @@ int main(int argc, char **argv)
         printf("SFS/%u: %u detached TRST fragments at relative block %lu; %u framed operations.\n",
             (unsigned)(l.dos_type&255u),evidence.fragments,(unsigned long)evidence.first_fragment,
             evidence.operations);
+        static const char *const findings[]={
+            "unsupported encoding","metadata check failed","metadata header and checksum match",
+            "identical to surviving metadata"
+        };
         for(unsigned i=0;i<evidence.operations;++i)
-            printf("  Block %lu: %u encoded bytes (%s).\n",(unsigned long)evidence.targets[i].block,
-                (unsigned)evidence.targets[i].encoded_bytes,evidence.targets[i].from_zero?"from zero":"delta");
+            printf("  Block %lu: %u encoded bytes (%s), %u longwords retained; %s.\n",
+                (unsigned long)evidence.targets[i].block,(unsigned)evidence.targets[i].encoded_bytes,
+                evidence.targets[i].from_zero?"from zero":"delta",
+                (unsigned)evidence.targets[i].retained_words,findings[evidence.targets[i].decoded32]);
         puts("Historical evidence only. No journal replay or image written.");
         rc=0;goto done;
     }

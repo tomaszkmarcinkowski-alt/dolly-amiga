@@ -47,6 +47,14 @@ def variant(exe, src, tag, scratch):
     assert "2 detached TRST fragments at relative block 3780; 9 framed operations." in report
     assert [int(line.split()[1].rstrip(":")) for line in report.splitlines()
             if line.startswith("  Block ")] == [2, 3, 4, 6, 7, 8, 9, 10, 34]
+    assert report.count("metadata check failed") == 7
+    assert [int(line.split()[1].rstrip(":")) for line in report.splitlines()
+            if "identical to surviving metadata" in line] == [9, 10]
+    # The independent pre-format image is a QA oracle only: the two
+    # zero-based records match entire blocks that survived Quick Format.
+    for block in (9, 10):
+        at = (512 + block) * 512
+        assert quick[at:at+512] == old[at:at+512]
     assert "Historical evidence only" in report
     run(exe, ("--survey", before), success=False)
     run(exe, ("--survey", after), success=False)
@@ -114,6 +122,21 @@ def variant(exe, src, tag, scratch):
         seal(damaged, sector)
         altered.write_bytes(damaged)
         run(exe, ("--survey", altered), success=False)
+        assert altered.read_bytes() == damaged
+    # Keep a valid journal fragment and correct record framing, but
+    # damage a run and then a literal in the independent HTAB record.
+    # This is the first run byte of the operation for relative block 9.
+    htab_run = first + 16 + 404 + (18 if tag == "sfs2" else 0) + 7
+    assert quick[htab_run] == 0xC3 and quick[htab_run+1:htab_run+5] == b"HTAB"
+    for offset, what in ((0, "unsupported encoding"), (1, "metadata check failed")):
+        damaged = bytearray(quick)
+        damaged[htab_run+offset] ^= 0x80 if offset == 0 else 0x01
+        seal(damaged, first)
+        altered.write_bytes(damaged)
+        result = run(exe, ("--survey", altered))
+        assert any(line.startswith("  Block 9:") and what in line for line in result.splitlines())
+        assert any(line.startswith("  Block 10:") and "identical to surviving metadata" in line
+                   for line in result.splitlines())
         assert altered.read_bytes() == damaged
     ambiguous = bytearray(quick)
     third = (512 + 3782)*512
