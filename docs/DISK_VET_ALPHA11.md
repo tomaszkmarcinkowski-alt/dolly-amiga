@@ -383,3 +383,25 @@ DOS/4–5 archived transactions also matched their previous results.
 
 Host tests: 76/76; MC68000 GUI and FFS plugin built. These are staged
 host results, not native in-place qualification.
+
+### AmigaOS 3.2 read-only cold mount of the staged output
+
+On WinUAE (dos.library 47.30), DOS/7 opened the original 74-byte leaf
+name under Nested, read the 9999-byte payload with SHA-256
+`f9f70c54674b2029e73897386243c33a8f06d74c215a29c3e3c662e24910b1f5`,
+and listed its external comment. Two derived DOS/6 inputs with
+106-byte and 72-byte path components each retained the external
+directory and file comments, and the 83583-byte OFS payload matched
+`30778775d64e5d14740ab04675c2fe251a1a2dc06e66db9d658a784ac720836a`.
+The read-only backing images were unchanged. Only the separate
+cold-mount copies were configured for automatic mounting.
+
+The archived DOS/6 fixture with a 107-byte drawer name was listed
+with its comment but AmigaDOS could not open that drawer by name.
+The pre-format reference control reproduced the same error without
+running Dolly on it; it is not evidence that the selective write
+introduced the problem, nor proof of a universal 106-byte limit.
+No automatic renaming or limit change was made. Generate a fresh
+native Format QUICK fixture and qualify the 107-byte path behavior
+before promoting DOS/6 device writes. This test ran no native Dolly
+Apply or Resume for DOS/6–7.
