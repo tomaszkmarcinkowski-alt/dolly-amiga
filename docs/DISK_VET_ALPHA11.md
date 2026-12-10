@@ -810,7 +810,7 @@ planned patch changed.
 #### Native Disk Vet entry point
 
 On an eligible PFS/3 RDB partition, **Scan partition** prepares the
-local proposal after Inhibit, with **Use reference...** preserving
+local proposal once the partition is offline, with **Use reference...** preserving
 the older assisted path. Neither scan nor refusal writes Dolly
 sectors. Only an explicitly approved local proposal proceeds to
 ABRT and verified writes. For cold Resume, Disk Vet reads and
@@ -836,6 +836,22 @@ Quick Format capture refused before Dolly wrote ABRT or any
 metadata. PFS3AIO had reused sector 538 (detached anode block
 `AB` replaced by `EX`); the only other changes were the handler's
 root and reserved bitmap. This is a safe refusal, not a passing
-fresh Apply. Native fresh Apply still needs testing while keeping
-the historical metadata intact until the scan, for example on a
-partition that did not mount automatically. No physical test.
+fresh Apply.
+
+For the local PFS route only, a validated RDB PART that already
+disables automount and has no overlapping DOS registration can be
+processed without starting a handler simply to inhibit it. This
+includes inactive registrations in the check: a new or ambiguous
+registration stops the operation. Mounted partitions still require
+the original Inhibit and mount-identity checks. Dolly does not set
+or clear the PART flag.
+
+WinUAE AmigaOS 3.2 verified fresh in-place Apply after Quick Format
+on a disposable copy prepared with the no-automount flag. The
+audited reconstruction used no pre-format HDF, metadata backup,
+or interruption IFF. Only HDF sectors 514 and 515 changed; the RDB,
+boot bytes, and detached anode block were unchanged. The resulting
+partition was byte-identical to the independently audited projection.
+A separate read-only clone with the original fixture RDB enabled
+cold mounting; all 24,576 bytes of `Ref/Ref.bin` matched. No physical
+hardware or other filesystems were tested in this run.

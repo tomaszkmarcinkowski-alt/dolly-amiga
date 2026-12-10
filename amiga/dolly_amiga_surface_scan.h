@@ -17,7 +17,7 @@ typedef struct DollySurfaceScan {
     uint32_t sector_bytes,transfer_bytes,fallback,errors,retries;
     uint32_t rdb_size_block,rdb_sectors_per_block,rdb_reserved_blocks,rdb_preallocated_blocks,rdb_dos_type;
     uint32_t rdb_heads,rdb_blocks_per_track,rdb_sector_origin,rdb_low_cyl,rdb_high_cyl;
-    unsigned is_rdb_partition,rdb_overlaps_reserved;
+    unsigned is_rdb_partition,rdb_overlaps_reserved,rdb_automount;
     unsigned retry_pending,max_retries;
     struct DollyReadGuard *mount_guard;
     const char *failure;

@@ -4364,7 +4364,7 @@ typedef struct NativeUnformatResume {
     const DollyUnformatSelectiveJournal *journal;
     const unsigned char *approved;
     size_t packet_bytes;
-    int inhibited,invalidated,applying,terminal_only;
+    int inhibited,unregistered,invalidated,applying,terminal_only;
     const DollyUnformatReferenceJournal *reference_journal;
 #ifdef DOLLY_QA_GUI_UNFORMAT
     VetWindow *qa_stop_window;
@@ -4374,10 +4374,11 @@ typedef struct NativeUnformatResume {
 
 static int native_resume_idle(void *context) {
     NativeUnformatResume *r=context;
-    if(r->invalidated || !r->inhibited ||
+    if(r->invalidated || (!r->inhibited && !r->unregistered) ||
        !dolly_amiga_mounted_extents(&r->scan.device,r->writer.start,r->writer.length,1,&r->mounts) ||
-       r->mounts.count!=1 ||
-       dolly_amiga_classify_mount_hidden(&r->mount,&r->mounts)!=DOLLY_MOUNT_HIDDEN) {
+       (r->unregistered?r->mounts.count!=0:
+          (r->mounts.count!=1 ||
+           dolly_amiga_classify_mount_hidden(&r->mount,&r->mounts)!=DOLLY_MOUNT_HIDDEN))) {
         r->invalidated=1;
         return 0;
     }
@@ -4851,24 +4852,38 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
        r->writer.length!=ep->partition_length_bytes)goto done;
     if(!dolly_warnings_review(v->w,&warnings)) {*cancelled=1;goto done;}
     why="Cannot identify a single filesystem handler for the selected partition.";
-    if(!dolly_amiga_mounted_extents(&r->scan.device,r->writer.start,r->writer.length,1,&r->mounts) ||
-       r->mounts.count!=1)goto done;
-    r->mount=r->mounts.entries[0];
-    if(!r->mount.handler || !r->mount.entry || r->mount.start!=r->writer.start ||
-       r->mount.length!=r->writer.length || r->mount.block_bytes!=512u ||
-       r->mount.dos_type!=ep->selected_rdb_dos_type)goto done;
-    why="Keep the restore file, approval and reference off the selected partition.";
-    if((iff && dolly_amiga_lock_uses_mount(iff->lock,&r->mount)) ||
-       (approved && dolly_amiga_lock_uses_mount(approved->lock,&r->mount)) ||
-       (ref && dolly_amiga_lock_uses_mount(ref->lock,&r->mount)))goto done;
+    if(!dolly_amiga_mounted_extents(&r->scan.device,r->writer.start,r->writer.length,1,&r->mounts))
+        goto done;
+    if(local && r->scan.is_rdb_partition && r->scan.rdb_dos_type==ep->selected_rdb_dos_type &&
+       !r->scan.rdb_automount && !r->mounts.count) {
+        /* Do not start a handler just to inhibit it: PFS mount can reuse the
+         * very blocks we need. The validated PART explicitly opts out and
+         * DOS has no existing registration (including inactive entries).
+         * Every I/O checkpoint still rejects a new/ambiguous registration. */
+        r->unregistered=1;
+    } else {
+        if(r->mounts.count!=1)goto done;
+        r->mount=r->mounts.entries[0];
+        if(!r->mount.handler || !r->mount.entry || r->mount.start!=r->writer.start ||
+           r->mount.length!=r->writer.length || r->mount.block_bytes!=512u ||
+           r->mount.dos_type!=ep->selected_rdb_dos_type)goto done;
+        why="Keep the restore file, approval and reference off the selected partition.";
+        if((iff && dolly_amiga_lock_uses_mount(iff->lock,&r->mount)) ||
+           (approved && dolly_amiga_lock_uses_mount(approved->lock,&r->mount)) ||
+           (ref && dolly_amiga_lock_uses_mount(ref->lock,&r->mount)))goto done;
+    }
     why="Unformat cancelled before writing.";
     if(v->stop_now || v->close_now) {*cancelled=1;goto done;}
-    why="Inhibit failed for the selected partition.";
-    if(!(r->inhibited=dolly_amiga_inhibit_mount(&r->mount,1)))goto done;
-    why="The selected volume did not go offline after Inhibit.";
-    if((r->mount.volume[0] &&
-        dolly_amiga_wait_mount_hidden(&r->scan.device,&r->mount,101,&r->mounts)!=DOLLY_MOUNT_HIDDEN) ||
-       !native_resume_idle(r))goto done;
+    if(!r->unregistered) {
+        why="Inhibit failed for the selected partition.";
+        if(!(r->inhibited=dolly_amiga_inhibit_mount(&r->mount,1)))goto done;
+        why="The selected volume did not go offline after Inhibit.";
+        if(r->mount.volume[0] &&
+           dolly_amiga_wait_mount_hidden(&r->scan.device,&r->mount,101,&r->mounts)!=DOLLY_MOUNT_HIDDEN)
+            goto done;
+    }
+    why="The selected partition is no longer offline.";
+    if(!native_resume_idle(r))goto done;
 
     v->vet_device=r->scan.device;
     r->reference_journal=j;r->applying=apply;

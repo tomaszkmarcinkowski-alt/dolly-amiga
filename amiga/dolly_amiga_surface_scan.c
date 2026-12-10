@@ -33,6 +33,7 @@ void dolly_surface_close(DollySurfaceScan *scan) {
 static void set_rdb_metadata(DollySurfaceScan *scan,const DollyNativePartition *part) {
     scan->is_rdb_partition=1;
     scan->rdb_overlaps_reserved=part->rdb_overlaps_reserved;
+    scan->rdb_automount=part->rdb_automount;
     scan->rdb_size_block=part->fs_block_bytes;
     scan->rdb_sectors_per_block=part->sectors_per_block;
     scan->rdb_reserved_blocks=part->reserved_blocks;
