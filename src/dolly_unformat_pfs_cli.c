@@ -132,6 +132,10 @@ int main(int argc,char **argv) {
             printf("Partition-relative sectors: IB %lu -> AB %lu -> root DB %lu (datestamp %lu).\n",
                 (unsigned long)found.index_sector,(unsigned long)found.anode_sector,
                 (unsigned long)found.root_sector,(unsigned long)found.root_datestamp);
+        if(found.candidate_bitmaps)
+            printf("Detached bitmap indexes %lu, matching %lu, corroborated tree entries %lu.\n",
+                (unsigned long)found.candidate_bitmaps,(unsigned long)found.matching_bitmaps,
+                (unsigned long)found.corroborated_entries);
         puts("Historical evidence only; no generation selected and no image written.");
         rc=0;goto done;
     }

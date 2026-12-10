@@ -215,6 +215,8 @@ typedef struct DollyPfsUnformatSurvey {
     uint32_t detached_roots, indexed_roots, broken_root_indexes;
     /* Only valid when exactly one root was corroborated; partition-relative. */
     uint32_t root_sector, index_sector, anode_sector, root_datestamp;
+    /* Compact single-MI layouts only. Evidence, not authorization. */
+    uint32_t candidate_bitmaps, matching_bitmaps, corroborated_entries, bitmap_sector;
 } DollyPfsUnformatSurvey;
 int dolly_pfs3_unformat_survey(DollyBlockSource *,uint64_t start,uint64_t length,
     DollyPfsAuditNotify,void *,DollyPfsUnformatSurvey *);

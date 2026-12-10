@@ -185,6 +185,24 @@ int main(int argc,char **argv) {
     assert(selected==1u && survey.detached_roots==1u && survey.indexed_roots==1u &&
            survey.broken_root_indexes==0u && survey.index_sector==12u &&
            survey.anode_sector==13u && survey.root_sector==14u && survey.root_datestamp==5u);
+    put(ab+16+6u*12u,1,20u);
+    unsigned char *mi=block(current,START+18u),*data_map=block(current,START+19u);
+    memcpy(mi,"MI",2);put(mi,3,19u);
+    memcpy(data_map,block(reference,START+6u),SECTOR);
+    assert(dolly_unformat_pfs_survey(live,1u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_READY);
+    assert(survey.candidate_bitmaps==1u && survey.matching_bitmaps==1u &&
+           survey.corroborated_entries==1u && survey.bitmap_sector==18u);
+    data_map[12]=0xff; /* A live file extent cannot be marked free in this bitmap. */
+    assert(dolly_unformat_pfs_survey(live,1u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_READY);
+    assert(survey.candidate_bitmaps==1u && !survey.matching_bitmaps);
+    data_map[12]=0x3f; /* Unknown allocated blocks must not be silently accepted. */
+    assert(dolly_unformat_pfs_survey(live,1u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_READY);
+    assert(!survey.matching_bitmaps);
+    data_map[12]=0x7f;
+    memcpy(block(current,START+11u),mi,SECTOR); /* Two equally compatible indexes. */
+    assert(dolly_unformat_pfs_survey(live,1u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_READY);
+    assert(survey.matching_bitmaps==2u && !survey.bitmap_sector && !survey.corroborated_entries);
+    memset(block(current,START+11u),0,SECTOR);
     memcpy(ab,"EX",2);
     assert(dolly_unformat_pfs_survey(live,1u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_READY);
     assert(survey.detached_roots==1u && !survey.indexed_roots && survey.broken_root_indexes==1u);

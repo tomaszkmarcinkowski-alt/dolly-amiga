@@ -749,3 +749,13 @@ prove that the file still existed immediately before Quick Format;
 show the snapshot date and require explicit selection of older files.
 Do not silently reintroduce deleted files or overwrite newer files.
 A digest mismatch is not repairable from metadata alone.
+
+The next PFS survey pass also reconciles a detached compact-layout
+bitmap index and its pages against a unique detached directory tree.
+For the native Quick Format fixture it found one matching bitmap
+index and two entries (directory and file). The later writable
+mount still yields no corroborated tree. Tests reject a file extent
+marked free, allocated blocks with no known owner, and two equally
+compatible bitmap indexes without choosing by age. This proof
+checks extent ownership, not the historical contents of the data
+sectors; it still cannot authorize a write.
