@@ -824,3 +824,18 @@ ABRT and one metadata write:
 `test-unformat-reference-txn --local CURRENT EXPECTED --save-native-fixture`.
 Run it in an empty scratch directory. EXPECTED is a test oracle
 only, not input to the Unformat engine or to the native Resume.
+
+WinUAE AmigaOS 3.2 verified native cold Resume through Disk Vet
+with only the local IFF and its independently stored SHA-256.
+The disposable target after Resume was byte-for-byte identical
+to the audited projection, retaining the RDB. After a cold
+read-only boot, all 24,576 bytes of `Ref/Ref.bin` matched.
+
+The fresh GUI scan on a separate writable copy of the native
+Quick Format capture refused before Dolly wrote ABRT or any
+metadata. PFS3AIO had reused sector 538 (detached anode block
+`AB` replaced by `EX`); the only other changes were the handler's
+root and reserved bitmap. This is a safe refusal, not a passing
+fresh Apply. Native fresh Apply still needs testing while keeping
+the historical metadata intact until the scan, for example on a
+partition that did not mount automatically. No physical test.
