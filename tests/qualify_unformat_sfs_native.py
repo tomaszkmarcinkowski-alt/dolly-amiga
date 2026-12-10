@@ -43,6 +43,10 @@ def variant(exe, src, tag, scratch):
             if old[i:i + 512] != quick[i:i + 512]] == DIFFS
     before, formatted, after = files
     out = scratch / "Recovered.hdf"
+    assert "partial projection passed Disk Vet: 8 files. No writes." in run(
+        exe, ("--verify-projection", formatted))
+    run(exe, ("--verify-projection", before), success=False)
+    run(exe, ("--verify-projection", after), success=False)
     report = run(exe, ("--survey", formatted))
     assert "2 detached TRST fragments at relative block 3780; 9 framed operations." in report
     assert [int(line.split()[1].rstrip(":")) for line in report.splitlines()
@@ -183,10 +187,19 @@ def variant(exe, src, tag, scratch):
     report_owner = change_journal_literal(7, 20+10*(6-1)+3, 11)
     assert "Corroborated historical first extents: 7." in report_owner
     assert "  Object 6 " not in report_owner and "  Object 7 " in report_owner
+    run(exe, ("--verify-projection", altered), success=False)
     extent_stride = 14 if tag == "sfs0" else 16
     report_duplicate = change_journal_literal(6, 16+extent_stride*2+8+3, 7)
     assert "Corroborated historical first extents: 6." in report_duplicate
     assert "  Object 6 " not in report_duplicate and "  Object 7 " not in report_duplicate
+    run(exe, ("--verify-projection", altered), success=False)
+
+    # In isolation the changed letter is still a valid name, and the
+    # journal fragment is resealed. The independently stored name hash
+    # must keep the projection from exposing an unreachable directory.
+    parent_char = 163 if tag == "sfs0" else 171
+    change_journal_literal(8, parent_char, ord("Z"))
+    run(exe, ("--verify-projection", altered), success=False)
     # All eight first ranges lie inside a literal zero run of the
     # historical bitmap. Neither a free bit nor an inherited bit may
     # authorize even the diagnostic reading of that payload range.
@@ -202,6 +215,7 @@ def variant(exe, src, tag, scratch):
         assert "Corroborated historical first extents: 8." in result
         assert result.count("allocation not corroborated; payload not read") == 8
         assert "Current payload SHA-256" not in result and altered.read_bytes() == damaged
+        run(exe, ("--verify-projection", altered), success=False)
 
     # Metadata corroboration is deliberately not a claim that the
     # current bytes still equal the original file contents.

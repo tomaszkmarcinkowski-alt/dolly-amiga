@@ -128,18 +128,20 @@ static int fingerprint_range(const Image *img,const DollyVetLayout *l,
 static void usage(void)
 {
     fputs("Usage: dolly-unformat-sfs --survey CURRENT-HDF\n"
+          "       dolly-unformat-sfs --verify-projection CURRENT-HDF\n"
           "       dolly-unformat-sfs --probe CURRENT-HDF PRE-FORMAT-HDF\n"
           "       dolly-unformat-sfs --restore-from-trusted-reference CURRENT-HDF\n"
           "                         PRE-FORMAT-HDF NEW-HDF\n"
           "Requires offline, single-partition SFS/0 or SFS/2 RDB images.\n"
-          "Only --survey runs without a pre-format reference. Never use live media.\n",
+          "Survey and projection run without a pre-format reference. Never use live media.\n",
           stderr);
 }
 
 int main(int argc, char **argv)
 {
     const int restore=argc>1 && !strcmp(argv[1],"--restore-from-trusted-reference");
-    const int survey=argc>1 && !strcmp(argv[1],"--survey");
+    const int project=argc>1 && !strcmp(argv[1],"--verify-projection");
+    const int survey=project || (argc>1 && !strcmp(argv[1],"--survey"));
     if(argc!=(restore?5:survey?3:4) || (!restore && !survey && strcmp(argv[1],"--probe"))) { usage(); return 2; }
     struct sigaction action={0};
     action.sa_handler=interrupt;
@@ -156,9 +158,17 @@ int main(int argc, char **argv)
         DollyUnformatSfsEvidence evidence;
         why="Cannot identify a clean SFS partition in the current HDF.";
         if(!open_image(argv[2],&current) || !get_layout(&current,&hooks,&l))goto done;
-        why="No uniquely framed detached journal on a supported empty SFS scaffold.";
-        if(dolly_unformat_sfs_survey(current.source,&l,&hooks,&evidence)!=DOLLY_UNFORMAT_SFS_READY ||
-           !stable(&current))goto done;
+        why=project?"The partial SFS projection could not be corroborated and audited.":
+                    "No uniquely framed detached journal on a supported empty SFS scaffold.";
+        const DollyUnformatSfsResult checked=project?
+            dolly_unformat_sfs_audit_projection(current.source,&l,&hooks,&evidence):
+            dolly_unformat_sfs_survey(current.source,&l,&hooks,&evidence);
+        if(checked!=DOLLY_UNFORMAT_SFS_READY || !stable(&current))goto done;
+        if(project) {
+            printf("Read-only SFS/%u partial projection passed Disk Vet: %u files. No writes.\n",
+                   (unsigned)(l.dos_type&255u),evidence.file_links);
+            rc=0;goto done;
+        }
         /* Read and check source identity before printing any fingerprint.
          * Hashes describe the current bytes, never historical freshness. */
         unsigned char digest[DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS][32];

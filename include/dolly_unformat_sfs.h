@@ -55,6 +55,12 @@ typedef struct DollyUnformatSfsEvidence {
 DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *,
     const DollyVetLayout *,const DollyVetHooks *,DollyUnformatSfsEvidence *);
 
+/* For an immutable input, audit a partial normalized SFS reconstruction
+ * in a temporary read-only overlay. No sectors leave this API and no writes are made.
+ * A clean audit does not prove that the historical volume was complete. */
+DollyUnformatSfsResult dolly_unformat_sfs_audit_projection(DollyBlockSource *,
+    const DollyVetLayout *,const DollyVetHooks *,DollyUnformatSfsEvidence *);
+
 /*
  * For two immutable whole-disk images with the same selected RDB layout and an
  * independently trusted full pre-format reference. Only the supported

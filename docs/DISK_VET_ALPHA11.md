@@ -963,3 +963,36 @@ cases. It does not recover the missing on-disk successor words or
 prove complete volume allocation. Those remain distinct from the
 four directly recorded SFS/0 terminators. No journal replay,
 in-place write, or new emulator run. Host 76/76; MC68000 built.
+
+### Partial normalized SFS projection, read-only
+
+`dolly-unformat-sfs --verify-projection CURRENT-HDF` creates a
+temporary overlay in memory, then passes it through the ordinary
+Disk Vet SFS audit and exact partition selection. Neither the input
+nor any output file is written. The projection preserves the fresh
+volume roots and reuses the already corroborated child directory
+and its hash table. A parent record is admitted only when its
+literal name and child pointers, the child blocks' parent ID, and
+the historical top-level hash bucket agree. It cross-checks the
+lookup hashes of the parent and every ordinary file against the
+[original SFS name-hash rule](https://github.com/henrikstengaard/smartfilesystem-src/blob/main/FS/support.c#L592-L616)
+for the current root's case setting.
+
+For this bounded flat case, only seven metadata sectors exist in
+the overlay: ADMC, the root object container's free counter, the
+root directory and its hash, the object and extent indexes, and the
+first bitmap page. Every entry in the surviving subdirectory must
+have a corroborated, non-overlapping data range confirmed by literal
+historical allocation bits. A normalized extent ends after the
+known logical file length; that is a **new terminal**, not a claim
+about a missing historical successor. The projected parent has new
+access metadata. Uncorroborated historical top-level files are not
+included in the projection. No sectors are available as a patch or
+image from this command.
+
+Both native Quick Format fixtures passed the independent host
+ownership/allocation audit with the eight files under their former
+directory, without either pre-format image as input. A mutated name,
+incompatible owner, duplicate owner, or missing bitmap evidence
+blocks the whole projection. No new WinUAE run or on-disk write.
+Host 76/76; MC68000 build passed.
