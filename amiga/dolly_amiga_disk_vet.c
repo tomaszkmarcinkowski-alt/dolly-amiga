@@ -4473,7 +4473,6 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
         BPTR opt_in=Lock("QAAPP:stop-after-writes",ACCESS_READ);
         if(opt_in) { UnLock(opt_in); r->qa_stop_window=v; }
     }
-#ifdef DOLLY_QA_CACHED_UNFORMAT
     /* Exact disposable cache fixtures, including the cylinder-padded
      * OS 3.1 copy. This path is not linked into the ordinary GUI. */
     if(fresh && dolly_unformat_selective_cached(j->target.dos_type) &&
@@ -4484,7 +4483,6 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
         BPTR opt_in=Lock("QAAPP:stop-after-writes",ACCESS_READ);
         if(opt_in) { UnLock(opt_in); r->qa_stop_window=v; }
     }
-#endif
 #endif
     const DollyVetSectorIO io={r,native_resume_idle,native_resume_flush,native_resume_read,native_resume_write};
     const DollyVetSectorResult result=restart?

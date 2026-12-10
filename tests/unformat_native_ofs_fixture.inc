@@ -108,10 +108,18 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
             }
         free(plan);assert(first_cache_cut && first_cache_cut<boundaries);
         memcpy(q.disk,before,q.size);q.writes=0;
-        assert(dolly_unformat_selective_apply_native(&io,bytes,media,ref,
-               &(const DollyVetLayout){0,target.length,BS,target.reserved,target.dos_type},
+        assert(!dolly_unformat_selective_type(target.dos_type));
+        const DollyVetLayout ref_layout={0,target.length,BS,target.reserved,target.dos_type};
+        assert(q.approval && q.approval_size==len && !memcmp(q.approval,iff,len));
+        /* An independently mismatched approval must stop before ABRT. */
+        q.approval[len-1u]^=1u;
+        assert(dolly_unformat_selective_apply_native(&io,bytes,media,ref,&ref_layout,
                iff,len,ofs_native_confirm,&q,NULL,&offer)==DOLLY_VET_SECTOR_REFUSED &&
                !q.writes && !offer && !memcmp(q.disk,before,q.size));
+        q.approval[len-1u]^=1u;
+        assert(dolly_unformat_selective_apply_native(&io,bytes,media,ref,&ref_layout,
+               iff,len,ofs_native_confirm,&q,NULL,&offer)==DOLLY_VET_SECTOR_VERIFIED &&
+               !offer && !memcmp(q.disk,fresh,q.size));
     }
     for(unsigned n=1;n<=boundaries;++n)for(unsigned undo=0;undo<3u;++undo) {
         memcpy(q.disk,before,q.size);q.writes=0;q.stop_at=n;

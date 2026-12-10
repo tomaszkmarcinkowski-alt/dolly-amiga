@@ -299,4 +299,21 @@ completion.
 
 This completes the private Apply/Stop/IFF Resume emulator cases on 3.1
 and 3.2. Native Start over and physical hardware are not qualified.
-The release/default build has not been changed to enable DOS/4–5 yet.
+At this qualification checkpoint the ordinary build had not yet enabled
+DOS/4–5.
+
+## DOS/4 and DOS/5 in the ordinary Alpha 11 build
+
+Selected RDB partitions now offer Apply in place and IFF Resume for
+DOS/4 and DOS/5 without a special build flag. The disposable Stop
+fixture hook remains confined to the private QA executable. Start over
+without the original IFF is still unavailable for these variants;
+DOS/0–3 behavior is unchanged. The trusted pre-format reference,
+approval, partition bounds, Inhibit, ABRT-first and DosType-last checks
+are unchanged.
+
+Host: 76/76; the native-transaction integration tests on archived
+DOS/4 and DOS/5 fixtures also matched the full independent HDF oracles.
+A mismatched approval was refused before any write, including ABRT.
+The selected partition was the only writable area in the harness.
+The standard MC68000 GUI and FFS plugin built successfully.

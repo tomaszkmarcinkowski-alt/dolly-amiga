@@ -1,9 +1,8 @@
 #ifndef DOLLY_UNFORMAT_FFS_SELECTIVE_H
 #define DOLLY_UNFORMAT_FFS_SELECTIVE_H
 #include "dolly_unformat_ffs.h"
-/* Eligibility for the currently qualified transaction/GUI paths.
- * DOS/4–5 remain limited to the guarded staged-image path until native
- * writes and Restart are qualified. */
+/* Classic DOS/0–3 eligibility, including native Start over. Cached
+ * DOS/4–5 support Apply and IFF Resume, but not native Start over. */
 static inline int dolly_unformat_selective_type(uint32_t type) {
     return type>=UINT32_C(0x444f5300) && type<=UINT32_C(0x444f5303);
 }
@@ -14,11 +13,7 @@ static inline int dolly_unformat_selective_staged_type(uint32_t type) {
     return dolly_unformat_selective_type(type) || dolly_unformat_selective_cached(type);
 }
 static inline int dolly_unformat_selective_native_apply_type(uint32_t type) {
-#ifdef DOLLY_QA_CACHED_UNFORMAT
     return dolly_unformat_selective_staged_type(type);
-#else
-    return dolly_unformat_selective_type(type);
-#endif
 }
 static inline int dolly_unformat_selective_intl(uint32_t type) {
     return type==UINT32_C(0x444f5302) || type==UINT32_C(0x444f5303);
