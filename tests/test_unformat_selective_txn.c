@@ -6,6 +6,7 @@
 #include "dolly_unformat_restart_view.h"
 #include "dolly_undelete_engine.h"
 #include "dolly_unformat_persistence.h"
+#include "dolly_rdb.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -715,7 +716,11 @@ static void ofs_guarded_cases(DollyBlockSource *r) {
     free(tx.store);free(packet);
 }
 
+#include "unformat_native_ofs_fixture.inc"
+
 int main(int argc,char **argv) {
+    if(argc==5 && !strcmp(argv[1],"--native-ofs"))
+        return native_ofs_fixture(argv[2],argv[3],argv[4]);
     fixture();
     restart_preview_case();
     DollyBlockSource *r=NULL;
