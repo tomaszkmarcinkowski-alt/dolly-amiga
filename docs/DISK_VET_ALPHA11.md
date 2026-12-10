@@ -82,3 +82,20 @@ Each full HDF matched the independent reference reconstruction. After
 the final read-only cold boot, AmigaOS read the selected file exactly;
 the unselected file was not visible. RDB and the neighboring partition
 were unchanged. This is emulator qualification, not a physical disk test.
+
+## DOS/2 and DOS/3: international variants, host qualification
+
+The selective planner, guarded transaction, IFF codec and raw-prefix
+proof now accept DOS/2 and DOS/3. Original path spelling remains exact
+at selection time. Bucket and collision checks use the international
+Amiga byte fold (including the accented Latin-1 range, excluding 0xF7).
+The initial and final audits still reject unowned allocations; ordinary
+bitmap repair policy is unchanged. Directory-cache/long-name formats
+remain outside this selective planner.
+
+Host tests exercised accented lower/upper-case names, wrong hash
+buckets, case-equivalent duplicates, and the complete guarded
+Stop/Resume, Undo and Start over paths for both variants. The GUI
+still only offers native selective Unformat for DOS/0 and DOS/1:
+the international pair still needs qualification with AmigaOS-formatted
+fixtures and native I/O.

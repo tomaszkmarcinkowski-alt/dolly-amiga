@@ -32,7 +32,7 @@ static int nonzero(const unsigned char *p,unsigned n) {
     return any!=0;
 }
 static int layout_ok(const DollyVetLayout *l,uint64_t disk) {
-    return l && (l->dos_type==DOS0 || l->dos_type==DOS1) && l->block_bytes==BS && l->reserved>=2u &&
+    return l && dolly_unformat_selective_type(l->dos_type) && l->block_bytes==BS && l->reserved>=2u &&
            l->start<=disk && l->length<=disk-l->start && !(l->start%BS) &&
            !(l->length%BS) && l->length/BS>l->reserved &&
            l->length/BS-l->reserved<=DOLLY_VET_BITMAP_MAX_PAGES*4064u;
@@ -455,11 +455,10 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
         packet=boot.iff.payload;packet_bytes=boot.iff.payload_size;
         boot.armed=!apply && access!=INSPECT_TERMINAL;
     }
-    /* DOS/0 is qualified only in the guarded portable transaction.
-     * The legacy unguarded path still requires DOS/1. */
+    /* Leave the legacy unguarded path scoped to its original format. */
     if(!dolly_unformat_selective_journal_decode(packet,packet_bytes,j) || j->disk_bytes!=bytes ||
        memcmp(j->media_id,id,DIGEST) || !layout_same(&j->reference,reference) ||
-       (j->target.dos_type==DOS0 && !guarded) ||
+       (!guarded && j->target.dos_type!=DOS1) ||
        (guarded && (boot.iff.start!=j->target.start || boot.iff.length!=j->target.length ||
                     boot.iff.original_dos_type!=j->target.dos_type)))
         goto done;

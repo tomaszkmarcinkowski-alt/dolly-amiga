@@ -59,11 +59,11 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     DollyRdb map;
     assert(dolly_rdb_scan(input,0u,BS,16u,&map)==DOLLY_RDB_OK && map.partition_count==2u);
     const DollyPartition *part=map.partitions;
-    assert(part->dos_type==DOS0 && part->length_bytes==dolly_block_size(ref) &&
+    assert(dolly_unformat_selective_type(part->dos_type) && part->length_bytes==dolly_block_size(ref) &&
            part->start_bytes>=16u*BS && part->start_bytes<bytes &&
            part->length_bytes<=bytes-part->start_bytes);
     q.first=(size_t)part->start_bytes;q.end=q.first+(size_t)part->length_bytes;
-    const DollyVetLayout target={part->start_bytes,part->length_bytes,BS,part->reserved_blocks,DOS0};
+    const DollyVetLayout target={part->start_bytes,part->length_bytes,BS,part->reserved_blocks,part->dos_type};
     q.disk=malloc(q.size);unsigned char *before=malloc(q.size),*fresh=malloc(q.size);
     assert(q.disk && before && fresh);
     assert(dolly_block_read(input,0,before,q.size).status==DOLLY_BLOCK_OK);
@@ -109,7 +109,7 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
             q.approval=malloc(proposal_n);assert(q.approval);
             memcpy(q.approval,proposal,proposal_n);q.approval_size=proposal_n;
             assert(dolly_unformat_selective_restart_native(&io,bytes,media,ref,
-                   &(const DollyVetLayout){0,target.length,BS,target.reserved,DOS0},
+                   &(const DollyVetLayout){0,target.length,BS,target.reserved,target.dos_type},
                    proposal,proposal_n,ofs_native_confirm,&q,NULL,&offer,final_only)
                    ==DOLLY_VET_SECTOR_VERIFIED && !offer);
             if(final_only)assert(q.writes==1u);
@@ -124,8 +124,8 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     assert(dolly_block_read(input,0,q.disk,q.size).status==DOLLY_BLOCK_OK &&
            !memcmp(q.disk,before,q.size));
     FILE *f=fopen(result,"wbx");assert(f && fwrite(fresh,1,q.size,f)==q.size && !fclose(f));
-    printf("Native DOS/0 fixture: header %lu, %u guarded boundaries, Resume, Undo and Start over exact.\n",
-           (unsigned long)key,boundaries);
+    printf("Native DOS/%u fixture: header %lu, %u guarded boundaries, Resume, Undo and Start over exact.\n",
+           (unsigned)(target.dos_type-DOS0),(unsigned long)key,boundaries);
     free(q.approval);free(fresh);free(before);free(q.disk);free(iff);
     dolly_block_close(memory);dolly_block_close(ref);dolly_block_close(input);
     return 0;

@@ -1,15 +1,11 @@
 #ifndef DOLLY_UNFORMAT_RESTART_VIEW_H
 #define DOLLY_UNFORMAT_RESTART_VIEW_H
 
-#include "dolly_disk_vet.h"
+#include "dolly_unformat_ffs_selective.h"
 #include <string.h>
 
-/* Read-only scan and planning view after validating and inhibiting the exact DOS/0 or DOS/1 PART.
+/* Read-only scan and planning view after validating and inhibiting the exact supported OFS/FFS PART.
  * The executor must authenticate raw on-disk bytes independently of this view. */
-static inline int dolly_unformat_restart_type(uint32_t type) {
-    return type==UINT32_C(0x444f5300) || type==UINT32_C(0x444f5301);
-}
-
 typedef struct DollyUnformatRestartView {
     DollyBlockSource *raw;
     uint64_t start;
@@ -47,7 +43,7 @@ static inline DollyBlockReadResult dolly_unformat_restart_read(void *context,
 
 static inline DollyBlockStatus dolly_unformat_restart_open(DollyUnformatRestartView *view,
         DollyBlockCloseFn no_close,DollyBlockSource **source) {
-    if(!view || !source || !dolly_unformat_restart_type(view->dos_type))return DOLLY_BLOCK_EINVAL;
+    if(!view || !source || !dolly_unformat_selective_type(view->dos_type))return DOLLY_BLOCK_EINVAL;
     const uint64_t size=dolly_block_size(view->raw);
     if(view->start>size || size-view->start<512u || view->start%512u)
         return DOLLY_BLOCK_ERANGE;
@@ -75,7 +71,7 @@ typedef enum {
  * The derived empty version is a planning hypothesis, never authorization. */
 static inline DollyUnformatRestartRoot dolly_unformat_restart_root(DollyBlockSource *boot_view,
         const DollyVetLayout *layout,DollyVetRootChecksumPlan *patch) {
-    if(!layout || !dolly_unformat_restart_type(layout->dos_type) ||
+    if(!layout || !dolly_unformat_selective_type(layout->dos_type) ||
        !dolly_vet_root_sector_offset(boot_view,layout,&patch->offset) ||
        dolly_block_read(boot_view,patch->offset,patch->before,512u).status!=DOLLY_BLOCK_OK)return 0;
     const unsigned char *p=patch->before;

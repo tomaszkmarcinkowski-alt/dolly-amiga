@@ -2,8 +2,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define DOS0 UINT32_C(0x444f5300)
-#define DOS1 (DOS0 + 1u)
 #define FILE_ENTRY (UINT32_MAX-2u)
 enum { BS=512, BUCKET_START=6, BUCKETS=72, MAP_START=79, NEXT_HASH=124,
        PARENT=125, ENTRY_TYPE=127, NAME_BYTE=432, NAME_MAX=30,
@@ -72,8 +70,12 @@ static Node *node_by_block(Review *q,uint32_t block) {
     for(unsigned i=0;i<q->count;++i)if(q->nodes[i].block==block)return &q->nodes[i];
     return NULL;
 }
-static unsigned folded(unsigned b) { return b>='a' && b<='z'?b-32u:b; }
-static int valid_name(const unsigned char *p,unsigned *bucket) {
+static unsigned folded(const Review *q,unsigned b) {
+    return ((b>='a' && b<='z') ||
+            (dolly_unformat_selective_intl(q->c->dos_type) && b>=224u && b<=254u && b!=247u))?
+            b-32u:b;
+}
+static int valid_name(const Review *q,const unsigned char *p,unsigned *bucket) {
     unsigned n=p[NAME_BYTE];
     if(!n || n>NAME_MAX || (n==1 && p[NAME_BYTE+1u]=='.') ||
        (n==2 && !memcmp(p+NAME_BYTE+1u,"..",2u)))return 0;
@@ -81,16 +83,16 @@ static int valid_name(const unsigned char *p,unsigned *bucket) {
     for(unsigned i=0;i<n;++i) {
         const unsigned b=p[NAME_BYTE+1u+i];
         if(b<32u || b==127u || b==':' || b=='/' || b==92u)return 0;
-        h=(h*13u+folded(b))&2047u;
+        h=(h*13u+folded(q,b))&2047u;
     }
     *bucket=h%BUCKETS;
     return 1;
 }
-static int case_equivalent(const Node *a,const Node *b) {
+static int case_equivalent(const Review *q,const Node *a,const Node *b) {
     const unsigned n=a->original[NAME_BYTE];
     if(n!=b->original[NAME_BYTE])return 0;
     for(unsigned i=1;i<=n;++i)
-        if(folded(a->original[NAME_BYTE+i])!=folded(b->original[NAME_BYTE+i]))return 0;
+        if(folded(q,a->original[NAME_BYTE+i])!=folded(q,b->original[NAME_BYTE+i]))return 0;
     return 1;
 }
 static int entry(Review *q,uint32_t block,unsigned char p[BS]) {
@@ -111,7 +113,7 @@ static int collect(Review *q,const DollyUnformatFfsSelectedHeader *s) {
         n->block=block;
         unsigned bucket;
         if(!entry(q,block,n->original) || word(n->original,ENTRY_TYPE)!=kind ||
-           !valid_name(n->original,&bucket) ||
+           !valid_name(q,n->original,&bucket) ||
            (kind==FILE_ENTRY && memcmp(s->exact_header,n->original,BS)))return 0;
         n->parent=word(n->original,PARENT);
         n->kind=kind;
@@ -165,7 +167,7 @@ static int prune(Review *q,uint32_t parent,const unsigned char old[BS],unsigned 
         while(block) {
             unsigned actual;
             if(++q->scanned>DIRECTORY_SCAN_LIMIT || !entry(q,block,sector) ||
-               word(sector,PARENT)!=parent || !valid_name(sector,&actual) || b!=actual)
+               word(sector,PARENT)!=parent || !valid_name(q,sector,&actual) || b!=actual)
                 return 0;
             Node *n=node_by_block(q,block);
             if(n) {
@@ -214,7 +216,7 @@ static int checked(DollyVetReport r,uint32_t expected) {
     return r.outcome==DOLLY_VET_CHECKED && r.reached_end && !r.issues && r.dos_type==expected;
 }
 static int geometry(DollyBlockSource *s,const DollyVetLayout *l) {
-    if(!s || !l || (l->dos_type!=DOS0 && l->dos_type!=DOS1) || l->block_bytes!=BS ||
+    if(!s || !l || !dolly_unformat_selective_type(l->dos_type) || l->block_bytes!=BS ||
        l->start%BS || l->length%BS || l->reserved<2u || l->length/BS<=l->reserved)
         return 0;
     const uint64_t size=dolly_block_size(s);
@@ -265,7 +267,7 @@ static DollyUnformatFfsResult selective_plan(
         if(!rooted(q,&q->nodes[i]))goto done;
         for(unsigned j=0;j<i;++j)
             if(q->nodes[i].parent==q->nodes[j].parent &&
-               case_equivalent(q->nodes+i,q->nodes+j))goto done;
+               case_equivalent(q,q->nodes+i,q->nodes+j))goto done;
     }
 
     /* Keep the current quick-format label, timestamps and non-tree data. */

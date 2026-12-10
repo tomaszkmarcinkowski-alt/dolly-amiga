@@ -193,6 +193,42 @@ static void verify_ofs(void) {
     r.dos_type=DOS1;
     assert(run_paths(&want,path,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
 }
+static void intl_fixture(uint32_t type,int wrong_bucket,int duplicate) {
+    if(type&1u)fixture();else ofs_fixture();
+    c.dos_type=r.dos_type=type;
+    put(ref[0],0,type);put(live(0),0,type);
+    const char lower[]="\xe9N",upper[]="\xc9N";
+    const unsigned right=6u+(((2u*13u+0xc9u)*13u+'N')&2047u)%72u;
+    const unsigned wrong=6u+(((2u*13u+0xe9u)*13u+'N')&2047u)%72u;
+    assert(right!=wrong && right!=hash("BA") && wrong!=hash("BA"));
+    name(ref[KEEP],lower);
+    put(ref[KEEP],124,duplicate?SKIP:0u);
+    checksum(ref[KEEP],5u);
+    put(ref[DIR],hash("AN"),duplicate?0u:SKIP);
+    put(ref[DIR],wrong_bucket?wrong:right,KEEP);
+    checksum(ref[DIR],5u);
+    if(duplicate){name(ref[SKIP],upper);checksum(ref[SKIP],5u);}
+    memcpy(live(DIR),ref[DIR],BS);
+    memcpy(live(KEEP),ref[KEEP],BS);
+    memcpy(live(SKIP),ref[SKIP],BS);
+}
+
+static void verify_intl(uint32_t type) {
+    intl_fixture(type,0,0);
+    const DollyUnformatFfsSelectedHeader want[]={{KEEP,ref[KEEP]},{SKIP,ref[SKIP]}};
+    const char *path[]={"DIR/\xe9N","DIR/BA"};
+    assert(run_paths(want,path,1,NULL,&plan)==DOLLY_UNFORMAT_FFS_READY);
+    const char *different_case[]={"DIR/\xc9N"};
+    assert(run_paths(want,different_case,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+    intl_fixture(type,1,0);
+    assert(run_paths(want,path,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+    intl_fixture(type,0,1);
+    const char *aliases[]={"DIR/\xe9N","DIR/\xc9N"};
+    assert(run_paths(want,aliases,2,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+    intl_fixture(type,0,0);
+    claim(live(MAP),DETACHED);checksum(live(MAP),0);
+    assert(run_paths(want,path,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+}
 static void stock_fixture(const char *current,const char *reference) {
     DollyBlockSource *a=NULL,*b=NULL;
     assert(dolly_block_open_file(current,&a)==DOLLY_BLOCK_OK);
@@ -267,6 +303,7 @@ int main(int argc,char **argv) {
     memcpy(live(ROOT),ref[ROOT],BS);memcpy(live(MAP),ref[MAP],BS);
     assert(run(want,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
     verify_ofs();
+    verify_intl(DOS0+2u);verify_intl(DOS0+3u);
     puts("Selective DOS/0 and DOS/1 Unformat proof: nested/colliding subset, exact masked shadow, strict refusals");
     return 0;
 }

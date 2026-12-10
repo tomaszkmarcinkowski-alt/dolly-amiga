@@ -1,6 +1,14 @@
 #ifndef DOLLY_UNFORMAT_FFS_SELECTIVE_H
 #define DOLLY_UNFORMAT_FFS_SELECTIVE_H
 #include "dolly_unformat_ffs.h"
+/* Plain OFS/FFS and their international variants share this layout.
+ * Directory-cache and long-name variants need separate ownership rules. */
+static inline int dolly_unformat_selective_type(uint32_t type) {
+    return type>=UINT32_C(0x444f5300) && type<=UINT32_C(0x444f5303);
+}
+static inline int dolly_unformat_selective_intl(uint32_t type) {
+    return type==UINT32_C(0x444f5302) || type==UINT32_C(0x444f5303);
+}
 enum {
     DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES=16,
     DOLLY_UNFORMAT_FFS_SELECT_MAX_ENTRIES=32,
@@ -16,7 +24,7 @@ typedef struct DollyUnformatFfsSelectivePlan {
     /* File/directory metadata, bitmap pages, then root; current absolute offsets. */
     DollyVetRootChecksumPlan patch[DOLLY_UNFORMAT_FFS_SELECT_MAX_PATCHES];
 } DollyUnformatFfsSelectivePlan;
-/* DOS/0 and DOS/1, same DosType on both inputs. Requires independently trusted stable reference and isolated
+/* DOS/0 through DOS/3, same DosType on both inputs. Requires independently trusted stable reference and isolated
  * current readers. READY means the shadow passes audit, not permission to
  * write or undo. This is NOT a valid existing DVM3 payload. */
 DollyUnformatFfsResult dolly_unformat_ffs_selective_plan(

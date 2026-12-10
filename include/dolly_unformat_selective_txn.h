@@ -49,7 +49,7 @@ typedef enum DollyUnformatSelectiveMode {
     DOLLY_UNFORMAT_SELECTIVE_RESUME,
     DOLLY_UNFORMAT_SELECTIVE_UNDO
 } DollyUnformatSelectiveMode;
-/* Portable guarded DOS/0 or DOS/1 transaction. The
+/* Portable guarded DOS/0 through DOS/3 transaction. The
  * receipt covers all of DURF, including the DUF1 and original boot block.
  * Every callback must bind the same continuously locked OFFLINE disk.
  * The boot block's unchanged tail is reverified before ABRT is cleared.
@@ -58,7 +58,7 @@ DollyVetSectorResult dolly_unformat_selective_execute_guarded(const DollyVetSect
     uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
     const void *,size_t,DollyUnformatSelectiveMode,DollyUnformatSelectiveDurable,void *,
     const DollyVetHooks *,int *);
-/* Inspect an interrupted DOS/0 or DOS/1 state against the independent approved
+/* Inspect an interrupted DOS/0 through DOS/3 state against the independent approved
  * receipt, trusted reference, and original medium. Does not flush or write;
  * VERIFIED describes this inspection only, never grants write authority.
  * The caller must keep both read views stable during inspection. */

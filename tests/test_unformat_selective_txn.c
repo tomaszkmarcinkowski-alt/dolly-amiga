@@ -389,7 +389,7 @@ static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet
     reset(tx,0u,0u);tx->guarded=1;
     assert(RUN(RESUME,NULL,iff)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
            tx->unmarked_at==tx->attempts && !memcmp(disk,recovered,sizeof(disk)));
-    if(flat.dos_type==DOS0) {
+    if(flat.dos_type!=DOS1) {
         reset(tx,0u,0u);
         assert(run(tx,r,packet,n,0)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
     }
@@ -691,8 +691,12 @@ static void single_iff_provenance_case(DollyBlockSource *r) {
 #include "unformat_fsync_checkpoint.inc"
 #endif
 
-static void ofs_guarded_cases(DollyBlockSource *r) {
-    ofs_fixture();
+static void guarded_variant_cases(DollyBlockSource *r,uint32_t type) {
+    if(type&1u)fixture();else ofs_fixture();
+    flat.dos_type=type;
+    put(ref[0],0,type);put(disk[BASE],0,type);
+    put(disk[1],48,type);check(disk[1],2,64);
+    memcpy(original,disk,sizeof(original));
     Tx tx={0};reset(&tx,0,0);
     const DollyVetSectorIO io={&tx,offline,flush,read_io,write_io};
     const DollyUnformatFfsSelectedHeader keep={KEEP,ref[KEEP]};
@@ -706,7 +710,7 @@ static void ofs_guarded_cases(DollyBlockSource *r) {
     assert(!memcmp(disk[BASE]+4,original[BASE]+4,BS-4));
     assert(!memcmp(disk,original,BASE*BS));
     assert(!memcmp(disk[NEIGHBOR],original[NEIGHBOR],NB*BS));
-    assert(recovered[BASE+KEEP_DATA][24]==KEEP_DATA);
+    assert(recovered[BASE+KEEP_DATA][type&1u?0u:24u]==KEEP_DATA);
     staged_apply_cases(r);
     restart_preview_case();
     restart_native_case(r);
@@ -841,7 +845,9 @@ int main(int argc,char **argv) {
     test_fsync_checkpoints(r);
 #endif
     free(tx.store);free(packet);free(other);
-    ofs_guarded_cases(r);
+    guarded_variant_cases(r,DOS0);
+    guarded_variant_cases(r,DOS0+2u);
+    guarded_variant_cases(r,DOS0+3u);
     dolly_block_close(r);
     puts("Selective Unformat DUF1: cold apply/undo, 32 interrupted transitions, torn/refusal gates PASS.");
     return 0;
