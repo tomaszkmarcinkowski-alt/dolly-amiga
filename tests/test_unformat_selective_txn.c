@@ -188,7 +188,7 @@ static void restart_preview_case(void) {
     DollyBlockSource *raw=NULL,*preview=NULL;
     unsigned char bytes[8];
     assert(dolly_block_open_backend(sizeof(disk),read_image,leave,NULL,&raw)==DOLLY_BLOCK_OK);
-    DollyUnformatRestartView view={raw,W_BOOT};
+    DollyUnformatRestartView view={.raw=raw,.start=W_BOOT};
     assert(dolly_unformat_restart_open(&view,leave,&preview)==DOLLY_BLOCK_EINVAL && !preview);
     memcpy(disk[BASE],"ABRT",4);
     memcpy(disk[NEIGHBOR],"ABRT",4);
@@ -496,7 +496,7 @@ static void restart_native_case(DollyBlockSource *r) {
     DollyBlockSource *raw=NULL,*preview=NULL;
     assert(dolly_block_open_backend(sizeof(disk),read_image,leave,NULL,&raw)==DOLLY_BLOCK_OK);
     memcpy(disk[BASE],"ABRT",4);
-    DollyUnformatRestartView view={raw,W_BOOT};
+    DollyUnformatRestartView view={.raw=raw,.start=W_BOOT};
     assert(dolly_unformat_restart_open(&view,leave,&preview)==DOLLY_BLOCK_OK);
     const DollyUnformatFfsSelectedHeader keep={KEEP,ref[KEEP]};
     const char *path[]={"DIR/AN"};
@@ -525,18 +525,44 @@ static void restart_native_case(DollyBlockSource *r) {
     assert(RESTART(NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !offer);
     memcpy(disk[BASE],"ABRT",4);
 
-    reset(&tx,0,0);tx.guarded=1;tx.stop_at=2;
-    assert(RESTART(&h)==DOLLY_VET_SECTOR_UNCERTAIN && offer && tx.attempts==2u &&
-           tx.offsets[0]==W_ROOT && tx.offsets[1]!=W_BOOT && !memcmp(disk[BASE],"ABRT",4));
-    memcpy(snap,disk,sizeof(snap));
-    reset(&tx,0,0);tx.guarded=1;
-    assert(RESTART(NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !tx.auth_count &&
-           !offer && !memcmp(disk,snap,sizeof(disk)));
-    /* The existing checked-IFF Resume still accepts that exact prefix. */
-    assert(dolly_unformat_selective_execute_guarded(&io,sizeof(disk),media,r,&flat,packet,n,
-           DOLLY_UNFORMAT_SELECTIVE_RESUME,store,&tx,NULL,NULL)==DOLLY_VET_SECTOR_VERIFIED);
-    assert(!memcmp(disk,recovered,sizeof(disk)));
-
+    for(unsigned cut=1u;cut<=j.plan.count;++cut) {
+        memcpy(disk,original,sizeof(disk));memcpy(disk[BASE],"ABRT",4);
+        reset(&tx,0,0);tx.guarded=1;tx.stop_at=cut;
+        assert(RESTART(&h)==DOLLY_VET_SECTOR_UNCERTAIN && offer && tx.attempts==cut &&
+               tx.offsets[0]==W_ROOT && !memcmp(disk[BASE],"ABRT",4));
+        memcpy(snap,disk,sizeof(snap));
+        const DollyUnformatFfsSelectedHeader other={OTHER,ref[OTHER]};
+        const char *other_path[]={"DIR/BA"};
+        assert(dolly_block_open_backend(sizeof(disk),read_image,leave,NULL,&raw)==DOLLY_BLOCK_OK);
+        void *fresh=NULL;size_t len=0;
+        if(cut>1u)
+            assert(dolly_unformat_selective_review_restart(raw,media,1,&j.target,r,&other,other_path,1,
+                NULL,&fresh,&len)==DOLLY_UNFORMAT_FFS_REFUSED && !fresh && !len);
+        /* Even a checksum-valid header or bitmap with unexplained changes
+         * must fail the raw prefix proof; the hypothetical view is not evidence. */
+        disk[BASE+KEEP][400]^=1u;check(disk[BASE+KEEP],5u,128u);
+        assert(dolly_unformat_selective_review_restart(raw,media,1,&j.target,r,&keep,path,1,
+            NULL,&fresh,&len)==DOLLY_UNFORMAT_FFS_REFUSED && !fresh && !len);
+        memcpy(disk[BASE+KEEP],snap[BASE+KEEP],BS);
+        claim(disk[BASE+MAP],100u);
+        assert(dolly_unformat_selective_review_restart(raw,media,1,&j.target,r,&keep,path,1,
+            NULL,&fresh,&len)==DOLLY_UNFORMAT_FFS_REFUSED && !fresh && !len);
+        memcpy(disk[BASE+MAP],snap[BASE+MAP],BS);
+        disk[BASE+KEEP_DATA][4]^=1u;
+        assert(dolly_unformat_selective_review_restart(raw,media,1,&j.target,r,&keep,path,1,
+            NULL,&fresh,&len)==DOLLY_UNFORMAT_FFS_REFUSED && !fresh && !len);
+        disk[BASE+KEEP_DATA][4]^=1u;
+        assert(dolly_unformat_selective_review_restart(raw,media,1,&j.target,r,&keep,path,1,
+            NULL,&fresh,&len)==DOLLY_UNFORMAT_FFS_READY && len==n && !memcmp(fresh,packet,n));
+        assert(!memcmp(disk,snap,sizeof(disk)));
+        dolly_block_close(raw);
+        reset(&tx,0,0);tx.guarded=1;
+        assert(dolly_unformat_selective_restart_native(&io,sizeof(disk),media,r,&flat,fresh,len,
+             approve_native,&tx,NULL,&offer)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
+             tx.attempts==j.plan.count+2u-cut && tx.unmarked_at==tx.attempts);
+        assert(!memcmp(disk,recovered,sizeof(disk)));
+        free(fresh);
+    }
     memcpy(disk,original,sizeof(disk));memcpy(disk[BASE],"ABRT",4);
     reset(&tx,0,0);tx.guarded=1;
     assert(RESTART(NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer && !tx.persist_count &&

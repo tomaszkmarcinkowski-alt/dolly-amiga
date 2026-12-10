@@ -71,9 +71,9 @@ DollyVetSectorResult dolly_unformat_selective_verify_restore(const DollyVetSecto
 DollyVetSectorResult dolly_unformat_selective_apply_native(const DollyVetSectorIO *,
     uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
     const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *);
-/* Start a newly confirmed plan on an already-ABRT partition. Requires
- * an exact pristine pre-state apart from ABRT; never admits an existing
- * write prefix. The new receipt is approved in memory, not loaded from disk. */
+/* Start a newly confirmed plan on an already-ABRT partition. Any
+ * existing writes must be an exact prefix of this plan. The new receipt
+ * is approved in memory, not loaded from disk. */
 DollyVetSectorResult dolly_unformat_selective_restart_native(const DollyVetSectorIO *,
     uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
     const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *);
@@ -113,6 +113,11 @@ DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *,
  * operator-approved exact receipt durably persisted/re-read by the caller
  * before writing ABRT. Preserve a stopped stage only if offer is true and
  * the caller independently verifies the retained stage after reopening. */
+/* Read-only plan and exact raw-state proof for Start over without an IFF. */
+DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource *,
+    const unsigned char[32],unsigned,const DollyVetLayout *,DollyBlockSource *,
+    const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,
+    const DollyVetHooks *,void **,size_t *);
 DollyVetSectorResult dolly_unformat_selective_apply_staged_image(const DollyVetSectorIO *,
     uint64_t,const unsigned char id[32],DollyBlockSource *,const DollyVetLayout *,
     const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *);

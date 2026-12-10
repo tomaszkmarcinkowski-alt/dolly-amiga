@@ -3619,8 +3619,7 @@ static void run_unformat_verify_selection(VetWindow *v) {
                                           "pre-format.hdf",path))return;
 
     DollyAmigaDiagnosticFile reader={0};
-    DollyBlockSource *reference=NULL,*preview=NULL;
-    DollyUnformatRestartView view={0};
+    DollyBlockSource *reference=NULL;
     DollyUnformatFfsSelectivePlan *plan=NULL;
     unsigned char *header=NULL;
     const BPTR lock=Lock((STRPTR)path,ACCESS_READ);
@@ -3641,9 +3640,6 @@ static void run_unformat_verify_selection(VetWindow *v) {
         if(why)goto done;
         why="The scanned device or partition changed. The disk was not written.";
         if(previous_map!=v->vet_disk_map) {v->vet_disk_map=previous_map;goto done;}
-        view=(DollyUnformatRestartView){v->vet_disk_reader,v->repair_layout.start};
-        why="The selected partition no longer has a readable ABRT marker. No sectors were written.";
-        if(dolly_unformat_restart_open(&view,audit_device_no_close,&preview)!=DOLLY_BLOCK_OK)goto done;
         why="Cannot read a compatible reference. The disk was not written.";
     }
     if(!file || (v->unformat_scope &&
@@ -3681,9 +3677,24 @@ static void run_unformat_verify_selection(VetWindow *v) {
     v->stage=DOLLY_VET_SOURCE;v->result="Verifying the selected original paths";v->paint.valid=0;
     if(!layout(v))goto done;
     notify_parent(v,0);
-    const DollyUnformatFfsResult proof=dolly_unformat_ffs_selective_review(
-        preview?preview:v->vet_disk_reader,&v->history_layout,reference,&ref,selected,paths,count,&check,plan);
-    if(proof!=DOLLY_UNFORMAT_FFS_READY || v->stop_now)goto done;
+    if(restart) {
+        const unsigned char id[32]={1}; /* proposal only; real execution creates a new receipt */
+        void *receipt=NULL;
+        size_t bytes=0;
+        DollyUnformatResumeIff env;
+        DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
+        why="The partition does not match the verified selection. The disk was not written.";
+        const int valid=j && dolly_unformat_selective_review_restart(v->vet_disk_reader,id,
+            (unsigned)v->vet_selected->partition+1u,&v->history_layout,reference,selected,paths,count,
+            &check,&receipt,&bytes)==DOLLY_UNFORMAT_FFS_READY &&
+            dolly_unformat_resume_iff_decode(receipt,bytes,&env) &&
+            dolly_unformat_selective_journal_decode(env.payload,env.payload_size,j);
+        if(valid)*plan=j->plan;
+        free(j);free(receipt);
+        if(!valid || v->stop_now)goto done;
+    } else if(dolly_unformat_ffs_selective_review(v->vet_disk_reader,&v->history_layout,
+              reference,&ref,selected,paths,count,&check,plan)!=DOLLY_UNFORMAT_FFS_READY || v->stop_now)
+        goto done;
     why="The scanned device or partition changed. The disk was not written.";
     if(!vet_native_map(v,&hash) || hash!=v->vet_disk_map)goto done;
     snprintf(summary,sizeof(summary),"Verified against the reference: %u file(s), %u folder(s).\n"
@@ -3691,7 +3702,6 @@ static void run_unformat_verify_selection(VetWindow *v) {
              plan->files,plan->directories,plan->count);
     why=NULL;
 done:
-    dolly_block_close(preview);
     if(running) {
         if(v->stop_now)why="Verification stopped. The disk was not written.";
         v->repair_phase=0;
@@ -4505,8 +4515,6 @@ static void run_unformat_apply_native(VetWindow *v,DollyBlockSource *reference,B
     v->result="Preparing exact Unformat selection";v->stage=DOLLY_VET_SOURCE;
     const char *why="The partition or reviewed selection changed. No sectors were written.";
     void *packet=NULL;
-    DollyBlockSource *preview=NULL;
-    DollyUnformatRestartView view={0};
     size_t bytes=0;
     unsigned char *readback=NULL;
     int changed=0,offer=0;
@@ -4521,13 +4529,14 @@ static void run_unformat_apply_native(VetWindow *v,DollyBlockSource *reference,B
     dolly_sha256_update(&sha,&stamp,sizeof(stamp));
     dolly_sha256_update(&sha,v->path,strlen(v->path)+1u);
     dolly_sha256_final(&sha,id);
-    if(v->restart_preview) {
-        view=(DollyUnformatRestartView){v->vet_disk_reader,v->repair_layout.start};
-        if(dolly_unformat_restart_open(&view,audit_device_no_close,&preview)!=DOLLY_BLOCK_OK)goto done;
-    }
-    if(dolly_unformat_selective_review_image(preview?preview:v->vet_disk_reader,id,
-        (unsigned)v->vet_selected->partition+1u,&v->history_layout,reference,selected,paths,count,
-        &check,&packet,&bytes)!=DOLLY_UNFORMAT_FFS_READY || v->stop_now)goto done;
+    const DollyUnformatFfsResult prepared=v->restart_preview?
+        dolly_unformat_selective_review_restart(v->vet_disk_reader,id,
+            (unsigned)v->vet_selected->partition+1u,&v->history_layout,reference,selected,paths,count,
+            &check,&packet,&bytes):
+        dolly_unformat_selective_review_image(v->vet_disk_reader,id,
+            (unsigned)v->vet_selected->partition+1u,&v->history_layout,reference,selected,paths,count,
+            &check,&packet,&bytes);
+    if(prepared!=DOLLY_UNFORMAT_FFS_READY || v->stop_now)goto done;
     DollyUnformatResumeIff env;
     DollyUnformatSelectiveJournal *exact=malloc(sizeof(*exact));
     const int matches=exact && dolly_unformat_resume_iff_decode(packet,bytes,&env) &&
@@ -4535,7 +4544,6 @@ static void run_unformat_apply_native(VetWindow *v,DollyBlockSource *reference,B
         dolly_unformat_ffs_selective_same(reviewed,&exact->plan);
     free(exact);
     if(!matches || !vet_native_map(v,&map) || map!=v->vet_disk_map)goto done;
-    dolly_block_close(preview);preview=NULL;
     close_unformat_scope(v);
     free_pick_rows(v);
     v->tree_visible=v->repair_available=v->vet_native_repair=0;
@@ -4544,7 +4552,6 @@ static void run_unformat_apply_native(VetWindow *v,DollyBlockSource *reference,B
     const RestoreImageFile ref={.source=reference,.lock=lock,.size=dolly_block_size(reference)};
     why=run_native_resume(v,NULL,NULL,&ref,packet,packet,bytes,&check,&changed,&offer);
 done:;
-    dolly_block_close(preview);
     const int stopped=v->stop_now;
     if(stopped && !changed)why="Unformat stopped before any disk write.";
     v->stop_now=0;v->repair_phase=0;
@@ -4584,13 +4591,25 @@ static void run_unformat_start_over(VetWindow *v) {
     v->result="Checking the interrupted partition";v->paint.valid=0;
     const char *why="Could not open the preview window. No sectors were written.";
     DollyBlockSource *preview=NULL;
+    DollyVetRootChecksumPlan *candidate=NULL;
     if(!layout(v))goto done;
     notify_parent(v,0);
     why=open_unformat_scope(v,v->vet_selected);
     if(why)goto done;
-    DollyUnformatRestartView view={v->vet_disk_reader,v->repair_layout.start};
+    DollyUnformatRestartView view={.raw=v->vet_disk_reader,.start=v->repair_layout.start};
     why="The selected partition no longer has a readable ABRT marker. No sectors were written.";
     if(dolly_unformat_restart_open(&view,audit_device_no_close,&preview)!=DOLLY_BLOCK_OK)goto done;
+    candidate=malloc((1u+DOLLY_VET_BITMAP_MAX_PAGES)*sizeof(*candidate));
+    why="Not enough memory to inspect the interrupted filesystem. No sectors were written.";
+    if(!candidate)goto done;
+    if(dolly_unformat_restart_dirty_root(preview,&v->repair_layout,candidate)) {
+        why="The interrupted root has an unreadable or inconsistent bitmap. No sectors were written.";
+        if(!dolly_unformat_restart_empty_maps(preview,&v->repair_layout,candidate,&view.patch_count))
+            goto done;
+        view.patch=candidate;
+        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,
+            "Previewing the empty root and bitmap in memory. A new selection must match the actual sector writes.");
+    }
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,
         "Start over: read-only preview. ABRT remains on the partition.");
     run_history(v,preview);
@@ -4600,7 +4619,7 @@ static void run_unformat_start_over(VetWindow *v) {
         "Cannot verify a consistent filesystem for this preview. The partition was not changed.";
 done:;
     const int stopped=v->stop_now;
-    dolly_block_close(preview);
+    dolly_block_close(preview);free(candidate);
     close_unformat_scope(v);
     if(why)v->result=stopped?"Start-over scan stopped":"Start-over scan incomplete";
     finish_diagnostic_view(v);

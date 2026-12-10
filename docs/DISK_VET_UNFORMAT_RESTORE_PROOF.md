@@ -111,3 +111,28 @@ to the selection; a second review and confirmation recovered DIR/AN. The
 full result matched the independently expected image (`7cfde31e741b…`),
 only LBAs 512, 576, 577 and 579 differed from the ABRT-only input, and a cold
 read-only boot read the exact payload. No physical hardware was tested.
+
+### Restart after a partial metadata write without the old IFF
+
+This extends the early-interruption case to a checksummed, dirty empty
+DOS/1 root and exact prefixes of the newly confirmed plan, including prefixes
+that already wrote a bitmap page. For scanning only, Dolly previews the
+empty root and maps in memory. Planning uses the trusted pre-format partition
+image for selected file headers, their ancestors and payload comparison. A
+fresh proposal must pass the normal audit and a second check against the
+untouched real disk: every changed metadata sector must be exactly the
+before or after image in the new plan and already written sectors must be a
+contiguous prefix; all other bytes must agree. Neither the old IFF nor its
+fingerprint is loaded. A valid checksum alone is not sufficient. A different
+selection that does not match the previous writes, a changed payload, or a
+sector outside the plan results in refusal. The unrelated case with a fully
+rewritten root and ABRT still present is not handled by this branch.
+
+Host 76/76, including interruption after the first dirty-root write, a file
+header and the bitmap. MC68000 GUI/plugin built. WinUAE AmigaOS 3.2: on a
+disposable copy actually stopped after metadata writes (SHA `30ae60704b3e…`),
+Cancel left the selection reusable. The next explicit confirmation, using
+only the pre-format reference, completed the plan. Result matched the
+independent image byte-for-byte (`7cfde31e741b…`), only LBAs 512, 576 and
+577 changed from the stopped image, and a cold read-only boot returned the
+exact DIR/AN payload. No physical hardware was tested.
