@@ -59,11 +59,23 @@ static int same_extent(const DollyVetLayout *a, const DollyVetLayout *b)
            a->dos_type == b->dos_type;
 }
 
+static int pick_extent(void *context,const DollyVetPartition *choices,unsigned count)
+{
+    const DollyVetLayout *expected=context;
+    int match=-2;
+    for(unsigned i=0;i<count;++i) {
+        if(!same_extent(expected,&choices[i].layout))continue;
+        if(match>=0)return -2;
+        match=(int)i;
+    }
+    return match;
+}
+
 static int clean(DollyBlockSource *s, const DollyVetLayout *l, Scan *scan)
 {
     const DollyVetHooks hooks = {scan, on_poll, on_line};
     DollyVetLayout selected = {0};
-    const DollyVetReport r = dolly_vet_image_pick_layout(s, &hooks, NULL, NULL, &selected);
+    const DollyVetReport r = dolly_vet_image_pick_layout(s, &hooks, pick_extent, (void *)l, &selected);
     scan->base += r.bytes_read;
     return same_extent(l, &selected) && r.outcome == DOLLY_VET_CHECKED &&
            r.reached_end && !r.issues && r.dos_type == l->dos_type;

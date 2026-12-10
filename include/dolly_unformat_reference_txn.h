@@ -36,12 +36,14 @@ typedef enum DollyUnformatReferenceMode {
 } DollyUnformatReferenceMode;
 typedef enum DollyUnformatReferenceDurability {
     DOLLY_UNFORMAT_REFERENCE_PERSIST_APPROVED,
-    DOLLY_UNFORMAT_REFERENCE_AUTHENTICATE_STORED
+    DOLLY_UNFORMAT_REFERENCE_AUTHENTICATE_STORED,
+    DOLLY_UNFORMAT_REFERENCE_AUTHORIZE_VOLATILE
 } DollyUnformatReferenceDurability;
 /* PERSIST requires exact approval, exclusive independent durable storage,
  * flush, readback and a retained trusted receipt tied to this packet.
- * AUTHENTICATE verifies that same receipt after cold start. A checksum or
- * an ordinary file read is NOT approval or authentication. */
+ * AUTHENTICATE verifies that same receipt after cold start.
+ * AUTHORIZE_VOLATILE confirms the exact proposal already approved in memory.
+ * A checksum or an ordinary file read alone is NOT approval. */
 typedef int (*DollyUnformatReferenceDurable)(void *,DollyUnformatReferenceDurability,
                                               const void *,size_t);
 
@@ -55,6 +57,12 @@ DollyUnformatReferenceResult dolly_unformat_reference_prepare(
 size_t dolly_unformat_reference_journal_size(const DollyUnformatReferenceJournal *);
 int dolly_unformat_reference_journal_encode(const DollyUnformatReferenceJournal *,void *,size_t);
 int dolly_unformat_reference_journal_decode(const void *,size_t,DollyUnformatReferenceJournal *);
+
+/* Produce the SFS DURF envelope from a prepared DUR1 proposal. The
+ * primary root's exact preimage/postimage supply the two sector views.
+ * Returns a heap buffer owned by the caller; encoding is not approval. */
+int dolly_unformat_reference_sfs_iff(const DollyUnformatReferenceJournal *,
+                                    void **,size_t *);
 
 /* This portable contract has no native adapter. Never mount an interrupted
  * image. A failed operation after any write attempt returns UNCERTAIN.
@@ -77,5 +85,14 @@ DollyVetSectorResult dolly_unformat_reference_execute_guarded(
     const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],DollyBlockSource *,
     const void *,size_t,DollyUnformatReferenceMode,DollyUnformatReferenceDurable,void *,
     const DollyVetHooks *,int *);
+
+/* Fresh guarded SFS Apply after explicit approval of the immutable DURF.
+ * Does not require persisting an IFF to start; the caller can offer it
+ * after a verified Stop. Resume still authenticates an independent
+ * stored approval. The caller must enforce the same isolation contract. */
+DollyVetSectorResult dolly_unformat_reference_apply_sfs_volatile(
+    const DollyUnformatReferenceOffline *,uint64_t,
+    const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],DollyBlockSource *,
+    const void *,size_t,DollyUnformatReferenceDurable,void *,const DollyVetHooks *,int *);
 
 #endif

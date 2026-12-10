@@ -13,10 +13,10 @@ typedef struct Mock {
     unsigned char *live,*saved_packet;
     size_t size,packet_bytes;
     const unsigned char *old,*ref;
-    unsigned writes,persisted,authenticated,fail_at;
+    unsigned writes,persisted,authenticated,authorized,fail_at;
     int online,allow_store,break_lock,mutate_at_receipt,packet_mutate;
     Fault fault;
-    uint64_t torn_byte,guard_at;
+    uint64_t torn_byte,guard_at,guard_end;
     unsigned stop_at, unmarked_at;
     unsigned char *durable;
     unsigned cutoff, sync_calls;
@@ -50,9 +50,10 @@ static int read_sector(void *opaque,uint64_t at,void *buf,size_t n) {
 static int write_sector(void *opaque,uint64_t at,const void *buf,size_t n) {
     Mock *m=opaque;
     assert(!m->online && n==512u && at%512u==0 && at+n<=m->size);
-    assert(m->persisted || m->authenticated);
+    assert(m->persisted || m->authenticated || m->authorized);
     ++m->writes;
     if(m->guard_at) {
+        assert(at>=m->guard_at && at+n<=m->guard_end);
         if(at!=m->guard_at)assert(!memcmp(m->live+m->guard_at,"ABRT",4u));
         else if(memcmp(buf,"ABRT",4u))m->unmarked_at=m->writes;
     }
@@ -88,9 +89,17 @@ static int store(void *opaque,DollyUnformatReferenceDurability request,const voi
     if(m->packet_mutate)((unsigned char *)packet)[n-1u]^=1u;
     return 1;
 }
+static int volatile_approve(void *opaque,DollyUnformatReferenceDurability request,
+                            const void *packet,size_t n) {
+    Mock *m=opaque;
+    if(request!=DOLLY_UNFORMAT_REFERENCE_AUTHORIZE_VOLATILE || !m->allow_store ||
+       m->online || m->writes || n!=m->packet_bytes || memcmp(m->saved_packet,packet,n))return 0;
+    ++m->authorized;
+    return 1;
+}
 static void set_prefix(Mock *m,const DollyUnformatReferenceJournal *j,unsigned n) {
     memcpy(m->live,m->old,m->size);
-    m->writes=m->fail_at=m->persisted=m->authenticated=0;
+    m->writes=m->fail_at=m->persisted=m->authenticated=m->authorized=0;
     m->online=m->break_lock=m->mutate_at_receipt=m->packet_mutate=0;
     m->fault=NONE;m->allow_store=1;m->unmarked_at=0;
     for(unsigned i=0;i<n;++i)
@@ -191,7 +200,8 @@ static void check_persistence(Mock *m,const DollyUnformatReferenceJournal *j,Dol
 
 
 int main(int argc,char **argv) {
-    assert(argc==3);
+    assert(argc==3 || (argc==4 && !strcmp(argv[3],"2")));
+    const unsigned part=argc==4?2u:1u;
     File current=load(argv[1]),reference=load(argv[2]);
     assert(current.bytes==reference.bytes);
     Mock m={.old=current.data,.ref=reference.data,.size=current.bytes,.allow_store=1};
@@ -203,9 +213,17 @@ int main(int argc,char **argv) {
     assert(dolly_block_open_backend(reference.bytes,read_file,leave_open,&reference,&ref)==DOLLY_BLOCK_OK);
     const DollyUnformatReferenceOffline off={{&m,idle,flush,read_sector,write_sector},exclusive};
     const DollyVetHooks stop={NULL,stop_now,NULL};
-    assert(dolly_unformat_reference_prepare(&off,m.size,identity,1u,ref,&stop,j)==DOLLY_UNFORMAT_REFERENCE_STOPPED);
+    assert(dolly_unformat_reference_prepare(&off,m.size,identity,part,ref,&stop,j)==DOLLY_UNFORMAT_REFERENCE_STOPPED);
     assert(!j->count && !m.writes);
-    assert(dolly_unformat_reference_prepare(&off,m.size,identity,1u,ref,NULL,j)==DOLLY_UNFORMAT_REFERENCE_READY);
+    if(part==2u) {
+        assert(dolly_unformat_reference_prepare(&off,m.size,identity,1u,ref,NULL,j)==
+               DOLLY_UNFORMAT_REFERENCE_REFUSED && !j->count && !m.writes);
+        m.live[m.size-1u]^=1u; /* Even an unrelated partition must match the reference. */
+        assert(dolly_unformat_reference_prepare(&off,m.size,identity,part,ref,NULL,j)==
+               DOLLY_UNFORMAT_REFERENCE_REFUSED && !j->count && !m.writes);
+        m.live[m.size-1u]^=1u;
+    }
+    assert(dolly_unformat_reference_prepare(&off,m.size,identity,part,ref,NULL,j)==DOLLY_UNFORMAT_REFERENCE_READY);
     assert(j->count>=3u && !m.writes && !memcmp(m.live,m.old,m.size));
 
     const size_t n=dolly_unformat_reference_journal_size(j);
@@ -308,6 +326,7 @@ int main(int argc,char **argv) {
     /* Guarded DURF approval covers the exact envelope, not merely its
      * payload. Full-file comparisons include the RDB and neighbors. */
     m.guard_at=j->layout.start;
+    m.guard_end=j->layout.start+j->layout.length;
     const unsigned char *o=m.old+m.guard_at;
     const uint32_t type=(uint32_t)o[0]<<24|(uint32_t)o[1]<<16|(uint32_t)o[2]<<8|o[3];
     const DollyUnformatResumeIff env={j->layout.start,j->layout.length,type,
@@ -317,6 +336,22 @@ int main(int argc,char **argv) {
     free(m.saved_packet);m.saved_packet=malloc(envelope_bytes);m.packet_bytes=envelope_bytes;
     assert(envelope_bytes && envelope && other && m.saved_packet);
     assert(dolly_unformat_resume_iff_encode(&env,envelope,envelope_bytes));
+    void *built=NULL;size_t built_size=0;
+    const int is_sfs=(type&UINT32_C(0xffffff00))==UINT32_C(0x53465300);
+    assert(dolly_unformat_reference_sfs_iff(j,&built,&built_size)==is_sfs);
+    if(is_sfs) {
+        assert(built_size==envelope_bytes && !memcmp(built,envelope,built_size));
+        DollyUnformatResumeIff parsed;
+        assert(dolly_unformat_resume_iff_decode(built,built_size,&parsed) &&
+               parsed.original_dos_type==type &&
+               !memcmp(parsed.original_sector,m.old+m.guard_at,512u) &&
+               !memcmp(parsed.final_sector,m.ref+m.guard_at,512u));
+        *decoded=*j;
+        decoded->patches[decoded->count-1u].before[0]^=1u;
+        void *invalid=built;size_t invalid_n=built_size;
+        assert(!dolly_unformat_reference_sfs_iff(decoded,&invalid,&invalid_n) && !invalid && !invalid_n);
+        free(built);
+    } else assert(!built && !built_size);
     int offer=-1;
     const DollyVetHooks live_stop={&m,guarded_stop,NULL};
     #define GUARDED(mode,hooks,blob) dolly_unformat_reference_execute_guarded(&off,m.size,identity,ref,(blob),m.packet_bytes,(mode),store,&m,(hooks),&offer)
@@ -329,7 +364,7 @@ int main(int argc,char **argv) {
     assert(GUARDED(RESUME,NULL,envelope)==DOLLY_VET_SECTOR_REFUSED && !m.writes && !offer);
     EXACT(m.ref);
 
-    const unsigned stop_slots[]={1u,j->count/2u,j->count+1u};
+    const unsigned stop_slots[]={1u,j->count/2u,j->count,j->count+1u};
     for(unsigned t=0;t<sizeof(stop_slots)/sizeof(*stop_slots);++t) {
         set_prefix(&m,j,0u);
         m.stop_at=stop_slots[t];
@@ -362,6 +397,36 @@ int main(int argc,char **argv) {
     m.fault=FLUSH;m.fail_at=1u;
     assert(GUARDED(APPLY,NULL,envelope)==DOLLY_VET_SECTOR_UNCERTAIN && !offer && m.writes==1u);
     assert(!memcmp(m.live+m.guard_at,"ABRT",4u));
+
+    set_prefix(&m,j,0u);
+    memcpy(m.saved_packet,envelope,envelope_bytes); /* In this call: memory-only approval. */
+    #define VOLATILE(hooks) dolly_unformat_reference_apply_sfs_volatile(&off,m.size,identity,ref, \
+        envelope,envelope_bytes,volatile_approve,&m,(hooks),&offer)
+    m.allow_store=0;
+    assert(VOLATILE(NULL)==DOLLY_VET_SECTOR_REFUSED && !offer && !m.writes && !m.authorized);
+    EXACT(m.old);
+    m.allow_store=1;
+    if(is_sfs) {
+        assert(VOLATILE(NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
+               m.authorized==1u && !m.persisted && !m.authenticated && m.unmarked_at==m.writes);
+        EXACT(m.ref);
+        set_prefix(&m,j,0u);
+        m.stop_at=j->count+1u; /* Primary root is restored but still bears ABRT. */
+        assert(VOLATILE(&live_stop)==DOLLY_VET_SECTOR_UNCERTAIN && offer &&
+               m.writes==m.stop_at && m.authorized==1u && !m.persisted && !m.unmarked_at);
+        assert(!memcmp(m.live+m.guard_at,"ABRT",4u) &&
+               !memcmp(m.live+m.guard_at+4u,m.ref+m.guard_at+4u,508u));
+        m.writes=m.authorized=0;
+        m.saved_packet[envelope_bytes-1u]^=1u;
+        assert(GUARDED(RESUME,NULL,envelope)==DOLLY_VET_SECTOR_REFUSED && !m.writes && !offer);
+        m.saved_packet[envelope_bytes-1u]^=1u;
+        assert(GUARDED(RESUME,NULL,envelope)==DOLLY_VET_SECTOR_VERIFIED &&
+               m.writes==1u && !offer && m.authenticated);
+        EXACT(m.ref);
+    } else {
+        assert(VOLATILE(NULL)==DOLLY_VET_SECTOR_REFUSED && !offer && !m.writes && !m.authorized);
+        EXACT(m.old);
+    }
 
     check_persistence(&m,j,ref,envelope,envelope_bytes);
     free(envelope);free(other);

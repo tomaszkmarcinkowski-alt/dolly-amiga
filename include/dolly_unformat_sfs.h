@@ -18,10 +18,11 @@ typedef struct DollyUnformatSfsPlan {
 } DollyUnformatSfsPlan;
 
 /*
- * For two immutable, single-partition images with the same RDB layout and an
+ * For two immutable whole-disk images with the same selected RDB layout and an
  * independently trusted full pre-format reference. Only the supported
  * same-variant SFS/0 or SFS/2 quick-format metadata footprint may differ.
- * The current volume must be pristine and empty apart from its scaffold.
+ * All bytes outside the selected partition must be identical. The current
+ * volume must be pristine and empty apart from its scaffold.
  * A READY plan does not authorize an in-place write.
  */
 DollyUnformatSfsResult dolly_unformat_sfs_plan(DollyBlockSource *,

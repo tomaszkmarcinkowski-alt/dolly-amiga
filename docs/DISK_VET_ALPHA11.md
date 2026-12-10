@@ -523,3 +523,41 @@ receipts; it did not repeat the Stop/export action. No AmigaDOS system
 requester appeared. After another read-only boot, the payloads were
 still byte-identical (42 and 9999 bytes) and the DOS/7 external comment
 was visible. No physical device or OS 2.x was tested.
+
+## SFS/0 and SFS/2: selected-PART transaction groundwork
+
+The reference-assisted SFS proof now selects the exact RDB extent
+for both audit passes on a multi-partition disk. It still requires a
+trusted equal-sized whole-disk pre-format reference, the untouched
+Quick Format scaffold, and byte equality outside the verified
+metadata footprint. An unrelated partition is never audited as the
+target or changed. This path restores the complete reference-backed
+filesystem, not a user-selected subset of its files.
+
+The existing DUR1 transaction now supplies a canonical FORM DURF
+builder for SFS. It derives the original and final primary sectors
+from the verified patch, rather than inventing a boot sector or
+copying a DosType from the RDB. An explicit fresh Apply can approve
+the exact receipt in memory, without mandatory journal creation.
+An interrupted Resume still requires independent approval of the
+saved receipt. PFS does not enter this new fresh-Apply path.
+
+The host regression used archived native WinUAE Quick Format pairs
+for SFS/0 and SFS/2, plus a generated, earlier-in-chain DOS/1 PART
+with a canary outside the SFS extent. The SFS target was explicitly
+PART #2. Both nine-sector plans passed Apply, Stop, Resume, and Undo.
+After the primary root's tail was restored, the first four bytes
+still contained ABRT; Resume refused a mismatched approval with
+zero writes and, with the correct approval, changed only sector 0's
+signature to finish. RDB and the other partition remained exact;
+changing a neighbor byte made the proposal refuse without writes.
+The mocked persistence test exercised twelve interruption points
+per SFS variant. The host suite passed 76/76; the transaction object
+and ordinary Dolly/SFS targets built for MC68000.
+
+No new WinUAE run was used here: the files came from earlier native
+format runs and the write transport in this regression was a host
+memory mock. The ordinary GUI still exposes only the existing SFS
+image output path. Next: connect the selected RDB PART transport
+under Inhibit, with exact-extent writes and the optional Stop export,
+then test it in WinUAE on disposable copies before enabling it.
