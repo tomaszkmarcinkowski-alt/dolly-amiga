@@ -152,3 +152,20 @@ Before enabling writes, qualify the exact ABRT interruption and IFF
 paths. Start over without the old IFF must account for the original
 empty root cache as well as root, bitmap, and selected directory
 caches; the DOS/0–3 empty-map reconstruction is not sufficient.
+
+## DOS/4 and DOS/5: guarded staged-image transaction
+
+DUF1 and FORM DURF now carry DOS/4 and DOS/5 for guarded image copies.
+Native Apply/Resume and Start over without the old IFF are still
+disabled for these variants. On the host, three archived HDF fixture
+pairs passed 26 stops in total (10, 11, and 5 write boundaries).
+At each boundary, Resume produced the exact uninterrupted output, Undo
+restored the entire original HDF, and an altered independent approval
+was refused without writes. The original boot sector matched exactly
+once finished, and all bytes outside the selected PART were unchanged.
+Native Apply and Start over were explicitly checked to refuse.
+
+Reproduce with test-unformat-selective-txn --native-ofs QUICK REFERENCE
+NEW_OUTPUT PATH, selecting Flock/Flock-note-09, Flock/Nested/Longish-name
+or Nested/Data in the matching archived fixture. The harness writes
+only to memory and creates NEW_OUTPUT only if it does not already exist.

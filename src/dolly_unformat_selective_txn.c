@@ -32,7 +32,7 @@ static int nonzero(const unsigned char *p,unsigned n) {
     return any!=0;
 }
 static int layout_ok(const DollyVetLayout *l,uint64_t disk) {
-    return l && dolly_unformat_selective_type(l->dos_type) && l->block_bytes==BS && l->reserved>=2u &&
+    return l && dolly_unformat_selective_staged_type(l->dos_type) && l->block_bytes==BS && l->reserved>=2u &&
            l->start<=disk && l->length<=disk-l->start && !(l->start%BS) &&
            !(l->length%BS) && l->length/BS>l->reserved &&
            l->length/BS-l->reserved<=DOLLY_VET_BITMAP_MAX_PAGES*4064u;
@@ -459,6 +459,7 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
     if(!dolly_unformat_selective_journal_decode(packet,packet_bytes,j) || j->disk_bytes!=bytes ||
        memcmp(j->media_id,id,DIGEST) || !layout_same(&j->reference,reference) ||
        (!guarded && j->target.dos_type!=DOS1) ||
+       ((volatile_apply || restart) && !dolly_unformat_selective_type(j->target.dos_type)) ||
        (guarded && (boot.iff.start!=j->target.start || boot.iff.length!=j->target.length ||
                     boot.iff.original_dos_type!=j->target.dos_type)))
         goto done;
@@ -739,8 +740,8 @@ DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource 
     if(!out || !out_size)return DOLLY_UNFORMAT_FFS_REFUSED;
     *out=NULL;*out_size=0;
     const uint64_t bytes=dolly_block_size(raw);
-    if(!layout_ok(expected,bytes) || !ref ||
-       dolly_block_size(ref)!=expected->length ||
+    if(!layout_ok(expected,bytes) || !dolly_unformat_selective_type(expected->dos_type) ||
+       !ref || dolly_block_size(ref)!=expected->length ||
        !selected || !n || n>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)return DOLLY_UNFORMAT_FFS_REFUSED;
 
     enum { LIMIT=1+DOLLY_VET_BITMAP_MAX_PAGES+DOLLY_UNFORMAT_FFS_SELECT_MAX_ENTRIES };

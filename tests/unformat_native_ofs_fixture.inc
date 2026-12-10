@@ -45,10 +45,12 @@ static int ofs_native_poll(void *ctx,DollyVetStage stage,uint64_t at) {
 }
 static int native_ofs_fixture(const char *quick,const char *reference,const char *result,
                               const char *name) {
-    const size_t name_bytes=strlen(name);
-    assert(name_bytes && name_bytes<=30u && !strchr(name,'/') && !strchr(name,':'));
-    char selected_path[35];
-    const int written=snprintf(selected_path,sizeof(selected_path),"DIR/%s",name);
+    const char *base=strrchr(name,'/');
+    const char *leaf=base?base+1:name;
+    const size_t name_bytes=strlen(leaf);
+    assert(name_bytes && name_bytes<=30u && !strchr(name,':'));
+    char selected_path[256];
+    const int written=snprintf(selected_path,sizeof(selected_path),"%s%s",base?"":"DIR/",name);
     assert(written>0 && (size_t)written<sizeof(selected_path));
     DollyBlockSource *input=NULL,*ref=NULL,*memory=NULL;
     assert(dolly_block_open_file(quick,&input)==DOLLY_BLOCK_OK);
@@ -57,9 +59,9 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     assert(bytes>=32u*BS && bytes<=16u*1024u*1024u && !(bytes%BS));
     OfsNativeImage q={.size=(size_t)bytes};
     DollyRdb map;
-    assert(dolly_rdb_scan(input,0u,BS,16u,&map)==DOLLY_RDB_OK && map.partition_count==2u);
+    assert(dolly_rdb_scan(input,0u,BS,16u,&map)==DOLLY_RDB_OK && map.partition_count>=1u);
     const DollyPartition *part=map.partitions;
-    assert(dolly_unformat_selective_type(part->dos_type) && part->length_bytes==dolly_block_size(ref) &&
+    assert(dolly_unformat_selective_staged_type(part->dos_type) && part->length_bytes==dolly_block_size(ref) &&
            part->start_bytes>=16u*BS && part->start_bytes<bytes &&
            part->length_bytes<=bytes-part->start_bytes);
     q.first=(size_t)part->start_bytes;q.end=q.first+(size_t)part->length_bytes;
@@ -74,7 +76,7 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     for(uint32_t n=target.reserved;n<target.length/BS;++n) {
         assert(dolly_block_read(ref,(uint64_t)n*BS,header,BS).status==DOLLY_BLOCK_OK);
         if(word(header,0)==2u && word(header,1)==n && word(header,127)==UINT32_MAX-2u &&
-           header[432]==name_bytes && !memcmp(header+433,name,name_bytes)) {assert(!key);key=n;}
+           header[432]==name_bytes && !memcmp(header+433,leaf,name_bytes)) {assert(!key);key=n;}
     }
     assert(key && dolly_block_read(ref,(uint64_t)key*BS,header,BS).status==DOLLY_BLOCK_OK);
     const DollyUnformatFfsSelectedHeader keep={key,header};
@@ -91,6 +93,14 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     assert(!memcmp(fresh,before,q.first) && !memcmp(fresh+q.end,before+q.end,q.size-q.end));
     assert(!memcmp(fresh+q.first,before+q.first,BS));
     const unsigned boundaries=q.writes-1u;
+    const int restart_supported=dolly_unformat_selective_type(target.dos_type);
+    if(!restart_supported) {
+        memcpy(q.disk,before,q.size);q.writes=0;
+        assert(dolly_unformat_selective_apply_native(&io,bytes,media,ref,
+               &(const DollyVetLayout){0,target.length,BS,target.reserved,target.dos_type},
+               iff,len,ofs_native_confirm,&q,NULL,&offer)==DOLLY_VET_SECTOR_REFUSED &&
+               !q.writes && !offer && !memcmp(q.disk,before,q.size));
+    }
     for(unsigned n=1;n<=boundaries;++n)for(unsigned undo=0;undo<3u;++undo) {
         memcpy(q.disk,before,q.size);q.writes=0;q.stop_at=n;
         assert(dolly_unformat_selective_apply_staged_image(&io,bytes,media,ref,&target,iff,len,
@@ -103,8 +113,14 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
             free(q.approval);q.approval=NULL;q.approval_size=0;
             void *proposal=NULL;size_t proposal_n=0;
             const int final_only=n==boundaries;
-            assert(dolly_unformat_selective_review_restart(memory,media,1,&target,ref,
-                   &keep,path,1,NULL,&proposal,&proposal_n,final_only)==DOLLY_UNFORMAT_FFS_READY);
+            const DollyUnformatFfsResult proposed=dolly_unformat_selective_review_restart(
+                memory,media,1,&target,ref,&keep,path,1,NULL,&proposal,&proposal_n,final_only);
+            if(!restart_supported) {
+                assert(proposed==DOLLY_UNFORMAT_FFS_REFUSED && !proposal && !proposal_n &&
+                       !q.writes && !memcmp(q.disk+q.first,"ABRT",4u));
+                continue;
+            }
+            assert(proposed==DOLLY_UNFORMAT_FFS_READY);
             assert(proposal && proposal_n==len && !memcmp(proposal,iff,len));
             q.approval=malloc(proposal_n);assert(q.approval);
             memcpy(q.approval,proposal,proposal_n);q.approval_size=proposal_n;
@@ -115,6 +131,16 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
             if(final_only)assert(q.writes==1u);
             free(proposal);
         } else {
+            if(!restart_supported) {
+                unsigned char *disk_snap=malloc(q.size);assert(disk_snap);
+                memcpy(disk_snap,q.disk,q.size);
+                q.approval[len-1u]^=1u;
+                assert(dolly_unformat_selective_restore_staged_image(&io,bytes,ref,iff,len,
+                       q.approval,q.approval_size,DOLLY_UNFORMAT_SELECTIVE_RESUME,NULL)==
+                       DOLLY_VET_SECTOR_REFUSED && !q.writes && !memcmp(q.disk,disk_snap,q.size));
+                q.approval[len-1u]^=1u;
+                free(disk_snap);
+            }
             assert(dolly_unformat_selective_restore_staged_image(&io,bytes,ref,iff,len,
                    q.approval,q.approval_size,undo?DOLLY_UNFORMAT_SELECTIVE_UNDO:DOLLY_UNFORMAT_SELECTIVE_RESUME,
                    NULL)==DOLLY_VET_SECTOR_VERIFIED);
@@ -124,8 +150,9 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     assert(dolly_block_read(input,0,q.disk,q.size).status==DOLLY_BLOCK_OK &&
            !memcmp(q.disk,before,q.size));
     FILE *f=fopen(result,"wbx");assert(f && fwrite(fresh,1,q.size,f)==q.size && !fclose(f));
-    printf("Native DOS/%u fixture: header %lu, %u guarded boundaries, Resume, Undo and Start over exact.\n",
-           (unsigned)(target.dos_type-DOS0),(unsigned long)key,boundaries);
+    printf("DOS/%u fixture: header %lu, %u guarded boundaries. Resume and Undo exact; Start over %s.\n",
+           (unsigned)(target.dos_type-DOS0),(unsigned long)key,boundaries,
+           restart_supported?"exact":"refused");
     free(q.approval);free(fresh);free(before);free(q.disk);free(iff);
     dolly_block_close(memory);dolly_block_close(ref);dolly_block_close(input);
     return 0;

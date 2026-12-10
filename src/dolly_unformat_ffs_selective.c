@@ -70,12 +70,9 @@ static Node *node_by_block(Review *q,uint32_t block) {
     for(unsigned i=0;i<q->count;++i)if(q->nodes[i].block==block)return &q->nodes[i];
     return NULL;
 }
-static int cached_type(uint32_t type) {
-    return type==UINT32_C(0x444f5304) || type==UINT32_C(0x444f5305);
-}
 static unsigned folded(const Review *q,unsigned b) {
     return ((b>='a' && b<='z') ||
-            ((dolly_unformat_selective_intl(q->c->dos_type) || cached_type(q->c->dos_type)) && b>=224u && b<=254u && b!=247u))?
+            ((dolly_unformat_selective_intl(q->c->dos_type) || dolly_unformat_selective_cached(q->c->dos_type)) && b>=224u && b<=254u && b!=247u))?
             b-32u:b;
 }
 static int valid_name(const Review *q,const unsigned char *p,unsigned *bucket) {
@@ -282,7 +279,7 @@ static int checked(DollyVetReport r,uint32_t expected) {
     return r.outcome==DOLLY_VET_CHECKED && r.reached_end && !r.issues && r.dos_type==expected;
 }
 static int geometry(DollyBlockSource *s,const DollyVetLayout *l) {
-    if(!s || !l || (!dolly_unformat_selective_type(l->dos_type) && !cached_type(l->dos_type)) || l->block_bytes!=BS ||
+    if(!s || !l || !dolly_unformat_selective_staged_type(l->dos_type) || l->block_bytes!=BS ||
        l->start%BS || l->length%BS || l->reserved<2u || l->length/BS<=l->reserved)
         return 0;
     const uint64_t size=dolly_block_size(s);
@@ -350,7 +347,7 @@ static DollyUnformatFfsResult selective_plan(
         put(n->after,NEXT_HASH,n->next);checksum(n->after);
         if(!append(out,c->start+(uint64_t)n->block*BS,before,n->after))goto done;
     }
-    if(cached_type(c->dos_type)) {
+    if(dolly_unformat_selective_cached(c->dos_type)) {
         const uint32_t cache=word(old_root,CACHE_EXT);
         if(cache!=word(live_root,CACHE_EXT) || !rebuild_cache(q,q->root,cache,proof))goto done;
         for(unsigned i=0;i<q->count;++i) {

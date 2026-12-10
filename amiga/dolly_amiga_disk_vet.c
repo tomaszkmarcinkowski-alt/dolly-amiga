@@ -4413,8 +4413,9 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
     DollyUnformatResumeIff env;
     const char *why="Not enough memory to resume Unformat.";
     if(!r || !j)goto done;
-    why="The restore file no longer matches the selected partition. No sectors were written.";
-    if(!dolly_unformat_selective_receipt_matches_partition(packet,bytes,
+    why="The restore file no longer matches a supported native partition. No sectors were written.";
+    if(!ep || !dolly_unformat_selective_type(ep->selected_rdb_dos_type) ||
+       !dolly_unformat_selective_receipt_matches_partition(packet,bytes,
            (unsigned)ep->partition+1u,ep->partition_start_bytes,ep->partition_length_bytes) ||
        !dolly_unformat_resume_iff_decode(packet,bytes,&env) ||
        !dolly_unformat_selective_journal_decode(env.payload,env.payload_size,j) ||

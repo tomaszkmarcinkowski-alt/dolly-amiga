@@ -45,6 +45,16 @@ int main(void) {
         assert(!dolly_unformat_resume_iff_decode(p,i,&read));
     }
     assert(!dolly_unformat_resume_iff_decode(p,n+1,&read));
+    for(unsigned type=4;type<=7;++type) {
+        v.original_dos_type=0x444f5300u+type;
+        pre[3]=final[3]=(unsigned char)type;
+        if(type<=5) {
+            assert(dolly_unformat_resume_iff_size(&v)==n &&
+                   dolly_unformat_resume_iff_encode(&v,p,n) &&
+                   dolly_unformat_resume_iff_decode(p,n,&read) &&
+                   read.original_dos_type==v.original_dos_type);
+        } else assert(!dolly_unformat_resume_iff_size(&v));
+    }
     const unsigned char reference[]={'D','U','R','1',13,10,26,10};
     memcpy(pre,"SFS\0",4); memcpy(final,"SFS\0",4);
     v.original_dos_type=0x53465300; v.engine=DOLLY_UNFORMAT_RESUME_DUR1;
