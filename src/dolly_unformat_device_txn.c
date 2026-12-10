@@ -75,7 +75,8 @@ static int approve(void *c,DollyUnformatSelectiveDurability action,const void *i
 static int bound_packet(const DollyUnformatDeviceTxn *t,const void *data,size_t n,DollyUnformatResumeIff *iff)
 {
     return dolly_unformat_resume_iff_decode(data,n,iff) && iff->engine==DOLLY_UNFORMAT_RESUME_DUF1 &&
-           dolly_unformat_selective_native_apply_type(iff->original_dos_type) &&
+           (dolly_unformat_selective_type(iff->original_dos_type) ||
+            dolly_unformat_selective_cached(iff->original_dos_type)) &&
            iff->start==t->target.extent.first && iff->length==t->target.extent.length;
 }
 

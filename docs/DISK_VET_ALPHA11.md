@@ -487,3 +487,28 @@ previous SHA-256 and omits the private path. Start over without the
 IFF is still unavailable for LNFS, and native DOS/6–7 writes remain
 disabled in the ordinary build pending promotion. Host tests passed
 76/76. No publication or physical-device test.
+
+### Ordinary GUI: DOS/6–7 Apply in place and IFF Resume
+
+The ordinary build now offers Apply in place on an eligible selected
+RDB partition for DOS/0–7. DOS/6 and DOS/7 use the same verified
+transaction and IFF Resume path as DOS/4–5: a trusted pre-format
+reference, exact file selection, Inhibit, ABRT first and original
+DosType last. Resuming requires the matching independently approved
+restore file. Start over without the old IFF remains DOS/0–3 only.
+
+The native writer conservatively allows up to 106 bytes per selected
+LNFS file or ancestor directory, not 106 bytes for the whole path.
+It checks the actual reference headers before both Apply and Resume.
+The selection screen explains the limit before asking to write. No
+name is changed. Staged-image analysis and restoration are unaffected
+and still accept structurally valid 107-byte names.
+
+The host suite passed 76/76; the synthetic planner checked 106/107
+bytes independently on files and directories for both DosTypes.
+Native transaction entry points produced the exact uninterrupted HDF
+on read-only source fixtures for DOS/6 (106-byte name) and DOS/7.
+DOS/6 fixtures with a 107-byte file or an overlong ancestor refused
+Apply and IFF Resume without a single write; staged recovery still
+completed byte for byte. The controller-maintenance prototype is
+unchanged in scope. No publication or physical-device tests.

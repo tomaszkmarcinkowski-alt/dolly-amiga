@@ -39,6 +39,12 @@ static int ofs_native_confirm(void *ctx,DollyUnformatSelectiveDurability action,
     return action==DOLLY_UNFORMAT_SELECTIVE_AUTHORIZE_VOLATILE && !q->writes &&
            q->approval_size==n && !memcmp(q->approval,packet,n);
 }
+static int ofs_native_authenticate(void *ctx,DollyUnformatSelectiveDurability action,
+                                    const void *packet,size_t n) {
+    const OfsNativeImage *q=ctx;
+    return action==DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED && !q->writes &&
+           q->approval_size==n && !memcmp(q->approval,packet,n);
+}
 static int ofs_native_poll(void *ctx,DollyVetStage stage,uint64_t at) {
     const OfsNativeImage *q=ctx;(void)stage;(void)at;
     return q->writes<q->stop_at;
@@ -131,12 +137,31 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     if(lnfs) {
         const DollyVetLayout ref_layout={0,target.length,BS,target.reserved,target.dos_type};
         memcpy(q.disk,before,q.size);q.writes=0;
+        int eligible=1;
+        size_t component=0u;
+        for(const char *p=selected_path;;++p) {
+            if(*p=='/' || !*p) {
+                if(component>DOLLY_UNFORMAT_FFS_NATIVE_LONG_NAME_MAX)eligible=0;
+                component=0u;
+                if(!*p)break;
+            } else ++component;
+        }
         assert(dolly_unformat_selective_apply_native(&io,bytes,media,ref,&ref_layout,
-               iff,len,ofs_native_confirm,&q,NULL,&offer)==DOLLY_VET_SECTOR_REFUSED &&
-               !q.writes && !offer && !memcmp(q.disk,before,q.size));
+               iff,len,ofs_native_confirm,&q,NULL,&offer)==
+               (eligible?DOLLY_VET_SECTOR_VERIFIED:DOLLY_VET_SECTOR_REFUSED) && !offer &&
+               (eligible?q.writes>0:!q.writes) && !memcmp(q.disk,eligible?fresh:before,q.size));
+        memcpy(q.disk,before,q.size);q.writes=0;q.stop_at=3u;
+        assert(dolly_unformat_selective_apply_staged_image(&io,bytes,media,ref,&target,iff,len,
+               ofs_native_approve,&q,&stop,&offer)==DOLLY_VET_SECTOR_UNCERTAIN && offer && q.writes==3u);
+        unsigned char *interrupted=malloc(q.size);assert(interrupted);
+        memcpy(interrupted,q.disk,q.size);q.writes=0;
         assert(dolly_unformat_selective_execute_guarded(&io,bytes,media,ref,&ref_layout,iff,len,
-               DOLLY_UNFORMAT_SELECTIVE_APPLY,ofs_native_approve,&q,NULL,&offer)==
-               DOLLY_VET_SECTOR_REFUSED && !q.writes && !offer && !memcmp(q.disk,before,q.size));
+               DOLLY_UNFORMAT_SELECTIVE_RESUME,ofs_native_authenticate,&q,NULL,&offer)==
+               (eligible?DOLLY_VET_SECTOR_VERIFIED:DOLLY_VET_SECTOR_REFUSED) && !offer &&
+               (eligible?q.writes>0:!q.writes) && !memcmp(q.disk,eligible?fresh:interrupted,q.size));
+        free(interrupted);
+        memcpy(q.disk,before,q.size);q.writes=0;
+        printf("Native Apply and IFF Resume: %s.\n",eligible?"byte-exact":"refused without writes");
         if(target.dos_type==DOS0+6u) {
             DollyUnformatResumeIff parsed;
             DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));assert(j);

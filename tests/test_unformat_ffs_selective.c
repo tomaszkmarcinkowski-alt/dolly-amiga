@@ -98,20 +98,25 @@ static void fixture(void) {
     for(unsigned w=1;w<=4u;++w)put(live(MAP),w,UINT32_MAX);
     claim(live(MAP),ROOT);claim(live(MAP),MAP);checksum(live(MAP),0);
 }
-static DollyUnformatFfsResult run_paths(const DollyUnformatFfsSelectedHeader *want,
-    const char *const *paths,unsigned n,const DollyVetHooks *hooks,DollyUnformatFfsSelectivePlan *out) {
+static DollyUnformatFfsResult run_scope(const DollyUnformatFfsSelectedHeader *want,
+    const char *const *paths,unsigned n,const DollyVetHooks *hooks,DollyUnformatFfsSelectivePlan *out,int native) {
     DollyBlockSource *a=NULL,*b=NULL;
     Reader x={&cur[0][0],&c,0},y={&ref[0][0],&r,0};
     assert(dolly_block_open_backend(sizeof(cur),read_fenced,leave,&x,&a)==DOLLY_BLOCK_OK);
     assert(dolly_block_open_backend(sizeof(ref),read_fenced,leave,&y,&b)==DOLLY_BLOCK_OK);
     memcpy(before,cur,sizeof(cur));memcpy(ref_before,ref,sizeof(ref));
-    const DollyUnformatFfsResult result=paths?
+    const DollyUnformatFfsResult result=native?
+        dolly_unformat_ffs_selective_plan_native(a,&c,b,&r,want,n,hooks,out):paths?
         dolly_unformat_ffs_selective_review(a,&c,b,&r,want,paths,n,hooks,out):
         dolly_unformat_ffs_selective_plan(a,&c,b,&r,want,n,hooks,out);
     assert(!memcmp(before,cur,sizeof(cur)) && !memcmp(ref_before,ref,sizeof(ref)));
     if(result!=DOLLY_UNFORMAT_FFS_READY)assert(!out->count && !out->files && !out->directories);
     dolly_block_close(a);dolly_block_close(b);
     return result;
+}
+static DollyUnformatFfsResult run_paths(const DollyUnformatFfsSelectedHeader *want,
+    const char *const *paths,unsigned n,const DollyVetHooks *hooks,DollyUnformatFfsSelectivePlan *out) {
+    return run_scope(want,paths,n,hooks,out,0);
 }
 static DollyUnformatFfsResult run(const DollyUnformatFfsSelectedHeader *want,unsigned n,
     const DollyVetHooks *hooks,DollyUnformatFfsSelectivePlan *out) {
@@ -340,13 +345,13 @@ static void ln_comment(unsigned block,unsigned owner) {
     put(ref[owner],LN_COMMENT_PTR,block);checksum(ref[owner],5u);
     claim(ref[MAP],block);
 }
-static void ln_fixture(uint32_t type) {
+static void ln_fixture_lengths(uint32_t type,unsigned dir_len,unsigned file_len) {
     if(type&1u)fixture();else ofs_fixture();
     c.dos_type=r.dos_type=type;put(ref[0],0,type);
-    memset(ln_dir,'D',LN_MAX);ln_dir[1]='\xe9';
-    memset(ln_keep,'F',LN_MAX);ln_keep[1]='\xe9';
-    memcpy(ln_skip,ln_keep,LN_MAX);
-    memcpy(ln_keep+LN_MAX-2u,"AN",2u);memcpy(ln_skip+LN_MAX-2u,"BA",2u);
+    memset(ln_dir,'D',dir_len);ln_dir[1]='\xe9';ln_dir[dir_len]=0;
+    memset(ln_keep,'F',file_len);ln_keep[1]='\xe9';ln_keep[file_len]=0;
+    memcpy(ln_skip,ln_keep,file_len+1u);
+    memcpy(ln_keep+file_len-2u,"AN",2u);memcpy(ln_skip+file_len-2u,"BA",2u);
     assert(long_bucket(ln_keep)==long_bucket(ln_skip));
     ln_name(ref[DIR],ln_dir,"dir");
     ln_name(ref[KEEP],ln_keep,"");
@@ -361,14 +366,25 @@ static void ln_fixture(uint32_t type) {
     for(unsigned b=0;b<NB;++b)
         if(b!=ROOT && b!=MAP)memcpy(live(b),ref[b],BS);
 }
+static void ln_fixture(uint32_t type) {
+    ln_fixture_lengths(type,LN_MAX,LN_MAX);
+}
 static void verify_long(uint32_t type) {
+    for(unsigned d=LN_MAX-1u;d<=LN_MAX;++d)for(unsigned f=LN_MAX-1u;f<=LN_MAX;++f) {
+        ln_fixture_lengths(type,d,f);
+        const DollyUnformatFfsSelectedHeader chosen={KEEP,ref[KEEP]};
+        assert(run(&chosen,1,NULL,&plan)==DOLLY_UNFORMAT_FFS_READY);
+        const DollyUnformatFfsResult native=run_scope(&chosen,NULL,1,NULL,&again,1);
+        assert(native==(d==LN_MAX || f==LN_MAX?DOLLY_UNFORMAT_FFS_REFUSED:DOLLY_UNFORMAT_FFS_READY));
+        if(native==DOLLY_UNFORMAT_FFS_READY)assert(dolly_unformat_ffs_selective_same(&plan,&again));
+    }
     ln_fixture(type);
     char path[2u*LN_MAX+2u];
     assert(snprintf(path,sizeof(path),"%s/%s",ln_dir,ln_keep)==2*LN_MAX+1);
     const char *paths[]={path};
     const DollyUnformatFfsSelectedHeader want={KEEP,ref[KEEP]};
     assert(dolly_unformat_selective_staged_type(type) &&
-           !dolly_unformat_selective_native_apply_type(type));
+           dolly_unformat_selective_native_apply_type(type) && !dolly_unformat_selective_type(type));
     assert(run_paths(&want,paths,1,NULL,&plan)==DOLLY_UNFORMAT_FFS_READY);
     assert(plan.files==1u && plan.directories==1u && plan.count==3u);
     const unsigned expect[]={KEEP,MAP,ROOT};

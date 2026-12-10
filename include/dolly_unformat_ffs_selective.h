@@ -13,19 +13,17 @@ static inline int dolly_unformat_selective_long_names(uint32_t type) {
     return type==UINT32_C(0x444f5306) || type==UINT32_C(0x444f5307);
 }
 static inline int dolly_unformat_selective_native_apply_type(uint32_t type) {
-#if defined(DOLLY_QA_GUI_UNFORMAT) && defined(DOLLY_QA_LNFS_UNFORMAT)
-    if(dolly_unformat_selective_long_names(type))return 1;
-#endif
-    return dolly_unformat_selective_type(type) || dolly_unformat_selective_cached(type);
+    return dolly_unformat_selective_type(type) || dolly_unformat_selective_cached(type) ||
+           dolly_unformat_selective_long_names(type);
 }
 static inline int dolly_unformat_selective_staged_type(uint32_t type) {
-    return dolly_unformat_selective_native_apply_type(type) ||
-           dolly_unformat_selective_long_names(type);
+    return dolly_unformat_selective_native_apply_type(type);
 }
 static inline int dolly_unformat_selective_intl(uint32_t type) {
     return type==UINT32_C(0x444f5302) || type==UINT32_C(0x444f5303);
 }
 enum {
+    DOLLY_UNFORMAT_FFS_NATIVE_LONG_NAME_MAX=106,
     DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES=16,
     DOLLY_UNFORMAT_FFS_SELECT_MAX_ENTRIES=32,
     DOLLY_UNFORMAT_FFS_SELECT_MAX_PATCHES=DOLLY_UNFORMAT_FFS_SELECT_MAX_ENTRIES+
@@ -40,11 +38,16 @@ typedef struct DollyUnformatFfsSelectivePlan {
     /* File/directory metadata, bitmap pages, then root; current absolute offsets. */
     DollyVetRootChecksumPlan patch[DOLLY_UNFORMAT_FFS_SELECT_MAX_PATCHES];
 } DollyUnformatFfsSelectivePlan;
-/* DOS/0 through DOS/7, same DosType on both inputs. DOS/6–7 are
- * limited to the guarded staged-image writer. Requires independently trusted stable
+/* DOS/0 through DOS/7, same DosType on both inputs. Requires independently trusted stable
  * reference and isolated current readers. READY means the shadow passes audit, not permission to
  * write or undo. This is NOT a valid existing DVM3 payload. */
 DollyUnformatFfsResult dolly_unformat_ffs_selective_plan(
+    DollyBlockSource *,const DollyVetLayout *,DollyBlockSource *,const DollyVetLayout *,
+    const DollyUnformatFfsSelectedHeader *,unsigned,const DollyVetHooks *,
+    DollyUnformatFfsSelectivePlan *);
+/* Like plan(), but qualify each selected LNFS file and ancestor for
+ * in-place use under the tested native name limit. No name is altered. */
+DollyUnformatFfsResult dolly_unformat_ffs_selective_plan_native(
     DollyBlockSource *,const DollyVetLayout *,DollyBlockSource *,const DollyVetLayout *,
     const DollyUnformatFfsSelectedHeader *,unsigned,const DollyVetHooks *,
     DollyUnformatFfsSelectivePlan *);

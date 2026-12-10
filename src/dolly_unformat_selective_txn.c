@@ -378,7 +378,7 @@ static int fully_verified(const Live *disk,DollyBlockSource *normal,Progress *p)
            !memcmp(d,disk->j->disk_sha256,DIGEST);
 }
 static int rederive(DollyBlockSource *normal,DollyBlockSource *ref,
-                    const DollyUnformatSelectiveJournal *j,Progress *p) {
+                    const DollyUnformatSelectiveJournal *j,Progress *p,int native) {
     DollyUnformatFfsSelectivePlan *plan=malloc(sizeof(*plan));
     unsigned char *headers=malloc(j->selected_count*BS);
     DollyUnformatFfsSelectedHeader wanted[DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES];
@@ -391,7 +391,8 @@ static int rederive(DollyBlockSource *normal,DollyBlockSource *ref,
                            h,BS).status!=DOLLY_BLOCK_OK)goto done;
         wanted[i]=(DollyUnformatFfsSelectedHeader){j->selected[i],h};
     }
-    ok=dolly_unformat_ffs_selective_plan(normal,&j->target,ref,&j->reference,
+    ok=(native?dolly_unformat_ffs_selective_plan_native:dolly_unformat_ffs_selective_plan)(
+                normal,&j->target,ref,&j->reference,
                 wanted,j->selected_count,&hooks,plan)==DOLLY_UNFORMAT_FFS_READY &&
        dolly_unformat_ffs_selective_same(&j->plan,plan);
 done:
@@ -463,7 +464,6 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
     if(!dolly_unformat_selective_journal_decode(packet,packet_bytes,j) || j->disk_bytes!=bytes ||
        memcmp(j->media_id,id,DIGEST) || !layout_same(&j->reference,reference) ||
        (!guarded && j->target.dos_type!=DOS1) ||
-       /* New staged dialects never promote the generic device writer. */
        (guarded && !inspecting && access!=TRANSACT_STAGED &&
         !dolly_unformat_selective_native_apply_type(j->target.dos_type)) ||
        (restart && !dolly_unformat_selective_type(j->target.dos_type)) ||
@@ -478,7 +478,7 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
        !rdb_layout(live,j->partition,&actual) || !layout_same(&actual,&j->target) ||
        !state(&a,&current) || (apply && current.root!=0) || (final_only ? current.root!=1 : (restart && current.root==1)) ||
        !fully_verified(&a,normal,&p) || !verify_reference(ref,j,&p) ||
-       !rederive(normal,ref,j,&p))goto done;
+       !rederive(normal,ref,j,&p,guarded && access!=TRANSACT_STAGED))goto done;
     if(fresh && (!store(store_context,(volatile_apply || restart)?DOLLY_UNFORMAT_SELECTIVE_AUTHORIZE_VOLATILE:
                                      DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED,receipt,length) ||
                  memcmp(receipt,approved,length)))goto done;
