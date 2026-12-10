@@ -405,3 +405,32 @@ No automatic renaming or limit change was made. Generate a fresh
 native Format QUICK fixture and qualify the 107-byte path behavior
 before promoting DOS/6 device writes. This test ran no native Dolly
 Apply or Resume for DOS/6–7.
+
+### Fresh DOS/6 and the observed name boundary
+
+AmigaOS 3.2 (dos.library 47.30) formatted a disposable DOS/6 RDB
+partition with its own Format QUICK. MakeDir and Copy were asked for
+106-, 107-, and 108-byte ASCII components (distinct prefixes).
+All six operations succeeded. Reading the actual entry headers
+showed that all three drawer names and all three file names were
+stored at **106 bytes**. The first 106 bytes matched the names
+submitted; the system could also find each entry using the longer
+input spelling after a cold read-only restart. This explains why
+successful CLI return codes alone cannot establish a 107-byte
+on-disk name. It matches the earlier 106-byte readable / 107-byte
+unopenable result on older test images in the same profile.
+No assumption is made about other handlers or versions.
+
+A second native Format QUICK changed only HDF LBAs 1144 (root) and
+1145 (bitmap). Selected Unformat on separate host copies recovered
+each of the three exact stored file names (keys 883, 887, 891),
+with four stop boundaries per selection. IFF Resume matched each
+uninterrupted HDF and Undo matched the exact post-format HDF; the
+RDB and all sectors outside the selected partition were unchanged.
+Each result then mounted read-only in a cold WinUAE AmigaOS 3.2
+session: exactly the selected 106-byte name was present, the
+42-byte payload was identical, and the complete HDF stayed unchanged.
+
+This is evidence for storage and lookup behavior in the tested DOS/6
+profile and for selective recovery on copies. No Dolly name rule was
+changed and native in-place writes remain disabled for DOS/6–7.

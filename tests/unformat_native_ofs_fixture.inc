@@ -50,7 +50,10 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     const size_t name_bytes=strlen(leaf);
     assert(name_bytes && name_bytes<=107u && !strchr(name,':'));
     char selected_path[256];
-    const int written=snprintf(selected_path,sizeof(selected_path),"%s%s",base?"":"DIR/",name);
+    /* A leading slash requests a root entry; bare names retain the
+     * historical synthetic fixture shorthand for DIR/<name>. */
+    const int written=snprintf(selected_path,sizeof(selected_path),"%s%s",base?"":"DIR/",
+                               base==name?leaf:name);
     assert(written>0 && (size_t)written<sizeof(selected_path));
     DollyBlockSource *input=NULL,*ref=NULL,*memory=NULL;
     assert(dolly_block_open_file(quick,&input)==DOLLY_BLOCK_OK);
