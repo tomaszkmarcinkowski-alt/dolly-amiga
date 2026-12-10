@@ -1076,3 +1076,17 @@ rechecked at Apply. Local SFS IFF Resume is separate from the
 reference-assisted path and does not ask for a historical image;
 the existing separate approval check still applies. **Use
 reference...** remains available with ASL.
+
+WinUAE AmigaOS 3.2 (dos.library 47.30), using disposable RDB
+copies: Cancel from the review preserved each entire image.
+The private SFS/0 GUI stopped after ABRT and two metadata writes,
+saved an 8,556-byte DURF IFF, then cold-resumed with its separately
+supplied fingerprint. The ordinary SFS/2 GUI completed a fresh
+in-place Apply. Neither run attached a historical reference.
+Both final images matched their independently audited partial
+projections byte-for-byte; only the seven planned metadata
+sectors differed from their respective Quick Format inputs. On a
+separate read-only cold boot, AmigaDOS read all eight listed files
+per variant with their expected SHA-256. Host suite 76/76 and both
+MC68000 builds passed. No physical tests, no new OS 2.x test and
+no claim of broader SFS coverage.
