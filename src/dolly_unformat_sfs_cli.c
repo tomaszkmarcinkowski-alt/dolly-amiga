@@ -104,18 +104,20 @@ static int get_layout(const Image *image, const DollyVetHooks *hooks, DollyVetLa
 
 static void usage(void)
 {
-    fputs("Usage: dolly-unformat-sfs --probe CURRENT-HDF PRE-FORMAT-HDF\n"
+    fputs("Usage: dolly-unformat-sfs --survey CURRENT-HDF\n"
+          "       dolly-unformat-sfs --probe CURRENT-HDF PRE-FORMAT-HDF\n"
           "       dolly-unformat-sfs --restore-from-trusted-reference CURRENT-HDF\n"
           "                         PRE-FORMAT-HDF NEW-HDF\n"
           "Requires offline, single-partition SFS/0 or SFS/2 RDB images.\n"
-          "Supply the independently trusted pre-format reference. Never use live media.\n",
+          "Only --survey runs without a pre-format reference. Never use live media.\n",
           stderr);
 }
 
 int main(int argc, char **argv)
 {
     const int restore=argc>1 && !strcmp(argv[1],"--restore-from-trusted-reference");
-    if(argc!=(restore?5:4) || (!restore && strcmp(argv[1],"--probe"))) { usage(); return 2; }
+    const int survey=argc>1 && !strcmp(argv[1],"--survey");
+    if(argc!=(restore?5:survey?3:4) || (!restore && !survey && strcmp(argv[1],"--probe"))) { usage(); return 2; }
     struct sigaction action={0};
     action.sa_handler=interrupt;
     sigemptyset(&action.sa_mask);
@@ -127,6 +129,22 @@ int main(int argc, char **argv)
     int fd=-1,created=0,rc=1;
     char *temp=NULL;
     const char *why="Could not open two different ordinary HDF input files.";
+    if(survey) {
+        DollyUnformatSfsEvidence evidence;
+        why="Cannot identify a clean SFS partition in the current HDF.";
+        if(!open_image(argv[2],&current) || !get_layout(&current,&hooks,&l))goto done;
+        why="No uniquely framed detached journal on a supported empty SFS scaffold.";
+        if(dolly_unformat_sfs_survey(current.source,&l,&hooks,&evidence)!=DOLLY_UNFORMAT_SFS_READY ||
+           !stable(&current))goto done;
+        printf("SFS/%u: %u detached TRST fragments at relative block %lu; %u framed operations.\n",
+            (unsigned)(l.dos_type&255u),evidence.fragments,(unsigned long)evidence.first_fragment,
+            evidence.operations);
+        for(unsigned i=0;i<evidence.operations;++i)
+            printf("  Block %lu: %u encoded bytes (%s).\n",(unsigned long)evidence.targets[i].block,
+                (unsigned)evidence.targets[i].encoded_bytes,evidence.targets[i].from_zero?"from zero":"delta");
+        puts("Historical evidence only. No journal replay or image written.");
+        rc=0;goto done;
+    }
     if(!open_image(argv[2],&current) || !open_image(argv[3],&reference) ||
        same_inode(&current.identity,&reference.identity))goto done;
     why="Both inputs must audit cleanly as single-partition SFS RDB images.";

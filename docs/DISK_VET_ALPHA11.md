@@ -855,3 +855,40 @@ partition was byte-identical to the independently audited projection.
 A separate read-only clone with the original fixture RDB enabled
 cold mounting; all 24,576 bytes of `Ref/Ref.bin` matched. No physical
 hardware or other filesystems were tested in this run.
+
+## SFS/0 and SFS/2 without a reference: detached journal survey
+
+On both archived WinUAE Quick Format fixtures the root pair,
+allocation map, top-level container/hash, extent root and object
+index had been reset. The old file container and two transaction
+fragments survived. A checksum-valid file container gives names,
+but does not by itself prove extent ownership or current contents.
+
+`dolly-unformat-sfs --survey CURRENT-HDF` reads only the current
+image. It audits the supported empty 512-byte-sector scaffold and
+checks the clean marker, the free space it describes, and the
+identities, checksums and links of the detached TRST blocks. It
+requires exactly one wholly accounted-for chain and checks the
+framing and selected-partition bounds of its encoded operations.
+The byte layout was cross-checked against the original
+[SFS transaction definitions](https://github.com/henrikstengaard/smartfilesystem-src/blob/main/FS/transactions.h)
+and [loader](https://github.com/henrikstengaard/smartfilesystem-src/blob/main/FS/transactions.c).
+No SFS source code is used in the survey.
+
+Each native test capture contained a two-fragment chain framing
+nine operations. The targets include the overwritten BNDC and NDC
+blocks. The primary and mirror roots are not in the chain.
+Qualification rejects a nonempty volume, pending TRFA, broken link,
+cycle, competing chain, truncated record, out-of-bounds or repeated
+destination, unsupported flags, and trailing data after the stream.
+The assisted path still rebuilds the exact earlier image.
+
+A detached transaction is historical evidence only. Its stream
+includes deltas against earlier metadata, not necessarily complete
+sectors; Quick Format overwrote some bases. A unique chain still
+does not identify the last generation. The survey does not decode
+or replay the stream, synthesize roots, write an image, or authorize
+an in-place change. Next: verify any decoded candidates against
+independent object, extent and allocation evidence in an audited
+read-only projection, rejecting cases where the preimage or
+ownership cannot be established.

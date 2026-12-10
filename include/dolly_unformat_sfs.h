@@ -17,6 +17,24 @@ typedef struct DollyUnformatSfsPlan {
     DollyVetRootChecksumPlan patches[DOLLY_UNFORMAT_SFS_MAX_PATCHES];
 } DollyUnformatSfsPlan;
 
+enum { DOLLY_UNFORMAT_SFS_MAX_FRAGMENTS = 32 };
+
+typedef struct DollyUnformatSfsEvidence {
+    uint32_t first_fragment;
+    unsigned fragments, operations;
+    struct {
+        uint32_t block;
+        uint16_t encoded_bytes;
+        uint8_t from_zero;
+    } targets[DOLLY_UNFORMAT_SFS_MAX_PATCHES];
+} DollyUnformatSfsEvidence;
+
+/* Read-only: find one bounded detached TRST operation stream on a
+ * verified empty SFS Quick Format scaffold. READY describes framing,
+ * not freshness, recoverability or approval. No decoding or replay. */
+DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *,
+    const DollyVetLayout *,const DollyVetHooks *,DollyUnformatSfsEvidence *);
+
 /*
  * For two immutable whole-disk images with the same selected RDB layout and an
  * independently trusted full pre-format reference. Only the supported

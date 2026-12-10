@@ -43,6 +43,13 @@ def variant(exe, src, tag, scratch):
             if old[i:i + 512] != quick[i:i + 512]] == DIFFS
     before, formatted, after = files
     out = scratch / "Recovered.hdf"
+    report = run(exe, ("--survey", formatted))
+    assert "2 detached TRST fragments at relative block 3780; 9 framed operations." in report
+    assert [int(line.split()[1].rstrip(":")) for line in report.splitlines()
+            if line.startswith("  Block ")] == [2, 3, 4, 6, 7, 8, 9, 10, 34]
+    assert "Historical evidence only" in report
+    run(exe, ("--survey", before), success=False)
+    run(exe, ("--survey", after), success=False)
     assert "9 rooted metadata sectors" in run(exe, ("--probe", formatted, before))
     assert "Verified new HDF" in restore(exe, formatted, before, out)
     assert out.read_bytes() == old
@@ -83,9 +90,42 @@ def variant(exe, src, tag, scratch):
     altered.write_bytes(tx)
     restore(exe, altered, before, absent, success=False)
     assert not absent.exists() and altered.read_bytes() == tx
+    run(exe, ("--survey", altered), success=False)  # Pending TRFA.
+    # Mutations may retain valid block checksums yet not form one stream.
+    first, second = (512 + 3780) * 512, (512 + 3781) * 512
+
+    def seal(image, sector):
+        struct.pack_into(">I", image, sector + 4, 0)
+        struct.pack_into(">I", image, sector + 4,
+                         (-bias - sum(struct.unpack_from(">128I", image, sector))) & 0xFFFFFFFF)
+
+    cases = (
+        (second, 12, ">I", 3780),     # Cycle.
+        (first, 12, ">I", 3782),      # Missing next block.
+        (first, 16, ">H", 0xFFFF),    # Encoded record overruns stream.
+        (first, 18, ">I", 15872),     # Target outside partition.
+        (first, 22, ">B", 2),         # Unsupported delete operation.
+        (first, 40, ">I", 2),         # Duplicate target (second record).
+        (second, 511, ">B", 1),      # Garbage after the zero terminator.
+    )
+    for sector, offset, fmt, value in cases:
+        damaged = bytearray(quick)
+        struct.pack_into(fmt, damaged, sector + offset, value)
+        seal(damaged, sector)
+        altered.write_bytes(damaged)
+        run(exe, ("--survey", altered), success=False)
+        assert altered.read_bytes() == damaged
+    ambiguous = bytearray(quick)
+    third = (512 + 3782)*512
+    ambiguous[third:third+512] = quick[second:second+512]
+    struct.pack_into(">I", ambiguous, third+8, 3782)
+    seal(ambiguous, third)
+    altered.write_bytes(ambiguous)
+    run(exe, ("--survey", altered), success=False)
+    assert altered.read_bytes() == ambiguous
     assert not list(scratch.glob("*.dolly-part-*"))
     assert [digest(p.read_bytes()) for p in files] == list(CASES[tag])
-    print(f"{tag}: 9 patches, exact new image, 10 refusals, both inputs unchanged")
+    print(f"{tag}: 9 patches, exact new image, both assisted and journal-survey refusals, all sources unchanged")
 
 
 if __name__ == "__main__":

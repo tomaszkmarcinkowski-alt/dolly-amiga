@@ -205,6 +205,130 @@ static uint32_t allowed(const Layout *v, uint32_t at)
     return 0;
 }
 
+#define TROK UINT32_C(0x54524f4b)
+#define TRFA UINT32_C(0x54524641)
+#define TRST UINT32_C(0x54525354)
+enum { TRST_DATA = 16, TRST_PAYLOAD = SECTOR-TRST_DATA, OP_HEADER = 7 };
+
+typedef struct Fragment {
+    uint32_t block, next;
+    unsigned incoming, seen;
+} Fragment;
+
+static unsigned fragment_slot(const Fragment *f,unsigned n,uint32_t block)
+{
+    for(unsigned i=0;i<n;++i)if(f[i].block==block)return i;
+    return n;
+}
+
+static int sfs_survey_scaffold(DollyBlockSource *s,const DollyVetLayout *l,Layout *v,Scan *scan)
+{
+    unsigned char primary[SECTOR],p[SECTOR];
+    const uint64_t size=dolly_block_size(s);
+    if(!size || !l->start || l->start%SECTOR || l->length%SECTOR ||
+       l->start>size || l->length>size-l->start ||
+       l->length/SECTOR<=40u || l->length/SECTOR>UINT32_MAX ||
+       l->block_bytes!=SECTOR || (l->dos_type!=SFS0 && l->dos_type!=SFS2))return 0;
+    v->type=l->dos_type;
+    v->last=(uint32_t)(l->length/SECTOR)-1u;
+    v->pages=v->last/MAP_SPAN+1u;
+    if(v->pages>DOLLY_UNFORMAT_SFS_MAX_PATCHES-8u ||
+       !read_bytes(s,l->start,primary,SECTOR) || !header(primary,v->type,0,v->type) ||
+       !read_bytes(s,blockat(l,v->last),p,SECTOR) || !header(p,v->type,v->last,v->type) ||
+       memcmp(primary+12,p+12,SECTOR-12u))return 0;
+    v->bitmaps=beword(primary,96);v->admin=beword(primary,100);v->object=beword(primary,104);
+    v->extent=beword(primary,108);v->index=beword(primary,112);
+    if(v->bitmaps!=34u || v->admin!=2u || v->object!=3u || v->extent!=6u ||
+       v->index!=7u || v->pages>=v->last-v->bitmaps ||
+       !read_bytes(s,blockat(l,v->object),p,SECTOR) || !header(p,OBJC,v->object,v->type) ||
+       beword(p,SECTOR-28u)!=v->last-v->bitmaps-v->pages)return 0;
+    v->hash=beword(p,36);v->dir=beword(p,40);
+    return v->hash==4u && v->dir==8u &&
+           read_bytes(s,blockat(l,5u),p,SECTOR) && header(p,TROK,5u,v->type) &&
+           zeroes(p+12,SECTOR-12u) && scaffold(s,l,v,scan) && clean(s,l,scan);
+}
+
+DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *s,const DollyVetLayout *l,
+    const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out)
+{
+    Scan scan={hooks,0,0};
+    Layout v={0};
+    Fragment chain[DOLLY_UNFORMAT_SFS_MAX_FRAGMENTS]={0};
+    DollyUnformatSfsResult result=DOLLY_UNFORMAT_SFS_REFUSED;
+    unsigned used=0, head=0, heads=0;
+    if(!out)return result;
+    memset(out,0,sizeof(*out));
+    if(!s || !l || !on_poll(&scan,DOLLY_VET_SOURCE,0) || !sfs_survey_scaffold(s,l,&v,&scan))
+        return scan.stopped?DOLLY_UNFORMAT_SFS_STOPPED:result;
+    unsigned char *buf=malloc((size_t)TRST_PAYLOAD*DOLLY_UNFORMAT_SFS_MAX_FRAGMENTS);
+    if(!buf)return DOLLY_UNFORMAT_SFS_IO_ERROR;
+    for(uint32_t first=0;first<=v.last;) {
+        /* Reuse the stream allocation for bounded 16-sector scan reads. */
+        const uint32_t remaining=v.last+1u-first;
+        const uint32_t batch=remaining<16u?remaining:16u;
+        const uint64_t progress=(uint64_t)first*SECTOR;
+        if(!on_poll(&scan,DOLLY_VET_HISTORY,progress))goto done;
+        if(!read_bytes(s,blockat(l,first),buf,(size_t)batch*SECTOR)) {
+            result=DOLLY_UNFORMAT_SFS_IO_ERROR;goto done;
+        }
+        for(uint32_t j=0;j<batch;++j) {
+            const unsigned char *p=buf+(size_t)j*SECTOR;
+            const uint32_t id=beword(p,0), block=first+j;
+            if((id!=TRST && id!=TRFA) || !header(p,id,block,v.type))continue;
+            /* The empty map from scaffold() proves this whole range free. */
+            if(id==TRFA || block<v.bitmaps+v.pages || block>=v.last ||
+               used==DOLLY_UNFORMAT_SFS_MAX_FRAGMENTS)goto done;
+            chain[used++]=(Fragment){.block=block,.next=beword(p,12)};
+        }
+        first+=batch;
+    }
+    for(unsigned i=0;i<used;++i)if(chain[i].next) {
+        const unsigned k=fragment_slot(chain,used,chain[i].next);
+        if(k==used || ++chain[k].incoming!=1u)goto done;
+    }
+    for(unsigned i=0;i<used;++i)if(!chain[i].incoming) {head=i;++heads;}
+    if(heads!=1u)goto done;
+    size_t bytes=0;
+    unsigned visited=0, k=head;
+    for(;;) {
+        unsigned char p[SECTOR];
+        if(chain[k].seen++ || !on_poll(&scan,DOLLY_VET_HISTORY,l->length))goto done;
+        ++visited;
+        if(!read_bytes(s,blockat(l,chain[k].block),p,SECTOR)) {
+            result=DOLLY_UNFORMAT_SFS_IO_ERROR;goto done;
+        }
+        if(!header(p,TRST,chain[k].block,v.type) || beword(p,12)!=chain[k].next)goto done;
+        memcpy(buf+bytes,p+TRST_DATA,TRST_PAYLOAD);
+        bytes+=TRST_PAYLOAD;
+        if(!chain[k].next)break;
+        k=fragment_slot(chain,used,chain[k].next);
+    }
+    if(visited!=used)goto done;
+    uint32_t previous=0;
+    for(size_t at=0;at<bytes;) {
+        if(zeroes(buf+at,(unsigned)(bytes-at)))break;
+        if(bytes-at<OP_HEADER || out->operations==DOLLY_UNFORMAT_SFS_MAX_PATCHES)goto done;
+        const unsigned length=(unsigned)buf[at]<<8|buf[at+1u];
+        const uint32_t target=beword(buf+at,2);
+        const unsigned flags=buf[at+6u];
+        const size_t span=OP_HEADER+(length|1u);
+        if(!length || span>bytes-at || flags>1u || target<=previous || target>=v.last ||
+           target==5u || fragment_slot(chain,used,target)!=used)goto done;
+        out->targets[out->operations].block=target;
+        out->targets[out->operations].encoded_bytes=(uint16_t)length;
+        out->targets[out->operations++].from_zero=(uint8_t)flags;
+        previous=target;at+=span;
+    }
+    if(!out->operations)goto done;
+    out->first_fragment=chain[head].block;
+    out->fragments=used;
+    result=DOLLY_UNFORMAT_SFS_READY;
+done:
+    free(buf);
+    if(result!=DOLLY_UNFORMAT_SFS_READY)memset(out,0,sizeof(*out));
+    return scan.stopped?DOLLY_UNFORMAT_SFS_STOPPED:result;
+}
+
 static void propose(DollyUnformatSfsPlan *out, uint64_t off,
                     const unsigned char *a, const unsigned char *b)
 {
