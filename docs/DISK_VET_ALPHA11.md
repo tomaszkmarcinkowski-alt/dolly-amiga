@@ -278,6 +278,25 @@ Apply in place** for DOS/4 and DOS/5 on 3.1. Both whole HDFs matched the
 padded host oracles byte for byte, and all bytes outside the selected
 partition were unchanged. A cold read-only boot recovered the 8-byte
 DOS/4 Flock/Flock-note-00 and the 9999-byte DOS/5 Nested/Data.
-Host regression: 76/76; MC68000 GUI build passed. Stop and IFF Resume
-are still qualified on 3.2 only for these variants; native Start over
-and physical hardware were not tested.
+Host regression: 76/76; MC68000 GUI build passed.
+
+### AmigaOS 3.1: Stop and cold IFF Resume
+
+The private pause build also recognizes the exact 3024-sector padded
+fixture. The real Stop button left ABRT and offered ASL IFF export
+on both variants. A fresh boot used the ordinary private candidate,
+without the pause, to resume using the exported IFF and independently
+retained approval. A further read-only cold boot read the selected
+files without the stale volume requester. The two recovered files
+matched the uninterrupted controls, as did their entire HDFs. All
+bytes outside the selected partition were unchanged at Stop and at
+completion.
+
+| Variant | IFF bytes | Final whole-HDF SHA-256 |
+| --- | ---: | --- |
+| DOS/4 | 9684 | `f0e92e1f5cf183a8422292fef00c62cc87c999fcc2974b49ee81054d4fe8ef1c` |
+| DOS/5 | 4524 | `cd06c6472b6b26e24ebf538c876b048b32c55745a10294eeed02fa02b82f85c7` |
+
+This completes the private Apply/Stop/IFF Resume emulator cases on 3.1
+and 3.2. Native Start over and physical hardware are not qualified.
+The release/default build has not been changed to enable DOS/4–5 yet.

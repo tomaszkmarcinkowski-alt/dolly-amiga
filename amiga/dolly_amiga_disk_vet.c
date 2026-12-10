@@ -4474,9 +4474,11 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
         if(opt_in) { UnLock(opt_in); r->qa_stop_window=v; }
     }
 #ifdef DOLLY_QA_CACHED_UNFORMAT
-    /* The additional pause target is the exact disposable cache fixture. */
+    /* Exact disposable cache fixtures, including the cylinder-padded
+     * OS 3.1 copy. This path is not linked into the ordinary GUI. */
     if(fresh && dolly_unformat_selective_cached(j->target.dos_type) &&
-       r->writer.capacity==1122304u && r->writer.start==135168u &&
+       (r->writer.capacity==1122304u || r->writer.capacity==1548288u) &&
+       r->writer.start==135168u &&
        r->writer.length==901120u && !strcmp(r->scan.device.driver,"scsi.device") &&
        r->scan.device.unit==0) {
         BPTR opt_in=Lock("QAAPP:stop-after-writes",ACCESS_READ);
