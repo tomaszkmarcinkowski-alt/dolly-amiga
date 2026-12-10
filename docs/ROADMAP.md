@@ -32,6 +32,15 @@ Dolly pozostaje darmowym projektem **MIT + dobrowolne Retroware**. Każda faza w
 
 Status wydań i sprzętu opisują [README](../README.md) i [macierz testów](TEST_MATRIX.md).
 
+## Po domknięciu Unformat
+
+Następny kierunek to ograniczona obsługa klasycznego **HFS** i
+**Apple Partition Map (APM)**. Zaczynamy dopiero po Unformat bez
+wymaganego obrazu dla OFS/FFS, SFS/0, SFS/2 i PFS/3.
+Opcjonalny backup metadanych jest osobną pozycją backlogu i nie
+blokuje przejścia dalej. Zakres wsparcia HFS/APM do ustalenia przed
+rozpoczęciem; ten wpis nie oznacza obsługi HFS+ ani zapisu.
+
 ## Po MVP — Dolly Flock Manager
 
 Osobna **[epika #7](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/issues/7)**: wspólny system bazowy na stadzie różnych Amig, profile sprzętowe, nakładki konfiguracji i zachowanie lokalnych danych. Docelowo aktualizacje offline i/lub przez sieć, z historią wersji, wykrywaniem konfliktów i jawną zgodą.

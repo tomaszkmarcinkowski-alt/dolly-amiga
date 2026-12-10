@@ -12,6 +12,15 @@
 oddzielny cel. Otwarte pozostają między innymi walidacja rzeczywistych
 kontrolerów, ADF, weryfikacja obrazu po zapisie i operacje przywracania.
 
+## Odłożone: opcjonalny backup metadanych dla Unformat
+
+Dolly ma umieć utworzyć osobny, wersjonowany plik z metadanymi
+partycji, jej identyfikacją i sumami kontrolnymi danych plików;
+kompresja tam, gdzie zmniejsza rozmiar. Plik opisuje stan z chwili
+zapisu i może później wspomóc Unformat, ale nie jest jego warunkiem.
+To nie jest plik IFF służący do wznowienia przerwanej operacji.
+Szczegóły: [Disk Vet po Alpha 10](DISK_VET_ALPHA11.md#optional-metadata-backup-not-a-prerequisite).
+
 ## Epic: Architecture
 
 ### DOL-001 — Kontrakt BlockDevice
