@@ -3837,6 +3837,31 @@ static void export_unformat_restore_file(struct Window *parent,void *context) {
     const int ok=native_copy_separate(export->view,drawer) &&
                  (!approved->drawer || SameLock(approved->drawer,drawer)==LOCK_DIFFERENT) &&
                  path_unused(path) && save_unformat_packet(&file);
+    if(ok && export->view->native_audit && !approved->drawer &&
+       dolly_amiga_easy_request(parent,"Unformat - Save approval fingerprint",
+           "Restore file saved and verified.\n"
+           "Save its SHA-256 fingerprint on a separate volume for later Resume?\n"
+           "Keep it independent of the restore file.", "Save fingerprint","Skip",NULL)==1) {
+        char proof_name[256],proof_path[256],proof[DOLLY_UNFORMAT_APPROVAL_BYTES];
+        unsigned char verify[DOLLY_UNFORMAT_APPROVAL_BYTES];
+        const BPTR where=choose_image_copy_window(parent,proof_name,proof_path,
+             "Save Unformat approval fingerprint","Unformat-approved.sha256");
+        if(where) {
+            UnformatApproval fp={where,proof_name,proof_path,proof,sizeof(proof),verify,0};
+            const int saved=SameLock(drawer,where)==LOCK_DIFFERENT &&
+                native_copy_separate(export->view,where) &&
+                path_unused(proof_path) && dolly_unformat_resume_approval_encode(
+                    approved->packet,approved->bytes,proof) && save_unformat_packet(&fp);
+            UnLock(where);
+            dolly_amiga_easy_request(parent,"Unformat - Save restore file",
+                saved?"Restore file and separate fingerprint saved and verified.":
+                    "The restore file was saved, but not the fingerprint.\n"
+                    "Use a new file on a different volume, or keep a separate approved IFF copy.",
+                "OK",NULL,NULL);
+            UnLock(drawer);
+            return;
+        }
+    }
     UnLock(drawer);
     dolly_amiga_easy_request(parent,"Unformat - Save restore file",ok?"Restore file saved and verified.":
         "Restore file was not saved and verified. Choose a new file outside the approval volume.",
@@ -4214,7 +4239,7 @@ static const char *check_native_restore(VetWindow *v,const RestoreImageFile *iff
     dolly_surface_close(&selected);
     why="Checking the selected partition was cancelled.";
     if(!dolly_warnings_review(v->w,&disk_warnings))goto done;
-    why="Keep all three input files off the selected partition and the approved copy on a separate volume.";
+    why="Keep all three input files off the selected partition and the approval on a separate volume.";
     DollyMountList *mounts=malloc(sizeof(*mounts));
     if(!mounts)goto done;
     int separate=dolly_amiga_mounted_extents(&disk.device,ep->partition_start_bytes,
@@ -4371,7 +4396,7 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
     if(!r->mount.handler || !r->mount.entry || r->mount.start!=r->writer.start ||
        r->mount.length!=r->writer.length || r->mount.block_bytes!=512u ||
        r->mount.dos_type!=UINT32_C(0x444f5301))goto done;
-    why="Keep the restore file, approved copy and reference off the selected partition.";
+    why="Keep the restore file, approval and reference off the selected partition.";
     if((iff && dolly_amiga_lock_uses_mount(iff->lock,&r->mount)) ||
        (approved && dolly_amiga_lock_uses_mount(approved->lock,&r->mount)) ||
        dolly_amiga_lock_uses_mount(ref->lock,&r->mount))goto done;
@@ -4512,8 +4537,8 @@ static void run_restore_image_check(VetWindow *v) {
     const char *title="Unformat - Check restore file";
     if(dolly_amiga_easy_request(v->w,title,
         native?"Check the restore file against the selected RDB partition?\n"
-        "No sectors will be written. Choose the independently kept approved copy\n"
-        "and the original pre-format partition image.":
+        "No sectors will be written. Choose an independently kept fingerprint\n"
+        "or approved IFF copy, then the original pre-format partition image.":
         "Check the restore file and the interrupted image without writing?\n"
         "You will need the approved copy kept on a separate volume\n"
         "and the original pre-format partition image.",
@@ -4524,19 +4549,30 @@ static void run_restore_image_check(VetWindow *v) {
     const char *success="Restore file matches the approved copy and the interrupted image.\nNo files were changed.";
     const char *status="Cannot open an input for reading. No files were changed.";
     if(!restore_image_pick(&iff,v->w,"Select the Unformat restore file","dolly-unformat.iff",&cancelled) ||
-       !restore_image_pick(&approved,v->w,"Select the separately kept approved copy","approved.iff",&cancelled) ||
+       !restore_image_pick(&approved,v->w,native?"Select the separate fingerprint or approved IFF":"Select the separately kept approved copy",
+                           native?"Unformat-approved.sha256":"approved.iff",&cancelled) ||
        !restore_image_pick(&reference,v->w,"Select the trusted pre-format partition image","pre-format.hdf",&cancelled) ||
        (!native && !restore_image_open(&img,v->source_lock)))goto done;
-    status="Select an approved copy from a different volume. No files were changed.";
+    status="Keep the approval on a different volume from the restore file. No files were changed.";
     if(SameLock(iff.lock,approved.lock)!=LOCK_DIFFERENT ||
        (!native && SameLock(img.lock,approved.lock)!=LOCK_DIFFERENT))goto done;
-    status="The restore file or its approved copy does not match. No files were changed.";
-    if(!iff.size || iff.size!=approved.size || iff.size>DOLLY_UNFORMAT_RESUME_IFF_MAX_BYTES)goto done;
+    status="The restore file does not match its independent approval. No files were changed.";
+    if(!iff.size || iff.size>DOLLY_UNFORMAT_RESUME_IFF_MAX_BYTES)goto done;
     packet=malloc((size_t)iff.size);trusted=malloc((size_t)iff.size);
     if(!packet || !trusted ||
-       dolly_block_read(iff.source,0,packet,(size_t)iff.size).status!=DOLLY_BLOCK_OK ||
-       dolly_block_read(approved.source,0,trusted,(size_t)iff.size).status!=DOLLY_BLOCK_OK ||
-       memcmp(packet,trusted,(size_t)iff.size))goto done;
+       dolly_block_read(iff.source,0,packet,(size_t)iff.size).status!=DOLLY_BLOCK_OK)goto done;
+    if(native && approved.size>=DOLLY_UNFORMAT_APPROVAL_HEX &&
+       approved.size<=DOLLY_UNFORMAT_APPROVAL_BYTES+1u) {
+        unsigned char proof[DOLLY_UNFORMAT_APPROVAL_BYTES+1u];
+        if(dolly_block_read(approved.source,0,proof,(size_t)approved.size).status!=DOLLY_BLOCK_OK ||
+           !dolly_unformat_resume_approval_matches(packet,(size_t)iff.size,
+                                                   proof,(size_t)approved.size))goto done;
+        /* Preserve the authenticated bytes for the existing rechecks;
+         * only the independently read fingerprint grants approval. */
+        memcpy(trusted,packet,(size_t)iff.size);
+    } else if(iff.size!=approved.size ||
+              dolly_block_read(approved.source,0,trusted,(size_t)iff.size).status!=DOLLY_BLOCK_OK ||
+              memcmp(packet,trusted,(size_t)iff.size))goto done;
     const DollyVetHooks check={v,tick,NULL};
     running=v->running=1;v->repair_phase=1;v->stop_now=0;v->bytes=0;v->polls=0;
     v->stage=DOLLY_VET_SOURCE;

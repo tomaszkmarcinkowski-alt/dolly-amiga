@@ -22,9 +22,24 @@ int main(void) {
            read.original_dos_type==v.original_dos_type && read.engine==v.engine);
     assert(!memcmp(read.original_sector,pre,512) && !memcmp(read.final_sector,final,512));
     assert(read.payload_size==sizeof(txn) && !memcmp(read.payload,txn,sizeof(txn)));
+    char proof[DOLLY_UNFORMAT_APPROVAL_BYTES+1u];
+    assert(dolly_unformat_resume_approval_encode(p,n,proof));
+    assert(proof[64]=='\n');
+    assert(dolly_unformat_resume_approval_matches(p,n,proof,65));
+    assert(dolly_unformat_resume_approval_matches(p,n,proof,64));
+    for(unsigned i=0;i<64;++i)if(proof[i]>='a' && proof[i]<='f')proof[i]-='a'-'A';
+    proof[64]='\r';proof[65]='\n';
+    assert(dolly_unformat_resume_approval_matches(p,n,proof,66));
+    assert(!dolly_unformat_resume_approval_matches(p,n,proof,65));
+    assert(!dolly_unformat_resume_approval_matches(p,n,proof,63));
+    proof[0]=proof[0]=='A'?'B':'A';
+    assert(!dolly_unformat_resume_approval_matches(p,n,proof,66));
+    assert(!dolly_unformat_resume_approval_matches(p,n,p,n));
+    assert(dolly_unformat_resume_approval_encode(p,n,proof));
     for(size_t i=0;i<n;++i) {
         p[i]^=1;
         assert(!dolly_unformat_resume_iff_decode(p,n,&read));
+        assert(!dolly_unformat_resume_approval_matches(p,n,proof,65));
         assert(!read.payload);
         p[i]^=1;
         assert(!dolly_unformat_resume_iff_decode(p,i,&read));

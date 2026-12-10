@@ -470,6 +470,10 @@ static void single_iff_provenance_case(DollyBlockSource *r) {
     assert(dolly_unformat_selective_review_image(image,media,1,&j.target,r,&other,path_b,1,
            NULL,&b,&bn)==DOLLY_UNFORMAT_FFS_READY);
     assert(an!=bn || memcmp(a,b,an));
+    char proof[DOLLY_UNFORMAT_APPROVAL_BYTES];
+    assert(dolly_unformat_resume_approval_encode(a,an,proof));
+    assert(dolly_unformat_resume_approval_matches(a,an,proof,sizeof(proof)));
+    assert(!dolly_unformat_resume_approval_matches(b,bn,proof,sizeof(proof)));
     int offer=-1;
     assert(dolly_unformat_selective_apply_staged_image(&io,sizeof(disk),media,r,&j.target,a,an,
            store,&tx,&h,&offer)==DOLLY_VET_SECTOR_UNCERTAIN && offer && tx.attempts==1u);

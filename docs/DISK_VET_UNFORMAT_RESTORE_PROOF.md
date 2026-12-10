@@ -39,3 +39,27 @@ the old image identifies which selection the user originally approved.
 No production behavior changes in this investigation. Copying a
 suspect IFF to a second location after the fact is likewise not
 independent proof of the original selection.
+
+## Implemented DOS/1 option
+
+For a native DOS/1 Stop, after saving and verifying the IFF, Dolly
+offers to save a separate `.sha256` approval via ASL. The approval is
+65 bytes: lowercase SHA-256 of the entire IFF, followed by LF. The
+reader also accepts uppercase, no terminator or CRLF. The fingerprint
+and IFF must reside on different volumes; a fingerprint recomputed
+from an IFF of uncertain origin is not proof of the prior selection.
+
+Native Resume accepts either this fingerprint or the original
+two-IFF workflow. The original pre-format image, target checks,
+explicit write confirmation and sector ordering are unchanged.
+HDF-to-HDF Resume/Undo still uses the previous approval-copy path.
+
+WinUAE / AmigaOS 3.2: started with a disposable copy of the previously
+stopped DOS/1 HDF. A separate incorrect fingerprint was refused
+before the write confirmation. Using the retained hash of the
+known original IFF on a different DOS volume allowed the normal GUI
+to resume, remount CURRENT and read the selected file. The closed
+HDF matched the full final oracle `7cfde31e...`. This test prepared
+the approval record externally from the previously verified IFF; it
+did not exercise saving the fingerprint through the new ASL prompt.
+Host tests 76/76 and normal and private MC68000 GUI builds passed.

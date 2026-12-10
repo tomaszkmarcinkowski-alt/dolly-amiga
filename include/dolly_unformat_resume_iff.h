@@ -23,6 +23,14 @@ typedef struct DollyUnformatResumeIff {
     size_t payload_size;
 } DollyUnformatResumeIff;
 
+/* Separately retained approval: lowercase SHA-256 hex plus LF. The
+ * matcher also reads uppercase hex and bare or CRLF-terminated hex.
+ * The record must come from an independent, trusted location. */
+enum { DOLLY_UNFORMAT_APPROVAL_HEX = 64, DOLLY_UNFORMAT_APPROVAL_BYTES = 65 };
+int dolly_unformat_resume_approval_encode(const void *, size_t,
+    char out[DOLLY_UNFORMAT_APPROVAL_BYTES]);
+int dolly_unformat_resume_approval_matches(const void *, size_t, const void *, size_t);
+
 size_t dolly_unformat_resume_iff_size(const DollyUnformatResumeIff *);
 /* Output memory may not overlap the input view or buffers. */
 int dolly_unformat_resume_iff_encode(const DollyUnformatResumeIff *, void *, size_t);

@@ -97,3 +97,32 @@ int dolly_unformat_resume_iff_decode(const void *in,size_t bytes,DollyUnformatRe
     *out=v;
     return 1;
 }
+
+int dolly_unformat_resume_approval_encode(const void *packet,size_t bytes,
+                                          char out[DOLLY_UNFORMAT_APPROVAL_BYTES]) {
+    DollyUnformatResumeIff parsed;
+    if(!out || !dolly_unformat_resume_iff_decode(packet,bytes,&parsed))return 0;
+    unsigned char hash[DIG];
+    static const char hex[]="0123456789abcdef";
+    dolly_sha256_once(packet,bytes,hash);
+    for(size_t i=0;i<DIG;++i) {
+        out[i*2u]=hex[hash[i]>>4];out[i*2u+1u]=hex[hash[i]&15u];
+    }
+    out[DOLLY_UNFORMAT_APPROVAL_HEX]='\n';
+    return 1;
+}
+
+int dolly_unformat_resume_approval_matches(const void *packet,size_t bytes,
+                                           const void *record,size_t size) {
+    const unsigned char *in=record;
+    char expected[DOLLY_UNFORMAT_APPROVAL_BYTES];
+    if(!in || (size!=DOLLY_UNFORMAT_APPROVAL_HEX &&
+        !(size==DOLLY_UNFORMAT_APPROVAL_BYTES && in[64]=='\n') &&
+        !(size==DOLLY_UNFORMAT_APPROVAL_BYTES+1u && in[64]=='\r' && in[65]=='\n')) ||
+       !dolly_unformat_resume_approval_encode(packet,bytes,expected))return 0;
+    for(size_t i=0;i<DOLLY_UNFORMAT_APPROVAL_HEX;++i) {
+        const unsigned char c=in[i];
+        if((c>='A' && c<='F'?c+('a'-'A'):c)!=(unsigned char)expected[i])return 0;
+    }
+    return 1;
+}
