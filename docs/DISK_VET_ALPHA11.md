@@ -512,3 +512,14 @@ DOS/6 fixtures with a 107-byte file or an overlong ancestor refused
 Apply and IFF Resume without a single write; staged recovery still
 completed byte for byte. The controller-maintenance prototype is
 unchanged in scope. No publication or physical-device tests.
+
+Automated WinUAE 3.2 regression (dos.library 47.30) exercised the
+ordinary MC68000 GUI, SHA-256
+`3c48f50c37fb835a932ffd4124ef7aa10b1f99d3b12e07b503b04b4eab878d26`.
+For DOS/6 and DOS/7 both fresh Apply and cold Resume from the matching
+previously saved ABRT/HDF and IFF copies matched the uninterrupted
+reference outputs above byte for byte. This run reused the Stop
+receipts; it did not repeat the Stop/export action. No AmigaDOS system
+requester appeared. After another read-only boot, the payloads were
+still byte-identical (42 and 9999 bytes) and the DOS/7 external comment
+was visible. No physical device or OS 2.x was tested.
