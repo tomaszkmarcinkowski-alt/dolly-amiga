@@ -60,6 +60,10 @@ def variant(exe, src, tag, scratch):
     assert [(int(x[1]), int(x[4].rstrip(":")), int(x[7]), int(x[9])) for x in links] == [
         (i, 10, 3268 + (i - 6)*64, 64) for i in range(6, 14)]
     assert report.count("explicit terminal link") == (4 if tag == "sfs0" else 0)
+    listed = [line.split()[-1].rstrip(".") for line in report.splitlines()
+              if "Current payload SHA-256:" in line]
+    assert listed == [digest(old[(512+3268+i*64)*512:(512+3268+(i+1)*64)*512])
+                      for i in range(8)]
     assert "Historical evidence only" in report
     run(exe, ("--survey", before), success=False)
     run(exe, ("--survey", after), success=False)
@@ -183,6 +187,32 @@ def variant(exe, src, tag, scratch):
     report_duplicate = change_journal_literal(6, 16+extent_stride*2+8+3, 7)
     assert "Corroborated historical first extents: 6." in report_duplicate
     assert "  Object 6 " not in report_duplicate and "  Object 7 " not in report_duplicate
+    # All eight first ranges lie inside a literal zero run of the
+    # historical bitmap. Neither a free bit nor an inherited bit may
+    # authorize even the diagnostic reading of that payload range.
+    run_offset = (796 if tag == "sfs0" else 806)-496
+    at = second+16+run_offset
+    assert quick[at] == 0x2e
+    for mode in (0x40, 0x80):
+        damaged = bytearray(quick)
+        damaged[at] |= mode
+        seal(damaged, second)
+        altered.write_bytes(damaged)
+        result = run(exe, ("--survey", altered))
+        assert "Corroborated historical first extents: 8." in result
+        assert result.count("allocation not corroborated; payload not read") == 8
+        assert "Current payload SHA-256" not in result and altered.read_bytes() == damaged
+
+    # Metadata corroboration is deliberately not a claim that the
+    # current bytes still equal the original file contents.
+    damaged = bytearray(quick)
+    damaged[(512+3268)*512] ^= 0xFF
+    altered.write_bytes(damaged)
+    result = run(exe, ("--survey", altered))
+    observed = [line.split()[-1].rstrip(".") for line in result.splitlines()
+                if "Current payload SHA-256:" in line]
+    assert len(observed) == 8 and observed[0] != listed[0] and observed[1:] == listed[1:]
+    assert altered.read_bytes() == damaged
     ambiguous = bytearray(quick)
     third = (512 + 3782)*512
     ambiguous[third:third+512] = quick[second:second+512]

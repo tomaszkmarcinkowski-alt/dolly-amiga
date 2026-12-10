@@ -937,7 +937,7 @@ if(UNIX)
   add_executable(dolly-unformat-sfs src/dolly_unformat_sfs_cli.c src/dolly_unformat_sfs.c
     src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_vet_ffs_engine.c src/dolly_allocation_probe.c
     src/dolly_vet_audit_host.c src/dolly_vet_audit_engine.c)
-  target_link_libraries(dolly-unformat-sfs PRIVATE dollyrdb dollyblock dollychecksum)
+  target_link_libraries(dolly-unformat-sfs PRIVATE dollyrdb dollyblock dollychecksum dollysha256)
   if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(dolly-unformat-sfs PRIVATE -Wall -Wextra -Wpedantic -Werror)
   endif()

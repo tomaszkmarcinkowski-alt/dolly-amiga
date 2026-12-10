@@ -938,3 +938,28 @@ NDC container mismatch or duplicate extent owner suppress the
 affected findings. Broken independent HTAB evidence suppresses
 this entire report. Both archived variants passed; 76/76 host tests
 and the MC68000 build passed. No new emulator run or writes.
+
+### Historical allocation and read-only payload verification
+
+The survey now checks the identified first ranges against the
+literal used bits of the historical BTMP delta, independently of
+the OBJC/NDC/BNDC links. It neither borrows bits from Quick Format
+nor recomputes the original BTMP checksum. This first check covers
+a run wholly within the first bitmap page. The corroborator rejects
+explicit contradictory extent backlinks and ranges touching known
+journal fragments or metadata targets.
+
+For each qualifying range, the host CLI reads and hashes only the
+logical file bytes; it does not create an output file. In both
+archived native fixtures all eight ranges passed the bitmap
+cross-check and their payload hashes matched the pre-format copy
+used solely as the test oracle. Turning literal occupied bits into
+either free bits or inherited bits suppressed all eight payload
+reads, while a data-byte edit changed only the affected file's
+fingerprint. The fingerprint alone never proves freshness.
+
+This confirms enough bytes to cover the logical files in these
+cases. It does not recover the missing on-disk successor words or
+prove complete volume allocation. Those remain distinct from the
+four directly recorded SFS/0 terminators. No journal replay,
+in-place write, or new emulator run. Host 76/76; MC68000 built.

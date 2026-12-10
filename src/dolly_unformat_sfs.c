@@ -291,7 +291,7 @@ typedef struct JournalPage {
 } JournalPage;
 
 typedef struct JournalLinks {
-    JournalPage extent, index, directory, hash;
+    JournalPage extent, index, directory, hash, bitmap;
     int ambiguous;
 } JournalLinks;
 
@@ -315,10 +315,23 @@ static unsigned get16(const unsigned char *p)
     return (unsigned)p[0]*256u+p[1];
 }
 
+/* Require literal historical used bits. A bit retained from the
+ * Quick Format scaffold has no authority over the old allocation. */
+static int journal_allocation(const JournalPage *bitmap,const Layout *v,uint32_t first,uint32_t count)
+{
+    if(bitmap->at!=v->bitmaps || first>=MAP_SPAN || count>MAP_SPAN-first)return 0;
+    for(uint32_t b=first;b<first+count;++b) {
+        const unsigned off=MAP_HEADER+b/8u;
+        if(!journal_has(bitmap,off,1u) || bitmap->data[off]&(0x80u>>(b%8u)))return 0;
+    }
+    return 1;
+}
+
 /* Limited to the independently corroborated subset of a flat journal.
  * No links are inferred for entries whose start, length or owner was
  * borrowed from the current BNDC. Missing successors remain unknown. */
 static void corroborate_journal_links(const JournalLinks *w,const Layout *v,
+                                     const Fragment *fragments,unsigned used,
                                      DollyUnformatSfsEvidence *out)
 {
     const JournalPage *e=&w->extent, *x=&w->index;
@@ -377,12 +390,22 @@ static void corroborate_journal_links(const JournalLinks *w,const Layout *v,
         const uint64_t size=sfs2?(uint64_t)beword(p,16)*65536u+get16(p+20u):beword(p,16);
         const uint64_t wanted=(size+SECTOR-1u)/SECTOR;
         if(!wanted || key<v->bitmaps+v->pages || key>=v->last || wanted>v->last-key)continue;
+        for(unsigned j=0;j<used;++j)
+            if(fragments[j].block>=key && fragments[j].block-key<wanted)conflict=1;
+        for(unsigned j=0;j<out->operations;++j)
+            if(out->targets[j].block>=key && out->targets[j].block-key<wanted)conflict=1;
+        if(conflict)continue;
         const uint32_t owner=UINT32_C(0x80000000)|id;
-        unsigned matches=0, same_owner=0, overlaps=0, terminal=0;
+        unsigned matches=0, same_owner=0, overlaps=0, terminal=0, continuation=0;
         for(unsigned j=0;j<extent_count;++j) {
             const unsigned at=16u+j*stride;
             const unsigned char *q=e->data+at;
-            if(journal_has(e,at+8u,4u) && beword(q,8)==owner)++same_owner;
+            if(journal_has(e,at+8u,4u)) {
+                if(beword(q,8)==owner)++same_owner;
+                /* The first run already accounts for the complete file
+                 * size. An explicit backlink from another row conflicts. */
+                if(beword(q,8)==key)++continuation;
+            }
             if(!journal_has(e,at,4u) || !journal_has(e,at+12u,stride-12u))continue;
             const uint32_t start=beword(q,0), blocks=sfs2?beword(q,12):get16(q+12u);
             if(!blocks || start>=v->last || blocks>v->last-start)continue;
@@ -394,9 +417,12 @@ static void corroborate_journal_links(const JournalLinks *w,const Layout *v,
             terminal=(unsigned)next_explicit;
             ++matches;
         }
-        if(matches==1u && same_owner==1u && overlaps==1u)
+        if(matches==1u && same_owner==1u && overlaps==1u && !continuation)
             out->links[out->file_links++]=(DollyUnformatSfsFileLink){
-                id,w->directory.at,key,(uint32_t)wanted,(uint8_t)missing,(uint8_t)terminal};
+                .object=id,.container=w->directory.at,.first_block=key,.blocks=(uint32_t)wanted,
+                .logical_bytes=size,.owner_bytes_missing=(uint8_t)missing,
+                .terminal_explicit=(uint8_t)terminal,
+                .allocation_corroborated=(uint8_t)journal_allocation(&w->bitmap,v,key,(uint32_t)wanted)};
     }
 }
 
@@ -490,6 +516,9 @@ DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *s,const Dolly
             else if(!flags && target==v.index && header(current,NDC,target,v.type) &&
                     beword(decoded,0)==NDC && beword(current,12u)==1u && beword(current,16u)==1u)
                 save_journal_page(links,&links->index,decoded,literal,target);
+            else if(!flags && target==v.bitmaps && header(current,BTMP,target,v.type) &&
+                    beword(decoded,0)==BTMP)
+                save_journal_page(links,&links->bitmap,decoded,literal,target);
             else if(flags && out->targets[index].decoded32==DOLLY_SFS_JOURNAL_BLOCK_IDENTICAL) {
                 if(beword(decoded,0)==OBJC)
                     save_journal_page(links,&links->directory,decoded,literal,target);
@@ -502,7 +531,7 @@ DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *s,const Dolly
     if(!out->operations)goto done;
     out->first_fragment=chain[head].block;
     out->fragments=used;
-    corroborate_journal_links(links,&v,out);
+    corroborate_journal_links(links,&v,chain,used,out);
     result=DOLLY_UNFORMAT_SFS_READY;
 done:
     free(links);

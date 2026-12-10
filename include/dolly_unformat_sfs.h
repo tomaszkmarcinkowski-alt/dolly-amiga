@@ -30,7 +30,8 @@ enum { DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS = 36 };
 
 typedef struct DollyUnformatSfsFileLink {
     uint32_t object, container, first_block, blocks;
-    uint8_t owner_bytes_missing, terminal_explicit;
+    uint64_t logical_bytes;
+    uint8_t owner_bytes_missing, terminal_explicit, allocation_corroborated;
 } DollyUnformatSfsFileLink;
 
 typedef struct DollyUnformatSfsEvidence {

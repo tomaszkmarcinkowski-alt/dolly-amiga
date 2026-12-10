@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #define _FILE_OFFSET_BITS 64
 #include "dolly_unformat_sfs.h"
+#include "dolly_sha256.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -102,6 +103,28 @@ static int get_layout(const Image *image, const DollyVetHooks *hooks, DollyVetLa
            (layout->dos_type==UINT32_C(0x53465300) || layout->dos_type==UINT32_C(0x53465302));
 }
 
+static int fingerprint_range(const Image *img,const DollyVetLayout *l,
+                             const DollyUnformatSfsFileLink *x,unsigned char digest[32])
+{
+    unsigned char buf[4096];
+    const uint64_t first=(uint64_t)x->first_block*l->block_bytes;
+    if(!x->allocation_corroborated || first>=l->length || !x->logical_bytes ||
+       x->logical_bytes>l->length-first ||
+       x->logical_bytes>(uint64_t)x->blocks*l->block_bytes)return 0;
+    DollySha256 sha;
+    dolly_sha256_init(&sha);
+    for(uint64_t read=0;read<x->logical_bytes;) {
+        const size_t n=x->logical_bytes-read<sizeof(buf)?
+            (size_t)(x->logical_bytes-read):sizeof(buf);
+        const DollyBlockReadResult got=dolly_block_read(img->source,l->start+first+read,buf,n);
+        if(stopped || got.status!=DOLLY_BLOCK_OK || got.bytes_read!=n)return 0;
+        dolly_sha256_update(&sha,buf,n);
+        read+=n;
+    }
+    dolly_sha256_final(&sha,digest);
+    return 1;
+}
+
 static void usage(void)
 {
     fputs("Usage: dolly-unformat-sfs --survey CURRENT-HDF\n"
@@ -136,6 +159,14 @@ int main(int argc, char **argv)
         why="No uniquely framed detached journal on a supported empty SFS scaffold.";
         if(dolly_unformat_sfs_survey(current.source,&l,&hooks,&evidence)!=DOLLY_UNFORMAT_SFS_READY ||
            !stable(&current))goto done;
+        /* Read and check source identity before printing any fingerprint.
+         * Hashes describe the current bytes, never historical freshness. */
+        unsigned char digest[DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS][32];
+        why="Cannot read or verify the source for the historical file ranges.";
+        for(unsigned i=0;i<evidence.file_links;++i)
+            if(evidence.links[i].allocation_corroborated &&
+               !fingerprint_range(&current,&l,&evidence.links[i],digest[i]))goto done;
+        if(!stable(&current))goto done;
         printf("SFS/%u: %u detached TRST fragments at relative block %lu; %u framed operations.\n",
             (unsigned)(l.dos_type&255u),evidence.fragments,(unsigned long)evidence.first_fragment,
             evidence.operations);
@@ -156,6 +187,11 @@ int main(int argc, char **argv)
                 (unsigned long)x->object,(unsigned long)x->container,(unsigned long)x->first_block,
                 (unsigned long)x->blocks,(unsigned)x->owner_bytes_missing,
                 x->terminal_explicit?"explicit terminal link":"successor not corroborated");
+            if(x->allocation_corroborated) {
+                printf("    Journal bitmap agrees. Current payload SHA-256: ");
+                for(unsigned j=0;j<32u;++j)printf("%02x",(unsigned)digest[i][j]);
+                puts(".");
+            } else puts("    Historical allocation not corroborated; payload not read.");
         }
         puts("Historical evidence only. No journal replay or image written.");
         rc=0;goto done;
