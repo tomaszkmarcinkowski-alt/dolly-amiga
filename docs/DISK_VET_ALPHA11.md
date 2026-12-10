@@ -561,3 +561,40 @@ memory mock. The ordinary GUI still exposes only the existing SFS
 image output path. Next: connect the selected RDB PART transport
 under Inhibit, with exact-extent writes and the optional Stop export,
 then test it in WinUAE on disposable copies before enabling it.
+
+### Private native SFS GUI: Inhibit, Stop, IFF export and cold Resume
+
+A separate MC68000 QA build (SHA-256
+`1f333f62a8d793e9bc312d7d321085008405353cfbec50ce0cd0b87ec818a5e5`)
+connects the DUR1 engine to Disk Vet. It requires the QA opt-in,
+exact selected PART geometry and the two exact known input hashes
+for the corresponding format. The existing transport uses Inhibit
+and checks that the same volume registration remains offline.
+Only the selected extent and planned metadata sectors can be
+written. Reference and approval inputs are off the selected
+partition. It uses the shared Warning with its initially unchecked
+Save restore file option. Bounded 16 KiB read batches keep repeated
+whole-image verification practical without changing write ordering.
+
+Automated WinUAE AmigaOS 3.2 (dos.library 47.30) exercised the real
+Disk Vet selector, Warning, Stop and ASL for both formats. After
+three verified writes the complete interrupted disk matched the
+independently constructed state: four ABRT bytes at LBA 512,
+replacement metadata at LBAs 514 and 515, and every other byte
+unchanged. Each saved FORM DURF contained DUR1 and was 10,620
+bytes. On separate cold boots, Resume used the IFF and an
+independent fingerprint supplied by the harness. Both complete
+8 MiB HDFs matched the pre-format references byte for byte. A
+further read-only boot mounted each volume and listed its old
+directory and files (including OldBlock.bin, 1,572,864 bytes).
+No system requester was captured in the successful runs.
+
+| Variant | Stopped HDF SHA-256 | Recovered HDF SHA-256 |
+| --- | --- | --- |
+| SFS/0 | `478823bb1c2f6ac5fc9b6492be809fab349727dbe4398e8e8be14efb12eeeebf` | `05717542743a8f3b1d760f4f27a5a0a6ef1df97d15bcf860bd03b65b1ab148d5` |
+| SFS/2 | `278bed22d7967202c097bfb643de8adc8f513ce1f261f768d2e4ed6f74fd6b72` | `5a77859aeaf9ddc0f483c26737e0d46c266c62ef8255c819fb1cc309c3cb631a` |
+
+Host 76/76; the standard MC68000 build also compiled. Native SFS
+remains private QA-only. Uninterrupted fresh Apply and broader
+ordinary-build admission still need qualification. There was no
+physical test, OS 2.x test, or publication.

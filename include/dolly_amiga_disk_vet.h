@@ -21,4 +21,7 @@ int dolly_amiga_disk_vet_history(struct Window *,const char *path,unsigned detai
                                 DollyDiagnosticViewUpdate update,void *context);
 int dolly_amiga_rdb_recovery(struct Window *,const char *path,int physical,unsigned details_id,unsigned stop_id,
                             DollyDiagnosticViewUpdate update,void *context);
+#ifdef DOLLY_QA_GUI_UNFORMAT
+int dolly_amiga_unformat_sfs_qa_selected(const DollyEndpoint *);
+#endif
 #endif

@@ -47,6 +47,12 @@ static int read_sector(void *opaque,uint64_t at,void *buf,size_t n) {
     memcpy(buf,m->live+at,n);
     return 1;
 }
+static int read_aligned(void *opaque,uint64_t at,void *buf,size_t n) {
+    const Mock *m=opaque;
+    assert(!m->online && n%512u==0 && n<=16384u && at%512u==0 && at+n<=m->size);
+    memcpy(buf,m->live+at,n);
+    return 1;
+}
 static int write_sector(void *opaque,uint64_t at,const void *buf,size_t n) {
     Mock *m=opaque;
     assert(!m->online && n==512u && at%512u==0 && at+n<=m->size);
@@ -211,7 +217,7 @@ int main(int argc,char **argv) {
     memcpy(m.live,m.old,m.size);
     DollyBlockSource *ref=NULL;
     assert(dolly_block_open_backend(reference.bytes,read_file,leave_open,&reference,&ref)==DOLLY_BLOCK_OK);
-    const DollyUnformatReferenceOffline off={{&m,idle,flush,read_sector,write_sector},exclusive};
+    const DollyUnformatReferenceOffline off={{&m,idle,flush,read_sector,write_sector},exclusive,read_aligned};
     const DollyVetHooks stop={NULL,stop_now,NULL};
     assert(dolly_unformat_reference_prepare(&off,m.size,identity,part,ref,&stop,j)==DOLLY_UNFORMAT_REFERENCE_STOPPED);
     assert(!j->count && !m.writes);

@@ -5,6 +5,7 @@
 #include "dolly_unformat_restart_view.h"
 #ifdef DOLLY_QA_GUI_UNFORMAT
 #include "dolly_maintenance_endpoint_qa.h"
+#include "dolly_unformat_reference_txn.h"
 #endif
 #include "dolly_sha256.h"
 #include "dolly_unformat_sfs.h"
@@ -1111,11 +1112,16 @@ static int setup(VetWindow *v,struct Screen *screen) {
     const ULONG idcmp=IDCMP_GADGETUP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
         SCROLLERIDCMP|IDCMP_SIZEVERIFY|IDCMP_NEWSIZE|
         (v->mode==VET_HISTORY?LISTVIEWIDCMP:0u);
+    const char *unformat_title=v->native_audit?"Dolly - Unformat OFS/FFS":"Dolly - Unformat SFS/PFS";
+#ifdef DOLLY_QA_GUI_UNFORMAT
+    if(v->native_audit && dolly_amiga_unformat_sfs_qa_selected(v->vet_selected))
+        unformat_title="Dolly - Unformat SFS";
+#endif
     v->w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
         WA_Title,(ULONG)((v->mode==VET_RDB)?"Dolly - RDB Recovery":
                         v->mode==VET_HISTORY?"Dolly - Undelete":
                         v->mode==VET_VALIDATE?"Dolly - Validate OFS/FFS":
-                        v->mode==VET_UNFORMAT?(v->native_audit?"Dolly - Unformat OFS/FFS":"Dolly - Unformat SFS/PFS"):"Dolly - Disk Vet"),
+                        v->mode==VET_UNFORMAT?unformat_title:"Dolly - Disk Vet"),
         WA_Width,(ULONG)width,WA_Height,(ULONG)height,WA_Left,(ULONG)left,WA_Top,(ULONG)y,
         WA_CloseGadget,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,
         WA_SizeGadget,TRUE,WA_SizeBBottom,TRUE,
@@ -4207,13 +4213,34 @@ static const char *restore_device_fixture(VetWindow *v,uint64_t capacity,
 /* A readable non-ABRT sector is normal, but a failed probe is not:
  * propagate the actual read/setup error rather than falling through to the
  * unrelated offline-repair eligibility checks. */
+#ifdef DOLLY_QA_GUI_UNFORMAT
+int dolly_amiga_unformat_sfs_qa_selected(const DollyEndpoint *ep) {
+    if(!ep || ep->kind!=DOLLY_ENDPOINT_PARTITION || ep->partition!=0 ||
+       (ep->selected_rdb_dos_type!=UINT32_C(0x53465300) &&
+        ep->selected_rdb_dos_type!=UINT32_C(0x53465302)) ||
+       ep->partition_start_bytes!=262144u || ep->partition_length_bytes!=8126464u ||
+       ep->outside_range!=DOLLY_RANGE_STRICT)return 0;
+    struct Process *self=(struct Process *)FindTask(NULL);
+    APTR previous=self->pr_WindowPtr;
+    self->pr_WindowPtr=(APTR)-1;
+    BPTR flag=Lock("QAAPP:sfs-unformat-test",ACCESS_READ);
+    self->pr_WindowPtr=previous;
+    if(!flag)return 0;
+    UnLock(flag);
+    return 1;
+}
+#endif
+
 static int native_restore_marker(VetWindow *v,DollySurfaceScan *scan,DollyWarnings *warnings,
                                  const char **failure) {
     const DollyEndpoint *ep=v->vet_selected;
     *failure=NULL;
     if(!ep || ep->kind!=DOLLY_ENDPOINT_PARTITION ||
-       !dolly_unformat_selective_native_apply_type(ep->selected_rdb_dos_type) ||
-       ep->outside_range!=DOLLY_RANGE_STRICT)return 0;
+       (!dolly_unformat_selective_native_apply_type(ep->selected_rdb_dos_type)
+#ifdef DOLLY_QA_GUI_UNFORMAT
+        && !dolly_amiga_unformat_sfs_qa_selected(ep)
+#endif
+       ) || ep->outside_range!=DOLLY_RANGE_STRICT)return 0;
     if(!dolly_surface_open(scan,ep,v->w,DOLLY_IO_SOURCE,0,warnings)) {
         *failure=scan->failure?scan->failure:"Cannot open the selected partition for reading.";
         return 0;
@@ -4337,6 +4364,7 @@ typedef struct NativeUnformatResume {
     size_t packet_bytes;
     int inhibited,invalidated,applying,terminal_only;
 #ifdef DOLLY_QA_GUI_UNFORMAT
+    const DollyUnformatReferenceJournal *qa_sfs;
     VetWindow *qa_stop_window;
     unsigned qa_writes;
 #endif
@@ -4367,9 +4395,18 @@ static int native_resume_write(void *context,uint64_t offset,const void *data,si
        offset-r->writer.start>r->writer.length-512u || !native_resume_idle(r))return 0;
     if(offset!=r->writer.start) {
         if(r->terminal_only)return 0;
-        unsigned i=0;
-        while(i<r->journal->plan.count && r->journal->plan.patch[i].offset!=offset)++i;
-        if(i==r->journal->plan.count)return 0;
+#ifdef DOLLY_QA_GUI_UNFORMAT
+        if(r->qa_sfs) {
+            unsigned i=0;
+            while(i<r->qa_sfs->count && r->qa_sfs->patches[i].offset!=offset)++i;
+            if(i==r->qa_sfs->count)return 0;
+        } else
+#endif
+        {
+            unsigned i=0;
+            while(i<r->journal->plan.count && r->journal->plan.patch[i].offset!=offset)++i;
+            if(i==r->journal->plan.count)return 0;
+        }
     }
     /* The existing transport performs CMD_UPDATE and exact readback.
      * This request never inherits permission to write RDB or neighbors. */
@@ -4378,11 +4415,13 @@ static int native_resume_write(void *context,uint64_t offset,const void *data,si
     if(verified && r->qa_stop_window && ++r->qa_writes==3u) {
         VetWindow *v=r->qa_stop_window;
         v->result="QA: press Stop now (3 writes verified)";
+        if(r->qa_sfs && v->w)SetWindowTitles(v->w,(STRPTR)"Dolly - SFS Stop checkpoint",(STRPTR)-1);
         for(unsigned n=0;n<1500u && !v->stop_now;++n) {
             pump_parent(v);
             pump(v);
             Delay(1);
         }
+        if(r->qa_sfs && v->w)SetWindowTitles(v->w,(STRPTR)"Dolly - Unformat SFS",(STRPTR)-1);
     }
 #endif
     return verified;
@@ -4535,6 +4574,23 @@ done:
     return why;
 }
 
+static int show_native_unformat_stop(VetWindow *v,const void *packet,size_t bytes) {
+    unsigned char *readback=malloc(bytes);
+    if(!readback)return 0;
+    UnformatApproval approval={.packet=packet,.bytes=bytes,.readback=readback};
+    UnformatExport export={v,&approval};
+    DollyWarnings warning={.window_title="Warning - Unformat stopped",.information_only=1,
+        .select_restore_file=export_unformat_restore_file,.restore_context=&export};
+    warning.restore_summary=dolly_warning_add(&warning,"Unformat stopped",
+        "The partition still has ABRT and is not ready to mount.\n"
+        "You can save a restore file on another disk.",NULL);
+    struct Window *parent=v->w?v->w:v->parent;
+    if(parent && warning.restore_summary)(void)dolly_warnings_review(parent,&warning);
+    dolly_warnings_clear(&warning);
+    free(readback);
+    return 1;
+}
+
 static void run_unformat_apply_native(VetWindow *v,DollyBlockSource *reference,BPTR lock,
     const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned count,
     const DollyUnformatFfsSelectivePlan *reviewed) {
@@ -4572,7 +4628,6 @@ static void run_unformat_apply_native(VetWindow *v,DollyBlockSource *reference,B
     const char *why="The partition or reviewed selection changed. No sectors were written.";
     void *packet=NULL;
     size_t bytes=0;
-    unsigned char *readback=NULL;
     int changed=0,offer=0;
     uint32_t map=0;
     if(!layout(v) || !vet_native_map(v,&map) || map!=v->vet_disk_map)goto done;
@@ -4615,21 +4670,12 @@ done:;
                changed?"Unformat not completed":"Unformat not started";
     if(why)add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
     finish_diagnostic_view(v);
-    if(offer && stopped && (readback=malloc(bytes))!=NULL) {
-        UnformatApproval approval={.packet=packet,.bytes=bytes,.readback=readback};
-        UnformatExport export={v,&approval};
-        DollyWarnings warning={.window_title="Warning - Unformat stopped",.information_only=1,
-            .select_restore_file=export_unformat_restore_file,.restore_context=&export};
-        warning.restore_summary=dolly_warning_add(&warning,"Unformat stopped",
-            "The partition still has ABRT and is not ready to mount.\n"
-            "You can save a restore file on another disk.",NULL);
-        struct Window *parent=v->w?v->w:v->parent;
-        if(parent && warning.restore_summary)(void)dolly_warnings_review(parent,&warning);
-        dolly_warnings_clear(&warning);
-    } else if(v->w)dolly_amiga_easy_request(v->w,"Dolly - Unformat",
+    if(!(offer && stopped && show_native_unformat_stop(v,packet,bytes))) {
+        if(v->w)dolly_amiga_easy_request(v->w,"Dolly - Unformat",
         offer && stopped?"Unformat stopped with ABRT intact. Not enough memory to save the restore file.":
         why?why:v->result,"OK",NULL,NULL);
-    free(readback);free(packet);
+    }
+    free(packet);
 }
 
 /* Start a fresh scan, not a resumption of the previously chosen plan.
@@ -4685,10 +4731,203 @@ done:;
     if(why && !stopped && !v->close_now)show_unformat_refusal(v,why);
 }
 
+#ifdef DOLLY_QA_GUI_UNFORMAT
+static int native_sfs_same_medium(void *ctx,const unsigned char id[32],uint64_t bytes) {
+    NativeUnformatResume *r=ctx;
+    return r->qa_sfs && bytes==r->writer.capacity &&
+           !memcmp(id,r->qa_sfs->media_id,32u) && native_resume_idle(r);
+}
+
+static int native_sfs_read_aligned(void *ctx,uint64_t off,void *data,size_t bytes) {
+    NativeUnformatResume *r=ctx;
+    if(!bytes || bytes>16384u || bytes%512u || off%512u ||
+       off>r->writer.capacity || bytes>r->writer.capacity-off)return 0;
+    const DollyBlockReadResult got=dolly_surface_read(&r->scan,off,data,bytes);
+    return got.status==DOLLY_BLOCK_OK && got.bytes_read==bytes;
+}
+
+static int native_sfs_approve(void *ctx,DollyUnformatReferenceDurability action,
+                               const void *packet,size_t bytes) {
+    const NativeUnformatResume *r=ctx;
+    return action==(r->applying?DOLLY_UNFORMAT_REFERENCE_AUTHORIZE_VOLATILE:
+                                DOLLY_UNFORMAT_REFERENCE_AUTHENTICATE_STORED) &&
+           r->approved && bytes==r->packet_bytes && !memcmp(r->approved,packet,bytes);
+}
+
+static int native_sfs_fixture_proof(const DollyUnformatReferenceJournal *j) {
+    static const unsigned char expected[2][2][33]={
+        {"\xc9\x5a\xe6\x8b\xf8\x28\xd6\xa9\x4a\x9b\x33\x4b\xea\xc4\xd6\x64\x1b\x5a\xed\x09\x7a\xbc\x59\xbc\x0e\xb6\xaf\x78\xac\xb4\x54\x83",
+         "\x05\x71\x75\x42\x74\x3a\x8f\x3b\x1d\x76\x0f\x4f\x27\xa5\xa0\xa6\xef\x1d\xf9\x7d\x15\xbc\xf8\x60\xbd\x03\xb6\x5b\x1a\xb1\x48\xd5"},
+        {"\x0b\xd8\xeb\x8a\x15\x00\x93\xb7\x37\x18\x05\xa7\x6f\xe3\x66\x34\x5c\x3c\xde\x13\x38\xbd\xa0\x44\x67\x0c\xd7\xfe\x4b\x23\x48\x5f",
+         "\x5a\x77\x85\x9a\xea\xf9\xdd\xc0\xf4\x83\xc2\x67\x37\xe0\xd4\x6c\x26\x6c\x62\xef\x82\x55\xc8\x19\xfb\x1c\xc3\x09\xc3\xcb\x63\x1a"},
+    };
+    const unsigned k=j->layout.dos_type==UINT32_C(0x53465302);
+    return j->disk_bytes==8388608u && j->partition==1u && j->count==9u &&
+           j->layout.start==262144u && j->layout.length==8126464u &&
+           !memcmp(j->original_sha256,expected[k][0],32u) &&
+           !memcmp(j->reference_sha256,expected[k][1],32u);
+}
+
+static const char *run_native_sfs(VetWindow *v,const RestoreImageFile *iff,
+    const RestoreImageFile *approved,const RestoreImageFile *ref,const void *resume_packet,
+    const void *trusted,size_t bytes,const DollyVetHooks *hooks,int *changed,int *cancelled) {
+    const int apply=resume_packet==NULL;
+    const DollyEndpoint *ep=v->vet_selected;
+    DollyWarnings warnings={0};
+    NativeUnformatResume *r=calloc(1,sizeof(*r));
+    DollyUnformatReferenceJournal *j=malloc(sizeof(*j));
+    void *packet=NULL;
+    unsigned char *accepted=NULL;
+    DollyUnformatResumeIff env;
+    int offer=0;
+    *changed=0;
+    const char *why="Not enough memory to prepare SFS Unformat.";
+    if(!r || !j)goto done;
+    why="SFS in-place Unformat is limited to the approved disposable QA images.";
+    if(!dolly_amiga_unformat_sfs_qa_selected(ep) || ref->size!=8388608u)goto done;
+    if(!apply && (!dolly_unformat_resume_iff_decode(resume_packet,bytes,&env) ||
+       env.engine!=DOLLY_UNFORMAT_RESUME_DUR1 || env.start!=ep->partition_start_bytes ||
+       env.length!=ep->partition_length_bytes || env.original_dos_type!=ep->selected_rdb_dos_type ||
+       !dolly_unformat_reference_journal_decode(env.payload,env.payload_size,j) ||
+       j->layout.dos_type!=ep->selected_rdb_dos_type || !native_sfs_fixture_proof(j)))goto done;
+    why="Cannot open the selected partition for verified I/O.";
+    if(!dolly_surface_open_partition_io(&r->scan,ep,v->w,&warnings,&r->writer)) {
+        if(r->scan.failure)why=r->scan.failure;
+        goto done;
+    }
+    why="The selected partition no longer matches the test geometry.";
+    if(r->writer.capacity!=ref->size || r->writer.start!=ep->partition_start_bytes ||
+       r->writer.length!=ep->partition_length_bytes)goto done;
+    if(!dolly_warnings_review(v->w,&warnings)) {*cancelled=1;goto done;}
+    why="Cannot identify a single filesystem handler for the selected partition.";
+    if(!dolly_amiga_mounted_extents(&r->scan.device,r->writer.start,r->writer.length,1,&r->mounts) ||
+       r->mounts.count!=1)goto done;
+    r->mount=r->mounts.entries[0];
+    if(!r->mount.handler || !r->mount.entry || r->mount.start!=r->writer.start ||
+       r->mount.length!=r->writer.length || r->mount.block_bytes!=512u ||
+       r->mount.dos_type!=ep->selected_rdb_dos_type)goto done;
+    why="Keep the restore file, approval and reference off the selected partition.";
+    if((iff && dolly_amiga_lock_uses_mount(iff->lock,&r->mount)) ||
+       (approved && dolly_amiga_lock_uses_mount(approved->lock,&r->mount)) ||
+       dolly_amiga_lock_uses_mount(ref->lock,&r->mount))goto done;
+    why="SFS Unformat cancelled before writing.";
+    if(v->stop_now || v->close_now) {*cancelled=1;goto done;}
+    why="Inhibit failed for the selected SFS partition.";
+    if(!(r->inhibited=dolly_amiga_inhibit_mount(&r->mount,1)))goto done;
+    why="The selected SFS volume did not go offline after Inhibit.";
+    if((r->mount.volume[0] &&
+        dolly_amiga_wait_mount_hidden(&r->scan.device,&r->mount,101,&r->mounts)!=DOLLY_MOUNT_HIDDEN) ||
+       !native_resume_idle(r))goto done;
+
+    v->vet_device=r->scan.device;
+    r->qa_sfs=j;r->applying=apply;
+    const DollyUnformatReferenceOffline io={
+        {r,native_resume_idle,native_resume_flush,native_resume_read,native_resume_write},
+        native_sfs_same_medium,native_sfs_read_aligned};
+    if(apply) {
+        unsigned char id[32];
+        struct DateStamp stamp={0};DateStamp(&stamp);
+        DollySha256 sha;dolly_sha256_init(&sha);
+        dolly_sha256_update(&sha,&stamp,sizeof(stamp));
+        dolly_sha256_update(&sha,v->path,strlen(v->path)+1u);
+        dolly_sha256_final(&sha,id);
+        why="The SFS Quick Format state or trusted reference could not be verified.";
+        if(dolly_unformat_reference_prepare(&io,r->writer.capacity,id,1u,ref->source,
+                  hooks,j)!=DOLLY_UNFORMAT_REFERENCE_READY || j->layout.dos_type!=ep->selected_rdb_dos_type ||
+           !native_sfs_fixture_proof(j) || !dolly_unformat_reference_sfs_iff(j,&packet,&bytes))goto done;
+        why="Not enough memory to retain the approved SFS proposal.";
+        if(!(accepted=malloc(bytes)))goto done;
+        memcpy(accepted,packet,bytes);
+        char message[320];
+        snprintf(message,sizeof(message),
+            "Rebuild the complete SFS filesystem on this test partition?\n%.100s\n"
+            "%u metadata sectors match the pre-format reference.\n"
+            "Only the selected partition will be written.",ep->path,j->count);
+        why="SFS Unformat cancelled before writing.";
+        if(v->stop_now || v->close_now || !v->w ||
+           dolly_amiga_easy_request(v->w,"Warning - Apply SFS Unformat",message,
+                                    "Apply in place","Cancel",NULL)!=1) {
+            *cancelled=1;goto done;
+        }
+        BPTR pause=Lock("QAAPP:stop-after-writes",ACCESS_READ);
+        if(pause) {UnLock(pause);r->qa_stop_window=v;}
+    } else {
+        why="SFS Resume cancelled before writing.";
+        if(v->stop_now || v->close_now || !v->w ||
+           dolly_amiga_easy_request(v->w,"Warning - Resume SFS Unformat",
+               "Resume on the selected test partition?\n"
+               "Dolly will recheck the reference and the exact interrupted state before writing.",
+               "Resume on partition","Cancel",NULL)!=1) {*cancelled=1;goto done;}
+    }
+    r->approved=apply?accepted:trusted;
+    r->packet_bytes=bytes;
+    v->result=apply?"Applying SFS Unformat":"Resuming SFS Unformat";
+    const DollyVetSectorResult result=apply?
+        dolly_unformat_reference_apply_sfs_volatile(&io,r->writer.capacity,j->media_id,
+            ref->source,packet,bytes,native_sfs_approve,r,hooks,&offer):
+        dolly_unformat_reference_execute_guarded(&io,r->writer.capacity,j->media_id,
+            ref->source,resume_packet,bytes,DOLLY_UNFORMAT_REFERENCE_RESUME,native_sfs_approve,r,hooks,NULL);
+    *changed=result!=DOLLY_VET_SECTOR_REFUSED;
+    why=result==DOLLY_VET_SECTOR_VERIFIED?NULL:result==DOLLY_VET_SECTOR_REFUSED?
+        "SFS Unformat failed the final recheck. No sectors were written.":
+        offer?"SFS Unformat stopped; ABRT retained.":
+        "SFS Unformat did not finish. Do not mount the partition.";
+done:
+    if(r) {
+        dolly_surface_close(&r->scan);
+        dolly_surface_log_clear(&r->scan.log);
+        if(r->inhibited) {
+            struct Process *self=(struct Process *)FindTask(NULL);
+            APTR previous=self->pr_WindowPtr;
+            self->pr_WindowPtr=(APTR)-1;
+            const int released=dolly_amiga_inhibit_mount(&r->mount,0);
+            self->pr_WindowPtr=previous;
+            if(!released)why=*changed?
+                "Could not release Inhibit. The selected partition may have been changed.":
+                "Could not release Inhibit. No sectors were written.";
+        }
+    }
+    dolly_warnings_clear(&warnings);
+    if(offer && v->stop_now && show_native_unformat_stop(v,packet,bytes))*cancelled=1;
+    free(accepted);free(packet);free(j);free(r);
+    return why;
+}
+
+static void run_native_sfs_apply(VetWindow *v) {
+    v->repair_requested=0;
+    if(!v->w || !AslBase)return;
+    RestoreImageFile ref={0};
+    int cancelled=0,changed=0;
+    if(!restore_image_pick(&ref,v->w,"Select the trusted pre-format whole-disk HDF",
+                           "before.hdf",&cancelled))return;
+    v->running=1;v->repair_phase=1;v->stop_now=0;v->bytes=0;v->polls=0;
+    v->stage=DOLLY_VET_SOURCE;v->result="Verifying the disposable SFS partition";v->paint.valid=0;
+    const DollyVetHooks hooks={v,tick,NULL};
+    const char *why="Could not open the SFS Unformat progress view.";
+    if(layout(v)) {
+        notify_parent(v,0);
+        why=run_native_sfs(v,NULL,NULL,&ref,NULL,NULL,0,&hooks,&changed,&cancelled);
+    }
+    restore_image_close(&ref);
+    if(!why || changed)v->repair_available=0;
+    v->repair_phase=0;
+    v->result=why?why:"SFS Unformat completed and verified.";
+    add_line(v,why?DOLLY_VET_LIMIT:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
+    finish_diagnostic_view(v);
+    if(v->w && !cancelled)dolly_amiga_easy_request(v->w,"Dolly - SFS Unformat",
+                                                  v->result,"OK",NULL,NULL);
+}
+#endif
+
 static void run_restore_image_check(VetWindow *v) {
     const char *title="Unformat - Check restore file";
     v->repair_requested=0;
     const int native=v->native_audit;
+#ifdef DOLLY_QA_GUI_UNFORMAT
+    const int sfs=native && dolly_amiga_unformat_sfs_qa_selected(v->vet_selected);
+#else
+    const int sfs=0;
+#endif
     if(!v->w || !v->restore_image_offer || (!native && (!v->source_lock || !AslBase)))return;
     if(native && !dolly_unformat_selective_type(v->vet_selected->selected_rdb_dos_type)) {
         if(dolly_amiga_easy_request(v->w,"Unformat - Interrupted partition",
@@ -4720,7 +4959,9 @@ static void run_restore_image_check(VetWindow *v) {
     if(!restore_image_pick(&iff,v->w,"Select the Unformat restore file","dolly-unformat.iff",&cancelled) ||
        !restore_image_pick(&approved,v->w,native?"Select the separate fingerprint or approved IFF":"Select the separately kept approved copy",
                            native?"Unformat-approved.sha256":"approved.iff",&cancelled) ||
-       !restore_image_pick(&reference,v->w,"Select the trusted pre-format partition image","pre-format.hdf",&cancelled) ||
+       !restore_image_pick(&reference,v->w,sfs?"Select the trusted pre-format whole-disk HDF":
+                                                "Select the trusted pre-format partition image",
+                           "pre-format.hdf",&cancelled) ||
        (!native && !restore_image_open(&img,v->source_lock)))goto done;
     status="Keep the approval on a different volume from the restore file. No files were changed.";
     if(SameLock(iff.lock,approved.lock)!=LOCK_DIFFERENT ||
@@ -4752,6 +4993,14 @@ static void run_restore_image_check(VetWindow *v) {
     notify_parent(v,0);
     if(native) {
 #ifdef DOLLY_QA_GUI_UNFORMAT
+        if(sfs) {
+            status=run_native_sfs(v,&iff,&approved,&reference,packet,trusted,(size_t)iff.size,
+                                  &check,&may_have_written,&cancelled);
+            written=!status;
+            if(written)v->repair_available=0;
+            success="SFS Unformat resumed and verified on the selected partition.";
+            goto done;
+        }
         uint64_t verified_capacity=0;
 #endif
         status=check_native_restore(v,&iff,&approved,&reference,packet,trusted,(size_t)iff.size,&check
@@ -5512,11 +5761,17 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
     const char *restore_probe_failure=NULL;
     if(native_audit && mode==VET_UNFORMAT && offer_native_restore(v,&restore_probe_failure)) {
         v->restore_image_offer=v->repair_available=v->reached_end=1;
-        v->result="Interrupted OFS/FFS Unformat marker found on selected partition";
+        v->result="Interrupted Unformat marker found on selected partition";
         add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
     } else if(restore_probe_failure) {
         v->result="Could not check the selected partition";
         if(!v->stop_now && !v->close_now)show_unformat_refusal(v,restore_probe_failure);
+#ifdef DOLLY_QA_GUI_UNFORMAT
+    } else if(native_audit && mode==VET_UNFORMAT && dolly_amiga_unformat_sfs_qa_selected(native_audit)) {
+        v->repair_available=v->reached_end=1;
+        v->result="SFS reference-assisted Unformat (disposable QA image)";
+        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
+#endif
     } else if(native_audit && mode==VET_UNFORMAT && native_audit->kind==DOLLY_ENDPOINT_PARTITION &&
               dolly_unformat_selective_native_apply_type(native_audit->selected_rdb_dos_type)) {
         const char *refusal=open_unformat_scope(v,native_audit);
@@ -5690,6 +5945,10 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
                 if(mode==1)run_repair_copy(v);
                 else if(mode==2)run_repair_native(v);
             } else if(v->restore_image_offer)run_restore_image_check(v);
+#ifdef DOLLY_QA_GUI_UNFORMAT
+            else if(v->mode==VET_UNFORMAT && v->native_audit &&
+                    dolly_amiga_unformat_sfs_qa_selected(v->vet_selected))run_native_sfs_apply(v);
+#endif
             else if(v->mode==VET_UNFORMAT && !v->native_audit)run_unformat_reference_hdf(v);
             else if(v->vet_native_repair)run_repair_native(v);
             else run_repair_copy(v);

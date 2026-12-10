@@ -278,27 +278,44 @@ static unsigned at_sector(const DollyUnformatReferenceJournal *j,uint64_t at) {
     while(i<j->count && j->patches[i].offset!=at)++i;
     return i;
 }
+static int normalize(const Live *v,uint64_t off,unsigned char b[BS]) {
+    if(v->view==RAW)return 1;
+    const unsigned i=at_sector(v->j,off);
+    if(i==v->j->count)return 1;
+    const DollyVetRootChecksumPlan *p=&v->j->patches[i];
+    const int state=classify(p,b);
+    if(state<0 || (v->view==PROJECT && state!=0))return 0;
+    memcpy(b,v->view==PROJECT?p->after:p->before,BS);
+    return 1;
+}
+
 static DollyBlockReadResult live_read(void *raw,uint64_t at,void *dst,size_t n) {
     const Live *v=raw;
-    unsigned char b[BS];
+    unsigned char b[BS],*out=dst;
     size_t read=0;
     while(read<n) {
         const size_t within=(size_t)((at+read)%BS);
         const uint64_t off=at+read-within;
-        const size_t k=BS-within<n-read?BS-within:n-read;
-        if(!read_sector(v,off,b))return (DollyBlockReadResult){DOLLY_BLOCK_EIO,read};
-        if(v->view!=RAW) {
-            const unsigned i=at_sector(v->j,off);
-            if(i<v->j->count) {
-                const DollyVetRootChecksumPlan *p=&v->j->patches[i];
-                const int state=classify(p,b);
-                if(state<0 || (v->view==PROJECT && state!=0))
-                    return (DollyBlockReadResult){DOLLY_BLOCK_EIO,read};
-                memcpy(b,v->view==PROJECT?p->after:p->before,BS);
+        const size_t remaining=n-read;
+        if(!within && remaining>=2u*BS && v->io->read_aligned) {
+            const size_t batch=(remaining>16384u?16384u:remaining)&~(size_t)(BS-1u);
+            if(off>v->j->disk_bytes || batch>v->j->disk_bytes-off || !locked(v) ||
+               !v->io->read_aligned(v->io->sector.context,off,out+read,batch))
+                return (DollyBlockReadResult){DOLLY_BLOCK_EIO,read};
+            for(size_t k=0;k<batch;k+=BS) {
+                unsigned char *sector=out+read+k;
+                if((v->guard && v->guard->armed && off+k==v->guard->iff.start &&
+                    !guard_view(v->guard,sector)) || !normalize(v,off+k,sector))
+                    return (DollyBlockReadResult){DOLLY_BLOCK_EIO,read+k};
             }
+            read+=batch;
+        } else {
+            const size_t k=BS-within<remaining?BS-within:remaining;
+            if(!read_sector(v,off,b) || !normalize(v,off,b))
+                return (DollyBlockReadResult){DOLLY_BLOCK_EIO,read};
+            memcpy(out+read,b+within,k);
+            read+=k;
         }
-        memcpy((unsigned char *)dst+read,b+within,k);
-        read+=k;
     }
     return (DollyBlockReadResult){DOLLY_BLOCK_OK,n};
 }

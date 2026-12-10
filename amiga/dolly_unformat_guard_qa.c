@@ -337,7 +337,7 @@ int main(int argc,char **argv) {
        (q.ffs?q.ref.len!=ffs_ref.length:q.disk.len!=q.ref.len) ||
        dolly_block_open_backend(q.ref.len,reference_read,leave_open,&q,&ref)!=DOLLY_BLOCK_OK)
         goto done;
-    const DollyUnformatReferenceOffline off={{&q,memory_ok,flush_ok,sector_read,sector_write},exclusive};
+    const DollyUnformatReferenceOffline off={{&q,memory_ok,flush_ok,sector_read,sector_write},exclusive,NULL};
     if(plan) {
         if((q.ffs?prepare_ffs(&q,&off.sector,ref,&iff):prepare(&q,&off,ref,&iff)) && working_path("approved.iff",path) && save_new(path,&iff)) {
             puts("PLAN: fixture approval stored; no writes to the image.");rc=0;

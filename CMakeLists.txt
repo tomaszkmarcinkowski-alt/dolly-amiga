@@ -451,6 +451,8 @@ if(DOLLY_NATIVE_ONLY)
     get_target_property(dolly_unformat_gui_sources dolly-two-window-demo SOURCES)
     add_executable(dolly-unformat-device-gui-qa EXCLUDE_FROM_ALL
       ${dolly_unformat_gui_sources} amiga/dolly_maintenance_stock_qa.c)
+    target_sources(dolly-unformat-device-gui-qa PRIVATE
+      src/dolly_unformat_reference_txn.c src/dolly_unformat_pfs_patch.c)
     target_compile_definitions(dolly-unformat-device-gui-qa PRIVATE
       DOLLY_QA_GUI_UNFORMAT DOLLY_QA_EXEC_TRANSACTION DOLLY_QA_STOCK_TRANSACTION)
     target_compile_options(dolly-unformat-device-gui-qa PRIVATE

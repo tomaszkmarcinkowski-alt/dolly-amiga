@@ -22,6 +22,8 @@ typedef struct DollyUnformatReferenceOffline {
      * strings or idle in the absence of a retained lock are insufficient. */
     int (*exclusive)(void *,const unsigned char media_id[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],
                      uint64_t disk_bytes);
+    /* Optional bounded reads of consecutive complete sectors. */
+    int (*read_aligned)(void *,uint64_t,void *,size_t);
 } DollyUnformatReferenceOffline;
 
 typedef enum DollyUnformatReferenceResult {
