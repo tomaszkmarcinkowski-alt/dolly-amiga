@@ -48,13 +48,17 @@ static void put_layout(unsigned char *p,const DollyVetLayout *l) {
 static DollyVetLayout get_layout(const unsigned char *p) {
     return (DollyVetLayout){get64(p),get64(p+8),get32(p+16),get32(p+20),get32(p+24)};
 }
-static int root_ok(const DollyVetRootChecksumPlan *p) {
+static int root_ok(const DollyVetRootChecksumPlan *p,const DollyVetLayout *layout) {
     uint32_t before=0,after=0,entries=0;
     for(unsigned i=0;i<128u;++i) {
         const uint32_t a=get32(p->before+4u*i),b=get32(p->after+4u*i);
         before+=a;after+=b;
         if(i>=6u && i<78u){if(a)return 0;entries|=b;}
-        else if(i!=5u && a!=b)return 0;
+        else if(i==117u && layout->dos_type==DOS0+6u) {
+            /* The owner walk rederives this count before every write.
+             * The journal also rejects an impossible final value. */
+            if(b<2u || b>layout->length/BS-layout->reserved)return 0;
+        } else if(i!=5u && a!=b)return 0;
     }
     return !before && !after && entries && get32(p->before)==2u &&
            get32(p->before+12)==72u && get32(p->before+312)==UINT32_MAX &&
@@ -87,7 +91,7 @@ static int journal_ok(const DollyUnformatSelectiveJournal *j) {
            !memcmp(p->before,p->after,BS))return 0;
         for(unsigned k=0;k<i;++k)if(j->plan.patch[k].offset==p->offset)return 0;
     }
-    return root_ok(&j->plan.patch[j->plan.count-1u]);
+    return root_ok(&j->plan.patch[j->plan.count-1u],&j->target);
 }
 size_t dolly_unformat_selective_journal_size(const DollyUnformatSelectiveJournal *j) {
     return journal_ok(j)?HEADER+j->plan.count*RECORD+DIGEST:0;
@@ -410,7 +414,7 @@ static int write_checked(const Live *v,uint64_t offset,const unsigned char befor
 }
 
 typedef enum {
-    TRANSACT, TRANSACT_VOLATILE_APPLY, TRANSACT_VOLATILE_RESTART, TRANSACT_VOLATILE_FINAL,
+    TRANSACT, TRANSACT_STAGED, TRANSACT_VOLATILE_APPLY, TRANSACT_VOLATILE_RESTART, TRANSACT_VOLATILE_FINAL,
     INSPECT_ABORTED, INSPECT_ABORTED_FINAL, INSPECT_TERMINAL
 } SelectiveAccess;
 
@@ -459,7 +463,9 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
     if(!dolly_unformat_selective_journal_decode(packet,packet_bytes,j) || j->disk_bytes!=bytes ||
        memcmp(j->media_id,id,DIGEST) || !layout_same(&j->reference,reference) ||
        (!guarded && j->target.dos_type!=DOS1) ||
-       (volatile_apply && !dolly_unformat_selective_native_apply_type(j->target.dos_type)) ||
+       /* New staged dialects never promote the generic device writer. */
+       (guarded && !inspecting && access!=TRANSACT_STAGED &&
+        !dolly_unformat_selective_native_apply_type(j->target.dos_type)) ||
        (restart && !dolly_unformat_selective_type(j->target.dos_type)) ||
        (guarded && (boot.iff.start!=j->target.start || boot.iff.length!=j->target.length ||
                     boot.iff.original_dos_type!=j->target.dos_type)))
@@ -658,8 +664,8 @@ static DollyVetSectorResult restore_image_common(DollyBlockSource *image,const D
         const DollyVetSectorIO reader={&ctx,restore_image_idle,NULL,restore_image_sector,NULL};
         /* This is an image-content match against the independent approval,
          * not physical identity or permission to write through a controller. */
-        if(stage)result=dolly_unformat_selective_execute_guarded(stage,disk_bytes,j->media_id,
-                   reference,&j->reference,restore,size,mode,restore_image_match,&ctx,hooks,NULL);
+        if(stage)result=execute(stage,disk_bytes,j->media_id,reference,&j->reference,
+                   restore,size,mode,restore_image_match,&ctx,hooks,1,NULL,TRANSACT_STAGED);
         else result=dolly_unformat_selective_verify_restore(&reader,disk_bytes,j->media_id,
                    reference,&j->reference,restore,size,restore_image_match,&ctx,hooks);
     }
@@ -841,6 +847,6 @@ DollyVetSectorResult dolly_unformat_selective_apply_staged_image(const DollyVetS
                  layout_same(&j->reference,&flat) && layout_same(&j->target,expected);
     free(j);
     if(!ok)return DOLLY_VET_SECTOR_REFUSED;
-    return dolly_unformat_selective_execute_guarded(stage,bytes,id,reference,&flat,packet,size,
-               DOLLY_UNFORMAT_SELECTIVE_APPLY,persist,context,hooks,offer);
+    return execute(stage,bytes,id,reference,&flat,packet,size,
+               DOLLY_UNFORMAT_SELECTIVE_APPLY,persist,context,hooks,1,offer,TRANSACT_STAGED);
 }

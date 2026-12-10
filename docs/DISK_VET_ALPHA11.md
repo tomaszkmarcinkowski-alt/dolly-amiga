@@ -359,3 +359,27 @@ quick-format states, not fresh AmigaOS Format runs.
 
 Staged write, IFF Resume and native Start over are not enabled for these
 two variants at this checkpoint.
+
+## DOS/6 and DOS/7: guarded staged-image transaction
+
+The portable DUF1 journal and FORM DURF receipt now carry both LNFS
+variants into the staged-image executor. The native Apply/Resume owner
+and the generic device writer still stop at DOS/5, and native Start
+over is unchanged. DOS/6's final root may update NumBlocksUsed; its
+value must be both in range and exactly rederived from the audited
+selection. A wrong in-range count with valid journal and IFF checksums
+was refused before ABRT and before storing a new approval.
+
+On the host, three full staged results (DOS/6 long file, DOS/6 tiny
+file, DOS/7 long file) matched their uninterrupted results at every
+Stop boundary: five, five, and four cuts respectively. Each left ABRT,
+then IFF Resume matched the entire uninterrupted HDF and Undo matched
+the original. Independent byte comparisons confirmed that the selected
+files and their expected ancestor alone were reachable, selected
+external comment sectors were unchanged and allocated, and nothing
+outside the selected partition changed. Wrong approval and both
+native/generic writes on these DOS types were refused without writing.
+DOS/4–5 archived transactions also matched their previous results.
+
+Host tests: 76/76; MC68000 GUI and FFS plugin built. These are staged
+host results, not native in-place qualification.

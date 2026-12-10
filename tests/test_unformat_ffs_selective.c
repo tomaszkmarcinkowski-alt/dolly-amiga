@@ -367,7 +367,7 @@ static void verify_long(uint32_t type) {
     assert(snprintf(path,sizeof(path),"%s/%s",ln_dir,ln_keep)==2*LN_MAX+1);
     const char *paths[]={path};
     const DollyUnformatFfsSelectedHeader want={KEEP,ref[KEEP]};
-    assert(!dolly_unformat_selective_staged_type(type) &&
+    assert(dolly_unformat_selective_staged_type(type) &&
            !dolly_unformat_selective_native_apply_type(type));
     assert(run_paths(&want,paths,1,NULL,&plan)==DOLLY_UNFORMAT_FFS_READY);
     assert(plan.files==1u && plan.directories==1u && plan.count==3u);

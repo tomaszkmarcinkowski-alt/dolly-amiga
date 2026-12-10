@@ -12,11 +12,12 @@ static inline int dolly_unformat_selective_cached(uint32_t type) {
 static inline int dolly_unformat_selective_long_names(uint32_t type) {
     return type==UINT32_C(0x444f5306) || type==UINT32_C(0x444f5307);
 }
-static inline int dolly_unformat_selective_staged_type(uint32_t type) {
+static inline int dolly_unformat_selective_native_apply_type(uint32_t type) {
     return dolly_unformat_selective_type(type) || dolly_unformat_selective_cached(type);
 }
-static inline int dolly_unformat_selective_native_apply_type(uint32_t type) {
-    return dolly_unformat_selective_staged_type(type);
+static inline int dolly_unformat_selective_staged_type(uint32_t type) {
+    return dolly_unformat_selective_native_apply_type(type) ||
+           dolly_unformat_selective_long_names(type);
 }
 static inline int dolly_unformat_selective_intl(uint32_t type) {
     return type==UINT32_C(0x444f5302) || type==UINT32_C(0x444f5303);
@@ -37,7 +38,7 @@ typedef struct DollyUnformatFfsSelectivePlan {
     DollyVetRootChecksumPlan patch[DOLLY_UNFORMAT_FFS_SELECT_MAX_PATCHES];
 } DollyUnformatFfsSelectivePlan;
 /* DOS/0 through DOS/7, same DosType on both inputs. DOS/6–7 are
- * read-only plans at this stage. Requires independently trusted stable
+ * limited to the guarded staged-image writer. Requires independently trusted stable
  * reference and isolated current readers. READY means the shadow passes audit, not permission to
  * write or undo. This is NOT a valid existing DVM3 payload. */
 DollyUnformatFfsResult dolly_unformat_ffs_selective_plan(

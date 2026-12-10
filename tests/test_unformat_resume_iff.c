@@ -45,10 +45,10 @@ int main(void) {
         assert(!dolly_unformat_resume_iff_decode(p,i,&read));
     }
     assert(!dolly_unformat_resume_iff_decode(p,n+1,&read));
-    for(unsigned type=4;type<=7;++type) {
+    for(unsigned type=4;type<=8;++type) {
         v.original_dos_type=0x444f5300u+type;
         pre[3]=final[3]=(unsigned char)type;
-        if(type<=5) {
+        if(type<=7) {
             assert(dolly_unformat_resume_iff_size(&v)==n &&
                    dolly_unformat_resume_iff_encode(&v,p,n) &&
                    dolly_unformat_resume_iff_decode(p,n,&read) &&

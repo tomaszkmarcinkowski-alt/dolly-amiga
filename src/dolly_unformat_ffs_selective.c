@@ -290,8 +290,7 @@ static int checked(DollyVetReport r,uint32_t expected) {
     return r.outcome==DOLLY_VET_CHECKED && r.reached_end && !r.issues && r.dos_type==expected;
 }
 static int geometry(DollyBlockSource *s,const DollyVetLayout *l) {
-    if(!s || !l || (!dolly_unformat_selective_staged_type(l->dos_type) &&
-                    !dolly_unformat_selective_long_names(l->dos_type)) || l->block_bytes!=BS ||
+    if(!s || !l || !dolly_unformat_selective_staged_type(l->dos_type) || l->block_bytes!=BS ||
        l->start%BS || l->length%BS || l->reserved<2u || l->length/BS<=l->reserved)
         return 0;
     const uint64_t size=dolly_block_size(s);

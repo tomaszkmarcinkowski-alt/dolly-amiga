@@ -48,7 +48,7 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     const char *base=strrchr(name,'/');
     const char *leaf=base?base+1:name;
     const size_t name_bytes=strlen(leaf);
-    assert(name_bytes && name_bytes<=30u && !strchr(name,':'));
+    assert(name_bytes && name_bytes<=107u && !strchr(name,':'));
     char selected_path[256];
     const int written=snprintf(selected_path,sizeof(selected_path),"%s%s",base?"":"DIR/",name);
     assert(written>0 && (size_t)written<sizeof(selected_path));
@@ -64,6 +64,10 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     assert(dolly_unformat_selective_staged_type(part->dos_type) && part->length_bytes==dolly_block_size(ref) &&
            part->start_bytes>=16u*BS && part->start_bytes<bytes &&
            part->length_bytes<=bytes-part->start_bytes);
+    const int lnfs=dolly_unformat_selective_long_names(part->dos_type);
+    const int cached=dolly_unformat_selective_cached(part->dos_type);
+    const unsigned name_offset=lnfs?328u:432u;
+    assert(lnfs || name_bytes<=30u);
     q.first=(size_t)part->start_bytes;q.end=q.first+(size_t)part->length_bytes;
     const DollyVetLayout target={part->start_bytes,part->length_bytes,BS,part->reserved_blocks,part->dos_type};
     q.disk=malloc(q.size);unsigned char *before=malloc(q.size),*fresh=malloc(q.size);
@@ -76,7 +80,7 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     for(uint32_t n=target.reserved;n<target.length/BS;++n) {
         assert(dolly_block_read(ref,(uint64_t)n*BS,header,BS).status==DOLLY_BLOCK_OK);
         if(word(header,0)==2u && word(header,1)==n && word(header,127)==UINT32_MAX-2u &&
-           header[432]==name_bytes && !memcmp(header+433,leaf,name_bytes)) {assert(!key);key=n;}
+           header[name_offset]==name_bytes && !memcmp(header+name_offset+1u,leaf,name_bytes)) {assert(!key);key=n;}
     }
     assert(key && dolly_block_read(ref,(uint64_t)key*BS,header,BS).status==DOLLY_BLOCK_OK);
     const DollyUnformatFfsSelectedHeader keep={key,header};
@@ -95,7 +99,7 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     const unsigned boundaries=q.writes-1u;
     const int restart_supported=dolly_unformat_selective_type(target.dos_type);
     unsigned first_cache_cut=0,cache_restart_proofs=0;
-    if(!restart_supported) {
+    if(cached) {
         DollyUnformatResumeIff decoded;
         DollyUnformatSelectiveJournal *plan=malloc(sizeof(*plan));assert(plan);
         assert(dolly_unformat_resume_iff_decode(iff,len,&decoded) &&
@@ -121,6 +125,39 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
                iff,len,ofs_native_confirm,&q,NULL,&offer)==DOLLY_VET_SECTOR_VERIFIED &&
                !offer && !memcmp(q.disk,fresh,q.size));
     }
+    if(lnfs) {
+        const DollyVetLayout ref_layout={0,target.length,BS,target.reserved,target.dos_type};
+        memcpy(q.disk,before,q.size);q.writes=0;
+        assert(dolly_unformat_selective_apply_native(&io,bytes,media,ref,&ref_layout,
+               iff,len,ofs_native_confirm,&q,NULL,&offer)==DOLLY_VET_SECTOR_REFUSED &&
+               !q.writes && !offer && !memcmp(q.disk,before,q.size));
+        assert(dolly_unformat_selective_execute_guarded(&io,bytes,media,ref,&ref_layout,iff,len,
+               DOLLY_UNFORMAT_SELECTIVE_APPLY,ofs_native_approve,&q,NULL,&offer)==
+               DOLLY_VET_SECTOR_REFUSED && !q.writes && !offer && !memcmp(q.disk,before,q.size));
+        if(target.dos_type==DOS0+6u) {
+            DollyUnformatResumeIff parsed;
+            DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));assert(j);
+            assert(dolly_unformat_resume_iff_decode(iff,len,&parsed) &&
+                   dolly_unformat_selective_journal_decode(parsed.payload,parsed.payload_size,j));
+            unsigned char *root=j->plan.patch[j->plan.count-1u].after;
+            const uint32_t used=word(root,117u);
+            put(root,117u,UINT32_MAX);check(root,5u,128u);
+            assert(!dolly_unformat_selective_journal_size(j));
+            /* A valid-looking but wrong count must also refuse. The
+             * normal planner, not the receipt, determines allocation. */
+            put(root,117u,used-1u);check(root,5u,128u);
+            void *payload=malloc(parsed.payload_size),*rewrapped=malloc(len);
+            assert(payload && rewrapped &&
+                   dolly_unformat_selective_journal_encode(j,payload,parsed.payload_size));
+            parsed.payload=payload;
+            assert(dolly_unformat_resume_iff_encode(&parsed,rewrapped,len));
+            assert(dolly_unformat_selective_apply_staged_image(&io,bytes,media,ref,&target,
+                   rewrapped,len,ofs_native_approve,&q,NULL,&offer)==DOLLY_VET_SECTOR_REFUSED &&
+                   !q.writes && !offer && !memcmp(q.disk,before,q.size) &&
+                   q.approval_size==len && !memcmp(q.approval,iff,len));
+            free(rewrapped);free(payload);free(j);
+        }
+    }
     for(unsigned n=1;n<=boundaries;++n)for(unsigned undo=0;undo<3u;++undo) {
         memcpy(q.disk,before,q.size);q.writes=0;q.stop_at=n;
         assert(dolly_unformat_selective_apply_staged_image(&io,bytes,media,ref,&target,iff,len,
@@ -138,6 +175,7 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
             if(!restart_supported) {
                 assert(proposed==DOLLY_UNFORMAT_FFS_REFUSED && !proposal && !proposal_n &&
                        !q.writes && !memcmp(q.disk+q.first,"ABRT",4u));
+                if(!cached)continue; /* DOS/6–7 never use the cache restart proof. */
                 unsigned char *disk_snap=malloc(q.size);assert(disk_snap);
                 memcpy(disk_snap,q.disk,q.size);
                 if(n<=2u) {
@@ -208,7 +246,7 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     printf("DOS/%u fixture: header %lu, %u guarded boundaries. Resume and Undo exact; native Start over %s.\n",
            (unsigned)(target.dos_type-DOS0),(unsigned long)key,boundaries,
            restart_supported?"exact":"refused");
-    if(!restart_supported) {
+    if(cached) {
         assert(cache_restart_proofs==first_cache_cut-1u);
         printf("Cached staged Start over: %u exact fresh proposals, %u later boundaries refused.\n",
                cache_restart_proofs,boundaries-cache_restart_proofs);
