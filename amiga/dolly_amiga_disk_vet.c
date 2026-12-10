@@ -79,10 +79,6 @@ typedef struct VetPickRow {
     unsigned picked;
 } VetPickRow;
 
-static int selective_unformat_type(uint32_t type) {
-    return type==UINT32_C(0x444f5300) || type==UINT32_C(0x444f5301);
-}
-
 typedef struct VetWindow {
     struct Window *w,*parent;
     struct Gadget *gadgets,*stop,*save,*scroll,*recover,*pick_list[2];
@@ -708,7 +704,7 @@ static void pump(VetWindow *v) {
                     const int can_export=!v->restart_preview && v->vet_disk_reader && AslBase &&
                         count.files==v->selected;
                     const int can_verify=(can_export || (v->restart_preview && AslBase &&
-                        count.files==v->selected)) && selective_unformat_type(v->history_layout.dos_type) &&
+                        count.files==v->selected)) && dolly_unformat_selective_type(v->history_layout.dos_type) &&
                         v->selected<=DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES;
                     if(v->restart_preview)
                         strncat(preview,can_verify?"\nAn in-place plan requires the pre-format reference.":
@@ -2794,7 +2790,7 @@ static const char *open_unformat_scope(VetWindow *v,const DollyEndpoint *ep) {
     if(!whole || !dolly_surface_open(&one,ep,v->w,DOLLY_IO_SOURCE,0,&part_warnings) ||
        !one.is_rdb_partition || one.rdb_overlaps_reserved || one.rdb_size_block!=512u ||
        one.rdb_sectors_per_block!=1u || one.rdb_sector_origin ||
-       !selective_unformat_type(one.rdb_dos_type) ||
+       !dolly_unformat_selective_type(one.rdb_dos_type) ||
        one.rdb_dos_type!=ep->selected_rdb_dos_type || one.rdb_preallocated_blocks)goto done;
     char driver[DOLLY_PHYS_DRIVER_LEN];
     ULONG unit=0;
@@ -3612,7 +3608,7 @@ static void run_unformat_verify_selection(VetWindow *v) {
     const int restart=v->restart_preview;
     if(!v->w || !AslBase || (!restart && (!v->vet_disk_reader ||
        (!v->vet_disk && !v->unformat_scope))) || !v->review_rows ||
-       !selective_unformat_type(v->history_layout.dos_type) || !v->selected ||
+       !dolly_unformat_selective_type(v->history_layout.dos_type) || !v->selected ||
        v->selected>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)return;
 
     if(dolly_amiga_easy_request(v->w,"Unformat - Verify selection",
@@ -3756,7 +3752,7 @@ static int has_selective_abort_marker(DollyBlockSource *image) {
         for(unsigned i=0;i<map->partition_count && !found;++i) {
             const DollyPartition *part=map->partitions+i;
             unsigned char marker[4];
-            if(part->dos_type_present && selective_unformat_type(part->dos_type) &&
+            if(part->dos_type_present && dolly_unformat_selective_type(part->dos_type) &&
                part->length_bytes>=512u &&
                dolly_block_read(image,part->start_bytes,marker,sizeof(marker)).status==DOLLY_BLOCK_OK)
                 found=!memcmp(marker,"ABRT",4);
@@ -4216,7 +4212,7 @@ static int native_restore_marker(VetWindow *v,DollySurfaceScan *scan,DollyWarnin
     const DollyEndpoint *ep=v->vet_selected;
     *failure=NULL;
     if(!ep || ep->kind!=DOLLY_ENDPOINT_PARTITION ||
-       !selective_unformat_type(ep->selected_rdb_dos_type) ||
+       !dolly_unformat_selective_type(ep->selected_rdb_dos_type) ||
        ep->outside_range!=DOLLY_RANGE_STRICT)return 0;
     if(!dolly_surface_open(scan,ep,v->w,DOLLY_IO_SOURCE,0,warnings)) {
         *failure=scan->failure?scan->failure:"Cannot open the selected partition for reading.";
@@ -5474,7 +5470,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
         v->result="Could not check the selected partition";
         if(!v->stop_now && !v->close_now)show_unformat_refusal(v,restore_probe_failure);
     } else if(native_audit && mode==VET_UNFORMAT && native_audit->kind==DOLLY_ENDPOINT_PARTITION &&
-              selective_unformat_type(native_audit->selected_rdb_dos_type)) {
+              dolly_unformat_selective_type(native_audit->selected_rdb_dos_type)) {
         const char *refusal=open_unformat_scope(v,native_audit);
         if(!refusal) {
             if(dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE)) {

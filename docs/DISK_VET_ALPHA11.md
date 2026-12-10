@@ -95,7 +95,36 @@ remain outside this selective planner.
 
 Host tests exercised accented lower/upper-case names, wrong hash
 buckets, case-equivalent duplicates, and the complete guarded
-Stop/Resume, Undo and Start over paths for both variants. The GUI
-still only offers native selective Unformat for DOS/0 and DOS/1:
-the international pair still needs qualification with AmigaOS-formatted
-fixtures and native I/O.
+Stop/Resume, Undo and Start over paths for both variants. Each variant
+was also formatted and quick-formatted by AmigaOS 3.2 on a disposable
+two-partition RDB HDF. On the host, both file selections passed each of
+five interruption boundaries, IFF Resume, Undo and Start over. The two
+host-generated KEEP results cold-mounted read-only in WinUAE and the
+1,200-byte file matched its original bytes.
+
+## DOS/2 and DOS/3: Disk Vet integration
+
+The GUI now uses the core's supported-type predicate for Apply, ABRT
+detection, IFF Resume and Start over, so those checks agree for DOS/0–3.
+No change to the selected-partition, Inhibit, or reference checks.
+
+WinUAE on AmigaOS 3.2 (dos.library 47.30), using disposable RDB HDFs:
+for each variant, selected only DISCARD in the Disk Vet list and chose
+Apply in place. The pause-only QA build allowed a real Stop after the
+third verified write. The volume stayed ABRT; the Warning checkbox
+then opened ASL in save mode and produced a 4,524-byte FORM DURF file
+with the correct original DosType and selected header. After restarting,
+the ordinary build resumed with that IFF, an independently supplied
+matching approval file, and the trusted reference. After another cold
+start read-only, the selected file matched the original bytes and KEEP
+was absent. Both final HDFs matched the host-generated expectations
+byte for byte; the RDB and neighboring partition were unchanged.
+
+| DosType | Final whole-HDF SHA-256 |
+| --- | --- |
+| DOS/2 | `8c89f12b71dbf2b950cac9d960d2221f36c45340918b1c3739f8c30c207ade34` |
+| DOS/3 | `d47f67372fc7f5f590b9b64060105e7c299d3d76ca225304e0f2b682cc2d81fc` |
+
+Host regression passed 76/76; normal and pause-only MC68000 builds
+passed. For DOS/2–3, GUI Start over, native accented filenames, and
+AmigaOS 3.1 were not exercised in this run. No physical media was used.
