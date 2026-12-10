@@ -788,3 +788,25 @@ files matched their expected payloads. The RDB and boot signature
 were unchanged. This validates the projected filesystem, not the
 native in-place transaction. Only disposable HDF files were used;
 no physical hardware testing.
+
+#### Portable in-place transaction, PFS/3 without a pre-format image
+
+The projected PFS/3 view now supplies the proposed metadata to the
+portable ABRT transaction. The new local engine flag in FORM DURF
+distinguishes this receipt from image-assisted DURF. Apply requires
+explicit approval but does not require saving a file. Cold Resume
+or Undo requires the independently approved local receipt, but no
+pre-format image. The engine reconstructs the original view from
+the exact recorded prefix and independently derives the projection
+again. It checks both full-disk digests and each sector pre/postimage
+before writing. The last write restores the real boot signature.
+A metadata backup remains optional and is not part of this receipt.
+
+The host regression exercises Apply, Stop after ABRT and after
+each of the two metadata writes, cold Resume and Undo at each
+point, and refusal without approval or when bytes outside the
+planned patch changed. Native Disk Vet does not yet invoke the new
+engine. The next verification is native admission and the same
+interruption sequence in WinUAE, including safe refusal if the
+handler overwrote the detached anode before the partition went
+offline.

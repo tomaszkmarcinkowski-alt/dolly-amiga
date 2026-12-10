@@ -112,12 +112,40 @@ static void output(const char *path,const Disk *d) {
     assert(f && fwrite(d->bytes,1,sizeof(d->bytes),f)==sizeof(d->bytes) && fclose(f)==0);
 }
 
+static void local_fixture(Disk *reference,Disk *current) {
+    fixture(reference,current,0);
+    unsigned char *root=block(current,START+2u),*reserve=block(current,START+3u);
+    put(root,13,19u);put(root,15,10u);put(root,17,PART_BLOCKS-20u);
+    reserve[13]=0x7fu;reserve[14]=0xc0u;
+    unsigned char *ib=block(current,START+12u),*ab=block(current,START+13u),
+                  *db=block(current,START+14u);
+    memset(ib,0,SECTOR);memcpy(ib,"IB",2);put(ib,3,13u);
+    memcpy(ab,block(reference,START+9u),SECTOR);put(ab+16+5u*12u,1,14u);
+    put(ab+16+6u*12u,1,20u);
+    memcpy(db,block(reference,START+10u),SECTOR);put(db,1,5u);
+    unsigned char *mi=block(current,START+18u),*data_map=block(current,START+19u);
+    memcpy(mi,"MI",2);put(mi,3,19u);
+    memcpy(data_map,block(reference,START+6u),SECTOR);
+    memset(block(current,START+20u),0x6a,SECTOR);
+}
+
 int main(int argc,char **argv) {
     Disk *current=calloc(1,sizeof(*current)),*reference=calloc(1,sizeof(*reference)),
          *staged=calloc(1,sizeof(*staged));
     assert(current && reference && staged);
     if(argc==3) {
         fixture(reference,current,0);output(argv[1],current);output(argv[2],reference);
+        free(current);free(reference);free(staged);return 0;
+    }
+    if(argc==4 && !strcmp(argv[1],"--local")) {
+        local_fixture(reference,current);
+        /* Independent oracle: rebuild the two sectors for this exact fixture. */
+        memcpy(staged->bytes,current->bytes,BYTES);
+        unsigned char *root=block(staged,START+2u),*map=block(staged,START+3u);
+        put(root,2,6u);put(root,15,10u);put(root,17,107u);put(root,24,18u);put(root,29,12u);
+        /* Used slots in the replacement: 0,1 (root), 2 (EX), 10–12, 16,17. */
+        map[12]=0x1fu;map[13]=0xc7u;map[14]=0u;
+        output(argv[2],current);output(argv[3],staged);
         free(current);free(reference);free(staged);return 0;
     }
     assert(argc==1);

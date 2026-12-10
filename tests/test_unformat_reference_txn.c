@@ -205,7 +205,59 @@ static void check_persistence(Mock *m,const DollyUnformatReferenceJournal *j,Dol
 }
 
 
+static int local_test(const char *current_path,const char *expected_path) {
+    File current=load(current_path),expected=load(expected_path);
+    assert(current.bytes==expected.bytes);
+    /* expected is an oracle only. It is never passed to the engine. */
+    Mock m={.old=current.data,.ref=expected.data,.size=current.bytes,.allow_store=1};
+    m.live=malloc(m.size);assert(m.live);
+    memcpy(m.live,m.old,m.size);
+    DollyUnformatReferenceJournal *j=malloc(sizeof(*j));assert(j);
+    const DollyUnformatReferenceOffline off={{&m,idle,flush,read_sector,write_sector},exclusive,read_aligned};
+    const DollyVetHooks pre_stop={NULL,stop_now,NULL},post_stop={&m,guarded_stop,NULL};
+    void *iff=NULL;size_t bytes=0;
+    assert(dolly_unformat_pfs_local_prepare(&off,m.size,identity,1u,&pre_stop,j,&iff,&bytes)==
+           DOLLY_UNFORMAT_REFERENCE_STOPPED && !iff && !bytes && !m.writes);
+    assert(dolly_unformat_pfs_local_prepare(&off,m.size,identity,1u,NULL,j,&iff,&bytes)==
+           DOLLY_UNFORMAT_REFERENCE_READY && iff && bytes && j->count==2u && !m.writes);
+    DollyUnformatResumeIff parsed;
+    assert(dolly_unformat_resume_iff_decode(iff,bytes,&parsed) &&
+           parsed.engine==DOLLY_UNFORMAT_RESUME_PFS_LOCAL);
+    m.guard_at=j->layout.start;m.guard_end=m.guard_at+j->layout.length;
+    m.saved_packet=malloc(bytes);assert(m.saved_packet);m.packet_bytes=bytes;
+    memcpy(m.saved_packet,iff,bytes);
+    int offer=-1;
+    #define LOCAL(mode,approve,hooks) dolly_unformat_pfs_local_execute(&off,m.size,identity,iff,bytes,        DOLLY_UNFORMAT_REFERENCE_##mode,approve,&m,hooks,&offer)
+    m.allow_store=0;
+    assert(LOCAL(APPLY,volatile_approve,NULL)==DOLLY_VET_SECTOR_REFUSED && !m.writes && !offer);
+    m.allow_store=1;
+    assert(LOCAL(APPLY,volatile_approve,NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
+           m.writes==j->count+2u && m.unmarked_at==m.writes && !memcmp(m.live,m.ref,m.size));
+    for(unsigned stop=1;stop<=j->count+1u;++stop) {
+        set_prefix(&m,j,0u);m.stop_at=stop;
+        assert(LOCAL(APPLY,volatile_approve,&post_stop)==DOLLY_VET_SECTOR_UNCERTAIN &&
+               offer && m.writes==stop && !m.unmarked_at && !memcmp(m.live+m.guard_at,"ABRT",4u));
+        unsigned char *prefix=malloc(m.size);assert(prefix);memcpy(prefix,m.live,m.size);
+        m.writes=m.authorized=0;
+        m.allow_store=0;
+        assert(LOCAL(RESUME,store,NULL)==DOLLY_VET_SECTOR_REFUSED && !m.writes && !offer);
+        m.allow_store=1;
+        m.live[m.size-1u]^=1u;
+        assert(LOCAL(RESUME,store,NULL)==DOLLY_VET_SECTOR_REFUSED && !m.writes && !offer);
+        memcpy(m.live,prefix,m.size);
+        assert(LOCAL(RESUME,store,NULL)==DOLLY_VET_SECTOR_VERIFIED && !memcmp(m.live,m.ref,m.size));
+        memcpy(m.live,prefix,m.size);m.writes=m.authenticated=m.unmarked_at=0;
+        assert(LOCAL(UNDO,store,NULL)==DOLLY_VET_SECTOR_VERIFIED && !memcmp(m.live,m.old,m.size));
+        free(prefix);
+    }
+    #undef LOCAL
+    puts("PFS local DURF: Apply and all three cold Stop, Resume and Undo cases verified.");
+    free(iff);free(j);free(m.saved_packet);free(m.live);free(current.data);free(expected.data);
+    return 0;
+}
+
 int main(int argc,char **argv) {
+    if(argc==4 && !strcmp(argv[1],"--local"))return local_test(argv[2],argv[3]);
     assert(argc==3 || (argc==4 && !strcmp(argv[3],"2")));
     const unsigned part=argc==4?2u:1u;
     File current=load(argv[1]),reference=load(argv[2]);

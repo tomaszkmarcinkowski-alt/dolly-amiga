@@ -409,8 +409,8 @@ DollyUnformatReferenceResult dolly_unformat_reference_prepare(
     return progress.stopped?DOLLY_UNFORMAT_REFERENCE_STOPPED:DOLLY_UNFORMAT_REFERENCE_REFUSED;
 }
 
-int dolly_unformat_reference_build_iff(const DollyUnformatReferenceJournal *j,
-                                      DollyBlockSource *reference,void **out,size_t *size) {
+static int build_iff(const DollyUnformatReferenceJournal *j,DollyBlockSource *reference,
+                      DollyUnformatResumeEngine engine,void **out,size_t *size) {
     if(out)*out=NULL;
     if(size)*size=0;
     if(!out || !size || !journal_ok(j))return 0;
@@ -438,7 +438,7 @@ int dolly_unformat_reference_build_iff(const DollyUnformatReferenceJournal *j,
     if(!payload)return 0;
     if(!dolly_unformat_reference_journal_encode(j,payload,n)) {free(payload);return 0;}
     const DollyUnformatResumeIff env={j->layout.start,j->layout.length,type,
-        DOLLY_UNFORMAT_RESUME_DUR1,original,final,payload,n};
+        engine,original,final,payload,n};
     const size_t bytes=dolly_unformat_resume_iff_size(&env);
     void *encoded=NULL;
     if(bytes) {
@@ -452,6 +452,53 @@ int dolly_unformat_reference_build_iff(const DollyUnformatReferenceJournal *j,
     if(!encoded)return 0;
     *out=encoded;*size=bytes;
     return 1;
+}
+
+int dolly_unformat_reference_build_iff(const DollyUnformatReferenceJournal *j,
+                                      DollyBlockSource *reference,void **out,size_t *size) {
+    return build_iff(j,reference,DOLLY_UNFORMAT_RESUME_DUR1,out,size);
+}
+
+static int local_projection_poll(void *raw,DollyPfsAuditLevel level,uint32_t at,const char *msg) {
+    (void)level;(void)msg;
+    return forward_poll(raw,DOLLY_VET_HISTORY,at==UINT32_MAX?0u:(uint64_t)at*BS);
+}
+
+static int local_projection(DollyBlockSource *disk,unsigned part,Progress *progress,
+                            DollyBlockSource **view) {
+    DollyVetLayout layout;
+    return rdb_extent(disk,part,&layout) && pfs(&layout) &&
+           dolly_pfs3_unformat_open_candidate(disk,layout.start,layout.length,
+                                               local_projection_poll,progress,view);
+}
+
+DollyUnformatReferenceResult dolly_unformat_pfs_local_prepare(
+    const DollyUnformatReferenceOffline *io,uint64_t bytes,const unsigned char id[32],
+    unsigned partition,const DollyVetHooks *hooks,DollyUnformatReferenceJournal *out,
+    void **packet,size_t *packet_bytes) {
+    if(packet)*packet=NULL;
+    if(packet_bytes)*packet_bytes=0;
+    if(!out)return DOLLY_UNFORMAT_REFERENCE_REFUSED;
+    memset(out,0,sizeof(*out));
+    if(!id || !nonzero(id,32u) || !valid_disk(bytes) || !partition ||
+       partition>DOLLY_RDB_MAX_PARTITIONS || !packet || !packet_bytes)
+        return DOLLY_UNFORMAT_REFERENCE_REFUSED;
+    out->disk_bytes=bytes;out->partition=partition;memcpy(out->media_id,id,32u);
+    DollyBlockSource *disk=NULL,*projection=NULL;
+    Progress progress={hooks,0};
+    Live live={io,out,RAW,NULL};
+    const int ok=setup_io(io,out) && open_view(&live,&disk) &&
+           digest_reader(disk,bytes,&progress,out->original_sha256) &&
+           local_projection(disk,partition,&progress,&projection) &&
+           digest_reader(projection,bytes,&progress,out->reference_sha256) &&
+           derive(disk,projection,&progress,out) && journal_ok(out) &&
+           prove_shadow(io,projection,out,&progress) &&
+           both_digests(disk,projection,out,&progress) && locked(&live) &&
+           build_iff(out,projection,DOLLY_UNFORMAT_RESUME_PFS_LOCAL,packet,packet_bytes);
+    dolly_block_close(projection);dolly_block_close(disk);
+    if(ok)return DOLLY_UNFORMAT_REFERENCE_READY;
+    memset(out,0,sizeof(*out));
+    return progress.stopped?DOLLY_UNFORMAT_REFERENCE_STOPPED:DOLLY_UNFORMAT_REFERENCE_REFUSED;
 }
 
 /* The only authorized mid-transaction state is a contiguous prefix of
@@ -517,19 +564,21 @@ static int sealed_packet(const void *packet,size_t bytes,const unsigned char exp
 static DollyVetSectorResult execute(const DollyUnformatReferenceOffline *io,
     uint64_t bytes,const unsigned char id[32],DollyBlockSource *ref,const void *packet,size_t length,
     DollyUnformatReferenceMode mode,DollyUnformatReferenceDurable store,void *opaque,
-    const DollyVetHooks *hooks,const void *iff,size_t iff_bytes,int *offer,int volatile_apply) {
+    const DollyVetHooks *hooks,const void *iff,size_t iff_bytes,int *offer,int volatile_apply,int pfs_local) {
     Guard guard={0};
     unsigned char envelope_digest[DIG];
     if(offer)*offer=0;
     if(iff) {
         if(!dolly_unformat_resume_iff_decode(iff,iff_bytes,&guard.iff) ||
-           guard.iff.engine!=DOLLY_UNFORMAT_RESUME_DUR1)return DOLLY_VET_SECTOR_REFUSED;
+           guard.iff.engine!=(pfs_local?DOLLY_UNFORMAT_RESUME_PFS_LOCAL:
+                                      DOLLY_UNFORMAT_RESUME_DUR1))return DOLLY_VET_SECTOR_REFUSED;
         dolly_sha256_once(iff,iff_bytes,envelope_digest);
         packet=guard.iff.payload;length=guard.iff.payload_size;
         guard.armed=mode!=DOLLY_UNFORMAT_REFERENCE_APPLY;
     }
     if((volatile_apply && (!iff || mode!=DOLLY_UNFORMAT_REFERENCE_APPLY)) ||
-       !store || !packet || !id || !ref || dolly_block_size(ref)!=bytes ||
+       !store || !packet || !id ||
+       (pfs_local && (!iff || ref)) || (!pfs_local && (!ref || dolly_block_size(ref)!=bytes)) ||
        length<HDR+REC+DIG || length>PACKET_MAX ||
        (mode!=DOLLY_UNFORMAT_REFERENCE_APPLY && mode!=DOLLY_UNFORMAT_REFERENCE_RESUME &&
         mode!=DOLLY_UNFORMAT_REFERENCE_UNDO))return DOLLY_VET_SECTOR_REFUSED;
@@ -539,14 +588,18 @@ static DollyVetSectorResult execute(const DollyUnformatReferenceOffline *io,
     unsigned n=0,after=0;
     int attempted=0,verified=0,confirmed=0;
     Progress progress={hooks,0};
-    DollyBlockSource *normal=NULL,*raw=NULL;
+    DollyBlockSource *normal=NULL,*raw=NULL,*projection=NULL;
     Live original={io,j,NORMAL,iff?&guard:NULL},actual={io,j,RAW,iff?&guard:NULL};
     memcpy(receipt,(const unsigned char *)packet+length-DIG,DIG);
     if(!sealed_packet(packet,length,receipt) || !dolly_unformat_reference_journal_decode(packet,length,j) ||
        j->disk_bytes!=bytes || memcmp(j->media_id,id,32u) || !setup_io(io,j) ||
-       (iff && !bound_guard(j,&guard,ref)) ||
        !open_view(&original,&normal) || !open_view(&actual,&raw) ||
-       !prefix(&actual,&n) || (mode==DOLLY_UNFORMAT_REFERENCE_APPLY && n) ||
+       !prefix(&actual,&n) || (mode==DOLLY_UNFORMAT_REFERENCE_APPLY && n))goto done;
+    if(pfs_local) {
+        if(!pfs(&j->layout) || !local_projection(normal,j->partition,&progress,&projection))goto done;
+        ref=projection;
+    }
+    if((iff && !bound_guard(j,&guard,ref)) ||
        !both_digests(normal,ref,j,&progress) || !rederive(normal,ref,j,&progress))goto done;
     const DollyUnformatReferenceDurability request=mode==DOLLY_UNFORMAT_REFERENCE_APPLY?
         (volatile_apply?DOLLY_UNFORMAT_REFERENCE_AUTHORIZE_VOLATILE:
@@ -605,7 +658,7 @@ done:
         unsigned char b[BS];
         *offer=prefix(&actual,&after) && read_sector(&actual,j->layout.start,b);
     }
-    dolly_block_close(normal);dolly_block_close(raw);free(j);
+    dolly_block_close(projection);dolly_block_close(normal);dolly_block_close(raw);free(j);
     return verified?DOLLY_VET_SECTOR_VERIFIED:
            attempted?DOLLY_VET_SECTOR_UNCERTAIN:DOLLY_VET_SECTOR_REFUSED;
 }
@@ -615,7 +668,7 @@ DollyVetSectorResult dolly_unformat_reference_execute(const DollyUnformatReferen
     uint64_t bytes,const unsigned char id[32],DollyBlockSource *ref,const void *packet,size_t length,
     DollyUnformatReferenceMode mode,DollyUnformatReferenceDurable store,void *opaque,
     const DollyVetHooks *hooks) {
-    return execute(io,bytes,id,ref,packet,length,mode,store,opaque,hooks,NULL,0,NULL,0);
+    return execute(io,bytes,id,ref,packet,length,mode,store,opaque,hooks,NULL,0,NULL,0,0);
 }
 
 DollyVetSectorResult dolly_unformat_reference_execute_guarded(const DollyUnformatReferenceOffline *io,
@@ -624,7 +677,7 @@ DollyVetSectorResult dolly_unformat_reference_execute_guarded(const DollyUnforma
     const DollyVetHooks *hooks,int *offer) {
     if(offer)*offer=0;
     if(!iff)return DOLLY_VET_SECTOR_REFUSED;
-    return execute(io,bytes,id,ref,NULL,0,mode,store,opaque,hooks,iff,iff_bytes,offer,0);
+    return execute(io,bytes,id,ref,NULL,0,mode,store,opaque,hooks,iff,iff_bytes,offer,0,0);
 }
 
 DollyVetSectorResult dolly_unformat_reference_apply_volatile(
@@ -632,5 +685,14 @@ DollyVetSectorResult dolly_unformat_reference_apply_volatile(
     DollyBlockSource *ref,const void *iff,size_t iff_bytes,DollyUnformatReferenceDurable approve,
     void *opaque,const DollyVetHooks *hooks,int *offer) {
     return execute(io,bytes,id,ref,NULL,0,DOLLY_UNFORMAT_REFERENCE_APPLY,approve,
-                   opaque,hooks,iff,iff_bytes,offer,1);
+                   opaque,hooks,iff,iff_bytes,offer,1,0);
+}
+
+
+DollyVetSectorResult dolly_unformat_pfs_local_execute(
+    const DollyUnformatReferenceOffline *io,uint64_t bytes,const unsigned char id[32],
+    const void *iff,size_t iff_bytes,DollyUnformatReferenceMode mode,
+    DollyUnformatReferenceDurable approve,void *opaque,const DollyVetHooks *hooks,int *offer) {
+    return execute(io,bytes,id,NULL,NULL,0,mode,approve,opaque,hooks,iff,iff_bytes,offer,
+                   mode==DOLLY_UNFORMAT_REFERENCE_APPLY,1);
 }

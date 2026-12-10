@@ -36,6 +36,11 @@ static int valid_view(const DollyUnformatResumeIff *v) {
                 v->original_dos_type==UINT32_C(0x50465303) ||
                 v->original_dos_type==UINT32_C(0x50465301)) &&
                !memcmp(v->payload,"DUR1\r\n\032\n",8);
+    if(v->engine==DOLLY_UNFORMAT_RESUME_PFS_LOCAL)
+        return (v->original_dos_type==UINT32_C(0x50465301) ||
+                v->original_dos_type==UINT32_C(0x50465303)) &&
+               !memcmp(v->original_sector,v->final_sector,BS) &&
+               !memcmp(v->payload,"DUR1\r\n\032\n",8);
     return 0;
 }
 size_t dolly_unformat_resume_iff_size(const DollyUnformatResumeIff *v) {
@@ -83,7 +88,8 @@ int dolly_unformat_resume_iff_decode(const void *in,size_t bytes,DollyUnformatRe
     const unsigned char *h=find_chunk(&p,&left,"HEAD",HEAD,HEAD,NULL);
     if(!h || get32(h)!=1 || get32(h+12)!=BS)return 0;
     const uint32_t engine=get32(h+4);
-    if(engine!=DOLLY_UNFORMAT_RESUME_DUF1 && engine!=DOLLY_UNFORMAT_RESUME_DUR1)return 0;
+    if(engine!=DOLLY_UNFORMAT_RESUME_DUF1 && engine!=DOLLY_UNFORMAT_RESUME_DUR1 &&
+       engine!=DOLLY_UNFORMAT_RESUME_PFS_LOCAL)return 0;
     DollyUnformatResumeIff v={.start=get64(h+16),.length=get64(h+24),
         .original_dos_type=get32(h+8),.engine=(DollyUnformatResumeEngine)engine};
     v.original_sector=find_chunk(&p,&left,"PRE0",BS,BS,NULL);

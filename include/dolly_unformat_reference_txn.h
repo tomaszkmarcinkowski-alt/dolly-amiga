@@ -98,4 +98,17 @@ DollyVetSectorResult dolly_unformat_reference_apply_volatile(
     const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],DollyBlockSource *,
     const void *,size_t,DollyUnformatReferenceDurable,void *,const DollyVetHooks *,int *);
 
+/* PFS/3 without a pre-format image. Prepare only reads the isolated
+ * medium and returns an unapproved local DURF. Apply/Resume/Undo rederive
+ * the projected tree from the normalized on-disk preimage every time.
+ * An independently approved IFF is required for a cold Resume/Undo. */
+DollyUnformatReferenceResult dolly_unformat_pfs_local_prepare(
+    const DollyUnformatReferenceOffline *,uint64_t,
+    const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],unsigned partition,
+    const DollyVetHooks *,DollyUnformatReferenceJournal *,void **,size_t *);
+DollyVetSectorResult dolly_unformat_pfs_local_execute(
+    const DollyUnformatReferenceOffline *,uint64_t,
+    const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],const void *,size_t,
+    DollyUnformatReferenceMode,DollyUnformatReferenceDurable,void *,const DollyVetHooks *,int *);
+
 #endif
