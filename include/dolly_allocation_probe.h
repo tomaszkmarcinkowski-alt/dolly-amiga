@@ -221,6 +221,12 @@ typedef struct DollyPfsUnformatSurvey {
 int dolly_pfs3_unformat_survey(DollyBlockSource *,uint64_t start,uint64_t length,
     DollyPfsAuditNotify,void *,DollyPfsUnformatSurvey *);
 
+/* Read-only projection of a corroborated, compact PFS/3 candidate.
+ * The caller keeps source open and immutable until the view is closed.
+ * No payload is copied; the view has the same size as the source. */
+int dolly_pfs3_unformat_open_candidate(DollyBlockSource *,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify,void *,DollyBlockSource **view);
+
 /* Typed evidence, not a repair authorization. Filled only after the
  * isolated mismatch and stable root have been verified. */
 typedef struct DollyPfsCounterEvidence {

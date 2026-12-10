@@ -192,6 +192,26 @@ int main(int argc,char **argv) {
     assert(dolly_unformat_pfs_survey(live,1u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_READY);
     assert(survey.candidate_bitmaps==1u && survey.matching_bitmaps==1u &&
            survey.corroborated_entries==1u && survey.bitmap_sector==18u);
+    DollyBlockSource *projected=NULL;
+    memcpy(staged->bytes,current->bytes,BYTES);
+    assert(dolly_unformat_pfs_open_candidate(live,0u,NULL,NULL,&selected,&projected)==
+           DOLLY_UNFORMAT_PFS_REFUSED && !projected);
+    assert(dolly_unformat_pfs_open_candidate(live,1u,NULL,NULL,&selected,&projected)==
+           DOLLY_UNFORMAT_PFS_READY && projected && selected==1u);
+    assert(dolly_block_size(projected)==BYTES && !memcmp(current->bytes,staged->bytes,BYTES));
+    assert(dolly_pfs3_audit(projected,START*SECTOR,PART_BLOCKS*SECTOR,NULL,NULL));
+    unsigned char cross[3u*SECTOR+2u];
+    const unsigned at=(START+2u)*SECTOR-1u;
+    assert(dolly_block_read(projected,at,cross,sizeof(cross)).status==DOLLY_BLOCK_OK);
+    assert(cross[0]==current->bytes[at] && cross[3u*SECTOR+1u]==current->bytes[at+3u*SECTOR+1u] &&
+           get(cross+1u,24)==18u && get(cross+1u,29)==12u &&
+           get(cross+1u,17)==PART_BLOCKS-21u && get(cross+1u,2)>5u);
+    for(unsigned b=0;b<BYTES/SECTOR;++b) {
+        if(b==START+2u || b==START+3u)continue;
+        assert(dolly_block_read(projected,b*SECTOR,cross,SECTOR).status==DOLLY_BLOCK_OK &&
+               !memcmp(cross,block(current,b),SECTOR));
+    }
+    dolly_block_close(projected);projected=NULL;
     data_map[12]=0xff; /* A live file extent cannot be marked free in this bitmap. */
     assert(dolly_unformat_pfs_survey(live,1u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_READY);
     assert(survey.candidate_bitmaps==1u && !survey.matching_bitmaps);
@@ -202,6 +222,8 @@ int main(int argc,char **argv) {
     memcpy(block(current,START+11u),mi,SECTOR); /* Two equally compatible indexes. */
     assert(dolly_unformat_pfs_survey(live,1u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_READY);
     assert(survey.matching_bitmaps==2u && !survey.bitmap_sector && !survey.corroborated_entries);
+    assert(dolly_unformat_pfs_open_candidate(live,1u,NULL,NULL,&selected,&projected)==
+           DOLLY_UNFORMAT_PFS_REFUSED && !projected);
     memset(block(current,START+11u),0,SECTOR);
     memcpy(ab,"EX",2);
     assert(dolly_unformat_pfs_survey(live,1u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_READY);

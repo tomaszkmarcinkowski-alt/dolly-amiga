@@ -759,3 +759,13 @@ marked free, allocated blocks with no known owner, and two equally
 compatible bitmap indexes without choosing by age. This proof
 checks extent ownership, not the historical contents of the data
 sectors; it still cannot authorize a write.
+
+For the first supported compact PFS case, `--verify-candidate` builds
+a synthetic, read-only view over the current disk. It stages the root
+and reserved bitmap in RAM, restores only the corroborated historical
+anode and bitmap links, and keeps the current format's extension and
+delete-directory structures. Disk Vet independently checks the
+projected tree, both allocation maps, and the counters before the
+view can be used. The initial WinUAE Quick Format capture passes;
+the later capture with an overwritten anode is rejected. This
+preview does not emit a file or authorize an in-place write.

@@ -41,6 +41,9 @@ typedef struct DollyUnformatPfsScratch {
 /* Forensic preview on one explicitly selected extent. Never authorizes writes. */
 DollyUnformatPfsStatus dolly_unformat_pfs_survey(DollyBlockSource *current,
     unsigned partition,DollyUnformatPfsPoll,void *,unsigned *selected,DollyPfsUnformatSurvey *);
+/* Read-only synthetic view; keep current open and immutable. */
+DollyUnformatPfsStatus dolly_unformat_pfs_open_candidate(DollyBlockSource *current,
+    unsigned partition,DollyUnformatPfsPoll,void *,unsigned *selected,DollyBlockSource **view);
 DollyUnformatPfsStatus dolly_unformat_pfs_probe(DollyBlockSource *current,
     DollyBlockSource *reference,unsigned partition,DollyUnformatPfsPoll,void *,
     DollyUnformatPfsPlan *);

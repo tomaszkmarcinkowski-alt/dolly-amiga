@@ -86,6 +86,7 @@ static void cleanup(Image *image) {
 static void usage(void) {
     fputs("Usage: dolly-unformat-pfs --probe CURRENT-HDF PRE-FORMAT-HDF [PARTITION]\n"
           "       dolly-unformat-pfs --survey CURRENT-HDF [PARTITION]\n"
+          "       dolly-unformat-pfs --verify-candidate CURRENT-HDF [PARTITION]\n"
           "       dolly-unformat-pfs --restore-from-trusted-reference CURRENT-HDF\n"
           "                         PRE-FORMAT-HDF NEW-HDF [PARTITION]\n"
           "PARTITION: one-based RDB ordinal; required when there is more than one.\n"
@@ -96,9 +97,10 @@ static void usage(void) {
 int main(int argc,char **argv) {
     const int restore=argc>1 && !strcmp(argv[1],"--restore-from-trusted-reference");
     const int survey=argc>1 && !strcmp(argv[1],"--survey");
-    const int required=restore?5:survey?3:4;
+    const int candidate=argc>1 && !strcmp(argv[1],"--verify-candidate");
+    const int required=restore?5:(survey || candidate)?3:4;
     if(argc<required || argc>required+1 ||
-       (!restore && !survey && strcmp(argv[1],"--probe"))) {usage();return 2;}
+       (!restore && !survey && !candidate && strcmp(argv[1],"--probe"))) {usage();return 2;}
     unsigned partition=0;
     if(argc==required+1) {
         const char *text=argv[argc-1];
@@ -118,6 +120,18 @@ int main(int argc,char **argv) {
     int fd=-1,created=0,rc=1;
     char *temp=NULL;
     const char *why="Could not open two different ordinary HDF input files.";
+    if(candidate) {
+        DollyBlockSource *view=NULL;
+        unsigned selected=0;
+        why="No unique PFS reconstruction passed the complete read-only audit.";
+        const int valid=open_image(argv[2],&current) &&
+            dolly_unformat_pfs_open_candidate(current.source,partition,poll,NULL,&selected,&view)==
+                DOLLY_UNFORMAT_PFS_READY && stable(&current);
+        dolly_block_close(view);
+        if(!valid)goto done;
+        printf("PFS/3 partition %u: projected filesystem passed the complete audit; no image written.\n",selected);
+        rc=0;goto done;
+    }
     if(survey) {
         DollyPfsUnformatSurvey found;
         unsigned selected=0;
