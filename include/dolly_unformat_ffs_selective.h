@@ -13,6 +13,13 @@ static inline int dolly_unformat_selective_cached(uint32_t type) {
 static inline int dolly_unformat_selective_staged_type(uint32_t type) {
     return dolly_unformat_selective_type(type) || dolly_unformat_selective_cached(type);
 }
+static inline int dolly_unformat_selective_native_apply_type(uint32_t type) {
+#ifdef DOLLY_QA_CACHED_UNFORMAT
+    return dolly_unformat_selective_staged_type(type);
+#else
+    return dolly_unformat_selective_type(type);
+#endif
+}
 static inline int dolly_unformat_selective_intl(uint32_t type) {
     return type==UINT32_C(0x444f5302) || type==UINT32_C(0x444f5303);
 }

@@ -221,3 +221,32 @@ approval. A pristine cache is not assumed just because ABRT is present.
 Host regression: 76/76; MC68000 GUI/plugin build passed. Native Apply,
 Resume and Start over are unchanged and remain disabled for DOS/4–5.
 This step did not run a new WinUAE or physical-device test.
+
+### Private native Apply and IFF Resume qualification
+
+The default build still limits native writes to DOS/0–3.
+`DOLLY_QA_CACHED_UNFORMAT=ON` is an explicit private build option
+for disposable DOS/4–5 HDF qualification only, not for packages.
+It enables Apply in place and IFF Resume, but leaves native Start over
+unavailable for cached variants. No change to Inhibit, selected-PART
+bounds, independent approval or the ABRT-first / original DosType-last
+protocol. The optional pause was armed only for the test fixture.
+
+An automated WinUAE run on AmigaOS 3.2 (dos.library 47.30) exercised
+Disk Vet selection, Apply in place, Stop, Warning and ASL IFF export,
+followed by a fresh boot and IFF Resume without the test pause. The
+stopped images retained ABRT, with no change outside the selected
+extent. Both completed backing images matched an independent host
+result byte for byte, and the recovered paths were readable after
+another cold boot with read-only images.
+
+| Variant | Selected file | FORM DURF bytes | Final whole-HDF SHA-256 |
+| --- | --- | ---: | --- |
+| DOS/4 | Flock/Flock-note-00 | 9684 | `d69ee2f36b54fb0a240cc4bd039772830e5f88d6b3f7db989a89c6d01d2ecc9f` |
+| DOS/5 | Nested/Data | 4524 | `dc107de220a61bb3d00c25439a211be06ca3ce6c733444c6ce082a76b6a06b8e` |
+
+A system Retry/Cancel requester overlaid Dolly during some transitions;
+automation dismissed it on the disposable fixture. Its origin and
+message text were not verified, so it remains a GUI follow-up before
+default enablement. No hardware testing, no AmigaOS 3.1 run and no
+qualification of native Start over for these variants.

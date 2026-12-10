@@ -704,7 +704,7 @@ static void pump(VetWindow *v) {
                     const int can_export=!v->restart_preview && v->vet_disk_reader && AslBase &&
                         count.files==v->selected;
                     const int can_verify=(can_export || (v->restart_preview && AslBase &&
-                        count.files==v->selected)) && dolly_unformat_selective_type(v->history_layout.dos_type) &&
+                        count.files==v->selected)) && dolly_unformat_selective_native_apply_type(v->history_layout.dos_type) &&
                         v->selected<=DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES;
                     if(v->restart_preview)
                         strncat(preview,can_verify?"\nAn in-place plan requires the pre-format reference.":
@@ -2772,7 +2772,7 @@ static int selected_offline_partition_matches(const DollyEndpoint *ep,const char
     return match;
 }
 
-/* A selected DOS/0 or DOS/1 PART can be inspected with standard Inhibit,
+/* A supported selected PART can be inspected with standard Inhibit,
  * without asking unrelated volumes on the same unit to go offline. */
 static void close_unformat_scope(VetWindow *v) {
     if(!v->unformat_scope)return;
@@ -2790,7 +2790,7 @@ static const char *open_unformat_scope(VetWindow *v,const DollyEndpoint *ep) {
     if(!whole || !dolly_surface_open(&one,ep,v->w,DOLLY_IO_SOURCE,0,&part_warnings) ||
        !one.is_rdb_partition || one.rdb_overlaps_reserved || one.rdb_size_block!=512u ||
        one.rdb_sectors_per_block!=1u || one.rdb_sector_origin ||
-       !dolly_unformat_selective_type(one.rdb_dos_type) ||
+       !dolly_unformat_selective_native_apply_type(one.rdb_dos_type) ||
        one.rdb_dos_type!=ep->selected_rdb_dos_type || one.rdb_preallocated_blocks)goto done;
     char driver[DOLLY_PHYS_DRIVER_LEN];
     ULONG unit=0;
@@ -3608,7 +3608,7 @@ static void run_unformat_verify_selection(VetWindow *v) {
     const int restart=v->restart_preview;
     if(!v->w || !AslBase || (!restart && (!v->vet_disk_reader ||
        (!v->vet_disk && !v->unformat_scope))) || !v->review_rows ||
-       !dolly_unformat_selective_type(v->history_layout.dos_type) || !v->selected ||
+       !dolly_unformat_selective_native_apply_type(v->history_layout.dos_type) || !v->selected ||
        v->selected>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)return;
 
     if(dolly_amiga_easy_request(v->w,"Unformat - Verify selection",
@@ -4212,7 +4212,7 @@ static int native_restore_marker(VetWindow *v,DollySurfaceScan *scan,DollyWarnin
     const DollyEndpoint *ep=v->vet_selected;
     *failure=NULL;
     if(!ep || ep->kind!=DOLLY_ENDPOINT_PARTITION ||
-       !dolly_unformat_selective_type(ep->selected_rdb_dos_type) ||
+       !dolly_unformat_selective_native_apply_type(ep->selected_rdb_dos_type) ||
        ep->outside_range!=DOLLY_RANGE_STRICT)return 0;
     if(!dolly_surface_open(scan,ep,v->w,DOLLY_IO_SOURCE,0,warnings)) {
         *failure=scan->failure?scan->failure:"Cannot open the selected partition for reading.";
@@ -4414,7 +4414,7 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
     const char *why="Not enough memory to resume Unformat.";
     if(!r || !j)goto done;
     why="The restore file no longer matches a supported native partition. No sectors were written.";
-    if(!ep || !dolly_unformat_selective_type(ep->selected_rdb_dos_type) ||
+    if(!ep || !dolly_unformat_selective_native_apply_type(ep->selected_rdb_dos_type) ||
        !dolly_unformat_selective_receipt_matches_partition(packet,bytes,
            (unsigned)ep->partition+1u,ep->partition_start_bytes,ep->partition_length_bytes) ||
        !dolly_unformat_resume_iff_decode(packet,bytes,&env) ||
@@ -4473,6 +4473,16 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
         BPTR opt_in=Lock("QAAPP:stop-after-writes",ACCESS_READ);
         if(opt_in) { UnLock(opt_in); r->qa_stop_window=v; }
     }
+#ifdef DOLLY_QA_CACHED_UNFORMAT
+    /* The additional pause target is the exact disposable cache fixture. */
+    if(fresh && dolly_unformat_selective_cached(j->target.dos_type) &&
+       r->writer.capacity==1122304u && r->writer.start==135168u &&
+       r->writer.length==901120u && !strcmp(r->scan.device.driver,"scsi.device") &&
+       r->scan.device.unit==0) {
+        BPTR opt_in=Lock("QAAPP:stop-after-writes",ACCESS_READ);
+        if(opt_in) { UnLock(opt_in); r->qa_stop_window=v; }
+    }
+#endif
 #endif
     const DollyVetSectorIO io={r,native_resume_idle,native_resume_flush,native_resume_read,native_resume_write};
     const DollyVetSectorResult result=restart?
@@ -4648,7 +4658,12 @@ static void run_restore_image_check(VetWindow *v) {
     v->repair_requested=0;
     const int native=v->native_audit;
     if(!v->w || !v->restore_image_offer || (!native && (!v->source_lock || !AslBase)))return;
-    if(native) {
+    if(native && !dolly_unformat_selective_type(v->vet_selected->selected_rdb_dos_type)) {
+        if(dolly_amiga_easy_request(v->w,"Unformat - Interrupted partition",
+                AslBase?"The selected partition is marked ABRT. An approved restore file is required for this filesystem.":
+                        "The selected partition is marked ABRT. ASL is required to select the approved restore file.",
+                AslBase?"Check restore file":"OK",AslBase?"Cancel":NULL,NULL)!=1 || !AslBase)return;
+    } else if(native) {
         const LONG action=dolly_amiga_easy_request(v->w,"Unformat - Interrupted partition",
             AslBase?"The selected partition is marked ABRT. Check a restore file or scan the same partition again without writing.":
                     "The selected partition is marked ABRT. The ASL library is unavailable, but you can scan the partition again without writing.",
@@ -5471,7 +5486,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
         v->result="Could not check the selected partition";
         if(!v->stop_now && !v->close_now)show_unformat_refusal(v,restore_probe_failure);
     } else if(native_audit && mode==VET_UNFORMAT && native_audit->kind==DOLLY_ENDPOINT_PARTITION &&
-              dolly_unformat_selective_type(native_audit->selected_rdb_dos_type)) {
+              dolly_unformat_selective_native_apply_type(native_audit->selected_rdb_dos_type)) {
         const char *refusal=open_unformat_scope(v,native_audit);
         if(!refusal) {
             if(dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE)) {

@@ -459,7 +459,8 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
     if(!dolly_unformat_selective_journal_decode(packet,packet_bytes,j) || j->disk_bytes!=bytes ||
        memcmp(j->media_id,id,DIGEST) || !layout_same(&j->reference,reference) ||
        (!guarded && j->target.dos_type!=DOS1) ||
-       ((volatile_apply || restart) && !dolly_unformat_selective_type(j->target.dos_type)) ||
+       (volatile_apply && !dolly_unformat_selective_native_apply_type(j->target.dos_type)) ||
+       (restart && !dolly_unformat_selective_type(j->target.dos_type)) ||
        (guarded && (boot.iff.start!=j->target.start || boot.iff.length!=j->target.length ||
                     boot.iff.original_dos_type!=j->target.dos_type)))
         goto done;
