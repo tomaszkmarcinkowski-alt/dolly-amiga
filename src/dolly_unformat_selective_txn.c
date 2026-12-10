@@ -456,10 +456,10 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
         boot.armed=!apply && access!=INSPECT_TERMINAL;
     }
     /* DOS/0 is qualified only in the guarded portable transaction.
-     * Native volatile Apply and Start over still require DOS/1. */
+     * The legacy unguarded path and Start over still require DOS/1. */
     if(!dolly_unformat_selective_journal_decode(packet,packet_bytes,j) || j->disk_bytes!=bytes ||
        memcmp(j->media_id,id,DIGEST) || !layout_same(&j->reference,reference) ||
-       (j->target.dos_type==DOS0 && (!guarded || volatile_apply || restart || final_only)) ||
+       (j->target.dos_type==DOS0 && (!guarded || restart || final_only)) ||
        (guarded && (boot.iff.start!=j->target.start || boot.iff.length!=j->target.length ||
                     boot.iff.original_dos_type!=j->target.dos_type)))
         goto done;

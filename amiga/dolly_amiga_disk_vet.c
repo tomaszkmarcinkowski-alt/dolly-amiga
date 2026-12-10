@@ -79,6 +79,10 @@ typedef struct VetPickRow {
     unsigned picked;
 } VetPickRow;
 
+static int selective_unformat_type(uint32_t type) {
+    return type==UINT32_C(0x444f5300) || type==UINT32_C(0x444f5301);
+}
+
 typedef struct VetWindow {
     struct Window *w,*parent;
     struct Gadget *gadgets,*stop,*save,*scroll,*recover,*pick_list[2];
@@ -704,7 +708,7 @@ static void pump(VetWindow *v) {
                     const int can_export=!v->restart_preview && v->vet_disk_reader && AslBase &&
                         count.files==v->selected;
                     const int can_verify=(can_export || (v->restart_preview && AslBase &&
-                        count.files==v->selected)) && v->history_layout.dos_type==UINT32_C(0x444f5301) &&
+                        count.files==v->selected)) && selective_unformat_type(v->history_layout.dos_type) &&
                         v->selected<=DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES;
                     if(v->restart_preview)
                         strncat(preview,can_verify?"\nAn in-place plan requires the pre-format reference.":
@@ -2772,7 +2776,7 @@ static int selected_offline_partition_matches(const DollyEndpoint *ep,const char
     return match;
 }
 
-/* A selected DOS/1 PART can be inspected with standard Inhibit,
+/* A selected DOS/0 or DOS/1 PART can be inspected with standard Inhibit,
  * without asking unrelated volumes on the same unit to go offline. */
 static void close_unformat_scope(VetWindow *v) {
     if(!v->unformat_scope)return;
@@ -2790,7 +2794,8 @@ static const char *open_unformat_scope(VetWindow *v,const DollyEndpoint *ep) {
     if(!whole || !dolly_surface_open(&one,ep,v->w,DOLLY_IO_SOURCE,0,&part_warnings) ||
        !one.is_rdb_partition || one.rdb_overlaps_reserved || one.rdb_size_block!=512u ||
        one.rdb_sectors_per_block!=1u || one.rdb_sector_origin ||
-       one.rdb_dos_type!=UINT32_C(0x444f5301) || one.rdb_preallocated_blocks)goto done;
+       !selective_unformat_type(one.rdb_dos_type) ||
+       one.rdb_dos_type!=ep->selected_rdb_dos_type || one.rdb_preallocated_blocks)goto done;
     char driver[DOLLY_PHYS_DRIVER_LEN];
     ULONG unit=0;
     const char *tail=dolly_amiga_parse_unit(ep->path,driver,sizeof(driver),&unit);
@@ -3607,7 +3612,7 @@ static void run_unformat_verify_selection(VetWindow *v) {
     const int restart=v->restart_preview;
     if(!v->w || !AslBase || (!restart && (!v->vet_disk_reader ||
        (!v->vet_disk && !v->unformat_scope))) || !v->review_rows ||
-       v->history_layout.dos_type!=UINT32_C(0x444f5301) || !v->selected ||
+       !selective_unformat_type(v->history_layout.dos_type) || !v->selected ||
        v->selected>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)return;
 
     if(dolly_amiga_easy_request(v->w,"Unformat - Verify selection",
@@ -3744,14 +3749,14 @@ done:
 
 /* A marker is only a reason to offer inspection, never evidence that
  * this image belongs to the supplied restore file. */
-static int has_dos1_abort_marker(DollyBlockSource *image) {
+static int has_selective_abort_marker(DollyBlockSource *image) {
     DollyRdb *map=malloc(sizeof(*map));
     int found=0;
     if(map && dolly_rdb_scan(image,0u,512u,16u,map)==DOLLY_RDB_OK)
         for(unsigned i=0;i<map->partition_count && !found;++i) {
             const DollyPartition *part=map->partitions+i;
             unsigned char marker[4];
-            if(part->dos_type_present && part->dos_type==UINT32_C(0x444f5301) &&
+            if(part->dos_type_present && selective_unformat_type(part->dos_type) &&
                part->length_bytes>=512u &&
                dolly_block_read(image,part->start_bytes,marker,sizeof(marker)).status==DOLLY_BLOCK_OK)
                 found=!memcmp(marker,"ABRT",4);
@@ -4211,18 +4216,18 @@ static int native_restore_marker(VetWindow *v,DollySurfaceScan *scan,DollyWarnin
     const DollyEndpoint *ep=v->vet_selected;
     *failure=NULL;
     if(!ep || ep->kind!=DOLLY_ENDPOINT_PARTITION ||
-       ep->selected_rdb_dos_type!=UINT32_C(0x444f5301) ||
+       !selective_unformat_type(ep->selected_rdb_dos_type) ||
        ep->outside_range!=DOLLY_RANGE_STRICT)return 0;
     if(!dolly_surface_open(scan,ep,v->w,DOLLY_IO_SOURCE,0,warnings)) {
         *failure=scan->failure?scan->failure:"Cannot open the selected partition for reading.";
         return 0;
     }
-    if(!scan->is_rdb_partition || scan->rdb_dos_type!=UINT32_C(0x444f5301) ||
+    if(!scan->is_rdb_partition || scan->rdb_dos_type!=ep->selected_rdb_dos_type ||
        scan->rdb_size_block!=512u || scan->rdb_sectors_per_block!=1u ||
        scan->rdb_sector_origin || scan->rdb_overlaps_reserved ||
        scan->first_lba*512u!=ep->partition_start_bytes ||
        scan->total*512u!=ep->partition_length_bytes) {
-        *failure="The selected DOS/1 partition did not match its current RDB geometry.";
+        *failure="The selected partition did not match its current RDB geometry.";
         return 0;
     }
     unsigned char marker[4];
@@ -4417,6 +4422,7 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
            (unsigned)ep->partition+1u,ep->partition_start_bytes,ep->partition_length_bytes) ||
        !dolly_unformat_resume_iff_decode(packet,bytes,&env) ||
        !dolly_unformat_selective_journal_decode(env.payload,env.payload_size,j) ||
+       j->target.dos_type!=ep->selected_rdb_dos_type ||
        j->reference.start || j->reference.length!=ref->size)goto done;
     r->journal=j;r->approved=trusted;r->packet_bytes=bytes;r->applying=fresh;r->terminal_only=restart && v->restart_final;
     why="Cannot open the selected partition for verified writes.";
@@ -4434,13 +4440,13 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
        r->writer.length!=env.length ||
        dolly_surface_read(&r->scan,r->writer.start,marker,sizeof(marker)).status!=DOLLY_BLOCK_OK ||
        memcmp(marker,apply?env.original_sector:(const unsigned char *)"ABRT",apply?512u:4u))goto done;
-    why="Cannot identify a single DOS/1 handler for the selected partition. No sectors were written.";
+    why="Cannot identify a single filesystem handler for the selected partition. No sectors were written.";
     if(!dolly_amiga_mounted_extents(&r->scan.device,r->writer.start,r->writer.length,1,&r->mounts) ||
        r->mounts.count!=1)goto done;
     r->mount=r->mounts.entries[0];
     if(!r->mount.handler || !r->mount.entry || r->mount.start!=r->writer.start ||
        r->mount.length!=r->writer.length || r->mount.block_bytes!=512u ||
-       r->mount.dos_type!=UINT32_C(0x444f5301))goto done;
+       r->mount.dos_type!=j->target.dos_type)goto done;
     why="Keep the restore file, approval and reference off the selected partition.";
     if((iff && dolly_amiga_lock_uses_mount(iff->lock,&r->mount)) ||
        (approved && dolly_amiga_lock_uses_mount(approved->lock,&r->mount)) ||
@@ -4644,7 +4650,15 @@ static void run_restore_image_check(VetWindow *v) {
     v->repair_requested=0;
     const int native=v->native_audit;
     if(!v->w || !v->restore_image_offer || (!native && (!v->source_lock || !AslBase)))return;
-    if(native) {
+    if(native && v->vet_selected->selected_rdb_dos_type==UINT32_C(0x444f5300)) {
+        if(!AslBase) {
+            show_unformat_refusal(v,"The selected partition is marked ABRT. Checking a restore file requires the ASL library.");
+            return;
+        }
+        if(dolly_amiga_easy_request(v->w,"Unformat - Interrupted partition",
+                "The selected OFS partition is marked ABRT. Check its restore file to resume.",
+                "Check restore file","Cancel",NULL)!=1)return;
+    } else if(native) {
         const LONG action=dolly_amiga_easy_request(v->w,"Unformat - Interrupted partition",
             AslBase?"The selected partition is marked ABRT. Check a restore file or scan the same partition again without writing.":
                     "The selected partition is marked ABRT. The ASL library is unavailable, but you can scan the partition again without writing.",
@@ -5461,13 +5475,13 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
     const char *restore_probe_failure=NULL;
     if(native_audit && mode==VET_UNFORMAT && offer_native_restore(v,&restore_probe_failure)) {
         v->restore_image_offer=v->repair_available=v->reached_end=1;
-        v->result="Interrupted DOS/1 Unformat marker found on selected partition";
+        v->result="Interrupted OFS/FFS Unformat marker found on selected partition";
         add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
     } else if(restore_probe_failure) {
         v->result="Could not check the selected partition";
         if(!v->stop_now && !v->close_now)show_unformat_refusal(v,restore_probe_failure);
     } else if(native_audit && mode==VET_UNFORMAT && native_audit->kind==DOLLY_ENDPOINT_PARTITION &&
-              native_audit->selected_rdb_dos_type==UINT32_C(0x444f5301)) {
+              selective_unformat_type(native_audit->selected_rdb_dos_type)) {
         const char *refusal=open_unformat_scope(v,native_audit);
         if(!refusal) {
             if(dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE)) {
@@ -5519,10 +5533,10 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
         dolly_block_close(source);
     } else if(status==DOLLY_BLOCK_OK && mode==VET_UNFORMAT) {
         const DollyVetHooks check={v,tick,add_line};
-        v->restore_image_offer=AslBase && has_dos1_abort_marker(source);
+        v->restore_image_offer=AslBase && has_selective_abort_marker(source);
         if(v->restore_image_offer) {
             v->repair_available=v->reached_end=1;
-            v->result="Interrupted DOS/1 Unformat marker found";
+            v->result="Interrupted OFS/FFS Unformat marker found";
             add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
         } else {
             const DollyVetReport report=dolly_vet_image_pick_layout(source,&check,NULL,NULL,&v->repair_layout);

@@ -370,32 +370,26 @@ static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet
     assert(RUN(APPLY,NULL,other)==DOLLY_VET_SECTOR_REFUSED &&
            !offer && !tx->attempts && !tx->persist_count && !memcmp(disk,original,sizeof(disk)));
     assert(!dolly_unformat_selective_receipt_matches_partition(other,len,1u,j.target.start,j.target.length));
-    if(flat.dos_type==DOS1) {
-        /* The reviewed IFF is kept in memory, never persisted before writing.
-         * Stop after actual metadata writes, keep ABRT, then resume exactly. */
-        free(tx->store);tx->store=malloc(len);assert(tx->store);
-        memcpy(tx->store,iff,len);tx->store_size=len;
-        reset(tx,0u,0u);tx->guarded=1;tx->allow_auth=0;
-        assert(dolly_unformat_selective_apply_native(&io,sizeof(disk),media,r,&flat,iff,len,
-                   approve_native,tx,NULL,&offer)==DOLLY_VET_SECTOR_REFUSED &&
-               !offer && !tx->attempts && !tx->persist_count && tx->auth_count==1u);
-        assert(!memcmp(disk,original,sizeof(disk)));
-        reset(tx,0u,0u);tx->guarded=1;tx->allow_store=0;tx->stop_at=3;
-        assert(dolly_unformat_selective_apply_native(&io,sizeof(disk),media,r,&flat,iff,len,
-                   approve_native,tx,&h,&offer)==DOLLY_VET_SECTOR_UNCERTAIN &&
-               offer && tx->attempts==3 && !tx->persist_count && tx->auth_count==1u);
-        assert(tx->offsets[0]==W_BOOT && !memcmp(disk[BASE],"ABRT",4u) &&
-               !memcmp(disk[NEIGHBOR],original[NEIGHBOR],NB*BS));
-        reset(tx,0u,0u);tx->guarded=1;
-        assert(RUN(RESUME,NULL,iff)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
-               tx->unmarked_at==tx->attempts && !memcmp(disk,recovered,sizeof(disk)));
-    } else {
-        /* Native UI approval of DOS/0 remains gated while the portable
-         * guarded path is tested against this disposable image. */
-        reset(tx,0u,0u);tx->guarded=1;
-        assert(dolly_unformat_selective_apply_native(&io,sizeof(disk),media,r,&flat,iff,len,
-                   approve_native,tx,NULL,&offer)==DOLLY_VET_SECTOR_REFUSED &&
-               !offer && !tx->attempts && !tx->auth_count);
+    /* The reviewed IFF is kept in memory, never persisted before writing.
+     * Stop after actual metadata writes, keep ABRT, then resume exactly. */
+    free(tx->store);tx->store=malloc(len);assert(tx->store);
+    memcpy(tx->store,iff,len);tx->store_size=len;
+    reset(tx,0u,0u);tx->guarded=1;tx->allow_auth=0;
+    assert(dolly_unformat_selective_apply_native(&io,sizeof(disk),media,r,&flat,iff,len,
+               approve_native,tx,NULL,&offer)==DOLLY_VET_SECTOR_REFUSED &&
+           !offer && !tx->attempts && !tx->persist_count && tx->auth_count==1u);
+    assert(!memcmp(disk,original,sizeof(disk)));
+    reset(tx,0u,0u);tx->guarded=1;tx->allow_store=0;tx->stop_at=3;
+    assert(dolly_unformat_selective_apply_native(&io,sizeof(disk),media,r,&flat,iff,len,
+               approve_native,tx,&h,&offer)==DOLLY_VET_SECTOR_UNCERTAIN &&
+           offer && tx->attempts==3 && !tx->persist_count && tx->auth_count==1u);
+    assert(tx->offsets[0]==W_BOOT && !memcmp(disk[BASE],"ABRT",4u) &&
+           !memcmp(disk[NEIGHBOR],original[NEIGHBOR],NB*BS));
+    reset(tx,0u,0u);tx->guarded=1;
+    assert(RUN(RESUME,NULL,iff)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
+           tx->unmarked_at==tx->attempts && !memcmp(disk,recovered,sizeof(disk)));
+    if(flat.dos_type==DOS0) {
+        reset(tx,0u,0u);
         assert(run(tx,r,packet,n,0)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
     }
     for(unsigned t=1;t<=last;++t) {
@@ -719,8 +713,8 @@ static void ofs_guarded_cases(DollyBlockSource *r) {
 #include "unformat_native_ofs_fixture.inc"
 
 int main(int argc,char **argv) {
-    if(argc==5 && !strcmp(argv[1],"--native-ofs"))
-        return native_ofs_fixture(argv[2],argv[3],argv[4]);
+    if((argc==5 || argc==6) && !strcmp(argv[1],"--native-ofs"))
+        return native_ofs_fixture(argv[2],argv[3],argv[4],argc==6?argv[5]:"KEEP");
     fixture();
     restart_preview_case();
     DollyBlockSource *r=NULL;

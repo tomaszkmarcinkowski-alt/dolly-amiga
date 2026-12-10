@@ -37,7 +37,13 @@ static int ofs_native_poll(void *ctx,DollyVetStage stage,uint64_t at) {
     const OfsNativeImage *q=ctx;(void)stage;(void)at;
     return q->writes<q->stop_at;
 }
-static int native_ofs_fixture(const char *quick,const char *reference,const char *result) {
+static int native_ofs_fixture(const char *quick,const char *reference,const char *result,
+                              const char *name) {
+    const size_t name_bytes=strlen(name);
+    assert(name_bytes && name_bytes<=30u && !strchr(name,'/') && !strchr(name,':'));
+    char selected_path[35];
+    const int written=snprintf(selected_path,sizeof(selected_path),"DIR/%s",name);
+    assert(written>0 && (size_t)written<sizeof(selected_path));
     DollyBlockSource *input=NULL,*ref=NULL,*memory=NULL;
     assert(dolly_block_open_file(quick,&input)==DOLLY_BLOCK_OK);
     assert(dolly_block_open_file(reference,&ref)==DOLLY_BLOCK_OK);
@@ -62,11 +68,11 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     for(uint32_t n=target.reserved;n<target.length/BS;++n) {
         assert(dolly_block_read(ref,(uint64_t)n*BS,header,BS).status==DOLLY_BLOCK_OK);
         if(word(header,0)==2u && word(header,1)==n && word(header,127)==UINT32_MAX-2u &&
-           header[432]==4u && !memcmp(header+433,"KEEP",4u)) {assert(!key);key=n;}
+           header[432]==name_bytes && !memcmp(header+433,name,name_bytes)) {assert(!key);key=n;}
     }
     assert(key && dolly_block_read(ref,(uint64_t)key*BS,header,BS).status==DOLLY_BLOCK_OK);
     const DollyUnformatFfsSelectedHeader keep={key,header};
-    const char *path[]={"DIR/KEEP"};
+    const char *path[]={selected_path};
     void *iff=NULL;size_t len=0u;
     assert(dolly_unformat_selective_review_image(memory,media,1,&target,ref,&keep,path,1,
            NULL,&iff,&len)==DOLLY_UNFORMAT_FFS_READY && len && !memcmp(q.disk,before,q.size));

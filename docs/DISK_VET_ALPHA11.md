@@ -43,3 +43,17 @@ injections ran for the OFS fixture; a correctly checksummed IFF with a
 mismatched DosType refused before writing. RDB, the neighboring partition
 and the payload bytes stayed unchanged. Next: repeat with an actual
 AmigaOS-formatted DOS/0 fixture before enabling the native GUI path.
+
+## DOS/0 Disk Vet integration
+
+The ordinary selected-partition path now supports DOS/0 Apply and IFF
+Resume under the same geometry, mount identity and Inhibit checks as DOS/1.
+A DOS/0 ABRT partition offers Check restore file, not Start over; the latter
+still requires DOS/1. Neither the old IFF encoding nor the Abort marker changed.
+
+In WinUAE under AmigaOS 3.2, a disposable native-formatted DOS/0 HDF was
+stopped with the GUI after three writes using the pause-enabled QA build.
+The GUI exported a 4,524-byte restore IFF. After a cold restart the ordinary
+build accepted the independent approval and restored the selected file.
+The resulting complete HDF matches the independent host reconstruction for
+header 71 byte for byte (SHA-256 af30ef8fdecc6f4f67755f40ef10effc549caedf8a2cf0ce43946bfb7d38774e).
