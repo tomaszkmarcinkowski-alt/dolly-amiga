@@ -3,6 +3,8 @@
 #endif
 #include "dolly_unformat_selective_txn.h"
 #include "dolly_unformat_resume_iff.h"
+#include "dolly_unformat_restart_view.h"
+#include "dolly_undelete_engine.h"
 #include "dolly_unformat_persistence.h"
 #include <assert.h>
 #include <stdio.h>
@@ -175,6 +177,44 @@ static DollyBlockReadResult read_image(void *ctx,uint64_t off,void *dst,size_t n
     return (DollyBlockReadResult){DOLLY_BLOCK_OK,n};
 }
 static void leave(void *ctx) {(void)ctx;}
+static int restart_pick(void *ctx,const DollyVetPartition *choices,unsigned count) {
+    (void)ctx;
+    for(unsigned i=0;i<count;++i)
+        if(choices[i].layout.start==W_BOOT && choices[i].layout.length==sizeof(ref) &&
+           choices[i].layout.dos_type==DOS1)return (int)i;
+    return -2;
+}
+static void restart_preview_case(void) {
+    DollyBlockSource *raw=NULL,*preview=NULL;
+    unsigned char bytes[8];
+    assert(dolly_block_open_backend(sizeof(disk),read_image,leave,NULL,&raw)==DOLLY_BLOCK_OK);
+    DollyUnformatRestartView view={raw,W_BOOT};
+    assert(dolly_unformat_restart_open(&view,leave,&preview)==DOLLY_BLOCK_EINVAL && !preview);
+    memcpy(disk[BASE],"ABRT",4);
+    memcpy(disk[NEIGHBOR],"ABRT",4);
+    memcpy(snap,disk,sizeof(disk));
+    assert(dolly_unformat_restart_open(&view,leave,&preview)==DOLLY_BLOCK_OK);
+    assert(dolly_block_read(preview,W_BOOT-2,bytes,sizeof(bytes)).status==DOLLY_BLOCK_OK);
+    assert(!memcmp(bytes+2,"DOS\1",4) && !memcmp(bytes+6,disk[BASE]+4,2));
+    assert(dolly_block_read(preview,W_BOOT+1,bytes,2).status==DOLLY_BLOCK_OK &&
+           !memcmp(bytes,"OS",2));
+    assert(dolly_block_read(preview,NEIGHBOR*BS,bytes,4).status==DOLLY_BLOCK_OK &&
+           !memcmp(bytes,"ABRT",4));
+    /* Actual Unformat scan on the selected PART, without an IFF or reference. */
+    const DollyVetHistoryReport result=dolly_undelete_scan_engine(
+        &dolly_vet_undelete_audit_services,preview,NULL,restart_pick,NULL,NULL,NULL,1);
+    assert(result.complete && result.candidates==2u && result.layout.start==W_BOOT);
+    assert(!memcmp(disk,snap,sizeof(disk)));
+    /* A broken current root does not authorize rebuilding it. */
+    disk[BASE+ROOT][0]^=1u;
+    const DollyVetHistoryReport damaged=dolly_undelete_scan_engine(
+        &dolly_vet_undelete_audit_services,preview,NULL,restart_pick,NULL,NULL,NULL,1);
+    assert(!damaged.complete && !damaged.candidates && !memcmp(disk[BASE],"ABRT",4));
+    disk[BASE][0]='X';
+    assert(dolly_block_read(preview,W_BOOT,bytes,4).status==DOLLY_BLOCK_EIO);
+    dolly_block_close(preview);dolly_block_close(raw);
+    memcpy(disk,original,sizeof(disk));
+}
 static int stop(void *ctx,DollyVetStage stage,uint64_t n) {
     (void)ctx;(void)stage;(void)n;return 0;
 }
@@ -503,6 +543,7 @@ static void single_iff_provenance_case(DollyBlockSource *r) {
 
 int main(int argc,char **argv) {
     fixture();
+    restart_preview_case();
     DollyBlockSource *r=NULL;
     assert(dolly_block_open_backend(sizeof(ref),read_ref,leave,NULL,&r)==DOLLY_BLOCK_OK);
     Tx tx={0};reset(&tx,0,0);

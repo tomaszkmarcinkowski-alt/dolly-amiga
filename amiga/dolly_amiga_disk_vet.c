@@ -2,6 +2,7 @@
 #include "dolly_unformat_ffs_selective.h"
 #include "dolly_unformat_selective_txn.h"
 #include "dolly_unformat_resume_iff.h"
+#include "dolly_unformat_restart_view.h"
 #ifdef DOLLY_QA_GUI_UNFORMAT
 #include "dolly_maintenance_endpoint_qa.h"
 #endif
@@ -135,7 +136,7 @@ typedef struct VetWindow {
     DollyVetStage stage;
     DollyRdbRebuild draft;
     uint32_t recovery_fingerprint;
-    int rdb_action,native_audit,repair_available,repair_requested,repair_phase,restore_image_offer;
+    int rdb_action,native_audit,repair_available,repair_requested,repair_phase,restore_image_offer,restart_preview;
     int running,paused,stop_now,close_now,changed,reached_end;
     const char *path,*result;
     VetPaint paint;
@@ -691,7 +692,7 @@ static void pump(VetWindow *v) {
                 v->last_clicked=NULL;
                 if(reviewing_unformat(v)) {
                     VetDraftCount count={0};
-                    char preview[216];
+                    char preview[310];
                     if(dolly_unformat_draft(v->review_rows,v->file_count,count_unformat_node,&count) &&
                        count.files==v->selected)
                         snprintf(preview,sizeof(preview),
@@ -700,7 +701,11 @@ static void pump(VetWindow *v) {
                             count.files,count.files==1u?"":"s",count.dirs,count.dirs==1u?"":"s");
                     else
                         strcpy(preview,"The selected files do not form a consistent draft. No sectors were written.");
-                    const int can_export=v->vet_disk_reader && AslBase && count.files==v->selected;
+                    if(v->restart_preview)
+                        strncat(preview,"\nPreview only: this scan does not authorize an in-place write.",
+                                sizeof(preview)-strlen(preview)-1u);
+                    const int can_export=!v->restart_preview && v->vet_disk_reader && AslBase &&
+                        count.files==v->selected;
                     const int can_verify=can_export && v->history_layout.dos_type==UINT32_C(0x444f5301) &&
                         v->selected<=DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES;
                     const LONG choice=can_export?
@@ -1026,7 +1031,8 @@ static int layout(VetWindow *v) {
         if(!last)return 0;
         v->recover=last;
     } else {
-        const int repair=(v->mode==VET_AUDIT || v->mode==VET_VALIDATE || v->mode==VET_UNFORMAT) && !v->running && v->repair_available && AslBase;
+        const int repair=(v->mode==VET_AUDIT || v->mode==VET_VALIDATE || v->mode==VET_UNFORMAT) &&
+            !v->running && v->repair_available && (AslBase || (v->native_audit && v->restore_image_offer));
         const int sfs_export=v->mode==VET_AUDIT && !v->running && AslBase &&
             v->source_lock && v->sfs_catalog && v->sfs_catalog->count;
         last=button(last,&ng,footer.action_x,v->controls,footer.button_w,footer.controls_h,
@@ -4166,7 +4172,7 @@ static int native_restore_marker(VetWindow *v,DollySurfaceScan *scan,DollyWarnin
                                  const char **failure) {
     const DollyEndpoint *ep=v->vet_selected;
     *failure=NULL;
-    if(!AslBase || !ep || ep->kind!=DOLLY_ENDPOINT_PARTITION ||
+    if(!ep || ep->kind!=DOLLY_ENDPOINT_PARTITION ||
        ep->selected_rdb_dos_type!=UINT32_C(0x444f5301) ||
        ep->outside_range!=DOLLY_RANGE_STRICT)return 0;
     if(!dolly_surface_open(scan,ep,v->w,DOLLY_IO_SOURCE,0,warnings)) {
@@ -4530,15 +4536,62 @@ done:;
     free(readback);free(packet);
 }
 
+/* Start a fresh scan, not a resumption of the previously chosen plan.
+ * The view and exact-target Inhibit are released before displaying results. */
+static void run_unformat_start_over(VetWindow *v) {
+    if(dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE)) {
+        dolly_amiga_operation_warn(DOLLY_OPERATION_UNDELETE);
+        return;
+    }
+    close_unformat_scope(v);
+    dolly_vet_undelete_tree_close(v->tree);v->tree=NULL;
+    v->tree_visible=v->history_logged=v->tree_missing=v->reached_end=0;
+    v->restart_preview=1;
+    v->running=1;v->stop_now=0;v->polls=0;v->bytes=0;v->stage=DOLLY_VET_SOURCE;
+    v->result="Checking the interrupted partition";v->paint.valid=0;
+    const char *why="Could not open the preview window. No sectors were written.";
+    DollyBlockSource *preview=NULL;
+    if(!layout(v))goto done;
+    notify_parent(v,0);
+    why=open_unformat_scope(v,v->vet_selected);
+    if(why)goto done;
+    DollyUnformatRestartView view={v->vet_disk_reader,v->repair_layout.start};
+    why="The selected partition no longer has a readable ABRT marker. No sectors were written.";
+    if(dolly_unformat_restart_open(&view,audit_device_no_close,&preview)!=DOLLY_BLOCK_OK)goto done;
+    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,
+        "Start over: read-only preview. ABRT remains on the partition.");
+    run_history(v,preview);
+    /* The existing history scanner needs a consistent allocation map.
+     * Failure here is not evidence that old data is absent. */
+    why=v->reached_end?NULL:
+        "Cannot verify a consistent filesystem for this preview. The partition was not changed.";
+done:;
+    const int stopped=v->stop_now;
+    dolly_block_close(preview);
+    close_unformat_scope(v);
+    if(why)v->result=stopped?"Start-over scan stopped":"Start-over scan incomplete";
+    finish_diagnostic_view(v);
+    if(why && !stopped && !v->close_now)show_unformat_refusal(v,why);
+}
+
 static void run_restore_image_check(VetWindow *v) {
+    const char *title="Unformat - Check restore file";
     v->repair_requested=0;
     const int native=v->native_audit;
-    if(!v->w || !AslBase || !v->restore_image_offer || (!native && !v->source_lock))return;
-    const char *title="Unformat - Check restore file";
-    if(dolly_amiga_easy_request(v->w,title,
-        native?"Check the restore file against the selected RDB partition?\n"
-        "No sectors will be written. Choose an independently kept fingerprint\n"
-        "or approved IFF copy, then the original pre-format partition image.":
+    if(!v->w || !v->restore_image_offer || (!native && (!v->source_lock || !AslBase)))return;
+    if(native) {
+        const LONG action=dolly_amiga_easy_request(v->w,"Unformat - Interrupted partition",
+            AslBase?"The selected partition is marked ABRT. Check a restore file or scan the same partition again without writing.":
+                    "The selected partition is marked ABRT. The ASL library is unavailable, but you can scan the partition again without writing.",
+            AslBase?"Check restore file":"Start over...",AslBase?"Start over...":"Cancel",
+            AslBase?"Cancel":NULL);
+        if(action==(AslBase?2:1)) {
+            run_unformat_start_over(v);
+            return;
+        }
+        if(!AslBase || action!=1)return;
+    }
+    if(!native && dolly_amiga_easy_request(v->w,"Unformat - Check restore file",
         "Check the restore file and the interrupted image without writing?\n"
         "You will need the approved copy kept on a separate volume\n"
         "and the original pre-format partition image.",
@@ -5504,9 +5557,9 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
         if(!mask)break;
         dolly_amiga_frame_wait(mask);
         pump(v);
-        if(v->verify_selection_requested && !v->close_now)run_unformat_verify_selection(v);
+        if(v->verify_selection_requested && !v->close_now && !v->restart_preview)run_unformat_verify_selection(v);
         if(v->export_requested && !v->close_now) {
-            if(v->mode==VET_UNFORMAT)run_unformat_hdf(v);
+            if(v->mode==VET_UNFORMAT) {if(!v->restart_preview)run_unformat_hdf(v);}
             else run_undelete_export(v);
         }
         if(v->sfs_requested && !v->close_now)run_sfs_export(v);

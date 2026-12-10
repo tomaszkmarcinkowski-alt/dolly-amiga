@@ -63,3 +63,27 @@ HDF matched the full final oracle `7cfde31e...`. This test prepared
 the approval record externally from the previously verified IFF; it
 did not exercise saving the fingerprint through the new ASL prompt.
 Host tests 76/76 and normal and private MC68000 GUI builds passed.
+
+## Start over without the restore file (DOS/1 preview)
+
+The native Unformat actions for a selected DOS/1 RDB partition marked ABRT
+now offer **Check restore file**, **Start over...**, and **Cancel**. Start over
+does not open ASL or offer an output image. It uses the existing history scan
+and two-list review on the same partition. The exact PART is validated and
+inhibited; a read-only adapter presents DOS/1 in place of ABRT only to the
+scanner, only at the validated offset. The adapter closes before the result
+is displayed. It is not used for write authorization, recovery or file export.
+If the current root/allocation structures cannot be audited, the requester
+explains why the scan cannot complete; it does not conclude the old files are
+gone. A safe new in-place plan for a partially applied transaction without an
+IFF remains separate work. The existing checked-IFF Resume path is unchanged.
+
+Host suite: 76/76; the selective transaction test checks bounds, an adjacent
+ABRT marker, revalidation of a changed marker, a clean early-interruption
+scan with two candidates, and refusal on a damaged root. MC68000 GUI and FFS
+plugin built. WinUAE / AmigaOS 3.2 (dos.library 47.30), using read-only test
+copies on the native PART path: early ABRT-only interruption reached the
+two-list view and Review (only OK, no write or HDF); interruption after writes
+reached the Intuition refusal. Full image SHA-256 remained identical before
+and after in each case (early `f536e9c0277f…`, partial `30ae60704b3e…`).
+No physical hardware was tested.

@@ -979,7 +979,7 @@ add_test(NAME unformat_sha256_vectors COMMAND test-sha256)
 # Selective DOS/1 Unformat portable transaction. No native device adapter.
 add_executable(test-unformat-selective-txn tests/test_unformat_selective_txn.c
   src/dolly_unformat_selective_txn.c src/dolly_unformat_resume_iff.c src/dolly_unformat_ffs_selective.c
-  src/dolly_unformat_ffs.c src/dolly_disk_vet.c src/dolly_vet_ffs_engine.c
+  src/dolly_unformat_ffs.c src/dolly_disk_vet.c src/dolly_vet_ffs_engine.c src/dolly_undelete_engine.c
   src/dolly_allocation_probe.c src/dolly_vet_audit_host.c src/dolly_vet_audit_engine.c)
 target_link_libraries(test-unformat-selective-txn PRIVATE dollyrdb dollyblock dollychecksum dollysha256)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
