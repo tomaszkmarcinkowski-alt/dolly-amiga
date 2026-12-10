@@ -13,11 +13,16 @@ into the Alpha 10 package.
 | DOL-085 | Document driver/version evidence and design the optional external workarounds registry | No speculative overrides, no mandatory driver-specific restriction |
 | Batch audit and before/after reporting | Enumerate partitions once, report each independently; compare verified changes in one summary | Batch audit is read-only and never chains repairs; show failures and unresolved items separately |
 
-Unformat without a pre-format image is a research track, not a promise of
-in-place recovery. Compare independently known histories that collapse to the
-same surviving bytes; if the intended state cannot be proved, report the
-ambiguity or direct the operator to export, never guess. Physical-Amiga and
-AmigaOS 2.x runtime tests remain deferred.
+Unformat without a pre-format image is the current implementation priority
+for DOS/0–7, SFS/0, SFS/2 and PFS/3. The final workflow must not require
+an HDF or a metadata backup. It may decline an individual write when the
+surviving metadata cannot establish ownership, or show independently
+recoverable files without guessing about an ambiguous tree. Physical-Amiga
+and AmigaOS 2.x runtime tests remain deferred.
+
+| Deferred backlog | Scope |
+| --- | --- |
+| Optional metadata backup | Create a versioned, optionally compressed recovery file. It can corroborate an Unformat result later, but must never be mandatory. This is separate from the existing IFF for resuming an interrupted operation. |
 
 ## First implementation: DOS/0 selective proof
 
