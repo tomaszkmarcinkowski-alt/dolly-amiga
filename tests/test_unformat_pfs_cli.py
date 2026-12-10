@@ -23,6 +23,11 @@ def main():
         current, reference, output = (base / name for name in ("live.hdf", "old.hdf", "new.hdf"))
         run([fixture, current, reference], True)
         before = sha(current), sha(reference)
+        run([cli, "--survey", current], False)
+        run([cli, "--survey", reference, "1"], False)
+        survey = run([cli, "--survey", current, "1"], True)
+        assert "detached roots 0, indexed roots 0" in survey
+        assert "no image written" in survey
         run([cli, "--probe", current, reference], False)
         text = run([cli, "--probe", current, reference, "1"], True)
         assert "no image written" in text

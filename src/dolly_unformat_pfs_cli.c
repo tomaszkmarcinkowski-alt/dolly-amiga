@@ -85,6 +85,7 @@ static void cleanup(Image *image) {
 
 static void usage(void) {
     fputs("Usage: dolly-unformat-pfs --probe CURRENT-HDF PRE-FORMAT-HDF [PARTITION]\n"
+          "       dolly-unformat-pfs --survey CURRENT-HDF [PARTITION]\n"
           "       dolly-unformat-pfs --restore-from-trusted-reference CURRENT-HDF\n"
           "                         PRE-FORMAT-HDF NEW-HDF [PARTITION]\n"
           "PARTITION: one-based RDB ordinal; required when there is more than one.\n"
@@ -94,10 +95,12 @@ static void usage(void) {
 
 int main(int argc,char **argv) {
     const int restore=argc>1 && !strcmp(argv[1],"--restore-from-trusted-reference");
-    if(argc<(restore?5:4) || argc>(restore?6:5) ||
-       (!restore && strcmp(argv[1],"--probe"))) {usage();return 2;}
+    const int survey=argc>1 && !strcmp(argv[1],"--survey");
+    const int required=restore?5:survey?3:4;
+    if(argc<required || argc>required+1 ||
+       (!restore && !survey && strcmp(argv[1],"--probe"))) {usage();return 2;}
     unsigned partition=0;
-    if(argc==(restore?6:5)) {
+    if(argc==required+1) {
         const char *text=argv[argc-1];
         char *end=NULL;
         errno=0;
@@ -115,6 +118,23 @@ int main(int argc,char **argv) {
     int fd=-1,created=0,rc=1;
     char *temp=NULL;
     const char *why="Could not open two different ordinary HDF input files.";
+    if(survey) {
+        DollyPfsUnformatSurvey found;
+        unsigned selected=0;
+        why="Not a stable, clean and empty supported PFS/3 partition.";
+        if(!open_image(argv[2],&current) ||
+           dolly_unformat_pfs_survey(current.source,partition,poll,NULL,&selected,&found)!=
+              DOLLY_UNFORMAT_PFS_READY || !stable(&current))goto done;
+        printf("PFS/3 partition %u: detached roots %lu, indexed roots %lu, broken root indexes %lu.\n",
+            selected,(unsigned long)found.detached_roots,(unsigned long)found.indexed_roots,
+                     (unsigned long)found.broken_root_indexes);
+        if(found.indexed_roots==1u)
+            printf("Partition-relative sectors: IB %lu -> AB %lu -> root DB %lu (datestamp %lu).\n",
+                (unsigned long)found.index_sector,(unsigned long)found.anode_sector,
+                (unsigned long)found.root_sector,(unsigned long)found.root_datestamp);
+        puts("Historical evidence only; no generation selected and no image written.");
+        rc=0;goto done;
+    }
     if(!open_image(argv[2],&current) || !open_image(argv[3],&reference) ||
        same_inode(&current.identity,&reference.identity))goto done;
     DollyUnformatPfsPlan plan;

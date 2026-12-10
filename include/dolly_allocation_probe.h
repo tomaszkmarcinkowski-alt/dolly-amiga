@@ -207,6 +207,18 @@ int dolly_pfs3_unformat_scope(DollyBlockSource *current,uint64_t current_start,
     DollyBlockSource *reference,uint64_t reference_start,uint64_t length,
     DollyPfsAuditNotify,void *,DollyPfsUnformatReport *);
 
+/* Read-only forensic evidence from a clean, empty PFS volume. Counts
+ * detached root directory records and corroboration through a surviving
+ * index/anode pair, never a choice of historical generation or a write plan. */
+typedef struct DollyPfsUnformatSurvey {
+    uint32_t first_metadata, past_metadata, scanned_slots;
+    uint32_t detached_roots, indexed_roots, broken_root_indexes;
+    /* Only valid when exactly one root was corroborated; partition-relative. */
+    uint32_t root_sector, index_sector, anode_sector, root_datestamp;
+} DollyPfsUnformatSurvey;
+int dolly_pfs3_unformat_survey(DollyBlockSource *,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify,void *,DollyPfsUnformatSurvey *);
+
 /* Typed evidence, not a repair authorization. Filled only after the
  * isolated mismatch and stable root have been verified. */
 typedef struct DollyPfsCounterEvidence {

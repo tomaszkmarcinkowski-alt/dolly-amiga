@@ -38,6 +38,9 @@ typedef struct DollyUnformatPfsScratch {
     DollyBlockReadFn readback;
 } DollyUnformatPfsScratch;
 
+/* Forensic preview on one explicitly selected extent. Never authorizes writes. */
+DollyUnformatPfsStatus dolly_unformat_pfs_survey(DollyBlockSource *current,
+    unsigned partition,DollyUnformatPfsPoll,void *,unsigned *selected,DollyPfsUnformatSurvey *);
 DollyUnformatPfsStatus dolly_unformat_pfs_probe(DollyBlockSource *current,
     DollyBlockSource *reference,unsigned partition,DollyUnformatPfsPoll,void *,
     DollyUnformatPfsPlan *);

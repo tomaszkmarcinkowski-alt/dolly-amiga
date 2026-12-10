@@ -165,6 +165,40 @@ int main(int argc,char **argv) {
         assert(dolly_unformat_pfs_probe(live,ref,1u,NULL,NULL,&other)==DOLLY_UNFORMAT_PFS_READY &&
                other.current_crc==p.current_crc && other.reference_crc==p.reference_crc);
     }
+    /* Model a new empty root whose free reserved area still contains an
+     * independent, detached IB -> AB -> nonempty DB chain. */
+    fixture(reference,current,0);
+    unsigned char *root=block(current,START+2u),*reserve=block(current,START+3u);
+    put(root,13,19u);put(root,15,10u);put(root,17,PART_BLOCKS-20u);
+    reserve[13]=0x7fu;reserve[14]=0xc0u;
+    unsigned char *ib=block(current,START+12u),*ab=block(current,START+13u),
+                  *db=block(current,START+14u);
+    memset(ib,0,SECTOR);memcpy(ib,"IB",2);put(ib,3,13u);
+    memcpy(ab,block(reference,START+9u),SECTOR);put(ab+16+5u*12u,1,14u);
+    memcpy(db,block(reference,START+10u),SECTOR);put(db,1,5u);
+    DollyPfsUnformatSurvey survey;
+    unsigned selected=0;
+    assert(dolly_unformat_pfs_survey(live,0u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_REFUSED);
+    assert(dolly_unformat_pfs_survey(live,2u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_REFUSED);
+    assert(dolly_unformat_pfs_survey(ref,1u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_REFUSED);
+    assert(dolly_unformat_pfs_survey(live,1u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_READY);
+    assert(selected==1u && survey.detached_roots==1u && survey.indexed_roots==1u &&
+           survey.broken_root_indexes==0u && survey.index_sector==12u &&
+           survey.anode_sector==13u && survey.root_sector==14u && survey.root_datestamp==5u);
+    memcpy(ab,"EX",2);
+    assert(dolly_unformat_pfs_survey(live,1u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_READY);
+    assert(survey.detached_roots==1u && !survey.indexed_roots && survey.broken_root_indexes==1u);
+    memcpy(ab,"AB",2);
+    memcpy(block(current,START+15u),ab,SECTOR);put(block(current,START+15u)+16+5u*12u,1,17u);
+    memcpy(block(current,START+16u),ib,SECTOR);put(block(current,START+16u),3,15u);
+    memcpy(block(current,START+17u),db,SECTOR);put(block(current,START+17u),1,9000u);
+    assert(dolly_unformat_pfs_survey(live,1u,NULL,NULL,&selected,&survey)==DOLLY_UNFORMAT_PFS_READY);
+    assert(survey.detached_roots==2u && survey.indexed_roots==2u &&
+           !survey.root_sector && !survey.root_datestamp);
+    const DollyUnformatPfsStage stopped_at=DOLLY_UNFORMAT_PFS_PROVE;
+    assert(dolly_unformat_pfs_survey(live,1u,stop_stage,(void *)&stopped_at,&selected,&survey)==
+           DOLLY_UNFORMAT_PFS_STOPPED);
+    assert(!selected && !survey.indexed_roots && !current->writes);
     dolly_block_close(live);dolly_block_close(ref);free(current);free(reference);free(staged);
     puts("PFS/3 Unformat staging proof and refusal cases passed.");
     return 0;

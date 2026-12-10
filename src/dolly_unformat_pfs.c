@@ -63,6 +63,21 @@ done:
     return ok;
 }
 
+DollyUnformatPfsStatus dolly_unformat_pfs_survey(DollyBlockSource *current,
+    unsigned partition,DollyUnformatPfsPoll poll,void *ctx,unsigned *selected,
+    DollyPfsUnformatSurvey *out) {
+    if(!current || !selected || !out)return DOLLY_UNFORMAT_PFS_REFUSED;
+    *selected=0;
+    memset(out,0,sizeof(*out));
+    DollyUnformatPfsPlan live={.disk_bytes=dolly_block_size(current)};
+    Proof p={.poll=poll,.ctx=ctx,.stage=DOLLY_UNFORMAT_PFS_PROVE,.total=live.disk_bytes};
+    if(!step(&p,0u) || !pick(current,partition,&live) ||
+       !dolly_pfs3_unformat_survey(current,live.start,live.length,audit_poll,&p,out) || p.issue)
+        return p.stopped?DOLLY_UNFORMAT_PFS_STOPPED:DOLLY_UNFORMAT_PFS_REFUSED;
+    *selected=live.partition;
+    return DOLLY_UNFORMAT_PFS_READY;
+}
+
 static int read_at(DollyBlockSource *s,uint64_t at,void *buf,size_t n) {
     const DollyBlockReadResult r=dolly_block_read(s,at,buf,n);
     return r.status==DOLLY_BLOCK_OK && r.bytes_read==n;

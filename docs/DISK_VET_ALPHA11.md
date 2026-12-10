@@ -693,3 +693,54 @@ boots reproduced the reference file (SHA-256
 `25e45caed23a4fa9616d072d60ea05c90a2e0b98e116feb02bb8120acdc7f6de`).
 Neither case used QA feature markers. The original source and
 reference fixtures remained untouched.
+
+### Reference-free Unformat: read-only PFS/3 evidence
+
+`dolly-unformat-pfs --survey CURRENT-HDF [PARTITION]` requires no
+pre-format image. It selects a single RDB extent, verifies that the
+current PFS volume is clean and empty, and surveys the reserved area.
+It reports detached nonempty root directory blocks separately from
+historical index/anode/directory chains. It leaves ambiguous chains
+unselected, does not rank them by datestamp, and cannot write.
+
+On the exact native Quick Format image, partition-relative IB 28
+still references AB 26, which leads to root DB 30. A later writable
+mount reused AB 26 as an EX block. On that copy the directory is still
+present, but the survey correctly reports no intact index/anode path.
+This is why the recovery planner must distinguish corroborated
+directories and file extents from incomplete metadata rather than
+assuming a Quick Format preserves every required block. The test
+suite also covers a competing root with a newer datestamp, cancellation,
+and refusal of a nonempty volume or an ambiguous partition selection.
+
+Next: validate the whole historical object tree, corroborate extent
+ownership against surviving bitmap/index evidence, and build a
+read-only overlay for an independent audit before any native write.
+This survey does not remove the reference requirement from the
+existing Apply or Resume routes.
+
+### Optional metadata backup, not a prerequisite
+
+The target Unformat flow starts from the selected partition, without
+asking for an HDF. A separate metadata snapshot can supplement the
+scan. Keep the existing image-assisted path as an optional fallback
+until the reference-free write path covers its cases safely.
+
+A snapshot records creation time, filesystem and partition identity,
+geometry, a verified metadata view (names, directory links, extents and
+allocation evidence), and a digest of each supported file's logical
+contents. It does not contain file data. Create it from an offline or
+otherwise demonstrably consistent source and store it outside the
+protected partition. Use a versioned chunk format with integrity checks;
+reuse Dolly's existing compression only where a chunk becomes smaller.
+Treat this snapshot and the interruption IFF as different artifacts.
+
+There is no maximum age in days. A dated snapshot describes that
+point in time, not the last moment before Quick Format. A reused or
+overwritten extent can invalidate even a recent snapshot; surviving
+bytes can verify against an old one. Read and verify every selected
+payload before rebuilding its metadata. A matching digest does not
+prove that the file still existed immediately before Quick Format;
+show the snapshot date and require explicit selection of older files.
+Do not silently reintroduce deleted files or overwrite newer files.
+A digest mismatch is not repairable from metadata alone.
