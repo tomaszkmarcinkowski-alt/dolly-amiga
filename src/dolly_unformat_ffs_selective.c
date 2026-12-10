@@ -2,7 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define DOS1 UINT32_C(0x444f5301)
+#define DOS0 UINT32_C(0x444f5300)
+#define DOS1 (DOS0 + 1u)
 #define FILE_ENTRY (UINT32_MAX-2u)
 enum { BS=512, BUCKET_START=6, BUCKETS=72, MAP_START=79, NEXT_HASH=124,
        PARENT=125, ENTRY_TYPE=127, NAME_BYTE=432, NAME_MAX=30,
@@ -209,11 +210,11 @@ static DollyBlockReadResult overlay(void *context,uint64_t offset,void *buffer,s
     return r;
 }
 static void leave_open(void *context) {(void)context;}
-static int checked(DollyVetReport r) {
-    return r.outcome==DOLLY_VET_CHECKED && r.reached_end && !r.issues && r.dos_type==DOS1;
+static int checked(DollyVetReport r,uint32_t expected) {
+    return r.outcome==DOLLY_VET_CHECKED && r.reached_end && !r.issues && r.dos_type==expected;
 }
 static int geometry(DollyBlockSource *s,const DollyVetLayout *l) {
-    if(!s || !l || l->dos_type!=DOS1 || l->block_bytes!=BS ||
+    if(!s || !l || (l->dos_type!=DOS0 && l->dos_type!=DOS1) || l->block_bytes!=BS ||
        l->start%BS || l->length%BS || l->reserved<2u || l->length/BS<=l->reserved)
         return 0;
     const uint64_t size=dolly_block_size(s);
@@ -228,7 +229,7 @@ static DollyUnformatFfsResult selective_plan(
     if(!out)return DOLLY_UNFORMAT_FFS_REFUSED;
     out->count=out->files=out->directories=0;
     if(!geometry(cur,c) || !geometry(ref,r) || cur==ref ||
-       r->length!=c->length || r->reserved!=c->reserved ||
+       r->dos_type!=c->dos_type || r->length!=c->length || r->reserved!=c->reserved ||
        !selected || !selected_count || selected_count>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)
         return DOLLY_UNFORMAT_FFS_REFUSED;
     for(unsigned i=0;i<selected_count;++i)if(!selected[i].exact_header)return DOLLY_UNFORMAT_FFS_REFUSED;
@@ -250,9 +251,9 @@ static DollyUnformatFfsResult selective_plan(
     const DollyVetRootChecksumPlan *root=proof->patches+proof->count-1u;
     q->root=(uint32_t)((root->offset-c->start)/BS);
     next_stage(q);
-    if(!checked(dolly_vet_validate_ffs(cur,c,0u,&chain,NULL,NULL,NULL)))goto done;
+    if(!checked(dolly_vet_validate_ffs(cur,c,0u,&chain,NULL,NULL,NULL),c->dos_type))goto done;
     next_stage(q);
-    if(!checked(dolly_vet_validate_ffs(ref,r,0u,&chain,NULL,NULL,NULL)))goto done;
+    if(!checked(dolly_vet_validate_ffs(ref,r,0u,&chain,NULL,NULL,NULL),r->dos_type))goto done;
     next_stage(q);
     if(!read_sector(q,0,q->root,live_root) || memcmp(live_root,root->before,BS) ||
        !read_sector(q,1,q->root,old_root) || memcmp(old_root,root->after,BS))goto done;
@@ -304,7 +305,7 @@ static DollyUnformatFfsResult selective_plan(
     --out->count;
     if(!append(out,root->offset,live_root,after_root))goto done;
     next_stage(q);
-    if(!checked(dolly_vet_validate_ffs(view,c,0u,&chain,NULL,NULL,NULL)))goto done;
+    if(!checked(dolly_vet_validate_ffs(view,c,0u,&chain,NULL,NULL,NULL),c->dos_type))goto done;
     for(unsigned i=0;i<out->count;++i) {
         const DollyVetRootChecksumPlan *p=out->patch+i;
         if(!read_sector(q,0,(uint32_t)((p->offset-c->start)/BS),before) ||

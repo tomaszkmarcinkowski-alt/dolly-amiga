@@ -1,0 +1,29 @@
+# Disk Vet after Alpha 10
+
+Alpha 10 is the baseline. Its DOS/1 in-place transaction, IFF resume and
+Start over are regression constraints. Do not mix these development changes
+into the Alpha 10 package.
+
+| Track | First milestone | Condition for write support |
+| --- | --- | --- |
+| Selective Unformat, remaining OFS/FFS | DOS/0 read-only plan from an exact pre-format reference; then DOS/2–7 one variant at a time | Validate that variant's names, data ownership, cache or external comments as applicable; qualify ABRT, Stop, IFF Resume and final DosType on disposable images |
+| SFS/0 and SFS/2 Unformat | Prove stale/current metadata from independent evidence; preserve the existing export path | Offer in-place writes only when the old layout and exact write set can be rederived; refuse ambiguous or overwritten content |
+| Missing SFS main blocks | Compare candidates with trusted geometry and surviving allocation/object trees | Never publish a reconstructed root when two valid histories fit; keep file export available |
+| PFS/3 Unformat and missing index pointer | Corroborate the active index and generation with a same-state reference | No pointer update based solely on a plausible detached index |
+| DOL-085 | Document driver/version evidence and design the optional external workarounds registry | No speculative overrides, no mandatory driver-specific restriction |
+| Batch audit and before/after reporting | Enumerate partitions once, report each independently; compare verified changes in one summary | Batch audit is read-only and never chains repairs; show failures and unresolved items separately |
+
+Unformat without a pre-format image is a research track, not a promise of
+in-place recovery. Compare independently known histories that collapse to the
+same surviving bytes; if the intended state cannot be proved, report the
+ambiguity or direct the operator to export, never guess. Physical-Amiga and
+AmigaOS 2.x runtime tests remain deferred.
+
+## First implementation: DOS/0 selective proof
+
+The common read-only planner accepts DOS/0 and DOS/1 with matching DosType.
+The existing OFS ownership traversal verifies selected OFS data-block headers,
+checksums and chain order in the proposed reconstruction. Host coverage checks
+a selected nested file, allocation of selected blocks only, a changed payload,
+an incorrect but checksummed owner and a mismatched reference DosType. The
+native transaction, GUI enablement and IFF format still permit only DOS/1.

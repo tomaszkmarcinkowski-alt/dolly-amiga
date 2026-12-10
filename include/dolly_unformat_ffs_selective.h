@@ -16,7 +16,7 @@ typedef struct DollyUnformatFfsSelectivePlan {
     /* File/directory metadata, bitmap pages, then root; current absolute offsets. */
     DollyVetRootChecksumPlan patch[DOLLY_UNFORMAT_FFS_SELECT_MAX_PATCHES];
 } DollyUnformatFfsSelectivePlan;
-/* DOS/1 only. Requires independently trusted stable reference and isolated
+/* DOS/0 and DOS/1, same DosType on both inputs. Requires independently trusted stable reference and isolated
  * current readers. READY means the shadow passes audit, not permission to
  * write or undo. This is NOT a valid existing DVM3 payload. */
 DollyUnformatFfsResult dolly_unformat_ffs_selective_plan(

@@ -7,11 +7,12 @@
 enum { BS=512, NB=128, PREFIX=16, TAIL=16, ROOT=64, MAP=65, DIR=66,
        KEEP=67, KEEP_DATA=68, SKIP=69, SKIP_DATA=70, TOP=71,
        TOP_DATA=72, DETACHED=73 };
-#define DOS1 UINT32_C(0x444f5301)
+#define DOS0 UINT32_C(0x444f5300)
+#define DOS1 (DOS0 + 1u)
 static unsigned char ref[NB][BS], cur[PREFIX+NB+TAIL][BS],
     before[PREFIX+NB+TAIL][BS], ref_before[NB][BS], shadow[PREFIX+NB+TAIL][BS];
 static DollyUnformatFfsSelectivePlan plan,again;
-static const DollyVetLayout c={PREFIX*BS,NB*BS,BS,2,DOS1},r={0,NB*BS,BS,2,DOS1};
+static DollyVetLayout c={PREFIX*BS,NB*BS,BS,2,DOS1},r={0,NB*BS,BS,2,DOS1};
 typedef struct Reader {
     unsigned char *p;
     const DollyVetLayout *layout;
@@ -156,6 +157,42 @@ static void verify_shadow(void) {
     }
     assert(!memcmp(shadow,cur,sizeof(cur)));
 }
+static void ofs_fixture(void) {
+    fixture();
+    c.dos_type=r.dos_type=DOS0;
+    put(ref[0],0,DOS0);
+    const unsigned headers[]={KEEP,SKIP,TOP};
+    const unsigned data[]={KEEP_DATA,SKIP_DATA,TOP_DATA};
+    for(unsigned i=0;i<sizeof(data)/sizeof(data[0]);++i) {
+        unsigned char *p=ref[data[i]];
+        put(p,0,8u);put(p,1,headers[i]);put(p,2,1u);put(p,3,1u);
+        p[24]=(unsigned char)data[i];
+        checksum(p,5u);
+        memcpy(live(data[i]),p,BS);
+    }
+    memcpy(live(0),ref[0],BS);
+}
+static void verify_ofs(void) {
+    ofs_fixture();
+    const DollyUnformatFfsSelectedHeader want={KEEP,ref[KEEP]};
+    const char *path[]={"DIR/AN"};
+    assert(run_paths(&want,path,1,NULL,&plan)==DOLLY_UNFORMAT_FFS_READY);
+    verify_shadow();
+    assert(shadow[PREFIX+KEEP_DATA][24]==KEEP_DATA);
+
+    /* A byte differs from the reference, even though no metadata changed. */
+    live(KEEP_DATA)[24]^=1u;
+    assert(run_paths(&want,path,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+    ofs_fixture();
+    /* Identical bytes are not enough: ownership and chain must also pass. */
+    put(ref[KEEP_DATA],1,SKIP);
+    checksum(ref[KEEP_DATA],5u);
+    memcpy(live(KEEP_DATA),ref[KEEP_DATA],BS);
+    assert(run_paths(&want,path,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+    ofs_fixture();
+    r.dos_type=DOS1;
+    assert(run_paths(&want,path,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+}
 static void stock_fixture(const char *current,const char *reference) {
     DollyBlockSource *a=NULL,*b=NULL;
     assert(dolly_block_open_file(current,&a)==DOLLY_BLOCK_OK);
@@ -229,6 +266,7 @@ int main(int argc,char **argv) {
     fixture();
     memcpy(live(ROOT),ref[ROOT],BS);memcpy(live(MAP),ref[MAP],BS);
     assert(run(want,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
-    puts("Selective DOS/1 Unformat proof: nested/colliding subset, exact masked shadow, strict refusals");
+    verify_ofs();
+    puts("Selective DOS/0 and DOS/1 Unformat proof: nested/colliding subset, exact masked shadow, strict refusals");
     return 0;
 }
