@@ -317,3 +317,20 @@ DOS/4 and DOS/5 fixtures also matched the full independent HDF oracles.
 A mismatched approval was refused before any write, including ABRT.
 The selected partition was the only writable area in the harness.
 The standard MC68000 GUI and FFS plugin built successfully.
+
+Automated WinUAE regression of the ordinary GUI (SHA-256
+`be6acdd36f75268a81aca59588f8b5b8bce958fe6adb9b3227ad00a7f06c78d5`):
+
+| AmigaOS | DOS/4 and DOS/5 workflow | Verification |
+| --- | --- | --- |
+| 3.1 (dos.library 40.3) | Stop in the private pause build → ASL IFF export → cold Resume in the ordinary build → cold read | Both IFFs and output HDFs had the expected sizes, IFF approval was supplied separately for the current test target, and the complete padded HDFs matched the oracles |
+| 3.2 (dos.library 47.30) | Fresh Apply in the ordinary build → cold read | Both unpadded HDFs matched the oracles; no bytes outside the selected partition changed |
+
+Both profiles selected the same partition extent, LBA [264, 2024). The
+3.1 test HDFs were padded to 3024 sectors; the 3.2 copies used 2192.
+The two recovered files (8 and 9999 bytes) had matching hashes between
+3.1 Resume and 3.2 fresh Apply. The QA pause binary matched the previous
+verified SHA-256, and the ordinary binary does not contain its opt-in
+hook. Archived DOS/0, DOS/2 and DOS/3 host fixtures also passed Resume,
+Undo and native Start over over all five stop boundaries. No physical
+media or AmigaOS 2.x was tested, and no release was published.
