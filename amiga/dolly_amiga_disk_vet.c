@@ -4219,8 +4219,8 @@ int dolly_amiga_unformat_reference_selected(const DollyEndpoint *ep) {
        ep->outside_range!=DOLLY_RANGE_STRICT)return 0;
     const uint32_t type=ep->selected_rdb_dos_type;
     const int is_sfs=type==UINT32_C(0x53465300) || type==UINT32_C(0x53465302);
-#ifdef DOLLY_QA_GUI_UNFORMAT
     const int is_pfs=type==UINT32_C(0x50465303);
+#ifdef DOLLY_QA_GUI_UNFORMAT
     if((!is_sfs && !is_pfs) || ep->partition!=0 || ep->partition_start_bytes!=262144u ||
        ep->partition_length_bytes!=(is_pfs?8388608u:8126464u))return 0;
     struct Process *self=(struct Process *)FindTask(NULL);
@@ -4232,7 +4232,7 @@ int dolly_amiga_unformat_reference_selected(const DollyEndpoint *ep) {
     UnLock(flag);
     return 1;
 #else
-    return is_sfs;
+    return is_sfs || is_pfs;
 #endif
 }
 

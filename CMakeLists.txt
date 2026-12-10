@@ -447,13 +447,12 @@ if(DOLLY_NATIVE_ONLY)
     target_link_options(dolly-two-window-demo PRIVATE -m68000 -Wl,--gc-sections)
     target_link_libraries(dolly-two-window-demo PRIVATE
       dollyoperation dollyguimin dollyendpoint dollyamigawrite dollyrestoresource dollychecksum dollypaths amiga)
-    target_sources(dolly-two-window-demo PRIVATE src/dolly_unformat_reference_txn.c)
-    target_compile_definitions(dolly-two-window-demo PRIVATE DOLLY_UNFORMAT_REFERENCE_SFS_ONLY)
+    target_sources(dolly-two-window-demo PRIVATE
+      src/dolly_unformat_reference_txn.c src/dolly_unformat_pfs_patch.c)
     # Private disposable HDF controller exercise; not part of a default build.
     get_target_property(dolly_unformat_gui_sources dolly-two-window-demo SOURCES)
     add_executable(dolly-unformat-device-gui-qa EXCLUDE_FROM_ALL
       ${dolly_unformat_gui_sources} amiga/dolly_maintenance_stock_qa.c)
-    target_sources(dolly-unformat-device-gui-qa PRIVATE src/dolly_unformat_pfs_patch.c)
     target_compile_definitions(dolly-unformat-device-gui-qa PRIVATE
       DOLLY_QA_GUI_UNFORMAT DOLLY_QA_EXEC_TRANSACTION DOLLY_QA_STOCK_TRANSACTION)
     target_compile_options(dolly-unformat-device-gui-qa PRIVATE

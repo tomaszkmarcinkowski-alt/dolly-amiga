@@ -665,3 +665,31 @@ the subsequent read-only boot did not change any bytes. Qualify this
 remount behavior before enabling production PFS in-place Unformat.
 The host suite passed 76/76; the standard and private MC68000 GUI
 targets built. No physical hardware test was run.
+
+### PFS/3 mount-only control and standard build
+
+On a disposable copy of the exact healthy reference, AmigaOS 3.2
+mounted PFS/3 without starting Dolly and read the reference file.
+The handler alone changed the same sectors (514, 515 and 554).
+Compared with the post-Apply image, only the three timestamp bytes
+at offsets 25–27 of sector 554 differed. The RDB, the boot signature,
+and the recovered file bytes were unchanged.
+
+The standard MC68000 GUI now includes the reference-assisted PFS/3
+planner and exposes Unformat for eligible, explicitly selected RDB
+partitions, alongside SFS/0 and SFS/2. This does not enable PFS
+Start over without IFF, prove physical durability, or relax the
+on-disk verification. The existing pre-format whole-disk reference
+remains mandatory. The private fixture and its timestamp
+normalization are not compiled into the standard GUI.
+
+The standard binary `f935f6330ab50e59b79eb1fd0314a07bec55ff11884b7dd24ff3dc65e7db5640`
+passed an uninterrupted Apply with no restore IFF, and a separate
+Resume from the previously captured ABRT state and approved IFF in
+WinUAE AmigaOS 3.2. The Apply comparison against the healthy mounted
+control differed only at the three timestamp bytes. Resume restored
+the complete pre-format image byte-for-byte; both cold read-only
+boots reproduced the reference file (SHA-256
+`25e45caed23a4fa9616d072d60ea05c90a2e0b98e116feb02bb8120acdc7f6de`).
+Neither case used QA feature markers. The original source and
+reference fixtures remained untouched.
