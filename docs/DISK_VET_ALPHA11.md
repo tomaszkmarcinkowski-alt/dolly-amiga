@@ -721,8 +721,8 @@ and refusal of a nonempty volume or an ambiguous partition selection.
 Next: validate the whole historical object tree, corroborate extent
 ownership against surviving bitmap/index evidence, and build a
 read-only overlay for an independent audit before any native write.
-This survey does not remove the reference requirement from the
-existing Apply or Resume routes.
+The survey alone does not grant write authority. The guarded PFS
+route below uses the audited projection as its proposal.
 
 ### Optional metadata backup, not a prerequisite
 
@@ -805,8 +805,22 @@ A metadata backup remains optional and is not part of this receipt.
 The host regression exercises Apply, Stop after ABRT and after
 each of the two metadata writes, cold Resume and Undo at each
 point, and refusal without approval or when bytes outside the
-planned patch changed. Native Disk Vet does not yet invoke the new
-engine. The next verification is native admission and the same
-interruption sequence in WinUAE, including safe refusal if the
-handler overwrote the detached anode before the partition went
-offline.
+planned patch changed.
+
+#### Native Disk Vet entry point
+
+On an eligible PFS/3 RDB partition, **Scan partition** prepares the
+local proposal after Inhibit, with **Use reference...** preserving
+the older assisted path. Neither scan nor refusal writes Dolly
+sectors. Only an explicitly approved local proposal proceeds to
+ABRT and verified writes. For cold Resume, Disk Vet reads and
+authenticates the DURF before choosing whether to request a
+pre-format image. A local receipt is accepted only for the selected
+PFS/3 RDB partition and still needs independent approval. The
+older engines still need their respective references.
+
+The emulator fixture generator can export a copy stopped after
+ABRT and one metadata write:
+`test-unformat-reference-txn --local CURRENT EXPECTED --save-native-fixture`.
+Run it in an empty scratch directory. EXPECTED is a test oracle
+only, not input to the Unformat engine or to the native Resume.

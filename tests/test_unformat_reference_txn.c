@@ -205,7 +205,12 @@ static void check_persistence(Mock *m,const DollyUnformatReferenceJournal *j,Dol
 }
 
 
-static int local_test(const char *current_path,const char *expected_path) {
+static void save_fixture(const char *name,const void *bytes,size_t size) {
+    FILE *f=fopen(name,"wbx");
+    assert(f && fwrite(bytes,1,size,f)==size && fclose(f)==0);
+}
+
+static int local_test(const char *current_path,const char *expected_path,int save_native_fixture) {
     File current=load(current_path),expected=load(expected_path);
     assert(current.bytes==expected.bytes);
     /* expected is an oracle only. It is never passed to the engine. */
@@ -237,6 +242,12 @@ static int local_test(const char *current_path,const char *expected_path) {
         set_prefix(&m,j,0u);m.stop_at=stop;
         assert(LOCAL(APPLY,volatile_approve,&post_stop)==DOLLY_VET_SECTOR_UNCERTAIN &&
                offer && m.writes==stop && !m.unmarked_at && !memcmp(m.live+m.guard_at,"ABRT",4u));
+        /* Optional emulator fixture: ABRT plus one applied metadata sector.
+         * Never replace existing files and never modify the original inputs. */
+        if(save_native_fixture && stop==2u) {
+            save_fixture("InterruptedPFS.hdf",m.live,m.size);
+            save_fixture("local-pfs.iff",iff,bytes);
+        }
         unsigned char *prefix=malloc(m.size);assert(prefix);memcpy(prefix,m.live,m.size);
         m.writes=m.authorized=0;
         m.allow_store=0;
@@ -257,7 +268,10 @@ static int local_test(const char *current_path,const char *expected_path) {
 }
 
 int main(int argc,char **argv) {
-    if(argc==4 && !strcmp(argv[1],"--local"))return local_test(argv[2],argv[3]);
+    if(argc>=4 && !strcmp(argv[1],"--local")) {
+        assert(argc==4 || (argc==5 && !strcmp(argv[4],"--save-native-fixture")));
+        return local_test(argv[2],argv[3],argc==5);
+    }
     assert(argc==3 || (argc==4 && !strcmp(argv[3],"2")));
     const unsigned part=argc==4?2u:1u;
     File current=load(argv[1]),reference=load(argv[2]);
