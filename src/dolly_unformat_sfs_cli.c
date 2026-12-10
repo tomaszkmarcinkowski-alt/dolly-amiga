@@ -148,6 +148,15 @@ int main(int argc, char **argv)
                 (unsigned long)evidence.targets[i].block,(unsigned)evidence.targets[i].encoded_bytes,
                 evidence.targets[i].from_zero?"from zero":"delta",
                 (unsigned)evidence.targets[i].retained_words,findings[evidence.targets[i].decoded32]);
+        printf("Corroborated historical first extents: %u.\n",evidence.file_links);
+        for(unsigned i=0;i<evidence.file_links;++i) {
+            const DollyUnformatSfsFileLink *x=&evidence.links[i];
+            printf("  Object %lu in container %lu: first extent %lu + %lu blocks;"
+                   " %u owner bytes absent from delta; %s.\n",
+                (unsigned long)x->object,(unsigned long)x->container,(unsigned long)x->first_block,
+                (unsigned long)x->blocks,(unsigned)x->owner_bytes_missing,
+                x->terminal_explicit?"explicit terminal link":"successor not corroborated");
+        }
         puts("Historical evidence only. No journal replay or image written.");
         rc=0;goto done;
     }

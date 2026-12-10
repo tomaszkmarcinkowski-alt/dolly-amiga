@@ -910,3 +910,31 @@ Next: derive missing links from independent surviving metadata and
 check a read-only projection; where the missing links are ambiguous,
 leave the source untouched. Decoded sectors stay temporary and
 the survey cannot write or authorize a patch.
+
+### Independent evidence for historical file-to-extent links
+
+The diagnostic keeps a mask of the longwords actually supplied by
+the journal, so values merely inherited from Quick Format cannot
+be mistaken for historical data. The first corroboration uses a
+surviving OBJC directory block and HTAB whose reconstructed bytes
+both match the current sectors exactly. It intersects their object
+IDs and hash buckets with the journal's explicit NDC slot data,
+then requires an explicit BNDC extent start, block count and owner
+tag matching the corresponding file record. Unknown entries cannot
+be used to prove an extent, rule out global overlaps, or validate a
+whole partition.
+
+In each of the SFS/0 and SFS/2 captures this links eight distinct
+32 KiB file records (object IDs 6–13 in container 10) to the
+non-overlapping first ranges starting at relative block 3268.
+Four SFS/0 terminal links are explicit; the other four and all
+SFS/2 successors were not recorded. Neither a plausible zero in a
+retained word nor the logical file size substitutes for a terminal
+link. This diagnostic qualifies only corroborated first ranges,
+not payload freshness, complete chains, or a full writable plan.
+
+Fixture mutations that preserve the TRST checksums but introduce an
+NDC container mismatch or duplicate extent owner suppress the
+affected findings. Broken independent HTAB evidence suppresses
+this entire report. Both archived variants passed; 76/76 host tests
+and the MC68000 build passed. No new emulator run or writes.

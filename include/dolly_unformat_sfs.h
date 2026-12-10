@@ -26,6 +26,13 @@ typedef enum DollyUnformatSfsJournalBlock {
     DOLLY_SFS_JOURNAL_BLOCK_IDENTICAL
 } DollyUnformatSfsJournalBlock;
 
+enum { DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS = 36 };
+
+typedef struct DollyUnformatSfsFileLink {
+    uint32_t object, container, first_block, blocks;
+    uint8_t owner_bytes_missing, terminal_explicit;
+} DollyUnformatSfsFileLink;
+
 typedef struct DollyUnformatSfsEvidence {
     uint32_t first_fragment;
     unsigned fragments, operations;
@@ -35,6 +42,8 @@ typedef struct DollyUnformatSfsEvidence {
         uint8_t from_zero;
         DollyUnformatSfsJournalBlock decoded32;
     } targets[DOLLY_UNFORMAT_SFS_MAX_PATCHES];
+    unsigned file_links;
+    DollyUnformatSfsFileLink links[DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS];
 } DollyUnformatSfsEvidence;
 
 /* Read-only: find one bounded detached TRST operation stream on a

@@ -252,7 +252,8 @@ static int sfs_survey_scaffold(DollyBlockSource *s,const DollyVetLayout *l,Layou
  * are known to use word runs; do not silently try alternate formats and
  * promote whichever happens to give a valid additive checksum. */
 static int sfs_unpack_longword_runs(const unsigned char *p,size_t n,
-                                  unsigned char *block,int from_zero,uint16_t *retained)
+                                  unsigned char *block,int from_zero,uint16_t *retained,
+                                  unsigned char *literal)
 {
     size_t read=0, written=0;
     unsigned keeps=0;
@@ -268,6 +269,7 @@ static int sfs_unpack_longword_runs(const unsigned char *p,size_t n,
             if(from_zero)return 0; /* The from-zero encoder has no copy runs. */
             keeps+=words;
         } else memset(block+written,kind==2u?255:0,span);
+        if(kind!=1u)memset(literal+written/4u,1,words);
         written+=span;
     }
     if(read!=n || written!=SECTOR)return 0;
@@ -281,6 +283,121 @@ static int sfs_journal_metadata(const unsigned char *p,uint32_t at,const Layout 
     return (rooted?type==rooted:
             (type==ADMC || type==OBJC || type==HTAB || type==BNDC || type==NDC)) &&
            header(p,type,at,v->type);
+}
+
+typedef struct JournalPage {
+    uint32_t at;
+    unsigned char data[SECTOR], literal[SECTOR/4u];
+} JournalPage;
+
+typedef struct JournalLinks {
+    JournalPage extent, index, directory, hash;
+    int ambiguous;
+} JournalLinks;
+
+static void save_journal_page(JournalLinks *w,JournalPage *page,const unsigned char *data,
+                              const unsigned char *literal,uint32_t at)
+{
+    if(page->at) {w->ambiguous=1;return;}
+    page->at=at;
+    memcpy(page->data,data,SECTOR);
+    memcpy(page->literal,literal,SECTOR/4u);
+}
+
+static int journal_has(const JournalPage *page,unsigned off,unsigned n)
+{
+    for(unsigned i=off;i<off+n;++i)if(!page->literal[i/4u])return 0;
+    return 1;
+}
+
+static unsigned get16(const unsigned char *p)
+{
+    return (unsigned)p[0]*256u+p[1];
+}
+
+/* Limited to the independently corroborated subset of a flat journal.
+ * No links are inferred for entries whose start, length or owner was
+ * borrowed from the current BNDC. Missing successors remain unknown. */
+static void corroborate_journal_links(const JournalLinks *w,const Layout *v,
+                                     DollyUnformatSfsEvidence *out)
+{
+    const JournalPage *e=&w->extent, *x=&w->index;
+    const unsigned char *dir=w->directory.data, *hash=w->hash.data;
+    const unsigned sfs2=v->type==SFS2, stride=sfs2?16u:14u, name=sfs2?27u:25u;
+    const unsigned extent_count=get16(e->data+12u);
+    enum { SLOTS=(SECTOR-20)/10, BUCKETS=(SECTOR-16)/4 };
+    if(w->ambiguous || !w->directory.at || !w->hash.at || !e->at || !x->at ||
+       beword(dir,12)<2u || beword(hash,12)!=beword(dir,12) ||
+       beword(dir,16) || beword(dir,20) ||
+       beword(x->data,12)!=1u || beword(x->data,16)!=1u ||
+       !journal_has(e,12u,4u) || e->data[14]!=1u || e->data[15]!=stride ||
+       !extent_count || extent_count>(SECTOR-16u)/stride)return;
+
+    /* Stage identities first: a duplicate or malformed record rejects
+     * the pair, rather than yielding a partial list before the conflict. */
+    unsigned offsets[SLOTS]={0};
+    for(size_t at=24u;at+8u<=SECTOR;) {
+        const unsigned char *p=dir+at;
+        const uint32_t id=beword(p,4);
+        if(!id)break;
+        if(id>SLOTS || id<2u || offsets[id-1u] || SECTOR-at<name+2u ||
+           p[name-1u]&224u)return;
+        const unsigned char *end=memchr(p+name,0,SECTOR-at-name);
+        if(!end || end==p+name)return;
+        for(const unsigned char *c=p+name;c<end;++c)
+            if(*c<32u || *c=='/' || *c==':' || *c=='\\')return;
+        const unsigned char *comment=memchr(end+1u,0,SECTOR-(size_t)(end+1u-dir));
+        if(!comment)return;
+        offsets[id-1u]=(unsigned)at;
+        at=((size_t)(comment-dir)+2u)&~(size_t)1u;
+    }
+    for(unsigned bucket=0;bucket<BUCKETS;++bucket) {
+        const uint32_t id=beword(hash,16u+4u*bucket);
+        if(id && (id>SLOTS || !offsets[id-1u]))return;
+    }
+
+    for(unsigned id=2;id<=SLOTS && out->file_links<DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS;++id) {
+        if(!offsets[id-1u])continue;
+        const unsigned char *p=dir+offsets[id-1u];
+        const unsigned node=20u+10u*(id-1u);
+        if(!journal_has(x,node+8u,2u))continue;
+        const unsigned bucket=get16(x->data+node+8u)%BUCKETS;
+        unsigned hashed=0;
+        for(unsigned j=0;j<BUCKETS;++j)if(beword(hash,16u+j*4u)==id)++hashed;
+        if(hashed!=1u || beword(hash,16u+bucket*4u)!=id)continue;
+        unsigned missing=0, conflict=0;
+        for(unsigned j=0;j<4u;++j) {
+            const unsigned expect=(w->directory.at>>(24u-j*8u))&255u;
+            if(!journal_has(x,node+j,1u))++missing;
+            else if(x->data[node+j]!=expect)conflict=1;
+        }
+        if(conflict)continue;
+
+        const uint32_t key=beword(p,12);
+        const uint64_t size=sfs2?(uint64_t)beword(p,16)*65536u+get16(p+20u):beword(p,16);
+        const uint64_t wanted=(size+SECTOR-1u)/SECTOR;
+        if(!wanted || key<v->bitmaps+v->pages || key>=v->last || wanted>v->last-key)continue;
+        const uint32_t owner=UINT32_C(0x80000000)|id;
+        unsigned matches=0, same_owner=0, overlaps=0, terminal=0;
+        for(unsigned j=0;j<extent_count;++j) {
+            const unsigned at=16u+j*stride;
+            const unsigned char *q=e->data+at;
+            if(journal_has(e,at+8u,4u) && beword(q,8)==owner)++same_owner;
+            if(!journal_has(e,at,4u) || !journal_has(e,at+12u,stride-12u))continue;
+            const uint32_t start=beword(q,0), blocks=sfs2?beword(q,12):get16(q+12u);
+            if(!blocks || start>=v->last || blocks>v->last-start)continue;
+            if(start<key+wanted && key<start+blocks)++overlaps;
+            if(start!=key || blocks!=wanted || !journal_has(e,at+8u,4u) ||
+               beword(q,8)!=owner)continue;
+            const int next_explicit=journal_has(e,at+4u,4u);
+            if(next_explicit && beword(q,4))continue;
+            terminal=(unsigned)next_explicit;
+            ++matches;
+        }
+        if(matches==1u && same_owner==1u && overlaps==1u)
+            out->links[out->file_links++]=(DollyUnformatSfsFileLink){
+                id,w->directory.at,key,(uint32_t)wanted,(uint8_t)missing,(uint8_t)terminal};
+    }
 }
 
 DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *s,const DollyVetLayout *l,
@@ -297,6 +414,8 @@ DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *s,const Dolly
         return scan.stopped?DOLLY_UNFORMAT_SFS_STOPPED:result;
     unsigned char *buf=malloc((size_t)TRST_PAYLOAD*DOLLY_UNFORMAT_SFS_MAX_FRAGMENTS);
     if(!buf)return DOLLY_UNFORMAT_SFS_IO_ERROR;
+    JournalLinks *links=calloc(1,sizeof(*links));
+    if(!links) {free(buf);return DOLLY_UNFORMAT_SFS_IO_ERROR;}
     for(uint32_t first=0;first<=v.last;) {
         /* Reuse the stream allocation for bounded 16-sector scan reads. */
         const uint32_t remaining=v.last+1u-first;
@@ -350,7 +469,7 @@ DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *s,const Dolly
         if(!length || span>bytes-at || flags>1u || target<=previous || target>=v.last ||
            target==5u || fragment_slot(chain,used,target)!=used)goto done;
         if(!on_poll(&scan,DOLLY_VET_HISTORY,l->length))goto done;
-        unsigned char current[SECTOR], decoded[SECTOR];
+        unsigned char current[SECTOR], decoded[SECTOR], literal[SECTOR/4u]={0};
         if(!read_bytes(s,blockat(l,target),current,SECTOR)) {
             result=DOLLY_UNFORMAT_SFS_IO_ERROR;goto done;
         }
@@ -361,19 +480,32 @@ DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *s,const Dolly
         out->targets[index].encoded_bytes=(uint16_t)length;
         out->targets[index].from_zero=(uint8_t)flags;
         if(sfs_unpack_longword_runs(buf+at+OP_HEADER,length,decoded,flags,
-                                    &out->targets[index].retained_words)) {
+                                    &out->targets[index].retained_words,literal)) {
             out->targets[index].decoded32=!sfs_journal_metadata(decoded,target,&v)?
                 DOLLY_SFS_JOURNAL_BLOCK_INVALID:
                 memcmp(decoded,current,SECTOR)?DOLLY_SFS_JOURNAL_BLOCK_VALID:
                                                DOLLY_SFS_JOURNAL_BLOCK_IDENTICAL;
+            if(!flags && target==v.extent && beword(decoded,0)==BNDC)
+                save_journal_page(links,&links->extent,decoded,literal,target);
+            else if(!flags && target==v.index && header(current,NDC,target,v.type) &&
+                    beword(decoded,0)==NDC && beword(current,12u)==1u && beword(current,16u)==1u)
+                save_journal_page(links,&links->index,decoded,literal,target);
+            else if(flags && out->targets[index].decoded32==DOLLY_SFS_JOURNAL_BLOCK_IDENTICAL) {
+                if(beword(decoded,0)==OBJC)
+                    save_journal_page(links,&links->directory,decoded,literal,target);
+                else if(beword(decoded,0)==HTAB)
+                    save_journal_page(links,&links->hash,decoded,literal,target);
+            }
         }
         previous=target;at+=span;
     }
     if(!out->operations)goto done;
     out->first_fragment=chain[head].block;
     out->fragments=used;
+    corroborate_journal_links(links,&v,out);
     result=DOLLY_UNFORMAT_SFS_READY;
 done:
+    free(links);
     free(buf);
     if(result!=DOLLY_UNFORMAT_SFS_READY)memset(out,0,sizeof(*out));
     return scan.stopped?DOLLY_UNFORMAT_SFS_STOPPED:result;

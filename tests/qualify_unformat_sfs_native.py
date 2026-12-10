@@ -55,6 +55,11 @@ def variant(exe, src, tag, scratch):
     for block in (9, 10):
         at = (512 + block) * 512
         assert quick[at:at+512] == old[at:at+512]
+    assert "Corroborated historical first extents: 8." in report
+    links = [line.split() for line in report.splitlines() if line.startswith("  Object ")]
+    assert [(int(x[1]), int(x[4].rstrip(":")), int(x[7]), int(x[9])) for x in links] == [
+        (i, 10, 3268 + (i - 6)*64, 64) for i in range(6, 14)]
+    assert report.count("explicit terminal link") == (4 if tag == "sfs0" else 0)
     assert "Historical evidence only" in report
     run(exe, ("--survey", before), success=False)
     run(exe, ("--survey", after), success=False)
@@ -137,7 +142,47 @@ def variant(exe, src, tag, scratch):
         assert any(line.startswith("  Block 9:") and what in line for line in result.splitlines())
         assert any(line.startswith("  Block 10:") and "identical to surviving metadata" in line
                    for line in result.splitlines())
+        assert "Corroborated historical first extents: 0." in result
         assert altered.read_bytes() == damaged
+
+    def change_journal_literal(block, decoded_offset, value):
+        # Translate a known literal byte into its offset in the two
+        # on-disk fragments. Reseal TRST to isolate the semantic conflict.
+        stream = quick[first+16:first+512] + quick[second+16:second+512]
+        record = 0
+        while record < len(stream):
+            n, dest = struct.unpack_from(">HI", stream, record)
+            if not n:
+                break
+            if dest == block:
+                i, written = record+7, 0
+                while i < record+7+n:
+                    control = stream[i]
+                    i += 1
+                    span = 4*((control & 63)+1)
+                    if control >= 192:
+                        if written <= decoded_offset < written+span:
+                            pos = i + decoded_offset - written
+                            page = first if pos < 496 else second
+                            damaged = bytearray(quick)
+                            damaged[page+16+pos%496] = value
+                            seal(damaged, page)
+                            altered.write_bytes(damaged)
+                            rc = run(exe, ("--survey", altered))
+                            assert altered.read_bytes() == damaged
+                            return rc
+                        i += span
+                    written += span
+            record += 7 + (n | 1)
+        raise AssertionError((block, decoded_offset))
+
+    report_owner = change_journal_literal(7, 20+10*(6-1)+3, 11)
+    assert "Corroborated historical first extents: 7." in report_owner
+    assert "  Object 6 " not in report_owner and "  Object 7 " in report_owner
+    extent_stride = 14 if tag == "sfs0" else 16
+    report_duplicate = change_journal_literal(6, 16+extent_stride*2+8+3, 7)
+    assert "Corroborated historical first extents: 6." in report_duplicate
+    assert "  Object 6 " not in report_duplicate and "  Object 7 " not in report_duplicate
     ambiguous = bytearray(quick)
     third = (512 + 3782)*512
     ambiguous[third:third+512] = quick[second:second+512]
