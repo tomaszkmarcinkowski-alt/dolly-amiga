@@ -1061,3 +1061,18 @@ the same review from the exact projection used to create its IFF,
 without rescanning to populate a future UI. A cancelled or refused
 preparation leaves no valid review or IFF. Native SFS GUI authorization
 is not enabled by this change.
+
+### Disk Vet review and native dispatch for partial SFS
+
+On a selected SFS/0 or SFS/2 RDB partition, **Scan partition**
+prepares the local proposal without an older image. A scrollable,
+read-only list shows the audited drawer, names and sizes and
+explains that unverified entries are omitted and later writes can
+overwrite recoverable data. **Continue** only opens a second
+requester; even then Dolly requires **Apply in place** before the
+writer can run. Cancel or close in either window does not authorize
+any write. The approved IFF bytes and selected partition are still
+rechecked at Apply. Local SFS IFF Resume is separate from the
+reference-assisted path and does not ask for a historical image;
+the existing separate approval check still applies. **Use
+reference...** remains available with ASL.
