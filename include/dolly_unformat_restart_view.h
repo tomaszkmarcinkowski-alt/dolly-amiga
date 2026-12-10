@@ -4,8 +4,8 @@
 #include "dolly_block_source.h"
 #include <string.h>
 
-/* For preview only, after the caller validates and inhibits the exact DOS/1 PART.
- * Never pass this view to a write planner or use it to authenticate on-disk bytes. */
+/* Read-only scan and planning view after validating and inhibiting the exact DOS/1 PART.
+ * The executor must authenticate raw on-disk bytes independently of this view. */
 typedef struct DollyUnformatRestartView {
     DollyBlockSource *raw;
     uint64_t start;

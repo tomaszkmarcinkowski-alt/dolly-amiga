@@ -407,7 +407,7 @@ static int write_checked(const Live *v,uint64_t offset,const unsigned char befor
 }
 
 typedef enum {
-    TRANSACT, TRANSACT_VOLATILE_APPLY, INSPECT_ABORTED, INSPECT_TERMINAL
+    TRANSACT, TRANSACT_VOLATILE_APPLY, TRANSACT_VOLATILE_RESTART, INSPECT_ABORTED, INSPECT_TERMINAL
 } SelectiveAccess;
 
 static DollyVetSectorResult execute(const DollyVetSectorIO *io,
@@ -416,9 +416,12 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
     void *store_context,const DollyVetHooks *hooks,int guarded,int *offer,SelectiveAccess access) {
     const int apply=mode==DOLLY_UNFORMAT_SELECTIVE_APPLY,undo=mode==DOLLY_UNFORMAT_SELECTIVE_UNDO;
     const int volatile_apply=access==TRANSACT_VOLATILE_APPLY;
+    const int restart=access==TRANSACT_VOLATILE_RESTART;
+    const int fresh=apply || restart;
     const int inspecting=access==INSPECT_ABORTED || access==INSPECT_TERMINAL;
     if(offer)*offer=0;
-    if((volatile_apply && (!guarded || !apply)) || !store || !input || !ref || !layout_ok(reference,dolly_block_size(ref)) ||
+    if((volatile_apply && (!guarded || !apply)) ||
+       (restart && (!guarded || mode!=DOLLY_UNFORMAT_SELECTIVE_RESUME)) || !store || !input || !ref || !layout_ok(reference,dolly_block_size(ref)) ||
        (!apply && !undo && mode!=DOLLY_UNFORMAT_SELECTIVE_RESUME) ||
        (!guarded && !apply && !undo) ||
        (inspecting?(!guarded || apply || !readable_io(io,bytes,id)):
@@ -451,20 +454,20 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
        memcmp(j->media_id,id,DIGEST) || !layout_same(&j->reference,reference) ||
        (guarded && (boot.iff.start!=j->target.start || boot.iff.length!=j->target.length)))
         goto done;
-    if(!apply && (!store(store_context,DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED,receipt,length) ||
+    if(!fresh && (!store(store_context,DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED,receipt,length) ||
                   memcmp(receipt,approved,length)))goto done;
     dirty_root(&a);memcpy(b.dirty,a.dirty,BS);
     if(dolly_block_open_backend(bytes,live_read,leave,&a,&live)!=DOLLY_BLOCK_OK ||
        dolly_block_open_backend(bytes,live_read,leave,&b,&normal)!=DOLLY_BLOCK_OK ||
        !rdb_layout(live,j->partition,&actual) || !layout_same(&actual,&j->target) ||
-       !state(&a,&current) || (apply && current.root!=0) ||
+       !state(&a,&current) || (fresh && (current.root!=0 || current.prefix!=0)) ||
        !fully_verified(&a,normal,&p) || !verify_reference(ref,j,&p) ||
        !rederive(normal,ref,j,&p))goto done;
-    if(apply && (!store(store_context,volatile_apply?DOLLY_UNFORMAT_SELECTIVE_AUTHORIZE_VOLATILE:
+    if(fresh && (!store(store_context,(volatile_apply || restart)?DOLLY_UNFORMAT_SELECTIVE_AUTHORIZE_VOLATILE:
                                      DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED,receipt,length) ||
                  memcmp(receipt,approved,length)))goto done;
     if(!fully_verified(&a,normal,&p) || !verify_reference(ref,j,&p) ||
-       !state(&a,&current) || (apply && current.root!=0) ||
+       !state(&a,&current) || (fresh && (current.root!=0 || current.prefix!=0)) ||
        !progress(&p,DOLLY_VET_HISTORY,bytes))goto done;
 
     if(guarded) {
@@ -578,6 +581,14 @@ DollyVetSectorResult dolly_unformat_selective_apply_native(const DollyVetSectorI
     void *context,const DollyVetHooks *hooks,int *offer) {
     return execute(io,bytes,id,ref,reference,iff,length,DOLLY_UNFORMAT_SELECTIVE_APPLY,
                    approve,context,hooks,1,offer,TRANSACT_VOLATILE_APPLY);
+}
+
+DollyVetSectorResult dolly_unformat_selective_restart_native(const DollyVetSectorIO *io,
+    uint64_t bytes,const unsigned char id[32],DollyBlockSource *ref,const DollyVetLayout *reference,
+    const void *iff,size_t length,DollyUnformatSelectiveDurable approve,
+    void *context,const DollyVetHooks *hooks,int *offer) {
+    return execute(io,bytes,id,ref,reference,iff,length,DOLLY_UNFORMAT_SELECTIVE_RESUME,
+                   approve,context,hooks,1,offer,TRANSACT_VOLATILE_RESTART);
 }
 
 DollyVetSectorResult dolly_unformat_selective_verify_restore(const DollyVetSectorIO *reader,

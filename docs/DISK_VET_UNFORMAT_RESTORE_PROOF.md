@@ -87,3 +87,27 @@ two-list view and Review (only OK, no write or HDF); interruption after writes
 reached the Intuition refusal. Full image SHA-256 remained identical before
 and after in each case (early `f536e9c0277f…`, partial `30ae60704b3e…`).
 No physical hardware was tested.
+
+### Early-interruption in-place restart
+
+A newly selected and confirmed DOS/1 plan can now be applied directly to
+that partition when ABRT is the only change from the verified quick-format
+state. It needs no previously saved IFF or fingerprint and creates no HDF.
+The existing trusted pre-format partition image remains a read-only input
+to prove the recovered paths and payload. The review produces a new
+in-memory receipt. The writer uses the real device, requires the full ABRT
+sector to match that receipt except for the original DosType bytes, rechecks
+RDB, reference and sector before-images, and refuses any pre-existing write
+prefix. ABRT is already set, so no additional boot-sector write is issued
+at the start. The original DosType is restored last. Stop can offer the new
+receipt for normal IFF Resume when the resulting partial state is verified.
+Previous interrupted writes without an IFF are still refused.
+
+Verification: host 76/76, including missing marker, changed payload, declined
+approval, restart refusal after a partial write, normal Resume of that
+verified prefix, and full early restart with no persistent receipt. MC68000
+build passed. WinUAE / AmigaOS 3.2: Cancel at the final confirmation returned
+to the selection; a second review and confirmation recovered DIR/AN. The
+full result matched the independently expected image (`7cfde31e741b…`),
+only LBAs 512, 576, 577 and 579 differed from the ABRT-only input, and a cold
+read-only boot read the exact payload. No physical hardware was tested.

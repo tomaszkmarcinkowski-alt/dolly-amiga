@@ -491,6 +491,61 @@ static void staged_apply_cases(DollyBlockSource *r) {
     dolly_block_close(image);free(tx.store);free(packet);
 }
 
+static void restart_native_case(DollyBlockSource *r) {
+    memcpy(disk,original,sizeof(disk));
+    DollyBlockSource *raw=NULL,*preview=NULL;
+    assert(dolly_block_open_backend(sizeof(disk),read_image,leave,NULL,&raw)==DOLLY_BLOCK_OK);
+    memcpy(disk[BASE],"ABRT",4);
+    DollyUnformatRestartView view={raw,W_BOOT};
+    assert(dolly_unformat_restart_open(&view,leave,&preview)==DOLLY_BLOCK_OK);
+    const DollyUnformatFfsSelectedHeader keep={KEEP,ref[KEEP]};
+    const char *path[]={"DIR/AN"};
+    void *packet=NULL;
+    size_t n=0;
+    assert(dolly_unformat_selective_review_image(preview,media,1,&j.target,r,&keep,path,1,
+           NULL,&packet,&n)==DOLLY_UNFORMAT_FFS_READY && packet && n);
+    dolly_block_close(preview);dolly_block_close(raw);
+    assert(!memcmp(disk[BASE],"ABRT",4));
+    assert(!memcmp(disk,original,W_BOOT));
+    assert(!memcmp(disk[BASE]+4,original[BASE]+4,sizeof(disk)-W_BOOT-4u));
+
+    Tx tx={.store=malloc(n),.store_size=n};assert(tx.store);
+    memcpy(tx.store,packet,n);
+    const DollyVetSectorIO io={&tx,offline,flush,read_io,write_io};
+    const DollyVetHooks h={&tx,stop_after,NULL};
+    int offer=-1;
+    #define RESTART(hooks) dolly_unformat_selective_restart_native( \
+        &io,sizeof(disk),media,r,&flat,packet,n,approve_native,&tx,hooks,&offer)
+    reset(&tx,0,0);tx.guarded=1;tx.allow_auth=0;
+    assert(RESTART(NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !offer);
+    reset(&tx,0,0);tx.guarded=1;disk[BASE+KEEP_DATA][4]^=1u;
+    assert(RESTART(NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !offer);
+    disk[BASE+KEEP_DATA][4]^=1u;
+    memcpy(disk[BASE],"DOS\1",4);
+    assert(RESTART(NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !offer);
+    memcpy(disk[BASE],"ABRT",4);
+
+    reset(&tx,0,0);tx.guarded=1;tx.stop_at=2;
+    assert(RESTART(&h)==DOLLY_VET_SECTOR_UNCERTAIN && offer && tx.attempts==2u &&
+           tx.offsets[0]==W_ROOT && tx.offsets[1]!=W_BOOT && !memcmp(disk[BASE],"ABRT",4));
+    memcpy(snap,disk,sizeof(snap));
+    reset(&tx,0,0);tx.guarded=1;
+    assert(RESTART(NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !tx.auth_count &&
+           !offer && !memcmp(disk,snap,sizeof(disk)));
+    /* The existing checked-IFF Resume still accepts that exact prefix. */
+    assert(dolly_unformat_selective_execute_guarded(&io,sizeof(disk),media,r,&flat,packet,n,
+           DOLLY_UNFORMAT_SELECTIVE_RESUME,store,&tx,NULL,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+    assert(!memcmp(disk,recovered,sizeof(disk)));
+
+    memcpy(disk,original,sizeof(disk));memcpy(disk[BASE],"ABRT",4);
+    reset(&tx,0,0);tx.guarded=1;
+    assert(RESTART(NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer && !tx.persist_count &&
+           tx.auth_count==1u && tx.offsets[0]==W_ROOT && tx.unmarked_at==tx.attempts &&
+           !memcmp(disk,recovered,sizeof(disk)));
+    #undef RESTART
+    free(tx.store);free(packet);
+}
+
 /* An ABRT-only disk state cannot tell which file selection was approved
  * before the stop. Two legitimately generated, distinct IFFs both pass
  * the structural, reference and on-disk checks for that exact state. */
@@ -658,6 +713,7 @@ int main(int argc,char **argv) {
     guarded_cases(&tx,r,packet,n);
     persistence_cases(&tx,r,packet,n);
     staged_apply_cases(r);
+    restart_native_case(r);
     single_iff_provenance_case(r);
 #ifdef DOLLY_TEST_MAINTENANCE_POSIX
     file_backed_guarded(r);

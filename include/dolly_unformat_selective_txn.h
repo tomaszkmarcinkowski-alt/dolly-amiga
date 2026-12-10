@@ -71,6 +71,12 @@ DollyVetSectorResult dolly_unformat_selective_verify_restore(const DollyVetSecto
 DollyVetSectorResult dolly_unformat_selective_apply_native(const DollyVetSectorIO *,
     uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
     const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *);
+/* Start a newly confirmed plan on an already-ABRT partition. Requires
+ * an exact pristine pre-state apart from ABRT; never admits an existing
+ * write prefix. The new receipt is approved in memory, not loaded from disk. */
+DollyVetSectorResult dolly_unformat_selective_restart_native(const DollyVetSectorIO *,
+    uint64_t,const unsigned char[32],DollyBlockSource *,const DollyVetLayout *,
+    const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *);
 /* Read-only check after the boot marker was removed but the controller
  * fence survived. RESUME expects the complete recovered filesystem;
  * UNDO expects exact pre-state (also valid if the write never began).
