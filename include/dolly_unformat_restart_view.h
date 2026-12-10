@@ -43,7 +43,7 @@ static inline DollyBlockReadResult dolly_unformat_restart_read(void *context,
 
 static inline DollyBlockStatus dolly_unformat_restart_open(DollyUnformatRestartView *view,
         DollyBlockCloseFn no_close,DollyBlockSource **source) {
-    if(!view || !source || !dolly_unformat_selective_type(view->dos_type))return DOLLY_BLOCK_EINVAL;
+    if(!view || !source || !dolly_unformat_selective_staged_type(view->dos_type))return DOLLY_BLOCK_EINVAL;
     const uint64_t size=dolly_block_size(view->raw);
     if(view->start>size || size-view->start<512u || view->start%512u)
         return DOLLY_BLOCK_ERANGE;
@@ -71,7 +71,7 @@ typedef enum {
  * The derived empty version is a planning hypothesis, never authorization. */
 static inline DollyUnformatRestartRoot dolly_unformat_restart_root(DollyBlockSource *boot_view,
         const DollyVetLayout *layout,DollyVetRootChecksumPlan *patch) {
-    if(!layout || !dolly_unformat_selective_type(layout->dos_type) ||
+    if(!layout || !dolly_unformat_selective_staged_type(layout->dos_type) ||
        !dolly_vet_root_sector_offset(boot_view,layout,&patch->offset) ||
        dolly_block_read(boot_view,patch->offset,patch->before,512u).status!=DOLLY_BLOCK_OK)return 0;
     const unsigned char *p=patch->before;
@@ -93,15 +93,16 @@ static inline DollyUnformatRestartRoot dolly_unformat_restart_root(DollyBlockSou
     dolly_restart_put(patch->after,5u,0u-sum);
     return buckets?DOLLY_RESTART_FINAL_ROOT:DOLLY_RESTART_DIRTY_ROOT;
 }
-/* The empty root owns only itself and its direct bitmap pages. Keep
- * bitmap padding unchanged. Any normalized page must be matched against
+/* The empty root owns itself, its direct bitmap pages and, on cached
+ * volumes, its one verified empty cache. Leave bitmap padding unchanged.
+ * Any normalized page must be matched against
  * an exact before/after image again before it can authorize writes. */
 static inline int dolly_unformat_restart_empty_maps(DollyBlockSource *boot_view,
         const DollyVetLayout *layout,DollyVetRootChecksumPlan *patch,unsigned *count) {
     const uint32_t per_map=4064u,blocks=(uint32_t)(layout->length/512u);
     const uint32_t pages=(blocks-layout->reserved-1u)/per_map+1u;
     if(pages>DOLLY_VET_BITMAP_MAX_PAGES || pages>25u)return 0;
-    uint32_t owned[26];
+    uint32_t owned[27];
     owned[0]=(uint32_t)((patch[0].offset-layout->start)/512u);
     const unsigned char *root=patch[0].before;
     for(unsigned m=0;m<25u;++m) {
@@ -110,6 +111,22 @@ static inline int dolly_unformat_restart_empty_maps(DollyBlockSource *boot_view,
         if(b<layout->reserved || b>=blocks)return 0;
         for(unsigned j=0;j<=m;++j)if(owned[j]==b)return 0;
         owned[m+1u]=b;
+    }
+    unsigned owners=pages+1u;
+    if(dolly_unformat_selective_cached(layout->dos_type)) {
+        const uint32_t cache=dolly_restart_word(root,126u);
+        if(cache<layout->reserved || cache>=blocks)return 0;
+        for(unsigned j=0;j<owners;++j)if(owned[j]==cache)return 0;
+        unsigned char page[512];
+        if(dolly_block_read(boot_view,layout->start+(uint64_t)cache*512u,page,sizeof(page)).status
+                !=DOLLY_BLOCK_OK ||
+           dolly_restart_word(page,0)!=33u || dolly_restart_word(page,1)!=cache ||
+           dolly_restart_word(page,2)!=owned[0] || dolly_restart_word(page,3) ||
+           dolly_restart_word(page,4))return 0;
+        uint32_t sum=0;
+        for(unsigned w=0;w<128u;++w)sum+=dolly_restart_word(page,w);
+        if(sum)return 0;
+        owned[owners++]=cache;
     }
     unsigned n=1;
     for(unsigned m=0;m<pages;++m) {
@@ -127,7 +144,7 @@ static inline int dolly_unformat_restart_empty_maps(DollyBlockSource *boot_view,
             const uint32_t mask=take>=32u?UINT32_MAX:(UINT32_C(1)<<take)-1u;
             dolly_restart_put(p->after,w+1u,dolly_restart_word(p->after,w+1u)|mask);
         }
-        for(unsigned j=0;j<=pages;++j) {
+        for(unsigned j=0;j<owners;++j) {
             const uint32_t bit=owned[j]-layout->reserved;
             if(bit/per_map!=m)continue;
             const unsigned word=1u+(bit%per_map)/32u;

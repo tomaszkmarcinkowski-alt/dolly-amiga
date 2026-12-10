@@ -733,14 +733,16 @@ DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *i
 /* Build one fresh proposal, not a reconstruction of past approval.
  * Any substituted sector must be exactly recognized by the resulting
  * transaction against the raw disk, including sequence and full digest. */
-DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource *raw,
+static DollyUnformatFfsResult review_restart(DollyBlockSource *raw,
     const unsigned char id[32],unsigned part,const DollyVetLayout *expected,DollyBlockSource *ref,
     const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned n,
-    const DollyVetHooks *hooks,void **out,size_t *out_size,int final_only) {
+    const DollyVetHooks *hooks,void **out,size_t *out_size,int final_only,int staged_cache) {
     if(!out || !out_size)return DOLLY_UNFORMAT_FFS_REFUSED;
     *out=NULL;*out_size=0;
     const uint64_t bytes=dolly_block_size(raw);
-    if(!layout_ok(expected,bytes) || !dolly_unformat_selective_type(expected->dos_type) ||
+    if(!layout_ok(expected,bytes) ||
+       (staged_cache ? !dolly_unformat_selective_cached(expected->dos_type) :
+                       !dolly_unformat_selective_type(expected->dos_type)) ||
        !ref || dolly_block_size(ref)!=expected->length ||
        !selected || !n || n>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)return DOLLY_UNFORMAT_FFS_REFUSED;
 
@@ -755,6 +757,10 @@ DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource 
     if(!patch || dolly_unformat_restart_open(&candidate,leave,&view)!=DOLLY_BLOCK_OK)goto done;
     const DollyUnformatRestartRoot root_state=dolly_unformat_restart_root(view,expected,patch);
     if((root_state==DOLLY_RESTART_FINAL_ROOT)!=!!final_only)goto done;
+    /* Never fabricate a cache before-image. The normal planner checks the
+     * original directory cache pages against the reference and the empty
+     * root cache against the quick-format rules. The overlay below only
+     * reconstructs the root, bitmaps and selected entry headers. */
     if(root_state) {
         if(!dolly_unformat_restart_empty_maps(view,expected,patch,&candidate.patch_count))goto done;
         const uint32_t root=(uint32_t)((patch[0].offset-expected->start)/BS);
@@ -802,6 +808,20 @@ DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource 
 done:
     dolly_block_close(view);free(patch);
     return p.stopped?DOLLY_UNFORMAT_FFS_STOPPED:result;
+}
+
+DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource *raw,
+    const unsigned char id[32],unsigned part,const DollyVetLayout *expected,DollyBlockSource *ref,
+    const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned n,
+    const DollyVetHooks *hooks,void **out,size_t *out_size,int final_only) {
+    return review_restart(raw,id,part,expected,ref,selected,paths,n,hooks,out,out_size,final_only,0);
+}
+
+DollyUnformatFfsResult dolly_unformat_selective_review_cached_stage_restart(DollyBlockSource *raw,
+    const unsigned char id[32],unsigned part,const DollyVetLayout *expected,DollyBlockSource *ref,
+    const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned n,
+    const DollyVetHooks *hooks,void **out,size_t *out_size) {
+    return review_restart(raw,id,part,expected,ref,selected,paths,n,hooks,out,out_size,0,1);
 }
 
 DollyVetSectorResult dolly_unformat_selective_apply_staged_image(const DollyVetSectorIO *stage,

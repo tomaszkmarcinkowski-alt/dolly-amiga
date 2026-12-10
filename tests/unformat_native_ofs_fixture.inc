@@ -94,7 +94,19 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     assert(!memcmp(fresh+q.first,before+q.first,BS));
     const unsigned boundaries=q.writes-1u;
     const int restart_supported=dolly_unformat_selective_type(target.dos_type);
+    unsigned first_cache_cut=0,cache_restart_proofs=0;
     if(!restart_supported) {
+        DollyUnformatResumeIff decoded;
+        DollyUnformatSelectiveJournal *plan=malloc(sizeof(*plan));assert(plan);
+        assert(dolly_unformat_resume_iff_decode(iff,len,&decoded) &&
+               dolly_unformat_selective_journal_decode(decoded.payload,decoded.payload_size,plan));
+        for(unsigned i=0;i<plan->plan.count-1u;++i)
+            if(word(plan->plan.patch[i].before,0)==33u &&
+               word(plan->plan.patch[i].after,0)==33u) {
+                first_cache_cut=3u+i; /* ABRT, dirty root, then the body. */
+                break;
+            }
+        free(plan);assert(first_cache_cut && first_cache_cut<boundaries);
         memcpy(q.disk,before,q.size);q.writes=0;
         assert(dolly_unformat_selective_apply_native(&io,bytes,media,ref,
                &(const DollyVetLayout){0,target.length,BS,target.reserved,target.dos_type},
@@ -118,6 +130,41 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
             if(!restart_supported) {
                 assert(proposed==DOLLY_UNFORMAT_FFS_REFUSED && !proposal && !proposal_n &&
                        !q.writes && !memcmp(q.disk+q.first,"ABRT",4u));
+                unsigned char *disk_snap=malloc(q.size);assert(disk_snap);
+                memcpy(disk_snap,q.disk,q.size);
+                if(n<=2u) {
+                    unsigned char damaged[BS];
+                    uint64_t root=0;
+                    assert(dolly_vet_root_sector_offset(input,&target,&root));
+                    const size_t cache=q.first+(size_t)word(q.disk+root,126u)*BS;
+                    assert(cache>q.first && cache<q.end && word(q.disk+cache,0)==33u);
+                    memcpy(damaged,q.disk+cache,BS);
+                    put(damaged,2,word(damaged,2)+1u);check(damaged,5u,128u);
+                    memcpy(q.disk+cache,damaged,BS);
+                    assert(dolly_unformat_selective_review_cached_stage_restart(memory,media,1,&target,
+                        ref,&keep,path,1,NULL,&proposal,&proposal_n)==DOLLY_UNFORMAT_FFS_REFUSED &&
+                        !proposal && !proposal_n && !q.writes && !memcmp(q.disk+cache,damaged,BS));
+                    memcpy(q.disk+cache,disk_snap+cache,BS);
+                }
+                const DollyUnformatFfsResult staged=dolly_unformat_selective_review_cached_stage_restart(
+                    memory,media,1,&target,ref,&keep,path,1,NULL,&proposal,&proposal_n);
+                assert(!q.writes && !memcmp(q.disk,disk_snap,q.size));
+                free(disk_snap);
+                if(n>=first_cache_cut) {
+                    assert(staged==DOLLY_UNFORMAT_FFS_REFUSED && !proposal && !proposal_n);
+                    continue;
+                }
+                assert(staged==DOLLY_UNFORMAT_FFS_READY && proposal && proposal_n==len &&
+                       !memcmp(proposal,iff,len));
+                ++cache_restart_proofs;
+                /* Two independently retained copies simulate a newly reviewed
+                 * approval, not automatic acceptance of the generated proposal. */
+                q.approval=malloc(proposal_n);assert(q.approval);
+                memcpy(q.approval,proposal,proposal_n);q.approval_size=proposal_n;
+                assert(dolly_unformat_selective_restore_staged_image(&io,bytes,ref,proposal,proposal_n,
+                       q.approval,q.approval_size,DOLLY_UNFORMAT_SELECTIVE_RESUME,NULL)==
+                       DOLLY_VET_SECTOR_VERIFIED && !memcmp(q.disk,fresh,q.size));
+                free(proposal);
                 continue;
             }
             assert(proposed==DOLLY_UNFORMAT_FFS_READY);
@@ -150,9 +197,14 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     assert(dolly_block_read(input,0,q.disk,q.size).status==DOLLY_BLOCK_OK &&
            !memcmp(q.disk,before,q.size));
     FILE *f=fopen(result,"wbx");assert(f && fwrite(fresh,1,q.size,f)==q.size && !fclose(f));
-    printf("DOS/%u fixture: header %lu, %u guarded boundaries. Resume and Undo exact; Start over %s.\n",
+    printf("DOS/%u fixture: header %lu, %u guarded boundaries. Resume and Undo exact; native Start over %s.\n",
            (unsigned)(target.dos_type-DOS0),(unsigned long)key,boundaries,
            restart_supported?"exact":"refused");
+    if(!restart_supported) {
+        assert(cache_restart_proofs==first_cache_cut-1u);
+        printf("Cached staged Start over: %u exact fresh proposals, %u later boundaries refused.\n",
+               cache_restart_proofs,boundaries-cache_restart_proofs);
+    }
     free(q.approval);free(fresh);free(before);free(q.disk);free(iff);
     dolly_block_close(memory);dolly_block_close(ref);dolly_block_close(input);
     return 0;

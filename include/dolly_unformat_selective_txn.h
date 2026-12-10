@@ -109,15 +109,22 @@ DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *,
     const unsigned char id[32],unsigned,const DollyVetLayout *,DollyBlockSource *,
     const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,const DollyVetHooks *,
     void **,size_t *);
-/* Apply only to an unmounted, exclusively owned staged image. Require an
- * operator-approved exact receipt durably persisted/re-read by the caller
- * before writing ABRT. Preserve a stopped stage only if offer is true and
- * the caller independently verifies the retained stage after reopening. */
 /* Read-only plan and exact raw-state proof for Start over without an IFF. */
 DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource *,
     const unsigned char[32],unsigned,const DollyVetLayout *,DollyBlockSource *,
     const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,
     const DollyVetHooks *,void **,size_t *,int final_only);
+/* Read-only Start over proof on an exclusive staged DOS/4 or DOS/5 copy.
+ * Derives a new, unapproved receipt, only while the original cache sectors
+ * can be verified without substitution. Does not enable native writes. */
+DollyUnformatFfsResult dolly_unformat_selective_review_cached_stage_restart(DollyBlockSource *,
+    const unsigned char[32],unsigned,const DollyVetLayout *,DollyBlockSource *,
+    const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,
+    const DollyVetHooks *,void **,size_t *);
+/* Apply only to an unmounted, exclusively owned staged image. Require an
+ * operator-approved exact receipt durably persisted/re-read by the caller
+ * before writing ABRT. Preserve a stopped stage only if offer is true and
+ * the caller independently verifies the retained stage after reopening. */
 DollyVetSectorResult dolly_unformat_selective_apply_staged_image(const DollyVetSectorIO *,
     uint64_t,const unsigned char id[32],DollyBlockSource *,const DollyVetLayout *,
     const void *,size_t,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *);

@@ -192,3 +192,32 @@ entire partition and original staged outputs remained unchanged. The
 test HDFs were attached read-only and their whole-file hashes did not
 change during boot or readback. This is readback evidence, not native
 Apply/Resume, Start over, or physical-device qualification.
+
+### Start over without the old IFF: verified early states
+
+Staged DOS/4 and DOS/5 copies now support a read-only restart proof
+before any changed directory-cache sector has been written. The
+temporary empty bitmap preserves ownership of the verified empty root
+cache. Dolly does not synthesize cache before-images or overwrite a
+cache merely because its checksum is valid. It rebuilds a new proposal
+against the trusted pre-format reference and verifies the raw disk
+against an exact write prefix before returning an unapproved IFF.
+The caller must review and approve the new plan independently.
+
+| Staged selection | Early proofs, identical rebuilt output | Later states refused |
+| --- | ---: | ---: |
+| DOS/4 Flock-note-09 | 3 | 7 |
+| DOS/4 Flock/Nested/Longish-name | 4 | 7 |
+| DOS/5 Nested/Data | 2 | 3 |
+
+The integration harness discarded the old approval, independently
+re-derived each of the nine early proposals, then exercised the normal
+staged writer with simulated approval. All results matched the
+uninterrupted images byte for byte. The 17 later states and six extra
+wrong-cache-owner checks were refused without writing any sectors.
+The later states still support IFF Resume and Undo with the original
+approval. A pristine cache is not assumed just because ABRT is present.
+
+Host regression: 76/76; MC68000 GUI/plugin build passed. Native Apply,
+Resume and Start over are unchanged and remain disabled for DOS/4–5.
+This step did not run a new WinUAE or physical-device test.
