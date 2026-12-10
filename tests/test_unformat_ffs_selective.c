@@ -2,6 +2,7 @@
 #include "dolly_rdb.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { BS=512, NB=128, PREFIX=16, TAIL=16, ROOT=64, MAP=65, DIR=66,
@@ -229,6 +230,87 @@ static void verify_intl(uint32_t type) {
     claim(live(MAP),DETACHED);checksum(live(MAP),0);
     assert(run_paths(want,path,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
 }
+enum { ROOT_CACHE=82, DIR_CACHE=83, DIR_CACHE2=84 };
+static void cache_page(unsigned char *p,unsigned block,unsigned owner,unsigned next,
+                       unsigned a,unsigned b) {
+    memset(p,0,BS);
+    put(p,0,33u);put(p,1,block);put(p,2,owner);put(p,4,next);
+    const unsigned entries[]={a,b};
+    unsigned off=24u;
+    for(unsigned i=0;i<2u && entries[i];++i) {
+        const unsigned char *h=ref[entries[i]];
+        unsigned char *r=p+off;
+        const unsigned n=h[432u],m=h[328u];
+        put(r,0,entries[i]);put(r,1,word(h,81u));put(r,2,word(h,80u));
+        r[17]=h[423u];r[19]=h[427u];r[21]=h[431u];r[22]=(unsigned char)word(h,127u);
+        memcpy(r+23u,h+432u,1u+n);memcpy(r+24u+n,h+328u,1u+m);
+        off+=(26u+n+m)&~1u;
+        put(p,3,i+1u);
+    }
+    checksum(p,5u);
+}
+static void cache_fixture(uint32_t type) {
+    if(type&1u)fixture();else ofs_fixture();
+    c.dos_type=r.dos_type=type;
+    put(ref[0],0,type);
+    put(ref[KEEP],80,0xacu);put(ref[KEEP],105,21u);
+    put(ref[KEEP],106,11u);put(ref[KEEP],107,191u);
+    memcpy(ref[KEEP]+328u,"\x03" "abc",4);checksum(ref[KEEP],5u);
+    put(ref[ROOT],126,ROOT_CACHE);checksum(ref[ROOT],5u);
+    put(ref[DIR],126,DIR_CACHE);checksum(ref[DIR],5u);
+    cache_page(ref[ROOT_CACHE],ROOT_CACHE,ROOT,0,DIR,TOP);
+    cache_page(ref[DIR_CACHE],DIR_CACHE,DIR,DIR_CACHE2,SKIP,0);
+    cache_page(ref[DIR_CACHE2],DIR_CACHE2,DIR,0,KEEP,0);
+    for(unsigned k=ROOT_CACHE;k<=DIR_CACHE2;++k)claim(ref[MAP],k);
+    checksum(ref[MAP],0);
+    memcpy(live(0),ref,sizeof(ref));
+    root(live(ROOT),"QUICK");put(live(ROOT),126,ROOT_CACHE);checksum(live(ROOT),5u);
+    cache_page(live(ROOT_CACHE),ROOT_CACHE,ROOT,0,0,0);
+    for(unsigned w=1;w<=4u;++w)put(live(MAP),w,UINT32_MAX);
+    claim(live(MAP),ROOT);claim(live(MAP),MAP);claim(live(MAP),ROOT_CACHE);
+    checksum(live(MAP),0);
+}
+static void verify_cache(uint32_t type) {
+    cache_fixture(type);
+    const DollyUnformatFfsSelectedHeader want={KEEP,ref[KEEP]};
+    const char *path[]={"DIR/AN"};
+    assert(run_paths(&want,path,1,NULL,&plan)==DOLLY_UNFORMAT_FFS_READY);
+    assert(plan.files==1 && plan.directories==1 && plan.count==5);
+    assert(run_paths(&want,path,1,NULL,&again)==DOLLY_UNFORMAT_FFS_READY);
+    assert(dolly_unformat_ffs_selective_same(&plan,&again));
+    const unsigned sectors[]={KEEP,ROOT_CACHE,DIR_CACHE,MAP,ROOT};
+    memcpy(shadow,cur,sizeof(shadow));
+    for(unsigned i=0;i<plan.count;++i) {
+        const DollyVetRootChecksumPlan *p=plan.patch+i;
+        assert(p->offset==(PREFIX+sectors[i])*BS);
+        assert(!memcmp(shadow[PREFIX+sectors[i]],p->before,BS));
+        memcpy(shadow[PREFIX+sectors[i]],p->after,BS);
+    }
+    const unsigned char *root_cache=shadow[PREFIX+ROOT_CACHE],*dir_cache=shadow[PREFIX+DIR_CACHE];
+    assert(word(root_cache,3)==1u && word(root_cache+24u,0)==DIR);
+    assert(!word(dir_cache,3) && word(dir_cache,4)==DIR_CACHE2);
+    for(unsigned i=24;i<BS;++i)assert(!dir_cache[i]);
+    assert(!memcmp(shadow[PREFIX+DIR_CACHE2],ref[DIR_CACHE2],BS));
+    assert(claimed(shadow[PREFIX+MAP],DIR_CACHE) && claimed(shadow[PREFIX+MAP],DIR_CACHE2));
+    assert(!claimed(shadow[PREFIX+MAP],SKIP) && !claimed(shadow[PREFIX+MAP],SKIP_DATA) &&
+           !claimed(shadow[PREFIX+MAP],TOP) && !claimed(shadow[PREFIX+MAP],TOP_DATA));
+    DollyBlockSource *a=NULL;
+    Reader x={&shadow[0][0],&c,0};
+    assert(dolly_block_open_backend(sizeof(shadow),read_fenced,leave,&x,&a)==DOLLY_BLOCK_OK);
+    const DollyVetReport audit=dolly_vet_validate_ffs(a,&c,0,NULL,NULL,NULL,NULL);
+    assert(audit.outcome==DOLLY_VET_CHECKED && audit.reached_end && !audit.issues);
+    dolly_block_close(a);
+    cache_fixture(type);
+    put(ref[DIR_CACHE2],2,ROOT);checksum(ref[DIR_CACHE2],5u);
+    memcpy(live(DIR_CACHE2),ref[DIR_CACHE2],BS);
+    assert(run_paths(&want,path,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+    cache_fixture(type);
+    live(DIR_CACHE2)[50]^=1u;
+    assert(run_paths(&want,path,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+    cache_fixture(type);
+    claim(live(MAP),DETACHED);checksum(live(MAP),0);
+    assert(run_paths(&want,path,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+}
 static void stock_fixture(const char *current,const char *reference) {
     DollyBlockSource *a=NULL,*b=NULL;
     assert(dolly_block_open_file(current,&a)==DOLLY_BLOCK_OK);
@@ -252,7 +334,47 @@ static void stock_fixture(const char *current,const char *reference) {
     }
     dolly_block_close(a);dolly_block_close(b);
 }
+static void archived_line(void *context,DollyVetLevel level,uint32_t block,const char *line) {
+    (void)context;
+    if(level!=DOLLY_VET_INFO)fprintf(stderr,"LBA %lu: %s\n",(unsigned long)block,line);
+}
+/* Read-only check against an independently supplied archived fixture. */
+static void cached_stock_fixture(const char *current,const char *reference,
+                                 const char *path,uint32_t key) {
+    DollyBlockSource *a=NULL,*b=NULL;
+    assert(dolly_block_open_file(current,&a)==DOLLY_BLOCK_OK);
+    assert(dolly_block_open_file(reference,&b)==DOLLY_BLOCK_OK);
+    DollyRdb map;
+    assert(dolly_rdb_scan(a,0u,BS,16u,&map)==DOLLY_RDB_OK && map.partition_count>=1u);
+    const DollyPartition p=map.partitions[0];
+    const DollyVetLayout l={p.start_bytes,p.length_bytes,BS,p.reserved_blocks,p.dos_type};
+    const DollyVetLayout flat={0,dolly_block_size(b),BS,p.reserved_blocks,p.dos_type};
+    assert((l.dos_type==DOS0+4u || l.dos_type==DOS0+5u) && l.length==flat.length);
+    unsigned char hdr[BS];
+    assert(dolly_block_read(b,(uint64_t)key*BS,hdr,sizeof(hdr)).status==DOLLY_BLOCK_OK);
+    const DollyUnformatFfsSelectedHeader item={key,hdr};
+    const DollyVetHooks hooks={NULL,NULL,archived_line};
+    assert(dolly_unformat_ffs_selective_review(a,&l,b,&flat,&item,&path,1,&hooks,&plan)==
+           DOLLY_UNFORMAT_FFS_READY);
+    assert(plan.files==1u && plan.directories);
+    unsigned cache=0;
+    for(unsigned i=0;i<plan.count;++i) {
+        const DollyVetRootChecksumPlan *p=plan.patch+i;
+        assert(p->offset>=l.start && p->offset-l.start<=l.length-BS);
+        if(word(p->after,0)==33u && word(p->after,1)==(p->offset-l.start)/BS)++cache;
+    }
+    assert(cache>0u);
+    printf("DOS/%u %s: %u file, %u ancestors, %u sectors (%u cache). No writes.\n",
+           (unsigned)(l.dos_type-DOS0),path,plan.files,plan.directories,plan.count,cache);
+    dolly_block_close(a);dolly_block_close(b);
+}
 int main(int argc,char **argv) {
+    if(argc==5) {
+        char *end=NULL;
+        const unsigned long key=strtoul(argv[4],&end,10);
+        assert(key && key<=UINT32_MAX && end && !*end);
+        cached_stock_fixture(argv[1],argv[2],argv[3],(uint32_t)key);return 0;
+    }
     if(argc==3) { stock_fixture(argv[1],argv[2]);return 0; }
     assert(argc==1);
     fixture();
@@ -304,6 +426,7 @@ int main(int argc,char **argv) {
     assert(run(want,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
     verify_ofs();
     verify_intl(DOS0+2u);verify_intl(DOS0+3u);
-    puts("Selective DOS/0 and DOS/1 Unformat proof: nested/colliding subset, exact masked shadow, strict refusals");
+    verify_cache(DOS0+4u);verify_cache(DOS0+5u);
+    puts("Selective DOS/0-5 Unformat proof: exact subset, directory cache, strict refusals");
     return 0;
 }

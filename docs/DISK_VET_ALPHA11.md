@@ -128,3 +128,27 @@ byte for byte; the RDB and neighboring partition were unchanged.
 Host regression passed 76/76; normal and pause-only MC68000 builds
 passed. For DOS/2–3, GUI Start over, native accented filenames, and
 AmigaOS 3.1 were not exercised in this run. No physical media was used.
+
+## DOS/4 and DOS/5: read-only selection with directory cache
+
+The planner now derives a selective shadow for these variants. It prunes
+the directory hash chains, retains independently verified cache block
+ownership and chain order, and builds the selected cache records from
+their file/directory headers. Unselected records, including names and
+comments, do not survive in the rebuilt pages. Only the already
+referenced cache chain is retained; no additional cache blocks are
+allocated, and the same before/after ownership audits still apply.
+Long-name DOS/6 and DOS/7 are not in this planner.
+
+Host regression (76/76) includes a two-page subdirectory cache with an
+empty first page after filtering, plus wrong cache owner, changed bytes
+and unowned allocation refusals. The read-only planner also passed
+three selections in the archived DOS/4 and DOS/5 fixture pairs: a file
+in a four-page DOS/4 cache, a deeper nested DOS/4 file, and a nested
+DOS/5 file. Those archive pairs have synthesized quick-format states.
+The MC68000 GUI/plugin compile passed; no new native write was enabled.
+
+Before enabling writes, qualify the exact ABRT interruption and IFF
+paths. Start over without the old IFF must account for the original
+empty root cache as well as root, bitmap, and selected directory
+caches; the DOS/0–3 empty-map reconstruction is not sufficient.
