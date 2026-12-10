@@ -344,20 +344,20 @@ int main(int argc,char **argv) {
     assert(dolly_unformat_resume_iff_encode(&env,envelope,envelope_bytes));
     void *built=NULL;size_t built_size=0;
     const int is_sfs=(type&UINT32_C(0xffffff00))==UINT32_C(0x53465300);
-    assert(dolly_unformat_reference_sfs_iff(j,&built,&built_size)==is_sfs);
-    if(is_sfs) {
-        assert(built_size==envelope_bytes && !memcmp(built,envelope,built_size));
-        DollyUnformatResumeIff parsed;
-        assert(dolly_unformat_resume_iff_decode(built,built_size,&parsed) &&
-               parsed.original_dos_type==type &&
-               !memcmp(parsed.original_sector,m.old+m.guard_at,512u) &&
-               !memcmp(parsed.final_sector,m.ref+m.guard_at,512u));
-        *decoded=*j;
-        decoded->patches[decoded->count-1u].before[0]^=1u;
-        void *invalid=built;size_t invalid_n=built_size;
-        assert(!dolly_unformat_reference_sfs_iff(decoded,&invalid,&invalid_n) && !invalid && !invalid_n);
-        free(built);
-    } else assert(!built && !built_size);
+    assert(dolly_unformat_reference_build_iff(j,ref,&built,&built_size));
+    assert(built_size==envelope_bytes && !memcmp(built,envelope,built_size));
+    DollyUnformatResumeIff parsed;
+    assert(dolly_unformat_resume_iff_decode(built,built_size,&parsed) &&
+           parsed.original_dos_type==type &&
+           !memcmp(parsed.original_sector,m.old+m.guard_at,512u) &&
+           !memcmp(parsed.final_sector,m.ref+m.guard_at,512u));
+    *decoded=*j;
+    if(is_sfs)decoded->patches[decoded->count-1u].before[0]^=1u;
+    else reference.data[m.guard_at]^=1u;
+    void *invalid=built;size_t invalid_n=built_size;
+    assert(!dolly_unformat_reference_build_iff(decoded,ref,&invalid,&invalid_n) && !invalid && !invalid_n);
+    if(!is_sfs)reference.data[m.guard_at]^=1u;
+    free(built);
     int offer=-1;
     const DollyVetHooks live_stop={&m,guarded_stop,NULL};
     #define GUARDED(mode,hooks,blob) dolly_unformat_reference_execute_guarded(&off,m.size,identity,ref,(blob),m.packet_bytes,(mode),store,&m,(hooks),&offer)
@@ -406,33 +406,28 @@ int main(int argc,char **argv) {
 
     set_prefix(&m,j,0u);
     memcpy(m.saved_packet,envelope,envelope_bytes); /* In this call: memory-only approval. */
-    #define VOLATILE(hooks) dolly_unformat_reference_apply_sfs_volatile(&off,m.size,identity,ref, \
+    #define VOLATILE(hooks) dolly_unformat_reference_apply_volatile(&off,m.size,identity,ref, \
         envelope,envelope_bytes,volatile_approve,&m,(hooks),&offer)
     m.allow_store=0;
     assert(VOLATILE(NULL)==DOLLY_VET_SECTOR_REFUSED && !offer && !m.writes && !m.authorized);
     EXACT(m.old);
     m.allow_store=1;
-    if(is_sfs) {
-        assert(VOLATILE(NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
-               m.authorized==1u && !m.persisted && !m.authenticated && m.unmarked_at==m.writes);
-        EXACT(m.ref);
-        set_prefix(&m,j,0u);
-        m.stop_at=j->count+1u; /* Primary root is restored but still bears ABRT. */
-        assert(VOLATILE(&live_stop)==DOLLY_VET_SECTOR_UNCERTAIN && offer &&
-               m.writes==m.stop_at && m.authorized==1u && !m.persisted && !m.unmarked_at);
-        assert(!memcmp(m.live+m.guard_at,"ABRT",4u) &&
-               !memcmp(m.live+m.guard_at+4u,m.ref+m.guard_at+4u,508u));
-        m.writes=m.authorized=0;
-        m.saved_packet[envelope_bytes-1u]^=1u;
-        assert(GUARDED(RESUME,NULL,envelope)==DOLLY_VET_SECTOR_REFUSED && !m.writes && !offer);
-        m.saved_packet[envelope_bytes-1u]^=1u;
-        assert(GUARDED(RESUME,NULL,envelope)==DOLLY_VET_SECTOR_VERIFIED &&
-               m.writes==1u && !offer && m.authenticated);
-        EXACT(m.ref);
-    } else {
-        assert(VOLATILE(NULL)==DOLLY_VET_SECTOR_REFUSED && !offer && !m.writes && !m.authorized);
-        EXACT(m.old);
-    }
+    assert(VOLATILE(NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
+           m.authorized==1u && !m.persisted && !m.authenticated && m.unmarked_at==m.writes);
+    EXACT(m.ref);
+    set_prefix(&m,j,0u);
+    m.stop_at=j->count+1u; /* Filesystem body is restored but sector zero still bears ABRT. */
+    assert(VOLATILE(&live_stop)==DOLLY_VET_SECTOR_UNCERTAIN && offer &&
+           m.writes==m.stop_at && m.authorized==1u && !m.persisted && !m.unmarked_at);
+    assert(!memcmp(m.live+m.guard_at,"ABRT",4u) &&
+           !memcmp(m.live+m.guard_at+4u,m.ref+m.guard_at+4u,508u));
+    m.writes=m.authorized=0;
+    m.saved_packet[envelope_bytes-1u]^=1u;
+    assert(GUARDED(RESUME,NULL,envelope)==DOLLY_VET_SECTOR_REFUSED && !m.writes && !offer);
+    m.saved_packet[envelope_bytes-1u]^=1u;
+    assert(GUARDED(RESUME,NULL,envelope)==DOLLY_VET_SECTOR_VERIFIED &&
+           m.writes==1u && !offer && m.authenticated);
+    EXACT(m.ref);
 
     check_persistence(&m,j,ref,envelope,envelope_bytes);
     free(envelope);free(other);

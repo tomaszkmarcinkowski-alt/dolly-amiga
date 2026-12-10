@@ -418,20 +418,36 @@ DollyUnformatReferenceResult dolly_unformat_reference_prepare(
     return progress.stopped?DOLLY_UNFORMAT_REFERENCE_STOPPED:DOLLY_UNFORMAT_REFERENCE_REFUSED;
 }
 
-int dolly_unformat_reference_sfs_iff(const DollyUnformatReferenceJournal *j,
-                                    void **out,size_t *size) {
+int dolly_unformat_reference_build_iff(const DollyUnformatReferenceJournal *j,
+                                      DollyBlockSource *reference,void **out,size_t *size) {
     if(out)*out=NULL;
     if(size)*size=0;
-    if(!out || !size || !journal_ok(j) || pfs(&j->layout))return 0;
-    const DollyVetRootChecksumPlan *root=&j->patches[j->count-1u];
-    if(get32(root->before)!=j->layout.dos_type ||
-       get32(root->after)!=j->layout.dos_type)return 0;
+    if(!out || !size || !journal_ok(j))return 0;
+    unsigned char boot[BS];
+    const unsigned char *original,*final;
+    uint32_t type;
+    if(pfs(&j->layout)) {
+        /* PFS3AIO can register PFS/3 while the boot sector says PFS/1.
+         * Sector zero is outside the patch footprint and must already
+         * be identical to this sector on the independently trusted image. */
+        if(!reference || dolly_block_size(reference)!=j->disk_bytes ||
+           !read_at(reference,j->layout.start,boot,BS))return 0;
+        type=get32(boot);
+        if(type!=PFS1 && type!=PFS3)return 0;
+        original=final=boot;
+    } else {
+        const DollyVetRootChecksumPlan *root=&j->patches[j->count-1u];
+        type=j->layout.dos_type;
+        if(get32(root->before)!=type || get32(root->after)!=type)return 0;
+        original=root->before;
+        final=root->after;
+    }
     const size_t n=dolly_unformat_reference_journal_size(j);
     unsigned char *payload=malloc(n);
     if(!payload)return 0;
     if(!dolly_unformat_reference_journal_encode(j,payload,n)) {free(payload);return 0;}
-    const DollyUnformatResumeIff env={j->layout.start,j->layout.length,j->layout.dos_type,
-        DOLLY_UNFORMAT_RESUME_DUR1,root->before,root->after,payload,n};
+    const DollyUnformatResumeIff env={j->layout.start,j->layout.length,type,
+        DOLLY_UNFORMAT_RESUME_DUR1,original,final,payload,n};
     const size_t bytes=dolly_unformat_resume_iff_size(&env);
     void *encoded=NULL;
     if(bytes) {
@@ -536,7 +552,6 @@ static DollyVetSectorResult execute(const DollyUnformatReferenceOffline *io,
     Live original={io,j,NORMAL,iff?&guard:NULL},actual={io,j,RAW,iff?&guard:NULL};
     memcpy(receipt,(const unsigned char *)packet+length-DIG,DIG);
     if(!sealed_packet(packet,length,receipt) || !dolly_unformat_reference_journal_decode(packet,length,j) ||
-       (volatile_apply && pfs(&j->layout)) ||
        j->disk_bytes!=bytes || memcmp(j->media_id,id,32u) || !setup_io(io,j) ||
        (iff && !bound_guard(j,&guard,ref)) ||
        !open_view(&original,&normal) || !open_view(&actual,&raw) ||
@@ -621,7 +636,7 @@ DollyVetSectorResult dolly_unformat_reference_execute_guarded(const DollyUnforma
     return execute(io,bytes,id,ref,NULL,0,mode,store,opaque,hooks,iff,iff_bytes,offer,0);
 }
 
-DollyVetSectorResult dolly_unformat_reference_apply_sfs_volatile(
+DollyVetSectorResult dolly_unformat_reference_apply_volatile(
     const DollyUnformatReferenceOffline *io,uint64_t bytes,const unsigned char id[32],
     DollyBlockSource *ref,const void *iff,size_t iff_bytes,DollyUnformatReferenceDurable approve,
     void *opaque,const DollyVetHooks *hooks,int *offer) {

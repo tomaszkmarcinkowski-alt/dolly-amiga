@@ -623,3 +623,45 @@ further read-only cold boot, AmigaDOS read OldBlock.bin from each
 restored filesystem: 1,572,864 bytes, matching the reference data,
 SHA-256 `df2c52c3cd1c0bc5c226048ad93a7224c72132dbdaa5df77e0d772f1d0e71578`.
 Host suite: 76/76. No publication.
+
+### Private PFS/3 selected-PART transaction
+
+The private WinUAE path reuses the SFS confirmation, Inhibit, Stop
+summary and external FORM DURF receipt. This fixture has PFS/3 in RDB
+but PFS/1 in its actual first partition sector. Only those four bytes
+are replaced by ABRT at the start; the transaction puts back the
+actual PFS/1 signature after the last verified metadata write. The
+ordinary Alpha 11 GUI does not expose PFS in-place Unformat.
+
+On the host, a PFS3AIO 19.2 image quick-formatted in AmigaOS 3.2
+passed with eight metadata sectors and 11 simulated interruption
+points. WinUAE then mounted the empty formatted volume and changed
+three sectors before Dolly's first write: 514 (root), 515 (reserved
+bitmap), and 538 (new root extension). The resulting nine-sector
+plan passed another 12 simulated interruption points; Resume matched
+the trusted pre-format image, and Undo matched the exact post-mount
+input. The portable verifier did not require a change. Across separate
+mounts, three timestamp bytes in sector 538 varied; exact-image QA
+allowlists refused before the write confirmation. The private fixture
+allowlist now normalizes only those bytes for fixture identification,
+and still binds the exact reference and other patch bytes. The actual
+on-disk preimage, receipt, and all transaction checks stay exact.
+
+WinUAE AmigaOS 3.2 (dos.library 47.30) exercised the real Stop button
+and ASL export. The 10,620-byte IFF retained the PFS/1 signature, and
+the volume showed “Not a DOS disk” on the ABRT boot. Resume with
+the separate approved SHA-256 and pre-format reference restored the
+full image byte-for-byte; the 24,576-byte reference file also matched
+after a cold read-only boot.
+
+On another copy, uninterrupted Apply completed with no IFF on disk
+and the recovered file matched again after a cold read-only boot.
+This copy was not byte-identical after the writable session: only
+sectors 514, 515 and 554 differed, consistent with PFS3AIO relocating
+its extension on remount (root pointer and datestamp advanced, one
+reserved bitmap bit changed, and the previous empty block contains a
+new EX). Sector 0 was PFS/1, the RDB and file data were unchanged, and
+the subsequent read-only boot did not change any bytes. Qualify this
+remount behavior before enabling production PFS in-place Unformat.
+The host suite passed 76/76; the standard and private MC68000 GUI
+targets built. No physical hardware test was run.
