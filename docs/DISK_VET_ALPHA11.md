@@ -169,3 +169,26 @@ Reproduce with test-unformat-selective-txn --native-ofs QUICK REFERENCE
 NEW_OUTPUT PATH, selecting Flock/Flock-note-09, Flock/Nested/Longish-name
 or Nested/Data in the matching archived fixture. The harness writes
 only to memory and creates NEW_OUTPUT only if it does not already exist.
+
+### Cold readback on AmigaOS 3.2
+
+An automated WinUAE run with dos.library 47.30 read the selected files
+from all three staged outputs after separate cold starts. C:Copy
+produced byte-identical files when compared with the same paths read
+independently from the pre-format controls. C:List showed only
+Flock-note-09 in Flock in the first DOS/4 case (no Nested directory),
+and only Nested in Flock and Longish-name in Nested in the second.
+The DOS/5 Nested directory contained only Data.
+
+| Output | Recovered file | Bytes | File SHA-256 |
+| --- | --- | ---: | --- |
+| DOS/4 note | Flock/Flock-note-09 | 8 | `520a68d4d3513347954cfdf539cffb81c3d47dbcd14f316f6f20121eba1cc6bd` |
+| DOS/4 nested | Flock/Nested/Longish-name | 83583 | `30778775d64e5d14740ab04675c2fe251a1a2dc06e66db9d658a784ac720836a` |
+| DOS/5 nested | Nested/Data | 9999 | `f9f70c54674b2029e73897386243c33a8f06d74c215a29c3e3c662e24910b1f5` |
+
+The archived RDB has PART automount disabled. For this readback only,
+separate copies cleared that flag and updated the PART checksum; the
+entire partition and original staged outputs remained unchanged. The
+test HDFs were attached read-only and their whole-file hashes did not
+change during boot or readback. This is readback evidence, not native
+Apply/Resume, Start over, or physical-device qualification.
