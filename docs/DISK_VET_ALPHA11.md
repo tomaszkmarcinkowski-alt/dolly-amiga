@@ -251,9 +251,11 @@ drive". The shared QA Startup-sequence still ran
 `C:Copy 1:DIR/AN QARES:raw-cold-AN` for an earlier fixture. The cached
 fixture uses VETDOS0, not 1:. A separate copy of the QA system with
 only this line removed (original LF line endings preserved) repeated
-the DOS/4 Stop → IFF → Resume → cold read cycle without the dialog.
-Both the ABRT-stage and final HDF hashes matched the first run. No
-Dolly code change or global requester suppression was needed.
+the Stop → IFF → Resume → cold read cycle for both DOS/4 and DOS/5
+without the dialog. For each variant the ABRT-stage and final HDF hashes
+matched the first run. The DOS/5 rerun resumed from the 4524-byte FORM
+DURF and read `Nested/Data` after a cold read-only boot. No Dolly code
+change or global requester suppression was needed.
 
 No hardware testing, no AmigaOS 3.1 run and no qualification of
 native Start over for these variants.
