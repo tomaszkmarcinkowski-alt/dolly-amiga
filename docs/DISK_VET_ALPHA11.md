@@ -598,3 +598,28 @@ Host 76/76; the standard MC68000 build also compiled. Native SFS
 remains private QA-only. Uninterrupted fresh Apply and broader
 ordinary-build admission still need qualification. There was no
 physical test, OS 2.x test, or publication.
+
+### Ordinary Alpha 11 build: SFS/0 and SFS/2 in-place Unformat
+
+Disk Vet now accepts an eligible selected SFS/0 or SFS/2 RDB
+partition in the ordinary build. This still requires the audited,
+unchanged Quick Format scaffold and an independently trusted,
+equal-sized whole-disk HDF from before the format (under 2 GiB).
+The existing SFS planner limits, including at most 56 bitmap pages,
+are unchanged. The restored filesystem is complete, not a
+per-file selection. No-IFF Start over, scan-only Unformat, physical
+testing and PFS in-place support are not enabled by this change.
+
+In WinUAE AmigaOS 3.2 (dos.library 47.30; emulated 68030, 8 MiB
+Fast), both complete uninterrupted Apply runs on disposable 8 MiB
+HDF copies matched their complete pre-format references byte for
+byte. The initial QA build and then the standard MC68000 GUI
+(SHA-256 `6df7b37becb028f693dc04448f18a9bba7a746ce5cdde8b5024e07f0c137165b`)
+were exercised separately. The ordinary GUI also resumed from both
+previously saved, independently approved ABRT/HDF and DURF pairs;
+the final HDFs again matched the references. The ordinary binary
+contains neither the SFS fixture opt-in nor the QA pause. After a
+further read-only cold boot, AmigaDOS read OldBlock.bin from each
+restored filesystem: 1,572,864 bytes, matching the reference data,
+SHA-256 `df2c52c3cd1c0bc5c226048ad93a7224c72132dbdaa5df77e0d772f1d0e71578`.
+Host suite: 76/76. No publication.
