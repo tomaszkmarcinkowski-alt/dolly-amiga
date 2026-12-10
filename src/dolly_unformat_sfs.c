@@ -510,7 +510,7 @@ static int name_hash_matches(const unsigned char *p,unsigned n,int sensitive,uns
 }
 
 static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout *l,const Layout *v,
-         Scan *scan,const JournalLinks *w,const DollyUnformatSfsEvidence *e,DollyBlockSource **retained
+         Scan *scan,const JournalLinks *w,DollyUnformatSfsEvidence *e,DollyBlockSource **retained
 #ifdef DOLLY_QA_SFS_PROJECTION
          ,DollyUnformatSfsStage sink,void *context
 #endif
@@ -532,7 +532,7 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
     const int sensitive=!!(primary[20]&128u);
     if(!name_hash_matches(label,name_bytes,sensitive,parent_hash))return 0;
     /* Do not silently drop any entry from the surviving subdirectory. */
-    unsigned entries=0;
+    unsigned entries=0,names_used=0;
     for(unsigned at=24u;at+8u<=SECTOR;) {
         const unsigned char *p=w->directory.data+at;
         const uint32_t id=beword(p,4);
@@ -545,7 +545,13 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
         if(!end || !name_hash_matches(p+name,(unsigned)(end-(p+name)),sensitive,
                                       get16(w->index.data+20u+10u*(id-1u)+8u)))return 0;
         const unsigned char *comment=memchr(end+1u,0,SECTOR-(size_t)(end+1u-w->directory.data));
-        if(!comment)return 0;
+        if(!comment || entries>=e->file_links)return 0;
+        const unsigned n=(unsigned)(end-(p+name))+1u;
+        if(n>sizeof(e->review.names)-names_used)return 0;
+        memcpy(e->review.names+names_used,p+name,n);
+        e->review.files[entries].name_offset=names_used;
+        e->review.files[entries].logical_bytes=e->links[i].logical_bytes;
+        names_used+=n;
         at=(unsigned)((comment-w->directory.data+2u)&~(size_t)1u);
         ++entries;
     }
@@ -640,6 +646,11 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
             free(buf);
         }
 #endif
+        passed=passed && !scan->stopped;
+        if(passed) {
+            memcpy(e->review.directory,label,name_bytes);
+            e->review.count=entries;
+        }
         if(passed && retained)*retained=overlay;
         else dolly_block_close(overlay);
         return passed;
@@ -797,8 +808,9 @@ DollyUnformatSfsResult dolly_unformat_sfs_audit_projection(DollyBlockSource *s,c
 }
 
 DollyUnformatSfsResult dolly_unformat_sfs_open_projection(DollyBlockSource *s,
-    const DollyVetLayout *l,const DollyVetHooks *hooks,DollyBlockSource **out)
+    const DollyVetLayout *l,const DollyVetHooks *hooks,DollyBlockSource **out,DollyUnformatSfsReview *review)
 {
+    if(review)memset(review,0,sizeof(*review));
     if(!out)return DOLLY_UNFORMAT_SFS_REFUSED;
     *out=NULL;
     DollyUnformatSfsEvidence *e=malloc(sizeof(*e));
@@ -808,6 +820,7 @@ DollyUnformatSfsResult dolly_unformat_sfs_open_projection(DollyBlockSource *s,
                                                        ,NULL,NULL
 #endif
                                                        );
+    if(review && result==DOLLY_UNFORMAT_SFS_READY)*review=e->review;
     free(e);
     return result;
 }

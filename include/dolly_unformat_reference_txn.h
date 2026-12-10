@@ -2,6 +2,7 @@
 #define DOLLY_UNFORMAT_REFERENCE_TXN_H
 #include "dolly_disk_vet.h"
 #include "dolly_sha256.h"
+#include "dolly_unformat_sfs.h"
 
 enum { DOLLY_UNFORMAT_REFERENCE_MAX_PATCHES=64, DOLLY_UNFORMAT_REFERENCE_ID_BYTES=32 };
 typedef struct DollyUnformatReferenceJournal {
@@ -117,7 +118,7 @@ DollyVetSectorResult dolly_unformat_pfs_local_execute(
 DollyUnformatReferenceResult dolly_unformat_sfs_local_prepare(
     const DollyUnformatReferenceOffline *,uint64_t,
     const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],unsigned partition,
-    const DollyVetHooks *,DollyUnformatReferenceJournal *,void **,size_t *);
+    const DollyVetHooks *,DollyUnformatReferenceJournal *,void **,size_t *,DollyUnformatSfsReview *);
 DollyVetSectorResult dolly_unformat_sfs_local_execute(
     const DollyUnformatReferenceOffline *,uint64_t,
     const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],const void *,size_t,

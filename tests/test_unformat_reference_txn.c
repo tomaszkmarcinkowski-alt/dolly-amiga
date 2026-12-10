@@ -223,12 +223,31 @@ static int local_test(const char *current_path,const char *expected_path,int sav
     void *iff=NULL;size_t bytes=0;
     const unsigned patches=sfs?7u:2u;
     const unsigned expected_engine=sfs?DOLLY_UNFORMAT_RESUME_SFS_LOCAL:DOLLY_UNFORMAT_RESUME_PFS_LOCAL;
-    #define LOCAL_PREPARE (sfs?dolly_unformat_sfs_local_prepare:dolly_unformat_pfs_local_prepare)
-    assert(LOCAL_PREPARE(&off,m.size,identity,1u,&pre_stop,j,&iff,&bytes)==
+    DollyUnformatSfsReview review;
+    memset(&review,0xff,sizeof(review));
+    #define LOCAL_PREPARE(hooks) (sfs? \
+        dolly_unformat_sfs_local_prepare(&off,m.size,identity,1u,hooks,j,&iff,&bytes,&review): \
+        dolly_unformat_pfs_local_prepare(&off,m.size,identity,1u,hooks,j,&iff,&bytes))
+    assert(LOCAL_PREPARE(&pre_stop)==
            DOLLY_UNFORMAT_REFERENCE_STOPPED && !iff && !bytes && !m.writes);
-    assert(LOCAL_PREPARE(&off,m.size,identity,1u,NULL,j,&iff,&bytes)==
+    if(sfs)assert(!review.count && !review.directory[0] && !review.names[0]);
+    assert(LOCAL_PREPARE(NULL)==
            DOLLY_UNFORMAT_REFERENCE_READY && iff && bytes && j->count==patches && !m.writes);
     #undef LOCAL_PREPARE
+    if(sfs) {
+        assert(review.count==8u && !strcmp(review.directory,"OldTree"));
+        unsigned seen=0;
+        for(unsigned i=0;i<review.count;++i) {
+            assert(review.files[i].logical_bytes==32768u);
+            const unsigned at=review.files[i].name_offset;
+            assert(at<=sizeof(review.names)-sizeof("Ref00.bin"));
+            const char *name=review.names+at;
+            assert(!memcmp(name,"Ref0",4u) && name[4]>='0' && name[4]<='7' &&
+                   !memcmp(name+5,".bin",5u));
+            seen|=1u<<(unsigned)(name[4]-'0');
+        }
+        assert(seen==255u);
+    }
     DollyUnformatResumeIff parsed;
     assert(dolly_unformat_resume_iff_decode(iff,bytes,&parsed) &&
            parsed.engine==expected_engine);

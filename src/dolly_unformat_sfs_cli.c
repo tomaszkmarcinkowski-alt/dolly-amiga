@@ -209,6 +209,11 @@ int main(int argc, char **argv)
         if(project) {
             printf("Read-only SFS/%u partial projection passed Disk Vet: %u files. No writes.\n",
                    (unsigned)(l.dos_type&255u),evidence.file_links);
+            for(unsigned i=0;i<evidence.review.count;++i)
+                printf("  %s/%s (%llu bytes)\n",evidence.review.directory,
+                       evidence.review.names+evidence.review.files[i].name_offset,
+                       (unsigned long long)evidence.review.files[i].logical_bytes);
+            puts("Unverified entries are not restored. Later writes may overwrite recoverable data.");
             rc=0;goto done;
         }
         /* Read and check source identity before printing any fingerprint.

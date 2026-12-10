@@ -34,6 +34,19 @@ typedef struct DollyUnformatSfsFileLink {
     uint8_t owner_bytes_missing, terminal_explicit, allocation_corroborated;
 } DollyUnformatSfsFileLink;
 
+/* Ordered exactly as in the retained directory. Name offsets index
+ * NUL-terminated components in names (not paths). A nonempty review
+ * describes only the projected subtree, never the full old volume. */
+typedef struct DollyUnformatSfsReview {
+    unsigned count;
+    char directory[31];
+    struct {
+        unsigned name_offset;
+        uint64_t logical_bytes;
+    } files[DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS];
+    char names[512];
+} DollyUnformatSfsReview;
+
 typedef struct DollyUnformatSfsEvidence {
     uint32_t first_fragment;
     unsigned fragments, operations;
@@ -45,6 +58,7 @@ typedef struct DollyUnformatSfsEvidence {
     } targets[DOLLY_UNFORMAT_SFS_MAX_PATCHES];
     unsigned file_links;
     DollyUnformatSfsFileLink links[DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS];
+    DollyUnformatSfsReview review; /* populated only after projection audit */
 } DollyUnformatSfsEvidence;
 
 /* Read-only: find one bounded detached TRST operation stream on a
@@ -59,7 +73,7 @@ enum { DOLLY_SFS_LOCAL_PROJECTION_SECTORS = 7 };
 /* Private transaction input: an audited read-only projection borrows
  * the immutable source until closed. It does not expose a writer. */
 DollyUnformatSfsResult dolly_unformat_sfs_open_projection(DollyBlockSource *,
-    const DollyVetLayout *,const DollyVetHooks *,DollyBlockSource **);
+    const DollyVetLayout *,const DollyVetHooks *,DollyBlockSource **,DollyUnformatSfsReview *);
 
 /* For an immutable input, audit a partial normalized SFS reconstruction
  * in a temporary read-only overlay. No sectors leave this API and no writes are made.

@@ -1051,3 +1051,13 @@ the files included and the omitted structure, because a partial
 rebuild can expose old sectors as free and subsequent allocation
 could prevent further recovery. The legacy reference-assisted
 SFS mode is unchanged.
+
+The read-only `dolly-unformat-sfs --verify-projection CURRENT-HDF`
+review lists the actual retained directory entries with their logical
+sizes. It warns that unverified entries are omitted and later writes
+can overwrite data still recoverable today. The list is not produced
+by the framing-only survey. Local transaction preparation can return
+the same review from the exact projection used to create its IFF,
+without rescanning to populate a future UI. A cancelled or refused
+preparation leaves no valid review or IFF. Native SFS GUI authorization
+is not enabled by this change.

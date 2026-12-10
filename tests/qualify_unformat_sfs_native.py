@@ -43,8 +43,13 @@ def variant(exe, src, tag, scratch):
             if old[i:i + 512] != quick[i:i + 512]] == DIFFS
     before, formatted, after = files
     out = scratch / "Recovered.hdf"
-    assert "partial projection passed Disk Vet: 8 files. No writes." in run(
-        exe, ("--verify-projection", formatted))
+    projection = run(exe, ("--verify-projection", formatted))
+    assert "partial projection passed Disk Vet: 8 files. No writes." in projection
+    assert sorted(line.strip() for line in projection.splitlines()
+                  if line.startswith("  ")) == [
+        f"OldTree/Ref{i:02}.bin (32768 bytes)" for i in range(8)]
+    assert "Later writes may overwrite recoverable data." in projection
+    assert formatted.read_bytes() == quick
     run(exe, ("--verify-projection", before), success=False)
     run(exe, ("--verify-projection", after), success=False)
     report = run(exe, ("--survey", formatted))
