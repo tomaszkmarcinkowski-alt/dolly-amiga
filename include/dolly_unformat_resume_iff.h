@@ -10,7 +10,8 @@ enum { DOLLY_UNFORMAT_RESUME_IFF_SECTOR = 512,
 typedef enum DollyUnformatResumeEngine {
     DOLLY_UNFORMAT_RESUME_DUF1 = 1,
     DOLLY_UNFORMAT_RESUME_DUR1 = 2,
-    DOLLY_UNFORMAT_RESUME_PFS_LOCAL = 3
+    DOLLY_UNFORMAT_RESUME_PFS_LOCAL = 3,
+    DOLLY_UNFORMAT_RESUME_SFS_LOCAL = 4
 } DollyUnformatResumeEngine;
 
 /* Views borrow their buffers. Decode validates structure and accidental

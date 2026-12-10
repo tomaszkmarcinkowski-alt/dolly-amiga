@@ -55,6 +55,12 @@ typedef struct DollyUnformatSfsEvidence {
 DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *,
     const DollyVetLayout *,const DollyVetHooks *,DollyUnformatSfsEvidence *);
 
+enum { DOLLY_SFS_LOCAL_PROJECTION_SECTORS = 7 };
+/* Private transaction input: an audited read-only projection borrows
+ * the immutable source until closed. It does not expose a writer. */
+DollyUnformatSfsResult dolly_unformat_sfs_open_projection(DollyBlockSource *,
+    const DollyVetLayout *,const DollyVetHooks *,DollyBlockSource **);
+
 /* For an immutable input, audit a partial normalized SFS reconstruction
  * in a temporary read-only overlay. No sectors leave this API and no writes are made.
  * A clean audit does not prove that the historical volume was complete. */

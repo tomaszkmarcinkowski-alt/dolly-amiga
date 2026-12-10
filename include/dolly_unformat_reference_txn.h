@@ -111,4 +111,16 @@ DollyVetSectorResult dolly_unformat_pfs_local_execute(
     const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],const void *,size_t,
     DollyUnformatReferenceMode,DollyUnformatReferenceDurable,void *,const DollyVetHooks *,int *);
 
+/* Partial SFS/0 and SFS/2 rebuild. Portable only, deliberately not
+ * bound to the native writer; the caller must explicitly approve a
+ * partial, normalized reconstruction rather than a full restoration. */
+DollyUnformatReferenceResult dolly_unformat_sfs_local_prepare(
+    const DollyUnformatReferenceOffline *,uint64_t,
+    const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],unsigned partition,
+    const DollyVetHooks *,DollyUnformatReferenceJournal *,void **,size_t *);
+DollyVetSectorResult dolly_unformat_sfs_local_execute(
+    const DollyUnformatReferenceOffline *,uint64_t,
+    const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],const void *,size_t,
+    DollyUnformatReferenceMode,DollyUnformatReferenceDurable,void *,const DollyVetHooks *,int *);
+
 #endif

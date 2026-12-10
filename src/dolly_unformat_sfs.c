@@ -440,7 +440,7 @@ static void seal_sector(unsigned char *p,uint32_t type)
     sfs_put(p+4u,0u-sum);
 }
 
-enum { SFS_PROJECTION_SECTORS=7 };
+enum { SFS_PROJECTION_SECTORS=DOLLY_SFS_LOCAL_PROJECTION_SECTORS };
 typedef struct SfsProjection {
     DollyBlockSource *source;
     struct {
@@ -463,7 +463,7 @@ static DollyBlockReadResult projection_read(void *opaque,uint64_t at,void *buf,s
     return r;
 }
 
-static void projection_close(void *opaque) {(void)opaque;}
+static void projection_close(void *opaque) {free(opaque);}
 
 static const unsigned char *confirmed_parent(const JournalLinks *w,unsigned parent,
                                              unsigned name,unsigned *name_bytes,
@@ -510,7 +510,7 @@ static int name_hash_matches(const unsigned char *p,unsigned n,int sensitive,uns
 }
 
 static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout *l,const Layout *v,
-         Scan *scan,const JournalLinks *w,const DollyUnformatSfsEvidence *e
+         Scan *scan,const JournalLinks *w,const DollyUnformatSfsEvidence *e,DollyBlockSource **retained
 #ifdef DOLLY_QA_SFS_PROJECTION
          ,DollyUnformatSfsStage sink,void *context
 #endif
@@ -640,7 +640,9 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
             free(buf);
         }
 #endif
-        dolly_block_close(overlay);
+        if(passed && retained)*retained=overlay;
+        else dolly_block_close(overlay);
+        return passed;
     }
 done:
     free(p);
@@ -648,7 +650,7 @@ done:
 }
 
 static DollyUnformatSfsResult survey_journal(DollyBlockSource *s,const DollyVetLayout *l,
-    const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out,int project
+    const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out,int project,DollyBlockSource **retained
 #ifdef DOLLY_QA_SFS_PROJECTION
     ,DollyUnformatSfsStage sink,void *context
 #endif
@@ -761,7 +763,7 @@ static DollyUnformatSfsResult survey_journal(DollyBlockSource *s,const DollyVetL
     out->first_fragment=chain[head].block;
     out->fragments=used;
     corroborate_journal_links(links,&v,chain,used,out);
-    if(project && !sfs_audit_partial_projection(s,l,&v,&scan,links,out
+    if(project && !sfs_audit_partial_projection(s,l,&v,&scan,links,out,retained
 #ifdef DOLLY_QA_SFS_PROJECTION
                                                ,sink,context
 #endif
@@ -777,7 +779,7 @@ done:
 DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *s,const DollyVetLayout *l,
     const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out)
 {
-    return survey_journal(s,l,hooks,out,0
+    return survey_journal(s,l,hooks,out,0,NULL
 #ifdef DOLLY_QA_SFS_PROJECTION
                           ,NULL,NULL
 #endif
@@ -787,11 +789,27 @@ DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *s,const Dolly
 DollyUnformatSfsResult dolly_unformat_sfs_audit_projection(DollyBlockSource *s,const DollyVetLayout *l,
     const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out)
 {
-    return survey_journal(s,l,hooks,out,1
+    return survey_journal(s,l,hooks,out,1,NULL
 #ifdef DOLLY_QA_SFS_PROJECTION
                           ,NULL,NULL
 #endif
                           );
+}
+
+DollyUnformatSfsResult dolly_unformat_sfs_open_projection(DollyBlockSource *s,
+    const DollyVetLayout *l,const DollyVetHooks *hooks,DollyBlockSource **out)
+{
+    if(!out)return DOLLY_UNFORMAT_SFS_REFUSED;
+    *out=NULL;
+    DollyUnformatSfsEvidence *e=malloc(sizeof(*e));
+    if(!e)return DOLLY_UNFORMAT_SFS_IO_ERROR;
+    const DollyUnformatSfsResult result=survey_journal(s,l,hooks,e,1,out
+#ifdef DOLLY_QA_SFS_PROJECTION
+                                                       ,NULL,NULL
+#endif
+                                                       );
+    free(e);
+    return result;
 }
 
 #ifdef DOLLY_QA_SFS_PROJECTION
@@ -799,7 +817,7 @@ DollyUnformatSfsResult dolly_unformat_sfs_qa_fixture(DollyBlockSource *s,const D
     const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out,DollyUnformatSfsStage sink,void *context)
 {
     if(!sink)return DOLLY_UNFORMAT_SFS_REFUSED;
-    return survey_journal(s,l,hooks,out,1,sink,context);
+    return survey_journal(s,l,hooks,out,1,NULL,sink,context);
 }
 #endif
 

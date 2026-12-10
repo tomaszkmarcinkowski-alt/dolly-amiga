@@ -1021,3 +1021,33 @@ were not in either projected directory. Both HDFs were unchanged
 after shutdown. This qualifies the partial file topology, not a
 complete historical volume, writable native mount, or in-place
 transaction. No physical target was used.
+
+### Partial SFS in-place transaction, portable qualification
+
+The portable writer now supports a distinct local SFS DURF recipe.
+The reconstruction is rederived from the exact selected RDB PART
+and the post-Quick Format bytes for every Apply, Resume and Undo.
+No reference HDF or metadata backup is an input. An independently
+approved IFF is required for a cold Resume/Undo. The receipt can
+only describe the seven audited non-root metadata sectors; the
+unchanged original primary sector is sealed separately. ABRT is
+written first and only the four original signature bytes are
+restored after the final full-disk digest and Disk Vet audit.
+The mirror root and RDB never enter the write plan.
+
+On each of the two prior native SFS fixtures, the host transport
+tested eight interruptions (after ABRT, then after each metadata
+write). All resumed to the independently audited partial result
+and rolled back to the exact post-format input. Negative cases
+included missing authorization, a wrong engine, altered unrelated
+bytes, and a re-sealed, independently approved but false postimage.
+The matched projected image was used only as a QA oracle.
+Host 76/76; MC68000 built. The established WinUAE first-sector ABRT
+matrix covers the stock SFS handlers, but this new transaction has
+not yet been exercised in a native GUI or on a physical device.
+
+Keep the new mode out of the GUI until it has explicit review of
+the files included and the omitted structure, because a partial
+rebuild can expose old sectors as free and subsequent allocation
+could prevent further recovery. The legacy reference-assisted
+SFS mode is unchanged.

@@ -210,7 +210,7 @@ static void save_fixture(const char *name,const void *bytes,size_t size) {
     assert(f && fwrite(bytes,1,size,f)==size && fclose(f)==0);
 }
 
-static int local_test(const char *current_path,const char *expected_path,int save_native_fixture) {
+static int local_test(const char *current_path,const char *expected_path,int save_native_fixture,int sfs) {
     File current=load(current_path),expected=load(expected_path);
     assert(current.bytes==expected.bytes);
     /* expected is an oracle only. It is never passed to the engine. */
@@ -221,21 +221,47 @@ static int local_test(const char *current_path,const char *expected_path,int sav
     const DollyUnformatReferenceOffline off={{&m,idle,flush,read_sector,write_sector},exclusive,read_aligned};
     const DollyVetHooks pre_stop={NULL,stop_now,NULL},post_stop={&m,guarded_stop,NULL};
     void *iff=NULL;size_t bytes=0;
-    assert(dolly_unformat_pfs_local_prepare(&off,m.size,identity,1u,&pre_stop,j,&iff,&bytes)==
+    const unsigned patches=sfs?7u:2u;
+    const unsigned expected_engine=sfs?DOLLY_UNFORMAT_RESUME_SFS_LOCAL:DOLLY_UNFORMAT_RESUME_PFS_LOCAL;
+    #define LOCAL_PREPARE (sfs?dolly_unformat_sfs_local_prepare:dolly_unformat_pfs_local_prepare)
+    assert(LOCAL_PREPARE(&off,m.size,identity,1u,&pre_stop,j,&iff,&bytes)==
            DOLLY_UNFORMAT_REFERENCE_STOPPED && !iff && !bytes && !m.writes);
-    assert(dolly_unformat_pfs_local_prepare(&off,m.size,identity,1u,NULL,j,&iff,&bytes)==
-           DOLLY_UNFORMAT_REFERENCE_READY && iff && bytes && j->count==2u && !m.writes);
+    assert(LOCAL_PREPARE(&off,m.size,identity,1u,NULL,j,&iff,&bytes)==
+           DOLLY_UNFORMAT_REFERENCE_READY && iff && bytes && j->count==patches && !m.writes);
+    #undef LOCAL_PREPARE
     DollyUnformatResumeIff parsed;
     assert(dolly_unformat_resume_iff_decode(iff,bytes,&parsed) &&
-           parsed.engine==DOLLY_UNFORMAT_RESUME_PFS_LOCAL);
+           parsed.engine==expected_engine);
     m.guard_at=j->layout.start;m.guard_end=m.guard_at+j->layout.length;
     m.saved_packet=malloc(bytes);assert(m.saved_packet);m.packet_bytes=bytes;
     memcpy(m.saved_packet,iff,bytes);
     int offer=-1;
-    #define LOCAL(mode,approve,hooks) dolly_unformat_pfs_local_execute(&off,m.size,identity,iff,bytes,        DOLLY_UNFORMAT_REFERENCE_##mode,approve,&m,hooks,&offer)
+    #define LOCAL(mode,approve,hooks) (sfs?dolly_unformat_sfs_local_execute:dolly_unformat_pfs_local_execute)(&off,m.size,identity,iff,bytes,        DOLLY_UNFORMAT_REFERENCE_##mode,approve,&m,hooks,&offer)
     m.allow_store=0;
     assert(LOCAL(APPLY,volatile_approve,NULL)==DOLLY_VET_SECTOR_REFUSED && !m.writes && !offer);
     m.allow_store=1;
+    assert((sfs?dolly_unformat_pfs_local_execute:dolly_unformat_sfs_local_execute)
+           (&off,m.size,identity,iff,bytes,DOLLY_UNFORMAT_REFERENCE_APPLY,volatile_approve,&m,NULL,&offer)
+           ==DOLLY_VET_SECTOR_REFUSED && !m.writes && !offer);
+    if(sfs) {
+        /* Re-seal and independently approve a false postimage. Both
+         * container checksums pass; rederivation must still refuse it. */
+        const size_t payload_size=dolly_unformat_reference_journal_size(j);
+        unsigned char *payload=malloc(payload_size),*altered=malloc(bytes);
+        assert(payload && altered);
+        j->patches[0].after[30]^=1u;
+        assert(dolly_unformat_reference_journal_encode(j,payload,payload_size));
+        j->patches[0].after[30]^=1u;
+        const DollyUnformatResumeIff false_view={parsed.start,parsed.length,parsed.original_dos_type,
+            parsed.engine,parsed.original_sector,parsed.final_sector,payload,payload_size};
+        assert(dolly_unformat_resume_iff_encode(&false_view,altered,bytes));
+        memcpy(m.saved_packet,altered,bytes);
+        assert(dolly_unformat_sfs_local_execute(&off,m.size,identity,altered,bytes,
+                    DOLLY_UNFORMAT_REFERENCE_APPLY,volatile_approve,&m,NULL,&offer)
+               ==DOLLY_VET_SECTOR_REFUSED && !m.writes && !offer);
+        memcpy(m.saved_packet,iff,bytes);
+        free(altered);free(payload);
+    }
     assert(LOCAL(APPLY,volatile_approve,NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
            m.writes==j->count+2u && m.unmarked_at==m.writes && !memcmp(m.live,m.ref,m.size));
     for(unsigned stop=1;stop<=j->count+1u;++stop) {
@@ -244,7 +270,7 @@ static int local_test(const char *current_path,const char *expected_path,int sav
                offer && m.writes==stop && !m.unmarked_at && !memcmp(m.live+m.guard_at,"ABRT",4u));
         /* Optional emulator fixture: ABRT plus one applied metadata sector.
          * Never replace existing files and never modify the original inputs. */
-        if(save_native_fixture && stop==2u) {
+        if(save_native_fixture && !sfs && stop==2u) {
             save_fixture("InterruptedPFS.hdf",m.live,m.size);
             save_fixture("local-pfs.iff",iff,bytes);
         }
@@ -262,7 +288,8 @@ static int local_test(const char *current_path,const char *expected_path,int sav
         free(prefix);
     }
     #undef LOCAL
-    puts("PFS local DURF: Apply and all three cold Stop, Resume and Undo cases verified.");
+    printf("%s local DURF: Apply and %u cold Stop, Resume and Undo cases verified.\n",
+           sfs?"SFS":"PFS",patches+1u);
     free(iff);free(j);free(m.saved_packet);free(m.live);free(current.data);free(expected.data);
     return 0;
 }
@@ -270,8 +297,9 @@ static int local_test(const char *current_path,const char *expected_path,int sav
 int main(int argc,char **argv) {
     if(argc>=4 && !strcmp(argv[1],"--local")) {
         assert(argc==4 || (argc==5 && !strcmp(argv[4],"--save-native-fixture")));
-        return local_test(argv[2],argv[3],argc==5);
+        return local_test(argv[2],argv[3],argc==5,0);
     }
+    if(argc==4 && !strcmp(argv[1],"--local-sfs"))return local_test(argv[2],argv[3],0,1);
     assert(argc==3 || (argc==4 && !strcmp(argv[3],"2")));
     const unsigned part=argc==4?2u:1u;
     File current=load(argv[1]),reference=load(argv[2]);
