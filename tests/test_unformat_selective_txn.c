@@ -14,11 +14,12 @@
 enum { BS=512, NB=128, BASE=16, NEIGHBOR=BASE+NB, DISK=NEIGHBOR+NB,
        ROOT=64, MAP=65, DIR=66, KEEP=67, KEEP_DATA=68, OTHER=69, OTHER_DATA=70,
        W_KEEP=(BASE+KEEP)*BS, W_MAP=(BASE+MAP)*BS, W_ROOT=(BASE+ROOT)*BS, W_BOOT=BASE*BS };
-#define DOS1 UINT32_C(0x444f5301)
+#define DOS0 UINT32_C(0x444f5300)
+#define DOS1 (DOS0 + 1u)
 static unsigned char media[32]={0x9b,0x24,0x67,0x31};
 static unsigned char ref[NB][BS],disk[DISK][BS],original[DISK][BS],recovered[DISK][BS],snap[DISK][BS];
 static DollyUnformatSelectiveJournal j,loaded;
-static const DollyVetLayout flat={0,NB*BS,BS,2,DOS1};
+static DollyVetLayout flat={0,NB*BS,BS,2,DOS1};
 
 static uint32_t word(const unsigned char *p,unsigned n) {
     p+=4u*n;return (uint32_t)p[0]<<24|(uint32_t)p[1]<<16|(uint32_t)p[2]<<8|p[3];
@@ -86,6 +87,23 @@ static void fixture(void) {
     part(1,1,8,2);part(2,9,16,UINT32_MAX);
     memcpy(original,disk,sizeof(original));
 }
+static void ofs_fixture(void) {
+    fixture();
+    flat.dos_type=DOS0;
+    put(ref[0],0,DOS0);
+    memcpy(disk[BASE],ref[0],BS);
+    put(disk[1],48,DOS0);check(disk[1],2,64);
+    const unsigned owner[]={KEEP,OTHER}, data[]={KEEP_DATA,OTHER_DATA};
+    for(unsigned i=0;i<sizeof(data)/sizeof(data[0]);++i) {
+        unsigned char *p=ref[data[i]];
+        put(p,0,8u);put(p,1,owner[i]);put(p,2,1u);put(p,3,1u);
+        p[24]=(unsigned char)data[i];
+        check(p,5,128);
+        memcpy(disk[BASE+data[i]],p,BS);
+    }
+    memcpy(original,disk,sizeof(original));
+}
+
 
 typedef struct Tx {
     unsigned attempts,writes,flushes,persist_count,auth_count;
@@ -319,7 +337,7 @@ static void persistence_cases(Tx *tx,DollyBlockSource *r,const unsigned char *pa
 static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet,size_t n) {
     const DollyVetSectorIO io={tx,offline,flush,read_io,write_io};
     const DollyVetHooks h={tx,stop_after,NULL};
-    const DollyUnformatResumeIff v={j.target.start,j.target.length,DOS1,DOLLY_UNFORMAT_RESUME_DUF1,
+    const DollyUnformatResumeIff v={j.target.start,j.target.length,j.target.dos_type,DOLLY_UNFORMAT_RESUME_DUF1,
         original[BASE],original[BASE],packet,n};
     const size_t len=dolly_unformat_resume_iff_size(&v);
     unsigned char *iff=malloc(len),*other=malloc(len);
@@ -338,24 +356,47 @@ static void guarded_cases(Tx *tx,DollyBlockSource *r,const unsigned char *packet
     assert(RUN(APPLY,&h,iff)==DOLLY_VET_SECTOR_REFUSED && !offer && !tx->attempts);
     assert(!memcmp(disk,original,sizeof(disk)));
     assert(INSPECT(NULL,iff)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
-    /* The reviewed IFF is kept in memory, never persisted before writing.
-     * Stop after actual metadata writes, keep ABRT, then resume exactly. */
-    free(tx->store);tx->store=malloc(len);assert(tx->store);
-    memcpy(tx->store,iff,len);tx->store_size=len;
-    reset(tx,0u,0u);tx->guarded=1;tx->allow_auth=0;
-    assert(dolly_unformat_selective_apply_native(&io,sizeof(disk),media,r,&flat,iff,len,
-               approve_native,tx,NULL,&offer)==DOLLY_VET_SECTOR_REFUSED &&
-           !offer && !tx->attempts && !tx->persist_count && tx->auth_count==1u);
-    assert(!memcmp(disk,original,sizeof(disk)));
-    reset(tx,0u,0u);tx->guarded=1;tx->allow_store=0;tx->stop_at=3;
-    assert(dolly_unformat_selective_apply_native(&io,sizeof(disk),media,r,&flat,iff,len,
-               approve_native,tx,&h,&offer)==DOLLY_VET_SECTOR_UNCERTAIN &&
-           offer && tx->attempts==3 && !tx->persist_count && tx->auth_count==1u);
-    assert(tx->offsets[0]==W_BOOT && !memcmp(disk[BASE],"ABRT",4u) &&
-           !memcmp(disk[NEIGHBOR],original[NEIGHBOR],NB*BS));
+
+    /* A valid IFF can still claim the wrong boot type for its inner plan. */
+    unsigned char wrong_boot[BS];
+    memcpy(wrong_boot,original[BASE],BS);
+    const uint32_t wrong_type=flat.dos_type==DOS0?DOS1:DOS0;
+    put(wrong_boot,0,wrong_type);
+    const DollyUnformatResumeIff wrong={j.target.start,j.target.length,wrong_type,
+        DOLLY_UNFORMAT_RESUME_DUF1,wrong_boot,wrong_boot,packet,n};
+    assert(dolly_unformat_resume_iff_encode(&wrong,other,len));
     reset(tx,0u,0u);tx->guarded=1;
-    assert(RUN(RESUME,NULL,iff)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
-           tx->unmarked_at==tx->attempts && !memcmp(disk,recovered,sizeof(disk)));
+    assert(RUN(APPLY,NULL,other)==DOLLY_VET_SECTOR_REFUSED &&
+           !offer && !tx->attempts && !tx->persist_count && !memcmp(disk,original,sizeof(disk)));
+    assert(!dolly_unformat_selective_receipt_matches_partition(other,len,1u,j.target.start,j.target.length));
+    if(flat.dos_type==DOS1) {
+        /* The reviewed IFF is kept in memory, never persisted before writing.
+         * Stop after actual metadata writes, keep ABRT, then resume exactly. */
+        free(tx->store);tx->store=malloc(len);assert(tx->store);
+        memcpy(tx->store,iff,len);tx->store_size=len;
+        reset(tx,0u,0u);tx->guarded=1;tx->allow_auth=0;
+        assert(dolly_unformat_selective_apply_native(&io,sizeof(disk),media,r,&flat,iff,len,
+                   approve_native,tx,NULL,&offer)==DOLLY_VET_SECTOR_REFUSED &&
+               !offer && !tx->attempts && !tx->persist_count && tx->auth_count==1u);
+        assert(!memcmp(disk,original,sizeof(disk)));
+        reset(tx,0u,0u);tx->guarded=1;tx->allow_store=0;tx->stop_at=3;
+        assert(dolly_unformat_selective_apply_native(&io,sizeof(disk),media,r,&flat,iff,len,
+                   approve_native,tx,&h,&offer)==DOLLY_VET_SECTOR_UNCERTAIN &&
+               offer && tx->attempts==3 && !tx->persist_count && tx->auth_count==1u);
+        assert(tx->offsets[0]==W_BOOT && !memcmp(disk[BASE],"ABRT",4u) &&
+               !memcmp(disk[NEIGHBOR],original[NEIGHBOR],NB*BS));
+        reset(tx,0u,0u);tx->guarded=1;
+        assert(RUN(RESUME,NULL,iff)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
+               tx->unmarked_at==tx->attempts && !memcmp(disk,recovered,sizeof(disk)));
+    } else {
+        /* Native UI approval of DOS/0 remains gated while the portable
+         * guarded path is tested against this disposable image. */
+        reset(tx,0u,0u);tx->guarded=1;
+        assert(dolly_unformat_selective_apply_native(&io,sizeof(disk),media,r,&flat,iff,len,
+                   approve_native,tx,NULL,&offer)==DOLLY_VET_SECTOR_REFUSED &&
+               !offer && !tx->attempts && !tx->auth_count);
+        assert(run(tx,r,packet,n,0)==DOLLY_VET_SECTOR_REFUSED && !tx->attempts);
+    }
     for(unsigned t=1;t<=last;++t) {
         for(unsigned direction=0;direction<2u;++direction) {
             memcpy(disk,original,sizeof(disk));
@@ -654,6 +695,26 @@ static void single_iff_provenance_case(DollyBlockSource *r) {
 #include "unformat_fsync_checkpoint.inc"
 #endif
 
+static void ofs_guarded_cases(DollyBlockSource *r) {
+    ofs_fixture();
+    Tx tx={0};reset(&tx,0,0);
+    const DollyVetSectorIO io={&tx,offline,flush,read_io,write_io};
+    const DollyUnformatFfsSelectedHeader keep={KEEP,ref[KEEP]};
+    assert(dolly_unformat_selective_prepare(&io,sizeof(disk),media,1,r,&flat,&keep,1,NULL,&j)
+           ==DOLLY_UNFORMAT_FFS_READY);
+    expected_recovered();
+    const size_t n=dolly_unformat_selective_journal_size(&j);
+    unsigned char *packet=malloc(n);
+    assert(packet && n && dolly_unformat_selective_journal_encode(&j,packet,n));
+    guarded_cases(&tx,r,packet,n);
+    assert(!memcmp(disk[BASE]+4,original[BASE]+4,BS-4));
+    assert(!memcmp(disk,original,BASE*BS));
+    assert(!memcmp(disk[NEIGHBOR],original[NEIGHBOR],NB*BS));
+    assert(recovered[BASE+KEEP_DATA][24]==KEEP_DATA);
+    staged_apply_cases(r);
+    free(tx.store);free(packet);
+}
+
 int main(int argc,char **argv) {
     fixture();
     restart_preview_case();
@@ -777,7 +838,9 @@ int main(int argc,char **argv) {
     file_backed_guarded(r);
     test_fsync_checkpoints(r);
 #endif
-    free(tx.store);free(packet);free(other);dolly_block_close(r);
+    free(tx.store);free(packet);free(other);
+    ofs_guarded_cases(r);
+    dolly_block_close(r);
     puts("Selective Unformat DUF1: cold apply/undo, 32 interrupted transitions, torn/refusal gates PASS.");
     return 0;
 }

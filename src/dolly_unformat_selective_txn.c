@@ -6,7 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define DOS1 UINT32_C(0x444f5301)
+#define DOS0 UINT32_C(0x444f5300)
+#define DOS1 (DOS0 + 1u)
 enum { BS=512, DIGEST=32, HEADER=256, RECORD=8+2*BS,
        MAX_PACKET=HEADER+DOLLY_UNFORMAT_FFS_SELECT_MAX_PATCHES*RECORD+DIGEST };
 static const unsigned char magic[8]={'D','U','F','1',13,10,26,10};
@@ -31,7 +32,7 @@ static int nonzero(const unsigned char *p,unsigned n) {
     return any!=0;
 }
 static int layout_ok(const DollyVetLayout *l,uint64_t disk) {
-    return l && l->dos_type==DOS1 && l->block_bytes==BS && l->reserved>=2u &&
+    return l && (l->dos_type==DOS0 || l->dos_type==DOS1) && l->block_bytes==BS && l->reserved>=2u &&
            l->start<=disk && l->length<=disk-l->start && !(l->start%BS) &&
            !(l->length%BS) && l->length/BS>l->reserved &&
            l->length/BS-l->reserved<=DOLLY_VET_BITMAP_MAX_PAGES*4064u;
@@ -63,6 +64,7 @@ static int journal_ok(const DollyUnformatSelectiveJournal *j) {
     if(!j || !j->partition || j->partition>DOLLY_RDB_MAX_PARTITIONS ||
        !layout_ok(&j->target,j->disk_bytes) || !layout_ok(&j->reference,UINT64_MAX) ||
        j->target.start<16u*BS || j->disk_bytes>UINT32_MAX || j->disk_bytes%BS ||
+       j->target.dos_type!=j->reference.dos_type ||
        j->target.length!=j->reference.length || j->target.reserved!=j->reference.reserved ||
        !nonzero(j->media_id,DIGEST) || !nonzero(j->disk_sha256,DIGEST) ||
        !nonzero(j->reference_sha256,DIGEST) || !j->selected_count ||
@@ -319,7 +321,7 @@ static DollyUnformatFfsResult prepare(const DollyVetSectorIO *io,
     if(dolly_block_open_backend(bytes,live_read,leave,&v,&disk)!=DOLLY_BLOCK_OK ||
        !rdb_layout(disk,part,&out->target) ||
        (expected && !layout_same(expected,&out->target)) ||
-       (boot && (!physical_read(&v,out->target.start,boot) || get32(boot)!=DOS1)) ||
+       (boot && (!physical_read(&v,out->target.start,boot) || get32(boot)!=out->target.dos_type)) ||
        !digest_reader(disk,0u,bytes,&progress_state,out->disk_sha256) ||
        !digest_reader(ref,reference->start,reference->length,&progress_state,out->reference_sha256))
         goto done;
@@ -453,9 +455,13 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
         packet=boot.iff.payload;packet_bytes=boot.iff.payload_size;
         boot.armed=!apply && access!=INSPECT_TERMINAL;
     }
+    /* DOS/0 is qualified only in the guarded portable transaction.
+     * Native volatile Apply and Start over still require DOS/1. */
     if(!dolly_unformat_selective_journal_decode(packet,packet_bytes,j) || j->disk_bytes!=bytes ||
        memcmp(j->media_id,id,DIGEST) || !layout_same(&j->reference,reference) ||
-       (guarded && (boot.iff.start!=j->target.start || boot.iff.length!=j->target.length)))
+       (j->target.dos_type==DOS0 && (!guarded || volatile_apply || restart || final_only)) ||
+       (guarded && (boot.iff.start!=j->target.start || boot.iff.length!=j->target.length ||
+                    boot.iff.original_dos_type!=j->target.dos_type)))
         goto done;
     if(!fresh && (!store(store_context,DOLLY_UNFORMAT_SELECTIVE_AUTHENTICATE_STORED,receipt,length) ||
                   memcmp(receipt,approved,length)))goto done;
@@ -486,7 +492,7 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
                 const DollyVetReport audit=dolly_vet_validate_ffs(live,&j->target,0u,
                     &audit_hooks,NULL,NULL,NULL);
                 if(audit.outcome!=DOLLY_VET_CHECKED || !audit.reached_end || audit.issues ||
-                   audit.dos_type!=DOS1 || !fully_verified(&a,normal,&p) ||
+                   audit.dos_type!=j->target.dos_type || !fully_verified(&a,normal,&p) ||
                    !state(&a,&current) || current.root!=(undo?0:1) ||
                    !read_sector(&a,j->target.start,bytes0) ||
                    memcmp(bytes0,boot.iff.final_sector,BS))goto done;
@@ -536,7 +542,7 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
     const DollyVetReport audit=dolly_vet_validate_ffs(live,&j->target,0u,
         guarded?&audit_hooks:NULL,NULL,NULL,NULL);
     if(audit.outcome!=DOLLY_VET_CHECKED || !audit.reached_end || audit.issues ||
-       audit.dos_type!=DOS1 || !fully_verified(&a,normal,writing) ||
+       audit.dos_type!=j->target.dos_type || !fully_verified(&a,normal,writing) ||
        !state(&a,&current) || current.root!=(undo?0:1) || !io->idle(io->context))goto done;
     if(guarded) {
         unsigned char bytes0[BS];
@@ -669,7 +675,8 @@ int dolly_unformat_selective_receipt_matches_partition(const void *packet,size_t
     DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
     if(!j)return 0;
     const int ok=dolly_unformat_selective_journal_decode(env.payload,env.payload_size,j) &&
-        j->partition==partition && j->target.start==start && j->target.length==length;
+        j->target.dos_type==env.original_dos_type && j->partition==partition &&
+        j->target.start==start && j->target.length==length;
     free(j);
     return ok;
 }
@@ -698,7 +705,7 @@ DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *i
     if(!image || !ref || !expected || !paths || !out || !out_size)return DOLLY_UNFORMAT_FFS_REFUSED;
     RestoreImageCheck ctx={.image=image};
     const DollyVetSectorIO reader={&ctx,restore_image_idle,NULL,restore_image_sector,NULL};
-    const DollyVetLayout reference={0,dolly_block_size(ref),BS,expected->reserved,DOS1};
+    const DollyVetLayout reference={0,dolly_block_size(ref),BS,expected->reserved,expected->dos_type};
     DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
     if(!j)return DOLLY_UNFORMAT_FFS_REFUSED;
     unsigned char boot[BS];
@@ -710,7 +717,7 @@ DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *i
         const size_t len=dolly_unformat_selective_journal_size(j);
         payload=len?malloc(len):NULL;
         if(payload && dolly_unformat_selective_journal_encode(j,payload,len)) {
-            const DollyUnformatResumeIff iff={j->target.start,j->target.length,DOS1,
+            const DollyUnformatResumeIff iff={j->target.start,j->target.length,j->target.dos_type,
                 DOLLY_UNFORMAT_RESUME_DUF1,boot,boot,payload,len};
             const size_t size=dolly_unformat_resume_iff_size(&iff);
             void *packet=size?malloc(size):NULL;
@@ -733,7 +740,8 @@ DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource 
     if(!out || !out_size)return DOLLY_UNFORMAT_FFS_REFUSED;
     *out=NULL;*out_size=0;
     const uint64_t bytes=dolly_block_size(raw);
-    if(!layout_ok(expected,bytes) || !ref || dolly_block_size(ref)!=expected->length ||
+    if(!layout_ok(expected,bytes) || expected->dos_type!=DOS1 || !ref ||
+       dolly_block_size(ref)!=expected->length ||
        !selected || !n || n>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)return DOLLY_UNFORMAT_FFS_REFUSED;
 
     enum { LIMIT=1+DOLLY_VET_BITMAP_MAX_PAGES+DOLLY_UNFORMAT_FFS_SELECT_MAX_ENTRIES };
@@ -782,7 +790,7 @@ DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource 
     if(result==DOLLY_UNFORMAT_FFS_READY) {
         RestoreImageCheck proof={raw,*out,*out_size};
         const DollyVetSectorIO reader={&proof,restore_image_idle,NULL,restore_image_sector,NULL};
-        const DollyVetLayout reference={0,expected->length,BS,expected->reserved,DOS1};
+        const DollyVetLayout reference={0,expected->length,BS,expected->reserved,expected->dos_type};
         if(execute(&reader,bytes,id,ref,&reference,*out,*out_size,DOLLY_UNFORMAT_SELECTIVE_RESUME,
                 restore_image_match,&proof,&check,1,NULL,
                 final_only?INSPECT_ABORTED_FINAL:INSPECT_ABORTED)!=DOLLY_VET_SECTOR_VERIFIED) {
@@ -806,7 +814,7 @@ DollyVetSectorResult dolly_unformat_selective_apply_staged_image(const DollyVetS
        iff.engine!=DOLLY_UNFORMAT_RESUME_DUF1)return DOLLY_VET_SECTOR_REFUSED;
     DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
     if(!j)return DOLLY_VET_SECTOR_REFUSED;
-    const DollyVetLayout flat={0,dolly_block_size(reference),BS,expected->reserved,DOS1};
+    const DollyVetLayout flat={0,dolly_block_size(reference),BS,expected->reserved,expected->dos_type};
     const int ok=dolly_unformat_selective_journal_decode(iff.payload,iff.payload_size,j) &&
                  layout_same(&j->reference,&flat) && layout_same(&j->target,expected);
     free(j);

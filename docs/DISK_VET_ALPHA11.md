@@ -27,3 +27,19 @@ checksums and chain order in the proposed reconstruction. Host coverage checks
 a selected nested file, allocation of selected blocks only, a changed payload,
 an incorrect but checksummed owner and a mismatched reference DosType. The
 native transaction, GUI enablement and IFF format still permit only DOS/1.
+
+## DOS/0 guarded transaction on host images
+
+The portable DUF1/DURF path now carries and cross-checks DOS/0 in the RDB,
+both layouts, the IFF and the boot-sector signature. The DOS/1 encoding
+is unchanged. DOS/0 is not accepted by the unguarded executor or native
+volatile Apply and Start over. GUI write enablement remains DOS/1 only.
+
+On a host-only two-partition image, DOS/0 stopped at each of five write
+boundaries with ABRT still present. Resume and Undo reopened the approved
+IFF and produced byte-exact results. The staged image entry point passed
+the same path proof and Stop/Resume check. All 24 forward write-failure
+injections ran for the OFS fixture; a correctly checksummed IFF with a
+mismatched DosType refused before writing. RDB, the neighboring partition
+and the payload bytes stayed unchanged. Next: repeat with an actual
+AmigaOS-formatted DOS/0 fixture before enabling the native GUI path.
