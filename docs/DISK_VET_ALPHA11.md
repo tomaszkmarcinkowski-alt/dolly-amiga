@@ -245,8 +245,15 @@ another cold boot with read-only images.
 | DOS/4 | Flock/Flock-note-00 | 9684 | `d69ee2f36b54fb0a240cc4bd039772830e5f88d6b3f7db989a89c6d01d2ecc9f` |
 | DOS/5 | Nested/Data | 4524 | `dc107de220a61bb3d00c25439a211be06ca3ce6c733444c6ce082a76b6a06b8e` |
 
-A system Retry/Cancel requester overlaid Dolly during some transitions;
-automation dismissed it on the disposable fixture. Its origin and
-message text were not verified, so it remains a GUI follow-up before
-default enablement. No hardware testing, no AmigaOS 3.1 run and no
-qualification of native Start over for these variants.
+The Retry/Cancel dialog was captured during Apply/Stop and again
+over the completed Resume result: "Please insert volume 1 in any
+drive". The shared QA Startup-sequence still ran
+`C:Copy 1:DIR/AN QARES:raw-cold-AN` for an earlier fixture. The cached
+fixture uses VETDOS0, not 1:. A separate copy of the QA system with
+only this line removed (original LF line endings preserved) repeated
+the DOS/4 Stop → IFF → Resume → cold read cycle without the dialog.
+Both the ABRT-stage and final HDF hashes matched the first run. No
+Dolly code change or global requester suppression was needed.
+
+No hardware testing, no AmigaOS 3.1 run and no qualification of
+native Start over for these variants.
