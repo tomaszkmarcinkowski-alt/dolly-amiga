@@ -9,6 +9,9 @@ static inline int dolly_unformat_selective_type(uint32_t type) {
 static inline int dolly_unformat_selective_cached(uint32_t type) {
     return type==UINT32_C(0x444f5304) || type==UINT32_C(0x444f5305);
 }
+static inline int dolly_unformat_selective_long_names(uint32_t type) {
+    return type==UINT32_C(0x444f5306) || type==UINT32_C(0x444f5307);
+}
 static inline int dolly_unformat_selective_staged_type(uint32_t type) {
     return dolly_unformat_selective_type(type) || dolly_unformat_selective_cached(type);
 }
@@ -33,8 +36,9 @@ typedef struct DollyUnformatFfsSelectivePlan {
     /* File/directory metadata, bitmap pages, then root; current absolute offsets. */
     DollyVetRootChecksumPlan patch[DOLLY_UNFORMAT_FFS_SELECT_MAX_PATCHES];
 } DollyUnformatFfsSelectivePlan;
-/* DOS/0 through DOS/5, same DosType on both inputs. Requires independently trusted stable reference and isolated
- * current readers. READY means the shadow passes audit, not permission to
+/* DOS/0 through DOS/7, same DosType on both inputs. DOS/6–7 are
+ * read-only plans at this stage. Requires independently trusted stable
+ * reference and isolated current readers. READY means the shadow passes audit, not permission to
  * write or undo. This is NOT a valid existing DVM3 payload. */
 DollyUnformatFfsResult dolly_unformat_ffs_selective_plan(
     DollyBlockSource *,const DollyVetLayout *,DollyBlockSource *,const DollyVetLayout *,

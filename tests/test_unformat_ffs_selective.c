@@ -311,6 +311,98 @@ static void verify_cache(uint32_t type) {
     claim(live(MAP),DETACHED);checksum(live(MAP),0);
     assert(run_paths(&want,path,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
 }
+enum { LN_NAME=328, LN_BYTES=112, LN_MAX=107, LN_COMMENT_PTR=110,
+       KEEP_COMMENT=74, SKIP_COMMENT=75 };
+static char ln_dir[LN_MAX+1],ln_keep[LN_MAX+1],ln_skip[LN_MAX+1];
+static unsigned long_bucket(const char *s) {
+    unsigned h=(unsigned)strlen(s);
+    for(;*s;++s) {
+        unsigned b=(unsigned char)*s;
+        if((b>='a' && b<='z') || (b>=224u && b<=254u && b!=247u))b-=32u;
+        h=(h*13u+b)&2047u;
+    }
+    return 6u+h%72u;
+}
+static void ln_name(unsigned char *p,const char *name,const char *comment) {
+    const size_t n=strlen(name),m=strlen(comment);
+    assert(n<=LN_MAX && m<=79u && n+m+2u<=LN_BYTES);
+    memset(p+LN_NAME,0,LN_BYTES);
+    p[LN_NAME]=(unsigned char)n;
+    memcpy(p+LN_NAME+1u,name,n);
+    p[LN_NAME+1u+n]=(unsigned char)m;
+    memcpy(p+LN_NAME+2u+n,comment,m);
+    checksum(p,5u);
+}
+static void ln_comment(unsigned block,unsigned owner) {
+    unsigned char *p=ref[block];
+    put(p,0,64u);put(p,1,block);put(p,2,owner);
+    p[24]=79u;memset(p+25u,'C',79u);checksum(p,5u);
+    put(ref[owner],LN_COMMENT_PTR,block);checksum(ref[owner],5u);
+    claim(ref[MAP],block);
+}
+static void ln_fixture(uint32_t type) {
+    if(type&1u)fixture();else ofs_fixture();
+    c.dos_type=r.dos_type=type;put(ref[0],0,type);
+    memset(ln_dir,'D',LN_MAX);ln_dir[1]='\xe9';
+    memset(ln_keep,'F',LN_MAX);ln_keep[1]='\xe9';
+    memcpy(ln_skip,ln_keep,LN_MAX);
+    memcpy(ln_keep+LN_MAX-2u,"AN",2u);memcpy(ln_skip+LN_MAX-2u,"BA",2u);
+    assert(long_bucket(ln_keep)==long_bucket(ln_skip));
+    ln_name(ref[DIR],ln_dir,"dir");
+    ln_name(ref[KEEP],ln_keep,"");
+    ln_name(ref[SKIP],ln_skip,"");
+    ln_name(ref[TOP],"Short top","inline comment");
+    ln_comment(KEEP_COMMENT,KEEP);ln_comment(SKIP_COMMENT,SKIP);
+    checksum(ref[MAP],0);
+    memset(ref[ROOT]+24u,0,288u);memset(ref[DIR]+24u,0,288u);
+    assert(long_bucket(ln_dir)!=long_bucket("Short top"));
+    put(ref[ROOT],long_bucket(ln_dir),DIR);put(ref[ROOT],long_bucket("Short top"),TOP);
+    put(ref[DIR],long_bucket(ln_keep),KEEP);checksum(ref[ROOT],5u);checksum(ref[DIR],5u);
+    for(unsigned b=0;b<NB;++b)
+        if(b!=ROOT && b!=MAP)memcpy(live(b),ref[b],BS);
+}
+static void verify_long(uint32_t type) {
+    ln_fixture(type);
+    char path[2u*LN_MAX+2u];
+    assert(snprintf(path,sizeof(path),"%s/%s",ln_dir,ln_keep)==2*LN_MAX+1);
+    const char *paths[]={path};
+    const DollyUnformatFfsSelectedHeader want={KEEP,ref[KEEP]};
+    assert(!dolly_unformat_selective_staged_type(type) &&
+           !dolly_unformat_selective_native_apply_type(type));
+    assert(run_paths(&want,paths,1,NULL,&plan)==DOLLY_UNFORMAT_FFS_READY);
+    assert(plan.files==1u && plan.directories==1u && plan.count==3u);
+    const unsigned expect[]={KEEP,MAP,ROOT};
+    for(unsigned i=0;i<plan.count;++i)
+        assert(plan.patch[i].offset==(PREFIX+expect[i])*BS);
+    assert(word(plan.patch[0].after,LN_COMMENT_PTR)==KEEP_COMMENT &&
+           !memcmp(plan.patch[0].after+LN_NAME,ref[KEEP]+LN_NAME,LN_BYTES) &&
+           !word(plan.patch[0].after,124u));
+    const unsigned char *map=plan.patch[1].after;
+    assert(claimed(map,KEEP_COMMENT) && !claimed(map,SKIP_COMMENT));
+    assert(claimed(map,DIR) && claimed(map,KEEP) && claimed(map,KEEP_DATA));
+    assert(!claimed(map,SKIP) && !claimed(map,SKIP_DATA) && !claimed(map,TOP));
+    assert(plan.patch[2].after[432]==5u && !memcmp(plan.patch[2].after+433u,"QUICK",5u));
+    assert(word(plan.patch[2].after,117u)==(type==DOS0+6u?6u:0u));
+
+    path[1]='\xc9'; /* Same hash, but not the exact reviewed path. */
+    assert(run_paths(&want,paths,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+    path[1]='\xe9';
+    live(KEEP_COMMENT)[25]^=1u;
+    assert(run_paths(&want,paths,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+    ln_fixture(type);
+    put(ref[KEEP_COMMENT],2,SKIP);checksum(ref[KEEP_COMMENT],5u);
+    memcpy(live(KEEP_COMMENT),ref[KEEP_COMMENT],BS);
+    assert(run_paths(&want,paths,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+    ln_fixture(type);
+    ref[DIR][LN_NAME+1u+LN_MAX]=4u; /* Packed comment exceeds the tail. */
+    checksum(ref[DIR],5u);memcpy(live(DIR),ref[DIR],BS);
+    assert(run_paths(&want,paths,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+    ln_fixture(type);
+    put(ref[DIR],long_bucket(ln_keep),0u);
+    put(ref[DIR],6u+(long_bucket(ln_keep)-6u+1u)%72u,KEEP);
+    checksum(ref[DIR],5u);memcpy(live(DIR),ref[DIR],BS);
+    assert(run_paths(&want,paths,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+}
 static void stock_fixture(const char *current,const char *reference) {
     DollyBlockSource *a=NULL,*b=NULL;
     assert(dolly_block_open_file(current,&a)==DOLLY_BLOCK_OK);
@@ -339,7 +431,7 @@ static void archived_line(void *context,DollyVetLevel level,uint32_t block,const
     if(level!=DOLLY_VET_INFO)fprintf(stderr,"LBA %lu: %s\n",(unsigned long)block,line);
 }
 /* Read-only check against an independently supplied archived fixture. */
-static void cached_stock_fixture(const char *current,const char *reference,
+static void variant_stock_fixture(const char *current,const char *reference,
                                  const char *path,uint32_t key) {
     DollyBlockSource *a=NULL,*b=NULL;
     assert(dolly_block_open_file(current,&a)==DOLLY_BLOCK_OK);
@@ -349,7 +441,7 @@ static void cached_stock_fixture(const char *current,const char *reference,
     const DollyPartition p=map.partitions[0];
     const DollyVetLayout l={p.start_bytes,p.length_bytes,BS,p.reserved_blocks,p.dos_type};
     const DollyVetLayout flat={0,dolly_block_size(b),BS,p.reserved_blocks,p.dos_type};
-    assert((l.dos_type==DOS0+4u || l.dos_type==DOS0+5u) && l.length==flat.length);
+    assert(l.dos_type>=DOS0+4u && l.dos_type<=DOS0+7u && l.length==flat.length);
     unsigned char hdr[BS];
     assert(dolly_block_read(b,(uint64_t)key*BS,hdr,sizeof(hdr)).status==DOLLY_BLOCK_OK);
     const DollyUnformatFfsSelectedHeader item={key,hdr};
@@ -363,7 +455,7 @@ static void cached_stock_fixture(const char *current,const char *reference,
         assert(p->offset>=l.start && p->offset-l.start<=l.length-BS);
         if(word(p->after,0)==33u && word(p->after,1)==(p->offset-l.start)/BS)++cache;
     }
-    assert(cache>0u);
+    assert(dolly_unformat_selective_cached(l.dos_type)?cache>0u:cache==0u);
     printf("DOS/%u %s: %u file, %u ancestors, %u sectors (%u cache). No writes.\n",
            (unsigned)(l.dos_type-DOS0),path,plan.files,plan.directories,plan.count,cache);
     dolly_block_close(a);dolly_block_close(b);
@@ -373,7 +465,7 @@ int main(int argc,char **argv) {
         char *end=NULL;
         const unsigned long key=strtoul(argv[4],&end,10);
         assert(key && key<=UINT32_MAX && end && !*end);
-        cached_stock_fixture(argv[1],argv[2],argv[3],(uint32_t)key);return 0;
+        variant_stock_fixture(argv[1],argv[2],argv[3],(uint32_t)key);return 0;
     }
     if(argc==3) { stock_fixture(argv[1],argv[2]);return 0; }
     assert(argc==1);
@@ -427,6 +519,7 @@ int main(int argc,char **argv) {
     verify_ofs();
     verify_intl(DOS0+2u);verify_intl(DOS0+3u);
     verify_cache(DOS0+4u);verify_cache(DOS0+5u);
-    puts("Selective DOS/0-5 Unformat proof: exact subset, directory cache, strict refusals");
+    verify_long(DOS0+6u);verify_long(DOS0+7u);
+    puts("Selective DOS/0-7 Unformat proof: exact subset, directory cache, LNFS, strict refusals");
     return 0;
 }

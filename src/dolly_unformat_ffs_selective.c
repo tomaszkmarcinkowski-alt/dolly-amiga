@@ -4,7 +4,7 @@
 
 #define FILE_ENTRY (UINT32_MAX-2u)
 enum { BS=512, BUCKET_START=6, BUCKETS=72, MAP_START=79, NEXT_HASH=124, CACHE_EXT=126,
-       PARENT=125, ENTRY_TYPE=127, NAME_BYTE=432, NAME_MAX=30,
+       PARENT=125, ENTRY_TYPE=127, NAME_BYTE=432, NAME_MAX=30, LONG_NAME_BYTE=328, LONG_NAME_MAX=107,
        BITS_PER_MAP=4064, DIRECTORY_SCAN_LIMIT=131072 };
 
 typedef struct Node {
@@ -72,16 +72,26 @@ static Node *node_by_block(Review *q,uint32_t block) {
 }
 static unsigned folded(const Review *q,unsigned b) {
     return ((b>='a' && b<='z') ||
-            ((dolly_unformat_selective_intl(q->c->dos_type) || dolly_unformat_selective_cached(q->c->dos_type)) && b>=224u && b<=254u && b!=247u))?
+            ((dolly_unformat_selective_intl(q->c->dos_type) ||
+              dolly_unformat_selective_cached(q->c->dos_type) ||
+              dolly_unformat_selective_long_names(q->c->dos_type)) &&
+             b>=224u && b<=254u && b!=247u))?
             b-32u:b;
 }
+/* Only file and drawer entries use the LNFS tail. The root's
+ * classic name and other current-format labels are never rewritten. */
+static const unsigned char *entry_name(const Review *q,const unsigned char *p) {
+    return p+(dolly_unformat_selective_long_names(q->c->dos_type)?LONG_NAME_BYTE:NAME_BYTE);
+}
 static int valid_name(const Review *q,const unsigned char *p,unsigned *bucket) {
-    unsigned n=p[NAME_BYTE];
-    if(!n || n>NAME_MAX || (n==1 && p[NAME_BYTE+1u]=='.') ||
-       (n==2 && !memcmp(p+NAME_BYTE+1u,"..",2u)))return 0;
+    const unsigned char *name=entry_name(q,p);
+    const unsigned n=name[0],max=dolly_unformat_selective_long_names(q->c->dos_type)?
+        LONG_NAME_MAX:NAME_MAX;
+    if(!n || n>max || (n==1 && name[1]=='.') ||
+       (n==2 && !memcmp(name+1u,"..",2u)))return 0;
     unsigned h=n;
-    for(unsigned i=0;i<n;++i) {
-        const unsigned b=p[NAME_BYTE+1u+i];
+    for(unsigned i=1;i<=n;++i) {
+        const unsigned b=name[i];
         if(b<32u || b==127u || b==':' || b=='/' || b==92u)return 0;
         h=(h*13u+folded(q,b))&2047u;
     }
@@ -89,10 +99,11 @@ static int valid_name(const Review *q,const unsigned char *p,unsigned *bucket) {
     return 1;
 }
 static int case_equivalent(const Review *q,const Node *a,const Node *b) {
-    const unsigned n=a->original[NAME_BYTE];
-    if(n!=b->original[NAME_BYTE])return 0;
+    const unsigned char *left=entry_name(q,a->original),*right=entry_name(q,b->original);
+    const unsigned n=left[0];
+    if(n!=right[0])return 0;
     for(unsigned i=1;i<=n;++i)
-        if(folded(q,a->original[NAME_BYTE+i])!=folded(q,b->original[NAME_BYTE+i]))return 0;
+        if(folded(q,left[i])!=folded(q,right[i]))return 0;
     return 1;
 }
 static int entry(Review *q,uint32_t block,unsigned char p[BS]) {
@@ -136,8 +147,8 @@ static int exact_path(Review *q,uint32_t block,const char *path) {
         if(!n)return 0;
         size_t start=end;
         while(start && path[start-1u]!='/')--start;
-        if(end-start!=n->original[NAME_BYTE] ||
-           memcmp(path+start,n->original+NAME_BYTE+1u,end-start))return 0;
+        const unsigned char *name=entry_name(q,n->original);
+        if(end-start!=name[0] || memcmp(path+start,name+1u,end-start))return 0;
         if(n->parent==q->root)return start==0;
         if(!start)return 0;
         end=start-1u;block=n->parent;
@@ -279,7 +290,8 @@ static int checked(DollyVetReport r,uint32_t expected) {
     return r.outcome==DOLLY_VET_CHECKED && r.reached_end && !r.issues && r.dos_type==expected;
 }
 static int geometry(DollyBlockSource *s,const DollyVetLayout *l) {
-    if(!s || !l || !dolly_unformat_selective_staged_type(l->dos_type) || l->block_bytes!=BS ||
+    if(!s || !l || (!dolly_unformat_selective_staged_type(l->dos_type) &&
+                    !dolly_unformat_selective_long_names(l->dos_type)) || l->block_bytes!=BS ||
        l->start%BS || l->length%BS || l->reserved<2u || l->length/BS<=l->reserved)
         return 0;
     const uint64_t size=dolly_block_size(s);
@@ -363,18 +375,31 @@ static DollyUnformatFfsResult selective_plan(
        dolly_block_open_backend(dolly_block_size(cur),overlay,leave_open,q,&view)!=DOLLY_BLOCK_OK)
         goto done;
     next_stage(q);
+    /* The existing ownership walk claims unchanged external LNFS
+     * comments for the selected paths. It refuses collisions and
+     * invalid comments; there is no new comment sector write. */
     const DollyVetHooks quiet={q,poll,NULL};
-    if(!dolly_vet_bitmap_plan(view,c,&quiet,&bitmap) || !bitmap.count || bitmap.newly_free)
+    if(!dolly_vet_bitmap_plan(view,c,&quiet,&bitmap) || !bitmap.count ||
+       bitmap.newly_free || bitmap.invalid_bitmap)
         goto done;
     const unsigned maps=(q->blocks-c->reserved-1u)/BITS_PER_MAP+1u;
     for(unsigned i=0;i<bitmap.count;++i) {
         const DollyVetRootChecksumPlan *p=bitmap.patches+i;
+        if(p->offset==root->offset) {
+            /* Only DOS/6's NumBlocksUsed update may accompany the
+             * bitmap. Fold it into the final root, not a second write. */
+            if(c->dos_type!=UINT32_C(0x444f5306) || i+1u!=bitmap.count ||
+               memcmp(p->before,after_root,BS))goto done;
+            put(after_root,117u,word(p->after,117u));checksum(after_root);
+            if(memcmp(p->after,after_root,BS))goto done;
+            continue;
+        }
         unsigned m=0;
         while(m<maps && p->offset!=c->start+(uint64_t)word(live_root,MAP_START+m)*BS)++m;
         if(m==maps || !append(out,p->offset,p->before,p->after))goto done;
     }
     memmove(out->patch+root_at,out->patch+root_at+1u,
-            bitmap.count*sizeof(out->patch[0]));
+            (out->count-root_at-1u)*sizeof(out->patch[0]));
     --out->count;
     if(!append(out,root->offset,live_root,after_root))goto done;
     next_stage(q);

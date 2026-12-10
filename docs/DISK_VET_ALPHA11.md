@@ -334,3 +334,28 @@ verified SHA-256, and the ordinary binary does not contain its opt-in
 hook. Archived DOS/0, DOS/2 and DOS/3 host fixtures also passed Resume,
 Undo and native Start over over all five stop boundaries. No physical
 media or AmigaOS 2.x was tested, and no release was published.
+
+## DOS/6 and DOS/7: read-only selective proof
+
+The common selective planner now reads the packed long-name entry format.
+It verifies the exact path (up to 107 bytes per component), international
+hash placement and the trusted current/reference pair. The existing
+ownership walk preserves selected inline comments and allocates selected
+external comment blocks without rewriting their contents. An unselected
+block is not newly allocated. For DOS/6 the ownership-derived
+NumBlocksUsed value is folded into the single final root proposal; no
+other root change from the bitmap repair planner is accepted.
+
+Synthetic DOS/6 and DOS/7 tests include a 215-byte path with accented
+characters, overlapping hash buckets, and external comments on selected
+and unselected entries. Wrong path spelling, wrong bucket, changed
+comment bytes, wrong comment owner, and an overflowing packed comment
+all refuse. The planner does not change either input. It also checked a
+DOS/7 native-format archive and two selections in a DOS/6 derived archive
+with consistent external-comment owners. The original DOS/6 archive was
+specifically refused because it still contained an allocated orphan from
+an earlier comment-detach test. The derived fixture pairs use synthesized
+quick-format states, not fresh AmigaOS Format runs.
+
+Staged write, IFF Resume and native Start over are not enabled for these
+two variants at this checkpoint.
