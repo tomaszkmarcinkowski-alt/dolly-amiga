@@ -4,11 +4,16 @@
 #include "dolly_disk_vet.h"
 #include <string.h>
 
-/* Read-only scan and planning view after validating and inhibiting the exact DOS/1 PART.
+/* Read-only scan and planning view after validating and inhibiting the exact DOS/0 or DOS/1 PART.
  * The executor must authenticate raw on-disk bytes independently of this view. */
+static inline int dolly_unformat_restart_type(uint32_t type) {
+    return type==UINT32_C(0x444f5300) || type==UINT32_C(0x444f5301);
+}
+
 typedef struct DollyUnformatRestartView {
     DollyBlockSource *raw;
     uint64_t start;
+    uint32_t dos_type; /* From the validated RDB PART, never guessed from ABRT. */
     const DollyVetRootChecksumPlan *patch;
     unsigned patch_count;
 } DollyUnformatRestartView;
@@ -24,7 +29,8 @@ static inline DollyBlockReadResult dolly_unformat_restart_read(void *context,
         const size_t size=bytes-at<4u-from?bytes-at:4u-from;
         if(memcmp((unsigned char *)buffer+at,"ABRT"+from,size))
             return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
-        memcpy((unsigned char *)buffer+at,"DOS\1"+from,size);
+        const unsigned char signature[4]={'D','O','S',(unsigned char)view->dos_type};
+        memcpy((unsigned char *)buffer+at,signature+from,size);
     }
     for(unsigned i=0;i<view->patch_count;++i) {
         const DollyVetRootChecksumPlan *p=view->patch+i;
@@ -41,6 +47,7 @@ static inline DollyBlockReadResult dolly_unformat_restart_read(void *context,
 
 static inline DollyBlockStatus dolly_unformat_restart_open(DollyUnformatRestartView *view,
         DollyBlockCloseFn no_close,DollyBlockSource **source) {
+    if(!view || !source || !dolly_unformat_restart_type(view->dos_type))return DOLLY_BLOCK_EINVAL;
     const uint64_t size=dolly_block_size(view->raw);
     if(view->start>size || size-view->start<512u || view->start%512u)
         return DOLLY_BLOCK_ERANGE;
@@ -68,7 +75,7 @@ typedef enum {
  * The derived empty version is a planning hypothesis, never authorization. */
 static inline DollyUnformatRestartRoot dolly_unformat_restart_root(DollyBlockSource *boot_view,
         const DollyVetLayout *layout,DollyVetRootChecksumPlan *patch) {
-    if(layout->dos_type!=UINT32_C(0x444f5301) ||
+    if(!layout || !dolly_unformat_restart_type(layout->dos_type) ||
        !dolly_vet_root_sector_offset(boot_view,layout,&patch->offset) ||
        dolly_block_read(boot_view,patch->offset,patch->before,512u).status!=DOLLY_BLOCK_OK)return 0;
     const unsigned char *p=patch->before;

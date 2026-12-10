@@ -33,6 +33,12 @@ static int ofs_native_approve(void *ctx,DollyUnformatSelectiveDurability action,
     memcpy(q->approval,packet,n);q->approval_size=n;
     return 1;
 }
+static int ofs_native_confirm(void *ctx,DollyUnformatSelectiveDurability action,
+                               const void *packet,size_t n) {
+    const OfsNativeImage *q=ctx;
+    return action==DOLLY_UNFORMAT_SELECTIVE_AUTHORIZE_VOLATILE && !q->writes &&
+           q->approval_size==n && !memcmp(q->approval,packet,n);
+}
 static int ofs_native_poll(void *ctx,DollyVetStage stage,uint64_t at) {
     const OfsNativeImage *q=ctx;(void)stage;(void)at;
     return q->writes<q->stop_at;
@@ -85,21 +91,40 @@ static int native_ofs_fixture(const char *quick,const char *reference,const char
     assert(!memcmp(fresh,before,q.first) && !memcmp(fresh+q.end,before+q.end,q.size-q.end));
     assert(!memcmp(fresh+q.first,before+q.first,BS));
     const unsigned boundaries=q.writes-1u;
-    for(unsigned n=1;n<=boundaries;++n)for(unsigned undo=0;undo<2u;++undo) {
+    for(unsigned n=1;n<=boundaries;++n)for(unsigned undo=0;undo<3u;++undo) {
         memcpy(q.disk,before,q.size);q.writes=0;q.stop_at=n;
         assert(dolly_unformat_selective_apply_staged_image(&io,bytes,media,ref,&target,iff,len,
                ofs_native_approve,&q,&stop,&offer)==DOLLY_VET_SECTOR_UNCERTAIN && offer &&
                q.writes==n && !memcmp(q.disk+q.first,"ABRT",4u));
         q.writes=0;
-        assert(dolly_unformat_selective_restore_staged_image(&io,bytes,ref,iff,len,
-               q.approval,q.approval_size,undo?DOLLY_UNFORMAT_SELECTIVE_UNDO:DOLLY_UNFORMAT_SELECTIVE_RESUME,
-               NULL)==DOLLY_VET_SECTOR_VERIFIED);
-        assert(!memcmp(q.disk,undo?before:fresh,q.size));
+        if(undo==2u) {
+            /* The previous IFF is deliberately gone. Derive and approve a
+             * new one from the recognized raw prefix and trusted reference. */
+            free(q.approval);q.approval=NULL;q.approval_size=0;
+            void *proposal=NULL;size_t proposal_n=0;
+            const int final_only=n==boundaries;
+            assert(dolly_unformat_selective_review_restart(memory,media,1,&target,ref,
+                   &keep,path,1,NULL,&proposal,&proposal_n,final_only)==DOLLY_UNFORMAT_FFS_READY);
+            assert(proposal && proposal_n==len && !memcmp(proposal,iff,len));
+            q.approval=malloc(proposal_n);assert(q.approval);
+            memcpy(q.approval,proposal,proposal_n);q.approval_size=proposal_n;
+            assert(dolly_unformat_selective_restart_native(&io,bytes,media,ref,
+                   &(const DollyVetLayout){0,target.length,BS,target.reserved,DOS0},
+                   proposal,proposal_n,ofs_native_confirm,&q,NULL,&offer,final_only)
+                   ==DOLLY_VET_SECTOR_VERIFIED && !offer);
+            if(final_only)assert(q.writes==1u);
+            free(proposal);
+        } else {
+            assert(dolly_unformat_selective_restore_staged_image(&io,bytes,ref,iff,len,
+                   q.approval,q.approval_size,undo?DOLLY_UNFORMAT_SELECTIVE_UNDO:DOLLY_UNFORMAT_SELECTIVE_RESUME,
+                   NULL)==DOLLY_VET_SECTOR_VERIFIED);
+        }
+        assert(!memcmp(q.disk,undo==1u?before:fresh,q.size));
     }
     assert(dolly_block_read(input,0,q.disk,q.size).status==DOLLY_BLOCK_OK &&
            !memcmp(q.disk,before,q.size));
     FILE *f=fopen(result,"wbx");assert(f && fwrite(fresh,1,q.size,f)==q.size && !fclose(f));
-    printf("Native DOS/0 fixture: header %lu, %u guarded boundaries, Resume and Undo exact.\n",
+    printf("Native DOS/0 fixture: header %lu, %u guarded boundaries, Resume, Undo and Start over exact.\n",
            (unsigned long)key,boundaries);
     free(q.approval);free(fresh);free(before);free(q.disk);free(iff);
     dolly_block_close(memory);dolly_block_close(ref);dolly_block_close(input);

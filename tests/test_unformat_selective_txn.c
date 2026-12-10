@@ -200,21 +200,22 @@ static int restart_pick(void *ctx,const DollyVetPartition *choices,unsigned coun
     (void)ctx;
     for(unsigned i=0;i<count;++i)
         if(choices[i].layout.start==W_BOOT && choices[i].layout.length==sizeof(ref) &&
-           choices[i].layout.dos_type==DOS1)return (int)i;
+           choices[i].layout.dos_type==flat.dos_type)return (int)i;
     return -2;
 }
 static void restart_preview_case(void) {
+    memcpy(disk,original,sizeof(disk));
     DollyBlockSource *raw=NULL,*preview=NULL;
     unsigned char bytes[8];
     assert(dolly_block_open_backend(sizeof(disk),read_image,leave,NULL,&raw)==DOLLY_BLOCK_OK);
-    DollyUnformatRestartView view={.raw=raw,.start=W_BOOT};
+    DollyUnformatRestartView view={.raw=raw,.start=W_BOOT,.dos_type=flat.dos_type};
     assert(dolly_unformat_restart_open(&view,leave,&preview)==DOLLY_BLOCK_EINVAL && !preview);
     memcpy(disk[BASE],"ABRT",4);
     memcpy(disk[NEIGHBOR],"ABRT",4);
     memcpy(snap,disk,sizeof(disk));
     assert(dolly_unformat_restart_open(&view,leave,&preview)==DOLLY_BLOCK_OK);
     assert(dolly_block_read(preview,W_BOOT-2,bytes,sizeof(bytes)).status==DOLLY_BLOCK_OK);
-    assert(!memcmp(bytes+2,"DOS\1",4) && !memcmp(bytes+6,disk[BASE]+4,2));
+    assert(!memcmp(bytes+2,original[BASE],4) && !memcmp(bytes+6,disk[BASE]+4,2));
     assert(dolly_block_read(preview,W_BOOT+1,bytes,2).status==DOLLY_BLOCK_OK &&
            !memcmp(bytes,"OS",2));
     assert(dolly_block_read(preview,NEIGHBOR*BS,bytes,4).status==DOLLY_BLOCK_OK &&
@@ -532,7 +533,7 @@ static void restart_native_case(DollyBlockSource *r) {
     DollyBlockSource *raw=NULL,*preview=NULL;
     assert(dolly_block_open_backend(sizeof(disk),read_image,leave,NULL,&raw)==DOLLY_BLOCK_OK);
     memcpy(disk[BASE],"ABRT",4);
-    DollyUnformatRestartView view={.raw=raw,.start=W_BOOT};
+    DollyUnformatRestartView view={.raw=raw,.start=W_BOOT,.dos_type=flat.dos_type};
     assert(dolly_unformat_restart_open(&view,leave,&preview)==DOLLY_BLOCK_OK);
     const DollyUnformatFfsSelectedHeader keep={KEEP,ref[KEEP]};
     const char *path[]={"DIR/AN"};
@@ -557,7 +558,7 @@ static void restart_native_case(DollyBlockSource *r) {
     reset(&tx,0,0);tx.guarded=1;disk[BASE+KEEP_DATA][4]^=1u;
     assert(RESTART(NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !offer);
     disk[BASE+KEEP_DATA][4]^=1u;
-    memcpy(disk[BASE],"DOS\1",4);
+    memcpy(disk[BASE],original[BASE],4);
     assert(RESTART(NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !offer);
     memcpy(disk[BASE],"ABRT",4);
 
@@ -707,6 +708,8 @@ static void ofs_guarded_cases(DollyBlockSource *r) {
     assert(!memcmp(disk[NEIGHBOR],original[NEIGHBOR],NB*BS));
     assert(recovered[BASE+KEEP_DATA][24]==KEEP_DATA);
     staged_apply_cases(r);
+    restart_preview_case();
+    restart_native_case(r);
     free(tx.store);free(packet);
 }
 

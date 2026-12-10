@@ -456,10 +456,10 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
         boot.armed=!apply && access!=INSPECT_TERMINAL;
     }
     /* DOS/0 is qualified only in the guarded portable transaction.
-     * The legacy unguarded path and Start over still require DOS/1. */
+     * The legacy unguarded path still requires DOS/1. */
     if(!dolly_unformat_selective_journal_decode(packet,packet_bytes,j) || j->disk_bytes!=bytes ||
        memcmp(j->media_id,id,DIGEST) || !layout_same(&j->reference,reference) ||
-       (j->target.dos_type==DOS0 && (!guarded || restart || final_only)) ||
+       (j->target.dos_type==DOS0 && !guarded) ||
        (guarded && (boot.iff.start!=j->target.start || boot.iff.length!=j->target.length ||
                     boot.iff.original_dos_type!=j->target.dos_type)))
         goto done;
@@ -740,7 +740,7 @@ DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource 
     if(!out || !out_size)return DOLLY_UNFORMAT_FFS_REFUSED;
     *out=NULL;*out_size=0;
     const uint64_t bytes=dolly_block_size(raw);
-    if(!layout_ok(expected,bytes) || expected->dos_type!=DOS1 || !ref ||
+    if(!layout_ok(expected,bytes) || !ref ||
        dolly_block_size(ref)!=expected->length ||
        !selected || !n || n>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)return DOLLY_UNFORMAT_FFS_REFUSED;
 
@@ -749,7 +749,8 @@ DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource 
     const DollyVetHooks check={&p,progress,emit};
     DollyVetRootChecksumPlan *patch=malloc(LIMIT*sizeof(*patch));
     DollyBlockSource *view=NULL;
-    DollyUnformatRestartView candidate={.raw=raw,.start=expected->start};
+    DollyUnformatRestartView candidate={.raw=raw,.start=expected->start,
+        .dos_type=expected->dos_type};
     DollyUnformatFfsResult result=DOLLY_UNFORMAT_FFS_REFUSED;
     if(!patch || dolly_unformat_restart_open(&candidate,leave,&view)!=DOLLY_BLOCK_OK)goto done;
     const DollyUnformatRestartRoot root_state=dolly_unformat_restart_root(view,expected,patch);

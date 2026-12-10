@@ -57,3 +57,28 @@ The GUI exported a 4,524-byte restore IFF. After a cold restart the ordinary
 build accepted the independent approval and restored the selected file.
 The resulting complete HDF matches the independent host reconstruction for
 header 71 byte for byte (SHA-256 af30ef8fdecc6f4f67755f40ef10effc549caedf8a2cf0ce43946bfb7d38774e).
+
+## DOS/0 Start over without the previous IFF
+
+Disk Vet uses the validated RDB PART type to inspect an ABRT-marked
+partition. It proposes a new selection against the trusted pre-format
+reference and checks the raw on-disk write prefix again before allowing
+any write. A complete filesystem follows the one-sector terminal path.
+
+The host suite passed 76/76, including the DOS/1 regression and DOS/0
+rejection of unexplained sectors, changed data and a different selection.
+On the AmigaOS-formatted fixture, both file selections passed Start over,
+Resume and Undo at five guarded write boundaries.
+
+The ordinary MC68000 build (SHA-256
+c05a07f56d057903fd3a7e134813bda09b44f82252605f5f853f8f9d4b0d2fa8)
+passed three GUI cases on WinUAE AmigaOS 3.2, with no prior IFF:
+
+- ABRT only: changed LBAs 512, 576, 577 and 578.
+- Partial metadata: changed LBAs 512, 576 and 577.
+- Complete filesystem still marked ABRT: only four DosType bytes changed.
+
+Each full HDF matched the independent reference reconstruction. After
+the final read-only cold boot, AmigaOS read the selected file exactly;
+the unselected file was not visible. RDB and the neighboring partition
+were unchanged. This is emulator qualification, not a physical disk test.

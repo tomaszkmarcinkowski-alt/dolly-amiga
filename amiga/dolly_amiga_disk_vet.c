@@ -4613,7 +4613,8 @@ static void run_unformat_start_over(VetWindow *v) {
     notify_parent(v,0);
     why=open_unformat_scope(v,v->vet_selected);
     if(why)goto done;
-    DollyUnformatRestartView view={.raw=v->vet_disk_reader,.start=v->repair_layout.start};
+    DollyUnformatRestartView view={.raw=v->vet_disk_reader,.start=v->repair_layout.start,
+        .dos_type=v->repair_layout.dos_type};
     why="The selected partition no longer has a readable ABRT marker. No sectors were written.";
     if(dolly_unformat_restart_open(&view,audit_device_no_close,&preview)!=DOLLY_BLOCK_OK)goto done;
     candidate=malloc((1u+DOLLY_VET_BITMAP_MAX_PAGES)*sizeof(*candidate));
@@ -4650,15 +4651,7 @@ static void run_restore_image_check(VetWindow *v) {
     v->repair_requested=0;
     const int native=v->native_audit;
     if(!v->w || !v->restore_image_offer || (!native && (!v->source_lock || !AslBase)))return;
-    if(native && v->vet_selected->selected_rdb_dos_type==UINT32_C(0x444f5300)) {
-        if(!AslBase) {
-            show_unformat_refusal(v,"The selected partition is marked ABRT. Checking a restore file requires the ASL library.");
-            return;
-        }
-        if(dolly_amiga_easy_request(v->w,"Unformat - Interrupted partition",
-                "The selected OFS partition is marked ABRT. Check its restore file to resume.",
-                "Check restore file","Cancel",NULL)!=1)return;
-    } else if(native) {
+    if(native) {
         const LONG action=dolly_amiga_easy_request(v->w,"Unformat - Interrupted partition",
             AslBase?"The selected partition is marked ABRT. Check a restore file or scan the same partition again without writing.":
                     "The selected partition is marked ABRT. The ASL library is unavailable, but you can scan the partition again without writing.",
