@@ -137,16 +137,58 @@ static void usage(void)
           stderr);
 }
 
+#ifdef DOLLY_QA_SFS_PROJECTION
+static int make_projection_fixture(const char *src,const char *dest)
+{
+    Image input={.fd=-1}, output={.fd=-1};
+    DollyVetLayout before,after;
+    DollyUnformatSfsEvidence evidence;
+    const DollyVetHooks hooks={NULL,poll,NULL};
+    int fd=-1,created=0,rc=1;
+    struct stat identity;
+    if(!open_image(src,&input) || !get_layout(&input,&hooks,&before))goto done;
+    if((fd=open(dest,O_WRONLY|O_CREAT|O_EXCL,0600))<0)goto done;
+    created=1;
+    if(dolly_unformat_sfs_qa_fixture(input.source,&before,&hooks,&evidence,fd_append,&fd)
+       !=DOLLY_UNFORMAT_SFS_READY || fsync(fd)!=0 || fstat(fd,&identity)!=0)goto done;
+    const int close_result=close(fd);
+    fd=-1;
+    if(close_result || !open_image(dest,&output) || !same_inode(&output.identity,&identity) ||
+       !get_layout(&output,&hooks,&after) || after.start!=before.start ||
+       after.length!=before.length || after.block_bytes!=before.block_bytes ||
+       after.reserved!=before.reserved || after.dos_type!=before.dos_type ||
+       !stable(&input) || !stable(&output) || stopped)goto done;
+    printf("Disposable SFS/%u QA projection: %u files, reopened and audited.\n",
+           (unsigned)(before.dos_type&255u),evidence.file_links);
+    rc=0;
+done:
+    if(fd>=0)close(fd);
+    cleanup(&input);cleanup(&output);
+    if(rc && created)unlink(dest);
+    if(rc)fputs("Could not stage a new audited QA projection.\n",stderr);
+    return rc;
+}
+#endif
+
 int main(int argc, char **argv)
 {
+#ifdef DOLLY_QA_SFS_PROJECTION
+    const int stage_qa=argc==4 && !strcmp(argv[1],"--stage-projection-qa");
+#else
+    const int stage_qa=0;
+#endif
     const int restore=argc>1 && !strcmp(argv[1],"--restore-from-trusted-reference");
     const int project=argc>1 && !strcmp(argv[1],"--verify-projection");
     const int survey=project || (argc>1 && !strcmp(argv[1],"--survey"));
-    if(argc!=(restore?5:survey?3:4) || (!restore && !survey && strcmp(argv[1],"--probe"))) { usage(); return 2; }
+    if(!stage_qa && (argc!=(restore?5:survey?3:4) ||
+       (!restore && !survey && strcmp(argv[1],"--probe")))) { usage(); return 2; }
     struct sigaction action={0};
     action.sa_handler=interrupt;
     sigemptyset(&action.sa_mask);
     if(sigaction(SIGINT,&action,NULL) || sigaction(SIGTERM,&action,NULL))return 2;
+#ifdef DOLLY_QA_SFS_PROJECTION
+    if(stage_qa)return make_projection_fixture(argv[2],argv[3]);
+#endif
     Image current={.fd=-1}, reference={.fd=-1}, staged={.fd=-1};
     DollyVetLayout l,r;
     DollyUnformatSfsPlan *plan=NULL;

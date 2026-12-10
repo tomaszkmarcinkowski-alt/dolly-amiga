@@ -510,7 +510,11 @@ static int name_hash_matches(const unsigned char *p,unsigned n,int sensitive,uns
 }
 
 static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout *l,const Layout *v,
-         Scan *scan,const JournalLinks *w,const DollyUnformatSfsEvidence *e)
+         Scan *scan,const JournalLinks *w,const DollyUnformatSfsEvidence *e
+#ifdef DOLLY_QA_SFS_PROJECTION
+         ,DollyUnformatSfsStage sink,void *context
+#endif
+         )
 {
     enum { ADM,ROOT,HASH,EXTENT,INDEX,DIR,MAP };
     const unsigned sfs2=v->type==SFS2,stride=sfs2?16u:14u,name=sfs2?27u:25u;
@@ -622,6 +626,20 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
     DollyBlockSource *overlay=NULL;
     if(dolly_block_open_backend(dolly_block_size(s),projection_read,projection_close,p,&overlay)==DOLLY_BLOCK_OK) {
         passed=clean(overlay,l,scan);
+#ifdef DOLLY_QA_SFS_PROJECTION
+        if(passed && sink) {
+            unsigned char *buf=malloc(CHUNK);
+            const uint64_t size=dolly_block_size(overlay);
+            if(!buf)passed=0;
+            for(uint64_t at=0;passed && at<size;) {
+                const size_t n=size-at<CHUNK?(size_t)(size-at):CHUNK;
+                passed=on_poll(scan,DOLLY_VET_HISTORY,at) &&
+                       read_bytes(overlay,at,buf,n) && sink(context,buf,n);
+                at+=n;
+            }
+            free(buf);
+        }
+#endif
         dolly_block_close(overlay);
     }
 done:
@@ -630,7 +648,11 @@ done:
 }
 
 static DollyUnformatSfsResult survey_journal(DollyBlockSource *s,const DollyVetLayout *l,
-    const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out,int project)
+    const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out,int project
+#ifdef DOLLY_QA_SFS_PROJECTION
+    ,DollyUnformatSfsStage sink,void *context
+#endif
+    )
 {
     Scan scan={hooks,0,0};
     Layout v={0};
@@ -739,7 +761,11 @@ static DollyUnformatSfsResult survey_journal(DollyBlockSource *s,const DollyVetL
     out->first_fragment=chain[head].block;
     out->fragments=used;
     corroborate_journal_links(links,&v,chain,used,out);
-    if(project && !sfs_audit_partial_projection(s,l,&v,&scan,links,out))goto done;
+    if(project && !sfs_audit_partial_projection(s,l,&v,&scan,links,out
+#ifdef DOLLY_QA_SFS_PROJECTION
+                                               ,sink,context
+#endif
+                                               ))goto done;
     result=DOLLY_UNFORMAT_SFS_READY;
 done:
     free(links);
@@ -751,14 +777,31 @@ done:
 DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *s,const DollyVetLayout *l,
     const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out)
 {
-    return survey_journal(s,l,hooks,out,0);
+    return survey_journal(s,l,hooks,out,0
+#ifdef DOLLY_QA_SFS_PROJECTION
+                          ,NULL,NULL
+#endif
+                          );
 }
 
 DollyUnformatSfsResult dolly_unformat_sfs_audit_projection(DollyBlockSource *s,const DollyVetLayout *l,
     const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out)
 {
-    return survey_journal(s,l,hooks,out,1);
+    return survey_journal(s,l,hooks,out,1
+#ifdef DOLLY_QA_SFS_PROJECTION
+                          ,NULL,NULL
+#endif
+                          );
 }
+
+#ifdef DOLLY_QA_SFS_PROJECTION
+DollyUnformatSfsResult dolly_unformat_sfs_qa_fixture(DollyBlockSource *s,const DollyVetLayout *l,
+    const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out,DollyUnformatSfsStage sink,void *context)
+{
+    if(!sink)return DOLLY_UNFORMAT_SFS_REFUSED;
+    return survey_journal(s,l,hooks,out,1,sink,context);
+}
+#endif
 
 static void propose(DollyUnformatSfsPlan *out, uint64_t off,
                     const unsigned char *a, const unsigned char *b)

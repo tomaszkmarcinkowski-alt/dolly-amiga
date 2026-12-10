@@ -934,12 +934,17 @@ endif()
 
 # Reference-assisted SFS Unformat, host adapter only.
 if(UNIX)
-  add_executable(dolly-unformat-sfs src/dolly_unformat_sfs_cli.c src/dolly_unformat_sfs.c
+  set(dolly_unformat_sfs_host_sources src/dolly_unformat_sfs_cli.c src/dolly_unformat_sfs.c
     src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_vet_ffs_engine.c src/dolly_allocation_probe.c
     src/dolly_vet_audit_host.c src/dolly_vet_audit_engine.c)
+  add_executable(dolly-unformat-sfs ${dolly_unformat_sfs_host_sources})
+  add_executable(dolly-sfs-projection-qa EXCLUDE_FROM_ALL ${dolly_unformat_sfs_host_sources})
+  target_compile_definitions(dolly-sfs-projection-qa PRIVATE DOLLY_QA_SFS_PROJECTION=1)
   target_link_libraries(dolly-unformat-sfs PRIVATE dollyrdb dollyblock dollychecksum dollysha256)
+  target_link_libraries(dolly-sfs-projection-qa PRIVATE dollyrdb dollyblock dollychecksum dollysha256)
   if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(dolly-unformat-sfs PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_compile_options(dolly-sfs-projection-qa PRIVATE -Wall -Wextra -Wpedantic -Werror)
   endif()
 endif()
 

@@ -996,3 +996,28 @@ directory, without either pre-format image as input. A mutated name,
 incompatible owner, duplicate owner, or missing bitmap evidence
 blocks the whole projection. No new WinUAE run or on-disk write.
 Host 76/76; MC68000 build passed.
+
+### Cold read of the SFS partial projections in WinUAE
+
+The private host-only target `dolly-sfs-projection-qa` streams the
+same audited overlay to a new disposable HDF with
+`--stage-projection-qa CURRENT-HDF NEW-HDF`. The output is opened
+exclusively, then reopened and audited as the same SFS partition.
+The ordinary CLI does not offer this mode and the Amiga build has
+no staging callback. Existing output paths and input-as-output
+were refused; a reused volume did not leave an output.
+
+Each QA HDF differed from its post-Quick Format input only at
+whole-disk sectors 514, 515, 516, 518, 519, 520 and 546. The RDB,
+both SFS roots and file data were identical. No pre-format HDF
+was supplied to either reconstruction.
+
+Separate cold starts in WinUAE on AmigaOS 3.2 (dos.library 47.30)
+mounted both QA copies read-only. Native AmigaDOS listed
+`OldTree` and copied `OldTree/Ref00.bin` through
+`OldTree/Ref07.bin`. All 16 readbacks were 32,768 bytes and each
+matched its original SHA-256. The uncorroborated top-level files
+were not in either projected directory. Both HDFs were unchanged
+after shutdown. This qualifies the partial file topology, not a
+complete historical volume, writable native mount, or in-place
+transaction. No physical target was used.

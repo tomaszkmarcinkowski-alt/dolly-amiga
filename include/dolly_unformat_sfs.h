@@ -78,6 +78,12 @@ DollyUnformatSfsResult dolly_unformat_sfs_plan(DollyBlockSource *,
  * close and reopen read-only, call verify, then publish without overwriting.
  * These APIs cannot write to either source image. */
 typedef int (*DollyUnformatSfsStage)(void *, const void *, size_t);
+#ifdef DOLLY_QA_SFS_PROJECTION
+/* Test fixture sink only, excluded from ordinary host and Amiga builds. */
+DollyUnformatSfsResult dolly_unformat_sfs_qa_fixture(DollyBlockSource *,
+    const DollyVetLayout *,const DollyVetHooks *,DollyUnformatSfsEvidence *,
+    DollyUnformatSfsStage,void *);
+#endif
 DollyUnformatSfsResult dolly_unformat_sfs_stage(DollyBlockSource *,
     const DollyVetLayout *, DollyBlockSource *, const DollyVetLayout *,
     const DollyVetHooks *, const DollyUnformatSfsPlan *,
