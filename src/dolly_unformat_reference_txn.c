@@ -31,7 +31,14 @@ static int same_extent(const DollyVetLayout *a,const DollyVetLayout *b) {
     return a->start==b->start && a->length==b->length && a->block_bytes==b->block_bytes &&
            a->reserved==b->reserved && a->dos_type==b->dos_type;
 }
-static int pfs(const DollyVetLayout *l) {return l->dos_type==PFS3;}
+static int pfs(const DollyVetLayout *l) {
+#ifdef DOLLY_UNFORMAT_REFERENCE_SFS_ONLY
+    (void)l;
+    return 0;
+#else
+    return l->dos_type==PFS3;
+#endif
+}
 static int valid_disk(uint64_t bytes) {
     return !(bytes%BS) && bytes>=RDB_SCAN*BS && bytes/BS<=DOLLY_PFS_AUDIT_MAX_BLOCKS;
 }
@@ -138,9 +145,11 @@ static int forward_poll(void *raw,DollyVetStage stage,uint64_t at) {
     if(p->outer && p->outer->poll && !p->outer->poll(p->outer->context,stage,at))p->stopped=1;
     return !p->stopped;
 }
+#ifndef DOLLY_UNFORMAT_REFERENCE_SFS_ONLY
 static int pfs_poll(void *raw,DollyUnformatPfsStage stage,uint64_t at,uint64_t total) {
     (void)stage;(void)total;return forward_poll(raw,DOLLY_VET_HISTORY,at);
 }
+#endif
 static int read_at(DollyBlockSource *s,uint64_t at,void *buf,size_t n) {
     const DollyBlockReadResult r=dolly_block_read(s,at,buf,n);
     return r.status==DOLLY_BLOCK_OK && r.bytes_read==n;
@@ -195,6 +204,7 @@ static int derive(DollyBlockSource *disk,DollyBlockSource *ref,Progress *progres
     DollyVetLayout rl;
     if(!rdb_extent(disk,j->partition,&j->layout) || !rdb_extent(ref,j->partition,&rl) ||
        !same_extent(&j->layout,&rl))return 0;
+#ifndef DOLLY_UNFORMAT_REFERENCE_SFS_ONLY
     if(pfs(&j->layout)) {
         DollyUnformatPfsPatchPlan *plan=malloc(sizeof(*plan));
         if(!plan)return 0;
@@ -211,6 +221,7 @@ static int derive(DollyBlockSource *disk,DollyBlockSource *ref,Progress *progres
         }
         free(plan);return ok;
     }
+#endif
     DollyUnformatSfsPlan *plan=malloc(sizeof(*plan));
     if(!plan)return 0;
     const DollyVetHooks h={progress,forward_poll,NULL};

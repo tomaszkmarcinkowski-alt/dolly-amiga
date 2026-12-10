@@ -423,13 +423,11 @@ static const char *vet_audit_unavailable(void) {
     if(vet_mode==VET_UNFORMAT_MODE) {
         if(!AslBase)return "Unformat requires asl.library.";
         if(selected_source.kind==DOLLY_ENDPOINT_FILE)return NULL;
-#ifdef DOLLY_QA_GUI_UNFORMAT
-        if(dolly_amiga_unformat_sfs_qa_selected(&selected_source))return audit_plugin_errors[1];
-#endif
+        if(dolly_amiga_unformat_sfs_selected(&selected_source))return audit_plugin_errors[1];
         if(audit_plugin_errors[0])return audit_plugin_errors[0];
         const uint32_t type=selected_source.selected_rdb_dos_type;
         return type && (type<UINT32_C(0x444f5300) || type>UINT32_C(0x444f5307))?
-               "Unformat currently requires an offline DOS/0-7 RDB partition.":NULL;
+               "Unformat needs an OFS/FFS, SFS/0 or SFS/2 RDB partition.":NULL;
     }
     if(vet_mode==VET_VALIDATE_MODE) {
         if(audit_plugin_errors[0])return audit_plugin_errors[0];
@@ -756,7 +754,7 @@ static void update_main_status(void) {
                        vet_mode==VET_UNFORMAT_MODE?"Ready to analyze the selected disk or image.":
                        "Ready for read-only filesystem audit."):
                        vet_mode==VET_HISTORY_MODE?"Select a RAW, ADF or RDB HDF image.":
-                       vet_mode==VET_UNFORMAT_MODE?"Select offline OFS/FFS or an SFS/PFS HDF.":
+                       vet_mode==VET_UNFORMAT_MODE?"Select an OFS/FFS or SFS partition, or a disk image.":
                        "Select a disk, partition, logical device or image.");
     else if(selected_operation==DOLLY_DEMO_RDB_RECOVERY)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
