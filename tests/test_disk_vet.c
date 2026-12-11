@@ -2635,6 +2635,17 @@ static void verify_unformat_ffs_root_drawer_tail(void) {
     f=init(NB);
     assert(run_history_mode(&f,&e,1).complete && e.count==2u && e.found.header==TAIL &&
            !e.found.size && !e.found.path.depth && !dolly_vet_history_exportable(&e.found));
+    enum { SECOND=82 };
+    unsigned char *second=block(SECOND);
+    memcpy(second,tail,BS);put(second,1u,SECOND);
+    memcpy(second+432,"\002FU",3u);sum(second,5u,128u);
+    put(tail,124u,SECOND);sum(tail,5u,128u);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==3u && e.found.header==SECOND);
+    put(second,124u,TAIL);sum(second,5u,128u);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1u && e.found.header==CHILD);
+    put(tail,124u,0u);sum(tail,5u,128u);
     put(dir,6u+bucket,0u);sum(dir,5u,128u);
     e=(Evidence){0};f=init(NB);
     assert(run_history_mode(&f,&e,1).complete && e.count==1u && e.found.header==CHILD);

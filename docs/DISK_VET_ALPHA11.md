@@ -1583,3 +1583,22 @@ Apply in place with no pre-format reference. Only disk LBAs 576 and
 After a read-only cold start both `AN/KEEP` and root-level `BA`
 were readable and exactly zero bytes. This is emulator evidence,
 not a hardware result.
+
+### More than one empty file in a surviving root hash chain
+
+The same OFS-file or FFS-drawer witness can now anchor a complete
+suffix of several canonical empty files in one root hash bucket.
+The chooser requires a bounded, terminating sequence and does not
+export those files through Undelete. In-place verification requires
+the selected witness and all empty files in that sequence, with one
+incoming link per entry and no competing historical names or links.
+Cyclic, unanchored, and incomplete selections are refused. The
+verification requester explains which companion selection is needed.
+The overall selection limit of 16 files is unchanged.
+
+Host fixtures exercised both DOS/0 and DOS/1, rejecting a missing
+middle member, a missing final member, a cycle with or without an
+anchor, and a competing link. DOS/1 passed Apply, IFF Resume and
+Undo at all four simulated interruption points with two empty root
+entries and an empty file in the corroborating drawer. Host: 76/76;
+ordinary MC68000 build passed.

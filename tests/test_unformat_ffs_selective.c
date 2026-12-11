@@ -714,6 +714,49 @@ static void verify_root_ffs_empty_tail(void) {
     }
 }
 
+static void verify_root_empty_chain(void) {
+    enum { SECOND=76 };
+    for(uint32_t type=DOS0;type<=DOS1;++type) {
+        const int ofs=!(type&1u);
+        if(ofs)ofs_fixture();else fixture();
+        c.dos_type=r.dos_type=type;
+        const unsigned anchor=ofs?TOP:DIR,selected=ofs?TOP:KEEP;
+        unsigned char *a=live(anchor),*k=live(selected),*e=live(DETACHED),*last=live(SECOND);
+        name(a,"AN");name(e,"BA");
+        memcpy(last,e,BS);put(last,1u,SECOND);name(last,"FU");checksum(last,5u);
+        put(e,124u,SECOND);checksum(e,5u);
+        put(a,124u,DETACHED);checksum(a,5u);
+        if(!ofs) {
+            put(k,2u,0u);put(k,4u,0u);put(k,77u,0u);put(k,81u,0u);checksum(k,5u);
+        }
+        assert(hash("AN")==hash("BA") && hash("BA")==hash("FU"));
+        const DollyUnformatFfsSelectedHeader want[]={{selected,k},{DETACHED,e},{SECOND,last}};
+        const char *const paths[]={ofs?"AN":"AN/AN","BA","FU"};
+        assert(run_local_selection(want,paths,3u,NULL)==DOLLY_UNFORMAT_FFS_READY);
+        assert(plan.files==3u && plan.directories==(ofs?0u:1u));
+        for(unsigned j=0;j<plan.count;++j) {
+            const DollyVetRootChecksumPlan *p=plan.patch+j;
+            assert(p->offset!=(PREFIX+TOP_DATA)*BS && p->offset!=(PREFIX+KEEP_DATA)*BS);
+            if(p->offset==(PREFIX+MAP)*BS)
+                assert(claimed(p->after,anchor) && claimed(p->after,selected) &&
+                       claimed(p->after,DETACHED) && claimed(p->after,SECOND));
+        }
+        assert(run_local_selection(want,paths,2u,NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+        const DollyUnformatFfsSelectedHeader gap[]={want[0],want[2]};
+        const char *const gap_paths[]={paths[0],paths[2]};
+        assert(run_local_selection(gap,gap_paths,2u,NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+        put(last,124u,DETACHED);checksum(last,5u);
+        assert(run_local_selection(want,paths,3u,NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+        put(a,124u,0u);checksum(a,5u); /* Now only a self-confirming loop survives. */
+        assert(run_local_selection(want,paths,3u,NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+        put(a,124u,DETACHED);checksum(a,5u);
+        put(last,124u,0u);checksum(last,5u);
+        unsigned char *unselected=live(ofs?DIR:TOP);
+        put(unselected,124u,SECOND);checksum(unselected,5u);
+        assert(run_local_selection(want,paths,3u,NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    }
+}
+
 static void verify_local_ffs_empty(void) {
     for(uint32_t type=DOS0+1u;type<=DOS0+7u;type+=2u) {
         char long_path[2u*LN_MAX+2u];
@@ -993,6 +1036,7 @@ int main(int argc,char **argv) {
     verify_root_ofs();
     verify_root_ofs_empty_tail();
     verify_root_ffs_empty_tail();
+    verify_root_empty_chain();
     verify_local_ffs_empty();
     verify_local_ofs_mixed();
     puts("Selective DOS/0-7 Unformat proof: exact subset, directory cache, LNFS, strict refusals");

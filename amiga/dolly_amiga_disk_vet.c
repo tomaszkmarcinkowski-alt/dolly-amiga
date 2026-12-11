@@ -3731,14 +3731,29 @@ static void run_unformat_verify_selection(VetWindow *v) {
     if(empty && !eligible_local)return;
     const int reference_option=AslBase && !empty;
     const int empty_ffs=empty && (v->history_layout.dos_type&1u);
-    int local=0;
+    int root_empty=0,local=0;
+    for(unsigned i=0;empty && i<v->file_count;++i) {
+        const VetPickRow *f=&v->files[i];
+        if(f->picked && !f->item->size && !f->item->parent) {
+            root_empty=1;
+            break;
+        }
+    }
     if(eligible_local) {
+        const char *question=empty_ffs?
+            "Verify the selected empty FFS files using surviving filesystem metadata?\n"
+            "No pre-format image is needed; no file data will be recovered.":
+            "Check just the selected files using surviving OFS metadata?\n"
+            "No pre-format image is needed for this partial reconstruction.";
+        if(root_empty)question=empty_ffs?
+            "For empty root files, select the whole linked chain\n"
+            "and an empty file in the surviving drawer that anchors it.\n"
+            "No pre-format image is needed.":
+            "For empty root files, select the whole linked chain\n"
+            "and the nonempty OFS file that anchors it.\n"
+            "No pre-format image is needed.";
         const LONG mode=dolly_amiga_easy_request(v->w,"Unformat - Verify selection",
-            empty_ffs?"Verify the selected empty FFS files using surviving filesystem metadata?\n"
-                  "No pre-format image is needed; no file data will be recovered.":
-                  "Check just the selected files using surviving OFS metadata?\n"
-                  "No pre-format image is needed for this partial reconstruction.",
-            empty_ffs?"Check surviving metadata":"Check surviving data",
+            question,empty_ffs?"Check surviving metadata":"Check surviving data",
             reference_option?"Use reference...":"Cancel",reference_option?"Cancel":NULL);
         if(mode!=1 && !(reference_option && mode==2))return;
         local=mode==1;

@@ -1,5 +1,6 @@
 #include "dolly_undelete_engine.h"
 #include "dolly_ffs_empty_header.h"
+#include "dolly_unformat_ffs_selective.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -326,21 +327,40 @@ static unsigned history_bucket(const HistoryAudit *v,const char *name) {
 
 /* This only offers a candidate for selection. The write planner checks
  * for competing links and verifies both selected entries from disk. */
-static int root_empty_tail(HistoryAudit *v,uint32_t b,unsigned bucket,
-                           DollyVetHistoryCandidate *c) {
+static int root_empty_entry(HistoryAudit *v,uint32_t b,unsigned bucket,
+                            DollyVetHistoryCandidate *c,uint32_t *next) {
     int available=0;
-    if(!poll(v) || !block_free(v,b,&available) || !available ||
-       !read_block(v,b,v->audit.scratch))return 0;
+    if(!block_valid(v,b) || !poll(v) || !block_free(v,b,&available) ||
+       !available || !read_block(v,b,v->audit.scratch))return 0;
     const unsigned char *p=v->audit.scratch;
     if(word(p,0)!=2u || word(p,1)!=b || word(p,127)!=UINT32_MAX-2u ||
-       word(p,125)!=v->audit.root || word(p,124) || !valid_checksum(p,128u) ||
+       word(p,125)!=v->audit.root || !valid_checksum(p,128u) ||
        !dolly_ffs_empty_data_fields(p))return 0;
     memset(c,0,sizeof(*c));
     if(!history_name(v,p,c->name) || history_bucket(v,c->name)!=bucket)return 0;
+    *next=word(p,124);
     c->header=b;c->parent=v->audit.root;
     c->stamp=history_block_stamp(v->audit.current.dos_type,b,p);
     history_path(v,c,1);
     return 1;
+}
+
+static int has_block(const uint32_t *blocks,unsigned n,uint32_t block) {
+    for(unsigned i=0;i<n;++i)if(blocks[i]==block)return 1;
+    return 0;
+}
+
+static unsigned root_empty_suffix(HistoryAudit *v,uint32_t block,unsigned bucket,
+    DollyVetHistoryCandidate *c,uint32_t *proof,const uint32_t *shown,unsigned shown_count) {
+    unsigned used=0;
+    while(block) {
+        uint32_t next;
+        if(used==DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES-1u || has_block(proof,used,block) ||
+           has_block(shown,shown_count,block) || !root_empty_entry(v,block,bucket,c,&next))return 0;
+        proof[used++]=block;
+        block=next;
+    }
+    return used;
 }
 
 /* An FFS drawer can anchor an empty sibling without relying on raw
@@ -423,7 +443,7 @@ DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditService
                             if(failed(&v))break;
                         }
                         if(historical_dirs_only && empty_count<DISPLAY_LIMIT) {
-                            unsigned bucket=0,j=0;
+                            unsigned bucket=0;
                             uint32_t tail=0;
                             if(v.audit.current.dos_type&1u)
                                 tail=ffs_root_drawer_link(&v,&c,&bucket);
@@ -432,11 +452,19 @@ DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditService
                                 tail=hash_next;
                                 bucket=history_bucket(&v,c.name);
                             }
-                            while(j<empty_count && empty_seen[j]!=tail)++j;
-                            if(tail && j==empty_count && root_empty_tail(&v,tail,bucket,&c)) {
-                                empty_seen[empty_count++]=tail;
-                                if(++out.candidates>DISPLAY_LIMIT)++out.omitted;
-                                else if(found)found(found_context,&c);
+                            uint32_t chain[DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES-1u];
+                            const unsigned n=root_empty_suffix(&v,tail,bucket,&c,chain,
+                                                               empty_seen,empty_count);
+                            if(out.candidates>DISPLAY_LIMIT || n>DISPLAY_LIMIT-out.candidates) {
+                                out.candidates+=n;
+                                out.omitted+=n;
+                            } else for(unsigned j=0;j<n;++j) {
+                                uint32_t next;
+                                if(!root_empty_entry(&v,chain[j],bucket,&c,&next) ||
+                                   next!=(j+1u<n?chain[j+1u]:0u))break;
+                                empty_seen[empty_count++]=chain[j];
+                                ++out.candidates;
+                                if(found)found(found_context,&c);
                             }
                             if(failed(&v))break;
                         }
