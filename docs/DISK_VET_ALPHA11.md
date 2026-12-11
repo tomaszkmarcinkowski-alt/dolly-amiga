@@ -1316,7 +1316,19 @@ for DOS/1, DOS/3 and DOS/7. DOS/5 rebuilt the root and drawer cache
 without the omitted file; DOS/7 kept the verified external comment
 byte-for-byte. The bitmap claimed no historical file data; Resume
 matched the uninterrupted whole image and Undo matched the original
-whole image, including the RDB and neighboring partition. The
-empty-file path is not yet offered in the native GUI, and no new FFS
-path was run in WinUAE. Reference-assisted recovery and ordinary
-Undelete remain unchanged.
+whole image, including the RDB and neighboring partition.
+
+The ordinary Unformat GUI now lists canonical empty FFS file headers
+under surviving drawers. The same selection view offers **Check
+surviving metadata**, then the existing in-place confirmation. Empty
+files must be selected separately from files with data and cannot use
+the HDF export route. The planner still revalidates the directory
+links, cache/comment evidence and allocation before any write.
+Root-level and unresolved empty candidates are not shown. Normal
+Undelete and reference-assisted recovery of nonempty files are
+unchanged.
+
+Host scan coverage verifies that an empty file becomes selectable
+only in Unformat, never exportable, and that residual pointers and
+missing ancestors are rejected. The ordinary MC68000 GUI and FFS plugin
+compile. WinUAE validation of this GUI path is pending.

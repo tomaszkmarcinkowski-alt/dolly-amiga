@@ -1,4 +1,5 @@
 #include "dolly_undelete_engine.h"
+#include "dolly_ffs_empty_header.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -206,7 +207,9 @@ static int history_candidate(HistoryAudit *v,uint32_t block,DollyVetHistoryCandi
     /* Unformat can corroborate an OFS extension chain using the same
      * per-sector owner/sequence/checksum checks as an inline file.
      * Keep the ordinary Undelete scope unchanged. */
-    if(!total || (ofs && !v->historical_dirs_only && (total>INLINE || next)) ||
+    const int empty=!total && !ofs && v->historical_dirs_only && !target &&
+        parent!=v->audit.root && dolly_ffs_empty_data_fields(p);
+    if((!total && !empty) || (ofs && !v->historical_dirs_only && (total>INLINE || next)) ||
        n!=(total<INLINE?total:INLINE) ||
        !block_valid(v,parent) || parent==block ||
        (sibling && (!block_valid(v,sibling) || sibling==block)))return 0;
@@ -214,6 +217,7 @@ static int history_candidate(HistoryAudit *v,uint32_t block,DollyVetHistoryCandi
     c->header=block;c->parent=parent;c->size=len;
     c->stamp=history_mix(word(p,5),block);
     if(!ofs || v->historical_dirs_only)c->stamp=history_block_stamp(v->audit.current.dos_type,block,p);
+    if(empty)return 1;
     /* A unique chain plus data cannot exceed the audited volume. This
      * bounds arithmetic and allocations from a bogus size field. */
     if(total+ext_max>=v->audit.current.blocks-v->audit.layout.reserved)goto bad_chain;
@@ -350,9 +354,16 @@ DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditService
                     if(match<0)break;
                     ++b;++out.free_scanned;
                     if(match>0) {
+                        /* The overwritten root cannot corroborate an empty
+                         * top-level file; an unresolved drawer is no better. */
+                        if(!c.size) {
+                            history_path(&v,&c,historical_dirs_only);
+                            if(failed(&v))break;
+                            if(c.path.unresolved || !c.path.depth)continue;
+                        }
                         if(++out.candidates>DISPLAY_LIMIT)++out.omitted;
                         else if(found) {
-                            history_path(&v,&c,historical_dirs_only);
+                            if(c.size)history_path(&v,&c,historical_dirs_only);
                             if(status(&v)!=DOLLY_VET_STOPPED)found(found_context,&c);
                             if(failed(&v))break;
                         }

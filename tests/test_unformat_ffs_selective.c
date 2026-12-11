@@ -698,9 +698,10 @@ static void stock_local(const char *file,const char *path,uint32_t key,const cha
             assert(plan.patch[i].offset==l.start+(uint64_t)expected[i]*BS);
         assert(word(plan.patch[0].after,hash("KEEP"))==67u &&
                word(plan.patch[0].after,hash("DISCARD"))==0u);
-        assert(claimed(plan.patch[1].after,67u) && claimed(plan.patch[1].after,68u) &&
-               claimed(plan.patch[1].after,69u) && claimed(plan.patch[1].after,70u) &&
-               !claimed(plan.patch[1].after,71u));
+        assert(l.dos_type==DOS0 || l.dos_type==DOS0+1u || l.dos_type==DOS0+2u);
+        assert(claimed(plan.patch[1].after,67u) && !claimed(plan.patch[1].after,71u));
+        for(unsigned b=68u;b<=70u;++b)
+            assert(claimed(plan.patch[1].after,b)==(int)(!(l.dos_type&1u)));
         assert(word(plan.patch[2].after,hash("DIR"))==66u);
     }
     if(qa_fixture)stage_local_fixture(a,qa_fixture);

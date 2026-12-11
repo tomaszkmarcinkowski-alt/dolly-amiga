@@ -2547,6 +2547,42 @@ static void verify_unformat_ofs_extension(void) {
     assert(run_history_mode(&f,&e,1).complete && !e.count);
 }
 
+static void verify_unformat_empty_ffs(void) {
+    enum { HEADER=80, DRAWER=70 };
+    fixture(0,DOS0+1u);
+    historic_dir(DRAWER,ROOT,"Archive");
+    file_in(HEADER,DRAWER,"Empty");
+    unsigned char *h=block(HEADER);
+    put(h,2,0);put(h,4,0);put(h,77,0);put(h,81,0);sum(h,5,128);
+    Evidence e={0};
+    Fixture f=init(NB);
+    assert(run_history(&f,&e).complete && !e.count); /* Ordinary Undelete unchanged. */
+    e.tree=dolly_vet_undelete_tree_open();
+    f=init(NB);
+    assert(e.tree && run_history_mode(&f,&e,1).complete && e.count==1u &&
+           !e.found.size && !e.found.data_blocks && !dolly_vet_history_exportable(&e.found) &&
+           e.found.path.depth==1u && !e.found.path.unresolved);
+    assert(dolly_vet_undelete_tree_seal(e.tree) && dolly_vet_undelete_tree_rows(e.tree)==2u);
+    const DollyVetUndeleteRow *r=dolly_vet_undelete_tree_row(e.tree,1u);
+    assert(r && r->recoverable && !r->size && r->block==HEADER && r->parent &&
+           !strcmp(r->name,"Empty") && !strcmp(r->parent->name,"Archive"));
+    dolly_vet_undelete_tree_close(e.tree);
+
+    const unsigned words[]={2u,4u,6u,77u,126u};
+    for(unsigned i=0;i<sizeof(words)/sizeof(words[0]);++i) {
+        put(h,words[i],120u);sum(h,5,128);
+        f=init(NB);e=(Evidence){0};
+        assert(run_history_mode(&f,&e,1).complete && !e.count);
+        put(h,words[i],0u);
+    }
+    put(h,125,ROOT);sum(h,5,128);
+    f=init(NB);e=(Evidence){0};
+    assert(run_history_mode(&f,&e,1).complete && !e.count);
+    put(h,125,71u);sum(h,5,128);
+    f=init(NB);e=(Evidence){0};
+    assert(run_history_mode(&f,&e,1).complete && !e.count); /* Missing parent. */
+}
+
 /* Live LNFS comment and directory-cache blocks must be classified as
  * metadata, not mistaken for historical data belonging to a deleted file. */
 static void verify_modern_history_metadata(void) {
@@ -4979,6 +5015,7 @@ int main(int argc,char **argv) {
     verify_ffs_undelete_read();
     verify_ffs_extension_chain();
     verify_unformat_ofs_extension();
+    verify_unformat_empty_ffs();
     verify_modern_history_metadata();
     DollyVetReport r;
     Fixture f;

@@ -1,4 +1,5 @@
 #include "dolly_unformat_ffs_selective.h"
+#include "dolly_ffs_empty_header.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -397,11 +398,7 @@ static int geometry(DollyBlockSource *s,const DollyVetLayout *l) {
  * reference-free reconstruction may reconnect a canonical empty file,
  * but cannot promote raw sectors to historical file contents. */
 static int local_file_evidence(uint32_t type,const unsigned char *header) {
-    if(!(type&1u))return word(header,81u)!=0u;
-    if(word(header,81u) || word(header,2u) || word(header,4u) ||
-       word(header,CACHE_EXT))return 0;
-    for(unsigned i=0;i<BUCKETS;++i)if(word(header,BUCKET_START+i))return 0;
-    return 1;
+    return type&1u?dolly_ffs_empty_data_fields(header):word(header,81u)!=0u;
 }
 static DollyUnformatFfsResult selective_plan(
     DollyBlockSource *cur,const DollyVetLayout *c,DollyBlockSource *ref,const DollyVetLayout *r,
