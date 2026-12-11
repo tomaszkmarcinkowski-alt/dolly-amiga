@@ -231,7 +231,7 @@ typedef enum DollyPfsUnformatEntryKind {
 typedef struct DollyPfsUnformatReview {
     unsigned count,omitted;
     struct {
-        uint32_t node,bytes;
+        uint32_t node,bytes,sector,entry_offset;
         DollyPfsUnformatEntryKind kind;
         char path[256];
     } rows[DOLLY_PFS_UNFORMAT_PREVIEW_MAX];
@@ -244,6 +244,14 @@ int dolly_pfs3_unformat_open_candidate(DollyBlockSource *,uint64_t start,uint64_
     DollyPfsAuditNotify,void *,DollyBlockSource **view);
 int dolly_pfs3_unformat_open_candidate_review(DollyBlockSource *,uint64_t start,uint64_t length,
     DollyPfsAuditNotify,void *,DollyBlockSource **view,DollyPfsUnformatReview *);
+
+/* Host/diagnostic selective projection; no write authorization or IFF.
+ * Omits one reviewed regular file in a compact, fully checked tree.
+ * Its directory block, anode block and at most one bitmap page are
+ * copied into the overlay; surviving payload is never modified. */
+int dolly_pfs3_unformat_preview_omit(DollyBlockSource *,uint64_t start,uint64_t length,
+    uint32_t node,const char *reviewed_path,DollyPfsAuditNotify,void *,
+    DollyBlockSource **view,DollyPfsUnformatReview *);
 
 
 /* Typed evidence, not a repair authorization. Filled only after the

@@ -129,7 +129,65 @@ static void local_fixture(Disk *reference,Disk *current) {
     memset(block(current,START+20u),0x6a,SECTOR);
 }
 
+static int cancel_preview(void *context,DollyPfsAuditLevel level,uint32_t block,const char *line) {
+    (void)context;(void)block;(void)line;
+    return level!=DOLLY_PFS_AUDIT_POLL;
+}
+
+static int mixed_selection(const char *quick,const char *full) {
+    enum { BASE=512, SIZE=8650752, LENGTH=8388608, ROOT=514, AB=538, DB=546, BM=548 };
+    DollyBlockSource *input=NULL,*oracle=NULL,*view=NULL;
+    assert(dolly_block_open_file(quick,&input)==DOLLY_BLOCK_OK &&
+           dolly_block_open_file(full,&oracle)==DOLLY_BLOCK_OK &&
+           dolly_block_size(input)==SIZE && dolly_block_size(oracle)==SIZE);
+    DollyPfsUnformatReview *r=malloc(sizeof(*r));
+    assert(r);
+    const char *path[]={"Ref/ZeroBin","Ref/Ref.bin"};
+    const uint32_t node[]={9u,7u};
+    assert(!dolly_pfs3_unformat_preview_omit(input,BASE*SECTOR,LENGTH,node[0],"ZeroBin",
+            NULL,NULL,&view,r) && !view && !r->count);
+    assert(!dolly_pfs3_unformat_preview_omit(input,BASE*SECTOR,LENGTH,node[1]+1u,path[1],
+            NULL,NULL,&view,r) && !view && !r->count);
+    assert(!dolly_pfs3_unformat_preview_omit(input,BASE*SECTOR,LENGTH,node[0],path[0],
+            cancel_preview,NULL,&view,r) && !view && !r->count);
+    for(unsigned omit=0;omit<2u;++omit) {
+        assert(dolly_pfs3_unformat_preview_omit(input,BASE*SECTOR,LENGTH,node[omit],path[omit],
+               NULL,NULL,&view,r) && view && r->count==2u && !r->omitted);
+        assert(!strcmp(r->rows[0].path,"Ref") && r->rows[0].kind==DOLLY_PFS_UNFORMAT_DRAWER &&
+               !strcmp(r->rows[1].path,path[1u-omit]) &&
+               r->rows[1].bytes==(omit?0u:24576u));
+        for(unsigned b=0;b<SIZE/SECTOR;++b) {
+            unsigned char have[SECTOR],want[SECTOR];
+            assert(dolly_block_read(view,b*SECTOR,have,SECTOR).status==DOLLY_BLOCK_OK &&
+                   dolly_block_read(oracle,b*SECTOR,want,SECTOR).status==DOLLY_BLOCK_OK);
+            if(b==AB) {
+                memset(want+16u+12u*node[omit],0,12u);
+                if(omit)memset(want+16u+12u*8u,0,12u);
+            } else if(b==DB) {
+                const unsigned ofs=omit?20u:48u;
+                assert(want[ofs]==28u);
+                if(omit)memcpy(want+20u,want+48u,28u);
+                memset(want+48u,0,28u);
+            } else if(omit && b==ROOT)put(want,17u,get(want,17u)+48u);
+            else if(omit && b==BM) {
+                const unsigned start[]={0u,1250u-898u};
+                for(unsigned run=0;run<2u;++run)
+                    for(unsigned k=start[run];k<start[run]+24u;++k) {
+                        assert(!(want[12u+k/8u]&(128u>>(k%8u))));
+                        want[12u+k/8u]|=(unsigned char)(128u>>(k%8u));
+                    }
+            }
+            assert(!memcmp(have,want,sizeof(want)));
+        }
+        dolly_block_close(view);view=NULL;
+    }
+    free(r);dolly_block_close(oracle);dolly_block_close(input);
+    puts("PFS/3 selective preview: empty or fragmented file omitted, exact metadata, no writes.");
+    return 0;
+}
+
 int main(int argc,char **argv) {
+    if(argc==4 && !strcmp(argv[1],"--preview-omit"))return mixed_selection(argv[2],argv[3]);
     Disk *current=calloc(1,sizeof(*current)),*reference=calloc(1,sizeof(*reference)),
          *staged=calloc(1,sizeof(*staged));
     assert(current && reference && staged);

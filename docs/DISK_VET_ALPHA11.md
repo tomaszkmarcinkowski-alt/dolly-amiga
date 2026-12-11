@@ -1470,3 +1470,27 @@ unchanged. A fresh copy proceeded via Continue and Apply, modified
 only LBAs 514 and 515, and cold-read both files with their expected
 sizes and the nonempty file's original payload hash. No older image,
 physical hardware or release was used.
+
+### Selective PFS proof: omit one regular file (read-only)
+
+The host test now derives a second, read-only view from a fully
+audited compact PFS/3 candidate. The omitted regular file must match
+both its anode number and the exact reviewed path. The current scope
+is one file without hard-link aliases, an anode chain contained in
+one anode block, and at most one affected data bitmap page. The full
+tree must fit the bounded review. It keeps directories, including
+an empty drawer that results from an omission. It drops the reviewed
+directory entry, clears only its anodes, and if needed updates the
+data bitmap and root free-block count in RAM. The independent Disk
+Vet audit must accept the reduced tree. It never writes metadata or
+payload to the source, and does not create an IFF.
+
+For the mixed fixture, selecting against `Ref/ZeroBin` or against
+`Ref/Ref.bin` produced the two possible one-file views. With the
+empty file omitted, no data allocation bits changed. With the
+fragmented 24 KiB file omitted, exactly its two 24-sector runs
+became free in the overlay. Every byte outside the expected metadata
+matched the whole-tree oracle, including both payload runs. A
+mismatched path or anode, or cancellation, returned no view. This
+is a proof for a future file selection workflow; the ordinary GUI,
+Apply and Resume still restore the complete verified PFS tree.

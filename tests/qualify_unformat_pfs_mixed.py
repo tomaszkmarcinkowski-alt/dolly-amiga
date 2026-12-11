@@ -103,6 +103,8 @@ def main():
         path.write_bytes(invalid)
         check([cli, "--verify-candidate", path, "1"], False)
         assert path.read_bytes() == invalid
+    preview = check([build / "test-unformat-pfs", "--preview-omit", live, expected])
+    assert "empty or fragmented file omitted" in preview
     assert live.read_bytes() == fixture and expected.read_bytes() == oracle
     assert quick.read_bytes() == original and projection.read_bytes() == projected
     print("PFS/3: fragmented Ref.bin and empty ZeroBin, two metadata sectors; four contradictions refused.")
