@@ -29,6 +29,7 @@ typedef enum DollyUnformatSfsJournalBlock {
 enum { DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS = 36 };
 
 typedef struct DollyUnformatSfsFileLink {
+    /* Empty corroborated entries have no data extent and no bitmap claim. */
     uint32_t object, container, first_block, blocks;
     uint64_t logical_bytes;
     uint8_t owner_bytes_missing, terminal_explicit, allocation_corroborated;

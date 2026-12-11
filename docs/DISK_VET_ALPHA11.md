@@ -1377,3 +1377,29 @@ root/bitmap image byte-for-byte; only LBAs 576 and 577 changed. A
 read-only cold boot read 1200-byte `DIR/KEEP` with its known SHA-256
 and zero-byte `DIR/DISCARD`. No pre-format HDF was attached, and no
 physical test or release was made.
+
+## Empty entries in a corroborated SFS/0 or SFS/2 drawer
+
+The local SFS reconstruction can now keep an empty regular file
+alongside the verified data-bearing files in the same drawer. It
+requires the same independently corroborated OBJC, HTAB and node slot
+as for a nonempty entry, a zero size and zero first data block, and
+no explicit extent owner contradicting the empty entry. It adds the
+object node but no extent or bitmap claim and does not read or
+fingerprint payload for the empty file. Existing nonempty extent
+checks, the final independent audit, the native IFF format and the
+seven-sector write fence are unchanged. This does not broaden the
+planner to arbitrary drawers or all-empty detached journals.
+
+`tests/qualify_unformat_sfs_empty.py` adds `OldTree/Empty.bin` to
+disposable variants of the two archived native Quick Format
+captures, with no older image as input. On the host, both projected
+drawers contained nine files: eight unchanged 32 KiB files and the
+new 0 B entry. Each kept eight extents and changed only the same seven
+metadata sectors. The alternate fixtures with a residual data key,
+a contradictory node container or an old extent explicitly naming
+the empty object were refused. Both variants passed guarded Apply
+and all eight Stop/Resume/Undo boundaries; Resume matched the
+projection and Undo returned the original fixture exactly.
+Host suite 76/76; ordinary MC68000 GUI and SFS plugin compile.
+These mixed fixtures have not yet been run in WinUAE.

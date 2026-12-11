@@ -236,9 +236,16 @@ int main(int argc, char **argv)
                 (unsigned long)evidence.targets[i].block,(unsigned)evidence.targets[i].encoded_bytes,
                 evidence.targets[i].from_zero?"from zero":"delta",
                 (unsigned)evidence.targets[i].retained_words,findings[evidence.targets[i].decoded32]);
-        printf("Corroborated historical first extents: %u.\n",evidence.file_links);
+        unsigned extents=0;
+        for(unsigned i=0;i<evidence.file_links;++i)if(evidence.links[i].blocks)++extents;
+        printf("Corroborated historical first extents: %u.\n",extents);
         for(unsigned i=0;i<evidence.file_links;++i) {
             const DollyUnformatSfsFileLink *x=&evidence.links[i];
+            if(!x->blocks) {
+                printf("  Object %lu in container %lu: corroborated empty file; no payload.\n",
+                       (unsigned long)x->object,(unsigned long)x->container);
+                continue;
+            }
             printf("  Object %lu in container %lu: first extent %lu + %lu blocks;"
                    " %u owner bytes absent from delta; %s.\n",
                 (unsigned long)x->object,(unsigned long)x->container,(unsigned long)x->first_block,

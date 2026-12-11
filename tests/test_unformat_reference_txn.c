@@ -210,7 +210,8 @@ static void save_fixture(const char *name,const void *bytes,size_t size) {
     assert(f && fwrite(bytes,1,size,f)==size && fclose(f)==0);
 }
 
-static int local_test(const char *current_path,const char *expected_path,int save_native_fixture,int sfs) {
+static int local_test(const char *current_path,const char *expected_path,int save_native_fixture,
+                      int sfs,int expect_empty) {
     File current=load(current_path),expected=load(expected_path);
     assert(current.bytes==expected.bytes);
     /* expected is an oracle only. It is never passed to the engine. */
@@ -235,18 +236,23 @@ static int local_test(const char *current_path,const char *expected_path,int sav
            DOLLY_UNFORMAT_REFERENCE_READY && iff && bytes && j->count==patches && !m.writes);
     #undef LOCAL_PREPARE
     if(sfs) {
-        assert(review.count==8u && !strcmp(review.directory,"OldTree"));
-        unsigned seen=0;
+        assert(review.count==(expect_empty?9u:8u) && !strcmp(review.directory,"OldTree"));
+        unsigned seen=0,empty=0;
         for(unsigned i=0;i<review.count;++i) {
-            assert(review.files[i].logical_bytes==32768u);
             const unsigned at=review.files[i].name_offset;
-            assert(at<=sizeof(review.names)-sizeof("Ref00.bin"));
+            assert(at<=sizeof(review.names)-sizeof("Empty.bin"));
             const char *name=review.names+at;
+            if(!review.files[i].logical_bytes) {
+                assert(expect_empty && !memcmp(name,"Empty.bin",sizeof("Empty.bin")));
+                ++empty;
+                continue;
+            }
+            assert(review.files[i].logical_bytes==32768u);
             assert(!memcmp(name,"Ref0",4u) && name[4]>='0' && name[4]<='7' &&
                    !memcmp(name+5,".bin",5u));
             seen|=1u<<(unsigned)(name[4]-'0');
         }
-        assert(seen==255u);
+        assert(seen==255u && empty==(unsigned)expect_empty);
     }
     DollyUnformatResumeIff parsed;
     assert(dolly_unformat_resume_iff_decode(iff,bytes,&parsed) &&
@@ -316,9 +322,10 @@ static int local_test(const char *current_path,const char *expected_path,int sav
 int main(int argc,char **argv) {
     if(argc>=4 && !strcmp(argv[1],"--local")) {
         assert(argc==4 || (argc==5 && !strcmp(argv[4],"--save-native-fixture")));
-        return local_test(argv[2],argv[3],argc==5,0);
+        return local_test(argv[2],argv[3],argc==5,0,0);
     }
-    if(argc==4 && !strcmp(argv[1],"--local-sfs"))return local_test(argv[2],argv[3],0,1);
+    if(argc==4 && !strcmp(argv[1],"--local-sfs"))return local_test(argv[2],argv[3],0,1,0);
+    if(argc==4 && !strcmp(argv[1],"--local-sfs-empty"))return local_test(argv[2],argv[3],0,1,1);
     assert(argc==3 || (argc==4 && !strcmp(argv[3],"2")));
     const unsigned part=argc==4?2u:1u;
     File current=load(argv[1]),reference=load(argv[2]);

@@ -388,14 +388,26 @@ static void corroborate_journal_links(const JournalLinks *w,const Layout *v,
 
         const uint32_t key=beword(p,12);
         const uint64_t size=sfs2?(uint64_t)beword(p,16)*65536u+get16(p+20u):beword(p,16);
+        const uint32_t owner=UINT32_C(0x80000000)|id;
+        if(!size) {
+            /* The matching from-zero OBJC and surviving HTAB attest to
+             * the empty entry. Do not ignore a contradictory old extent. */
+            if(key)continue;
+            for(unsigned j=0;j<extent_count;++j) {
+                const unsigned at=16u+j*stride;
+                if(journal_has(e,at+8u,4u) && beword(e->data+at,8u)==owner)conflict=1;
+            }
+            if(!conflict)out->links[out->file_links++]=(DollyUnformatSfsFileLink){
+                .object=id,.container=w->directory.at,.owner_bytes_missing=(uint8_t)missing};
+            continue;
+        }
         const uint64_t wanted=(size+SECTOR-1u)/SECTOR;
-        if(!wanted || key<v->bitmaps+v->pages || key>=v->last || wanted>v->last-key)continue;
+        if(key<v->bitmaps+v->pages || key>=v->last || wanted>v->last-key)continue;
         for(unsigned j=0;j<used;++j)
             if(fragments[j].block>=key && fragments[j].block-key<wanted)conflict=1;
         for(unsigned j=0;j<out->operations;++j)
             if(out->targets[j].block>=key && out->targets[j].block-key<wanted)conflict=1;
         if(conflict)continue;
-        const uint32_t owner=UINT32_C(0x80000000)|id;
         unsigned matches=0, same_owner=0, overlaps=0, terminal=0, continuation=0;
         for(unsigned j=0;j<extent_count;++j) {
             const unsigned at=16u+j*stride;
@@ -519,7 +531,7 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
     enum { ADM,ROOT,HASH,EXTENT,INDEX,DIR,MAP };
     const unsigned sfs2=v->type==SFS2,stride=sfs2?16u:14u,name=sfs2?27u:25u;
     const unsigned slots=(SECTOR-20u)/10u;
-    if(!e->file_links || e->file_links>(SECTOR-16u)/stride || !w->directory.at ||
+    if(!e->file_links || !w->directory.at ||
        !w->hash.at || w->hash.at==w->directory.at || w->directory.at<=v->dir ||
        w->hash.at<=v->dir)return 0;
     const uint32_t parent=beword(w->directory.data,12);
@@ -539,8 +551,8 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
         if(!id)break;
         unsigned i=0;
         while(i<e->file_links && e->links[i].object!=id)++i;
-        if(i==e->file_links || id==parent || !e->links[i].allocation_corroborated ||
-           SECTOR-at<name+2u)return 0;
+        if(i==e->file_links || id==parent || SECTOR-at<name+2u ||
+           (e->links[i].blocks && !e->links[i].allocation_corroborated))return 0;
         const unsigned char *end=memchr(p+name,0,SECTOR-at-name);
         if(!end || !name_hash_matches(p+name,(unsigned)(end-(p+name)),sensitive,
                                       get16(w->index.data+20u+10u*(id-1u)+8u)))return 0;
@@ -598,16 +610,24 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
     node[8]=(unsigned char)(parent_hash>>8);node[9]=(unsigned char)parent_hash;
 
     uint32_t used=0,previous_end=v->bitmaps+v->pages;
+    unsigned runs=0;
     unsigned char selected[DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS]={0};
     for(unsigned rank=0;rank<e->file_links;++rank) {
         unsigned i=e->file_links;
         for(unsigned j=0;j<e->file_links;++j)
             if(!selected[j] && (i==e->file_links || e->links[j].first_block<e->links[i].first_block))i=j;
         const DollyUnformatSfsFileLink *x=&e->links[i];
-        if(x->first_block<previous_end || x->first_block>=MAP_SPAN ||
-           x->blocks>MAP_SPAN-x->first_block || x->object<=2u ||
-           x->object==parent || x->object>slots)goto done;
+        if(x->object<=2u || x->object==parent || x->object>slots)goto done;
         selected[i]=1;
+        node=ndc+20u+10u*(x->object-1u);
+        sfs_put(node,w->directory.at);
+        memcpy(node+8,w->index.data+20u+10u*(x->object-1u)+8u,2u);
+        if(!x->blocks) {
+            if(x->first_block || x->logical_bytes)goto done;
+            continue;
+        }
+        if(x->first_block<previous_end || x->first_block>=MAP_SPAN ||
+           x->blocks>MAP_SPAN-x->first_block || runs>=(SECTOR-16u)/stride)goto done;
         previous_end=x->first_block+x->blocks;
         for(uint32_t b=x->first_block;b<previous_end;++b) {
             const unsigned bit=0x80u>>(b%8u);
@@ -615,10 +635,7 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
             map[MAP_HEADER+b/8u]&=(unsigned char)~bit;
         }
         used+=x->blocks;
-        node=ndc+20u+10u*(x->object-1u);
-        sfs_put(node,w->directory.at);
-        memcpy(node+8,w->index.data+20u+10u*(x->object-1u)+8u,2u);
-        unsigned char *run=bndc+16u+rank*stride;
+        unsigned char *run=bndc+16u+runs++*stride;
         sfs_put(run,x->first_block);
         sfs_put(run+4u,0); /* New terminal, not a reconstruction of an unknown old link. */
         sfs_put(run+8u,UINT32_C(0x80000000)|x->object);
@@ -627,7 +644,7 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
     }
     if(used>beword(root,SECTOR-28u))goto done;
     sfs_put(root+SECTOR-28u,beword(root,SECTOR-28u)-used);
-    bndc[12]=0;bndc[13]=(unsigned char)e->file_links;
+    bndc[12]=0;bndc[13]=(unsigned char)runs;
     for(unsigned i=0;i<SFS_PROJECTION_SECTORS;++i)seal_sector(p->sectors[i].bytes,v->type);
     DollyBlockSource *overlay=NULL;
     if(dolly_block_open_backend(dolly_block_size(s),projection_read,projection_close,p,&overlay)==DOLLY_BLOCK_OK) {
