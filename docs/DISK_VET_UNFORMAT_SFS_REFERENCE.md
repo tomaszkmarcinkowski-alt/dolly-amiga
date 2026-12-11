@@ -120,5 +120,17 @@ exactly LBAs 514, 515, 516, 518, 519, 520, 521, 522 and 546 on each
 disposable image. On cold read-only restart only those two files were
 listed and both payloads matched. Native SFS/2 Resume from a separately
 prepared ABRT checkpoint with one metadata sector applied produced an
-image identical to uninterrupted Apply. This test covers Resume and
-does not exercise the native Stop/ASL save sequence or physical disks.
+image identical to uninterrupted Apply.
+
+A separate WinUAE run exercised **Stop** and ASL save on both SFS/0 and
+SFS/2. An isolated QA build paused after the third verified write
+(ABRT plus two metadata sectors, disk LBAs 512, 514 and 515). The
+operator's Stop left exactly that prefix. The warning's **Save restore
+file** option was initially unchecked; enabling it and saving in ASL
+produced a 10,668-byte IFF with engine 7, both selected filenames and
+a valid SHA2 chunk. The harness copied the IFF out of the guest and
+generated its independent SHA-256 approval. An ordinary build then
+resumed that actual IFF after a cold restart without a historical
+image; each result matched uninterrupted Apply byte-for-byte. The
+test used disposable copies and did not exercise the GUI fingerprint
+save or physical disks.

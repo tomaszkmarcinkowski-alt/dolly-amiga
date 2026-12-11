@@ -4988,10 +4988,22 @@ static int native_reference_bound(const DollyUnformatReferenceJournal *j,const D
             "\x1d\xcd\xcf\xd0\x64\x07\xbc\x2b\x37\x4c\x73\x9a\xd4\x67\x71\xcc",
             "\x04\xaf\xda\xb2\xb1\x38\x56\xe8\x67\x35\x62\xaa\xbe\xf0\x44\x69"
             "\xa9\x08\x25\xb6\x5d\xc8\x3a\x62\xf9\xc5\xba\x6c\xdb\x90\x3e\xf2"};
+        /* Allow the deterministic Stop checkpoint for the same two
+         * disposable fixtures and exactly their qualified selections. */
+        static const unsigned char selected[][33]={
+            "\xa6\xf5\xb7\xeb\x8b\x04\x98\xc1\xe5\x3a\x4a\xc7\x03\x71\x16\xf9"
+            "\x1e\x71\xc9\x1a\xdb\x9d\x87\x52\xd6\xc8\xf6\x6f\x76\x3e\xbd\xc9",
+            "\xdb\x53\x59\xac\x28\x76\x5c\xc5\xd1\x5a\x0b\xa3\xde\x77\x1b\xe7"
+            "\x35\xc1\xaa\x8e\x20\xfb\x96\x8e\xbc\x47\xb7\x68\x25\x30\xf4\x7c"};
         const unsigned k=(ep->selected_rdb_dos_type&255u)!=0u;
-        if(j->disk_bytes!=8388608u || j->count!=DOLLY_SFS_LOCAL_PROJECTION_SECTORS ||
-           (memcmp(j->original_sha256,expected[k],32u) &&
-            memcmp(j->original_sha256,mixed[k],32u)))return 0;
+        if(j->disk_bytes!=8388608u) return 0;
+        if(j->count==DOLLY_SFS_LOCAL_PROJECTION_SECTORS) {
+            if(memcmp(j->original_sha256,expected[k],32u) &&
+               memcmp(j->original_sha256,mixed[k],32u)) return 0;
+        } else if(j->count!=9u || j->partition!=1u ||
+                  j->layout.start!=262144u || j->layout.length!=8126464u ||
+                  memcmp(j->original_sha256,mixed[k],32u) ||
+                  memcmp(j->reference_sha256,selected[k],32u)) return 0;
     } else if(local) {
         static const unsigned char expected[]=
             "\x80\x59\x8f\x8a\xf6\xbe\x39\x38\xb0\xb2\xc4\xa7\x4e\x3c\xe7\x9b"
