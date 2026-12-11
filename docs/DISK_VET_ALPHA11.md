@@ -1090,3 +1090,30 @@ separate read-only cold boot, AmigaDOS read all eight listed files
 per variant with their expected SHA-256. Host suite 76/76 and both
 MC68000 builds passed. No physical tests, no new OS 2.x test and
 no claim of broader SFS coverage.
+
+### DOS/0 and DOS/2 without a reference: selected-file shadow
+
+The new portable read-only path takes just a clean post-Quick
+Format volume and the user's exact selected surviving headers and
+paths. It starts with DOS/0 and DOS/2 because OFS data blocks carry
+an owner, sequence, byte count and checksum. The current root must
+be empty, and each selected nonempty file must be reachable through
+surviving drawer hash chains. An immediate child of the erased root
+has no such independent forward link, so a detached root-level file
+is not eligible. A surviving drawer's parent pointer anchors the
+new partial tree, not proof of its historical membership. Conflicting
+retained names, including folded DOS/2 names, are refused rather than
+ranked by timestamp. The ordinary bitmap ownership walker verifies
+the entire selected OFS chain; it must not free any currently owned
+sectors. The shadow is independently audited again. This verifies
+surviving consistency, not byte freshness relative to the old disk.
+
+On the natively formatted DOS/0 and DOS/2 WinUAE captures, the host
+test harness passed only the post-format HDF, selected
+`DIR/KEEP` (header 67), and derived exactly three metadata patches:
+the drawer (66), bitmap (65), and root (64). `DIR/DISCARD` remained
+excluded; all three retained data sectors remained unmodified and
+were marked used in the shadow. Both source HDF hashes were unchanged.
+Synthetic negatives cover wrong OFS owner, corrupted checksum, missing
+drawer membership, duplicate names, nonempty root and unsupported
+FFS. This is not yet a GUI, in-place write or native mount test.

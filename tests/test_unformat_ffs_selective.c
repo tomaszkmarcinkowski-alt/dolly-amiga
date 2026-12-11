@@ -219,6 +219,62 @@ static void intl_fixture(uint32_t type,int wrong_bucket,int duplicate) {
     memcpy(live(SKIP),ref[SKIP],BS);
 }
 
+static DollyUnformatFfsResult run_local(const DollyUnformatFfsSelectedHeader *want,
+    const char *path,const DollyVetHooks *hooks) {
+    DollyBlockSource *a=NULL;
+    Reader x={&cur[0][0],&c,0};
+    assert(dolly_block_open_backend(sizeof(cur),read_fenced,leave,&x,&a)==DOLLY_BLOCK_OK);
+    memcpy(before,cur,sizeof(cur));
+    const DollyUnformatFfsResult result=dolly_unformat_ofs_local_review(a,&c,want,&path,1,hooks,&plan);
+    assert(!memcmp(before,cur,sizeof(cur)));
+    if(result!=DOLLY_UNFORMAT_FFS_READY)assert(!plan.count && !plan.files && !plan.directories);
+    dolly_block_close(a);
+    return result;
+}
+
+static void verify_local(void) {
+    ofs_fixture();
+    /* The only external bytes are the reviewed header copied from the
+     * post-format volume, never from a historical image. */
+    unsigned char hdr[BS];
+    memcpy(hdr,live(KEEP),BS);
+    const DollyUnformatFfsSelectedHeader kept={KEEP,hdr};
+    assert(run_local(&kept,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_READY);
+    verify_shadow();
+    assert(run_local(&kept,"DIR_001/AN",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    memcpy(hdr,live(TOP),BS);
+    const DollyUnformatFfsSelectedHeader top={TOP,hdr};
+    assert(run_local(&top,"TOP",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    memcpy(hdr,live(KEEP),BS);
+    unsigned stopped=0;
+    const DollyVetHooks hooks={&stopped,stop,NULL};
+    assert(run_local(&kept,"DIR/AN",&hooks)==DOLLY_UNFORMAT_FFS_STOPPED);
+    /* A checksum alone cannot let another file claim this OFS block. */
+    put(live(KEEP_DATA),1,SKIP);checksum(live(KEEP_DATA),5u);
+    assert(run_local(&kept,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    ofs_fixture();
+    live(KEEP_DATA)[24]^=1u;
+    assert(run_local(&kept,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    ofs_fixture();
+    put(live(DIR),hash("AN"),SKIP);checksum(live(DIR),5u);
+    assert(run_local(&kept,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    ofs_fixture();
+    memcpy(live(DETACHED),live(DIR),BS);
+    put(live(DETACHED),1,DETACHED);name(live(DETACHED),"dir");checksum(live(DETACHED),5u);
+    assert(run_local(&kept,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    ofs_fixture();
+    memcpy(live(ROOT),ref[ROOT],BS);memcpy(live(MAP),ref[MAP],BS);
+    assert(run_local(&kept,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    intl_fixture(DOS0+2u,0,0);
+    memcpy(hdr,live(KEEP),BS);
+    assert(run_local(&kept,"DIR/\xe9N",NULL)==DOLLY_UNFORMAT_FFS_READY);
+    intl_fixture(DOS0+2u,0,1);
+    assert(run_local(&kept,"DIR/\xe9N",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    fixture(); c.dos_type=DOS1;
+    memcpy(hdr,live(KEEP),BS);
+    assert(run_local(&kept,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+}
+
 static void verify_intl(uint32_t type) {
     intl_fixture(type,0,0);
     const DollyUnformatFfsSelectedHeader want[]={{KEEP,ref[KEEP]},{SKIP,ref[SKIP]}};
@@ -476,12 +532,40 @@ static void variant_stock_fixture(const char *current,const char *reference,
            (unsigned)(l.dos_type-DOS0),path,plan.files,plan.directories,plan.count,cache);
     dolly_block_close(a);dolly_block_close(b);
 }
+static void stock_local(const char *file,const char *path,uint32_t key) {
+    DollyBlockSource *a=NULL;
+    DollyRdb map;
+    assert(dolly_block_open_file(file,&a)==DOLLY_BLOCK_OK);
+    assert(dolly_rdb_scan(a,0u,BS,16u,&map)==DOLLY_RDB_OK && map.partition_count==2u);
+    const DollyPartition p=map.partitions[0];
+    const DollyVetLayout l={p.start_bytes,p.length_bytes,BS,p.reserved_blocks,p.dos_type};
+    assert(l.length>=BS && key<l.length/BS);
+    unsigned char header[BS];
+    assert(dolly_block_read(a,l.start+(uint64_t)key*BS,header,BS).status==DOLLY_BLOCK_OK);
+    const DollyUnformatFfsSelectedHeader item={key,header};
+    assert(dolly_unformat_ofs_local_review(a,&l,&item,&path,1,NULL,&plan)==DOLLY_UNFORMAT_FFS_READY);
+    assert(plan.files==1 && plan.directories==1 && plan.count==3);
+    const uint32_t expected[]={66u,65u,64u};
+    for(unsigned i=0;i<plan.count;++i)
+        assert(plan.patch[i].offset==l.start+(uint64_t)expected[i]*BS);
+    assert(word(plan.patch[0].after,hash("KEEP"))==67u &&
+           word(plan.patch[0].after,hash("DISCARD"))==0u);
+    assert(claimed(plan.patch[1].after,67u) && claimed(plan.patch[1].after,68u) &&
+           claimed(plan.patch[1].after,69u) && claimed(plan.patch[1].after,70u) &&
+           !claimed(plan.patch[1].after,71u));
+    assert(word(plan.patch[2].after,hash("DIR"))==66u);
+    printf("DOS/%u %s: audited partial projection, %u metadata sectors. No writes.\n",
+           (unsigned)(l.dos_type-DOS0),path,plan.count);
+    dolly_block_close(a);
+}
 int main(int argc,char **argv) {
     if(argc==5) {
         char *end=NULL;
         const unsigned long key=strtoul(argv[4],&end,10);
         assert(key && key<=UINT32_MAX && end && !*end);
-        variant_stock_fixture(argv[1],argv[2],argv[3],(uint32_t)key);return 0;
+        if(!strcmp(argv[1],"--local"))stock_local(argv[2],argv[3],(uint32_t)key);
+        else variant_stock_fixture(argv[1],argv[2],argv[3],(uint32_t)key);
+        return 0;
     }
     if(argc==3) { stock_fixture(argv[1],argv[2]);return 0; }
     assert(argc==1);
@@ -532,6 +616,7 @@ int main(int argc,char **argv) {
     fixture();
     memcpy(live(ROOT),ref[ROOT],BS);memcpy(live(MAP),ref[MAP],BS);
     assert(run(want,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
+    verify_local();
     verify_ofs();
     verify_intl(DOS0+2u);verify_intl(DOS0+3u);
     verify_cache(DOS0+4u);verify_cache(DOS0+5u);
