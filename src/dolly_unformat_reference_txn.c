@@ -457,6 +457,20 @@ static int parse_omission(const void **packet,size_t *size,Omission *omit) {
     return 1;
 }
 
+int dolly_unformat_reference_iff_journal(const void *iff,size_t bytes,DollyUnformatReferenceJournal *j) {
+    DollyUnformatResumeIff env;
+    if(!dolly_unformat_resume_iff_decode(iff,bytes,&env))return 0;
+    const void *payload=env.payload;
+    size_t n=env.payload_size;
+    if(env.engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT) {
+        Omission omit;
+        if(!parse_omission(&payload,&n,&omit))return 0;
+    } else if(env.engine!=DOLLY_UNFORMAT_RESUME_PFS_LOCAL &&
+              env.engine!=DOLLY_UNFORMAT_RESUME_SFS_LOCAL &&
+              env.engine!=DOLLY_UNFORMAT_RESUME_DUR1)return 0;
+    return dolly_unformat_reference_journal_decode(payload,n,j);
+}
+
 static int build_iff(const DollyUnformatReferenceJournal *j,DollyBlockSource *reference,
                       DollyUnformatResumeEngine engine,const Omission *omit,void **out,size_t *size) {
     if(out)*out=NULL;

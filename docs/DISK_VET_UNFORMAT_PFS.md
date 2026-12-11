@@ -137,4 +137,10 @@ points for the empty-file omission and six for the fragmented-file
 omission resumed to the same output and rolled back to the exact
 post-format input. A re-encoded IFF with the other valid omission recipe
 but unchanged patches was refused. The last regular file cannot be
-omitted. This is not yet exposed in the GUI or qualified under WinUAE.
+omitted. The Amiga GUI reuses the scrollable Disk Vet picker: choose **Omit a
+file...**, select one regular file, and review the exact exclusion
+before **Apply in place**. It offers omission only for complete previews
+with at least two regular files and no links. The native Resume route
+recognizes engine 6 without asking for a pre-format image, but still
+requires independently approved IFF bytes and the matching partition.
+The native MC68000 build passed; emulator qualification is separate.

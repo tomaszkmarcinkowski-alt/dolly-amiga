@@ -858,8 +858,8 @@ typedef struct VetPartitionRow {
     int unavailable;
 } VetPartitionRow;
 
-static int pick_vet_rows(VetWindow *v,VetPartitionRow *items,unsigned count,
-                         const char *title,const char *action,int multiple,int review) {
+static int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,unsigned count,
+                         const char *title,const char *action,int multiple,int review,const char *alt) {
     struct Window *w=NULL;
     struct Gadget *gadgets=NULL,*last,*scan,*listview;
     APTR visual=NULL;
@@ -884,7 +884,10 @@ static int pick_vet_rows(VetWindow *v,VetPartitionRow *items,unsigned count,
     const LONG button_w=cancel_w>action_w?cancel_w:action_w;
     const LONG width=screen->Width-24L<520?screen->Width-24L:520;
     const LONG height=156L+4L*(row-14);
+    const LONG alt_w=alt?dolly_amiga_dialog_button_width(&measure,alt):0;
     if(width<2*button_w+28 || height+screen->BarHeight+4>screen->Height)goto out;
+    /* On a narrow screen keep ordinary review usable. */
+    if(alt && width<2*button_w+alt_w+42L+screen->WBorLeft+screen->WBorRight)alt=NULL;
     /* The log can be hidden while this modal picker remains open. */
     visual=GetVisualInfo(screen,TAG_DONE);
     if(!visual)goto out;
@@ -912,6 +915,10 @@ static int pick_vet_rows(VetWindow *v,VetPartitionRow *items,unsigned count,
     scan=last;
     last=dolly_amiga_dialog_button(last,visual,right-button_w,footer,button_w,row,VET_CANCEL,"Cancel",0);
     if(!last)goto out;
+    if(alt) {
+        last=dolly_amiga_dialog_button(last,visual,left,footer,alt_w,row,VET_REPAIR,alt,0);
+        if(!last)goto out;
+    }
     dolly_amiga_dialog_panel(w,visual,left-4,footer-3,right-left+8,row+6);
     AddGList(w,gadgets,(ULONG)-1,-1,NULL);
     RefreshGList(gadgets,w,NULL,-1);
@@ -934,6 +941,7 @@ static int pick_vet_rows(VetWindow *v,VetPartitionRow *items,unsigned count,
             }
             GT_ReplyIMsg(m);
             if(cls==IDCMP_CLOSEWINDOW || id==VET_CANCEL){result=-1;done=1;}
+            else if(alt && id==VET_REPAIR){result=-3;done=1;}
             else if(id==VET_PARTITIONS && !review && (unsigned)code<count) {
                 if(multiple) {
                     const unsigned bit=1u<<code;
@@ -957,6 +965,11 @@ out:
     if(visual)FreeVisualInfo(visual);
 
     return result;
+}
+
+static int pick_vet_rows(VetWindow *v,VetPartitionRow *items,unsigned count,
+                         const char *title,const char *action,int multiple,int review) {
+    return pick_vet_rows_alt(v,items,count,title,action,multiple,review,NULL);
 }
 
 static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned count) {
@@ -5029,7 +5042,7 @@ done:
     return result;
 }
 
-static int pfs_review_proposal(VetWindow *v,const DollyPfsUnformatReview *review) {
+static int pfs_review_proposal(VetWindow *v,const DollyPfsUnformatReview *review,const char *excluded) {
     if(!review || review->count>DOLLY_PFS_UNFORMAT_PREVIEW_MAX ||
        !(review->count || review->omitted))return -2;
     VetPartitionRow *rows=calloc(LOG_LINES,sizeof(*rows));
@@ -5042,17 +5055,20 @@ static int pfs_review_proposal(VetWindow *v,const DollyPfsUnformatReview *review
     unsigned count=0,shown=0;
     int result=-2;
     char line[sizeof(review->rows[0].path)+40u];
-    if(pixels<1 || !unformat_review_row(rows,&count,&rp,pixels,"The whole verified tree will be restored.") ||
+    if(pixels<1 || !unformat_review_row(rows,&count,&rp,pixels,excluded?
+            "The verified tree will be restored without this file:":"The whole verified tree will be restored.") ||
+       (excluded && !unformat_review_row(rows,&count,&rp,pixels,excluded)) ||
        !unformat_review_row(rows,&count,&rp,pixels,"This preview does not verify the old contents of file data."))
         goto done;
+    unsigned files=0,links=0;
     for(;shown<review->count;++shown) {
         char bytes[21];
         const char *suffix=NULL;
         switch(review->rows[shown].kind) {
             case DOLLY_PFS_UNFORMAT_DRAWER: suffix=" (drawer)";break;
-            case DOLLY_PFS_UNFORMAT_FILE_LINK: suffix=" (file link)";break;
-            case DOLLY_PFS_UNFORMAT_DRAWER_LINK: suffix=" (drawer link)";break;
-            case DOLLY_PFS_UNFORMAT_FILE: break;
+            case DOLLY_PFS_UNFORMAT_FILE_LINK: suffix=" (file link)";++links;break;
+            case DOLLY_PFS_UNFORMAT_DRAWER_LINK: suffix=" (drawer link)";++links;break;
+            case DOLLY_PFS_UNFORMAT_FILE: ++files;break;
         }
         if(suffix)snprintf(line,sizeof(line),"%s%s",review->rows[shown].path,suffix);
         else {
@@ -5070,10 +5086,43 @@ static int pfs_review_proposal(VetWindow *v,const DollyPfsUnformatReview *review
         snprintf(line,sizeof(line),"%u additional entries are not shown in this preview.",omitted);
         if(!unformat_review_row(rows,&count,&rp,pixels,line))goto done;
     }
-    result=pick_vet_rows(v,rows,count,"PFS Unformat - Review files","Continue",0,1);
+    result=pick_vet_rows_alt(v,rows,count,"PFS Unformat - Review files","Continue",0,1,
+                            !excluded && !omitted && !links && files>=2u?"Omit a file...":NULL);
 done:
     free(rows);
     return result;
+}
+
+/* Keep row identity separate from the display text; confirm the entire
+ * escaped path in the subsequent review before approving any writes. */
+static int pfs_pick_omission(VetWindow *v,const DollyPfsUnformatReview *review) {
+    VetPartitionRow *rows=calloc(review->count,sizeof(*rows));
+    if(!rows)return -2;
+    unsigned indices[DOLLY_PFS_UNFORMAT_PREVIEW_MAX],count=0;
+    struct Screen *screen=v->parent->WScreen;
+    struct RastPort rp=screen->RastPort;
+    SetFont(&rp,dolly_amiga_font(0));
+    const LONG width=screen->Width-24L<520?screen->Width-24L:520;
+    const LONG pixels=width-screen->WBorLeft-screen->WBorRight-20L-VET_LIST_RAIL_WIDTH-12L;
+    for(unsigned i=0;i<review->count;++i) {
+        if(review->rows[i].kind!=DOLLY_PFS_UNFORMAT_FILE)continue;
+        char *label=rows[count].text;
+        const size_t cap=sizeof(rows[count].text);
+        const char *path=review->rows[i].path;
+        const size_t len=strlen(path);
+        if(len<cap && TextLength(&rp,(STRPTR)path,(ULONG)len)<=pixels)
+            memcpy(label,path,len+1u);
+        else {
+            const char *base=strrchr(path,'/');
+            base=base?base+1:path;
+            snprintf(label,cap,"%u: ...%.85s",count+1u,base);
+        }
+        indices[count++]=i;
+    }
+    const int choice=count>=2u?pick_vet_rows(v,rows,count,
+                "PFS Unformat - Choose one file to omit","Review",0,0):-2;
+    free(rows);
+    return choice>=0?(int)indices[choice]:choice;
 }
 
 static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff,
@@ -5083,8 +5132,8 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
     const DollyEndpoint *ep=v->vet_selected;
     const int pfs=ep && ep->selected_rdb_dos_type==UINT32_C(0x50465303);
     const int local=ref==NULL;
-    const DollyUnformatResumeEngine engine=local && ep?native_local_engine(ep->selected_rdb_dos_type):
-                                                        DOLLY_UNFORMAT_RESUME_DUR1;
+    DollyUnformatResumeEngine engine=local && ep?native_local_engine(ep->selected_rdb_dos_type):
+                                                  DOLLY_UNFORMAT_RESUME_DUR1;
     const int partial=engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL;
     DollyWarnings warnings={0};
     NativeUnformatResume *r=calloc(1,sizeof(*r));
@@ -5104,11 +5153,12 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
        (local?engine==DOLLY_UNFORMAT_RESUME_DUR1:(!ref->size || ref->size>INT32_MAX)))goto done;
     why="The restore file does not describe the selected partition.";
     if(!apply && (!dolly_unformat_resume_iff_decode(resume_packet,bytes,&env) ||
-       env.engine!=engine || env.start!=ep->partition_start_bytes ||
-       env.length!=ep->partition_length_bytes || (env.original_dos_type!=ep->selected_rdb_dos_type &&
+       (env.engine!=engine && !(local && pfs && env.engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT)) ||
+       env.start!=ep->partition_start_bytes || env.length!=ep->partition_length_bytes || (env.original_dos_type!=ep->selected_rdb_dos_type &&
         !(pfs && env.original_dos_type==UINT32_C(0x50465301))) ||
-       !dolly_unformat_reference_journal_decode(env.payload,env.payload_size,j) ||
+       !dolly_unformat_reference_iff_journal(resume_packet,bytes,j) ||
        !native_reference_bound(j,ep,local)))goto done;
+    if(!apply)engine=env.engine;
     why="Cannot open the selected partition for verified I/O.";
     if(!dolly_surface_open_partition_io(&r->scan,ep,v->w,&warnings,&r->writer)) {
         if(r->scan.failure)why=r->scan.failure;
@@ -5183,22 +5233,41 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
                    ref->source,hooks,j)!=DOLLY_UNFORMAT_REFERENCE_READY ||
                   !dolly_unformat_reference_build_iff(j,ref->source,&packet,&bytes))goto done;
         if(!native_reference_bound(j,ep,local))goto done;
-        why="Not enough memory to retain the approved proposal.";
-        if(!(accepted=malloc(bytes)))goto done;
-        memcpy(accepted,packet,bytes);
         if(local) {
-            const int decision=partial?sfs_review_proposal(v,review):pfs_review_proposal(v,pfs_review);
+            int decision=partial?sfs_review_proposal(v,review):pfs_review_proposal(v,pfs_review,NULL);
+            if(!partial && decision==-3) {
+                const int item=pfs_pick_omission(v,pfs_review);
+                decision=item;
+                if(item>=0) {
+                    unsigned char original[32];
+                    char excluded[sizeof(pfs_review->rows[0].path)];
+                    memcpy(original,j->original_sha256,sizeof(original));
+                    strcpy(excluded,pfs_review->rows[item].path);
+                    const uint32_t node=pfs_review->rows[item].node;
+                    free(packet);packet=NULL;bytes=0;
+                    why="Cannot safely omit this file. No sectors were written.";
+                    if(dolly_unformat_pfs_omit_prepare(&io,r->writer.capacity,id,partition,node,excluded,
+                            hooks,j,&packet,&bytes,pfs_review)!=DOLLY_UNFORMAT_REFERENCE_READY ||
+                       memcmp(original,j->original_sha256,sizeof(original)) ||
+                       !native_reference_bound(j,ep,local))goto done;
+                    engine=DOLLY_UNFORMAT_RESUME_PFS_OMIT;
+                    decision=pfs_review_proposal(v,pfs_review,excluded);
+                }
+            }
             if(decision!=0) {
                 *cancelled=decision==-1;
                 why=*cancelled?"Unformat cancelled before writing.":"Cannot display the reconstruction proposal. No sectors were written.";
                 goto done;
             }
         }
+        why="Not enough memory to retain the approved proposal.";
+        if(!(accepted=malloc(bytes)))goto done;
+        memcpy(accepted,packet,bytes);
         char message[320];
         snprintf(message,sizeof(message),
             "Rebuild %s %s filesystem on this partition?\n%.100s\n"
             "%u metadata sectors %s.\n"
-            "Only the selected partition will be written.",partial?"part of the":"the complete",pfs?"PFS":"SFS",ep->path,j->count,
+            "Only the selected partition will be written.",partial?"part of the":engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT?"the selected":"the complete",pfs?"PFS":"SFS",ep->path,j->count,
             local?"will be rebuilt from surviving metadata":"match the pre-format reference");
         why="Unformat cancelled before writing.";
         if(v->stop_now || v->close_now || !v->w ||
@@ -5226,7 +5295,8 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
     r->packet_bytes=bytes;
     v->result=apply?"Applying Unformat":"Resuming Unformat";
     const DollyVetSectorResult result=local?
-        (partial?dolly_unformat_sfs_local_execute:dolly_unformat_pfs_local_execute)(&io,r->writer.capacity,j->media_id,
+        (partial?dolly_unformat_sfs_local_execute:engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT?
+                 dolly_unformat_pfs_omit_execute:dolly_unformat_pfs_local_execute)(&io,r->writer.capacity,j->media_id,
             apply?packet:resume_packet,bytes,apply?DOLLY_UNFORMAT_REFERENCE_APPLY:DOLLY_UNFORMAT_REFERENCE_RESUME,
             native_reference_approve,r,hooks,apply?&offer:NULL):
         apply?dolly_unformat_reference_apply_volatile(&io,r->writer.capacity,j->media_id,
@@ -5355,11 +5425,8 @@ static void run_restore_image_check(VetWindow *v) {
     DollyUnformatResumeIff restore;
     status="Invalid Unformat restore file. No files were changed.";
     if(!dolly_unformat_resume_iff_decode(packet,(size_t)iff.size,&restore))goto done;
-    if(restore.engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT) {
-        status="This build cannot resume selective PFS Unformat. No files were changed.";
-        goto done;
-    }
     const int local=restore.engine==DOLLY_UNFORMAT_RESUME_PFS_LOCAL ||
+                    restore.engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT ||
                     restore.engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL;
     const int local_ofs=restore.engine==DOLLY_UNFORMAT_RESUME_OFS_LOCAL;
     if(local_ofs && (!native || !v->vet_selected ||
@@ -5371,7 +5438,10 @@ static void run_restore_image_check(VetWindow *v) {
         status="Select the matching OFS/FFS RDB partition. No sectors were written.";
         goto done;
     }
-    if(local && (!reference_assisted || restore.engine!=native_local_engine(v->vet_selected->selected_rdb_dos_type))) {
+    if(local && (!reference_assisted ||
+       (restore.engine!=native_local_engine(v->vet_selected->selected_rdb_dos_type) &&
+        !(restore.engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT &&
+          native_local_engine(v->vet_selected->selected_rdb_dos_type)==DOLLY_UNFORMAT_RESUME_PFS_LOCAL)))) {
         status="Select the matching SFS or PFS RDB partition for this restore file. No files were changed.";
         goto done;
     }

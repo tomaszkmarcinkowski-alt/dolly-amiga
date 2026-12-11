@@ -58,6 +58,9 @@ DollyUnformatReferenceResult dolly_unformat_reference_prepare(
     const unsigned char media_id[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],
     unsigned partition,DollyBlockSource *trusted_reference,const DollyVetHooks *,
     DollyUnformatReferenceJournal *);
+/* Read the embedded journal from a structurally valid reference/PFS/SFS
+ * DURF envelope. This does not authenticate or authorize it. */
+int dolly_unformat_reference_iff_journal(const void *,size_t,DollyUnformatReferenceJournal *);
 size_t dolly_unformat_reference_journal_size(const DollyUnformatReferenceJournal *);
 int dolly_unformat_reference_journal_encode(const DollyUnformatReferenceJournal *,void *,size_t);
 int dolly_unformat_reference_journal_decode(const void *,size_t,DollyUnformatReferenceJournal *);

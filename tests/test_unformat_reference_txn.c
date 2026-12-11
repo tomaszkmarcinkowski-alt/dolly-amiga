@@ -281,6 +281,11 @@ static int local_test(const char *current_path,const char *expected_path,int sav
     DollyUnformatResumeIff parsed;
     assert(dolly_unformat_resume_iff_decode(iff,bytes,&parsed) &&
            parsed.engine==expected_engine);
+    DollyUnformatReferenceJournal *decoded=malloc(sizeof(*decoded));assert(decoded);
+    assert(dolly_unformat_reference_iff_journal(iff,bytes,decoded) &&
+           decoded->partition==j->partition && decoded->count==j->count &&
+           !memcmp(decoded->reference_sha256,j->reference_sha256,32u));
+    free(decoded);
     m.guard_at=j->layout.start;m.guard_end=m.guard_at+j->layout.length;
     m.saved_packet=malloc(bytes);assert(m.saved_packet);m.packet_bytes=bytes;
     memcpy(m.saved_packet,iff,bytes);
