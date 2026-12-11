@@ -121,6 +121,16 @@ DollyUnformatFfsResult dolly_unformat_ofs_local_review_image(DollyBlockSource *,
 DollyVetSectorResult dolly_unformat_ofs_local_execute(const DollyVetSectorIO *,
     uint64_t,const unsigned char[32],const void *,size_t,
     DollyUnformatSelectiveMode,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *);
+/* Fresh Start over on an ABRT-marked but fully consistent empty OFS/FFS
+ * scaffold. The review substitutes only DosType; execution checks the
+ * raw marker and exact original metadata and requires new approval. */
+DollyUnformatFfsResult dolly_unformat_ofs_local_review_restart(DollyBlockSource *,
+    const unsigned char[32],unsigned,const DollyVetLayout *,
+    const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,const DollyVetHooks *,
+    void **,size_t *);
+DollyVetSectorResult dolly_unformat_ofs_local_restart_native(const DollyVetSectorIO *,
+    uint64_t,const unsigned char[32],const void *,size_t,
+    DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *);
 /* Read-only plan and exact raw-state proof for Start over without an IFF. */
 DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource *,
     const unsigned char[32],unsigned,const DollyVetLayout *,DollyBlockSource *,

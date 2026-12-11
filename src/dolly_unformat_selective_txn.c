@@ -427,7 +427,8 @@ static int write_checked(const Live *v,uint64_t offset,const unsigned char befor
 }
 
 typedef enum {
-    TRANSACT, TRANSACT_STAGED, TRANSACT_LOCAL, TRANSACT_VOLATILE_APPLY, TRANSACT_VOLATILE_RESTART, TRANSACT_VOLATILE_FINAL,
+    TRANSACT, TRANSACT_STAGED, TRANSACT_LOCAL, TRANSACT_LOCAL_RESTART,
+    TRANSACT_VOLATILE_APPLY, TRANSACT_VOLATILE_RESTART, TRANSACT_VOLATILE_FINAL,
     INSPECT_ABORTED, INSPECT_ABORTED_FINAL, INSPECT_TERMINAL
 } SelectiveAccess;
 
@@ -436,9 +437,11 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
     const void *input,size_t length,DollyUnformatSelectiveMode mode,DollyUnformatSelectiveDurable store,
     void *store_context,const DollyVetHooks *hooks,int guarded,int *offer,SelectiveAccess access) {
     const int apply=mode==DOLLY_UNFORMAT_SELECTIVE_APPLY,undo=mode==DOLLY_UNFORMAT_SELECTIVE_UNDO;
-    const int local=access==TRANSACT_LOCAL;
+    const int local_restart=access==TRANSACT_LOCAL_RESTART;
+    const int local=access==TRANSACT_LOCAL || local_restart;
     const int volatile_apply=access==TRANSACT_VOLATILE_APPLY || (local && apply);
-    const int restart=access==TRANSACT_VOLATILE_RESTART || access==TRANSACT_VOLATILE_FINAL;
+    const int restart=local_restart || access==TRANSACT_VOLATILE_RESTART || access==TRANSACT_VOLATILE_FINAL;
+    const int must_be_original=apply || local_restart;
     const int final_only=access==TRANSACT_VOLATILE_FINAL || access==INSPECT_ABORTED_FINAL;
     const int fresh=apply || restart;
     const int inspecting=access==INSPECT_ABORTED || access==INSPECT_ABORTED_FINAL || access==INSPECT_TERMINAL;
@@ -483,7 +486,7 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
        (!guarded && j->target.dos_type!=DOS1) ||
        (guarded && !inspecting && access!=TRANSACT_STAGED &&
         !dolly_unformat_selective_native_apply_type(j->target.dos_type)) ||
-       (restart && !dolly_unformat_selective_type(j->target.dos_type)) ||
+       (restart && !local_restart && !dolly_unformat_selective_type(j->target.dos_type)) ||
        (guarded && (boot.iff.start!=j->target.start || boot.iff.length!=j->target.length ||
                     boot.iff.original_dos_type!=j->target.dos_type)))
         goto done;
@@ -493,14 +496,14 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
     if(dolly_block_open_backend(bytes,live_read,leave,&a,&live)!=DOLLY_BLOCK_OK ||
        dolly_block_open_backend(bytes,live_read,leave,&b,&normal)!=DOLLY_BLOCK_OK ||
        !rdb_layout(live,j->partition,&actual) || !layout_same(&actual,&j->target) ||
-       !state(&a,&current) || (apply && current.root!=0) || (final_only ? current.root!=1 : (restart && current.root==1)) ||
+       !state(&a,&current) || (must_be_original && (current.root!=0 || current.prefix!=0)) || (final_only ? current.root!=1 : (restart && current.root==1)) ||
        !fully_verified(&a,normal,&p) || (!local && !verify_reference(ref,j,&p)) ||
        !rederive(normal,ref,j,&p,guarded && access!=TRANSACT_STAGED))goto done;
     if(fresh && (!store(store_context,(volatile_apply || restart)?DOLLY_UNFORMAT_SELECTIVE_AUTHORIZE_VOLATILE:
                                      DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED,receipt,length) ||
                  memcmp(receipt,approved,length)))goto done;
     if(!fully_verified(&a,normal,&p) || (!local && !verify_reference(ref,j,&p)) ||
-       !state(&a,&current) || (apply && current.root!=0) || (final_only ? current.root!=1 : (restart && current.root==1)) ||
+       !state(&a,&current) || (must_be_original && (current.root!=0 || current.prefix!=0)) || (final_only ? current.root!=1 : (restart && current.root==1)) ||
        !progress(&p,DOLLY_VET_HISTORY,bytes))goto done;
 
     if(guarded) {
@@ -621,6 +624,13 @@ DollyVetSectorResult dolly_unformat_ofs_local_execute(const DollyVetSectorIO *io
     DollyUnformatSelectiveMode mode,DollyUnformatSelectiveDurable approve,void *context,
     const DollyVetHooks *hooks,int *offer) {
     return execute(io,bytes,id,NULL,NULL,iff,length,mode,approve,context,hooks,1,offer,TRANSACT_LOCAL);
+}
+
+DollyVetSectorResult dolly_unformat_ofs_local_restart_native(const DollyVetSectorIO *io,
+    uint64_t bytes,const unsigned char id[32],const void *iff,size_t length,
+    DollyUnformatSelectiveDurable approve,void *context,const DollyVetHooks *hooks,int *offer) {
+    return execute(io,bytes,id,NULL,NULL,iff,length,DOLLY_UNFORMAT_SELECTIVE_RESUME,
+                   approve,context,hooks,1,offer,TRANSACT_LOCAL_RESTART);
 }
 
 DollyVetSectorResult dolly_unformat_selective_restart_native(const DollyVetSectorIO *io,
@@ -774,6 +784,25 @@ DollyUnformatFfsResult dolly_unformat_ofs_local_review_image(DollyBlockSource *i
     const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned n,
     const DollyVetHooks *hooks,void **out,size_t *out_size) {
     return review_image(image,id,part,expected,NULL,selected,paths,n,hooks,out,out_size,1);
+}
+
+DollyUnformatFfsResult dolly_unformat_ofs_local_review_restart(DollyBlockSource *raw,
+    const unsigned char id[32],unsigned part,const DollyVetLayout *expected,
+    const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned n,
+    const DollyVetHooks *hooks,void **out,size_t *out_size) {
+    if(out)*out=NULL;
+    if(out_size)*out_size=0;
+    if(!layout_ok(expected,dolly_block_size(raw)))return DOLLY_UNFORMAT_FFS_REFUSED;
+    DollyUnformatRestartView view={.raw=raw,.start=expected->start,.dos_type=expected->dos_type};
+    DollyBlockSource *scoped=NULL;
+    if(dolly_unformat_restart_open(&view,leave,&scoped)!=DOLLY_BLOCK_OK)
+        return DOLLY_UNFORMAT_FFS_REFUSED;
+    /* Substitute only the four-byte signature. No hypothetical root,
+     * bitmap, header or cache sector is accepted by the local planner. */
+    const DollyUnformatFfsResult result=review_image(scoped,id,part,expected,NULL,
+        selected,paths,n,hooks,out,out_size,1);
+    dolly_block_close(scoped);
+    return result;
 }
 
 /* Build one fresh proposal, not a reconstruction of past approval.

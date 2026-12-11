@@ -146,7 +146,7 @@ typedef struct VetWindow {
     DollyVetStage stage;
     DollyRdbRebuild draft;
     uint32_t recovery_fingerprint;
-    int rdb_action,native_audit,repair_available,repair_requested,repair_phase,restore_image_offer,restart_preview,restart_final;
+    int rdb_action,native_audit,repair_available,repair_requested,repair_phase,restore_image_offer,restart_preview,restart_final,restart_local;
     int running,paused,stop_now,close_now,changed,reached_end;
     const char *path,*result;
     VetPaint paint;
@@ -706,7 +706,7 @@ static unsigned selected_empty_files(const VetWindow *v) {
 
 static int can_unformat_local(const VetWindow *v,unsigned empty) {
     const uint32_t type=v->history_layout.dos_type;
-    return !v->restart_preview && v->unformat_scope && v->selected &&
+    return (v->restart_preview?v->restart_local:v->unformat_scope!=NULL) && v->selected &&
         dolly_unformat_selective_staged_type(type) &&
         (!(type&1u) || empty==v->selected);
 }
@@ -779,6 +779,7 @@ static void pump(VetWindow *v) {
                         count.files==v->selected;
                     const int can_local=can_unformat_local(v,empty) && count.files==v->selected;
                     const int can_verify=(can_local || can_export || (!empty && v->restart_preview && AslBase &&
+                        dolly_unformat_selective_type(v->history_layout.dos_type) &&
                         count.files==v->selected)) && dolly_unformat_selective_native_apply_type(v->history_layout.dos_type) &&
                         v->selected<=DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES;
                     if(empty && !can_local) {
@@ -788,7 +789,8 @@ static void pump(VetWindow *v) {
                             strcpy(preview,"Empty files can only be verified for in-place Unformat on a supported partition.");
                     }
                     else if(v->restart_preview)
-                        strncat(preview,can_verify?"\nAn in-place plan requires the pre-format reference.":
+                        strncat(preview,can_local?"\nThe partition stays marked ABRT until the new selection is applied.":
+                                can_verify?"\nAn in-place plan requires the pre-format reference.":
                                 "\nNo write is available for this selection.",sizeof(preview)-strlen(preview)-1u);
                     const LONG choice=!can_export && can_verify?
                         dolly_amiga_easy_request(v->w,"Unformat - Rebuild preview",preview,
@@ -3729,7 +3731,8 @@ static void run_unformat_verify_selection(VetWindow *v) {
     const unsigned empty=selected_empty_files(v);
     const int eligible_local=can_unformat_local(v,empty);
     if(empty && !eligible_local)return;
-    const int reference_option=AslBase && !empty;
+    const int reference_option=AslBase && !empty &&
+        (!restart || dolly_unformat_selective_type(v->history_layout.dos_type));
     const int empty_ffs=empty && (v->history_layout.dos_type&1u);
     int root_empty=0,local=0;
     for(unsigned i=0;empty && i<v->file_count;++i) {
@@ -3757,7 +3760,7 @@ static void run_unformat_verify_selection(VetWindow *v) {
             reference_option?"Use reference...":"Cancel",reference_option?"Cancel":NULL);
         if(mode!=1 && !(reference_option && mode==2))return;
         local=mode==1;
-    } else if(!AslBase || dolly_amiga_easy_request(v->w,"Unformat - Verify selection",
+    } else if(!reference_option || dolly_amiga_easy_request(v->w,"Unformat - Verify selection",
         v->history_layout.dos_type&1u?
         "FFS data blocks cannot prove that their original contents survived.\n"
         "Select a trusted pre-format RAW partition image to verify these files.":
@@ -3830,7 +3833,7 @@ static void run_unformat_verify_selection(VetWindow *v) {
     v->stage=DOLLY_VET_SOURCE;v->result="Verifying the selected original paths";v->paint.valid=0;
     if(!layout(v))goto done;
     notify_parent(v,0);
-    if(restart) {
+    if(restart && !local) {
         const unsigned char id[32]={1}; /* proposal only; real execution creates a new receipt */
         void *receipt=NULL;
         size_t bytes=0;
@@ -3852,7 +3855,8 @@ static void run_unformat_verify_selection(VetWindow *v) {
         DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
         why=empty_ffs?"Surviving metadata does not verify these empty FFS files. No sectors were written.":
                   "Surviving metadata does not verify these paths and their OFS data chains. No sectors were written.";
-        const int valid=j && dolly_unformat_ofs_local_review_image(v->vet_disk_reader,id,
+        const int valid=j && (restart?dolly_unformat_ofs_local_review_restart:
+                              dolly_unformat_ofs_local_review_image)(v->vet_disk_reader,id,
             (unsigned)v->vet_selected->partition+1u,&v->history_layout,selected,paths,count,
             &check,&local_packet,&local_bytes)==DOLLY_UNFORMAT_FFS_READY &&
             dolly_unformat_resume_iff_decode(local_packet,local_bytes,&env) &&
@@ -4636,7 +4640,8 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
            (unsigned)ep->partition+1u,ep->partition_start_bytes,ep->partition_length_bytes) ||
        !dolly_unformat_resume_iff_decode(packet,bytes,&env) ||
        env.engine!=(local?DOLLY_UNFORMAT_RESUME_OFS_LOCAL:DOLLY_UNFORMAT_RESUME_DUF1) ||
-       (local && (restart || !dolly_unformat_selective_staged_type(ep->selected_rdb_dos_type))) ||
+       (local && ((restart && !v->restart_local) ||
+                  !dolly_unformat_selective_staged_type(ep->selected_rdb_dos_type))) ||
        !dolly_unformat_selective_journal_decode(env.payload,env.payload_size,j) ||
        j->target.dos_type!=ep->selected_rdb_dos_type ||
        (!local && (j->reference.start || j->reference.length!=ref->size)))goto done;
@@ -4733,8 +4738,10 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
     }
 #endif
     const DollyVetSectorIO io={r,native_resume_idle,native_resume_flush,native_resume_read,native_resume_write};
-    const DollyVetSectorResult result=local?
-        dolly_unformat_ofs_local_execute(&io,r->writer.capacity,j->media_id,packet,bytes,
+    const DollyVetSectorResult result=local && restart?
+        dolly_unformat_ofs_local_restart_native(&io,r->writer.capacity,j->media_id,packet,bytes,
+            native_resume_approve,r,hooks,offer):
+        local?dolly_unformat_ofs_local_execute(&io,r->writer.capacity,j->media_id,packet,bytes,
             apply?DOLLY_UNFORMAT_SELECTIVE_APPLY:DOLLY_UNFORMAT_SELECTIVE_RESUME,
             native_resume_approve,r,hooks,offer):
         restart?
@@ -4884,7 +4891,7 @@ static void run_unformat_start_over(VetWindow *v) {
     close_unformat_scope(v);
     dolly_vet_undelete_tree_close(v->tree);v->tree=NULL;
     v->tree_visible=v->history_logged=v->tree_missing=v->reached_end=0;
-    v->restart_preview=1;v->restart_final=0;
+    v->restart_preview=1;v->restart_final=v->restart_local=0;
     v->running=1;v->stop_now=0;v->polls=0;v->bytes=0;v->stage=DOLLY_VET_SOURCE;
     v->result="Checking the interrupted partition";v->paint.valid=0;
     const char *why="Could not open the preview window. No sectors were written.";
@@ -4903,7 +4910,10 @@ static void run_unformat_start_over(VetWindow *v) {
     if(!candidate)goto done;
     const DollyUnformatRestartRoot root_state=dolly_unformat_restart_root(preview,&v->repair_layout,candidate);
     v->restart_final=root_state==DOLLY_RESTART_FINAL_ROOT;
+    v->restart_local=root_state==DOLLY_RESTART_NO_OVERLAY;
     if(root_state) {
+        why="This partition already contains changes from an interrupted Unformat. Use the approved restore file. No sectors were written.";
+        if(!dolly_unformat_selective_type(v->repair_layout.dos_type))goto done;
         why="The interrupted root has an unreadable or inconsistent bitmap. No sectors were written.";
         if(!dolly_unformat_restart_empty_maps(preview,&v->repair_layout,candidate,&view.patch_count))
             goto done;
@@ -5510,7 +5520,7 @@ static void run_restore_image_check(VetWindow *v) {
     const int native=v->native_audit;
     const int reference_assisted=native && dolly_amiga_unformat_reference_selected(v->vet_selected);
     if(!v->w || !v->restore_image_offer || (!native && (!v->source_lock || !AslBase)))return;
-    if(native && !dolly_unformat_selective_type(v->vet_selected->selected_rdb_dos_type)) {
+    if(native && !dolly_unformat_selective_staged_type(v->vet_selected->selected_rdb_dos_type)) {
         if(dolly_amiga_easy_request(v->w,"Unformat - Interrupted partition",
                 AslBase?"The selected partition is marked ABRT. An approved restore file is required for this filesystem.":
                         "The selected partition is marked ABRT. ASL is required to select the approved restore file.",

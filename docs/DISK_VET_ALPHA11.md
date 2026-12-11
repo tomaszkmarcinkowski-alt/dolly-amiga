@@ -1609,3 +1609,37 @@ three selected files (`AN/KEEP`, `BA`, `FU`) read back as zero
 bytes after a read-only cold start. Only root and bitmap sectors
 (576 and 577) changed, and the complete HDF matched the independent
 oracle (`e136544ee1a69d9572c8c0f39707ddd5afd0c61b3ad249d8dce7c9261066aa96`).
+
+## Current image-free coverage and early Start over
+
+The original notes in this document describe successive milestones.
+Current in-place coverage without a pre-format image is:
+
+| Format | Evidence required for a fresh local write |
+| --- | --- |
+| OFS DOS/0, /2, /4, /6 | Corroborated paths and complete OFS ownership/sequence/checksum chains; eligible empty selections require surviving links. DOS/4 cache and DOS/6 external comments are checked separately. |
+| FFS DOS/1, /3, /5, /7 | Canonical empty entries with corroborated paths or a verified root chain. Raw FFS payload is not treated as verified from a header and bitmap alone. |
+| SFS/0 and SFS/2 | Bounded, audited selection derived from surviving journal and object/allocation metadata; not an arbitrary lost volume. |
+| PFS/3 | Bounded, audited reconstruction from surviving current-generation metadata. A mount may already have overwritten the necessary evidence. |
+
+A **pre-format HDF** and a **restore IFF** serve different purposes.
+Fresh local reconstruction does not require either. Resume of a
+partially written approved plan still needs its restore IFF and
+separate approval. Early OFS/FFS **Start over** can instead create a
+new in-memory plan without either file when the ABRT-marked partition
+still audits as the empty post-format filesystem. It proposes a fresh
+selection for approval. The planning view substitutes only DosType,
+not the root, bitmaps or directory/cache blocks. Under Inhibit the
+writer verifies the actual ABRT sector (including the other 508
+bytes), the exact raw metadata state and the whole-medium digest
+before any write. It does not write ABRT a second time and restores
+DosType only after the final audit.
+
+Host tests exercised DOS/0, /1, /2, /3, /5 and /7 with early Start
+over, read-only rejection of an unmarked or dirty partition, refusal
+after a changed boot or neighboring sector, new approval, and
+subsequent Resume of the newly interrupted reconstruction. All 76
+host tests and the ordinary MC68000 build passed. A dirty local
+partition is not made writable by an inferred pre-state; the
+reference-assisted legacy path is separate. SFS/PFS no-IFF Start
+over and optional metadata backups are not covered by this change.

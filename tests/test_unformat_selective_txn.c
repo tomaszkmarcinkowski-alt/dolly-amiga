@@ -912,6 +912,49 @@ static void local_selective_cases(uint32_t type,int mixed,int root_file,unsigned
     memcpy(tx.store,iff,bytes);
     assert(LOCAL(APPLY,approve_native,NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
            tx.attempts==writes && tx.unmarked_at==writes && !memcmp(disk,recovered,sizeof(disk)));
+    /* Start over reads only the marked disk, then binds a new receipt.
+     * Its approval is volatile and cannot attach to a dirty prefix. */
+    memcpy(disk,original,sizeof(disk));
+    const unsigned char restart_id[32]={0x93,0x82,0x71};
+    void *restart_iff=NULL;
+    size_t restart_len=0;
+    assert(dolly_block_open_backend(sizeof(disk),read_image,leave,NULL,&image)==DOLLY_BLOCK_OK);
+    assert(dolly_unformat_ofs_local_review_restart(image,restart_id,1,&target,keep,path,selected,
+           NULL,&restart_iff,&restart_len)==DOLLY_UNFORMAT_FFS_REFUSED && !restart_iff && !restart_len);
+    memcpy(disk[BASE],"ABRT",4u);memcpy(snap,disk,sizeof(snap));
+    assert(dolly_unformat_ofs_local_review_restart(image,restart_id,1,&target,keep,path,selected,
+           NULL,&restart_iff,&restart_len)==DOLLY_UNFORMAT_FFS_READY && restart_iff &&
+           restart_len==bytes && memcmp(restart_iff,iff,bytes) && !memcmp(snap,disk,sizeof(disk)));
+    #define START(hooks) dolly_unformat_ofs_local_restart_native(&io,sizeof(disk),restart_id, \
+        restart_iff,restart_len,approve_native,&tx,hooks,&offer)
+    memcpy(tx.store,restart_iff,restart_len);
+    reset(&tx,0,0);tx.guarded=1;tx.allow_auth=0;
+    assert(START(NULL)==DOLLY_VET_SECTOR_REFUSED && !offer && !tx.attempts && !memcmp(disk,snap,sizeof(disk)));
+    reset(&tx,0,0);tx.guarded=1;
+    disk[BASE][17]^=1u;
+    assert(START(NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts);
+    disk[BASE][17]^=1u;
+    disk[NEIGHBOR][7]^=1u;
+    assert(START(NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts);
+    memcpy(disk,snap,sizeof(disk));
+    reset(&tx,0,0);tx.guarded=1;tx.stop_at=1;
+    assert(START(&stop_hooks)==DOLLY_VET_SECTOR_UNCERTAIN && offer && tx.attempts==1u &&
+           tx.offsets[0]==W_ROOT && !memcmp(disk[BASE],"ABRT",4u));
+    void *rejected=NULL;size_t nrej=0;
+    assert(dolly_unformat_ofs_local_review_restart(image,restart_id,1,&target,keep,path,selected,
+           NULL,&rejected,&nrej)==DOLLY_UNFORMAT_FFS_REFUSED && !rejected && !nrej);
+    reset(&tx,0,0);tx.guarded=1;
+    assert(START(NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts);
+    assert(dolly_unformat_ofs_local_execute(&io,sizeof(disk),restart_id,restart_iff,restart_len,
+           DOLLY_UNFORMAT_SELECTIVE_RESUME,store,&tx,NULL,&offer)==DOLLY_VET_SECTOR_VERIFIED &&
+           !memcmp(disk,recovered,sizeof(disk)));
+    memcpy(disk,snap,sizeof(disk));
+    reset(&tx,0,0);tx.guarded=1;
+    assert(START(NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer && tx.attempts==writes-1u &&
+           tx.offsets[0]==W_ROOT && tx.unmarked_at==tx.attempts && !memcmp(disk,recovered,sizeof(disk)));
+    free(restart_iff);dolly_block_close(image);
+    memcpy(tx.store,iff,bytes);
+    #undef START
     for(unsigned cut=1;cut<writes;++cut) {
         memcpy(disk,original,sizeof(disk));
         reset(&tx,0,0);tx.guarded=1;tx.stop_at=cut;
