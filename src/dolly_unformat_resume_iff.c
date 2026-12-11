@@ -31,10 +31,8 @@ static int valid_view(const DollyUnformatResumeIff *v) {
         return dolly_unformat_selective_staged_type(v->original_dos_type) &&
                !memcmp(v->payload,"DUF1\r\n\032\n",8);
     if(v->engine==DOLLY_UNFORMAT_RESUME_OFS_LOCAL)
-        return (v->original_dos_type==UINT32_C(0x444f5300) ||
-                v->original_dos_type==UINT32_C(0x444f5302) ||
-                v->original_dos_type==UINT32_C(0x444f5304) ||
-                v->original_dos_type==UINT32_C(0x444f5306)) &&
+        /* Replay rederives this plan; odd DosTypes are empty-file only. */
+        return dolly_unformat_selective_staged_type(v->original_dos_type) &&
                !memcmp(v->original_sector,v->final_sector,BS) &&
                !memcmp(v->payload,"DUF1\r\n\032\n",8);
     if(v->engine==DOLLY_UNFORMAT_RESUME_DUR1)

@@ -3693,6 +3693,9 @@ static void run_unformat_verify_selection(VetWindow *v) {
         if(mode!=1 && !(AslBase && mode==2))return;
         local=mode==1;
     } else if(!AslBase || dolly_amiga_easy_request(v->w,"Unformat - Verify selection",
+        v->history_layout.dos_type&1u?
+        "FFS data blocks cannot prove that their original contents survived.\n"
+        "Select a trusted pre-format RAW partition image to verify these files.":
         "Select a trusted RAW partition image from before Quick Format.\n"
         "Dolly will check these exact paths and their data without writing anything.",
         "Select reference","Cancel",NULL)!=1)return;

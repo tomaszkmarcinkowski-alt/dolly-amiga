@@ -57,11 +57,11 @@ DollyUnformatFfsResult dolly_unformat_ffs_selective_review(
     DollyBlockSource *,const DollyVetLayout *,DollyBlockSource *,const DollyVetLayout *,
     const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,
     const DollyVetHooks *,DollyUnformatFfsSelectivePlan *);
-/* Read-only partial DOS/0, DOS/2, DOS/4 or DOS/6 projection on an isolated current
- * volume. Requires an empty, clean root and explicit nonempty files with
- * exact surviving headers/paths, rooted through a retained drawer hash
- * chain. Applies the native long-name limit to DOS/6. Does not prove
- * historical freshness or authorize writes. */
+/* Read-only partial projection on an isolated current volume with
+ * an audited empty root and exact selected paths through a retained
+ * drawer hash chain. Nonempty files require OFS block corroboration;
+ * FFS is limited to empty files with no data or extension pointers.
+ * Enforces the native long-name limit. Does not authorize writes. */
 DollyUnformatFfsResult dolly_unformat_ofs_local_review(
     DollyBlockSource *,const DollyVetLayout *,const DollyUnformatFfsSelectedHeader *,
     const char *const *,unsigned,const DollyVetHooks *,DollyUnformatFfsSelectivePlan *);

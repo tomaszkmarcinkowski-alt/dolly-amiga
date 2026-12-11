@@ -393,6 +393,16 @@ static int geometry(DollyBlockSource *s,const DollyVetLayout *l) {
            l->length/BS<=UINT32_MAX &&
            l->length/BS-l->reserved<=DOLLY_VET_BITMAP_MAX_PAGES*BITS_PER_MAP;
 }
+/* FFS data sectors contain no owner, sequence or checksum. A
+ * reference-free reconstruction may reconnect a canonical empty file,
+ * but cannot promote raw sectors to historical file contents. */
+static int local_file_evidence(uint32_t type,const unsigned char *header) {
+    if(!(type&1u))return word(header,81u)!=0u;
+    if(word(header,81u) || word(header,2u) || word(header,4u) ||
+       word(header,CACHE_EXT))return 0;
+    for(unsigned i=0;i<BUCKETS;++i)if(word(header,BUCKET_START+i))return 0;
+    return 1;
+}
 static DollyUnformatFfsResult selective_plan(
     DollyBlockSource *cur,const DollyVetLayout *c,DollyBlockSource *ref,const DollyVetLayout *r,
     const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,
@@ -400,11 +410,8 @@ static DollyUnformatFfsResult selective_plan(
     if(!out)return DOLLY_UNFORMAT_FFS_REFUSED;
     out->count=out->files=out->directories=0;
     if(!geometry(cur,c) ||
-       (local?(c->dos_type!=UINT32_C(0x444f5300) && c->dos_type!=UINT32_C(0x444f5302) &&
-                c->dos_type!=UINT32_C(0x444f5304) &&
-                c->dos_type!=UINT32_C(0x444f5306)):
-              (!geometry(ref,r) || cur==ref ||
-               r->dos_type!=c->dos_type || r->length!=c->length || r->reserved!=c->reserved)) ||
+       (!local && (!geometry(ref,r) || cur==ref ||
+                   r->dos_type!=c->dos_type || r->length!=c->length || r->reserved!=c->reserved)) ||
        !selected || !selected_count || selected_count>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)
         return DOLLY_UNFORMAT_FFS_REFUSED;
     for(unsigned i=0;i<selected_count;++i)if(!selected[i].exact_header)return DOLLY_UNFORMAT_FFS_REFUSED;
@@ -440,7 +447,7 @@ static DollyUnformatFfsResult selective_plan(
     }
     for(unsigned i=0;i<selected_count;++i)
         if(!collect(q,&selected[i]) ||
-           (local && !word(selected[i].exact_header,81u)) ||
+           (local && !local_file_evidence(c->dos_type,selected[i].exact_header)) ||
            (paths && !exact_path(q,selected[i].block,paths[i])))goto done;
     qsort(q->nodes,q->count,sizeof(q->nodes[0]),node_order);
     for(unsigned i=0;i<q->count;++i) {

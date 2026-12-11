@@ -1285,3 +1285,32 @@ its beginning and end, and the short leaf `tiny.txt` stays visible.
 The chosen item stayed readable in the right pane; the ordinary build
 then wrote the same reviewed file and matched the full HDF oracle.
 No physical tests or release.
+
+## DOS/1, DOS/3, DOS/5, DOS/7: empty-file evidence without a reference
+
+An FFS header and its extension chain describe where a file's bytes
+were stored, but an ordinary FFS data sector carries neither an owner
+key nor a checksum. The current bitmap can show that a sector is free;
+it cannot distinguish the former file bytes from unrelated bytes
+written since. A valid header and free sectors alone are not enough
+for reference-free in-place Unformat. See the [ADF format
+documentation](https://adflib.github.io/FAQ/adf_info.html).
+The native reference dialog now explains this difference.
+
+The portable planner accepts a bounded metadata-only case: an empty
+file (zero size, no first block, data pointers or extension) whose
+exact path is corroborated by the retained drawer chain. The new
+empty root must audit successfully. Detached top-level files and
+ambiguous names are still refused. DOS/5 cross-checks the retained
+cache record, and DOS/7 verifies and preserves the external comment.
+The overlay claims metadata only, not a sector previously used as
+payload. The IFF decoder carries these local plans under the existing
+engine ID; the transaction rederives the exact plan before writing.
+
+Host tests exercised DOS/1, DOS/3, DOS/5 and DOS/7, including refusal of
+nonempty selections even on a readable image, and empty headers with
+stale data/extension pointers. DOS/1 and DOS/3 additionally passed
+guarded Apply and five Resume/Undo boundaries per variant, with
+unchanged RDB and neighboring sectors. The empty-file path is not yet
+offered in the native GUI, and no new FFS path was run in WinUAE.
+Reference-assisted recovery and ordinary Undelete remain unchanged.

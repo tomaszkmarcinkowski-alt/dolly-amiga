@@ -717,8 +717,9 @@ static void guarded_variant_cases(DollyBlockSource *r,uint32_t type) {
     free(tx.store);free(packet);
 }
 
-static void local_ofs_cases(uint32_t type) {
-    ofs_fixture();
+static void local_selective_cases(uint32_t type) {
+    const int ffs=(type&1u)!=0;
+    if(ffs)fixture();else ofs_fixture();
     put(disk[BASE],0,type);
     put(disk[1],48,type);check(disk[1],2,64);
     memcpy(original,disk,sizeof(original));
@@ -733,6 +734,13 @@ static void local_ofs_cases(uint32_t type) {
     const char *path[]={"DIR/AN"};
     void *iff=NULL;
     size_t bytes=0;
+    if(ffs) {
+        assert(dolly_unformat_ofs_local_review_image(image,media,1,&target,&keep,path,1,
+               NULL,&iff,&bytes)==DOLLY_UNFORMAT_FFS_REFUSED && !iff && !bytes);
+        put(hdr,2u,0u);put(hdr,4u,0u);put(hdr,77u,0u);put(hdr,81u,0u);check(hdr,5u,128u);
+        memcpy(disk[BASE+KEEP],hdr,BS);
+        memcpy(original,disk,sizeof(original));
+    }
     assert(dolly_unformat_ofs_local_review_image(image,media,1,&target,&keep,path,1,
            NULL,&iff,&bytes)==DOLLY_UNFORMAT_FFS_READY && !memcmp(disk,original,sizeof(disk)));
     dolly_block_close(image);
@@ -744,6 +752,12 @@ static void local_ofs_cases(uint32_t type) {
     assert(!dolly_unformat_selective_receipt_matches_partition(iff,bytes,2u,target.start,target.length));
     assert(!dolly_unformat_selective_receipt_matches_partition(iff,bytes,1u,target.start+BS,target.length));
     expected_recovered();
+    if(ffs) {
+        unsigned char map[BS];
+        memcpy(map,original[BASE+MAP],BS);
+        claim(map,DIR);claim(map,KEEP);check(map,0u,128u);
+        assert(!memcmp(map,recovered[BASE+MAP],BS));
+    }
     tx.store=malloc(bytes);assert(tx.store);
     tx.store_size=bytes;
     memcpy(tx.store,iff,bytes);
@@ -790,8 +804,7 @@ static void local_ofs_cases(uint32_t type) {
         assert(LOCAL(UNDO,store,NULL)==DOLLY_VET_SECTOR_VERIFIED && !memcmp(disk,original,sizeof(disk)));
     }
     #undef LOCAL
-    puts(type==DOS0?"DOS/0 local IFF: Apply, 5 cold Resume and Undo cases passed.":
-                    "DOS/2 local IFF: Apply, 5 cold Resume and Undo cases passed.");
+    printf("DOS/%u local IFF: Apply, 5 cold Resume and Undo cases passed.\n", (unsigned)(type-DOS0));
     free(tx.store);free(iff);
 }
 
@@ -994,8 +1007,7 @@ int main(int argc,char **argv) {
     guarded_variant_cases(r,DOS0+2u);
     guarded_variant_cases(r,DOS0+3u);
     dolly_block_close(r);
-    local_ofs_cases(DOS0);
-    local_ofs_cases(DOS0+2u);
+    for(uint32_t type=DOS0;type<=DOS0+3u;++type)local_selective_cases(type);
     puts("Selective Unformat DUF1: cold apply/undo, 32 interrupted transitions, torn/refusal gates PASS.");
     return 0;
 }

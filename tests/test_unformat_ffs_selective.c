@@ -544,6 +544,48 @@ static void verify_local_long(void) {
     assert(snprintf(path,sizeof(path),"%s/%s",ln_dir,ln_keep)==2*LN_MAX-1);
     assert(run_local(&keep,path,NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
 }
+static void verify_local_ffs_empty(void) {
+    for(uint32_t type=DOS0+1u;type<=DOS0+7u;type+=2u) {
+        char long_path[2u*LN_MAX+2u];
+        const char *path="DIR/AN";
+        if(type==DOS0+7u) {
+            ln_fixture_lengths(type,106u,106u);
+            assert(snprintf(long_path,sizeof(long_path),"%s/%s",ln_dir,ln_keep)==213);
+            path=long_path;
+        } else if(type==DOS0+5u)cache_fixture(type);
+        else if(type==DOS0+3u) {
+            intl_fixture(type,0,0);
+            path="DIR/\xe9N";
+        } else {fixture();c.dos_type=r.dos_type=type;}
+        DollyUnformatFfsSelectedHeader keep={KEEP,live(KEEP)};
+        const unsigned char old=live(KEEP_DATA)[24];
+        assert(run_local(&keep,path,NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+        live(KEEP_DATA)[24]^=1u; /* Raw sector bytes do not affect metadata checks. */
+        assert(run_local(&keep,path,NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+        live(KEEP_DATA)[24]=old;
+        put(live(KEEP),81u,0u);checksum(live(KEEP),5u);
+        assert(run_local(&keep,path,NULL)==DOLLY_UNFORMAT_FFS_REFUSED); /* Residual pointers. */
+        put(live(KEEP),2u,0u);put(live(KEEP),4u,0u);put(live(KEEP),77u,0u);
+        checksum(live(KEEP),5u);
+        if(type==DOS0+5u) {
+            /* The old cache must independently agree about an empty file. */
+            assert(run_local(&keep,path,NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+            put(live(DIR_CACHE2)+24u,1u,0u);checksum(live(DIR_CACHE2),5u);
+        }
+        assert(run_local(&keep,path,NULL)==DOLLY_UNFORMAT_FFS_READY);
+        assert(plan.files==1u && plan.directories==1u);
+        for(unsigned j=0;j<plan.count;++j) {
+            const uint64_t off=plan.patch[j].offset;
+            assert(off!=(PREFIX+KEEP_DATA)*BS && off!=(PREFIX+KEEP_COMMENT)*BS);
+            if(off==(PREFIX+MAP)*BS) {
+                assert(!claimed(plan.patch[j].after,KEEP_DATA));
+                if(type==DOS0+7u)assert(claimed(plan.patch[j].after,KEEP_COMMENT));
+            }
+        }
+        put(live(KEEP),126u,KEEP_DATA);checksum(live(KEEP),5u);
+        assert(run_local(&keep,path,NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    }
+}
 static void stock_fixture(const char *current,const char *reference) {
     DollyBlockSource *a=NULL,*b=NULL;
     assert(dolly_block_open_file(current,&a)==DOLLY_BLOCK_OK);
@@ -734,6 +776,7 @@ int main(int argc,char **argv) {
     verify_cache(DOS0+4u);verify_cache(DOS0+5u);
     verify_long(DOS0+6u);verify_long(DOS0+7u);
     verify_local_long();
+    verify_local_ffs_empty();
     puts("Selective DOS/0-7 Unformat proof: exact subset, directory cache, LNFS, strict refusals");
     return 0;
 }
