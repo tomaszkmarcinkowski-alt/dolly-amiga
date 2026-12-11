@@ -1602,3 +1602,10 @@ anchor, and a competing link. DOS/1 passed Apply, IFF Resume and
 Undo at all four simulated interruption points with two empty root
 entries and an empty file in the corroborating drawer. Host: 76/76;
 ordinary MC68000 build passed.
+
+WinUAE on AmigaOS 3.2 also passed the ordinary DOS/1 in-place
+workflow on a disposable disk without a pre-format image. All
+three selected files (`AN/KEEP`, `BA`, `FU`) read back as zero
+bytes after a read-only cold start. Only root and bitmap sectors
+(576 and 577) changed, and the complete HDF matched the independent
+oracle (`e136544ee1a69d9572c8c0f39707ddd5afd0c61b3ad249d8dce7c9261066aa96`).
