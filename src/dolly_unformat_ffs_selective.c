@@ -198,9 +198,13 @@ static int prune(Review *q,uint32_t parent,const unsigned char old[BS],unsigned 
     return 1;
 }
 /* Quick Format erased the root's hash table. A retained drawer's
- * backpointer and its surviving child chain allow a new partial tree,
- * not a claim that the old root listed that drawer. Refuse competing
- * historical names rather than selecting a generation by timestamp. */
+ * backpointer and its surviving child chain allow a new partial tree.
+ * A nonempty root-level OFS file can use the checksummed data chain
+ * as a second witness: the bitmap ownership walk independently checks
+ * the complete owner/sequence/length/next chain before any plan leaves.
+ * An empty file has no such witness and FFS data cannot supply one.
+ * This is not a claim that the old root listed the entry. Competing
+ * historical names are refused rather than ranked by timestamp. */
 static int local_root(Review *q,const unsigned char *live,unsigned char *after) {
     unsigned char sector[BS];
     if(word(live,104u))return 0; /* Bitmap extension not qualified. */
@@ -217,12 +221,27 @@ static int local_root(Review *q,const unsigned char *live,unsigned char *after) 
             if(n->parent==parent && n->block!=block &&
                case_equivalent(q,n->original,sector))return 0;
         }
+        /* A surviving forward link from a different directory
+         * contradicts the selected header's root backpointer. */
+        const uint32_t next=word(sector,NEXT_HASH);
+        if(next && parent!=q->root) {
+            const Node *n=node_by_block(q,next);
+            if(n && n->parent==q->root && n->kind==FILE_ENTRY)return 0;
+        }
+        if(word(sector,ENTRY_TYPE)==2u)
+            for(unsigned h=0;h<BUCKETS;++h) {
+                const uint32_t child=word(sector,BUCKET_START+h);
+                const Node *n=child?node_by_block(q,child):NULL;
+                if(n && n->parent==q->root && n->kind==FILE_ENTRY)return 0;
+            }
     }
     for(unsigned i=q->count;i>0;--i) {
         Node *n=q->nodes+i-1u;
         if(n->parent!=q->root)continue;
         unsigned bucket;
-        if(n->kind!=2u || !valid_name(q,n->original,&bucket))return 0;
+        const int ofs_file=n->kind==FILE_ENTRY && !(q->c->dos_type&1u) &&
+                           word(n->original,81u)!=0u;
+        if((n->kind!=2u && !ofs_file) || !valid_name(q,n->original,&bucket))return 0;
         n->next=word(after,BUCKET_START+bucket);
         put(after,BUCKET_START+bucket,n->block);
         n->included=1;

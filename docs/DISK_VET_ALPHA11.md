@@ -1097,11 +1097,11 @@ The new portable read-only path takes just a clean post-Quick
 Format volume and the user's exact selected surviving headers and
 paths. It starts with DOS/0 and DOS/2 because OFS data blocks carry
 an owner, sequence, byte count and checksum. The current root must
-be empty, and each selected nonempty file must be reachable through
-surviving drawer hash chains. An immediate child of the erased root
-has no such independent forward link, so a detached root-level file
-is not eligible. A surviving drawer's parent pointer anchors the
-new partial tree, not proof of its historical membership. Conflicting
+be empty. The initial implementation required every selected nonempty
+file to be reachable through surviving drawer hash chains (see below
+for the later root-level OFS extension). A surviving drawer's parent
+pointer anchors the new partial tree, not proof of its historical
+membership. Conflicting
 retained names, including folded DOS/2 names, are refused rather than
 ranked by timestamp. The ordinary bitmap ownership walker verifies
 the entire selected OFS chain; it must not free any currently owned
@@ -1494,3 +1494,25 @@ matched the whole-tree oracle, including both payload runs. A
 mismatched path or anode, or cancellation, returned no view. This
 is a proof for a future file selection workflow; the ordinary GUI,
 Apply and Resume still restore the complete verified PFS tree.
+
+
+## Root-level nonempty OFS files without a reference
+
+The local OFS planner can now reconnect a selected nonempty file whose
+checksummed header names the root as its parent. There is no surviving
+forward link from the quick-formatted root. The complete OFS data
+chain must independently corroborate the header, owner, sequence,
+length, next pointers and checksums; competing names or forward links
+from other drawers are refused. This is a new partial tree, not proof
+of original root membership or historical byte freshness. Root-level
+empty files and nonempty FFS files are not admitted by this rule.
+
+Host proof covered DOS/0, /2, /4 and /6, including root cache generation
+and a retained external long-name comment. It refused bad checksums,
+wrong owners and sequence, a competing name, or a stale forward link
+from another drawer. DOS/0 and /2 passed all four guarded interruption
+points for the new path. In WinUAE AmigaOS 3.2, a disposable DOS/0 image
+derived from the mixed OFS capture restored only the selected 1,200-byte
+root-level `KEEP` without a pre-format image, changed only disk LBAs
+576 and 577, and matched the independent byte oracle. After a read-only
+cold start the payload matched and the unselected directory was absent.

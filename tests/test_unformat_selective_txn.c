@@ -762,7 +762,7 @@ static void local_long_fixture(void) {
     put(disk[BASE+KEEP],110u,KEEP_COMMENT);check(disk[BASE+KEEP],5u,128u);
 }
 
-static void local_selective_cases(uint32_t type,int mixed) {
+static void local_selective_cases(uint32_t type,int mixed,int root_file) {
     const int ffs=(type&1u)!=0;
     assert(!mixed || type==DOS0);
     if(ffs)fixture();else ofs_fixture();
@@ -774,6 +774,12 @@ static void local_selective_cases(uint32_t type,int mixed) {
     put(disk[1],48,type);check(disk[1],2,64);
     if(type==DOS0+5u)local_cached_fixture();
     if(type==DOS0+7u)local_long_fixture();
+    if(root_file) {
+        assert(!ffs && !mixed && (type==DOS0 || type==DOS0+2u));
+        unsigned char *h=disk[BASE+KEEP],*drawer=disk[BASE+DIR];
+        put(h,125u,ROOT);put(h,124u,0u);check(h,5u,128u);
+        put(drawer,hash("AN"),OTHER);check(drawer,5u,128u);
+    }
     memcpy(original,disk,sizeof(original));
     Tx tx={0};reset(&tx,0,0);tx.guarded=1;
     const DollyVetSectorIO io={&tx,offline,flush,read_io,write_io};
@@ -783,7 +789,7 @@ static void local_selective_cases(uint32_t type,int mixed) {
     unsigned char hdr[BS];
     memcpy(hdr,disk[BASE+KEEP],BS);
     const DollyUnformatFfsSelectedHeader keep[]={{KEEP,hdr},{OTHER,disk[BASE+OTHER]}};
-    const char *path[]={"DIR/AN","DIR/BA"};
+    const char *path[]={root_file?"AN":"DIR/AN","DIR/BA"};
     const unsigned selected=mixed?2u:1u;
     void *iff=NULL;
     size_t bytes=0;
@@ -804,8 +810,16 @@ static void local_selective_cases(uint32_t type,int mixed) {
     assert(dolly_unformat_selective_receipt_matches_partition(iff,bytes,1u,target.start,target.length));
     assert(!dolly_unformat_selective_receipt_matches_partition(iff,bytes,2u,target.start,target.length));
     assert(!dolly_unformat_selective_receipt_matches_partition(iff,bytes,1u,target.start+BS,target.length));
-    const unsigned writes=mixed?5u:type==DOS0+5u?8u:6u;
-    if(mixed) {
+    const unsigned writes=(mixed || root_file)?5u:type==DOS0+5u?8u:6u;
+    if(root_file) {
+        assert(j.plan.count==2u && j.plan.files==1u && !j.plan.directories);
+        assert(j.plan.patch[0].offset==W_MAP && j.plan.patch[1].offset==W_ROOT);
+        memcpy(recovered,original,sizeof(recovered));
+        unsigned char *map=recovered[BASE+MAP],*root=recovered[BASE+ROOT];
+        claim(map,KEEP);claim(map,KEEP_DATA);check(map,0u,128u);
+        put(root,hash("AN"),KEEP);check(root,5u,128u);
+        assert(!memcmp(map,j.plan.patch[0].after,BS) && !memcmp(root,j.plan.patch[1].after,BS));
+    } else if(mixed) {
         assert(j.plan.count==2u && j.plan.files==2u && j.plan.directories==1u);
         assert(j.plan.patch[0].offset==W_MAP && j.plan.patch[1].offset==W_ROOT);
         memcpy(recovered,original,sizeof(recovered));
@@ -889,7 +903,7 @@ static void local_selective_cases(uint32_t type,int mixed) {
     }
     #undef LOCAL
     printf("DOS/%u local IFF%s: Apply, %u simulated interruption/Resume/Undo cases passed.\n",
-           (unsigned)(type-DOS0),mixed?" (mixed selection)":"",writes-1u);
+           (unsigned)(type-DOS0),root_file?" (root-level file)":mixed?" (mixed selection)":"",writes-1u);
     free(tx.store);free(iff);
 }
 
@@ -897,7 +911,7 @@ static void local_selective_cases(uint32_t type,int mixed) {
 
 /* The projected fixture is an oracle read only after the transaction
  * has already run. The engine receives neither it nor a pre-format HDF. */
-static int native_local_ofs_fixture(const char *quick,const char *expected) {
+static int native_local_ofs_fixture(const char *quick,const char *expected,int root_file) {
     DollyBlockSource *input=NULL,*oracle=NULL,*memory=NULL;
     assert(dolly_block_open_file(quick,&input)==DOLLY_BLOCK_OK);
     DollyRdb map;
@@ -916,7 +930,8 @@ static int native_local_ofs_fixture(const char *quick,const char *expected) {
     memcpy(q.disk,before,q.size);
     assert(dolly_block_open_backend(q.size,ofs_native_block,leave,&q,&memory)==DOLLY_BLOCK_OK);
     const unsigned key=cached?952u:long_names?867u:67u;
-    const unsigned expected_writes=cached?12u:6u;
+    if(root_file)assert(!cached && !long_names && !(target.dos_type&1u));
+    const unsigned expected_writes=root_file?5u:cached?12u:6u;
     const DollyUnformatFfsSelectedHeader keep={key,q.disk+q.first+key*BS};
     char ln_path[214u];
     if(long_names) {
@@ -927,7 +942,7 @@ static int native_local_ofs_fixture(const char *quick,const char *expected) {
         memcpy(ln_path+parent[328u]+1u,leaf+329u,leaf[328u]);
         ln_path[parent[328u]+1u+leaf[328u]]=0;
     }
-    const char *path[]={cached?"Flock/Nested/Longish-name":long_names?ln_path:"DIR/KEEP"};
+    const char *path[]={cached?"Flock/Nested/Longish-name":long_names?ln_path:root_file?"KEEP":"DIR/KEEP"};
     void *iff=NULL;size_t bytes=0;
     assert(dolly_unformat_ofs_local_review_image(memory,media,1,&target,&keep,path,1,
            NULL,&iff,&bytes)==DOLLY_UNFORMAT_FFS_READY && !memcmp(q.disk,before,q.size));
@@ -962,7 +977,8 @@ static int native_local_ofs_fixture(const char *quick,const char *expected) {
 }
 
 int main(int argc,char **argv) {
-    if(argc==4 && !strcmp(argv[1],"--local-ofs-qa"))return native_local_ofs_fixture(argv[2],argv[3]);
+    if(argc==4 && !strcmp(argv[1],"--local-ofs-qa"))return native_local_ofs_fixture(argv[2],argv[3],0);
+    if(argc==4 && !strcmp(argv[1],"--local-ofs-root-qa"))return native_local_ofs_fixture(argv[2],argv[3],1);
     if((argc==5 || argc==6) && !strcmp(argv[1],"--native-ofs"))
         return native_ofs_fixture(argv[2],argv[3],argv[4],argc==6?argv[5]:"KEEP");
     fixture();
@@ -1092,10 +1108,12 @@ int main(int argc,char **argv) {
     guarded_variant_cases(r,DOS0+2u);
     guarded_variant_cases(r,DOS0+3u);
     dolly_block_close(r);
-    for(uint32_t type=DOS0;type<=DOS0+3u;++type)local_selective_cases(type,0);
-    local_selective_cases(DOS0+5u,0);
-    local_selective_cases(DOS0+7u,0);
-    local_selective_cases(DOS0,1);
+    for(uint32_t type=DOS0;type<=DOS0+3u;++type)local_selective_cases(type,0,0);
+    local_selective_cases(DOS0+5u,0,0);
+    local_selective_cases(DOS0+7u,0,0);
+    local_selective_cases(DOS0,0,1);
+    local_selective_cases(DOS0+2u,0,1);
+    local_selective_cases(DOS0,1,0);
     puts("Selective Unformat DUF1: cold apply/undo, 32 interrupted transitions, torn/refusal gates PASS.");
     return 0;
 }
