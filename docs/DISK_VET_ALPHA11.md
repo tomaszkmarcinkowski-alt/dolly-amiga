@@ -1556,3 +1556,22 @@ disk LBAs 576 and 577 (root and bitmap); the entire HDF matched an
 independent expected image. A read-only cold start listed both
 files, and read-back confirmed the exact original payload and
 empty file. No physical hardware test was performed.
+
+### A root-level FFS empty file linked from a surviving drawer
+
+A canonical empty file in the FFS root can be restored alongside
+a selected empty file in a corroborated drawer. The drawer must
+be reachable from the selected nested path and still point from
+the correct bucket to its selected direct child or descendant
+drawer. Its surviving same-bucket forward link must be the unique
+predecessor of the empty root tail. Disk Vet checks the underlying
+selection and allocation plan separately; no raw FFS data blocks
+participate. The chooser does not expose a standalone root empty
+file without this lead, and selecting it alone cannot authorize a
+write. Undelete file export is unchanged.
+
+Host fixtures exercised DOS/1, /3, /5 and /7, including the directory
+cache and an external comment. They refused a missing drawer link,
+a conflicting predecessor, or a different bucket. DOS/1 and /3
+each passed four interruption points with exact IFF Resume and Undo.
+The full host suite passed 76/76; the ordinary MC68000 build succeeded.

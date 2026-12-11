@@ -204,12 +204,25 @@ static int prune(Review *q,uint32_t parent,const unsigned char old[BS],unsigned 
  * the complete owner/sequence/length/next chain before any plan leaves.
  * A canonical empty tail can instead use a unique surviving link from
  * a selected, independently audited OFS file in its own root bucket.
- * FFS payloads cannot serve as that independent witness.
+ * FFS payloads cannot serve as that witness; a selected FFS drawer
+ * with a surviving bucket head and reciprocal child link can.
  * This is not a claim that the old root listed the entry. Competing
  * historical names are refused rather than ranked by timestamp. */
 static int root_ofs_data_file(const Review *q,const Node *n) {
     return n->parent==q->root && n->kind==FILE_ENTRY && !(q->c->dos_type&1u) &&
            word(n->original,81u)!=0u;
+}
+
+static int root_empty_witness(const Review *q,const Node *n) {
+    if(root_ofs_data_file(q,n))return 1;
+    if(!(q->c->dos_type&1u) || n->parent!=q->root || n->kind!=2u)return 0;
+    for(unsigned i=0;i<q->count;++i) {
+        const Node *child=q->nodes+i;
+        unsigned bucket;
+        if(child->parent==n->block && valid_name(q,child->original,&bucket) &&
+           word(n->original,BUCKET_START+bucket)==child->block)return 1;
+    }
+    return 0;
 }
 
 static int local_root(Review *q,const unsigned char *live,unsigned char *after) {
@@ -238,7 +251,7 @@ static int local_root(Review *q,const unsigned char *live,unsigned char *after) 
                 if(!word(n->original,81u)) {
                     const Node *from=node_by_block(q,block);
                     unsigned a,b;
-                    if(!from || !root_ofs_data_file(q,from) ||
+                    if(!from || !root_empty_witness(q,from) ||
                        memcmp(from->original,sector,BS) ||
                        !valid_name(q,sector,&a) || !valid_name(q,n->original,&b) ||
                        a!=b || witness[n-q->nodes])return 0;

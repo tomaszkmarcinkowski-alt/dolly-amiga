@@ -2617,6 +2617,33 @@ static void verify_unformat_root_empty_tail(void) {
     assert(run_history_mode(&f,&e,1).complete && e.count==1u && e.found.header==LEAD);
 }
 
+static void verify_unformat_ffs_root_drawer_tail(void) {
+    enum { DRAWER=70, CHILD=80, TAIL=81 };
+    fixture(0,DOS0+1u);
+    historic_dir(DRAWER,ROOT,"AN");
+    file_in(CHILD,DRAWER,"AN");
+    file_in(TAIL,ROOT,"BA");
+    unsigned char *dir=block(DRAWER),*child=block(CHILD),*tail=block(TAIL);
+    /* Both two-letter names hash to the same bucket. */
+    unsigned bucket=((2u*13u+'A')*13u+'N')%72u;
+    put(dir,6u+bucket,CHILD);put(dir,124u,TAIL);sum(dir,5u,128u);
+    put(child,2u,0u);put(child,4u,0u);put(child,77u,0u);put(child,81u,0u);sum(child,5u,128u);
+    put(tail,2u,0u);put(tail,4u,0u);put(tail,77u,0u);put(tail,81u,0u);sum(tail,5u,128u);
+    Fixture f=init(NB);
+    Evidence e={0};
+    assert(run_history(&f,&e).complete && !e.count);
+    f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==2u && e.found.header==TAIL &&
+           !e.found.size && !e.found.path.depth && !dolly_vet_history_exportable(&e.found));
+    put(dir,6u+bucket,0u);sum(dir,5u,128u);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1u && e.found.header==CHILD);
+    put(dir,6u+bucket,CHILD);sum(dir,5u,128u);
+    memcpy(tail+432,"\005OTHER",6u);sum(tail,5u,128u);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1u && e.found.header==CHILD);
+}
+
 /* Live LNFS comment and directory-cache blocks must be classified as
  * metadata, not mistaken for historical data belonging to a deleted file. */
 static void verify_modern_history_metadata(void) {
@@ -5051,6 +5078,7 @@ int main(int argc,char **argv) {
     verify_unformat_ofs_extension();
     verify_unformat_empty_file(DOS0);
     verify_unformat_root_empty_tail();
+    verify_unformat_ffs_root_drawer_tail();
     verify_unformat_empty_file(DOS0+1u);
     verify_modern_history_metadata();
     DollyVetReport r;

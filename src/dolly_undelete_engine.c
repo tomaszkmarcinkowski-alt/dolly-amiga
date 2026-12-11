@@ -343,6 +343,26 @@ static int root_empty_tail(HistoryAudit *v,uint32_t b,unsigned bucket,
     return 1;
 }
 
+/* An FFS drawer can anchor an empty sibling without relying on raw
+ * data bytes. Require the exact reciprocal link to the direct child
+ * from the current selected-path candidate. */
+static uint32_t ffs_root_drawer_link(HistoryAudit *v,const DollyVetHistoryCandidate *c,
+                                     unsigned *bucket) {
+    if(c->size || !c->path.depth || c->path.unresolved)return 0;
+    const DollyVetHistoryDirectory *top=c->path.dir;
+    const uint32_t child=c->path.depth>1u?top[1].block:c->header;
+    const char *child_name=c->path.depth>1u?top[1].name:c->name;
+    if(!poll(v) || !read_block(v,top->block,v->audit.scratch))return 0;
+    const unsigned char *p=v->audit.scratch;
+    if(word(p,0)!=2u || word(p,1)!=top->block || word(p,127)!=2u ||
+       word(p,125)!=v->audit.root || !valid_checksum(p,128u) ||
+       word(p,6u+history_bucket(v,child_name))!=child)return 0;
+    const uint32_t next=word(p,124);
+    if(!block_valid(v,next) || next==top->block)return 0;
+    *bucket=history_bucket(v,top->name);
+    return next;
+}
+
 DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditServices *api,
     DollyBlockSource *s,const DollyVetHooks *hooks,
     DollyVetPick pick,void *pick_context,DollyVetHistoryFound found,void *found_context,
@@ -390,7 +410,7 @@ DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditService
                     ++b;++out.free_scanned;
                     if(match>0) {
                         /* Nested empties need a surviving drawer. Root empties
-                         * are surfaced only via the OFS sibling probe below. */
+                         * are surfaced only via the rooted sibling probe below. */
                         if(!c.size) {
                             history_path(&v,&c,historical_dirs_only);
                             if(failed(&v))break;
@@ -402,14 +422,19 @@ DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditService
                             if(status(&v)!=DOLLY_VET_STOPPED)found(found_context,&c);
                             if(failed(&v))break;
                         }
-                        if(historical_dirs_only && !(v.audit.current.dos_type&1u) &&
-                           hash_next && c.parent==v.audit.root && c.data_blocks &&
-                           c.ofs_verified==c.data_blocks) {
-                            unsigned j=0;
-                            while(j<empty_count && empty_seen[j]!=hash_next)++j;
-                            if(j==empty_count && empty_count<DISPLAY_LIMIT &&
-                               root_empty_tail(&v,hash_next,history_bucket(&v,c.name),&c)) {
-                                empty_seen[empty_count++]=hash_next;
+                        if(historical_dirs_only && empty_count<DISPLAY_LIMIT) {
+                            unsigned bucket=0,j=0;
+                            uint32_t tail=0;
+                            if(v.audit.current.dos_type&1u)
+                                tail=ffs_root_drawer_link(&v,&c,&bucket);
+                            else if(hash_next && c.parent==v.audit.root && c.data_blocks &&
+                                    c.ofs_verified==c.data_blocks) {
+                                tail=hash_next;
+                                bucket=history_bucket(&v,c.name);
+                            }
+                            while(j<empty_count && empty_seen[j]!=tail)++j;
+                            if(tail && j==empty_count && root_empty_tail(&v,tail,bucket,&c)) {
+                                empty_seen[empty_count++]=tail;
                                 if(++out.candidates>DISPLAY_LIMIT)++out.omitted;
                                 else if(found)found(found_context,&c);
                             }
