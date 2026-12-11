@@ -1266,7 +1266,22 @@ read-only cold boot, the selected file SHA-256 was
 `30778775d64e5d14740ab04675c2fe251a1a2dc06e66db9d658a784ac720836a`,
 both comments were listed exactly and the unselected sibling was absent.
 The unmounted fixture was refused before writing; automatic mounting was
-enabled on a separate QA copy only. DOS/6 Stop and IFF Resume are
-host-qualified but still need native GUI qualification. The selection
-list can clip a long common directory prefix on a narrow screen;
-display disambiguation is follow-up work. No physical tests or release.
+enabled on a separate QA copy only.
+
+WinUAE 3.2 also passed Stop after three verified writes in the private
+fixture-gated build. Only the selected boot marker (ABRT), the drawer
+and the provisional root differed at Stop. The optional restore file
+was a 4,524-byte local FORM DURF; the ordinary build accepted it after
+a cold start with its independently approved SHA-256, with no
+reference ASL prompt. After another read-only cold start the recovered
+file and both comments matched the fresh Apply run, as did the whole
+HDF.
+
+The selection lists shorten captions according to the active font and
+available width. The full path still drives selection and verification.
+On a 640-pixel WinUAE screen, the two paths formerly hidden behind a
+shared long drawer became visibly distinct: the long filename keeps
+its beginning and end, and the short leaf `tiny.txt` stays visible.
+The chosen item stayed readable in the right pane; the ordinary build
+then wrote the same reviewed file and matched the full HDF oracle.
+No physical tests or release.

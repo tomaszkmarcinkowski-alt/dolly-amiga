@@ -80,6 +80,7 @@ typedef enum VetMode { VET_AUDIT, VET_RDB, VET_HISTORY, VET_VALIDATE, VET_UNFORM
 
 typedef struct VetPickRow {
     struct Node node;
+    char *label,*compact;
     const DollyVetUndeleteRow *item;
     unsigned picked;
 } VetPickRow;
@@ -601,6 +602,52 @@ static void build_pick_lists(VetWindow *v) {
     }
 }
 
+/* Keep the exact display path and the selected metadata separate from
+ * a width-dependent ListView caption. Prefer the leaf and its nearest
+ * directory; if the leaf alone is too wide, keep both its ends so an
+ * extension or version suffix remains visible. Called with gadgets detached. */
+static void fit_unformat_pick_labels(VetWindow *v,struct RastPort *rp,LONG pixels) {
+    for(unsigned i=0;i<v->file_count;++i) {
+        VetPickRow *r=&v->files[i];
+        free(r->compact);r->compact=NULL;
+        char *label=r->label;
+        r->node.ln_Name=label;
+        if(!label || pixels<=0)continue;
+        const size_t n=strlen(label),mark=!strncmp(label,"[-] ",4u)?4u:0u;
+        if(TextLength(rp,label,(ULONG)n)<=pixels)continue;
+        const char *path=label+mark,*slash=strrchr(path,'/');
+        const char *leaf=slash?slash+1:path;
+        const size_t leaf_n=strlen(leaf);
+        char *caption=malloc(n+5u);
+        if(!caption)continue;
+        memcpy(caption,label,mark);
+        const char *start=leaf;
+        if(slash && TextLength(rp,label,(ULONG)mark)+TextLength(rp,".../",4u)+
+                    TextLength(rp,(STRPTR)leaf,(ULONG)leaf_n)<=pixels) {
+            /* Use available space for as much of the nearest directory
+             * and filename as will fit. Never hide the end of the leaf. */
+            while(start>path+1u && TextLength(rp,label,(ULONG)mark)+TextLength(rp,".../",4u)+
+                         TextLength(rp,(STRPTR)(start-1),(ULONG)strlen(start-1))<=pixels)--start;
+            memcpy(caption+mark,".../",4u);
+            strcpy(caption+mark+4u,start);
+        } else {
+            const LONG room=pixels-TextLength(rp,label,(ULONG)mark)-TextLength(rp,"...",3u);
+            size_t head=0,tail=0;
+            if(room<=0 || leaf_n<4u) {free(caption);continue;}
+            while(tail<leaf_n/2u && TextLength(rp,(STRPTR)(leaf+leaf_n-tail-1u),(ULONG)(tail+1u))<=room/2)
+                ++tail;
+            while(head+tail+3u<n-mark && head+tail<leaf_n &&
+                  TextLength(rp,(STRPTR)leaf,(ULONG)(head+1u))+
+                  TextLength(rp,(STRPTR)(leaf+leaf_n-tail),(ULONG)tail)<=room)++head;
+            memcpy(caption+mark,leaf,head);
+            memcpy(caption+mark+head,"...",3u);
+            memcpy(caption+mark+head+3u,leaf+leaf_n-tail,tail+1u);
+        }
+        r->compact=caption;
+        r->node.ln_Name=caption;
+    }
+}
+
 static void pick_click(VetWindow *v,unsigned pane,unsigned index,ULONG sec,ULONG micros) {
     VetPickRow *row=NULL;
     for(unsigned i=0;i<v->file_count;++i) {
@@ -1014,6 +1061,7 @@ static int layout(VetWindow *v) {
         const LONG y=v->log_y+v->h+2;
         const LONG height=v->log_bottom-y+1;
         if(height<2*v->h+4)return 0;
+        if(reviewing_unformat(v))fit_unformat_pick_labels(v,rp,width-VET_LIST_RAIL_WIDTH-8);
         /* Before V39, ShowSelected adds a separate display under each list
          * and the current row cannot be explicitly deselected after a move.
          * Leave it off: the lists still report clicks and allow scrolling. */
@@ -1376,7 +1424,9 @@ static void history_candidate(void *ctx,const DollyVetHistoryCandidate *c) {
 }
 
 static void free_pick_rows(VetWindow *v) {
-    for(unsigned i=0;i<v->file_count;++i)free(v->files[i].node.ln_Name);
+    for(unsigned i=0;i<v->file_count;++i) {
+        free(v->files[i].compact);free(v->files[i].label);
+    }
     if(v->review_paths)for(unsigned i=0;i<v->file_count;++i)free(v->review_paths[i]);
     free(v->review_paths);v->review_paths=NULL;
     free(v->files);v->files=NULL;v->file_count=0;v->last_clicked=NULL;
@@ -1433,7 +1483,7 @@ static int init_pick_rows(VetWindow *v) {
         char *path=history_pick_path(r,NULL,0,0,r->recoverable?0u:4u);
         if(!path){free_pick_rows(v);return 0;}
         VetPickRow *file=&v->files[v->file_count++];
-        file->item=r;file->node.ln_Name=path;
+        file->item=r;file->label=file->node.ln_Name=path;
     }
     build_pick_lists(v);
     return 1;
@@ -1485,7 +1535,7 @@ static int prepare_unformat_review(VetWindow *v,DollyBlockSource *source) {
         const VetPickRow *old=&v->files[r->input_index];
         char *label=history_pick_path(old->item,names,limit,1,old->item->recoverable?0u:4u);
         if(!label)goto fail;
-        sorted[i].item=old->item;sorted[i].node.ln_Name=label;
+        sorted[i].item=old->item;sorted[i].label=sorted[i].node.ln_Name=label;
     }
     for(unsigned i=0;i<n;++i)free(v->files[i].node.ln_Name);
     free(v->files);v->files=sorted;
@@ -1493,7 +1543,7 @@ static int prepare_unformat_review(VetWindow *v,DollyBlockSource *source) {
     build_pick_lists(v);
     return 1;
 fail:
-    if(sorted)for(unsigned i=0;i<n;++i)free(sorted[i].node.ln_Name);
+    if(sorted)for(unsigned i=0;i<n;++i)free(sorted[i].label);
     free(names);free(sorted);free_pick_rows(v);
     return 0;
 }
@@ -4582,6 +4632,18 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
        r->scan.device.unit==0) {
         BPTR opt_in=Lock("QAAPP:stop-after-writes",ACCESS_READ);
         if(opt_in) { UnLock(opt_in); r->qa_stop_window=v; }
+    }
+    if(apply && local && j->target.dos_type==UINT32_C(0x444f5306)) {
+        static const unsigned char expected[]=
+            "\x6c\x5f\x0b\x36\x78\x1a\x50\xfa\x75\xa3\xd2\x98\x0c\x55\x24\x9a"
+            "\xc1\x77\xe0\xd3\x4f\xa2\x18\xc6\x8c\xf6\x9d\x4e\x27\x6e\xee\x26";
+        if(r->writer.capacity==1122304u && r->writer.start==135168u &&
+           r->writer.length==901120u && !strcmp(r->scan.device.driver,"scsi.device") &&
+           !r->scan.device.unit && j->selected_count==1u && j->selected[0]==867u &&
+           !memcmp(j->disk_sha256,expected,32u)) {
+            BPTR opt_in=Lock("QAAPP:stop-after-writes",ACCESS_READ);
+            if(opt_in) { UnLock(opt_in); r->qa_stop_window=v; }
+        }
     }
     if(apply && dolly_unformat_selective_long_names(j->target.dos_type)) {
         static const unsigned char expected[2][2][33]={
