@@ -1422,3 +1422,29 @@ SHA-256 fingerprint without a pre-format image, and reproduced the
 uninterrupted Apply output byte-for-byte. A further read-only cold
 boot copied the empty file and verified all eight payload hashes
 for each variant. No physical tests or release.
+
+## PFS/3 with a fragmented payload and an empty file
+
+`tests/qualify_unformat_pfs_mixed.py` derives a disposable mixed
+fixture from an archived native Quick Format capture. The retained
+drawer contains the original `Ref/Ref.bin` split across two
+nonadjacent 24-sector runs and `Ref/ZeroBin` at 0 B with an
+independent empty anode. The historical allocation bits track
+the relocated data. The previous audited PFS projection is used
+only as an oracle, not as a pre-format source or engine input.
+
+The existing reference-free implementation passed without runtime
+changes. Both the read-only projection and host Apply matched the
+oracle; all three Stop/Resume/Undo boundaries passed. Overlapping
+runs, an empty chain with a successor, two files sharing an anode,
+and a stale historical bitmap were all refused.
+
+WinUAE AmigaOS 3.2 used the ordinary build on a single disposable
+RDB HDF with automount disabled on the test PART. Fresh GUI Apply
+changed exactly absolute LBAs 514 and 515, preserving the RDB,
+historical anode chain, and both payload runs. A separate
+read-only clone with the original mount setting cold-copied
+`Ref.bin` (24,576 bytes, SHA-256 matched the archived payload)
+and `ZeroBin` (0 bytes). This qualifies the existing whole-tree
+proposal, not per-file selection or arbitrary PFS layouts. No
+physical tests or release.
