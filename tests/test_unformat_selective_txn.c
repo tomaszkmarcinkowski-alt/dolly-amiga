@@ -14,6 +14,7 @@
 
 enum { BS=512, NB=128, BASE=16, NEIGHBOR=BASE+NB, DISK=NEIGHBOR+NB,
        ROOT=64, MAP=65, DIR=66, KEEP=67, KEEP_DATA=68, OTHER=69, OTHER_DATA=70,
+       ROOT_CACHE=82, DIR_CACHE=83, KEEP_COMMENT=84,
        W_KEEP=(BASE+KEEP)*BS, W_MAP=(BASE+MAP)*BS, W_ROOT=(BASE+ROOT)*BS, W_BOOT=BASE*BS };
 #define DOS0 UINT32_C(0x444f5300)
 #define DOS1 (DOS0 + 1u)
@@ -128,7 +129,10 @@ static int flush(void *context) {
 }
 static int write_io(void *context,uint64_t off,const void *src,size_t n) {
     Tx *t=context;
-    assert(n==BS && (off==W_KEEP || off==W_MAP || off==W_ROOT || (t->guarded && off==W_BOOT)));
+    assert(n==BS && (off==W_KEEP || off==W_MAP || off==W_ROOT ||
+           (t->guarded && off==W_BOOT) ||
+           (t->guarded && word(original[BASE],0)==DOS0+5u &&
+            (off==(BASE+ROOT_CACHE)*BS || off==(BASE+DIR_CACHE)*BS))));
     if(t->guarded) {
         if(off!=W_BOOT)assert(!memcmp(disk[BASE],"ABRT",4u));
         else if(memcmp(src,"ABRT",4u))t->unmarked_at=t->attempts+1u;
@@ -717,11 +721,54 @@ static void guarded_variant_cases(DollyBlockSource *r,uint32_t type) {
     free(tx.store);free(packet);
 }
 
+/* A stock-layout empty scaffold with retained directory records. The
+ * selected header is made empty below; the cache already describes that
+ * version, while the other record still belongs to the omitted file. */
+static void local_cache_page(unsigned char *p,unsigned block,unsigned owner) {
+    put(p,0u,33u);put(p,1u,block);put(p,2u,owner);
+    check(p,5u,128u);
+}
+static void local_cached_fixture(void) {
+    unsigned char *r=disk[BASE+ROOT],*d=disk[BASE+DIR];
+    put(r,126u,ROOT_CACHE);check(r,5u,128u);
+    put(d,126u,DIR_CACHE);check(d,5u,128u);
+    local_cache_page(disk[BASE+ROOT_CACHE],ROOT_CACHE,ROOT);
+    unsigned char *page=disk[BASE+DIR_CACHE];
+    local_cache_page(page,DIR_CACHE,DIR);
+    put(page,3u,2u);
+    for(unsigned i=0;i<2u;++i) {
+        unsigned char *record=page+24u+28u*i;
+        const unsigned block=i?OTHER:KEEP;
+        put(record,0u,block);put(record,1u,i?1u:0u);
+        record[22u]=253u;
+        memcpy(record+23u,disk[BASE+block]+432u,3u);
+    }
+    check(page,5u,128u);
+    claim(disk[BASE+MAP],ROOT_CACHE);
+}
+static void local_long_fixture(void) {
+    const unsigned blocks[]={DIR,KEEP,OTHER};
+    for(unsigned i=0;i<3u;++i) {
+        unsigned char *p=disk[BASE+blocks[i]];
+        const unsigned n=p[432u];
+        memcpy(p+328u,p+432u,1u+n);
+        p[329u+n]=0u;
+        memset(p+432u,0,8u);
+        check(p,5u,128u);
+    }
+    unsigned char *p=disk[BASE+KEEP_COMMENT];
+    put(p,0u,64u);put(p,1u,KEEP_COMMENT);put(p,2u,KEEP);
+    p[24u]=79u;memset(p+25u,'C',79u);check(p,5u,128u);
+    put(disk[BASE+KEEP],110u,KEEP_COMMENT);check(disk[BASE+KEEP],5u,128u);
+}
+
 static void local_selective_cases(uint32_t type) {
     const int ffs=(type&1u)!=0;
     if(ffs)fixture();else ofs_fixture();
     put(disk[BASE],0,type);
     put(disk[1],48,type);check(disk[1],2,64);
+    if(type==DOS0+5u)local_cached_fixture();
+    if(type==DOS0+7u)local_long_fixture();
     memcpy(original,disk,sizeof(original));
     Tx tx={0};reset(&tx,0,0);tx.guarded=1;
     const DollyVetSectorIO io={&tx,offline,flush,read_io,write_io};
@@ -751,11 +798,34 @@ static void local_selective_cases(uint32_t type) {
     assert(dolly_unformat_selective_receipt_matches_partition(iff,bytes,1u,target.start,target.length));
     assert(!dolly_unformat_selective_receipt_matches_partition(iff,bytes,2u,target.start,target.length));
     assert(!dolly_unformat_selective_receipt_matches_partition(iff,bytes,1u,target.start+BS,target.length));
-    expected_recovered();
+    const unsigned writes=type==DOS0+5u?8u:6u;
+    if(type==DOS0+5u) {
+        const unsigned blocks[]={KEEP,ROOT_CACHE,DIR_CACHE,MAP,ROOT};
+        assert(j.plan.count==5u && j.plan.files==1u && j.plan.directories==1u);
+        memcpy(recovered,original,sizeof(recovered));
+        for(unsigned i=0;i<j.plan.count;++i) {
+            const DollyVetRootChecksumPlan *p=j.plan.patch+i;
+            const unsigned at=BASE+blocks[i];
+            assert(p->offset==at*BS && !memcmp(recovered[at],p->before,BS));
+            memcpy(recovered[at],p->after,BS);
+        }
+        assert(word(recovered[BASE+ROOT_CACHE],3u)==1u &&
+               word(recovered[BASE+ROOT_CACHE]+24u,0u)==DIR);
+        const unsigned char *page=recovered[BASE+DIR_CACHE];
+        assert(word(page,3u)==1u && word(page+24u,0u)==KEEP && !word(page+24u,1u));
+        for(unsigned i=52u;i<BS;++i)assert(!page[i]);
+    } else expected_recovered();
+    if(type==DOS0+7u) {
+        assert(word(recovered[BASE+KEEP],110u)==KEEP_COMMENT);
+        assert(!memcmp(recovered[BASE+KEEP_COMMENT],original[BASE+KEEP_COMMENT],BS));
+    }
     if(ffs) {
         unsigned char map[BS];
         memcpy(map,original[BASE+MAP],BS);
-        claim(map,DIR);claim(map,KEEP);check(map,0u,128u);
+        claim(map,DIR);claim(map,KEEP);
+        if(type==DOS0+5u)claim(map,DIR_CACHE);
+        if(type==DOS0+7u)claim(map,KEEP_COMMENT);
+        check(map,0u,128u);
         assert(!memcmp(map,recovered[BASE+MAP],BS));
     }
     tx.store=malloc(bytes);assert(tx.store);
@@ -785,8 +855,8 @@ static void local_selective_cases(uint32_t type) {
     free(altered);free(payload);
     memcpy(tx.store,iff,bytes);
     assert(LOCAL(APPLY,approve_native,NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
-           tx.attempts==6u && tx.unmarked_at==6u && !memcmp(disk,recovered,sizeof(disk)));
-    for(unsigned cut=1;cut<6u;++cut) {
+           tx.attempts==writes && tx.unmarked_at==writes && !memcmp(disk,recovered,sizeof(disk)));
+    for(unsigned cut=1;cut<writes;++cut) {
         memcpy(disk,original,sizeof(disk));
         reset(&tx,0,0);tx.guarded=1;tx.stop_at=cut;
         assert(LOCAL(APPLY,approve_native,&stop_hooks)==DOLLY_VET_SECTOR_UNCERTAIN &&
@@ -804,7 +874,8 @@ static void local_selective_cases(uint32_t type) {
         assert(LOCAL(UNDO,store,NULL)==DOLLY_VET_SECTOR_VERIFIED && !memcmp(disk,original,sizeof(disk)));
     }
     #undef LOCAL
-    printf("DOS/%u local IFF: Apply, 5 cold Resume and Undo cases passed.\n", (unsigned)(type-DOS0));
+    printf("DOS/%u local IFF: Apply, %u simulated interruption/Resume/Undo cases passed.\n",
+           (unsigned)(type-DOS0),writes-1u);
     free(tx.store);free(iff);
 }
 
@@ -1008,6 +1079,8 @@ int main(int argc,char **argv) {
     guarded_variant_cases(r,DOS0+3u);
     dolly_block_close(r);
     for(uint32_t type=DOS0;type<=DOS0+3u;++type)local_selective_cases(type);
+    local_selective_cases(DOS0+5u);
+    local_selective_cases(DOS0+7u);
     puts("Selective Unformat DUF1: cold apply/undo, 32 interrupted transitions, torn/refusal gates PASS.");
     return 0;
 }

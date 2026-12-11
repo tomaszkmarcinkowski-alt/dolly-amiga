@@ -1309,8 +1309,14 @@ engine ID; the transaction rederives the exact plan before writing.
 
 Host tests exercised DOS/1, DOS/3, DOS/5 and DOS/7, including refusal of
 nonempty selections even on a readable image, and empty headers with
-stale data/extension pointers. DOS/1 and DOS/3 additionally passed
-guarded Apply and five Resume/Undo boundaries per variant, with
-unchanged RDB and neighboring sectors. The empty-file path is not yet
-offered in the native GUI, and no new FFS path was run in WinUAE.
-Reference-assisted recovery and ordinary Undelete remain unchanged.
+stale data/extension pointers. All four passed guarded Apply and
+simulated interruption followed by IFF Resume and Undo at every
+pre-commit write boundary: seven boundaries for DOS/5 and five each
+for DOS/1, DOS/3 and DOS/7. DOS/5 rebuilt the root and drawer cache
+without the omitted file; DOS/7 kept the verified external comment
+byte-for-byte. The bitmap claimed no historical file data; Resume
+matched the uninterrupted whole image and Undo matched the original
+whole image, including the RDB and neighboring partition. The
+empty-file path is not yet offered in the native GUI, and no new FFS
+path was run in WinUAE. Reference-assisted recovery and ordinary
+Undelete remain unchanged.
