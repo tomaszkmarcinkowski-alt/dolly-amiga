@@ -59,12 +59,14 @@
 
 extern struct Library *AslBase;
 
-/* Default rail and arrow dimensions of the GadTools LISTVIEW used by
- * the device picker. The font still determines the visible row count. */
 static int local_ofs_type(uint32_t type) {
+#ifdef DOLLY_QA_GUI_UNFORMAT
+    if(type==UINT32_C(0x444f5304))return 1;
+#endif
     return type==UINT32_C(0x444f5300) || type==UINT32_C(0x444f5302);
 }
 
+/* The font determines the visible row count, not the rail/arrow size. */
 enum { VET_LIST_RAIL_WIDTH=16,VET_LIST_ARROW_HEIGHT=8 };
 enum { VET_STOP=601,VET_SAVE,VET_PARTITIONS=606,VET_SCAN,VET_CANCEL,VET_SCROLL,VET_HIDE,VET_FOUND,VET_UNDELETE,VET_SELECTED,VET_ABORT,VET_REPAIR,VET_SFS_EXPORT, LOG_LINES=192,LOG_COLS=116 };
 typedef struct VetPaint {

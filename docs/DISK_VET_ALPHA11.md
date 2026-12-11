@@ -1214,5 +1214,15 @@ root were the only changed structures in the committed projection.
 Tests refused invalid and contradictory cache records, missing or
 duplicated selected cache records, cache loops and corrupt OFS data.
 The DOS/5 FFS variant remains outside this local path. The DOS/4
-reference-free option is not yet exposed in the Amiga GUI; live
-WinUAE Apply and cold Resume for this path are still pending.
+reference-free option passed a dedicated WinUAE AmigaOS 3.2 QA run:
+Cancel left the complete HDF unchanged; Stop kept ABRT in the
+selected partition and exported a 9,684-byte local IFF. Cold Resume
+with the separately approved checksum required no reference image.
+The whole image matched the independent oracle for
+`Flock/Flock-note-00` (SHA-256
+`d69ee2f36b54fb0a240cc4bd039772830e5f88d6b3f7db989a89c6d01d2ecc9f`),
+and a further read-only cold boot opened the eight-byte file and
+listed no sibling in Flock. Data outside the selected partition were
+unchanged. An uninstrumented candidate reached the same review but
+did not change the HDF on fresh Apply. The option remains QA-only
+while that discrepancy is diagnosed. No physical tests or release.
