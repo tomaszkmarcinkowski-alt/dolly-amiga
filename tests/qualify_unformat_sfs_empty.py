@@ -107,6 +107,7 @@ def make_fixture(raw, variant, fault=None):
         at = (comment + 2) & ~1
     assert ids == list(range(6, 14)) and not any(directory[at:])
     put(directory, at + 4, EMPTY_ID)
+    put(directory, at + 8, get(directory, 32))  # Same AmigaDOS protection as the native Ref files.
     if fault == "residual-key":
         put(directory, at + 12, 3268)
     directory[at + name_offset:at + name_offset + len(NAME)] = NAME

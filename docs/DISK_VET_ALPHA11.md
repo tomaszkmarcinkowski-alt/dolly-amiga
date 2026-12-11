@@ -1402,4 +1402,15 @@ the empty object were refused. Both variants passed guarded Apply
 and all eight Stop/Resume/Undo boundaries; Resume matched the
 projection and Undo returned the original fixture exactly.
 Host suite 76/76; ordinary MC68000 GUI and SFS plugin compile.
-These mixed fixtures have not yet been run in WinUAE.
+WinUAE on AmigaOS 3.2 (dos.library 47.30, 8 MiB Fast) now verifies
+ordinary GUI Apply for both SFS variants without a pre-format image
+attached. Each final image matched its host projection byte-for-byte:
+only absolute LBAs 514, 515, 516, 518, 519, 520 and 546 changed.
+Separate read-only cold boots copied `OldTree/Empty.bin` as 0 B
+and all eight 32 KiB files with their expected SHA-256. A first
+pass used an empty file with all access bits cleared; it confirmed
+that Dolly retained the file's protection and AmigaDOS denied
+the read. The fixture generator now copies the existing file
+protection into the new entry. No runtime change was needed.
+The mixed-fixture IFF tests remain host-only; no physical tests
+or release.
