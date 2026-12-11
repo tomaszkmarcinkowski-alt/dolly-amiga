@@ -165,6 +165,57 @@ def make_fixture(raw, variant, fault=None):
     return disk, start
 
 
+def selective_oracle(projection, start, variant, names):
+    # Independently remove the other files from the whole-tree oracle.
+    out = bytearray(projection)
+    pages = {n: out[(start + n) * SECTOR:(start + n + 1) * SECTOR]
+             for n in (3, 6, 7, 9, 10, 34)}
+    root, extent, index, table, directory, bitmap = (pages[n] for n in (3, 6, 7, 9, 10, 34))
+    name_off, span = (27, 16) if variant else (25, 14)
+    kept, records = set(), bytearray()
+    at = 24
+    while get(directory, at + 4):
+        obj = get(directory, at + 4)
+        end = directory.index(0, at + name_off)
+        comment = directory.index(0, end + 1)
+        next_at = (comment + 2) & ~1
+        if bytes(directory[at + name_off:end]) in names:
+            kept.add(obj)
+            records.extend(directory[at:next_at])
+        else:
+            slot = 20 + 10 * (obj - 1)
+            h = struct.unpack_from(">H", index, slot + 8)[0]
+            bucket = 16 + 4 * (h % 124)
+            assert get(table, bucket) == obj
+            put(table, bucket, 0)
+            index[slot:slot + 10] = bytes(10)
+        at = next_at
+    assert len(kept) == len(names)
+    directory[24:] = records + bytes(SECTOR - 24 - len(records))
+    runs, freed = bytearray(), 0
+    count = struct.unpack_from(">H", extent, 12)[0]
+    for i in range(count):
+        at = 16 + span * i
+        begin, _, owner = struct.unpack_from(">III", extent, at)
+        obj = owner ^ 0x80000000
+        if obj in kept:
+            runs.extend(extent[at:at + span])
+        else:
+            n = struct.unpack_from(">I" if variant else ">H", extent, at + 12)[0]
+            freed += n
+            for b in range(begin, begin + n):
+                assert not bitmap[12 + b // 8] & (128 >> (b % 8))
+                bitmap[12 + b // 8] |= 128 >> (b % 8)
+    extent[16:] = runs + bytes(SECTOR - 16 - len(runs))
+    struct.pack_into(">H", extent, 12, len(runs) // span)
+    put(root, SECTOR - 28, get(root, SECTOR - 28) + freed)
+    for n, data in pages.items():
+        seal(data, variant)
+        off = (start + n) * SECTOR
+        out[off:off + SECTOR] = data
+    return out
+
+
 def run(cmd, ok=True):
     done = subprocess.run(cmd, capture_output=True, text=True)
     assert (done.returncode == 0) == ok, (cmd, done.stdout, done.stderr)
@@ -206,6 +257,20 @@ def main():
             assert check.read_bytes() == invalid
         outcome = run([transaction, "--local-sfs-empty", current, expected])
         assert "Apply and 8 cold Stop, Resume and Undo cases verified" in outcome
+        for name, retained, changed_sectors in (
+            ("mixed", {b"Ref00.bin", b"Empty.bin"}, [2, 3, 4, 6, 7, 8, 9, 10, 34]),
+            ("empty", {b"Empty.bin"}, [2, 4, 7, 8, 9, 10]),
+        ):
+            selective = selective_oracle(projection, start, variant, retained)
+            changed = [i - start for i in range(len(fixture) // SECTOR)
+                       if selective[i * SECTOR:(i + 1) * SECTOR] != fixture[i * SECTOR:(i + 1) * SECTOR]]
+            assert changed == changed_sectors, changed
+            subset = out / f"SFS{variant}-{name}-selection.hdf"
+            subset.write_bytes(selective)
+            result = run([transaction, f"--sfs-select-{name}", current, subset])
+            assert "matches independent oracle" in result and subset.read_bytes() == selective
+            assert f"Apply and {len(changed_sectors) + 1} cold Stop, Resume and Undo cases verified" in result
+            print(f"SFS/{variant} {name} selection: {len(changed_sectors)} metadata sectors; exact Apply, Resume and Undo.")
         assert current.read_bytes() == fixture and expected.read_bytes() == projection
         assert archived.read_bytes() == original
         print(f"SFS/{variant}: 8 data files + 1 empty, 8 Resume/Undo boundaries; 3 contradictions refused.")

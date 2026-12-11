@@ -452,13 +452,15 @@ static void seal_sector(unsigned char *p,uint32_t type)
     sfs_put(p+4u,0u-sum);
 }
 
-enum { SFS_PROJECTION_SECTORS=DOLLY_SFS_LOCAL_PROJECTION_SECTORS };
+enum { SFS_PROJECTION_SECTORS=DOLLY_SFS_LOCAL_PROJECTION_SECTORS,
+       SFS_SELECTION_SECTORS=SFS_PROJECTION_SECTORS+2 };
 typedef struct SfsProjection {
     DollyBlockSource *source;
+    unsigned count;
     struct {
         uint64_t at;
         unsigned char bytes[SECTOR];
-    } sectors[SFS_PROJECTION_SECTORS];
+    } sectors[SFS_SELECTION_SECTORS];
 } SfsProjection;
 
 static DollyBlockReadResult projection_read(void *opaque,uint64_t at,void *buf,size_t n)
@@ -466,7 +468,7 @@ static DollyBlockReadResult projection_read(void *opaque,uint64_t at,void *buf,s
     const SfsProjection *p=opaque;
     const DollyBlockReadResult r=dolly_block_read(p->source,at,buf,n);
     if(r.status!=DOLLY_BLOCK_OK || r.bytes_read!=n)return r;
-    for(unsigned i=0;i<SFS_PROJECTION_SECTORS;++i) {
+    for(unsigned i=0;i<p->count;++i) {
         const uint64_t start=p->sectors[i].at, end=start+SECTOR;
         const uint64_t lo=start>at?start:at, hi=end<at+n?end:at+n;
         if(hi>lo)memcpy((unsigned char *)buf+(size_t)(lo-at),p->sectors[i].bytes+(size_t)(lo-start),
@@ -522,13 +524,14 @@ static int name_hash_matches(const unsigned char *p,unsigned n,int sensitive,uns
 }
 
 static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout *l,const Layout *v,
-         Scan *scan,const JournalLinks *w,DollyUnformatSfsEvidence *e,DollyBlockSource **retained
+         Scan *scan,const JournalLinks *w,DollyUnformatSfsEvidence *e,DollyBlockSource **retained,
+         const DollyUnformatSfsSelection *selection,unsigned count
 #ifdef DOLLY_QA_SFS_PROJECTION
          ,DollyUnformatSfsStage sink,void *context
 #endif
          )
 {
-    enum { ADM,ROOT,HASH,EXTENT,INDEX,DIR,MAP };
+    enum { ADM,ROOT,HASH,EXTENT,INDEX,DIR,MAP,CHILD_HASH,CHILD_DIR };
     const unsigned sfs2=v->type==SFS2,stride=sfs2?16u:14u,name=sfs2?27u:25u;
     const unsigned slots=(SECTOR-20u)/10u;
     if(!e->file_links || !w->directory.at ||
@@ -543,8 +546,12 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
         return 0;
     const int sensitive=!!(primary[20]&128u);
     if(!name_hash_matches(label,name_bytes,sensitive,parent_hash))return 0;
-    /* Do not silently drop any entry from the surviving subdirectory. */
-    unsigned entries=0,names_used=0;
+    /* Validate the entire historic directory before filtering it. A named
+     * selection must match one corroborated object exactly, not guess by
+     * a label or use a directory record without independent evidence. */
+    unsigned entries=0,kept=0,names_used=0;
+    uint64_t retain=0,matched=0;
+    unsigned offsets[DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS],ends[DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS];
     for(unsigned at=24u;at+8u<=SECTOR;) {
         const unsigned char *p=w->directory.data+at;
         const uint32_t id=beword(p,4);
@@ -558,27 +565,58 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
                                       get16(w->index.data+20u+10u*(id-1u)+8u)))return 0;
         const unsigned char *comment=memchr(end+1u,0,SECTOR-(size_t)(end+1u-w->directory.data));
         if(!comment || entries>=e->file_links)return 0;
-        const unsigned n=(unsigned)(end-(p+name))+1u;
-        if(n>sizeof(e->review.names)-names_used)return 0;
-        memcpy(e->review.names+names_used,p+name,n);
-        e->review.files[entries].name_offset=names_used;
-        e->review.files[entries].logical_bytes=e->links[i].logical_bytes;
-        names_used+=n;
-        at=(unsigned)((comment-w->directory.data+2u)&~(size_t)1u);
+        const unsigned next=(unsigned)((comment-w->directory.data+2u)&~(size_t)1u);
+        int keep=!selection;
+        for(unsigned j=0;j<count;++j)
+            if(selection[j].object==id) {
+                if(keep || !selection[j].name || strcmp(selection[j].name,(const char *)(p+name)))return 0;
+                keep=1;
+                matched|=UINT64_C(1)<<j;
+            }
+        if(keep) {
+            const unsigned n=(unsigned)(end-(p+name))+1u;
+            if(n>sizeof(e->review.names)-names_used)return 0;
+            memcpy(e->review.names+names_used,p+name,n);
+            e->review.files[kept].name_offset=names_used;
+            e->review.files[kept].object=id;
+            e->review.files[kept].logical_bytes=e->links[i].logical_bytes;
+            offsets[kept]=at;ends[kept++]=next;
+            names_used+=n;
+            retain|=UINT64_C(1)<<i;
+        }
+        at=next;
         ++entries;
     }
-    if(entries!=e->file_links)return 0;
-
-    const uint32_t where[SFS_PROJECTION_SECTORS]=
-        {v->admin,v->object,v->hash,v->extent,v->index,v->dir,v->bitmaps};
+    if(entries!=e->file_links || !kept ||
+       (selection && matched!=((UINT64_C(1)<<count)-1u)))return 0;
+    const int selective=kept!=entries;
+    const uint32_t where[SFS_SELECTION_SECTORS]=
+        {v->admin,v->object,v->hash,v->extent,v->index,v->dir,v->bitmaps,w->hash.at,w->directory.at};
     SfsProjection *p=calloc(1,sizeof(*p));
     if(!p)return 0;
     p->source=s;
+    p->count=selective?SFS_SELECTION_SECTORS:SFS_PROJECTION_SECTORS;
     int passed=0;
-    for(unsigned i=0;i<SFS_PROJECTION_SECTORS;++i) {
+    for(unsigned i=0;i<p->count;++i) {
         p->sectors[i].at=blockat(l,where[i]);
+        const uint32_t type=i==CHILD_HASH?HTAB:i==CHILD_DIR?OBJC:allowed(v,where[i]);
         if(!read_bytes(s,p->sectors[i].at,p->sectors[i].bytes,SECTOR) ||
-           !header(p->sectors[i].bytes,allowed(v,where[i]),where[i],v->type))goto done;
+           !header(p->sectors[i].bytes,type,where[i],v->type))goto done;
+    }
+    if(selective) {
+        unsigned char *child_hash=p->sectors[CHILD_HASH].bytes,*child_dir=p->sectors[CHILD_DIR].bytes;
+        if(memcmp(child_hash,w->hash.data,SECTOR) || memcmp(child_dir,w->directory.data,SECTOR))goto done;
+        memset(child_hash+16u,0,SECTOR-16u);
+        memset(child_dir+24u,0,SECTOR-24u);
+        unsigned out=24u;
+        for(unsigned i=0;i<kept;++i) {
+            const unsigned id=e->review.files[i].object,span=ends[i]-offsets[i];
+            const unsigned child_bucket=16u+4u*(get16(w->index.data+20u+10u*(id-1u)+8u)%((SECTOR-16u)/4u));
+            if(beword(child_hash,child_bucket) || span>SECTOR-out)goto done;
+            sfs_put(child_hash+child_bucket,id);
+            memcpy(child_dir+out,w->directory.data+offsets[i],span);
+            out+=span;
+        }
     }
     unsigned char *adm=p->sectors[ADM].bytes,*root=p->sectors[ROOT].bytes;
     unsigned char *ht=p->sectors[HASH].bytes,*bndc=p->sectors[EXTENT].bytes;
@@ -612,10 +650,12 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
     uint32_t used=0,previous_end=v->bitmaps+v->pages;
     unsigned runs=0;
     unsigned char selected[DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS]={0};
-    for(unsigned rank=0;rank<e->file_links;++rank) {
+    for(unsigned rank=0;rank<kept;++rank) {
         unsigned i=e->file_links;
         for(unsigned j=0;j<e->file_links;++j)
-            if(!selected[j] && (i==e->file_links || e->links[j].first_block<e->links[i].first_block))i=j;
+            if((retain&(UINT64_C(1)<<j)) && !selected[j] &&
+               (i==e->file_links || e->links[j].first_block<e->links[i].first_block))i=j;
+        if(i==e->file_links)goto done;
         const DollyUnformatSfsFileLink *x=&e->links[i];
         if(x->object<=2u || x->object==parent || x->object>slots)goto done;
         selected[i]=1;
@@ -645,7 +685,7 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
     if(used>beword(root,SECTOR-28u))goto done;
     sfs_put(root+SECTOR-28u,beword(root,SECTOR-28u)-used);
     bndc[12]=0;bndc[13]=(unsigned char)runs;
-    for(unsigned i=0;i<SFS_PROJECTION_SECTORS;++i)seal_sector(p->sectors[i].bytes,v->type);
+    for(unsigned i=0;i<p->count;++i)seal_sector(p->sectors[i].bytes,v->type);
     DollyBlockSource *overlay=NULL;
     if(dolly_block_open_backend(dolly_block_size(s),projection_read,projection_close,p,&overlay)==DOLLY_BLOCK_OK) {
         passed=clean(overlay,l,scan);
@@ -666,7 +706,7 @@ static int sfs_audit_partial_projection(DollyBlockSource *s,const DollyVetLayout
         passed=passed && !scan->stopped;
         if(passed) {
             memcpy(e->review.directory,label,name_bytes);
-            e->review.count=entries;
+            e->review.count=kept;
         }
         if(passed && retained)*retained=overlay;
         else dolly_block_close(overlay);
@@ -678,7 +718,8 @@ done:
 }
 
 static DollyUnformatSfsResult survey_journal(DollyBlockSource *s,const DollyVetLayout *l,
-    const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out,int project,DollyBlockSource **retained
+    const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out,int project,DollyBlockSource **retained,
+    const DollyUnformatSfsSelection *selection,unsigned count
 #ifdef DOLLY_QA_SFS_PROJECTION
     ,DollyUnformatSfsStage sink,void *context
 #endif
@@ -691,7 +732,8 @@ static DollyUnformatSfsResult survey_journal(DollyBlockSource *s,const DollyVetL
     unsigned used=0, head=0, heads=0;
     if(!out)return result;
     memset(out,0,sizeof(*out));
-    if(!s || !l || !on_poll(&scan,DOLLY_VET_SOURCE,0) || !sfs_survey_scaffold(s,l,&v,&scan))
+    if(count>DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS || (!!selection!=!!count) ||
+       !s || !l || !on_poll(&scan,DOLLY_VET_SOURCE,0) || !sfs_survey_scaffold(s,l,&v,&scan))
         return scan.stopped?DOLLY_UNFORMAT_SFS_STOPPED:result;
     unsigned char *buf=malloc((size_t)TRST_PAYLOAD*DOLLY_UNFORMAT_SFS_MAX_FRAGMENTS);
     if(!buf)return DOLLY_UNFORMAT_SFS_IO_ERROR;
@@ -791,7 +833,7 @@ static DollyUnformatSfsResult survey_journal(DollyBlockSource *s,const DollyVetL
     out->first_fragment=chain[head].block;
     out->fragments=used;
     corroborate_journal_links(links,&v,chain,used,out);
-    if(project && !sfs_audit_partial_projection(s,l,&v,&scan,links,out,retained
+    if(project && !sfs_audit_partial_projection(s,l,&v,&scan,links,out,retained,selection,count
 #ifdef DOLLY_QA_SFS_PROJECTION
                                                ,sink,context
 #endif
@@ -807,7 +849,7 @@ done:
 DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *s,const DollyVetLayout *l,
     const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out)
 {
-    return survey_journal(s,l,hooks,out,0,NULL
+    return survey_journal(s,l,hooks,out,0,NULL,NULL,0
 #ifdef DOLLY_QA_SFS_PROJECTION
                           ,NULL,NULL
 #endif
@@ -817,22 +859,23 @@ DollyUnformatSfsResult dolly_unformat_sfs_survey(DollyBlockSource *s,const Dolly
 DollyUnformatSfsResult dolly_unformat_sfs_audit_projection(DollyBlockSource *s,const DollyVetLayout *l,
     const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out)
 {
-    return survey_journal(s,l,hooks,out,1,NULL
+    return survey_journal(s,l,hooks,out,1,NULL,NULL,0
 #ifdef DOLLY_QA_SFS_PROJECTION
                           ,NULL,NULL
 #endif
                           );
 }
 
-DollyUnformatSfsResult dolly_unformat_sfs_open_projection(DollyBlockSource *s,
-    const DollyVetLayout *l,const DollyVetHooks *hooks,DollyBlockSource **out,DollyUnformatSfsReview *review)
+static DollyUnformatSfsResult open_projection(DollyBlockSource *s,const DollyVetLayout *l,
+    const DollyVetHooks *hooks,const DollyUnformatSfsSelection *selection,unsigned count,
+    DollyBlockSource **out,DollyUnformatSfsReview *review)
 {
     if(review)memset(review,0,sizeof(*review));
     if(!out)return DOLLY_UNFORMAT_SFS_REFUSED;
     *out=NULL;
     DollyUnformatSfsEvidence *e=malloc(sizeof(*e));
     if(!e)return DOLLY_UNFORMAT_SFS_IO_ERROR;
-    const DollyUnformatSfsResult result=survey_journal(s,l,hooks,e,1,out
+    const DollyUnformatSfsResult result=survey_journal(s,l,hooks,e,1,out,selection,count
 #ifdef DOLLY_QA_SFS_PROJECTION
                                                        ,NULL,NULL
 #endif
@@ -842,12 +885,30 @@ DollyUnformatSfsResult dolly_unformat_sfs_open_projection(DollyBlockSource *s,
     return result;
 }
 
+DollyUnformatSfsResult dolly_unformat_sfs_open_projection(DollyBlockSource *s,
+    const DollyVetLayout *l,const DollyVetHooks *hooks,DollyBlockSource **out,DollyUnformatSfsReview *review)
+{
+    return open_projection(s,l,hooks,NULL,0,out,review);
+}
+
+DollyUnformatSfsResult dolly_unformat_sfs_select_projection(DollyBlockSource *s,
+    const DollyVetLayout *l,const DollyVetHooks *hooks,const DollyUnformatSfsSelection *selection,
+    unsigned count,DollyBlockSource **out,DollyUnformatSfsReview *review)
+{
+    if(!selection || !count) {
+        if(out)*out=NULL;
+        if(review)memset(review,0,sizeof(*review));
+        return DOLLY_UNFORMAT_SFS_REFUSED;
+    }
+    return open_projection(s,l,hooks,selection,count,out,review);
+}
+
 #ifdef DOLLY_QA_SFS_PROJECTION
 DollyUnformatSfsResult dolly_unformat_sfs_qa_fixture(DollyBlockSource *s,const DollyVetLayout *l,
     const DollyVetHooks *hooks,DollyUnformatSfsEvidence *out,DollyUnformatSfsStage sink,void *context)
 {
     if(!sink)return DOLLY_UNFORMAT_SFS_REFUSED;
-    return survey_journal(s,l,hooks,out,1,NULL,sink,context);
+    return survey_journal(s,l,hooks,out,1,NULL,NULL,0,sink,context);
 }
 #endif
 

@@ -152,4 +152,16 @@ DollyVetSectorResult dolly_unformat_sfs_local_execute(
     const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],const void *,size_t,
     DollyUnformatReferenceMode,DollyUnformatReferenceDurable,void *,const DollyVetHooks *,int *);
 
+/* Select a strict subset of the vetted SFS entries. This private
+ * transaction contract is not yet a native GUI write route. */
+DollyUnformatReferenceResult dolly_unformat_sfs_select_prepare(
+    const DollyUnformatReferenceOffline *,uint64_t,
+    const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],unsigned partition,
+    const DollyUnformatSfsSelection *,unsigned,const DollyVetHooks *,
+    DollyUnformatReferenceJournal *,void **,size_t *,DollyUnformatSfsReview *);
+DollyVetSectorResult dolly_unformat_sfs_select_execute(
+    const DollyUnformatReferenceOffline *,uint64_t,
+    const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],const void *,size_t,
+    DollyUnformatReferenceMode,DollyUnformatReferenceDurable,void *,const DollyVetHooks *,int *);
+
 #endif

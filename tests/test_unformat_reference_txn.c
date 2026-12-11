@@ -1,6 +1,7 @@
 #include "dolly_unformat_reference_txn.h"
 #include "dolly_unformat_resume_iff.h"
 #include "dolly_unformat_persistence.h"
+#include "dolly_rdb.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -402,7 +403,128 @@ static int refuse_last_pfs_file(const char *path) {
     return 0;
 }
 
+static int sfs_select_projection(const char *current_path,const char *expected_path,int empty_only) {
+    DollyBlockSource *input=NULL,*oracle=NULL,*view=NULL;
+    assert(dolly_block_open_file(current_path,&input)==DOLLY_BLOCK_OK &&
+           dolly_block_open_file(expected_path,&oracle)==DOLLY_BLOCK_OK);
+    DollyRdb *rdb=malloc(sizeof(*rdb));assert(rdb);
+    assert(dolly_rdb_scan(input,0,512,16,rdb)==DOLLY_RDB_OK && rdb->partition_count);
+    const DollyPartition *part=&rdb->partitions[0];
+    const DollyVetLayout layout={part->start_bytes,part->length_bytes,512u,
+                                 part->reserved_blocks,part->dos_type};
+    DollyUnformatSfsReview review;
+    assert(dolly_unformat_sfs_open_projection(input,&layout,NULL,&view,&review)==DOLLY_UNFORMAT_SFS_READY &&
+           review.count==9u && !strcmp(review.directory,"OldTree"));
+    dolly_block_close(view);view=NULL;
+    uint32_t first=0,second=0,empty=0;
+    for(unsigned i=0;i<review.count;++i) {
+        const char *name=review.names+review.files[i].name_offset;
+        if(!strcmp(name,"Ref00.bin"))first=review.files[i].object;
+        if(!strcmp(name,"Ref01.bin"))second=review.files[i].object;
+        if(!strcmp(name,"Empty.bin"))empty=review.files[i].object;
+    }
+    assert(first>=6u && first<second && second<empty && empty==21u);
+    const DollyUnformatSfsSelection wanted[]={{empty,"Empty.bin"},{first,"Ref00.bin"}};
+    const DollyUnformatSfsSelection reordered[]={wanted[1],wanted[0]};
+    const DollyUnformatSfsSelection duplicate[]={wanted[0],wanted[0]};
+    const DollyUnformatSfsSelection wrong[]={{empty,"Ref00.bin"},wanted[1]};
+    const DollyUnformatSfsSelection absent[]={{99,"Absent.bin"},wanted[1]};
+    const DollyVetHooks stop={NULL,stop_now,NULL};
+    assert(dolly_unformat_sfs_select_projection(input,&layout,NULL,wanted,0,&view,&review)==
+           DOLLY_UNFORMAT_SFS_REFUSED && !view && !review.count);
+    assert(dolly_unformat_sfs_select_projection(input,&layout,NULL,duplicate,2u,&view,&review)==
+           DOLLY_UNFORMAT_SFS_REFUSED && !view && !review.count);
+    assert(dolly_unformat_sfs_select_projection(input,&layout,NULL,wrong,2u,&view,&review)==
+           DOLLY_UNFORMAT_SFS_REFUSED && !view && !review.count);
+    assert(dolly_unformat_sfs_select_projection(input,&layout,NULL,absent,2u,&view,&review)==
+           DOLLY_UNFORMAT_SFS_REFUSED && !view && !review.count);
+    assert(dolly_unformat_sfs_select_projection(input,&layout,&stop,wanted,2u,&view,&review)==
+           DOLLY_UNFORMAT_SFS_STOPPED && !view && !review.count);
+    for(unsigned i=0;i<(empty_only?1u:2u);++i) {
+        assert(dolly_unformat_sfs_select_projection(input,&layout,NULL,i?reordered:wanted,
+                   empty_only?1u:2u,&view,&review)==DOLLY_UNFORMAT_SFS_READY);
+        assert(view && review.count==(empty_only?1u:2u));
+        assert(review.files[review.count-1u].object==empty &&
+               !review.files[review.count-1u].logical_bytes);
+        if(!empty_only)assert(review.files[0].object==first && review.files[0].logical_bytes==32768u);
+        const uint64_t size=dolly_block_size(view);
+        assert(size==dolly_block_size(oracle));
+        for(uint64_t at=0;at<size;at+=512u) {
+            unsigned char have[512],want[512];
+            assert(dolly_block_read(view,at,have,sizeof(have)).status==DOLLY_BLOCK_OK &&
+                   dolly_block_read(oracle,at,want,sizeof(want)).status==DOLLY_BLOCK_OK &&
+                   !memcmp(have,want,sizeof(have)));
+        }
+        dolly_block_close(view);view=NULL;
+    }
+    File current=load(current_path),expected=load(expected_path);
+    Mock m={.old=current.data,.ref=expected.data,.size=current.bytes,.allow_store=1};
+    assert(m.size==expected.bytes && m.size==dolly_block_size(input));
+    m.live=malloc(m.size);assert(m.live);memcpy(m.live,m.old,m.size);
+    DollyUnformatReferenceJournal *j=malloc(sizeof(*j));assert(j);
+    const DollyUnformatReferenceOffline off={{&m,idle,flush,read_sector,write_sector},exclusive,read_aligned};
+    void *iff=NULL;size_t bytes=0;
+    const unsigned count=empty_only?1u:2u;
+    assert(dolly_unformat_sfs_select_prepare(&off,m.size,identity,1u,wanted,count,NULL,
+               j,&iff,&bytes,&review)==DOLLY_UNFORMAT_REFERENCE_READY && iff &&
+           j->count==(empty_only?6u:9u) && !m.writes);
+    DollyUnformatResumeIff parsed;
+    assert(dolly_unformat_resume_iff_decode(iff,bytes,&parsed) &&
+           parsed.engine==DOLLY_UNFORMAT_RESUME_SFS_SELECT);
+    DollyUnformatReferenceJournal *again=malloc(sizeof(*again));assert(again);
+    assert(dolly_unformat_reference_iff_journal(iff,bytes,again) && again->count==j->count);
+    free(again);
+    m.guard_at=layout.start;m.guard_end=layout.start+layout.length;
+    m.saved_packet=malloc(bytes);assert(m.saved_packet);m.packet_bytes=bytes;
+    memcpy(m.saved_packet,iff,bytes);
+    int offer=-1;
+    const DollyVetHooks after_write={&m,guarded_stop,NULL};
+    #define SFS_SEL(mode,receipt,hooks,pkt) dolly_unformat_sfs_select_execute(&off,m.size,identity, \
+        pkt,bytes,DOLLY_UNFORMAT_REFERENCE_##mode,receipt,&m,hooks,&offer)
+    unsigned char *altered=malloc(bytes),*payload=malloc(parsed.payload_size);
+    assert(altered && payload);
+    memcpy(payload,parsed.payload,parsed.payload_size);
+    assert(!memcmp(payload,"DUS1",4u) && payload[11]==count &&
+           payload[15]==(empty_only?empty:first) && payload[19]==10u);
+    payload[15]=(unsigned char)(empty_only?first:second);
+    memcpy(payload+20,empty_only?"Ref00.bin":"Ref01.bin",10u);
+    const DollyUnformatResumeIff false_view={parsed.start,parsed.length,parsed.original_dos_type,
+         parsed.engine,parsed.original_sector,parsed.final_sector,payload,parsed.payload_size};
+    assert(dolly_unformat_resume_iff_encode(&false_view,altered,bytes));
+    memcpy(m.saved_packet,altered,bytes);
+    assert(SFS_SEL(APPLY,volatile_approve,NULL,altered)==DOLLY_VET_SECTOR_REFUSED && !m.writes && !offer);
+    memcpy(m.saved_packet,iff,bytes);
+    assert(SFS_SEL(APPLY,volatile_approve,NULL,iff)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
+           m.writes==j->count+2u && m.unmarked_at==m.writes && !memcmp(m.live,m.ref,m.size));
+    for(unsigned stop_at=1;stop_at<=j->count+1u;++stop_at) {
+        set_prefix(&m,j,0u);m.stop_at=stop_at;
+        assert(SFS_SEL(APPLY,volatile_approve,&after_write,iff)==DOLLY_VET_SECTOR_UNCERTAIN &&
+               offer && !m.unmarked_at && m.writes==stop_at);
+        unsigned char *prefix=malloc(m.size);assert(prefix);memcpy(prefix,m.live,m.size);
+        memcpy(m.saved_packet,altered,bytes);
+        m.writes=m.authorized=0;
+        assert(SFS_SEL(RESUME,store,NULL,altered)==DOLLY_VET_SECTOR_REFUSED &&
+               !m.writes && !offer && !memcmp(m.live,prefix,m.size));
+        memcpy(m.saved_packet,iff,bytes);
+        assert(SFS_SEL(RESUME,store,NULL,iff)==DOLLY_VET_SECTOR_VERIFIED &&
+               !memcmp(m.live,m.ref,m.size));
+        memcpy(m.live,prefix,m.size);m.writes=m.authenticated=m.unmarked_at=0;
+        assert(SFS_SEL(UNDO,store,NULL,iff)==DOLLY_VET_SECTOR_VERIFIED &&
+               !memcmp(m.live,m.old,m.size));
+        free(prefix);
+    }
+    #undef SFS_SEL
+    printf("SFS selective DURF: Apply and %u cold Stop, Resume and Undo cases verified.\n",j->count+1u);
+    free(j);free(iff);free(altered);free(payload);free(m.saved_packet);free(m.live);
+    free(current.data);free(expected.data);
+    free(rdb);dolly_block_close(oracle);dolly_block_close(input);
+    puts("SFS selection matches independent oracle; empty, wrong identity, duplicate and Stop checked.");
+    return 0;
+}
+
 int main(int argc,char **argv) {
+    if(argc==4 && !strcmp(argv[1],"--sfs-select-mixed"))return sfs_select_projection(argv[2],argv[3],0);
+    if(argc==4 && !strcmp(argv[1],"--sfs-select-empty"))return sfs_select_projection(argv[2],argv[3],1);
     if(argc==3 && !strcmp(argv[1],"--pfs-omit-last"))return refuse_last_pfs_file(argv[2]);
     if(argc>=4 && !strcmp(argv[1],"--local")) {
         assert(argc==4 || (argc==5 && !strcmp(argv[4],"--save-native-fixture")));

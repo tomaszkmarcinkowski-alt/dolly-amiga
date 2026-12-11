@@ -5457,6 +5457,10 @@ static void run_restore_image_check(VetWindow *v) {
     DollyUnformatResumeIff restore;
     status="Invalid Unformat restore file. No files were changed.";
     if(!dolly_unformat_resume_iff_decode(packet,(size_t)iff.size,&restore))goto done;
+    if(restore.engine==DOLLY_UNFORMAT_RESUME_SFS_SELECT) {
+        status="This build cannot resume selective SFS Unformat. No files were changed.";
+        goto done;
+    }
     const int local=restore.engine==DOLLY_UNFORMAT_RESUME_PFS_LOCAL ||
                     restore.engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT ||
                     restore.engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL;

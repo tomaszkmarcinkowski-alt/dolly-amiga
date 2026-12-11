@@ -43,6 +43,7 @@ typedef struct DollyUnformatSfsReview {
     char directory[31];
     struct {
         unsigned name_offset;
+        uint32_t object;
         uint64_t logical_bytes;
     } files[DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS];
     char names[512];
@@ -75,6 +76,17 @@ enum { DOLLY_SFS_LOCAL_PROJECTION_SECTORS = 7 };
  * the immutable source until closed. It does not expose a writer. */
 DollyUnformatSfsResult dolly_unformat_sfs_open_projection(DollyBlockSource *,
     const DollyVetLayout *,const DollyVetHooks *,DollyBlockSource **,DollyUnformatSfsReview *);
+
+typedef struct DollyUnformatSfsSelection {
+    uint32_t object;
+    const char *name; /* Exact reviewed filename within the corroborated drawer. */
+} DollyUnformatSfsSelection;
+
+/* Read-only partial projection of selected regular files. The caller
+ * keeps the selection and source immutable; no write is authorized. */
+DollyUnformatSfsResult dolly_unformat_sfs_select_projection(DollyBlockSource *,
+    const DollyVetLayout *,const DollyVetHooks *,const DollyUnformatSfsSelection *,unsigned,
+    DollyBlockSource **,DollyUnformatSfsReview *);
 
 /* For an immutable input, audit a partial normalized SFS reconstruction
  * in a temporary read-only overlay. No sectors leave this API and no writes are made.

@@ -81,3 +81,28 @@ python3 tests/qualify_unformat_sfs_native.py build/dolly-unformat-sfs FIXTURES
 `FIXTURES` contains `sfs0/` and `sfs2/` subdirectories with the three
 native snapshots named above. The test verifies their fixed SHA-256 values
 before attempting recovery and uses separate temporary output files.
+
+## Selective reconstruction without a pre-format image (portable proof)
+
+The bounded detached-journal route can now keep a strict subset of the
+verified files in its corroborated drawer. It still validates the entire
+surviving directory before selection. Object IDs and exact reviewed names
+must agree; duplicates, an empty selection and ambiguous metadata are
+refused. Dolly rebuilds the child's directory and hash table, the node
+index and only the selected allocation records. No file data is written.
+The result is a partial reconstruction, not proof of historical content.
+
+The separate DURF engine 7 uses a `DUS1` selection recipe: eight-byte
+magic, big-endian 32-bit count, records in increasing object order
+(big-endian 32-bit object and path byte length including its NUL, then
+the exact filename component), followed by DUR1. Apply, Resume and Undo
+rederive the plan from the normalized preimage. This does not change the
+legacy full-projection recipe. The native GUI does not yet expose this
+writer and rejects its IFF without asking for a historical image.
+
+Host qualification on disposable SFS/0 and SFS/2 copies selected either
+one nonempty and one empty file (nine metadata sectors), or only the empty
+file (six). Both variants matched an independent full-image oracle.
+Across 34 simulated stop points, Resume matched uninterrupted Apply and
+Undo restored the exact post-format image; a re-encoded alternate
+selection with the old plan and a matching test receipt was refused.

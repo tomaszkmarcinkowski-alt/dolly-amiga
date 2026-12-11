@@ -49,11 +49,12 @@ static int valid_view(const DollyUnformatResumeIff *v) {
                   (!memcmp(v->payload,"DUP1\r\n\032\n",8) ||
                    !memcmp(v->payload,"DUP2\r\n\032\n",8)):
                   !memcmp(v->payload,"DUR1\r\n\032\n",8));
-    if(v->engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL)
+    if(v->engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL || v->engine==DOLLY_UNFORMAT_RESUME_SFS_SELECT)
         return (v->original_dos_type==UINT32_C(0x53465300) ||
                 v->original_dos_type==UINT32_C(0x53465302)) &&
                !memcmp(v->original_sector,v->final_sector,BS) &&
-               !memcmp(v->payload,"DUR1\r\n\032\n",8);
+               !memcmp(v->payload,v->engine==DOLLY_UNFORMAT_RESUME_SFS_SELECT?
+                                  "DUS1\r\n\032\n":"DUR1\r\n\032\n",8);
     return 0;
 }
 size_t dolly_unformat_resume_iff_size(const DollyUnformatResumeIff *v) {
@@ -103,7 +104,8 @@ int dolly_unformat_resume_iff_decode(const void *in,size_t bytes,DollyUnformatRe
     const uint32_t engine=get32(h+4);
     if(engine!=DOLLY_UNFORMAT_RESUME_DUF1 && engine!=DOLLY_UNFORMAT_RESUME_DUR1 &&
        engine!=DOLLY_UNFORMAT_RESUME_PFS_LOCAL && engine!=DOLLY_UNFORMAT_RESUME_SFS_LOCAL &&
-       engine!=DOLLY_UNFORMAT_RESUME_OFS_LOCAL && engine!=DOLLY_UNFORMAT_RESUME_PFS_OMIT)return 0;
+       engine!=DOLLY_UNFORMAT_RESUME_OFS_LOCAL && engine!=DOLLY_UNFORMAT_RESUME_PFS_OMIT &&
+       engine!=DOLLY_UNFORMAT_RESUME_SFS_SELECT)return 0;
     DollyUnformatResumeIff v={.start=get64(h+16),.length=get64(h+24),
         .original_dos_type=get32(h+8),.engine=(DollyUnformatResumeEngine)engine};
     v.original_sector=find_chunk(&p,&left,"PRE0",BS,BS,NULL);

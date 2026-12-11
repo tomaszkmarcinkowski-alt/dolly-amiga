@@ -34,12 +34,45 @@ static int same_extent(const DollyVetLayout *a,const DollyVetLayout *b) {
 static int pfs(const DollyVetLayout *l) {
     return l->dos_type==PFS3;
 }
+enum { SFS_LOCAL_FULL=1, SFS_LOCAL_SELECT=2 };
 static int sfs_local_journal(const DollyUnformatReferenceJournal *j) {
-    /* For SFS the legacy DUR1 root_end was always zero. The marker is
-     * only a recipe discriminator, never a sector to be modified. */
-    return !pfs(&j->layout) && j->root_end==j->layout.start;
+    /* The legacy reference has zero here. Local markers are recipe
+     * discriminators, not additional sectors to modify. */
+    if(pfs(&j->layout))return 0;
+    if(j->root_end==j->layout.start)return SFS_LOCAL_FULL;
+    if(j->root_end==j->layout.start+BS)return SFS_LOCAL_SELECT;
+    return 0;
 }
+
+static int sfs_local_mode(DollyUnformatResumeEngine engine) {
+    return engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL?SFS_LOCAL_FULL:
+           engine==DOLLY_UNFORMAT_RESUME_SFS_SELECT?SFS_LOCAL_SELECT:0;
+}
+
 static const unsigned sfs_local_blocks[DOLLY_SFS_LOCAL_PROJECTION_SECTORS]={2,3,4,6,7,8,34};
+
+static int selected_sfs_scope(const DollyUnformatReferenceJournal *j) {
+    unsigned common=0,child_hash=0,child_dir=0;
+    for(unsigned i=0;i<j->count;++i) {
+        const DollyVetRootChecksumPlan *p=&j->patches[i];
+        if(p->offset<j->layout.start || (p->offset-j->layout.start)%BS)return 0;
+        const uint64_t block=(p->offset-j->layout.start)/BS;
+        unsigned k=0;
+        while(k<DOLLY_SFS_LOCAL_PROJECTION_SECTORS && sfs_local_blocks[k]!=block)++k;
+        if(k<DOLLY_SFS_LOCAL_PROJECTION_SECTORS) {
+            common|=1u<<k;
+        } else if(block>=9u && block<34u && !memcmp(p->before,p->after,4u)) {
+            if(!memcmp(p->after,"HTAB",4u))++child_hash;
+            else if(!memcmp(p->after,"OBJC",4u))++child_dir;
+            else return 0;
+        } else return 0;
+    }
+    /* ADM, root hash, index and root directory are required. The
+     * counter, extent and bitmap do not change for empty files only. */
+    const unsigned mandatory=1u|4u|16u|32u, allocation=2u|8u|64u;
+    return (common&mandatory)==mandatory && (!(common&allocation) || (common&allocation)==allocation) &&
+           child_hash==1u && child_dir==1u;
+}
 
 static int valid_disk(uint64_t bytes) {
     return !(bytes%BS) && bytes>=RDB_SCAN*BS && bytes/BS<=DOLLY_PFS_AUDIT_MAX_BLOCKS;
@@ -72,10 +105,14 @@ static int journal_ok(const DollyUnformatReferenceJournal *j) {
            first>=j->root_end || j->root_end>j->area_end ||
            j->area_end==j->layout.start+j->layout.length)return 0;
     } else if(sfs_local_journal(j)) {
-        if(j->area_end!=j->layout.start+j->layout.length ||
-           j->count!=DOLLY_SFS_LOCAL_PROJECTION_SECTORS)return 0;
-        for(unsigned i=0;i<j->count;++i)
-            if(j->patches[i].offset!=first+(uint64_t)sfs_local_blocks[i]*BS)return 0;
+        if(j->area_end!=j->layout.start+j->layout.length)return 0;
+        if(sfs_local_journal(j)==SFS_LOCAL_SELECT) {
+            if(j->count>9u || !selected_sfs_scope(j))return 0;
+        } else {
+            if(j->count!=DOLLY_SFS_LOCAL_PROJECTION_SECTORS)return 0;
+            for(unsigned i=0;i<j->count;++i)
+                if(j->patches[i].offset!=first+(uint64_t)sfs_local_blocks[i]*BS)return 0;
+        }
     } else if(j->root_end || j->area_end!=j->layout.start+j->layout.length ||
               j->count<2u || j->count>DOLLY_UNFORMAT_SFS_MAX_PATCHES ||
               j->patches[j->count-1u].offset!=first ||
@@ -211,6 +248,22 @@ static int derive(DollyBlockSource *disk,DollyBlockSource *ref,Progress *progres
        !same_extent(&j->layout,&rl))return 0;
     if(local_sfs) {
         if(pfs(&j->layout))return 0;
+        if(local_sfs==SFS_LOCAL_SELECT) {
+            j->root_end=j->layout.start+BS;
+            j->area_end=j->layout.start+j->layout.length;
+            j->count=0;
+            for(unsigned k=2u;k<=34u;++k) {
+                unsigned char before[BS],after[BS];
+                const uint64_t at=j->layout.start+(uint64_t)k*BS;
+                if(at>=j->area_end || !read_at(disk,at,before,BS) || !read_at(ref,at,after,BS))return 0;
+                if(!memcmp(before,after,BS))continue;
+                if(j->count>=9u)return 0;
+                DollyVetRootChecksumPlan *p=&j->patches[j->count++];
+                p->offset=at;
+                memcpy(p->before,before,BS);memcpy(p->after,after,BS);
+            }
+            return selected_sfs_scope(j);
+        }
         j->root_end=j->layout.start;
         j->area_end=j->layout.start+j->layout.length;
         j->count=DOLLY_SFS_LOCAL_PROJECTION_SECTORS;
@@ -440,17 +493,19 @@ DollyUnformatReferenceResult dolly_unformat_reference_prepare(
 enum { OMIT_HEADER=16, OMIT_PATH=256 };
 typedef struct Omission {
     unsigned count;
-    DollyPfsUnformatOmission rows[DOLLY_PFS_UNFORMAT_PREVIEW_MAX];
+    DollyPfsUnformatOmission rows[DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS];
     char legacy_path[OMIT_PATH];
 } Omission;
 static const unsigned char omit_magic[8]={'D','U','P','1',13,10,26,10};
 static const unsigned char omit_many_magic[8]={'D','U','P','2',13,10,26,10};
 
-static int parse_omission(const void **packet,size_t *size,Omission *omit) {
+static const unsigned char select_magic[8]={'D','U','S','1',13,10,26,10};
+
+static int parse_omission(const void **packet,size_t *size,Omission *omit,int sfs) {
     const unsigned char *p=*packet;
     size_t left=*size;
     if(left<OMIT_HEADER)return 0;
-    if(!memcmp(p,omit_magic,sizeof(omit_magic))) {
+    if(!sfs && !memcmp(p,omit_magic,sizeof(omit_magic))) {
         const uint32_t n=get32(p+12);
         if(!get32(p+8) || !n || n>=OMIT_PATH || n>left-OMIT_HEADER ||
            memchr(p+OMIT_HEADER,0,n))return 0;
@@ -462,8 +517,10 @@ static int parse_omission(const void **packet,size_t *size,Omission *omit) {
         left-=OMIT_HEADER+n;
     } else {
         const uint32_t count=get32(p+8);
-        if(memcmp(p,omit_many_magic,sizeof(omit_many_magic)) ||
-           count<2u || count>=DOLLY_PFS_UNFORMAT_PREVIEW_MAX)return 0;
+        if(sfs?(memcmp(p,select_magic,sizeof(select_magic)) ||
+                  !count || count>DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS):
+               (memcmp(p,omit_many_magic,sizeof(omit_many_magic)) ||
+                  count<2u || count>=DOLLY_PFS_UNFORMAT_PREVIEW_MAX))return 0;
         p+=12u;left-=12u;
         uint32_t prev=0;
         for(unsigned i=0;i<count;++i) {
@@ -486,9 +543,9 @@ int dolly_unformat_reference_iff_journal(const void *iff,size_t bytes,DollyUnfor
     if(!dolly_unformat_resume_iff_decode(iff,bytes,&env))return 0;
     const void *payload=env.payload;
     size_t n=env.payload_size;
-    if(env.engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT) {
+    if(env.engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT || env.engine==DOLLY_UNFORMAT_RESUME_SFS_SELECT) {
         Omission omit;
-        if(!parse_omission(&payload,&n,&omit))return 0;
+        if(!parse_omission(&payload,&n,&omit,env.engine==DOLLY_UNFORMAT_RESUME_SFS_SELECT))return 0;
     } else if(env.engine!=DOLLY_UNFORMAT_RESUME_PFS_LOCAL &&
               env.engine!=DOLLY_UNFORMAT_RESUME_SFS_LOCAL &&
               env.engine!=DOLLY_UNFORMAT_RESUME_DUR1)return 0;
@@ -500,7 +557,7 @@ static int build_iff(const DollyUnformatReferenceJournal *j,DollyBlockSource *re
     if(out)*out=NULL;
     if(size)*size=0;
     if(!out || !size || !journal_ok(j) ||
-       sfs_local_journal(j)!=(engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL))return 0;
+       sfs_local_journal(j)!=sfs_local_mode(engine))return 0;
     unsigned char boot[BS];
     const unsigned char *original,*final;
     uint32_t type;
@@ -526,22 +583,24 @@ static int build_iff(const DollyUnformatReferenceJournal *j,DollyBlockSource *re
         final=root->after;
     }
     const size_t n=dolly_unformat_reference_journal_size(j);
+    const int legacy=omit && omit->count==1u && engine!=DOLLY_UNFORMAT_RESUME_SFS_SELECT;
     size_t prefix_bytes=0;
     if(omit) {
-        prefix_bytes=omit->count==1u?OMIT_HEADER+strlen(omit->rows[0].path):12u;
-        if(omit->count>1u)
+        prefix_bytes=legacy?OMIT_HEADER+strlen(omit->rows[0].path):12u;
+        if(!legacy)
             for(unsigned i=0;i<omit->count;++i)prefix_bytes+=9u+strlen(omit->rows[i].path);
     }
     unsigned char *payload=malloc(prefix_bytes+n);
     if(!payload)return 0;
-    if(omit && omit->count==1u) {
+    if(legacy) {
         const size_t len=prefix_bytes-OMIT_HEADER;
         memcpy(payload,omit_magic,sizeof(omit_magic));
         put32(payload+8,omit->rows[0].node);
         put32(payload+12,(uint32_t)len);
         memcpy(payload+OMIT_HEADER,omit->rows[0].path,len);
     } else if(omit) {
-        memcpy(payload,omit_many_magic,sizeof(omit_many_magic));
+        memcpy(payload,engine==DOLLY_UNFORMAT_RESUME_SFS_SELECT?select_magic:omit_many_magic,
+               sizeof(omit_many_magic));
         put32(payload+8,(uint32_t)omit->count);
         unsigned char *p=payload+12u;
         for(unsigned i=0;i<omit->count;++i) {
@@ -592,6 +651,13 @@ static int local_projection(DollyBlockSource *disk,unsigned part,Progress *progr
                dolly_pfs3_unformat_preview_omit_many(disk,layout.start,layout.length,
                     omit->rows,omit->count,local_projection_poll,progress,view,pfs_review);
     const DollyVetHooks check={progress,forward_poll,NULL};
+    if(engine==DOLLY_UNFORMAT_RESUME_SFS_SELECT && omit && !pfs(&layout)) {
+        DollyUnformatSfsSelection wanted[DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS];
+        for(unsigned i=0;i<omit->count;++i)
+            wanted[i]=(DollyUnformatSfsSelection){omit->rows[i].node,omit->rows[i].path};
+        return dolly_unformat_sfs_select_projection(disk,&layout,&check,wanted,
+                   omit->count,view,review)==DOLLY_UNFORMAT_SFS_READY;
+    }
     return engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL && !pfs(&layout) &&
            dolly_unformat_sfs_open_projection(disk,&layout,&check,view,review)==DOLLY_UNFORMAT_SFS_READY;
 }
@@ -618,7 +684,7 @@ static DollyUnformatReferenceResult prepare_local(
            digest_reader(disk,bytes,&progress,out->original_sha256) &&
            local_projection(disk,partition,&progress,engine,&projection,review,pfs_review,omit) &&
            digest_reader(projection,bytes,&progress,out->reference_sha256) &&
-           derive(disk,projection,&progress,out,engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL) && journal_ok(out) &&
+           derive(disk,projection,&progress,out,sfs_local_mode(engine)) && journal_ok(out) &&
            prove_shadow(io,projection,out,&progress) &&
            both_digests(disk,projection,out,&progress) && locked(&live) &&
            build_iff(out,projection,engine,omit,packet,packet_bytes);
@@ -726,7 +792,8 @@ static DollyVetSectorResult execute(const DollyUnformatReferenceOffline *io,
         dolly_sha256_once(iff,iff_bytes,envelope_digest);
         packet=guard.iff.payload;length=guard.iff.payload_size;
         guard.armed=mode!=DOLLY_UNFORMAT_REFERENCE_APPLY;
-        if(engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT && !parse_omission(&packet,&length,&omit))
+        if((engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT || engine==DOLLY_UNFORMAT_RESUME_SFS_SELECT) &&
+           !parse_omission(&packet,&length,&omit,engine==DOLLY_UNFORMAT_RESUME_SFS_SELECT))
             return DOLLY_VET_SECTOR_REFUSED;
     }
     if((volatile_apply && (!iff || mode!=DOLLY_UNFORMAT_REFERENCE_APPLY)) ||
@@ -746,7 +813,7 @@ static DollyVetSectorResult execute(const DollyUnformatReferenceOffline *io,
     memcpy(receipt,(const unsigned char *)packet+length-DIG,DIG);
     if(!sealed_packet(packet,length,receipt) || !dolly_unformat_reference_journal_decode(packet,length,j) ||
        j->disk_bytes!=bytes || memcmp(j->media_id,id,32u) ||
-       sfs_local_journal(j)!=(engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL) || !setup_io(io,j) ||
+       sfs_local_journal(j)!=sfs_local_mode(engine) || !setup_io(io,j) ||
        !open_view(&original,&normal) || !open_view(&actual,&raw) ||
        !prefix(&actual,&n) || (mode==DOLLY_UNFORMAT_REFERENCE_APPLY && n))goto done;
     if(local) {
@@ -908,4 +975,43 @@ DollyVetSectorResult dolly_unformat_pfs_omit_execute(
     DollyUnformatReferenceDurable approve,void *opaque,const DollyVetHooks *hooks,int *offer) {
     return execute(io,bytes,id,NULL,NULL,0,mode,approve,opaque,hooks,iff,iff_bytes,offer,
                    mode==DOLLY_UNFORMAT_REFERENCE_APPLY,DOLLY_UNFORMAT_RESUME_PFS_OMIT);
+}
+
+
+DollyUnformatReferenceResult dolly_unformat_sfs_select_prepare(
+    const DollyUnformatReferenceOffline *io,uint64_t bytes,const unsigned char id[32],
+    unsigned partition,const DollyUnformatSfsSelection *items,unsigned count,const DollyVetHooks *hooks,
+    DollyUnformatReferenceJournal *out,void **packet,size_t *packet_bytes,DollyUnformatSfsReview *review) {
+    Omission set={0};
+    if(!items || !count || count>DOLLY_UNFORMAT_SFS_MAX_FILE_LINKS)goto invalid;
+    for(unsigned k=0;k<count;++k) {
+        const char *name=items[k].name;
+        size_t n=0;
+        if(name)while(n<OMIT_PATH && name[n])++n;
+        if(!items[k].object || !n || n==OMIT_PATH)goto invalid;
+        unsigned i=k;
+        while(i && set.rows[i-1u].node>items[k].object) {
+            set.rows[i]=set.rows[i-1u];
+            --i;
+        }
+        if(i && set.rows[i-1u].node==items[k].object)goto invalid;
+        set.rows[i]=(DollyPfsUnformatOmission){items[k].object,name};
+    }
+    set.count=count;
+    return prepare_local(io,bytes,id,partition,hooks,out,packet,packet_bytes,
+                         DOLLY_UNFORMAT_RESUME_SFS_SELECT,review,NULL,&set);
+invalid:
+    if(out)memset(out,0,sizeof(*out));
+    if(packet)*packet=NULL;
+    if(packet_bytes)*packet_bytes=0;
+    if(review)memset(review,0,sizeof(*review));
+    return DOLLY_UNFORMAT_REFERENCE_REFUSED;
+}
+
+DollyVetSectorResult dolly_unformat_sfs_select_execute(
+    const DollyUnformatReferenceOffline *io,uint64_t bytes,const unsigned char id[32],
+    const void *iff,size_t iff_bytes,DollyUnformatReferenceMode mode,
+    DollyUnformatReferenceDurable approve,void *opaque,const DollyVetHooks *hooks,int *offer) {
+    return execute(io,bytes,id,NULL,NULL,0,mode,approve,opaque,hooks,iff,iff_bytes,offer,
+                   mode==DOLLY_UNFORMAT_REFERENCE_APPLY,DOLLY_UNFORMAT_RESUME_SFS_SELECT);
 }

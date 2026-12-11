@@ -13,7 +13,8 @@ typedef enum DollyUnformatResumeEngine {
     DOLLY_UNFORMAT_RESUME_PFS_LOCAL = 3,
     DOLLY_UNFORMAT_RESUME_SFS_LOCAL = 4,
     DOLLY_UNFORMAT_RESUME_OFS_LOCAL = 5,
-    DOLLY_UNFORMAT_RESUME_PFS_OMIT = 6
+    DOLLY_UNFORMAT_RESUME_PFS_OMIT = 6,
+    DOLLY_UNFORMAT_RESUME_SFS_SELECT = 7
 } DollyUnformatResumeEngine;
 
 /* Views borrow their buffers. Decode validates structure and accidental
