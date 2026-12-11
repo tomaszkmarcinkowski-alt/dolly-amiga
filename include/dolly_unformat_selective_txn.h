@@ -109,7 +109,7 @@ DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *,
     const unsigned char id[32],unsigned,const DollyVetLayout *,DollyBlockSource *,
     const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,const DollyVetHooks *,
     void **,size_t *);
-/* Local DOS/0, DOS/2 or DOS/4: bind the reviewed selection and exact
+/* Local DOS/0, DOS/2, DOS/4 or DOS/6: bind the reviewed selection and exact
  * pre-state without a historical reference. No writer is called here. */
 DollyUnformatFfsResult dolly_unformat_ofs_local_review_image(DollyBlockSource *,
     const unsigned char[32],unsigned,const DollyVetLayout *,

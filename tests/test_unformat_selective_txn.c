@@ -808,8 +808,8 @@ static int native_local_ofs_fixture(const char *quick,const char *expected) {
     const DollyVetLayout target={part->start_bytes,part->length_bytes,BS,part->reserved_blocks,part->dos_type};
     OfsNativeImage q={.size=(size_t)dolly_block_size(input),.first=(size_t)target.start,
                       .end=(size_t)(target.start+target.length)};
-    const int cached=target.dos_type==DOS0+4u;
-    assert(cached?(q.size==1122304u && q.first==264u*BS && q.end<q.size):
+    const int cached=target.dos_type==DOS0+4u, long_names=target.dos_type==DOS0+6u;
+    assert((cached || long_names)?(q.size==1122304u && q.first==264u*BS && q.end<q.size):
                   (q.size==516096u && q.first==262144u && q.end-q.first==65536u && q.end<q.size));
     unsigned char *before=malloc(q.size),*after=malloc(q.size),*prefix=malloc(q.size);
     q.disk=malloc(q.size);
@@ -817,10 +817,19 @@ static int native_local_ofs_fixture(const char *quick,const char *expected) {
     assert(dolly_block_read(input,0,before,q.size).status==DOLLY_BLOCK_OK);
     memcpy(q.disk,before,q.size);
     assert(dolly_block_open_backend(q.size,ofs_native_block,leave,&q,&memory)==DOLLY_BLOCK_OK);
-    const unsigned key=cached?952u:67u;
+    const unsigned key=cached?952u:long_names?867u:67u;
     const unsigned expected_writes=cached?12u:6u;
     const DollyUnformatFfsSelectedHeader keep={key,q.disk+q.first+key*BS};
-    const char *path[]={cached?"Flock/Nested/Longish-name":"DIR/KEEP"};
+    char ln_path[214u];
+    if(long_names) {
+        const unsigned char *parent=q.disk+q.first+866u*BS,*leaf=keep.exact_header;
+        assert(parent[328u] && parent[328u]<=106u && leaf[328u] && leaf[328u]<=106u);
+        memcpy(ln_path,parent+329u,parent[328u]);
+        ln_path[parent[328u]]='/';
+        memcpy(ln_path+parent[328u]+1u,leaf+329u,leaf[328u]);
+        ln_path[parent[328u]+1u+leaf[328u]]=0;
+    }
+    const char *path[]={cached?"Flock/Nested/Longish-name":long_names?ln_path:"DIR/KEEP"};
     void *iff=NULL;size_t bytes=0;
     assert(dolly_unformat_ofs_local_review_image(memory,media,1,&target,&keep,path,1,
            NULL,&iff,&bytes)==DOLLY_UNFORMAT_FFS_READY && !memcmp(q.disk,before,q.size));

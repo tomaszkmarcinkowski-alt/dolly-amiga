@@ -203,7 +203,10 @@ static int history_candidate(HistoryAudit *v,uint32_t block,DollyVetHistoryCandi
     const uint32_t ext_max=total?(total-1u)/INLINE:0;
     const uint32_t first=word(p,4);
     uint32_t next=word(p,126), n=word(p,2), seen=0, ext_count=0;
-    if(!total || (ofs && (total>INLINE || next)) ||
+    /* Unformat can corroborate an OFS extension chain using the same
+     * per-sector owner/sequence/checksum checks as an inline file.
+     * Keep the ordinary Undelete scope unchanged. */
+    if(!total || (ofs && !v->historical_dirs_only && (total>INLINE || next)) ||
        n!=(total<INLINE?total:INLINE) ||
        !block_valid(v,parent) || parent==block ||
        (sibling && (!block_valid(v,sibling) || sibling==block)))return 0;

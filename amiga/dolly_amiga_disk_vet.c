@@ -61,7 +61,7 @@ extern struct Library *AslBase;
 
 static int local_ofs_type(uint32_t type) {
     return type==UINT32_C(0x444f5300) || type==UINT32_C(0x444f5302) ||
-           type==UINT32_C(0x444f5304);
+           type==UINT32_C(0x444f5304) || type==UINT32_C(0x444f5306);
 }
 
 /* The font determines the visible row count, not the rail/arrow size. */

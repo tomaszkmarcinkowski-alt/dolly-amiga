@@ -511,6 +511,39 @@ static void verify_long(uint32_t type) {
     checksum(ref[DIR],5u);memcpy(live(DIR),ref[DIR],BS);
     assert(run_paths(&want,paths,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
 }
+static void verify_local_long(void) {
+    char path[2u*LN_MAX+2u];
+    const DollyUnformatFfsSelectedHeader keep={KEEP,ref[KEEP]};
+    ln_fixture_lengths(DOS0+6u,LN_MAX-1u,LN_MAX-1u);
+    assert(snprintf(path,sizeof(path),"%s/%s",ln_dir,ln_keep)==2*LN_MAX-1);
+    assert(run_local(&keep,path,NULL)==DOLLY_UNFORMAT_FFS_READY);
+    const unsigned expect[]={KEEP,MAP,ROOT};
+    assert(plan.files==1u && plan.directories==1u && plan.count==3u);
+    for(unsigned i=0;i<plan.count;++i)
+        assert(plan.patch[i].offset==(PREFIX+expect[i])*BS);
+    assert(claimed(plan.patch[1].after,KEEP_COMMENT) &&
+           !claimed(plan.patch[1].after,SKIP_COMMENT));
+    assert(word(plan.patch[0].after,LN_COMMENT_PTR)==KEEP_COMMENT &&
+           !memcmp(plan.patch[0].after+LN_NAME,ref[KEEP]+LN_NAME,LN_BYTES));
+    assert(word(plan.patch[2].after,117u)==6u);
+    path[1]='\xc9';
+    assert(run_local(&keep,path,NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    path[1]='\xe9';
+    live(KEEP_COMMENT)[25]^=1u;
+    assert(run_local(&keep,path,NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    put(live(KEEP_COMMENT),2,SKIP);checksum(live(KEEP_COMMENT),5u);
+    assert(run_local(&keep,path,NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+
+    for(unsigned d=LN_MAX-1u;d<=LN_MAX;++d)for(unsigned f=LN_MAX-1u;f<=LN_MAX;++f) {
+        ln_fixture_lengths(DOS0+6u,d,f);
+        assert(snprintf(path,sizeof(path),"%s/%s",ln_dir,ln_keep)==(int)(d+f+1u));
+        assert(run_local(&keep,path,NULL)==(d==LN_MAX || f==LN_MAX?
+               DOLLY_UNFORMAT_FFS_REFUSED:DOLLY_UNFORMAT_FFS_READY));
+    }
+    ln_fixture_lengths(DOS0+7u,LN_MAX-1u,LN_MAX-1u);
+    assert(snprintf(path,sizeof(path),"%s/%s",ln_dir,ln_keep)==2*LN_MAX-1);
+    assert(run_local(&keep,path,NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+}
 static void stock_fixture(const char *current,const char *reference) {
     DollyBlockSource *a=NULL,*b=NULL;
     assert(dolly_block_open_file(current,&a)==DOLLY_BLOCK_OK);
@@ -606,10 +639,11 @@ static void stock_local(const char *file,const char *path,uint32_t key,const cha
     unsigned char header[BS];
     assert(dolly_block_read(a,l.start+(uint64_t)key*BS,header,BS).status==DOLLY_BLOCK_OK);
     const DollyUnformatFfsSelectedHeader item={key,header};
-    assert(dolly_unformat_ofs_local_review(a,&l,&item,&path,1,NULL,&plan)==DOLLY_UNFORMAT_FFS_READY);
-    if(l.dos_type==DOS0+4u) {
+    const DollyVetHooks hooks={NULL,NULL,archived_line};
+    assert(dolly_unformat_ofs_local_review(a,&l,&item,&path,1,&hooks,&plan)==DOLLY_UNFORMAT_FFS_READY);
+    if(l.dos_type==DOS0+4u || l.dos_type==DOS0+6u) {
         const unsigned expected_dirs=!strcmp(path,"Flock/Nested/Longish-name")?2u:1u;
-        assert(plan.files==1u && plan.directories==expected_dirs && plan.count>=6u);
+        assert(plan.files==1u && plan.directories==expected_dirs && plan.count>=(l.dos_type==DOS0+4u?6u:2u));
         for(unsigned i=0;i<plan.count;++i) {
             const DollyVetRootChecksumPlan *p=plan.patch+i;
             assert(p->offset>=l.start+2u*BS && p->offset<l.start+l.length);
@@ -699,6 +733,7 @@ int main(int argc,char **argv) {
     verify_local_cache();
     verify_cache(DOS0+4u);verify_cache(DOS0+5u);
     verify_long(DOS0+6u);verify_long(DOS0+7u);
+    verify_local_long();
     puts("Selective DOS/0-7 Unformat proof: exact subset, directory cache, LNFS, strict refusals");
     return 0;
 }

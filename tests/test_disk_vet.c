@@ -2516,6 +2516,37 @@ static void verify_ffs_extension_chain(void) {
 }
 
 
+/* Unformat may surface a long OFS file only when the extension
+ * metadata and the full linked data sequence corroborate it. */
+static void verify_unformat_ofs_extension(void) {
+    enum { HEADER=6, EXT=7, FIRST=8, TAIL=111, PAY=488, LENGTH=72*PAY+49 };
+    unsigned refs[73],n=0;
+    for(unsigned b=FIRST;n<72u;++b)
+        if(b<ROOT || b>PAYLOAD)refs[n++]=b;
+    refs[72]=TAIL;
+    fixture(0,DOS0);
+    orphan(HEADER,LENGTH,refs,72u);
+    unsigned char *h=block(HEADER),*x=block(EXT);
+    put(h,126,EXT);sum(h,5,128);
+    put(x,0,16);put(x,1,EXT);put(x,2,1);put(x,77,TAIL);
+    put(x,125,HEADER);put(x,127,UINT32_MAX-2u);sum(x,5,128);
+    for(unsigned i=0;i<73u;++i) {
+        unsigned char *b=block(refs[i]);
+        memset(b,0,BS);put(b,0,8u);put(b,1,HEADER);put(b,2,i+1u);
+        put(b,3,i==72u?49u:PAY);put(b,4,i==72u?0u:refs[i+1u]);sum(b,5,128);
+    }
+    Evidence e={0};Fixture f=init(NB);
+    assert(run_history(&f,&e).complete && !e.count); /* Ordinary Undelete unchanged. */
+    f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1 && e.found.ofs_verified==73u &&
+           dolly_vet_history_exportable(&e.found));
+    block(TAIL)[24]^=1u;e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1 && e.found.ofs_verified==72u &&
+           !dolly_vet_history_exportable(&e.found));
+    put(x,125,ROOT);sum(x,5,128);e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && !e.count);
+}
+
 /* Live LNFS comment and directory-cache blocks must be classified as
  * metadata, not mistaken for historical data belonging to a deleted file. */
 static void verify_modern_history_metadata(void) {
@@ -4947,6 +4978,7 @@ int main(int argc,char **argv) {
     verify_undelete_read();
     verify_ffs_undelete_read();
     verify_ffs_extension_chain();
+    verify_unformat_ofs_extension();
     verify_modern_history_metadata();
     DollyVetReport r;
     Fixture f;

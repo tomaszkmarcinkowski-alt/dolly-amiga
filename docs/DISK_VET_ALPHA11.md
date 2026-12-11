@@ -1230,3 +1230,43 @@ without capturing the outcome; the next ordinary-build run captured
 oracle and read the same eight bytes after a read-only cold boot
 (SHA-256 `adafd0516eaf541502fdb6e77e6f8a51dbae14df830f30dde87a9be051148557`).
 No physical tests or release.
+
+## DOS/6: reference-free partial reconstruction
+
+On a clean empty 512-byte DOS/6 scaffold, the local OFS engine can
+reconnect a selected nonempty file under a surviving drawer. The native
+106-byte component limit is enforced in both review and replay. The
+existing ownership walk verifies extension and OFS data chains, claims
+valid external comments for the selected file and drawers, and folds
+NumBlocksUsed into the final root. A bad comment checksum or owner
+refuses the plan. Neither comment nor file payload is rewritten.
+
+Unformat's candidate scan now follows extended OFS chains, including
+large DOS/6 files. It checks extension ownership, bounds and duplicates
+and verifies the sequence, byte counts, links and sums of the OFS data
+sectors. Ordinary Undelete retains its former OFS limits. Host tests
+cover a valid 73-block chain, a corrupt tail, a wrong extension owner,
+long names and external comments. All 76 host tests and the MC68000
+GUI and FFS plugin builds passed.
+
+In the archived derived 72-byte-component DOS/6 case, the projection
+matched the separate reference-assisted HDF byte-for-byte; host
+Apply, Resume and Undo passed across five interruption points. A
+different archived sample with insufficient surviving evidence was
+refused. Host verification still does not claim that generic historic
+content can be dated or that missing metadata can be guessed.
+
+The ordinary GUI and rebuilt FFS plugin on WinUAE AmigaOS 3.2 selected
+and restored the 83,583-byte file in place, without a pre-format image
+attached. The complete result matched the oracle (SHA-256
+`be889b60e970eb5603254733a1fba2c34448acdbd6175eafedcc938d4c01dc14`).
+Only LBAs 1130, 1144 and 1145 changed (drawer, root, allocation bitmap);
+RDB and all external comments and file blocks were unchanged. On the
+read-only cold boot, the selected file SHA-256 was
+`30778775d64e5d14740ab04675c2fe251a1a2dc06e66db9d658a784ac720836a`,
+both comments were listed exactly and the unselected sibling was absent.
+The unmounted fixture was refused before writing; automatic mounting was
+enabled on a separate QA copy only. DOS/6 Stop and IFF Resume are
+host-qualified but still need native GUI qualification. The selection
+list can clip a long common directory prefix on a narrow screen;
+display disambiguation is follow-up work. No physical tests or release.

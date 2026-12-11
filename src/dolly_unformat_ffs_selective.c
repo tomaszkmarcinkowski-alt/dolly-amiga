@@ -401,7 +401,8 @@ static DollyUnformatFfsResult selective_plan(
     out->count=out->files=out->directories=0;
     if(!geometry(cur,c) ||
        (local?(c->dos_type!=UINT32_C(0x444f5300) && c->dos_type!=UINT32_C(0x444f5302) &&
-                c->dos_type!=UINT32_C(0x444f5304)):
+                c->dos_type!=UINT32_C(0x444f5304) &&
+                c->dos_type!=UINT32_C(0x444f5306)):
               (!geometry(ref,r) || cur==ref ||
                r->dos_type!=c->dos_type || r->length!=c->length || r->reserved!=c->reserved)) ||
        !selected || !selected_count || selected_count>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)
@@ -560,13 +561,13 @@ DollyUnformatFfsResult dolly_unformat_ofs_local_review(DollyBlockSource *s,
         if(out)out->count=out->files=out->directories=0;
         return DOLLY_UNFORMAT_FFS_REFUSED;
     }
-    return selective_plan(s,layout,NULL,NULL,selected,paths,count,hooks,out,0,1);
+    return selective_plan(s,layout,NULL,NULL,selected,paths,count,hooks,out,1,1);
 }
 
 DollyUnformatFfsResult dolly_unformat_ofs_local_rederive(DollyBlockSource *s,
     const DollyVetLayout *layout,const DollyUnformatFfsSelectedHeader *selected,
     unsigned count,const DollyVetHooks *hooks,DollyUnformatFfsSelectivePlan *out) {
-    return selective_plan(s,layout,NULL,NULL,selected,NULL,count,hooks,out,0,1);
+    return selective_plan(s,layout,NULL,NULL,selected,NULL,count,hooks,out,1,1);
 }
 
 int dolly_unformat_ffs_selective_same(const DollyUnformatFfsSelectivePlan *a,
