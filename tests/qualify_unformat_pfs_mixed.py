@@ -105,9 +105,32 @@ def main():
         assert path.read_bytes() == invalid
     preview = check([build / "test-unformat-pfs", "--preview-omit", live, expected])
     assert "empty or fragmented file omitted" in preview
+    check([build / "test-unformat-reference-txn", "--pfs-omit-last", quick])
+    for fragment, switch in ((False, "empty"), (True, "fragmented")):
+        subset = bytearray(oracle)
+        node = 7 if fragment else 9
+        ab = at(26) + 16 + 12 * node
+        ab_count = 24 if fragment else 12
+        subset[ab:ab + ab_count] = bytes(ab_count)
+        db = at(34) + 20
+        if fragment:
+            subset[db:db + 28] = subset[db + 28:db + 56]
+        subset[db + 28:db + 56] = bytes(28)
+        if fragment:
+            free = at(2) + 17 * 4
+            put(subset, free, get(subset, free) + 48)
+            for start in (OLD_DATA, MOVED_DATA):
+                for block in range(start, start + HALF):
+                    bit = block - OLD_DATA
+                    subset[at(36) + 12 + bit // 8] |= 128 >> (bit % 8)
+        assert changed(fixture, subset) == ([514, 515, 538, 546, 548] if fragment else [514, 515, 538, 546])
+        subset_path = out / f"omit-{switch}-expected.hdf"
+        subset_path.write_bytes(subset)
+        result = check([build / "test-unformat-reference-txn", f"--pfs-omit-{switch}", live, subset_path])
+        assert f"Apply and {6 if fragment else 5} cold Stop, Resume and Undo cases verified" in result
     assert live.read_bytes() == fixture and expected.read_bytes() == oracle
     assert quick.read_bytes() == original and projection.read_bytes() == projected
-    print("PFS/3: fragmented Ref.bin and empty ZeroBin, two metadata sectors; four contradictions refused.")
+    print("PFS/3: fragmented Ref.bin and empty ZeroBin, two metadata sectors; four contradictions refused; both selective recipes passed Apply, Stop, Resume and Undo.")
 
 
 if __name__ == "__main__":

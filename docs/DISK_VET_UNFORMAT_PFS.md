@@ -118,3 +118,23 @@ image. Tests withheld evidence on payload or neighboring changes, read
 failure, post-probe mutation, cancellation, and an over-budget metadata
 set. The MC68000 compiler accepted the portable planner; no emulator
 or physical device writes were performed.
+
+### Selective PFS/3 transaction proof (host only)
+
+The compact, audited PFS/3 path can prepare and replay an in-place plan
+omitting one regular file, provided another regular file remains. The
+`FORM DURF` engine 6 contains a `DUP1` recipe: eight-byte magic, big-endian
+32-bit anode and path length, 1–255 bytes of exact reviewed path (no NUL),
+then the existing `DUR1` before/after sector plan. The legacy whole-tree
+engine does not accept this recipe. Apply, Resume and Undo rederive the
+plan from the guarded original view and verify the whole-medium digests.
+The approval digest still covers the entire IFF; a valid IFF by itself
+does not authorize a write.
+
+On a disposable copy with a fragmented file and an empty file, both
+omissions matched independent byte-for-byte oracles. Five interruption
+points for the empty-file omission and six for the fragmented-file
+omission resumed to the same output and rolled back to the exact
+post-format input. A re-encoded IFF with the other valid omission recipe
+but unchanged patches was refused. The last regular file cannot be
+omitted. This is not yet exposed in the GUI or qualified under WinUAE.

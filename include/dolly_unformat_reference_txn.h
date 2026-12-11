@@ -117,6 +117,19 @@ DollyVetSectorResult dolly_unformat_pfs_local_execute(
     const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],const void *,size_t,
     DollyUnformatReferenceMode,DollyUnformatReferenceDurable,void *,const DollyVetHooks *,int *);
 
+/* One verified PFS/3 file omitted from a compact projection. At least
+ * one regular file must remain. The recipe is carried by a distinct DURF
+ * engine; apply/resume/undo rederive it from the isolated preimage. */
+DollyUnformatReferenceResult dolly_unformat_pfs_omit_prepare(
+    const DollyUnformatReferenceOffline *,uint64_t,
+    const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],unsigned partition,
+    uint32_t node,const char *reviewed_path,const DollyVetHooks *,
+    DollyUnformatReferenceJournal *,void **,size_t *,DollyPfsUnformatReview *);
+DollyVetSectorResult dolly_unformat_pfs_omit_execute(
+    const DollyUnformatReferenceOffline *,uint64_t,
+    const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],const void *,size_t,
+    DollyUnformatReferenceMode,DollyUnformatReferenceDurable,void *,const DollyVetHooks *,int *);
+
 /* Partial SFS/0 and SFS/2 rebuild. Portable only, deliberately not
  * bound to the native writer; the caller must explicitly approve a
  * partial, normalized reconstruction rather than a full restoration. */
