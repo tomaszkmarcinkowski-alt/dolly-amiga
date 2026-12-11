@@ -397,7 +397,10 @@ int main(int argc,char **argv) {
         assert(argc==4 || (argc==5 && !strcmp(argv[4],"--save-native-fixture")));
         return local_test(argv[2],argv[3],argc==5,0,0,0);
     }
-    if(argc==4 && !strcmp(argv[1],"--pfs-omit-empty"))return local_test(argv[2],argv[3],0,0,1,1u);
+    if(argc>=4 && !strcmp(argv[1],"--pfs-omit-empty")) {
+        assert(argc==4 || (argc==5 && !strcmp(argv[4],"--save-native-fixture")));
+        return local_test(argv[2],argv[3],argc==5,0,1,1u);
+    }
     if(argc==4 && !strcmp(argv[1],"--pfs-omit-fragmented"))return local_test(argv[2],argv[3],0,0,1,2u);
     if(argc==4 && !strcmp(argv[1],"--local-pfs-mixed-review"))return local_test(argv[2],argv[3],0,0,1,0);
     if(argc==4 && !strcmp(argv[1],"--local-sfs"))return local_test(argv[2],argv[3],0,1,0,0);

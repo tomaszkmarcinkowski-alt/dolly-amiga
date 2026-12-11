@@ -144,3 +144,20 @@ with at least two regular files and no links. The native Resume route
 recognizes engine 6 without asking for a pre-format image, but still
 requires independently approved IFF bytes and the matching partition.
 The native MC68000 build passed; emulator qualification is separate.
+
+WinUAE on AmigaOS 3.2 (8 MiB Fast RAM), ordinary MC68000 build, tested on
+separate copies of a PFS/3 RDB partition with automount disabled:
+
+- **Cancel** after omission review preserved the entire input.
+- **Apply in place**, omitting `Ref/ZeroBin`, changed only disk LBAs
+  514, 515, 538 and 546; RDB bytes and data were identical. A read-only
+  cold boot of a clone with mountable RDB offered only `Ref/Ref.bin`
+  (24,576 bytes), and the bytes matched the original test payload.
+- **Resume** took a host-generated interrupted copy (ABRT plus one applied
+  metadata sector) and its IFF with a separately stored SHA-256 receipt.
+  It did not ask for a historical image and produced exactly the
+  uninterrupted result. This checks native replay, not an interactive
+  WinUAE Stop or the ASL save path for this recipe.
+
+The tested path omits one regular file; it is not a general multi-file
+selector. Physical hardware was not tested.
