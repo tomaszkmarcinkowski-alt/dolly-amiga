@@ -207,7 +207,7 @@ static int history_candidate(HistoryAudit *v,uint32_t block,DollyVetHistoryCandi
     /* Unformat can corroborate an OFS extension chain using the same
      * per-sector owner/sequence/checksum checks as an inline file.
      * Keep the ordinary Undelete scope unchanged. */
-    const int empty=!total && !ofs && v->historical_dirs_only && !target &&
+    const int empty=!total && v->historical_dirs_only && !target &&
         parent!=v->audit.root && dolly_ffs_empty_data_fields(p);
     if((!total && !empty) || (ofs && !v->historical_dirs_only && (total>INLINE || next)) ||
        n!=(total<INLINE?total:INLINE) ||

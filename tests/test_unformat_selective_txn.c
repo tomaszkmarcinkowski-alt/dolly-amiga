@@ -762,9 +762,14 @@ static void local_long_fixture(void) {
     put(disk[BASE+KEEP],110u,KEEP_COMMENT);check(disk[BASE+KEEP],5u,128u);
 }
 
-static void local_selective_cases(uint32_t type) {
+static void local_selective_cases(uint32_t type,int mixed) {
     const int ffs=(type&1u)!=0;
+    assert(!mixed || type==DOS0);
     if(ffs)fixture();else ofs_fixture();
+    if(mixed) {
+        unsigned char *h=disk[BASE+OTHER];
+        put(h,2u,0u);put(h,4u,0u);put(h,77u,0u);put(h,81u,0u);check(h,5u,128u);
+    }
     put(disk[BASE],0,type);
     put(disk[1],48,type);check(disk[1],2,64);
     if(type==DOS0+5u)local_cached_fixture();
@@ -777,18 +782,19 @@ static void local_selective_cases(uint32_t type) {
     assert(dolly_block_open_backend(sizeof(disk),read_image,leave,NULL,&image)==DOLLY_BLOCK_OK);
     unsigned char hdr[BS];
     memcpy(hdr,disk[BASE+KEEP],BS);
-    const DollyUnformatFfsSelectedHeader keep={KEEP,hdr};
-    const char *path[]={"DIR/AN"};
+    const DollyUnformatFfsSelectedHeader keep[]={{KEEP,hdr},{OTHER,disk[BASE+OTHER]}};
+    const char *path[]={"DIR/AN","DIR/BA"};
+    const unsigned selected=mixed?2u:1u;
     void *iff=NULL;
     size_t bytes=0;
     if(ffs) {
-        assert(dolly_unformat_ofs_local_review_image(image,media,1,&target,&keep,path,1,
+        assert(dolly_unformat_ofs_local_review_image(image,media,1,&target,keep,path,selected,
                NULL,&iff,&bytes)==DOLLY_UNFORMAT_FFS_REFUSED && !iff && !bytes);
         put(hdr,2u,0u);put(hdr,4u,0u);put(hdr,77u,0u);put(hdr,81u,0u);check(hdr,5u,128u);
         memcpy(disk[BASE+KEEP],hdr,BS);
         memcpy(original,disk,sizeof(original));
     }
-    assert(dolly_unformat_ofs_local_review_image(image,media,1,&target,&keep,path,1,
+    assert(dolly_unformat_ofs_local_review_image(image,media,1,&target,keep,path,selected,
            NULL,&iff,&bytes)==DOLLY_UNFORMAT_FFS_READY && !memcmp(disk,original,sizeof(disk)));
     dolly_block_close(image);
     DollyUnformatResumeIff parsed;
@@ -798,8 +804,16 @@ static void local_selective_cases(uint32_t type) {
     assert(dolly_unformat_selective_receipt_matches_partition(iff,bytes,1u,target.start,target.length));
     assert(!dolly_unformat_selective_receipt_matches_partition(iff,bytes,2u,target.start,target.length));
     assert(!dolly_unformat_selective_receipt_matches_partition(iff,bytes,1u,target.start+BS,target.length));
-    const unsigned writes=type==DOS0+5u?8u:6u;
-    if(type==DOS0+5u) {
+    const unsigned writes=mixed?5u:type==DOS0+5u?8u:6u;
+    if(mixed) {
+        assert(j.plan.count==2u && j.plan.files==2u && j.plan.directories==1u);
+        assert(j.plan.patch[0].offset==W_MAP && j.plan.patch[1].offset==W_ROOT);
+        memcpy(recovered,original,sizeof(recovered));
+        unsigned char *map=recovered[BASE+MAP],*root=recovered[BASE+ROOT];
+        claim(map,DIR);claim(map,KEEP);claim(map,KEEP_DATA);claim(map,OTHER);
+        put(root,hash("DIR"),DIR);check(root,5u,128u);
+        assert(!memcmp(map,j.plan.patch[0].after,BS) && !memcmp(root,j.plan.patch[1].after,BS));
+    } else if(type==DOS0+5u) {
         const unsigned blocks[]={KEEP,ROOT_CACHE,DIR_CACHE,MAP,ROOT};
         assert(j.plan.count==5u && j.plan.files==1u && j.plan.directories==1u);
         memcpy(recovered,original,sizeof(recovered));
@@ -842,7 +856,7 @@ static void local_selective_cases(uint32_t type) {
      * the same selection when rebuilt from the guarded original view. */
     unsigned char *payload=malloc(parsed.payload_size),*altered=malloc(bytes);
     assert(payload && altered);
-    j.selected[0]=OTHER;
+    j.selected[0]=mixed?KEEP_DATA:OTHER;
     assert(dolly_unformat_selective_journal_encode(&j,payload,parsed.payload_size));
     j.selected[0]=KEEP;
     DollyUnformatResumeIff false_view=parsed;
@@ -874,8 +888,8 @@ static void local_selective_cases(uint32_t type) {
         assert(LOCAL(UNDO,store,NULL)==DOLLY_VET_SECTOR_VERIFIED && !memcmp(disk,original,sizeof(disk)));
     }
     #undef LOCAL
-    printf("DOS/%u local IFF: Apply, %u simulated interruption/Resume/Undo cases passed.\n",
-           (unsigned)(type-DOS0),writes-1u);
+    printf("DOS/%u local IFF%s: Apply, %u simulated interruption/Resume/Undo cases passed.\n",
+           (unsigned)(type-DOS0),mixed?" (mixed selection)":"",writes-1u);
     free(tx.store);free(iff);
 }
 
@@ -1078,9 +1092,10 @@ int main(int argc,char **argv) {
     guarded_variant_cases(r,DOS0+2u);
     guarded_variant_cases(r,DOS0+3u);
     dolly_block_close(r);
-    for(uint32_t type=DOS0;type<=DOS0+3u;++type)local_selective_cases(type);
-    local_selective_cases(DOS0+5u);
-    local_selective_cases(DOS0+7u);
+    for(uint32_t type=DOS0;type<=DOS0+3u;++type)local_selective_cases(type,0);
+    local_selective_cases(DOS0+5u,0);
+    local_selective_cases(DOS0+7u,0);
+    local_selective_cases(DOS0,1);
     puts("Selective Unformat DUF1: cold apply/undo, 32 interrupted transitions, torn/refusal gates PASS.");
     return 0;
 }

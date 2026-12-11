@@ -697,7 +697,7 @@ static int can_unformat_local(const VetWindow *v,unsigned empty) {
     const uint32_t type=v->history_layout.dos_type;
     return !v->restart_preview && v->unformat_scope && v->selected &&
         dolly_unformat_selective_staged_type(type) &&
-        ((type&1u)?empty==v->selected:!empty);
+        (!(type&1u) || empty==v->selected);
 }
 
 static void pump(VetWindow *v) {
@@ -769,10 +769,12 @@ static void pump(VetWindow *v) {
                     const int can_verify=(can_local || can_export || (!empty && v->restart_preview && AslBase &&
                         count.files==v->selected)) && dolly_unformat_selective_native_apply_type(v->history_layout.dos_type) &&
                         v->selected<=DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES;
-                    if(empty && empty!=v->selected)
-                        strcpy(preview,"Verify empty FFS files separately from files with data. No sectors were written.");
-                    else if(empty && !can_local)
-                        strcpy(preview,"Empty FFS files can only be verified for in-place Unformat on a supported partition.");
+                    if(empty && !can_local) {
+                        if((v->history_layout.dos_type&1u) && empty!=v->selected)
+                            strcpy(preview,"Verify empty FFS files separately from files with data. No sectors were written.");
+                        else
+                            strcpy(preview,"Empty files can only be verified for in-place Unformat on a supported partition.");
+                    }
                     else if(v->restart_preview)
                         strncat(preview,can_verify?"\nAn in-place plan requires the pre-format reference.":
                                 "\nNo write is available for this selection.",sizeof(preview)-strlen(preview)-1u);
@@ -3700,14 +3702,15 @@ static void run_unformat_verify_selection(VetWindow *v) {
     const int eligible_local=can_unformat_local(v,empty);
     if(empty && !eligible_local)return;
     const int reference_option=AslBase && !empty;
+    const int empty_ffs=empty && (v->history_layout.dos_type&1u);
     int local=0;
     if(eligible_local) {
         const LONG mode=dolly_amiga_easy_request(v->w,"Unformat - Verify selection",
-            empty?"Verify the selected empty FFS files using surviving filesystem metadata?\n"
+            empty_ffs?"Verify the selected empty FFS files using surviving filesystem metadata?\n"
                   "No pre-format image is needed; no file data will be recovered.":
                   "Check just the selected files using surviving OFS metadata?\n"
                   "No pre-format image is needed for this partial reconstruction.",
-            empty?"Check surviving metadata":"Check surviving data",
+            empty_ffs?"Check surviving metadata":"Check surviving data",
             reference_option?"Use reference...":"Cancel",reference_option?"Cancel":NULL);
         if(mode!=1 && !(reference_option && mode==2))return;
         local=mode==1;
@@ -3804,7 +3807,7 @@ static void run_unformat_verify_selection(VetWindow *v) {
         unformat_transaction_id(v,id);
         DollyUnformatResumeIff env;
         DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
-        why=empty?"Surviving metadata does not verify these empty FFS files. No sectors were written.":
+        why=empty_ffs?"Surviving metadata does not verify these empty FFS files. No sectors were written.":
                   "Surviving metadata does not verify these paths and their OFS data chains. No sectors were written.";
         const int valid=j && dolly_unformat_ofs_local_review_image(v->vet_disk_reader,id,
             (unsigned)v->vet_selected->partition+1u,&v->history_layout,selected,paths,count,
@@ -3823,7 +3826,7 @@ static void run_unformat_verify_selection(VetWindow *v) {
         snprintf(summary,sizeof(summary),"%s: %u file(s), %u folder(s).\n"
                  "Unverified and unselected files will not be restored.\n"
                  "Later writes may overwrite data still recoverable now. No sectors were written.",
-                 empty?"Empty FFS reconstruction":"Partial OFS reconstruction",plan->files,plan->directories);
+                 empty_ffs?"Empty FFS reconstruction":"Partial OFS reconstruction",plan->files,plan->directories);
     else if(restart && v->restart_final)
         snprintf(summary,sizeof(summary),"Completed filesystem verified: %u file(s), %u folder(s).\n"
                  "Only the original DosType needs restoring. Nothing has been written.",

@@ -398,7 +398,8 @@ static int geometry(DollyBlockSource *s,const DollyVetLayout *l) {
  * reference-free reconstruction may reconnect a canonical empty file,
  * but cannot promote raw sectors to historical file contents. */
 static int local_file_evidence(uint32_t type,const unsigned char *header) {
-    return type&1u?dolly_ffs_empty_data_fields(header):word(header,81u)!=0u;
+    if(!word(header,81u))return dolly_ffs_empty_data_fields(header);
+    return !(type&1u);
 }
 static DollyUnformatFfsResult selective_plan(
     DollyBlockSource *cur,const DollyVetLayout *c,DollyBlockSource *ref,const DollyVetLayout *r,

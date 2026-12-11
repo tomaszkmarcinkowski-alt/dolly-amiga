@@ -1352,3 +1352,28 @@ All follow-up fixtures were disposable variants of archived quick-format
 RDB images. They prove the GUI and native write/readback paths for
 empty files, not historical payload recovery or physical hardware
 behavior. No release.
+
+## Mixed empty and nonempty OFS selection without a reference
+
+DOS/0, /2, /4 and /6 can now restore canonical empty files alongside
+files whose surviving OFS data chains pass the same owner, sequence,
+length and checksum checks as before. Empty entries with any residual
+data pointer or extension are rejected. The selected empty header
+claims no data sectors; directory, cache and comment validation is
+unchanged. Ordinary Undelete is also unchanged. A selection containing
+empty files uses the in-place path, not HDF export. Nonempty FFS
+admission remains unchanged.
+
+Host tests verified mixed selections across all four OFS variants,
+including an inconsistent DOS/4 cache, both DOS/6 external comments,
+and refusal if the selected nonempty file's OFS checksum fails. The
+DOS/0 transaction passed Apply plus Resume and Undo at all four
+pre-commit write boundaries, leaving the RDB and neighbors unchanged.
+
+WinUAE on AmigaOS 3.2 tested the ordinary GUI on a disposable DOS/0 RDB
+fixture derived from the native Quick Format capture. The first run
+did not change the HDF. The repeat matched an independently constructed
+root/bitmap image byte-for-byte; only LBAs 576 and 577 changed. A
+read-only cold boot read 1200-byte `DIR/KEEP` with its known SHA-256
+and zero-byte `DIR/DISCARD`. No pre-format HDF was attached, and no
+physical test or release was made.

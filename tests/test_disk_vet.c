@@ -2547,9 +2547,9 @@ static void verify_unformat_ofs_extension(void) {
     assert(run_history_mode(&f,&e,1).complete && !e.count);
 }
 
-static void verify_unformat_empty_ffs(void) {
+static void verify_unformat_empty_file(uint32_t type) {
     enum { HEADER=80, DRAWER=70 };
-    fixture(0,DOS0+1u);
+    fixture(0,type);
     historic_dir(DRAWER,ROOT,"Archive");
     file_in(HEADER,DRAWER,"Empty");
     unsigned char *h=block(HEADER);
@@ -5015,7 +5015,8 @@ int main(int argc,char **argv) {
     verify_ffs_undelete_read();
     verify_ffs_extension_chain();
     verify_unformat_ofs_extension();
-    verify_unformat_empty_ffs();
+    verify_unformat_empty_file(DOS0);
+    verify_unformat_empty_file(DOS0+1u);
     verify_modern_history_metadata();
     DollyVetReport r;
     Fixture f;
