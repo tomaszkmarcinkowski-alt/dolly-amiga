@@ -32,7 +32,8 @@ static int valid_view(const DollyUnformatResumeIff *v) {
                !memcmp(v->payload,"DUF1\r\n\032\n",8);
     if(v->engine==DOLLY_UNFORMAT_RESUME_OFS_LOCAL)
         return (v->original_dos_type==UINT32_C(0x444f5300) ||
-                v->original_dos_type==UINT32_C(0x444f5302)) &&
+                v->original_dos_type==UINT32_C(0x444f5302) ||
+                v->original_dos_type==UINT32_C(0x444f5304)) &&
                !memcmp(v->original_sector,v->final_sector,BS) &&
                !memcmp(v->payload,"DUF1\r\n\032\n",8);
     if(v->engine==DOLLY_UNFORMAT_RESUME_DUR1)

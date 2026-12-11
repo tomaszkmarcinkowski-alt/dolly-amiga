@@ -57,7 +57,7 @@ DollyUnformatFfsResult dolly_unformat_ffs_selective_review(
     DollyBlockSource *,const DollyVetLayout *,DollyBlockSource *,const DollyVetLayout *,
     const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,
     const DollyVetHooks *,DollyUnformatFfsSelectivePlan *);
-/* Read-only partial DOS/0 or DOS/2 projection on an isolated current
+/* Read-only partial DOS/0, DOS/2 or DOS/4 projection on an isolated current
  * volume. Requires an empty, clean root and explicit nonempty files with
  * exact surviving headers/paths, rooted through a retained drawer hash
  * chain. Does not prove historical freshness or authorize writes. */

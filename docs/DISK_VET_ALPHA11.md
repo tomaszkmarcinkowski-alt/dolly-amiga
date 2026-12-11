@@ -1180,3 +1180,39 @@ byte, including RDB and neighbors; independent read-only cold
 boots recovered the exact 1,200-byte `DIR/KEEP` and did not list
 `DIR/DISCARD`. Host suite 76/76; both MC68000 GUI builds passed.
 No physical test or public release.
+
+## DOS/4: reference-free partial reconstruction, host qualification
+
+The local OFS planner now handles a clean empty DOS/4 Quick Format
+scaffold with one empty root-cache page and verified retained drawer
+cache chains (512-byte sectors). The root cache is generated from the
+selected tree in its existing page. Below the root, a retained cache
+record must independently agree with the corresponding surviving hash
+chain and header (identifier, type, name, size, protection, timestamps
+and comment). A cache-only pointer never introduces a file. Omitted
+entries are stripped from the projected caches, but no cache block is
+freed and no file payload is rewritten. Final ownership and DOS/4
+cache audits still have to pass. This does not establish historical
+freshness or recover the original root wholesale.
+
+Host replay used an archived, natively quick-formatted DOS/4 HDF
+without supplying a reference image to the planner or writer. All
+three projections were byte-identical across the entire HDF to the
+separately built reference-assisted oracles:
+
+| Selection | Changed metadata sectors |
+|---|---:|
+| `Flock/Flock-note-00` | 8 |
+| `Flock/Flock-note-36` | 8 |
+| `Flock/Nested/Longish-name` | 9 |
+
+The nested case also passed host Apply and 11 simulated interruption
+points: Resume from the independently approved local IFF matched the
+oracle; Undo restored the entire input byte-for-byte. The root cache,
+retained drawer cache chains, directory headers, allocation bitmap and
+root were the only changed structures in the committed projection.
+Tests refused invalid and contradictory cache records, missing or
+duplicated selected cache records, cache loops and corrupt OFS data.
+The DOS/5 FFS variant remains outside this local path. The DOS/4
+reference-free option is not yet exposed in the Amiga GUI; live
+WinUAE Apply and cold Resume for this path are still pending.

@@ -372,6 +372,42 @@ static void verify_cache(uint32_t type) {
     claim(live(MAP),DETACHED);checksum(live(MAP),0);
     assert(run_paths(&want,path,1,NULL,&again)==DOLLY_UNFORMAT_FFS_REFUSED);
 }
+static void verify_local_cache(void) {
+    const DollyUnformatFfsSelectedHeader want={KEEP,ref[KEEP]};
+    cache_fixture(DOS0+4u);
+    assert(run_local(&want,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_READY);
+    again=plan;
+    const unsigned sectors[]={KEEP,ROOT_CACHE,DIR_CACHE,MAP,ROOT};
+    assert(plan.files==1u && plan.directories==1u && plan.count==5u);
+    for(unsigned i=0;i<plan.count;++i)
+        assert(plan.patch[i].offset==(PREFIX+sectors[i])*BS);
+    assert(plan.patch[1].after[24u+22u]==2u && word(plan.patch[1].after,3u)==1u);
+    assert(!word(plan.patch[2].after,3u) && word(plan.patch[2].after,4u)==DIR_CACHE2);
+    assert(!claimed(plan.patch[3].after,SKIP) && claimed(plan.patch[3].after,KEEP));
+    assert(run_local(&want,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_READY);
+    assert(dolly_unformat_ffs_selective_same(&plan,&again));
+
+    cache_fixture(DOS0+4u);
+    live(DIR_CACHE2)[50]^=1u;
+    assert(run_local(&want,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    checksum(live(DIR_CACHE2),5u); /* Still internally valid, but disagrees with comment. */
+    assert(run_local(&want,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    cache_fixture(DOS0+4u);
+    cache_page(live(DIR_CACHE2),DIR_CACHE2,DIR,0,0,0);
+    assert(run_local(&want,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    cache_fixture(DOS0+4u);
+    cache_page(live(DIR_CACHE),DIR_CACHE,DIR,DIR_CACHE2,KEEP,0);
+    assert(run_local(&want,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    cache_fixture(DOS0+4u);
+    put(live(DIR_CACHE2),4,DIR_CACHE);checksum(live(DIR_CACHE2),5u);
+    assert(run_local(&want,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    cache_fixture(DOS0+4u);
+    live(KEEP_DATA)[24]^=1u;
+    assert(run_local(&want,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+    cache_fixture(DOS0+5u);
+    assert(run_local(&want,"DIR/AN",NULL)==DOLLY_UNFORMAT_FFS_REFUSED);
+}
+
 enum { LN_NAME=328, LN_BYTES=112, LN_MAX=107, LN_COMMENT_PTR=110,
        KEEP_COMMENT=74, SKIP_COMMENT=75 };
 static char ln_dir[LN_MAX+1],ln_keep[LN_MAX+1],ln_skip[LN_MAX+1];
@@ -536,7 +572,7 @@ static void variant_stock_fixture(const char *current,const char *reference,
  * Validate the exact sector preimages while materializing a new copy. */
 static void stage_local_fixture(DollyBlockSource *input,const char *name) {
     const uint64_t size=dolly_block_size(input);
-    assert(size==516096u);
+    assert(size==516096u || size==1122304u);
     unsigned char *data=malloc((size_t)size);
     assert(data && dolly_block_read(input,0,data,(size_t)size).status==DOLLY_BLOCK_OK);
     for(unsigned i=0;i<plan.count;++i) {
@@ -563,7 +599,7 @@ static void stock_local(const char *file,const char *path,uint32_t key,const cha
     DollyBlockSource *a=NULL;
     DollyRdb map;
     assert(dolly_block_open_file(file,&a)==DOLLY_BLOCK_OK);
-    assert(dolly_rdb_scan(a,0u,BS,16u,&map)==DOLLY_RDB_OK && map.partition_count==2u);
+    assert(dolly_rdb_scan(a,0u,BS,16u,&map)==DOLLY_RDB_OK && map.partition_count>=1u);
     const DollyPartition p=map.partitions[0];
     const DollyVetLayout l={p.start_bytes,p.length_bytes,BS,p.reserved_blocks,p.dos_type};
     assert(l.length>=BS && key<l.length/BS);
@@ -571,16 +607,26 @@ static void stock_local(const char *file,const char *path,uint32_t key,const cha
     assert(dolly_block_read(a,l.start+(uint64_t)key*BS,header,BS).status==DOLLY_BLOCK_OK);
     const DollyUnformatFfsSelectedHeader item={key,header};
     assert(dolly_unformat_ofs_local_review(a,&l,&item,&path,1,NULL,&plan)==DOLLY_UNFORMAT_FFS_READY);
-    assert(plan.files==1 && plan.directories==1 && plan.count==3);
-    const uint32_t expected[]={66u,65u,64u};
-    for(unsigned i=0;i<plan.count;++i)
-        assert(plan.patch[i].offset==l.start+(uint64_t)expected[i]*BS);
-    assert(word(plan.patch[0].after,hash("KEEP"))==67u &&
-           word(plan.patch[0].after,hash("DISCARD"))==0u);
-    assert(claimed(plan.patch[1].after,67u) && claimed(plan.patch[1].after,68u) &&
-           claimed(plan.patch[1].after,69u) && claimed(plan.patch[1].after,70u) &&
-           !claimed(plan.patch[1].after,71u));
-    assert(word(plan.patch[2].after,hash("DIR"))==66u);
+    if(l.dos_type==DOS0+4u) {
+        const unsigned expected_dirs=!strcmp(path,"Flock/Nested/Longish-name")?2u:1u;
+        assert(plan.files==1u && plan.directories==expected_dirs && plan.count>=6u);
+        for(unsigned i=0;i<plan.count;++i) {
+            const DollyVetRootChecksumPlan *p=plan.patch+i;
+            assert(p->offset>=l.start+2u*BS && p->offset<l.start+l.length);
+            printf("  relative sector %llu\n",(unsigned long long)((p->offset-l.start)/BS));
+        }
+    } else {
+        assert(plan.files==1 && plan.directories==1 && plan.count==3);
+        const uint32_t expected[]={66u,65u,64u};
+        for(unsigned i=0;i<plan.count;++i)
+            assert(plan.patch[i].offset==l.start+(uint64_t)expected[i]*BS);
+        assert(word(plan.patch[0].after,hash("KEEP"))==67u &&
+               word(plan.patch[0].after,hash("DISCARD"))==0u);
+        assert(claimed(plan.patch[1].after,67u) && claimed(plan.patch[1].after,68u) &&
+               claimed(plan.patch[1].after,69u) && claimed(plan.patch[1].after,70u) &&
+               !claimed(plan.patch[1].after,71u));
+        assert(word(plan.patch[2].after,hash("DIR"))==66u);
+    }
     if(qa_fixture)stage_local_fixture(a,qa_fixture);
     printf("DOS/%u %s: audited partial projection, %u metadata sectors. %s\n",
            (unsigned)(l.dos_type-DOS0),path,plan.count,
@@ -650,6 +696,7 @@ int main(int argc,char **argv) {
     verify_local();
     verify_ofs();
     verify_intl(DOS0+2u);verify_intl(DOS0+3u);
+    verify_local_cache();
     verify_cache(DOS0+4u);verify_cache(DOS0+5u);
     verify_long(DOS0+6u);verify_long(DOS0+7u);
     puts("Selective DOS/0-7 Unformat proof: exact subset, directory cache, LNFS, strict refusals");

@@ -803,20 +803,24 @@ static int native_local_ofs_fixture(const char *quick,const char *expected) {
     DollyBlockSource *input=NULL,*oracle=NULL,*memory=NULL;
     assert(dolly_block_open_file(quick,&input)==DOLLY_BLOCK_OK);
     DollyRdb map;
-    assert(dolly_rdb_scan(input,0u,BS,16u,&map)==DOLLY_RDB_OK && map.partition_count==2u);
+    assert(dolly_rdb_scan(input,0u,BS,16u,&map)==DOLLY_RDB_OK && map.partition_count>=1u);
     const DollyPartition *part=map.partitions;
     const DollyVetLayout target={part->start_bytes,part->length_bytes,BS,part->reserved_blocks,part->dos_type};
     OfsNativeImage q={.size=(size_t)dolly_block_size(input),.first=(size_t)target.start,
                       .end=(size_t)(target.start+target.length)};
-    assert(q.size==516096u && q.first==262144u && q.end-q.first==65536u && q.end<q.size);
+    const int cached=target.dos_type==DOS0+4u;
+    assert(cached?(q.size==1122304u && q.first==264u*BS && q.end<q.size):
+                  (q.size==516096u && q.first==262144u && q.end-q.first==65536u && q.end<q.size));
     unsigned char *before=malloc(q.size),*after=malloc(q.size),*prefix=malloc(q.size);
     q.disk=malloc(q.size);
     assert(before && after && prefix && q.disk);
     assert(dolly_block_read(input,0,before,q.size).status==DOLLY_BLOCK_OK);
     memcpy(q.disk,before,q.size);
     assert(dolly_block_open_backend(q.size,ofs_native_block,leave,&q,&memory)==DOLLY_BLOCK_OK);
-    const DollyUnformatFfsSelectedHeader keep={67u,q.disk+q.first+67u*BS};
-    const char *path[]={"DIR/KEEP"};
+    const unsigned key=cached?952u:67u;
+    const unsigned expected_writes=cached?12u:6u;
+    const DollyUnformatFfsSelectedHeader keep={key,q.disk+q.first+key*BS};
+    const char *path[]={cached?"Flock/Nested/Longish-name":"DIR/KEEP"};
     void *iff=NULL;size_t bytes=0;
     assert(dolly_unformat_ofs_local_review_image(memory,media,1,&target,&keep,path,1,
            NULL,&iff,&bytes)==DOLLY_UNFORMAT_FFS_READY && !memcmp(q.disk,before,q.size));
@@ -827,11 +831,11 @@ static int native_local_ofs_fixture(const char *quick,const char *expected) {
     int offer=-1;
     #define LOCAL(mode,approve,hooks) dolly_unformat_ofs_local_execute(&io,q.size, \
         media,iff,bytes,DOLLY_UNFORMAT_SELECTIVE_##mode,approve,&q,hooks,&offer)
-    assert(LOCAL(APPLY,ofs_native_confirm,NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer && q.writes==6u);
+    assert(LOCAL(APPLY,ofs_native_confirm,NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer && q.writes==expected_writes);
     assert(dolly_block_open_file(expected,&oracle)==DOLLY_BLOCK_OK && dolly_block_size(oracle)==q.size &&
            dolly_block_read(oracle,0,after,q.size).status==DOLLY_BLOCK_OK &&
            !memcmp(q.disk,after,q.size));
-    for(unsigned cut=1u;cut<6u;++cut) {
+    for(unsigned cut=1u;cut<expected_writes;++cut) {
         memcpy(q.disk,before,q.size);q.writes=0;q.stop_at=cut;
         assert(LOCAL(APPLY,ofs_native_confirm,&stop)==DOLLY_VET_SECTOR_UNCERTAIN &&
                offer && q.writes==cut && !memcmp(q.disk+q.first,"ABRT",4u));
@@ -843,8 +847,8 @@ static int native_local_ofs_fixture(const char *quick,const char *expected) {
                !memcmp(q.disk,before,q.size));
     }
     #undef LOCAL
-    printf("Native DOS/%u capture on host: exact Apply and 5 cold Resume/Undo boundaries.\n",
-           (unsigned)(target.dos_type-DOS0));
+    printf("Native DOS/%u capture on host: exact Apply and %u cold Resume/Undo boundaries.\n",
+           (unsigned)(target.dos_type-DOS0),expected_writes-1u);
     dolly_block_close(memory);dolly_block_close(oracle);dolly_block_close(input);
     free(q.approval);free(q.disk);free(prefix);free(after);free(before);
     return 0;

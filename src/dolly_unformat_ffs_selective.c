@@ -9,7 +9,7 @@ enum { BS=512, BUCKET_START=6, BUCKETS=72, MAP_START=79, NEXT_HASH=124, CACHE_EX
 
 typedef struct Node {
     uint32_t block,parent,kind,next;
-    unsigned included;
+    unsigned included, cached;
     unsigned char original[BS],after[BS];
 } Node;
 typedef struct Review {
@@ -240,6 +240,27 @@ static int append(DollyUnformatFfsSelectivePlan *out,uint64_t offset,
     memcpy(p->after,after,BS);
     return 1;
 }
+/* Encode the authoritative fields; reserved bytes and the alignment
+ * byte are not evidence. Return the number of significant bytes. */
+static unsigned cache_record(unsigned char *out,unsigned left,const Node *entry) {
+    const unsigned char *h=entry->original,*name=h+NAME_BYTE,*comment=h+328u;
+    const unsigned n=name[0],m=comment[0];
+    const uint32_t days=word(h,105u),mins=word(h,106u),ticks=word(h,107u);
+    const unsigned bytes=25u+n+m;
+    if(!n || n>NAME_MAX || m>79u || days>UINT16_MAX ||
+       mins>=1440u || ticks>=3000u || ((bytes+1u)&~1u)>left)return 0;
+    put(out,0,entry->block);
+    put(out,1,entry->kind==2u?0u:word(h,81));
+    put(out,2,word(h,80));
+    out[16]=(unsigned char)(days>>8);out[17]=(unsigned char)days;
+    out[18]=(unsigned char)(mins>>8);out[19]=(unsigned char)mins;
+    out[20]=(unsigned char)(ticks>>8);out[21]=(unsigned char)ticks;
+    out[22]=(unsigned char)entry->kind;
+    memcpy(out+23u,name,1u+n);
+    memcpy(out+24u+n,comment,1u+m);
+    return bytes;
+}
+
 /* Keep the verified cache chain and its record order; rebuild its
  * selected records from authoritative headers. No new cache blocks are
  * allocated and no cache record is used to discover a file. */
@@ -280,27 +301,66 @@ static int rebuild_cache(Review *q,uint32_t owner,uint32_t block,
             const Node *entry=node_by_block(q,word(r,0));
             if(!entry)continue;
             if(entry->parent!=owner || !entry->included)return 0;
-            const unsigned char *h=entry->original,*name=h+NAME_BYTE,*comment=h+328u;
-            const uint32_t days=word(h,105u),mins=word(h,106u),ticks=word(h,107u);
-            const unsigned size=(26u+n+comment[0])&~1u;
-            if(name[0]!=n || comment[0]>79u || days>UINT16_MAX ||
-               mins>=1440u || ticks>=3000u || size>BS-dst)return 0;
-            unsigned char *out=after+dst;
-            put(out,0,entry->block);
-            put(out,1,entry->kind==2u?0u:word(h,81));
-            put(out,2,word(h,80));
-            out[16]=(unsigned char)(days>>8);out[17]=(unsigned char)days;
-            out[18]=(unsigned char)(mins>>8);out[19]=(unsigned char)mins;
-            out[20]=(unsigned char)(ticks>>8);out[21]=(unsigned char)ticks;
-            out[22]=(unsigned char)entry->kind;
-            memcpy(out+23u,name,1u+n);
-            memcpy(out+24u+n,comment,1u+comment[0]);
-            dst+=size;++count;
+            const unsigned bytes=cache_record(after+dst,BS-dst,entry);
+            if(!bytes || entry->original[NAME_BYTE]!=n)return 0;
+            dst+=(bytes+1u)&~1u;++count;
         }
         put(after,3,count);checksum(after);
         if(!append(q->out,offset,live,after))return 0;
         block=word(old,4);
     }
+    return 1;
+}
+/* DOS/4: the empty root cache belongs to the new filesystem. Reuse
+ * that page, and retain only cache records independently corroborated
+ * by surviving directory hash chains and headers. Never follow a
+ * cache-only file pointer. */
+static int local_cache(Review *q,uint32_t owner,uint32_t block) {
+    unsigned char live[BS],after[BS];
+    unsigned pages=0;
+    if(!active_block(q,block))return 0;
+    while(block) {
+        if(++pages>DOLLY_UNFORMAT_FFS_SELECT_MAX_PATCHES ||
+           !active_block(q,block) || !read_sector(q,0,block,live) || sum(live) ||
+           word(live,0)!=33u || word(live,1)!=block || word(live,2)!=owner)
+            return 0;
+        const uint32_t records=word(live,3),next=word(live,4);
+        if(records>(BS-24u)/26u || (owner==q->root && (records || next)))return 0;
+        memset(after,0,sizeof(after));
+        memcpy(after,live,20u);
+        unsigned src=24u,dst=24u,count=0;
+        if(owner==q->root) {
+            for(unsigned i=0;i<q->count;++i) {
+                Node *n=q->nodes+i;
+                if(n->parent!=owner)continue;
+                const unsigned bytes=cache_record(after+dst,BS-dst,n);
+                if(!bytes)return 0;
+                dst+=(bytes+1u)&~1u;++count;n->cached=1;
+            }
+        }
+        for(uint32_t i=0;i<records;++i) {
+            const unsigned left=BS-src;
+            if(left<25u)return 0;
+            const unsigned char *r=live+src;
+            const unsigned n=r[23];
+            if(!n || n>NAME_MAX || 25u+n>left)return 0;
+            const unsigned m=r[24u+n],bytes=25u+n+m,span=(bytes+1u)&~1u;
+            if(m>79u || span>left)return 0;
+            src+=span;
+            Node *e=node_by_block(q,word(r,0));
+            if(!e)continue;
+            if(e->parent!=owner || !e->included || e->cached ||
+               cache_record(after+dst,BS-dst,e)!=bytes ||
+               memcmp(r,after+dst,12u) || memcmp(r+16u,after+dst+16u,bytes-16u))
+                return 0;
+            dst+=span;++count;e->cached=1;
+        }
+        put(after,3,count);checksum(after);
+        if(!append(q->out,q->c->start+(uint64_t)block*BS,live,after))return 0;
+        block=next;
+    }
+    for(unsigned i=0;i<q->count;++i)
+        if(q->nodes[i].parent==owner && !q->nodes[i].cached)return 0;
     return 1;
 }
 static DollyBlockReadResult overlay(void *context,uint64_t offset,void *buffer,size_t size) {
@@ -340,7 +400,8 @@ static DollyUnformatFfsResult selective_plan(
     if(!out)return DOLLY_UNFORMAT_FFS_REFUSED;
     out->count=out->files=out->directories=0;
     if(!geometry(cur,c) ||
-       (local?(c->dos_type!=UINT32_C(0x444f5300) && c->dos_type!=UINT32_C(0x444f5302)):
+       (local?(c->dos_type!=UINT32_C(0x444f5300) && c->dos_type!=UINT32_C(0x444f5302) &&
+                c->dos_type!=UINT32_C(0x444f5304)):
               (!geometry(ref,r) || cur==ref ||
                r->dos_type!=c->dos_type || r->length!=c->length || r->reserved!=c->reserved)) ||
        !selected || !selected_count || selected_count>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)
@@ -403,11 +464,16 @@ static DollyUnformatFfsResult selective_plan(
         if(!append(out,c->start+(uint64_t)n->block*BS,before,n->after))goto done;
     }
     if(dolly_unformat_selective_cached(c->dos_type)) {
-        const uint32_t cache=word(old_root,CACHE_EXT);
-        if(cache!=word(live_root,CACHE_EXT) || !rebuild_cache(q,q->root,cache,proof))goto done;
+        const uint32_t cache=word(live_root,CACHE_EXT);
+        if(local?!local_cache(q,q->root,cache):
+                 (cache!=word(old_root,CACHE_EXT) || !rebuild_cache(q,q->root,cache,proof)))goto done;
         for(unsigned i=0;i<q->count;++i) {
             const Node *n=q->nodes+i;
-            if(n->kind==2u && !rebuild_cache(q,n->block,word(n->original,CACHE_EXT),proof))goto done;
+            if(n->kind==2u) {
+                const uint32_t child_cache=word(n->original,CACHE_EXT);
+                if(local?!local_cache(q,n->block,child_cache):
+                         !rebuild_cache(q,n->block,child_cache,proof))goto done;
+            }
         }
     }
     checksum(after_root);
