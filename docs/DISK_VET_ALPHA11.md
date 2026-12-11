@@ -1168,3 +1168,15 @@ state under the existing selected-partition write fence. Cold
 Resume recognizes OFS-local IFF separately and does not ask for a
 pre-format image. This change does not add OFS-local Start over
 after ABRT when no approved IFF is available.
+
+WinUAE on AmigaOS 3.2 (dos.library 47.30), using disposable copies:
+DOS/0 stopped during in-place Apply, kept ABRT and saved a 4,524-byte
+OFS-local IFF. After a cold start, Disk Vet resumed using that IFF
+and the separately retained fingerprint. DOS/2 Cancel left the
+entire input unchanged, then the ordinary build completed fresh
+Apply. No pre-format HDF was attached in either run. Both results
+matched their independently audited partial projections byte for
+byte, including RDB and neighbors; independent read-only cold
+boots recovered the exact 1,200-byte `DIR/KEEP` and did not list
+`DIR/DISCARD`. Host suite 76/76; both MC68000 GUI builds passed.
+No physical test or public release.
