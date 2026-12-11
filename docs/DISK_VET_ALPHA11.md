@@ -1682,3 +1682,14 @@ selections. They checked boot evidence, preview without writes,
 approval denial, a changed sibling byte, refusal of the exercised
 written prefix, and Stop followed by an authenticated Resume.
 Host suite 76/76; the ordinary MC68000 build passed.
+
+WinUAE on AmigaOS 3.2 passed **Actions... → Start over...** from
+ABRT on disposable standard PFS and SFS/2 copies, without an old
+IFF or pre-format HDF. PFS kept only `Ref/KeepBin` and restored
+the PFS/1 signature; only disk LBAs 512, 514, 515, 538, 546 and 548
+differed from the marked input. SFS/2 kept `OldTree/Ref00.bin`
+(32 KiB, verified byte-for-byte) and `OldTree/Empty.bin` (0 B).
+Its only differences were disk LBAs 512, 514–516, 518–522 and 546.
+Both complete images matched independent expected images; both
+cold readbacks excluded the unselected files. SFS/0 Start over was
+qualified on the host, not in this emulator pass. No hardware test.
