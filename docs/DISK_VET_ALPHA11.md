@@ -1575,3 +1575,11 @@ cache and an external comment. They refused a missing drawer link,
 a conflicting predecessor, or a different bucket. DOS/1 and /3
 each passed four interruption points with exact IFF Resume and Undo.
 The full host suite passed 76/76; the ordinary MC68000 build succeeded.
+
+WinUAE on AmigaOS 3.2 exercised the ordinary DOS/1 selection and
+Apply in place with no pre-format reference. Only disk LBAs 576 and
+577 changed; the entire disposable HDF matched an independent oracle
+(SHA-256 `71eadb9576c43e7e3a26d6bb48afc47ab1d4706bbb037355de8d679b300fdc94`).
+After a read-only cold start both `AN/KEEP` and root-level `BA`
+were readable and exactly zero bytes. This is emulator evidence,
+not a hardware result.
