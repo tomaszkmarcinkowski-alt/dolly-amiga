@@ -1117,3 +1117,16 @@ were marked used in the shadow. Both source HDF hashes were unchanged.
 Synthetic negatives cover wrong OFS owner, corrupted checksum, missing
 drawer membership, duplicate names, nonempty root and unsupported
 FFS. This is not yet a GUI, in-place write or native mount test.
+
+The host test executable's private `--stage-local-qa` mode made
+new sector-checked disposable copies; this mode is not exposed
+by Dolly. The full-disk comparison found differences only at
+LBAs 576–578 (root, bitmap and drawer); all file data, RDB and the
+neighboring partition were unchanged. On separate read-only cold
+boots, AmigaOS 3.2 in WinUAE (dos.library 47.30) listed
+`DIR/KEEP` for DOS/0 and DOS/2 and did not list `DIR/DISCARD`.
+The two 1,200-byte AmigaDOS readbacks matched the independently
+retained test payload (SHA-256
+`21a1c1b2f6810a48b95ea8cdc440497334ab826bbd24407907996002cbdf9ab2`).
+Both test images were unchanged after shutdown. This qualifies
+the projected filesystem layout, not the in-place transaction.

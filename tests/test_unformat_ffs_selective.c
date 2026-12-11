@@ -532,7 +532,34 @@ static void variant_stock_fixture(const char *current,const char *reference,
            (unsigned)(l.dos_type-DOS0),path,plan.files,plan.directories,plan.count,cache);
     dolly_block_close(a);dolly_block_close(b);
 }
-static void stock_local(const char *file,const char *path,uint32_t key) {
+/* Host test fixture only: never replace anything, including the input.
+ * Validate the exact sector preimages while materializing a new copy. */
+static void stage_local_fixture(DollyBlockSource *input,const char *name) {
+    const uint64_t size=dolly_block_size(input);
+    assert(size==516096u);
+    unsigned char *data=malloc((size_t)size);
+    assert(data && dolly_block_read(input,0,data,(size_t)size).status==DOLLY_BLOCK_OK);
+    for(unsigned i=0;i<plan.count;++i) {
+        const DollyVetRootChecksumPlan *p=plan.patch+i;
+        assert(p->offset<=size-BS && !memcmp(data+p->offset,p->before,BS));
+        memcpy(data+p->offset,p->after,BS);
+    }
+    FILE *f=fopen(name,"wbx");
+    if(!f) {
+        free(data);
+        fputs("Cannot create a new QA fixture; existing files are not replaced.\n",stderr);
+        exit(1);
+    }
+    const size_t written=fwrite(data,1,(size_t)size,f);
+    const int closed=fclose(f);
+    free(data);
+    if(written!=size || closed) {
+        (void)remove(name);
+        fputs("Unable to materialize the disposable QA fixture.\n",stderr);
+        exit(1);
+    }
+}
+static void stock_local(const char *file,const char *path,uint32_t key,const char *qa_fixture) {
     DollyBlockSource *a=NULL;
     DollyRdb map;
     assert(dolly_block_open_file(file,&a)==DOLLY_BLOCK_OK);
@@ -554,16 +581,20 @@ static void stock_local(const char *file,const char *path,uint32_t key) {
            claimed(plan.patch[1].after,69u) && claimed(plan.patch[1].after,70u) &&
            !claimed(plan.patch[1].after,71u));
     assert(word(plan.patch[2].after,hash("DIR"))==66u);
-    printf("DOS/%u %s: audited partial projection, %u metadata sectors. No writes.\n",
-           (unsigned)(l.dos_type-DOS0),path,plan.count);
+    if(qa_fixture)stage_local_fixture(a,qa_fixture);
+    printf("DOS/%u %s: audited partial projection, %u metadata sectors. %s\n",
+           (unsigned)(l.dos_type-DOS0),path,plan.count,
+           qa_fixture?"Wrote a new disposable QA fixture; source unchanged.":"No writes.");
     dolly_block_close(a);
 }
 int main(int argc,char **argv) {
-    if(argc==5) {
+    const int qa=argc==6 && !strcmp(argv[1],"--stage-local-qa");
+    if(argc==5 || qa) {
         char *end=NULL;
         const unsigned long key=strtoul(argv[4],&end,10);
         assert(key && key<=UINT32_MAX && end && !*end);
-        if(!strcmp(argv[1],"--local"))stock_local(argv[2],argv[3],(uint32_t)key);
+        if(qa || !strcmp(argv[1],"--local"))
+            stock_local(argv[2],argv[3],(uint32_t)key,qa?argv[5]:NULL);
         else variant_stock_fixture(argv[1],argv[2],argv[3],(uint32_t)key);
         return 0;
     }
