@@ -211,6 +211,66 @@ static void save_fixture(const char *name,const void *bytes,size_t size) {
     assert(f && fwrite(bytes,1,size,f)==size && fclose(f)==0);
 }
 
+static void check_local_restart(Mock *m,const DollyUnformatReferenceOffline *off,
+    const DollyUnformatReferenceJournal *prior,const void *prior_iff,size_t prior_bytes,
+    DollyUnformatResumeEngine engine,const DollyUnformatLocalRestartChoice *choice) {
+    const int sfs=engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL || engine==DOLLY_UNFORMAT_RESUME_SFS_SELECT;
+    DollyUnformatReferenceJournal *proposal=malloc(sizeof(*proposal));
+    DollyUnformatSfsReview *sr=sfs?malloc(sizeof(*sr)):NULL;
+    DollyPfsUnformatReview *pr=sfs?NULL:malloc(sizeof(*pr));
+    assert(proposal && (sfs?sr!=NULL:pr!=NULL));
+    void *receipt=NULL;
+    size_t n=0;
+    int offer=-1;
+    const DollyVetHooks stop={m,guarded_stop,NULL};
+    #define REVIEW() dolly_unformat_local_restart_prepare(off,m->size,identity,prior->partition,NULL, \
+        proposal,&receipt,&n,sr,pr,choice)
+    #define EXEC(mode,approve,hooks) (engine==DOLLY_UNFORMAT_RESUME_SFS_SELECT?dolly_unformat_sfs_select_execute: \
+         sfs?dolly_unformat_sfs_local_execute:engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT?dolly_unformat_pfs_omit_execute: \
+         dolly_unformat_pfs_local_execute)(off,m->size,identity,receipt,n,DOLLY_UNFORMAT_REFERENCE_##mode, \
+         approve,m,hooks,&offer)
+    set_prefix(m,prior,0u);
+    assert(REVIEW()==DOLLY_UNFORMAT_REFERENCE_REFUSED && !receipt && !n && !m->writes);
+    memcpy(m->live+m->guard_at,"ABRT",4u);
+    m->live[m->guard_at+(sfs?12u:512u)]^=1u;
+    assert(REVIEW()==DOLLY_UNFORMAT_REFERENCE_REFUSED && !receipt && !n && !m->writes);
+    m->live[m->guard_at+(sfs?12u:512u)]^=1u;
+    assert(REVIEW()==DOLLY_UNFORMAT_REFERENCE_READY && !m->writes && n==prior_bytes &&
+           !memcmp(receipt,prior_iff,n) && !memcmp(m->live,m->old,m->guard_at) &&
+           !memcmp(m->live+m->guard_at,"ABRT",4u) &&
+           !memcmp(m->live+m->guard_at+4u,m->old+m->guard_at+4u,m->size-m->guard_at-4u));
+    m->allow_store=0;
+    assert(EXEC(START_OVER,volatile_approve,NULL)==DOLLY_VET_SECTOR_REFUSED &&
+           !m->writes && !offer);
+    m->allow_store=1;
+    m->live[m->size-1u]^=1u;
+    assert(EXEC(START_OVER,volatile_approve,NULL)==DOLLY_VET_SECTOR_REFUSED && !m->writes);
+    m->live[m->size-1u]^=1u;
+    m->stop_at=1u;
+    assert(EXEC(START_OVER,volatile_approve,&stop)==DOLLY_VET_SECTOR_UNCERTAIN &&
+           offer && m->writes==1u && !m->unmarked_at &&
+           !memcmp(m->live+prior->patches[0].offset,prior->patches[0].after,512u));
+    void *saved=receipt;
+    const size_t saved_n=n;
+    assert(REVIEW()==DOLLY_UNFORMAT_REFERENCE_REFUSED && !receipt && !n &&
+           !memcmp(m->live+m->guard_at,"ABRT",4u));
+    receipt=saved;n=saved_n;
+    m->writes=m->authorized=0u;
+    assert(EXEC(START_OVER,volatile_approve,NULL)==DOLLY_VET_SECTOR_REFUSED &&
+           !m->writes && !offer);
+    assert(EXEC(RESUME,store,NULL)==DOLLY_VET_SECTOR_VERIFIED && !memcmp(m->live,m->ref,m->size));
+    set_prefix(m,prior,0u);
+    memcpy(m->live+m->guard_at,"ABRT",4u);
+    assert(EXEC(START_OVER,volatile_approve,NULL)==DOLLY_VET_SECTOR_VERIFIED &&
+           m->writes==prior->count+1u && m->unmarked_at==m->writes &&
+           !memcmp(m->live,m->ref,m->size));
+    #undef REVIEW
+    #undef EXEC
+    free(receipt);free(sr);free(pr);free(proposal);
+    printf("%s Start over: boot evidence, fresh approval, zero prefix, Stop and cold Resume verified.\n",
+           sfs?"SFS":"PFS");
+}
+
 static int local_test(const char *current_path,const char *expected_path,int save_native_fixture,
                       int sfs,int expect_empty,unsigned omit) {
     File current=load(current_path),expected=load(expected_path);
@@ -350,6 +410,11 @@ static int local_test(const char *current_path,const char *expected_path,int sav
     }
     assert(LOCAL(APPLY,volatile_approve,NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
            m.writes==j->count+2u && m.unmarked_at==m.writes && !memcmp(m.live,m.ref,m.size));
+    const DollyPfsUnformatOmission single={omit==1u?9u:7u,
+        omit==1u?"Ref/ZeroBin":"Ref/Ref.bin"};
+    const DollyUnformatLocalRestartChoice restart={.omit=omit==3u?pair:&single,
+                                                   .count=omit==3u?2u:1u};
+    check_local_restart(&m,&off,j,iff,bytes,expected_engine,omit?&restart:NULL);
     for(unsigned stop=1;stop<=j->count+1u;++stop) {
         set_prefix(&m,j,0u);m.stop_at=stop;
         assert(LOCAL(APPLY,volatile_approve,&post_stop)==DOLLY_VET_SECTOR_UNCERTAIN &&
@@ -497,6 +562,8 @@ static int sfs_select_projection(const char *current_path,const char *expected_p
     memcpy(m.saved_packet,iff,bytes);
     assert(SFS_SEL(APPLY,volatile_approve,NULL,iff)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
            m.writes==j->count+2u && m.unmarked_at==m.writes && !memcmp(m.live,m.ref,m.size));
+    const DollyUnformatLocalRestartChoice restart={.keep=wanted,.count=count};
+    check_local_restart(&m,&off,j,iff,bytes,DOLLY_UNFORMAT_RESUME_SFS_SELECT,&restart);
     for(unsigned stop_at=1;stop_at<=j->count+1u;++stop_at) {
         set_prefix(&m,j,0u);m.stop_at=stop_at;
         assert(SFS_SEL(APPLY,volatile_approve,&after_write,iff)==DOLLY_VET_SECTOR_UNCERTAIN &&

@@ -36,7 +36,8 @@ typedef enum DollyUnformatReferenceResult {
 typedef enum DollyUnformatReferenceMode {
     DOLLY_UNFORMAT_REFERENCE_APPLY,
     DOLLY_UNFORMAT_REFERENCE_RESUME,
-    DOLLY_UNFORMAT_REFERENCE_UNDO
+    DOLLY_UNFORMAT_REFERENCE_UNDO,
+    DOLLY_UNFORMAT_REFERENCE_START_OVER
 } DollyUnformatReferenceMode;
 typedef enum DollyUnformatReferenceDurability {
     DOLLY_UNFORMAT_REFERENCE_PERSIST_APPROVED,
@@ -163,5 +164,19 @@ DollyVetSectorResult dolly_unformat_sfs_select_execute(
     const DollyUnformatReferenceOffline *,uint64_t,
     const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],const void *,size_t,
     DollyUnformatReferenceMode,DollyUnformatReferenceDurable,void *,const DollyVetHooks *,int *);
+
+/* Start over derives a fresh local plan from an ABRT-marked disk.
+ * Exactly one review is supplied. Optional selection chooses SFS files
+ * to retain or PFS files to omit, never both. START_OVER execution
+ * requires new volatile approval and a zero-length written prefix. */
+typedef struct DollyUnformatLocalRestartChoice {
+    const DollyUnformatSfsSelection *keep;
+    const DollyPfsUnformatOmission *omit;
+    unsigned count;
+} DollyUnformatLocalRestartChoice;
+DollyUnformatReferenceResult dolly_unformat_local_restart_prepare(
+    const DollyUnformatReferenceOffline *,uint64_t,const unsigned char[32],unsigned,
+    const DollyVetHooks *,DollyUnformatReferenceJournal *,void **,size_t *,
+    DollyUnformatSfsReview *,DollyPfsUnformatReview *,const DollyUnformatLocalRestartChoice *);
 
 #endif

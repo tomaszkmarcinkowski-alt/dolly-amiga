@@ -1653,3 +1653,32 @@ HDF. Only the DosType sector, root and bitmap differed from the
 marked input (LBAs 512, 576, 577). The complete output matched the
 independent expected image and all three empty files read back after
 a read-only cold start. This is emulator evidence only.
+
+### Early Start over for SFS/0, SFS/2 and standard PFS/3
+
+The interrupted-partition dialog now offers a new local review for
+SFS and PFS, including the existing file selector. Neither a
+pre-format image nor an old IFF is required. The review substitutes
+only the four-byte signature; its normal scaffold and ownership
+checks are not weakened. For SFS the RDB signature must validate the
+retained primary-root checksum; the existing planner verifies the
+second root and intact empty scaffold. For PFS/3 the rule is limited
+to the standard PFS3AIO boot area (the remaining bytes of both boot
+sectors must be zero) with a surviving PFS/1 root at block 2. This
+is the layout produced by [PFS3AIO's format code](https://github.com/tonioni/pfs3aio/blob/master/format.c#L313-L347);
+other boot layouts or unknown signatures are refused.
+
+The writer rederives this fresh plan and requires a newly approved
+exact receipt in memory, the original metadata for every planned
+patch, and the same logical whole-medium digest under isolation.
+It keeps ABRT instead of rewriting it and restores only the known
+DosType after the final audit. A partial write is not treated as an
+initial state of the approved plan. If Start over refuses, the
+independently approved IFF is still required for Resume.
+
+Host tests exercised standard PFS/3 with and without selective
+omissions and SFS/0 and SFS/2 with whole, mixed, and empty-only
+selections. They checked boot evidence, preview without writes,
+approval denial, a changed sibling byte, refusal of the exercised
+written prefix, and Stop followed by an authenticated Resume.
+Host suite 76/76; the ordinary MC68000 build passed.

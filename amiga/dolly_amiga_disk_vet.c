@@ -5256,7 +5256,7 @@ static int native_local_matches(DollyUnformatResumeEngine wanted,DollyUnformatRe
 
 static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff,
     const RestoreImageFile *approved,const RestoreImageFile *ref,const void *resume_packet,
-    const void *trusted,size_t bytes,const DollyVetHooks *hooks,int *changed,int *cancelled) {
+    const void *trusted,size_t bytes,const DollyVetHooks *hooks,int *changed,int *cancelled,int restart) {
     const int apply=resume_packet==NULL;
     const DollyEndpoint *ep=v->vet_selected;
     const int pfs=ep && ep->selected_rdb_dos_type==UINT32_C(0x50465303);
@@ -5278,7 +5278,7 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
     if(!r || !j)goto done;
     why=local?"Select an eligible SFS or PFS/3 RDB partition.":
               "Select an eligible RDB partition and a whole-disk pre-format HDF.";
-    if(!dolly_amiga_unformat_reference_selected(ep) ||
+    if(!dolly_amiga_unformat_reference_selected(ep) || (restart && (!apply || !local)) ||
        (local?engine==DOLLY_UNFORMAT_RESUME_DUR1:(!ref->size || ref->size>INT32_MAX)))goto done;
     why="The restore file does not describe the selected partition.";
     if(!apply && (!dolly_unformat_resume_iff_decode(resume_packet,bytes,&env) ||
@@ -5344,20 +5344,29 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
         dolly_sha256_update(&sha,&stamp,sizeof(stamp));
         dolly_sha256_update(&sha,v->path,strlen(v->path)+1u);
         dolly_sha256_final(&sha,id);
-        why=local?"The surviving metadata does not establish a safe reconstruction. No sectors were written.":
+        why=restart?"Cannot verify the signature and intact post-format metadata.\n"
+                    "Use the approved restore file. No sectors were written.":
+                  local?"The surviving metadata does not establish a safe reconstruction. No sectors were written.":
                   "The Quick Format state or trusted reference could not be verified.";
         const unsigned partition=(unsigned)ep->partition+1u;
         if(partial) {
             review=malloc(sizeof(*review));
             if(!review){why="Not enough memory for the SFS review.";goto done;}
-            if(dolly_unformat_sfs_local_prepare(&io,r->writer.capacity,id,partition,hooks,j,
-                                               &packet,&bytes,review)!=DOLLY_UNFORMAT_REFERENCE_READY)
-                goto done;
+            const DollyUnformatReferenceResult plan=restart?
+                dolly_unformat_local_restart_prepare(&io,r->writer.capacity,id,partition,hooks,j,
+                    &packet,&bytes,review,NULL,NULL):
+                dolly_unformat_sfs_local_prepare(&io,r->writer.capacity,id,partition,hooks,j,
+                    &packet,&bytes,review);
+            if(plan!=DOLLY_UNFORMAT_REFERENCE_READY)goto done;
         } else if(local) {
             pfs_review=malloc(sizeof(*pfs_review));
             if(!pfs_review){why="Not enough memory for the PFS review.";goto done;}
-            if(dolly_unformat_pfs_local_prepare_review(&io,r->writer.capacity,id,partition,hooks,j,
-                                               &packet,&bytes,pfs_review)!=DOLLY_UNFORMAT_REFERENCE_READY)goto done;
+            const DollyUnformatReferenceResult plan=restart?
+                dolly_unformat_local_restart_prepare(&io,r->writer.capacity,id,partition,hooks,j,
+                    &packet,&bytes,NULL,pfs_review,NULL):
+                dolly_unformat_pfs_local_prepare_review(&io,r->writer.capacity,id,partition,hooks,j,
+                    &packet,&bytes,pfs_review);
+            if(plan!=DOLLY_UNFORMAT_REFERENCE_READY)goto done;
         } else if(dolly_unformat_reference_prepare(&io,r->writer.capacity,id,partition,
                    ref->source,hooks,j)!=DOLLY_UNFORMAT_REFERENCE_READY ||
                   !dolly_unformat_reference_build_iff(j,ref->source,&packet,&bytes))goto done;
@@ -5375,8 +5384,13 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
                     if(!(sfs_retained=malloc(sizeof(*sfs_retained))))goto done;
                     free(packet);packet=NULL;bytes=0;
                     why="Cannot safely rebuild the selected SFS files. No sectors were written.";
-                    if(dolly_unformat_sfs_select_prepare(&io,r->writer.capacity,id,partition,wanted,count,
-                            hooks,j,&packet,&bytes,sfs_retained)!=DOLLY_UNFORMAT_REFERENCE_READY ||
+                    const DollyUnformatLocalRestartChoice choice={.keep=wanted,.count=count};
+                    const DollyUnformatReferenceResult plan=restart?
+                        dolly_unformat_local_restart_prepare(&io,r->writer.capacity,id,partition,
+                            hooks,j,&packet,&bytes,sfs_retained,NULL,&choice):
+                        dolly_unformat_sfs_select_prepare(&io,r->writer.capacity,id,partition,wanted,count,
+                            hooks,j,&packet,&bytes,sfs_retained);
+                    if(plan!=DOLLY_UNFORMAT_REFERENCE_READY ||
                        memcmp(original,j->original_sha256,sizeof(original)) ||
                        !native_reference_bound(j,ep,local))goto done;
                     engine=DOLLY_UNFORMAT_RESUME_SFS_SELECT;
@@ -5394,8 +5408,13 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
                     if(!(retained=malloc(sizeof(*retained))))goto done;
                     free(packet);packet=NULL;bytes=0;
                     why="Cannot safely omit these files. No sectors were written.";
-                    if(dolly_unformat_pfs_omit_many_prepare(&io,r->writer.capacity,id,partition,excluded,count,
-                            hooks,j,&packet,&bytes,retained)!=DOLLY_UNFORMAT_REFERENCE_READY ||
+                    const DollyUnformatLocalRestartChoice choice={.omit=excluded,.count=count};
+                    const DollyUnformatReferenceResult plan=restart?
+                        dolly_unformat_local_restart_prepare(&io,r->writer.capacity,id,partition,
+                            hooks,j,&packet,&bytes,NULL,retained,&choice):
+                        dolly_unformat_pfs_omit_many_prepare(&io,r->writer.capacity,id,partition,excluded,count,
+                            hooks,j,&packet,&bytes,retained);
+                    if(plan!=DOLLY_UNFORMAT_REFERENCE_READY ||
                        memcmp(original,j->original_sha256,sizeof(original)) ||
                        !native_reference_bound(j,ep,local))goto done;
                     engine=DOLLY_UNFORMAT_RESUME_PFS_OMIT;
@@ -5446,7 +5465,8 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
         (engine==DOLLY_UNFORMAT_RESUME_SFS_SELECT?dolly_unformat_sfs_select_execute:
          partial?dolly_unformat_sfs_local_execute:engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT?
                  dolly_unformat_pfs_omit_execute:dolly_unformat_pfs_local_execute)(&io,r->writer.capacity,j->media_id,
-            apply?packet:resume_packet,bytes,apply?DOLLY_UNFORMAT_REFERENCE_APPLY:DOLLY_UNFORMAT_REFERENCE_RESUME,
+            apply?packet:resume_packet,bytes,restart?DOLLY_UNFORMAT_REFERENCE_START_OVER:
+                apply?DOLLY_UNFORMAT_REFERENCE_APPLY:DOLLY_UNFORMAT_REFERENCE_RESUME,
             native_reference_approve,r,hooks,apply?&offer:NULL):
         apply?dolly_unformat_reference_apply_volatile(&io,r->writer.capacity,j->media_id,
             ref->source,packet,bytes,native_reference_approve,r,hooks,&offer):
@@ -5478,12 +5498,12 @@ done:
     return why;
 }
 
-static void run_native_reference_apply(VetWindow *v) {
+static void run_native_reference_apply(VetWindow *v,int restart) {
     v->repair_requested=0;
     if(!v->w)return;
     const DollyUnformatResumeEngine engine=native_local_engine(v->vet_selected->selected_rdb_dos_type);
     const int sfs=engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL;
-    const LONG mode=dolly_amiga_easy_request(v->w,sfs?"SFS Unformat":"PFS Unformat",
+    const LONG mode=restart?1:dolly_amiga_easy_request(v->w,sfs?"SFS Unformat":"PFS Unformat",
         sfs?"Scan for a partial reconstruction from surviving SFS metadata?\n"
             "No pre-format image is needed for this scan.":
             "Scan the selected partition for surviving PFS metadata?\n"
@@ -5496,12 +5516,12 @@ static void run_native_reference_apply(VetWindow *v) {
     if(!local && !restore_image_pick(&ref,v->w,"Select the trusted pre-format whole-disk HDF",
                            "before.hdf",&cancelled))return;
     v->running=1;v->repair_phase=1;v->stop_now=0;v->bytes=0;v->polls=0;
-    v->stage=DOLLY_VET_SOURCE;v->result="Verifying the selected partition";v->paint.valid=0;
+    v->stage=DOLLY_VET_SOURCE;v->result=restart?"Checking the ABRT-marked partition":"Verifying the selected partition";v->paint.valid=0;
     const DollyVetHooks hooks={v,tick,NULL};
     const char *why="Could not open the Unformat progress view.";
     if(layout(v)) {
         notify_parent(v,0);
-        why=run_native_reference(v,NULL,NULL,local?NULL:&ref,NULL,NULL,0,&hooks,&changed,&cancelled);
+        why=run_native_reference(v,NULL,NULL,local?NULL:&ref,NULL,NULL,0,&hooks,&changed,&cancelled,restart);
     }
     restore_image_close(&ref);
     if(!why || changed)v->repair_available=0;
@@ -5520,7 +5540,18 @@ static void run_restore_image_check(VetWindow *v) {
     const int native=v->native_audit;
     const int reference_assisted=native && dolly_amiga_unformat_reference_selected(v->vet_selected);
     if(!v->w || !v->restore_image_offer || (!native && (!v->source_lock || !AslBase)))return;
-    if(native && !dolly_unformat_selective_staged_type(v->vet_selected->selected_rdb_dos_type)) {
+    if(reference_assisted) {
+        const LONG action=dolly_amiga_easy_request(v->w,"Unformat - Interrupted partition",
+            "The partition is marked ABRT. Start over checks the disk\n"
+            "without writing. If the check fails, use the approved restore file.",
+            AslBase?"Check restore file":"Start over...",AslBase?"Start over...":"Cancel",
+            AslBase?"Cancel":NULL);
+        if(action==(AslBase?2:1)) {
+            run_native_reference_apply(v,1);
+            return;
+        }
+        if(!AslBase || action!=1)return;
+    } else if(native && !dolly_unformat_selective_staged_type(v->vet_selected->selected_rdb_dos_type)) {
         if(dolly_amiga_easy_request(v->w,"Unformat - Interrupted partition",
                 AslBase?"The selected partition is marked ABRT. An approved restore file is required for this filesystem.":
                         "The selected partition is marked ABRT. ASL is required to select the approved restore file.",
@@ -5623,7 +5654,7 @@ static void run_restore_image_check(VetWindow *v) {
         }
         if(reference_assisted) {
             status=run_native_reference(v,&iff,&approved,local?NULL:&reference,packet,trusted,(size_t)iff.size,
-                                  &check,&may_have_written,&cancelled);
+                                  &check,&may_have_written,&cancelled,0);
             written=!status;
             if(written)v->repair_available=0;
             success=(restore.engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL ||
@@ -6578,7 +6609,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
                 else if(mode==2)run_repair_native(v);
             } else if(v->restore_image_offer)run_restore_image_check(v);
             else if(v->mode==VET_UNFORMAT && v->native_audit &&
-                    dolly_amiga_unformat_reference_selected(v->vet_selected))run_native_reference_apply(v);
+                    dolly_amiga_unformat_reference_selected(v->vet_selected))run_native_reference_apply(v,0);
             else if(v->mode==VET_UNFORMAT && !v->native_audit)run_unformat_reference_hdf(v);
             else if(v->vet_native_repair)run_repair_native(v);
             else run_repair_copy(v);
