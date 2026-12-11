@@ -683,9 +683,11 @@ static void stock_local(const char *file,const char *path,uint32_t key,const cha
     const DollyUnformatFfsSelectedHeader item={key,header};
     const DollyVetHooks hooks={NULL,NULL,archived_line};
     assert(dolly_unformat_ofs_local_review(a,&l,&item,&path,1,&hooks,&plan)==DOLLY_UNFORMAT_FFS_READY);
-    if(l.dos_type==DOS0+4u || l.dos_type==DOS0+6u) {
+    if(l.dos_type>=DOS0+4u) {
         const unsigned expected_dirs=!strcmp(path,"Flock/Nested/Longish-name")?2u:1u;
-        assert(plan.files==1u && plan.directories==expected_dirs && plan.count>=(l.dos_type==DOS0+4u?6u:2u));
+        assert(l.dos_type<=DOS0+7u && plan.files==1u && plan.directories==expected_dirs &&
+               plan.count>=(l.dos_type==DOS0+4u?6u:2u));
+        if(l.dos_type&1u)assert(!word(header,81u));
         for(unsigned i=0;i<plan.count;++i) {
             const DollyVetRootChecksumPlan *p=plan.patch+i;
             assert(p->offset>=l.start+2u*BS && p->offset<l.start+l.length);
@@ -698,7 +700,7 @@ static void stock_local(const char *file,const char *path,uint32_t key,const cha
             assert(plan.patch[i].offset==l.start+(uint64_t)expected[i]*BS);
         assert(word(plan.patch[0].after,hash("KEEP"))==67u &&
                word(plan.patch[0].after,hash("DISCARD"))==0u);
-        assert(l.dos_type==DOS0 || l.dos_type==DOS0+1u || l.dos_type==DOS0+2u);
+        assert(l.dos_type>=DOS0 && l.dos_type<=DOS0+3u);
         assert(claimed(plan.patch[1].after,67u) && !claimed(plan.patch[1].after,71u));
         for(unsigned b=68u;b<=70u;++b)
             assert(claimed(plan.patch[1].after,b)==(int)(!(l.dos_type&1u)));

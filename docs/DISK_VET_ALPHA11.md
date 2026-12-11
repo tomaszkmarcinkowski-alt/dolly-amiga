@@ -1340,5 +1340,15 @@ image was mounted or requested. The HDF matched the host projection
 byte-for-byte: only the root, bitmap and retained drawer changed (LBAs
 576–578). After a cold restart with the HDF read-only, AmigaDOS listed
 and copied `DIR/KEEP` as a zero-byte file; `DIR/DISCARD` remained absent.
-This run did not exercise the DOS/3, DOS/5 or DOS/7 GUI or IFF Resume
-in WinUAE. No physical tests or release.
+The follow-up on the same emulator covered the remaining odd variants:
+
+| Variant | GUI path | Cold readback and exact HDF check |
+| --- | --- | --- |
+| DOS/3 | Stop after writes in the private QA build, Save restore file, then restart and Resume with the ordinary build (4524-byte FORM DURF) | ABRT remained before Resume. After Resume, only LBAs 576–578 differed from the original, exactly matching the local projection. `DIR/KEEP` opened at 0 B; `DISCARD` was absent. |
+| DOS/5 | Ordinary Apply in place, without a reference | `Nested/Data` opened at 0 B; exactly LBAs 1130, 1144 and 1145 changed (root cache, root, bitmap). The first automation run returned with no changes; a separate run confirmed the write and readback. |
+| DOS/7 | Ordinary Apply in place, without a reference | The selected long name and external comment were present in AmigaDOS, and the file opened at 0 B. Exactly LBAs 1144–1145 changed; the comment sector stayed byte-for-byte identical. |
+
+All follow-up fixtures were disposable variants of archived quick-format
+RDB images. They prove the GUI and native write/readback paths for
+empty files, not historical payload recovery or physical hardware
+behavior. No release.
