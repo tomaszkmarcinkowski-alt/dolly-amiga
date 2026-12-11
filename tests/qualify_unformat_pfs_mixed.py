@@ -95,7 +95,7 @@ def main():
     expected.write_bytes(oracle)
     assert "matching 1, corroborated tree entries 3" in check([cli, "--survey", live, "1"])
     check([cli, "--verify-candidate", live, "1"])
-    result = check([build / "test-unformat-reference-txn", "--local", live, expected])
+    result = check([build / "test-unformat-reference-txn", "--local-pfs-mixed-review", live, expected])
     assert "Apply and 3 cold Stop, Resume and Undo cases verified" in result
     for fault in ("overlap", "empty-chain", "shared-owner", "stale-bitmap"):
         path = out / f"{fault}.hdf"

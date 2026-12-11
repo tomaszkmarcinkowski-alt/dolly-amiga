@@ -1448,3 +1448,25 @@ read-only clone with the original mount setting cold-copied
 and `ZeroBin` (0 bytes). This qualifies the existing whole-tree
 proposal, not per-file selection or arbitrary PFS layouts. No
 physical tests or release.
+
+### Review the PFS tree before Apply
+
+The reference-free PFS/3 path now presents a scrollable, read-only
+**PFS Unformat - Review files** before the separate **Apply in place**
+confirmation. The rows are collected from the final independent audit
+of the exact read-only projection used to create the IFF, not from
+the preliminary detached-root scan. They show full paths, file sizes
+(including zero), drawers and verified links. Ambiguous names cannot
+simulate separators or extra lines in the review. The view is bounded
+and counts entries it cannot display. It does not change the proposal,
+verify historical file contents, or offer selection of individual
+files. The transaction and IFF format are unchanged.
+
+The mixed PFS fixture checked the exact paths, sizes, and clean
+review state on Cancel during host preparation. Host tests 76/76;
+MC68000 GUI and PFS plugin compiled. On AmigaOS 3.2 in WinUAE,
+Cancel from the ordinary build's review left the entire test HDF
+unchanged. A fresh copy proceeded via Continue and Apply, modified
+only LBAs 514 and 515, and cold-read both files with their expected
+sizes and the nonempty file's original payload hash. No older image,
+physical hardware or release was used.

@@ -4981,7 +4981,7 @@ static int native_reference_bound(const DollyUnformatReferenceJournal *j,const D
 
 /* Wrap against the actual review ListView width with space for its
  * borders and scrollbar. Preserve every character, including long names. */
-static int sfs_review_row(VetPartitionRow *rows,unsigned *count,
+static int unformat_review_row(VetPartitionRow *rows,unsigned *count,
                           struct RastPort *rp,LONG pixels,const char *line) {
     while(*line) {
         size_t n=strlen(line);
@@ -5008,12 +5008,12 @@ static int sfs_review_proposal(VetWindow *v,const DollyUnformatSfsReview *review
     unsigned count=0;
     char line[sizeof(review->names)+64u];
     int result=-2;
-    if(pixels<1 || !sfs_review_row(rows,&count,&rp,pixels,"Partial reconstruction only.") ||
-       !sfs_review_row(rows,&count,&rp,pixels,"Unverified entries will not be restored.") ||
-       !sfs_review_row(rows,&count,&rp,pixels,"Later writes may overwrite data still recoverable now."))
+    if(pixels<1 || !unformat_review_row(rows,&count,&rp,pixels,"Partial reconstruction only.") ||
+       !unformat_review_row(rows,&count,&rp,pixels,"Unverified entries will not be restored.") ||
+       !unformat_review_row(rows,&count,&rp,pixels,"Later writes may overwrite data still recoverable now."))
         goto done;
     snprintf(line,sizeof(line),"Drawer: %s (%u files)",review->directory,review->count);
-    if(!sfs_review_row(rows,&count,&rp,pixels,line))goto done;
+    if(!unformat_review_row(rows,&count,&rp,pixels,line))goto done;
     for(unsigned i=0;i<review->count;++i) {
         const unsigned off=review->files[i].name_offset;
         if(off>=sizeof(review->names) ||
@@ -5021,9 +5021,56 @@ static int sfs_review_proposal(VetWindow *v,const DollyUnformatSfsReview *review
         char bytes[21];
         dolly_surface_log_decimal(bytes,review->files[i].logical_bytes);
         snprintf(line,sizeof(line),"%s  (%s bytes)",review->names+off,bytes);
-        if(!sfs_review_row(rows,&count,&rp,pixels,line))goto done;
+        if(!unformat_review_row(rows,&count,&rp,pixels,line))goto done;
     }
     result=pick_vet_rows(v,rows,count,"SFS Unformat - Review files","Continue",0,1);
+done:
+    free(rows);
+    return result;
+}
+
+static int pfs_review_proposal(VetWindow *v,const DollyPfsUnformatReview *review) {
+    if(!review || review->count>DOLLY_PFS_UNFORMAT_PREVIEW_MAX ||
+       !(review->count || review->omitted))return -2;
+    VetPartitionRow *rows=calloc(LOG_LINES,sizeof(*rows));
+    if(!rows)return -2;
+    struct Screen *screen=v->parent->WScreen;
+    struct RastPort rp=screen->RastPort;
+    SetFont(&rp,dolly_amiga_font(0));
+    const LONG width=screen->Width-24L<520?screen->Width-24L:520;
+    const LONG pixels=width-screen->WBorLeft-screen->WBorRight-20L-VET_LIST_RAIL_WIDTH-12L;
+    unsigned count=0,shown=0;
+    int result=-2;
+    char line[sizeof(review->rows[0].path)+40u];
+    if(pixels<1 || !unformat_review_row(rows,&count,&rp,pixels,"The whole verified tree will be restored.") ||
+       !unformat_review_row(rows,&count,&rp,pixels,"This preview does not verify the old contents of file data."))
+        goto done;
+    for(;shown<review->count;++shown) {
+        char bytes[21];
+        const char *suffix=NULL;
+        switch(review->rows[shown].kind) {
+            case DOLLY_PFS_UNFORMAT_DRAWER: suffix=" (drawer)";break;
+            case DOLLY_PFS_UNFORMAT_FILE_LINK: suffix=" (file link)";break;
+            case DOLLY_PFS_UNFORMAT_DRAWER_LINK: suffix=" (drawer link)";break;
+            case DOLLY_PFS_UNFORMAT_FILE: break;
+        }
+        if(suffix)snprintf(line,sizeof(line),"%s%s",review->rows[shown].path,suffix);
+        else {
+            dolly_surface_log_decimal(bytes,review->rows[shown].bytes);
+            snprintf(line,sizeof(line),"%s (%s bytes)",review->rows[shown].path,bytes);
+        }
+        const unsigned before=count;
+        if(!unformat_review_row(rows,&count,&rp,pixels,line) || count>LOG_LINES-12u) {
+            count=before;
+            break;
+        }
+    }
+    const unsigned omitted=review->omitted+review->count-shown;
+    if(omitted) {
+        snprintf(line,sizeof(line),"%u additional entries are not shown in this preview.",omitted);
+        if(!unformat_review_row(rows,&count,&rp,pixels,line))goto done;
+    }
+    result=pick_vet_rows(v,rows,count,"PFS Unformat - Review files","Continue",0,1);
 done:
     free(rows);
     return result;
@@ -5047,6 +5094,7 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
     DollyUnformatResumeIff env;
     int offer=0;
     DollyUnformatSfsReview *review=NULL;
+    DollyPfsUnformatReview *pfs_review=NULL;
     *changed=0;
     const char *why="Not enough memory to prepare Unformat.";
     if(!r || !j)goto done;
@@ -5127,8 +5175,10 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
                                                &packet,&bytes,review)!=DOLLY_UNFORMAT_REFERENCE_READY)
                 goto done;
         } else if(local) {
-            if(dolly_unformat_pfs_local_prepare(&io,r->writer.capacity,id,partition,hooks,j,
-                                               &packet,&bytes)!=DOLLY_UNFORMAT_REFERENCE_READY)goto done;
+            pfs_review=malloc(sizeof(*pfs_review));
+            if(!pfs_review){why="Not enough memory for the PFS review.";goto done;}
+            if(dolly_unformat_pfs_local_prepare_review(&io,r->writer.capacity,id,partition,hooks,j,
+                                               &packet,&bytes,pfs_review)!=DOLLY_UNFORMAT_REFERENCE_READY)goto done;
         } else if(dolly_unformat_reference_prepare(&io,r->writer.capacity,id,partition,
                    ref->source,hooks,j)!=DOLLY_UNFORMAT_REFERENCE_READY ||
                   !dolly_unformat_reference_build_iff(j,ref->source,&packet,&bytes))goto done;
@@ -5136,11 +5186,11 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
         why="Not enough memory to retain the approved proposal.";
         if(!(accepted=malloc(bytes)))goto done;
         memcpy(accepted,packet,bytes);
-        if(partial) {
-            const int decision=sfs_review_proposal(v,review);
+        if(local) {
+            const int decision=partial?sfs_review_proposal(v,review):pfs_review_proposal(v,pfs_review);
             if(decision!=0) {
                 *cancelled=decision==-1;
-                why=*cancelled?"Unformat cancelled before writing.":"Cannot display the SFS proposal. No sectors were written.";
+                why=*cancelled?"Unformat cancelled before writing.":"Cannot display the reconstruction proposal. No sectors were written.";
                 goto done;
             }
         }
@@ -5205,7 +5255,7 @@ done:
     }
     dolly_warnings_clear(&warnings);
     if(offer && v->stop_now && show_native_unformat_stop(v,packet,bytes))*cancelled=1;
-    free(review);free(accepted);free(packet);free(j);free(r);
+    free(pfs_review);free(review);free(accepted);free(packet);free(j);free(r);
     return why;
 }
 

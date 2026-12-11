@@ -225,13 +225,17 @@ static int local_test(const char *current_path,const char *expected_path,int sav
     const unsigned patches=sfs?7u:2u;
     const unsigned expected_engine=sfs?DOLLY_UNFORMAT_RESUME_SFS_LOCAL:DOLLY_UNFORMAT_RESUME_PFS_LOCAL;
     DollyUnformatSfsReview review;
+    DollyPfsUnformatReview *pfs_review=sfs?NULL:malloc(sizeof(*pfs_review));
+    assert(sfs || pfs_review);
+    if(pfs_review)memset(pfs_review,0xff,sizeof(*pfs_review));
     memset(&review,0xff,sizeof(review));
     #define LOCAL_PREPARE(hooks) (sfs? \
         dolly_unformat_sfs_local_prepare(&off,m.size,identity,1u,hooks,j,&iff,&bytes,&review): \
-        dolly_unformat_pfs_local_prepare(&off,m.size,identity,1u,hooks,j,&iff,&bytes))
+        dolly_unformat_pfs_local_prepare_review(&off,m.size,identity,1u,hooks,j,&iff,&bytes,pfs_review))
     assert(LOCAL_PREPARE(&pre_stop)==
            DOLLY_UNFORMAT_REFERENCE_STOPPED && !iff && !bytes && !m.writes);
     if(sfs)assert(!review.count && !review.directory[0] && !review.names[0]);
+    else assert(!pfs_review->count && !pfs_review->omitted && !pfs_review->rows[0].path[0]);
     assert(LOCAL_PREPARE(NULL)==
            DOLLY_UNFORMAT_REFERENCE_READY && iff && bytes && j->count==patches && !m.writes);
     #undef LOCAL_PREPARE
@@ -253,6 +257,20 @@ static int local_test(const char *current_path,const char *expected_path,int sav
             seen|=1u<<(unsigned)(name[4]-'0');
         }
         assert(seen==255u && empty==(unsigned)expect_empty);
+    }
+    if(!sfs) {
+        assert(pfs_review->count && !pfs_review->omitted);
+        if(expect_empty) {
+            assert(pfs_review->count==3u);
+            assert(pfs_review->rows[0].kind==DOLLY_PFS_UNFORMAT_DRAWER &&
+                   !strcmp(pfs_review->rows[0].path,"Ref"));
+            assert(pfs_review->rows[1].kind==DOLLY_PFS_UNFORMAT_FILE &&
+                   !strcmp(pfs_review->rows[1].path,"Ref/Ref.bin") &&
+                   pfs_review->rows[1].bytes==24576u);
+            assert(pfs_review->rows[2].kind==DOLLY_PFS_UNFORMAT_FILE &&
+                   !strcmp(pfs_review->rows[2].path,"Ref/ZeroBin") &&
+                   !pfs_review->rows[2].bytes);
+        }
     }
     DollyUnformatResumeIff parsed;
     assert(dolly_unformat_resume_iff_decode(iff,bytes,&parsed) &&
@@ -315,7 +333,7 @@ static int local_test(const char *current_path,const char *expected_path,int sav
     #undef LOCAL
     printf("%s local DURF: Apply and %u cold Stop, Resume and Undo cases verified.\n",
            sfs?"SFS":"PFS",patches+1u);
-    free(iff);free(j);free(m.saved_packet);free(m.live);free(current.data);free(expected.data);
+    free(pfs_review);free(iff);free(j);free(m.saved_packet);free(m.live);free(current.data);free(expected.data);
     return 0;
 }
 
@@ -324,6 +342,7 @@ int main(int argc,char **argv) {
         assert(argc==4 || (argc==5 && !strcmp(argv[4],"--save-native-fixture")));
         return local_test(argv[2],argv[3],argc==5,0,0);
     }
+    if(argc==4 && !strcmp(argv[1],"--local-pfs-mixed-review"))return local_test(argv[2],argv[3],0,0,1);
     if(argc==4 && !strcmp(argv[1],"--local-sfs"))return local_test(argv[2],argv[3],0,1,0);
     if(argc==4 && !strcmp(argv[1],"--local-sfs-empty"))return local_test(argv[2],argv[3],0,1,1);
     assert(argc==3 || (argc==4 && !strcmp(argv[3],"2")));

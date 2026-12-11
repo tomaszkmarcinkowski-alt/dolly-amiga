@@ -221,11 +221,30 @@ typedef struct DollyPfsUnformatSurvey {
 int dolly_pfs3_unformat_survey(DollyBlockSource *,uint64_t start,uint64_t length,
     DollyPfsAuditNotify,void *,DollyPfsUnformatSurvey *);
 
+/* Bounded preview of an audited projection, not a selection or write plan.
+ * Entries preserve order of discovery. Escaped paths are for display only. */
+enum { DOLLY_PFS_UNFORMAT_PREVIEW_MAX=32 };
+typedef enum DollyPfsUnformatEntryKind {
+    DOLLY_PFS_UNFORMAT_FILE,DOLLY_PFS_UNFORMAT_DRAWER,
+    DOLLY_PFS_UNFORMAT_FILE_LINK,DOLLY_PFS_UNFORMAT_DRAWER_LINK
+} DollyPfsUnformatEntryKind;
+typedef struct DollyPfsUnformatReview {
+    unsigned count,omitted;
+    struct {
+        uint32_t node,bytes;
+        DollyPfsUnformatEntryKind kind;
+        char path[256];
+    } rows[DOLLY_PFS_UNFORMAT_PREVIEW_MAX];
+} DollyPfsUnformatReview;
+
 /* Read-only projection of a corroborated, compact PFS/3 candidate.
  * The caller keeps source open and immutable until the view is closed.
  * No payload is copied; the view has the same size as the source. */
 int dolly_pfs3_unformat_open_candidate(DollyBlockSource *,uint64_t start,uint64_t length,
     DollyPfsAuditNotify,void *,DollyBlockSource **view);
+int dolly_pfs3_unformat_open_candidate_review(DollyBlockSource *,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify,void *,DollyBlockSource **view,DollyPfsUnformatReview *);
+
 
 /* Typed evidence, not a repair authorization. Filled only after the
  * isolated mismatch and stable root have been verified. */
