@@ -5008,8 +5008,23 @@ static int native_reference_bound(const DollyUnformatReferenceJournal *j,const D
         static const unsigned char expected[]=
             "\x80\x59\x8f\x8a\xf6\xbe\x39\x38\xb0\xb2\xc4\xa7\x4e\x3c\xe7\x9b"
             "\xf1\x46\x75\x77\x50\x25\x3c\x29\xca\x01\x95\x66\x0a\xfe\x95\xec";
-        if(j->disk_bytes!=8650752u || j->count!=2u ||
-           memcmp(j->original_sha256,expected,32u))return 0;
+        /* Exact disposable three-file PFS fixture, its whole-tree preview,
+         * and the approved selection retaining only Ref/KeepBin. */
+        static const unsigned char multi[33]=
+            "\x61\x5b\x32\x38\xc6\x84\x96\x6f\x20\x65\x5b\x06\xc7\x9a\xa6\x9b"
+            "\x51\x8f\x4b\xc5\xa0\x87\xc8\x61\x90\xad\x6d\x23\xe1\xbf\x49\x68";
+        static const unsigned char whole[33]=
+            "\xd5\xae\x27\x7b\x47\x15\xe8\xf0\xa8\x0c\x93\xfe\xbd\x47\x81\xd2"
+            "\xe4\x66\x99\xac\x4a\xc2\x1e\x52\xeb\xd5\x7b\x54\xf1\x4d\x45\x19";
+        static const unsigned char selected[33]=
+            "\x78\x5b\xb7\x36\x8c\x39\x8c\x9b\x4f\x6e\xeb\xa4\x95\x8d\x4d\x39"
+            "\xbb\xf7\xb5\x5d\xeb\x0e\xe2\x18\x8d\x3c\x9d\x91\xe9\xd8\x29\xce";
+        if(j->disk_bytes!=8650752u || j->partition!=1u ||
+           j->layout.start!=262144u || j->layout.length!=8388608u)return 0;
+        if(!memcmp(j->original_sha256,multi,32u)) {
+            if(!((j->count==2u && !memcmp(j->reference_sha256,whole,32u)) ||
+                 (j->count==5u && !memcmp(j->reference_sha256,selected,32u))))return 0;
+        } else if(j->count!=2u || memcmp(j->original_sha256,expected,32u))return 0;
     } else if(!native_reference_fixture_proof(j))return 0;
 #else
     (void)local;

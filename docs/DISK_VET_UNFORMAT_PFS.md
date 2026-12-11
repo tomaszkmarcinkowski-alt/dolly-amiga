@@ -210,3 +210,20 @@ image unchanged. Selecting only `Ref/KeepBin` and applying yielded
 the same five-sector metadata diff and whole-image SHA-256 as the
 previously qualified checkbox workflow. The read-only cold clone
 listed and copied only `Ref/KeepBin`. The replay format was unchanged.
+
+### Native Stop with or without a restore file
+
+WinUAE on AmigaOS 3.2 used an isolated QA build that paused after the
+third verified write. With only `Ref/KeepBin` selected, Stop left
+`ABRT` and precisely the two expected metadata sectors (LBAs 538 and
+546). Closing the warning with **Save restore file** unchecked saved
+nothing and retained exactly that interrupted state.
+
+On a separate copy, checking the option and choosing the file in ASL
+saved a 6,544-byte engine-6 DURF. Its DUP2 recipe named both omitted
+files and the SHA2 chunk matched. The harness copied the IFF out of the
+guest and retained an independent SHA-256 approval. An ordinary
+build cold-resumed this actual IFF without a pre-format image, producing
+an image identical byte-for-byte to the uninterrupted selection. This
+did not exercise saving the fingerprint through the GUI or physical
+media.
