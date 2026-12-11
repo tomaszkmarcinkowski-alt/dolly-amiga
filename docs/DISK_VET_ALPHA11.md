@@ -1331,4 +1331,14 @@ unchanged.
 Host scan coverage verifies that an empty file becomes selectable
 only in Unformat, never exportable, and that residual pointers and
 missing ancestors are rejected. The ordinary MC68000 GUI and FFS plugin
-compile. WinUAE validation of this GUI path is pending.
+compile; host suite 76/76.
+
+WinUAE AmigaOS 3.2 (dos.library 47.30, 8 MiB Fast) validated the
+ordinary DOS/1 in-place path on a disposable, synthetic DOS/1 fixture
+derived from the archived quick-format RDB test image. No pre-format
+image was mounted or requested. The HDF matched the host projection
+byte-for-byte: only the root, bitmap and retained drawer changed (LBAs
+576–578). After a cold restart with the HDF read-only, AmigaDOS listed
+and copied `DIR/KEEP` as a zero-byte file; `DIR/DISCARD` remained absent.
+This run did not exercise the DOS/3, DOS/5 or DOS/7 GUI or IFF Resume
+in WinUAE. No physical tests or release.
