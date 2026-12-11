@@ -170,8 +170,8 @@ from highest to lowest offset in each shared directory block and changes
 only metadata. It refuses to omit the last regular file, duplicate
 selections, a truncated review, links, or an oversized patch footprint.
 The existing per-file restrictions (one anode block and one allocation
-page per file) remain. The GUI reuses the scrollable picker with
-checkboxes and reviews every omitted path before permitting Apply.
+page per file) remain. The GUI reviews every omitted path before
+permitting Apply.
 
 One omission still emits the existing `DUP1`. For two or more, engine 6
 stores `DUP2`: eight-byte magic, big-endian 32-bit count, records in
@@ -192,3 +192,21 @@ empty `Ref/KeepBin`. Native Resume of the host-prepared ABRT copy with
 `DUP2` and a separate approval receipt matched uninterrupted Apply
 byte-for-byte, without a pre-format image. This did not exercise
 interactive Stop/ASL save or physical media.
+
+
+### Shared two-pane selection
+
+In PFS/3 Unformat, **Choose files...** opens the same resizable
+two-ListView layout as Undelete. All verified regular files start in
+**Items found**. A double-click moves a file to or from **Selected for
+rebuild**; the file count and size update, and **Review...** is disabled
+when nothing is selected. Dolly maps by verified identity and full path,
+not the shortened caption. The initial **Continue** remains a shortcut
+for the whole-tree plan. **Abort** discards the selection without writing.
+
+WinUAE on AmigaOS 3.2 verified moves in both directions, Review disabled
+after removing the last selected file, and Abort leaving the entire
+image unchanged. Selecting only `Ref/KeepBin` and applying yielded
+the same five-sector metadata diff and whole-image SHA-256 as the
+previously qualified checkbox workflow. The read-only cold clone
+listed and copied only `Ref/KeepBin`. The replay format was unchanged.

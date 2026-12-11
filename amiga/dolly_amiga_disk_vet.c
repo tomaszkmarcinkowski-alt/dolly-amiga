@@ -77,7 +77,7 @@ typedef struct VetPickRow {
     struct Node node;
     char *label,*compact;
     const DollyVetUndeleteRow *item;
-    unsigned picked;
+    unsigned picked,pfs_index;
 } VetPickRow;
 
 typedef struct VetWindow {
@@ -104,6 +104,8 @@ typedef struct VetWindow {
     DollyVetUndeleteTree *tree;
     int tree_visible,export_requested,export_mode,verify_selection_requested;
     VetPickRow *files,*last_clicked;
+    const DollyPfsUnformatReview *pfs_picker;
+    int pfs_picked;
     DollyUnformatFile *review_files;
     DollyUnformatRow *review_rows;
     char **review_paths;
@@ -317,7 +319,7 @@ static void selected_label(char *buf,size_t cap,unsigned n,uint64_t bytes) {
 }
 
 static int reviewing_unformat(const VetWindow *v) {
-    return v->mode==VET_UNFORMAT && v->review_rows!=NULL;
+    return v->pfs_picker || (v->mode==VET_UNFORMAT && v->review_rows!=NULL);
 }
 
 static void draw_selection(VetWindow *v,int full) {
@@ -329,6 +331,7 @@ static void draw_selection(VetWindow *v,int full) {
         snprintf(line,sizeof(line),"Source: %s",v->path);
         paint_line(rp,pen,v->x+2,v->y,v->right-v->x-3,line);
         paint_line(rp,pen,v->x+2,v->y+v->h+1,v->right-v->x-3,
+                   v->pfs_picker?"Double-click to move files between lists.":
                    reviewing_unformat(v)?"Double-click for preview. [-] Not recoverable.":
                    "Double-click to move files. [-] Not recoverable.");
         dolly_amiga_draw_progress(rp,v->visual,pen,v->x,v->bar,v->right,v->bar_h,0,"0%",1,1);
@@ -653,8 +656,8 @@ static void pick_click(VetWindow *v,unsigned pane,unsigned index,ULONG sec,ULONG
         DoubleClick(v->click_seconds,v->click_micros,sec,micros);
     v->last_clicked=twice?NULL:row;
     v->last_list=pane;v->click_seconds=sec;v->click_micros=micros;
-    if(!twice || !row->item->recoverable)return;
-    if(reviewing_unformat(v) &&
+    if(!twice || (!v->pfs_picker && !row->item->recoverable))return;
+    if(v->review_rows && reviewing_unformat(v) &&
         dolly_unformat_preview_choose(v->review_rows,v->file_count,(size_t)(row-v->files),!row->picked)
            !=DOLLY_UNFORMAT_SELECT_OK) {
         dolly_amiga_easy_request(v->w,"Unformat - Selection conflict",
@@ -665,8 +668,9 @@ static void pick_click(VetWindow *v,unsigned pane,unsigned index,ULONG sec,ULONG
     for(unsigned i=0;i<2;++i)
         GT_SetGadgetAttrs(v->pick_list[i],v->w,NULL,GTLV_Labels,(ULONG)~0UL,TAG_DONE);
     row->picked^=1u;
-    if(row->picked){++v->selected;v->selected_bytes+=row->item->size;}
-    else {--v->selected;v->selected_bytes-=row->item->size;}
+    const uint64_t bytes=v->pfs_picker?v->pfs_picker->rows[row->pfs_index].bytes:row->item->size;
+    if(row->picked){++v->selected;v->selected_bytes+=bytes;}
+    else {--v->selected;v->selected_bytes-=bytes;}
     build_pick_lists(v);
     const Tag clear_highlight=GadToolsBase->lib_Version>=39?GTLV_Selected:TAG_IGNORE;
     for(unsigned i=0;i<2;++i)
@@ -751,7 +755,8 @@ static void pump(VetWindow *v) {
                 pick_click(v,id==VET_SELECTED,code,sec,micros);
             else if(id==VET_UNDELETE && v->selected) {
                 v->last_clicked=NULL;
-                if(reviewing_unformat(v)) {
+                if(v->pfs_picker)v->pfs_picked=1;
+                else if(reviewing_unformat(v)) {
                     VetDraftCount count={0};
                     char preview[310];
                     if(dolly_unformat_draft(v->review_rows,v->file_count,count_unformat_node,&count) &&
@@ -800,7 +805,8 @@ static void pump(VetWindow *v) {
             v->scroll_top=v->top;
             v->changed=1;
         }
-        if(v->close_now || v->export_requested || v->verify_selection_requested || (v->stop_now && v->running))break;
+        if(v->close_now || v->export_requested || v->verify_selection_requested ||
+           v->pfs_picked || (v->stop_now && v->running))break;
     }
     if(v->w && resize && !v->close_now) {
         if(!layout(v)) {
@@ -808,7 +814,7 @@ static void pump(VetWindow *v) {
             close_view(v);
         } else v->changed=1;
     }
-    pump_parent(v);
+    if(!v->pfs_picker)pump_parent(v);
     sync_scroll(v);
     notify_parent(v,0);
 }
@@ -859,8 +865,7 @@ typedef struct VetPartitionRow {
 } VetPartitionRow;
 
 static int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,unsigned count,
-                         const char *title,const char *action,int multiple,int review,const char *alt,
-                         uint32_t *omit_mask) {
+                         const char *title,const char *action,int multiple,int review,const char *alt) {
     struct Window *w=NULL;
     struct Gadget *gadgets=NULL,*last,*scan,*listview;
     APTR visual=NULL;
@@ -868,9 +873,7 @@ static int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,unsigned count,
     struct List rows;
     int result=-2,selected=-1,done=0;
     uint32_t mask=0;
-    if(omit_mask)*omit_mask=0;
-    if(multiple && (!count || count>32u))goto out;
-    const uint32_t all=multiple?UINT32_MAX>>(32u-count):0;
+    if(multiple && (!count || count>=32u))goto out;
     pump(v);
     if(v->stop_now || v->close_now){result=-1;goto out;}
     if(!items)goto out;
@@ -957,12 +960,9 @@ static int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,unsigned count,
                     GT_SetGadgetAttrs(listview,w,NULL,GTLV_Labels,(ULONG)&rows,
                                       GTLV_Selected,(ULONG)code,TAG_DONE);
                 } else selected=items[code].unavailable?-1:(int)code;
-                GT_SetGadgetAttrs(scan,w,NULL,GA_Disabled,
-                    multiple?(!mask || (omit_mask && mask==all)):selected<0,TAG_DONE);
-            } else if(id==VET_SCAN && (review || (multiple?
-                       mask && (!omit_mask || mask!=all):selected>=0))){
-                if(omit_mask)*omit_mask=mask;
-                result=review || omit_mask?0:multiple?(int)mask:selected;done=1;
+                GT_SetGadgetAttrs(scan,w,NULL,GA_Disabled,multiple?!mask:selected<0,TAG_DONE);
+            } else if(id==VET_SCAN && (review || (multiple?mask!=0:selected>=0))){
+                result=review?0:multiple?(int)mask:selected;done=1;
             }
         }
     }
@@ -976,7 +976,7 @@ out:
 
 static int pick_vet_rows(VetWindow *v,VetPartitionRow *items,unsigned count,
                          const char *title,const char *action,int multiple,int review) {
-    return pick_vet_rows_alt(v,items,count,title,action,multiple,review,NULL,NULL);
+    return pick_vet_rows_alt(v,items,count,title,action,multiple,review,NULL);
 }
 
 static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned count) {
@@ -1202,13 +1202,14 @@ static int setup(VetWindow *v,struct Screen *screen) {
     if(!v->di || !v->visual)return 0;
     const ULONG idcmp=IDCMP_GADGETUP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
         SCROLLERIDCMP|IDCMP_SIZEVERIFY|IDCMP_NEWSIZE|
-        (v->mode==VET_HISTORY?LISTVIEWIDCMP:0u);
+        ((v->mode==VET_HISTORY || v->pfs_picker)?LISTVIEWIDCMP:0u);
     const char *unformat_title=v->native_audit?"Dolly - Unformat OFS/FFS":"Dolly - Unformat SFS/PFS";
     if(v->native_audit && dolly_amiga_unformat_reference_selected(v->vet_selected))
         unformat_title=v->vet_selected->selected_rdb_dos_type==UINT32_C(0x50465303)?
             "Dolly - Unformat PFS":"Dolly - Unformat SFS";
     v->w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
-        WA_Title,(ULONG)((v->mode==VET_RDB)?"Dolly - RDB Recovery":
+        WA_Title,(ULONG)(v->pfs_picker?"PFS Unformat - Select files":
+                        (v->mode==VET_RDB)?"Dolly - RDB Recovery":
                         v->mode==VET_HISTORY?"Dolly - Undelete":
                         v->mode==VET_VALIDATE?"Dolly - Validate OFS/FFS":
                         v->mode==VET_UNFORMAT?unformat_title:"Dolly - Disk Vet"),
@@ -5097,51 +5098,63 @@ static int pfs_review_proposal(VetWindow *v,const DollyPfsUnformatReview *review
         if(!unformat_review_row(rows,&count,&rp,pixels,line))goto done;
     }
     result=pick_vet_rows_alt(v,rows,count,"PFS Unformat - Review files","Continue",0,1,
-                            !excluded_count && !omitted && !links && files>=2u?"Omit files...":NULL,NULL);
+                            !excluded_count && !omitted && !links && files>=2u?"Choose files...":NULL);
 done:
     free(rows);
     return result;
 }
 
-/* Keep row identity separate from the display text; confirm the entire
- * escaped path in the subsequent review before approving any writes. */
+/* Use the Undelete view and its existing resize/double-click handling.
+ * The left list is not restored; the right list is the user's selection.
+ * Return exact identities from the immutable audited review, not captions. */
 static int pfs_pick_omission(VetWindow *v,const DollyPfsUnformatReview *review,
-                             DollyPfsUnformatOmission *selected,unsigned *picked) {
-    *picked=0;
-    VetPartitionRow *rows=calloc(review->count,sizeof(*rows));
-    if(!rows)return -2;
-    unsigned indices[DOLLY_PFS_UNFORMAT_PREVIEW_MAX],count=0;
-    struct Screen *screen=v->parent->WScreen;
-    struct RastPort rp=screen->RastPort;
-    SetFont(&rp,dolly_amiga_font(0));
-    const LONG width=screen->Width-24L<520?screen->Width-24L:520;
-    const LONG pixels=width-screen->WBorLeft-screen->WBorRight-20L-VET_LIST_RAIL_WIDTH-12L;
+                             DollyPfsUnformatOmission *omitted,unsigned *count) {
+    *count=0;
+    VetWindow *pick=calloc(1,sizeof(*pick));
+    if(!pick)return -2;
+    pick->parent=v->parent;
+    pick->mode=VET_UNFORMAT;
+    pick->path=v->path;
+    pick->pfs_picker=review;
+    pick->files=calloc(review->count,sizeof(*pick->files));
+    int result=-2;
+    if(!pick->files)goto done;
     for(unsigned i=0;i<review->count;++i) {
         if(review->rows[i].kind!=DOLLY_PFS_UNFORMAT_FILE)continue;
-        char *label=rows[count].text;
-        const size_t cap=sizeof(rows[count].text);
+        VetPickRow *r=&pick->files[pick->file_count++];
         const char *path=review->rows[i].path;
-        const size_t len=strlen(path);
-        if(len+4u<cap)snprintf(label,cap,"[ ] %s",path);
-        else label[0]=0;
-        if(!label[0] || TextLength(&rp,(STRPTR)label,(ULONG)strlen(label))>pixels) {
-            const char *base=strrchr(path,'/');
-            base=base?base+1:path;
-            snprintf(label,cap,"[ ] %u: ...%.80s",count+1u,base);
-        }
-        indices[count++]=i;
+        r->label=malloc(strlen(path)+1u);
+        if(!r->label)goto done;
+        strcpy(r->label,path);
+        r->node.ln_Name=r->label;
+        r->pfs_index=i;
     }
-    uint32_t mask=0;
-    const int choice=count>=2u?pick_vet_rows_alt(v,rows,count,
-                "PFS Unformat - Mark files to omit","Review",1,0,NULL,&mask):-2;
-    free(rows);
-    if(choice==0)
-        for(unsigned i=0;i<count;++i)
-            if(mask&(UINT32_C(1)<<i)) {
-                const unsigned k=indices[i];
-                selected[(*picked)++]=(DollyPfsUnformatOmission){review->rows[k].node,review->rows[k].path};
+    if(pick->file_count<2u)goto done;
+    build_pick_lists(pick);
+    if(!setup(pick,v->parent->WScreen))goto done;
+    draw(pick,1);
+    while(pick->w && !pick->close_now && !pick->pfs_picked && !v->stop_now && !v->close_now && v->w) {
+        dolly_amiga_frame_wait(view_signals(pick)|view_signals(v));
+        pump(v);
+        if(v->stop_now || v->close_now || !v->w)break;
+        pump(pick);
+        draw(v,0);
+        draw(pick,0);
+    }
+    result=-1;
+    if(pick->pfs_picked && pick->selected && !pick->close_now && !v->stop_now && !v->close_now && v->w) {
+        for(unsigned i=0;i<pick->file_count;++i)
+            if(!pick->files[i].picked) {
+                const unsigned k=pick->files[i].pfs_index;
+                omitted[(*count)++]=(DollyPfsUnformatOmission){review->rows[k].node,review->rows[k].path};
             }
-    return choice;
+        result=0;
+    }
+done:
+    close_view(pick);
+    free_pick_rows(pick);
+    free(pick);
+    return result;
 }
 
 static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff,
@@ -5258,7 +5271,7 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
                 DollyPfsUnformatOmission excluded[DOLLY_PFS_UNFORMAT_PREVIEW_MAX];
                 unsigned count=0;
                 decision=pfs_pick_omission(v,pfs_review,excluded,&count);
-                if(decision==0) {
+                if(decision==0 && count) {
                     unsigned char original[32];
                     memcpy(original,j->original_sha256,sizeof(original));
                     why="Not enough memory to review the retained PFS files.";
