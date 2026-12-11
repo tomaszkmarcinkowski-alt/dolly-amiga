@@ -1516,3 +1516,24 @@ derived from the mixed OFS capture restored only the selected 1,200-byte
 root-level `KEEP` without a pre-format image, changed only disk LBAs
 576 and 577, and matched the independent byte oracle. After a read-only
 cold start the payload matched and the unselected directory was absent.
+
+### A corroborated empty file in the OFS root
+
+A canonical empty file can now be selected alongside a nonempty OFS
+file in the root. The empty entry must be the tail of a hash chain:
+the selected nonempty entry must be its only surviving predecessor,
+both headers must independently name the root and hash to the same
+bucket, and the complete OFS data chain of the predecessor must pass
+the ownership walk. A different drawer's forward link, an unselected
+or missing predecessor, a cycle, a different bucket, or damaged
+payload evidence still prevents the plan. This does not certify
+historical freshness, and does not make standalone root-level empty
+files or raw FFS payloads eligible.
+
+Host tests exercised DOS/0, /2, /4 and /6, including root-cache and
+long-name metadata. DOS/0 and /2 passed Apply, IFF Resume and Undo at
+all four interruption points each. Both reconstructed files matched
+the independent metadata oracle and only the bitmap and root sectors
+changed; Undo restored the entire image. The full host suite passed
+76/76 and the ordinary MC68000 build succeeded. This extension has
+not yet been verified in WinUAE or on hardware.

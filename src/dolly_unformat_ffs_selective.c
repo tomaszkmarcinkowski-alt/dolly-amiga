@@ -202,11 +202,18 @@ static int prune(Review *q,uint32_t parent,const unsigned char old[BS],unsigned 
  * A nonempty root-level OFS file can use the checksummed data chain
  * as a second witness: the bitmap ownership walk independently checks
  * the complete owner/sequence/length/next chain before any plan leaves.
- * An empty file has no such witness and FFS data cannot supply one.
+ * A canonical empty tail can instead use a unique surviving link from
+ * a selected, independently audited OFS file in its own root bucket.
+ * FFS payloads cannot serve as that independent witness.
  * This is not a claim that the old root listed the entry. Competing
  * historical names are refused rather than ranked by timestamp. */
+static int root_ofs_data_file(const Review *q,const Node *n) {
+    return n->parent==q->root && n->kind==FILE_ENTRY && !(q->c->dos_type&1u) &&
+           word(n->original,81u)!=0u;
+}
+
 static int local_root(Review *q,const unsigned char *live,unsigned char *after) {
-    unsigned char sector[BS];
+    unsigned char sector[BS],witness[DOLLY_UNFORMAT_FFS_SELECT_MAX_ENTRIES]={0};
     if(word(live,104u))return 0; /* Bitmap extension not qualified. */
     for(unsigned b=0;b<BUCKETS;++b)if(word(live,BUCKET_START+b))return 0;
     for(uint32_t block=q->c->reserved;block<q->blocks;++block) {
@@ -224,9 +231,20 @@ static int local_root(Review *q,const unsigned char *live,unsigned char *after) 
         /* A surviving forward link from a different directory
          * contradicts the selected header's root backpointer. */
         const uint32_t next=word(sector,NEXT_HASH);
-        if(next && parent!=q->root) {
+        if(next) {
             const Node *n=node_by_block(q,next);
-            if(n && n->parent==q->root && n->kind==FILE_ENTRY)return 0;
+            if(n && n->parent==q->root && n->kind==FILE_ENTRY) {
+                if(parent!=q->root)return 0;
+                if(!word(n->original,81u)) {
+                    const Node *from=node_by_block(q,block);
+                    unsigned a,b;
+                    if(!from || !root_ofs_data_file(q,from) ||
+                       memcmp(from->original,sector,BS) ||
+                       !valid_name(q,sector,&a) || !valid_name(q,n->original,&b) ||
+                       a!=b || witness[n-q->nodes])return 0;
+                    witness[n-q->nodes]=1;
+                }
+            }
         }
         if(word(sector,ENTRY_TYPE)==2u)
             for(unsigned h=0;h<BUCKETS;++h) {
@@ -239,9 +257,9 @@ static int local_root(Review *q,const unsigned char *live,unsigned char *after) 
         Node *n=q->nodes+i-1u;
         if(n->parent!=q->root)continue;
         unsigned bucket;
-        const int ofs_file=n->kind==FILE_ENTRY && !(q->c->dos_type&1u) &&
-                           word(n->original,81u)!=0u;
-        if((n->kind!=2u && !ofs_file) || !valid_name(q,n->original,&bucket))return 0;
+        const int empty_tail=witness[i-1u] && !word(n->original,NEXT_HASH);
+        if((n->kind!=2u && !root_ofs_data_file(q,n) && !empty_tail) ||
+           !valid_name(q,n->original,&bucket))return 0;
         n->next=word(after,BUCKET_START+bucket);
         put(after,BUCKET_START+bucket,n->block);
         n->included=1;

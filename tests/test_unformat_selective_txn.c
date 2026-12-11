@@ -764,7 +764,7 @@ static void local_long_fixture(void) {
 
 static void local_selective_cases(uint32_t type,int mixed,int root_file) {
     const int ffs=(type&1u)!=0;
-    assert(!mixed || type==DOS0);
+    assert(!mixed || type==DOS0 || (root_file && type==DOS0+2u));
     if(ffs)fixture();else ofs_fixture();
     if(mixed) {
         unsigned char *h=disk[BASE+OTHER];
@@ -775,10 +775,14 @@ static void local_selective_cases(uint32_t type,int mixed,int root_file) {
     if(type==DOS0+5u)local_cached_fixture();
     if(type==DOS0+7u)local_long_fixture();
     if(root_file) {
-        assert(!ffs && !mixed && (type==DOS0 || type==DOS0+2u));
+        assert(!ffs && (type==DOS0 || type==DOS0+2u));
         unsigned char *h=disk[BASE+KEEP],*drawer=disk[BASE+DIR];
-        put(h,125u,ROOT);put(h,124u,0u);check(h,5u,128u);
-        put(drawer,hash("AN"),OTHER);check(drawer,5u,128u);
+        put(h,125u,ROOT);put(h,124u,mixed?OTHER:0u);check(h,5u,128u);
+        put(drawer,hash("AN"),mixed?0u:OTHER);check(drawer,5u,128u);
+        if(mixed) {
+            unsigned char *empty=disk[BASE+OTHER];
+            put(empty,125u,ROOT);check(empty,5u,128u);
+        }
     }
     memcpy(original,disk,sizeof(original));
     Tx tx={0};reset(&tx,0,0);tx.guarded=1;
@@ -789,7 +793,7 @@ static void local_selective_cases(uint32_t type,int mixed,int root_file) {
     unsigned char hdr[BS];
     memcpy(hdr,disk[BASE+KEEP],BS);
     const DollyUnformatFfsSelectedHeader keep[]={{KEEP,hdr},{OTHER,disk[BASE+OTHER]}};
-    const char *path[]={root_file?"AN":"DIR/AN","DIR/BA"};
+    const char *path[]={root_file?"AN":"DIR/AN",root_file?"BA":"DIR/BA"};
     const unsigned selected=mixed?2u:1u;
     void *iff=NULL;
     size_t bytes=0;
@@ -812,11 +816,13 @@ static void local_selective_cases(uint32_t type,int mixed,int root_file) {
     assert(!dolly_unformat_selective_receipt_matches_partition(iff,bytes,1u,target.start+BS,target.length));
     const unsigned writes=(mixed || root_file)?5u:type==DOS0+5u?8u:6u;
     if(root_file) {
-        assert(j.plan.count==2u && j.plan.files==1u && !j.plan.directories);
+        assert(j.plan.count==2u && j.plan.files==selected && !j.plan.directories);
         assert(j.plan.patch[0].offset==W_MAP && j.plan.patch[1].offset==W_ROOT);
         memcpy(recovered,original,sizeof(recovered));
         unsigned char *map=recovered[BASE+MAP],*root=recovered[BASE+ROOT];
-        claim(map,KEEP);claim(map,KEEP_DATA);check(map,0u,128u);
+        claim(map,KEEP);claim(map,KEEP_DATA);
+        if(mixed)claim(map,OTHER);
+        check(map,0u,128u);
         put(root,hash("AN"),KEEP);check(root,5u,128u);
         assert(!memcmp(map,j.plan.patch[0].after,BS) && !memcmp(root,j.plan.patch[1].after,BS));
     } else if(mixed) {
@@ -1114,6 +1120,8 @@ int main(int argc,char **argv) {
     local_selective_cases(DOS0,0,1);
     local_selective_cases(DOS0+2u,0,1);
     local_selective_cases(DOS0,1,0);
+    local_selective_cases(DOS0,1,1);
+    local_selective_cases(DOS0+2u,1,1);
     puts("Selective Unformat DUF1: cold apply/undo, 32 interrupted transitions, torn/refusal gates PASS.");
     return 0;
 }
