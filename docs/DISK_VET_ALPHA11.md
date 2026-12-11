@@ -1130,3 +1130,28 @@ retained test payload (SHA-256
 `21a1c1b2f6810a48b95ea8cdc440497334ab826bbd24407907996002cbdf9ab2`).
 Both test images were unchanged after shutdown. This qualifies
 the projected filesystem layout, not the in-place transaction.
+
+### Portable in-place transaction for local DOS/0 and DOS/2
+
+The audited local selection now has a distinct OFS-local DURF
+engine. It reuses the bounded DUF1 sector records and the existing
+ABRT / dirty-root / ordered metadata protocol. Fresh Apply requires
+explicit approval of the prepared bytes. Cold Resume and Undo
+require an independently retained approval of the same IFF. No
+historical image is read. Before a write, Dolly verifies the exact
+RDB selection and full normalized pre-state, rebuilds the plan from
+its surviving OFS tree and compares every patch with the IFF. The
+root and bitmap are finalized and audited before the original
+DosType is restored. The previous reference-assisted engine and its
+receipt rules are unchanged.
+
+On the host, both natively quick-formatted DOS/0 and DOS/2 captures
+matched the previously cold-mounted projections exactly. For each
+variant, five verified cuts (ABRT, dirty root, two metadata writes,
+final root) resumed to that exact image or undid to the exact
+post-format state. Synthetic tests also reject missing approval,
+unrelated changes and a resealed receipt whose file key no longer
+matches its plan. The optional test harness takes the projected HDF
+as an oracle only. Host suite 76/76; MC68000 GUI builds passed. The
+local engine is not yet attached to Disk Vet or tested writing via
+WinUAE.

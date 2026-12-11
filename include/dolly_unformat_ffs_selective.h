@@ -64,6 +64,11 @@ DollyUnformatFfsResult dolly_unformat_ffs_selective_review(
 DollyUnformatFfsResult dolly_unformat_ofs_local_review(
     DollyBlockSource *,const DollyVetLayout *,const DollyUnformatFfsSelectedHeader *,
     const char *const *,unsigned,const DollyVetHooks *,DollyUnformatFfsSelectivePlan *);
+/* Read-only rederivation by key, only for replay of an independently
+ * approved selection on its digest-verified original view. */
+DollyUnformatFfsResult dolly_unformat_ofs_local_rederive(
+    DollyBlockSource *,const DollyVetLayout *,const DollyUnformatFfsSelectedHeader *,
+    unsigned,const DollyVetHooks *,DollyUnformatFfsSelectivePlan *);
 int dolly_unformat_ffs_selective_same(const DollyUnformatFfsSelectivePlan *,
                                     const DollyUnformatFfsSelectivePlan *);
 #endif

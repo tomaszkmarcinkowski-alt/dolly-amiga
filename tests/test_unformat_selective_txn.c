@@ -717,9 +717,138 @@ static void guarded_variant_cases(DollyBlockSource *r,uint32_t type) {
     free(tx.store);free(packet);
 }
 
+static void local_ofs_cases(uint32_t type) {
+    ofs_fixture();
+    put(disk[BASE],0,type);
+    put(disk[1],48,type);check(disk[1],2,64);
+    memcpy(original,disk,sizeof(original));
+    Tx tx={0};reset(&tx,0,0);tx.guarded=1;
+    const DollyVetSectorIO io={&tx,offline,flush,read_io,write_io};
+    const DollyVetLayout target={BASE*BS,NB*BS,BS,2,type};
+    DollyBlockSource *image=NULL;
+    assert(dolly_block_open_backend(sizeof(disk),read_image,leave,NULL,&image)==DOLLY_BLOCK_OK);
+    unsigned char hdr[BS];
+    memcpy(hdr,disk[BASE+KEEP],BS);
+    const DollyUnformatFfsSelectedHeader keep={KEEP,hdr};
+    const char *path[]={"DIR/AN"};
+    void *iff=NULL;
+    size_t bytes=0;
+    assert(dolly_unformat_ofs_local_review_image(image,media,1,&target,&keep,path,1,
+           NULL,&iff,&bytes)==DOLLY_UNFORMAT_FFS_READY && !memcmp(disk,original,sizeof(disk)));
+    dolly_block_close(image);
+    DollyUnformatResumeIff parsed;
+    assert(dolly_unformat_resume_iff_decode(iff,bytes,&parsed) &&
+           parsed.engine==DOLLY_UNFORMAT_RESUME_OFS_LOCAL &&
+           dolly_unformat_selective_journal_decode(parsed.payload,parsed.payload_size,&j));
+    expected_recovered();
+    tx.store=malloc(bytes);assert(tx.store);
+    tx.store_size=bytes;
+    memcpy(tx.store,iff,bytes);
+    int offer=-1;
+    const DollyVetHooks stop_hooks={&tx,stop_after,NULL};
+    #define LOCAL(mode,approve,hooks) dolly_unformat_ofs_local_execute(&io,sizeof(disk), \
+        media,iff,bytes,DOLLY_UNFORMAT_SELECTIVE_##mode,approve,&tx,hooks,&offer)
+    tx.allow_auth=0;
+    assert(LOCAL(APPLY,approve_native,NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !offer);
+    tx.allow_auth=1;
+    /* Even an authenticated, structurally correct receipt must describe
+     * the same selection when rebuilt from the guarded original view. */
+    unsigned char *payload=malloc(parsed.payload_size),*altered=malloc(bytes);
+    assert(payload && altered);
+    j.selected[0]=OTHER;
+    assert(dolly_unformat_selective_journal_encode(&j,payload,parsed.payload_size));
+    j.selected[0]=KEEP;
+    DollyUnformatResumeIff false_view=parsed;
+    false_view.payload=payload;
+    assert(dolly_unformat_resume_iff_encode(&false_view,altered,bytes));
+    memcpy(tx.store,altered,bytes);
+    assert(dolly_unformat_ofs_local_execute(&io,sizeof(disk),media,altered,bytes,
+           DOLLY_UNFORMAT_SELECTIVE_APPLY,approve_native,&tx,NULL,&offer)
+           ==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !offer);
+    free(altered);free(payload);
+    memcpy(tx.store,iff,bytes);
+    assert(LOCAL(APPLY,approve_native,NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer &&
+           tx.attempts==6u && tx.unmarked_at==6u && !memcmp(disk,recovered,sizeof(disk)));
+    for(unsigned cut=1;cut<6u;++cut) {
+        memcpy(disk,original,sizeof(disk));
+        reset(&tx,0,0);tx.guarded=1;tx.stop_at=cut;
+        assert(LOCAL(APPLY,approve_native,&stop_hooks)==DOLLY_VET_SECTOR_UNCERTAIN &&
+               offer && tx.attempts==cut && !tx.unmarked_at && !memcmp(disk[BASE],"ABRT",4u));
+        memcpy(snap,disk,sizeof(disk));
+        reset(&tx,0,0);tx.guarded=1;tx.allow_auth=0;
+        assert(LOCAL(RESUME,store,NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !offer);
+        tx.allow_auth=1;
+        disk[NEIGHBOR][7]^=1u;
+        assert(LOCAL(RESUME,store,NULL)==DOLLY_VET_SECTOR_REFUSED && !tx.attempts && !offer);
+        memcpy(disk,snap,sizeof(disk));
+        assert(LOCAL(RESUME,store,NULL)==DOLLY_VET_SECTOR_VERIFIED && !memcmp(disk,recovered,sizeof(disk)));
+        memcpy(disk,snap,sizeof(disk));
+        reset(&tx,0,0);tx.guarded=1;
+        assert(LOCAL(UNDO,store,NULL)==DOLLY_VET_SECTOR_VERIFIED && !memcmp(disk,original,sizeof(disk)));
+    }
+    #undef LOCAL
+    puts(type==DOS0?"DOS/0 local IFF: Apply, 5 cold Resume and Undo cases passed.":
+                    "DOS/2 local IFF: Apply, 5 cold Resume and Undo cases passed.");
+    free(tx.store);free(iff);
+}
+
 #include "unformat_native_ofs_fixture.inc"
 
+/* The projected fixture is an oracle read only after the transaction
+ * has already run. The engine receives neither it nor a pre-format HDF. */
+static int native_local_ofs_fixture(const char *quick,const char *expected) {
+    DollyBlockSource *input=NULL,*oracle=NULL,*memory=NULL;
+    assert(dolly_block_open_file(quick,&input)==DOLLY_BLOCK_OK);
+    DollyRdb map;
+    assert(dolly_rdb_scan(input,0u,BS,16u,&map)==DOLLY_RDB_OK && map.partition_count==2u);
+    const DollyPartition *part=map.partitions;
+    const DollyVetLayout target={part->start_bytes,part->length_bytes,BS,part->reserved_blocks,part->dos_type};
+    OfsNativeImage q={.size=(size_t)dolly_block_size(input),.first=(size_t)target.start,
+                      .end=(size_t)(target.start+target.length)};
+    assert(q.size==516096u && q.first==262144u && q.end-q.first==65536u && q.end<q.size);
+    unsigned char *before=malloc(q.size),*after=malloc(q.size),*prefix=malloc(q.size);
+    q.disk=malloc(q.size);
+    assert(before && after && prefix && q.disk);
+    assert(dolly_block_read(input,0,before,q.size).status==DOLLY_BLOCK_OK);
+    memcpy(q.disk,before,q.size);
+    assert(dolly_block_open_backend(q.size,ofs_native_block,leave,&q,&memory)==DOLLY_BLOCK_OK);
+    const DollyUnformatFfsSelectedHeader keep={67u,q.disk+q.first+67u*BS};
+    const char *path[]={"DIR/KEEP"};
+    void *iff=NULL;size_t bytes=0;
+    assert(dolly_unformat_ofs_local_review_image(memory,media,1,&target,&keep,path,1,
+           NULL,&iff,&bytes)==DOLLY_UNFORMAT_FFS_READY && !memcmp(q.disk,before,q.size));
+    q.approval=malloc(bytes);assert(q.approval);q.approval_size=bytes;
+    memcpy(q.approval,iff,bytes);
+    const DollyVetSectorIO io={&q,ofs_native_idle,ofs_native_idle,ofs_native_read,ofs_native_write};
+    const DollyVetHooks stop={&q,ofs_native_poll,NULL};
+    int offer=-1;
+    #define LOCAL(mode,approve,hooks) dolly_unformat_ofs_local_execute(&io,q.size, \
+        media,iff,bytes,DOLLY_UNFORMAT_SELECTIVE_##mode,approve,&q,hooks,&offer)
+    assert(LOCAL(APPLY,ofs_native_confirm,NULL)==DOLLY_VET_SECTOR_VERIFIED && !offer && q.writes==6u);
+    assert(dolly_block_open_file(expected,&oracle)==DOLLY_BLOCK_OK && dolly_block_size(oracle)==q.size &&
+           dolly_block_read(oracle,0,after,q.size).status==DOLLY_BLOCK_OK &&
+           !memcmp(q.disk,after,q.size));
+    for(unsigned cut=1u;cut<6u;++cut) {
+        memcpy(q.disk,before,q.size);q.writes=0;q.stop_at=cut;
+        assert(LOCAL(APPLY,ofs_native_confirm,&stop)==DOLLY_VET_SECTOR_UNCERTAIN &&
+               offer && q.writes==cut && !memcmp(q.disk+q.first,"ABRT",4u));
+        memcpy(prefix,q.disk,q.size);q.writes=0;
+        assert(LOCAL(RESUME,ofs_native_authenticate,NULL)==DOLLY_VET_SECTOR_VERIFIED &&
+               !memcmp(q.disk,after,q.size));
+        memcpy(q.disk,prefix,q.size);q.writes=0;
+        assert(LOCAL(UNDO,ofs_native_authenticate,NULL)==DOLLY_VET_SECTOR_VERIFIED &&
+               !memcmp(q.disk,before,q.size));
+    }
+    #undef LOCAL
+    printf("Native DOS/%u capture on host: exact Apply and 5 cold Resume/Undo boundaries.\n",
+           (unsigned)(target.dos_type-DOS0));
+    dolly_block_close(memory);dolly_block_close(oracle);dolly_block_close(input);
+    free(q.approval);free(q.disk);free(prefix);free(after);free(before);
+    return 0;
+}
+
 int main(int argc,char **argv) {
+    if(argc==4 && !strcmp(argv[1],"--local-ofs-qa"))return native_local_ofs_fixture(argv[2],argv[3]);
     if((argc==5 || argc==6) && !strcmp(argv[1],"--native-ofs"))
         return native_ofs_fixture(argv[2],argv[3],argv[4],argc==6?argv[5]:"KEEP");
     fixture();
@@ -849,6 +978,8 @@ int main(int argc,char **argv) {
     guarded_variant_cases(r,DOS0+2u);
     guarded_variant_cases(r,DOS0+3u);
     dolly_block_close(r);
+    local_ofs_cases(DOS0);
+    local_ofs_cases(DOS0+2u);
     puts("Selective Unformat DUF1: cold apply/undo, 32 interrupted transitions, torn/refusal gates PASS.");
     return 0;
 }

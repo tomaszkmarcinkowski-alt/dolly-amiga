@@ -304,9 +304,12 @@ static DollyUnformatFfsResult prepare(const DollyVetSectorIO *io,
     const DollyVetLayout *expected,const char *const *paths,unsigned char *boot) {
     if(!out)return DOLLY_UNFORMAT_FFS_REFUSED;
     out->plan.count=0;
-    if(!(expected?readable_io(io,bytes,id):setup_io(io,bytes,id)) || !ref || !layout_ok(reference,dolly_block_size(ref)) ||
+    const int local=!ref && !reference && expected && paths && boot;
+    if(!(expected?readable_io(io,bytes,id):setup_io(io,bytes,id)) ||
+       (!local && (!ref || !layout_ok(reference,dolly_block_size(ref)))) ||
        !wanted || !n || n>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)return DOLLY_UNFORMAT_FFS_REFUSED;
-    out->disk_bytes=bytes;out->reference=*reference;out->partition=part;
+    out->disk_bytes=bytes;out->partition=part;
+    if(!local)out->reference=*reference;
     memcpy(out->media_id,id,DIGEST);
     out->selected_count=n;
     memset(out->selected,0,sizeof(out->selected));
@@ -327,16 +330,22 @@ static DollyUnformatFfsResult prepare(const DollyVetSectorIO *io,
        (expected && !layout_same(expected,&out->target)) ||
        (boot && (!physical_read(&v,out->target.start,boot) || get32(boot)!=out->target.dos_type)) ||
        !digest_reader(disk,0u,bytes,&progress_state,out->disk_sha256) ||
-       !digest_reader(ref,reference->start,reference->length,&progress_state,out->reference_sha256))
+       (!local && !digest_reader(ref,reference->start,reference->length,&progress_state,out->reference_sha256)))
         goto done;
-    if(paths)result=dolly_unformat_ffs_selective_review(disk,&out->target,ref,reference,wanted,paths,n,
+    if(local) {
+        /* Same DUF1 record layout, but reserve the reference fields as
+         * a canonical copy of the pre-state binding for the local engine. */
+        out->reference=out->target;
+        memcpy(out->reference_sha256,out->disk_sha256,DIGEST);
+        result=dolly_unformat_ofs_local_review(disk,&out->target,wanted,paths,n,&scoped,&out->plan);
+    } else if(paths)result=dolly_unformat_ffs_selective_review(disk,&out->target,ref,reference,wanted,paths,n,
                                                        &scoped,&out->plan);
     else result=dolly_unformat_ffs_selective_plan(disk,&out->target,ref,reference,wanted,n,
                                             &scoped,&out->plan);
     if(result==DOLLY_UNFORMAT_FFS_READY) {
         unsigned char check[DIGEST],again[BS];
         if(!journal_ok(out) || !digest_reader(disk,0u,bytes,&progress_state,check) ||
-           memcmp(check,out->disk_sha256,DIGEST) || !verify_reference(ref,out,&progress_state) ||
+           memcmp(check,out->disk_sha256,DIGEST) || (!local && !verify_reference(ref,out,&progress_state)) ||
            (boot && (!physical_read(&v,out->target.start,again) || memcmp(boot,again,BS))))
             result=DOLLY_UNFORMAT_FFS_REFUSED;
     }
@@ -385,16 +394,19 @@ static int rederive(DollyBlockSource *normal,DollyBlockSource *ref,
     const DollyVetHooks hooks={p,progress,NULL};
     int ok=0;
     if(!headers || !plan)goto done;
+    const int local=ref==NULL;
+    const DollyVetLayout *source=local?&j->target:&j->reference;
     for(unsigned i=0;i<j->selected_count;++i) {
         unsigned char *h=headers+i*BS;
-        if(dolly_block_read(ref,j->reference.start+(uint64_t)j->selected[i]*BS,
+        if(dolly_block_read(local?normal:ref,source->start+(uint64_t)j->selected[i]*BS,
                            h,BS).status!=DOLLY_BLOCK_OK)goto done;
         wanted[i]=(DollyUnformatFfsSelectedHeader){j->selected[i],h};
     }
-    ok=(native?dolly_unformat_ffs_selective_plan_native:dolly_unformat_ffs_selective_plan)(
-                normal,&j->target,ref,&j->reference,
-                wanted,j->selected_count,&hooks,plan)==DOLLY_UNFORMAT_FFS_READY &&
-       dolly_unformat_ffs_selective_same(&j->plan,plan);
+    const DollyUnformatFfsResult result=local?
+        dolly_unformat_ofs_local_rederive(normal,&j->target,wanted,j->selected_count,&hooks,plan):
+        (native?dolly_unformat_ffs_selective_plan_native:dolly_unformat_ffs_selective_plan)(
+                normal,&j->target,ref,&j->reference,wanted,j->selected_count,&hooks,plan);
+    ok=result==DOLLY_UNFORMAT_FFS_READY && dolly_unformat_ffs_selective_same(&j->plan,plan);
 done:
     free(plan);free(headers);
     return ok;
@@ -415,7 +427,7 @@ static int write_checked(const Live *v,uint64_t offset,const unsigned char befor
 }
 
 typedef enum {
-    TRANSACT, TRANSACT_STAGED, TRANSACT_VOLATILE_APPLY, TRANSACT_VOLATILE_RESTART, TRANSACT_VOLATILE_FINAL,
+    TRANSACT, TRANSACT_STAGED, TRANSACT_LOCAL, TRANSACT_VOLATILE_APPLY, TRANSACT_VOLATILE_RESTART, TRANSACT_VOLATILE_FINAL,
     INSPECT_ABORTED, INSPECT_ABORTED_FINAL, INSPECT_TERMINAL
 } SelectiveAccess;
 
@@ -424,14 +436,16 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
     const void *input,size_t length,DollyUnformatSelectiveMode mode,DollyUnformatSelectiveDurable store,
     void *store_context,const DollyVetHooks *hooks,int guarded,int *offer,SelectiveAccess access) {
     const int apply=mode==DOLLY_UNFORMAT_SELECTIVE_APPLY,undo=mode==DOLLY_UNFORMAT_SELECTIVE_UNDO;
-    const int volatile_apply=access==TRANSACT_VOLATILE_APPLY;
+    const int local=access==TRANSACT_LOCAL;
+    const int volatile_apply=access==TRANSACT_VOLATILE_APPLY || (local && apply);
     const int restart=access==TRANSACT_VOLATILE_RESTART || access==TRANSACT_VOLATILE_FINAL;
     const int final_only=access==TRANSACT_VOLATILE_FINAL || access==INSPECT_ABORTED_FINAL;
     const int fresh=apply || restart;
     const int inspecting=access==INSPECT_ABORTED || access==INSPECT_ABORTED_FINAL || access==INSPECT_TERMINAL;
     if(offer)*offer=0;
     if((volatile_apply && (!guarded || !apply)) ||
-       (restart && (!guarded || mode!=DOLLY_UNFORMAT_SELECTIVE_RESUME)) || !store || !input || !ref || !layout_ok(reference,dolly_block_size(ref)) ||
+       (restart && (!guarded || mode!=DOLLY_UNFORMAT_SELECTIVE_RESUME)) || !store || !input ||
+       (local?(!guarded || ref || reference):(!ref || !layout_ok(reference,dolly_block_size(ref)))) ||
        (!apply && !undo && mode!=DOLLY_UNFORMAT_SELECTIVE_RESUME) ||
        (!guarded && !apply && !undo) ||
        (inspecting?(!guarded || apply || !readable_io(io,bytes,id)):
@@ -455,14 +469,17 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
     size_t packet_bytes=length;
     if(guarded) {
         if(!dolly_unformat_resume_iff_decode(approved,length,&boot.iff) ||
-           boot.iff.engine!=DOLLY_UNFORMAT_RESUME_DUF1 ||
+           boot.iff.engine!=(local?DOLLY_UNFORMAT_RESUME_OFS_LOCAL:DOLLY_UNFORMAT_RESUME_DUF1) ||
            memcmp(boot.iff.original_sector,boot.iff.final_sector,BS))goto done;
         packet=boot.iff.payload;packet_bytes=boot.iff.payload_size;
         boot.armed=!apply && access!=INSPECT_TERMINAL;
     }
     /* Leave the legacy unguarded path scoped to its original format. */
     if(!dolly_unformat_selective_journal_decode(packet,packet_bytes,j) || j->disk_bytes!=bytes ||
-       memcmp(j->media_id,id,DIGEST) || !layout_same(&j->reference,reference) ||
+       memcmp(j->media_id,id,DIGEST) ||
+       (local?(!layout_same(&j->target,&j->reference) ||
+                memcmp(j->disk_sha256,j->reference_sha256,DIGEST)):
+               !layout_same(&j->reference,reference)) ||
        (!guarded && j->target.dos_type!=DOS1) ||
        (guarded && !inspecting && access!=TRANSACT_STAGED &&
         !dolly_unformat_selective_native_apply_type(j->target.dos_type)) ||
@@ -477,12 +494,12 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
        dolly_block_open_backend(bytes,live_read,leave,&b,&normal)!=DOLLY_BLOCK_OK ||
        !rdb_layout(live,j->partition,&actual) || !layout_same(&actual,&j->target) ||
        !state(&a,&current) || (apply && current.root!=0) || (final_only ? current.root!=1 : (restart && current.root==1)) ||
-       !fully_verified(&a,normal,&p) || !verify_reference(ref,j,&p) ||
+       !fully_verified(&a,normal,&p) || (!local && !verify_reference(ref,j,&p)) ||
        !rederive(normal,ref,j,&p,guarded && access!=TRANSACT_STAGED))goto done;
     if(fresh && (!store(store_context,(volatile_apply || restart)?DOLLY_UNFORMAT_SELECTIVE_AUTHORIZE_VOLATILE:
                                      DOLLY_UNFORMAT_SELECTIVE_PERSIST_APPROVED,receipt,length) ||
                  memcmp(receipt,approved,length)))goto done;
-    if(!fully_verified(&a,normal,&p) || !verify_reference(ref,j,&p) ||
+    if(!fully_verified(&a,normal,&p) || (!local && !verify_reference(ref,j,&p)) ||
        !state(&a,&current) || (apply && current.root!=0) || (final_only ? current.root!=1 : (restart && current.root==1)) ||
        !progress(&p,DOLLY_VET_HISTORY,bytes))goto done;
 
@@ -556,7 +573,7 @@ static DollyVetSectorResult execute(const DollyVetSectorIO *io,
         /* Metadata has passed its barriers. A delayed terminal write can
          * leave ABRT, not a mountable partial filesystem. Keep readback
          * but do not require another explicit durability barrier. */
-        if(!verify_reference(ref,j,writing) ||
+        if((!local && !verify_reference(ref,j,writing)) ||
            !read_sector(&a,j->target.start,bytes0) ||
            memcmp(bytes0,boot.iff.final_sector,BS) ||
            !write_physical(&a,j->target.start,boot.iff.final_sector,&attempted,0))goto done;
@@ -566,7 +583,7 @@ done:
     if(offer && armed_verified && p.stopped && result!=DOLLY_VET_SECTOR_VERIFIED) {
         unsigned char bytes0[BS];
         *offer=read_sector(&a,j->target.start,bytes0) && state(&a,&current) &&
-               fully_verified(&a,normal,&committed) && verify_reference(ref,j,&committed);
+               fully_verified(&a,normal,&committed) && (local || verify_reference(ref,j,&committed));
     }
     dolly_block_close(normal);dolly_block_close(live);
     free(j);free(receipt);free(approved);
@@ -597,6 +614,13 @@ DollyVetSectorResult dolly_unformat_selective_apply_native(const DollyVetSectorI
     void *context,const DollyVetHooks *hooks,int *offer) {
     return execute(io,bytes,id,ref,reference,iff,length,DOLLY_UNFORMAT_SELECTIVE_APPLY,
                    approve,context,hooks,1,offer,TRANSACT_VOLATILE_APPLY);
+}
+
+DollyVetSectorResult dolly_unformat_ofs_local_execute(const DollyVetSectorIO *io,
+    uint64_t bytes,const unsigned char id[32],const void *iff,size_t length,
+    DollyUnformatSelectiveMode mode,DollyUnformatSelectiveDurable approve,void *context,
+    const DollyVetHooks *hooks,int *offer) {
+    return execute(io,bytes,id,NULL,NULL,iff,length,mode,approve,context,hooks,1,offer,TRANSACT_LOCAL);
 }
 
 DollyVetSectorResult dolly_unformat_selective_restart_native(const DollyVetSectorIO *io,
@@ -703,21 +727,21 @@ DollyVetSectorResult dolly_unformat_selective_restore_staged_image(const DollyVe
     return restore_image_common(NULL,stage,bytes,reference,restore,size,approved,approved_size,mode,hooks);
 }
 
-DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *image,
+static DollyUnformatFfsResult review_image(DollyBlockSource *image,
     const unsigned char id[32],unsigned part,const DollyVetLayout *expected,DollyBlockSource *ref,
     const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned n,
-    const DollyVetHooks *hooks,void **out,size_t *out_size) {
+    const DollyVetHooks *hooks,void **out,size_t *out_size,int local) {
     if(out)*out=NULL;
     if(out_size)*out_size=0;
-    if(!image || !ref || !expected || !paths || !out || !out_size)return DOLLY_UNFORMAT_FFS_REFUSED;
+    if(!image || (!local && !ref) || !expected || !paths || !out || !out_size)return DOLLY_UNFORMAT_FFS_REFUSED;
     RestoreImageCheck ctx={.image=image};
     const DollyVetSectorIO reader={&ctx,restore_image_idle,NULL,restore_image_sector,NULL};
-    const DollyVetLayout reference={0,dolly_block_size(ref),BS,expected->reserved,expected->dos_type};
+    const DollyVetLayout reference={0,local?0:dolly_block_size(ref),BS,expected->reserved,expected->dos_type};
     DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
     if(!j)return DOLLY_UNFORMAT_FFS_REFUSED;
     unsigned char boot[BS];
     DollyUnformatFfsResult result=prepare(&reader,dolly_block_size(image),id,part,ref,
-                                         &reference,selected,n,hooks,j,expected,paths,boot);
+                                         local?NULL:&reference,selected,n,hooks,j,expected,paths,boot);
     unsigned char *payload=NULL;
     if(result==DOLLY_UNFORMAT_FFS_READY) {
         result=DOLLY_UNFORMAT_FFS_REFUSED;
@@ -725,7 +749,7 @@ DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *i
         payload=len?malloc(len):NULL;
         if(payload && dolly_unformat_selective_journal_encode(j,payload,len)) {
             const DollyUnformatResumeIff iff={j->target.start,j->target.length,j->target.dos_type,
-                DOLLY_UNFORMAT_RESUME_DUF1,boot,boot,payload,len};
+                local?DOLLY_UNFORMAT_RESUME_OFS_LOCAL:DOLLY_UNFORMAT_RESUME_DUF1,boot,boot,payload,len};
             const size_t size=dolly_unformat_resume_iff_size(&iff);
             void *packet=size?malloc(size):NULL;
             if(packet && dolly_unformat_resume_iff_encode(&iff,packet,size)) {
@@ -735,6 +759,20 @@ DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *i
     }
     free(payload);free(j);
     return result;
+}
+
+DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *image,
+    const unsigned char id[32],unsigned part,const DollyVetLayout *expected,DollyBlockSource *ref,
+    const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned n,
+    const DollyVetHooks *hooks,void **out,size_t *out_size) {
+    return review_image(image,id,part,expected,ref,selected,paths,n,hooks,out,out_size,0);
+}
+
+DollyUnformatFfsResult dolly_unformat_ofs_local_review_image(DollyBlockSource *image,
+    const unsigned char id[32],unsigned part,const DollyVetLayout *expected,
+    const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned n,
+    const DollyVetHooks *hooks,void **out,size_t *out_size) {
+    return review_image(image,id,part,expected,NULL,selected,paths,n,hooks,out,out_size,1);
 }
 
 /* Build one fresh proposal, not a reconstruction of past approval.

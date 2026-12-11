@@ -109,6 +109,18 @@ DollyUnformatFfsResult dolly_unformat_selective_review_image(DollyBlockSource *,
     const unsigned char id[32],unsigned,const DollyVetLayout *,DollyBlockSource *,
     const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,const DollyVetHooks *,
     void **,size_t *);
+/* Local DOS/0 or DOS/2: bind the reviewed selection and exact
+ * pre-state without a historical reference. No writer is called here. */
+DollyUnformatFfsResult dolly_unformat_ofs_local_review_image(DollyBlockSource *,
+    const unsigned char[32],unsigned,const DollyVetLayout *,
+    const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,const DollyVetHooks *,
+    void **,size_t *);
+/* Portable guarded transaction on a continuously isolated device or
+ * mock. Fresh Apply requires exact volatile approval; Resume/Undo require
+ * the independently approved IFF. No historical input or native adapter. */
+DollyVetSectorResult dolly_unformat_ofs_local_execute(const DollyVetSectorIO *,
+    uint64_t,const unsigned char[32],const void *,size_t,
+    DollyUnformatSelectiveMode,DollyUnformatSelectiveDurable,void *,const DollyVetHooks *,int *);
 /* Read-only plan and exact raw-state proof for Start over without an IFF. */
 DollyUnformatFfsResult dolly_unformat_selective_review_restart(DollyBlockSource *,
     const unsigned char[32],unsigned,const DollyVetLayout *,DollyBlockSource *,
