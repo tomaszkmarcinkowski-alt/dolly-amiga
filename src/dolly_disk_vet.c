@@ -1981,7 +1981,7 @@ int dolly_vet_undelete_tree_add(DollyVetUndeleteTree *t,const DollyVetHistoryCan
                 if(kind==DOLLY_VET_UNDELETE_FILE) {
                     node->row.size=c->size;node->row.stamp=c->stamp;
                     node->row.recoverable=dolly_vet_history_exportable(c) ||
-                        (c->header && !c->size && !c->data_blocks && c->path.depth && !c->path.unresolved);
+                        (c->header && !c->size && !c->data_blocks && !c->path.unresolved);
                     ++t->files;
                 }
             }

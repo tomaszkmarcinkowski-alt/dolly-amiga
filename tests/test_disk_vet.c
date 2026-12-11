@@ -2583,6 +2583,40 @@ static void verify_unformat_empty_file(uint32_t type) {
     assert(run_history_mode(&f,&e,1).complete && !e.count); /* Missing parent. */
 }
 
+static void verify_unformat_root_empty_tail(void) {
+    enum { LEAD=80, TAIL=81, DATA=84 };
+    const unsigned refs[]={DATA};
+    fixture(0,DOS0);
+    orphan(LEAD,1u,refs,1u);orphan(TAIL,0u,refs,0u);
+    unsigned char *h=block(LEAD),*t=block(TAIL),*d=block(DATA);
+    memcpy(h+432,"\002AN",3u);memcpy(t+432,"\002BA",3u);
+    put(h,124u,TAIL);sum(h,5u,128u);
+    put(t,4u,0u);sum(t,5u,128u);
+    put(d,0u,8u);put(d,1u,LEAD);put(d,2u,1u);put(d,3u,1u);sum(d,5u,128u);
+    Fixture f=init(NB);
+    Evidence e={0};
+    assert(run_history(&f,&e).complete && e.count==1u && e.found.header==LEAD);
+    e=(Evidence){.tree=dolly_vet_undelete_tree_open()};f=init(NB);
+    assert(e.tree && run_history_mode(&f,&e,1).complete && e.count==2u &&
+           e.found.header==TAIL && !e.found.size && !e.found.path.depth &&
+           !dolly_vet_history_exportable(&e.found));
+    assert(dolly_vet_undelete_tree_seal(e.tree) && dolly_vet_undelete_tree_rows(e.tree)==2u);
+    const DollyVetUndeleteRow *r=dolly_vet_undelete_tree_row(e.tree,1u);
+    assert(r && r->block==TAIL && r->recoverable && !r->parent && !strcmp(r->name,"BA"));
+    dolly_vet_undelete_tree_close(e.tree);
+
+    put(d,1u,TAIL);sum(d,5u,128u);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1u && e.found.header==LEAD);
+    put(d,1u,LEAD);sum(d,5u,128u);
+    memcpy(t+432,"\005OTHER",6u);sum(t,5u,128u);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1u && e.found.header==LEAD);
+    memcpy(t+432,"\002BA",3u);put(t,124u,LEAD);sum(t,5u,128u);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1u && e.found.header==LEAD);
+}
+
 /* Live LNFS comment and directory-cache blocks must be classified as
  * metadata, not mistaken for historical data belonging to a deleted file. */
 static void verify_modern_history_metadata(void) {
@@ -5016,6 +5050,7 @@ int main(int argc,char **argv) {
     verify_ffs_extension_chain();
     verify_unformat_ofs_extension();
     verify_unformat_empty_file(DOS0);
+    verify_unformat_root_empty_tail();
     verify_unformat_empty_file(DOS0+1u);
     verify_modern_history_metadata();
     DollyVetReport r;

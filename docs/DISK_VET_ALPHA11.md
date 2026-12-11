@@ -1537,3 +1537,12 @@ the independent metadata oracle and only the bitmap and root sectors
 changed; Undo restored the entire image. The full host suite passed
 76/76 and the ordinary MC68000 build succeeded. This extension has
 not yet been verified in WinUAE or on hardware.
+
+The Unformat chooser now surfaces a root-level empty candidate only
+from a nonempty OFS predecessor with a fully verified data chain and
+a compatible surviving hash link to a free, canonical empty tail.
+The selection verifier still checks both exact headers, requires both
+files, and refuses competing links. Undelete and file export are
+unchanged. Host tests cover a valid pair, a wrong data owner, an
+incorrect bucket, and a cycle. The full host suite and MC68000 build
+also passed after this chooser change.
