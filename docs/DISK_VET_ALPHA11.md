@@ -1643,3 +1643,13 @@ host tests and the ordinary MC68000 build passed. A dirty local
 partition is not made writable by an inferred pre-state; the
 reference-assisted legacy path is separate. SFS/PFS no-IFF Start
 over and optional metadata backups are not covered by this change.
+
+WinUAE/AmigaOS 3.2 exercised the ordinary DOS/1 **Actions... →
+Start over...** path on a disposable disk marked ABRT with its
+post-format metadata intact. A preview-only run left the complete
+disk byte-identical. On a separate copy, a newly confirmed selection
+restored `AN/KEEP`, `BA` and `FU` without any restore IFF or historical
+HDF. Only the DosType sector, root and bitmap differed from the
+marked input (LBAs 512, 576, 577). The complete output matched the
+independent expected image and all three empty files read back after
+a read-only cold start. This is emulator evidence only.
