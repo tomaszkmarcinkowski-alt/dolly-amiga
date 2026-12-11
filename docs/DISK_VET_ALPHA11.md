@@ -1535,8 +1535,7 @@ long-name metadata. DOS/0 and /2 passed Apply, IFF Resume and Undo at
 all four interruption points each. Both reconstructed files matched
 the independent metadata oracle and only the bitmap and root sectors
 changed; Undo restored the entire image. The full host suite passed
-76/76 and the ordinary MC68000 build succeeded. This extension has
-not yet been verified in WinUAE or on hardware.
+76/76 and the ordinary MC68000 build succeeded.
 
 The Unformat chooser now surfaces a root-level empty candidate only
 from a nonempty OFS predecessor with a fully verified data chain and
@@ -1546,3 +1545,14 @@ files, and refuses competing links. Undelete and file export are
 unchanged. Host tests cover a valid pair, a wrong data owner, an
 incorrect bucket, and a cycle. The full host suite and MC68000 build
 also passed after this chooser change.
+
+Automated WinUAE/AmigaOS 3.2 qualification used only disposable
+DOS/0 HDF copies, with no pre-format reference. With a contradictory
+old drawer link still present, verification offered no write and the
+whole image stayed byte-identical. With that link absent in the
+positive fixture, the ordinary chooser accepted both root files
+(`AN`, 1,200 bytes; `BA`, 0 bytes). Apply in place changed only
+disk LBAs 576 and 577 (root and bitmap); the entire HDF matched an
+independent expected image. A read-only cold start listed both
+files, and read-back confirmed the exact original payload and
+empty file. No physical hardware test was performed.
