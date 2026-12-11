@@ -182,3 +182,13 @@ host, omitting a fragmented file and an empty file which shared metadata
 with a retained file matched a separate whole-image oracle in either
 selection order. Six interruption points resumed or rolled back exactly;
 an otherwise valid recipe naming a different omitted file was refused.
+
+WinUAE/AmigaOS 3.2, ordinary MC68000 build and 8 MiB Fast RAM:
+marking all three files disabled Review; unmarking one allowed the
+selection. Cancel preserved the complete image. Apply omitted
+`Ref/Ref.bin` and `Ref/ZeroBin`, changed only LBAs 514, 515, 538, 546
+and 548, and a cold read-only clone showed and copied only the retained
+empty `Ref/KeepBin`. Native Resume of the host-prepared ABRT copy with
+`DUP2` and a separate approval receipt matched uninterrupted Apply
+byte-for-byte, without a pre-format image. This did not exercise
+interactive Stop/ASL save or physical media.
