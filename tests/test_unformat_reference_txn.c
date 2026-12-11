@@ -403,7 +403,8 @@ static int refuse_last_pfs_file(const char *path) {
     return 0;
 }
 
-static int sfs_select_projection(const char *current_path,const char *expected_path,int empty_only) {
+static int sfs_select_projection(const char *current_path,const char *expected_path,int empty_only,
+                                 int save_native_fixture) {
     DollyBlockSource *input=NULL,*oracle=NULL,*view=NULL;
     assert(dolly_block_open_file(current_path,&input)==DOLLY_BLOCK_OK &&
            dolly_block_open_file(expected_path,&oracle)==DOLLY_BLOCK_OK);
@@ -500,6 +501,10 @@ static int sfs_select_projection(const char *current_path,const char *expected_p
         set_prefix(&m,j,0u);m.stop_at=stop_at;
         assert(SFS_SEL(APPLY,volatile_approve,&after_write,iff)==DOLLY_VET_SECTOR_UNCERTAIN &&
                offer && !m.unmarked_at && m.writes==stop_at);
+        if(save_native_fixture && stop_at==2u) {
+            save_fixture("InterruptedSFS.hdf",m.live,m.size);
+            save_fixture("selected-sfs.iff",iff,bytes);
+        }
         unsigned char *prefix=malloc(m.size);assert(prefix);memcpy(prefix,m.live,m.size);
         memcpy(m.saved_packet,altered,bytes);
         m.writes=m.authorized=0;
@@ -523,8 +528,10 @@ static int sfs_select_projection(const char *current_path,const char *expected_p
 }
 
 int main(int argc,char **argv) {
-    if(argc==4 && !strcmp(argv[1],"--sfs-select-mixed"))return sfs_select_projection(argv[2],argv[3],0);
-    if(argc==4 && !strcmp(argv[1],"--sfs-select-empty"))return sfs_select_projection(argv[2],argv[3],1);
+    if(argc>=4 && (!strcmp(argv[1],"--sfs-select-mixed") || !strcmp(argv[1],"--sfs-select-empty"))) {
+        assert(argc==4 || (argc==5 && !strcmp(argv[4],"--save-native-fixture")));
+        return sfs_select_projection(argv[2],argv[3],!strcmp(argv[1],"--sfs-select-empty"),argc==5);
+    }
     if(argc==3 && !strcmp(argv[1],"--pfs-omit-last"))return refuse_last_pfs_file(argv[2]);
     if(argc>=4 && !strcmp(argv[1],"--local")) {
         assert(argc==4 || (argc==5 && !strcmp(argv[4],"--save-native-fixture")));

@@ -82,7 +82,7 @@ python3 tests/qualify_unformat_sfs_native.py build/dolly-unformat-sfs FIXTURES
 native snapshots named above. The test verifies their fixed SHA-256 values
 before attempting recovery and uses separate temporary output files.
 
-## Selective reconstruction without a pre-format image (portable proof)
+## Selective reconstruction without a pre-format image
 
 The bounded detached-journal route can now keep a strict subset of the
 verified files in its corroborated drawer. It still validates the entire
@@ -97,8 +97,13 @@ magic, big-endian 32-bit count, records in increasing object order
 (big-endian 32-bit object and path byte length including its NUL, then
 the exact filename component), followed by DUR1. Apply, Resume and Undo
 rederive the plan from the normalized preimage. This does not change the
-legacy full-projection recipe. The native GUI does not yet expose this
-writer and rejects its IFF without asking for a historical image.
+legacy full-projection recipe. Native **Choose files...** in the SFS
+review opens the shared two-pane selector. Double-click to move files
+into or out of **Selected for rebuild**; nothing is written until the
+separate **Apply in place** confirmation. Selecting all files keeps the
+existing full-projection recipe. Native Resume accepts engine 7 with the
+matching RDB partition and an independent approval, without requesting
+a historical image.
 
 Host qualification on disposable SFS/0 and SFS/2 copies selected either
 one nonempty and one empty file (nine metadata sectors), or only the empty
@@ -106,3 +111,14 @@ file (six). Both variants matched an independent full-image oracle.
 Across 34 simulated stop points, Resume matched uninterrupted Apply and
 Undo restored the exact post-format image; a re-encoded alternate
 selection with the old plan and a matching test receipt was refused.
+
+
+WinUAE on AmigaOS 3.2 (8 MiB Fast RAM), ordinary MC68000 build:
+SFS/0 Abort left the Quick Format copy unchanged. Native Apply selected
+only `Ref00.bin` (32 KiB) and `Empty.bin` on SFS/0 and SFS/2, changing
+exactly LBAs 514, 515, 516, 518, 519, 520, 521, 522 and 546 on each
+disposable image. On cold read-only restart only those two files were
+listed and both payloads matched. Native SFS/2 Resume from a separately
+prepared ABRT checkpoint with one metadata sector applied produced an
+image identical to uninterrupted Apply. This test covers Resume and
+does not exercise the native Stop/ASL save sequence or physical disks.
