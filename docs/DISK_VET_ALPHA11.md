@@ -1412,5 +1412,13 @@ pass used an empty file with all access bits cleared; it confirmed
 that Dolly retained the file's protection and AmigaDOS denied
 the read. The fixture generator now copies the existing file
 protection into the new entry. No runtime change was needed.
-The mixed-fixture IFF tests remain host-only; no physical tests
-or release.
+Both mixed fixtures also completed Stop and IFF Resume in WinUAE.
+The private QA build accepts only the known fixture digests and held
+at a checkpoint after ABRT and two verified metadata writes. Stop
+left changes at absolute LBAs 512, 514 and 515. Dolly saved an
+8,556-byte FORM DURF receipt via ASL for each variant. After a fresh
+boot, the ordinary build accepted that receipt and its separate
+SHA-256 fingerprint without a pre-format image, and reproduced the
+uninterrupted Apply output byte-for-byte. A further read-only cold
+boot copied the empty file and verified all eight payload hashes
+for each variant. No physical tests or release.

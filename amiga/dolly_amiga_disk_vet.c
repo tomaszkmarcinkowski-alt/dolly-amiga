@@ -4954,8 +4954,16 @@ static int native_reference_bound(const DollyUnformatReferenceJournal *j,const D
             "\x1b\x5a\xed\x09\x7a\xbc\x59\xbc\x0e\xb6\xaf\x78\xac\xb4\x54\x83",
             "\x0b\xd8\xeb\x8a\x15\x00\x93\xb7\x37\x18\x05\xa7\x6f\xe3\x66\x34"
             "\x5c\x3c\xde\x13\x38\xbd\xa0\x44\x67\x0c\xd7\xfe\x4b\x23\x48\x5f"};
+        /* Exact disposable SFS/0 and SFS/2 mixed empty-file fixtures. */
+        static const unsigned char mixed[][33]={
+            "\x9e\x03\x0b\x16\x3e\xf0\xb8\x8f\xe0\xe2\xca\x78\xd6\xd6\xdf\x69"
+            "\x1d\xcd\xcf\xd0\x64\x07\xbc\x2b\x37\x4c\x73\x9a\xd4\x67\x71\xcc",
+            "\x04\xaf\xda\xb2\xb1\x38\x56\xe8\x67\x35\x62\xaa\xbe\xf0\x44\x69"
+            "\xa9\x08\x25\xb6\x5d\xc8\x3a\x62\xf9\xc5\xba\x6c\xdb\x90\x3e\xf2"};
+        const unsigned k=(ep->selected_rdb_dos_type&255u)!=0u;
         if(j->disk_bytes!=8388608u || j->count!=DOLLY_SFS_LOCAL_PROJECTION_SECTORS ||
-           memcmp(j->original_sha256,expected[(ep->selected_rdb_dos_type&255u)!=0],32u))return 0;
+           (memcmp(j->original_sha256,expected[k],32u) &&
+            memcmp(j->original_sha256,mixed[k],32u)))return 0;
     } else if(local) {
         static const unsigned char expected[]=
             "\x80\x59\x8f\x8a\xf6\xbe\x39\x38\xb0\xb2\xc4\xa7\x4e\x3c\xe7\x9b"
