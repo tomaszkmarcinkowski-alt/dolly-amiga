@@ -1223,6 +1223,10 @@ The whole image matched the independent oracle for
 `d69ee2f36b54fb0a240cc4bd039772830e5f88d6b3f7db989a89c6d01d2ecc9f`),
 and a further read-only cold boot opened the eight-byte file and
 listed no sibling in Flock. Data outside the selected partition were
-unchanged. An uninstrumented candidate reached the same review but
-did not change the HDF on fresh Apply. The option remains QA-only
-while that discrepancy is diagnosed. No physical tests or release.
+unchanged. The ordinary candidate now exposes the same guarded
+option. One script-only fresh Apply attempt left the HDF unchanged
+without capturing the outcome; the next ordinary-build run captured
+“Unformat completed and verified,” matched the same whole-image
+oracle and read the same eight bytes after a read-only cold boot
+(SHA-256 `adafd0516eaf541502fdb6e77e6f8a51dbae14df830f30dde87a9be051148557`).
+No physical tests or release.

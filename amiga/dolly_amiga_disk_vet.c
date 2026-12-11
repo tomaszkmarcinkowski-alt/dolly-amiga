@@ -60,10 +60,8 @@
 extern struct Library *AslBase;
 
 static int local_ofs_type(uint32_t type) {
-#ifdef DOLLY_QA_GUI_UNFORMAT
-    if(type==UINT32_C(0x444f5304))return 1;
-#endif
-    return type==UINT32_C(0x444f5300) || type==UINT32_C(0x444f5302);
+    return type==UINT32_C(0x444f5300) || type==UINT32_C(0x444f5302) ||
+           type==UINT32_C(0x444f5304);
 }
 
 /* The font determines the visible row count, not the rail/arrow size. */
