@@ -222,15 +222,18 @@ static int local_test(const char *current_path,const char *expected_path,int sav
     const DollyUnformatReferenceOffline off={{&m,idle,flush,read_sector,write_sector},exclusive,read_aligned};
     const DollyVetHooks pre_stop={NULL,stop_now,NULL},post_stop={&m,guarded_stop,NULL};
     void *iff=NULL;size_t bytes=0;
-    const unsigned patches=sfs?7u:omit==1u?4u:omit==2u?5u:2u;
+    const unsigned patches=sfs?7u:omit==1u?4u:omit?5u:2u;
     const unsigned expected_engine=sfs?DOLLY_UNFORMAT_RESUME_SFS_LOCAL:omit?DOLLY_UNFORMAT_RESUME_PFS_OMIT:DOLLY_UNFORMAT_RESUME_PFS_LOCAL;
     DollyUnformatSfsReview review;
     DollyPfsUnformatReview *pfs_review=sfs?NULL:malloc(sizeof(*pfs_review));
     assert(sfs || pfs_review);
     if(pfs_review)memset(pfs_review,0xff,sizeof(*pfs_review));
     memset(&review,0xff,sizeof(review));
+    const DollyPfsUnformatOmission pair[]={{9u,"Ref/ZeroBin"},{7u,"Ref/Ref.bin"}};
     #define LOCAL_PREPARE(hooks) (sfs? \
         dolly_unformat_sfs_local_prepare(&off,m.size,identity,1u,hooks,j,&iff,&bytes,&review): \
+        omit==3u?dolly_unformat_pfs_omit_many_prepare(&off,m.size,identity,1u,pair,2u, \
+            hooks,j,&iff,&bytes,pfs_review): \
         omit?dolly_unformat_pfs_omit_prepare(&off,m.size,identity,1u,omit==1u?9u:7u, \
             omit==1u?"Ref/ZeroBin":"Ref/Ref.bin",hooks,j,&iff,&bytes,pfs_review): \
         dolly_unformat_pfs_local_prepare_review(&off,m.size,identity,1u,hooks,j,&iff,&bytes,pfs_review))
@@ -265,7 +268,7 @@ static int local_test(const char *current_path,const char *expected_path,int sav
         if(omit) {
             assert(pfs_review->count==2u && pfs_review->rows[0].kind==DOLLY_PFS_UNFORMAT_DRAWER &&
                    pfs_review->rows[1].kind==DOLLY_PFS_UNFORMAT_FILE &&
-                   !strcmp(pfs_review->rows[1].path,omit==1u?"Ref/Ref.bin":"Ref/ZeroBin"));
+                   !strcmp(pfs_review->rows[1].path,omit==3u?"Ref/KeepBin":omit==1u?"Ref/Ref.bin":"Ref/ZeroBin"));
         } else if(expect_empty) {
             assert(pfs_review->count==3u);
             assert(pfs_review->rows[0].kind==DOLLY_PFS_UNFORMAT_DRAWER &&
@@ -324,8 +327,16 @@ static int local_test(const char *current_path,const char *expected_path,int sav
         altered=malloc(bytes);
         assert(payload && altered);
         memcpy(payload,parsed.payload,parsed.payload_size);
-        payload[11]=omit==1u?7u:9u;
-        memcpy(payload+16,omit==1u?"Ref/Ref.bin":"Ref/ZeroBin",11u);
+        if(omit==3u) {
+            /* The input was out of order. DUP2 must sort by node. */
+            assert(!memcmp(payload,"DUP2",4u) && payload[11]==2u &&
+                   payload[15]==7u && payload[35]==9u);
+            payload[35]=10u;
+            memcpy(payload+40,"Ref/KeepBin",11u);
+        } else {
+            payload[11]=omit==1u?7u:9u;
+            memcpy(payload+16,omit==1u?"Ref/Ref.bin":"Ref/ZeroBin",11u);
+        }
         DollyUnformatResumeIff false_view=parsed;
         false_view.payload=payload;
         assert(dolly_unformat_resume_iff_encode(&false_view,altered,bytes));
@@ -400,6 +411,10 @@ int main(int argc,char **argv) {
     if(argc>=4 && !strcmp(argv[1],"--pfs-omit-empty")) {
         assert(argc==4 || (argc==5 && !strcmp(argv[4],"--save-native-fixture")));
         return local_test(argv[2],argv[3],argc==5,0,1,1u);
+    }
+    if(argc>=4 && !strcmp(argv[1],"--pfs-omit-pair")) {
+        assert(argc==4 || (argc==5 && !strcmp(argv[4],"--save-native-fixture")));
+        return local_test(argv[2],argv[3],argc==5,0,1,3u);
     }
     if(argc==4 && !strcmp(argv[1],"--pfs-omit-fragmented"))return local_test(argv[2],argv[3],0,0,1,2u);
     if(argc==4 && !strcmp(argv[1],"--local-pfs-mixed-review"))return local_test(argv[2],argv[3],0,0,1,0);

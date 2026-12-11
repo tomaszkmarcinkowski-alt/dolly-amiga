@@ -45,8 +45,10 @@ static int valid_view(const DollyUnformatResumeIff *v) {
         return (v->original_dos_type==UINT32_C(0x50465301) ||
                 v->original_dos_type==UINT32_C(0x50465303)) &&
                !memcmp(v->original_sector,v->final_sector,BS) &&
-               !memcmp(v->payload,v->engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT?
-                                  "DUP1\r\n\032\n":"DUR1\r\n\032\n",8);
+               (v->engine==DOLLY_UNFORMAT_RESUME_PFS_OMIT?
+                  (!memcmp(v->payload,"DUP1\r\n\032\n",8) ||
+                   !memcmp(v->payload,"DUP2\r\n\032\n",8)):
+                  !memcmp(v->payload,"DUR1\r\n\032\n",8));
     if(v->engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL)
         return (v->original_dos_type==UINT32_C(0x53465300) ||
                 v->original_dos_type==UINT32_C(0x53465302)) &&

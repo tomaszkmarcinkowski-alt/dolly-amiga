@@ -161,3 +161,24 @@ separate copies of a PFS/3 RDB partition with automount disabled:
 
 The tested path omits one regular file; it is not a general multi-file
 selector. Physical hardware was not tested.
+
+### Multiple omissions
+
+The same bounded compact-tree path can now omit a set of regular files.
+It merges all changes in one audited overlay, removes directory entries
+from highest to lowest offset in each shared directory block and changes
+only metadata. It refuses to omit the last regular file, duplicate
+selections, a truncated review, links, or an oversized patch footprint.
+The existing per-file restrictions (one anode block and one allocation
+page per file) remain. The GUI reuses the scrollable picker with
+checkboxes and reviews every omitted path before permitting Apply.
+
+One omission still emits the existing `DUP1`. For two or more, engine 6
+stores `DUP2`: eight-byte magic, big-endian 32-bit count, records in
+strictly increasing anode order (big-endian 32-bit anode and path byte
+length including NUL, then the path), followed by `DUR1`. Apply, Resume
+and Undo rebuild the exact selection from the normalized preimage. On the
+host, omitting a fragmented file and an empty file which shared metadata
+with a retained file matched a separate whole-image oracle in either
+selection order. Six interruption points resumed or rolled back exactly;
+an otherwise valid recipe naming a different omitted file was refused.

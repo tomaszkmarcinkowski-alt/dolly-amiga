@@ -128,6 +128,13 @@ DollyUnformatReferenceResult dolly_unformat_pfs_omit_prepare(
     const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],unsigned partition,
     uint32_t node,const char *reviewed_path,const DollyVetHooks *,
     DollyUnformatReferenceJournal *,void **,size_t *,DollyPfsUnformatReview *);
+/* For multiple omissions the caller keeps the selection and its paths
+ * immutable through Prepare, separate from the retained review buffer. */
+DollyUnformatReferenceResult dolly_unformat_pfs_omit_many_prepare(
+    const DollyUnformatReferenceOffline *,uint64_t,
+    const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],unsigned partition,
+    const DollyPfsUnformatOmission *,unsigned,const DollyVetHooks *,
+    DollyUnformatReferenceJournal *,void **,size_t *,DollyPfsUnformatReview *);
 DollyVetSectorResult dolly_unformat_pfs_omit_execute(
     const DollyUnformatReferenceOffline *,uint64_t,
     const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],const void *,size_t,

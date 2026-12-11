@@ -128,6 +128,41 @@ def main():
         subset_path.write_bytes(subset)
         result = check([build / "test-unformat-reference-txn", f"--pfs-omit-{switch}", live, subset_path])
         assert f"Apply and {6 if fragment else 5} cold Stop, Resume and Undo cases verified" in result
+    # Add an independent third regular file with a canonical empty head.
+    # Both excluded entries share its directory and anode pages.
+    third_quick, third_full = bytearray(fixture), bytearray(oracle)
+    for data in (third_quick, third_full):
+        ab = at(26) + 16 + 10 * 12
+        assert not any(data[ab:ab + 12])
+        struct.pack_into(">3I", data, ab, 0, 0xFFFFFFFF, 0)
+        db = at(34) + 20
+        entry = bytearray(data[db + 28:db + 56])
+        assert entry[18:25] == b"ZeroBin" and not any(data[db + 56:db + 85])
+        put(entry, 2, 10)
+        entry[18:25] = b"KeepBin"
+        data[db + 56:db + 84] = entry
+    retained = third_full
+    ab = at(26) + 16 + 7 * 12
+    retained[ab:ab + 36] = bytes(36)
+    db = at(34) + 20
+    retained[db:db + 28] = retained[db + 56:db + 84]
+    retained[db + 28:db + 84] = bytes(56)
+    free = at(2) + 17 * 4
+    put(retained, free, get(retained, free) + 48)
+    for start in (OLD_DATA, MOVED_DATA):
+        for block in range(start, start + HALF):
+            bit = block - OLD_DATA
+            retained[at(36) + 12 + bit // 8] |= 128 >> (bit % 8)
+    assert changed(third_quick, retained) == [514, 515, 538, 546, 548]
+    three_path, retained_path = out / "three-quick.hdf", out / "omit-two-expected.hdf"
+    three_path.write_bytes(third_quick)
+    retained_path.write_bytes(retained)
+    multi = check([build / "test-unformat-pfs", "--preview-omit-many", three_path, retained_path])
+    pair = check([build / "test-unformat-reference-txn", "--pfs-omit-pair", three_path, retained_path])
+    assert "Apply and 6 cold Stop, Resume and Undo cases verified" in pair
+    print(pair.strip())
+    assert "either order" in multi and three_path.read_bytes() == third_quick
+    print(multi.strip())
     assert live.read_bytes() == fixture and expected.read_bytes() == oracle
     assert quick.read_bytes() == original and projection.read_bytes() == projected
     print("PFS/3: fragmented Ref.bin and empty ZeroBin, two metadata sectors; four contradictions refused; both selective recipes passed Apply, Stop, Resume and Undo.")

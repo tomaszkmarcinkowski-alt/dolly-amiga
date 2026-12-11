@@ -186,7 +186,47 @@ static int mixed_selection(const char *quick,const char *full) {
     return 0;
 }
 
+static int multiple_selection(const char *quick,const char *expected) {
+    enum { START=512*SECTOR, LENGTH=8388608 };
+    DollyBlockSource *input=NULL,*oracle=NULL,*view=NULL;
+    assert(dolly_block_open_file(quick,&input)==DOLLY_BLOCK_OK &&
+           dolly_block_open_file(expected,&oracle)==DOLLY_BLOCK_OK);
+    DollyPfsUnformatReview *r=malloc(sizeof(*r));
+    assert(r);
+    const DollyPfsUnformatOmission omit[]={{7u,"Ref/Ref.bin"},{9u,"Ref/ZeroBin"},{10u,"Ref/KeepBin"}};
+    const DollyPfsUnformatOmission reversed[]={omit[1],omit[0]};
+    const DollyPfsUnformatOmission duplicate[]={omit[0],omit[0]};
+    const DollyPfsUnformatOmission bad[]={omit[0],{9u,"Ref/KeepBin"}};
+    assert(!dolly_pfs3_unformat_preview_omit_many(input,START,LENGTH,duplicate,2u,
+            NULL,NULL,&view,r) && !view && !r->count);
+    assert(!dolly_pfs3_unformat_preview_omit_many(input,START,LENGTH,bad,2u,
+            NULL,NULL,&view,r) && !view && !r->count);
+    assert(!dolly_pfs3_unformat_preview_omit_many(input,START,LENGTH,omit,3u,
+            NULL,NULL,&view,r) && !view && !r->count);
+    assert(!dolly_pfs3_unformat_preview_omit_many(input,START,LENGTH,omit,2u,
+            cancel_preview,NULL,&view,r) && !view && !r->count);
+    for(unsigned i=0;i<2u;++i) {
+        assert(dolly_pfs3_unformat_preview_omit_many(input,START,LENGTH,i?reversed:omit,2u,
+                NULL,NULL,&view,r) && view && r->count==2u && !r->omitted);
+        assert(r->rows[0].kind==DOLLY_PFS_UNFORMAT_DRAWER &&
+               !strcmp(r->rows[1].path,omit[2].path) && !r->rows[1].bytes);
+        const uint64_t bytes=dolly_block_size(input);
+        assert(bytes==dolly_block_size(oracle));
+        for(uint64_t at=0;at<bytes;at+=SECTOR) {
+            unsigned char have[SECTOR],want[SECTOR];
+            assert(dolly_block_read(view,at,have,sizeof(have)).status==DOLLY_BLOCK_OK &&
+                   dolly_block_read(oracle,at,want,sizeof(want)).status==DOLLY_BLOCK_OK &&
+                   !memcmp(have,want,sizeof(have)));
+        }
+        dolly_block_close(view);view=NULL;
+    }
+    free(r);dolly_block_close(oracle);dolly_block_close(input);
+    puts("PFS/3 multi-omit: either order yields the exact same audited overlay.");
+    return 0;
+}
+
 int main(int argc,char **argv) {
+    if(argc==4 && !strcmp(argv[1],"--preview-omit-many"))return multiple_selection(argv[2],argv[3]);
     if(argc==4 && !strcmp(argv[1],"--preview-omit"))return mixed_selection(argv[2],argv[3]);
     Disk *current=calloc(1,sizeof(*current)),*reference=calloc(1,sizeof(*reference)),
          *staged=calloc(1,sizeof(*staged));

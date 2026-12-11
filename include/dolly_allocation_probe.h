@@ -245,6 +245,18 @@ int dolly_pfs3_unformat_open_candidate(DollyBlockSource *,uint64_t start,uint64_
 int dolly_pfs3_unformat_open_candidate_review(DollyBlockSource *,uint64_t start,uint64_t length,
     DollyPfsAuditNotify,void *,DollyBlockSource **view,DollyPfsUnformatReview *);
 
+typedef struct DollyPfsUnformatOmission {
+    uint32_t node;
+    const char *path; /* Exact rendered path from the verified review. */
+} DollyPfsUnformatOmission;
+
+/* One audited overlay for the entire selection. No payload writes.
+ * At least one regular file must remain; links, truncated reviews,
+ * ambiguous owners, and oversized patch footprints are refused. */
+int dolly_pfs3_unformat_preview_omit_many(DollyBlockSource *,uint64_t start,uint64_t length,
+    const DollyPfsUnformatOmission *,unsigned,DollyPfsAuditNotify,void *,
+    DollyBlockSource **view,DollyPfsUnformatReview *);
+
 /* Host/diagnostic selective projection; no write authorization or IFF.
  * Omits one reviewed regular file in a compact, fully checked tree.
  * Its directory block, anode block and at most one bitmap page are

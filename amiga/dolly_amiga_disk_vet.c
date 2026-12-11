@@ -859,14 +859,18 @@ typedef struct VetPartitionRow {
 } VetPartitionRow;
 
 static int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,unsigned count,
-                         const char *title,const char *action,int multiple,int review,const char *alt) {
+                         const char *title,const char *action,int multiple,int review,const char *alt,
+                         uint32_t *omit_mask) {
     struct Window *w=NULL;
     struct Gadget *gadgets=NULL,*last,*scan,*listview;
     APTR visual=NULL;
     struct NewGadget ng={0};
     struct List rows;
     int result=-2,selected=-1,done=0;
-    unsigned mask=0;
+    uint32_t mask=0;
+    if(omit_mask)*omit_mask=0;
+    if(multiple && (!count || count>32u))goto out;
+    const uint32_t all=multiple?UINT32_MAX>>(32u-count):0;
     pump(v);
     if(v->stop_now || v->close_now){result=-1;goto out;}
     if(!items)goto out;
@@ -944,7 +948,7 @@ static int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,unsigned count,
             else if(alt && id==VET_REPAIR){result=-3;done=1;}
             else if(id==VET_PARTITIONS && !review && (unsigned)code<count) {
                 if(multiple) {
-                    const unsigned bit=1u<<code;
+                    const uint32_t bit=UINT32_C(1)<<code;
                     mask^=bit;
                     GT_SetGadgetAttrs(listview,w,NULL,GTLV_Labels,(ULONG)-1,TAG_DONE);
                     items[code].text[1]=(mask&bit)?'x':' ';
@@ -953,9 +957,12 @@ static int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,unsigned count,
                     GT_SetGadgetAttrs(listview,w,NULL,GTLV_Labels,(ULONG)&rows,
                                       GTLV_Selected,(ULONG)code,TAG_DONE);
                 } else selected=items[code].unavailable?-1:(int)code;
-                GT_SetGadgetAttrs(scan,w,NULL,GA_Disabled,multiple?!mask:selected<0,TAG_DONE);
-            } else if(id==VET_SCAN && (review || (multiple?mask!=0:selected>=0))){
-                result=review?0:multiple?(int)mask:selected;done=1;
+                GT_SetGadgetAttrs(scan,w,NULL,GA_Disabled,
+                    multiple?(!mask || (omit_mask && mask==all)):selected<0,TAG_DONE);
+            } else if(id==VET_SCAN && (review || (multiple?
+                       mask && (!omit_mask || mask!=all):selected>=0))){
+                if(omit_mask)*omit_mask=mask;
+                result=review || omit_mask?0:multiple?(int)mask:selected;done=1;
             }
         }
     }
@@ -969,7 +976,7 @@ out:
 
 static int pick_vet_rows(VetWindow *v,VetPartitionRow *items,unsigned count,
                          const char *title,const char *action,int multiple,int review) {
-    return pick_vet_rows_alt(v,items,count,title,action,multiple,review,NULL);
+    return pick_vet_rows_alt(v,items,count,title,action,multiple,review,NULL,NULL);
 }
 
 static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned count) {
@@ -5042,7 +5049,8 @@ done:
     return result;
 }
 
-static int pfs_review_proposal(VetWindow *v,const DollyPfsUnformatReview *review,const char *excluded) {
+static int pfs_review_proposal(VetWindow *v,const DollyPfsUnformatReview *review,
+                               const DollyPfsUnformatOmission *excluded,unsigned excluded_count) {
     if(!review || review->count>DOLLY_PFS_UNFORMAT_PREVIEW_MAX ||
        !(review->count || review->omitted))return -2;
     VetPartitionRow *rows=calloc(LOG_LINES,sizeof(*rows));
@@ -5055,10 +5063,12 @@ static int pfs_review_proposal(VetWindow *v,const DollyPfsUnformatReview *review
     unsigned count=0,shown=0;
     int result=-2;
     char line[sizeof(review->rows[0].path)+40u];
-    if(pixels<1 || !unformat_review_row(rows,&count,&rp,pixels,excluded?
-            "The verified tree will be restored without this file:":"The whole verified tree will be restored.") ||
-       (excluded && !unformat_review_row(rows,&count,&rp,pixels,excluded)) ||
-       !unformat_review_row(rows,&count,&rp,pixels,"This preview does not verify the old contents of file data."))
+    if(pixels<1 || !unformat_review_row(rows,&count,&rp,pixels,excluded_count?
+            "The verified tree will be restored without the files below:":
+            "The whole verified tree will be restored."))goto done;
+    for(unsigned i=0;i<excluded_count;++i)
+        if(!unformat_review_row(rows,&count,&rp,pixels,excluded[i].path))goto done;
+    if(!unformat_review_row(rows,&count,&rp,pixels,"This preview does not verify the old contents of file data."))
         goto done;
     unsigned files=0,links=0;
     for(;shown<review->count;++shown) {
@@ -5087,7 +5097,7 @@ static int pfs_review_proposal(VetWindow *v,const DollyPfsUnformatReview *review
         if(!unformat_review_row(rows,&count,&rp,pixels,line))goto done;
     }
     result=pick_vet_rows_alt(v,rows,count,"PFS Unformat - Review files","Continue",0,1,
-                            !excluded && !omitted && !links && files>=2u?"Omit a file...":NULL);
+                            !excluded_count && !omitted && !links && files>=2u?"Omit files...":NULL,NULL);
 done:
     free(rows);
     return result;
@@ -5095,7 +5105,9 @@ done:
 
 /* Keep row identity separate from the display text; confirm the entire
  * escaped path in the subsequent review before approving any writes. */
-static int pfs_pick_omission(VetWindow *v,const DollyPfsUnformatReview *review) {
+static int pfs_pick_omission(VetWindow *v,const DollyPfsUnformatReview *review,
+                             DollyPfsUnformatOmission *selected,unsigned *picked) {
+    *picked=0;
     VetPartitionRow *rows=calloc(review->count,sizeof(*rows));
     if(!rows)return -2;
     unsigned indices[DOLLY_PFS_UNFORMAT_PREVIEW_MAX],count=0;
@@ -5110,19 +5122,26 @@ static int pfs_pick_omission(VetWindow *v,const DollyPfsUnformatReview *review) 
         const size_t cap=sizeof(rows[count].text);
         const char *path=review->rows[i].path;
         const size_t len=strlen(path);
-        if(len<cap && TextLength(&rp,(STRPTR)path,(ULONG)len)<=pixels)
-            memcpy(label,path,len+1u);
-        else {
+        if(len+4u<cap)snprintf(label,cap,"[ ] %s",path);
+        else label[0]=0;
+        if(!label[0] || TextLength(&rp,(STRPTR)label,(ULONG)strlen(label))>pixels) {
             const char *base=strrchr(path,'/');
             base=base?base+1:path;
-            snprintf(label,cap,"%u: ...%.85s",count+1u,base);
+            snprintf(label,cap,"[ ] %u: ...%.80s",count+1u,base);
         }
         indices[count++]=i;
     }
-    const int choice=count>=2u?pick_vet_rows(v,rows,count,
-                "PFS Unformat - Choose one file to omit","Review",0,0):-2;
+    uint32_t mask=0;
+    const int choice=count>=2u?pick_vet_rows_alt(v,rows,count,
+                "PFS Unformat - Mark files to omit","Review",1,0,NULL,&mask):-2;
     free(rows);
-    return choice>=0?(int)indices[choice]:choice;
+    if(choice==0)
+        for(unsigned i=0;i<count;++i)
+            if(mask&(UINT32_C(1)<<i)) {
+                const unsigned k=indices[i];
+                selected[(*picked)++]=(DollyPfsUnformatOmission){review->rows[k].node,review->rows[k].path};
+            }
+    return choice;
 }
 
 static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff,
@@ -5143,7 +5162,7 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
     DollyUnformatResumeIff env;
     int offer=0;
     DollyUnformatSfsReview *review=NULL;
-    DollyPfsUnformatReview *pfs_review=NULL;
+    DollyPfsUnformatReview *pfs_review=NULL,*retained=NULL;
     *changed=0;
     const char *why="Not enough memory to prepare Unformat.";
     if(!r || !j)goto done;
@@ -5234,24 +5253,24 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
                   !dolly_unformat_reference_build_iff(j,ref->source,&packet,&bytes))goto done;
         if(!native_reference_bound(j,ep,local))goto done;
         if(local) {
-            int decision=partial?sfs_review_proposal(v,review):pfs_review_proposal(v,pfs_review,NULL);
+            int decision=partial?sfs_review_proposal(v,review):pfs_review_proposal(v,pfs_review,NULL,0);
             if(!partial && decision==-3) {
-                const int item=pfs_pick_omission(v,pfs_review);
-                decision=item;
-                if(item>=0) {
+                DollyPfsUnformatOmission excluded[DOLLY_PFS_UNFORMAT_PREVIEW_MAX];
+                unsigned count=0;
+                decision=pfs_pick_omission(v,pfs_review,excluded,&count);
+                if(decision==0) {
                     unsigned char original[32];
-                    char excluded[sizeof(pfs_review->rows[0].path)];
                     memcpy(original,j->original_sha256,sizeof(original));
-                    strcpy(excluded,pfs_review->rows[item].path);
-                    const uint32_t node=pfs_review->rows[item].node;
+                    why="Not enough memory to review the retained PFS files.";
+                    if(!(retained=malloc(sizeof(*retained))))goto done;
                     free(packet);packet=NULL;bytes=0;
-                    why="Cannot safely omit this file. No sectors were written.";
-                    if(dolly_unformat_pfs_omit_prepare(&io,r->writer.capacity,id,partition,node,excluded,
-                            hooks,j,&packet,&bytes,pfs_review)!=DOLLY_UNFORMAT_REFERENCE_READY ||
+                    why="Cannot safely omit these files. No sectors were written.";
+                    if(dolly_unformat_pfs_omit_many_prepare(&io,r->writer.capacity,id,partition,excluded,count,
+                            hooks,j,&packet,&bytes,retained)!=DOLLY_UNFORMAT_REFERENCE_READY ||
                        memcmp(original,j->original_sha256,sizeof(original)) ||
                        !native_reference_bound(j,ep,local))goto done;
                     engine=DOLLY_UNFORMAT_RESUME_PFS_OMIT;
-                    decision=pfs_review_proposal(v,pfs_review,excluded);
+                    decision=pfs_review_proposal(v,retained,excluded,count);
                 }
             }
             if(decision!=0) {
@@ -5325,7 +5344,7 @@ done:
     }
     dolly_warnings_clear(&warnings);
     if(offer && v->stop_now && show_native_unformat_stop(v,packet,bytes))*cancelled=1;
-    free(pfs_review);free(review);free(accepted);free(packet);free(j);free(r);
+    free(retained);free(pfs_review);free(review);free(accepted);free(packet);free(j);free(r);
     return why;
 }
 
