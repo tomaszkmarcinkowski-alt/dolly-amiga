@@ -1155,3 +1155,16 @@ matches its plan. The optional test harness takes the projected HDF
 as an oracle only. Host suite 76/76; MC68000 GUI builds passed. The
 local engine is not yet attached to Disk Vet or tested writing via
 WinUAE.
+
+Disk Vet's selected-partition dialog now offers **Check surviving
+data** for a fresh DOS/0 or DOS/2 selection, with **Use reference...**
+preserved as an alternative. The partial result is reviewed before
+a separate **Apply in place** confirmation. Dolly keeps the exact
+reviewed IFF bytes in RAM, including the original disk digest, so
+changes while the requester is open invalidate the approval rather
+than silently producing a new plan. The native writer releases the
+read-only scan guard, reacquires Inhibit, and rechecks the approved
+state under the existing selected-partition write fence. Cold
+Resume recognizes OFS-local IFF separately and does not ask for a
+pre-format image. This change does not add OFS-local Start over
+after ABRT when no approved IFF is available.

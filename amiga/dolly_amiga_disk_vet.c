@@ -61,6 +61,10 @@ extern struct Library *AslBase;
 
 /* Default rail and arrow dimensions of the GadTools LISTVIEW used by
  * the device picker. The font still determines the visible row count. */
+static int local_ofs_type(uint32_t type) {
+    return type==UINT32_C(0x444f5300) || type==UINT32_C(0x444f5302);
+}
+
 enum { VET_LIST_RAIL_WIDTH=16,VET_LIST_ARROW_HEIGHT=8 };
 enum { VET_STOP=601,VET_SAVE,VET_PARTITIONS=606,VET_SCAN,VET_CANCEL,VET_SCROLL,VET_HIDE,VET_FOUND,VET_UNDELETE,VET_SELECTED,VET_ABORT,VET_REPAIR,VET_SFS_EXPORT, LOG_LINES=192,LOG_COLS=116 };
 typedef struct VetPaint {
@@ -704,20 +708,22 @@ static void pump(VetWindow *v) {
                         strcpy(preview,"The selected files do not form a consistent draft. No sectors were written.");
                     const int can_export=!v->restart_preview && v->vet_disk_reader && AslBase &&
                         count.files==v->selected;
-                    const int can_verify=(can_export || (v->restart_preview && AslBase &&
+                    const int can_local=!v->restart_preview && v->unformat_scope &&
+                        local_ofs_type(v->history_layout.dos_type) && count.files==v->selected;
+                    const int can_verify=(can_local || can_export || (v->restart_preview && AslBase &&
                         count.files==v->selected)) && dolly_unformat_selective_native_apply_type(v->history_layout.dos_type) &&
                         v->selected<=DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES;
                     if(v->restart_preview)
                         strncat(preview,can_verify?"\nAn in-place plan requires the pre-format reference.":
                                 "\nNo write is available for this selection.",sizeof(preview)-strlen(preview)-1u);
-                    const LONG choice=v->restart_preview && can_verify?
+                    const LONG choice=!can_export && can_verify?
                         dolly_amiga_easy_request(v->w,"Unformat - Rebuild preview",preview,
                             "Verify selection...","Back",NULL):
                         can_export?dolly_amiga_easy_request(v->w,"Unformat - Rebuild preview",preview,
                             "Save new HDF...",can_verify?"Verify selection...":"Back",can_verify?"Back":NULL):
                         dolly_amiga_easy_request(v->w,"Unformat - Rebuild preview",preview,"OK",NULL,NULL);
                     if(choice==1 && can_export)v->export_requested=1;
-                    else if(choice==(v->restart_preview?1:2) && can_verify)v->verify_selection_requested=1;
+                    else if(choice==(can_export?2:1) && can_verify)v->verify_selection_requested=1;
                 } else
                 if((!(v->history_layout.dos_type&1u) ||
                     dolly_amiga_easy_request(v->w,"Warning - FFS Undelete",
@@ -3606,35 +3612,54 @@ static const char *run_unformat_apply_copy(VetWindow *,DollyBlockSource *,BPTR,
 
 static void run_unformat_apply_native(VetWindow *,DollyBlockSource *,BPTR,
     const DollyUnformatFfsSelectedHeader *,const char *const *,unsigned,
-    const DollyUnformatFfsSelectivePlan *);
+    const DollyUnformatFfsSelectivePlan *,void *,size_t);
 
-/* Verify the exact selected paths against the trusted old partition image.
- * No writable disk or IFF interface is exposed to this path. */
+/* Verify the exact selection before offering writes. For local OFS,
+ * keep the full reviewed IFF unchanged through approval and execution. */
+static void unformat_transaction_id(VetWindow *v,unsigned char id[32]) {
+    struct DateStamp stamp={0};
+    DateStamp(&stamp);
+    DollySha256 sha;
+    dolly_sha256_init(&sha);
+    dolly_sha256_update(&sha,&stamp,sizeof(stamp));
+    dolly_sha256_update(&sha,v->path,strlen(v->path)+1u);
+    dolly_sha256_final(&sha,id);
+}
 static void run_unformat_verify_selection(VetWindow *v) {
     v->verify_selection_requested=0;
     const int restart=v->restart_preview;
-    if(!v->w || !AslBase || (!restart && (!v->vet_disk_reader ||
+    if(!v->w || (!restart && (!v->vet_disk_reader ||
        (!v->vet_disk && !v->unformat_scope))) || !v->review_rows ||
        !dolly_unformat_selective_native_apply_type(v->history_layout.dos_type) || !v->selected ||
        v->selected>DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES)return;
 
-    if(dolly_amiga_easy_request(v->w,"Unformat - Verify selection",
+    const int eligible_local=!restart && v->unformat_scope && local_ofs_type(v->history_layout.dos_type);
+    int local=0;
+    if(eligible_local) {
+        const LONG mode=dolly_amiga_easy_request(v->w,"Unformat - Verify selection",
+            "Check just the selected files using surviving OFS metadata?\n"
+            "No pre-format image is needed for this partial reconstruction.",
+            "Check surviving data",AslBase?"Use reference...":"Cancel",AslBase?"Cancel":NULL);
+        if(mode!=1 && !(AslBase && mode==2))return;
+        local=mode==1;
+    } else if(!AslBase || dolly_amiga_easy_request(v->w,"Unformat - Verify selection",
         "Select a trusted RAW partition image from before Quick Format.\n"
         "Dolly will check these exact paths and their data without writing anything.",
         "Select reference","Cancel",NULL)!=1)return;
     char path[256];
-    if(!dolly_amiga_pick_named_backup_open(v->w,"Select pre-format partition image",
+    if(!local && !dolly_amiga_pick_named_backup_open(v->w,"Select pre-format partition image",
                                           "pre-format.hdf",path))return;
 
     DollyAmigaDiagnosticFile reader={0};
     DollyBlockSource *reference=NULL;
     DollyUnformatFfsSelectivePlan *plan=NULL;
     unsigned char *header=NULL;
-    const BPTR lock=Lock((STRPTR)path,ACCESS_READ);
+    const BPTR lock=local?0:Lock((STRPTR)path,ACCESS_READ);
     const BPTR copy=lock?DupLock(lock):0;
     const BPTR file=copy?OpenFromLock(copy):0;
     if(copy && !file)UnLock(copy);
-    char summary[216];
+    char summary[340];
+    void *local_packet=NULL;size_t local_bytes=0;
     const char *why="Cannot read a compatible reference. The disk was not written.";
     uint64_t size=0;
     uint32_t hash;
@@ -3650,7 +3675,8 @@ static void run_unformat_verify_selection(VetWindow *v) {
         if(previous_map!=v->vet_disk_map) {v->vet_disk_map=previous_map;goto done;}
         why="Cannot read a compatible reference. The disk was not written.";
     }
-    if(!file || (v->unformat_scope &&
+    if(local)size=v->history_layout.length;
+    else if(!file || (v->unformat_scope &&
         !dolly_amiga_read_guard_allows_lock(v->unformat_scope->mount_guard,lock)) ||
        dolly_amiga_diagnostic_open(&reader,file,&reference,&size)!=DOLLY_BLOCK_OK ||
        size!=v->history_layout.length)goto done;
@@ -3669,7 +3695,8 @@ static void run_unformat_verify_selection(VetWindow *v) {
            !v->files[i].picked || r->file->source_block!=v->files[i].item->block)goto done;
         const uint64_t offset=(uint64_t)r->file->source_block*512u;
         if(offset>size || 512u>size-offset ||
-           dolly_block_read(reference,offset,header+512u*count,512u).status!=DOLLY_BLOCK_OK)
+           dolly_block_read(local?v->vet_disk_reader:reference,
+                            local?v->history_layout.start+offset:offset,header+512u*count,512u).status!=DOLLY_BLOCK_OK)
             goto done;
         char *reviewed=malloc(strlen(r->file->path)+1u);
         if(!reviewed)goto done;
@@ -3700,12 +3727,31 @@ static void run_unformat_verify_selection(VetWindow *v) {
         if(valid)*plan=j->plan;
         free(j);free(receipt);
         if(!valid || v->stop_now)goto done;
+    } else if(local) {
+        unsigned char id[32];
+        unformat_transaction_id(v,id);
+        DollyUnformatResumeIff env;
+        DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
+        why="Surviving metadata does not verify these paths and their OFS data chains. No sectors were written.";
+        const int valid=j && dolly_unformat_ofs_local_review_image(v->vet_disk_reader,id,
+            (unsigned)v->vet_selected->partition+1u,&v->history_layout,selected,paths,count,
+            &check,&local_packet,&local_bytes)==DOLLY_UNFORMAT_FFS_READY &&
+            dolly_unformat_resume_iff_decode(local_packet,local_bytes,&env) &&
+            dolly_unformat_selective_journal_decode(env.payload,env.payload_size,j);
+        if(valid)*plan=j->plan;
+        free(j);
+        if(!valid || v->stop_now)goto done;
     } else if(dolly_unformat_ffs_selective_review(v->vet_disk_reader,&v->history_layout,
               reference,&ref,selected,paths,count,&check,plan)!=DOLLY_UNFORMAT_FFS_READY || v->stop_now)
         goto done;
     why="The scanned device or partition changed. The disk was not written.";
     if(!vet_native_map(v,&hash) || hash!=v->vet_disk_map)goto done;
-    if(restart && v->restart_final)
+    if(local)
+        snprintf(summary,sizeof(summary),"Partial OFS reconstruction: %u file(s), %u folder(s).\n"
+                 "Unverified and unselected files will not be restored.\n"
+                 "Later writes may overwrite data still recoverable now. No sectors were written.",
+                 plan->files,plan->directories);
+    else if(restart && v->restart_final)
         snprintf(summary,sizeof(summary),"Completed filesystem verified: %u file(s), %u folder(s).\n"
                  "Only the original DosType needs restoring. Nothing has been written.",
                  plan->files,plan->directories);
@@ -3722,17 +3768,17 @@ done:
         add_line(v,why?DOLLY_VET_LIMIT:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,why?why:summary);
         finish_diagnostic_view(v);
     }
-    if(v->w && !why && restart) {
+    if(v->w && !why && (restart || local)) {
         if(dolly_amiga_easy_request(v->w,"Unformat - Verify selection",summary,
                                    v->restart_final?"Finish in place...":"Apply in place...","Back",NULL)==1)
-            run_unformat_apply_native(v,reference,lock,selected,paths,count,plan);
+            run_unformat_apply_native(v,reference,lock,selected,paths,count,plan,local_packet,local_bytes);
     } else if(v->w && !why) {
         const LONG action=dolly_amiga_easy_request(v->w,"Unformat - Verify selection",summary,
                                                    "Apply to new HDF...",
                                                    v->unformat_scope?"Apply in place...":"Close",
                                                    v->unformat_scope?"Close":NULL);
         if(action==2 && v->unformat_scope) {
-            run_unformat_apply_native(v,reference,lock,selected,paths,count,plan);
+            run_unformat_apply_native(v,reference,lock,selected,paths,count,plan,local_packet,local_bytes);
         } else if(action==1) {
             /* The reference lock, reader and selected headers must survive
              * approval, preparation and application of the exact proposal. */
@@ -3747,7 +3793,7 @@ done:
     if(file)Close(file);
     if(lock)UnLock(lock);
     for(unsigned i=0;i<count;++i)free((void *)paths[i]);
-    free(header);free(plan);
+    free(header);free(plan);free(local_packet);
 }
 
 /* A marker is only a reason to offer inspection, never evidence that
@@ -4455,6 +4501,7 @@ static int native_resume_approve(void *context,DollyUnformatSelectiveDurability 
 static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
     const RestoreImageFile *approved,const RestoreImageFile *ref,const void *packet,
     const void *trusted,size_t bytes,const DollyVetHooks *hooks,int *may_have_written,int *offer) {
+    const int local=ref==NULL;
     const int fresh=offer!=NULL, restart=fresh && v->restart_preview, apply=fresh && !restart;
     if(offer)*offer=0;
     const DollyEndpoint *ep=v->vet_selected;
@@ -4469,9 +4516,11 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
        !dolly_unformat_selective_receipt_matches_partition(packet,bytes,
            (unsigned)ep->partition+1u,ep->partition_start_bytes,ep->partition_length_bytes) ||
        !dolly_unformat_resume_iff_decode(packet,bytes,&env) ||
+       env.engine!=(local?DOLLY_UNFORMAT_RESUME_OFS_LOCAL:DOLLY_UNFORMAT_RESUME_DUF1) ||
+       (local && (restart || !local_ofs_type(ep->selected_rdb_dos_type))) ||
        !dolly_unformat_selective_journal_decode(env.payload,env.payload_size,j) ||
        j->target.dos_type!=ep->selected_rdb_dos_type ||
-       j->reference.start || j->reference.length!=ref->size)goto done;
+       (!local && (j->reference.start || j->reference.length!=ref->size)))goto done;
     r->journal=j;r->approved=trusted;r->packet_bytes=bytes;r->applying=fresh;r->terminal_only=restart && v->restart_final;
     why="Cannot open the selected partition for verified writes.";
     if(!dolly_surface_open_partition_io(&r->scan,ep,v->w,&warnings,&r->writer)) {
@@ -4498,7 +4547,7 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
     why="Keep the restore file, approval and reference off the selected partition.";
     if((iff && dolly_amiga_lock_uses_mount(iff->lock,&r->mount)) ||
        (approved && dolly_amiga_lock_uses_mount(approved->lock,&r->mount)) ||
-       dolly_amiga_lock_uses_mount(ref->lock,&r->mount))goto done;
+       (ref && dolly_amiga_lock_uses_mount(ref->lock,&r->mount)))goto done;
     if(v->stop_now || v->close_now) {
         why="Resume cancelled before any write.";
         goto done;
@@ -4553,7 +4602,11 @@ static const char *run_native_resume(VetWindow *v,const RestoreImageFile *iff,
     }
 #endif
     const DollyVetSectorIO io={r,native_resume_idle,native_resume_flush,native_resume_read,native_resume_write};
-    const DollyVetSectorResult result=restart?
+    const DollyVetSectorResult result=local?
+        dolly_unformat_ofs_local_execute(&io,r->writer.capacity,j->media_id,packet,bytes,
+            apply?DOLLY_UNFORMAT_SELECTIVE_APPLY:DOLLY_UNFORMAT_SELECTIVE_RESUME,
+            native_resume_approve,r,hooks,offer):
+        restart?
         dolly_unformat_selective_restart_native(&io,r->writer.capacity,j->media_id,ref->source,
                   &j->reference,packet,bytes,native_resume_approve,r,hooks,offer,r->terminal_only):
         apply?dolly_unformat_selective_apply_native(&io,r->writer.capacity,j->media_id,ref->source,
@@ -4605,7 +4658,7 @@ static int show_native_unformat_stop(VetWindow *v,const void *packet,size_t byte
 
 static void run_unformat_apply_native(VetWindow *v,DollyBlockSource *reference,BPTR lock,
     const DollyUnformatFfsSelectedHeader *selected,const char *const *paths,unsigned count,
-    const DollyUnformatFfsSelectivePlan *reviewed) {
+    const DollyUnformatFfsSelectivePlan *reviewed,void *local_packet,size_t local_bytes) {
     if(!v->w || !v->unformat_scope || v->stop_now)return;
     if(dolly_unformat_selective_long_names(v->history_layout.dos_type)) {
         for(unsigned i=0;i<count;++i) {
@@ -4623,7 +4676,12 @@ static void run_unformat_apply_native(VetWindow *v,DollyBlockSource *reference,B
         }
     }
     char confirm[480];
-    if(v->restart_final)
+    if(local_packet)
+        snprintf(confirm,sizeof(confirm),
+            "Apply the partial OFS reconstruction (%u files) in place?\n%.105s\n"
+            "Only the reviewed files will be restored.\n"
+            "If you stop after writing begins, you can save a restore file.",count,v->path);
+    else if(v->restart_final)
         snprintf(confirm,sizeof(confirm),
             "Restore the original DosType on this verified partition?\n%.105s\n"
             "Only the first four bytes will change. No filesystem structures will be rewritten.",v->path);
@@ -4638,21 +4696,15 @@ static void run_unformat_apply_native(VetWindow *v,DollyBlockSource *reference,B
     v->running=1;v->stop_now=0;v->polls=0;v->repair_phase=1;v->paint.valid=0;
     v->result="Preparing exact Unformat selection";v->stage=DOLLY_VET_SOURCE;
     const char *why="The partition or reviewed selection changed. No sectors were written.";
-    void *packet=NULL;
-    size_t bytes=0;
+    void *packet=local_packet;
+    size_t bytes=local_bytes;
     int changed=0,offer=0;
     uint32_t map=0;
     if(!layout(v) || !vet_native_map(v,&map) || map!=v->vet_disk_map)goto done;
     notify_parent(v,0);
     unsigned char id[32];
-    struct DateStamp stamp={0};
-    DateStamp(&stamp);
-    DollySha256 sha;
-    dolly_sha256_init(&sha);
-    dolly_sha256_update(&sha,&stamp,sizeof(stamp));
-    dolly_sha256_update(&sha,v->path,strlen(v->path)+1u);
-    dolly_sha256_final(&sha,id);
-    const DollyUnformatFfsResult prepared=v->restart_preview?
+    if(!local_packet)unformat_transaction_id(v,id);
+    const DollyUnformatFfsResult prepared=local_packet?DOLLY_UNFORMAT_FFS_READY:v->restart_preview?
         dolly_unformat_selective_review_restart(v->vet_disk_reader,id,
             (unsigned)v->vet_selected->partition+1u,&v->history_layout,reference,selected,paths,count,
             &check,&packet,&bytes,v->restart_final):
@@ -4672,8 +4724,8 @@ static void run_unformat_apply_native(VetWindow *v,DollyBlockSource *reference,B
     v->tree_visible=v->repair_available=v->vet_native_repair=0;
     v->result="Applying Unformat to the selected partition";
     if(!layout(v))goto done;
-    const RestoreImageFile ref={.source=reference,.lock=lock,.size=dolly_block_size(reference)};
-    why=run_native_resume(v,NULL,NULL,&ref,packet,packet,bytes,&check,&changed,&offer);
+    const RestoreImageFile ref={.source=reference,.lock=lock,.size=reference?dolly_block_size(reference):0};
+    why=run_native_resume(v,NULL,NULL,local_packet?NULL:&ref,packet,packet,bytes,&check,&changed,&offer);
 done:;
     const int stopped=v->stop_now;
     if(stopped && !changed)why="Unformat stopped before any disk write.";
@@ -4687,7 +4739,7 @@ done:;
         offer && stopped?"Unformat stopped with ABRT intact. Not enough memory to save the restore file.":
         why?why:v->result,"OK",NULL,NULL);
     }
-    free(packet);
+    if(!local_packet)free(packet);
 }
 
 /* Start a fresh scan, not a resumption of the previously chosen plan.
@@ -5158,12 +5210,22 @@ static void run_restore_image_check(VetWindow *v) {
     if(!dolly_unformat_resume_iff_decode(packet,(size_t)iff.size,&restore))goto done;
     const int local=restore.engine==DOLLY_UNFORMAT_RESUME_PFS_LOCAL ||
                     restore.engine==DOLLY_UNFORMAT_RESUME_SFS_LOCAL;
+    const int local_ofs=restore.engine==DOLLY_UNFORMAT_RESUME_OFS_LOCAL;
+    if(local_ofs && (!native || !v->vet_selected ||
+       !local_ofs_type(v->vet_selected->selected_rdb_dos_type) ||
+       restore.original_dos_type!=v->vet_selected->selected_rdb_dos_type ||
+       !dolly_unformat_selective_receipt_matches_partition(packet,(size_t)iff.size,
+           (unsigned)v->vet_selected->partition+1u,v->vet_selected->partition_start_bytes,
+           v->vet_selected->partition_length_bytes))) {
+        status="Select the matching OFS RDB partition. No sectors were written.";
+        goto done;
+    }
     if(local && (!reference_assisted || restore.engine!=native_local_engine(v->vet_selected->selected_rdb_dos_type))) {
         status="Select the matching SFS or PFS RDB partition for this restore file. No files were changed.";
         goto done;
     }
     status="Cannot open the pre-format reference. No files were changed.";
-    if(!local && !restore_image_pick(&reference,v->w,reference_assisted?
+    if(!local && !local_ofs && !restore_image_pick(&reference,v->w,reference_assisted?
                         "Select the trusted pre-format whole-disk HDF":
                         "Select the trusted pre-format partition image",
                         "pre-format.hdf",&cancelled))goto done;
@@ -5176,6 +5238,20 @@ static void run_restore_image_check(VetWindow *v) {
     if(!layout(v))goto done;
     notify_parent(v,0);
     if(native) {
+        if(local_ofs) {
+            if(dolly_amiga_easy_request(v->w,"Warning - Resume Unformat",
+                "Resume the approved partial OFS reconstruction on the selected partition?\n"
+                "Dolly will recheck the exact interrupted state before writing.",
+                "Resume on partition","Cancel",NULL)!=1) {
+                cancelled=1;goto done;
+            }
+            status=run_native_resume(v,&iff,&approved,NULL,packet,trusted,(size_t)iff.size,
+                                     &check,&may_have_written,NULL);
+            written=!status;
+            if(written)v->repair_available=0;
+            success="Partial OFS reconstruction resumed and verified.";
+            goto done;
+        }
         if(reference_assisted) {
             status=run_native_reference(v,&iff,&approved,local?NULL:&reference,packet,trusted,(size_t)iff.size,
                                   &check,&may_have_written,&cancelled);

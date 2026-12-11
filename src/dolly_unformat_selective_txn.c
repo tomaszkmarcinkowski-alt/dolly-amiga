@@ -701,7 +701,8 @@ int dolly_unformat_selective_receipt_matches_partition(const void *packet,size_t
     unsigned partition,uint64_t start,uint64_t length) {
     DollyUnformatResumeIff env;
     if(!partition || !length || !dolly_unformat_resume_iff_decode(packet,bytes,&env) ||
-       env.engine!=DOLLY_UNFORMAT_RESUME_DUF1 || env.start!=start || env.length!=length)
+       (env.engine!=DOLLY_UNFORMAT_RESUME_DUF1 && env.engine!=DOLLY_UNFORMAT_RESUME_OFS_LOCAL) ||
+       env.start!=start || env.length!=length)
         return 0;
     DollyUnformatSelectiveJournal *j=malloc(sizeof(*j));
     if(!j)return 0;

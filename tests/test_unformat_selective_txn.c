@@ -740,6 +740,9 @@ static void local_ofs_cases(uint32_t type) {
     assert(dolly_unformat_resume_iff_decode(iff,bytes,&parsed) &&
            parsed.engine==DOLLY_UNFORMAT_RESUME_OFS_LOCAL &&
            dolly_unformat_selective_journal_decode(parsed.payload,parsed.payload_size,&j));
+    assert(dolly_unformat_selective_receipt_matches_partition(iff,bytes,1u,target.start,target.length));
+    assert(!dolly_unformat_selective_receipt_matches_partition(iff,bytes,2u,target.start,target.length));
+    assert(!dolly_unformat_selective_receipt_matches_partition(iff,bytes,1u,target.start+BS,target.length));
     expected_recovered();
     tx.store=malloc(bytes);assert(tx.store);
     tx.store_size=bytes;
