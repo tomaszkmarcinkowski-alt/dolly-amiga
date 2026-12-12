@@ -1,5 +1,19 @@
 # Installation and directory conventions — Dolly
 
+## Install Dolly Alpha 11
+
+1. Download the [MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.11/Dolly-Alpha11-m68k.zip)
+   and its [SHA-256 file](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.11/Dolly-Alpha11-m68k.zip.sha256). Extract into a **fresh** Amiga drawer. On the host,
+   run `sha256sum -c Dolly-Alpha11-m68k.zip.sha256`, then from the extracted directory use
+   `sha256sum -c SHA256SUMS.txt` to verify the individual files.
+2. Keep Dolly.info and the five files in Plugins/ alongside Dolly. Use this
+   bundle's modules, not a mixture from previous releases. No DOLLY: assign
+   is required. Preferences format 10 is unchanged.
+3. For write tests, use disposable copies. Save a journal to a separate
+   persistent volume for undo after restarting, or for any multi-sector
+   in-place repair. Missing or incompatible modules affect only the
+   operations that depend on them.
+
 ## Install Dolly Alpha 9
 
 1. Download the [MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.9/Dolly-Alpha9-m68k.zip)

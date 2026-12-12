@@ -1,8 +1,8 @@
-# Disk Vet after Alpha 10
+# Disk Vet Alpha 11
 
-Alpha 10 is the baseline. Its DOS/1 in-place transaction, IFF resume and
-Start over are regression constraints. Do not mix these development changes
-into the Alpha 10 package.
+Alpha 10 was the internal baseline. This is the chronological Alpha 11
+development and qualification record. See “Current image-free coverage and
+early Start over” for supported workflows.
 
 | Track | First milestone | Condition for write support |
 | --- | --- | --- |
