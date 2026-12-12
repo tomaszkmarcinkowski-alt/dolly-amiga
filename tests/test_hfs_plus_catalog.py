@@ -29,11 +29,13 @@ def thread(kind, parent, name):
 
 
 def fixture(file='Demo', sibling=None, blessed=80, parent=80, wrong_thread=False,
-            hardlink=False, overflow=False, cycle=False, wrong_children=False):
+            hardlink=False, overflow=False, cycle=False, wrong_children=False, additional=()):
+    names = (file,) + ((sibling,) if sibling is not None else ()) + tuple(additional)
+    assert len(names) <= 5
     image = bytearray(BLOCKS * BLOCK)
     header = bytearray(SECTOR)
     write(header, 0, 'HHI', 0x482B, 4, 0x100)
-    write(header, 32, 'IIIII', 1 + (sibling is not None), 1, BLOCK, BLOCKS, 10)
+    write(header, 32, 'IIIII', len(names), 1, BLOCK, BLOCKS, 10)
     write(header, 92, 'I', blessed)
     write(header, 112, 'Q4I', BLOCK, BLOCK, 1, 1, 1)
     write(header, 192, 'Q4I', BLOCK, BLOCK, 1, 2, 1)
@@ -58,13 +60,13 @@ def fixture(file='Demo', sibling=None, blessed=80, parent=80, wrong_thread=False
     rows = [
         key(1, 'DollyQA') + folder(2, 1),
         key(2, '') + thread(3, 1, 'DollyQA'),
-        key(2, 'System Folder') + folder(80, 1 + (sibling is not None) + wrong_children),
+        key(2, 'System Folder') + folder(80, len(names) + wrong_children),
         key(80, '') + thread(3, 2, 'System Folder'),
         key(parent, file) + entry(81, 8),
         key(81, '') + thread(4, parent, 'Other' if wrong_thread else file),
     ]
-    if sibling is not None:
-        rows.extend([key(80, sibling) + entry(82, 10), key(82, '') + thread(4, 80, sibling)])
+    for i, name in enumerate(names[1:], 1):
+        rows.extend([key(80, name) + entry(81+i, 8+2*i), key(81+i, '') + thread(4, 80, name)])
     at = 3 * BLOCK
     image[at+8] = 1
     write(image, at+10, 'H', 3)
@@ -83,15 +85,14 @@ def fixture(file='Demo', sibling=None, blessed=80, parent=80, wrong_thread=False
     return image
 
 
-def build_ownership(*, attrs=False, sibling=None, file="Demo"):
-    image = fixture(sibling=sibling, file=file)
+def build_ownership(*, attrs=False, sibling=None, file="Demo", additional=()):
+    image = fixture(sibling=sibling, file=file, additional=additional)
     tree = 2*BLOCK
     image[tree+8] = 1
     write(image, tree+10, 'H', 3)
     write(image, tree+32, 'HHII', BLOCK, 10, 1, 0)
     used = {0, 1, 2, 3, 4, 8, 9, BLOCKS-1}
-    if sibling is not None:
-        used.update((10, 11))
+    used.update(range(10, 10+2*(len(additional)+(sibling is not None))))
     if attrs:
         for off in (2*SECTOR, len(image)-2*SECTOR):
             write(image, off+352, 'Q4I', BLOCK, BLOCK, 1, 5, 1)
@@ -296,6 +297,33 @@ def main(tool, dispatch=None):
         def convert(image, needle, ok=False, *target):
             run(image, needle, ok, [tool, 'convert-hfs-standard', str(path),
                                     str(destination), *target])
+
+        # Check Classic order for common punctuation, with case folding
+        # and underscore after Roman letters. Verify all sibling keys,
+        # spanning multiple leaf nodes, without changing their spelling.
+        punct = build_ownership(file='A-File', additional=('A.File', 'A0File', 'A_File', 'AAFile'))
+        for i in range(5):
+            punct[(8+2*i)*BLOCK:(8+2*i)*BLOCK+3] = bytes([i])*3
+        convert(punct, b'Verified new HFS Standard image', True)
+        target = destination.read_bytes()
+        mdb = target[2*SECTOR:3*SECTOR]
+        alloc = struct.unpack_from('>I', mdb, 20)[0]
+        base = struct.unpack_from('>H', mdb, 28)[0]*SECTOR
+        catalog = base + struct.unpack_from('>H', mdb, 150)[0]*alloc
+        leaves = struct.unpack_from('>I', target, catalog+28)[0]
+        ordered = []
+        for leaf in range(1, leaves+1):
+            node = target[catalog+leaf*SECTOR:catalog+(leaf+1)*SECTOR]
+            for i in range(struct.unpack_from('>H', node, 10)[0]):
+                at = struct.unpack_from('>H', node, SECTOR-2*(i+1))[0]
+                if struct.unpack_from('>I', node, at+2)[0] == 80 and node[at+6]:
+                    ordered.append(node[at+7:at+7+node[at+6]])
+        assert ordered == [b'A-File', b'A.File', b'A0File', b'AAFile', b'A_File'], ordered
+        destination.unlink()
+        convert(build_ownership(file='A+File'), b'outside the initial HFS Standard writer subset')
+        assert not destination.exists()
+        convert(build_ownership(file='A_File', sibling='a_fILE'), b'Names collide')
+        assert not destination.exists()
 
         convert(all_losses, b'Extended attributes are outside')
         assert not destination.exists()

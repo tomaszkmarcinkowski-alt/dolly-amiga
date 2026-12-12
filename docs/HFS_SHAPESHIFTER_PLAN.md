@@ -684,7 +684,8 @@ staged beside the destination, verified byte for byte, and reopened for
 a Classic Catalog/tree/allocation audit before publication.
 
 This first subset covers clean flat HFS+ v4 (not HFSX), verified
-ordinary Catalog items with letters, digits and spaces, and verified
+ordinary Catalog items with Roman letters, digits, spaces, hyphens,
+periods and underscores, and verified
 inline source extents. It writes both data and resource forks, Classic
 Finder fields, lock flags, catalog IDs, hierarchy, and creation,
 modification and backup date fields. The verified Classic blessed
@@ -701,7 +702,11 @@ fixture at both 1,600 and 66,000 sectors (512- and 1,024-byte allocation
 blocks). Independent hfsutils export of the selected file recovered
 the exact 140-byte data fork, 145-byte resource fork, Finder fields and
 test dates. Both MDBs recorded Classic System Folder CNID 80. The
-HFS+ source hash was unchanged. These are host observations only.
+HFS+ source hash was unchanged. These are host observations only. A separate
+five-file fixture exercised hyphens, periods and underscores across
+multiple HFS catalog leaves. Its raw sibling-key order matched a
+volume made independently with hfsutils, and hfsutils opened all five
+files by lowercase name and returned byte-identical data forks.
 
 ### Native module boundary
 

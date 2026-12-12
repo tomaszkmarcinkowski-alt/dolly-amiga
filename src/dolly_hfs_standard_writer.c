@@ -41,19 +41,22 @@ static unsigned cat_key(unsigned char *p,uint32_t parent,const unsigned char *na
     for(unsigned i=0;i<n;++i)p[7+i]=name[2*i+1];
     return (p[0]+2u)&~1u;
 }
+/* Only the verified ASCII subset, not a general MacRoman collation.
+ * Within this subset Classic orders underscore after Roman letters. */
+static unsigned classic_name_rank(unsigned ch) {
+    if(ch=='_' || ch==' ' || ch=='-' || ch=='.' || (ch>='0' && ch<='9') || (ch>='A' && ch<='Z'))
+        return ch;
+    return ch>='a' && ch<='z'?ch-('a'-'A'):0;
+}
+
 static int capture(void *ctx,uint32_t parent,const unsigned char *name,unsigned n,
                    unsigned kind,const unsigned char *r,unsigned len) {
     Convert *v=ctx;
     (void)len;
     if(v->count+2>v->capacity || n>31)return 0;
     /* Unsupported dates and BSD metadata are checked by the inventory. */
-    /* Initial writer uses only Classic order of spaces, digits and Roman
-     * letters. Do not substitute ASCII order for general HFS collation. */
-    for(unsigned i=0;i<n;++i) {
-        unsigned ch=u16(name+2*i);
-        if(ch!=' ' && !(ch>='0' && ch<='9') && !(ch>='A' && ch<='Z') && !(ch>='a' && ch<='z'))
-            return 0;
-    }
+    for(unsigned i=0;i<n;++i)
+        if(!classic_name_rank(u16(name+2*i)))return 0;
     uint32_t id=u32(r+8);
     if(id==UINT32_MAX)return 0;
     if(id>=v->next_id)v->next_id=id+1;
@@ -118,16 +121,13 @@ static int capture(void *ctx,uint32_t parent,const unsigned char *name,unsigned 
     return 1;
 }
 
-static unsigned fold(unsigned ch) {
-    return ch>='a' && ch<='z'?ch-('a'-'A'):ch;
-}
 static int record_order(const void *pa,const void *pb) {
     const ClassicRec *a=pa,*b=pb;
     uint32_t x=u32(a->bytes+2),y=u32(b->bytes+2);
     if(x!=y)return x<y?-1:1;
     unsigned m=a->bytes[6],n=b->bytes[6];
     for(unsigned i=0;i<m && i<n;++i) {
-        x=fold(a->bytes[7+i]);y=fold(b->bytes[7+i]);
+        x=classic_name_rank(a->bytes[7+i]);y=classic_name_rank(b->bytes[7+i]);
         if(x!=y)return x<y?-1:1;
     }
     return m<n?-1:m>n;
