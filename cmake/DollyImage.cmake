@@ -12,7 +12,8 @@ if(TARGET dollyhfsaudit)
   target_link_libraries(dolly-image PRIVATE dollyhfsaudit)
 else()
   target_sources(dolly-image PRIVATE "${PROJECT_SOURCE_DIR}/src/dolly_hfs_audit.c"
-    "${PROJECT_SOURCE_DIR}/src/dolly_hfs_resize.c")
+    "${PROJECT_SOURCE_DIR}/src/dolly_hfs_resize.c"
+    "${PROJECT_SOURCE_DIR}/src/dolly_hfs_repair.c")
 endif()
 if(TARGET dollydlyreader)
   target_link_libraries(dolly-image PRIVATE dollydlyreader dollychecksum)

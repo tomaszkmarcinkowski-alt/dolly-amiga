@@ -68,7 +68,7 @@ endif()
 
 # Read-only Classic HFS metadata checks. Kept out of the native executable
 # until a native caller is added; compile the same code for the MC68000.
-add_library(dollyhfsaudit STATIC src/dolly_hfs_audit.c src/dolly_hfs_resize.c)
+add_library(dollyhfsaudit STATIC src/dolly_hfs_audit.c src/dolly_hfs_resize.c src/dolly_hfs_repair.c)
 target_include_directories(dollyhfsaudit PUBLIC ${PROJECT_SOURCE_DIR}/include)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dollyhfsaudit PRIVATE -Wall -Wextra -Wpedantic -Werror)

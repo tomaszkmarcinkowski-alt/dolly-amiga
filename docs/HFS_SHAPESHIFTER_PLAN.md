@@ -340,3 +340,36 @@ source HDF. These tests did not boot Mac OS or touch physical media.
 Both native directions are now emulator-qualified for this fixture;
 the QA build gate stays in place. Next: narrowly scoped Disk Vet
 repair on a separate staged image, with independent verification.
+
+## Disk Vet: isolated HFS free-block counter repair
+
+The first repair only corrects a stale primary `drFreeBks` on a clean,
+flat HFS Standard image. Both MDBs must agree outside that field in
+their defined metadata, and the Catalog, Extents Overflow and allocation
+bitmap must independently account for both forks and all used blocks.
+A stale alternate alone is not repaired. Competing MDBs, dirty volumes,
+shared, free-but-claimed or unclaimed allocations, and invalid or
+incomplete tree checks are not repaired. Nothing is rebuilt or freed.
+
+The repair view preserves every source byte except the two MDB counter
+fields and refuses if either MDB changes while being read. The host
+command `repair-hfs-free-count INPUT.hfv NEW_FILE.hfv` stages a new
+file, checks its complete byte readback and audits it before publishing
+without replacement. The QA MC68000 GUI offers **Repair copy** after
+Disk Vet finds this exact issue. It uses ASL and a separate confirmation,
+verifies each write, then reopens and audits the stage before publishing.
+There is no in-place action, physical target, APM-embedded repair or HFS
+Plus repair. Both MC68000 builds compile; host 78/78; image-only 3/3.
+
+Independent host verification used a 4 MiB HFS volume with a data and
+resource fork. The repaired image matched the original clean image byte
+for byte. hfsutils mounted the repaired copy read-only and its MacBinary
+export of the dual-fork file matched the clean reference. In isolated
+WinUAE on AmigaOS 3.2 (DOS 47.30, 8 MiB Fast RAM), Cancel published nothing.
+Writing a repaired 512 KiB FileDisk gave SHA-256
+`5ad23a7ca66ca587ebe82d33d45902dc8bfffa44c1245141063079640c774c86`,
+identical to the clean reference. The damaged source SHA-256 remained
+`b6bf5ab604106684541c124f1a5cbe18840b7c3367e26bce3ef1ff73e96f435e`.
+The QA executable was
+`2cd06b4cf989851df3d0311dafe4bdfdf99a328c5f85348b6824a1c2fcb1f9cc`.
+This does not qualify Mac OS boot or physical writes.

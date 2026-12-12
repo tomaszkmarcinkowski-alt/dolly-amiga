@@ -781,7 +781,7 @@ static int preview_hfs_resize(const char *path,uint64_t target,uint64_t start,ui
 /* Publish only after readback and filesystem verification, without ever
  * replacing an existing final path. The stage lives on the same filesystem. */
 static int publish_hfs_file(DollyBlockSource *view,const char *destination,
-                            const DollyHfsResizePlan *plan) {
+                            uint32_t expected_allocated,uint32_t expected_free) {
     char folder[PATH_CAP],path[PATH_CAP];
     uint64_t id;
     uint64_t bytes=dolly_block_size(view);
@@ -803,8 +803,8 @@ static int publish_hfs_file(DollyBlockSource *view,const char *destination,
            dolly_block_size(file)==bytes &&
            dolly_hfs_audit_ownership(file,0,bytes,&report)==DOLLY_HFS_AUDIT_OK &&
            report.ownership_scanned &&
-           report.allocated_blocks==plan->audit.allocated_blocks &&
-           report.free_blocks==plan->target_free_blocks) {
+           report.allocated_blocks==expected_allocated &&
+           report.free_blocks==expected_free) {
             dolly_block_close(file);
             file=NULL;
 #ifdef _WIN32
@@ -834,7 +834,7 @@ static int resize_hfs_file(const char *input,const char *destination,uint64_t ta
     why=dolly_hfs_open_resized_view(source,start,bytes,target,&plan,&view);
     if(why)goto done;
     why="Could not verify or publish the new HFS image. Existing files are protected.";
-    if(!publish_hfs_file(view,destination,&plan))goto done;
+    if(!publish_hfs_file(view,destination,plan.audit.allocated_blocks,plan.target_free_blocks))goto done;
     ok=1;
     printf("Verified new HFS image: %" PRIu64 " sectors, %" PRIu32 " free allocation blocks.\n",
            target/SECTOR,plan.target_free_blocks);
@@ -845,7 +845,32 @@ done:
     return ok;
 }
 
+static int repair_hfs_file(const char *input,const char *destination) {
+    DollyBlockSource *source=NULL,*view=NULL;
+    DollyHfsFreeCountRepair repair;
+    int ok=0;
+    const char *why="Cannot open the HFS source for reading.";
+    if(dolly_block_open_file(input,&source)!=DOLLY_BLOCK_OK)goto done;
+    why="Select a flat HFS Standard image, not a disk with a partition map or HFS Plus.";
+    if(dolly_apple_media_probe(source,0,dolly_block_size(source))!=DOLLY_APPLE_HFS)goto done;
+    why=dolly_hfs_open_free_count_repair(source,&repair,&view);
+    if(why)goto done;
+    why="Could not verify or publish the repaired HFS image. Existing files are protected.";
+    if(!publish_hfs_file(view,destination,repair.audit.allocated_blocks,repair.audit.free_blocks))
+        goto done;
+    ok=1;
+    printf("Verified HFS free-block repair: %" PRIu32 " -> %" PRIu32
+           ". Original image unchanged.\n",repair.audit.recorded_free_blocks,repair.audit.free_blocks);
+done:
+    if(!ok)fprintf(stderr,"%s\n",why);
+    dolly_block_close(view);
+    dolly_block_close(source);
+    return ok;
+}
+
 static int image_legacy(int argc,char **argv) {
+    if(argc==4 && !strcmp(argv[1],"repair-hfs-free-count"))
+        return repair_hfs_file(argv[2],argv[3])?0:1;
     if((argc==5 || argc==7) && !strcmp(argv[1],"resize-hfs")) {
         uint64_t start=0,bytes=0,target=0;
         if(!parse_sectors(argv[4],&target) || !target ||
@@ -968,6 +993,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image audit-hfs-trees INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-owners INPUT.raw [START SECTORS]\n"
                    "  dolly-image plan-hfs-resize INPUT.raw TARGET_SECTORS [START SOURCE_SECTORS]\n"
+                   "  dolly-image repair-hfs-free-count INPUT.raw NEW_FILE.hfv\n"
                    "  dolly-image resize-hfs INPUT.raw NEW_FILE.hfv TARGET_SECTORS [START SOURCE_SECTORS]\n"
                    "  dolly-image import-apple FILEDISK.hfv DRIVER_TEMPLATE.hda NEW_DISK.hda\n"
                    "  dolly-image resize-ffs INPUT.raw NEW_PARTITION.raw START SOURCE_SECTORS TARGET_SECTORS [RESERVED]\n"
@@ -985,6 +1011,7 @@ static const DollyDosArg split_args[]={AR("FROM"),AR("TO"),OPT("PARTSECTORS"),SW
 static const DollyDosArg verify_args[]={AR("FROM")};
 static const DollyDosArg join_args[]={AR("FROM"),AR("TO"),SW("SPARSE")};
 static const DollyDosArg export_args[]={AR("FROM"),AR("TO"),OPT("ENTRY"),SW("WHOLE")};
+static const DollyDosArg hfs_repair_args[]={AR("FROM"),AR("TO")};
 static const DollyDosArg hfs_write_args[]={AR("FROM"),AR("TO"),AR("TARGETSECTORS"),
     OPT("START"),OPT("SOURCESECTORS")};
 static const DollyDosArg hfs_resize_args[]={AR("FROM"),AR("TARGETSECTORS"),
@@ -1024,6 +1051,7 @@ static const ImageArgs commands[]={
     CMD("AUDITHFSOWNERS","audit-hfs-owners","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("PLANHFSRESIZE","plan-hfs-resize","FROM/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
         hfs_resize_args,NULL),
+    CMD("REPAIRHFSFREECOUNT","repair-hfs-free-count","FROM/A,TO/A",hfs_repair_args,NULL),
     CMD("RESIZEHFS","resize-hfs","FROM/A,TO/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
         hfs_write_args,NULL),
     CMD("IMPORTAPPLE","import-apple","FROM/A,DRIVER/A,TO/A",import_args,NULL),

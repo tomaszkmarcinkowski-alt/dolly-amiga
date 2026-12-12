@@ -186,6 +186,51 @@ def run_owner_cases(tool, folder):
         assert path.read_bytes() == framed
 
     run(volume, True, b"2 data blocks, 1 resource blocks; 0 unclaimed, 0 claimed but free")
+    input_file = folder / "hfs-repair-input.hfv"
+    repaired = folder / "hfs-repaired.hfv"
+
+    def run_repair(image, success=False, dest=repaired, named=False):
+        input_file.write_bytes(image)
+        args = (["REPAIRHFSFREECOUNT", f"FROM={input_file}", f"TO={dest}"] if named else
+                ["repair-hfs-free-count", str(input_file), str(dest)])
+        out = subprocess.run([tool, *args], capture_output=True)
+        assert (out.returncode == 0) == success, out
+        assert input_file.read_bytes() == image
+        assert not list(folder.glob("*.dolly-*"))
+        return out.stdout + out.stderr
+
+    stale = bytearray(volume)
+    struct.pack_into(">H", stale, PRIMARY + 34, 1234)
+    struct.pack_into(">H", stale, ALT + 34, 88)
+    # Only the defined counters may change; preserve even unrelated tail bytes.
+    stale[ALT + 500] = 0xa5
+    expected = bytearray(volume)
+    expected[ALT + 500] = 0xa5
+    assert b"1234 -> 4993" in run_repair(stale, success=True, named=True)
+    assert repaired.read_bytes() == expected
+    assert b"Existing files are protected" in run_repair(stale)
+    assert repaired.read_bytes() == expected
+    assert b"Existing files are protected" in run_repair(stale, dest=input_file)
+    repaired.unlink()
+    assert b"No incorrect primary" in run_repair(volume)
+    for offset, fmt, value in (
+        (PRIMARY + 10, ">H", 0),  # dirty primary
+        (ALT + 10, ">H", 0),  # alternate does not corroborate
+        (ALT + 150, ">H", 20),  # layout conflict
+        (ALT, ">H", 0),  # missing alternate
+        (PRIMARY + 124, ">H", 0x482b),  # embedded HFS Plus
+        (cat + 9, ">B", 2),  # damaged catalog B-tree
+        (3 * SECTOR + 30 // 8, ">B", stale[3 * SECTOR + 30 // 8] & ~(0x80 >> (30 % 8))),
+    ):
+        ambiguous = bytearray(stale)
+        struct.pack_into(fmt, ambiguous, offset, value)
+        run_repair(ambiguous)
+        assert not repaired.exists()
+    alternate_only = bytearray(volume)
+    struct.pack_into(">H", alternate_only, ALT + 34, 88)
+    assert b"No incorrect primary" in run_repair(alternate_only)
+    assert not repaired.exists()
+
     record = leaf + 14 + len(key)
     changed = bytearray(volume)
     struct.pack_into(">H", changed, record + 86, 29)

@@ -56,6 +56,17 @@ DollyHfsAuditStatus dolly_hfs_audit_trees(DollyBlockSource *source,uint64_t star
  * and metadata against the bitmap. Not a complete filesystem validation. */
 DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t start,
                                              uint64_t bytes,DollyHfsAudit *out);
+typedef struct DollyHfsFreeCountRepair {
+    DollyHfsAudit audit;
+    DollyHfsAuditStatus audit_status;
+    uint16_t previous_alternate;
+} DollyHfsFreeCountRepair;
+/* Flat HFS Standard, isolated stale primary free count, verified ownership.
+ * Projects only the two MDB counter fields. The view borrows the unchanged
+ * source until closed. Never patches a device or existing image. */
+const char *dolly_hfs_open_free_count_repair(DollyBlockSource *source,DollyHfsFreeCountRepair *plan,
+                                          DollyBlockSource **view);
+
 typedef enum DollyHfsResizeStatus {
     DOLLY_HFS_RESIZE_GEOMETRY_FITS,
     DOLLY_HFS_RESIZE_SOURCE_UNVERIFIED,
