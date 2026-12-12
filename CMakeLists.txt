@@ -11,6 +11,7 @@ option(DOLLY_NATIVE_M68000 "Pass -m68000 for classic Motorola 68000" OFF)
 # This does not yet create a working GadTools event loop or plugin loader.
 option(DOLLY_NATIVE_GUI_WATCH "Compile AmigaDOS screen/font notify adapter (NDK required)" OFF)
 option(DOLLY_IMAGE_ONLY "Build only the desktop image command-line tool" OFF)
+option(DOLLY_QA_SHAPESHIFTER_RESIZE "Enable experimental HFS resize in native Restore Image" OFF)
 add_library(dollydosargs STATIC src/dolly_dos_args.c)
 target_include_directories(dollydosargs PUBLIC ${PROJECT_SOURCE_DIR}/include)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -469,6 +470,10 @@ if(DOLLY_NATIVE_ONLY)
       dollyoperation dollyguimin dollyendpoint dollyamigawrite dollyrestoresource dollychecksum dollypaths amiga)
     target_sources(dolly-two-window-demo PRIVATE
       src/dolly_unformat_reference_txn.c src/dolly_unformat_pfs_patch.c)
+    if(DOLLY_QA_SHAPESHIFTER_RESIZE)
+      target_compile_definitions(dolly-two-window-demo PRIVATE DOLLY_QA_SHAPESHIFTER_RESIZE=1)
+      target_link_libraries(dolly-two-window-demo PRIVATE dollyshape)
+    endif()
     # Private disposable HDF controller exercise; not part of a default build.
     get_target_property(dolly_unformat_gui_sources dolly-two-window-demo SOURCES)
     add_executable(dolly-unformat-device-gui-qa EXCLUDE_FROM_ALL

@@ -254,3 +254,28 @@ and do not save a raw DLRP checkpoint for a transformed source. Start with
 FileDisk to an eligible RDB DeviceDisk; implement DeviceDisk to FileDisk
 through staged Create Image separately. Qualify on disposable emulated
 images before treating the native feature as ready.
+
+## Native QA candidate: FileDisk to DeviceDisk
+
+The MC68000 QA build enables this path with
+`-DDOLLY_QA_SHAPESHIFTER_RESIZE=ON`; ordinary builds keep it disabled.
+In Restore Image, selecting a flat HFS Standard FileDisk and a validated
+512-byte RDB partition of a different size opens **Flat volume → Resize
+to fit**. **Build disk** remains separate. **Restore raw** is still offered
+when the original volume fits without truncation. No automatic resizing,
+APM rewrite or HFS Plus conversion occurs.
+
+The QA path reopens the existing FileDisk with an exclusive DOS lock and
+checks the original size and anchors. It builds the audited bounded
+projection, uses the normal file-versus-target overlap and Inhibit checks,
+and requires explicit delayed overwrite approval. The projected source
+and the RDB selection are rechecked before I/O, and the complete projected
+source is read before the first write. Per-batch readback is mandatory.
+The raw DLRP resume option is disabled for this transformed source.
+ShapeShifter still needs to be stopped or detached before proceeding.
+
+Both MC68000 configurations compile. The host round trip and a failing
+payload-read preflight leave unrelated extents (or the entire target on
+preflight failure) byte-exact. Native requester and filesystem-lock
+behavior still needs runtime qualification on isolated emulated disks;
+the reverse native export path is not yet connected.

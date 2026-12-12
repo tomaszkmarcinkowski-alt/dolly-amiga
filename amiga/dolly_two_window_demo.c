@@ -2461,7 +2461,7 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                 }
                 if(!transfer.failure && !transfer.sfs_export_path[0]) {
                     progress_view_update(old,0);
-                    if(transfer.image.apple_template)show_operation_summary("Completed",NULL);
+                    if(transfer.image.apple_template || transfer.hfs_resizing)show_operation_summary("Completed",NULL);
                     else {
                         char summary[OPERATION_SUMMARY_SIZE];
                         format_operation_summary(summary,"Completed");

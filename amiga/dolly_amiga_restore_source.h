@@ -48,4 +48,8 @@ int dolly_amiga_restore_uses_mount(const DollyAmigaRestoreSource *source,
                                  const struct DollyMountedVolume *mount);
 uint32_t dolly_amiga_restore_failed_part(const DollyAmigaRestoreSource *source,uint32_t *total);
 void dolly_amiga_restore_source_close(DollyAmigaRestoreSource *source);
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+/* Read through an existing filesystem's exclusive lock, without creation. */
+DollyBlockStatus dolly_amiga_restore_raw_exclusive(DollyAmigaRestoreSource *source,const char *path);
+#endif
 #endif

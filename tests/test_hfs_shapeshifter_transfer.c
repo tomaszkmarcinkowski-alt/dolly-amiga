@@ -17,6 +17,15 @@ static DollyBlockReadResult read_bytes(void *ctx,uint64_t at,void *buf,size_t n)
     return (DollyBlockReadResult){DOLLY_BLOCK_OK,n};
 }
 
+typedef struct FaultySource { Bytes *backing; int enabled; } FaultySource;
+static DollyBlockReadResult fail_data_read(void *ctx,uint64_t at,void *buf,size_t n) {
+    FaultySource *fault=ctx;
+    const uint64_t payload=9u*SECTOR;
+    if(fault->enabled && at<=payload && payload-at<n)
+        return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+    return read_bytes(fault->backing,at,buf,n);
+}
+
 static DollyBlockStatus write_bytes(void *ctx,uint64_t at,const void *buf,size_t n,size_t *written) {
     Bytes *b=ctx;
     if(at>b->length || n>b->length-at)return DOLLY_BLOCK_ERANGE;
@@ -135,6 +144,24 @@ int main(void) {
             (DollyShapeExtent){DOLLY_SHAPE_DEVICEDISK,UINT64_C(0x100000000)-SECTOR,PART},&plan,&view) && !view);
     assert(dolly_shapeshifter_resize_source(file,in,
             (DollyShapeExtent){DOLLY_SHAPE_DEVICEDISK,FIRST,UINT64_C(0x80000000)},&plan,&view) && !view);
+    FaultySource fault={&infile,0};
+    DollyBlockSource *faulty=NULL;
+    assert(dolly_block_open_backend(FROM,fail_data_read,no_close,&fault,&faulty)==DOLLY_BLOCK_OK);
+    assert(!dolly_shapeshifter_resize_source(faulty,in,to,&plan,&view) && view);
+    DollyBlockTarget span={.capacity=DISK,.start=to.start,.length=to.bytes,.sector_bytes=SECTOR,
+        .max_transfer=BATCH,.context=&diskfile,.write=write_bytes,.flush=flush_bytes,.readback=read_bytes};
+    DollyRestoreTransfer job;
+    unsigned char trial[BATCH];
+    assert(dolly_restore_transfer_init(&job,view,to.bytes,SECTOR,BATCH,&span,write_batch,1));
+    job.source_check_bytes=to.bytes;
+    fault.enabled=1;
+    while(job.state==DOLLY_RESTORE_TRANSFERRING)
+        (void)dolly_restore_transfer_step(&job,trial,sizeof(trial));
+    assert(job.state==DOLLY_RESTORE_READ_FAILED && !job.processed);
+    assert(!memcmp(old_disk,disk,DISK));
+    dolly_block_close(view);
+    dolly_block_close(faulty);
+
     assert(!dolly_shapeshifter_resize_source(file,in,to,&plan,&view) && view);
     transfer(view,&diskfile,to.start,to.bytes);
     dolly_block_close(view);

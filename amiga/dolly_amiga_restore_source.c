@@ -91,6 +91,36 @@ DollyBlockStatus dolly_amiga_open_working_raw(const char *path,DollyBlockSource 
     return status;
 }
 
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+DollyBlockStatus dolly_amiga_restore_raw_exclusive(DollyAmigaRestoreSource *source,const char *path) {
+    if(!source || source->blocks || !path || !*path)return DOLLY_BLOCK_EINVAL;
+    ImageFile *file=calloc(1,sizeof(*file));
+    if(!file)return DOLLY_BLOCK_ENOMEM;
+    BPTR lock=Lock((STRPTR)path,ACCESS_WRITE);
+    DollyBlockStatus status=DOLLY_BLOCK_EIO;
+    if(lock) {
+        file->lock=ParentDir(lock);
+        if(file->lock)file->file=OpenFromLock(lock);
+        if(!file->file)UnLock(lock);
+    }
+    if(file->file) {
+        uint64_t size;
+        status=dolly_amiga_image_file_size(file->file,&size);
+        if(status==DOLLY_BLOCK_OK)
+            status=dolly_shapeshifter_file_fits(size)?
+                dolly_block_open_backend(size,read_image,close_image,file,&source->blocks):
+                DOLLY_BLOCK_EINVAL;
+        if(status==DOLLY_BLOCK_OK) {
+            source->lock=file->lock;
+            source->file=file->file;
+            return status;
+        }
+    }
+    close_image(file);
+    return status;
+}
+#endif
+
 typedef struct ImageSetPart {
     ImageFile image;
     uint64_t bytes;
