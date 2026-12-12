@@ -1154,3 +1154,24 @@ listy dozwolonych sterowników w Disk Vet.
 **Warunek ukończenia:** da się rozróżnić wersję dotkniętą od niedotkniętej;
 testy pokrywają dopasowanie, brak dopasowania, konflikt wpisów, błędny plik
 i podanie źródła zastosowanego obejścia w logu.
+
+### DOL-086 — Clone and resize: klonowanie na mniejszy obiekt z realokacją danych
+
+**Status:** backlog. Zakres: wszystkie systemy plików obsługiwane przez
+Clone and resize, z osobną weryfikacją każdego wariantu. To nie jest
+konwersja między systemami plików ani kasowanie plików, by zwolnić miejsce.
+
+Klonowanie ma być możliwe także wtedy, gdy aktywne dane wykraczają poza
+nowy koniec wolumenu, o ile mieszczą się wraz z metadanymi systemu plików
+w dostępnym miejscu obiektu docelowego. Dolly ma przed zapisem policzyć
+minimalny rozmiar, zaplanować przeniesienie zajętych bloków do wolnych
+zakresów w nowych granicach i przebudować odwołania, mapy przydziału oraz
+metadane zależne od rozmiaru. Sam licznik wolnych bloków nie wystarcza:
+plan musi uwzględniać geometrię, fragmentację i wymagania metadanych.
+Gdy relokacja nie jest potrzebna, zachowujemy dotychczasową ścieżkę.
+Przy braku miejsca lub niepewnej własności bloków odmawiamy przed zapisem.
+
+**Warunek ukończenia:** dla każdego wariantu odtworzyć klon z danymi poza
+nową granicą, potwierdzić zgodność treści i metadanych oraz poprawność
+map przydziału, a dla zbyt małego celu wykazać odmowę bez modyfikacji.
+Źródło i obszary poza celem pozostają nietknięte.
