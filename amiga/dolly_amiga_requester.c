@@ -190,11 +190,12 @@ static void position_open_message(struct Window *parent,struct Window *message) 
 }
 
 static int run_request(struct Window *parent,const char *title,const char *body,
-                       const char *const *buttons,unsigned count,int timed,int destructive,int roles) {
+                       const char *const *buttons,unsigned count,int timed,int destructive,int roles,
+                       unsigned long *number) {
     struct MsgPort *port=NULL;
     struct timerequest *timer=NULL;
     struct Window *window=NULL;
-    struct Gadget *gadgets=NULL,*last,*choices[3],*clock=NULL;
+    struct Gadget *gadgets=NULL,*last,*choices[3],*clock=NULL,*field=NULL;
     struct NewGadget ng={0};
     struct Screen *screen;
     struct DrawInfo *info=NULL;
@@ -224,7 +225,7 @@ static int run_request(struct Window *parent,const char *title,const char *body,
         "You are continuing at your own risk.\n"
         "Incorrect use can cause data loss. Back up the destination first.",
         width,lines,&line_count,18,roles))goto out;
-    rows=line_count+(timed?2u:1u);
+    rows=line_count+((timed || number)?2u:1u);
     if((LONG)rows*row+30>screen->Height-screen->BarHeight)goto out;
     if(timed) {
         port=CreateMsgPort();
@@ -255,6 +256,12 @@ static int run_request(struct Window *parent,const char *title,const char *body,
     if(timed) {
         strcpy(label,count==3?"Choices available in 10 s":"Proceed available in 10 s");
         clock=last=CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)label,TAG_DONE);
+        if(!last)goto out;
+        ng.ng_TopEdge+=(WORD)(row+2);
+    }
+    if(number) {
+        field=last=CreateGadget(INTEGER_KIND,last,&ng,GTIN_Number,*number,
+                                GTIN_MaxChars,8ul,TAG_DONE);
         if(!last)goto out;
         ng.ng_TopEdge+=(WORD)(row+2);
     }
@@ -293,6 +300,17 @@ static int run_request(struct Window *parent,const char *title,const char *body,
                 done=1;
             else if(id && id<=count && (!seconds || id==count)) {
                 result=id==count && count>1?0:id;
+                if(result && field) {
+                    const struct StringInfo *value=field->SpecialInfo;
+                    unsigned long parsed=0;
+                    const char *digit=(const char *)value->Buffer;
+                    int valid=digit && *digit;
+                    for(;valid && *digit;++digit) {
+                        if(*digit<'0' || *digit>'9' || parsed>9999999ul)valid=0;
+                        else parsed=parsed*10ul+(unsigned long)(*digit-'0');
+                    }
+                    *number=valid?parsed:0;
+                }
                 done=1;
             }
         }
@@ -326,8 +344,16 @@ out:
 
 int dolly_amiga_warning_request(struct Window *parent,const char *title,const char *body,
                                const char *const *buttons,unsigned count,int timed,int destructive) {
-    return run_request(parent,title,body,buttons,count,timed,destructive,1);
+    return run_request(parent,title,body,buttons,count,timed,destructive,1,NULL);
 }
+
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+int dolly_amiga_number_request(struct Window *parent,const char *title,const char *body,
+                               unsigned long *number) {
+    const char *const buttons[]={"Continue","Cancel"};
+    return number && run_request(parent,title,body,buttons,2u,0,0,0,number);
+}
+#endif
 
 /* Plain, application-owned messages: fit the copy and the action row to
  * the interface font. Keep Warning and its safety UI on a separate path. */

@@ -6,6 +6,10 @@
 #include "dolly_amiga_device_query.h"
 #include "dolly_checksum.h"
 #include "dolly_dly_reader.h"
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+#include "dolly_shapeshifter_resize.h"
+#include "dolly_amiga_partition_scan.h"
+#endif
 #include <dos/dos.h>
 #include <dos/dosextens.h>
 #include <proto/dos.h>
@@ -367,6 +371,14 @@ static int retry_split_part(DollyAmigaImage *image) {
 }
 
 static void release(DollyAmigaImage *image,int commit) {
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    const char *cleanup=dolly_amiga_raw_output_close(&image->hfs_output,commit);
+    if(cleanup)image->failure=cleanup;
+    dolly_block_close(image->hfs_view);
+    image->hfs_view=NULL;
+    dolly_block_close(image->hfs_guarded_source);
+    image->hfs_guarded_source=NULL;
+#endif
     dolly_block_close(image->resume_decoded);
     image->resume_decoded=NULL;
     if(image->drawers)release_split(image,commit);
@@ -483,6 +495,139 @@ done:
     return choice;
 }
 
+int dolly_image_active(const DollyAmigaImage *image) {
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    if(image->hfs_output)return 1;
+#endif
+    return image->file!=0;
+}
+
+uint64_t dolly_image_total(const DollyAmigaImage *image) {
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    if(image->hfs_sectors)return image->hfs_sectors;
+#endif
+    return image->reader.total;
+}
+
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+/* Keep the original range separate from output geometry. */
+static int hfs_export_extent(const DollySurfaceScan *reader,unsigned index) {
+    DollyNativePartitionMap *map=malloc(sizeof(*map));
+    int ok=0;
+    const uint64_t start=reader->first_lba*512u,bytes=reader->total*512u;
+    if(!map)return 0;
+    if(dolly_amiga_partition_scan(reader->device.driver,reader->device.unit,&reader->geometry,map)
+       && map->format==DOLLY_NATIVE_PARTITION_RDB && !map->rdb_capacity_mismatch && index<map->count) {
+        const DollyNativePartition *part=&map->parts[index];
+        ok=part->is_rdb && !part->outside_media && !part->rdb_overlaps_reserved &&
+           part->start_bytes==start && part->length_bytes==bytes;
+        for(unsigned i=0;ok && i<map->count;++i) {
+            const DollyNativePartition *other=&map->parts[i];
+            if(i==index || !other->length_bytes)continue;
+            /* Difference form avoids an unchecked end addition. */
+            if(other->start_bytes<=start?
+               start-other->start_bytes<other->length_bytes:other->start_bytes-start<bytes)ok=0;
+        }
+    }
+    free(map);
+    return ok;
+}
+
+static DollyBlockReadResult hfs_guarded_read(void *context,uint64_t offset,void *buffer,size_t bytes) {
+    DollySurfaceScan *reader=context;
+    unsigned char *out=buffer,sector[512];
+    const uint64_t start=reader->first_lba*512u,length=reader->total*512u;
+    size_t done=0;
+    if(offset<start || offset-start>length || bytes>length-(offset-start))
+        return (DollyBlockReadResult){DOLLY_BLOCK_ERANGE,0};
+    /* The retained bitmap is byte-granular, while device I/O requires
+     * complete sectors. Use separate scratch storage for partial reads. */
+    while(done<bytes) {
+        const size_t within=(size_t)((offset+done)%512u),left=bytes-done;
+        if(!within && left>=512u) {
+            size_t count=left-left%512u;
+            if(count>reader->transfer_bytes)count=reader->transfer_bytes;
+            DollyBlockReadResult r=dolly_surface_read(reader,offset+done,out+done,count);
+            if(r.status!=DOLLY_BLOCK_OK)return (DollyBlockReadResult){r.status,done+r.bytes_read};
+            done+=count;
+        } else {
+            const size_t count=left<512u-within?left:512u-within;
+            DollyBlockReadResult r=dolly_surface_read(reader,offset+done-within,sector,512u);
+            if(r.status!=DOLLY_BLOCK_OK)return (DollyBlockReadResult){r.status,done};
+            memcpy(out+done,sector+within,count);
+            done+=count;
+        }
+    }
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,done};
+}
+
+static void hfs_borrowed_close(void *context) {(void)context;}
+
+static int prepare_hfs_export(DollyAmigaImage *image,const DollyEndpoint *source,
+                              uint64_t start,uint64_t bytes,const char *name) {
+    DollyHfsResizePlan plan;
+    const DollyShapeExtent from={DOLLY_SHAPE_DEVICEDISK,start,bytes};
+    const DollyShapeExtent to={DOLLY_SHAPE_FILEDISK,0,image->hfs_sectors*512u};
+    if(!hfs_export_extent(&image->reader,source->partition)) {
+        image->failure="The source RDB partition changed or overlaps another extent.";
+        return 0;
+    }
+    if(dolly_block_open_backend(dolly_block_size(image->reader.source),hfs_guarded_read,
+         hfs_borrowed_close,&image->reader,&image->hfs_guarded_source)!=DOLLY_BLOCK_OK) {
+        image->failure="Could not open a guarded read-only HFS source.";
+        return 0;
+    }
+    image->failure=dolly_shapeshifter_resize_source(image->hfs_guarded_source,from,to,&plan,
+                                                   &image->hfs_view);
+    if(image->failure)return 0;
+    if(!dolly_amiga_read_guard_check(image->reader.mount_guard) ||
+       !hfs_export_extent(&image->reader,source->partition)) {
+        image->failure="Source access or the RDB selection changed while planning HFS export.";
+        return 0;
+    }
+    image->failure=dolly_amiga_raw_output_open(&image->hfs_output,image->drawer,name,to.bytes,
+                                               image->reader.transfer_bytes);
+    if(!image->failure)image->hfs_partition=source->partition;
+    return image->failure==NULL;
+}
+
+static void step_hfs_export(DollyAmigaImage *image) {
+    DollySurfaceScan *reader=&image->reader;
+    uint64_t remaining=image->hfs_sectors-reader->processed;
+    const uint64_t offset=reader->processed*512u;
+    const uint32_t batch=reader->transfer_bytes/512u;
+    const size_t count=(size_t)(remaining<batch?remaining:batch)*512u;
+    DollyBlockReadResult read=dolly_block_read(image->hfs_view,offset,reader->buffer,count);
+    if(!count || !dolly_amiga_read_guard_check(reader->mount_guard) ||
+       read.status!=DOLLY_BLOCK_OK || read.bytes_read!=count) {
+        image->failure="Could not read the verified HFS projection. No FileDisk was published.";
+    } else if(dolly_amiga_raw_output_write(image->hfs_output,offset,reader->buffer,count,1)!=
+              DOLLY_WRITE_VERIFIED) {
+        image->failure="Could not write and read back the HFS output. No FileDisk was published.";
+    }
+    if(image->failure)return;
+    reader->processed+=count/512u;
+    if(reader->processed==image->hfs_sectors) {
+        DollyBlockSource *staged=NULL;
+        DollyHfsAudit checked;
+        const uint64_t bytes=image->hfs_sectors*512u;
+        if(!dolly_amiga_raw_output_reopen_readonly(image->hfs_output) ||
+           dolly_block_open_backend(bytes,dolly_amiga_raw_output_read,hfs_borrowed_close,
+                                   image->hfs_output,&staged)!=DOLLY_BLOCK_OK ||
+           dolly_hfs_audit_ownership(staged,0,bytes,&checked)!=DOLLY_HFS_AUDIT_OK ||
+           !checked.ownership_scanned || !dolly_amiga_read_guard_check(reader->mount_guard) ||
+           !hfs_export_extent(reader,image->hfs_partition)) {
+            image->failure="Final HFS or source check failed. No FileDisk was published.";
+        }
+        dolly_block_close(staged);
+        if(!image->failure) {
+            release(image,1);
+            if(!image->failure)image->closed_bytes=bytes;
+        }
+    }
+}
+#endif
+
 int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
                      const DollyEndpoint *target,struct Window *parent) {
     BPTR previous,staging;
@@ -520,6 +665,36 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
         dolly_amiga_easy_request(parent,"Dolly - Create Image blocked",image->failure,"OK",NULL,NULL);
         goto fail;
     }
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    if(apple_format==DOLLY_APPLE_HFS && source->kind==DOLLY_ENDPOINT_PARTITION &&
+       !image->reader.rdb_overlaps_reserved &&
+       dolly_shapeshifter_partition_fits(partition_start,partition_bytes) &&
+       dolly_shapeshifter_file_fits(partition_bytes)) {
+        unsigned long sectors=(unsigned long)(partition_bytes/512u);
+        int choice=dolly_amiga_easy_request(parent,"Dolly - Export HFS Standard",
+            "Export the selected ShapeShifter partition as one flat RAW FileDisk.",
+            "Keep size","Resize...","Cancel");
+        if(!choice) {
+            image->failure="Operation cancelled.";
+            goto fail;
+        }
+        if(choice==2) {
+            if(!dolly_amiga_number_request(parent,"Dolly - FileDisk size",
+                "New size in 512-byte sectors. Dolly checks what fits without moving file data. "
+                "Stop ShapeShifter or detach this disk first.",&sectors)) {
+                image->failure="Operation cancelled.";
+                goto fail;
+            }
+            bytes=(uint64_t)sectors*512u;
+            if(!dolly_shapeshifter_file_fits(bytes)) {
+                image->failure="Enter a positive sector count for one RAW file smaller than 2 GiB.";
+                dolly_amiga_easy_request(parent,"Dolly - Create Image blocked",image->failure,"OK",NULL,NULL);
+                goto fail;
+            }
+            image->hfs_sectors=sectors;
+        }
+    }
+#endif
     if(apple_format==DOLLY_APPLE_APM) {
         apple=malloc(sizeof(*apple));
         if(!apple) {
@@ -594,6 +769,13 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
         image->failure="Source filesystem changed before imaging.";
         goto fail;
     }
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    if(image->hfs_sectors) {
+        if(prepare_hfs_export(image,source,partition_start,partition_bytes,name))return 1;
+        dolly_amiga_easy_request(parent,"Dolly - HFS export blocked",image->failure,"OK",NULL,NULL);
+        goto fail;
+    }
+#endif
     if(apple) {
         image->failure="Apple Partition Map or the selected volume changed before imaging.";
         if(dolly_apple_media_inspect(image->reader.source,partition_start,partition_bytes,apple)!=DOLLY_APPLE_APM)
@@ -898,6 +1080,12 @@ void dolly_image_step(DollyAmigaImage *image) {
     size_t bytes;
     uint32_t sectors;
     DollyBlockReadResult result;
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    if(image->hfs_output) {
+        if(!image->failure)step_hfs_export(image);
+        return;
+    }
+#endif
     if(!image->file || image->failure)return;
     if(image->resume_buffer && image->resume_checked==image->resume_until)return;
     remaining=image->resume_buffer?image->resume_until-image->resume_checked:

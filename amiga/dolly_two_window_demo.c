@@ -900,7 +900,7 @@ static void progress_counts(uint64_t *current,uint64_t *total) {
         uint32_t sector=transfer.target.sector_bytes;
         *current=transfer.job.source_checked/sector;
         *total=transfer.job.source_check_bytes/sector;
-    } else if(image.file && image.resume_buffer) {
+    } else if(dolly_image_active(&image) && image.resume_buffer) {
         *current=image.resume_checked;
         *total=image.resume_until;
     }
@@ -1894,7 +1894,7 @@ static void ask_stop(void) {
     if(stopped) {
         finish_operation_timing();
         if(conversion_result)dolly_amiga_convert_cancel(&conversion);
-        else if(image.file)dolly_image_cancel(&image);
+        else if(dolly_image_active(&image))dolly_image_cancel(&image);
         else if(transfer.opened)dolly_amiga_transfer_close(&transfer);
         else dolly_surface_close(&surface);
         (void)dolly_operation_cancel(&operation);
@@ -1951,7 +1951,7 @@ static void begin_checkpoint_resume(void) {
         shape_raw_only=image.shapeshifter;
         image_type=image.format_dly;
         compression_type=image.codec;
-        total=image.reader.total;
+        total=dolly_image_total(&image);
     }
     quit_blocked=0;
     scan_result=0;
@@ -2195,7 +2195,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                         dolly_warnings_clear(&warnings);
                     } else if(image_result) {
                         total=dolly_image_open(&image,&selected_source,&selected_target,main_view.window)?
-                              image.reader.total:0;
+                              dolly_image_total(&image):0;
                         if(image.shapeshifter && !shape_raw_only) {
                             shape_raw_only=1;
                             selected_target.image_format=DOLLY_IMAGE_RAW;
@@ -2482,7 +2482,7 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                 update_numbers(&sheep_view);
             }
             progress_view_update(old,transfer.failure!=NULL);
-        } else if(!quit && image.file && operation.state==DOLLY_OP_RUNNING) {
+        } else if(!quit && dolly_image_active(&image) && operation.state==DOLLY_OP_RUNNING) {
             unsigned old=sheep_progress();
             dolly_image_step(&image);
             if(!image.failure && image.resume_buffer && image.resume_checked==image.resume_until) {
@@ -2502,22 +2502,23 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                     refresh_main_selection();
                 }
             }
-            if(image.failure || !image.file)finish_operation_timing();
+            if(image.failure || !dolly_image_active(&image))finish_operation_timing();
             if(image.reader.processed<operation.completed_blocks)
                 (void)dolly_operation_rewind(&operation,image.reader.processed);
             else
                 (void)dolly_operation_progress(&operation,image.reader.processed,0,0);
-            if(image.failure && image.file) {
-                dolly_operation_pointer_offer(main_view.window,&selected_source,&selected_target,
-                                              &image.reader,&image);
+            if(image.failure && dolly_image_active(&image)) {
+                if(image.file)
+                    dolly_operation_pointer_offer(main_view.window,&selected_source,&selected_target,
+                                                  &image.reader,&image);
                 dolly_image_cancel(&image);
             }
-            if(!image.file) {
+            if(!dolly_image_active(&image)) {
                 (void)dolly_operation_finish(&operation,image.failure==NULL);
                 refresh_main_selection();
             }
             progress_view_update(old,0);
-            if(!image.file)
+            if(!dolly_image_active(&image))
                 show_operation_summary(image.failure?"Failed":"Completed",image.failure);
         } else if(!quit && surface.source && operation.state==DOLLY_OP_RUNNING) {
             unsigned old=sheep_progress();

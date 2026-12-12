@@ -10,6 +10,10 @@ int dolly_amiga_easy_request(struct Window *parent,const char *title,const char 
 extern const char dolly_amiga_unformat_write_unavailable[];
 void dolly_amiga_unformat_refusal_request(struct Window *,const char *reason);
 
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+int dolly_amiga_number_request(struct Window *,const char *,const char *,unsigned long *);
+#endif
+
 /* Plain, fitted Dolly message when the system requester is unsuitable. */
 int dolly_amiga_message_request(struct Window *parent,const char *title,const char *body,
                                const char *first,const char *second,const char *third);

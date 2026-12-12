@@ -302,3 +302,24 @@ FileDisk's allocation bounds. Next: native DeviceDisk → FileDisk using
 the same read-only projection and the staged Create Image publisher.
 Check the original RDB extent independently of output size, and omit
 ordinary DLRP checkpoints for the transformed output.
+
+## Native QA candidate: DeviceDisk to FileDisk
+
+Create Image offers **Keep size**, **Resize...**, or **Cancel** for a flat
+HFS Standard RDB partition within the existing ShapeShifter size limits.
+Resize takes a target size in 512-byte sectors. Apple Partition Map
+export and the Keep size path are unchanged. Resize cannot relocate
+allocated blocks and still requires the guest disk to be detached.
+Dolly checks the original partition (including overlap with other RDB
+entries) independently of the output size. The byte-addressed HFS
+projection only reads from the inhibited original partition, including
+when the planner needs less than a physical sector from the bitmap.
+
+The destination is a private RAW stage on a separate filesystem.
+Each batch is flushed and read back; before publishing, Dolly reopens
+the exact-size stage read-only, audits its HFS allocation ownership
+and rechecks the RDB selection. No existing destination is replaced.
+Cancel or a failed check discards the stage; a transformed export does
+not offer a raw DLRP checkpoint. QA and ordinary MC68000 builds compile.
+Host: 78/78; separate image-only build: 3/3. Native export remains gated
+by the QA switch until runtime qualification.

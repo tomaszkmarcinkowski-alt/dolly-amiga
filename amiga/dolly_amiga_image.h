@@ -19,6 +19,12 @@ typedef struct DollyAmigaImage {
     int staging,keep_staging,split,format_dly,part_opened;
     uint32_t apple_entry; /* Zero for a complete source extent. */
     int shapeshifter;
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    DollyBlockSource *hfs_view,*hfs_guarded_source;
+    DollyRawOutput *hfs_output;
+    uint64_t hfs_sectors;
+    unsigned hfs_partition;
+#endif
     int resuming,resume_dirty,resume_header_dirty;
     void *resume_buffer;
     DollyBlockSource *resume_decoded;
@@ -42,6 +48,8 @@ int dolly_image_source_requires_raw(const DollyEndpoint *source,struct Window *p
 int dolly_image_resume_open(DollyAmigaImage *image,const DollyDlrpImageResume *resume,
                             struct Window *parent);
 int dolly_image_resume_confirm(DollyAmigaImage *image,const DollyEndpoint *target);
+int dolly_image_active(const DollyAmigaImage *image);
+uint64_t dolly_image_total(const DollyAmigaImage *image);
 void dolly_image_step(DollyAmigaImage *image);
 void dolly_image_cancel(DollyAmigaImage *image);
 #endif
