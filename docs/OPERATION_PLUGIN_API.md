@@ -518,7 +518,7 @@ filesystem identification, Classic System version detection, Disk Vet
 audit and repair, ShapeShifter resize, and HFS+ to Standard conversion.
 There is no separate repair module or Plus module. The operation
 descriptor uses standalone ID `HFS `, operation ABI 2 and HFS operation
-revision 2. Unlike the native Amiga filesystems, the HFS module is not
+revision 3. Unlike the native Amiga filesystems, the HFS module is not
 dispatched by the partition's configured DosType.
 
 The module reads only a bounded source or returns a read-only projected
@@ -529,8 +529,12 @@ explicitly through `CLOSE_VIEW` before releasing their source or
 unloading the HUNK. Use the same host service table for all calls
 during a view's lifetime. Do not retain diagnostic pointers into a
 loaded segment: the request's result contains a host-owned copy.
-Conversion remains strict: a list of potential omissions is a preview
-and cannot authorize data loss.
+Strict conversion remains the default. `PLAN_OMISSIONS` returns the
+verified list only; it audits a temporary projection and closes it
+within the call. The native caller must explicitly obtain consent
+before passing that exact list to `CONVERT_APPROVED`. Both source
+scans must match the approved rows and per-value SHA-256 digests. This
+cannot authorize loss of file data, unknown attributes, or hard links.
 
 The native GUI build produces `Plugins/hfs.plugin` alongside Dolly.
 Include it next to Dolly in development packages; the checked loader
@@ -550,6 +554,6 @@ They do not emulate native loading or relocation. The separate
 `dolly-plugin-probe HFS LOAD` checks the native loader; WinUAE tests
 using the integrated GUI and missing/incompatible module are still
 needed. The desktop CLI links the same engines directly. The QA
-Restore Image path can request a strict conversion view; public builds
-do not enable that experimental action. The strict view cannot apply
-an omission list.
+Restore Image path can request either a strict view or an explicitly
+approved bounded omission view. Public builds do not enable these
+experimental actions; the desktop converter remains strict.

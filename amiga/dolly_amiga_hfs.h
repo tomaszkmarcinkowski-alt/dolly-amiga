@@ -14,5 +14,7 @@ typedef struct DollyAmigaHfs {
  * projection. The returned error is valid until the next call on it. */
 const char *dolly_amiga_hfs_call(DollyAmigaHfs *,uint32_t,DollyBlockSource *,
                                 uint64_t,uint64_t,uint64_t,DollyHfsPluginResult *);
+const char *dolly_amiga_hfs_call_review(DollyAmigaHfs *,uint32_t,DollyBlockSource *,
+                                uint64_t,uint64_t,uint64_t,DollyHfsPluginResult *,DollyHfsPlusLossReview *);
 void dolly_amiga_hfs_close(DollyAmigaHfs *);
 #endif

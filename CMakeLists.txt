@@ -336,7 +336,7 @@ if(DOLLY_NATIVE_ONLY)
     dolly_native_plugin(hfs src/dolly_apple_media.c src/dolly_mac_system.c
       src/dolly_hfs_audit.c src/dolly_hfs_resize.c src/dolly_hfs_repair.c
       src/dolly_hfs_plus.c src/dolly_hfs_plus_catalog.c
-      src/dolly_hfs_standard_layout.c src/dolly_hfs_standard_writer.c)
+      src/dolly_hfs_standard_layout.c src/dolly_hfs_standard_writer.c src/dolly_sha256.c)
     target_compile_options(dolly-hfs-plugin PRIVATE -Os -Wall -Wextra -Wpedantic -Werror
       -ffunction-sections -fdata-sections)
     target_link_options(dolly-hfs-plugin PRIVATE -Wl,--gc-sections)
@@ -622,7 +622,7 @@ add_test(NAME restore_source_geometry COMMAND test-restore-source)
 
 add_executable(test-hfs-shapeshifter tests/test_hfs_shapeshifter_transfer.c amiga/dolly_hfs_plugin_runtime.c
   src/dolly_hfs_plus_catalog.c src/dolly_hfs_standard_layout.c src/dolly_hfs_standard_writer.c)
-target_link_libraries(test-hfs-shapeshifter PRIVATE dollyshape dollyrdb dollyblocktarget)
+target_link_libraries(test-hfs-shapeshifter PRIVATE dollyshape dollyrdb dollyblocktarget dollysha256)
 add_test(NAME hfs_shapeshifter_bounded_roundtrip COMMAND test-hfs-shapeshifter)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-hfs-shapeshifter PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)

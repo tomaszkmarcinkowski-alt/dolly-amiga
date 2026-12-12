@@ -7,4 +7,9 @@
  * until the view is closed, including through readback verification. */
 const char *dolly_hfs_open_standard_conversion(DollyBlockSource *,uint64_t,DollyHfsStandardLayout *,
                                               DollyBlockSource **,uint32_t *);
+/* Only for explicitly approved optional attributes. An exact reviewed
+ * list (including attribute payload digests) must match both scans. */
+const char *dolly_hfs_open_standard_conversion_approved(DollyBlockSource *,uint64_t,
+                                              DollyHfsStandardLayout *,DollyBlockSource **,uint32_t *,
+                                              const DollyHfsPlusLossReview *);
 #endif

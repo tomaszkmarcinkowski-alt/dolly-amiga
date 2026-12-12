@@ -2,6 +2,7 @@
 #define DOLLY_HFS_PLUS_CATALOG_H
 
 #include "dolly_block_source.h"
+#include "dolly_sha256.h"
 
 enum { DOLLY_HFS_PLUS_CATALOG_LIMIT=1024, DOLLY_HFS_LAYOUT_SIZE_CLASSES=8 };
 
@@ -27,6 +28,7 @@ typedef struct DollyHfsPlusLoss {
     DollyHfsPlusLossKind kind;
     char path[256];
     char attribute[128];
+    unsigned char value_sha256[DOLLY_SHA256_BYTES];
 } DollyHfsPlusLoss;
 
 typedef struct DollyHfsPlusLossReview {

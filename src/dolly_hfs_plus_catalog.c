@@ -347,6 +347,7 @@ static int loss_record(void *context,const unsigned char *record,unsigned length
     row->value_bytes=u32(value+12);
     row->kind=kind;
     strcpy(row->attribute,name);
+    dolly_sha256_once(value+16,row->value_bytes,row->value_sha256);
     c->losses->count++;
     item->attribute_flags|=kind==DOLLY_HFS_PLUS_ACL?12u:4u;
     return 1;

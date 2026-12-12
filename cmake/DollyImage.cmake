@@ -7,6 +7,7 @@ add_executable(dolly-image
   "${PROJECT_SOURCE_DIR}/src/dolly_hfs_plus_catalog.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_hfs_standard_layout.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_hfs_standard_writer.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_sha256.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_allocation_probe.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_ffs_analyze.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_dly_writer.c")

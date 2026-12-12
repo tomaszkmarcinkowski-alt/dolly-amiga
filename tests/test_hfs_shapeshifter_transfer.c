@@ -193,23 +193,55 @@ static Bytes read_fixture(const char *path) {
     return bytes;
 }
 
-static void plugin_conversion(const char *path,const char *reference) {
+static void plugin_conversion(const char *path,const char *reference,int approve) {
     Bytes bytes=read_fixture(path);
     DollyBlockSource *input=source(&bytes);
     const DollyPluginHost common={.size=sizeof(common)};
     const DollyOperationHost host={sizeof(host),&common,NULL};
     DollyHfsPluginResult result;
     DollyHfsPluginRequest req={sizeof(req),input,0,bytes.length,1600,NULL,NULL,&result};
-    if(!strcmp(reference,"reject")) {
+    if(!strcmp(reference,"reject") || !strcmp(reference,"reject-unsafe")) {
         assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CONVERT_VIEW,&req));
         assert(!result.view && !dolly_plugin_host && result.error[0]);
+        if(!strcmp(reference,"reject-unsafe")) {
+            DollyHfsPlusLossReview *review=calloc(1,sizeof(*review));
+            assert(review);
+            req.omissions=review;
+            assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_PLAN_OMISSIONS,&req));
+            assert(!review->count && !result.view && !dolly_plugin_host);
+            review->count=1; /* A fabricated approval cannot bypass ownership or payload checks. */
+            assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CONVERT_APPROVED,&req));
+            assert(!result.view && !dolly_plugin_host);
+            free(review);
+        }
     } else {
         Bytes expected=read_fixture(reference);
+        const uint32_t action=approve?DOLLY_HFS_OP_CONVERT_APPROVED:DOLLY_HFS_OP_CONVERT_VIEW;
         req.target_sectors=expected.length/SECTOR;
-        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CONVERT_VIEW,&req));
+        DollyHfsPlusLossReview *review=NULL;
+        if(approve) {
+            assert(!dolly_hfs_plugin_entry(&host,action,&req) && !result.view);
+            review=calloc(1,sizeof(*review));
+            assert(review);
+            req.omissions=review;
+            assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_PLAN_OMISSIONS,&req));
+            assert(review->count==3 && !result.view && !dolly_plugin_host);
+            const unsigned count=review->count;
+            --review->count;
+            assert(!dolly_hfs_plugin_entry(&host,action,&req) && !result.view);
+            assert(strstr(result.error,"no longer match"));
+            review->count=count;
+            review->items[1].value_sha256[0]^=1;
+            assert(!dolly_hfs_plugin_entry(&host,action,&req) && !result.view);
+            assert(strstr(result.error,"no longer match"));
+            review->items[1].value_sha256[0]^=1;
+        }
+        assert(dolly_hfs_plugin_entry(&host,action,&req));
         DollyBlockSource *view=result.view;
         assert(view && dolly_block_size(view)==expected.length && dolly_plugin_host==&common);
         assert(result.bad_cnid==80);
+        free(review);
+        req.omissions=NULL;
         req.source=view;
         req.bytes=expected.length;
         assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT,&req));
@@ -231,8 +263,8 @@ static void plugin_conversion(const char *path,const char *reference) {
 }
 
 int main(int argc,char **argv) {
-    if(argc==3) {
-        plugin_conversion(argv[1],argv[2]);
+    if(argc==3 || (argc==4 && !strcmp(argv[3],"approve"))) {
+        plugin_conversion(argv[1],argv[2],argc==4);
         return 0;
     }
     assert(argc==1);

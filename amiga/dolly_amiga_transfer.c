@@ -1052,7 +1052,8 @@ static const char *check_mac_system(DollyAmigaTransfer *t,DollyBlockSource *sour
     return why;
 }
 
-static int review_macintosh_warnings(struct Window *parent,DollyMacSystem version,int extended,int convert) {
+static int review_macintosh_warnings(struct Window *parent,DollyMacSystem version,int extended,int convert,
+                                      const char *conversion_refusal) {
     DollyWarnings review={.window_title="Dolly - Review warnings",.action_all="Continue",
                           .alternate_all=convert?"Convert to HFS":NULL};
     int answer=0;
@@ -1073,6 +1074,8 @@ static int review_macintosh_warnings(struct Window *parent,DollyMacSystem versio
         "Mac OS Extended (HFS+ or HFSX) was found in the source. "
         "This filesystem is not bootable on 68k Macintosh. "
         "You can cancel or continue anyway.",NULL))goto done;
+    if(conversion_refusal && *conversion_refusal &&
+       !dolly_warning_add(&review,"Conversion unavailable",conversion_refusal,NULL))goto done;
     answer=review.count?dolly_warnings_review(parent,&review):1;
 done:
     dolly_warnings_clear(&review);
@@ -1080,17 +1083,43 @@ done:
 }
 
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
-static const char *open_hfs_conversion(DollyAmigaTransfer *t) {
+static const char *open_hfs_conversion(DollyAmigaTransfer *t,DollyHfsPlusLossReview *approved) {
     const uint64_t bytes=dolly_block_size(t->image.blocks);
     DollyHfsPluginResult result;
-    const char *why=dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_CONVERT_VIEW,t->image.blocks,
-                                        0,bytes,t->target.length/512u,&result);
+    const char *why=dolly_amiga_hfs_call_review(&t->hfs,approved?DOLLY_HFS_OP_CONVERT_APPROVED:
+              DOLLY_HFS_OP_CONVERT_VIEW,t->image.blocks,0,bytes,t->target.length/512u,&result,approved);
     if(why)return why;
     if(!t->hfs.view || dolly_block_size(t->hfs.view)!=t->target.length ||
        dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_AUDIT,t->hfs.view,0,t->target.length,0,&result) ||
        result.audit_status!=DOLLY_HFS_AUDIT_OK || !result.detail.audit.ownership_scanned)
         return "The projected HFS Standard volume failed allocation verification.";
     return NULL;
+}
+
+/* A positive result authorizes only the displayed optional attributes,
+ * not writing to the destination or omission of anything else. */
+static int review_hfs_omissions(struct Window *parent,const DollyHfsPlusLossReview *losses) {
+    DollyWarnings review={.window_title="Dolly - Review warnings",.action_all="Omit listed items"};
+    int answer=0;
+    for(unsigned i=0;i<losses->count;++i) {
+        const DollyHfsPlusLoss *item=&losses->items[i];
+        const char *label=item->kind==DOLLY_HFS_PLUS_FINDER_TAGS?"Finder tags":
+            item->kind==DOLLY_HFS_PLUS_FINDER_COMMENT?"Finder comment":
+            item->kind==DOLLY_HFS_PLUS_ACL?"Access-control list":NULL;
+        if(!label)goto done;
+        char row[48],detail[662];
+        snprintf(row,sizeof(row),"%s (ID %lu)",label,(unsigned long)item->catalog_id);
+        snprintf(detail,sizeof(detail),"Item (catalog ID %lu): %s\nAttribute: %s (%lu bytes).\n"
+                 "HFS Standard cannot represent this attribute. The source keeps it. "
+                 "%sChoose Omit listed items to drop only the attributes in this list, or Cancel.",
+                 (unsigned long)item->catalog_id,item->path,item->attribute,(unsigned long)item->value_bytes,
+                 item->kind==DOLLY_HFS_PLUS_ACL?"The ACL will not protect the destination item. ":"");
+        if(!dolly_warning_add(&review,row,detail,NULL))goto done;
+    }
+    answer=dolly_warnings_review(parent,&review)==1;
+done:
+    dolly_warnings_clear(&review);
+    return answer;
 }
 
 static const char *lock_hfs_filedisk(DollyAmigaTransfer *t,const char *path,void *buffer) {
@@ -1285,6 +1314,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     DollyAppleMedia apple_format=DOLLY_APPLE_UNKNOWN;
     int has_extended=0;
     DollyMacSystem mac_system={0};
+    DollyHfsPlusLossReview *hfs_losses=NULL;
+    unsigned hfs_omitted=0;
     uint64_t transfer_bytes,smart_block=0;
     SmartCopyPlan smart_report={0};
     uint32_t plugin_requirements=0;
@@ -1477,6 +1508,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         }
         if(disk->is_rdb_partition && disk->sector_bytes==512u) {
             int hfs_choice=0,convert=0,mac_action=1;
+            char conversion_refusal[224]="";
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
             hfs_choice=!resume && !t->image.is_dly &&
                 dolly_block_size(t->image.blocks)!=t->target.length &&
@@ -1494,19 +1526,36 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
                 if(try_conversion && apple_format==DOLLY_APPLE_HFS_PLUS) {
                     if(show_status)show_status("Checking if this FileDisk can be converted to HFS Standard...");
-                    convert=open_hfs_conversion(t)==NULL;
+                    const char *strict=open_hfs_conversion(t,NULL);
+                    convert=strict==NULL;
+                    if(strict)snprintf(conversion_refusal,sizeof(conversion_refusal),"%s",strict);
                     dolly_amiga_hfs_close(&t->hfs);
+                    if(!convert && (hfs_losses=malloc(sizeof(*hfs_losses)))!=NULL) {
+                        DollyHfsPluginResult plan;
+                        const char *why=dolly_amiga_hfs_call_review(&t->hfs,DOLLY_HFS_OP_PLAN_OMISSIONS,
+                            t->image.blocks,0,dolly_block_size(t->image.blocks),t->target.length/512u,
+                            &plan,hfs_losses);
+                        convert=!why && hfs_losses->count>0;
+                        if(why)snprintf(conversion_refusal,sizeof(conversion_refusal),"%s",why);
+                        dolly_amiga_hfs_close(&t->hfs);
+                        if(!convert){free(hfs_losses);hfs_losses=NULL;}
+                    }
+                    if(convert)conversion_refusal[0]=0;
                 }
 #endif
-                mac_action=review_macintosh_warnings(parent,mac_system,has_extended,convert);
+                mac_action=review_macintosh_warnings(parent,mac_system,has_extended,convert,conversion_refusal);
                 if(!mac_action)goto cancel;
             }
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
             if(mac_action==2 && convert) {
+                if(hfs_losses && !review_hfs_omissions(parent,hfs_losses))goto cancel;
                 problem=lock_hfs_filedisk(t,source->path,disk->buffer);
                 if(!problem && show_status)show_status("Preparing and auditing HFS Standard...");
-                if(!problem)problem=open_hfs_conversion(t);
+                if(!problem)problem=open_hfs_conversion(t,hfs_losses);
                 if(problem)goto fail;
+                hfs_omitted=hfs_losses?hfs_losses->count:0;
+                free(hfs_losses);
+                hfs_losses=NULL;
                 if(!extent_anchors(disk->source,t->target.start,t->target.length,
                                   disk->sector_bytes,disk->buffer,&apple_first,&apple_last)) {
                     problem="Cannot read the destination anchors before HFS conversion.";
@@ -1517,9 +1566,12 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 apple_format=DOLLY_APPLE_HFS;
                 has_extended=0;
                 verify=1;
-            } else
+            } else {
+                free(hfs_losses);
+                hfs_losses=NULL;
+            }
 #endif
-            if(!resume && dolly_apple_media_is_volume(apple_format)) {
+            if(!resume && !t->hfs_projection && dolly_apple_media_is_volume(apple_format)) {
                 if(dolly_block_size(t->image.blocks)>t->target.length && !(hfs_choice && apple_format==DOLLY_APPLE_HFS)) {
                     problem="The original FileDisk does not fit the destination partition. No sectors were written.";
                     goto fail;
@@ -1702,7 +1754,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             if(!resume && (apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format))) {
                 problem=check_mac_system(t,input,&mac_system);
                 if(problem)goto fail;
-                if(!review_macintosh_warnings(parent,mac_system,has_extended,0))goto cancel;
+                if(!review_macintosh_warnings(parent,mac_system,has_extended,0,NULL))goto cancel;
             }
         }
     }
@@ -1852,11 +1904,13 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                  d->path,(unsigned long)d->partition+1u,apple_target,(unsigned long)disk->rdb_dos_type,
                  b,a,transfer_bytes<t->target.length?"Sectors after the Apple disk will remain untouched. ":"");
     } else if(t->hfs_projection==DOLLY_HFS_PROJECTION_CONVERT) {
-        snprintf(reason,sizeof(reason),"Convert the HFS Plus FileDisk to HFS Standard.\n"
+        char omission[86]="";
+        if(hfs_omitted)snprintf(omission,sizeof(omission),"%u reviewed attributes will be omitted from the destination.\n",hfs_omitted);
+        snprintf(reason,sizeof(reason),"Convert the HFS Plus FileDisk to HFS Standard.\n%s"
                  "Destination: %.135s, starting at LBA %s. Overwrite %s sectors; the RDB is not rewritten.\n"
                  "Read-back verification is required. No resume file will be available. "
                  "No boot code is generated. ShapeShifter must be stopped or the guest disks detached.",
-                 destination->path,a,b);
+                 omission,destination->path,a,b);
     } else if(t->hfs_projection) {
         char original[21];
         dolly_surface_log_decimal(original,dolly_block_size(t->image.blocks)/512u);
@@ -2162,6 +2216,7 @@ fail:
         problem=reason;
     }
 cancel:
+    free(hfs_losses);
     if(!preview_only && !problem && !t->failure && show_status)
         show_status("Cancelling transfer. Restoring source access...");
     if(!resize_preview_ready)dolly_warnings_clear(&warnings);

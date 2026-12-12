@@ -724,8 +724,9 @@ only when the strict module can project and audit an HFS Standard
 volume of exactly the selected ShapeShifter RDB partition's length.
 This is available only in the native HFS QA build. **Continue** retains
 the existing raw-restore choices, subject to their own size limits;
-**Cancel** does not write. HFSX, wrapped HFS+ and populated attributes
-are not converted. No data or metadata is silently omitted.
+**Cancel** does not write. HFSX and wrapped HFS+ are not converted.
+Optional attributes can be omitted only through a second explicit
+review. No data or metadata is silently omitted.
 
 After the user chooses conversion, Dolly opens the original FileDisk
 exclusively, checks size and anchors, then plans and audits the output
@@ -744,5 +745,25 @@ and compares its output byte for byte with the image tool at 1,600 and
 attributes. Native compilation does not verify the actual requester,
 destination I/O or Macintosh guest boot. Next qualification: supported
 and unsupported fixtures in WinUAE, Cancel versus Continue versus
-Convert, a mismatched plugin, and image/RDB/neighbor checks. An
-explicit omission-review/approval flow remains separate.
+Convert, a mismatched plugin, and image/RDB/neighbor checks.
+
+### Explicit omission review (experimental)
+
+The second Warning Review lists every eligible attribute with its
+owner path, catalog ID, name and byte size. Only inline Finder tags,
+Finder comments and ACLs with verified owners can be shown as
+omittable. ACL rows explain that the ACL will not protect the
+destination. Choose **Omit listed items** or **Cancel**. This decision
+does not approve an overwrite and does not change the source.
+
+The plugin discards its temporary preview before returning the list.
+The exclusive-source pass checks the exact reviewed set, owner paths,
+names, lengths and SHA-256 digests twice before exposing a view.
+Changes or incomplete approval stop the conversion. Compressed data
+attributes such as `com.apple.decmpfs`, aliases, unresolved hard links,
+payload or Finder-information attributes, and unknown attributes still
+block conversion and are never offered for omission. The desktop
+command remains strict. Host verification compares approved output to
+a strict reference with both data and resource forks, and confirms
+that missing/altered approval and compressed payloads are refused.
+The native GUI flow remains to be exercised in WinUAE.

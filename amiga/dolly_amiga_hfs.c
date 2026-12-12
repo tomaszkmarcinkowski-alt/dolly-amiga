@@ -2,15 +2,16 @@
 #include <proto/dos.h>
 #include <string.h>
 
-const char *dolly_amiga_hfs_call(DollyAmigaHfs *h,uint32_t action,DollyBlockSource *source,
-                                 uint64_t start,uint64_t bytes,uint64_t sectors,DollyHfsPluginResult *out) {
+const char *dolly_amiga_hfs_call_review(DollyAmigaHfs *h,uint32_t action,DollyBlockSource *source,
+                                 uint64_t start,uint64_t bytes,uint64_t sectors,DollyHfsPluginResult *out,
+                                 DollyHfsPlusLossReview *review) {
     memset(out,0,sizeof(*out));
     out->audit_status=DOLLY_HFS_AUDIT_INVALID_SPAN;
     if(!h->segment) {
         const char *why=dolly_amiga_operation_open(DOLLY_OPERATION_HFS,&h->segment,&h->entry);
         if(why)return why;
     }
-    const DollyHfsPluginRequest req={sizeof(req),source,start,bytes,sectors,NULL,NULL,out};
+    const DollyHfsPluginRequest req={sizeof(req),source,start,bytes,sectors,NULL,review,out};
     if(!dolly_amiga_operation_call(h->segment,h->entry,action,&req,NULL)) {
         if(!out->error[0])return "hfs.plugin refused the operation.";
         memcpy(h->error,out->error,sizeof(h->error));
@@ -19,6 +20,11 @@ const char *dolly_amiga_hfs_call(DollyAmigaHfs *h,uint32_t action,DollyBlockSour
     }
     if(out->view)h->view=out->view;
     return NULL;
+}
+
+const char *dolly_amiga_hfs_call(DollyAmigaHfs *h,uint32_t action,DollyBlockSource *source,
+                                 uint64_t start,uint64_t bytes,uint64_t sectors,DollyHfsPluginResult *out) {
+    return dolly_amiga_hfs_call_review(h,action,source,start,bytes,sectors,out,NULL);
 }
 
 void dolly_amiga_hfs_close(DollyAmigaHfs *h) {

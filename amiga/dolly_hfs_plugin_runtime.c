@@ -23,7 +23,8 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     if(has_view && (dolly_plugin_host!=host->common ||
                     (action!=DOLLY_HFS_OP_AUDIT && action!=DOLLY_HFS_OP_MAC_VERSION)))return 0;
     dolly_plugin_host=host->common;
-    if(action==DOLLY_HFS_OP_STANDARD_PLAN && r->omissions)r->omissions->count=0;
+    const int lists_omissions=action==DOLLY_HFS_OP_STANDARD_PLAN || action==DOLLY_HFS_OP_PLAN_OMISSIONS;
+    if(lists_omissions && r->omissions)r->omissions->count=0;
     const uint64_t capacity=dolly_block_size(r->source);
     const char *why=NULL;
     if(!r->source || !r->bytes || r->start>capacity || r->bytes>capacity-r->start) {
@@ -65,11 +66,40 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
         if(!why)why=dolly_hfs_plan_standard_layout(&report,r->target_sectors,&out->detail.standard);
         break;
     }
+    case DOLLY_HFS_OP_PLAN_OMISSIONS: {
+        /* A review is not approval. Nothing escapes this read-only test
+         * except the exact list, and only if a strict projection audits. */
+        DollyHfsPlusHeaders headers;
+        DollyHfsPlusCatalogReport report;
+        DollyBlockSource *preview=NULL;
+        if(!r->omissions || r->start || r->bytes!=capacity) {
+            why="Omission review requires a whole flat HFS Plus source and a result list.";
+            break;
+        }
+        why=dolly_hfs_plus_read_conversion_headers(r->source,0,capacity,&headers);
+        if(!why)why=dolly_hfs_plus_inspect_catalog(r->source,0,capacity,1,&report,
+                                                &out->bad_cnid,r->omissions);
+        if(!why && !r->omissions->count)break;
+        if(!why)why=dolly_hfs_open_standard_conversion_approved(r->source,r->target_sectors,
+                                       &out->detail.standard,&preview,&out->bad_cnid,r->omissions);
+        if(!why) {
+            DollyHfsAudit checked;
+            if(dolly_hfs_audit_ownership(preview,0,dolly_block_size(preview),&checked)!=DOLLY_HFS_AUDIT_OK ||
+               !checked.ownership_scanned)why="The projected HFS Standard volume failed allocation verification.";
+        }
+        if(preview)dolly_block_close(preview);
+        break;
+    }
     case DOLLY_HFS_OP_CONVERT_VIEW:
         if(r->omissions)why="This version cannot apply omissions.";
         else if(r->start || r->bytes!=capacity)why="Conversion requires a whole flat HFS Plus source.";
         else why=dolly_hfs_open_standard_conversion(r->source,r->target_sectors,&out->detail.standard,
                                                    &out->view,&out->bad_cnid);
+        break;
+    case DOLLY_HFS_OP_CONVERT_APPROVED:
+        if(r->start || r->bytes!=capacity)why="Conversion requires a whole flat HFS Plus source.";
+        else why=dolly_hfs_open_standard_conversion_approved(r->source,r->target_sectors,
+                                       &out->detail.standard,&out->view,&out->bad_cnid,r->omissions);
         break;
     default:
         why="Unsupported HFS plugin action.";
@@ -77,7 +107,7 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     }
 done:
     if(why) {
-        if(action==DOLLY_HFS_OP_STANDARD_PLAN && r->omissions)r->omissions->count=0;
+        if(lists_omissions && r->omissions)r->omissions->count=0;
         if(out->view)dolly_block_close(out->view);
         out->view=NULL;
         snprintf(out->error,sizeof(out->error),"%s",why);

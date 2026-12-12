@@ -19,7 +19,9 @@ enum {
     DOLLY_HFS_OP_RESIZE_VIEW,
     DOLLY_HFS_OP_STANDARD_PLAN,
     DOLLY_HFS_OP_CONVERT_VIEW,
-    DOLLY_HFS_OP_CLOSE_VIEW
+    DOLLY_HFS_OP_CLOSE_VIEW,
+    DOLLY_HFS_OP_CONVERT_APPROVED,
+    DOLLY_HFS_OP_PLAN_OMISSIONS
 };
 
 typedef struct DollyHfsPluginResult {
@@ -43,7 +45,7 @@ typedef struct DollyHfsPluginRequest {
     uint64_t start,bytes;
     uint64_t target_sectors; /* Zero allowed only for the conversion minimum. */
     DollyBlockSource *close_view;
-    DollyHfsPlusLossReview *omissions; /* Optional, preview only; not approval. */
+    DollyHfsPlusLossReview *omissions; /* Output for PLAN/PLAN_OMISSIONS, input for CONVERT_APPROVED. */
     DollyHfsPluginResult *result;
 } DollyHfsPluginRequest;
 #endif

@@ -241,6 +241,10 @@ def main(tool, dispatch=None):
         review(build_omissions([tags],flags=2), b'flags do not match')
         review(build_omissions([(82,*tags[1:])]), b'attribute has no catalog owner')
         review(build_omissions([(81,'com.apple.decmpfs',b'x',0x10)]), b'cannot omit it')
+        if dispatch:
+            original = path.read_bytes()
+            subprocess.run([dispatch, str(path), 'reject-unsafe'], check=True)
+            assert path.read_bytes() == original
         review(build_omissions([(81,'com.apple.quarantine',b'x',0x10)]), b'no verified omission rule')
         review(build_omissions([(*tags[:3],0x20)]), b'non-inline HFS Plus attribute')
         image = bytearray(all_losses)
@@ -293,6 +297,22 @@ def main(tool, dispatch=None):
 
         convert(all_losses, b'Extended attributes are outside')
         assert not destination.exists()
+        if dispatch:
+            # Both source forks contain distinctive bytes; the reviewed copy must
+            # match the strict result from the source with no attributes at all.
+            attr_source = bytearray(all_losses)
+            attr_record = fork_record_offset(attr_source, 'Demo')
+            attr_source[attr_record+48:attr_record+56] = b'APPLTEST'
+            write(attr_source, attr_record+12, 'II', 0xD0000001, 0xD0000002)
+            attr_source[8*BLOCK:8*BLOCK+len(data)] = data
+            attr_source[9*BLOCK:9*BLOCK+len(resource)] = resource
+            convert(classic, b'Preserved Classic System Folder CNID 80', True, '1600')
+            expected = destination.read_bytes()
+            path.write_bytes(attr_source)
+            subprocess.run([dispatch, str(path), str(destination), 'approve'], check=True)
+            assert path.read_bytes() == attr_source
+            assert destination.read_bytes() == expected
+            destination.unlink()
         convert(classic, b'The selected target is smaller', False, '1599')
         assert not destination.exists()
         plus_alias = bytearray(classic)

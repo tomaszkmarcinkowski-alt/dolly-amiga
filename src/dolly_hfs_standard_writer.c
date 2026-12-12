@@ -306,9 +306,23 @@ static void convert_close(void *ctx) {
     free(v);
 }
 
-const char *dolly_hfs_open_standard_conversion(DollyBlockSource *source,uint64_t sectors,
+static int same_omissions(const DollyHfsPlusLossReview *expected,const DollyHfsPlusLossReview *found) {
+    if(!expected)return 1;
+    if(!found || expected->count!=found->count)return 0;
+    for(unsigned i=0;i<found->count;++i) {
+        const DollyHfsPlusLoss *a=&expected->items[i],*b=&found->items[i];
+        if(a->catalog_id!=b->catalog_id || a->kind!=b->kind || a->value_bytes!=b->value_bytes ||
+           strncmp(a->path,b->path,sizeof(a->path)) ||
+           strncmp(a->attribute,b->attribute,sizeof(a->attribute)) ||
+           memcmp(a->value_sha256,b->value_sha256,sizeof(a->value_sha256)))return 0;
+    }
+    return 1;
+}
+
+static const char *open_standard_conversion(DollyBlockSource *source,uint64_t sectors,
                                               DollyHfsStandardLayout *plan,
-                                              DollyBlockSource **view,uint32_t *classic_folder) {
+                                              DollyBlockSource **view,uint32_t *classic_folder,
+                                              const DollyHfsPlusLossReview *approved) {
     if(!source || !plan || !view || !classic_folder)return "Invalid conversion request.";
     *view=NULL;
     *classic_folder=0;
@@ -319,12 +333,22 @@ const char *dolly_hfs_open_standard_conversion(DollyBlockSource *source,uint64_t
     uint32_t bad_id;
     const char *why=dolly_hfs_plus_read_conversion_headers(source,0,bytes,&headers);
     if(why)return why;
-    why=dolly_hfs_plus_inspect_catalog(source,0,bytes,1,&report,&bad_id,NULL);
-    if(why)return why;
-    why=dolly_hfs_plan_standard_layout(&report,sectors,plan);
-    if(why)return why;
-    Convert *v=calloc(1,sizeof(*v));
-    if(!v)return "Not enough memory for HFS Standard conversion.";
+    DollyHfsPlusLossReview *observed=NULL;
+    if(approved) {
+        if(!approved->count || approved->count>DOLLY_HFS_PLUS_LOSS_LIMIT)
+            return "Missing or invalid HFS Plus omission approval.";
+        observed=malloc(sizeof(*observed));
+        if(!observed)return "Not enough memory to verify the approved omissions.";
+    }
+    static const char changed[]="The approved HFS Plus omissions no longer match the source.";
+    why=dolly_hfs_plus_inspect_catalog(source,0,bytes,1,&report,&bad_id,observed);
+    if(!why && !same_omissions(approved,observed))why=changed;
+    if(!why)why=dolly_hfs_plan_standard_layout(&report,sectors,plan);
+    Convert *v=why?NULL:calloc(1,sizeof(*v));
+    if(!v) {
+        free(observed);
+        return why?why:"Not enough memory for HFS Standard conversion.";
+    }
     v->source=(MacSpan){source,0,bytes,0,headers.allocation_block_bytes,headers.total_blocks,NULL};
     v->plan=*plan;
     v->capacity=plan->catalog_records;
@@ -338,8 +362,11 @@ const char *dolly_hfs_open_standard_conversion(DollyBlockSource *source,uint64_t
     if(!v->records || !v->forks || !v->catalog || !v->bitmap)goto error;
     why="Cannot read the HFS Plus volume header.";
     if(dolly_block_read(source,2u*SECTOR,v->source_header,SECTOR).status!=DOLLY_BLOCK_OK)goto error;
-    why=dolly_hfs_plus_read_inventory(source,0,bytes,1,&verified,&bad_id,NULL,capture,v);
+    why=dolly_hfs_plus_read_inventory(source,0,bytes,1,&verified,&bad_id,observed,capture,v);
     if(why) { if(v->refusal)why=v->refusal; goto error; }
+    if(!same_omissions(approved,observed)){why=changed;goto error;}
+    free(observed);
+    observed=NULL;
     unsigned char after[SECTOR];
     why="The HFS Plus inventory changed during conversion planning.";
     if(v->count!=v->capacity || v->next!=plan->used_blocks ||
@@ -360,6 +387,25 @@ const char *dolly_hfs_open_standard_conversion(DollyBlockSource *source,uint64_t
     *classic_folder=verified.classic_folder;
     return NULL;
 error:
+    free(observed);
     convert_close(v);
     return why;
+}
+
+
+const char *dolly_hfs_open_standard_conversion(DollyBlockSource *source,uint64_t sectors,
+                                              DollyHfsStandardLayout *plan,
+                                              DollyBlockSource **view,uint32_t *classic_folder) {
+    return open_standard_conversion(source,sectors,plan,view,classic_folder,NULL);
+}
+
+const char *dolly_hfs_open_standard_conversion_approved(DollyBlockSource *source,uint64_t sectors,
+                                              DollyHfsStandardLayout *plan,
+                                              DollyBlockSource **view,uint32_t *classic_folder,
+                                              const DollyHfsPlusLossReview *approved) {
+    if(!approved) {
+        if(view)*view=NULL;
+        return "Missing HFS Plus omission approval.";
+    }
+    return open_standard_conversion(source,sectors,plan,view,classic_folder,approved);
 }
