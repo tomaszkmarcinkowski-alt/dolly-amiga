@@ -107,6 +107,8 @@ DollyHfsAuditStatus dolly_hfs_audit(DollyBlockSource *source,uint64_t start,
         }
     }
     out->allocation_block_bytes=primary.size;
+    out->bitmap_sector=primary.bitmap;
+    out->allocation_start_sector=primary.first;
     out->recorded_free_blocks=primary.free;
     out->free_blocks=primary.total-out->allocated_blocks;
     out->bitmap_scanned=1;
@@ -445,7 +447,8 @@ DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t 
        !read_mdb(sector,bytes/SECTOR,&mdb) || !inline_extents_valid(&mdb))
         return DOLLY_HFS_AUDIT_READ_ERROR;
     uint32_t files=u32(sector+84);
-    if(out->allocation_block_bytes!=mdb.size ||
+    if(out->allocation_block_bytes!=mdb.size || out->bitmap_sector!=mdb.bitmap ||
+       out->allocation_start_sector!=mdb.first ||
        out->allocated_blocks+out->free_blocks!=mdb.total ||
        !(mdb.attributes & 0x0100u))return DOLLY_HFS_AUDIT_READ_ERROR;
     HfsOverflowList overflow={0};
@@ -483,6 +486,7 @@ DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t 
         out->issues|=DOLLY_HFS_BAD_OVERFLOW_RECORD;
         r=TREE_CONFLICT;
     }
+    uint32_t counted_allocated=0,last_allocated_plus_one=0;
     if(r==TREE_OK) {
         for(uint32_t base=0;base<mdb.total;base+=4096u) {
             uint64_t offset=start+((uint64_t)mdb.bitmap+base/4096u)*SECTOR;
@@ -498,12 +502,19 @@ DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t 
                 int allocated=(sector[bit/8u]&mask)!=0;
                 if(owned && !allocated)++out->claimed_free_blocks;
                 if(!owned && allocated)++out->unclaimed_blocks;
+                if(allocated) {
+                    ++counted_allocated;
+                    last_allocated_plus_one=base+bit+1u;
+                }
             }
         }
     }
     free(claims.map);
     free(overflow.entries);
-    if(r==TREE_IO)return DOLLY_HFS_AUDIT_READ_ERROR;
+    if(r==TREE_IO || (r==TREE_OK &&
+       (counted_allocated!=out->allocated_blocks ||
+        last_allocated_plus_one!=out->last_allocated_plus_one)))
+        return DOLLY_HFS_AUDIT_READ_ERROR;
     if(r!=TREE_OK)out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
     else {
         out->ownership_scanned=1;
@@ -512,4 +523,38 @@ DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t 
         if(out->unclaimed_blocks)out->issues|=DOLLY_HFS_UNCLAIMED_ALLOCATION;
     }
     return out->issues?DOLLY_HFS_AUDIT_ISSUES:DOLLY_HFS_AUDIT_OK;
+}
+
+
+DollyHfsResizeStatus dolly_hfs_preview_resize(DollyBlockSource *source,uint64_t start,
+                                              uint64_t bytes,uint64_t target_bytes,
+                                              DollyHfsResizePlan *out) {
+    if(!out)return DOLLY_HFS_RESIZE_TARGET_INVALID;
+    *out=(DollyHfsResizePlan){0};
+    if(target_bytes<6u*SECTOR || target_bytes%SECTOR)return DOLLY_HFS_RESIZE_TARGET_INVALID;
+    out->audit_status=dolly_hfs_audit_ownership(source,start,bytes,&out->audit);
+    if(out->audit_status!=DOLLY_HFS_AUDIT_OK || !out->audit.ownership_scanned ||
+       !out->audit.last_allocated_plus_one)return DOLLY_HFS_RESIZE_SOURCE_UNVERIFIED;
+
+    uint32_t block_sectors=out->audit.allocation_block_bytes/SECTOR;
+    uint32_t old_blocks=out->audit.allocated_blocks+out->audit.free_blocks;
+    uint64_t fixed=(uint64_t)out->audit.allocation_start_sector+2u;
+    uint32_t gap=out->audit.allocation_start_sector-out->audit.bitmap_sector;
+    uint32_t bitmap_capacity=gap>=16u?65535u:gap*4096u;
+    out->original_blocks=old_blocks;
+    out->minimum_sectors=fixed+(uint64_t)out->audit.last_allocated_plus_one*block_sectors;
+    /* A final partial allocation block can be padding, but the alternate
+     * MDB and reserved final sector remain at the end of the guest volume. */
+    out->maximum_sectors=fixed+(uint64_t)bitmap_capacity*block_sectors+block_sectors-1u;
+    uint64_t source_sectors=bytes/SECTOR,target=target_bytes/SECTOR;
+    if(out->maximum_sectors<source_sectors)out->maximum_sectors=source_sectors;
+    if(target<out->minimum_sectors)return DOLLY_HFS_RESIZE_NEEDS_RELOCATION;
+    uint64_t blocks=(target-fixed)/block_sectors;
+    if(target_bytes<=bytes && blocks>old_blocks)blocks=old_blocks;
+    if(blocks>bitmap_capacity)return DOLLY_HFS_RESIZE_BITMAP_LIMIT;
+
+    out->target_blocks=(uint32_t)blocks;
+    out->target_free_blocks=out->target_blocks-out->audit.allocated_blocks;
+    out->target_alternate_mdb_sector=target-2u;
+    return DOLLY_HFS_RESIZE_GEOMETRY_FITS;
 }

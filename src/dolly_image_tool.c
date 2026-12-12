@@ -734,7 +734,61 @@ static int audit_hfs(const char *path,uint64_t start,uint64_t bytes,int level) {
     return status==DOLLY_HFS_AUDIT_OK?0:1;
 }
 
+static int preview_hfs_resize(const char *path,uint64_t target,uint64_t start,uint64_t bytes) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
+        fputs("Cannot open the HFS source for reading.\n",stderr);
+        return 1;
+    }
+    if(!bytes)bytes=dolly_block_size(source);
+    if(!dolly_shapeshifter_file_fits(bytes) || !dolly_shapeshifter_file_fits(target)) {
+        fputs("ShapeShifter FileDisk requires a single volume smaller than 2 GiB.\n",stderr);
+        dolly_block_close(source);
+        return 1;
+    }
+    DollyHfsResizePlan plan;
+    DollyHfsResizeStatus status=dolly_hfs_preview_resize(source,start,bytes,target,&plan);
+    dolly_block_close(source);
+    if(status==DOLLY_HFS_RESIZE_TARGET_INVALID) {
+        fputs("Invalid HFS destination size.\n",stderr);
+        return 1;
+    }
+    if(status==DOLLY_HFS_RESIZE_SOURCE_UNVERIFIED) {
+        fprintf(stderr,"Source not verified for a resize preview (audit status %u, flags 0x%04x). "
+                       "Run audit-hfs-owners for details.\n",(unsigned)plan.audit_status,plan.audit.issues);
+        return 1;
+    }
+    printf("Fixed allocation geometry: minimum %" PRIu64 " sectors, maximum %" PRIu64
+           " sectors before the ShapeShifter transport limit.\n",
+           plan.minimum_sectors,plan.maximum_sectors);
+    if(status==DOLLY_HFS_RESIZE_NEEDS_RELOCATION) {
+        fputs("Requested size would require moving allocated blocks.\n",stderr);
+        return 1;
+    }
+    if(status==DOLLY_HFS_RESIZE_BITMAP_LIMIT) {
+        fputs("Requested size exceeds the existing bitmap area or the HFS allocation block limit.\n",
+              stderr);
+        return 1;
+    }
+    printf("Geometry fits: %" PRIu32 " -> %" PRIu32 " allocation blocks, %" PRIu32
+           " projected free; alternate MDB at guest sector %" PRIu64 ".\n",
+           plan.original_blocks,plan.target_blocks,plan.target_free_blocks,
+           plan.target_alternate_mdb_sector);
+    puts("Preview only; no resize, repair or write was performed.");
+    return 0;
+}
+
 static int image_legacy(int argc,char **argv) {
+    if((argc==4 || argc==6) && !strcmp(argv[1],"plan-hfs-resize")) {
+        uint64_t start=0,bytes=0,target=0;
+        if(!parse_sectors(argv[3],&target) || !target ||
+           (argc==6 && (!parse_sectors(argv[4],&start) ||
+                        !parse_sectors(argv[5],&bytes) || !bytes))) {
+            fprintf(stderr,"Provide a nonzero target sector count and, optionally, the source range.\n");
+            return 2;
+        }
+        return preview_hfs_resize(argv[2],target,start,bytes);
+    }
     if((argc==3 || argc==5) && (!strcmp(argv[1],"audit-hfs") ||
                                !strcmp(argv[1],"audit-hfs-trees") ||
                                !strcmp(argv[1],"audit-hfs-owners"))) {
@@ -836,6 +890,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image audit-hfs INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-trees INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-owners INPUT.raw [START SECTORS]\n"
+                   "  dolly-image plan-hfs-resize INPUT.raw TARGET_SECTORS [START SOURCE_SECTORS]\n"
                    "  dolly-image import-apple FILEDISK.hfv DRIVER_TEMPLATE.hda NEW_DISK.hda\n"
                    "  dolly-image resize-ffs INPUT.raw NEW_PARTITION.raw START SOURCE_SECTORS TARGET_SECTORS [RESERVED]\n"
                    "  dolly-image resize-pfs-flat INPUT.raw NEW_PARTITION.raw|--preview TARGET_SECTORS\n"
@@ -852,6 +907,8 @@ static const DollyDosArg split_args[]={AR("FROM"),AR("TO"),OPT("PARTSECTORS"),SW
 static const DollyDosArg verify_args[]={AR("FROM")};
 static const DollyDosArg join_args[]={AR("FROM"),AR("TO"),SW("SPARSE")};
 static const DollyDosArg export_args[]={AR("FROM"),AR("TO"),OPT("ENTRY"),SW("WHOLE")};
+static const DollyDosArg hfs_resize_args[]={AR("FROM"),AR("TARGETSECTORS"),
+    OPT("START"),OPT("SOURCESECTORS")};
 static const DollyDosArg hfs_args[]={AR("FROM"),OPT("START"),OPT("SECTORS")};
 static const DollyDosArg import_args[]={AR("FROM"),AR("DRIVER"),AR("TO")};
 static const DollyDosArg resize_ffs_args[]={AR("FROM"),AR("TO"),AR("START"),
@@ -885,6 +942,8 @@ static const ImageArgs commands[]={
     CMD("AUDITHFS","audit-hfs","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSTREES","audit-hfs-trees","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSOWNERS","audit-hfs-owners","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("PLANHFSRESIZE","plan-hfs-resize","FROM/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
+        hfs_resize_args,NULL),
     CMD("IMPORTAPPLE","import-apple","FROM/A,DRIVER/A,TO/A",import_args,NULL),
     CMD("RESIZEFFS","resize-ffs","FROM/A,TO/A,START/A,SOURCESECTORS/A,TARGETSECTORS/A,RESERVED/N",
         resize_ffs_args,NULL),
@@ -919,6 +978,8 @@ int main(int argc,char **argv) {
         return image_legacy(argc,argv);
     const char *v[7];
     const char *problem=dolly_dos_parse(argc-2,argv+2,cmd->spec,cmd->size,v);
+    if(!problem && cmd->spec==hfs_resize_args && ((!v[2])!=(!v[3])))
+        problem="Provide START and SOURCESECTORS together.";
     if(!problem && cmd->spec==hfs_args && ((!v[1])!=(!v[2])))
         problem="Provide START and SECTORS together.";
     if(!problem && cmd->spec==export_args && v[2] && v[3])problem="Choose ENTRY or WHOLE, not both.";

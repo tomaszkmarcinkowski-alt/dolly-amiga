@@ -268,6 +268,37 @@ def run_overflow_cases(tool, folder):
 
     run(entries, True, b"7 data blocks, 4 resource blocks; 0 unclaimed, 0 claimed but free")
     run(entries, True, b"Matched 3 Extents Overflow records")
+    good = path.read_bytes()
+
+    def plan(img, target, success, needle, span=False):
+        if span:
+            img = bytes(11 * SECTOR) + img + bytes(SECTOR)
+        path.write_bytes(img)
+        argv = [tool, "plan-hfs-resize", str(path), str(target)]
+        if span:
+            argv = [tool, "PLANHFSRESIZE", "FROM=" + str(path), "START=11",
+                    "SOURCESECTORS=" + str(SECTORS), "TARGETSECTORS=" + str(target)]
+        result = subprocess.run(argv, capture_output=True)
+        assert (result.returncode == 0) == success, result
+        assert needle in result.stdout + result.stderr, result
+        assert path.read_bytes() == img
+
+    plan(good, 4709, True, b"minimum 4709 sectors, maximum 12296 sectors", span=True)
+    plan(good, 4709, True, b"5000 -> 4701 allocation blocks, 4686 projected free; alternate MDB at guest sector 4707")
+    plan(good, 4708, False, b"would require moving allocated blocks")
+    plan(good, 7000, True, b"5000 -> 6992 allocation blocks")
+    plan(good, 12296, True, b"5000 -> 12288 allocation blocks")
+    plan(good, 12297, False, b"exceeds the existing bitmap area")
+    plan(good, 4194304, False, b"smaller than 2 GiB")
+    plan(good, 4, False, b"Invalid HFS destination size")
+    bad = bytearray(good)
+    # Reject a source even if the damaged bitmap's aggregate free count still matches.
+    bad[3 * SECTOR + 45 // 8] &= ~(0x80 >> (45 % 8))
+    bad[3 * SECTOR + 46 // 8] |= 0x80 >> (46 % 8)
+    plan(bad, 4709, False, b"Source not verified for a resize preview")
+    padded = good[:ALT] + bytes(8000 * SECTOR) + good[ALT:]
+    plan(padded, SECTORS+8000, True, b"5000 -> 5000 allocation blocks")
+    plan(padded, SECTORS+8001, False, b"exceeds the existing bitmap area")
     run(entries[1:], False, b"Missing, duplicate, invalid or unused")
     run(entries + [entries[0]], False, b"Missing, duplicate, invalid or unused")
     run(entries + [overflow(0, 26, 3, (31,))], False, b"Missing, duplicate, invalid or unused")

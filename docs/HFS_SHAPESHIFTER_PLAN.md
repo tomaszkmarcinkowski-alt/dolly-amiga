@@ -169,3 +169,32 @@ separate resource fork. Independently, a 1,440 KiB volume created and
 fragmented using hfsutils contained two real overflow records; Dolly
 matched both and all bitmap claims. The image digest stayed unchanged and
 hfsutils independently read the fragmented payload back byte-for-byte.
+
+## Implemented: read-only resize preview at fixed allocation geometry
+
+`dolly-image plan-hfs-resize INPUT.raw TARGET_SECTORS [START SOURCE_SECTORS]`
+reports the proposed allocation block count, projected free blocks,
+and the guest-relative sector of the alternate MDB. The named syntax is
+`PLANHFSRESIZE FROM=... TARGETSECTORS=n [START=n SOURCESECTORS=n]`.
+The input is one HFS Standard guest volume, not an entire APM disk.
+Containment on a physical DeviceDisk remains a separate check.
+
+The preview first requires the bounded ownership audit to finish with no
+issues. The geometry calculation preserves the bitmap start, allocation
+start and allocation-block size. The highest verified allocation plus two
+trailing logical sectors sets the minimum; the bitmap area before the
+allocation start and the 16-bit count limit growth. A partial allocation
+block at the tail can remain padding. A same-size or smaller output never
+turns existing padding into new allocation blocks. A padded source larger
+than the format's normal maximum can be copied at its existing size but
+is not eligible for further growth. The desktop command also applies the
+existing ShapeShifter single-volume limit of less than 2 GiB.
+
+This is a geometry preview, not confirmation that Macintosh OS will
+mount a resized volume. It never writes a target. Tests include the
+exact minimum and one sector too small, the bitmap limit and one sector
+too large, the transport limit, a padded source, a volume inside a bounded
+span, and a damaged allocation bitmap with an unchanged free count.
+An independent 1,440 KiB volume with a fragmented file accepted a growth
+preview to 3,600 sectors and refused a reduction by one sector; its
+SHA-256 was unchanged.

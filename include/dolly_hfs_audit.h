@@ -32,7 +32,7 @@ enum {
 
 typedef struct DollyHfsAudit {
     unsigned issues;
-    uint32_t allocation_block_bytes;
+    uint32_t allocation_block_bytes, bitmap_sector, allocation_start_sector;
     uint32_t allocated_blocks, free_blocks, recorded_free_blocks;
     uint32_t last_allocated_plus_one; /* Zero if all bits are clear. Not proof of ownership. */
     unsigned bitmap_scanned;
@@ -56,4 +56,25 @@ DollyHfsAuditStatus dolly_hfs_audit_trees(DollyBlockSource *source,uint64_t star
  * and metadata against the bitmap. Not a complete filesystem validation. */
 DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t start,
                                              uint64_t bytes,DollyHfsAudit *out);
+typedef enum DollyHfsResizeStatus {
+    DOLLY_HFS_RESIZE_GEOMETRY_FITS,
+    DOLLY_HFS_RESIZE_SOURCE_UNVERIFIED,
+    DOLLY_HFS_RESIZE_TARGET_INVALID,
+    DOLLY_HFS_RESIZE_NEEDS_RELOCATION,
+    DOLLY_HFS_RESIZE_BITMAP_LIMIT
+} DollyHfsResizeStatus;
+
+typedef struct DollyHfsResizePlan {
+    DollyHfsAudit audit;
+    DollyHfsAuditStatus audit_status;
+    uint64_t minimum_sectors, maximum_sectors, target_alternate_mdb_sector;
+    uint32_t original_blocks, target_blocks, target_free_blocks;
+} DollyHfsResizePlan;
+
+/* Read-only geometry preview, not authorization to write. Sizes are bytes;
+ * the report uses guest-relative 512-byte sectors. No block relocation or
+ * bitmap expansion beyond the existing gap. Transport limits are separate. */
+DollyHfsResizeStatus dolly_hfs_preview_resize(DollyBlockSource *source,uint64_t start,
+                                              uint64_t bytes,uint64_t target_bytes,
+                                              DollyHfsResizePlan *out);
 #endif
