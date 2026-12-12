@@ -260,6 +260,7 @@ static int run_request(struct Window *parent,const char *title,const char *body,
         ng.ng_TopEdge+=(WORD)(row+2);
     }
     if(number) {
+        ng.ng_GadgetID=3;
         field=last=CreateGadget(INTEGER_KIND,last,&ng,GTIN_Number,*number,
                                 GTIN_MaxChars,8ul,TAG_DONE);
         if(!last)goto out;
