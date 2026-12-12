@@ -1208,3 +1208,21 @@ całego dysku. Oddzielnie sprawdzić odczyt i zimny start Mac OS 8.1
 w ShapeShifterze dla DeviceDisk i całego startowego dysku SCSI.
 Brak zgodnego sterownika lub zbyt mały cel nie może skutkować zapisem
 w wariancie startowym.
+
+### DOL-088 — Sheep Inventory: zmiana folderu startowego Classic Mac OS
+
+**Status:** backlog. W Sheep Inventory pokazać bieżący blessed folder
+i pozwolić użytkownikowi wskazać inny folder na tym samym wolumenie.
+Zakres: HFS Standard i obsługiwane warianty HFS Plus, dla Classic Mac OS
+do 8.1 włącznie; bez zmiany blessingu OS X.
+
+Przed zapisem sprawdzić, czy wybrany katalog zawiera rozpoznawalny
+plik System. W Warning Review pokazać obecną i nową ścieżkę oraz
+wykrytą wersję systemu. Po potwierdzeniu zaktualizować wyłącznie
+metadane blessingu w nagłówku głównym i zapasowym na wybranym,
+bezpiecznie odmontowanym wolumenie. Anulowanie lub niepewny stan
+wolumenu nie zmienia danych.
+
+**Warunek ukończenia:** na kopii testowej z dwoma folderami systemowymi
+sprawdzić zmianę i odczyt nowego blessingu po ponownym otwarciu oraz
+osobno potwierdzić zimny start z wybranego folderu w ShapeShifterze.
