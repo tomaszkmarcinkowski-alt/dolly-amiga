@@ -8,6 +8,7 @@
 #include "dolly_hfs_plus.h"
 #include "dolly_hfs_plus_catalog.h"
 #include "dolly_hfs_standard_layout.h"
+#include "dolly_hfs_standard_writer.h"
 #include "dolly_mac_system.h"
 #include "dolly_ffs_analyze.h"
 #include "dolly_allocation_probe.h"
@@ -996,7 +997,38 @@ done:
     return ok;
 }
 
+static int convert_hfs_standard(const char *input,const char *destination,uint64_t sectors) {
+    DollyBlockSource *source=NULL,*view=NULL;
+    DollyHfsStandardLayout plan;
+    uint32_t classic;
+    int ok=0;
+    const char *why="Cannot open the HFS Plus source for reading.";
+    if(dolly_block_open_file(input,&source)!=DOLLY_BLOCK_OK)goto done;
+    why=dolly_hfs_open_standard_conversion(source,sectors,&plan,&view,&classic);
+    if(why)goto done;
+    why="Could not verify or publish the new HFS Standard image. Existing files are protected.";
+    if(!publish_hfs_file(view,destination,plan.used_blocks,plan.free_blocks))goto done;
+    ok=1;
+    printf("Verified new HFS Standard image: %" PRIu32 " sectors. Original image unchanged.\n",
+           plan.target_sectors);
+    if(classic)printf("Preserved Classic System Folder CNID %" PRIu32 ".\n",classic);
+    puts("Bootability has not been tested.");
+done:
+    if(!ok)fprintf(stderr,"%s\n",why);
+    dolly_block_close(view);
+    dolly_block_close(source);
+    return ok;
+}
+
 static int image_legacy(int argc,char **argv) {
+    if((argc==4 || argc==5) && !strcmp(argv[1],"convert-hfs-standard")) {
+        uint64_t target_bytes=0;
+        if(argc==5 && (!parse_sectors(argv[4],&target_bytes) || !target_bytes)) {
+            fprintf(stderr,"Provide a nonzero target sector count.\n");
+            return 2;
+        }
+        return convert_hfs_standard(argv[2],argv[3],target_bytes/512u)?0:1;
+    }
     if((argc==3 || argc==4) && !strcmp(argv[1],"plan-hfs-standard")) {
         uint64_t target_bytes=0;
         if(argc==4 && (!parse_sectors(argv[3],&target_bytes) || !target_bytes)) {
@@ -1142,6 +1174,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image inspect-hfs-plus-catalog INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-plus-ownership INPUT.raw [START SECTORS]\n"
                    "  dolly-image plan-hfs-standard INPUT.raw [TARGET_SECTORS]\n"
+                   "  dolly-image convert-hfs-standard INPUT.raw NEW_FILE [TARGET_SECTORS]\n"
                    "  dolly-image review-hfs-plus-omissions INPUT.raw [START SECTORS]\n"
                    "  dolly-image inspect-mac-system INPUT.raw [START SECTORS]\n"
                    "  dolly-image plan-hfs-resize INPUT.raw TARGET_SECTORS [START SOURCE_SECTORS]\n"
@@ -1168,6 +1201,7 @@ static const DollyDosArg hfs_write_args[]={AR("FROM"),AR("TO"),AR("TARGETSECTORS
     OPT("START"),OPT("SOURCESECTORS")};
 static const DollyDosArg hfs_resize_args[]={AR("FROM"),AR("TARGETSECTORS"),
     OPT("START"),OPT("SOURCESECTORS")};
+static const DollyDosArg hfs_convert_args[]={AR("FROM"),AR("TO"),OPT("TARGETSECTORS")};
 static const DollyDosArg hfs_standard_args[]={AR("FROM"),OPT("TARGETSECTORS")};
 static const DollyDosArg hfs_args[]={AR("FROM"),OPT("START"),OPT("SECTORS")};
 static const DollyDosArg import_args[]={AR("FROM"),AR("DRIVER"),AR("TO")};
@@ -1207,6 +1241,7 @@ static const ImageArgs commands[]={
     CMD("AUDITHFSPLUSOWNERSHIP","audit-hfs-plus-ownership","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("INSPECTHFSPLUSCATALOG","inspect-hfs-plus-catalog","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("INSPECTHFSPLUS","inspect-hfs-plus","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("CONVERTHFSSTANDARD","convert-hfs-standard","FROM/A,TO/A,TARGETSECTORS/N",hfs_convert_args,NULL),
     CMD("PLANHFSSTANDARD","plan-hfs-standard","FROM/A,TARGETSECTORS/N",hfs_standard_args,NULL),
     CMD("PLANHFSRESIZE","plan-hfs-resize","FROM/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
         hfs_resize_args,NULL),

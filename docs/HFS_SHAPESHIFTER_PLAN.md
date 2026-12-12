@@ -672,3 +672,33 @@ the upper FileDisk limit, and the maximum current catalog size.
 Host 81/81 and standalone image tool 6/6. The writer will need to
 implement the planned B-tree layout and independently verify the
 result, including Classic Finder metadata and blessing.
+
+### Host-only strict FileDisk writer
+
+`dolly-image convert-hfs-standard FROM NEW_FILE [TARGET_SECTORS]`
+creates a new flat HFS Standard FileDisk; the default is the planner's
+minimum. It does not open a device, edit the source, replace the
+destination, or use omission-review results as consent. Keep the
+source offline or otherwise unchanged while converting. The image is
+staged beside the destination, verified byte for byte, and reopened for
+a Classic Catalog/tree/allocation audit before publication.
+
+This first subset covers clean flat HFS+ v4 (not HFSX), verified
+ordinary Catalog items with letters, digits and spaces, and verified
+inline source extents. It writes both data and resource forks, Classic
+Finder fields, lock flags, catalog IDs, hierarchy, and creation,
+modification and backup date fields. The verified Classic blessed
+folder ID is mapped into the HFS MDB; OS X blessing and UUIDs are not
+used. No boot code is generated or transplanted. HFS+ access/attribute
+dates, BSD permissions, alias payloads and unsupported or unreviewed
+extended attributes are refused rather than silently discarded.
+Classic usability and booting inside a Macintosh guest are separate
+tests still to do. Dolly's GUI, physical partition writes and the
+approved-omission conversion action are not enabled by this step.
+
+On the host, Apple fsck_hfs 540.1 accepted the converted 16 MiB HFS+
+fixture at both 1,600 and 66,000 sectors (512- and 1,024-byte allocation
+blocks). Independent hfsutils export of the selected file recovered
+the exact 140-byte data fork, 145-byte resource fork, Finder fields and
+test dates. Both MDBs recorded Classic System Folder CNID 80. The
+HFS+ source hash was unchanged. These are host observations only.

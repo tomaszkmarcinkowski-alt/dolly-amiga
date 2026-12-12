@@ -17,6 +17,8 @@ typedef struct PlusIndex {
     DollyHfsPlusCatalogReport *report;
     unsigned char *claims;
     DollyHfsPlusLossReview *losses;
+    MacCatalogRecordFn visit;
+    void *visit_ctx;
     uint32_t bad_id;
     const char *why;
 } PlusIndex;
@@ -188,6 +190,8 @@ static int inventory_record(void *context,uint32_t parent,const unsigned char *n
     unsigned mode=u16(r+42)&0xf000u;
     if(mode && mode!=(kind==1?0x4000u:0x8000u))
         return inventory_refuse(c,id,"Special file type is outside the initial conversion subset.");
+    if(c->visit && !c->visit(c->visit_ctx,parent,name,namelen,kind,r,length))
+        return inventory_refuse(c,id,"Catalog item is outside the initial HFS Standard writer subset.");
     if(kind==1) {
         if(id!=PLUS_ROOT)report->folders++;
         return 1;
@@ -367,9 +371,10 @@ static int review_losses(PlusIndex *c,const MacFork *attributes) {
     return 1;
 }
 
-const char *dolly_hfs_plus_inspect_catalog(DollyBlockSource *source,uint64_t start,uint64_t bytes,
-                                          int audit_ownership,DollyHfsPlusCatalogReport *out,
-                                          uint32_t *bad_id,DollyHfsPlusLossReview *loss_review) {
+const char *dolly_hfs_plus_read_inventory(DollyBlockSource *source,uint64_t start,uint64_t bytes,
+                                         int audit_ownership,DollyHfsPlusCatalogReport *out,
+                                         uint32_t *bad_id,DollyHfsPlusLossReview *loss_review,
+                                         MacCatalogRecordFn visit,void *visit_ctx) {
     unsigned char h[SECTOR];
     MacFork catalog,bitmap={0},attributes={0};
     uint32_t budget=MAX_TREE_SCAN;
@@ -392,7 +397,8 @@ const char *dolly_hfs_plus_inspect_catalog(DollyBlockSource *source,uint64_t sta
         return "Catalog is out of bounds or needs extent overflow.";
     const uint64_t items=(uint64_t)u32(h+32)+u32(h+36)+1u;
     if(items>DOLLY_HFS_PLUS_CATALOG_LIMIT)return "Catalog exceeds the initial conversion item limit.";
-    PlusIndex c={.capacity=(unsigned)items,.span=&volume,.report=&report,.losses=loss_review};
+    PlusIndex c={.capacity=(unsigned)items,.span=&volume,.report=&report,.losses=loss_review,
+                 .visit=visit,.visit_ctx=visit_ctx};
     c.items=calloc(c.capacity,sizeof(*c.items));
     c.threads=calloc(c.capacity,sizeof(*c.threads));
     const char *why=NULL;
@@ -412,4 +418,10 @@ const char *dolly_hfs_plus_inspect_catalog(DollyBlockSource *source,uint64_t sta
     free(c.threads);
     free(c.items);
     return why;
+}
+
+const char *dolly_hfs_plus_inspect_catalog(DollyBlockSource *source,uint64_t start,uint64_t bytes,
+                                          int audit_ownership,DollyHfsPlusCatalogReport *out,
+                                          uint32_t *bad_id,DollyHfsPlusLossReview *loss_review) {
+    return dolly_hfs_plus_read_inventory(source,start,bytes,audit_ownership,out,bad_id,loss_review,NULL,NULL);
 }

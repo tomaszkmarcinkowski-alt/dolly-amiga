@@ -249,8 +249,6 @@ def main(tool):
         assert path.read_bytes() == image
 
 
-
-
         def plan(image, needle, ok=False, *target):
             run(image, needle, ok, [tool, 'plan-hfs-standard', str(path), *target])
 
@@ -273,6 +271,74 @@ def main(tool):
         plan(all_losses, b'Extended attributes are outside')
         run(clean, b'Target: 2048 sectors', True,
             [tool, 'PLANHFSSTANDARD', f'FROM={path}', 'TARGETSECTORS=2048'])
+
+
+        # The writer creates a fresh flat Classic volume and never replaces
+        # its source or an existing destination, including hard links.
+        destination = pathlib.Path(work) / 'new.hfv'
+        classic = bytearray(clean)
+        record = fork_record_offset(classic, 'Demo')
+        classic[record+48:record+56] = b'APPLTEST'
+        write(classic, record+12, 'II', 0xD0000001, 0xD0000002)
+        data, resource = bytes(range(140)), bytes(reversed(range(145)))
+        classic[8*BLOCK:8*BLOCK+len(data)] = data
+        classic[9*BLOCK:9*BLOCK+len(resource)] = resource
+
+        def convert(image, needle, ok=False, *target):
+            run(image, needle, ok, [tool, 'convert-hfs-standard', str(path),
+                                    str(destination), *target])
+
+        convert(all_losses, b'Extended attributes are outside')
+        assert not destination.exists()
+        convert(classic, b'The selected target is smaller', False, '1599')
+        assert not destination.exists()
+        plus_alias = bytearray(classic)
+        write(plus_alias, record+56, 'H', 0x8000)
+        convert(plus_alias, b'outside the initial HFS Standard writer subset')
+        assert not destination.exists()
+        plus_mode = bytearray(classic)
+        write(plus_mode, record+42, 'H', 0x81A4)
+        convert(plus_mode, b'Unrepresentable HFS Plus timestamps or BSD permissions')
+        assert not destination.exists()
+        destination.write_bytes(b'old')
+        convert(classic, b'Existing files are protected.')
+        assert destination.read_bytes() == b'old'
+        destination.unlink()
+        run(classic, b'Existing files are protected.', False,
+            [tool, 'CONVERTHFSSTANDARD', f'FROM={path}', f'TO={path}'])
+        for sectors, alloc in [(1600, 512), (66000, 1024)]:
+            run(classic, b'Preserved Classic System Folder CNID 80', True,
+                [tool, 'CONVERTHFSSTANDARD', f'FROM={path}', f'TO={destination}',
+                 f'TARGETSECTORS={sectors}'])
+            target = destination.read_bytes()
+            assert len(target) == sectors*SECTOR
+            mdb = target[2*SECTOR:3*SECTOR]
+            assert mdb == target[-2*SECTOR:-SECTOR]
+            assert mdb[:2] == b'BD'
+            assert struct.unpack_from('>I', mdb, 92)[0] == 80
+            assert struct.unpack_from('>I', mdb, 20)[0] == alloc
+            base = struct.unpack_from('>H', mdb, 28)[0]*SECTOR
+            catalog = base + struct.unpack_from('>H', mdb, 150)[0]*alloc
+            leaves = struct.unpack_from('>I', target, catalog+28)[0]
+            matches = []
+            for leaf in range(1, leaves+1):
+                node = target[catalog+leaf*SECTOR:catalog+(leaf+1)*SECTOR]
+                for i in range(struct.unpack_from('>H', node, 10)[0]):
+                    at = struct.unpack_from('>H', node, SECTOR-2*(i+1))[0]
+                    if node[at+6:at+11] == b'\x04Demo':
+                        matches.append(at)
+                        r = (at + node[at] + 2) & ~1
+                        assert node[r+4:r+12] == b'APPLTEST'
+                        assert struct.unpack_from('>I', node, r+20)[0] == 81
+                        assert struct.unpack_from('>II', node, r+44) == (0xD0000001, 0xD0000002)
+                        for field, expected in [(74, data), (86, resource)]:
+                            first, blocks = struct.unpack_from('>HH', node, r+field)
+                            assert blocks == 1
+                            start = base + first*alloc
+                            assert target[start:start+len(expected)] == expected
+            assert len(matches) == 1
+            destination.unlink()
+        assert list(path.parent.iterdir()) == [path], list(path.parent.iterdir())
 
 
 if __name__ == '__main__':
