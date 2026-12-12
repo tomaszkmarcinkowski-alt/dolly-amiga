@@ -163,10 +163,7 @@ def root_files(image, wanted):
     return found, len(visited)
 
 
-def image_check(directory, path):
-    rows = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))["tests"]
-    expected = {bytes.fromhex(r["mac_ce_hex"]): r for r in rows}
-    variants = {bytes.fromhex(r["query_hex"]): r for r in rows}
+def read_image(path):
     limit = 16 * 1024 * 1024
     if not path.is_file():
         raise ValueError("expected a regular, disposable FileDisk image")
@@ -174,6 +171,14 @@ def image_check(directory, path):
         image = stream.read(limit+1)
     if len(image) > limit:
         raise ValueError("name QA image exceeds 16 MiB")
+    return image
+
+
+def image_check(directory, path):
+    rows = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))["tests"]
+    expected = {bytes.fromhex(r["mac_ce_hex"]): r for r in rows}
+    variants = {bytes.fromhex(r["query_hex"]): r for r in rows}
+    image = read_image(path)
     found, leaves = root_files(image, expected.keys() | variants.keys())
     missing = expected.keys() - found.keys()
     if missing:
@@ -189,6 +194,24 @@ def image_check(directory, path):
     print("Read-only verification; native case lookup and guest boot are not established.")
 
 
+def compare_order(directory, reference, candidate):
+    """Compare stored catalog order, without applying a host comparator."""
+    rows = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))["tests"]
+    exact = {bytes.fromhex(r["mac_ce_hex"]) for r in rows}
+    keys = exact | {bytes.fromhex(r["query_hex"]) for r in rows}
+    first = tuple(root_files(read_image(reference), keys)[0])
+    second = tuple(root_files(read_image(candidate), keys)[0])
+    if not exact <= set(first) or set(first) != set(second):
+        raise ValueError("the two catalogs do not contain the same complete QA name set")
+    if first != second:
+        for i, (a, b) in enumerate(zip(first, second), 1):
+            if a != b:
+                raise ValueError(f"catalog order differs at entry {i}: "
+                                 f"{a.hex()} vs {b.hex()}")
+    print(f"Identical catalog order for {len(first)} names "
+          f"({len(first)*(len(first)-1)//2} pairwise orderings).")
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest="action", required=True)
@@ -200,6 +223,10 @@ if __name__ == "__main__":
     image = commands.add_parser("image-check")
     image.add_argument("suite", type=Path)
     image.add_argument("filedisk", type=Path)
+    order = commands.add_parser("compare-order")
+    order.add_argument("suite", type=Path)
+    order.add_argument("reference", type=Path)
+    order.add_argument("candidate", type=Path)
     args = cli.parse_args()
     if args.action == "prepare":
         prepare(args.new_directory)
@@ -207,6 +234,9 @@ if __name__ == "__main__":
         host_check(args.suite.resolve(), args.hfsutils_bin.resolve())
     else:
         try:
-            image_check(args.suite, args.filedisk)
+            if args.action == "image-check":
+                image_check(args.suite, args.filedisk)
+            else:
+                compare_order(args.suite, args.reference, args.candidate)
         except (ValueError, struct.error) as error:
             raise SystemExit(str(error)) from None

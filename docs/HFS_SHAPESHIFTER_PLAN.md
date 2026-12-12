@@ -947,3 +947,14 @@ pairs only, not a complete Classic HFS comparator and not a
 Dolly-generated conversion. Keep the non-ASCII conversion gate closed
 until the destination encoding and catalog ordering have emulator
 qualification.
+
+Raw order check: an independent HFS Standard image created with hfsutils
+3.2.6 contained the same 19 spellings as the guest-authored control (ten
+original names and nine accepted lowercase variants). Reading both raw
+catalog leaf chains, without an external name comparator, found exactly
+the same byte-key order for all 19 names (171 pairwise orderings). The
+`compare-order SUITE REFERENCE CANDIDATE` helper rejects unequal name
+sets and reports the first ordering difference. This check compares only
+the sampled names under a common prefix; it does not qualify ordering
+against all supported ASCII characters, prefix/suffix edge cases, or
+the Unicode-to-Classic encoder.

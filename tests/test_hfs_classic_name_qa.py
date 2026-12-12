@@ -17,11 +17,10 @@ def put(buf, at, fmt, *values):
     struct.pack_into(">" + fmt, buf, at, *values)
 
 
-def fixture(suite):
+def fixture(suite, indexes=(9, 0, 3, 5, 1, 2, 8, 7, 4, 6)):
     rows = json.loads((suite / "manifest.json").read_text(encoding="utf-8"))["tests"]
     # Deliberately non-alphabetic order: this verifier reports stored order,
     # and must not apply its own collation to find the test files.
-    indexes = (9, 0, 3, 5, 1, 2, 8, 7, 4, 6)
     image = bytearray(32 * SECTOR)
     mdb = 2 * SECTOR
     image[mdb:mdb+2] = b"BD"
@@ -88,3 +87,16 @@ if __name__ == "__main__":
         bad = bytearray(clean)
         bad[2*SECTOR+124:2*SECTOR+126] = b"H+"
         check(bad, "expected a flat HFS Standard FileDisk")
+
+
+        reference = Path(temp)/"reference.hfv"
+        reference.write_bytes(clean)
+        cmd = tool + ["compare-order", str(suite), str(reference), str(image)]
+        image.write_bytes(clean)
+        result = subprocess.run(cmd, check=True, capture_output=True, encoding="utf-8")
+        assert "45 pairwise orderings" in result.stdout, result
+        reordered, _ = fixture(suite, (0, 9, 3, 5, 1, 2, 8, 7, 4, 6))
+        image.write_bytes(reordered)
+        result = subprocess.run(cmd, capture_output=True, encoding="utf-8")
+        assert result.returncode == 1 and "catalog order differs at entry 1" in result.stderr, result
+        assert image.read_bytes() == reordered and reference.read_bytes() == clean
