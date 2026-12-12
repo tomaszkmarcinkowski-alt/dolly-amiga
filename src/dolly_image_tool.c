@@ -6,6 +6,7 @@
 #include "dolly_apple_media.h"
 #include "dolly_hfs_audit.h"
 #include "dolly_hfs_plus.h"
+#include "dolly_hfs_plus_catalog.h"
 #include "dolly_mac_system.h"
 #include "dolly_ffs_analyze.h"
 #include "dolly_allocation_probe.h"
@@ -693,6 +694,33 @@ static int inspect_mac_system(const char *path,uint64_t start,uint64_t bytes) {
     return 1;
 }
 
+static int inspect_hfs_plus_catalog(const char *path,uint64_t start,uint64_t bytes) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK)return 1;
+    if(!bytes)bytes=dolly_block_size(source);
+    DollyHfsPlusHeaders headers;
+    DollyHfsPlusCatalogReport report;
+    uint32_t bad_id=0;
+    const char *why=dolly_hfs_plus_read_conversion_headers(source,start,bytes,&headers);
+    if(!why)why=dolly_hfs_plus_inspect_catalog(source,start,bytes,&report,&bad_id);
+    dolly_block_close(source);
+    if(why) {
+        if(bad_id)fprintf(stderr,"Catalog ID %" PRIu32 ": ",bad_id);
+        fprintf(stderr,"%s\n",why);
+        return 1;
+    }
+    printf("Catalog of %s: %" PRIu32 " files, %" PRIu32 " directories.\n",
+           report.volume_name,report.files,report.folders);
+    printf("Data: %" PRIu64 " bytes; resource forks: %" PRIu64 " bytes in %" PRIu32 " files.\n",
+           report.data_bytes,report.resource_bytes,report.files_with_resources);
+    if(report.classic_folder)
+        printf("Classic System Folder candidate: %s (CNID %" PRIu32 ").\n",
+               report.classic_name,report.classic_folder);
+    else puts("No explicit Classic blessing in the volume header.");
+    puts("Read-only catalog preflight; allocation ownership, attributes and boot are not verified.");
+    return 0;
+}
+
 static int inspect_hfs_plus(const char *path,uint64_t start,uint64_t bytes) {
     DollyBlockSource *source=NULL;
     if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
@@ -939,6 +967,7 @@ static int image_legacy(int argc,char **argv) {
                                !strcmp(argv[1],"audit-hfs-trees") ||
                                !strcmp(argv[1],"audit-hfs-owners") ||
                                !strcmp(argv[1],"inspect-hfs-plus") ||
+                               !strcmp(argv[1],"inspect-hfs-plus-catalog") ||
                                !strcmp(argv[1],"inspect-mac-system"))) {
         uint64_t start=0,bytes=0;
         if(argc==5 && (!parse_sectors(argv[3],&start) ||
@@ -947,6 +976,7 @@ static int image_legacy(int argc,char **argv) {
             return 2;
         }
         if(!strcmp(argv[1],"inspect-mac-system"))return inspect_mac_system(argv[2],start,bytes);
+        if(!strcmp(argv[1],"inspect-hfs-plus-catalog"))return inspect_hfs_plus_catalog(argv[2],start,bytes);
         if(!strcmp(argv[1],"inspect-hfs-plus"))return inspect_hfs_plus(argv[2],start,bytes);
         return audit_hfs(argv[2],start,bytes,!strcmp(argv[1],"audit-hfs-owners")?2:
                          !strcmp(argv[1],"audit-hfs-trees"));
@@ -1041,6 +1071,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image audit-hfs-trees INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-owners INPUT.raw [START SECTORS]\n"
                    "  dolly-image inspect-hfs-plus INPUT.raw [START SECTORS]\n"
+                   "  dolly-image inspect-hfs-plus-catalog INPUT.raw [START SECTORS]\n"
                    "  dolly-image inspect-mac-system INPUT.raw [START SECTORS]\n"
                    "  dolly-image plan-hfs-resize INPUT.raw TARGET_SECTORS [START SOURCE_SECTORS]\n"
                    "  dolly-image repair-hfs-free-count INPUT.raw NEW_FILE.hfv\n"
@@ -1100,6 +1131,7 @@ static const ImageArgs commands[]={
     CMD("AUDITHFSTREES","audit-hfs-trees","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSOWNERS","audit-hfs-owners","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("INSPECTMACSYSTEM","inspect-mac-system","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("INSPECTHFSPLUSCATALOG","inspect-hfs-plus-catalog","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("INSPECTHFSPLUS","inspect-hfs-plus","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("PLANHFSRESIZE","plan-hfs-resize","FROM/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
         hfs_resize_args,NULL),

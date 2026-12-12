@@ -489,10 +489,8 @@ alias `INSPECTHFSPLUS FROM/A,START/N,SECTORS/N`) checks a selected flat
 HFS+ v4 range and reports only the explicit Classic System Folder candidate.
 It rejects dirty or journaled volumes, wrappers/HFSX, range/geometry
 mismatches, conflicting copies of layout or Classic blessing, reserved
-blessing IDs, and impossible inline metadata fork descriptors. The IDs
-are candidates only: the next gate must resolve them to catalog folder
-records and verify the source's volume and file metadata before planning
-any output. There is no native GUI change, HFS+ write or automatic conversion.
+blessing IDs, and impossible inline metadata fork descriptors. The header IDs are candidates only; the catalog gate below resolves the
+explicit Classic ID to a directory, without certifying bootability. There is no native GUI change, HFS+ write or automatic conversion.
 
 The 16 MiB HFS+ spike image passed this gate and reported Classic ID 80.
 Its SHA-256 was unchanged. Tests cover a bounded embedded range, truncated
@@ -553,3 +551,31 @@ the Review warnings ListView both for HFS Plus carrying a synthetic
 show was stopped at the one-warning view on request. The final row
 wording is compiled; it was not reloaded into the open demo. No
 Mac OS guest was started.
+
+### Second preflight gate: catalog, fork descriptors and Classic folder
+
+Host `dolly-image inspect-hfs-plus-catalog INPUT.raw [START SECTORS]`
+first applies the strict flat HFS+ headers check. It then reads the
+bounded catalog leaf chain, pairs items with their catalog threads and
+checks unique CNIDs, ancestry, directory child counts and sibling name
+collisions in the initial ASCII subset. It checks inline extent
+descriptors and reports data and resource-fork sizes separately. The
+explicit Classic blessing must resolve to a directory in that catalog,
+not just a number within range. The folder name is reported against its
+source CNID; no target CNID has been allocated yet.
+
+The first subset accepts at most 1,024 catalog items, with 27-byte
+ASCII volume names and 31-byte ASCII file and directory names. It
+rejects hard links, non-ASCII names, special file modes and forks that
+need overflow extents. It does not certify the B-tree's index/key order,
+allocation ownership, file data, attribute preservation, or boot.
+No writer or Amiga GUI conversion action is enabled.
+
+A clean independently formatted HFS+ test image reported the two forks
+(140 and 145 bytes) and resolved its blessed System Folder as CNID 80.
+The source SHA-256 stayed unchanged. Tests also cover a missing or
+misdirected blessing, unmatched threads, invalid parent/child counts,
+case collisions, the 31-byte limit, unsupported names and forks,
+invalid leaf links, and exact embedded bounds. Host 80/80, image-only
+5/5, and both MC68000 builds compiled. The new catalog command is a
+host tool; WinUAE was not used for this milestone.

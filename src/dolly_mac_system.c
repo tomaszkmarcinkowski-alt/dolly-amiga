@@ -1,34 +1,9 @@
 #include "dolly_mac_system.h"
+#include "dolly_mac_catalog_internal.h"
 #include <stdlib.h>
 #include <string.h>
 
-enum { SECTOR=512, MAX_LEAVES=4096, MAX_TREE_SCAN=8*1024*1024 };
-
-typedef struct MacSpan {
-    DollyBlockSource *source;
-    uint64_t start,bytes,allocation;
-    uint32_t block,blocks;
-    uint32_t *budget;
-} MacSpan;
-
-typedef struct MacFork {
-    uint64_t logical;
-    uint32_t first[8],length[8];
-} MacFork;
-
-static uint16_t u16(const unsigned char *p) {
-    return (uint16_t)((uint16_t)p[0]<<8|p[1]);
-}
-static uint32_t u32(const unsigned char *p) {
-    return (uint32_t)u16(p)<<16|u16(p+2);
-}
-static uint64_t u64(const unsigned char *p) {
-    return (uint64_t)u32(p)<<32|u32(p+4);
-}
-static int fits(uint64_t a,uint64_t n,uint64_t limit) {
-    return a<=limit && n<=limit-a;
-}
-static int span_read(const MacSpan *v,uint64_t at,void *out,size_t n) {
+int dolly_mac_span_read(const MacSpan *v,uint64_t at,void *out,size_t n) {
     if(!fits(at,n,v->bytes))return 0;
     if(!(at%SECTOR) && !(n%SECTOR))
         return dolly_block_read(v->source,v->start+at,out,n).status==DOLLY_BLOCK_OK;
@@ -46,7 +21,7 @@ static int span_read(const MacSpan *v,uint64_t at,void *out,size_t n) {
     }
     return 1;
 }
-static int fork_init(const MacSpan *v,MacFork *f,int plus,const unsigned char *extent,uint64_t logical) {
+int dolly_mac_inline_fork(const MacSpan *v,MacFork *f,int plus,const unsigned char *extent,uint64_t logical) {
     *f=(MacFork){.logical=logical};
     uint64_t sum=0;
     int ended=0;
@@ -77,7 +52,7 @@ static int fork_read(const MacSpan *v,const MacFork *f,uint64_t at,void *out,siz
             continue;
         }
         size_t part=extent-at<n?(size_t)(extent-at):n;
-        if(!span_read(v,v->allocation+(uint64_t)f->first[i]*v->block+at,p,part))return 0;
+        if(!dolly_mac_span_read(v,v->allocation+(uint64_t)f->first[i]*v->block+at,p,part))return 0;
         p+=part;
         n-=part;
         at=0;
@@ -131,20 +106,19 @@ static DollyMacSystem read_version(const MacSpan *v,const MacFork *f) {
     return result;
 }
 
-static DollyMacSystem scan_catalog(const MacSpan *v,const MacFork *cat,int plus,uint32_t folder) {
+int dolly_mac_walk_catalog(const MacSpan *v,const MacFork *cat,int plus,MacCatalogRecordFn visit,void *ctx) {
     unsigned char head[SECTOR];
-    DollyMacSystem result={0};
+    int result=0;
     if(!fork_read(v,cat,0,head,SECTOR) || head[8]!=1 || head[9]!=0 || u16(head+10)!=3)
         return result;
     uint32_t nodebytes=u16(head+32),total=u32(head+36),records=u32(head+20);
     uint32_t leaf=u32(head+24),last=u32(head+28),prev=0;
-    unsigned folders=0,systems=0,leaves=0;
+    unsigned leaves=0;
     if(nodebytes<SECTOR || (!plus && nodebytes!=SECTOR) || (nodebytes&(nodebytes-1u)) ||
        !leaf || leaf>=total || !last || last>=total || !records ||
        (uint64_t)nodebytes*total>cat->logical)return result;
     unsigned char *node=malloc(nodebytes);
     if(!node)return result;
-    MacFork sys={0};
     while(leaf) {
         if(leaf>=total || ++leaves>MAX_LEAVES || nodebytes>*v->budget)goto done;
         *v->budget-=nodebytes;
@@ -171,14 +145,10 @@ static DollyMacSystem scan_catalog(const MacSpan *v,const MacFork *cat,int plus,
             unsigned kind=plus?u16(r):r[0],bytes=n-value;
             if(kind==1) {
                 if(bytes!=(plus?88u:70u) || !namelen)goto done;
-                if(u32(r+(plus?8u:6u))==folder && ++folders>1)goto done;
             }else if(kind==2) {
                 if(bytes!=(plus?248u:102u) || !namelen)goto done;
-                if(parent==folder && !memcmp(r+(plus?48u:4u),"zsys",4)) {
-                    if(++systems>1 || !fork_init(v,&sys,plus,r+(plus?184u:86u),
-                                                  plus?u64(r+168):u32(r+36)))goto done;
-                }
             }else if(kind!=3 && kind!=4)goto done;
+            if(!visit(ctx,parent,p+(plus?8u:7u),namelen,kind,r,bytes))goto done;
             begin=end;
         }
         records-=count;
@@ -186,16 +156,44 @@ static DollyMacSystem scan_catalog(const MacSpan *v,const MacFork *cat,int plus,
         prev=leaf;
         leaf=u32(node);
     }
-    if(!records && prev==last && folders==1 && systems==1)result=read_version(v,&sys);
+    result=!records && prev==last;
 done:
     free(node);
     return result;
 }
 
+typedef struct MacSystemCatalog {
+    const MacSpan *span;
+    int plus;
+    uint32_t folder;
+    unsigned folders,systems;
+    MacFork system;
+} MacSystemCatalog;
+
+static int system_record(void *context,uint32_t parent,const unsigned char *name,
+                         unsigned namelen,unsigned kind,const unsigned char *r,unsigned length) {
+    MacSystemCatalog *c=context;
+    (void)name;
+    (void)namelen;
+    (void)length;
+    if(kind==1 && u32(r+(c->plus?8u:6u))==c->folder && ++c->folders>1)return 0;
+    if(kind==2 && parent==c->folder && !memcmp(r+(c->plus?48u:4u),"zsys",4))
+        return ++c->systems==1 && dolly_mac_inline_fork(c->span,&c->system,c->plus,r+(c->plus?184u:86u),
+                                            c->plus?u64(r+168):u32(r+36));
+    return 1;
+}
+
+static DollyMacSystem scan_catalog(const MacSpan *v,const MacFork *cat,int plus,uint32_t folder) {
+    MacSystemCatalog c={.span=v,.plus=plus,.folder=folder};
+    if(dolly_mac_walk_catalog(v,cat,plus,system_record,&c) && c.folders==1 && c.systems==1)
+        return read_version(v,&c.system);
+    return (DollyMacSystem){0};
+}
+
 static DollyMacSystem probe_volume(MacSpan v,DollyAppleMedia media) {
     unsigned char h[SECTOR],alt[SECTOR];
     DollyMacSystem unknown={0};
-    if(!span_read(&v,2u*SECTOR,h,SECTOR))return unknown;
+    if(!dolly_mac_span_read(&v,2u*SECTOR,h,SECTOR))return unknown;
     if(media==DOLLY_APPLE_WRAPPED_HFS_PLUS) {
         if(u16(h)!=0x4244 || u16(h+124)!=0x482b)return unknown;
         uint32_t block=u32(h+20);
@@ -205,7 +203,7 @@ static DollyMacSystem probe_volume(MacSpan v,DollyAppleMedia media) {
         v.start+=off;
         v.bytes=bytes;
         media=DOLLY_APPLE_HFS_PLUS;
-        if(!span_read(&v,2u*SECTOR,h,SECTOR))return unknown;
+        if(!dolly_mac_span_read(&v,2u*SECTOR,h,SECTOR))return unknown;
     }
     int plus=media==DOLLY_APPLE_HFS_PLUS;
     if(!plus && media!=DOLLY_APPLE_HFS)return unknown;
@@ -218,7 +216,7 @@ static DollyMacSystem probe_volume(MacSpan v,DollyAppleMedia media) {
        !fits(v.allocation,(uint64_t)v.block*v.blocks,v.bytes-(plus?0u:2u*SECTOR)))
         return unknown;
     if(plus)v.bytes=(uint64_t)v.block*v.blocks;
-    if(v.bytes<6u*SECTOR || !span_read(&v,v.bytes-2u*SECTOR,alt,SECTOR))return unknown;
+    if(v.bytes<6u*SECTOR || !dolly_mac_span_read(&v,v.bytes-2u*SECTOR,alt,SECTOR))return unknown;
     uint32_t folder=u32(h+92); /* Classic MDB index 0 or HFS Plus index 3. */
     if(u16(h)!=(plus?0x482b:0x4244) || u16(alt)!=u16(h) || (u32(alt+92) && u32(alt+92)!=folder))
         return unknown;
@@ -231,7 +229,7 @@ static DollyMacSystem probe_volume(MacSpan v,DollyAppleMedia media) {
     if(!folder)return (DollyMacSystem){.status=DOLLY_MAC_SYSTEM_NO_BLESSED_FOLDER};
     if(folder!=2 && folder<16)return unknown;
     MacFork catalog;
-    if(!fork_init(&v,&catalog,plus,h+(plus?288:150),plus?u64(h+272):u32(h+146)))
+    if(!dolly_mac_inline_fork(&v,&catalog,plus,h+(plus?288:150),plus?u64(h+272):u32(h+146)))
         return unknown;
     return scan_catalog(&v,&catalog,plus,folder);
 }
