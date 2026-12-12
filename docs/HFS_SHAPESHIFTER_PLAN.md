@@ -323,3 +323,20 @@ Cancel or a failed check discards the stage; a transformed export does
 not offer a raw DLRP checkpoint. QA and ordinary MC68000 builds compile.
 Host: 78/78; separate image-only build: 3/3. Native export remains gated
 by the QA switch until runtime qualification.
+
+### WinUAE AmigaOS 3.2 reverse qualification
+
+QA revision `b532eb4` (MC68000 executable SHA-256
+`0f48d464db7f95b0a6036f735db68b8fd44e87dc24849423ffc413e275b5e921`)
+booted under WinUAE with DOS 47.30 and 8 MiB Fast RAM. Create Image →
+Resize exported the 4 MiB HFS Standard partition from the forward test
+as a 1,024-sector (512 KiB) FileDisk. SHA-256:
+`5ad23a7ca66ca587ebe82d33d45902dc8bfffa44c1245141063079640c774c86`.
+The file exactly matched the host `resize-hfs` output. The original
+8 MiB RDB HDF hash was unchanged; no temporary stage remained. A second
+isolated trial requested 128 sectors: Dolly refused before staging,
+left neither temporary nor final output, and again did not change the
+source HDF. These tests did not boot Mac OS or touch physical media.
+Both native directions are now emulator-qualified for this fixture;
+the QA build gate stays in place. Next: narrowly scoped Disk Vet
+repair on a separate staged image, with independent verification.
