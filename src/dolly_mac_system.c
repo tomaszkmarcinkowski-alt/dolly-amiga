@@ -252,9 +252,6 @@ static DollyMacSystem probe_volume(MacSpan v,DollyAppleMedia media) {
 static unsigned key(DollyMacSystem v) {
     return v.major*100u+v.minor*10u+v.patch;
 }
-int dolly_mac_system_newer_than_81(DollyMacSystem version) {
-    return version.status==DOLLY_MAC_SYSTEM_VERSION_FOUND && key(version)>810u;
-}
 
 DollyMacSystem dolly_mac_system_probe(DollyBlockSource *source,uint64_t start,uint64_t bytes,
                                       DollyAppleMedia media) {

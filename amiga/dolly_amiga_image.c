@@ -374,8 +374,7 @@ static void release(DollyAmigaImage *image,int commit) {
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
     const char *cleanup=dolly_amiga_raw_output_close(&image->hfs_output,commit);
     if(cleanup)image->failure=cleanup;
-    dolly_block_close(image->hfs_view);
-    image->hfs_view=NULL;
+    dolly_amiga_hfs_close(&image->hfs);
     dolly_block_close(image->hfs_guarded_source);
     image->hfs_guarded_source=NULL;
 #endif
@@ -565,7 +564,7 @@ static void hfs_borrowed_close(void *context) {(void)context;}
 
 static int prepare_hfs_export(DollyAmigaImage *image,const DollyEndpoint *source,
                               uint64_t start,uint64_t bytes,const char *name) {
-    DollyHfsResizePlan plan;
+    DollyHfsPluginResult result;
     const DollyShapeExtent from={DOLLY_SHAPE_DEVICEDISK,start,bytes};
     const DollyShapeExtent to={DOLLY_SHAPE_FILEDISK,0,image->hfs_sectors*512u};
     if(!hfs_export_extent(&image->reader,source->partition)) {
@@ -577,8 +576,10 @@ static int prepare_hfs_export(DollyAmigaImage *image,const DollyEndpoint *source
         image->failure="Could not open a guarded read-only HFS source.";
         return 0;
     }
-    image->failure=dolly_shapeshifter_resize_source(image->hfs_guarded_source,from,to,&plan,
-                                                   &image->hfs_view);
+    image->failure=dolly_shapeshifter_check_extents(image->hfs_guarded_source,from,to);
+    if(!image->failure)
+        image->failure=dolly_amiga_hfs_call(&image->hfs,DOLLY_HFS_OP_RESIZE_VIEW,
+                                           image->hfs_guarded_source,start,bytes,image->hfs_sectors,&result);
     if(image->failure)return 0;
     if(!dolly_amiga_read_guard_check(image->reader.mount_guard) ||
        !hfs_export_extent(&image->reader,source->partition)) {
@@ -597,7 +598,7 @@ static void step_hfs_export(DollyAmigaImage *image) {
     const uint64_t offset=reader->processed*512u;
     const uint32_t batch=reader->transfer_bytes/512u;
     const size_t count=(size_t)(remaining<batch?remaining:batch)*512u;
-    DollyBlockReadResult read=dolly_block_read(image->hfs_view,offset,reader->buffer,count);
+    DollyBlockReadResult read=dolly_block_read(image->hfs.view,offset,reader->buffer,count);
     if(!count || !dolly_amiga_read_guard_check(reader->mount_guard) ||
        read.status!=DOLLY_BLOCK_OK || read.bytes_read!=count) {
         image->failure="Could not read the verified HFS projection. No FileDisk was published.";
@@ -609,13 +610,13 @@ static void step_hfs_export(DollyAmigaImage *image) {
     reader->processed+=count/512u;
     if(reader->processed==image->hfs_sectors) {
         DollyBlockSource *staged=NULL;
-        DollyHfsAudit checked;
+        DollyHfsPluginResult checked;
         const uint64_t bytes=image->hfs_sectors*512u;
         if(!dolly_amiga_raw_output_reopen_readonly(image->hfs_output) ||
            dolly_block_open_backend(bytes,dolly_amiga_raw_output_read,hfs_borrowed_close,
                                    image->hfs_output,&staged)!=DOLLY_BLOCK_OK ||
-           dolly_hfs_audit_ownership(staged,0,bytes,&checked)!=DOLLY_HFS_AUDIT_OK ||
-           !checked.ownership_scanned || !dolly_amiga_read_guard_check(reader->mount_guard) ||
+           dolly_amiga_hfs_call(&image->hfs,DOLLY_HFS_OP_AUDIT,staged,0,bytes,0,&checked) ||
+           checked.audit_status!=DOLLY_HFS_AUDIT_OK || !checked.detail.audit.ownership_scanned || !dolly_amiga_read_guard_check(reader->mount_guard) ||
            !hfs_export_extent(reader,image->hfs_partition)) {
             image->failure="Final HFS or source check failed. No FileDisk was published.";
         }
@@ -667,6 +668,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
     }
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
     if(apple_format==DOLLY_APPLE_HFS && source->kind==DOLLY_ENDPOINT_PARTITION &&
+       !dolly_amiga_operation_status(DOLLY_OPERATION_HFS) &&
        !image->reader.rdb_overlaps_reserved &&
        dolly_shapeshifter_partition_fits(partition_start,partition_bytes) &&
        dolly_shapeshifter_file_fits(partition_bytes)) {

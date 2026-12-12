@@ -709,5 +709,11 @@ All Macintosh filesystem engines now build into one candidate
 `hfs.plugin`: HFS/HFS+ inspection, Classic system detection, audit,
 counter repair, resize views, conversion preview and strict conversion.
 See the [operation module contract](OPERATION_PLUGIN_API.md#macintosh-filesystems-one-hfs-module-development).
-The native GUI callers still need migration to this module. The host
-writer and the already published Alpha 11 are not changed by it.
+The existing native HFS operations now use the module for Classic
+version checks, Disk Vet audit and separate-copy repair, and resize
+in both directions. The operation retains a loaded module until its
+read-only view is closed, including on cancellation. Host regression
+tests cover that dispatcher lifecycle; native builds do not constitute
+WinUAE or physical-hardware verification. GUI conversion is still
+pending. The host writer and the already published Alpha 11 are not
+changed by this integration.

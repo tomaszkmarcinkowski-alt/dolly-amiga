@@ -518,7 +518,7 @@ filesystem identification, Classic System version detection, Disk Vet
 audit and repair, ShapeShifter resize, and HFS+ to Standard conversion.
 There is no separate repair module or Plus module. The operation
 descriptor uses standalone ID `HFS `, operation ABI 2 and HFS operation
-revision 1. Unlike the native Amiga filesystems, the HFS module is not
+revision 2. Unlike the native Amiga filesystems, the HFS module is not
 dispatched by the partition's configured DosType.
 
 The module reads only a bounded source or returns a read-only projected
@@ -532,10 +532,22 @@ loaded segment: the request's result contains a host-owned copy.
 Conversion remains strict: a list of potential omissions is a preview
 and cannot authorize data loss.
 
-The standalone target `dolly-hfs-plugin` builds the current engines
-into one HUNK; `dolly-plugin-probe HFS LOAD` can verify its descriptor.
-The existing GUI still uses its direct HFS paths while those callers
-are migrated. Do not ship the candidate as a working native plugin
-until the GUI uses it, verifies missing/incompatible module behavior
-and owns view teardown on success, error and cancellation. The desktop
-CLI can continue linking the same engines directly.
+The native GUI build produces `Plugins/hfs.plugin` alongside Dolly.
+Include it next to Dolly in development packages; the checked loader
+falls back to `DOLLY:Plugins/hfs.plugin` only if no local module exists.
+Disk Vet's HFS audit and separate-copy repair, the Macintosh System
+version check, and both ShapeShifter resize paths now dispatch through
+the module. Disk Vet HFS and resize retain their QA build flag. The
+resize export choice is hidden if the module is unavailable; a transfer
+that requires the Classic version check stops before writes and reports
+the absent or incompatible plugin. The HFS container classification
+used to route those requests remains available to the core.
+
+Host tests exercise the actual dispatcher on a bounded fixture,
+including wrong-host and wrong-view refusal, audit and version detection
+while a projection is open, close, reopen and unchanged source bytes.
+They do not emulate native loading or relocation. The separate
+`dolly-plugin-probe HFS LOAD` checks the native loader; WinUAE tests
+using the integrated GUI and missing/incompatible module are still
+needed. The desktop CLI links the same engines directly. Native
+conversion is not offered in the GUI yet.

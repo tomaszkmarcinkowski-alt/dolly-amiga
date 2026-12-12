@@ -1,4 +1,5 @@
 #include "dolly_rdb.h"
+#include "dolly_hfs_plugin.h"
 #include "dolly_restore_transfer.h"
 #include "dolly_shapeshifter_resize.h"
 #include <assert.h>
@@ -126,7 +127,62 @@ static void transfer(DollyBlockSource *view,Bytes *target,uint64_t first,uint64_
     assert(job.processed==length && job.source_checked==length);
 }
 
+/* Only test the real module dispatcher here, not the native loader, CRT
+ * imports or segment relocation. Algorithms use their normal host services. */
+const DollyPluginHost *dolly_plugin_host;
+int dolly_plugin_host_compatible(const DollyPluginHost *host) {
+    return host && host->size==sizeof(*host);
+}
+int dolly_hfs_plugin_entry(const DollyOperationHost *,uint32_t,const DollyHfsPluginRequest *);
+
+static void plugin_lifecycle(void) {
+    unsigned char fixture[FROM],before[FROM];
+    hfs(fixture);
+    w16(fixture+2*SECTOR+34,20);
+    memcpy(before,fixture,FROM);
+    Bytes bytes={fixture,FROM};
+    DollyBlockSource *input=source(&bytes);
+    const DollyPluginHost common={.size=sizeof(common)},other={.size=sizeof(other)};
+    const DollyOperationHost host={sizeof(host),&common,NULL},alien={sizeof(alien),&other,NULL};
+    DollyHfsPluginResult result;
+    DollyHfsPluginRequest r={sizeof(r),input,0,FROM,0,NULL,NULL,&result};
+
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_PROBE,&r));
+    assert(result.media==DOLLY_APPLE_HFS && !dolly_plugin_host);
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&r));
+    DollyBlockSource *view=result.view;
+    assert(view && result.detail.repair.audit.free_blocks==21 && dolly_plugin_host==&common);
+    assert(!dolly_hfs_plugin_entry(&alien,DOLLY_HFS_OP_AUDIT,&r));
+    assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_RESIZE_VIEW,&r));
+    r.source=view;
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT,&r));
+    assert(result.audit_status==DOLLY_HFS_AUDIT_OK && result.detail.audit.ownership_scanned);
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_MAC_VERSION,&r));
+    assert(result.media==DOLLY_APPLE_HFS && dolly_plugin_host==&common);
+    r.close_view=input;
+    assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&r));
+    r.close_view=view;
+    assert(!dolly_hfs_plugin_entry(&alien,DOLLY_HFS_OP_CLOSE_VIEW,&r));
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&r));
+    assert(!dolly_plugin_host && !memcmp(before,fixture,FROM));
+
+    r.source=input;
+    r.close_view=NULL;
+    r.start=FROM;
+    assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT,&r));
+    assert(result.audit_status==DOLLY_HFS_AUDIT_INVALID_SPAN && result.error[0] && !dolly_plugin_host);
+    r.start=0;
+    w16(fixture+2*SECTOR+34,21);
+    r.target_sectors=OUT/SECTOR;
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_RESIZE_VIEW,&r));
+    r.close_view=result.view;
+    assert(r.close_view && dolly_block_size(r.close_view)==OUT);
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&r) && !dolly_plugin_host);
+    dolly_block_close(input);
+}
+
 int main(void) {
+    plugin_lifecycle();
     static unsigned char flat[FROM],disk[DISK],old_disk[DISK],out[OUT],initial[FROM];
     hfs(flat);memcpy(initial,flat,FROM);
     rdb(disk);memcpy(old_disk,disk,DISK);

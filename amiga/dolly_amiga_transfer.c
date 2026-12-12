@@ -2,7 +2,6 @@
 #include "dolly_shapeshifter_resize.h"
 #endif
 #include "dolly_amiga_transfer.h"
-#include "dolly_mac_system.h"
 #include "dolly_format.h"
 #include "dolly_allocation_probe.h"
 #include "dolly_restore_check.h"
@@ -404,6 +403,8 @@ static void close_transfer_io(DollyAmigaTransfer *t) {
     free(t->smart_ranges);
     t->smart_ranges=NULL;
     t->smart_range_count=t->smart_range_capacity=0;
+    if(t->hfs.view && t->resized_extent==t->hfs.view)t->resized_extent=NULL;
+    dolly_amiga_hfs_close(&t->hfs);
     dolly_block_close(t->resized_extent);
     t->resized_extent=NULL;
     dolly_amiga_plugin_close(&t->fs_plugin);
@@ -1042,6 +1043,14 @@ static const char *check_shapeshifter_write(const DollyAmigaTransfer *t,DollyBlo
     return NULL;
 }
 
+static const char *check_mac_system(DollyAmigaTransfer *t,DollyBlockSource *source,DollyMacSystem *version) {
+    DollyHfsPluginResult out;
+    const char *why=dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_MAC_VERSION,
+                                        source,0,dolly_block_size(source),0,&out);
+    if(!why)*version=out.mac_system;
+    return why;
+}
+
 static int review_macintosh_warnings(struct Window *parent,DollyMacSystem version,int extended) {
     DollyWarnings review={.window_title="Dolly - Review warnings",.action_all="Continue"};
     int answer=0;
@@ -1442,7 +1451,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             problem=check_shapeshifter_write(t,t->image.blocks,&apple_format,hfs_choice,&has_extended);
             if(problem)goto fail;
             if(!resume && (apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format))) {
-                mac_system=dolly_mac_system_probe(t->image.blocks,0,dolly_block_size(t->image.blocks),apple_format);
+                problem=check_mac_system(t,t->image.blocks,&mac_system);
+                if(problem)goto fail;
                 if(!review_macintosh_warnings(parent,mac_system,has_extended))goto cancel;
             }
             if(!resume && dolly_apple_media_is_volume(apple_format)) {
@@ -1502,13 +1512,16 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                             problem="The FileDisk changed or cannot be opened exclusively. No sectors were written.";
                             goto fail;
                         }
-                        DollyHfsResizePlan plan;
+                        DollyHfsPluginResult resized;
                         const DollyShapeExtent from={DOLLY_SHAPE_FILEDISK,0,original},
                             to={DOLLY_SHAPE_DEVICEDISK,t->target.start,t->target.length};
                         if(show_status)show_status("Checking HFS allocation and resize geometry...");
-                        problem=dolly_shapeshifter_resize_source(t->image.blocks,from,to,&plan,
-                                                               &t->resized_extent);
+                        problem=dolly_shapeshifter_check_extents(t->image.blocks,from,to);
+                        if(!problem)
+                            problem=dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_RESIZE_VIEW,t->image.blocks,
+                                                        0,original,to.bytes/512u,&resized);
                         if(problem)goto fail;
+                        t->resized_extent=resized.view;
                         if(!extent_anchors(disk->source,t->target.start,t->target.length,
                                           disk->sector_bytes,disk->buffer,&apple_first,&apple_last)) {
                             problem="Cannot read the destination anchors before HFS resize.";
@@ -1632,7 +1645,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             problem=check_shapeshifter_write(t,input,&apple_format,0,&has_extended);
             if(problem)goto fail;
             if(!resume && (apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format))) {
-                mac_system=dolly_mac_system_probe(input,0,dolly_block_size(input),apple_format);
+                problem=check_mac_system(t,input,&mac_system);
+                if(problem)goto fail;
                 if(!review_macintosh_warnings(parent,mac_system,has_extended))goto cancel;
             }
         }
@@ -1948,7 +1962,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             goto fail;
         }
         if(!resume) {
-            DollyMacSystem again=dolly_mac_system_probe(input,0,dolly_block_size(input),checked);
+            DollyMacSystem again;
+            problem=check_mac_system(t,input,&again);
+            if(problem)goto fail;
+            if(!t->hfs.view)dolly_amiga_hfs_close(&t->hfs);
             if((dolly_mac_system_newer_than_81(again) || dolly_mac_system_newer_than_81(mac_system) ||
                 mac_system.status==DOLLY_MAC_SYSTEM_VERSION_FOUND) &&
                (again.status!=mac_system.status || again.major!=mac_system.major ||

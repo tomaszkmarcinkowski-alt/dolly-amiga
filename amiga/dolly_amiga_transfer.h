@@ -7,6 +7,7 @@
 #include "dolly_restore_transfer.h"
 #include "dolly_dlrp.h"
 #include "dolly_amiga_plugin_catalog.h"
+#include "dolly_amiga_hfs.h"
 struct MsgPort;
 struct DollyRawOutput;
 
@@ -26,6 +27,7 @@ typedef struct DollyAmigaTransfer {
     struct DollyRawOutput *sfs_export;
     char sfs_export_path[256];
     DollyAmigaPlugin fs_plugin;
+    DollyAmigaHfs hfs;
     DollyPluginRdbGeometry target_rdb;
     void *buffer;
     void *resume_scratch;

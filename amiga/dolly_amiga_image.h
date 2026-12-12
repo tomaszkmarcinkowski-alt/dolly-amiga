@@ -5,6 +5,9 @@
 #include "dolly_dlrp.h"
 #include "dolly_block_target.h"
 #include "dolly_amiga_raw_output.h"
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+#include "dolly_amiga_hfs.h"
+#endif
 
 struct DollyImageDrawer;
 /* The caller keeps the parent lock until open returns. */
@@ -20,7 +23,8 @@ typedef struct DollyAmigaImage {
     uint32_t apple_entry; /* Zero for a complete source extent. */
     int shapeshifter;
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
-    DollyBlockSource *hfs_view,*hfs_guarded_source;
+    DollyAmigaHfs hfs;
+    DollyBlockSource *hfs_guarded_source;
     DollyRawOutput *hfs_output;
     uint64_t hfs_sectors;
     unsigned hfs_partition;

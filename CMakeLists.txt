@@ -332,7 +332,7 @@ if(DOLLY_NATIVE_ONLY)
       target_link_libraries(${target} PRIVATE gcc nix13)
     endfunction()
 
-    # Buildable operation module; package it with the native caller migration.
+    # Single native module for the Macintosh filesystem operations.
     dolly_native_plugin(hfs src/dolly_apple_media.c src/dolly_mac_system.c
       src/dolly_hfs_audit.c src/dolly_hfs_resize.c src/dolly_hfs_repair.c
       src/dolly_hfs_plus.c src/dolly_hfs_plus_catalog.c
@@ -467,11 +467,12 @@ if(DOLLY_NATIVE_ONLY)
       amiga/dolly_amiga_transfer_guard.c src/dolly_format.c src/dolly_clone_names.c
       src/dolly_allocation_probe.c
       amiga/dolly_amiga_destructive.c amiga/dolly_amiga_requester.c amiga/dolly_amiga_frame.c amiga/dolly_operation_pointer.c src/dolly_dlrp.c
-      amiga/dolly_amiga_restore_source.c amiga/dolly_amiga_transfer.c
+      amiga/dolly_amiga_restore_source.c amiga/dolly_amiga_transfer.c amiga/dolly_amiga_hfs.c
       src/dolly_restore_check.c src/dolly_rdb.c
       src/dolly_block_source.c src/dolly_io_plan.c
       src/dolly_dly_writer.c src/dolly_dly_reader.c src/dolly_dly_codec.c
       src/dolly_version.c)
+    add_dependencies(dolly-two-window-demo dolly-hfs-plugin)
     target_compile_options(dolly-two-window-demo PRIVATE
       -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-two-window-demo PRIVATE -m68000 -Wl,--gc-sections)
@@ -481,7 +482,6 @@ if(DOLLY_NATIVE_ONLY)
       src/dolly_unformat_reference_txn.c src/dolly_unformat_pfs_patch.c)
     if(DOLLY_QA_SHAPESHIFTER_RESIZE)
       target_compile_definitions(dolly-two-window-demo PRIVATE DOLLY_QA_SHAPESHIFTER_RESIZE=1)
-      target_link_libraries(dolly-two-window-demo PRIVATE dollyshape)
     endif()
     # Private disposable HDF controller exercise; not part of a default build.
     get_target_property(dolly_unformat_gui_sources dolly-two-window-demo SOURCES)
@@ -620,7 +620,8 @@ add_executable(test-restore-source tests/test_restore_source.c src/dolly_restore
 target_link_libraries(test-restore-source PRIVATE dollyrestoresource dollyrdb)
 add_test(NAME restore_source_geometry COMMAND test-restore-source)
 
-add_executable(test-hfs-shapeshifter tests/test_hfs_shapeshifter_transfer.c)
+add_executable(test-hfs-shapeshifter tests/test_hfs_shapeshifter_transfer.c amiga/dolly_hfs_plugin_runtime.c
+  src/dolly_hfs_plus_catalog.c src/dolly_hfs_standard_layout.c src/dolly_hfs_standard_writer.c)
 target_link_libraries(test-hfs-shapeshifter PRIVATE dollyshape dollyrdb dollyblocktarget)
 add_test(NAME hfs_shapeshifter_bounded_roundtrip COMMAND test-hfs-shapeshifter)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")

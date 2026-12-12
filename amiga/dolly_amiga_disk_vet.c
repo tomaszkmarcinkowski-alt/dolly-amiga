@@ -1,5 +1,5 @@
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
-#include "dolly_hfs_audit.h"
+#include "dolly_amiga_hfs.h"
 #include "dolly_apple_media.h"
 #endif
 #include "dolly_unformat_ffs.h"
@@ -6011,18 +6011,21 @@ static DollyBlockReadResult read_hfs_vet(void *context,uint64_t offset,void *dat
 static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes) {
     DollyBlockSource *guarded=NULL,*view=NULL;
     VetHfsRead reads={v,source,read_hfs_blocks};
-    DollyHfsFreeCountRepair repair;
+    DollyAmigaHfs hfs={0};
+    DollyHfsPluginResult result;
     char line[160];
     v->result="HFS Standard audit incomplete";
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,
              "HFS Standard: checking the directory blocks, bitmap and ownership of both forks.");
     if(dolly_block_open_backend(bytes,read_hfs_vet,audit_device_no_close,&reads,&guarded)!=DOLLY_BLOCK_OK)return;
-    const char *why=dolly_hfs_open_free_count_repair(guarded,&repair,&view);
     /* Large sources remain eligible for the read-only audit. */
-    const DollyHfsAuditStatus status=bytes>INT32_MAX && !v->stop_now?
-        dolly_hfs_audit_ownership(guarded,0,bytes,&repair.audit):repair.audit_status;
+    const int audit_only=bytes>INT32_MAX;
+    const char *why=dolly_amiga_hfs_call(&hfs,audit_only?DOLLY_HFS_OP_AUDIT:DOLLY_HFS_OP_REPAIR_COPY,
+                                        guarded,0,bytes,0,&result);
+    const DollyHfsAuditStatus status=result.audit_status;
+    view=hfs.view;
     if(!v->stop_now && (status==DOLLY_HFS_AUDIT_OK || status==DOLLY_HFS_AUDIT_ISSUES)) {
-        const DollyHfsAudit *audit=&repair.audit;
+        const DollyHfsAudit *audit=audit_only?&result.detail.audit:&result.detail.repair.audit;
         v->reached_end=1;
         v->result=view?"Incorrect HFS free-block count; repaired copy available":
             status==DOLLY_HFS_AUDIT_OK?"HFS allocation audit passed":"HFS issues found; no supported repair";
@@ -6036,8 +6039,9 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes)
             add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
         v->hfs_repair_available=v->repair_available=view && AslBase && v->source_lock;
         if(view && !v->repair_available)v->result="Incorrect HFS free-block count; repair unavailable";
-    }
-    dolly_block_close(view);
+    } else if(why && !v->stop_now)
+        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
+    dolly_amiga_hfs_close(&hfs);
     dolly_block_close(guarded);
 }
 
@@ -6047,8 +6051,9 @@ static void run_hfs_repair_copy(VetWindow *v) {
     DollyAmigaDiagnosticFile reader={0};
     DollyBlockSource *source=NULL,*guarded=NULL,*view=NULL,*staged=NULL;
     DollyRawOutput *output=NULL;
+    DollyAmigaHfs hfs={0};
+    DollyHfsPluginResult result;
     DollyHfsFreeCountRepair repair;
-    DollyHfsAudit checked;
     VetHfsRead reads={v,NULL,read_hfs_blocks},verify={v,NULL,dolly_amiga_raw_output_read};
     unsigned char *buffer=NULL;
     uint64_t size=0;
@@ -6064,8 +6069,10 @@ static void run_hfs_repair_copy(VetWindow *v) {
     why="Could not open the guarded HFS reader.";
     if(dolly_block_open_backend(size,read_hfs_vet,audit_device_no_close,&reads,&guarded)!=DOLLY_BLOCK_OK)
         goto done;
-    why=dolly_hfs_open_free_count_repair(guarded,&repair,&view);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_COPY,guarded,0,size,0,&result);
     if(why)goto done;
+    view=result.view;
+    repair=result.detail.repair;
     why="HFS repair cancelled; no file was written.";
     if(v->stop_now || !v->w ||
        !(drawer=choose_image_copy(v,name,path,"Save repaired HFS image","repaired.hfv")))goto done;
@@ -6100,9 +6107,10 @@ static void run_hfs_repair_copy(VetWindow *v) {
     why="The staged HFS copy failed verification; no final file was published.";
     if(!dolly_amiga_raw_output_reopen_readonly(output) ||
        dolly_block_open_backend(size,read_hfs_vet,audit_device_no_close,&verify,&staged)!=DOLLY_BLOCK_OK ||
-       dolly_hfs_audit_ownership(staged,0,size,&checked)!=DOLLY_HFS_AUDIT_OK ||
-       !checked.ownership_scanned || checked.free_blocks!=repair.audit.free_blocks ||
-       checked.allocated_blocks!=repair.audit.allocated_blocks || v->stop_now)goto done;
+       dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT,staged,0,size,0,&result) ||
+       result.audit_status!=DOLLY_HFS_AUDIT_OK || !result.detail.audit.ownership_scanned ||
+       result.detail.audit.free_blocks!=repair.audit.free_blocks ||
+       result.detail.audit.allocated_blocks!=repair.audit.allocated_blocks || v->stop_now)goto done;
     dolly_block_close(staged);staged=NULL;
     why=dolly_amiga_raw_output_close(&output,1);
 done:;
@@ -6110,7 +6118,7 @@ done:;
     const char *cleanup=dolly_amiga_raw_output_close(&output,0);
     if(cleanup)why=cleanup;
     if(drawer)UnLock(drawer);
-    dolly_block_close(view);
+    dolly_amiga_hfs_close(&hfs);
     dolly_block_close(guarded);
     dolly_block_close(source);
     dolly_amiga_diagnostic_dispose(&reader);

@@ -10,7 +10,7 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     if(!host || host->size!=sizeof(*host) || !dolly_plugin_host_compatible(host->common) ||
        !r || r->size!=sizeof(*r) || !r->result)return 0;
     DollyHfsPluginResult *out=r->result;
-    *out=(DollyHfsPluginResult){0};
+    *out=(DollyHfsPluginResult){.audit_status=DOLLY_HFS_AUDIT_INVALID_SPAN};
     if(action==DOLLY_HFS_OP_CLOSE_VIEW) {
         if(!active_view || r->close_view!=active_view || dolly_plugin_host!=host->common)
             return 0;
@@ -20,7 +20,8 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
         return 1;
     }
     const int has_view=active_view!=NULL;
-    if(has_view && (dolly_plugin_host!=host->common || action!=DOLLY_HFS_OP_AUDIT))return 0;
+    if(has_view && (dolly_plugin_host!=host->common ||
+                    (action!=DOLLY_HFS_OP_AUDIT && action!=DOLLY_HFS_OP_MAC_VERSION)))return 0;
     dolly_plugin_host=host->common;
     if(action==DOLLY_HFS_OP_STANDARD_PLAN && r->omissions)r->omissions->count=0;
     const uint64_t capacity=dolly_block_size(r->source);
@@ -42,11 +43,16 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
         break;
     case DOLLY_HFS_OP_REPAIR_COPY:
         if(r->start || r->bytes!=capacity)why="HFS counter repair requires a whole flat source.";
-        else why=dolly_hfs_open_free_count_repair(r->source,&out->detail.repair,&out->view);
+        else {
+            why=dolly_hfs_open_free_count_repair(r->source,&out->detail.repair,&out->view);
+            out->audit_status=out->detail.repair.audit_status;
+        }
         break;
     case DOLLY_HFS_OP_RESIZE_VIEW:
         if(!r->target_sectors || r->target_sectors>=DOLLY_HFS_FILEDISK_LIMIT_SECTORS)
             why="Invalid ShapeShifter target length.";
+        else if(dolly_apple_media_probe(r->source,r->start,r->bytes)!=DOLLY_APPLE_HFS)
+            why="Resize requires a flat HFS Standard guest volume, not an Apple partition map or HFS Plus.";
         else why=dolly_hfs_open_resized_view(r->source,r->start,r->bytes,r->target_sectors*512u,
                                             &out->detail.resize,&out->view);
         break;
