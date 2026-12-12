@@ -77,4 +77,10 @@ typedef struct DollyHfsResizePlan {
 DollyHfsResizeStatus dolly_hfs_preview_resize(DollyBlockSource *source,uint64_t start,
                                               uint64_t bytes,uint64_t target_bytes,
                                               DollyHfsResizePlan *out);
+/* Create and audit a read-only projection of an offline guest volume.
+ * The view borrows the source until dolly_block_close(view). The caller
+ * must keep it unchanged. NULL means success. No file or device writes. */
+const char *dolly_hfs_open_resized_view(DollyBlockSource *source,uint64_t start,
+                                       uint64_t bytes,uint64_t target_bytes,
+                                       DollyHfsResizePlan *plan,DollyBlockSource **view);
 #endif

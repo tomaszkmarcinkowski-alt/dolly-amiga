@@ -778,7 +778,84 @@ static int preview_hfs_resize(const char *path,uint64_t target,uint64_t start,ui
     return 0;
 }
 
+/* Publish only after readback and filesystem verification, without ever
+ * replacing an existing final path. The stage lives on the same filesystem. */
+static int publish_hfs_file(DollyBlockSource *view,const char *destination,
+                            const DollyHfsResizePlan *plan) {
+    char folder[PATH_CAP],path[PATH_CAP];
+    uint64_t id;
+    uint64_t bytes=dolly_block_size(view);
+    if(!*name_start(destination) || !new_set_id(&id))return 0;
+    int n=snprintf(folder,sizeof(folder),"%s.dolly-%016" PRIx64,destination,id);
+    if(n<0 || (size_t)n>=sizeof(folder))return 0;
+    n=snprintf(path,sizeof(path),"%s/volume.raw",folder);
+    if(n<0 || (size_t)n>=sizeof(path))return 0;
+#ifdef _WIN32
+    if(!make_directory(folder))return 0;
+#else
+    if(mkdir(folder,0700)!=0)return 0;
+#endif
+    int staged=write_raw_range(view,0,bytes,path,1),ok=0;
+    if(staged) {
+        DollyBlockSource *file=NULL;
+        DollyHfsAudit report;
+        if(dolly_block_open_file(path,&file)==DOLLY_BLOCK_OK &&
+           dolly_block_size(file)==bytes &&
+           dolly_hfs_audit_ownership(file,0,bytes,&report)==DOLLY_HFS_AUDIT_OK &&
+           report.ownership_scanned &&
+           report.allocated_blocks==plan->audit.allocated_blocks &&
+           report.free_blocks==plan->target_free_blocks) {
+            dolly_block_close(file);
+            file=NULL;
+#ifdef _WIN32
+            ok=MoveFileExA(path,destination,MOVEFILE_WRITE_THROUGH)!=0;
+            if(ok)staged=0;
+#else
+            ok=link(path,destination)==0;
+#endif
+        }
+        dolly_block_close(file);
+    }
+    if(staged && remove(path)!=0)fprintf(stderr,"Could not remove the temporary HFS image.\n");
+    remove_directory(folder);
+    return ok;
+}
+
+static int resize_hfs_file(const char *input,const char *destination,uint64_t target,
+                           uint64_t start,uint64_t bytes) {
+    DollyBlockSource *source=NULL,*view=NULL;
+    DollyHfsResizePlan plan;
+    int ok=0;
+    const char *why="Cannot open the HFS source for reading.";
+    if(dolly_block_open_file(input,&source)!=DOLLY_BLOCK_OK)goto done;
+    if(!bytes)bytes=dolly_block_size(source);
+    why="ShapeShifter FileDisk requires a single volume smaller than 2 GiB.";
+    if(!dolly_shapeshifter_file_fits(bytes) || !dolly_shapeshifter_file_fits(target))goto done;
+    why=dolly_hfs_open_resized_view(source,start,bytes,target,&plan,&view);
+    if(why)goto done;
+    why="Could not verify or publish the new HFS image. Existing files are protected.";
+    if(!publish_hfs_file(view,destination,&plan))goto done;
+    ok=1;
+    printf("Verified new HFS image: %" PRIu64 " sectors, %" PRIu32 " free allocation blocks.\n",
+           target/SECTOR,plan.target_free_blocks);
+done:
+    if(!ok)fprintf(stderr,"%s\n",why);
+    dolly_block_close(view);
+    dolly_block_close(source);
+    return ok;
+}
+
 static int image_legacy(int argc,char **argv) {
+    if((argc==5 || argc==7) && !strcmp(argv[1],"resize-hfs")) {
+        uint64_t start=0,bytes=0,target=0;
+        if(!parse_sectors(argv[4],&target) || !target ||
+           (argc==7 && (!parse_sectors(argv[5],&start) ||
+                        !parse_sectors(argv[6],&bytes) || !bytes))) {
+            fprintf(stderr,"Provide a nonzero target sector count and, optionally, the source range.\n");
+            return 2;
+        }
+        return resize_hfs_file(argv[2],argv[3],target,start,bytes)?0:1;
+    }
     if((argc==4 || argc==6) && !strcmp(argv[1],"plan-hfs-resize")) {
         uint64_t start=0,bytes=0,target=0;
         if(!parse_sectors(argv[3],&target) || !target ||
@@ -891,6 +968,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image audit-hfs-trees INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-owners INPUT.raw [START SECTORS]\n"
                    "  dolly-image plan-hfs-resize INPUT.raw TARGET_SECTORS [START SOURCE_SECTORS]\n"
+                   "  dolly-image resize-hfs INPUT.raw NEW_FILE.hfv TARGET_SECTORS [START SOURCE_SECTORS]\n"
                    "  dolly-image import-apple FILEDISK.hfv DRIVER_TEMPLATE.hda NEW_DISK.hda\n"
                    "  dolly-image resize-ffs INPUT.raw NEW_PARTITION.raw START SOURCE_SECTORS TARGET_SECTORS [RESERVED]\n"
                    "  dolly-image resize-pfs-flat INPUT.raw NEW_PARTITION.raw|--preview TARGET_SECTORS\n"
@@ -907,6 +985,8 @@ static const DollyDosArg split_args[]={AR("FROM"),AR("TO"),OPT("PARTSECTORS"),SW
 static const DollyDosArg verify_args[]={AR("FROM")};
 static const DollyDosArg join_args[]={AR("FROM"),AR("TO"),SW("SPARSE")};
 static const DollyDosArg export_args[]={AR("FROM"),AR("TO"),OPT("ENTRY"),SW("WHOLE")};
+static const DollyDosArg hfs_write_args[]={AR("FROM"),AR("TO"),AR("TARGETSECTORS"),
+    OPT("START"),OPT("SOURCESECTORS")};
 static const DollyDosArg hfs_resize_args[]={AR("FROM"),AR("TARGETSECTORS"),
     OPT("START"),OPT("SOURCESECTORS")};
 static const DollyDosArg hfs_args[]={AR("FROM"),OPT("START"),OPT("SECTORS")};
@@ -944,6 +1024,8 @@ static const ImageArgs commands[]={
     CMD("AUDITHFSOWNERS","audit-hfs-owners","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("PLANHFSRESIZE","plan-hfs-resize","FROM/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
         hfs_resize_args,NULL),
+    CMD("RESIZEHFS","resize-hfs","FROM/A,TO/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
+        hfs_write_args,NULL),
     CMD("IMPORTAPPLE","import-apple","FROM/A,DRIVER/A,TO/A",import_args,NULL),
     CMD("RESIZEFFS","resize-ffs","FROM/A,TO/A,START/A,SOURCESECTORS/A,TARGETSECTORS/A,RESERVED/N",
         resize_ffs_args,NULL),
@@ -978,6 +1060,8 @@ int main(int argc,char **argv) {
         return image_legacy(argc,argv);
     const char *v[7];
     const char *problem=dolly_dos_parse(argc-2,argv+2,cmd->spec,cmd->size,v);
+    if(!problem && cmd->spec==hfs_write_args && ((!v[3])!=(!v[4])))
+        problem="Provide START and SOURCESECTORS together.";
     if(!problem && cmd->spec==hfs_resize_args && ((!v[2])!=(!v[3])))
         problem="Provide START and SOURCESECTORS together.";
     if(!problem && cmd->spec==hfs_args && ((!v[1])!=(!v[2])))

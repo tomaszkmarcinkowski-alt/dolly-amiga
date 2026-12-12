@@ -198,3 +198,31 @@ span, and a damaged allocation bitmap with an unchanged free count.
 An independent 1,440 KiB volume with a fragmented file accepted a growth
 preview to 3,600 sectors and refused a reduction by one sector; its
 SHA-256 was unchanged.
+
+## Implemented: fixed-layout resize to a new FileDisk
+
+`dolly-image resize-hfs INPUT.raw NEW_FILE.hfv TARGET_SECTORS
+[START SOURCE_SECTORS]` writes a new flat HFS Standard image. Named
+syntax: `RESIZEHFS FROM=... TO=... TARGETSECTORS=n [START=n SOURCESECTORS=n]`.
+The input must be an offline, immutable guest volume, or its exact
+512-byte-aligned range in a containing image. The operation never changes
+the input, outer partition map, or an existing destination.
+
+The projected image preserves the boot sectors and all retained allocation
+block positions, adjusts the bitmap and MDB counts, checks the allocation
+cursor, and places the alternate MDB at the new end. Newly added space
+reads as zero, including any old alternate MDB now inside the allocation
+area. A same-size operation produces an exact copy. Dolly audits the
+projection, writes a temporary image next to the destination, compares
+its complete readback, and audits the stored image before publishing
+without replacement. On POSIX, publication requires a filesystem that
+supports hard links; on Windows, it uses a non-replacing move. If the
+destination cannot be published without replacement, Dolly refuses.
+
+In independent hfsutils checks, a reduced 8,000-sector volume preserved
+both forks of a test file and an expanded 3,600-sector volume preserved
+a file with two Extents Overflow records. hfsutils opened both images
+and independently returned matching payloads. Both source SHA-256 values
+were unchanged. This covers host images only, not Mac OS in ShapeShifter
+or a physical partition write. Relocation, changing allocation geometry,
+and in-place repair are not implemented here.

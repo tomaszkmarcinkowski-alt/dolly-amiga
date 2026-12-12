@@ -299,6 +299,52 @@ def run_overflow_cases(tool, folder):
     padded = good[:ALT] + bytes(8000 * SECTOR) + good[ALT:]
     plan(padded, SECTORS+8000, True, b"5000 -> 5000 allocation blocks")
     plan(padded, SECTORS+8001, False, b"exceeds the existing bitmap area")
+    resized = folder / "resized.hfv"
+
+    def write_resize(img, target, success, needle, span=False, output=None):
+        if span:
+            img = bytes(11 * SECTOR) + img + bytes(SECTOR)
+        path.write_bytes(img)
+        out = resized if output is None else output
+        command = [tool, "resize-hfs", str(path), str(out), str(target)]
+        if span:
+            command = [tool, "RESIZEHFS", "FROM=" + str(path), "TO=" + str(out),
+                       "START=11", "SOURCESECTORS=" + str(SECTORS),
+                       "TARGETSECTORS=" + str(target)]
+        result = subprocess.run(command, capture_output=True)
+        assert (result.returncode == 0) == success, result
+        assert needle in result.stdout + result.stderr, result
+        assert path.read_bytes() == img
+        assert not list(folder.glob("*.dolly-*"))
+
+    write_resize(good, 4708, False, b"moving allocated blocks")
+    assert not resized.exists()
+    write_resize(bad, 4709, False, b"unverified HFS source")
+    assert not resized.exists()
+    write_resize(good, 4709, True, b"Verified new HFS image", span=True)
+    actual = resized.read_bytes()
+    assert len(actual) == 4709 * SECTOR
+    assert actual[:2 * SECTOR] == good[:2 * SECTOR]
+    assert actual[6 * SECTOR:-2 * SECTOR] == good[6 * SECTOR:4707 * SECTOR]
+    assert actual[PRIMARY:PRIMARY + SECTOR] == actual[-2 * SECTOR:-SECTOR]
+    assert struct.unpack_from(">H", actual, PRIMARY + 18)[0] == 4701
+    assert struct.unpack_from(">H", actual, PRIMARY + 34)[0] == 4686
+
+    write_resize(good, 7000, False, b"Existing files are protected")
+    assert resized.read_bytes() == actual
+    write_resize(good, 7000, False, b"Existing files are protected", output=path)
+    resized.unlink()
+    write_resize(good, 7000, True, b"Verified new HFS image")
+    grown = resized.read_bytes()
+    assert len(grown) == 7000 * SECTOR
+    assert grown[6 * SECTOR:ALT] == good[6 * SECTOR:ALT]
+    assert grown[ALT:-2 * SECTOR] == bytes((7000-SECTORS) * SECTOR)
+    assert grown[PRIMARY:PRIMARY + SECTOR] == grown[-2 * SECTOR:-SECTOR]
+    assert struct.unpack_from(">H", grown, PRIMARY + 18)[0] == 6992
+    resized.unlink()
+    write_resize(good, SECTORS, True, b"Verified new HFS image")
+    assert resized.read_bytes() == good
+    resized.unlink()
     run(entries[1:], False, b"Missing, duplicate, invalid or unused")
     run(entries + [entries[0]], False, b"Missing, duplicate, invalid or unused")
     run(entries + [overflow(0, 26, 3, (31,))], False, b"Missing, duplicate, invalid or unused")
