@@ -929,3 +929,21 @@ The original guest system image retained its original SHA-256. This trial
 uses a host-authored HFS Standard catalog, so it does not establish how the
 localized File Manager compares names on a guest-authored catalog. Do not
 enable non-ASCII conversion output from this evidence alone.
+
+Native control: `build_hfs_classic_name_probe.py build ... --native-create`
+starts with only the application on a disposable HFS Standard FileDisk.
+Mac OS itself creates all capital spellings, before any lookup. After
+both lookup spellings have been tested, it attempts to create each
+lowercase spelling without overwriting an existing file. The result is
+`DNQ2` (84 bytes).
+
+Under the same Polish Mac OS 8.1 and ShapeShifter 3.12 configuration,
+10/10 capital spellings were created and matched their data, 1/10
+alternate-case lookups succeeded (ASCII), and all nine Polish
+alternate spellings were accepted as separate new entries. ASCII
+lowercase creation returned `dupFNErr` (-48). Thus the first result is
+not explained by hfsutils catalog order. This validates the tested
+pairs only, not a complete Classic HFS comparator and not a
+Dolly-generated conversion. Keep the non-ASCII conversion gate closed
+until the destination encoding and catalog ordering have emulator
+qualification.

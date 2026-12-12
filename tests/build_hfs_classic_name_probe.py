@@ -1,7 +1,8 @@
 """Build the read-only filename probe as a Classic 68k MacBinary II app.
 
-The application creates one new result file on DollyNameQA. It never writes
-to a sample or to the startup disk. A native run is needed to qualify it.
+Both modes use only DollyNameQA. The host-corpus mode reads the samples.
+The native-corpus mode creates samples on a separate fresh test volume.
+Neither mode overwrites an existing file or writes to the startup disk.
 """
 import argparse
 import binascii
@@ -15,15 +16,26 @@ from tempfile import TemporaryDirectory
 from prepare_hfs_classic_name_qa import macbinary
 
 
-def assembly(rows):
-    lines = [".text", ".balign 2", "entry:", "lea -160(%sp),%sp",
+def assembly(rows, native=False):
+    lines = [".text", ".balign 2", "entry:", "lea -192(%sp),%sp",
              "movea.l %sp,%a2", "lea 64(%a2),%a3",
-             "move.l #0x444e5131,96(%a2)", "lea 100(%a2),%a4"]
+             f"move.l #0x444e513{2 if native else 1},96(%a2)", "lea 100(%a2),%a4"]
+    # Create all capital spellings before looking up any alternate spelling.
+    if native:
+        for i in range(1, len(rows) + 1):
+            lines += [f"lea name{i}_0(%pc),%a1", f"lea payload{i}(%pc),%a0",
+                      "bsr.w create_sample", "move.w %d0,(%a4)+"]
     for i, row in enumerate(rows, 1):
         for suffix, field in enumerate(("mac_ce_hex", "query_hex")):
             lines += [f"lea name{i}_{suffix}(%pc),%a1", f"lea payload{i}(%pc),%a0",
                       "bsr.w probe", "move.w %d0,(%a4)+"]
-    lines += """
+    if native:
+        # A separate create without writing tests whether the File Manager
+        # treats the lowercase spelling as a duplicate or a distinct name.
+        for i in range(1, len(rows) + 1):
+            lines += [f"lea name{i}_1(%pc),%a1", "bsr.w create_only",
+                      "move.w %d0,(%a4)+"]
+    lines += f"""
     bsr.w clearpb
     lea resultname(%pc),%a1
     move.l %a1,18(%a2)
@@ -39,11 +51,11 @@ def assembly(rows):
     bne.w done
     lea 96(%a2),%a1
     move.l %a1,32(%a2)
-    move.l #44,36(%a2)
+    move.l #{84 if native else 44},36(%a2)
     .word 0xa003
     .word 0xa001
 done:
-    lea 160(%sp),%sp
+    lea 192(%sp),%sp
     .word 0xa9f4
 
 probe:
@@ -89,6 +101,45 @@ clearword:
     rts
 """.strip().splitlines()
 
+    if native:
+        lines += """
+create_only:
+    move.l %a1,-(%sp)
+    bsr.w clearpb
+    move.l (%sp)+,18(%a2)
+    .word 0xa008
+    rts
+create_sample:
+    movem.l %a0-%a1,-(%sp)
+    bsr.w create_only
+    tst.w %d0
+    bne.s create_done
+    bsr.w clearpb
+    move.l 4(%sp),18(%a2)
+    move.b #2,27(%a2)
+    .word 0xa000
+    tst.w %d0
+    bne.s create_done
+    move.l (%sp),32(%a2)
+    move.l #31,36(%a2)
+    .word 0xa003
+    tst.w %d0
+    bne.s save_write_status
+    cmpi.l #31,40(%a2)
+    beq.s save_write_status
+    move.w #-30000,%d0
+save_write_status:
+    move.w %d0,-(%sp)
+    .word 0xa001
+    move.w (%sp)+,%d1
+    tst.w %d1
+    beq.s create_done
+    move.w %d1,%d0
+create_done:
+    addq.l #8,%sp
+    rts
+""".strip().splitlines()
+
     def record(label, data):
         lines.extend([label + ":", "    .byte " + ",".join(str(b) for b in data)])
 
@@ -119,13 +170,13 @@ def resource_fork(code):
     return header.ljust(256, b"\0") + data + resmap
 
 
-def build(manifest, prefix, output):
+def build(manifest, prefix, output, native=False):
     rows = json.loads(manifest.read_text(encoding="utf-8"))["tests"]
     if len(rows) != 10:
         raise ValueError("the result format requires ten samples")
     with TemporaryDirectory(prefix="dolly-classic-probe-") as work:
         source, obj, raw = (Path(work) / x for x in ("probe.s", "probe.o", "probe.bin"))
-        source.write_text(assembly(rows), encoding="ascii")
+        source.write_text(assembly(rows, native), encoding="ascii")
         subprocess.run([prefix + "as", "-m68000", "-o", str(obj), str(source)], check=True)
         subprocess.run([prefix + "objcopy", "-O", "binary", "-j", ".text", str(obj), str(raw)], check=True)
         code = raw.read_bytes()
@@ -142,13 +193,20 @@ def build(manifest, prefix, output):
 
 def decode(path):
     data = path.read_bytes()
-    if len(data) != 44 or data[:4] != b"DNQ1":
+    native = len(data) == 84 and data[:4] == b"DNQ2"
+    if not native and (len(data) != 44 or data[:4] != b"DNQ1"):
         raise ValueError("missing or incomplete guest result")
-    results = struct.unpack(">20h", data[4:])
-    for name, exact, alternate in zip("AĄĆĘŁŃÓŚŹŻ", results[::2], results[1::2]):
-        print(f"{name}: exact={exact}, alternate-case={alternate}")
+    results = struct.unpack(">40h" if native else ">20h", data[4:])
+    attempts = results[10:30] if native else results
+    for i, (name, exact, alternate) in enumerate(zip("AĄĆĘŁŃÓŚŹŻ", attempts[::2], attempts[1::2])):
+        suffix = f", create={results[i]}, create lowercase={results[30+i]}" if native else ""
+        print(f"{name}: exact={exact}, alternate-case={alternate}{suffix}")
     print("0 = expected payload; -30000 = payload mismatch; otherwise Mac OS status")
-    return 0 if all(x == 0 for x in results) else 1
+    success = all(x == 0 for x in attempts)
+    if native:
+        success = (success and all(x == 0 for x in results[:10])
+                   and all(x == -48 for x in results[30:]))
+    return 0 if success else 1
 
 
 if __name__ == "__main__":
@@ -158,10 +216,11 @@ if __name__ == "__main__":
     b.add_argument("manifest", type=Path)
     b.add_argument("tool_prefix")
     b.add_argument("output", type=Path)
+    b.add_argument("--native-create", action="store_true")
     d = sub.add_parser("decode")
     d.add_argument("result", type=Path)
     args = cli.parse_args()
     if args.action == "build":
-        build(args.manifest, args.tool_prefix, args.output)
+        build(args.manifest, args.tool_prefix, args.output, args.native_create)
     else:
         raise SystemExit(decode(args.result))
