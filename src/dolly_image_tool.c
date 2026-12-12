@@ -671,7 +671,7 @@ done:
     return ok;
 }
 
-static int audit_hfs(const char *path,uint64_t start,uint64_t bytes,int trees) {
+static int audit_hfs(const char *path,uint64_t start,uint64_t bytes,int level) {
     DollyBlockSource *source=NULL;
     if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
         fprintf(stderr,"Cannot open the HFS source for reading.\n");
@@ -679,7 +679,8 @@ static int audit_hfs(const char *path,uint64_t start,uint64_t bytes,int trees) {
     }
     if(!bytes)bytes=dolly_block_size(source);
     DollyHfsAudit report;
-    DollyHfsAuditStatus status=trees?dolly_hfs_audit_trees(source,start,bytes,&report)
+    DollyHfsAuditStatus status=level==2?dolly_hfs_audit_ownership(source,start,bytes,&report)
+        :level?dolly_hfs_audit_trees(source,start,bytes,&report)
                                    :dolly_hfs_audit(source,start,bytes,&report);
     dolly_block_close(source);
     if(status==DOLLY_HFS_AUDIT_NOT_STANDARD)
@@ -699,7 +700,12 @@ static int audit_hfs(const char *path,uint64_t start,uint64_t bytes,int trees) {
             {DOLLY_HFS_METADATA_MARKED_FREE,"Inline metadata extent contains a block marked free."},
             {DOLLY_HFS_BAD_EXTENTS_TREE,"Invalid Extents Overflow B-tree structure."},
             {DOLLY_HFS_BAD_CATALOG_TREE,"Invalid Catalog B-tree structure."},
-            {DOLLY_HFS_TREE_CHECK_INCOMPLETE,"Tree audit incomplete: metadata cannot support a bounded check."}
+            {DOLLY_HFS_TREE_CHECK_INCOMPLETE,"Tree audit incomplete: metadata cannot support a bounded check."},
+            {DOLLY_HFS_OWNERSHIP_INCOMPLETE,"Ownership audit incomplete: requires a clean volume with no overflow extents."},
+            {DOLLY_HFS_BAD_CATALOG_RECORD,"Invalid Catalog record or file count."},
+            {DOLLY_HFS_SHARED_ALLOCATION,"Multiple forks or metadata extents claim the same allocation block."},
+            {DOLLY_HFS_CLAIMED_BLOCK_FREE,"A claimed block is marked free in the bitmap."},
+            {DOLLY_HFS_UNCLAIMED_ALLOCATION,"An allocated block has no verified owner."}
         };
         if(report.bitmap_scanned)
             printf("Allocation block: %" PRIu32 " bytes; bitmap: %" PRIu32 " used, %" PRIu32
@@ -708,11 +714,18 @@ static int audit_hfs(const char *path,uint64_t start,uint64_t bytes,int trees) {
         for(unsigned i=0;i<sizeof(messages)/sizeof(messages[0]);++i)
             if(report.issues & messages[i].issue)puts(messages[i].description);
         if(!report.issues)puts("No issues in the checked HFS metadata.");
-        if(trees) {
+        if(level) {
             for(unsigned i=0;i<2;++i)if(report.trees_checked & (1u<<i))
                 printf("%s B-tree links and records: %" PRIu32 " leaf records.\n",
                        i?"Catalog":"Extents Overflow",report.tree_leaf_records[i]);
-            puts("Read-only structural audit; key order, record contents and file ownership were not validated.");
+            if(level==2) {
+                if(report.ownership_scanned)
+                    printf("Inline claims: %" PRIu32 " files, %" PRIu32 " data blocks, %" PRIu32
+                           " resource blocks; %" PRIu32 " unclaimed, %" PRIu32 " claimed but free.\n",
+                           report.catalog_files,report.data_blocks,report.resource_blocks,
+                           report.unclaimed_blocks,report.claimed_free_blocks);
+                puts("Read-only ownership audit; catalog relationships and key ordering were not validated.");
+            }else puts("Read-only structural audit; key order, record contents and file ownership were not validated.");
         }else puts("Read-only preliminary audit; B-trees and file ownership were not validated.");
     }
     return status==DOLLY_HFS_AUDIT_OK?0:1;
@@ -720,14 +733,16 @@ static int audit_hfs(const char *path,uint64_t start,uint64_t bytes,int trees) {
 
 static int image_legacy(int argc,char **argv) {
     if((argc==3 || argc==5) && (!strcmp(argv[1],"audit-hfs") ||
-                               !strcmp(argv[1],"audit-hfs-trees"))) {
+                               !strcmp(argv[1],"audit-hfs-trees") ||
+                               !strcmp(argv[1],"audit-hfs-owners"))) {
         uint64_t start=0,bytes=0;
         if(argc==5 && (!parse_sectors(argv[3],&start) ||
            !parse_sectors(argv[4],&bytes) || !bytes)) {
             fprintf(stderr,"Provide the start sector and a nonzero sector count.\n");
             return 2;
         }
-        return audit_hfs(argv[2],start,bytes,!strcmp(argv[1],"audit-hfs-trees"));
+        return audit_hfs(argv[2],start,bytes,!strcmp(argv[1],"audit-hfs-owners")?2:
+                         !strcmp(argv[1],"audit-hfs-trees"));
     }
     if(argc==5 && !strcmp(argv[1],"import-apple"))
         return import_apple(argv[2],argv[3],argv[4])?0:1;
@@ -817,6 +832,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image export-apple INPUT.raw OUTPUT.raw [--whole | APM_ENTRY]\n"
                    "  dolly-image audit-hfs INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-trees INPUT.raw [START SECTORS]\n"
+                   "  dolly-image audit-hfs-owners INPUT.raw [START SECTORS]\n"
                    "  dolly-image import-apple FILEDISK.hfv DRIVER_TEMPLATE.hda NEW_DISK.hda\n"
                    "  dolly-image resize-ffs INPUT.raw NEW_PARTITION.raw START SOURCE_SECTORS TARGET_SECTORS [RESERVED]\n"
                    "  dolly-image resize-pfs-flat INPUT.raw NEW_PARTITION.raw|--preview TARGET_SECTORS\n"
@@ -865,6 +881,7 @@ static const ImageArgs commands[]={
     CMD("EXPORTAPPLE","export-apple","FROM/A,TO/A,ENTRY/N,WHOLE/S",export_args,"--whole"),
     CMD("AUDITHFS","audit-hfs","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSTREES","audit-hfs-trees","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("AUDITHFSOWNERS","audit-hfs-owners","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("IMPORTAPPLE","import-apple","FROM/A,DRIVER/A,TO/A",import_args,NULL),
     CMD("RESIZEFFS","resize-ffs","FROM/A,TO/A,START/A,SOURCESECTORS/A,TARGETSECTORS/A,RESERVED/N",
         resize_ffs_args,NULL),

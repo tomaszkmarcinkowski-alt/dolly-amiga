@@ -152,6 +152,75 @@ def run_tree_cases(tool, folder):
     run(changed, False, b"Invalid Extents Overflow B-tree structure")
 
 
+def run_owner_cases(tool, folder):
+    volume = fixture()
+    extents = 6 * SECTOR
+    cat = (6 + 16) * SECTOR
+    volume[extents:extents + SECTOR] = tree_header(0, 0, 0, 0, 0, 7, 2, 1)
+    volume[cat:cat + SECTOR] = tree_header(1, 1, 1, 1, 1, 37, 2, 0)
+    # Catalog file occupies block 16–17; two data runs and one resource block.
+    volume[3 * SECTOR + 17 // 8] |= 0x80 >> (17 % 8)
+    volume[3 * SECTOR + 30 // 8] |= 0x80 >> (30 % 8)
+    for mdb in (PRIMARY, ALT):
+        struct.pack_into(">H", volume, mdb + 34, COUNT - len(USED) - 2)
+        struct.pack_into(">I", volume, mdb + 84, 1)
+        struct.pack_into(">I2H", volume, mdb + 146, 2 * SECTOR, 16, 2)
+    key = bytes([7, 0, 0, 0, 0, 2, 1, ord("A")])
+    file = bytearray(102)
+    file[0] = 2
+    for at, val in ((20, 25), (26, 700), (30, 1024), (36, 12), (40, 512)):
+        struct.pack_into(">I", file, at, val)
+    struct.pack_into(">6H", file, 74, 29, 1, 4700, 1, 0, 0)
+    struct.pack_into(">6H", file, 86, 30, 1, 0, 0, 0, 0)
+    leaf = cat + SECTOR
+    volume[leaf:leaf + SECTOR] = tree_node(255, 1, (key + file,))
+    path = folder / "owners.raw"
+
+    def run(img, success, needle):
+        framed = bytes(4 * SECTOR) + img + bytes(3 * SECTOR)
+        path.write_bytes(framed)
+        out = subprocess.run([tool, "AUDITHFSOWNERS", f"FROM={path}",
+                              "START=4", f"SECTORS={SECTORS}"], capture_output=True)
+        assert (out.returncode == 0) == success, out
+        assert needle in out.stdout + out.stderr, out
+        assert path.read_bytes() == framed
+
+    run(volume, True, b"2 data blocks, 1 resource blocks; 0 unclaimed, 0 claimed but free")
+    record = leaf + 14 + len(key)
+    changed = bytearray(volume)
+    struct.pack_into(">H", changed, record + 86, 29)
+    run(changed, False, b"Multiple forks or metadata extents claim")
+    struct.pack_into(">H", changed, record + 86, 0)
+    run(changed, False, b"Multiple forks or metadata extents claim")
+
+    changed = bytearray(volume)
+    changed[3 * SECTOR + 30 // 8] &= ~(0x80 >> (30 % 8))
+    # Swap bits without changing free count: the ownership audit still detects both errors.
+    changed[3 * SECTOR + 31 // 8] |= 0x80 >> (31 % 8)
+    run(changed, False, b"1 unclaimed, 1 claimed but free")
+
+    changed = bytearray(volume)
+    struct.pack_into(">I", changed, record + 36, 513)
+    run(changed, False, b"Invalid Catalog record or file count")
+    changed = bytearray(volume)
+    struct.pack_into(">H", changed, record + 86, COUNT)
+    run(changed, False, b"Invalid Catalog record or file count")
+
+    changed = bytearray(volume)
+    struct.pack_into(">I", changed, record + 30, 1536)
+    run(changed, False, b"Ownership audit incomplete")
+    changed = bytearray(volume)
+    struct.pack_into(">I", changed, PRIMARY + 84, 2)
+    run(changed, False, b"Invalid Catalog record or file count")
+
+    changed = bytearray(volume)
+    changed[extents:extents + SECTOR] = tree_header(1, 1, 1, 1, 1, 7, 2, 0)
+    overflow_record = bytes([7]) + bytes(7) + bytes(12)
+    changed[extents + SECTOR:extents + SECTOR * 2] = tree_node(255, 1, (overflow_record,))
+    run(changed, False, b"Ownership audit incomplete")
+
+
 with tempfile.TemporaryDirectory() as work:
     run_cases(sys.argv[1], pathlib.Path(work))
     run_tree_cases(sys.argv[1], pathlib.Path(work))
+    run_owner_cases(sys.argv[1], pathlib.Path(work))

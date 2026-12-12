@@ -126,3 +126,27 @@ offsets, loops, duplicate children, impossible counts, and unreadable
 layout beyond inline extents. An hfsutils image with 800 new directories
 passed the check with 1,605 Catalog leaf records; changing the first
 leaf's backlink was detected without altering the input.
+
+## Implemented: read-only ownership check for inline file forks
+
+`dolly-image audit-hfs-owners INPUT.raw [START SECTORS]` additionally
+cross-checks the inline data and resource extents of Catalog file records
+against the two metadata files and the volume bitmap. It checks bounds,
+logical and physical lengths, file count and double claims. It also
+distinguishes allocated blocks without a verified owner from claimed
+blocks marked free, even if the two kinds of disagreement cancel out in
+the free-space counter. Named form: `AUDITHFSOWNERS FROM=...`.
+
+The scope is a cleanly unmounted HFS Standard volume with an empty
+Extents Overflow tree. If overflow extents or bad-block records need
+interpretation, the report is incomplete, not evidence that the disk is
+corrupt. Checks of Catalog relationships, unique IDs, key ordering and
+tree allocation maps are still outstanding. No resize or repair is exposed.
+File record layout: [Apple File Manager, Catalog File Data Records](https://developer.apple.com/library/archive/documentation/mac/pdf/Files/File_Manager.pdf#page=68).
+
+Synthetic tests cover a fragmented data fork, a resource fork, collisions
+against another fork and metadata, free/used disagreements, malformed
+lengths, out-of-bounds blocks, file count and unsupported overflow records.
+A separate hfsutils-formatted 8 MiB volume with two files, one containing
+both forks, matched all allocation claims. The audit did not change its
+SHA-256; hfsutils independently exported and verified both fork payloads.

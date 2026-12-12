@@ -117,8 +117,67 @@ DollyHfsAuditStatus dolly_hfs_audit(DollyBlockSource *source,uint64_t start,
 enum { MAX_TREE_DEPTH=8, MAX_TREE_NODES=65536, NODE_DESCRIPTOR=14 };
 
 typedef enum TreeResult {
-    TREE_OK, TREE_BAD, TREE_LIMIT, TREE_IO
+    TREE_OK, TREE_BAD, TREE_LIMIT, TREE_IO, TREE_CONFLICT
 } TreeResult;
+
+typedef struct HfsClaims {
+    const HfsMdb *mdb;
+    DollyHfsAudit *report;
+    unsigned char *map;
+} HfsClaims;
+
+static int claim_blocks(HfsClaims *claims,uint32_t start,uint32_t count) {
+    for(uint32_t block=start;block<start+count;++block) {
+        unsigned bit=0x80u>>(block%8u);
+        if(claims->map[block/8u]&bit) {
+            claims->report->issues|=DOLLY_HFS_SHARED_ALLOCATION;
+            return 0;
+        }
+        claims->map[block/8u]|=(unsigned char)bit;
+    }
+    return 1;
+}
+
+static TreeResult claim_fork(HfsClaims *claims,const unsigned char *ext,
+                             uint32_t logical,uint32_t physical,uint32_t *reported) {
+    unsigned empty_seen=0;
+    uint32_t blocks=0;
+    for(unsigned i=0;i<3;++i) {
+        uint32_t first=u16(ext+i*4u),count=u16(ext+i*4u+2u);
+        if(!count) {
+            if(first)return TREE_BAD;
+            empty_seen=1;
+        }else {
+            if(empty_seen || first>=claims->mdb->total || count>claims->mdb->total-first)
+                return TREE_BAD;
+            if(!claim_blocks(claims,first,count))return TREE_CONFLICT;
+            blocks+=count;
+        }
+    }
+    uint64_t bytes=(uint64_t)blocks*claims->mdb->size;
+    if(logical>physical || bytes>physical || physical%claims->mdb->size)return TREE_BAD;
+    if(bytes<physical)return TREE_LIMIT;
+    *reported+=blocks;
+    return TREE_OK;
+}
+
+static TreeResult catalog_claim(HfsClaims *claims,const unsigned char *key,
+                                 const unsigned char *record,unsigned length) {
+    if(key[0]<6u || key[6]>31u)return TREE_BAD;
+    if(record[0]==3u || record[0]==4u)
+        return length==46u && !key[6] && key[0]<=7u && record[14]<=31u?TREE_OK:TREE_BAD;
+    unsigned name_key_bytes=6u+key[6];
+    /* Some writers include the even-byte alignment pad in the key length. */
+    if(key[0]!=name_key_bytes && key[0]!=(name_key_bytes|1u))return TREE_BAD;
+    if(record[0]==1u)return length==70u && key[6]?TREE_OK:TREE_BAD;
+    if(record[0]!=2u || length!=102u || !key[6] || u32(record+20)<16u)return TREE_BAD;
+    ++claims->report->catalog_files;
+    TreeResult r=claim_fork(claims,record+74,u32(record+26),u32(record+30),
+                            &claims->report->data_blocks);
+    if(r!=TREE_OK)return r;
+    return claim_fork(claims,record+86,u32(record+36),u32(record+40),
+                      &claims->report->resource_blocks);
+}
 
 typedef struct TreeScan {
     DollyBlockSource *source;
@@ -129,6 +188,7 @@ typedef struct TreeScan {
     uint32_t observed_records, previous_leaf, next_leaf;
     unsigned max_key;
     unsigned char *visited;
+    HfsClaims *claims;
     unsigned char node[SECTOR];
 } TreeScan;
 
@@ -200,6 +260,12 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth) {
             uint32_t child=u32(t->node+payload);
             r=visit_node(t,child,depth-1u);
             if(r!=TREE_OK)return r;
+        }else if(t->claims) {
+            r=catalog_claim(t->claims,t->node+start,t->node+payload,end-payload);
+            if(r!=TREE_OK) {
+                if(r==TREE_BAD)t->claims->report->issues|=DOLLY_HFS_BAD_CATALOG_RECORD;
+                return r;
+            }
         }
     }
     return TREE_OK;
@@ -262,6 +328,73 @@ DollyHfsAuditStatus dolly_hfs_audit_trees(DollyBlockSource *source,uint64_t star
         if(r==TREE_LIMIT)out->issues|=DOLLY_HFS_TREE_CHECK_INCOMPLETE;
         else if(r==TREE_BAD)out->issues|=i?DOLLY_HFS_BAD_CATALOG_TREE:DOLLY_HFS_BAD_EXTENTS_TREE;
         else out->trees_checked|=1u<<i;
+    }
+    return out->issues?DOLLY_HFS_AUDIT_ISSUES:DOLLY_HFS_AUDIT_OK;
+}
+
+
+DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t start,
+                                             uint64_t bytes,DollyHfsAudit *out) {
+    DollyHfsAuditStatus status=dolly_hfs_audit_trees(source,start,bytes,out);
+    if(status!=DOLLY_HFS_AUDIT_OK && status!=DOLLY_HFS_AUDIT_ISSUES)return status;
+    if(out->trees_checked!=3u || out->tree_leaf_records[0] ||
+       (out->issues & DOLLY_HFS_NOT_CLEANLY_UNMOUNTED)) {
+        out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
+        return DOLLY_HFS_AUDIT_ISSUES;
+    }
+    unsigned char sector[SECTOR];
+    HfsMdb mdb={0};
+    if(dolly_block_read(source,start+2u*SECTOR,sector,SECTOR).status!=DOLLY_BLOCK_OK ||
+       !read_mdb(sector,bytes/SECTOR,&mdb) || !inline_extents_valid(&mdb))
+        return DOLLY_HFS_AUDIT_READ_ERROR;
+    uint32_t files=u32(sector+84);
+    if(out->allocation_block_bytes!=mdb.size ||
+       out->allocated_blocks+out->free_blocks!=mdb.total ||
+       !(mdb.attributes & 0x0100u))return DOLLY_HFS_AUDIT_READ_ERROR;
+    HfsClaims claims={.mdb=&mdb,.report=out,.map=calloc((mdb.total+7u)/8u,1)};
+    if(!claims.map) {
+        out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
+        return DOLLY_HFS_AUDIT_ISSUES;
+    }
+    for(unsigned i=0;i<6;++i)
+        if(!claim_blocks(&claims,mdb.inline_extents[i].start,mdb.inline_extents[i].count)) {
+            free(claims.map);
+            out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
+            return DOLLY_HFS_AUDIT_ISSUES;
+        }
+    TreeScan scan={.source=source,.mdb=&mdb,.volume=start,.extents=mdb.inline_extents+3,
+                   .max_key=37u,.claims=&claims};
+    uint32_t records=0;
+    TreeResult r=audit_tree(&scan,mdb.tree_bytes[1],&records);
+    if(r==TREE_OK && (records!=out->tree_leaf_records[1] || out->catalog_files!=files)) {
+        out->issues|=DOLLY_HFS_BAD_CATALOG_RECORD;
+        r=TREE_BAD;
+    }
+    if(r==TREE_OK) {
+        for(uint32_t base=0;base<mdb.total;base+=4096u) {
+            uint64_t offset=start+((uint64_t)mdb.bitmap+base/4096u)*SECTOR;
+            if(dolly_block_read(source,offset,sector,SECTOR).status!=DOLLY_BLOCK_OK) {
+                r=TREE_IO;
+                break;
+            }
+            uint32_t remaining=mdb.total-base;
+            if(remaining>4096u)remaining=4096u;
+            for(uint32_t bit=0;bit<remaining;++bit) {
+                unsigned mask=0x80u>>(bit%8u);
+                int owned=(claims.map[(base+bit)/8u]&mask)!=0;
+                int allocated=(sector[bit/8u]&mask)!=0;
+                if(owned && !allocated)++out->claimed_free_blocks;
+                if(!owned && allocated)++out->unclaimed_blocks;
+            }
+        }
+    }
+    free(claims.map);
+    if(r==TREE_IO)return DOLLY_HFS_AUDIT_READ_ERROR;
+    if(r!=TREE_OK)out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
+    else {
+        out->ownership_scanned=1;
+        if(out->claimed_free_blocks)out->issues|=DOLLY_HFS_CLAIMED_BLOCK_FREE;
+        if(out->unclaimed_blocks)out->issues|=DOLLY_HFS_UNCLAIMED_ALLOCATION;
     }
     return out->issues?DOLLY_HFS_AUDIT_ISSUES:DOLLY_HFS_AUDIT_OK;
 }

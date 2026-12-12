@@ -21,7 +21,12 @@ enum {
     DOLLY_HFS_METADATA_MARKED_FREE = 1u << 6,
     DOLLY_HFS_BAD_EXTENTS_TREE = 1u << 7,
     DOLLY_HFS_BAD_CATALOG_TREE = 1u << 8,
-    DOLLY_HFS_TREE_CHECK_INCOMPLETE = 1u << 9
+    DOLLY_HFS_TREE_CHECK_INCOMPLETE = 1u << 9,
+    DOLLY_HFS_OWNERSHIP_INCOMPLETE = 1u << 10,
+    DOLLY_HFS_BAD_CATALOG_RECORD = 1u << 11,
+    DOLLY_HFS_SHARED_ALLOCATION = 1u << 12,
+    DOLLY_HFS_CLAIMED_BLOCK_FREE = 1u << 13,
+    DOLLY_HFS_UNCLAIMED_ALLOCATION = 1u << 14
 };
 
 typedef struct DollyHfsAudit {
@@ -32,6 +37,8 @@ typedef struct DollyHfsAudit {
     unsigned bitmap_scanned;
     unsigned trees_checked; /* Bit 0: Extents Overflow. Bit 1: Catalog. */
     uint32_t tree_leaf_records[2];
+    unsigned ownership_scanned;
+    uint32_t catalog_files, data_blocks, resource_blocks, unclaimed_blocks, claimed_free_blocks;
 } DollyHfsAudit;
 
 /* Only checks the MDB pair, allocation bitmap and six inline metadata
@@ -43,4 +50,8 @@ DollyHfsAuditStatus dolly_hfs_audit(DollyBlockSource *source,uint64_t start,
  * key order, leaf payloads, ownership, or the tree's allocation bitmap. */
 DollyHfsAuditStatus dolly_hfs_audit_trees(DollyBlockSource *source,uint64_t start,
                                          uint64_t bytes,DollyHfsAudit *out);
+/* For volumes with no overflow records, cross-check inline file forks and
+ * metadata against the bitmap. Not a complete filesystem validation. */
+DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t start,
+                                             uint64_t bytes,DollyHfsAudit *out);
 #endif
