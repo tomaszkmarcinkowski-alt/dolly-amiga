@@ -65,6 +65,17 @@ if(DOLLY_NATIVE_M68000)
   target_compile_options(dollyrestoresource PRIVATE -m68000)
 endif()
 
+# Read-only Classic HFS metadata checks. Kept out of the native executable
+# until a native caller is added; compile the same code for the MC68000.
+add_library(dollyhfsaudit STATIC src/dolly_hfs_audit.c)
+target_include_directories(dollyhfsaudit PUBLIC ${PROJECT_SOURCE_DIR}/include)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(dollyhfsaudit PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  if(DOLLY_NATIVE_M68000)
+    target_compile_options(dollyhfsaudit PRIVATE -m68000)
+  endif()
+endif()
+
 # Shared content-based minimum size preflight (pure C99; host + m68k).
 add_library(dollyguimin STATIC src/dolly_gui_minimum.c)
 target_include_directories(dollyguimin PUBLIC ${PROJECT_SOURCE_DIR}/include)

@@ -8,6 +8,11 @@ add_executable(dolly-image
   "${PROJECT_SOURCE_DIR}/src/dolly_dly_writer.c")
 target_include_directories(dolly-image PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(dolly-image PRIVATE dollydosargs)
+if(TARGET dollyhfsaudit)
+  target_link_libraries(dolly-image PRIVATE dollyhfsaudit)
+else()
+  target_sources(dolly-image PRIVATE "${PROJECT_SOURCE_DIR}/src/dolly_hfs_audit.c")
+endif()
 if(TARGET dollydlyreader)
   target_link_libraries(dolly-image PRIVATE dollydlyreader dollychecksum)
 else()
@@ -30,6 +35,9 @@ endif()
 install(TARGETS dolly-image RUNTIME DESTINATION bin)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+  add_test(NAME image_tool_hfs_standard_audit
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_hfs_audit.py"
+      $<TARGET_FILE:dolly-image>)
   add_test(NAME image_tool_round_trip
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_image_tool.py"
       $<TARGET_FILE:dolly-image>)

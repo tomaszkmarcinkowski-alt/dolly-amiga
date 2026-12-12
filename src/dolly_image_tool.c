@@ -4,6 +4,7 @@
 #include "dolly_dly_reader.h"
 #include "dolly_dly_writer.h"
 #include "dolly_apple_media.h"
+#include "dolly_hfs_audit.h"
 #include "dolly_ffs_analyze.h"
 #include "dolly_allocation_probe.h"
 #include <errno.h>
@@ -670,7 +671,54 @@ done:
     return ok;
 }
 
+static int audit_hfs(const char *path,uint64_t start,uint64_t bytes) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
+        fprintf(stderr,"Cannot open the HFS source for reading.\n");
+        return 1;
+    }
+    if(!bytes)bytes=dolly_block_size(source);
+    DollyHfsAudit report;
+    DollyHfsAuditStatus status=dolly_hfs_audit(source,start,bytes,&report);
+    dolly_block_close(source);
+    if(status==DOLLY_HFS_AUDIT_NOT_STANDARD)
+        fprintf(stderr,"Expected a flat HFS Standard volume or its exact guest sector range.\n");
+    else if(status==DOLLY_HFS_AUDIT_INVALID_SPAN)
+        fprintf(stderr,"Invalid HFS volume range.\n");
+    else if(status==DOLLY_HFS_AUDIT_READ_ERROR)
+        fprintf(stderr,"Could not read HFS metadata.\n");
+    else {
+        static const struct { unsigned issue; const char *description; } messages[]={
+            {DOLLY_HFS_BAD_PRIMARY,"Primary MDB is missing or has invalid geometry."},
+            {DOLLY_HFS_BAD_ALTERNATE,"Alternate MDB is missing or has invalid geometry."},
+            {DOLLY_HFS_MDB_LAYOUT_DIFFERS,"Primary and alternate MDB geometry differs."},
+            {DOLLY_HFS_NOT_CLEANLY_UNMOUNTED,"Volume is not marked cleanly unmounted."},
+            {DOLLY_HFS_FREE_COUNT_DIFFERS,"MDB free count differs from the allocation bitmap."},
+            {DOLLY_HFS_BAD_INLINE_EXTENTS,"Invalid or overlapping inline metadata extents."},
+            {DOLLY_HFS_METADATA_MARKED_FREE,"Inline metadata extent contains a block marked free."}
+        };
+        if(report.bitmap_scanned)
+            printf("Allocation block: %" PRIu32 " bytes; bitmap: %" PRIu32 " used, %" PRIu32
+                   " free; primary MDB: %" PRIu32 " free.\n",report.allocation_block_bytes,
+                   report.allocated_blocks,report.free_blocks,report.recorded_free_blocks);
+        for(unsigned i=0;i<sizeof(messages)/sizeof(messages[0]);++i)
+            if(report.issues & messages[i].issue)puts(messages[i].description);
+        if(!report.issues)puts("No issues in the checked HFS metadata.");
+        puts("Read-only preliminary audit; B-trees and file ownership were not validated.");
+    }
+    return status==DOLLY_HFS_AUDIT_OK?0:1;
+}
+
 static int image_legacy(int argc,char **argv) {
+    if((argc==3 || argc==5) && !strcmp(argv[1],"audit-hfs")) {
+        uint64_t start=0,bytes=0;
+        if(argc==5 && (!parse_sectors(argv[3],&start) ||
+           !parse_sectors(argv[4],&bytes) || !bytes)) {
+            fprintf(stderr,"Provide the start sector and a nonzero sector count.\n");
+            return 2;
+        }
+        return audit_hfs(argv[2],start,bytes);
+    }
     if(argc==5 && !strcmp(argv[1],"import-apple"))
         return import_apple(argv[2],argv[3],argv[4])?0:1;
     if((argc==4 || argc==5) && !strcmp(argv[1],"export-apple")) {
@@ -757,6 +805,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image verify FIRST.dly\n"
                    "  dolly-image join FIRST.dly OUTPUT.raw [--sparse]\n"
                    "  dolly-image export-apple INPUT.raw OUTPUT.raw [--whole | APM_ENTRY]\n"
+                   "  dolly-image audit-hfs INPUT.raw [START SECTORS]\n"
                    "  dolly-image import-apple FILEDISK.hfv DRIVER_TEMPLATE.hda NEW_DISK.hda\n"
                    "  dolly-image resize-ffs INPUT.raw NEW_PARTITION.raw START SOURCE_SECTORS TARGET_SECTORS [RESERVED]\n"
                    "  dolly-image resize-pfs-flat INPUT.raw NEW_PARTITION.raw|--preview TARGET_SECTORS\n"
@@ -773,6 +822,7 @@ static const DollyDosArg split_args[]={AR("FROM"),AR("TO"),OPT("PARTSECTORS"),SW
 static const DollyDosArg verify_args[]={AR("FROM")};
 static const DollyDosArg join_args[]={AR("FROM"),AR("TO"),SW("SPARSE")};
 static const DollyDosArg export_args[]={AR("FROM"),AR("TO"),OPT("ENTRY"),SW("WHOLE")};
+static const DollyDosArg hfs_args[]={AR("FROM"),OPT("START"),OPT("SECTORS")};
 static const DollyDosArg import_args[]={AR("FROM"),AR("DRIVER"),AR("TO")};
 static const DollyDosArg resize_ffs_args[]={AR("FROM"),AR("TO"),AR("START"),
     AR("SOURCESECTORS"),AR("TARGETSECTORS"),OPT("RESERVED")};
@@ -802,6 +852,7 @@ static const ImageArgs commands[]={
     CMD("VERIFY","verify","FROM/A",verify_args,NULL),
     CMD("JOIN","join","FROM/A,TO/A,SPARSE/S",join_args,"--sparse"),
     CMD("EXPORTAPPLE","export-apple","FROM/A,TO/A,ENTRY/N,WHOLE/S",export_args,"--whole"),
+    CMD("AUDITHFS","audit-hfs","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("IMPORTAPPLE","import-apple","FROM/A,DRIVER/A,TO/A",import_args,NULL),
     CMD("RESIZEFFS","resize-ffs","FROM/A,TO/A,START/A,SOURCESECTORS/A,TARGETSECTORS/A,RESERVED/N",
         resize_ffs_args,NULL),
@@ -836,6 +887,8 @@ int main(int argc,char **argv) {
         return image_legacy(argc,argv);
     const char *v[7];
     const char *problem=dolly_dos_parse(argc-2,argv+2,cmd->spec,cmd->size,v);
+    if(!problem && cmd->spec==hfs_args && ((!v[1])!=(!v[2])))
+        problem="Provide START and SECTORS together.";
     if(!problem && cmd->spec==export_args && v[2] && v[3])problem="Choose ENTRY or WHOLE, not both.";
     if(!problem && cmd->spec==resize_pfs_args &&
        ((!v[1])==(!v[3]) || (v[1] && !strcmp(v[1],"--preview"))))

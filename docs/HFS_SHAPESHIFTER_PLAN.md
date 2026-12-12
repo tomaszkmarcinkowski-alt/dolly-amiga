@@ -77,3 +77,29 @@ References: [ShapeShifter manual and source](https://shapeshifter.cebix.net/),
 [Inside Macintosh: Files](https://developer.apple.com/library/archive/documentation/mac/pdf/Files/File_Manager.pdf),
 [Apple TN1150](https://developer.apple.com/library/archive/technotes/tn/tn1150.html),
 [Apple TN1189](https://developer.apple.com/library/archive/technotes/tn/tn1189.html).
+
+## Implemented: preliminary metadata audit (read-only)
+
+`dolly-image audit-hfs INPUT.raw [START SECTORS]` checks a flat HFS Standard
+volume or the exact guest span in a larger image. The sector range is
+relative to the beginning of the input file, in 512-byte units. Use the
+actual ShapeShifter extent, not the size of a possibly padded RDB partition.
+In named syntax, use `AUDITHFS FROM=INPUT.raw START=n SECTORS=n` or omit
+both range arguments for a flat volume.
+
+It validates the two MDBs' geometry, tests their agreement, counts bitmap
+usage and checks the initial Catalog and Extents Overflow allocations
+against one another and the bitmap. Alternate MDB free counters are
+not authoritative; compare the bitmap only with the primary. A bad primary
+is reported without trusting the alternate to drive the audit. HFS Plus
+(including wrapped copies) and HFSX are not treated as HFS Standard.
+
+This audit never checks tree contents or claims that allocation bits
+identify the owners. It does not expose a resize, repair or write action.
+
+Qualification: 77/77 host tests and 3/3 desktop-only tests; the audit
+library cross-compiled for MC68000. An independently formatted 8 MiB
+hfsutils 3.2.6 volume with a directory and an imported file passed the
+audit. The image digest did not change, the reported free bytes agreed
+with hfsutils, and hfsutils read the file back unchanged. Neither the
+AmigaOS GUI nor a Macintosh guest was used in this qualification.
