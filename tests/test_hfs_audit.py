@@ -400,8 +400,56 @@ def run_overflow_cases(tool, folder):
     run(entries + [overflow(0, 5, 0, (31,))], False, b"Ownership audit incomplete")
 
 
+def run_plus_header_cases(tool, folder):
+    path = folder / "extended.raw"
+    sectors = 64
+    last = (sectors - 2) * SECTOR
+
+    def volume(*overrides):
+        header = bytearray(SECTOR)
+        struct.pack_into(">2H", header, 0, 0x482B, 4)
+        for offset, value in ((4, 0x100), (40, SECTOR), (44, sectors),
+                              (48, 46), (32, 1), (36, 1), (80, 90),
+                              (84, 80), (92, 80), (100, 90)):
+            struct.pack_into(">I", header, offset, value)
+        for id, first in enumerate((4, 5, 6)):
+            struct.pack_into(">Q4I", header, 112 + id * 80, 512, 512, 1, first, 1)
+        for offset, fmt, value in overrides:
+            struct.pack_into(fmt, header, offset, value)
+        image = bytearray(sectors * SECTOR)
+        image[PRIMARY:PRIMARY + SECTOR] = header
+        image[last:last + SECTOR] = header
+        return image
+
+    def run(image, success, needle, named=False):
+        path.write_bytes(image)
+        cmd = ([tool, "INSPECTHFSPLUS", "FROM=" + str(path), "START=1", "SECTORS=64"]
+               if named else [tool, "inspect-hfs-plus", str(path)])
+        result = subprocess.run(cmd, capture_output=True)
+        assert (result.returncode == 0) == success, result
+        assert needle in result.stdout + result.stderr, result
+        assert path.read_bytes() == image
+
+    good = volume()
+    run(good, True, b"Classic blessing 80, boot folder 90, startup parent 80, OS X blessing 90")
+    run(bytes(SECTOR) + good + bytes(SECTOR), True, b"Header check only", named=True)
+    run(good[:-SECTOR], False, b"geometry does not match")
+    run(fixture(), False, b"Expected a flat HFS Plus")
+    run(volume((0, ">H", 0x4858), (2, ">H", 5)), False, b"HFSX")
+    run(volume((4, ">I", 0x2100)), False, b"Journaled")
+    run(volume((4, ">I", 0)), False, b"not cleanly unmounted")
+    run(volume((4, ">I", 0x900)), False, b"not cleanly unmounted")
+    run(volume((92, ">I", 4)), False, b"reserved catalog ID")
+    run(volume((92, ">I", 0)), True, b"Classic blessing 0, boot folder 90")
+    run(volume((128, ">I", sectors)), False, b"Invalid HFS Plus metadata fork")
+    run(volume((272, ">Q", 513)), False, b"Invalid HFS Plus metadata fork")
+    struct.pack_into(">I", good, last + 92, 89)
+    run(good, False, b"Finder information disagree")
+
+
 with tempfile.TemporaryDirectory() as work:
     run_cases(sys.argv[1], pathlib.Path(work))
     run_tree_cases(sys.argv[1], pathlib.Path(work))
     run_owner_cases(sys.argv[1], pathlib.Path(work))
     run_overflow_cases(sys.argv[1], pathlib.Path(work))
+    run_plus_header_cases(sys.argv[1], pathlib.Path(work))

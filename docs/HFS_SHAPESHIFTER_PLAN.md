@@ -478,3 +478,22 @@ Not covered: real System/Finder files or guest boot, complete Finder
 metadata, name collisions, complex trees/extent overflow, journal
 replay, all HFS+ features, native Amiga conversion or physical media.
 Dolly currently has no conversion action.
+
+### First Dolly preflight gate: HFS+ headers (read-only)
+
+Host `dolly-image inspect-hfs-plus INPUT.raw [START SECTORS]` (AmigaDOS-style
+alias `INSPECTHFSPLUS FROM/A,START/N,SECTORS/N`) checks a selected flat
+HFS+ v4 range and reports the Classic and OS X Finder CNIDs separately.
+It rejects dirty or journaled volumes, wrappers/HFSX, range/geometry
+mismatches, conflicting copies of layout or Finder information, reserved
+blessing IDs, and impossible inline metadata fork descriptors. The IDs
+are candidates only: the next gate must resolve them to catalog folder
+records and verify the source's volume and file metadata before planning
+any output. There is no native GUI change, HFS+ write or automatic conversion.
+
+The 16 MiB HFS+ spike image passed this gate and reported Classic ID 80.
+Its SHA-256 was unchanged. Tests cover a bounded embedded range, truncated
+input, different Classic and OS X IDs, a missing Classic blessing and
+failure cases, with source bytes checked after every call. Host 78/78,
+standalone image tool 3/3, and MC68000 audit library compiled. No guest
+runtime test was run for this gate.

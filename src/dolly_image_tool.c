@@ -5,6 +5,7 @@
 #include "dolly_dly_writer.h"
 #include "dolly_apple_media.h"
 #include "dolly_hfs_audit.h"
+#include "dolly_hfs_plus.h"
 #include "dolly_ffs_analyze.h"
 #include "dolly_allocation_probe.h"
 #include <errno.h>
@@ -671,6 +672,30 @@ done:
     return ok;
 }
 
+static int inspect_hfs_plus(const char *path,uint64_t start,uint64_t bytes) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
+        fprintf(stderr,"Cannot open HFS Plus source.\n");
+        return 1;
+    }
+    if(!bytes)bytes=dolly_block_size(source);
+    DollyHfsPlusHeaders report;
+    const char *why=dolly_hfs_plus_read_conversion_headers(source,start,bytes,&report);
+    dolly_block_close(source);
+    if(why) {
+        fprintf(stderr,"%s\n",why);
+        return 1;
+    }
+    printf("HFS Plus headers: %" PRIu32 " blocks of %" PRIu32 " bytes; %" PRIu32
+           " files, %" PRIu32 " folders (recorded counts).\n",report.total_blocks,
+           report.allocation_block_bytes,report.files,report.folders);
+    printf("Finder CNIDs: Classic blessing %" PRIu32 ", boot folder %" PRIu32
+           ", startup parent %" PRIu32 ", OS X blessing %" PRIu32 ".\n",
+           report.classic_blessing,report.boot_folder,report.startup_parent,report.osx_blessing);
+    puts("Header check only; catalog, both forks and conversion eligibility not yet verified.");
+    return 0;
+}
+
 static int audit_hfs(const char *path,uint64_t start,uint64_t bytes,int level) {
     DollyBlockSource *source=NULL;
     if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
@@ -893,13 +918,15 @@ static int image_legacy(int argc,char **argv) {
     }
     if((argc==3 || argc==5) && (!strcmp(argv[1],"audit-hfs") ||
                                !strcmp(argv[1],"audit-hfs-trees") ||
-                               !strcmp(argv[1],"audit-hfs-owners"))) {
+                               !strcmp(argv[1],"audit-hfs-owners") ||
+                               !strcmp(argv[1],"inspect-hfs-plus"))) {
         uint64_t start=0,bytes=0;
         if(argc==5 && (!parse_sectors(argv[3],&start) ||
            !parse_sectors(argv[4],&bytes) || !bytes)) {
             fprintf(stderr,"Provide the start sector and a nonzero sector count.\n");
             return 2;
         }
+        if(!strcmp(argv[1],"inspect-hfs-plus"))return inspect_hfs_plus(argv[2],start,bytes);
         return audit_hfs(argv[2],start,bytes,!strcmp(argv[1],"audit-hfs-owners")?2:
                          !strcmp(argv[1],"audit-hfs-trees"));
     }
@@ -992,6 +1019,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image audit-hfs INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-trees INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-owners INPUT.raw [START SECTORS]\n"
+                   "  dolly-image inspect-hfs-plus INPUT.raw [START SECTORS]\n"
                    "  dolly-image plan-hfs-resize INPUT.raw TARGET_SECTORS [START SOURCE_SECTORS]\n"
                    "  dolly-image repair-hfs-free-count INPUT.raw NEW_FILE.hfv\n"
                    "  dolly-image resize-hfs INPUT.raw NEW_FILE.hfv TARGET_SECTORS [START SOURCE_SECTORS]\n"
@@ -1049,6 +1077,7 @@ static const ImageArgs commands[]={
     CMD("AUDITHFS","audit-hfs","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSTREES","audit-hfs-trees","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSOWNERS","audit-hfs-owners","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("INSPECTHFSPLUS","inspect-hfs-plus","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("PLANHFSRESIZE","plan-hfs-resize","FROM/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
         hfs_resize_args,NULL),
     CMD("REPAIRHFSFREECOUNT","repair-hfs-free-count","FROM/A,TO/A",hfs_repair_args,NULL),
