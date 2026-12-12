@@ -279,3 +279,26 @@ payload-read preflight leave unrelated extents (or the entire target on
 preflight failure) byte-exact. Native requester and filesystem-lock
 behavior still needs runtime qualification on isolated emulated disks;
 the reverse native export path is not yet connected.
+
+### WinUAE AmigaOS 3.2 forward qualification
+
+QA revision `02346c6` completed Restore Image → Flat volume → Resize to
+fit, shrinking an 8 MiB FileDisk to a 4 MiB non-automount RDB partition.
+The isolated 68000 configuration had 8 MiB Fast RAM and DOS 47.30.
+The completed HDF SHA-256 was
+`2117e810705b98dcdeb12f77fb7a3634c54eb9dc37283a3f78c48947ee017001`,
+exactly matching the host-generated reference. The input FileDisk,
+RDB and all sectors outside the target partition were unchanged.
+An earlier 150-second harness timeout during preflight had not written
+any sectors; the completed trial used an adequate timeout. The
+subsequent label-only correction and the ordinary build both compile
+for MC68000. Host 78/78. This is not a physical or Classic Mac OS boot
+test. The GUI path remains a QA build option.
+
+The disposable fixture can be recreated with
+`tests/prepare_hfs_shapeshifter_qa.py`; a 1,024-sector target is useful
+for quicker smoke and regression tests, subject to the supplied
+FileDisk's allocation bounds. Next: native DeviceDisk → FileDisk using
+the same read-only projection and the staged Create Image publisher.
+Check the original RDB extent independently of output size, and omit
+ordinary DLRP checkpoints for the transformed output.
