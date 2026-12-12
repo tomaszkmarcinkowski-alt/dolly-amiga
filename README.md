@@ -2,9 +2,20 @@
 
 Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga computers. The native interface uses Intuition and GadTools and targets MC68000 and AmigaOS 2.04 or later.
 
-[Dolly Alpha 9 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.9) · [Download MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.9/Dolly-Alpha9-m68k.zip) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.9/Dolly-Alpha9-m68k.zip.sha256) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.8...v0.1.0-alpha.9)
+[Dolly Alpha 11 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.11) · [Download MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.11/Dolly-Alpha11-m68k.zip) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.11/Dolly-Alpha11-m68k.zip.sha256) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.9...v0.1.0-alpha.11)
 
-[Installation](docs/INSTALLATION.md#install-dolly-alpha-9) · [Revision history](docs/REVISION_HISTORY.md#alpha-9-prerelease) · [Test matrix](docs/TEST_MATRIX.md#alpha-9-qualification)
+[Installation](docs/INSTALLATION.md#install-dolly-alpha-11) · [Revision history](docs/REVISION_HISTORY.md#alpha-11-prerelease) · [Qualification](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/blob/v0.1.0-alpha.11/docs/DISK_VET_ALPHA11.md)
+
+The [Alpha 11 source and versioned documentation](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/tree/v0.1.0-alpha.11) are on the release tag.
+The source on `main` is still based on Alpha 9; the HFS+ to HFS Standard conversion is not in this prerelease.
+
+## What's new in Alpha 11
+
+- Disk Vet can selectively undo Quick Format in place without a pre-format image on eligible OFS/FFS (DOS/0–7), SFS/0, SFS/2 and PFS/3 partitions.
+- The review shows what Dolly can recover from surviving metadata. Dolly refuses unclear ownership and unsupported layouts; it cannot restore every file or undo a full format. In particular, raw non-empty FFS candidates are not restored when ownership cannot be proved.
+- In-place Unformat inhibits the volume and writes ABRT before changing filesystem structures. The normal signature is restored only after the resulting structures check out. An interrupted write can be resumed with a matching external IFF, or restarted without that file if Dolly can still verify a fresh plan from surviving metadata.
+- Validate OFS/FFS audits reachable directories and file blocks even when the allocation bitmap is invalid. The scan does not write.
+- Qualification: host tests, MC68000 build, and documented WinUAE tests on disposable copies. No physical-Amiga or AmigaOS 2.x runtime qualification for this prerelease. Keep a backup and test on copies first.
 
 ## What's new in Alpha 9
 

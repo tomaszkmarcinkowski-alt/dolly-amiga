@@ -3,6 +3,18 @@
 Each entry covers the changes since the preceding public release. Test builds
 are included in the public revision that first ships their changes.
 
+## Alpha 11 prerelease
+
+[GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.11) · [Changes since Alpha 9](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.9...v0.1.0-alpha.11)
+
+- Disk Vet can selectively undo Quick Format in place without a pre-format image on eligible OFS/FFS (DOS/0–7), SFS/0, SFS/2 and PFS/3 partitions.
+- The review shows what Dolly can recover from surviving metadata. Dolly refuses unclear ownership and unsupported layouts; it cannot restore every file or undo a full format. In particular, raw non-empty FFS candidates are not restored when ownership cannot be proved.
+- In-place Unformat inhibits the volume and writes ABRT before changing filesystem structures. The normal signature is restored only after the resulting structures check out. An interrupted write can be resumed with a matching external IFF, or restarted without that file if Dolly can still verify a fresh plan from surviving metadata.
+- Validate OFS/FFS audits reachable directories and file blocks even when the allocation bitmap is invalid. The scan does not write.
+- Qualification: host tests, MC68000 build, and documented WinUAE tests on disposable copies. No physical-Amiga or AmigaOS 2.x runtime qualification for this prerelease. Keep a backup and test on copies first.
+
+See [Disk Vet qualification and limits](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/blob/v0.1.0-alpha.11/docs/DISK_VET_ALPHA11.md). Alpha 10 was an internal milestone.
+
 ## Alpha 9 prerelease
 
 [GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.9) · [Full change list since Alpha 8](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.8...v0.1.0-alpha.9)
