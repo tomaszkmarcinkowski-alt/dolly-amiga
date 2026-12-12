@@ -103,3 +103,26 @@ hfsutils 3.2.6 volume with a directory and an imported file passed the
 audit. The image digest did not change, the reported free bytes agreed
 with hfsutils, and hfsutils read the file back unchanged. Neither the
 AmigaOS GUI nor a Macintosh guest was used in this qualification.
+
+## Implemented: read-only B-tree topology audit
+
+`dolly-image audit-hfs-trees INPUT.raw [START SECTORS]` additionally checks
+the reachable structure of the Extents Overflow and Catalog B-trees.
+It reads 512-byte nodes through the three inline extents, checks the header,
+index children, depth, record offsets, duplicate visits, leaf links in
+both directions and the declared leaf record count. An empty tree uses
+the zero-depth header representation. Named form: `AUDITHFSTREES FROM=...`.
+
+The structural pass checks references and bounds, not record contents or
+ownership. If a node needed by the walk lies beyond the inline extents, or
+if the tree exceeds 65,536 nodes, it reports an incomplete check. It
+does not verify sorted keys or the node allocation map, and nothing in
+this audit authorizes a repair or resize. See the [Apple node and header
+specification](https://developer.apple.com/library/archive/documentation/mac/pdf/Files/File_Manager.pdf#page=60).
+
+The desktop test covers a fragmented Catalog with an index and linked
+leaves at a nonzero volume offset. It also checks rejection of malformed
+offsets, loops, duplicate children, impossible counts, and unreadable
+layout beyond inline extents. An hfsutils image with 800 new directories
+passed the check with 1,605 Catalog leaf records; changing the first
+leaf's backlink was detected without altering the input.

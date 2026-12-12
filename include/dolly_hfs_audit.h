@@ -18,7 +18,10 @@ enum {
     DOLLY_HFS_NOT_CLEANLY_UNMOUNTED = 1u << 3,
     DOLLY_HFS_FREE_COUNT_DIFFERS = 1u << 4,
     DOLLY_HFS_BAD_INLINE_EXTENTS = 1u << 5,
-    DOLLY_HFS_METADATA_MARKED_FREE = 1u << 6
+    DOLLY_HFS_METADATA_MARKED_FREE = 1u << 6,
+    DOLLY_HFS_BAD_EXTENTS_TREE = 1u << 7,
+    DOLLY_HFS_BAD_CATALOG_TREE = 1u << 8,
+    DOLLY_HFS_TREE_CHECK_INCOMPLETE = 1u << 9
 };
 
 typedef struct DollyHfsAudit {
@@ -27,6 +30,8 @@ typedef struct DollyHfsAudit {
     uint32_t allocated_blocks, free_blocks, recorded_free_blocks;
     uint32_t last_allocated_plus_one; /* Zero if all bits are clear. Not proof of ownership. */
     unsigned bitmap_scanned;
+    unsigned trees_checked; /* Bit 0: Extents Overflow. Bit 1: Catalog. */
+    uint32_t tree_leaf_records[2];
 } DollyHfsAudit;
 
 /* Only checks the MDB pair, allocation bitmap and six inline metadata
@@ -34,4 +39,8 @@ typedef struct DollyHfsAudit {
  * start/bytes describe the exact guest volume, not its containing disk. */
 DollyHfsAuditStatus dolly_hfs_audit(DollyBlockSource *source,uint64_t start,
                                    uint64_t bytes,DollyHfsAudit *out);
+/* Additionally walks bounded B-tree topology; does not validate logical
+ * key order, leaf payloads, ownership, or the tree's allocation bitmap. */
+DollyHfsAuditStatus dolly_hfs_audit_trees(DollyBlockSource *source,uint64_t start,
+                                         uint64_t bytes,DollyHfsAudit *out);
 #endif

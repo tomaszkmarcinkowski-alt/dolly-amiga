@@ -77,5 +77,81 @@ def run_cases(tool, folder):
     run(source[:-SECTOR], False, b"Primary MDB is missing")
 
 
+def tree_node(kind, height, records, forward=0, back=0):
+    node = bytearray(SECTOR)
+    struct.pack_into(">IIBBHH", node, 0, forward, back, kind, height, len(records), 0)
+    offset = 14
+    for i, record in enumerate(records):
+        assert len(record) % 2 == 0
+        struct.pack_into(">H", node, 510 - i * 2, offset)
+        node[offset:offset + len(record)] = record
+        offset += len(record)
+    struct.pack_into(">H", node, 510 - len(records) * 2, offset)
+    return node
+
+
+def tree_header(depth, root, leaves, first, last, keys, total, free):
+    header = bytearray(106)
+    struct.pack_into(">H4I2H2I", header, 0, depth, root, leaves, first, last,
+                     SECTOR, keys, total, free)
+    return tree_node(1, 0, (header, bytes(128), bytes(256)))
+
+
+def run_tree_cases(tool, folder):
+    volume = fixture()
+    extents = 6 * SECTOR
+    cat = (6 + 16) * SECTOR
+    leaves = (6 + 4700) * SECTOR
+    volume[extents:extents + SECTOR] = tree_header(0, 0, 0, 0, 0, 7, 2, 1)
+    volume[3 * SECTOR + 17 // 8] |= 0x80 >> (17 % 8)
+    volume[3 * SECTOR + 4701 // 8] |= 0x80 >> (4701 % 8)
+    for mdb in (PRIMARY, ALT):
+        struct.pack_into(">H", volume, mdb + 34, COUNT - len(USED) - 2)
+        struct.pack_into(">I4H", volume, mdb + 146, 4 * SECTOR, 16, 2, 4700, 2)
+    volume[cat:cat + SECTOR] = tree_header(2, 1, 2, 2, 3, 37, 4, 0)
+    index_records = tuple(bytes([37]) + bytes(37) + struct.pack(">I", child)
+                          for child in (2, 3))
+    volume[cat + SECTOR:cat + 2 * SECTOR] = tree_node(0, 2, index_records)
+    record = (bytes([6]) + bytes(9),)
+    volume[leaves:leaves + SECTOR] = tree_node(255, 1, record, forward=3)
+    volume[leaves + SECTOR:leaves + 2 * SECTOR] = tree_node(255, 1, record, back=2)
+    path = folder / "trees.raw"
+
+    def run(img, success, needle, named=False):
+        frame = bytes(11 * SECTOR) + img + bytes(SECTOR)
+        path.write_bytes(frame)
+        invoke = ["audit-hfs-trees", str(path), "11", str(SECTORS)]
+        if named:
+            invoke = ["AUDITHFSTREES", f"FROM={path}", "START=11", f"SECTORS={SECTORS}"]
+        result = subprocess.run([tool, *invoke], capture_output=True)
+        assert (result.returncode == 0) == success, result
+        assert needle in result.stdout + result.stderr, result
+        assert path.read_bytes() == frame
+
+    run(volume, True, b"Catalog B-tree links and records: 2 leaf records")
+    run(volume, True, b"Extents Overflow B-tree links and records: 0 leaf records", named=True)
+    for offset, fmt, value in (
+        (cat + 14 + 6, ">I", 3),  # leaf record count
+        (cat + 14 + 2, ">I", 0),  # missing root
+        (cat + SECTOR + 14 + 38, ">I", 1),  # child points back to parent
+        (cat + SECTOR + 14 + 42 + 38, ">I", 2),  # repeated child
+        (leaves + 508, ">H", 512),  # offset table overlapping data
+        (leaves + SECTOR + 4, ">I", 0),  # incorrect backward link
+        (leaves + SECTOR, ">I", 2),  # tail loops to the first leaf
+        (leaves + 8, ">B", 0),  # index substituted for leaf
+    ):
+        changed = bytearray(volume)
+        struct.pack_into(fmt, changed, offset, value)
+        run(changed, False, b"Invalid Catalog B-tree structure")
+
+    changed = bytearray(volume)
+    struct.pack_into(">HH", changed, PRIMARY + 154, 0, 0)
+    run(changed, False, b"Tree audit incomplete")
+    changed = bytearray(volume)
+    changed[extents + 9] = 2
+    run(changed, False, b"Invalid Extents Overflow B-tree structure")
+
+
 with tempfile.TemporaryDirectory() as work:
     run_cases(sys.argv[1], pathlib.Path(work))
+    run_tree_cases(sys.argv[1], pathlib.Path(work))

@@ -1,4 +1,5 @@
 #include "dolly_hfs_audit.h"
+#include <stdlib.h>
 
 enum { SECTOR=512, HFS=0x4244, PLUS=0x482b, HFSX=0x4858 };
 
@@ -110,5 +111,157 @@ DollyHfsAuditStatus dolly_hfs_audit(DollyBlockSource *source,uint64_t start,
     out->free_blocks=primary.total-out->allocated_blocks;
     out->bitmap_scanned=1;
     if(out->free_blocks!=primary.free)out->issues|=DOLLY_HFS_FREE_COUNT_DIFFERS;
+    return out->issues?DOLLY_HFS_AUDIT_ISSUES:DOLLY_HFS_AUDIT_OK;
+}
+
+enum { MAX_TREE_DEPTH=8, MAX_TREE_NODES=65536, NODE_DESCRIPTOR=14 };
+
+typedef enum TreeResult {
+    TREE_OK, TREE_BAD, TREE_LIMIT, TREE_IO
+} TreeResult;
+
+typedef struct TreeScan {
+    DollyBlockSource *source;
+    const HfsMdb *mdb;
+    uint64_t volume;
+    const HfsExtent *extents;
+    uint32_t total, leaf_records, first_leaf, last_leaf;
+    uint32_t observed_records, previous_leaf, next_leaf;
+    unsigned max_key;
+    unsigned char *visited;
+    unsigned char node[SECTOR];
+} TreeScan;
+
+static TreeResult read_node(TreeScan *t,uint32_t number) {
+    if(number>=t->total)return TREE_BAD;
+    uint32_t per_block=t->mdb->size/SECTOR;
+    uint32_t block=number/per_block;
+    for(unsigned i=0;i<3;++i) {
+        HfsExtent e=t->extents[i];
+        if(block<e.count) {
+            uint64_t sector=t->mdb->first+(uint64_t)(e.start+block)*per_block+number%per_block;
+            return dolly_block_read(t->source,t->volume+sector*SECTOR,t->node,SECTOR).status
+                ==DOLLY_BLOCK_OK?TREE_OK:TREE_IO;
+        }
+        block-=e.count;
+    }
+    return TREE_LIMIT;
+}
+
+static unsigned record_offset(const unsigned char *node,unsigned record) {
+    return u16(node+SECTOR-2u*(record+1u));
+}
+
+static int record_table_valid(const unsigned char *node,unsigned records) {
+    if(!records || records>(SECTOR-NODE_DESCRIPTOR-2u)/4u ||
+       record_offset(node,0)!=NODE_DESCRIPTOR)return 0;
+    unsigned prev=NODE_DESCRIPTOR;
+    unsigned end=SECTOR-2u*(records+1u);
+    for(unsigned i=1;i<=records;++i) {
+        unsigned offset=record_offset(node,i);
+        if(offset<=prev || offset>end || offset%2u)return 0;
+        prev=offset;
+    }
+    return 1;
+}
+
+static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth) {
+    if(!number || number>=t->total)return TREE_BAD;
+    unsigned bit=1u<<(number%8u);
+    if(t->visited[number/8u]&bit)return TREE_BAD;
+    t->visited[number/8u]|=(unsigned char)bit;
+    TreeResult r=read_node(t,number);
+    if(r!=TREE_OK)return r;
+    unsigned records=u16(t->node+10);
+    if(t->node[8]!=(depth==1?255u:0u) || t->node[9]!=depth ||
+       !record_table_valid(t->node,records))return TREE_BAD;
+    if(depth==1) {
+        uint32_t forward=u32(t->node),back=u32(t->node+4);
+        uint32_t expected=t->previous_leaf?t->next_leaf:t->first_leaf;
+        if(number!=expected || back!=t->previous_leaf || forward>=t->total ||
+           records>t->leaf_records-t->observed_records)return TREE_BAD;
+        t->previous_leaf=number;
+        t->next_leaf=forward;
+        t->observed_records+=records;
+    }
+    for(unsigned i=0;i<records;++i) {
+        /* Recursion reuses one scratch sector; reacquire the parent on return. */
+        if(depth!=1 && i) {
+            r=read_node(t,number);
+            if(r!=TREE_OK)return r;
+            if(t->node[8]!=0 || t->node[9]!=depth || u16(t->node+10)!=records ||
+               !record_table_valid(t->node,records))return TREE_BAD;
+        }
+        unsigned start=record_offset(t->node,i),end=record_offset(t->node,i+1u);
+        unsigned key=t->node[start],payload=start+((key+2u)&~1u);
+        if(!key || key>t->max_key || payload>=end)return TREE_BAD;
+        if(depth!=1) {
+            if(end-payload!=4u)return TREE_BAD;
+            uint32_t child=u32(t->node+payload);
+            r=visit_node(t,child,depth-1u);
+            if(r!=TREE_OK)return r;
+        }
+    }
+    return TREE_OK;
+}
+
+static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_records) {
+    if(file_bytes<SECTOR || file_bytes%SECTOR)return TREE_BAD;
+    t->total=file_bytes/SECTOR;
+    TreeResult r=read_node(t,0);
+    if(r!=TREE_OK)return r;
+    if(t->node[8]!=1 || t->node[9] || u16(t->node+10)!=3 ||
+       !record_table_valid(t->node,3) || record_offset(t->node,1)!=120u)
+        return TREE_BAD;
+    const unsigned char *h=t->node+NODE_DESCRIPTOR;
+    unsigned depth=u16(h);
+    uint32_t root=u32(h+2);
+    t->leaf_records=u32(h+6);
+    t->first_leaf=u32(h+10);
+    t->last_leaf=u32(h+14);
+    if(u16(h+18)!=SECTOR || u16(h+20)!=t->max_key ||
+       u32(h+22)!=t->total || u32(h+26)>=t->total ||
+       depth>MAX_TREE_DEPTH)return TREE_BAD;
+    if(!depth)return (!root && !t->leaf_records && !t->first_leaf && !t->last_leaf)
+        ?TREE_OK:TREE_BAD;
+    if(!root || root>=t->total || !t->leaf_records || !t->first_leaf ||
+       t->first_leaf>=t->total || !t->last_leaf || t->last_leaf>=t->total)
+        return TREE_BAD;
+    if(t->total>MAX_TREE_NODES)return TREE_LIMIT;
+    t->visited=calloc((t->total+7u)/8u,1);
+    if(!t->visited)return TREE_LIMIT;
+    r=visit_node(t,root,depth);
+    free(t->visited);
+    if(r!=TREE_OK)return r;
+    if(t->observed_records!=t->leaf_records || t->previous_leaf!=t->last_leaf || t->next_leaf)
+        return TREE_BAD;
+    *leaf_records=t->observed_records;
+    return TREE_OK;
+}
+
+DollyHfsAuditStatus dolly_hfs_audit_trees(DollyBlockSource *source,uint64_t start,
+                                         uint64_t bytes,DollyHfsAudit *out) {
+    DollyHfsAuditStatus status=dolly_hfs_audit(source,start,bytes,out);
+    if(status!=DOLLY_HFS_AUDIT_OK && status!=DOLLY_HFS_AUDIT_ISSUES)return status;
+    if(out->issues & (DOLLY_HFS_BAD_PRIMARY | DOLLY_HFS_BAD_INLINE_EXTENTS |
+                      DOLLY_HFS_MDB_LAYOUT_DIFFERS | DOLLY_HFS_METADATA_MARKED_FREE)) {
+        out->issues|=DOLLY_HFS_TREE_CHECK_INCOMPLETE;
+        return DOLLY_HFS_AUDIT_ISSUES;
+    }
+    unsigned char mdb[SECTOR];
+    HfsMdb v={0};
+    if(dolly_block_read(source,start+2u*SECTOR,mdb,SECTOR).status!=DOLLY_BLOCK_OK)
+        return DOLLY_HFS_AUDIT_READ_ERROR;
+    if(!read_mdb(mdb,bytes/SECTOR,&v) || !inline_extents_valid(&v))
+        return DOLLY_HFS_AUDIT_READ_ERROR;
+    for(unsigned i=0;i<2;++i) {
+        TreeScan scan={.source=source,.mdb=&v,.volume=start,.extents=v.inline_extents+3u*i,
+                      .max_key=i?37u:7u};
+        TreeResult r=audit_tree(&scan,v.tree_bytes[i],&out->tree_leaf_records[i]);
+        if(r==TREE_IO)return DOLLY_HFS_AUDIT_READ_ERROR;
+        if(r==TREE_LIMIT)out->issues|=DOLLY_HFS_TREE_CHECK_INCOMPLETE;
+        else if(r==TREE_BAD)out->issues|=i?DOLLY_HFS_BAD_CATALOG_TREE:DOLLY_HFS_BAD_EXTENTS_TREE;
+        else out->trees_checked|=1u<<i;
+    }
     return out->issues?DOLLY_HFS_AUDIT_ISSUES:DOLLY_HFS_AUDIT_OK;
 }
