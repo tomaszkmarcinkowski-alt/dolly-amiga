@@ -821,6 +821,33 @@ ordering and round trip under the intended guest and locale, including
 searching leaf and index keys by both cases. Unsupported Unicode is not
 silently transliterated, truncated or omitted.
 
+#### Mac OS 8.1 filename test inputs
+
+Generate ten MacBinary II imports (nine Polish case pairs and one ASCII
+control) with distinct data payloads and an expected-byte manifest:
+
+```sh
+python3 tests/prepare_hfs_classic_name_qa.py prepare ./qa-polish
+python3 tests/prepare_hfs_classic_name_qa.py host-check ./qa-polish /path/to/hfsutils/bin
+```
+
+The independent hfsutils control imported all ten files under the
+original filename bytes and read each payload correctly. Its
+alternate-case lookup found the ASCII control only (1/10). It is not
+a qualified comparator for Mac OS Central European filename lookup;
+that result says nothing about the behavior of Mac OS 8.1.
+
+Use a disposable HFS Standard FileDisk in a Mac OS 8.1 guest with the
+intended system locale/language support. Decode the MacBinary files
+with a Classic importer that preserves the header name. Verify the
+actual on-disk name bytes against the manifest before measuring.
+Then look up original and alternate-case names using the guest File
+Manager (not Finder's visual sort), verify the matching payload,
+and record whether creating a case-only variant is rejected or
+creates a separate entry. Include a multi-leaf catalog and compare
+its raw on-disk key order before choosing a comparator for Dolly.
+Do not test on a physical volume. The guest part remains open.
+
 ### Repeatable WinUAE conversion fixtures
 
 Generate a synthetic suite with the host build's `dolly-image`:
