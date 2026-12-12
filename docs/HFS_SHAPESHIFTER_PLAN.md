@@ -900,3 +900,22 @@ The conversion oracle comes from the strict host writer on the companion
 fixture that has the same forks and Classic metadata but no attributes.
 This suite verifies sector contents; it neither checks warning controls
 automatically nor establishes guest bootability.
+
+### Polish Mac OS 8.1 filename lookup: guest probe
+
+The installed Polish Mac OS 8.1 (base components only) cold-booted from a
+disposable FileDisk in WinUAE/ShapeShifter 3.12 without the installation CD.
+Finder also mounted the second, independent `DollyNameQA` FileDisk. These
+are startup and mount observations only, not a filename-lookup result.
+
+`tests/build_hfs_classic_name_probe.py build MANIFEST M68K_TOOL_PREFIX OUTPUT`
+builds a Classic 68000 application in MacBinary II. Import it in MacBinary
+mode onto a fresh copy of the `DollyNameQA` fixture. It opens each exact name
+and its alternate-case spelling using the guest File Manager and compares all
+31 bytes against the expected sample. It creates a new 44-byte
+`Name probe results` file on that fixture only; it refuses to overwrite an
+existing result. Decode it with `build_hfs_classic_name_probe.py decode FILE`.
+A result from hfsutils or the host-side packing checks is not a guest result.
+The initial fixture order was produced by hfsutils; if a native exact lookup
+fails, a separately native-created control volume is needed to distinguish
+encoding from catalog ordering.
