@@ -919,3 +919,13 @@ A result from hfsutils or the host-side packing checks is not a guest result.
 The initial fixture order was produced by hfsutils; if a native exact lookup
 fails, a separately native-created control volume is needed to distinguish
 encoding from catalog ordering.
+
+Native observation (WinUAE, 68040, ShapeShifter 3.12, Polish Mac OS 8.1):
+the guest probe launched from `DollyNameQA` and wrote a complete `DNQ1`
+result to the fixture. Exact-case names opened and matched the expected
+31-byte payload in all 10 cases. Only ASCII `QA-A` / `qa-a` worked with
+alternate casing; all nine Central European pairs returned `fnfErr` (-43).
+The original guest system image retained its original SHA-256. This trial
+uses a host-authored HFS Standard catalog, so it does not establish how the
+localized File Manager compares names on a guest-authored catalog. Do not
+enable non-ASCII conversion output from this evidence alone.
