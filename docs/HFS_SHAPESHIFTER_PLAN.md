@@ -517,22 +517,32 @@ does not support metadata or resource forks requiring extent overflow,
 and does not detect OS X installations. On an APM source, a verified
 newer version on any scanned partition triggers the warning.
 
-If a verified version is newer than 8.1, the standard Dolly **Warning**
-reports the version and explains that system will not boot in
-[ShapeShifter](https://shapeshifter.cebix.net/); Continue or Cancel
-does not bypass the ordinary overwrite review. Recheck a known version
-and detect newly identified incompatible versions after confirmation.
-This is not a guarantee of bootability for a version within range.
+Before proceeding, show all applicable Macintosh compatibility warnings
+in a single Dolly **Review warnings** window. The ListView on the left
+chooses the details on the right, with one **Continue** or **Cancel** for
+the group, even when there is only one item. A verified version newer
+than 8.1 adds a `MacOS <version> found` row and
+explains that system will not boot in [ShapeShifter](https://shapeshifter.cebix.net/).
+An Extended source adds the `HFS+/X Found` row. The conversion choice will be
+available only after a converter exists for that source. Changing HFS+
+to Standard does not make an OS newer than 8.1 bootable.
 
-A separate Dolly **Warning** informs the user when Extended is found.
-Present an explicit conversion choice once a verified converter exists
-for that source; the present build offers only Continue as-is or Cancel.
-Changing HFS+ to Standard does not make an OS newer than 8.1 bootable.
+Continue does not bypass the ordinary overwrite review. Recheck a known
+version and detect newly identified incompatible versions after
+confirmation. This is not a guarantee of bootability for a version
+within range.
 
 Host regressions cover 7.5.3, the 8.1 boundary, 8.1.1, 8.5, 9.2.2,
 conflicting blessing, missing version resource, invalid offset, catalog
 loops, wrapped Plus and APM. Independent formatter fixtures with a
 synthetic System resource reported 8.5 on both formats and remained
 byte-identical. Host suite 79/79, image-only 4/4, normal and QA MC68000
-builds compiled. Warning interaction itself has not yet been verified
-in WinUAE and no Mac OS guest was started.
+builds compiled. On AmigaOS 3.2 in WinUAE (dos.library 47.30, 8 MiB
+Fast), the earlier separate warnings passed Cancel with unchanged
+source and destination hashes, and Continue on the version warning
+opened the ordinary FileDisk options. The grouped candidate displayed
+the Review warnings ListView both for HFS Plus carrying a synthetic
+8.5 System resource and for the one-warning Standard fixture. The
+show was stopped at the one-warning view on request. The final row
+wording is compiled; it was not reloaded into the open demo. No
+Mac OS guest was started.
