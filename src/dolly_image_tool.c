@@ -689,9 +689,7 @@ static int inspect_hfs_plus(const char *path,uint64_t start,uint64_t bytes) {
     printf("HFS Plus headers: %" PRIu32 " blocks of %" PRIu32 " bytes; %" PRIu32
            " files, %" PRIu32 " folders (recorded counts).\n",report.total_blocks,
            report.allocation_block_bytes,report.files,report.folders);
-    printf("Finder CNIDs: Classic blessing %" PRIu32 ", boot folder %" PRIu32
-           ", startup parent %" PRIu32 ", OS X blessing %" PRIu32 ".\n",
-           report.classic_blessing,report.boot_folder,report.startup_parent,report.osx_blessing);
+    printf("Classic System Folder candidate CNID: %" PRIu32 ".\n",report.classic_blessing);
     puts("Header check only; catalog, both forks and conversion eligibility not yet verified.");
     return 0;
 }

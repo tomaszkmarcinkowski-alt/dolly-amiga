@@ -416,6 +416,8 @@ neither that command nor a MacBinary file implements the conversion.
 
 ### Proposed Dolly path
 
+ShapeShifter guest scope: Classic Mac OS up to and including 8.1.
+
 1. **Preflight without writing.** Resolve one bounded volume; audit the
    Catalog, Extents Overflow, allocation and attributes and require a
    consistent, clean source. Re-encode names for the target script
@@ -437,12 +439,13 @@ neither that command nor a MacBinary file implements the conversion.
    any records with opaque volume/CNID references; a preserved byte count
    alone does not establish semantic preservation. Do not import old
    dirty/journal bits or allocation records.
-3. **Preserve Classic blessing.** Resolve Plus finderInfo[3] (Mac OS
-   8/9) or a corroborated Classic finderInfo[0] to a concrete source
-   directory. Require compatible System and Finder payloads for a
-   bootable-mode claim, not a match on the name “System Folder”; do not
-   treat finderInfo[5] (Mac OS X) as Classic, or import a wrapper's
-   placeholder. Set the destination folder's CNID in drFndrInfo[0] in
+3. **Preserve Classic blessing.** Resolve explicit HFS Plus
+   finderInfo[3] to a concrete source directory. Use original Mac OS 8.1
+   images to validate what an independently corroborated fallback would
+   require; the header gate does not substitute finderInfo[0]. Require
+   compatible System and Finder payloads for a bootable-mode claim, not
+   a match on the name “System Folder”. Do not import a wrapper's
+   placeholder. OS X blessing is out of scope. Set the destination folder's CNID in drFndrInfo[0] in
    both Standard MDBs; map other pointers only where their Classic
    semantics are understood. Build suitable Classic startup blocks
    separately if needed for the guest; don't transplant HFS+ boot code.
@@ -483,9 +486,9 @@ Dolly currently has no conversion action.
 
 Host `dolly-image inspect-hfs-plus INPUT.raw [START SECTORS]` (AmigaDOS-style
 alias `INSPECTHFSPLUS FROM/A,START/N,SECTORS/N`) checks a selected flat
-HFS+ v4 range and reports the Classic and OS X Finder CNIDs separately.
+HFS+ v4 range and reports only the explicit Classic System Folder candidate.
 It rejects dirty or journaled volumes, wrappers/HFSX, range/geometry
-mismatches, conflicting copies of layout or Finder information, reserved
+mismatches, conflicting copies of layout or Classic blessing, reserved
 blessing IDs, and impossible inline metadata fork descriptors. The IDs
 are candidates only: the next gate must resolve them to catalog folder
 records and verify the source's volume and file metadata before planning
@@ -493,7 +496,7 @@ any output. There is no native GUI change, HFS+ write or automatic conversion.
 
 The 16 MiB HFS+ spike image passed this gate and reported Classic ID 80.
 Its SHA-256 was unchanged. Tests cover a bounded embedded range, truncated
-input, different Classic and OS X IDs, a missing Classic blessing and
-failure cases, with source bytes checked after every call. Host 78/78,
+input, ignored OS X and generic boot pointers, a missing Classic blessing
+and failure cases, with source bytes checked after every call. Host 78/78,
 standalone image tool 3/3, and MC68000 audit library compiled. No guest
 runtime test was run for this gate.

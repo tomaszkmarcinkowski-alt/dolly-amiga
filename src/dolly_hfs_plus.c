@@ -65,23 +65,24 @@ const char *dolly_hfs_plus_read_conversion_headers(DollyBlockSource *source,
         return "Cannot read the alternate HFS Plus header.";
 
     /* This first conversion subset refuses conflicting copies rather than
-     * choosing one. Mutable timestamps, counts and UUID alone are not gates. */
+     * choosing one. Only the explicit Classic Finder field is relevant;
+     * generic boot pointers may describe a different operating system. */
+    /* Mutable timestamps, counts and UUID alone are not gates. */
     if(u16(alt)!=HFS_PLUS || u16(alt+2)!=4 || u32(alt+12) ||
        (u32(alt+4)&0x2900u)!=(attrs&0x2900u) ||
-       memcmp(main+40,alt+40,8) || memcmp(main+80,alt+80,24) ||
+       memcmp(main+40,alt+40,8) || u32(main+92)!=u32(alt+92) ||
        memcmp(main+112,alt+112,400))
-        return "Primary and alternate HFS Plus layout or Finder information disagree.";
+        return "Primary and alternate HFS Plus layout or Classic blessing disagree.";
     for(unsigned i=0;i<5;i++) {
         uint64_t minimum=i==0?((uint64_t)count+7u)/8u:i<=2?SECTOR:0;
         if(!fork_valid(main+112+i*80,count,bs,minimum))
             return "Invalid HFS Plus metadata fork in the volume header.";
     }
-    uint32_t boot=u32(main+80),startup=u32(main+84),classic=u32(main+92),osx=u32(main+100);
-    if(!folder_id_valid(boot) || !folder_id_valid(startup) ||
-       !folder_id_valid(classic) || !folder_id_valid(osx))
-        return "HFS Plus Finder information references a reserved catalog ID.";
+    uint32_t classic=u32(main+92); /* finderInfo[3]; never substitute finderInfo[0] here. */
+    if(!folder_id_valid(classic))
+        return "HFS Plus Classic blessing references a reserved catalog ID.";
     *out=(DollyHfsPlusHeaders){.allocation_block_bytes=bs,.total_blocks=count,
         .free_blocks=free_blocks,.files=u32(main+32),.folders=u32(main+36),
-        .boot_folder=boot,.startup_parent=startup,.classic_blessing=classic,.osx_blessing=osx};
+        .classic_blessing=classic};
     return NULL;
 }

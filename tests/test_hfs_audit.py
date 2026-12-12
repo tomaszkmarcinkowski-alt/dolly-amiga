@@ -431,7 +431,7 @@ def run_plus_header_cases(tool, folder):
         assert path.read_bytes() == image
 
     good = volume()
-    run(good, True, b"Classic blessing 80, boot folder 90, startup parent 80, OS X blessing 90")
+    run(good, True, b"Classic System Folder candidate CNID: 80.")
     run(bytes(SECTOR) + good + bytes(SECTOR), True, b"Header check only", named=True)
     run(good[:-SECTOR], False, b"geometry does not match")
     run(fixture(), False, b"Expected a flat HFS Plus")
@@ -440,11 +440,16 @@ def run_plus_header_cases(tool, folder):
     run(volume((4, ">I", 0)), False, b"not cleanly unmounted")
     run(volume((4, ">I", 0x900)), False, b"not cleanly unmounted")
     run(volume((92, ">I", 4)), False, b"reserved catalog ID")
-    run(volume((92, ">I", 0)), True, b"Classic blessing 0, boot folder 90")
+    run(volume((92, ">I", 0)), True, b"Classic System Folder candidate CNID: 0.")
     run(volume((128, ">I", sectors)), False, b"Invalid HFS Plus metadata fork")
     run(volume((272, ">Q", 513)), False, b"Invalid HFS Plus metadata fork")
+    # An OS X-only value, even if stale or malformed in one copy, cannot
+    # affect the Classic result. A generic boot folder is not a fallback.
+    struct.pack_into(">I", good, last + 100, 4)
+    struct.pack_into(">I", good, last + 80, 91)
+    run(good, True, b"Classic System Folder candidate CNID: 80.")
     struct.pack_into(">I", good, last + 92, 89)
-    run(good, False, b"Finder information disagree")
+    run(good, False, b"Classic blessing disagree")
 
 
 with tempfile.TemporaryDirectory() as work:
