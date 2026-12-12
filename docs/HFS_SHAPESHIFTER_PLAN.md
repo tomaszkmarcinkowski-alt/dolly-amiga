@@ -958,3 +958,19 @@ sets and reports the first ordering difference. This check compares only
 the sampled names under a common prefix; it does not qualify ordering
 against all supported ASCII characters, prefix/suffix edge cases, or
 the Unicode-to-Classic encoder.
+
+Mixed order qualification: `prepare_hfs_classic_name_qa.py prepare DIR
+--mixed-order` adds all 40 currently supported ASCII ranks (A–Z, 0–9,
+space, hyphen, period, underscore) beside the nine Polish pairs. The
+varying character sits inside a name, before an ASCII suffix, so space
+is not a trailing-name edge case. The native-create probe now sizes
+its result from the manifest, and the decoder accepts `--manifest`.
+In the Polish Mac OS 8.1 guest, all 49 exact lookups matched their
+payloads, all 40 alternate ASCII lookups matched (and their creation
+was rejected as a duplicate), and all nine Polish lowercase lookups
+missed before lowercase creation succeeded. The raw leaf order of
+all 58 stored keys (1,653 pairwise comparisons over 19 native catalog
+leaves) matched an independent hfsutils image using the same bytes.
+This establishes a rank order for the tested byte repertoire, not
+arbitrary legacy encodings, name lengths/normalization, or a
+Dolly-written conversion.

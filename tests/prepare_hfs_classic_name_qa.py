@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import struct
+import string
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -24,11 +25,15 @@ def macbinary(name, data):
     return h + data + bytes(-len(data) % 128)
 
 
-def prepare(directory):
+def prepare(directory, mixed=False):
     directory.mkdir()
     rows = []
-    for i, (upper, lower) in enumerate(zip("AĄĆĘŁŃÓŚŹŻ", "aąćęłńóśźż"), 1):
-        preserved, query = "QA-" + upper, "qa-" + lower
+    alphabet = "AĄĆĘŁŃÓŚŹŻ"
+    if mixed:
+        alphabet = string.ascii_uppercase + string.digits + " -._" + alphabet[1:]
+    suffix = "X" if mixed else ""
+    for i, upper in enumerate(alphabet, 1):
+        preserved, query = "QA-" + upper + suffix, "qa-" + (upper+suffix).lower()
         key, other = (s.encode("mac_latin2") for s in (preserved, query))
         payload = f"Dolly Classic filename test {i:02}\r".encode("ascii")
         filename = f"case-{i:02}.bin"
@@ -217,6 +222,7 @@ if __name__ == "__main__":
     commands = cli.add_subparsers(dest="action", required=True)
     gen = commands.add_parser("prepare")
     gen.add_argument("new_directory", type=Path)
+    gen.add_argument("--mixed-order", action="store_true")
     host = commands.add_parser("host-check")
     host.add_argument("suite", type=Path)
     host.add_argument("hfsutils_bin", type=Path)
@@ -229,7 +235,7 @@ if __name__ == "__main__":
     order.add_argument("candidate", type=Path)
     args = cli.parse_args()
     if args.action == "prepare":
-        prepare(args.new_directory)
+        prepare(args.new_directory, args.mixed_order)
     elif args.action == "host-check":
         host_check(args.suite.resolve(), args.hfsutils_bin.resolve())
     else:

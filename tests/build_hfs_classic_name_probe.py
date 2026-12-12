@@ -17,7 +17,10 @@ from prepare_hfs_classic_name_qa import macbinary
 
 
 def assembly(rows, native=False):
-    lines = [".text", ".balign 2", "entry:", "lea -192(%sp),%sp",
+    count = len(rows)
+    result_size = 4 + (8 if native else 4) * count
+    frame = 96 + result_size
+    lines = [".text", ".balign 2", "entry:", f"lea -{frame}(%sp),%sp",
              "movea.l %sp,%a2", "lea 64(%a2),%a3",
              f"move.l #0x444e513{2 if native else 1},96(%a2)", "lea 100(%a2),%a4"]
     # Create all capital spellings before looking up any alternate spelling.
@@ -51,11 +54,11 @@ def assembly(rows, native=False):
     bne.w done
     lea 96(%a2),%a1
     move.l %a1,32(%a2)
-    move.l #{84 if native else 44},36(%a2)
+    move.l #{result_size},36(%a2)
     .word 0xa003
     .word 0xa001
 done:
-    lea 192(%sp),%sp
+    lea {frame}(%sp),%sp
     .word 0xa9f4
 
 probe:
@@ -172,8 +175,8 @@ def resource_fork(code):
 
 def build(manifest, prefix, output, native=False):
     rows = json.loads(manifest.read_text(encoding="utf-8"))["tests"]
-    if len(rows) != 10:
-        raise ValueError("the result format requires ten samples")
+    if not 1 <= len(rows) <= 64:
+        raise ValueError("the probe requires 1–64 samples")
     with TemporaryDirectory(prefix="dolly-classic-probe-") as work:
         source, obj, raw = (Path(work) / x for x in ("probe.s", "probe.o", "probe.bin"))
         source.write_text(assembly(rows, native), encoding="ascii")
@@ -191,21 +194,24 @@ def build(manifest, prefix, output, native=False):
         stream.write(h + fork + bytes(-len(fork) % 128))
 
 
-def decode(path):
+def decode(path, manifest=None):
     data = path.read_bytes()
-    native = len(data) == 84 and data[:4] == b"DNQ2"
-    if not native and (len(data) != 44 or data[:4] != b"DNQ1"):
+    names = (["A", "Ą", "Ć", "Ę", "Ł", "Ń", "Ó", "Ś", "Ź", "Ż"] if manifest is None
+             else [r["name"] for r in json.loads(manifest.read_text(encoding="utf-8"))["tests"]])
+    n = len(names)
+    native = len(data) == 4 + 8*n and data[:4] == b"DNQ2"
+    if not native and (len(data) != 4 + 4*n or data[:4] != b"DNQ1"):
         raise ValueError("missing or incomplete guest result")
-    results = struct.unpack(">40h" if native else ">20h", data[4:])
-    attempts = results[10:30] if native else results
-    for i, (name, exact, alternate) in enumerate(zip("AĄĆĘŁŃÓŚŹŻ", attempts[::2], attempts[1::2])):
-        suffix = f", create={results[i]}, create lowercase={results[30+i]}" if native else ""
+    results = struct.unpack(f">{(4 if native else 2)*n}h", data[4:])
+    attempts = results[n:3*n] if native else results
+    for i, (name, exact, alternate) in enumerate(zip(names, attempts[::2], attempts[1::2])):
+        suffix = f", create={results[i]}, create lowercase={results[3*n+i]}" if native else ""
         print(f"{name}: exact={exact}, alternate-case={alternate}{suffix}")
     print("0 = expected payload; -30000 = payload mismatch; otherwise Mac OS status")
     success = all(x == 0 for x in attempts)
     if native:
-        success = (success and all(x == 0 for x in results[:10])
-                   and all(x == -48 for x in results[30:]))
+        success = (success and all(x == 0 for x in results[:n])
+                   and all(x == -48 for x in results[3*n:]))
     return 0 if success else 1
 
 
@@ -219,8 +225,9 @@ if __name__ == "__main__":
     b.add_argument("--native-create", action="store_true")
     d = sub.add_parser("decode")
     d.add_argument("result", type=Path)
+    d.add_argument("--manifest", type=Path)
     args = cli.parse_args()
     if args.action == "build":
         build(args.manifest, args.tool_prefix, args.output, args.native_create)
     else:
-        raise SystemExit(decode(args.result))
+        raise SystemExit(decode(args.result, args.manifest))
