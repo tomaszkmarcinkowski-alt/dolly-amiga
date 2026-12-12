@@ -796,6 +796,31 @@ A failed check leaves the output unblessed; a folder name or generic
 startup pointer is not sufficient. The host checks a synthetic Mac OS
 8.1 System resource after conversion, not a guest boot.
 
+### Non-ASCII names and Classic encodings (not enabled for writing)
+
+HFS+ name conversion must choose the target Classic encoding explicitly.
+[Apple TN1150](https://developer.apple.com/library/archive/technotes/tn/tn1150.html)
+describes the source catalog encoding as a hint, not an instruction for
+the destination. Apple's
+[Central European](https://www.unicode.org/Public/MAPPINGS/VENDORS/APPLE/CENTEURO.TXT)
+and [Roman](https://www.unicode.org/Public/MAPPINGS/VENDORS/APPLE/ROMAN.TXT)
+tables show why byte copying is unsafe: `0xB8` represents `ł` in
+Central European and the n-ary product symbol in Roman. Of the 18
+upper/lowercase Polish letters with diacritics, only Ó/ó are in Roman;
+Central European covers all 18. Check the encoding against Mac OS 8.1
+specifically rather than accepting later mapping revisions unconditionally.
+
+Preflight now distinguishes a required Classic encoding, malformed
+UTF-16, forbidden characters, and the 27/31-byte limits on names that
+are already single-byte ASCII. It refuses to modify the destination
+for those cases. A 32-unit decomposed name can encode into 31 bytes;
+the non-ASCII path must check the actual encoded length and
+case-insensitive collisions, not the source character count.
+Before enabling writes, independently verify/catalog-test the name
+ordering and round trip under the intended guest and locale, including
+searching leaf and index keys by both cases. Unsupported Unicode is not
+silently transliterated, truncated or omitted.
+
 ### Repeatable WinUAE conversion fixtures
 
 Generate a synthetic suite with the host build's `dolly-image`:

@@ -4,6 +4,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 BLOCK = 4096
 BLOCKS = 20
@@ -15,7 +16,7 @@ def write(buf, offset, fmt, *values):
 
 
 def encoded(name):
-    return name.encode('utf-16be')
+    return name.encode('utf-16be', errors='surrogatepass')
 
 
 def key(parent, name):
@@ -29,7 +30,8 @@ def thread(kind, parent, name):
 
 
 def fixture(file='Demo', sibling=None, blessed=80, parent=80, wrong_thread=False,
-            hardlink=False, overflow=False, cycle=False, wrong_children=False, additional=()):
+            hardlink=False, overflow=False, cycle=False, wrong_children=False, additional=(),
+            volume='DollyQA'):
     names = (file,) + ((sibling,) if sibling is not None else ()) + tuple(additional)
     assert len(names) <= 5
     image = bytearray(BLOCKS * BLOCK)
@@ -58,8 +60,8 @@ def fixture(file='Demo', sibling=None, blessed=80, parent=80, wrong_thread=False
         return r
 
     rows = [
-        key(1, 'DollyQA') + folder(2, 1),
-        key(2, '') + thread(3, 1, 'DollyQA'),
+        key(1, volume) + folder(2, 1),
+        key(2, '') + thread(3, 1, volume),
         key(2, 'System Folder') + folder(80, len(names) + wrong_children),
         key(80, '') + thread(3, 2, 'System Folder'),
         key(parent, file) + entry(81, 8),
@@ -157,8 +159,22 @@ def main(tool, dispatch=None):
         run(fixture(blessed=81), b'does not resolve to a catalog directory')
         run(fixture(blessed=85), b'does not resolve to a catalog directory')
         run(fixture(file='A'*31), b'CNID 80', True)
-        run(fixture(file='A'*32), b'initial ASCII subset')
-        run(fixture(file='\u00e9'), b'initial ASCII subset')
+        run(fixture(file='A'*32), b'name exceeds 31 bytes')
+        # Classic encodings differ even at the same byte; do not infer
+        # MacRoman from a Latin script or from a text encoding hint.
+        polish = 'ĄĆĘŁŃÓŚŹŻąćęłńóśźż'
+        assert polish.encode('mac_latin2').decode('mac_latin2') == polish
+        assert 'ł'.encode('mac_latin2') == b'\xb8' and b'\xb8'.decode('mac_roman') != 'ł'
+        limit = 'a'*30+'ó'
+        decomposed = unicodedata.normalize('NFD', limit)
+        assert len(decomposed) == 32 and len(limit.encode('mac_latin2')) == 31
+        nfd_polish = unicodedata.normalize('NFD', 'Zażółć gęślą jaźń')
+        for name in ('é', nfd_polish, decomposed, 'A🐑'):
+            run(fixture(file=name), b'requires a Classic text encoding')
+        run(fixture(file='A\ud800B'), b'Invalid UTF-16')
+        run(fixture(file='A\udc00'), b'Invalid UTF-16')
+        run(fixture(file='A:B'), b'control character or path separator')
+        run(fixture(volume='A'*28), b'volume name exceeds 27 bytes')
         run(fixture(sibling='dEmO'), b'Names collide')
         run(fixture(parent=82), b'Missing or invalid parent folder')
         run(fixture(wrong_children=True), b'child count is inconsistent')
@@ -321,6 +337,10 @@ def main(tool, dispatch=None):
         assert ordered == [b'A-File', b'A.File', b'A0File', b'AAFile', b'A_File'], ordered
         destination.unlink()
         convert(build_ownership(file='A+File'), b'outside the initial HFS Standard writer subset')
+        assert not destination.exists()
+        convert(build_ownership(file='Zażółć'), b'requires a Classic text encoding')
+        assert not destination.exists()
+        convert(build_ownership(file='A'*32), b'name exceeds 31 bytes')
         assert not destination.exists()
         convert(build_ownership(file='A_File', sibling='a_fILE'), b'Names collide')
         assert not destination.exists()

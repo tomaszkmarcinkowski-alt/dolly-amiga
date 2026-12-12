@@ -31,15 +31,32 @@ static int inventory_refuse(PlusIndex *c,uint32_t id,const char *why) {
     return 0;
 }
 
-static int plus_ascii_name(char *out,const unsigned char *in,unsigned length,unsigned max) {
-    if(!length || length>max)return 0;
+/* Diagnose unsupported names before narrowing to one-byte keys.
+ * A decomposed Unicode name can fit after encoding even when its UTF-16
+ * length exceeds the Classic byte limit. Do not prescribe truncation. */
+static const char *plus_ascii_name(char *out,const unsigned char *in,unsigned length,unsigned max) {
+    if(!length)return "Empty HFS Plus catalog name.";
+    int unicode=0;
     for(unsigned i=0;i<length;i++) {
         unsigned ch=u16(in+2*i);
-        if(ch<32 || ch>126 || ch==':')return 0;
-        out[i]=(char)ch;
+        if(ch>=0xd800u && ch<=0xdfffu) {
+            if(ch>0xdbffu || i+1>=length)
+                return "Invalid UTF-16 in an HFS Plus catalog name.";
+            const unsigned lo=u16(in+2*(i+1));
+            if(lo<0xdc00u || lo>0xdfffu)
+                return "Invalid UTF-16 in an HFS Plus catalog name.";
+            ++i;
+            unicode=1;
+        }else if(ch<32 || ch==127u || ch==':') {
+            return "HFS Plus catalog name contains a control character or path separator.";
+        }else if(ch>127u)unicode=1;
     }
+    if(unicode)return "HFS Plus catalog name requires a Classic text encoding not yet supported for conversion.";
+    if(length>max)return max==27u?"HFS Standard volume name exceeds 27 bytes.":
+                                  "HFS Standard file or folder name exceeds 31 bytes.";
+    for(unsigned i=0;i<length;i++)out[i]=(char)in[2*i+1];
     out[length]=0;
-    return 1;
+    return NULL;
 }
 
 static int inline_exact_fork(const MacSpan *v,const unsigned char *r,MacFork *fork) {
@@ -172,9 +189,10 @@ static int inventory_record(void *context,uint32_t parent,const unsigned char *n
         thread->parent=u32(r+4);
         thread->kind=kind-2;
         unsigned chars=u16(r+8);
-        if(chars>255 || length<10u+2u*chars ||
-           !plus_ascii_name(thread->name,r+10,chars,parent==PLUS_ROOT?27u:31u))
-            return inventory_refuse(c,parent,"Catalog thread name is outside the initial HFS Standard subset.");
+        if(chars>255 || length<10u+2u*chars)
+            return inventory_refuse(c,parent,"Malformed HFS Plus catalog thread name.");
+        const char *name_error=plus_ascii_name(thread->name,r+10,chars,parent==PLUS_ROOT?27u:31u);
+        if(name_error)return inventory_refuse(c,parent,name_error);
         return 1;
     }
     uint32_t id=u32(r+8);
@@ -182,8 +200,8 @@ static int inventory_record(void *context,uint32_t parent,const unsigned char *n
         return inventory_refuse(c,id,"Invalid catalog ID or item count.");
     PlusItem *item=&c->items[c->count++];
     *item=(PlusItem){.id=id,.parent=parent,.children=kind==1?u32(r+4):0u,.kind=kind};
-    if(!plus_ascii_name(item->name,name,namelen,id==PLUS_ROOT?27u:31u))
-        return inventory_refuse(c,id,"Name cannot be copied unchanged in the initial ASCII subset.");
+    const char *name_error=plus_ascii_name(item->name,name,namelen,id==PLUS_ROOT?27u:31u);
+    if(name_error)return inventory_refuse(c,id,name_error);
     /* Do not silently drop HFS+ catalog features. At this stage only
      * the classic lock and thread bits (Apple hfs_format.h) are modeled. */
     item->flags=u16(r+2);
