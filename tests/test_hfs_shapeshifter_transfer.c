@@ -1,0 +1,155 @@
+#include "dolly_rdb.h"
+#include "dolly_restore_transfer.h"
+#include "dolly_shapeshifter_resize.h"
+#include <assert.h>
+#include <string.h>
+
+enum { SECTOR=512, BATCH=1536, FROM=32*SECTOR, PART=40*SECTOR, OUT=24*SECTOR,
+       FIRST=16*SECTOR, DISK=80*SECTOR };
+
+typedef struct Bytes { unsigned char *p; size_t length; } Bytes;
+
+static void no_close(void *ctx){(void)ctx;}
+static DollyBlockReadResult read_bytes(void *ctx,uint64_t at,void *buf,size_t n) {
+    Bytes *b=ctx;
+    if(at>b->length || n>b->length-at)return (DollyBlockReadResult){DOLLY_BLOCK_ERANGE,0};
+    memcpy(buf,b->p+(size_t)at,n);
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,n};
+}
+
+static DollyBlockStatus write_bytes(void *ctx,uint64_t at,const void *buf,size_t n,size_t *written) {
+    Bytes *b=ctx;
+    if(at>b->length || n>b->length-at)return DOLLY_BLOCK_ERANGE;
+    memcpy(b->p+(size_t)at,buf,n);
+    *written=n;
+    return DOLLY_BLOCK_OK;
+}
+
+static DollyBlockStatus flush_bytes(void *ctx){(void)ctx;return DOLLY_BLOCK_OK;}
+
+static DollyBlockWriteStatus write_batch(void *ctx,uint64_t at,const void *buf,size_t n,int verify) {
+    unsigned char scratch[BATCH];
+    assert(verify);
+    return dolly_block_write_verified(ctx,at,buf,n,scratch,sizeof(scratch));
+}
+
+static DollyBlockSource *source(Bytes *b) {
+    DollyBlockSource *s=NULL;
+    assert(dolly_block_open_backend(b->length,read_bytes,no_close,b,&s)==DOLLY_BLOCK_OK);
+    return s;
+}
+
+static void w16(unsigned char *p,uint32_t n){p[0]=(unsigned char)(n>>8);p[1]=(unsigned char)n;}
+static void w32(unsigned char *p,uint32_t n){w16(p,n>>16);w16(p+2,n);}
+
+static void seal(unsigned char *p) {
+    uint32_t sum=0;
+    w32(p+4,64);
+    for(unsigned i=0;i<256u;i+=4u)
+        sum+=((uint32_t)p[i]<<24)|((uint32_t)p[i+1]<<16)|((uint32_t)p[i+2]<<8)|p[i+3];
+    w32(p+8,0u-sum);
+}
+
+static void part(unsigned char *p,uint32_t next,unsigned first,unsigned last) {
+    memset(p,0,SECTOR);
+    memcpy(p,"PART",4);
+    w32(p+16,next);
+    w32(p+20,2); /* No automount in the fixture. */
+    p[36]=1;
+    p[37]=(unsigned char)('A'+first);
+    w32(p+128,17);w32(p+132,128);w32(p+140,1);w32(p+144,1);
+    w32(p+148,8);w32(p+164,first);w32(p+168,last);
+    seal(p);
+}
+
+static void rdb(unsigned char *p) {
+    memset(p,0xa5,DISK);
+    memset(p,0,SECTOR);
+    memcpy(p,"RDSK",4);
+    w32(p+16,SECTOR);w32(p+28,1);w32(p+64,10);w32(p+68,8);w32(p+72,1);
+    seal(p);
+    part(p+SECTOR,2,2,6);
+    part(p+2*SECTOR,DOLLY_RDB_END,7,8);
+}
+
+static void header(unsigned char *p,int cat) {
+    p[8]=1;w16(p+10,3);
+    if(cat){w16(p+14,1);w32(p+16,1);w32(p+20,1);w32(p+24,1);w32(p+28,1);}
+    w16(p+32,SECTOR);w16(p+34,cat?37:7);w32(p+36,cat?2:1);
+    w16(p+510,14);w16(p+508,120);w16(p+506,248);w16(p+504,504);
+}
+
+static void hfs(unsigned char *p) {
+    memset(p,0,FROM);
+    memcpy(p,"BOOT",4);
+    unsigned char *mdb=p+2*SECTOR;
+    w16(mdb,0x4244);w16(mdb+10,0x100);w16(mdb+14,3);w16(mdb+18,26);
+    w32(mdb+20,SECTOR);w16(mdb+28,4);w16(mdb+34,21);w32(mdb+84,1);
+    w32(mdb+130,SECTOR);w16(mdb+136,1);
+    w32(mdb+146,2*SECTOR);w16(mdb+150,1);w16(mdb+152,2);
+    memcpy(p+30*SECTOR,mdb,SECTOR);
+    p[3*SECTOR]=0xe4; /* metadata 0,1,2 and a data block 5 */
+    p[3*SECTOR+1]=0x40; /* resource fork block 9 */
+    header(p+4*SECTOR,0);
+    header(p+5*SECTOR,1);
+    unsigned char *leaf=p+6*SECTOR;
+    leaf[8]=255;leaf[9]=1;w16(leaf+10,1);
+    w16(leaf+510,14);w16(leaf+508,124);
+    leaf[14]=7;leaf[20]=1;leaf[21]='A';
+    unsigned char *file=leaf+22;
+    file[0]=2;w32(file+20,16);
+    w32(file+26,6);w32(file+30,512);w16(file+74,5);w16(file+76,1);
+    w32(file+36,8);w32(file+40,512);w16(file+86,9);w16(file+88,1);
+    memcpy(p+9*SECTOR,"A data",6);
+    memcpy(p+13*SECTOR,"Resource",8);
+}
+
+static void transfer(DollyBlockSource *view,Bytes *target,uint64_t first,uint64_t length) {
+    unsigned char buffer[BATCH];
+    DollyBlockTarget span={.capacity=target->length,.start=first,.length=length,.sector_bytes=SECTOR,
+        .max_transfer=BATCH,.context=target,.write=write_bytes,.flush=flush_bytes,.readback=read_bytes};
+    DollyRestoreTransfer job;
+    assert(dolly_restore_transfer_init(&job,view,length,SECTOR,BATCH,&span,write_batch,1));
+    job.source_check_bytes=length;
+    while(job.state==DOLLY_RESTORE_TRANSFERRING)
+        (void)dolly_restore_transfer_step(&job,buffer,sizeof(buffer));
+    assert(job.state==DOLLY_RESTORE_FINISHED);
+    assert(job.processed==length && job.source_checked==length);
+}
+
+int main(void) {
+    static unsigned char flat[FROM],disk[DISK],old_disk[DISK],out[OUT],initial[FROM];
+    hfs(flat);memcpy(initial,flat,FROM);
+    rdb(disk);memcpy(old_disk,disk,DISK);
+    Bytes infile={flat,FROM},diskfile={disk,DISK},outfile={out,OUT};
+    DollyBlockSource *file=source(&infile),*dev=source(&diskfile),*returned=source(&outfile),*view=NULL;
+    DollyRdb map;
+    assert(dolly_rdb_scan(dev,0,SECTOR,8,&map)==DOLLY_RDB_OK && map.partition_count==2);
+    const DollyShapeExtent in={DOLLY_SHAPE_FILEDISK,0,FROM},
+        to={DOLLY_SHAPE_DEVICEDISK,map.partitions[0].start_bytes,map.partitions[0].length_bytes},
+        extracted={DOLLY_SHAPE_FILEDISK,0,OUT};
+    assert(to.start==FIRST && to.bytes==PART);
+    DollyHfsResizePlan plan;
+    assert(dolly_shapeshifter_resize_source(file,in,in,&plan,&view) && !view);
+    assert(dolly_shapeshifter_resize_source(file,in,
+            (DollyShapeExtent){DOLLY_SHAPE_DEVICEDISK,UINT64_C(0x100000000)-SECTOR,PART},&plan,&view) && !view);
+    assert(dolly_shapeshifter_resize_source(file,in,
+            (DollyShapeExtent){DOLLY_SHAPE_DEVICEDISK,FIRST,UINT64_C(0x80000000)},&plan,&view) && !view);
+    assert(!dolly_shapeshifter_resize_source(file,in,to,&plan,&view) && view);
+    transfer(view,&diskfile,to.start,to.bytes);
+    dolly_block_close(view);
+    assert(!memcmp(flat,initial,FROM));
+    assert(!memcmp(old_disk,disk,FIRST));
+    assert(!memcmp(old_disk+FIRST+PART,disk+FIRST+PART,DISK-FIRST-PART));
+    memcpy(old_disk,disk,DISK);
+    assert(!dolly_shapeshifter_resize_source(dev,to,extracted,&plan,&view) && view);
+    transfer(view,&outfile,0,OUT);
+    dolly_block_close(view);
+    assert(!memcmp(old_disk,disk,DISK));
+    assert(!memcmp(out+9*SECTOR,"A data",6) && !memcmp(out+13*SECTOR,"Resource",8));
+    DollyHfsAudit report;
+    assert(dolly_hfs_audit_ownership(returned,0,OUT,&report)==DOLLY_HFS_AUDIT_OK);
+    assert(report.ownership_scanned && report.data_blocks==1 && report.resource_blocks==1);
+    dolly_block_close(returned);dolly_block_close(dev);dolly_block_close(file);
+    return 0;
+}

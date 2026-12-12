@@ -226,3 +226,31 @@ and independently returned matching payloads. Both source SHA-256 values
 were unchanged. This covers host images only, not Mac OS in ShapeShifter
 or a physical partition write. Relocation, changing allocation geometry,
 and in-place repair are not implemented here.
+
+## Implemented: portable FileDisk / DeviceDisk transfer adapter
+
+The adapter accepts one flat FileDisk and one exact DeviceDisk extent.
+It enforces sector alignment, the sub-2 GiB guest-volume limit and the
+first-4 GiB DeviceDisk boundary, then supplies an audited exact-length
+read-only source to Dolly's verified transfer engine. It rejects an APM
+disk and HFS Plus instead of confusing those layouts with a flat HFS
+Standard volume. This does not bypass the native caller's responsibilities
+for detecting the RDB partition, Inhibit, non-overlap, confirmation, and
+revalidation. In particular, ShapeShifter must be stopped or the guest
+disk must be detached; the native DOS handler cannot fence ShapeShifter's
+own raw trackdisk I/O.
+
+The host round trip resolves a partition in a checksummed synthetic RDB,
+grows a FileDisk into that bounded extent through the existing transfer
+and write-verification engines, then shrinks it back into a FileDisk.
+Both forks survive; byte comparison proves that the initial FileDisk,
+RDB and all sectors outside the selected partition were preserved. The
+adapter also cross-compiles for MC68000. It is not yet a GUI action.
+
+Next integration: keep raw and Build disk paths unchanged; offer the HFS
+resize path explicitly, require full verification, revalidate the original
+source and original destination immediately before committing writes,
+and do not save a raw DLRP checkpoint for a transformed source. Start with
+FileDisk to an eligible RDB DeviceDisk; implement DeviceDisk to FileDisk
+through staged Create Image separately. Qualify on disposable emulated
+images before treating the native feature as ready.
