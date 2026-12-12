@@ -757,8 +757,12 @@ The review also lists nonzero attribute-modification and last-access
 dates on files or folders: [Apple TN1150](https://developer.apple.com/library/archive/technotes/tn/tn1150.html)
 marks them as reserved or not maintained by Classic Mac OS. Creation,
 content-modification and backup dates are retained under the existing
-conversion rules. BSD permissions and special file types are not
-eligible for review and still block conversion when unsupported.
+conversion rules. Owner ID, group ID and ordinary BSD read/write/execute
+bits on verified ordinary files and folders can also be omitted after
+review: Mac OS 8.1 ignores them, and the Classic lock is preserved.
+The source retains those permissions; HFS Standard does not enforce
+them. Special mode bits, BSD flags, special files and nonzero special
+fields are not eligible for omission.
 Choose **Omit listed items** or **Cancel**. This decision does not
 approve an overwrite and does not change the source.
 
@@ -794,6 +798,7 @@ Use separate copies of the correct, missing and stale plugin setups.
 | review.hfv / Convert to HFS, all three omission rows present, Omit listed items, then approve overwrite | `converted` |
 | review.hfv / Cancel in the omission review | `unchanged` |
 | dates.hfv / Convert to HFS, Extra timestamps row, Omit listed items, then approve overwrite | `converted` (same Classic dates as strict.hfv) |
+| permissions.hfv / Convert to HFS, BSD permissions row, Omit listed items, then approve overwrite | `converted` (same Classic lock as strict.hfv) |
 | review.hfv / Omit listed items, then Cancel overwrite | `unchanged` |
 | review.hfv / Continue without converting, then approve overwrite | `raw:review.hfv` |
 | payload.hfv / no Convert action; refusal identifies compressed data; Cancel | `unchanged` |

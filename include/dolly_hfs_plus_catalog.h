@@ -21,7 +21,8 @@ typedef enum DollyHfsPlusLossKind {
     DOLLY_HFS_PLUS_FINDER_TAGS,
     DOLLY_HFS_PLUS_FINDER_COMMENT,
     DOLLY_HFS_PLUS_ACL,
-    DOLLY_HFS_PLUS_EXTRA_DATES
+    DOLLY_HFS_PLUS_EXTRA_DATES,
+    DOLLY_HFS_PLUS_BSD_PERMS
 } DollyHfsPlusLossKind;
 
 typedef struct DollyHfsPlusLoss {

@@ -734,7 +734,8 @@ static int inspect_hfs_plus_catalog(const char *path,uint64_t start,uint64_t byt
                 const DollyHfsPlusLoss *row=&losses->items[i];
                 const char *what=row->kind==DOLLY_HFS_PLUS_ACL?"access control list":
                     row->kind==DOLLY_HFS_PLUS_FINDER_TAGS?"Finder tags":
-                    row->kind==DOLLY_HFS_PLUS_EXTRA_DATES?"extra timestamps":"Finder comment";
+                    row->kind==DOLLY_HFS_PLUS_EXTRA_DATES?"extra timestamps":
+                    row->kind==DOLLY_HFS_PLUS_BSD_PERMS?"BSD permissions":"Finder comment";
                 printf("%s (CNID %" PRIu32 "): %s, %s, %" PRIu32 " bytes.\n",
                        row->path,row->catalog_id,what,row->attribute,row->value_bytes);
             }

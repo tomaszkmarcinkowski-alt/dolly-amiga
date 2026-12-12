@@ -285,6 +285,7 @@ def main(tool, dispatch=None):
         destination = pathlib.Path(work) / 'new.hfv'
         classic = bytearray(clean)
         record = fork_record_offset(classic, 'Demo')
+        classic[record+3] |= 1  # Classic lock remains on the destination.
         classic[record+48:record+56] = b'APPLTEST'
         write(classic, record+12, 'II', 0xD0000001, 0xD0000002)
         write(classic, record+28, 'I', 0xD0000003)
@@ -303,6 +304,7 @@ def main(tool, dispatch=None):
             # match the strict result from the source with no attributes at all.
             attr_source = bytearray(all_losses)
             attr_record = fork_record_offset(attr_source, 'Demo')
+            attr_source[attr_record+3] |= 1
             attr_source[attr_record+48:attr_record+56] = b'APPLTEST'
             write(attr_source, attr_record+12, 'II', 0xD0000001, 0xD0000002)
             write(attr_source, attr_record+28, 'I', 0xD0000003)
@@ -319,6 +321,12 @@ def main(tool, dispatch=None):
             subprocess.run([dispatch, str(path), str(destination), 'approve-dates'], check=True)
             assert path.read_bytes() == date_source
             assert destination.read_bytes() == expected
+            bsd_source = bytearray(attr_source)
+            write(bsd_source, attr_record+32, 'IIHHI', 0x1234, 0x5678, 0, 0x81A4, 0)
+            review(bsd_source, b'DollyQA:System Folder:Demo (CNID 81): BSD permissions, BSD owner ID / group ID / rwx, 16 bytes', True)
+            subprocess.run([dispatch, str(path), str(destination), 'approve-bsd'], check=True)
+            assert path.read_bytes() == bsd_source
+            assert destination.read_bytes() == expected
             destination.unlink()
         date_only = bytearray(classic)
         write(date_only, record+24, 'I', 0xD0120000)
@@ -333,7 +341,23 @@ def main(tool, dispatch=None):
         assert not destination.exists()
         plus_mode = bytearray(classic)
         write(plus_mode, record+42, 'H', 0x81A4)
-        convert(plus_mode, b'Unrepresentable HFS Plus timestamps or BSD permissions')
+        convert(plus_mode, b'Unrepresentable HFS Plus BSD permissions')
+        assert not destination.exists()
+        bsd_folder = bytearray(classic)
+        folder_record = fork_record_offset(bsd_folder, 'System Folder')
+        write(bsd_folder, folder_record+32, 'IIHHI', 20, 50, 0, 0x41ED, 0)
+        review(bsd_folder, b'DollyQA:System Folder (CNID 80): BSD permissions', True)
+        for off, fmt, value in [(41, 'B', 0x20), (42, 'H', 0x89A4),
+                                (44, 'I', 25), (42, 'H', 0x01A4)]:
+            special = bytearray(plus_mode)
+            write(special, record+off, fmt, value)
+            review(special, b'BSD flags or special metadata')
+            if dispatch:
+                subprocess.run([dispatch, str(path), 'reject-unsafe'], check=True)
+            assert not destination.exists()
+        special = bytearray(plus_mode)
+        write(special, record+42, 'H', 0xA1FF)
+        review(special, b'Special file type')
         assert not destination.exists()
         destination.write_bytes(b'old')
         convert(classic, b'Existing files are protected.')
@@ -363,6 +387,7 @@ def main(tool, dispatch=None):
                     if node[at+6:at+11] == b'\x04Demo':
                         matches.append(at)
                         r = (at + node[at] + 2) & ~1
+                        assert node[r+2] & 1  # Classic lock.
                         assert node[r+4:r+12] == b'APPLTEST'
                         assert struct.unpack_from('>I', node, r+20)[0] == 81
                         assert struct.unpack_from('>III', node, r+44) == (0xD0000001, 0xD0000002, 0xD0000003)

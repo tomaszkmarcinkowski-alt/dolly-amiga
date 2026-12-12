@@ -1106,7 +1106,8 @@ static int review_hfs_omissions(struct Window *parent,const DollyHfsPlusLossRevi
         const char *label=item->kind==DOLLY_HFS_PLUS_FINDER_TAGS?"Finder tags":
             item->kind==DOLLY_HFS_PLUS_FINDER_COMMENT?"Finder comment":
             item->kind==DOLLY_HFS_PLUS_ACL?"Access-control list":
-            item->kind==DOLLY_HFS_PLUS_EXTRA_DATES?"Extra timestamps":NULL;
+            item->kind==DOLLY_HFS_PLUS_EXTRA_DATES?"Extra timestamps":
+            item->kind==DOLLY_HFS_PLUS_BSD_PERMS?"BSD permissions":NULL;
         if(!label)goto done;
         char row[48],detail[662];
         snprintf(row,sizeof(row),"%s (ID %lu)",label,(unsigned long)item->catalog_id);
@@ -1116,7 +1117,9 @@ static int review_hfs_omissions(struct Window *parent,const DollyHfsPlusLossRevi
                  (unsigned long)item->catalog_id,item->path,item->attribute,(unsigned long)item->value_bytes,
                  item->kind==DOLLY_HFS_PLUS_ACL?"The ACL will not protect the destination item. ":
                  item->kind==DOLLY_HFS_PLUS_EXTRA_DATES?
-                 "Mac OS 8.1 does not use these dates. The Classic dates are preserved. ":"");
+                 "Mac OS 8.1 does not use these dates. The Classic dates are preserved. ":
+                 item->kind==DOLLY_HFS_PLUS_BSD_PERMS?
+                 "Mac OS 8.1 does not use BSD permissions. The Classic lock is preserved. ":"");
         if(!dolly_warning_add(&review,row,detail,NULL))goto done;
     }
     answer=dolly_warnings_review(parent,&review)==1;

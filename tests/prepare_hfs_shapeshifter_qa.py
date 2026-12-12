@@ -90,16 +90,20 @@ def prepare_conversion(tool, output):
     samples = {"strict.hfv": build_ownership(),
                "review.hfv": build_omissions([tags, comment, acl], flags=14),
                "dates.hfv": build_ownership(),
+               "permissions.hfv": build_ownership(),
                "payload.hfv": build_omissions([compressed])}
     disk, start, end = destination(1600)
     output.mkdir()
     for name, image in samples.items():
         record = fork_record_offset(image, "Demo")
+        image[record+3] |= 1  # Classic lock remains on conversion.
         image[record+48:record+56] = b"APPLTEST"
         write(image, record+12, "II", 0xD0000001, 0xD0000002)
         write(image, record+28, "I", 0xD0000003)
         if name == "dates.hfv":
             write(image, record+20, "II", 0xD0123456, 0xD09ABCDE)
+        if name == "permissions.hfv":
+            write(image, record+32, "IIHHI", 0x1234, 0x5678, 0, 0x81A4, 0)
         image[8*BLOCK:8*BLOCK+140] = bytes(range(140))
         image[9*BLOCK:9*BLOCK+145] = bytes(reversed(range(145)))
         (output / name).write_bytes(image)

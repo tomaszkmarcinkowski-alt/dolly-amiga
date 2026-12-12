@@ -9,6 +9,7 @@ typedef struct PlusItem {
     unsigned kind,flags,attribute_flags;
     char name[32];
     unsigned char extra_dates[8];
+    unsigned char bsd_permissions[16];
 } PlusItem;
 
 typedef struct PlusIndex {
@@ -194,6 +195,20 @@ static int inventory_record(void *context,uint32_t parent,const unsigned char *n
     if(c->losses)memcpy(item->extra_dates,r+20,sizeof(item->extra_dates));
     else if(c->visit && (u32(r+20) || u32(r+24)))
         return inventory_refuse(c,id,"Unrepresentable HFS Plus timestamps; no file was created.");
+    if(c->visit || c->losses) {
+        const unsigned rwx=u16(r+42)&0x01ffu;
+        const int has_permissions=u32(r+32) || u32(r+36) || rwx;
+        /* Apple TN1150 reserves BSD permissions in Classic. Documented
+         * ordinary owner/group and rwx bits are reviewable, not special
+         * mode bits, flags, links, device IDs or ambiguous zero file type. */
+        if(u16(r+40) || (u16(r+42)&0x0e00u) || u32(r+44) ||
+           (has_permissions && !mode))
+            return inventory_refuse(c,id,"Unsupported HFS Plus BSD flags or special metadata; cannot omit safely.");
+        if(has_permissions) {
+            if(!c->losses)return inventory_refuse(c,id,"Unrepresentable HFS Plus BSD permissions; no file was created.");
+            memcpy(item->bsd_permissions,r+32,sizeof(item->bsd_permissions));
+        }
+    }
     if(c->visit && !c->visit(c->visit_ctx,parent,name,namelen,kind,r,length))
         return inventory_refuse(c,id,"Catalog item is outside the initial HFS Standard writer subset.");
     if(kind==1) {
@@ -379,6 +394,11 @@ static int review_losses(PlusIndex *c,const MacFork *attributes) {
         if((u32(dates) || u32(dates+4)) &&
            !append_loss(c,item,DOLLY_HFS_PLUS_EXTRA_DATES,
                         "attributeModDate / accessDate",dates,8))
+            return 0;
+        const unsigned char *bsd=item->bsd_permissions;
+        if((u32(bsd) || u32(bsd+4) || (u16(bsd+10)&0x01ffu)) &&
+           !append_loss(c,item,DOLLY_HFS_PLUS_BSD_PERMS,
+                        "BSD owner ID / group ID / rwx",bsd,sizeof(item->bsd_permissions)))
             return 0;
         /* Some systems set the attributes bit for an ACL, too. Require
          * evidence of an ACL for the security bit and of attributes for
