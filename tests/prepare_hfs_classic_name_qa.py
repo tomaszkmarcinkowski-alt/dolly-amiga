@@ -79,6 +79,116 @@ def host_check(directory, hfsutils):
         print("Host reference only; Mac OS 8.1 and its locale have not been tested.")
 
 
+def u16(data, at):
+    return struct.unpack_from(">H", data, at)[0]
+
+
+def u32(data, at):
+    return struct.unpack_from(">I", data, at)[0]
+
+
+def root_files(image, wanted):
+    """Read the real leaf order, without using a host filename comparator."""
+    sector = 512
+    mdb = image[2*sector:3*sector]
+    if len(mdb) != sector or mdb[:2] != b"BD" or u16(mdb, 124) == 0x482b:
+        raise ValueError("expected a flat HFS Standard FileDisk")
+    blocks, block_bytes, base = u16(mdb, 18), u32(mdb, 20), u16(mdb, 28)*sector
+    if not blocks or not block_bytes or block_bytes % sector or base < 3*sector or (
+            base + blocks*block_bytes > len(image) - 2*sector):
+        raise ValueError("invalid HFS allocation area")
+
+    def inline_fork(record, off, size):
+        if size > len(image):
+            raise ValueError("fork exceeds the image")
+        chunks = bytearray()
+        remaining = size
+        for i in range(3):
+            start, count = struct.unpack_from(">HH", record, off + 4*i)
+            if not count:
+                if start:
+                    raise ValueError("zero-length extent with a nonzero start")
+                continue
+            if start + count > blocks:
+                raise ValueError("extent outside the HFS allocation area")
+            offset = base + start*block_bytes
+            length = min(count*block_bytes, remaining)
+            chunks.extend(image[offset:offset+length])
+            remaining -= length
+        if remaining:
+            raise ValueError("QA verifier requires inline extents")
+        return chunks
+
+    catalog = inline_fork(mdb, 150, u32(mdb, 146))
+    if (len(catalog) < sector or len(catalog) % sector or catalog[8] != 1
+            or u16(catalog, 32) != sector):
+        raise ValueError("expected a Classic catalog with 512-byte nodes")
+    node_id, last = u32(catalog, 24), u32(catalog, 28)
+    total_records = u32(catalog, 20)
+    visited, found = set(), {}
+    previous = seen_records = 0
+    while node_id:
+        if node_id in visited or node_id >= len(catalog)//sector or len(visited) >= 4096:
+            raise ValueError("invalid or excessive catalog leaf chain")
+        visited.add(node_id)
+        node = catalog[node_id*sector:(node_id+1)*sector]
+        records = u16(node, 10)
+        if node[8:10] != b"\xff\x01" or u32(node, 4) != previous or not 1 <= records <= 124:
+            raise ValueError("invalid catalog leaf")
+        offsets = [u16(node, sector-2*(i+1)) for i in range(records+1)]
+        if (offsets[0] < 14 or offsets[-1] > sector-2*(records+1)
+                or any(a >= b for a, b in zip(offsets, offsets[1:]))):
+            raise ValueError("invalid catalog record offsets")
+        for a, b in zip(offsets, offsets[1:]):
+            if b-a < 8:
+                raise ValueError("truncated catalog record")
+            key_size, name_len = node[a], node[a+6]
+            offset = a + ((key_size+2) & ~1)
+            if (name_len > 31 or key_size not in (6+name_len, (6+name_len) | 1)
+                    or offset >= b or a+7+name_len > offset):
+                raise ValueError("malformed catalog key")
+            if node[offset] != 2 or u32(node, a+2) != 2:  # file at volume root
+                continue
+            name = bytes(node[a+7:a+7+name_len])
+            if name not in wanted:
+                continue
+            if name in found or b-offset != 102:
+                raise ValueError("duplicate or malformed QA file")
+            data = inline_fork(node[offset:b], 74, u32(node, offset+26))
+            found[name] = hashlib.sha256(data).hexdigest()
+        seen_records += records
+        previous, node_id = node_id, u32(node, 0)
+    if previous != last or seen_records != total_records:
+        raise ValueError("catalog leaf chain totals disagree")
+    return found, len(visited)
+
+
+def image_check(directory, path):
+    rows = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))["tests"]
+    expected = {bytes.fromhex(r["mac_ce_hex"]): r for r in rows}
+    variants = {bytes.fromhex(r["query_hex"]): r for r in rows}
+    limit = 16 * 1024 * 1024
+    if not path.is_file():
+        raise ValueError("expected a regular, disposable FileDisk image")
+    with path.open("rb") as stream:
+        image = stream.read(limit+1)
+    if len(image) > limit:
+        raise ValueError("name QA image exceeds 16 MiB")
+    found, leaves = root_files(image, expected.keys() | variants.keys())
+    missing = expected.keys() - found.keys()
+    if missing:
+        names = ", ".join(expected[n]["name"] for n in sorted(missing))
+        raise ValueError("missing exact root filenames: " + names)
+    wrong = [r["name"] for n, r in expected.items() if found[n] != r["data_sha256"]]
+    if wrong:
+        raise ValueError("incorrect data forks: " + ", ".join(wrong))
+    print(f"Verified {len(expected)} exact filenames and data forks over {leaves} catalog leaves.")
+    print("On-disk order: " + ", ".join(n.decode("mac_latin2") for n in found))
+    print("Case variants stored alongside originals: " +
+          (", ".join(r["query"] for n, r in variants.items() if n in found) or "none"))
+    print("Read-only verification; native case lookup and guest boot are not established.")
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest="action", required=True)
@@ -87,8 +197,16 @@ if __name__ == "__main__":
     host = commands.add_parser("host-check")
     host.add_argument("suite", type=Path)
     host.add_argument("hfsutils_bin", type=Path)
+    image = commands.add_parser("image-check")
+    image.add_argument("suite", type=Path)
+    image.add_argument("filedisk", type=Path)
     args = cli.parse_args()
     if args.action == "prepare":
         prepare(args.new_directory)
-    else:
+    elif args.action == "host-check":
         host_check(args.suite.resolve(), args.hfsutils_bin.resolve())
+    else:
+        try:
+            image_check(args.suite, args.filedisk)
+        except (ValueError, struct.error) as error:
+            raise SystemExit(str(error)) from None

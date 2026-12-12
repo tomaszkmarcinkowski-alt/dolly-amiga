@@ -841,12 +841,27 @@ Use a disposable HFS Standard FileDisk in a Mac OS 8.1 guest with the
 intended system locale/language support. Decode the MacBinary files
 with a Classic importer that preserves the header name. Verify the
 actual on-disk name bytes against the manifest before measuring.
-Then look up original and alternate-case names using the guest File
-Manager (not Finder's visual sort), verify the matching payload,
-and record whether creating a case-only variant is rejected or
-creates a separate entry. Include a multi-leaf catalog and compare
-its raw on-disk key order before choosing a comparator for Dolly.
-Do not test on a physical volume. The guest part remains open.
+Import the controls into the root of the disposable volume and unmount
+it before comparing the resulting FileDisk:
+
+```sh
+python3 tests/prepare_hfs_classic_name_qa.py image-check ./qa-polish ./guest-result.hfv
+```
+
+This verifier reads the raw HFS catalog leaves and verifies the
+original filename bytes and data-fork hashes, reports their physical
+catalog order, and lists any case variants stored alongside originals.
+It does not use a host case comparator to locate the records. It is
+restricted to small, flat Classic test FileDisks with inline extents.
+The host control passed across three leaves; wrong data and names,
+HFS Plus wrappers and a catalog-leaf cycle were refused without writes.
+
+In the guest, look up original and alternate-case names using the
+File Manager (not Finder's visual sort), verify the matching payload,
+and record whether creating a case-only variant is rejected or creates
+a separate entry. Use the raw key order and guest lookup results
+together before choosing a comparator for Dolly. Do not test on a
+physical volume. The guest part remains open.
 
 ### Repeatable WinUAE conversion fixtures
 
