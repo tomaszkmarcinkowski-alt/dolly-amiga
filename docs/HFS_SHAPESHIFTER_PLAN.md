@@ -767,3 +767,36 @@ command remains strict. Host verification compares approved output to
 a strict reference with both data and resource forks, and confirms
 that missing/altered approval and compressed payloads are refused.
 The native GUI flow remains to be exercised in WinUAE.
+
+### Repeatable WinUAE conversion fixtures
+
+Generate a synthetic suite with the host build's `dolly-image`:
+
+```sh
+python3 tests/prepare_hfs_shapeshifter_qa.py conversion ./build/dolly-image ./qa-hfs
+```
+
+With the QA build and matching `hfs.plugin`, use one fresh copy of
+`empty.hdf` per trial. Mount the FileDisk directory read-only in the
+emulator, if supported by the test setup. Only select the offline
+`HFSTEST` partition (LBA 512–2111); `NEIGHBOR` is a sentinel.
+Use separate copies of the correct, missing and stale plugin setups.
+
+| FileDisk / action | Expected post-run verification mode |
+| --- | --- |
+| strict.hfv / Convert to HFS, then approve overwrite | `converted` |
+| review.hfv / Convert to HFS, all three omission rows present, Omit listed items, then approve overwrite | `converted` |
+| review.hfv / Cancel in the omission review | `unchanged` |
+| review.hfv / Omit listed items, then Cancel overwrite | `unchanged` |
+| review.hfv / Continue without converting, then approve overwrite | `raw:review.hfv` |
+| payload.hfv / no Convert action; refusal identifies compressed data; Cancel | `unchanged` |
+| strict.hfv / missing or outdated plugin; refuse before overwrite | `unchanged` |
+
+After each WinUAE session is closed, run
+`python3 tests/prepare_hfs_shapeshifter_qa.py verify ./qa-hfs RUN.hdf MODE`.
+The verifier compares the exact destination bytes, all source hashes,
+and all sectors outside the target, including the RDB and the neighbor.
+The conversion oracle comes from the strict host writer on the companion
+fixture that has the same forks and Classic metadata but no attributes.
+This suite verifies sector contents; it neither checks warning controls
+automatically nor establishes guest bootability.

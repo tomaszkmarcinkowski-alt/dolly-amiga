@@ -1,5 +1,6 @@
 """Build disposable RDB and exact host reference images for emulator QA."""
 import hashlib
+import json
 import pathlib
 import struct
 import subprocess
@@ -38,13 +39,9 @@ def part(next_block, first, last, name):
     return block
 
 
-def prepare(tool, source, output, size):
-    assert size % CYLINDER == 0 and 0 < size <= 8192
-    output.mkdir()
-    flat = output / "source.hfv"
-    flat.write_bytes(source.read_bytes())
-    expected = output / "expected.hfv"
-    subprocess.run([tool, "resize-hfs", str(flat), str(expected), str(size)], check=True)
+def destination(size):
+    if size % CYLINDER or not 0 < size <= 8192:
+        raise ValueError("target must contain whole 32-sector cylinders, at most 8192 sectors")
     disk = bytearray(DISK_CYLINDERS * CYLINDER * SECTOR)
     rdb = bytearray(SECTOR)
     rdb[:4] = b"RDSK"
@@ -63,15 +60,98 @@ def prepare(tool, source, output, size):
     end = edge * CYLINDER * SECTOR
     disk[start:start + 16] = b"DOLLY-QA-TARGET!"
     disk[end:end + 8 * CYLINDER * SECTOR] = b"\xa5" * (8 * CYLINDER * SECTOR)
-    blank = output / "empty.hdf"
-    blank.write_bytes(disk)
+    return disk, start, end
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def prepare(tool, source, output, size):
+    disk, start, end = destination(size)
+    output.mkdir()
+    flat = output / "source.hfv"
+    flat.write_bytes(source.read_bytes())
+    expected = output / "expected.hfv"
+    subprocess.run([tool, "resize-hfs", str(flat), str(expected), str(size)], check=True)
+    (output / "empty.hdf").write_bytes(disk)
     disk[start:end] = expected.read_bytes()
-    (output / "expected.hdf.sha256").write_text(hashlib.sha256(disk).hexdigest() + "\n",
-                                               encoding="ascii")
+    (output / "expected.hdf.sha256").write_text(digest(disk) + "\n", encoding="ascii")
     print(f"Disposable partition: LBA {start // SECTOR} through {end // SECTOR - 1}.")
 
 
+def prepare_conversion(tool, output):
+    # Reuse the host-dispatch fixture structure, with nonzero fork data.
+    from test_hfs_plus_catalog import BLOCK, build_ownership, build_omissions, fork_record_offset, write
+    tags = (81, "com.apple.metadata:_kMDItemUserTags", b"tags", 0x10)
+    comment = (81, "com.apple.metadata:kMDItemFinderComment", b"comment", 0x10)
+    acl = (81, "com.apple.system.Security", b"acl", 0x10)
+    compressed = (81, "com.apple.decmpfs", b"payload", 0x10)
+    samples = {"strict.hfv": build_ownership(),
+               "review.hfv": build_omissions([tags, comment, acl], flags=14),
+               "payload.hfv": build_omissions([compressed])}
+    disk, start, end = destination(1600)
+    output.mkdir()
+    for name, image in samples.items():
+        record = fork_record_offset(image, "Demo")
+        image[record+48:record+56] = b"APPLTEST"
+        write(image, record+12, "II", 0xD0000001, 0xD0000002)
+        image[8*BLOCK:8*BLOCK+140] = bytes(range(140))
+        image[9*BLOCK:9*BLOCK+145] = bytes(reversed(range(145)))
+        (output / name).write_bytes(image)
+
+    expected = output / "expected.hfv"
+    subprocess.run([tool, "convert-hfs-standard", str(output / "strict.hfv"),
+                    str(expected), "1600"], check=True)
+    subprocess.run([tool, "audit-hfs-owners", str(expected)], check=True)
+    expected_data = expected.read_bytes()
+    if len(expected_data) != end - start:
+        raise ValueError("unexpected converted partition length")
+    (output / "empty.hdf").write_bytes(disk)
+    manifest = {"start": start, "end": end, "disk_bytes": len(disk),
+                "prefix": digest(disk[:start]), "suffix": digest(disk[end:]),
+                "unchanged": digest(disk), "converted": digest(expected_data),
+                "sources": {name: digest(image) for name, image in samples.items()}}
+    for name, image in samples.items():
+        if len(image) <= end - start:
+            # Raw Continue writes only the source extent, leaving partition tail alone.
+            manifest["raw:" + name] = digest(image + disk[start + len(image):end])
+    (output / "verify.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="ascii")
+    print(f"Use a FRESH copy of empty.hdf for every trial. Target: HFSTEST/LBA "
+          f"{start // SECTOR}–{end // SECTOR - 1}, not NEIGHBOR.")
+
+
+def verify_conversion(suite, disk_path, mode):
+    manifest = json.loads((suite / "verify.json").read_text(encoding="ascii"))
+    for name, expected in manifest["sources"].items():
+        if digest((suite / name).read_bytes()) != expected:
+            raise SystemExit(f"Source changed: {name}")
+    actual = disk_path.read_bytes()
+    start, end = manifest["start"], manifest["end"]
+    if len(actual) != manifest["disk_bytes"]:
+        raise SystemExit("Incorrect destination disk length")
+    if digest(actual[:start]) != manifest["prefix"] or digest(actual[end:]) != manifest["suffix"]:
+        raise SystemExit("Destination changed outside HFSTEST (RDB or surrounding sectors)")
+    if mode == "unchanged":
+        matches = digest(actual) == manifest[mode]
+    elif mode == "converted" or (mode.startswith("raw:") and mode in manifest):
+        matches = digest(actual[start:end]) == manifest[mode]
+    else:
+        raise SystemExit(f"No such verification mode: {mode}")
+    if not matches:
+        raise SystemExit(f"Destination bytes do not match {mode}")
+    print(f"Verified {mode}; all FileDisks, the RDB and surrounding sectors are unchanged.")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 5:
-        raise SystemExit("usage: prepare_hfs_shapeshifter_qa.py DOLLY_IMAGE FILEDISK NEW_DIR TARGET_SECTORS")
-    prepare(sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), int(sys.argv[4]))
+    if len(sys.argv) == 4 and sys.argv[1] == "conversion":
+        prepare_conversion(sys.argv[2], pathlib.Path(sys.argv[3]))
+    elif len(sys.argv) == 5 and sys.argv[1] == "verify":
+        verify_conversion(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), sys.argv[4])
+    elif len(sys.argv) == 5:
+        prepare(sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), int(sys.argv[4]))
+    else:
+        raise SystemExit("usage: prepare_hfs_shapeshifter_qa.py DOLLY_IMAGE FILEDISK NEW_DIR TARGET_SECTORS"
+                         "\n       prepare_hfs_shapeshifter_qa.py conversion DOLLY_IMAGE NEW_DIR"
+                         "\n       prepare_hfs_shapeshifter_qa.py verify SUITE RESULT.hdf "
+                         "{unchanged|converted|raw:FILE}")
