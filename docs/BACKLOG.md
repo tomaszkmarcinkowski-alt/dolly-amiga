@@ -954,12 +954,14 @@ round trips first. Test complete Apple Partition Map disks separately.
 Prototype resizing on staged copies after the equal-size round trip
 is verified in a Macintosh guest.
 
-Support FileDisk import into a dedicated RDB partition with an inner
-Apple Partition Map and a compatible Macintosh SCSI driver. On export,
-offer a flat Macintosh volume for FileDisk or the full virtual SCSI disk
-with its map and driver. Use the existing Amiga device and unit for
-raw I/O bounded to the selected RDB partition. The conversion requires
-no AmigaDOS mount or additional Amiga driver.
+A flat HFS Standard FileDisk maps to a dedicated RDB partition used as
+a ShapeShifter DeviceDisk; it needs no inner Apple Partition Map or
+on-disk Macintosh driver. Keep any explicitly selected virtual SCSI disk
+layout separate from this flat path. For whole Apple disks and their
+on-disk driver, see [DOL-087](#dol-087--macintosh-kopiowanie-obrazów-partycji-shapeshiftera-i-całych-dysków).
+Use the existing Amiga device and unit for raw I/O bounded to the
+selected RDB partition; no AmigaDOS mount or additional Amiga driver
+is required for the flat path.
 
 Before import, probe the destination filesystem with read-only I/O and
 require approval in Warning Review before overwriting the RDB partition.
@@ -1175,3 +1177,34 @@ Przy braku miejsca lub niepewnej własności bloków odmawiamy przed zapisem.
 nową granicą, potwierdzić zgodność treści i metadanych oraz poprawność
 map przydziału, a dla zbyt małego celu wykazać odmowę bez modyfikacji.
 Źródło i obszary poza celem pozostają nietknięte.
+
+### DOL-087 — Macintosh: kopiowanie obrazów, partycji ShapeShiftera i całych dysków
+
+**Status:** backlog. Zakres: Mac OS do 8.1 włącznie, nośniki używane
+w ShapeShifterze. Wykorzystać istniejące Copy/Create Image/Restore Image
+i jedną wtyczkę HFS. Nie zmieniać zakresu DOL-086.
+
+- Pozwolić kopiować w obie strony między plikiem obrazu Macintosha,
+  dedykowaną partycją Amigi używaną jako DeviceDisk i całym dyskiem.
+  Rozpoznawać płaski FileDisk oraz obraz całego dysku z Apple Partition
+  Map (APM). Przy przejściu od dysku/APM do płaskiego celu wybierać
+  konkretny wolumen; odróżnić ekstrakcję wolumenu od klonowania całej
+  mapy z partycjami. Nie usuwać ani nie scalać partycji automatycznie.
+- Rozróżnić cały nośnik udostępniony jako DeviceDisk od całego dysku
+  Macintosh wystawionego gościowi jako SCSI. Dla dysku startowego SCSI
+  zachować przy klonowaniu lub prawidłowo zbudować Driver Descriptor
+  Map, APM i partycję z kompatybilnym sterownikiem `Apple_Driver*`.
+  Nie dokładać tego sterownika do płaskiego DeviceDisk. Zweryfikować
+  zgodność i prawa do dystrybucji; bez odpowiedniej licencji użyć
+  jawnie wskazanego kompatybilnego sterownika z nośnika użytkownika
+  albo odmówić utworzenia wariantu startowego.
+- Przed zapisem potwierdzić typ, geometrię, granice i zawartość celu.
+  Zmiana mapy całego dysku wymaga osobnego Warning Review. Ścieżka
+  partycyjna nie modyfikuje zewnętrznego RDB ani sąsiadów.
+
+**Warunek ukończenia:** przejścia w obie strony między trzema typami na
+kopii testowej, z niezależnym porównaniem wolumenów i mapy przy klonie
+całego dysku. Oddzielnie sprawdzić odczyt i zimny start Mac OS 8.1
+w ShapeShifterze dla DeviceDisk i całego startowego dysku SCSI.
+Brak zgodnego sterownika lub zbyt mały cel nie może skutkować zapisem
+w wariancie startowym.
