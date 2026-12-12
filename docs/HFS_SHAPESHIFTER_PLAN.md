@@ -778,6 +778,19 @@ a strict reference with both data and resource forks, and confirms
 that missing/altered approval and compressed payloads are refused.
 The native GUI flow remains to be exercised in WinUAE.
 
+### Legacy Classic System Folder blessing
+
+HFS Plus normally records the Classic System Folder in
+`finderInfo[3]`. When both copies of this field are zero, Dolly can
+recover an older Classic blessing from matching `finderInfo[0]`
+values in both headers. The referenced catalog folder must contain a
+unique Classic System file with a valid version resource, and neither
+header may mark that same folder as the OS X startup directory. The
+conversion writes the corroborated CNID into both HFS Standard MDBs.
+A failed check leaves the output unblessed; a folder name or generic
+startup pointer is not sufficient. The host checks a synthetic Mac OS
+8.1 System resource after conversion, not a guest boot.
+
 ### Repeatable WinUAE conversion fixtures
 
 Generate a synthetic suite with the host build's `dolly-image`:

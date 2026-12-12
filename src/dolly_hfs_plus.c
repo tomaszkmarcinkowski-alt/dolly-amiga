@@ -65,8 +65,8 @@ const char *dolly_hfs_plus_read_conversion_headers(DollyBlockSource *source,
         return "Cannot read the alternate HFS Plus header.";
 
     /* This first conversion subset refuses conflicting copies rather than
-     * choosing one. Only the explicit Classic Finder field is relevant;
-     * generic boot pointers may describe a different operating system. */
+     * choosing one. At header level only the explicit Classic Finder
+     * field is meaningful; the catalog can corroborate a legacy hint. */
     /* Mutable timestamps, counts and UUID alone are not gates. */
     if(u16(alt)!=HFS_PLUS || u16(alt+2)!=4 || u32(alt+12) ||
        (u32(alt+4)&0x2900u)!=(attrs&0x2900u) ||
@@ -78,7 +78,7 @@ const char *dolly_hfs_plus_read_conversion_headers(DollyBlockSource *source,
         if(!fork_valid(main+112+i*80,count,bs,minimum))
             return "Invalid HFS Plus metadata fork in the volume header.";
     }
-    uint32_t classic=u32(main+92); /* finderInfo[3]; never substitute finderInfo[0] here. */
+    uint32_t classic=u32(main+92); /* finderInfo[3]; no unverified fallback here. */
     if(!folder_id_valid(classic))
         return "HFS Plus Classic blessing references a reserved catalog ID.";
     *out=(DollyHfsPlusHeaders){.allocation_block_bytes=bs,.total_blocks=count,

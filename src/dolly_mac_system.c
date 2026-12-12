@@ -198,7 +198,7 @@ static int system_record(void *context,uint32_t parent,const unsigned char *name
     return 1;
 }
 
-static DollyMacSystem scan_catalog(const MacSpan *v,const MacFork *cat,int plus,uint32_t folder) {
+DollyMacSystem dolly_mac_catalog_system(const MacSpan *v,const MacFork *cat,int plus,uint32_t folder) {
     MacSystemCatalog c={.span=v,.plus=plus,.folder=folder};
     if(dolly_mac_walk_catalog(v,cat,plus,system_record,&c) && c.folders==1 && c.systems==1)
         return read_version(v,&c.system);
@@ -246,7 +246,7 @@ static DollyMacSystem probe_volume(MacSpan v,DollyAppleMedia media) {
     MacFork catalog;
     if(!dolly_mac_inline_fork(&v,&catalog,plus,h+(plus?288:150),plus?u64(h+272):u32(h+146)))
         return unknown;
-    return scan_catalog(&v,&catalog,plus,folder);
+    return dolly_mac_catalog_system(&v,&catalog,plus,folder);
 }
 
 static unsigned key(DollyMacSystem v) {

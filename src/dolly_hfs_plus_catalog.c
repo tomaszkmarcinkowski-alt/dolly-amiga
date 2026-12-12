@@ -379,6 +379,27 @@ static int loss_record(void *context,const unsigned char *record,unsigned length
     return 1;
 }
 
+/* finderInfo[0] may also name the OS X startup directory. Only use
+ * this legacy candidate if both HFS Plus headers agree and the existing
+ * Classic probe corroborates the folder and a unique typed System file
+ * with a parseable vers resource. Never infer blessing from its name. */
+static void recover_legacy_blessing(PlusIndex *c,const unsigned char *h,const MacFork *catalog) {
+    const uint32_t candidate=u32(h+80);
+    if(c->report->classic_folder || !candidate || candidate==u32(h+100))return;
+    const PlusItem *folder=inventory_find(c,candidate);
+    if(!folder || folder->kind!=1)return;
+    unsigned char alt[SECTOR];
+    const MacSpan *v=c->span;
+    if(!dolly_mac_span_read(v,v->bytes-2u*SECTOR,alt,sizeof(alt)) ||
+       u16(alt)!=0x482b || u16(alt+2)!=4 || u32(alt+80)!=candidate ||
+       u32(alt+92) || u32(alt+100)==candidate)
+        return;
+    if(dolly_mac_catalog_system(v,catalog,1,candidate).status
+       !=DOLLY_MAC_SYSTEM_VERSION_FOUND)return;
+    c->report->classic_folder=candidate;
+    strcpy(c->report->classic_name,folder->name);
+}
+
 static int review_losses(PlusIndex *c,const MacFork *attributes) {
     if(attributes->logical) {
         int empty=empty_metadata_tree(c->span,attributes);
@@ -450,7 +471,10 @@ const char *dolly_hfs_plus_read_inventory(DollyBlockSource *source,uint64_t star
         why="Catalog file and directory totals differ from the volume header.";
     else if(loss_review && !review_losses(&c,&attributes))why=c.why;
     else if(audit_ownership && !finish_ownership(&c,&bitmap,u32(h+48)))why=c.why;
-    if(!why)*out=report;
+    if(!why) {
+        recover_legacy_blessing(&c,h,&catalog);
+        *out=report;
+    }
     else if(loss_review)loss_review->count=0;
     *bad_id=c.bad_id;
     free(c.claims);

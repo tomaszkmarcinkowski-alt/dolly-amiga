@@ -724,7 +724,7 @@ static int inspect_hfs_plus_catalog(const char *path,uint64_t start,uint64_t byt
     if(report.classic_folder)
         printf("Classic System Folder candidate: %s (CNID %" PRIu32 ").\n",
                report.classic_name,report.classic_folder);
-    else puts("No explicit Classic blessing in the volume header.");
+    else puts("No Classic blessing could be verified in the volume headers.");
     if(report.ownership_verified) {
         printf("Allocation bitmap: %" PRIu32 " owned, %" PRIu32 " free blocks.\n",
                report.used_blocks,report.free_blocks);

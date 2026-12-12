@@ -2,6 +2,7 @@
 #define DOLLY_MAC_CATALOG_INTERNAL_H
 #include "dolly_block_source.h"
 #include "dolly_hfs_plus_catalog.h"
+#include "dolly_mac_system.h"
 
 enum { SECTOR=512, MAX_LEAVES=4096, MAX_TREE_SCAN=8*1024*1024 };
 
@@ -39,6 +40,7 @@ int dolly_mac_read_fork(const MacSpan *,const MacFork *,uint64_t,void *,size_t);
 int dolly_mac_inline_fork(const MacSpan *,MacFork *,int,const unsigned char *,uint64_t);
 int dolly_mac_walk_leaves(const MacSpan *,const MacFork *,int,MacLeafRecordFn,void *);
 int dolly_mac_walk_catalog(const MacSpan *,const MacFork *,int,MacCatalogRecordFn,void *);
+DollyMacSystem dolly_mac_catalog_system(const MacSpan *,const MacFork *,int,uint32_t);
 const char *dolly_hfs_plus_read_inventory(DollyBlockSource *,uint64_t,uint64_t,int,
                                          DollyHfsPlusCatalogReport *,uint32_t *,DollyHfsPlusLossReview *,
                                          MacCatalogRecordFn,void *);

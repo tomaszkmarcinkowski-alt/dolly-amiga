@@ -518,7 +518,7 @@ filesystem identification, Classic System version detection, Disk Vet
 audit and repair, ShapeShifter resize, and HFS+ to Standard conversion.
 There is no separate repair module or Plus module. The operation
 descriptor uses standalone ID `HFS `, operation ABI 2 and HFS operation
-revision 5. Unlike the native Amiga filesystems, the HFS module is not
+revision 6. Unlike the native Amiga filesystems, the HFS module is not
 dispatched by the partition's configured DosType.
 
 The module reads only a bounded source or returns a read-only projected

@@ -83,8 +83,8 @@ def fixture(file='Demo', sibling=None, blessed=80, parent=80, wrong_thread=False
     return image
 
 
-def build_ownership(*, attrs=False, sibling=None):
-    image = fixture(sibling=sibling)
+def build_ownership(*, attrs=False, sibling=None, file="Demo"):
+    image = fixture(sibling=sibling, file=file)
     tree = 2*BLOCK
     image[tree+8] = 1
     write(image, tree+10, 'H', 3)
@@ -108,7 +108,7 @@ def fork_record_offset(image, name):
     node = 4*BLOCK
     for i in range(struct.unpack_from('>H', image, node+10)[0]):
         at = node + struct.unpack_from('>H', image, node+BLOCK-2*(i+1))[0]
-        if image[at+8:at+8+len(encoded(name))] == encoded(name):
+        if struct.unpack_from('>H', image, at+6)[0] == len(name) and image[at+8:at+8+len(encoded(name))] == encoded(name):
             return at+2+struct.unpack_from('>H', image, at)[0]
     raise AssertionError(name)
 
@@ -152,7 +152,7 @@ def main(tool, dispatch=None):
         source = fixture()
         run(source, b'resource forks: 145 bytes in 1 files', True)
         run(source, b'System Folder (CNID 80)', True)
-        run(fixture(blessed=0), b'No explicit Classic blessing', True)
+        run(fixture(blessed=0), b'No Classic blessing could be verified', True)
         run(fixture(blessed=81), b'does not resolve to a catalog directory')
         run(fixture(blessed=85), b'does not resolve to a catalog directory')
         run(fixture(file='A'*31), b'CNID 80', True)
@@ -299,6 +299,39 @@ def main(tool, dispatch=None):
 
         convert(all_losses, b'Extended attributes are outside')
         assert not destination.exists()
+        # Older Classic volume: generic startup folder in both headers
+        # and a typed System with a valid version resource, but no [3].
+        from test_mac_system import resource as classic_version_resource
+        legacy = build_ownership(file='System')
+        for header in (2*SECTOR, len(legacy)-2*SECTOR):
+            write(legacy, header+80, 'I', 80)
+            write(legacy, header+92, 'I', 0)
+        system = fork_record_offset(legacy, 'System')
+        legacy[system+48:system+56] = b'zsysMACS'
+        system_resource = classic_version_resource(0x08, 0x10)
+        write(legacy, system+168, 'Q', len(system_resource))
+        legacy[9*BLOCK:9*BLOCK+len(system_resource)] = system_resource
+        for variant in ('valid', 'osx', 'different-headers', 'bad-resource', 'wrong-file-type'):
+            sample = bytearray(legacy)
+            if variant == 'osx':
+                write(sample, 2*SECTOR+100, 'I', 80)  # Finder's OS X field.
+            elif variant == 'different-headers':
+                write(sample, len(sample)-2*SECTOR+80, 'I', 2)
+            elif variant == 'bad-resource':
+                write(sample, 9*BLOCK+170, 'I', 0x00ffffff)
+            elif variant == 'wrong-file-type':
+                sample[system+48:system+52] = b'APPL'
+            convert(sample, b'Verified new HFS Standard image', True)
+            target = destination.read_bytes()
+            for header in (2*SECTOR, len(target)-2*SECTOR):
+                assert struct.unpack_from('>I', target, header+92)[0] == (80 if variant == 'valid' else 0)
+            if variant == 'valid':
+                result = subprocess.run([tool, 'inspect-mac-system', str(destination)], check=True,
+                                        capture_output=True)
+                assert b'Mac OS 8.1' in result.stdout, result
+                if dispatch:
+                    subprocess.run([dispatch, str(path), str(destination)], check=True)
+            destination.unlink()
         if dispatch:
             # Both source forks contain distinctive bytes; the reviewed copy must
             # match the strict result from the source with no attributes at all.
