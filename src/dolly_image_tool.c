@@ -701,11 +701,12 @@ static int audit_hfs(const char *path,uint64_t start,uint64_t bytes,int level) {
             {DOLLY_HFS_BAD_EXTENTS_TREE,"Invalid Extents Overflow B-tree structure."},
             {DOLLY_HFS_BAD_CATALOG_TREE,"Invalid Catalog B-tree structure."},
             {DOLLY_HFS_TREE_CHECK_INCOMPLETE,"Tree audit incomplete: metadata cannot support a bounded check."},
-            {DOLLY_HFS_OWNERSHIP_INCOMPLETE,"Ownership audit incomplete: requires a clean volume with no overflow extents."},
+            {DOLLY_HFS_OWNERSHIP_INCOMPLETE,"Ownership audit incomplete: unsupported or inconsistent allocation metadata."},
             {DOLLY_HFS_BAD_CATALOG_RECORD,"Invalid Catalog record or file count."},
             {DOLLY_HFS_SHARED_ALLOCATION,"Multiple forks or metadata extents claim the same allocation block."},
             {DOLLY_HFS_CLAIMED_BLOCK_FREE,"A claimed block is marked free in the bitmap."},
-            {DOLLY_HFS_UNCLAIMED_ALLOCATION,"An allocated block has no verified owner."}
+            {DOLLY_HFS_UNCLAIMED_ALLOCATION,"An allocated block has no verified owner."},
+            {DOLLY_HFS_BAD_OVERFLOW_RECORD,"Missing, duplicate, invalid or unused file extent overflow record."}
         };
         if(report.bitmap_scanned)
             printf("Allocation block: %" PRIu32 " bytes; bitmap: %" PRIu32 " used, %" PRIu32
@@ -720,10 +721,12 @@ static int audit_hfs(const char *path,uint64_t start,uint64_t bytes,int level) {
                        i?"Catalog":"Extents Overflow",report.tree_leaf_records[i]);
             if(level==2) {
                 if(report.ownership_scanned)
-                    printf("Inline claims: %" PRIu32 " files, %" PRIu32 " data blocks, %" PRIu32
+                    printf("Allocation claims: %" PRIu32 " files, %" PRIu32 " data blocks, %" PRIu32
                            " resource blocks; %" PRIu32 " unclaimed, %" PRIu32 " claimed but free.\n",
                            report.catalog_files,report.data_blocks,report.resource_blocks,
                            report.unclaimed_blocks,report.claimed_free_blocks);
+                if(report.ownership_scanned && report.overflow_records_matched)
+                    printf("Matched %" PRIu32 " Extents Overflow records.\n",report.overflow_records_matched);
                 puts("Read-only ownership audit; catalog relationships and key ordering were not validated.");
             }else puts("Read-only structural audit; key order, record contents and file ownership were not validated.");
         }else puts("Read-only preliminary audit; B-trees and file ownership were not validated.");

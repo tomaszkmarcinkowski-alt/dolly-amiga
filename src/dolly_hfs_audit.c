@@ -120,10 +120,72 @@ typedef enum TreeResult {
     TREE_OK, TREE_BAD, TREE_LIMIT, TREE_IO, TREE_CONFLICT
 } TreeResult;
 
+enum { HFS_MAX_OVERFLOW_RECORDS=1024, HFS_DATA_FORK=0, HFS_RESOURCE_FORK=255 };
+
+typedef struct HfsOverflow {
+    uint32_t file_id;
+    uint16_t logical_start;
+    unsigned char fork,used;
+    unsigned char extents[12];
+} HfsOverflow;
+
+typedef struct HfsOverflowList {
+    HfsOverflow *entries;
+    uint32_t count,capacity,consumed;
+} HfsOverflowList;
+
+static int compare_overflow(const void *left,const void *right) {
+    const HfsOverflow *a=left,*b=right;
+    if(a->file_id!=b->file_id)return a->file_id<b->file_id?-1:1;
+    if(a->fork!=b->fork)return a->fork<b->fork?-1:1;
+    if(a->logical_start!=b->logical_start)return a->logical_start<b->logical_start?-1:1;
+    return 0;
+}
+
+static TreeResult collect_overflow_record(HfsOverflowList *list,const HfsMdb *mdb,
+                                         const unsigned char *key,const unsigned char *data,
+                                         unsigned length) {
+    if(key[0]!=7 || length!=12 || list->count>=list->capacity ||
+       (key[1]!=HFS_DATA_FORK && key[1]!=HFS_RESOURCE_FORK))return TREE_BAD;
+    uint32_t file=u32(key+2);
+    /* System files, including bad blocks, require a separate audit. */
+    if(file<16u)return file?TREE_LIMIT:TREE_BAD;
+    uint16_t logical_start=u16(key+6);
+    if(!logical_start || !u16(data+2))return TREE_BAD;
+    unsigned hole=0;
+    for(unsigned i=0;i<3u;++i) {
+        uint32_t first=u16(data+i*4u),count=u16(data+i*4u+2u);
+        if(!count) {
+            if(first)return TREE_BAD;
+            hole=1;
+        }else if(hole || first>=mdb->total || count>mdb->total-first)return TREE_BAD;
+    }
+    HfsOverflow *entry=&list->entries[list->count++];
+    *entry=(HfsOverflow){.file_id=file,.logical_start=logical_start,.fork=key[1]};
+    for(unsigned i=0;i<12u;++i)entry->extents[i]=data[i];
+    return TREE_OK;
+}
+
+static HfsOverflow *find_overflow(HfsOverflowList *list,uint32_t file_id,
+                                  unsigned char fork,uint32_t logical_start) {
+    if(logical_start>65535u)return NULL;
+    HfsOverflow key={.file_id=file_id,.logical_start=(uint16_t)logical_start,.fork=fork};
+    uint32_t first=0,last=list->count;
+    while(first<last) {
+        uint32_t i=first+(last-first)/2u;
+        int order=compare_overflow(&list->entries[i],&key);
+        if(!order)return &list->entries[i];
+        if(order<0)first=i+1u;
+        else last=i;
+    }
+    return NULL;
+}
+
 typedef struct HfsClaims {
     const HfsMdb *mdb;
     DollyHfsAudit *report;
     unsigned char *map;
+    HfsOverflowList *overflow;
 } HfsClaims;
 
 static int claim_blocks(HfsClaims *claims,uint32_t start,uint32_t count) {
@@ -138,25 +200,36 @@ static int claim_blocks(HfsClaims *claims,uint32_t start,uint32_t count) {
     return 1;
 }
 
-static TreeResult claim_fork(HfsClaims *claims,const unsigned char *ext,
-                             uint32_t logical,uint32_t physical,uint32_t *reported) {
-    unsigned empty_seen=0;
-    uint32_t blocks=0;
-    for(unsigned i=0;i<3;++i) {
-        uint32_t first=u16(ext+i*4u),count=u16(ext+i*4u+2u);
-        if(!count) {
-            if(first)return TREE_BAD;
-            empty_seen=1;
-        }else {
-            if(empty_seen || first>=claims->mdb->total || count>claims->mdb->total-first)
-                return TREE_BAD;
-            if(!claim_blocks(claims,first,count))return TREE_CONFLICT;
-            blocks+=count;
+static TreeResult claim_fork(HfsClaims *claims,uint32_t file_id,unsigned char fork,
+                             const unsigned char *ext,uint32_t logical,
+                             uint32_t physical,uint32_t *reported) {
+    if(logical>physical || physical%claims->mdb->size)return TREE_BAD;
+    uint32_t blocks=0,target=physical/claims->mdb->size;
+    if(target>claims->mdb->total)return TREE_BAD;
+    for(;;) {
+        unsigned empty_seen=0;
+        for(unsigned i=0;i<3;++i) {
+            uint32_t first=u16(ext+i*4u),count=u16(ext+i*4u+2u);
+            if(!count) {
+                if(first)return TREE_BAD;
+                empty_seen=1;
+            }else {
+                if(empty_seen || first>=claims->mdb->total || count>claims->mdb->total-first ||
+                   count>target-blocks)return TREE_BAD;
+                if(!claim_blocks(claims,first,count))return TREE_CONFLICT;
+                blocks+=count;
+            }
         }
+        if(blocks==target)break;
+        HfsOverflow *extra=find_overflow(claims->overflow,file_id,fork,blocks);
+        if(!extra || extra->used || empty_seen) {
+            claims->report->issues|=DOLLY_HFS_BAD_OVERFLOW_RECORD;
+            return TREE_CONFLICT;
+        }
+        extra->used=1;
+        ++claims->overflow->consumed;
+        ext=extra->extents;
     }
-    uint64_t bytes=(uint64_t)blocks*claims->mdb->size;
-    if(logical>physical || bytes>physical || physical%claims->mdb->size)return TREE_BAD;
-    if(bytes<physical)return TREE_LIMIT;
     *reported+=blocks;
     return TREE_OK;
 }
@@ -172,10 +245,11 @@ static TreeResult catalog_claim(HfsClaims *claims,const unsigned char *key,
     if(record[0]==1u)return length==70u && key[6]?TREE_OK:TREE_BAD;
     if(record[0]!=2u || length!=102u || !key[6] || u32(record+20)<16u)return TREE_BAD;
     ++claims->report->catalog_files;
-    TreeResult r=claim_fork(claims,record+74,u32(record+26),u32(record+30),
+    uint32_t file_id=u32(record+20);
+    TreeResult r=claim_fork(claims,file_id,HFS_DATA_FORK,record+74,u32(record+26),u32(record+30),
                             &claims->report->data_blocks);
     if(r!=TREE_OK)return r;
-    return claim_fork(claims,record+86,u32(record+36),u32(record+40),
+    return claim_fork(claims,file_id,HFS_RESOURCE_FORK,record+86,u32(record+36),u32(record+40),
                       &claims->report->resource_blocks);
 }
 
@@ -189,6 +263,7 @@ typedef struct TreeScan {
     unsigned max_key;
     unsigned char *visited;
     HfsClaims *claims;
+    HfsOverflowList *overflow;
     unsigned char node[SECTOR];
 } TreeScan;
 
@@ -266,6 +341,9 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth) {
                 if(r==TREE_BAD)t->claims->report->issues|=DOLLY_HFS_BAD_CATALOG_RECORD;
                 return r;
             }
+        }else if(t->overflow) {
+            r=collect_overflow_record(t->overflow,t->mdb,t->node+start,t->node+payload,end-payload);
+            if(r!=TREE_OK)return r;
         }
     }
     return TREE_OK;
@@ -332,12 +410,31 @@ DollyHfsAuditStatus dolly_hfs_audit_trees(DollyBlockSource *source,uint64_t star
     return out->issues?DOLLY_HFS_AUDIT_ISSUES:DOLLY_HFS_AUDIT_OK;
 }
 
+static TreeResult load_overflow(DollyBlockSource *source,uint64_t start,const HfsMdb *mdb,
+                                uint32_t records,HfsOverflowList *list) {
+    if(!records)return TREE_OK;
+    if(records>HFS_MAX_OVERFLOW_RECORDS)return TREE_LIMIT;
+    list->entries=calloc(records,sizeof(*list->entries));
+    if(!list->entries)return TREE_LIMIT;
+    list->capacity=records;
+    TreeScan scan={.source=source,.mdb=mdb,.volume=start,.extents=mdb->inline_extents,
+                   .max_key=7u,.overflow=list};
+    uint32_t checked=0;
+    TreeResult r=audit_tree(&scan,mdb->tree_bytes[0],&checked);
+    if(r!=TREE_OK)return r;
+    if(checked!=records || list->count!=records)return TREE_BAD;
+    qsort(list->entries,list->count,sizeof(*list->entries),compare_overflow);
+    for(uint32_t i=1;i<list->count;++i)
+        if(!compare_overflow(&list->entries[i-1u],&list->entries[i]))return TREE_BAD;
+    return TREE_OK;
+}
+
 
 DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t start,
                                              uint64_t bytes,DollyHfsAudit *out) {
     DollyHfsAuditStatus status=dolly_hfs_audit_trees(source,start,bytes,out);
     if(status!=DOLLY_HFS_AUDIT_OK && status!=DOLLY_HFS_AUDIT_ISSUES)return status;
-    if(out->trees_checked!=3u || out->tree_leaf_records[0] ||
+    if(out->trees_checked!=3u ||
        (out->issues & DOLLY_HFS_NOT_CLEANLY_UNMOUNTED)) {
         out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
         return DOLLY_HFS_AUDIT_ISSUES;
@@ -351,24 +448,40 @@ DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t 
     if(out->allocation_block_bytes!=mdb.size ||
        out->allocated_blocks+out->free_blocks!=mdb.total ||
        !(mdb.attributes & 0x0100u))return DOLLY_HFS_AUDIT_READ_ERROR;
-    HfsClaims claims={.mdb=&mdb,.report=out,.map=calloc((mdb.total+7u)/8u,1)};
+    HfsOverflowList overflow={0};
+    TreeResult r=load_overflow(source,start,&mdb,out->tree_leaf_records[0],&overflow);
+    if(r!=TREE_OK) {
+        free(overflow.entries);
+        if(r==TREE_IO)return DOLLY_HFS_AUDIT_READ_ERROR;
+        if(r==TREE_BAD)out->issues|=DOLLY_HFS_BAD_OVERFLOW_RECORD;
+        out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
+        return DOLLY_HFS_AUDIT_ISSUES;
+    }
+    HfsClaims claims={.mdb=&mdb,.report=out,.map=calloc((mdb.total+7u)/8u,1),
+                      .overflow=&overflow};
     if(!claims.map) {
+        free(overflow.entries);
         out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
         return DOLLY_HFS_AUDIT_ISSUES;
     }
     for(unsigned i=0;i<6;++i)
         if(!claim_blocks(&claims,mdb.inline_extents[i].start,mdb.inline_extents[i].count)) {
             free(claims.map);
+            free(overflow.entries);
             out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
             return DOLLY_HFS_AUDIT_ISSUES;
         }
     TreeScan scan={.source=source,.mdb=&mdb,.volume=start,.extents=mdb.inline_extents+3,
                    .max_key=37u,.claims=&claims};
     uint32_t records=0;
-    TreeResult r=audit_tree(&scan,mdb.tree_bytes[1],&records);
+    r=audit_tree(&scan,mdb.tree_bytes[1],&records);
     if(r==TREE_OK && (records!=out->tree_leaf_records[1] || out->catalog_files!=files)) {
         out->issues|=DOLLY_HFS_BAD_CATALOG_RECORD;
         r=TREE_BAD;
+    }
+    if(r==TREE_OK && overflow.consumed!=overflow.count) {
+        out->issues|=DOLLY_HFS_BAD_OVERFLOW_RECORD;
+        r=TREE_CONFLICT;
     }
     if(r==TREE_OK) {
         for(uint32_t base=0;base<mdb.total;base+=4096u) {
@@ -389,10 +502,12 @@ DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t 
         }
     }
     free(claims.map);
+    free(overflow.entries);
     if(r==TREE_IO)return DOLLY_HFS_AUDIT_READ_ERROR;
     if(r!=TREE_OK)out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
     else {
         out->ownership_scanned=1;
+        out->overflow_records_matched=overflow.consumed;
         if(out->claimed_free_blocks)out->issues|=DOLLY_HFS_CLAIMED_BLOCK_FREE;
         if(out->unclaimed_blocks)out->issues|=DOLLY_HFS_UNCLAIMED_ALLOCATION;
     }

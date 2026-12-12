@@ -220,7 +220,66 @@ def run_owner_cases(tool, folder):
     run(changed, False, b"Ownership audit incomplete")
 
 
+def run_overflow_cases(tool, folder):
+    volume = fixture()
+    extents = 6 * SECTOR
+    cat = (6 + 16) * SECTOR
+    data = (25, 29, 100, 103, 105, 107, 4700)
+    resource = (37, 39, 43, 45)
+    allocated = set(data + resource + (0, 1, 16, 17))
+    volume[3 * SECTOR:5 * SECTOR] = bytes(2 * SECTOR)
+    for block in allocated:
+        volume[3 * SECTOR + block // 8] |= 0x80 >> (block % 8)
+    for mdb in (PRIMARY, ALT):
+        struct.pack_into(">H", volume, mdb + 34, COUNT - len(allocated))
+        struct.pack_into(">I", volume, mdb + 84, 1)
+        struct.pack_into(">I2H", volume, mdb + 146, 2 * SECTOR, 16, 2)
+
+    def extents_record(blocks):
+        return b"".join(struct.pack(">HH", block, 1) for block in blocks).ljust(12, b"\0")
+
+    key = bytes([7, 0, 0, 0, 0, 2, 1, ord("A")])
+    file = bytearray(102)
+    file[0] = 2
+    for at, val in ((20, 25), (26, 3300), (30, 7 * SECTOR), (36, 1600), (40, 4 * SECTOR)):
+        struct.pack_into(">I", file, at, val)
+    file[74:86] = extents_record(data[:3])
+    file[86:98] = extents_record(resource[:3])
+    volume[cat:cat + SECTOR] = tree_header(1, 1, 1, 1, 1, 37, 2, 0)
+    volume[cat + SECTOR:cat + 2 * SECTOR] = tree_node(255, 1, (key + file,))
+
+    def overflow(fork, owner, logical, blocks):
+        return struct.pack(">BBIH", 7, fork, owner, logical) + extents_record(blocks)
+
+    entries = [overflow(0, 25, 3, data[3:6]), overflow(0, 25, 6, data[6:]),
+               overflow(255, 25, 3, resource[3:])]
+
+    path = folder / "overflow.hfv"
+
+    def run(records, success, needle):
+        image = bytearray(volume)
+        image[extents:extents + SECTOR] = tree_header(1, 1, len(records), 1, 1, 7, 2, 0)
+        image[extents + SECTOR:extents + 2 * SECTOR] = tree_node(255, 1, records)
+        path.write_bytes(image)
+        result = subprocess.run([tool, "audit-hfs-owners", str(path)], capture_output=True)
+        assert (result.returncode == 0) == success, result
+        assert needle in result.stdout + result.stderr, result
+        assert path.read_bytes() == image
+
+    run(entries, True, b"7 data blocks, 4 resource blocks; 0 unclaimed, 0 claimed but free")
+    run(entries, True, b"Matched 3 Extents Overflow records")
+    run(entries[1:], False, b"Missing, duplicate, invalid or unused")
+    run(entries + [entries[0]], False, b"Missing, duplicate, invalid or unused")
+    run(entries + [overflow(0, 26, 3, (31,))], False, b"Missing, duplicate, invalid or unused")
+    run([overflow(0, 25, 4, data[3:6]), *entries[1:]], False, b"Missing, duplicate, invalid or unused")
+    run([*entries[:2], overflow(1, 25, 3, resource[3:])], False, b"Missing, duplicate, invalid or unused")
+    run([*entries[:2], overflow(255, 25, 3, data[6:])], False, b"Multiple forks or metadata extents claim")
+    run([*entries[:2], overflow(255, 25, 3, (COUNT,))], False, b"Missing, duplicate, invalid or unused")
+    run(entries + [overflow(0, 5, 0, (31,))], False, b"Ownership audit incomplete")
+
+
 with tempfile.TemporaryDirectory() as work:
     run_cases(sys.argv[1], pathlib.Path(work))
     run_tree_cases(sys.argv[1], pathlib.Path(work))
     run_owner_cases(sys.argv[1], pathlib.Path(work))
+    run_overflow_cases(sys.argv[1], pathlib.Path(work))

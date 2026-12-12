@@ -150,3 +150,22 @@ lengths, out-of-bounds blocks, file count and unsupported overflow records.
 A separate hfsutils-formatted 8 MiB volume with two files, one containing
 both forks, matched all allocation claims. The audit did not change its
 SHA-256; hfsutils independently exported and verified both fork payloads.
+
+## Implemented: user-file Extents Overflow ownership
+
+The ownership check now also follows additional data and resource fork
+extents. The audit joins them by the file ID, fork type and exact next
+logical allocation-block number. It refuses to certify chains with gaps,
+duplicate keys, double allocation, out-of-bounds blocks, or unused
+records. It checks lengths and reconciles claims with the volume bitmap
+as before. This uses a bounded table of at most 1,024 overflow records.
+Special-file entries (including bad-block reservations), trees that
+themselves need overflow extents to be traversed, and larger tables are
+reported as incomplete, never as proof that unused tail sectors are safe.
+This supersedes the earlier requirement for an empty Extents Overflow tree.
+
+A synthetic case verifies multiple extra records for a data fork and a
+separate resource fork. Independently, a 1,440 KiB volume created and
+fragmented using hfsutils contained two real overflow records; Dolly
+matched both and all bitmap claims. The image digest stayed unchanged and
+hfsutils independently read the fragmented payload back byte-for-byte.
