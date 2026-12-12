@@ -23,7 +23,7 @@ static inline DollyBlockReadResult dolly_unformat_restart_read(void *context,
         const size_t at=offset<view->start?(size_t)(view->start-offset):0;
         const size_t from=offset>view->start?(size_t)(offset-view->start):0;
         const size_t size=bytes-at<4u-from?bytes-at:4u-from;
-        if(memcmp((unsigned char *)buffer+at,"ABRT"+from,size))
+        if(memcmp((unsigned char *)buffer+at,&"ABRT"[from],size))
             return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
         const unsigned char signature[4]={'D','O','S',(unsigned char)view->dos_type};
         memcpy((unsigned char *)buffer+at,signature+from,size);
