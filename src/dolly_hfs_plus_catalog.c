@@ -8,6 +8,7 @@ typedef struct PlusItem {
     uint32_t id,parent,children,actual_children;
     unsigned kind,flags,attribute_flags;
     char name[32];
+    unsigned char extra_dates[8];
 } PlusItem;
 
 typedef struct PlusIndex {
@@ -190,6 +191,9 @@ static int inventory_record(void *context,uint32_t parent,const unsigned char *n
     unsigned mode=u16(r+42)&0xf000u;
     if(mode && mode!=(kind==1?0x4000u:0x8000u))
         return inventory_refuse(c,id,"Special file type is outside the initial conversion subset.");
+    if(c->losses)memcpy(item->extra_dates,r+20,sizeof(item->extra_dates));
+    else if(c->visit && (u32(r+20) || u32(r+24)))
+        return inventory_refuse(c,id,"Unrepresentable HFS Plus timestamps; no file was created.");
     if(c->visit && !c->visit(c->visit_ctx,parent,name,namelen,kind,r,length))
         return inventory_refuse(c,id,"Catalog item is outside the initial HFS Standard writer subset.");
     if(kind==1) {
@@ -301,6 +305,28 @@ static int item_path(PlusIndex *c,const PlusItem *item,char out[256]) {
     return 0;
 }
 
+static int append_loss(PlusIndex *c,const PlusItem *item,DollyHfsPlusLossKind kind,
+                       const char *name,const unsigned char *value,unsigned value_bytes) {
+    uint32_t id=item->id;
+    for(unsigned i=0;i<c->losses->count;i++) {
+        const DollyHfsPlusLoss *row=&c->losses->items[i];
+        if(row->catalog_id==id && row->kind==kind)
+            return inventory_refuse(c,id,"Duplicate HFS Plus attribute record.");
+    }
+    if(c->losses->count>=DOLLY_HFS_PLUS_LOSS_LIMIT)
+        return inventory_refuse(c,id,"Too many HFS Plus omissions for one complete review.");
+    DollyHfsPlusLoss *row=&c->losses->items[c->losses->count];
+    if(!item_path(c,item,row->path))
+        return inventory_refuse(c,id,"HFS Plus item path is too long to show in full.");
+    row->catalog_id=id;
+    row->value_bytes=value_bytes;
+    row->kind=kind;
+    strcpy(row->attribute,name);
+    dolly_sha256_once(value,row->value_bytes,row->value_sha256);
+    c->losses->count++;
+    return 1;
+}
+
 static int loss_record(void *context,const unsigned char *record,unsigned length) {
     PlusIndex *c=context;
     if(length<14)return inventory_refuse(c,8,"Truncated HFS Plus attribute key.");
@@ -333,22 +359,7 @@ static int loss_record(void *context,const unsigned char *record,unsigned length
             !strcmp(name,"com.apple.FinderInfo"))
         return inventory_refuse(c,id,"HFS Plus attribute may contain file data or Finder information; cannot omit it.");
     else return inventory_refuse(c,id,"Unknown HFS Plus attribute; no verified omission rule.");
-    for(unsigned i=0;i<c->losses->count;i++) {
-        const DollyHfsPlusLoss *row=&c->losses->items[i];
-        if(row->catalog_id==id && row->kind==kind)
-            return inventory_refuse(c,id,"Duplicate HFS Plus attribute record.");
-    }
-    if(c->losses->count>=DOLLY_HFS_PLUS_LOSS_LIMIT)
-        return inventory_refuse(c,id,"Too many HFS Plus omissions for one complete review.");
-    DollyHfsPlusLoss *row=&c->losses->items[c->losses->count];
-    if(!item_path(c,item,row->path))
-        return inventory_refuse(c,id,"HFS Plus item path is too long to show in full.");
-    row->catalog_id=id;
-    row->value_bytes=u32(value+12);
-    row->kind=kind;
-    strcpy(row->attribute,name);
-    dolly_sha256_once(value+16,row->value_bytes,row->value_sha256);
-    c->losses->count++;
+    if(!append_loss(c,item,kind,name,value+16,u32(value+12)))return 0;
     item->attribute_flags|=kind==DOLLY_HFS_PLUS_ACL?12u:4u;
     return 1;
 }
@@ -362,6 +373,13 @@ static int review_losses(PlusIndex *c,const MacFork *attributes) {
     }
     for(unsigned i=0;i<c->count;i++) {
         PlusItem *item=&c->items[i];
+        /* These two dates have no Classic equivalent (Apple TN1150).
+         * Approval covers both on-disk values, even if only one is set. */
+        const unsigned char *dates=item->extra_dates;
+        if((u32(dates) || u32(dates+4)) &&
+           !append_loss(c,item,DOLLY_HFS_PLUS_EXTRA_DATES,
+                        "attributeModDate / accessDate",dates,8))
+            return 0;
         /* Some systems set the attributes bit for an ACL, too. Require
          * evidence of an ACL for the security bit and of attributes for
          * a marked object; never silently accept flags with no record. */

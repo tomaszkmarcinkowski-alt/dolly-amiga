@@ -20,7 +20,8 @@ enum { DOLLY_HFS_PLUS_LOSS_LIMIT=32 };
 typedef enum DollyHfsPlusLossKind {
     DOLLY_HFS_PLUS_FINDER_TAGS,
     DOLLY_HFS_PLUS_FINDER_COMMENT,
-    DOLLY_HFS_PLUS_ACL
+    DOLLY_HFS_PLUS_ACL,
+    DOLLY_HFS_PLUS_EXTRA_DATES
 } DollyHfsPlusLossKind;
 
 typedef struct DollyHfsPlusLoss {

@@ -287,6 +287,7 @@ def main(tool, dispatch=None):
         record = fork_record_offset(classic, 'Demo')
         classic[record+48:record+56] = b'APPLTEST'
         write(classic, record+12, 'II', 0xD0000001, 0xD0000002)
+        write(classic, record+28, 'I', 0xD0000003)
         data, resource = bytes(range(140)), bytes(reversed(range(145)))
         classic[8*BLOCK:8*BLOCK+len(data)] = data
         classic[9*BLOCK:9*BLOCK+len(resource)] = resource
@@ -304,6 +305,7 @@ def main(tool, dispatch=None):
             attr_record = fork_record_offset(attr_source, 'Demo')
             attr_source[attr_record+48:attr_record+56] = b'APPLTEST'
             write(attr_source, attr_record+12, 'II', 0xD0000001, 0xD0000002)
+            write(attr_source, attr_record+28, 'I', 0xD0000003)
             attr_source[8*BLOCK:8*BLOCK+len(data)] = data
             attr_source[9*BLOCK:9*BLOCK+len(resource)] = resource
             convert(classic, b'Preserved Classic System Folder CNID 80', True, '1600')
@@ -311,8 +313,18 @@ def main(tool, dispatch=None):
             path.write_bytes(attr_source)
             subprocess.run([dispatch, str(path), str(destination), 'approve'], check=True)
             assert path.read_bytes() == attr_source
+            date_source = bytearray(attr_source)
+            write(date_source, attr_record+20, 'II', 0xD0123456, 0xD09ABCDE)
+            review(date_source, b'DollyQA:System Folder:Demo (CNID 81): extra timestamps, attributeModDate / accessDate, 8 bytes', True)
+            subprocess.run([dispatch, str(path), str(destination), 'approve-dates'], check=True)
+            assert path.read_bytes() == date_source
             assert destination.read_bytes() == expected
             destination.unlink()
+        date_only = bytearray(classic)
+        write(date_only, record+24, 'I', 0xD0120000)
+        review(date_only, b'extra timestamps', True)
+        convert(date_only, b'Unrepresentable HFS Plus timestamps')
+        assert not destination.exists()
         convert(classic, b'The selected target is smaller', False, '1599')
         assert not destination.exists()
         plus_alias = bytearray(classic)
@@ -353,7 +365,7 @@ def main(tool, dispatch=None):
                         r = (at + node[at] + 2) & ~1
                         assert node[r+4:r+12] == b'APPLTEST'
                         assert struct.unpack_from('>I', node, r+20)[0] == 81
-                        assert struct.unpack_from('>II', node, r+44) == (0xD0000001, 0xD0000002)
+                        assert struct.unpack_from('>III', node, r+44) == (0xD0000001, 0xD0000002, 0xD0000003)
                         for field, expected in [(74, data), (86, resource)]:
                             first, blocks = struct.unpack_from('>HH', node, r+field)
                             assert blocks == 1

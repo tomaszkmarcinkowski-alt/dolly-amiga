@@ -46,9 +46,9 @@ static int capture(void *ctx,uint32_t parent,const unsigned char *name,unsigned 
     Convert *v=ctx;
     (void)len;
     if(v->count+2>v->capacity || n>31)return 0;
-    /* Refuse rather than imply Classic can hold later HFS+ timestamps
-     * or BSD permissions. The high mode nibble is checked by the audit. */
-    if(u32(r+20) || u32(r+24) || u32(r+32) || u32(r+36) ||
+    /* The inventory owns date review. BSD permissions remain a hard
+     * refusal; the high mode nibble is independently checked by the audit. */
+    if(u32(r+32) || u32(r+36) ||
        u16(r+40) || (u16(r+42)&0x0fffu) || u32(r+44)) {
         v->refusal="Unrepresentable HFS Plus timestamps or BSD permissions; no file was created.";
         return 0;

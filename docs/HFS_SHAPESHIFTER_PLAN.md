@@ -749,12 +749,18 @@ Convert, a mismatched plugin, and image/RDB/neighbor checks.
 
 ### Explicit omission review (experimental)
 
-The second Warning Review lists every eligible attribute with its
-owner path, catalog ID, name and byte size. Only inline Finder tags,
-Finder comments and ACLs with verified owners can be shown as
-omittable. ACL rows explain that the ACL will not protect the
-destination. Choose **Omit listed items** or **Cancel**. This decision
-does not approve an overwrite and does not change the source.
+The second Warning Review lists every eligible omission with its
+owner path, catalog ID, name and byte size. Eligible attributes are
+inline Finder tags, Finder comments and ACLs with verified owners.
+ACL rows explain that the ACL will not protect the destination.
+The review also lists nonzero attribute-modification and last-access
+dates on files or folders: [Apple TN1150](https://developer.apple.com/library/archive/technotes/tn/tn1150.html)
+marks them as reserved or not maintained by Classic Mac OS. Creation,
+content-modification and backup dates are retained under the existing
+conversion rules. BSD permissions and special file types are not
+eligible for review and still block conversion when unsupported.
+Choose **Omit listed items** or **Cancel**. This decision does not
+approve an overwrite and does not change the source.
 
 The plugin discards its temporary preview before returning the list.
 The exclusive-source pass checks the exact reviewed set, owner paths,
@@ -787,6 +793,7 @@ Use separate copies of the correct, missing and stale plugin setups.
 | strict.hfv / Convert to HFS, then approve overwrite | `converted` |
 | review.hfv / Convert to HFS, all three omission rows present, Omit listed items, then approve overwrite | `converted` |
 | review.hfv / Cancel in the omission review | `unchanged` |
+| dates.hfv / Convert to HFS, Extra timestamps row, Omit listed items, then approve overwrite | `converted` (same Classic dates as strict.hfv) |
 | review.hfv / Omit listed items, then Cancel overwrite | `unchanged` |
 | review.hfv / Continue without converting, then approve overwrite | `raw:review.hfv` |
 | payload.hfv / no Convert action; refusal identifies compressed data; Cancel | `unchanged` |

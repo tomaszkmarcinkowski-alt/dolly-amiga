@@ -225,7 +225,7 @@ static void plugin_conversion(const char *path,const char *reference,int approve
             assert(review);
             req.omissions=review;
             assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_PLAN_OMISSIONS,&req));
-            assert(review->count==3 && !result.view && !dolly_plugin_host);
+            assert(review->count==(unsigned)(approve==2?4:3) && !result.view && !dolly_plugin_host);
             const unsigned count=review->count;
             --review->count;
             assert(!dolly_hfs_plugin_entry(&host,action,&req) && !result.view);
@@ -235,6 +235,21 @@ static void plugin_conversion(const char *path,const char *reference,int approve
             assert(!dolly_hfs_plugin_entry(&host,action,&req) && !result.view);
             assert(strstr(result.error,"no longer match"));
             review->items[1].value_sha256[0]^=1;
+
+            if(approve==2) {
+                unsigned char *dates=NULL;
+                const unsigned char marker[]={0xd0,0x12,0x34,0x56,0xd0,0x9a,0xbc,0xde};
+                for(size_t i=0;i+sizeof(marker)<=bytes.length;++i) {
+                    if(memcmp(bytes.p+i,marker,sizeof(marker)))continue;
+                    assert(!dates);
+                    dates=bytes.p+i;
+                }
+                assert(dates && review->items[3].kind==DOLLY_HFS_PLUS_EXTRA_DATES);
+                dates[7]^=1;
+                assert(!dolly_hfs_plugin_entry(&host,action,&req) && !result.view);
+                assert(!dolly_plugin_host && strstr(result.error,"no longer match"));
+                dates[7]^=1;
+            }
 
             /* Change a real on-disk value after review without altering the
              * source's size, header, catalog owner, name or attribute length. */
@@ -250,13 +265,13 @@ static void plugin_conversion(const char *path,const char *reference,int approve
             assert(!dolly_plugin_host && strstr(result.error,"no longer match"));
             assert(*tag_value=='T');
             assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_PLAN_OMISSIONS,&req));
-            assert(review->count==3 && !result.view && !dolly_plugin_host);
+            assert(review->count==(unsigned)(approve==2?4:3) && !result.view && !dolly_plugin_host);
             /* The refreshed approval must not apply if the source changes back. */
             *tag_value='t';
             assert(!dolly_hfs_plugin_entry(&host,action,&req) && !result.view);
             assert(!dolly_plugin_host && strstr(result.error,"no longer match"));
             assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_PLAN_OMISSIONS,&req));
-            assert(review->count==3 && !result.view && !dolly_plugin_host);
+            assert(review->count==(unsigned)(approve==2?4:3) && !result.view && !dolly_plugin_host);
         }
         assert(dolly_hfs_plugin_entry(&host,action,&req));
         DollyBlockSource *view=result.view;
@@ -285,8 +300,8 @@ static void plugin_conversion(const char *path,const char *reference,int approve
 }
 
 int main(int argc,char **argv) {
-    if(argc==3 || (argc==4 && !strcmp(argv[3],"approve"))) {
-        plugin_conversion(argv[1],argv[2],argc==4);
+    if(argc==3 || (argc==4 && (!strcmp(argv[3],"approve") || !strcmp(argv[3],"approve-dates")))) {
+        plugin_conversion(argv[1],argv[2],argc==3?0:!strcmp(argv[3],"approve-dates")?2:1);
         return 0;
     }
     assert(argc==1);

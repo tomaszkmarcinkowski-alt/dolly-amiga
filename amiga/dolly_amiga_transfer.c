@@ -1105,15 +1105,18 @@ static int review_hfs_omissions(struct Window *parent,const DollyHfsPlusLossRevi
         const DollyHfsPlusLoss *item=&losses->items[i];
         const char *label=item->kind==DOLLY_HFS_PLUS_FINDER_TAGS?"Finder tags":
             item->kind==DOLLY_HFS_PLUS_FINDER_COMMENT?"Finder comment":
-            item->kind==DOLLY_HFS_PLUS_ACL?"Access-control list":NULL;
+            item->kind==DOLLY_HFS_PLUS_ACL?"Access-control list":
+            item->kind==DOLLY_HFS_PLUS_EXTRA_DATES?"Extra timestamps":NULL;
         if(!label)goto done;
         char row[48],detail[662];
         snprintf(row,sizeof(row),"%s (ID %lu)",label,(unsigned long)item->catalog_id);
-        snprintf(detail,sizeof(detail),"Item (catalog ID %lu): %s\nAttribute: %s (%lu bytes).\n"
-                 "HFS Standard cannot represent this attribute. The source keeps it. "
-                 "%sChoose Omit listed items to drop only the attributes in this list, or Cancel.",
+        snprintf(detail,sizeof(detail),"Item (catalog ID %lu): %s\nMetadata: %s (%lu bytes).\n"
+                 "HFS Standard cannot represent this metadata. The source keeps it. "
+                 "%sChoose Omit listed items to drop only the metadata in this list, or Cancel.",
                  (unsigned long)item->catalog_id,item->path,item->attribute,(unsigned long)item->value_bytes,
-                 item->kind==DOLLY_HFS_PLUS_ACL?"The ACL will not protect the destination item. ":"");
+                 item->kind==DOLLY_HFS_PLUS_ACL?"The ACL will not protect the destination item. ":
+                 item->kind==DOLLY_HFS_PLUS_EXTRA_DATES?
+                 "Mac OS 8.1 does not use these dates. The Classic dates are preserved. ":"");
         if(!dolly_warning_add(&review,row,detail,NULL))goto done;
     }
     answer=dolly_warnings_review(parent,&review)==1;
@@ -1905,7 +1908,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                  b,a,transfer_bytes<t->target.length?"Sectors after the Apple disk will remain untouched. ":"");
     } else if(t->hfs_projection==DOLLY_HFS_PROJECTION_CONVERT) {
         char omission[86]="";
-        if(hfs_omitted)snprintf(omission,sizeof(omission),"%u reviewed attributes will be omitted from the destination.\n",hfs_omitted);
+        if(hfs_omitted)snprintf(omission,sizeof(omission),"%u reviewed metadata entries will be omitted from the destination.\n",hfs_omitted);
         snprintf(reason,sizeof(reason),"Convert the HFS Plus FileDisk to HFS Standard.\n%s"
                  "Destination: %.135s, starting at LBA %s. Overwrite %s sectors; the RDB is not rewritten.\n"
                  "Read-back verification is required. No resume file will be available. "
