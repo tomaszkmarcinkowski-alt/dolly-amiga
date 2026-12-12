@@ -373,3 +373,25 @@ identical to the clean reference. The damaged source SHA-256 remained
 The QA executable was
 `2cd06b4cf989851df3d0311dafe4bdfdf99a328c5f85348b6824a1c2fcb1f9cc`.
 This does not qualify Mac OS boot or physical writes.
+
+## Mac OS Extended compatibility advice before writing an RDB partition
+
+When Restore Image or plain Copy to a validated RDB partition detects
+HFS Plus, wrapped HFS Plus, or HFSX, Dolly recommends preparing a new
+HFS Standard image if the guest needs Standard. Detection also covers
+HFS-family data spans inside a validated Apple Partition Map. Cancel
+stops before the overwrite path; Continue as-is does not convert,
+remove a wrapper, or change any filesystem. The original size and
+overwrite gates still apply. The selected Macintosh layout and its
+Extended classification are checked again after confirmation.
+
+This is advice, not a converter. A future conversion must construct a
+new HFS Standard image and prove representability before copying any
+file. [Apple TN1150](https://developer.apple.com/library/archive/technotes/tn/tn1150.html)
+documents the classic 31-character names versus Extended's Unicode
+names of up to 255 characters, and the separate fork and metadata
+structures. A lossless converter therefore needs verified name encoding
+and collision detection, both forks and Finder metadata; it must refuse
+features without a lossless equivalent and cannot promise a bootable
+result without a guest boot test. Host classification tests and both
+MC68000 builds pass. The new advisory itself has not run in WinUAE.

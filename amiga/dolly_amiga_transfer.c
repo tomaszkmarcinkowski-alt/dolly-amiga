@@ -1024,10 +1024,11 @@ static void describe_import_target(DollyBlockSource *blocks,uint64_t start,uint6
 }
 
 static const char *check_shapeshifter_write(const DollyAmigaTransfer *t,DollyBlockSource *input,
-                                           DollyAppleMedia *format,int allow_hfs_resize) {
+                                           DollyAppleMedia *format,int allow_hfs_resize,
+                                           int *has_extended) {
     int oversized;
     uint64_t bytes=dolly_block_size(input);
-    *format=dolly_shapeshifter_media_limits(input,0,bytes,&oversized);
+    *format=dolly_shapeshifter_media_limits(input,0,bytes,&oversized,has_extended);
     if(*format!=DOLLY_APPLE_APM && !dolly_apple_media_is_volume(*format))return NULL;
     if(!dolly_shapeshifter_partition_fits(t->target.start,t->target.length))
         return "The ShapeShifter destination partition must end within the first 4 GiB (last LBA 8388607).";
@@ -1038,6 +1039,14 @@ static const char *check_shapeshifter_write(const DollyAmigaTransfer *t,DollyBlo
     if(bytes>t->target.length && !(allow_hfs_resize && *format==DOLLY_APPLE_HFS))
         return "The complete Macintosh layout must fit the destination partition. No sectors were written.";
     return NULL;
+}
+
+static int confirm_extended_copy(struct Window *parent) {
+    return dolly_amiga_easy_request(parent,"Dolly - ShapeShifter compatibility",
+        "Mac OS Extended (HFS Plus or HFSX) was found in the source. "
+        "If your guest needs Mac OS Standard, cancel and prepare a new HFS Standard image first.\n"
+        "Dolly can copy the source as-is, but does not convert it.",
+        "Continue as-is","Cancel",NULL)==1;
 }
 
 static int collect_volume_overwrite_warnings(DollyAmigaTransfer *t,const DollySurfaceScan *disk,
@@ -1215,6 +1224,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     uint32_t first,last;
     uint32_t apple_first=0,apple_last=0;
     DollyAppleMedia apple_format=DOLLY_APPLE_UNKNOWN;
+    int has_extended=0;
     uint64_t transfer_bytes,smart_block=0;
     SmartCopyPlan smart_report={0};
     uint32_t plugin_requirements=0;
@@ -1412,8 +1422,9 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 dolly_block_size(t->image.blocks)!=t->target.length &&
                 dolly_shapeshifter_file_fits(t->target.length);
 #endif
-            problem=check_shapeshifter_write(t,t->image.blocks,&apple_format,hfs_choice);
+            problem=check_shapeshifter_write(t,t->image.blocks,&apple_format,hfs_choice,&has_extended);
             if(problem)goto fail;
+            if(!resume && has_extended && !confirm_extended_copy(parent))goto cancel;
             if(!resume && dolly_apple_media_is_volume(apple_format)) {
                 snprintf(reason,sizeof(reason),"Detected a flat %s FileDisk.\n"
                          "Build disk adds a partition map and Macintosh driver for ShapeShifter.\n"
@@ -1490,7 +1501,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
 #endif
                 if(!t->image.apple_template) {
                     input=t->hfs_resizing?t->resized_extent:t->image.blocks;
-                    problem=check_shapeshifter_write(t,input,&apple_format,0);
+                    problem=check_shapeshifter_write(t,input,&apple_format,0,NULL);
                     if(problem)goto fail;
                 }
             }
@@ -1598,8 +1609,9 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         }
         input=t->copy_extent;
         if(!smart && !resize && disk->is_rdb_partition && disk->sector_bytes==512u) {
-            problem=check_shapeshifter_write(t,input,&apple_format,0);
+            problem=check_shapeshifter_write(t,input,&apple_format,0,&has_extended);
             if(problem)goto fail;
+            if(!resume && has_extended && !confirm_extended_copy(parent))goto cancel;
         }
     }
     if(resume) {
@@ -1905,9 +1917,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     }
     if(apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format)) {
         DollyAppleMedia checked;
-        problem=check_shapeshifter_write(t,input,&checked,0);
+        int checked_extended=0;
+        problem=check_shapeshifter_write(t,input,&checked,0,&checked_extended);
         if(problem)goto fail;
-        if(checked!=apple_format) {
+        if(checked!=apple_format || checked_extended!=has_extended) {
             problem="The Macintosh layout changed during confirmation.";
             goto fail;
         }

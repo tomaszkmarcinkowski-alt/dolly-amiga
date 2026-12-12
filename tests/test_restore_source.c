@@ -53,7 +53,7 @@ static void check_shapeshifter_limits(void) {
     unsigned char data[8u*512u]={0};
     unsigned char *entry=data+2u*512u;
     DollyBlockSource *source=NULL;
-    int oversized;
+    int oversized,extended;
     assert(dolly_shapeshifter_file_fits(two_gib-512u));
     assert(!dolly_shapeshifter_file_fits(two_gib));
     assert(!dolly_shapeshifter_file_fits(two_gib-1u));
@@ -64,20 +64,20 @@ static void check_shapeshifter_limits(void) {
     assert(dolly_block_open_backend(four_gib,read_sparse_apple,close_memory,data,&source)==DOLLY_BLOCK_OK);
 
     plus_header(entry,0x482b,4,sectors_2gib-1u);
-    assert(dolly_shapeshifter_media_limits(source,0,two_gib-512u,&oversized)==DOLLY_APPLE_HFS_PLUS && !oversized);
-    assert(dolly_shapeshifter_media_limits(source,0,two_gib,&oversized)==DOLLY_APPLE_HFS_PLUS && oversized);
+    assert(dolly_shapeshifter_media_limits(source,0,two_gib-512u,&oversized,&extended)==DOLLY_APPLE_HFS_PLUS && !oversized && extended);
+    assert(dolly_shapeshifter_media_limits(source,0,two_gib,&oversized,&extended)==DOLLY_APPLE_HFS_PLUS && oversized && extended);
     memset(data,0,sizeof(data));
     map_entry(data+512,"Apple_partition_map",1,3);
     map_entry(entry,"Apple_HFS",4,sectors_2gib-1u);
     /* A small logical HFS data area does not hide an oversized APM partition. */
     put32(entry+84,12);
     plus_header(data+6u*512u,0x482b,4,12);
-    assert(dolly_shapeshifter_media_limits(source,0,four_gib,&oversized)==DOLLY_APPLE_APM && !oversized);
+    assert(dolly_shapeshifter_media_limits(source,0,four_gib,&oversized,&extended)==DOLLY_APPLE_APM && !oversized && extended);
     put32(entry+12,sectors_2gib);
-    assert(dolly_shapeshifter_media_limits(source,0,four_gib,&oversized)==DOLLY_APPLE_APM && oversized);
+    assert(dolly_shapeshifter_media_limits(source,0,four_gib,&oversized,&extended)==DOLLY_APPLE_APM && oversized && extended);
     memset(entry+48,0,32);
     strcpy((char *)entry+48,"Apple_Free");
-    assert(dolly_shapeshifter_media_limits(source,0,four_gib,&oversized)==DOLLY_APPLE_APM && !oversized);
+    assert(dolly_shapeshifter_media_limits(source,0,four_gib,&oversized,&extended)==DOLLY_APPLE_APM && !oversized && !extended);
     dolly_block_close(source);
 }
 
@@ -85,6 +85,7 @@ static void check_apple_media(void) {
     unsigned char image[16u*512u]={0},target[17u*512u]={0};
     unsigned char *header=image+1024;
     unsigned char *disk=target+512;
+    int extended=0;
     DollyRestoreExtent source={NULL,0,sizeof(image),512,DOLLY_RESTORE_UNKNOWN};
     DollyRestoreExtent destination={NULL,512,sizeof(image),512,DOLLY_RESTORE_PARTITION};
     assert(dolly_block_open_backend(sizeof(image),read_memory,close_memory,image,&source.blocks)==DOLLY_BLOCK_OK);
@@ -94,19 +95,22 @@ static void check_apple_media(void) {
     assert(dolly_apple_media_probe(source.blocks,0,sizeof(image))==DOLLY_APPLE_HFS_PLUS);
     assert(dolly_apple_media_probe(source.blocks,0,sizeof(image)-512)==DOLLY_APPLE_INVALID);
     plus_header(header,0x4858,5,16);
-    assert(dolly_apple_media_probe(source.blocks,0,sizeof(image))==DOLLY_APPLE_HFSX);
+    assert(dolly_shapeshifter_media_limits(source.blocks,0,sizeof(image),NULL,&extended)
+           ==DOLLY_APPLE_HFSX && extended);
     memset(header,0,512);
     memcpy(header,"BD",2);
     put16(header+14,3);
     put16(header+18,10);
     put32(header+20,512);
     put16(header+28,4);
-    assert(dolly_apple_media_probe(source.blocks,0,sizeof(image))==DOLLY_APPLE_HFS);
+    assert(dolly_shapeshifter_media_limits(source.blocks,0,sizeof(image),NULL,&extended)
+           ==DOLLY_APPLE_HFS && !extended);
     memcpy(header+124,"H+",2);
     put16(header+126,1);
     put16(header+128,8);
     plus_header(image+7u*512u,0x482b,4,8);
-    assert(dolly_apple_media_probe(source.blocks,0,sizeof(image))==DOLLY_APPLE_WRAPPED_HFS_PLUS);
+    assert(dolly_shapeshifter_media_limits(source.blocks,0,sizeof(image),NULL,&extended)
+           ==DOLLY_APPLE_WRAPPED_HFS_PLUS && extended);
     put16(header+128,10);
     assert(dolly_apple_media_probe(source.blocks,0,sizeof(image))==DOLLY_APPLE_INVALID);
     put16(header+128,8);
@@ -127,6 +131,8 @@ static void check_apple_media(void) {
     put32(disk+1024+8,3);
     assert(dolly_apple_media_inspect(destination.blocks,512,sizeof(image),&map)==DOLLY_APPLE_INVALID);
     assert(map.count==0);
+    assert(dolly_shapeshifter_media_limits(destination.blocks,512,sizeof(image),NULL,&extended)
+           ==DOLLY_APPLE_INVALID && !extended);
     put32(disk+1024+8,4);
     put32(disk+1024+80,1);
     assert(dolly_apple_media_probe(destination.blocks,512,sizeof(image))==DOLLY_APPLE_INVALID);

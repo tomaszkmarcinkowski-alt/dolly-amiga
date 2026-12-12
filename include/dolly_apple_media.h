@@ -41,9 +41,10 @@ int dolly_apple_media_is_volume(DollyAppleMedia media);
 int dolly_shapeshifter_file_fits(uint64_t bytes);
 int dolly_shapeshifter_partition_fits(uint64_t start,uint64_t bytes);
 /* Classify the medium and check declared APM partition sizes, excluding
- * Apple_Free space. Also checks the size of a flat Macintosh volume. */
+ * Apple_Free space. For flat media or a fully validated map, the optional
+ * has_extended flag identifies HFS Plus, wrapped Plus, or HFSX. */
 DollyAppleMedia dolly_shapeshifter_media_limits(DollyBlockSource *source,uint64_t start,
-                                               uint64_t bytes,int *volume_too_large);
+                                               uint64_t bytes,int *volume_too_large,int *has_extended);
 
 /* Build a read-only disk view from a flat HFS-family volume and a trusted
  * three-entry APM disk template. The view borrows both inputs until close.

@@ -60,13 +60,17 @@ static DollyAppleMedia probe_volume(DollyBlockSource *source,uint64_t start,uint
     return DOLLY_APPLE_UNKNOWN;
 }
 
+static int extended(DollyAppleMedia media) {
+    return media>=DOLLY_APPLE_HFS_PLUS && media<=DOLLY_APPLE_HFSX;
+}
+
 static DollyAppleMedia probe_map(DollyBlockSource *source,uint64_t start,uint64_t sectors,
                                  unsigned char entry[SECTOR],DollyAppleMap *map,
-                                 uint64_t *largest_partition) {
+                                 uint64_t *largest_partition,int *has_extended) {
     struct MapExtent { uint32_t first,count; } extents[DOLLY_APPLE_MAP_LIMIT];
     uint32_t entries=be32(entry+4);
     unsigned volumes=0;
-    int found_map=0;
+    int found_map=0,found_extended=0;
     if(!entries || entries>=sectors)return DOLLY_APPLE_INVALID;
     if(entries>DOLLY_APPLE_MAP_LIMIT)return DOLLY_APPLE_UNSUPPORTED;
     for(uint32_t i=0;i<entries;++i) {
@@ -97,6 +101,7 @@ static DollyAppleMedia probe_map(DollyBlockSource *source,uint64_t start,uint64_
             uint64_t bytes=(uint64_t)data_count*SECTOR;
             DollyAppleMedia volume=probe_volume(source,start+offset,bytes);
             if(volume==DOLLY_APPLE_INVALID || volume==DOLLY_APPLE_UNREADABLE)return volume;
+            if(extended(volume))found_extended=1;
             if(map && volume!=DOLLY_APPLE_UNKNOWN) {
                 DollyAppleVolume *result=&map->volumes[volumes++];
                 *result=(DollyAppleVolume){.offset=offset,.bytes=bytes,.partition_bytes=partition_bytes,
@@ -110,14 +115,16 @@ static DollyAppleMedia probe_map(DollyBlockSource *source,uint64_t start,uint64_
     }
     if(!found_map)return DOLLY_APPLE_INVALID;
     if(map)map->count=volumes;
+    if(has_extended)*has_extended=found_extended;
     return DOLLY_APPLE_APM;
 }
 
 static DollyAppleMedia inspect_media(DollyBlockSource *source,uint64_t start,uint64_t bytes,
-                                     DollyAppleMap *map,uint64_t *largest_partition) {
+                                     DollyAppleMap *map,uint64_t *largest_partition,int *has_extended) {
     unsigned char header[SECTOR];
     uint64_t sectors=bytes/SECTOR;
     if(map)map->count=0;
+    if(has_extended)*has_extended=0;
     if(!source || start%SECTOR || bytes%SECTOR || !fits(start,bytes,dolly_block_size(source)))
         return DOLLY_APPLE_INVALID;
     if(sectors<2u)return DOLLY_APPLE_UNKNOWN;
@@ -136,14 +143,16 @@ static DollyAppleMedia inspect_media(DollyBlockSource *source,uint64_t start,uin
         }
     }
     if(!read_sector(source,start+SECTOR,header))return DOLLY_APPLE_UNREADABLE;
-    if(be16(header)==PARTITION_MAP)return probe_map(source,start,sectors,header,map,largest_partition);
+    if(be16(header)==PARTITION_MAP)return probe_map(source,start,sectors,header,map,largest_partition,has_extended);
     if(has_driver_descriptor)return DOLLY_APPLE_INVALID;
-    return probe_volume(source,start,bytes);
+    const DollyAppleMedia volume=probe_volume(source,start,bytes);
+    if(has_extended)*has_extended=extended(volume);
+    return volume;
 }
 
 DollyAppleMedia dolly_apple_media_inspect(DollyBlockSource *source,uint64_t start,uint64_t bytes,
                                          DollyAppleMap *map) {
-    return inspect_media(source,start,bytes,map,NULL);
+    return inspect_media(source,start,bytes,map,NULL,NULL);
 }
 
 DollyAppleMedia dolly_apple_media_probe(DollyBlockSource *source,uint64_t start,uint64_t bytes) {
@@ -164,9 +173,9 @@ int dolly_shapeshifter_partition_fits(uint64_t start,uint64_t bytes) {
 }
 
 DollyAppleMedia dolly_shapeshifter_media_limits(DollyBlockSource *source,uint64_t start,
-                                               uint64_t bytes,int *volume_too_large) {
+                                               uint64_t bytes,int *volume_too_large,int *has_extended) {
     uint64_t largest=0;
-    DollyAppleMedia media=inspect_media(source,start,bytes,NULL,&largest);
+    DollyAppleMedia media=inspect_media(source,start,bytes,NULL,&largest,has_extended);
     if(volume_too_large)
         *volume_too_large=(media==DOLLY_APPLE_APM && largest && !dolly_shapeshifter_file_fits(largest)) ||
                           (dolly_apple_media_is_volume(media) && !dolly_shapeshifter_file_fits(bytes));
