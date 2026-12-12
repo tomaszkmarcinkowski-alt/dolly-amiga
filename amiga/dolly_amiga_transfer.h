@@ -11,6 +11,8 @@
 struct MsgPort;
 struct DollyRawOutput;
 
+enum { DOLLY_HFS_PROJECTION_NONE, DOLLY_HFS_PROJECTION_RESIZE, DOLLY_HFS_PROJECTION_CONVERT };
+
 typedef struct DollyAmigaTransfer {
     DollySurfaceScan reader;
     DollyAmigaRestoreSource image;
@@ -39,7 +41,7 @@ typedef struct DollyAmigaTransfer {
     struct Window *parent;
     unsigned minimum_opens,expected_opens;
     int check_target_mounts,may_have_written;
-    int opened,restoring,resizing,hfs_resizing,destination_reload_needed,mount_destination;
+    int opened,restoring,resizing,hfs_projection,destination_reload_needed,mount_destination;
     int switch_to_smart_copy,destination_reselect;
     DollyAllocationFamily allocation_family;
     unsigned mounted_count,mount_skipped;

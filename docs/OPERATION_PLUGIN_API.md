@@ -549,5 +549,7 @@ while a projection is open, close, reopen and unchanged source bytes.
 They do not emulate native loading or relocation. The separate
 `dolly-plugin-probe HFS LOAD` checks the native loader; WinUAE tests
 using the integrated GUI and missing/incompatible module are still
-needed. The desktop CLI links the same engines directly. Native
-conversion is not offered in the GUI yet.
+needed. The desktop CLI links the same engines directly. The QA
+Restore Image path can request a strict conversion view; public builds
+do not enable that experimental action. The strict view cannot apply
+an omission list.

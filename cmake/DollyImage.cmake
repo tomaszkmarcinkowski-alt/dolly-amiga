@@ -59,9 +59,12 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME image_tool_mac_system_preflight
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_mac_system.py"
       $<TARGET_FILE:dolly-image>)
+  if(TARGET test-hfs-shapeshifter)
+    set(hfs_plugin_dispatch_test $<TARGET_FILE:test-hfs-shapeshifter>)
+  endif()
   add_test(NAME image_tool_hfs_plus_catalog_preflight
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_hfs_plus_catalog.py"
-      $<TARGET_FILE:dolly-image>)
+      $<TARGET_FILE:dolly-image> ${hfs_plugin_dispatch_test})
   add_test(NAME image_tool_round_trip
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_image_tool.py"
       $<TARGET_FILE:dolly-image>)

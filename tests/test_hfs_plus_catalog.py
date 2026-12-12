@@ -137,7 +137,7 @@ def build_omissions(entries, flags=6):
     return image
 
 
-def main(tool):
+def main(tool, dispatch=None):
     with tempfile.TemporaryDirectory() as work:
         path = pathlib.Path(work) / 'source.raw'
 
@@ -231,6 +231,9 @@ def main(tool):
         review(all_losses, b'Finder comment, com.apple.metadata:kMDItemFinderComment, 7 bytes', True)
         review(all_losses, b'access control list, com.apple.system.Security, 3 bytes', True)
         review(all_losses, b'No omissions were approved or performed.', True)
+        if dispatch:
+            subprocess.run([dispatch, str(path), 'reject'], check=True)
+            assert path.read_bytes() == all_losses
         audit(all_losses, b'Extended attributes are outside')
         review(clean, b'No extended attributes', True)
         review(build_omissions([tags,tags]), b'Duplicate HFS Plus attribute record')
@@ -337,9 +340,11 @@ def main(tool):
                             start = base + first*alloc
                             assert target[start:start+len(expected)] == expected
             assert len(matches) == 1
+            if dispatch:
+                subprocess.run([dispatch, str(path), str(destination)], check=True)
             destination.unlink()
         assert list(path.parent.iterdir()) == [path], list(path.parent.iterdir())
 
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    main(*sys.argv[1:])

@@ -714,6 +714,35 @@ version checks, Disk Vet audit and separate-copy repair, and resize
 in both directions. The operation retains a loaded module until its
 read-only view is closed, including on cancellation. Host regression
 tests cover that dispatcher lifecycle; native builds do not constitute
-WinUAE or physical-hardware verification. GUI conversion is still
-pending. The host writer and the already published Alpha 11 are not
-changed by this integration.
+WinUAE or physical-hardware verification. The host writer and the
+already published Alpha 11 are not changed by this integration.
+
+### Experimental Restore Image conversion
+
+The existing single Warning Review gains a **Convert to HFS** action
+only when the strict module can project and audit an HFS Standard
+volume of exactly the selected ShapeShifter RDB partition's length.
+This is available only in the native HFS QA build. **Continue** retains
+the existing raw-restore choices, subject to their own size limits;
+**Cancel** does not write. HFSX, wrapped HFS+ and populated attributes
+are not converted. No data or metadata is silently omitted.
+
+After the user chooses conversion, Dolly opens the original FileDisk
+exclusively, checks size and anchors, then plans and audits the output
+again. A separate destination overwrite review precedes writes.
+The existing destination Inhibit, geometry, RDB and range checks still
+apply. Dolly reads the whole projection before writing, verifies the
+written batches, then audits the destination HFS while still locked.
+It writes only the selected partition, never the RDB. There is no
+resume file or generated Macintosh boot code. Mac OS >8.1 warnings
+still refer to the unchanged source; conversion cannot make that
+system bootable in ShapeShifter.
+
+The host exercises conversion through the real operation dispatcher
+and compares its output byte for byte with the image tool at 1,600 and
+66,000 sectors. The same test checks refusal of a fixture with extended
+attributes. Native compilation does not verify the actual requester,
+destination I/O or Macintosh guest boot. Next qualification: supported
+and unsupported fixtures in WinUAE, Cancel versus Continue versus
+Convert, a mismatched plugin, and image/RDB/neighbor checks. An
+explicit omission-review/approval flow remains separate.

@@ -3,6 +3,8 @@
 #include "dolly_restore_transfer.h"
 #include "dolly_shapeshifter_resize.h"
 #include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { SECTOR=512, BATCH=1536, FROM=32*SECTOR, PART=40*SECTOR, OUT=24*SECTOR,
@@ -181,7 +183,59 @@ static void plugin_lifecycle(void) {
     dolly_block_close(input);
 }
 
-int main(void) {
+static Bytes read_fixture(const char *path) {
+    FILE *f=fopen(path,"rb");
+    assert(f && !fseek(f,0,SEEK_END));
+    const long length=ftell(f);
+    assert(length>0 && length%SECTOR==0 && !fseek(f,0,SEEK_SET));
+    Bytes bytes={malloc((size_t)length),(size_t)length};
+    assert(bytes.p && fread(bytes.p,1,bytes.length,f)==bytes.length && !fclose(f));
+    return bytes;
+}
+
+static void plugin_conversion(const char *path,const char *reference) {
+    Bytes bytes=read_fixture(path);
+    DollyBlockSource *input=source(&bytes);
+    const DollyPluginHost common={.size=sizeof(common)};
+    const DollyOperationHost host={sizeof(host),&common,NULL};
+    DollyHfsPluginResult result;
+    DollyHfsPluginRequest req={sizeof(req),input,0,bytes.length,1600,NULL,NULL,&result};
+    if(!strcmp(reference,"reject")) {
+        assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CONVERT_VIEW,&req));
+        assert(!result.view && !dolly_plugin_host && result.error[0]);
+    } else {
+        Bytes expected=read_fixture(reference);
+        req.target_sectors=expected.length/SECTOR;
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CONVERT_VIEW,&req));
+        DollyBlockSource *view=result.view;
+        assert(view && dolly_block_size(view)==expected.length && dolly_plugin_host==&common);
+        assert(result.bad_cnid==80);
+        req.source=view;
+        req.bytes=expected.length;
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT,&req));
+        assert(result.audit_status==DOLLY_HFS_AUDIT_OK && result.detail.audit.ownership_scanned);
+        unsigned char buffer[4096];
+        for(size_t offset=0;offset<expected.length;) {
+            const size_t left=expected.length-offset;
+            const size_t n=left<sizeof(buffer)?left:sizeof(buffer);
+            assert(dolly_block_read(view,offset,buffer,n).status==DOLLY_BLOCK_OK);
+            assert(!memcmp(expected.p+offset,buffer,n));
+            offset+=n;
+        }
+        req.close_view=view;
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
+        free(expected.p);
+    }
+    dolly_block_close(input);
+    free(bytes.p);
+}
+
+int main(int argc,char **argv) {
+    if(argc==3) {
+        plugin_conversion(argv[1],argv[2]);
+        return 0;
+    }
+    assert(argc==1);
     plugin_lifecycle();
     static unsigned char flat[FROM],disk[DISK],old_disk[DISK],out[OUT],initial[FROM];
     hfs(flat);memcpy(initial,flat,FROM);

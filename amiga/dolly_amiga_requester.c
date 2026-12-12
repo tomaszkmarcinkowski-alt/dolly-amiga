@@ -780,7 +780,7 @@ DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
     return warning;
 }
 
-enum { WARN_LIST=1,WARN_ACTION,WARN_SETTINGS,WARN_NEXT,WARN_CANCEL,WARN_KEEP,WARN_MOUNT, WARN_SAVE_RESTORE,WARN_SELECT_RESTORE };
+enum { WARN_LIST=1,WARN_ACTION,WARN_SETTINGS,WARN_NEXT,WARN_CANCEL,WARN_KEEP,WARN_MOUNT, WARN_SAVE_RESTORE,WARN_SELECT_RESTORE,WARN_ALTERNATE_ALL };
 enum { WARN_MOUNT_WIDTH=26 };
 static const char mount_label[]="Mount destination volumes";
 static const char restore_label[]="Save restore file";
@@ -821,7 +821,8 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
         action_width+=TextLength(v->window->RPort,(STRPTR)" (10)",5);
     }
     LONG more_width=TextLength(v->window->RPort,(STRPTR)"More",4)+14;
-    const char *alternate=information || warnings->action_all?NULL:warning->can_keep?"Keep":warning->settings?"Settings":NULL;
+    const char *alternate=information?NULL:warnings->action_all?warnings->alternate_all:
+        warning->can_keep?"Keep":warning->settings?"Settings":NULL;
     LONG alternate_width=alternate && !warning->confirmed?
                          TextLength(v->window->RPort,(STRPTR)alternate,strlen(alternate))+14:0;
     const char *close_label=information?"Close":"Cancel";
@@ -858,7 +859,8 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
         if(!last)return 0;
     }
     if(alternate_width) {
-        v->settings=last=warning_button(v,last,warning->can_keep?WARN_KEEP:WARN_SETTINGS,
+        v->settings=last=warning_button(v,last,warnings->action_all?WARN_ALTERNATE_ALL:
+                                       warning->can_keep?WARN_KEEP:WARN_SETTINGS,
                                        v->x+10+action_width,v->button_y,alternate_width,alternate,!can_act);
         if(!last)return 0;
     }
@@ -939,6 +941,7 @@ static void measure_warning_view(WarningView *v,struct RastPort *rp,
         LONG width=warning_label_width(rp,warnings->action_all?
                                        warnings->action_all:warning->button)+14;
         if(warnings->action_all) {
+            if(warnings->alternate_all)width+=warning_label_width(rp,warnings->alternate_all)+14;
             if(width>v->detail_min)v->detail_min=width;
             break;
         }
@@ -1115,9 +1118,10 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
             } else if(id==WARN_SETTINGS && warning->settings) {
                 settings=warning->settings;
                 done=1;
-            } else if((id==WARN_ACTION || (id==WARN_KEEP && warning->can_keep)) &&
+            } else if((id==WARN_ACTION || (id==WARN_KEEP && warning->can_keep) ||
+                       (id==WARN_ALTERNATE_ALL && warnings->action_all && warnings->alternate_all)) &&
                       can_select && !remaining) {
-                if(warnings->action_all) {done=1;result=1;continue;}
+                if(warnings->action_all) {done=1;result=id==WARN_ALTERNATE_ALL?2:1;continue;}
                 if(choose_one) {
                     done=1;
                     result=(int)v.selected+1;

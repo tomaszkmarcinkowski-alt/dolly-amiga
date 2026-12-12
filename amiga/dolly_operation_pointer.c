@@ -367,7 +367,7 @@ void dolly_operation_pointer_offer_transfer(struct Window *parent,const DollyEnd
     char path[256];
     PointerStage stage;
     int ok;
-    if(!transfer->failure || transfer->image.apple_template || transfer->hfs_resizing ||
+    if(!transfer->failure || transfer->image.apple_template || transfer->hfs_projection ||
        (transfer->job.resume_read && transfer->job.processed==transfer->job.resume_committed) ||
        !request_pointer_path(parent,path))return;
     if(!checkpoint_drawer_safe(path,transfer)) {
