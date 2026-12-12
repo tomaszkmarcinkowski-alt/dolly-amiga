@@ -500,3 +500,39 @@ input, ignored OS X and generic boot pointers, a missing Classic blessing
 and failure cases, with source bytes checked after every call. Host 78/78,
 standalone image tool 3/3, and MC68000 audit library compiled. No guest
 runtime test was run for this gate.
+
+### ShapeShifter compatibility before Copy and Restore Image
+
+Before the destination write review for a 512-byte Amiga RDB partition,
+inspect recognized Macintosh sources for a Classic System version.
+Follow the blessed directory to a unique catalog entry of type `zsys`,
+then read version resource `vers` ID 1 from its resource fork. Neither
+the image format nor the System Folder name establishes a version.
+Report no blessed folder separately from an unverified version in
+`dolly-image inspect-mac-system INPUT.raw [START SECTORS]`. Parsing is
+bounded and read-only; it supports flat Standard, unjournaled Plus and
+Plus inside a Classic wrapper or validated APM map. It does not infer a
+version where the folder, catalog or resource fork cannot be verified,
+does not support metadata or resource forks requiring extent overflow,
+and does not detect OS X installations. On an APM source, a verified
+newer version on any scanned partition triggers the warning.
+
+If a verified version is newer than 8.1, the standard Dolly **Warning**
+reports the version and explains that system will not boot in
+[ShapeShifter](https://shapeshifter.cebix.net/); Continue or Cancel
+does not bypass the ordinary overwrite review. Recheck a known version
+and detect newly identified incompatible versions after confirmation.
+This is not a guarantee of bootability for a version within range.
+
+A separate Dolly **Warning** informs the user when Extended is found.
+Present an explicit conversion choice once a verified converter exists
+for that source; the present build offers only Continue as-is or Cancel.
+Changing HFS+ to Standard does not make an OS newer than 8.1 bootable.
+
+Host regressions cover 7.5.3, the 8.1 boundary, 8.1.1, 8.5, 9.2.2,
+conflicting blessing, missing version resource, invalid offset, catalog
+loops, wrapped Plus and APM. Independent formatter fixtures with a
+synthetic System resource reported 8.5 on both formats and remained
+byte-identical. Host suite 79/79, image-only 4/4, normal and QA MC68000
+builds compiled. Warning interaction itself has not yet been verified
+in WinUAE and no Mac OS guest was started.

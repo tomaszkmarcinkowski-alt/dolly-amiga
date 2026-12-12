@@ -6,6 +6,7 @@
 #include "dolly_apple_media.h"
 #include "dolly_hfs_audit.h"
 #include "dolly_hfs_plus.h"
+#include "dolly_mac_system.h"
 #include "dolly_ffs_analyze.h"
 #include "dolly_allocation_probe.h"
 #include <errno.h>
@@ -672,6 +673,26 @@ done:
     return ok;
 }
 
+static int inspect_mac_system(const char *path,uint64_t start,uint64_t bytes) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK)return 1;
+    if(!bytes)bytes=dolly_block_size(source);
+    DollyAppleMedia media=dolly_apple_media_probe(source,start,bytes);
+    DollyMacSystem system=dolly_mac_system_probe(source,start,bytes,media);
+    dolly_block_close(source);
+    if(system.status==DOLLY_MAC_SYSTEM_VERSION_FOUND) {
+        printf("Classic Mac OS %u.%u",system.major,system.minor);
+        if(system.patch)printf(".%u",system.patch);
+        puts(dolly_mac_system_newer_than_81(system)?
+             ": will not boot in ShapeShifter (maximum 8.1).":
+             ": within ShapeShifter's upper version limit (boot not verified).");
+        return 0;
+    }
+    puts(system.status==DOLLY_MAC_SYSTEM_NO_BLESSED_FOLDER?
+         "No blessed Classic System Folder found.":"Mac OS version could not be verified.");
+    return 1;
+}
+
 static int inspect_hfs_plus(const char *path,uint64_t start,uint64_t bytes) {
     DollyBlockSource *source=NULL;
     if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
@@ -917,13 +938,15 @@ static int image_legacy(int argc,char **argv) {
     if((argc==3 || argc==5) && (!strcmp(argv[1],"audit-hfs") ||
                                !strcmp(argv[1],"audit-hfs-trees") ||
                                !strcmp(argv[1],"audit-hfs-owners") ||
-                               !strcmp(argv[1],"inspect-hfs-plus"))) {
+                               !strcmp(argv[1],"inspect-hfs-plus") ||
+                               !strcmp(argv[1],"inspect-mac-system"))) {
         uint64_t start=0,bytes=0;
         if(argc==5 && (!parse_sectors(argv[3],&start) ||
            !parse_sectors(argv[4],&bytes) || !bytes)) {
             fprintf(stderr,"Provide the start sector and a nonzero sector count.\n");
             return 2;
         }
+        if(!strcmp(argv[1],"inspect-mac-system"))return inspect_mac_system(argv[2],start,bytes);
         if(!strcmp(argv[1],"inspect-hfs-plus"))return inspect_hfs_plus(argv[2],start,bytes);
         return audit_hfs(argv[2],start,bytes,!strcmp(argv[1],"audit-hfs-owners")?2:
                          !strcmp(argv[1],"audit-hfs-trees"));
@@ -1018,6 +1041,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image audit-hfs-trees INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-owners INPUT.raw [START SECTORS]\n"
                    "  dolly-image inspect-hfs-plus INPUT.raw [START SECTORS]\n"
+                   "  dolly-image inspect-mac-system INPUT.raw [START SECTORS]\n"
                    "  dolly-image plan-hfs-resize INPUT.raw TARGET_SECTORS [START SOURCE_SECTORS]\n"
                    "  dolly-image repair-hfs-free-count INPUT.raw NEW_FILE.hfv\n"
                    "  dolly-image resize-hfs INPUT.raw NEW_FILE.hfv TARGET_SECTORS [START SOURCE_SECTORS]\n"
@@ -1075,6 +1099,7 @@ static const ImageArgs commands[]={
     CMD("AUDITHFS","audit-hfs","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSTREES","audit-hfs-trees","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSOWNERS","audit-hfs-owners","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("INSPECTMACSYSTEM","inspect-mac-system","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("INSPECTHFSPLUS","inspect-hfs-plus","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("PLANHFSRESIZE","plan-hfs-resize","FROM/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
         hfs_resize_args,NULL),

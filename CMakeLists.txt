@@ -57,7 +57,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   endif()
 endif()
 
-add_library(dollyrestoresource STATIC src/dolly_restore_source.c src/dolly_restore_transfer.c src/dolly_apple_media.c)
+add_library(dollyrestoresource STATIC src/dolly_restore_source.c src/dolly_restore_transfer.c src/dolly_apple_media.c src/dolly_mac_system.c)
 target_include_directories(dollyrestoresource PUBLIC ${PROJECT_SOURCE_DIR}/include)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dollyrestoresource PRIVATE -Wall -Wextra -Wpedantic -Werror)

@@ -2,6 +2,7 @@
 #include "dolly_shapeshifter_resize.h"
 #endif
 #include "dolly_amiga_transfer.h"
+#include "dolly_mac_system.h"
 #include "dolly_format.h"
 #include "dolly_allocation_probe.h"
 #include "dolly_restore_check.h"
@@ -1041,12 +1042,26 @@ static const char *check_shapeshifter_write(const DollyAmigaTransfer *t,DollyBlo
     return NULL;
 }
 
+static int confirm_mac_version(struct Window *parent,DollyMacSystem version) {
+    if(!dolly_mac_system_newer_than_81(version))return 1;
+    char message[220];
+    char number[22];
+    if(version.patch)snprintf(number,sizeof(number),"%u.%u.%u",version.major,version.minor,version.patch);
+    else snprintf(number,sizeof(number),"%u.%u",version.major,version.minor);
+    snprintf(message,sizeof(message),"Mac OS %s was found on the source.\n"
+             "This system will not boot in ShapeShifter, which supports up to Mac OS 8.1.\n"
+             "Continue copying anyway?",number);
+    const char *buttons[]={"Continue","Cancel"};
+    return dolly_amiga_warning_request(parent,"Warning - ShapeShifter",message,buttons,2,0,0)==1;
+}
+
 static int confirm_extended_copy(struct Window *parent) {
-    return dolly_amiga_easy_request(parent,"Dolly - ShapeShifter compatibility",
+    const char *buttons[]={"Continue as-is","Cancel"};
+    return dolly_amiga_warning_request(parent,"Warning - Mac OS Extended",
         "Mac OS Extended (HFS Plus or HFSX) was found in the source. "
         "If your guest needs Mac OS Standard, cancel and prepare a new HFS Standard image first.\n"
         "Dolly can copy the source as-is, but does not convert it.",
-        "Continue as-is","Cancel",NULL)==1;
+        buttons,2,0,0)==1;
 }
 
 static int collect_volume_overwrite_warnings(DollyAmigaTransfer *t,const DollySurfaceScan *disk,
@@ -1225,6 +1240,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     uint32_t apple_first=0,apple_last=0;
     DollyAppleMedia apple_format=DOLLY_APPLE_UNKNOWN;
     int has_extended=0;
+    DollyMacSystem mac_system={0};
     uint64_t transfer_bytes,smart_block=0;
     SmartCopyPlan smart_report={0};
     uint32_t plugin_requirements=0;
@@ -1424,6 +1440,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
 #endif
             problem=check_shapeshifter_write(t,t->image.blocks,&apple_format,hfs_choice,&has_extended);
             if(problem)goto fail;
+            if(!resume && (apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format))) {
+                mac_system=dolly_mac_system_probe(t->image.blocks,0,dolly_block_size(t->image.blocks),apple_format);
+                if(!confirm_mac_version(parent,mac_system))goto cancel;
+            }
             if(!resume && has_extended && !confirm_extended_copy(parent))goto cancel;
             if(!resume && dolly_apple_media_is_volume(apple_format)) {
                 snprintf(reason,sizeof(reason),"Detected a flat %s FileDisk.\n"
@@ -1611,6 +1631,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         if(!smart && !resize && disk->is_rdb_partition && disk->sector_bytes==512u) {
             problem=check_shapeshifter_write(t,input,&apple_format,0,&has_extended);
             if(problem)goto fail;
+            if(!resume && (apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format))) {
+                mac_system=dolly_mac_system_probe(input,0,dolly_block_size(input),apple_format);
+                if(!confirm_mac_version(parent,mac_system))goto cancel;
+            }
             if(!resume && has_extended && !confirm_extended_copy(parent))goto cancel;
         }
     }
@@ -1923,6 +1947,16 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         if(checked!=apple_format || checked_extended!=has_extended) {
             problem="The Macintosh layout changed during confirmation.";
             goto fail;
+        }
+        if(!resume) {
+            DollyMacSystem again=dolly_mac_system_probe(input,0,dolly_block_size(input),checked);
+            if((dolly_mac_system_newer_than_81(again) || dolly_mac_system_newer_than_81(mac_system) ||
+                mac_system.status==DOLLY_MAC_SYSTEM_VERSION_FOUND) &&
+               (again.status!=mac_system.status || again.major!=mac_system.major ||
+                again.minor!=mac_system.minor || again.patch!=mac_system.patch)) {
+                problem="The Macintosh system version changed during confirmation.";
+                goto fail;
+            }
         }
         if(!smart_rdb_unchanged(disk)) {
             problem="The ShapeShifter destination RDB partition changed during confirmation.";

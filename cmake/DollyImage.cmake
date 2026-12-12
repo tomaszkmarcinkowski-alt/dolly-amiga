@@ -3,6 +3,7 @@
 add_executable(dolly-image
   "${PROJECT_SOURCE_DIR}/src/dolly_image_tool.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_apple_media.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_mac_system.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_allocation_probe.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_ffs_analyze.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_dly_writer.c")
@@ -40,6 +41,9 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
   add_test(NAME image_tool_hfs_standard_audit
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_hfs_audit.py"
+      $<TARGET_FILE:dolly-image>)
+  add_test(NAME image_tool_mac_system_preflight
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_mac_system.py"
       $<TARGET_FILE:dolly-image>)
   add_test(NAME image_tool_round_trip
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_image_tool.py"
