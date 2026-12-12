@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { PLUS_CATALOG_ITEMS=1024, PLUS_ROOT=2, PLUS_BITMAP_MAX=512*1024 };
+enum { PLUS_ROOT=2, PLUS_BITMAP_MAX=512*1024 };
 typedef struct PlusItem {
     uint32_t id,parent,children,actual_children;
     unsigned kind,flags,attribute_flags;
@@ -204,6 +204,11 @@ static int inventory_record(void *context,uint32_t parent,const unsigned char *n
     if(resource.logical)report->files_with_resources++;
     report->data_bytes+=data.logical;
     report->resource_bytes+=resource.logical;
+    for(unsigned i=0;i<DOLLY_HFS_LAYOUT_SIZE_CLASSES;i++) {
+        uint32_t block_bytes=SECTOR<<i;
+        report->target_fork_blocks[i]+=(data.logical+block_bytes-1u)/block_bytes+
+                                       (resource.logical+block_bytes-1u)/block_bytes;
+    }
     return 1;
 }
 
@@ -386,7 +391,7 @@ const char *dolly_hfs_plus_inspect_catalog(DollyBlockSource *source,uint64_t sta
        !dolly_mac_inline_fork(&volume,&catalog,1,h+288,u64(h+272)))
         return "Catalog is out of bounds or needs extent overflow.";
     const uint64_t items=(uint64_t)u32(h+32)+u32(h+36)+1u;
-    if(items>PLUS_CATALOG_ITEMS)return "Catalog exceeds the initial conversion item limit.";
+    if(items>DOLLY_HFS_PLUS_CATALOG_LIMIT)return "Catalog exceeds the initial conversion item limit.";
     PlusIndex c={.capacity=(unsigned)items,.span=&volume,.report=&report,.losses=loss_review};
     c.items=calloc(c.capacity,sizeof(*c.items));
     c.threads=calloc(c.capacity,sizeof(*c.threads));

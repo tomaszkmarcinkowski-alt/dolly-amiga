@@ -7,6 +7,7 @@
 #include "dolly_hfs_audit.h"
 #include "dolly_hfs_plus.h"
 #include "dolly_hfs_plus_catalog.h"
+#include "dolly_hfs_standard_layout.h"
 #include "dolly_mac_system.h"
 #include "dolly_ffs_analyze.h"
 #include "dolly_allocation_probe.h"
@@ -743,6 +744,39 @@ static int inspect_hfs_plus_catalog(const char *path,uint64_t start,uint64_t byt
     return 0;
 }
 
+static int plan_hfs_standard(const char *path,uint64_t sectors) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK)return 1;
+    const uint64_t bytes=dolly_block_size(source);
+    DollyHfsPlusHeaders headers;
+    DollyHfsPlusCatalogReport report;
+    uint32_t bad_id=0;
+    const char *why=dolly_hfs_plus_read_conversion_headers(source,0,bytes,&headers);
+    if(!why)why=dolly_hfs_plus_inspect_catalog(source,0,bytes,1,&report,&bad_id,NULL);
+    dolly_block_close(source);
+    DollyHfsStandardLayout plan={0};
+    if(!why)why=dolly_hfs_plan_standard_layout(&report,sectors,&plan);
+    if(plan.minimum_filedisk_sectors)
+        printf("Minimum FileDisk: %" PRIu32 " sectors (geometry: %" PRIu32 " sectors).\n",
+               plan.minimum_filedisk_sectors,plan.minimum_geometry_sectors);
+    if(why) {
+        if(bad_id)fprintf(stderr,"Catalog ID %" PRIu32 ": ",bad_id);
+        fprintf(stderr,"%s\n",why);
+        return 1;
+    }
+    printf("Target: %" PRIu32 " sectors, %" PRIu32 "-byte allocation blocks, %" PRIu32
+           " used and %" PRIu32 " free.\n",plan.target_sectors,plan.block_sectors*512u,
+           plan.used_blocks,plan.free_blocks);
+    printf("Catalog: %" PRIu32 " nodes (%" PRIu32 " leaves), %" PRIu32
+           " blocks; overflow tree: %" PRIu32 " block; file forks: %" PRIu32 " blocks.\n",
+           plan.catalog_nodes,plan.catalog_leaves,plan.catalog_blocks,plan.overflow_blocks,plan.fork_blocks);
+    printf("Bitmap: %" PRIu32 " sectors; allocation starts at sector %" PRIu32
+           "; alternate MDB at sector %" PRIu32 ".\n",plan.bitmap_sectors,
+           plan.allocation_start_sector,plan.alternate_mdb_sector);
+    puts("Read-only layout preview. No conversion was written.");
+    return 0;
+}
+
 static int inspect_hfs_plus(const char *path,uint64_t start,uint64_t bytes) {
     DollyBlockSource *source=NULL;
     if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
@@ -963,6 +997,14 @@ done:
 }
 
 static int image_legacy(int argc,char **argv) {
+    if((argc==3 || argc==4) && !strcmp(argv[1],"plan-hfs-standard")) {
+        uint64_t target_bytes=0;
+        if(argc==4 && (!parse_sectors(argv[3],&target_bytes) || !target_bytes)) {
+            fprintf(stderr,"Provide a nonzero target sector count.\n");
+            return 2;
+        }
+        return plan_hfs_standard(argv[2],target_bytes/512u);
+    }
     if(argc==4 && !strcmp(argv[1],"repair-hfs-free-count"))
         return repair_hfs_file(argv[2],argv[3])?0:1;
     if((argc==5 || argc==7) && !strcmp(argv[1],"resize-hfs")) {
@@ -1099,6 +1141,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image inspect-hfs-plus INPUT.raw [START SECTORS]\n"
                    "  dolly-image inspect-hfs-plus-catalog INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-plus-ownership INPUT.raw [START SECTORS]\n"
+                   "  dolly-image plan-hfs-standard INPUT.raw [TARGET_SECTORS]\n"
                    "  dolly-image review-hfs-plus-omissions INPUT.raw [START SECTORS]\n"
                    "  dolly-image inspect-mac-system INPUT.raw [START SECTORS]\n"
                    "  dolly-image plan-hfs-resize INPUT.raw TARGET_SECTORS [START SOURCE_SECTORS]\n"
@@ -1125,6 +1168,7 @@ static const DollyDosArg hfs_write_args[]={AR("FROM"),AR("TO"),AR("TARGETSECTORS
     OPT("START"),OPT("SOURCESECTORS")};
 static const DollyDosArg hfs_resize_args[]={AR("FROM"),AR("TARGETSECTORS"),
     OPT("START"),OPT("SOURCESECTORS")};
+static const DollyDosArg hfs_standard_args[]={AR("FROM"),OPT("TARGETSECTORS")};
 static const DollyDosArg hfs_args[]={AR("FROM"),OPT("START"),OPT("SECTORS")};
 static const DollyDosArg import_args[]={AR("FROM"),AR("DRIVER"),AR("TO")};
 static const DollyDosArg resize_ffs_args[]={AR("FROM"),AR("TO"),AR("START"),
@@ -1163,6 +1207,7 @@ static const ImageArgs commands[]={
     CMD("AUDITHFSPLUSOWNERSHIP","audit-hfs-plus-ownership","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("INSPECTHFSPLUSCATALOG","inspect-hfs-plus-catalog","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("INSPECTHFSPLUS","inspect-hfs-plus","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("PLANHFSSTANDARD","plan-hfs-standard","FROM/A,TARGETSECTORS/N",hfs_standard_args,NULL),
     CMD("PLANHFSRESIZE","plan-hfs-resize","FROM/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
         hfs_resize_args,NULL),
     CMD("REPAIRHFSFREECOUNT","repair-hfs-free-count","FROM/A,TO/A",hfs_repair_args,NULL),

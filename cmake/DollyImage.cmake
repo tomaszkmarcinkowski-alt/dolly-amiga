@@ -5,6 +5,7 @@ add_executable(dolly-image
   "${PROJECT_SOURCE_DIR}/src/dolly_apple_media.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_mac_system.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_hfs_plus_catalog.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_hfs_standard_layout.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_allocation_probe.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_ffs_analyze.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_dly_writer.c")
@@ -36,6 +37,17 @@ if(MSVC)
 elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dolly-image PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
+
+add_executable(test-hfs-standard-layout
+  "${PROJECT_SOURCE_DIR}/tests/test_hfs_standard_layout.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_hfs_standard_layout.c")
+target_include_directories(test-hfs-standard-layout PRIVATE "${PROJECT_SOURCE_DIR}/include")
+if(MSVC)
+  target_compile_options(test-hfs-standard-layout PRIVATE /UNDEBUG)
+elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-hfs-standard-layout PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME hfs_standard_target_geometry COMMAND test-hfs-standard-layout)
 
 install(TARGETS dolly-image RUNTIME DESTINATION bin)
 find_package(Python3 COMPONENTS Interpreter QUIET)

@@ -251,5 +251,29 @@ def main(tool):
 
 
 
+        def plan(image, needle, ok=False, *target):
+            run(image, needle, ok, [tool, 'plan-hfs-standard', str(path), *target])
+
+        plan(clean, b'Minimum FileDisk: 1600 sectors (geometry: 13 sectors)', True)
+        plan(clean, b'file forks: 2 blocks', True)
+        plan(build_ownership(sibling='Second'), b'file forks: 4 blocks', True)
+        plan(clean, b'alternate MDB at sector 1598', True)
+        plan(clean, b'The selected target is smaller', False, '1599')
+        plan(clean, b'must be smaller than 2 GiB', False, '4194304')
+        # One sector of slack is unavoidable exactly at a bitmap expansion.
+        plan(clean, b'4102 sectors, 512-byte allocation blocks', True, '4102')
+        plan(clean, b'Bitmap: 1 sectors', True, '4102')
+        plan(clean, b'Bitmap: 1 sectors', True, '4103')
+        plan(clean, b'Bitmap: 2 sectors', True, '4104')
+        # 65,535 allocation blocks fit at 512 B; the next sector moves
+        # to 1 KiB blocks rather than wasting otherwise usable space.
+        plan(clean, b'65556 sectors, 512-byte allocation blocks', True, '65556')
+        plan(clean, b'65557 sectors, 1024-byte allocation blocks', True, '65557')
+        plan(clean, b'4194303 sectors, 32768-byte allocation blocks', True, '4194303')
+        plan(all_losses, b'Extended attributes are outside')
+        run(clean, b'Target: 2048 sectors', True,
+            [tool, 'PLANHFSSTANDARD', f'FROM={path}', 'TARGETSECTORS=2048'])
+
+
 if __name__ == '__main__':
     main(sys.argv[1])
