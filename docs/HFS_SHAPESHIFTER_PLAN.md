@@ -855,6 +855,9 @@ It does not use a host case comparator to locate the records. It is
 restricted to small, flat Classic test FileDisks with inline extents.
 The host control passed across three leaves; wrong data and names,
 HFS Plus wrappers and a catalog-leaf cycle were refused without writes.
+The Python-only `hfs_classic_name_filedisk_qa` CTest repeats these
+assertions on a synthetic fixture; it does not require hfsutils or
+count as an emulator test.
 
 In the guest, look up original and alternate-case names using the
 File Manager (not Finder's visual sort), verify the matching payload,
