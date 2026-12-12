@@ -33,6 +33,7 @@ typedef int (*MacCatalogRecordFn)(void *ctx,uint32_t parent,const unsigned char 
                                   unsigned length);
 
 int dolly_mac_span_read(const MacSpan *,uint64_t,void *,size_t);
+int dolly_mac_read_fork(const MacSpan *,const MacFork *,uint64_t,void *,size_t);
 int dolly_mac_inline_fork(const MacSpan *,MacFork *,int,const unsigned char *,uint64_t);
 int dolly_mac_walk_catalog(const MacSpan *,const MacFork *,int,MacCatalogRecordFn,void *);
 #endif

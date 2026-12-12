@@ -83,6 +83,36 @@ def fixture(file='Demo', sibling=None, blessed=80, parent=80, wrong_thread=False
     return image
 
 
+def build_ownership(*, attrs=False, sibling=None):
+    image = fixture(sibling=sibling)
+    tree = 2*BLOCK
+    image[tree+8] = 1
+    write(image, tree+10, 'H', 3)
+    write(image, tree+32, 'HHII', BLOCK, 10, 1, 0)
+    used = {0, 1, 2, 3, 4, 8, 9, BLOCKS-1}
+    if sibling is not None:
+        used.update((10, 11))
+    if attrs:
+        for off in (2*SECTOR, len(image)-2*SECTOR):
+            write(image, off+352, 'Q4I', BLOCK, BLOCK, 1, 5, 1)
+        image[5*BLOCK:6*BLOCK] = image[tree:tree+BLOCK]
+        used.add(5)
+    for block in used:
+        image[BLOCK+block//8] |= 0x80>>(block%8)
+    for off in (2*SECTOR, len(image)-2*SECTOR):
+        write(image, off+48, 'I', BLOCKS-len(used))
+    return image
+
+
+def fork_record_offset(image, name):
+    node = 4*BLOCK
+    for i in range(struct.unpack_from('>H', image, node+10)[0]):
+        at = node + struct.unpack_from('>H', image, node+BLOCK-2*(i+1))[0]
+        if image[at+8:at+8+len(encoded(name))] == encoded(name):
+            return at+2+struct.unpack_from('>H', image, at)[0]
+    raise AssertionError(name)
+
+
 def main(tool):
     with tempfile.TemporaryDirectory() as work:
         path = pathlib.Path(work) / 'source.raw'
@@ -115,6 +145,56 @@ def main(tool):
         framed = bytes(SECTOR) + source + bytes(SECTOR)
         run(framed, b'CNID 80', True, [tool, 'INSPECTHFSPLUSCATALOG', f'FROM={path}',
                                        'START=1', f'SECTORS={len(source)//SECTOR}'])
+
+        def audit(image, needle, ok=False, cmd=None):
+            run(image, needle, ok, cmd or [tool, 'audit-hfs-plus-ownership', str(path)])
+
+        clean = build_ownership()
+        audit(clean, b'8 owned, 12 free blocks', True)
+        acl = bytearray(clean)
+        pos = fork_record_offset(acl,'Demo')
+        write(acl, pos+2, 'H', 0x000a)
+        audit(acl, b'Catalog ID 81: Catalog flags indicate unsupported attributes')
+        audit(bytes(SECTOR)+clean+bytes(SECTOR), b'8 owned, 12 free blocks', True,
+              [tool, 'AUDITHFSPLUSOWNERSHIP', f'FROM={path}', 'START=1',
+               f'SECTORS={len(clean)//SECTOR}'])
+        # Ignore bits beyond the declared allocation range (last four bits).
+        padding = bytearray(clean)
+        padding[BLOCK+(BLOCKS-1)//8] |= 0x0F
+        audit(padding, b'8 owned, 12 free blocks', True)
+        active = build_ownership(attrs=True)
+        audit(active, b'9 owned, 11 free blocks', True)
+        write(active, 5*BLOCK+20, 'I', 1)
+        audit(active, b'Extended attributes are outside')
+        active = build_ownership(attrs=True)
+        write(active, 5*BLOCK+32, 'H', 0)
+        audit(active, b'Cannot verify an HFS Plus metadata tree')
+        image = bytearray(clean)
+        write(image, 2*BLOCK+20, 'I', 1)
+        audit(image, b'Extent overflow or bad-block records are outside')
+        image = bytearray(clean)
+        image[BLOCK+1] &= ~0x40
+        audit(image, b'claimed HFS Plus block is marked free')
+        image = bytearray(clean)
+        image[BLOCK+1] |= 0x10
+        audit(image, b'allocated HFS Plus block has no supported owner')
+        image = bytearray(clean)
+        for header in (2*SECTOR, len(image)-2*SECTOR):
+            write(image, header+48, 'I', 13)
+        audit(image, b'free-block count does not match')
+        image = bytearray(clean)
+        pos = fork_record_offset(image,'Demo')
+        write(image, pos+168+16, 'I', 8)  # Resource fork aliases its own data fork.
+        audit(image, b'Catalog ID 81: Overlapping HFS Plus allocation claims')
+        image = build_ownership(sibling='Second')
+        pos = fork_record_offset(image,'Second')
+        write(image, pos+88+16, 'I', 9)  # Cross-file sharing.
+        audit(image, b'Catalog ID 82: Overlapping HFS Plus allocation claims')
+        image = bytearray(clean)
+        for header in (2*SECTOR, len(image)-2*SECTOR):
+            write(image, header+432, 'Q4I', BLOCK, BLOCK, 1, 7, 1)
+        audit(image, b'populated HFS Plus startup file')
+
 
 
 if __name__ == '__main__':

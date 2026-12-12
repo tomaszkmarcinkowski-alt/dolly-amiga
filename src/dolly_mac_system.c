@@ -42,7 +42,7 @@ int dolly_mac_inline_fork(const MacSpan *v,MacFork *f,int plus,const unsigned ch
     }
     return logical && logical<=sum*v->block;
 }
-static int fork_read(const MacSpan *v,const MacFork *f,uint64_t at,void *out,size_t n) {
+int dolly_mac_read_fork(const MacSpan *v,const MacFork *f,uint64_t at,void *out,size_t n) {
     unsigned char *p=out;
     if(!fits(at,n,f->logical))return 0;
     for(unsigned i=0;i<8 && n;i++) {
@@ -63,23 +63,23 @@ static int fork_read(const MacSpan *v,const MacFork *f,uint64_t at,void *out,siz
 static DollyMacSystem read_version(const MacSpan *v,const MacFork *f) {
     DollyMacSystem result={0};
     unsigned char h[16],map[28],type[8],ref[12],num[8];
-    if(!fork_read(v,f,0,h,sizeof(h)))return result;
+    if(!dolly_mac_read_fork(v,f,0,h,sizeof(h)))return result;
     uint32_t data=u32(h),map_at=u32(h+4),data_bytes=u32(h+8),map_bytes=u32(h+12);
     if(data<16 || map_at<16 || map_bytes<30 || !fits(data,data_bytes,f->logical) ||
        !fits(map_at,map_bytes,f->logical) ||
        ((uint64_t)data+data_bytes>map_at && (uint64_t)map_at+map_bytes>data) ||
-       !fork_read(v,f,map_at,map,sizeof(map)))return result;
+       !dolly_mac_read_fork(v,f,map_at,map,sizeof(map)))return result;
     /* Some older writers leave the resource map's copied header zero. */
     static const unsigned char zero[16]={0};
     if(memcmp(h,map,16) && memcmp(zero,map,16))return result;
     uint64_t types=u16(map+24),names=u16(map+26);
     if(types<28 || names<types+2 || names>map_bytes ||
-       !fork_read(v,f,map_at+types,num,2))return result;
+       !dolly_mac_read_fork(v,f,map_at+types,num,2))return result;
     unsigned type_count=(unsigned)u16(num)+1u;
     if(type_count>512u || !fits(types+2,type_count*8u,names))return result;
     unsigned found=0,vers_type=0;
     for(unsigned i=0;i<type_count;i++) {
-        if(!fork_read(v,f,map_at+types+2+i*8u,type,8))return (DollyMacSystem){0};
+        if(!dolly_mac_read_fork(v,f,map_at+types+2+i*8u,type,8))return (DollyMacSystem){0};
         if(memcmp(type,"vers",4))continue;
         if(vers_type++)return (DollyMacSystem){0};
         unsigned refs=(unsigned)u16(type+4)+1u;
@@ -87,11 +87,11 @@ static DollyMacSystem read_version(const MacSpan *v,const MacFork *f) {
         if(refs>512u || list<types+2+type_count*8u || !fits(list,refs*12u,names))
             return (DollyMacSystem){0};
         for(unsigned j=0;j<refs;j++) {
-            if(!fork_read(v,f,map_at+list+j*12u,ref,12))return (DollyMacSystem){0};
+            if(!dolly_mac_read_fork(v,f,map_at+list+j*12u,ref,12))return (DollyMacSystem){0};
             if(u16(ref)!=1)continue; /* 'vers' 2 describes a set, not this System file. */
             if(found++)return (DollyMacSystem){0};
             uint32_t off=u32(ref+4)&0xffffffu;
-            if(!fits(off,12,data_bytes) || !fork_read(v,f,(uint64_t)data+off,num,8))
+            if(!fits(off,12,data_bytes) || !dolly_mac_read_fork(v,f,(uint64_t)data+off,num,8))
                 return (DollyMacSystem){0};
             uint32_t payload=u32(num);
             unsigned major=(num[4]>>4)*10u+(num[4]&15u);
@@ -109,7 +109,7 @@ static DollyMacSystem read_version(const MacSpan *v,const MacFork *f) {
 int dolly_mac_walk_catalog(const MacSpan *v,const MacFork *cat,int plus,MacCatalogRecordFn visit,void *ctx) {
     unsigned char head[SECTOR];
     int result=0;
-    if(!fork_read(v,cat,0,head,SECTOR) || head[8]!=1 || head[9]!=0 || u16(head+10)!=3)
+    if(!dolly_mac_read_fork(v,cat,0,head,SECTOR) || head[8]!=1 || head[9]!=0 || u16(head+10)!=3)
         return result;
     uint32_t nodebytes=u16(head+32),total=u32(head+36),records=u32(head+20);
     uint32_t leaf=u32(head+24),last=u32(head+28),prev=0;
@@ -122,7 +122,7 @@ int dolly_mac_walk_catalog(const MacSpan *v,const MacFork *cat,int plus,MacCatal
     while(leaf) {
         if(leaf>=total || ++leaves>MAX_LEAVES || nodebytes>*v->budget)goto done;
         *v->budget-=nodebytes;
-        if(!fork_read(v,cat,(uint64_t)leaf*nodebytes,node,nodebytes) || node[8]!=255 ||
+        if(!dolly_mac_read_fork(v,cat,(uint64_t)leaf*nodebytes,node,nodebytes) || node[8]!=255 ||
            node[9]!=1 || u32(node+4)!=prev)goto done;
         uint32_t count=u16(node+10);
         if(!count || count>records || count>(nodebytes-16)/4)goto done;

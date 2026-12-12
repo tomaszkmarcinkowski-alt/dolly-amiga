@@ -579,3 +579,32 @@ case collisions, the 31-byte limit, unsupported names and forks,
 invalid leaf links, and exact embedded bounds. Host 80/80, image-only
 5/5, and both MC68000 builds compiled. The new catalog command is a
 host tool; WinUAE was not used for this milestone.
+
+### Third preflight gate: allocation ownership and unsupported attributes
+
+Host `dolly-image audit-hfs-plus-ownership INPUT.raw [START SECTORS]`
+extends the read-only catalog preflight. It compares all claimed blocks
+against the HFS+ bitmap, including the volume-header regions, inline
+system forks and both forks of ordinary files. It refuses overlaps,
+claimed-but-free blocks, allocated blocks without a supported owner and
+inconsistent free-block counts. It checks that Extents Overflow and
+Attributes are absent where optional or have an empty B-tree; a
+preallocated but empty Attributes file is allowed. A startup file
+with content, unsupported catalog flags (including xattrs and ACLs),
+or overflow/bad-block records are explicit blockers. The first
+ownership bitmap is capped at 512 KiB.
+
+This follows the [Apple volume format](https://developer.apple.com/library/archive/technotes/tn/tn1150.html)
+and [catalog flags](https://github.com/apple-oss-distributions/hfs/blob/main/core/hfs_format.h).
+Allocation accounting is not a full fsck, a destination capacity plan
+or proof that all remaining Finder metadata can be translated. The
+next stage still needs a Standard layout and a verified output writer;
+no conversion choice is enabled from this audit alone.
+
+Independent Apple-formatter fixtures passed read-only fsck and Dolly's
+audit without changing their SHA-256: a populated 4096-byte-block
+volume (101 allocated, 3995 free), and an empty 512-byte-block volume
+(781 allocated, 31987 free). Negative tests include cross-fork and
+cross-file claims, bitmap mismatches, bad counts, nonempty attributes,
+ACL flags, bad overflow headers, and a populated startup file. Both
+MC68000 builds compile; this is a host preflight, not a WinUAE run.
