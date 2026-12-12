@@ -608,3 +608,36 @@ volume (101 allocated, 3995 free), and an empty 512-byte-block volume
 cross-file claims, bitmap mismatches, bad counts, nonempty attributes,
 ACL flags, bad overflow headers, and a populated startup file. Both
 MC68000 builds compile; this is a host preflight, not a WinUAE run.
+
+### Review confirmed omissions before conversion
+
+Keep the strict ownership audit unchanged. The separate read-only
+`dolly-image review-hfs-plus-omissions INPUT.raw [START SECTORS]`
+can prepare omission rows instead of immediately rejecting every marked
+attribute. It checks the Attributes leaf records, their catalog owners
+and catalog flags, and completes the allocation audit before returning
+any rows. Each row has the full Mac-style source path, CNID, exact
+attribute name and stored byte length. The first supported cases are
+inline Finder tags, inline Finder comments (not yet mapped to a Classic
+desktop database), and ACL metadata. An ACL row must explain that the
+converted copy will not enforce those access rules. The source is not
+altered.
+
+The conversion UI must show all rows together in **Review warnings**
+(even if there is only one), then offer **Omit listed items** or
+**Cancel**. Do not select or record consent on opening the list. Consent
+is for the exact enumerated items on this source only: revalidate the
+source and the list before staging output. It does not acknowledge the
+destination overwrite review. No silent omissions; log what was
+approved and actually omitted. Do not use the omission action for
+overlapping extents, damaged metadata, dangling attribute owners, or a
+list that cannot be shown completely. Unknown attributes, compression
+metadata, separate Finder information/resource-fork attributes and
+extent-stored attributes are not accepted by this first reviewer.
+These may need preservation or transformation before being offered.
+
+Tests cover grouped tags/comment/ACL, one or no items, unknown or
+payload-related attributes, duplicates, malformed owners and flag
+disagreement, and refusal without partial review on a bitmap conflict.
+Host 80/80, image tool 5/5, and both MC68000 builds compiled. The UI
+conversion action is still disabled; this step only prepares the list.

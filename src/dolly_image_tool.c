@@ -694,19 +694,25 @@ static int inspect_mac_system(const char *path,uint64_t start,uint64_t bytes) {
     return 1;
 }
 
-static int inspect_hfs_plus_catalog(const char *path,uint64_t start,uint64_t bytes,int ownership) {
+static int inspect_hfs_plus_catalog(const char *path,uint64_t start,uint64_t bytes,int ownership,int omissions) {
     DollyBlockSource *source=NULL;
     if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK)return 1;
     if(!bytes)bytes=dolly_block_size(source);
     DollyHfsPlusHeaders headers;
     DollyHfsPlusCatalogReport report;
+    DollyHfsPlusLossReview *losses=omissions?calloc(1,sizeof(*losses)):NULL;
+    if(omissions && !losses) {
+        dolly_block_close(source);
+        return 1;
+    }
     uint32_t bad_id=0;
     const char *why=dolly_hfs_plus_read_conversion_headers(source,start,bytes,&headers);
-    if(!why)why=dolly_hfs_plus_inspect_catalog(source,start,bytes,ownership,&report,&bad_id);
+    if(!why)why=dolly_hfs_plus_inspect_catalog(source,start,bytes,ownership,&report,&bad_id,losses);
     dolly_block_close(source);
     if(why) {
         if(bad_id)fprintf(stderr,"Catalog ID %" PRIu32 ": ",bad_id);
         fprintf(stderr,"%s\n",why);
+        free(losses);
         return 1;
     }
     printf("Catalog of %s: %" PRIu32 " files, %" PRIu32 " directories.\n",
@@ -720,9 +726,20 @@ static int inspect_hfs_plus_catalog(const char *path,uint64_t start,uint64_t byt
     if(report.ownership_verified) {
         printf("Allocation bitmap: %" PRIu32 " owned, %" PRIu32 " free blocks.\n",
                report.used_blocks,report.free_blocks);
-        puts("No extended attributes or extent overflow records in this subset.");
+        if(losses && losses->count) {
+            puts("Omissions requiring explicit approval before conversion:");
+            for(unsigned i=0;i<losses->count;i++) {
+                const DollyHfsPlusLoss *row=&losses->items[i];
+                const char *what=row->kind==DOLLY_HFS_PLUS_ACL?"access control list":
+                    row->kind==DOLLY_HFS_PLUS_FINDER_TAGS?"Finder tags":"Finder comment";
+                printf("%s (CNID %" PRIu32 "): %s, %s, %" PRIu32 " bytes.\n",
+                       row->path,row->catalog_id,what,row->attribute,row->value_bytes);
+            }
+            puts("No omissions were approved or performed.");
+        }else puts("No extended attributes or extent overflow records in this subset.");
         puts("Read-only preflight; no conversion written and boot not verified.");
     } else puts("Read-only catalog preflight; allocation ownership, attributes and boot are not verified.");
+    free(losses);
     return 0;
 }
 
@@ -974,6 +991,7 @@ static int image_legacy(int argc,char **argv) {
                                !strcmp(argv[1],"inspect-hfs-plus") ||
                                !strcmp(argv[1],"inspect-hfs-plus-catalog") ||
                                !strcmp(argv[1],"audit-hfs-plus-ownership") ||
+                               !strcmp(argv[1],"review-hfs-plus-omissions") ||
                                !strcmp(argv[1],"inspect-mac-system"))) {
         uint64_t start=0,bytes=0;
         if(argc==5 && (!parse_sectors(argv[3],&start) ||
@@ -982,8 +1000,9 @@ static int image_legacy(int argc,char **argv) {
             return 2;
         }
         if(!strcmp(argv[1],"inspect-mac-system"))return inspect_mac_system(argv[2],start,bytes);
-        if(!strcmp(argv[1],"inspect-hfs-plus-catalog"))return inspect_hfs_plus_catalog(argv[2],start,bytes,0);
-        if(!strcmp(argv[1],"audit-hfs-plus-ownership"))return inspect_hfs_plus_catalog(argv[2],start,bytes,1);
+        if(!strcmp(argv[1],"inspect-hfs-plus-catalog"))return inspect_hfs_plus_catalog(argv[2],start,bytes,0,0);
+        if(!strcmp(argv[1],"audit-hfs-plus-ownership"))return inspect_hfs_plus_catalog(argv[2],start,bytes,1,0);
+        if(!strcmp(argv[1],"review-hfs-plus-omissions"))return inspect_hfs_plus_catalog(argv[2],start,bytes,1,1);
         if(!strcmp(argv[1],"inspect-hfs-plus"))return inspect_hfs_plus(argv[2],start,bytes);
         return audit_hfs(argv[2],start,bytes,!strcmp(argv[1],"audit-hfs-owners")?2:
                          !strcmp(argv[1],"audit-hfs-trees"));
@@ -1080,6 +1099,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image inspect-hfs-plus INPUT.raw [START SECTORS]\n"
                    "  dolly-image inspect-hfs-plus-catalog INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-plus-ownership INPUT.raw [START SECTORS]\n"
+                   "  dolly-image review-hfs-plus-omissions INPUT.raw [START SECTORS]\n"
                    "  dolly-image inspect-mac-system INPUT.raw [START SECTORS]\n"
                    "  dolly-image plan-hfs-resize INPUT.raw TARGET_SECTORS [START SOURCE_SECTORS]\n"
                    "  dolly-image repair-hfs-free-count INPUT.raw NEW_FILE.hfv\n"
@@ -1139,6 +1159,7 @@ static const ImageArgs commands[]={
     CMD("AUDITHFSTREES","audit-hfs-trees","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSOWNERS","audit-hfs-owners","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("INSPECTMACSYSTEM","inspect-mac-system","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("REVIEWHFSPLUSOMISSIONS","review-hfs-plus-omissions","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSPLUSOWNERSHIP","audit-hfs-plus-ownership","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("INSPECTHFSPLUSCATALOG","inspect-hfs-plus-catalog","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("INSPECTHFSPLUS","inspect-hfs-plus","FROM/A,START/N,SECTORS/N",hfs_args,NULL),

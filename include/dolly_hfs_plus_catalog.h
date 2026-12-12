@@ -11,12 +11,33 @@ typedef struct DollyHfsPlusCatalogReport {
     char volume_name[28],classic_name[32];
 } DollyHfsPlusCatalogReport;
 
+enum { DOLLY_HFS_PLUS_LOSS_LIMIT=32 };
+typedef enum DollyHfsPlusLossKind {
+    DOLLY_HFS_PLUS_FINDER_TAGS,
+    DOLLY_HFS_PLUS_FINDER_COMMENT,
+    DOLLY_HFS_PLUS_ACL
+} DollyHfsPlusLossKind;
+
+typedef struct DollyHfsPlusLoss {
+    uint32_t catalog_id,value_bytes;
+    DollyHfsPlusLossKind kind;
+    char path[256];
+    char attribute[128];
+} DollyHfsPlusLoss;
+
+typedef struct DollyHfsPlusLossReview {
+    unsigned count;
+    DollyHfsPlusLoss items[DOLLY_HFS_PLUS_LOSS_LIMIT];
+} DollyHfsPlusLossReview;
+
 /* After the strict flat HFS+ header preflight, inspect a bounded catalog
  * and its inline forks. Initial conversion subset is printable ASCII.
  * With audit_ownership, account for all volume blocks and refuse nonempty
- * overflow, attributes and startup files. This never authorizes a write.
+ * overflow, attributes and startup files. If loss_review is provided,
+ * enumerate specifically reviewable inline attributes instead; errors
+ * leave the list empty. This neither approves a loss nor writes.
  * A failure leaves out empty and identifies the related catalog ID. */
 const char *dolly_hfs_plus_inspect_catalog(DollyBlockSource *source,uint64_t start,uint64_t bytes,
                                           int audit_ownership,DollyHfsPlusCatalogReport *out,
-                                          uint32_t *bad_id);
+                                          uint32_t *bad_id,DollyHfsPlusLossReview *loss_review);
 #endif

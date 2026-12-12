@@ -6,7 +6,7 @@
 enum { PLUS_CATALOG_ITEMS=1024, PLUS_ROOT=2, PLUS_BITMAP_MAX=512*1024 };
 typedef struct PlusItem {
     uint32_t id,parent,children,actual_children;
-    unsigned kind;
+    unsigned kind,flags,attribute_flags;
     char name[32];
 } PlusItem;
 
@@ -16,6 +16,7 @@ typedef struct PlusIndex {
     const MacSpan *span;
     DollyHfsPlusCatalogReport *report;
     unsigned char *claims;
+    DollyHfsPlusLossReview *losses;
     uint32_t bad_id;
     const char *why;
 } PlusIndex;
@@ -85,7 +86,7 @@ static int empty_metadata_tree(const MacSpan *v,const MacFork *fork) {
 
 /* Apple's TN1150 reserves the first three sectors and the last two,
  * rounded out to full HFS Plus allocation blocks. Claim their union. */
-static int start_ownership(PlusIndex *c,const unsigned char *h,MacFork *bitmap,MacFork *catalog) {
+static int start_ownership(PlusIndex *c,const unsigned char *h,MacFork *bitmap,MacFork *catalog,MacFork *attributes) {
     const MacSpan *v=c->span;
     uint64_t map_bytes=((uint64_t)v->blocks+7u)/8u;
     if(map_bytes>PLUS_BITMAP_MAX)
@@ -110,11 +111,12 @@ static int start_ownership(PlusIndex *c,const unsigned char *h,MacFork *bitmap,M
         if(!claim_fork(c,ids[i],&fork))return 0;
         if(i==0)*bitmap=fork;
         if(i==2)*catalog=fork;
+        if(i==3)*attributes=fork;
         if((i==1 || i==3) && fork.logical) {
             int empty=empty_metadata_tree(v,&fork);
             if(empty<0)
                 return inventory_refuse(c,ids[i],"Cannot verify an HFS Plus metadata tree.");
-            if(!empty)return inventory_refuse(c,ids[i],i==1?
+            if(!empty && (i==1 || !c->losses))return inventory_refuse(c,ids[i],i==1?
                 "Extent overflow or bad-block records are outside the initial conversion subset.":
                 "Extended attributes are outside the initial conversion subset.");
         }
@@ -180,7 +182,8 @@ static int inventory_record(void *context,uint32_t parent,const unsigned char *n
         return inventory_refuse(c,id,"Name cannot be copied unchanged in the initial ASCII subset.");
     /* Do not silently drop HFS+ catalog features. At this stage only
      * the classic lock and thread bits (Apple hfs_format.h) are modeled. */
-    if(c->claims && (u16(r+2)&~3u))
+    item->flags=u16(r+2);
+    if(c->claims && (item->flags & ~(c->losses?15u:3u)))
         return inventory_refuse(c,id,"Catalog flags indicate unsupported attributes or metadata.");
     unsigned mode=u16(r+42)&0xf000u;
     if(mode && mode!=(kind==1?0x4000u:0x8000u))
@@ -270,16 +273,107 @@ static int inventory_validate(PlusIndex *c,uint32_t blessed) {
     return 1;
 }
 
+static int item_path(PlusIndex *c,const PlusItem *item,char out[256]) {
+    const PlusItem *part=item;
+    size_t size=0;
+    out[0]=0;
+    /* The hierarchy was already verified by inventory_validate. */
+    while(part) {
+        size_t n=strlen(part->name);
+        size_t add=n+(size!=0);
+        if(add>255-size)return 0;
+        memmove(out+add,out,size+1);
+        memcpy(out,part->name,n);
+        if(size)out[n]=':';
+        size+=add;
+        if(part->id==PLUS_ROOT)return 1;
+        part=inventory_find(c,part->parent);
+    }
+    return 0;
+}
+
+static int loss_record(void *context,const unsigned char *record,unsigned length) {
+    PlusIndex *c=context;
+    if(length<14)return inventory_refuse(c,8,"Truncated HFS Plus attribute key.");
+    unsigned key=u16(record),chars=u16(record+12);
+    uint32_t id=u32(record+4);
+    if(u16(record+2) || !chars || chars>127 || key!=12u+chars*2u || key+2u>length)
+        return inventory_refuse(c,id,"Invalid HFS Plus attribute key.");
+    PlusItem *item=inventory_find(c,id);
+    if(!item)return inventory_refuse(c,id,"HFS Plus attribute has no catalog owner.");
+    char name[128];
+    /* Use unambiguous ASCII labels for this first set of named attributes. */
+    for(unsigned i=0;i<chars;i++) {
+        unsigned ch=u16(record+14+2*i);
+        if(ch<33 || ch>126)
+            return inventory_refuse(c,id,"HFS Plus attribute name is outside the reviewable subset.");
+        name[i]=(char)ch;
+    }
+    name[chars]=0;
+    const unsigned char *value=record+key+2u;
+    unsigned value_length=length-key-2u;
+    if(u32(record+8) || value_length<16 || u32(value)!=0x10u ||
+       u32(value+4) || u32(value+8) || u32(value+12)>value_length-16u ||
+       (uint64_t)value_length-16u>u32(value+12)+1ull)
+        return inventory_refuse(c,id,"Malformed or non-inline HFS Plus attribute cannot be omitted safely.");
+    DollyHfsPlusLossKind kind;
+    if(!strcmp(name,"com.apple.metadata:_kMDItemUserTags"))kind=DOLLY_HFS_PLUS_FINDER_TAGS;
+    else if(!strcmp(name,"com.apple.metadata:kMDItemFinderComment"))kind=DOLLY_HFS_PLUS_FINDER_COMMENT;
+    else if(!strcmp(name,"com.apple.system.Security"))kind=DOLLY_HFS_PLUS_ACL;
+    else if(!strcmp(name,"com.apple.decmpfs") || !strcmp(name,"com.apple.ResourceFork") ||
+            !strcmp(name,"com.apple.FinderInfo"))
+        return inventory_refuse(c,id,"HFS Plus attribute may contain file data or Finder information; cannot omit it.");
+    else return inventory_refuse(c,id,"Unknown HFS Plus attribute; no verified omission rule.");
+    for(unsigned i=0;i<c->losses->count;i++) {
+        const DollyHfsPlusLoss *row=&c->losses->items[i];
+        if(row->catalog_id==id && row->kind==kind)
+            return inventory_refuse(c,id,"Duplicate HFS Plus attribute record.");
+    }
+    if(c->losses->count>=DOLLY_HFS_PLUS_LOSS_LIMIT)
+        return inventory_refuse(c,id,"Too many HFS Plus omissions for one complete review.");
+    DollyHfsPlusLoss *row=&c->losses->items[c->losses->count];
+    if(!item_path(c,item,row->path))
+        return inventory_refuse(c,id,"HFS Plus item path is too long to show in full.");
+    row->catalog_id=id;
+    row->value_bytes=u32(value+12);
+    row->kind=kind;
+    strcpy(row->attribute,name);
+    c->losses->count++;
+    item->attribute_flags|=kind==DOLLY_HFS_PLUS_ACL?12u:4u;
+    return 1;
+}
+
+static int review_losses(PlusIndex *c,const MacFork *attributes) {
+    if(attributes->logical) {
+        int empty=empty_metadata_tree(c->span,attributes);
+        if(empty<0)return inventory_refuse(c,8,"Cannot verify the HFS Plus Attributes tree.");
+        if(!empty && !dolly_mac_walk_leaves(c->span,attributes,1,loss_record,c))
+            return c->why?0:inventory_refuse(c,8,"HFS Plus Attributes leaf chain is invalid or unreadable.");
+    }
+    for(unsigned i=0;i<c->count;i++) {
+        PlusItem *item=&c->items[i];
+        /* Some systems set the attributes bit for an ACL, too. Require
+         * evidence of an ACL for the security bit and of attributes for
+         * a marked object; never silently accept flags with no record. */
+        if(((item->flags^item->attribute_flags)&8u) ||
+           (!(item->flags&12u)!=!(item->attribute_flags&12u)))
+            return inventory_refuse(c,item->id,"Catalog attribute flags do not match the Attributes tree.");
+    }
+    return 1;
+}
+
 const char *dolly_hfs_plus_inspect_catalog(DollyBlockSource *source,uint64_t start,uint64_t bytes,
                                           int audit_ownership,DollyHfsPlusCatalogReport *out,
-                                          uint32_t *bad_id) {
+                                          uint32_t *bad_id,DollyHfsPlusLossReview *loss_review) {
     unsigned char h[SECTOR];
-    MacFork catalog,bitmap={0};
+    MacFork catalog,bitmap={0},attributes={0};
     uint32_t budget=MAX_TREE_SCAN;
     DollyHfsPlusCatalogReport report={0};
     if(!out || !bad_id)return "Missing catalog report.";
     *out=(DollyHfsPlusCatalogReport){0};
     *bad_id=0;
+    if(loss_review)loss_review->count=0;
+    if(loss_review && !audit_ownership)return "Omission review requires allocation verification.";
     if(!source || start%SECTOR || bytes%SECTOR || bytes<6u*SECTOR ||
        !fits(start,bytes,dolly_block_size(source)))return "Invalid catalog source range.";
     MacSpan volume={.source=source,.start=start,.bytes=bytes,.budget=&budget};
@@ -293,19 +387,21 @@ const char *dolly_hfs_plus_inspect_catalog(DollyBlockSource *source,uint64_t sta
         return "Catalog is out of bounds or needs extent overflow.";
     const uint64_t items=(uint64_t)u32(h+32)+u32(h+36)+1u;
     if(items>PLUS_CATALOG_ITEMS)return "Catalog exceeds the initial conversion item limit.";
-    PlusIndex c={.capacity=(unsigned)items,.span=&volume,.report=&report};
+    PlusIndex c={.capacity=(unsigned)items,.span=&volume,.report=&report,.losses=loss_review};
     c.items=calloc(c.capacity,sizeof(*c.items));
     c.threads=calloc(c.capacity,sizeof(*c.threads));
     const char *why=NULL;
     if(!c.items || !c.threads)why="Not enough memory to inspect the catalog.";
-    else if(audit_ownership && !start_ownership(&c,h,&bitmap,&catalog))why=c.why;
+    else if(audit_ownership && !start_ownership(&c,h,&bitmap,&catalog,&attributes))why=c.why;
     else if(!dolly_mac_walk_catalog(&volume,&catalog,1,inventory_record,&c))
         why=c.why?c.why:"Catalog leaf chain is invalid, unreadable or outside the scan limit.";
     else if(!inventory_validate(&c,u32(h+92)))why=c.why;
     else if(report.files!=u32(h+32) || report.folders!=u32(h+36))
         why="Catalog file and directory totals differ from the volume header.";
+    else if(loss_review && !review_losses(&c,&attributes))why=c.why;
     else if(audit_ownership && !finish_ownership(&c,&bitmap,u32(h+48)))why=c.why;
     if(!why)*out=report;
+    else if(loss_review)loss_review->count=0;
     *bad_id=c.bad_id;
     free(c.claims);
     free(c.threads);

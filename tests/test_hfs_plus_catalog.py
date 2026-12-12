@@ -113,6 +113,30 @@ def fork_record_offset(image, name):
     raise AssertionError(name)
 
 
+def build_omissions(entries, flags=6):
+    image = build_ownership(attrs=True)
+    for header in (2*SECTOR, len(image)-2*SECTOR):
+        write(image, header+352, 'Q4I', 2*BLOCK, 2*BLOCK, 2, 5, 2)
+        write(image, header+48, 'I', BLOCKS-10)
+    image[BLOCK] |= 0x02  # Block 6 extends the attributes B-tree.
+    write(image, fork_record_offset(image,'Demo')+2, 'H', flags)
+    write(image, 5*BLOCK+14, 'HIIIIHHII', 1, 1, len(entries), 1, 1, BLOCK, 266, 2, 0)
+    leaf = 6*BLOCK
+    image[leaf+8:leaf+10] = b'\xff\x01'
+    write(image, leaf+10, 'H', len(entries))
+    cursor = 14
+    for i, (id, name, data, kind) in enumerate(entries):
+        n = encoded(name)
+        key = struct.pack('>HHIIH', 12+len(n), 0, id, 0, len(n)//2) + n
+        value = struct.pack('>IIII', kind, 0, 0, len(data)) + data
+        value += bytes(len(value)%2)
+        write(image, leaf+BLOCK-2*(i+1), 'H', cursor)
+        image[leaf+cursor:leaf+cursor+len(key)+len(value)] = key+value
+        cursor += len(key)+len(value)
+    write(image, leaf+BLOCK-2*(len(entries)+1), 'H', cursor)
+    return image
+
+
 def main(tool):
     with tempfile.TemporaryDirectory() as work:
         path = pathlib.Path(work) / 'source.raw'
@@ -194,6 +218,36 @@ def main(tool):
         for header in (2*SECTOR, len(image)-2*SECTOR):
             write(image, header+432, 'Q4I', BLOCK, BLOCK, 1, 7, 1)
         audit(image, b'populated HFS Plus startup file')
+
+        def review(image, needle, ok=False):
+            run(image, needle, ok, [tool, 'review-hfs-plus-omissions', str(path)])
+
+        tags = (81,'com.apple.metadata:_kMDItemUserTags',b'tags',0x10)
+        comment = (81,'com.apple.metadata:kMDItemFinderComment',b'comment',0x10)
+        acl = (81,'com.apple.system.Security',b'acl',0x10)
+        entries = [tags, comment, acl]
+        all_losses = build_omissions(entries,flags=14)
+        review(all_losses, b'DollyQA:System Folder:Demo (CNID 81): Finder tags', True)
+        review(all_losses, b'Finder comment, com.apple.metadata:kMDItemFinderComment, 7 bytes', True)
+        review(all_losses, b'access control list, com.apple.system.Security, 3 bytes', True)
+        review(all_losses, b'No omissions were approved or performed.', True)
+        audit(all_losses, b'Extended attributes are outside')
+        review(clean, b'No extended attributes', True)
+        review(build_omissions([tags,tags]), b'Duplicate HFS Plus attribute record')
+        review(build_omissions([acl]), b'flags do not match')
+        review(build_omissions([tags],flags=2), b'flags do not match')
+        review(build_omissions([(82,*tags[1:])]), b'attribute has no catalog owner')
+        review(build_omissions([(81,'com.apple.decmpfs',b'x',0x10)]), b'cannot omit it')
+        review(build_omissions([(81,'com.apple.quarantine',b'x',0x10)]), b'no verified omission rule')
+        review(build_omissions([(*tags[:3],0x20)]), b'non-inline HFS Plus attribute')
+        image = bytearray(all_losses)
+        image[BLOCK] &= ~0x02
+        review(image, b'claimed HFS Plus block is marked free')
+        path.write_bytes(image)
+        broken = subprocess.run([tool, 'review-hfs-plus-omissions', str(path)], capture_output=True)
+        assert not broken.stdout and broken.returncode == 1, broken
+        assert path.read_bytes() == image
+
 
 
 

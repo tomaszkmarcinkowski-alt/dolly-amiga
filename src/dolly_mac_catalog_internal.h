@@ -28,6 +28,7 @@ static inline uint64_t u64(const unsigned char *p) {
 static inline int fits(uint64_t a,uint64_t n,uint64_t limit) {
     return a<=limit && n<=limit-a;
 }
+typedef int (*MacLeafRecordFn)(void *ctx,const unsigned char *record,unsigned length);
 typedef int (*MacCatalogRecordFn)(void *ctx,uint32_t parent,const unsigned char *name,
                                   unsigned namelen,unsigned kind,const unsigned char *record,
                                   unsigned length);
@@ -35,5 +36,6 @@ typedef int (*MacCatalogRecordFn)(void *ctx,uint32_t parent,const unsigned char 
 int dolly_mac_span_read(const MacSpan *,uint64_t,void *,size_t);
 int dolly_mac_read_fork(const MacSpan *,const MacFork *,uint64_t,void *,size_t);
 int dolly_mac_inline_fork(const MacSpan *,MacFork *,int,const unsigned char *,uint64_t);
+int dolly_mac_walk_leaves(const MacSpan *,const MacFork *,int,MacLeafRecordFn,void *);
 int dolly_mac_walk_catalog(const MacSpan *,const MacFork *,int,MacCatalogRecordFn,void *);
 #endif

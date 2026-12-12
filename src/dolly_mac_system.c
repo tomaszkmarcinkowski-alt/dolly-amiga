@@ -106,7 +106,7 @@ static DollyMacSystem read_version(const MacSpan *v,const MacFork *f) {
     return result;
 }
 
-int dolly_mac_walk_catalog(const MacSpan *v,const MacFork *cat,int plus,MacCatalogRecordFn visit,void *ctx) {
+int dolly_mac_walk_leaves(const MacSpan *v,const MacFork *cat,int plus,MacLeafRecordFn visit,void *ctx) {
     unsigned char head[SECTOR];
     int result=0;
     if(!dolly_mac_read_fork(v,cat,0,head,SECTOR) || head[8]!=1 || head[9]!=0 || u16(head+10)!=3)
@@ -132,23 +132,7 @@ int dolly_mac_walk_catalog(const MacSpan *v,const MacFork *cat,int plus,MacCatal
         for(unsigned i=0;i<count;i++) {
             unsigned end=u16(node+nodebytes-2*(i+2));
             if(end<=begin || end>limit || (end&1u))goto done;
-            unsigned n=end-begin;
-            const unsigned char *p=node+begin;
-            if(n< (plus?10u:8u))goto done;
-            unsigned key=plus?u16(p):p[0],value=plus?key+2u:(key+2u)&~1u;
-            if(key<6 || value>n-2)goto done;
-            uint32_t parent=u32(p+2);
-            unsigned namelen=plus?u16(p+6):p[6];
-            if(plus? (namelen>255u || key!=6u+2u*namelen)
-                   : (namelen>31u || (key!=6u+namelen && key!=((6u+namelen)|1u))))goto done;
-            const unsigned char *r=p+value;
-            unsigned kind=plus?u16(r):r[0],bytes=n-value;
-            if(kind==1) {
-                if(bytes!=(plus?88u:70u) || !namelen)goto done;
-            }else if(kind==2) {
-                if(bytes!=(plus?248u:102u) || !namelen)goto done;
-            }else if(kind!=3 && kind!=4)goto done;
-            if(!visit(ctx,parent,p+(plus?8u:7u),namelen,kind,r,bytes))goto done;
+            if(!visit(ctx,node+begin,end-begin))goto done;
             begin=end;
         }
         records-=count;
@@ -160,6 +144,37 @@ int dolly_mac_walk_catalog(const MacSpan *v,const MacFork *cat,int plus,MacCatal
 done:
     free(node);
     return result;
+}
+
+typedef struct MacCatVisit {
+    int plus;
+    MacCatalogRecordFn fn;
+    void *context;
+} MacCatVisit;
+
+static int decode_catalog_record(void *context,const unsigned char *p,unsigned n) {
+    MacCatVisit *v=context;
+    int plus=v->plus;
+    if(n<(plus?10u:8u))return 0;
+    unsigned key=plus?u16(p):p[0],value=plus?key+2u:(key+2u)&~1u;
+    if(key<6 || value>n-2)return 0;
+    uint32_t parent=u32(p+2);
+    unsigned namelen=plus?u16(p+6):p[6];
+    if(plus? (namelen>255u || key!=6u+2u*namelen)
+           : (namelen>31u || (key!=6u+namelen && key!=((6u+namelen)|1u))))return 0;
+    const unsigned char *r=p+value;
+    unsigned kind=plus?u16(r):r[0],bytes=n-value;
+    if(kind==1) {
+        if(bytes!=(plus?88u:70u) || !namelen)return 0;
+    }else if(kind==2) {
+        if(bytes!=(plus?248u:102u) || !namelen)return 0;
+    }else if(kind!=3 && kind!=4)return 0;
+    return v->fn(v->context,parent,p+(plus?8u:7u),namelen,kind,r,bytes);
+}
+
+int dolly_mac_walk_catalog(const MacSpan *v,const MacFork *cat,int plus,MacCatalogRecordFn visit,void *ctx) {
+    MacCatVisit parser={.plus=plus,.fn=visit,.context=ctx};
+    return dolly_mac_walk_leaves(v,cat,plus,decode_catalog_record,&parser);
 }
 
 typedef struct MacSystemCatalog {
