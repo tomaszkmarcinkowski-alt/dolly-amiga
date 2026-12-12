@@ -527,6 +527,13 @@ An Extended source adds the `HFS+/X Found` row. The conversion choice will be
 available only after a converter exists for that source. Changing HFS+
 to Standard does not make an OS newer than 8.1 bootable.
 
+When conversion is implemented and verified for the selected source,
+replace the HFS+/X warning details with this approved wording:
+
+> Mac OS Extended (HFS+ or HFSX) was found in the source. This filesystem is not bootable on 68k Macintosh. Dolly can clone it to HFS Standard volume. You can also cancel or continue anyway.
+
+Do not display the conversion wording if conversion is unavailable.
+
 Continue does not bypass the ordinary overwrite review. Recheck a known
 version and detect newly identified incompatible versions after
 confirmation. This is not a guarantee of bootability for a version

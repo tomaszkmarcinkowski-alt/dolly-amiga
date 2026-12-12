@@ -1056,9 +1056,9 @@ static int review_macintosh_warnings(struct Window *parent,DollyMacSystem versio
         if(!dolly_warning_add(&review,row,message,NULL))goto done;
     }
     if(extended && !dolly_warning_add(&review,"HFS+/X Found",
-        "Mac OS Extended (HFS Plus or HFSX) was found in the source. "
-        "If your guest needs Mac OS Standard, cancel and prepare a new HFS Standard image first. "
-        "Dolly can copy the source as-is, but does not convert it.",NULL))goto done;
+        "Mac OS Extended (HFS+ or HFSX) was found in the source. "
+        "This filesystem is not bootable on 68k Macintosh. "
+        "You can cancel or continue anyway.",NULL))goto done;
     answer=!review.count || dolly_warnings_review(parent,&review)==1;
 done:
     dolly_warnings_clear(&review);
