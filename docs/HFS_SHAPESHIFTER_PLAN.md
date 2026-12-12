@@ -702,3 +702,12 @@ blocks). Independent hfsutils export of the selected file recovered
 the exact 140-byte data fork, 145-byte resource fork, Finder fields and
 test dates. Both MDBs recorded Classic System Folder CNID 80. The
 HFS+ source hash was unchanged. These are host observations only.
+
+### Native module boundary
+
+All Macintosh filesystem engines now build into one candidate
+`hfs.plugin`: HFS/HFS+ inspection, Classic system detection, audit,
+counter repair, resize views, conversion preview and strict conversion.
+See the [operation module contract](OPERATION_PLUGIN_API.md#macintosh-filesystems-one-hfs-module-development).
+The native GUI callers still need migration to this module. The host
+writer and the already published Alpha 11 are not changed by it.

@@ -332,6 +332,15 @@ if(DOLLY_NATIVE_ONLY)
       target_link_libraries(${target} PRIVATE gcc nix13)
     endfunction()
 
+    # Buildable operation module; package it with the native caller migration.
+    dolly_native_plugin(hfs src/dolly_apple_media.c src/dolly_mac_system.c
+      src/dolly_hfs_audit.c src/dolly_hfs_resize.c src/dolly_hfs_repair.c
+      src/dolly_hfs_plus.c src/dolly_hfs_plus_catalog.c
+      src/dolly_hfs_standard_layout.c src/dolly_hfs_standard_writer.c)
+    target_compile_options(dolly-hfs-plugin PRIVATE -Os -Wall -Wextra -Wpedantic -Werror
+      -ffunction-sections -fdata-sections)
+    target_link_options(dolly-hfs-plugin PRIVATE -Wl,--gc-sections)
+
     dolly_native_plugin(ffs src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c src/dolly_ffs_findings.c src/dolly_format.c)
     target_sources(dolly-ffs-plugin PRIVATE amiga/dolly_ffs_vet_plugin_runtime.c src/dolly_vet_ffs_engine.c
       amiga/dolly_undelete_plugin_runtime.c src/dolly_undelete_engine.c)
@@ -386,7 +395,7 @@ if(DOLLY_NATIVE_ONLY)
     target_compile_options(dolly-plugin-probe PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-plugin-probe PRIVATE -m68000)
     target_link_libraries(dolly-plugin-probe PRIVATE dollydosargs dollypaths amiga)
-    add_dependencies(dolly-plugin-probe dolly-ffs-plugin dolly-pfs-plugin dolly-sfs-plugin dolly-diagnostics-plugin dolly-rdb_recovery-plugin)
+    add_dependencies(dolly-plugin-probe dolly-hfs-plugin dolly-ffs-plugin dolly-pfs-plugin dolly-sfs-plugin dolly-diagnostics-plugin dolly-rdb_recovery-plugin)
 
     add_executable(dolly-operation-qa EXCLUDE_FROM_ALL amiga/dolly_plugin_probe.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c src/dolly_block_source.c

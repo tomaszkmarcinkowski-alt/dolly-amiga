@@ -270,6 +270,10 @@ static const struct OperationModule {
      "Undelete requires a compatible ffs.plugin in Plugins next to Dolly.",
      "Cannot read the installed OFS/FFS plugin.",
      "The installed ffs.plugin does not support this version of Undelete."},
+    {DOLLY_OPERATION_HFS,{"PROGDIR:Plugins/hfs.plugin","DOLLY:Plugins/hfs.plugin"},
+     "Classic Macintosh filesystem operations require hfs.plugin.",
+     "Cannot read the installed HFS plugin.",
+     "The installed HFS plugin is invalid or incompatible."},
     {DOLLY_OPERATION_DIAGNOSTICS,{"PROGDIR:Plugins/diagnostics.plugin","DOLLY:Plugins/diagnostics.plugin"},
      "Surface Scan and Inventory require diagnostics.plugin.",
      "Cannot read the installed Diagnostics plugin.",
@@ -304,6 +308,7 @@ const char *dolly_amiga_operation_filename(uint32_t id) {
 
 static uint32_t minimum_operation_revision(uint32_t id) {
     if(id==DOLLY_OPERATION_UNDELETE)return DOLLY_UNDELETE_REVISION;
+    if(id==DOLLY_OPERATION_HFS)return DOLLY_HFS_OPERATION_REVISION;
     if(id==DOLLY_OPERATION_SFS_VET)return DOLLY_SFS_VET_REVISION;
     if(id==DOLLY_OPERATION_OFS_FFS_VET)return DOLLY_OFS_FFS_VET_REVISION;
     return 0;
@@ -313,7 +318,7 @@ static void notify_operation(const struct OperationModule *module,const char *er
                              DollyPluginVersion version,int present) {
     char body[324],found[128];
     const uint32_t id=module->id;
-    const int filesystem=id!=DOLLY_OPERATION_DIAGNOSTICS && id!=DOLLY_OPERATION_RDB_RECOVERY;
+    const int filesystem=id!=DOLLY_OPERATION_DIAGNOSTICS && id!=DOLLY_OPERATION_RDB_RECOVERY && id!=DOLLY_OPERATION_HFS;
     if(!present)snprintf(found,sizeof(found),"not installed");
     else if(version.operation_abi && filesystem && version.filesystem_abi)
         snprintf(found,sizeof(found),"filesystem ABI %lu (rev %lu), operation ABI %lu (rev %lu)",
@@ -327,10 +332,14 @@ static void notify_operation(const struct OperationModule *module,const char *er
             (unsigned long)version.filesystem_abi,(unsigned long)version.filesystem_revision);
     else snprintf(found,sizeof(found),"version not readable");
     const uint32_t minimum=minimum_operation_revision(id);
-    if(minimum)
+    if(minimum && filesystem)
         snprintf(body,sizeof(body),"%s\nFound: %s\nRequired: filesystem ABI %u, operation ABI %u (rev %u or newer).\n%s",
                  dolly_amiga_operation_filename(id),found,(unsigned)DOLLY_PLUGIN_ABI,
                  (unsigned)DOLLY_OPERATION_ABI,(unsigned)minimum,error);
+    else if(minimum)
+        snprintf(body,sizeof(body),"%s\nFound: %s\nRequired: operation ABI %u (rev %u or newer).\n%s",
+                 dolly_amiga_operation_filename(id),found,(unsigned)DOLLY_OPERATION_ABI,
+                 (unsigned)minimum,error);
     else if(filesystem)
         snprintf(body,sizeof(body),"%s\nFound: %s\nRequired: filesystem ABI %u, operation ABI %u.\n%s",
                  dolly_amiga_operation_filename(id),found,(unsigned)DOLLY_PLUGIN_ABI,(unsigned)DOLLY_OPERATION_ABI,error);

@@ -1,0 +1,50 @@
+#ifndef DOLLY_HFS_PLUGIN_H
+#define DOLLY_HFS_PLUGIN_H
+
+#include "dolly_operation_plugin.h"
+
+#ifndef __ASSEMBLER__
+#include "dolly_hfs_audit.h"
+#include "dolly_hfs_standard_writer.h"
+#include "dolly_mac_system.h"
+
+/* Standalone operation module. All source objects are borrowed, read-only
+ * and already bounded by the host. A projected view pins its module and
+ * the host bindings until the explicit CLOSE_VIEW call. */
+enum {
+    DOLLY_HFS_OP_PROBE,
+    DOLLY_HFS_OP_MAC_VERSION,
+    DOLLY_HFS_OP_AUDIT,
+    DOLLY_HFS_OP_REPAIR_COPY,
+    DOLLY_HFS_OP_RESIZE_VIEW,
+    DOLLY_HFS_OP_STANDARD_PLAN,
+    DOLLY_HFS_OP_CONVERT_VIEW,
+    DOLLY_HFS_OP_CLOSE_VIEW
+};
+
+typedef struct DollyHfsPluginResult {
+    DollyBlockSource *view;
+    DollyAppleMedia media;
+    DollyMacSystem mac_system;
+    DollyHfsAuditStatus audit_status;
+    uint32_t bad_cnid;
+    union {
+        DollyHfsAudit audit;
+        DollyHfsFreeCountRepair repair;
+        DollyHfsResizePlan resize;
+        DollyHfsStandardLayout standard;
+    } detail;
+    char error[192]; /* Host-owned, safe after UnLoadSeg. */
+} DollyHfsPluginResult;
+
+typedef struct DollyHfsPluginRequest {
+    uint32_t size;
+    DollyBlockSource *source;
+    uint64_t start,bytes;
+    uint64_t target_sectors; /* Zero allowed only for the conversion minimum. */
+    DollyBlockSource *close_view;
+    DollyHfsPlusLossReview *omissions; /* Optional, preview only; not approval. */
+    DollyHfsPluginResult *result;
+} DollyHfsPluginRequest;
+#endif
+#endif

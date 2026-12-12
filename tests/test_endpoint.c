@@ -98,6 +98,15 @@ static void test_operation_manifest(void) {
         put32(h+52,invalid[i]);
         assert(!dolly_operation_plugin_decode(h,sizeof(h),DOLLY_OPERATION_DIAGNOSTICS,&d));
     }
+    put32(h+44,DOLLY_OPERATION_HFS);
+    put32(h+48,DOLLY_HFS_OPERATION_REVISION);
+    put32(h+52,24u);
+    assert(dolly_operation_plugin_decode(h,sizeof(h),DOLLY_OPERATION_HFS,&d));
+    assert(dolly_operation_plugin_offset(&d)==24);
+    assert(!dolly_plugin_decode(h,sizeof(h),&d));
+    assert(!dolly_operation_plugin_decode(h,sizeof(h),DOLLY_OPERATION_DIAGNOSTICS,&d));
+    put32(h+40,DOLLY_OPERATION_ABI+1u);
+    assert(!dolly_operation_plugin_decode(h,sizeof(h),DOLLY_OPERATION_HFS,&d));
 }
 
 static void put_operation(unsigned char *p,uint32_t id,uint32_t offset) {

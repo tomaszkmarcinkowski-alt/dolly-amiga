@@ -510,3 +510,32 @@ and with filesystem ABI 11 / revision 8 but operation ABI 1 substituted for ABI
 2. The SFS control reached the SFS module, whose audit on the synthetic fixture
 was partial; OFS/FFS controls with SFS or PFS omitted completed. Host suite:
 54/54; MC68000 build passed. No AmigaOS 2.x or physical-hardware run.
+
+## Macintosh filesystems: one HFS module (development)
+
+Use one `hfs.plugin` for HFS Standard and HFS+, including Macintosh
+filesystem identification, Classic System version detection, Disk Vet
+audit and repair, ShapeShifter resize, and HFS+ to Standard conversion.
+There is no separate repair module or Plus module. The operation
+descriptor uses standalone ID `HFS `, operation ABI 2 and HFS operation
+revision 1. Unlike the native Amiga filesystems, the HFS module is not
+dispatched by the partition's configured DosType.
+
+The module reads only a bounded source or returns a read-only projected
+view. Dolly keeps ownership of endpoint selection, Apple Partition Map
+as a container, warning and omission approval, target locks and
+inhibit, all writes and staged verification. Close projected views
+explicitly through `CLOSE_VIEW` before releasing their source or
+unloading the HUNK. Use the same host service table for all calls
+during a view's lifetime. Do not retain diagnostic pointers into a
+loaded segment: the request's result contains a host-owned copy.
+Conversion remains strict: a list of potential omissions is a preview
+and cannot authorize data loss.
+
+The standalone target `dolly-hfs-plugin` builds the current engines
+into one HUNK; `dolly-plugin-probe HFS LOAD` can verify its descriptor.
+The existing GUI still uses its direct HFS paths while those callers
+are migrated. Do not ship the candidate as a working native plugin
+until the GUI uses it, verifies missing/incompatible module behavior
+and owns view teardown on success, error and cancellation. The desktop
+CLI can continue linking the same engines directly.

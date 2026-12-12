@@ -291,7 +291,7 @@ static int item_path(PlusIndex *c,const PlusItem *item,char out[256]) {
         size_t n=strlen(part->name);
         size_t add=n+(size!=0);
         if(add>255-size)return 0;
-        memmove(out+add,out,size+1);
+        for(size_t i=size+1;i>0;--i)out[add+i-1]=out[i-1];
         memcpy(out,part->name,n);
         if(size)out[n]=':';
         size+=add;
