@@ -395,3 +395,86 @@ and collision detection, both forks and Finder metadata; it must refuse
 features without a lossless equivalent and cannot promise a bootable
 result without a guest boot test. Host classification tests and both
 MC68000 builds pass. The new advisory itself has not run in WinUAE.
+
+## HFS Plus → HFS Standard conversion research
+
+**Use a new volume, not an in-place conversion or a raw clone.** HFS Plus
+and Standard have different catalog/extent records, allocation geometry
+and name comparison. The classic wrapper for an embedded Plus volume is
+not the volume's Standard equivalent. It may contain its own bootstrap
+System/Finder and a different blessing; use only the selected inner
+volume as the source of the Classic System Folder. See
+[Apple TN1150](https://developer.apple.com/library/archive/technotes/tn/tn1150.html)
+and [Inside Macintosh: File Manager](https://developer.apple.com/library/archive/documentation/mac/pdf/Files/File_Manager.pdf).
+
+No complete off-the-shelf reverse converter was identified that meets
+these preservation and verification requirements. As host references,
+MacBinary export/import transports both forks, file type and creator,
+but is not a representation of a full volume. The original hfsutils
+author documents [explicit HFS Standard blessing](https://lists.mars.org/hyperkitty/list/hfs-user%40lists.mars.org/1998/9/);
+neither that command nor a MacBinary file implements the conversion.
+
+### Proposed Dolly path
+
+1. **Preflight without writing.** Resolve one bounded volume; audit the
+   Catalog, Extents Overflow, allocation and attributes and require a
+   consistent, clean source. Re-encode names for the target script
+   (initially MacRoman), test per-directory collisions using actual
+   Classic HFS ordering/collation, and enforce 31 bytes per file/directory
+   name (volume name has its own 27-byte limit). Check both forks and
+   actual target allocation/metadata capacity. Name encoding must be
+   lossless; no silent truncation or replacement. Refuse nonrepresentable
+   metadata in strict mode (e.g. HFS+ xattrs, ACLs, hard links and symlinks)
+   and report exact paths/reasons. Distinguish unsupported input from a
+   damaged volume. Begin with ordinary files/directories on a clean,
+   non-journaled flat HFS Plus image; do not silently broaden to HFSX.
+2. **Build a new staged FileDisk.** Walk the directory tree, copy both
+   forks byte-for-byte, and write mapped metadata (Classic timestamps,
+   Finder info including type/creator/flags, lock state and folder
+   metadata). Preserve catalog IDs where safe or keep an explicit
+   source-to-destination ID map. Do not copy ID-bearing metadata blindly.
+   Define an explicit policy for Finder aliases, desktop databases, and
+   any records with opaque volume/CNID references; a preserved byte count
+   alone does not establish semantic preservation. Do not import old
+   dirty/journal bits or allocation records.
+3. **Preserve Classic blessing.** Resolve Plus finderInfo[3] (Mac OS
+   8/9) or a corroborated Classic finderInfo[0] to a concrete source
+   directory. Require compatible System and Finder payloads for a
+   bootable-mode claim, not a match on the name “System Folder”; do not
+   treat finderInfo[5] (Mac OS X) as Classic, or import a wrapper's
+   placeholder. Set the destination folder's CNID in drFndrInfo[0] in
+   both Standard MDBs; map other pointers only where their Classic
+   semantics are understood. Build suitable Classic startup blocks
+   separately if needed for the guest; don't transplant HFS+ boot code.
+4. **Verify before publishing.** Reopen the result and independently
+   check structure, allocated ranges, tree/path equivalence, complete
+   forks and metadata, plus blessing resolved to the correct directory
+   from both MDBs. Qualify boot by cold-starting the intended Classic Mac
+   OS guest in ShapeShifter. Only then add a separate, explicit restore
+   onto the chosen partition using the existing bounded write path.
+   Formatting or writing directly to the original source is not needed.
+
+### Host proof of concept (not integrated)
+
+An Apple-derived formatter created a clean 16 MiB HFS+ image. A small
+fixture inserted a blessed folder (CNID 80) and a file with 140-byte
+data and 145-byte resource forks. The source passed independent
+read-only fsck. A scoped fixture extractor read the actual HFS+ catalog
+entry and fork extents and exported MacBinary; hfsutils imported it
+into a new 8 MiB HFS Standard image. An extra directory intentionally
+forced the target folder to use a different CNID (17). The ordinary
+hfsutils blessing set the primary MDB only on this sample, so the
+experiment explicitly set the alternate MDB blessing as well. The
+classic writer emitted nonzero reserved catalog fields on this sample;
+the disposable target needed an independent fsck normalization pass.
+Afterward both MDBs still pointed to CNID 17 and a read-only fsck and
+Dolly's two-fork allocation audit passed. The source hash stayed
+unchanged. Export from the final image matched the filename, file
+type/creator, Finder flags, creation/modification times and both fork
+byte streams. This is a feasibility demonstration, not endorsement
+of the tool chain as a production writer.
+
+Not covered: real System/Finder files or guest boot, complete Finder
+metadata, name collisions, complex trees/extent overflow, journal
+replay, all HFS+ features, native Amiga conversion or physical media.
+Dolly currently has no conversion action.
