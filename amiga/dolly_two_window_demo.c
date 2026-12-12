@@ -681,11 +681,12 @@ static void update_main_status(void) {
         else if(operation.state==DOLLY_OP_RUNNING && transfer_check_percent()<100u)
             snprintf(main_view.status_label,sizeof(main_view.status_label),
                      "%s: %u%%",transfer.job.resume_read?"Checking checkpoint":
-                               "Validating IFF DOLY",transfer_check_percent());
+                               transfer.hfs_resizing?"Validating resized HFS":"Validating IFF DOLY",transfer_check_percent());
         else if(operation.state==DOLLY_OP_RUNNING)
             snprintf(main_view.status_label,sizeof(main_view.status_label),
                      "%s: %.18s -> %.21s",
-                     transfer.sfs_export_path[0]?"Saving SFS copy":transfer.restoring?"Writing image":
+                     transfer.sfs_export_path[0]?"Saving SFS copy":transfer.hfs_resizing?"Writing HFS":
+                     transfer.restoring?"Writing image":
                      transfer.resizing?"Cloning partition":"Copying sectors",transfer_from,transfer_to);
     }
     else if(selected_operation==DOLLY_DEMO_CREATE_IMAGE && image_result && image.failure)
@@ -1556,8 +1557,8 @@ static void draw_sheep_static(void) {
     const unsigned completed=dolly_sheep_grid_rank(shown,total,count);
     const char *heading=conversion_result?"Converting image...":transfer_result?
                        (validating_restore()?(transfer.job.resume_read?"Checking checkpoint...":
-                                             "Validating IFF DOLY..."):
-                        transfer.restoring?"Restoring image...":transfer.resizing?"Cloning partition...":"Copying sectors..."):
+                                             transfer.hfs_resizing?"Validating resized HFS...":"Validating IFF DOLY..."):
+                        transfer.hfs_resizing?"Writing resized HFS...":transfer.restoring?"Restoring image...":transfer.resizing?"Cloning partition...":"Copying sectors..."):
                        image_result?image_heading:counter_heading;
     if(!sheep_view.window)return;
     rp=sheep_view.window->RPort;
@@ -1785,6 +1786,7 @@ static void format_operation_summary(char text[OPERATION_SUMMARY_SIZE],const cha
     if(conversion_result)name="Convert disk image";
     else if(transfer_result && transfer.sfs_export_path[0])name="Prepare SFS working image";
     else if(transfer_result && transfer.image.apple_template)name="Import Macintosh FileDisk";
+    else if(transfer_result && transfer.hfs_resizing)name="Restore and resize HFS Standard";
     else if(selected_operation==DOLLY_DEMO_COPY) {
         snprintf(mode,sizeof(mode),"Copy (%s)",(const char *)copy_modes[copy_mode]);
         name=mode;
