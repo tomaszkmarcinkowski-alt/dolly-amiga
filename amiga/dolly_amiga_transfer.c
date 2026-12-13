@@ -1058,13 +1058,42 @@ static const char *check_mac_system(DollyAmigaTransfer *t,DollyBlockSource *sour
 
 enum { HFS_CONVERT_NONE, HFS_CONVERT_ASCII, HFS_CONVERT_MACCE, HFS_CONVERT_MACROMAN };
 
-static int review_macintosh_warnings(struct Window *parent,DollyMacSystem version,int extended,
-                                      const DollyWarningCycle *cycle,unsigned hint,int omissions,
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+static int append_hfs_omissions(DollyWarnings *,const DollyHfsPlusLossReview *);
+
+static int continue_macintosh_review(DollyWarnings *review,int action,void *context) {
+    const DollyHfsPlusLossReview *losses=context;
+    if(action!=2 || !losses || !losses->count)return action;
+    if(!append_hfs_omissions(review,losses))return -1;
+    review->action_all="Omit listed items";
+    review->alternate_all=NULL;
+    review->alternate_cycle=NULL;
+    return 0;
+}
+
+/* Once the extra rows have been shown, the same primary button now
+ * explicitly accepts omissions and returns the conversion decision. */
+static int finish_macintosh_review(DollyWarnings *review,int action,void *context) {
+    if(!review->alternate_cycle)return action==1?2:-1;
+    return continue_macintosh_review(review,action,context);
+}
+#endif
+
+static int review_macintosh_warnings(struct Window *parent,DollyWarnings *pending,
+                                      DollyMacSystem version,int extended,int raw_only,
+                                      const DollyWarningCycle *cycle,unsigned hint,DollyHfsPlusLossReview *losses,
                                       const char *roman_refusal,const char *ce_refusal) {
     DollyWarnings review={.window_title="Dolly - Review warnings",
                           .action_all=extended?"Keep HFS+":"Continue",
                           .alternate_all=cycle?"Convert":NULL,.alternate_cycle=cycle};
     const int convert=cycle && cycle->eligible;
+    const int omissions=losses && losses->count;
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    if(omissions) {
+        review.continue_all=finish_macintosh_review;
+        review.continue_context=losses;
+    }
+#endif
     int answer=0;
     if(extended) {
         const char *intro="Mac OS Extended (HFS+ or HFSX) was found in the source. "
@@ -1086,7 +1115,8 @@ static int review_macintosh_warnings(struct Window *parent,DollyMacSystem versio
         else
             snprintf(message,sizeof(message),"%s Cannot convert to HFS Standard.\nRoman: %s\nCE: %s\n%s",
                      intro,roman_refusal,ce_refusal,raw);
-        if(!dolly_warning_add(&review,"HFS+/X Found",message,NULL))goto done;
+        if(!dolly_warning_add(raw_only?pending:&review,"HFS+/X Found",message,
+                              raw_only?"Keep HFS+":NULL))goto done;
     }
     if(dolly_mac_system_newer_than_81(version)) {
         char number[22],row[36],message[220];
@@ -1096,7 +1126,12 @@ static int review_macintosh_warnings(struct Window *parent,DollyMacSystem versio
                  "This system will not boot in ShapeShifter, which supports up to Mac OS 8.1. "
                  "You can still copy it.",number);
         snprintf(row,sizeof(row),"MacOS %s found",number);
-        if(!dolly_warning_add(&review,row,message,NULL))goto done;
+        /* A version warning does not choose an input or change the plan.
+         * If no format decision is needed, show it with the I/O and
+         * overwrite review at the final preflight. */
+        const int choose_format=extended && !raw_only;
+        if(!dolly_warning_add(choose_format?&review:pending,row,message,
+                              choose_format?NULL:"Continue"))goto done;
     }
     if(cycle && convert) {
         const char *selection=cycle->eligible==1u?"Only Roman preserves all names.":
@@ -1107,7 +1142,7 @@ static int review_macintosh_warnings(struct Window *parent,DollyMacSystem versio
         snprintf(message,sizeof(message),
                  "Roman is Macintosh Roman; CE is Macintosh Central European. "
                  "%s Choose the encoding used by the destination Mac.%s",
-                 selection,omissions?" Optional metadata omissions are reviewed separately.":"");
+                 selection,omissions?" Optional metadata omissions will be listed here if you choose Convert.":"");
         if(!dolly_warning_add(&review,"Name encoding",message,NULL))goto done;
     }
     if(convert && !(cycle->eligible&1u) && roman_refusal &&
@@ -1141,9 +1176,7 @@ static const char *open_hfs_conversion(DollyAmigaTransfer *t,DollyHfsPlusLossRev
 
 /* A positive result authorizes only the displayed optional attributes,
  * not writing to the destination or omission of anything else. */
-static int review_hfs_omissions(struct Window *parent,const DollyHfsPlusLossReview *losses) {
-    DollyWarnings review={.window_title="Dolly - Review warnings",.action_all="Omit listed items"};
-    int answer=0;
+static int append_hfs_omissions(DollyWarnings *review,const DollyHfsPlusLossReview *losses) {
     for(unsigned i=0;i<losses->count;++i) {
         const DollyHfsPlusLoss *item=&losses->items[i];
         const char *label=item->kind==DOLLY_HFS_PLUS_FINDER_TAGS?"Finder tags":
@@ -1151,7 +1184,7 @@ static int review_hfs_omissions(struct Window *parent,const DollyHfsPlusLossRevi
             item->kind==DOLLY_HFS_PLUS_ACL?"Access-control list":
             item->kind==DOLLY_HFS_PLUS_EXTRA_DATES?"Extra timestamps":
             item->kind==DOLLY_HFS_PLUS_BSD_PERMS?"BSD permissions":NULL;
-        if(!label)goto done;
+        if(!label)return 0;
         char row[48],detail[662];
         snprintf(row,sizeof(row),"%s (ID %lu)",label,(unsigned long)item->catalog_id);
         snprintf(detail,sizeof(detail),"Item (catalog ID %lu): %s\nMetadata: %s (%lu bytes).\n"
@@ -1163,12 +1196,9 @@ static int review_hfs_omissions(struct Window *parent,const DollyHfsPlusLossRevi
                  "Mac OS 8.1 does not use these dates. The Classic dates are preserved. ":
                  item->kind==DOLLY_HFS_PLUS_BSD_PERMS?
                  "Mac OS 8.1 does not use BSD permissions. The Classic lock is preserved. ":"");
-        if(!dolly_warning_add(&review,row,detail,NULL))goto done;
+        if(!dolly_warning_add(review,row,detail,NULL))return 0;
     }
-    answer=dolly_warnings_review(parent,&review)==1;
-done:
-    dolly_warnings_clear(&review);
-    return answer;
+    return 1;
 }
 
 static const char *lock_hfs_filedisk(DollyAmigaTransfer *t,const char *path,void *buffer) {
@@ -1557,7 +1587,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             goto fail;
         }
         if(disk->is_rdb_partition && disk->sector_bytes==512u) {
-            int hfs_choice=0,mac_action=1,review_omissions=0;
+            int hfs_choice=0,mac_action=1;
+            DollyHfsPlusLossReview *losses_to_review=NULL;
             char roman_refusal[192]="",ce_refusal[192]="";
             unsigned script_hint=0;
             const DollyWarningCycle *script_options=NULL;
@@ -1600,10 +1631,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                             &plan,hfs_losses);
                         if(!why && hfs_losses->count) {
                             script_cycle.eligible=3u;
-                            review_omissions=1;
+                            losses_to_review=hfs_losses;
                         }
                         dolly_amiga_hfs_close(&t->hfs);
-                        if(!review_omissions){free(hfs_losses);hfs_losses=NULL;}
+                        if(!losses_to_review){free(hfs_losses);hfs_losses=NULL;}
                     }
                     if(script_cycle.eligible==3u) {
                         DollyHfsPluginResult advisory;
@@ -1620,14 +1651,13 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     snprintf(ce_refusal,sizeof(ce_refusal),"%s",roman_refusal);
                 }
 #endif
-                mac_action=review_macintosh_warnings(parent,mac_system,has_extended,script_options,
-                                                     script_hint,review_omissions,roman_refusal,ce_refusal);
+                mac_action=review_macintosh_warnings(parent,&warnings,mac_system,has_extended,0,script_options,
+                                                     script_hint,losses_to_review,roman_refusal,ce_refusal);
                 if(!mac_action)goto cancel;
             }
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
             if(mac_action==2 && script<2u && (script_cycle.eligible&(1u<<script))) {
                 const int convert=script?HFS_CONVERT_MACCE:HFS_CONVERT_MACROMAN;
-                if(hfs_losses && !review_hfs_omissions(parent,hfs_losses))goto cancel;
                 problem=lock_hfs_filedisk(t,source->path,disk->buffer);
                 if(!problem && show_status)show_status("Preparing and auditing HFS Standard...");
                 if(!problem)problem=open_hfs_conversion(t,hfs_losses,hfs_losses?HFS_CONVERT_ASCII:convert);
@@ -1834,7 +1864,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             if(!resume && (apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format))) {
                 problem=check_mac_system(t,input,&mac_system);
                 if(problem)goto fail;
-                if(!review_macintosh_warnings(parent,mac_system,has_extended,NULL,0,0,NULL,NULL))goto cancel;
+                if(!review_macintosh_warnings(parent,&warnings,mac_system,has_extended,1,NULL,0,NULL,NULL,NULL))goto cancel;
             }
         }
     }

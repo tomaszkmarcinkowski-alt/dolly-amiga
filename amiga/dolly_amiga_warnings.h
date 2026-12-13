@@ -28,6 +28,12 @@ typedef struct DollyWarningCycle {
     unsigned eligible,initial;
     unsigned *selected;
 } DollyWarningCycle;
+struct DollyWarnings;
+/* Called for a whole-list action after the cycle (if present) is read.
+ * Return 1/2 to finish, -1 to cancel, or 0 to refresh the same window.
+ * A continuation may append rows and replace the whole-list buttons.
+ * It must keep action_all set and must not remove any displayed row. */
+typedef int (*DollyWarningContinuation)(struct DollyWarnings *,int,void *);
 typedef struct DollyWarnings {
     DollyWarning *items[DOLLY_WARNING_MAX];
     unsigned count;
@@ -41,6 +47,8 @@ typedef struct DollyWarnings {
     const char *alternate_all; /* Optional second whole-list action, returns 2. */
     const DollyWarning *restore_summary;
     const DollyWarningCycle *alternate_cycle;
+    DollyWarningContinuation continue_all;
+    void *continue_context;
     /* Optional picker on a stopped-operation summary; not called on Close. */
     void (*select_restore_file)(struct Window *,void *);
     void *restore_context;

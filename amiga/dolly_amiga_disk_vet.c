@@ -3010,9 +3010,9 @@ static void close_unformat_scope(VetWindow *v) {
 static const char *open_unformat_scope(VetWindow *v,const DollyEndpoint *ep) {
     DollySurfaceScan *whole=calloc(1,sizeof(*whole));
     DollySurfaceScan one={0};
-    DollyWarnings part_warnings={0},disk_warnings={0};
+    DollyWarnings warnings={0};
     const char *why="Could not open the selected partition for review.";
-    if(!whole || !dolly_surface_open(&one,ep,v->w,DOLLY_IO_SOURCE,0,&part_warnings) ||
+    if(!whole || !dolly_surface_open(&one,ep,v->w,DOLLY_IO_SOURCE,0,&warnings) ||
        !one.is_rdb_partition || one.rdb_overlaps_reserved || one.rdb_size_block!=512u ||
        one.rdb_sectors_per_block!=1u || one.rdb_sector_origin ||
        !dolly_unformat_selective_native_apply_type(one.rdb_dos_type) ||
@@ -3024,10 +3024,10 @@ static const char *open_unformat_scope(VetWindow *v,const DollyEndpoint *ep) {
     DollyEndpoint full=*ep;
     full.kind=DOLLY_ENDPOINT_UNIT;
     snprintf(full.path,sizeof(full.path),"%s / Unit %lu",driver,(unsigned long)unit);
-    if(!dolly_surface_open(whole,&full,v->w,DOLLY_IO_SOURCE,0,&disk_warnings) ||
+    if(!dolly_surface_open(whole,&full,v->w,DOLLY_IO_SOURCE,0,&warnings) ||
        whole->geometry.block_count!=one.geometry.block_count ||
        strcmp(whole->device_name,one.device_name) ||
-       !dolly_warnings_review(v->w,&disk_warnings) ||
+       !dolly_warnings_review(v->w,&warnings) ||
        !dolly_amiga_guard_read(&whole->mount_guard,v->w,&whole->device,
                                 ep->partition_start_bytes,ep->partition_length_bytes,0))
         goto done;
@@ -3055,8 +3055,7 @@ done:
     }
     dolly_surface_close(&one);
     dolly_surface_log_clear(&one.log);
-    dolly_warnings_clear(&part_warnings);
-    dolly_warnings_clear(&disk_warnings);
+    dolly_warnings_clear(&warnings);
     return why;
 }
 
@@ -4592,7 +4591,7 @@ static const char *check_native_restore(VetWindow *v,const RestoreImageFile *iff
 #endif
     const DollyEndpoint *ep=v->vet_selected;
     DollySurfaceScan selected={0},disk={0};
-    DollyWarnings warnings={0},disk_warnings={0};
+    DollyWarnings warnings={0};
     DollyBlockSource *source=NULL;
     const char *why="The restore file points to a different RDB partition. No sectors were written.";
     if(!dolly_unformat_selective_receipt_matches_partition(packet,bytes,
@@ -4613,13 +4612,13 @@ static const char *check_native_restore(VetWindow *v,const RestoreImageFile *iff
     snprintf(full.path,sizeof(full.path),"%s / Unit %lu",selected.device.driver,
              (unsigned long)selected.device.unit);
     why="Cannot verify the backing disk. No sectors were written.";
-    if(!dolly_surface_open(&disk,&full,v->w,DOLLY_IO_SOURCE,0,&disk_warnings) ||
+    if(!dolly_surface_open(&disk,&full,v->w,DOLLY_IO_SOURCE,0,&warnings) ||
        disk.total*512u!=capacity || disk.device.unit!=selected.device.unit ||
        strcmp(disk.device.driver,selected.device.driver) ||
        strcmp(disk.device_name,selected.device_name))goto done;
     dolly_surface_close(&selected);
     why="Checking the selected partition was cancelled.";
-    if(!dolly_warnings_review(v->w,&disk_warnings))goto done;
+    if(!dolly_warnings_review(v->w,&warnings))goto done;
     why="Keep all three input files off the selected partition and the approval on a separate volume.";
     DollyMountList *mounts=malloc(sizeof(*mounts));
     if(!mounts)goto done;
@@ -4658,7 +4657,6 @@ done:
     dolly_surface_close(&selected);
     dolly_surface_log_clear(&disk.log);
     dolly_surface_log_clear(&selected.log);
-    dolly_warnings_clear(&disk_warnings);
     dolly_warnings_clear(&warnings);
     return why;
 }

@@ -1651,6 +1651,14 @@ the right. Reviewing a different row leaves the current approval pending.
 The action is available for the first pending row. Approved rows are marked
 with a plus sign and Dolly advances to the next row.
 
+Collect findings known before Start into the same list. When a choice
+reveals additional findings, append them to the open review and move the
+selection to the first new row. For example, **Convert** appends the HFS
+metadata omissions and offers **Omit listed items** without reopening the
+window. That approval does not authorize overwriting the destination.
+The current HFS restore path still reviews overwriting separately, after
+validating the selected conversion and final destination range.
+
 The actions have no countdown. If dismounting fails, the same row shows the
 failure and requests an explicit decision to proceed at the user's risk.
 Cancel aborts the operation. Any successfully unmounted destination

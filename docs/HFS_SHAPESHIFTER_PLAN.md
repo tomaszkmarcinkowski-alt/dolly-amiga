@@ -911,8 +911,9 @@ volume of exactly the selected ShapeShifter RDB partition's length.
 This is available only in the native HFS QA build. **Continue** retains
 the existing raw-restore choices, subject to their own size limits;
 **Cancel** does not write. HFSX and wrapped HFS+ are not converted.
-Optional attributes can be omitted only through a second explicit
-review. No data or metadata is silently omitted.
+Optional attributes can be omitted only with explicit approval.
+Choosing **Convert** appends the affected items to the open warning list
+and selects the first new row. No data or metadata is silently omitted.
 
 After the user chooses conversion, Dolly opens the original FileDisk
 exclusively, checks size and anchors, then plans and audits the output
@@ -935,7 +936,7 @@ Convert, a mismatched plugin, and image/RDB/neighbor checks.
 
 ### Explicit omission review (experimental)
 
-The second Warning Review lists every eligible omission with its
+The appended warning rows list every eligible omission with its
 owner path, catalog ID, name and byte size. Eligible attributes are
 inline Finder tags, Finder comments and ACLs with verified owners.
 ACL rows explain that the ACL will not protect the destination.
@@ -1064,12 +1065,12 @@ Use separate copies of the correct, missing and stale plugin setups.
 | FileDisk / action | Expected post-run verification mode |
 | --- | --- |
 | strict.hfv / Convert to HFS, then approve overwrite | `converted` |
-| review.hfv / Convert to HFS, all three omission rows present, Omit listed items, then approve overwrite | `converted` |
+| review.hfv / Convert, all three omission rows appear in the same list, Omit listed items, then approve overwrite | `converted` |
 | review.hfv / Cancel in the omission review | `unchanged` |
 | dates.hfv / Convert to HFS, Extra timestamps row, Omit listed items, then approve overwrite | `converted` (same Classic dates as strict.hfv) |
 | permissions.hfv / Convert to HFS, BSD permissions row, Omit listed items, then approve overwrite | `converted` (same Classic lock as strict.hfv) |
 | review.hfv / Omit listed items, then Cancel overwrite | `unchanged` |
-| review.hfv / Continue without converting, then approve overwrite | `raw:review.hfv` |
+| review.hfv / Keep HFS+, then approve overwrite | `raw:review.hfv` |
 | payload.hfv / no Convert action; refusal identifies compressed data; Cancel | `unchanged` |
 | strict.hfv / missing or outdated plugin; refuse before overwrite | `unchanged` |
 

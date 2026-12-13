@@ -1168,7 +1168,20 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
                         if(!(cycle->eligible&(1u<<v.alternate_option)))continue;
                         *cycle->selected=v.alternate_option;
                     }
-                    done=1;result=id==WARN_ALTERNATE_ALL?2:1;continue;
+                    const int picked=id==WARN_ALTERNATE_ALL?2:1;
+                    const unsigned before=warnings->count;
+                    const int next=warnings->continue_all?
+                        warnings->continue_all(warnings,picked,warnings->continue_context):picked;
+                    if(next==0) {
+                        if(!warnings->action_all || warnings->count<before) {
+                            done=1;result=0;continue;
+                        }
+                        if(warnings->count>before)v.selected=before;
+                        v.page=0;
+                        rebuild=1;
+                        continue;
+                    }
+                    done=1;result=next>0?next:0;continue;
                 }
                 if(choose_one) {
                     done=1;
