@@ -709,6 +709,17 @@ def main(tool, dispatch=None):
             assert path.read_bytes() == alias_image
             destination.unlink()
         local_alias, alias_resource = classic_alias_sample()
+        stale = bytearray(local_alias)
+        write(stale, 11*BLOCK+20+130, 'H', 2)
+        absolute = bytearray(local_alias)
+        write(absolute, 11*BLOCK+20+130, 'HH', 65535, 65535)
+        convert(absolute, b'Verified new HFS Standard image', True, '1600', 'MACROMAN')
+        expected_absolute = destination.read_bytes()
+        destination.unlink()
+        convert(stale, b'Verified new HFS Standard image', True, '1600', 'MACROMAN')
+        assert destination.read_bytes() == expected_absolute
+        assert path.read_bytes() == stale
+        destination.unlink()
         for change_at, fmt, value, reason in (
                 (6, 'H', 3, b'no supported Classic alis record'),
                 (38, 'I', 1, b'does not identify this fixed'),
@@ -716,7 +727,8 @@ def main(tool, dispatch=None):
                 (46, 'I', 2, b'target does not match'),
                 (114, 'I', 82, b'target does not match'),
                 (118, 'I', 0xD1000002, b'target does not match'),
-                (130, 'H', 2, b'stale or unresolved relative path'),
+                (130, 'H', 0, b'invalid relative path levels'),
+                (132, 'H', 65535, b'invalid relative path levels'),
                 (150, 'H', 9, b'path does not match'),
                 (152, 'H', 65535, b'path does not match'),
                 (alias_resource.index(b':Demo')-20+1, 'B', ord('X'), b'path does not match')):

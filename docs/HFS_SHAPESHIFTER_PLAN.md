@@ -1228,20 +1228,25 @@ and both 68000 builds passed.
 
 The full English Mac OS 8.1 control (inspected read-only) contains 16 Classic
 version-2 aliases. All agree with the catalog on volume identity, target
-CNID, target kind, date, and absolute path. One records a stale relative
-path, so the control is not yet a full-conversion pass. The source's
+CNID, target kind, date, and absolute path. One records a stale relative path: ConvertAICK in the Trash, pointing to
+the original in Client Access. On a disposable native HFS Standard clone,
+only the four relative-level bytes were set to -1. In WinUAE / ShapeShifter
+3.12, English Mac OS 8.1 started without CD and Finder Show Original
+selected ConvertAICK in Client Access. This is native behavior on the
+clone, not a cold boot of a fully converted HFS+ installation. The source's
 resource data was not redistributed.
 
 The conversion writer preserves a qualified same-volume alias fork
-byte-for-byte. It checks the fixed-disk Classic signature, volume name and
+byte-for-byte unless it must clear the stale relative hint. It checks the fixed-disk Classic signature, volume name and
 date, target and parent IDs, target kind and creation date, file type and
 creator, exact projected Classic names, and the folder-name, CNID-path,
-and absolute-path entries. If present, the relative path must reach the
-same shared directory from both sides. A mismatch, alias chain, external
-target, unsupported tag or malformed resource refuses conversion instead
-of dropping the alias or choosing a target by name. Support for aliases
-whose records identify an HFS+ volume is not claimed. A ShapeShifter
-Alias Manager test on converted output is still pending.
+and absolute-path entries. If plausible relative levels point to different
+ancestors, the projected output sets both levels to -1, but only after all
+other locators agree. No bytes in the original are written. Wrong identity,
+invalid levels, alias chains, external targets, unknown tags and malformed
+resources still refuse conversion. Support for aliases whose records identify
+an HFS+ volume is not claimed. A ShapeShifter Alias Manager test on actual
+Dolly-converted output is still pending.
 
 Reference material: [Apple Alias Manager](https://developer.apple.com/documentation/coreservices/carbon_core/alias_manager)
 and the [mac_alias parser's record layout](https://mac-alias.readthedocs.io/en/stable/alias_fmt/).

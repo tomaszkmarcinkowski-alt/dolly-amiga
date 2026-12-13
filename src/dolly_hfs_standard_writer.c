@@ -10,6 +10,7 @@ enum { HFS_MAX_KEY=37, INDEX_KEY_BYTES=38, LEAF_FANOUT=3, INDEX_FANOUT=10 };
 typedef struct TargetFork {
     MacFork from;
     uint32_t first,count;
+    uint32_t clear_relative_at; /* Offset in resource fork, or zero. */
 } TargetFork;
 typedef struct ClassicRec {
     unsigned char bytes[140]; /* 38-byte key + 102-byte file record. */
@@ -180,7 +181,7 @@ static int alias_tags_match(const AliasItem *items,unsigned count,const ClassicR
     }
     return 0;
 }
-static const char *check_alias(const Convert *v,const AliasItem *items,unsigned count,
+static const char *check_alias(Convert *v,const AliasItem *items,unsigned count,
                                const ClassicRec *entry,const ClassicRec *root) {
     static const char malformed[]="Finder alias has no supported Classic alis record.";
     static const char target_error[]="Finder alias target does not match the source catalog.";
@@ -197,7 +198,8 @@ static const char *check_alias(const Convert *v,const AliasItem *items,unsigned 
     if(lo==v->nforks || v->forks[lo].first!=first)return malformed;
     uint32_t bytes;
     uint64_t offset;
-    const MacFork *fork=&v->forks[lo].from;
+    TargetFork *projected=&v->forks[lo];
+    const MacFork *fork=&projected->from;
     if(!dolly_mac_locate_resource(&v->source,fork,"alis",0,&offset,&bytes) ||
        bytes<154u || bytes>sizeof(a) || !dolly_mac_read_fork(&v->source,fork,offset,a,bytes) ||
        u32(a) || u16(a+4)!=bytes || u16(a+6)!=2u || u16(a+8)>1u ||
@@ -221,13 +223,18 @@ static const char *check_alias(const Convert *v,const AliasItem *items,unsigned 
         return "Finder alias path does not match the source catalog.";
     unsigned from=u16(a+130),to=u16(a+132);
     if(from!=65535u || to!=65535u) {
+        /* Only discard a conflicting optional hint after every primary
+         * locator agrees. Reject unrecognized level fields rather than
+         * interpreting them. The original source fork is never changed. */
+        if(!from || !to || from>count || to>count)
+            return "Finder alias has invalid relative path levels.";
         uint32_t common=alias_ascend(items,count,u32(entry->bytes+2),from);
         if(!common || common!=alias_ascend(items,count,parent_id,to))
-            return "Finder alias has a stale or unresolved relative path.";
+            projected->clear_relative_at=(uint32_t)(offset+130u);
     }
     return NULL;
 }
-static const char *validate_aliases(const Convert *v) {
+static const char *validate_aliases(Convert *v) {
     if(!v->alias_count)return NULL;
     AliasItem *items=malloc((v->count/2u)*sizeof(*items));
     if(!items)return "Not enough memory to verify Finder aliases.";
@@ -451,6 +458,10 @@ static DollyBlockReadResult convert_read(void *ctx,uint64_t offset,void *buffer,
         if(at>=offset+count)break;
         if(lo<hi && !dolly_mac_read_fork(&v->source,&f->from,lo-at,out+(size_t)(lo-offset),
                                       (size_t)(hi-lo)))return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+        if(lo<hi && f->clear_relative_at) {
+            static const unsigned char no_relative[4]={255,255,255,255};
+            overlay(offset,out,count,at+f->clear_relative_at,no_relative,sizeof(no_relative));
+        }
     }
     return (DollyBlockReadResult){DOLLY_BLOCK_OK,count};
 }
