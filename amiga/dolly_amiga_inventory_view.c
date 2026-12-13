@@ -32,6 +32,56 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "dolly_mac_system.h"
+#include "dolly_inventory_engine.h"
+#include "dolly_amiga_partition_scan.h"
+#include <utility/hooks.h>
+
+#define DOLLY_INVENTORY_ROWS (DOLLY_PART_MAX + 1u)
+typedef struct DollyNativeInventoryView {
+    struct Window *window;
+    APTR visual;
+    BPTR module;
+    uint32_t module_entry;
+    struct Gadget *gadgets;
+    struct Menu *menu;
+    struct List rows;
+    struct Node nodes[DOLLY_INVENTORY_ROWS];
+    char row_text[DOLLY_INVENTORY_ROWS][88];
+    struct List header_rows;
+    char ata_identify[88];
+    struct Node header_nodes[DOLLY_INVENTORY_HEADER_ROWS];
+    char header_text[DOLLY_INVENTORY_HEADER_ROWS][DOLLY_INVENTORY_HEADER_BYTES];
+    const char *clipboard_row;
+    struct List details;
+    struct Node detail_nodes[DOLLY_INVENTORY_DETAILS];
+    char detail_text[DOLLY_INVENTORY_DETAILS][DOLLY_INVENTORY_DETAIL_BYTES];
+    unsigned detail_count,selected_detail;
+    DollyNativePartitionMap map;
+    DollyMediaGeometry geometry;
+    char driver[64];
+    ULONG unit;
+    char device_info[112];
+    char status[112];
+    unsigned count;
+    unsigned selected_partition;
+    unsigned char verified,hfs_file;
+    DollyEndpoint hfs_endpoint;
+    uint64_t hfs_media_bytes;
+    DollyAppleVolume hfs_volume;
+    unsigned char hfs_volume_header[512];
+    char hfs_metadata[4][88];
+    DollyMacSystemFolders *hfs_folders;
+    char (*hfs_labels)[DOLLY_MAC_SYSTEM_PATH_CAP+40];
+    struct List hfs_rows,hfs_header;
+    struct Node hfs_nodes[DOLLY_MAC_SYSTEM_FOLDER_LIMIT],hfs_header_nodes[4];
+    struct Gadget *hfs_listview,*hfs_header_view,*hfs_bless;
+    struct Hook hfs_row_render;
+    unsigned hfs_selected;
+    ULONG hfs_top_item,hfs_header_top;
+} DollyNativeInventoryView;
+static DollyNativeInventoryView *view;
+
 #define INV_CLOSE_ID 601u
 #define INV_PART_ID 602u
 #define INV_BACKUP_ID 603u
@@ -1063,7 +1113,7 @@ done:
     free(rows);
 }
 
-void dolly_inventory_view_close(DollyNativeInventoryView *v) {
+static void inventory_close(DollyNativeInventoryView *v) {
     if(!v)return;
     if(v->window) {
         if(v->menu)ClearMenuStrip(v->window);
@@ -1077,7 +1127,7 @@ void dolly_inventory_view_close(DollyNativeInventoryView *v) {
     free(v->hfs_labels);v->hfs_labels=NULL;
     dolly_amiga_diagnostics_release(&v->module);
 }
-int dolly_inventory_view_open(DollyNativeInventoryView *v,
+static int inventory_open(DollyNativeInventoryView *v,
                                struct Window *parent,struct Screen *screen,
                                const DollyEndpoint *source) {
     LONG top;
@@ -1088,8 +1138,6 @@ int dolly_inventory_view_open(DollyNativeInventoryView *v,
         {NM_ITEM,(STRPTR)"Copy",(STRPTR)"C",NM_ITEMDISABLED,0,NULL},
         {NM_END,NULL,NULL,0,0,NULL}
     };
-    if(!v || !screen || !source)return 0;
-    if(v->window)return 1;
     top=(LONG)screen->BarHeight+1;
     width=screen->Width<INV_WIDTH?screen->Width:INV_WIDTH;
     height=(LONG)screen->Height-top;
@@ -1099,7 +1147,6 @@ int dolly_inventory_view_open(DollyNativeInventoryView *v,
         if(wanted<INV_HEIGHT)wanted=INV_HEIGHT;
         if(height>wanted)height=wanted;
     }
-    memset(v,0,sizeof(*v));
     if(dolly_amiga_diagnostics_acquire(&v->module,&v->module_entry))return 0;
     init_list(&v->rows);
     strcpy(v->ata_identify,"Not queried");
@@ -1136,7 +1183,7 @@ int dolly_inventory_view_open(DollyNativeInventoryView *v,
                 for(i=0;i<v->map.count && i<DOLLY_PART_MAX;++i) {
                     const DollyInventoryPartitionText row={&v->map.parts[i],i+1u,add_row,v};
                     if(!dolly_amiga_operation_call(v->module,v->module_entry,DOLLY_DIAG_INVENTORY_ROW,&row,NULL)) {
-                        dolly_inventory_view_close(v);
+                        inventory_close(v);
                         return 0;
                     }
                 }
@@ -1178,13 +1225,13 @@ int dolly_inventory_view_open(DollyNativeInventoryView *v,
     if(!v->hfs_file &&
        (!dolly_amiga_operation_call(v->module,v->module_entry,DOLLY_DIAG_INVENTORY_HEADER,&header,NULL) ||
         output.next!=DOLLY_INVENTORY_HEADER_ROWS)) {
-        dolly_inventory_view_close(v);
+        inventory_close(v);
         return 0;
     }
     if(!v->status[0])
         copy_text(v->status,sizeof(v->status),"Click a header or detail row to copy it");
     v->visual=GetVisualInfo(screen,TAG_DONE);
-    if(!v->visual){dolly_inventory_view_close(v);return 0;}
+    if(!v->visual){inventory_close(v);return 0;}
     v->window=OpenWindowTags(NULL,
                   WA_PubScreen,(ULONG)screen,
                   WA_Title,(ULONG)"Dolly - Information",
@@ -1200,7 +1247,7 @@ int dolly_inventory_view_open(DollyNativeInventoryView *v,
                            IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|IDCMP_NEWSIZE|
                            IDCMP_MENUPICK,
                   TAG_DONE);
-    if(!v->window){dolly_inventory_view_close(v);return 0;}
+    if(!v->window){inventory_close(v);return 0;}
     dolly_amiga_window_font(v->window,0);
     {
         struct Window *w=v->window;
@@ -1209,24 +1256,24 @@ int dolly_inventory_view_open(DollyNativeInventoryView *v,
         if(v->hfs_file)hfs_inventory_minimum(v,&min_width,&minimum);
         if(minimum>w->Height || min_width>w->Width ||
            !WindowLimits(w,min_width,minimum,screen->Width,available)) {
-            dolly_inventory_view_close(v);
+            inventory_close(v);
             return 0;
         }
     }
     if(v->hfs_file) {
         if(rebuild_hfs_inventory(v))return 1;
-        dolly_inventory_view_close(v);
+        inventory_close(v);
         return 0;
     }
     v->menu=CreateMenus(menu_items,TAG_DONE);
     if(!v->menu || !LayoutMenus(v->menu,v->visual,TAG_DONE) ||
        !SetMenuStrip(v->window,v->menu) || !rebuild_gadgets(v,1)) {
-        dolly_inventory_view_close(v);
+        inventory_close(v);
         return 0;
     }
     return 1;
 }
-void dolly_inventory_view_pump(DollyNativeInventoryView *v) {
+static void inventory_pump(DollyNativeInventoryView *v) {
     struct IntuiMessage *msg;
     int relayout=0,details_changed=0;
     if(!v || !v->window)return;
@@ -1244,7 +1291,7 @@ void dolly_inventory_view_pump(DollyNativeInventoryView *v) {
         }
         GT_ReplyIMsg(msg);
         if(cls==IDCMP_CLOSEWINDOW || id==INV_CLOSE_ID) {
-            dolly_inventory_view_close(v);return;
+            inventory_close(v);return;
         }
         if(v->hfs_file) {
             if(!relayout && id==INV_BLESS_ID){change_system_folder(v);relayout=1;}
@@ -1282,10 +1329,10 @@ void dolly_inventory_view_pump(DollyNativeInventoryView *v) {
     }
     if((relayout || details_changed) &&
        !(v->hfs_file?rebuild_hfs_inventory(v):rebuild_gadgets(v,details_changed)))
-        dolly_inventory_view_close(v);
+        inventory_close(v);
 }
 
-void dolly_inventory_view_refresh_font(DollyNativeInventoryView *v) {
+static void inventory_refresh_font(DollyNativeInventoryView *v) {
     struct Window *w=v->window;
     LONG minimum,available;
     if(!w)return;
@@ -1296,11 +1343,50 @@ void dolly_inventory_view_refresh_font(DollyNativeInventoryView *v) {
     if(v->hfs_file)hfs_inventory_minimum(v,&min_width,&minimum);
     if(minimum>available || min_width>w->WScreen->Width ||
        !WindowLimits(w,min_width,minimum,w->WScreen->Width,available)) {
-        dolly_inventory_view_close(v);
+        inventory_close(v);
         return;
     }
     if(w->Height<minimum || w->Width<min_width)
         SizeWindow(w,larger(w->Width,min_width)-w->Width,
                    larger(w->Height,minimum)-w->Height); /* IDCMP_NEWSIZE rebuilds the lists. */
-    else if(!(v->hfs_file?rebuild_hfs_inventory(v):rebuild_gadgets(v,0)))dolly_inventory_view_close(v);
+    else if(!(v->hfs_file?rebuild_hfs_inventory(v):rebuild_gadgets(v,0)))inventory_close(v);
+}
+
+/* Release only after the handler has returned; GadTools nodes and
+ * the HFS row-render hook refer to this state until the window closes. */
+static void retire_closed_inventory(void) {
+    if(view && !view->window) {
+        free(view);
+        view=NULL;
+    }
+}
+
+int dolly_inventory_view_open(struct Window *parent,struct Screen *screen,
+                              const DollyEndpoint *source) {
+    if(!screen || !source)return 0;
+    if(view)return 1;
+    view=calloc(1,sizeof(*view));
+    if(!view)return 0;
+    if(inventory_open(view,parent,screen,source))return 1;
+    dolly_inventory_view_close();
+    return 0;
+}
+
+ULONG dolly_inventory_view_signal(void) {
+    return view && view->window ? 1UL<<view->window->UserPort->mp_SigBit : 0;
+}
+
+void dolly_inventory_view_pump(void) {
+    if(view)inventory_pump(view);
+    retire_closed_inventory();
+}
+
+void dolly_inventory_view_close(void) {
+    inventory_close(view);
+    retire_closed_inventory();
+}
+
+void dolly_inventory_view_refresh_font(void) {
+    if(view)inventory_refresh_font(view);
+    retire_closed_inventory();
 }

@@ -175,7 +175,6 @@ static char source_file_status[64];
 /* Main controls prevent opening a second picker over the active one.
  * Keep one gadget/list buffer for either role, not two permanent copies. */
 static DollyEndpointPicker endpoint_picker;
-static DollyNativeInventoryView inventory_view;
 static STRPTR demo_operations[]={
     (STRPTR)"Surface Scan",
     (STRPTR)"Information",
@@ -2141,7 +2140,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                 quit_blocked=0;
                 if(selected_operation==DOLLY_DEMO_INVENTORY) {
                     const unsigned notices=plugin_notice_count;
-                    if(!dolly_inventory_view_open(&inventory_view,v->window,
+                    if(!dolly_inventory_view_open(v->window,
                                                    public_screen,&selected_source) &&
                        notices==plugin_notice_count)
                         dolly_amiga_easy_request(v->window,"Dolly","Could not open Information.","OK",NULL,NULL);
@@ -2207,7 +2206,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                             dolly_amiga_easy_request(v->window,"Dolly - Conversion blocked",
                                                      conversion.failure,"OK",NULL,NULL);
                     } else if(transfer_result) {
-                        dolly_inventory_view_close(&inventory_view);
+                        dolly_inventory_view_close();
                         transfer_operation=selected_operation;
                         format_endpoint(transfer_from,sizeof(transfer_from),&selected_source);
                         format_endpoint(transfer_to,sizeof(transfer_to),&selected_target);
@@ -2369,7 +2368,7 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
         if(operation.state==DOLLY_OP_RUNNING)WaitTOF();
         else dolly_amiga_frame_wait(window_signal(main_view.window) | window_signal(sheep_view.window) |
                   window_signal(endpoint_picker.window) |
-                  window_signal(inventory_view.window) | dolly_amiga_log_view_signal());
+                  dolly_inventory_view_signal() | dolly_amiga_log_view_signal());
         process_view(&main_view,1,&quit);
         {
             int was_open=endpoint_picker.window!=NULL;
@@ -2404,7 +2403,7 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
             refresh_main_selection();
         }
         if(sheep_view.window)process_view(&sheep_view,0,&quit);
-        dolly_inventory_view_pump(&inventory_view);
+        dolly_inventory_view_pump();
         dolly_amiga_log_view_pump();
         if(!quit && conversion.internal && operation.state==DOLLY_OP_RUNNING) {
             unsigned old=sheep_progress();
@@ -2563,7 +2562,7 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
             if(counter_open)show_sheep();
             if(log_open)dolly_amiga_log_view_open(public_screen,&surface,log_outcome());
             dolly_picker_refresh_font(&endpoint_picker);
-            dolly_inventory_view_refresh_font(&inventory_view);
+            dolly_inventory_view_refresh_font();
             dolly_amiga_fonts_release_previous();
         }
         if(!quit)sync_action_labels();
@@ -2577,7 +2576,7 @@ cleanup:
     dolly_amiga_log_view_close();
     dolly_surface_close(&surface);
     dolly_surface_log_clear(&surface.log);
-    dolly_inventory_view_close(&inventory_view);
+    dolly_inventory_view_close();
     dolly_picker_close(&endpoint_picker);
     hide_sheep();
     dolly_amiga_io_settings_clear();
