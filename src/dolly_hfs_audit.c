@@ -497,10 +497,11 @@ static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t sta
         return DOLLY_HFS_AUDIT_READ_ERROR;
     uint32_t files=u32(sector+84),alternate_blessing=0;
     if(check_identity) {
-        unsigned char blessing[4];
-        if(dolly_block_read(source,start+bytes-2u*SECTOR+92u,blessing,sizeof(blessing)).status!=DOLLY_BLOCK_OK)
+        unsigned char alternate[SECTOR];
+        /* Native raw device sources only read complete aligned sectors. */
+        if(dolly_block_read(source,start+bytes-2u*SECTOR,alternate,sizeof(alternate)).status!=DOLLY_BLOCK_OK)
             return DOLLY_HFS_AUDIT_READ_ERROR;
-        alternate_blessing=u32(blessing);
+        alternate_blessing=u32(alternate+92u);
     }
     if(out->allocation_block_bytes!=mdb.size || out->bitmap_sector!=mdb.bitmap ||
        out->allocation_start_sector!=mdb.first ||
