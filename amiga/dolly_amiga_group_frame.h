@@ -24,4 +24,8 @@ typedef struct DollyAmigaGroupFrame {
  * the top stroke: the stroke crosses the middle of the caption. */
 void dolly_amiga_group_frame(struct RastPort *rp,const struct DrawInfo *info,
                             const DollyAmigaGroupFrame *frame);
+/* Draw only the notched top edge, centered over a section or ListView.
+ * Coordinates use an inclusive right edge and the top of the text. */
+void dolly_amiga_section_heading(struct RastPort *rp,const struct DrawInfo *info,
+                                LONG left,LONG title_top,LONG right,const char *caption);
 #endif

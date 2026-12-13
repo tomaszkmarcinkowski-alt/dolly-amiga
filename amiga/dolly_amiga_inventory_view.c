@@ -1,4 +1,5 @@
 #include "dolly_amiga_frame.h"
+#include "dolly_amiga_group_frame.h"
 #include "dolly_amiga_fonts.h"
 /* Information: device snapshot and explicit RDB backup/restore.
  * Only the selected device/unit from the established picker is queried.
@@ -239,15 +240,16 @@ static void paint(DollyNativeInventoryView *v,struct Screen *screen) {
     if(v->hfs_file){paint_hfs_inventory(v);return;}
     info=GetScreenDrawInfo(screen);
     if(!info)return;
-    caption=partition_caption_top(w)+w->RPort->TxBaseline;
+    caption=partition_caption_top(w);
     left=(LONG)w->BorderLeft+INV_MARGIN;
-    sprintf(line,"%lu %sPartitions:",(unsigned long)v->count,
+    sprintf(line,"%lu %sPartitions",(unsigned long)v->count,
             v->map.format==DOLLY_NATIVE_PARTITION_MBR?"MBR ":
             v->map.format==DOLLY_NATIVE_PARTITION_RDB?"RDB ":"");
-    draw_text(w,info,left,caption,details_x(v)-4,line);
+    const LONG right=w->Width-w->BorderRight-INV_MARGIN;
+    dolly_amiga_section_heading(w->RPort,info,left,caption,v->count?details_x(v)-1:right-1,line);
     if(v->count)
-        draw_text(w,info,details_x(v),caption,w->Width-w->BorderRight-INV_MARGIN,
-                  v->detail_count?"Partition details":"Select a partition");
+        dolly_amiga_section_heading(w->RPort,info,details_x(v),caption,right-1,
+                                   v->detail_count?"Partition details":"Select a partition");
     if(!v->count)
         draw_text(w,info,left+4,partition_list_top(w)+w->RPort->TxBaseline,w->Width-w->BorderRight-INV_MARGIN,
                   "No partitions to display");
@@ -687,8 +689,8 @@ static void paint_hfs_inventory(DollyNativeInventoryView *v) {
     struct DrawInfo *info=GetScreenDrawInfo(w->WScreen);
     if(!info)return;
     const struct TagItem frame[]={{GT_VisualInfo,(ULONG)v->visual},{GTBB_Recessed,TRUE},{TAG_DONE,0}};
-    draw_text(w,info,l.x,l.top+w->RPort->TxBaseline,l.right,"Volume Details:");
-    draw_text(w,info,l.x,l.list_caption+w->RPort->TxBaseline,l.right,"System Folders:");
+    dolly_amiga_section_heading(w->RPort,info,l.x,l.top,l.right-1,"Volume Details");
+    dolly_amiga_section_heading(w->RPort,info,l.x,l.list_caption,l.right-1,"System Folders");
     SetDrMd(w->RPort,JAM1);
     SetAPen(w->RPort,info->dri_Pens[BACKGROUNDPEN]);
     RectFill(w->RPort,l.x+2,l.status_y+2,l.right-3,l.status_y+l.control_h-3);

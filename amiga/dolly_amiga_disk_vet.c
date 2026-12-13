@@ -17,6 +17,7 @@
 #include "dolly_unformat_selection.h"
 #include "dolly_amiga_operation_plugin.h"
 #include "dolly_amiga_frame.h"
+#include "dolly_amiga_group_frame.h"
 #include "dolly_amiga_disk_vet.h"
 #include "dolly_amiga_fonts.h"
 #include "dolly_amiga_progress.h"
@@ -348,6 +349,10 @@ static void draw_selection(VetWindow *v,int full) {
                    v->rebuild_choices?"Double-click to move files between lists.":
                    reviewing_unformat(v)?"Double-click for preview. [-] Not recoverable.":
                    "Double-click to move files. [-] Not recoverable.");
+        const LONG split=v->x+(v->right-v->x+1)/2;
+        dolly_amiga_section_heading(rp,v->di,v->x,v->log_y,split-1,"Items found");
+        dolly_amiga_section_heading(rp,v->di,split,v->log_y,v->right,
+            reviewing_unformat(v)?"Selected for rebuild":"Selected for recovery");
         dolly_amiga_draw_progress(rp,v->visual,pen,v->x,v->bar,v->right,v->bar_h,0,"0%",1,1);
     }
     if(full || p->sectors!=v->selected) {
@@ -1123,8 +1128,7 @@ static int layout(VetWindow *v) {
             ng.ng_Width=(WORD)(i?span-width:width);
             ng.ng_Height=(WORD)height;
             ng.ng_GadgetID=i?VET_SELECTED:VET_FOUND;
-            ng.ng_GadgetText=(STRPTR)(i?(reviewing_unformat(v)?"Selected for rebuild":"Selected for recovery"):"Items found");
-            ng.ng_Flags=PLACETEXT_ABOVE;
+            ng.ng_GadgetText=NULL;
             last=CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&v->pick_rows[i],
                 show_highlight,(ULONG)NULL,TAG_DONE);
             if(!last)return 0;

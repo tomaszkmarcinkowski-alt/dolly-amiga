@@ -1,4 +1,5 @@
 #include "dolly_amiga_frame.h"
+#include "dolly_amiga_group_frame.h"
 #include "dolly_amiga_dialog_style.h"
 #include "dolly_amiga_restore_source.h"
 #include "dolly_dly_reader.h"
@@ -105,7 +106,7 @@ typedef struct PickerGeometry {
     WORD list_y,list_h,action_y,preview_y,disk_info_y,partition_info_y;
     WORD geometry_info_y;
     WORD browse_y,path_y,detail_y;
-    WORD cycle_y,heading_y,list_label_y;
+    WORD cycle_y,heading_y,list_label_top;
     WORD value_x,value_w,device_x,device_w,unit_x,unit_w,query_x,partition_x,partition_w;
 } PickerGeometry;
 static LONG picker_text_span(struct RastPort *rp,const char *text,LONG minimum) {
@@ -179,7 +180,7 @@ static PickerGeometry picker_geometry(const DollyEndpointPicker *p) {
     g.list_y=(WORD)list_top;
     g.cycle_y=(WORD)header;
     g.heading_y=(WORD)(header+g.baseline);
-    g.list_label_y=(WORD)(list_top-4-w->RPort->TxHeight+w->RPort->TxBaseline);
+    g.list_label_top=(WORD)(list_top-4-w->RPort->TxHeight);
     g.list_h=(WORD)height;
     g.action_y=(WORD)action;
     g.preview_y=(WORD)(p->mode==DOLLY_MODE_PHYSICAL ||
@@ -807,22 +808,18 @@ static void captions(DollyEndpointPicker *p) {
             Text(rp,(STRPTR)"Select Source Medium",20);
     }
     if(p->mode==DOLLY_MODE_PHYSICAL || p->mode==DOLLY_MODE_PARTITION) {
-        WORD x,w;
-        unsigned columns=p->mode==DOLLY_MODE_PHYSICAL?2u:3u;
-        column_geometry(p,columns,0u,&x,&w);
-        Move(rp,x,g.list_label_y);Text(rp,(STRPTR)"Device",6);
-        column_geometry(p,columns,1u,&x,&w);
-        Move(rp,x,g.list_label_y);Text(rp,(STRPTR)"Unit",4);
-        if(columns==3u) {
-            column_geometry(p,columns,2u,&x,&w);
-            Move(rp,x,g.list_label_y);
-            if(TextLength(rp,(STRPTR)"Partition (RDB/MBR)",19)<=w-4)
-                Text(rp,(STRPTR)"Partition (RDB/MBR)",19);
-            else Text(rp,(STRPTR)"Partition",9);
+        const char *const names[]={"Device","Unit","Partition (RDB/MBR)"};
+        const unsigned columns=p->mode==DOLLY_MODE_PHYSICAL?2u:3u;
+        for(unsigned i=0;i<columns;++i) {
+            WORD x,w;
+            column_geometry(p,columns,i,&x,&w);
+            const char *label=names[i];
+            if(i==2u && picker_text_span(rp,label,0)>w-12)label="Partition";
+            dolly_amiga_section_heading(rp,info,x,g.list_label_top,x+w-1,label);
         }
     } else if(p->mode==DOLLY_MODE_LOGICAL) {
-        Move(rp,20,g.list_label_y);
-        Text(rp,(STRPTR)"Registered DOS devices (read-only)",34);
+        dolly_amiga_section_heading(rp,info,g.left,g.list_label_top,g.right-1,
+                                   "Registered DOS devices (read-only)");
     }
     /* Labels and recessed fields share a row, not separate vertical
      * lines. The same placement works on the reference 640x256 screen.
