@@ -407,7 +407,19 @@ byte-identical copy of the newer image; the alternate retained CNID 16.
 Regression tests reject a selection pointing to a missing folder or
 a file, a cleared selection, and conflicts elsewhere in the MDB.
 Host 82/82, image tool 7/7 and both MC68000 builds passed for this
-extension. The two directories in the fixture were not bootable systems.
+extension. The two directories in the host fixture were not bootable systems.
+
+A separate native end-to-end test used the previously cold-booted 128 MiB
+English Mac OS 8.1 volume. On a disposable image the primary retained
+its System Folder (CNID 18) but lost the two signature bytes. The
+alternate was set to an existing non-system directory (CNID 678).
+Disk Vet **Repair copy** under WinUAE / AmigaOS 3.2 saved a new FileDisk
+whose SHA-256 matched the expected signature-only patch exactly:
+`d01058dab18c5f845366f606765e5b3d9f9fbbd02c737e100abecab8e942d648`.
+The source hash was unchanged. A byte-exact boot copy of the output
+cold-booted to Finder in ShapeShifter 3.12 as its sole FileDisk, with
+no CD, floppy or physical device. This test does not qualify boot after
+full primary erasure or a volume with two bootable installations.
 
 ## Disk Vet: isolated HFS free-block counter repair
 
