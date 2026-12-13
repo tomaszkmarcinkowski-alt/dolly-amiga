@@ -2122,12 +2122,13 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     {
         size_t used=strlen(reason);
         snprintf(reason+used,sizeof(reason)-used,
-                 "\nClicking on Proceed will irreversibly wipe data from %.120s."
+                 "\nClicking on %s will irreversibly wipe data from %.120s."
                  "\nDestination filesystems will be taken offline automatically.%s",
-                 destination->path,existing_volume || t->image.apple_template?"":" Back up the destination first.");
+                 resume?"Resume":"Proceed",destination->path,
+                 existing_volume || t->image.apple_template?"":" Back up the destination first.");
     }
     write_warning=dolly_warning_add(&warnings,resize?"Clone and resize plan":
-                                    smart?"Smart Copy plan":"Overwrite destination",
+                                    smart?"Smart Copy plan":resume?"Resume write plan":"Overwrite destination",
                                     reason,"Proceed");
     if(!write_warning) {
         problem="Cannot collect destination overwrite warning.";
@@ -2160,7 +2161,15 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         problem="Cannot collect all transfer warnings.";
         goto fail;
     }
-    if(!dolly_warnings_review(parent,&warnings)) {
+    if(resume) {
+        warnings.action_all="Resume";
+        warnings.action_all_summary=write_warning;
+        /* Keep the pre-existing wait for every destructive warning. The
+         * countdown now runs in this one review, no matter which row is open. */
+        for(unsigned i=0;i<warnings.count;++i)
+            if(!warnings.items[i]->confirmed)warnings.action_all_delay+=warnings.items[i]->delay_seconds;
+    }
+    if(dolly_warnings_review(parent,&warnings)<=0) {
         if(t->failure) {
             problem=t->failure;
             goto fail;

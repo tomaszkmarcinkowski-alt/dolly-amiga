@@ -45,6 +45,8 @@ typedef struct DollyWarnings {
     int select_one; /* Use the built-in array as a single-choice list. */
     int information_only; /* Browsable rows with a single Close button. */
     const char *action_all; /* Browsable rows with one action for the whole list. */
+    const DollyWarning *action_all_summary; /* Optional initial row for the whole-list action. */
+    unsigned action_all_delay; /* Delay before any whole-list approval. */
     const char *alternate_all; /* Optional second whole-list action, returns 2. */
     const DollyWarning *restore_summary;
     const DollyWarningCycle *alternate_cycle;

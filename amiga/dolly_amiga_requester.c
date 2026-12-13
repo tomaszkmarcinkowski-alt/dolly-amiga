@@ -871,16 +871,20 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
     const char *button=warnings->action_all?warnings->action_all:
                        warning->button?warning->button:"Proceed";
     LONG action_width=information?0:TextLength(v->window->RPort,(STRPTR)button,strlen(button))+14;
-    if(!information && !warnings->action_all && warning->delay_seconds) {
+    if(!information && (warnings->action_all?warnings->action_all_delay:warning->delay_seconds)) {
         if(remaining) {
             snprintf(v->timed_label,sizeof(v->timed_label),"%.24s (%u)",button,remaining);
             button=v->timed_label;
         }
-        action_width+=TextLength(v->window->RPort,(STRPTR)" (10)",5);
+        char delay[16];
+        snprintf(delay,sizeof(delay)," (%u)",warnings->action_all?
+                 warnings->action_all_delay:warning->delay_seconds);
+        action_width+=TextLength(v->window->RPort,(STRPTR)delay,strlen(delay));
     }
     LONG more_width=TextLength(v->window->RPort,(STRPTR)"More",4)+14;
-    const char *alternate=information?NULL:warnings->action_all?warnings->alternate_all:
-        warning->can_keep?"Keep":warning->settings?"Settings":NULL;
+    const int whole_alternate=warnings->action_all && warnings->alternate_all;
+    const char *alternate=information?NULL:whole_alternate?warnings->alternate_all:
+        !warnings->action_all && warning->can_keep?"Keep":warning->settings?"Settings":NULL;
     LONG alternate_width=alternate && !warning->confirmed?
                          TextLength(v->window->RPort,(STRPTR)alternate,strlen(alternate))+14:0;
     const char *close_label=information?"Close":"Cancel";
@@ -917,8 +921,8 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
         if(!last)return 0;
     }
     if(alternate_width) {
-        v->settings=last=warning_button(v,last,warnings->action_all?WARN_ALTERNATE_ALL:
-                                       warning->can_keep?WARN_KEEP:WARN_SETTINGS,
+        v->settings=last=warning_button(v,last,whole_alternate?WARN_ALTERNATE_ALL:
+                                       !warnings->action_all && warning->can_keep?WARN_KEEP:WARN_SETTINGS,
                                        v->x+10+action_width,v->button_y,alternate_width,alternate,
                                        !can_act || (cycle && !(cycle->eligible&(1u<<v->alternate_option))));
         if(!last)return 0;
@@ -1013,14 +1017,20 @@ static void measure_warning_view(WarningView *v,struct RastPort *rp,
         const DollyWarning *warning=items[i];
         LONG width=warning_label_width(rp,warnings->action_all?
                                        warnings->action_all:warning->button?warning->button:"Proceed")+14;
+        unsigned delay=warnings->action_all?warnings->action_all_delay:warning->delay_seconds;
+        if(delay) {
+            char label[16];
+            snprintf(label,sizeof(label)," (%u)",delay);
+            width+=warning_label_width(rp,label);
+        }
         if(warnings->action_all) {
             if(warnings->alternate_all)width+=warning_label_width(rp,warnings->alternate_all)+14;
+            else if(warning->settings)width+=warning_label_width(rp,"Settings")+14;
             if(warnings->alternate_cycle)width+=warning_cycle_width(rp,warnings->alternate_cycle)+
                                                 warning_cycle_label_width(rp,warnings->alternate_cycle)+6;
             if(width>v->detail_min)v->detail_min=width;
-            break;
+            continue;
         }
-        if(warning->delay_seconds)width+=warning_label_width(rp," (10)");
         if(warning->can_keep)width+=warning_label_width(rp,"Keep")+14;
         else if(warning->settings)width+=warning_label_width(rp,"Settings")+14;
         if(width>v->detail_min)v->detail_min=width;
@@ -1084,8 +1094,12 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
     } else if(warnings->retained_window && (choose_one || warnings->information_only)) {
         while(v.selected+1u<warnings->count && items[v.selected]->confirmed)++v.selected;
     }
-    for(unsigned i=pending;!warnings->information_only && !warnings->action_all && i<warnings->count;++i)
-        if(items[i]->delay_seconds) {
+    if(warnings->action_all && warnings->action_all_summary) {
+        for(unsigned i=0;i<warnings->count;++i)
+            if(items[i]==warnings->action_all_summary) {v.selected=i;break;}
+    }
+    for(unsigned i=pending;!warnings->information_only && i<warnings->count;++i)
+        if(warnings->action_all?warnings->action_all_delay:items[i]->delay_seconds) {
             timer_port=CreateMsgPort();
             if(!timer_port)goto out;
             timer=(struct timerequest *)CreateIORequest(timer_port,sizeof(*timer));
@@ -1156,10 +1170,12 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
         DollyWarning *warning=items[v.selected];
         const int can_select=!warnings->information_only && (warnings->action_all ||
             (choose_one?!warning->confirmed:v.selected==pending));
-        const int timed=!warnings->information_only && !warnings->action_all && v.selected==pending && warning->delay_seconds!=0;
+        const unsigned delay=warnings->information_only?0:warnings->action_all?
+                             warnings->action_all_delay:v.selected==pending?warning->delay_seconds:0;
+        const int timed=delay!=0;
         if(timed && timed_item!=pending) {
             timed_item=pending;
-            v.remaining=warning->delay_seconds;
+            v.remaining=delay;
             start_second(timer);
             ticking=1;
         }
@@ -1287,7 +1303,7 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
             ticking=0;
             if(timer->tr_node.io_Error)break;
             --v.remaining;
-            if(v.selected==timed_item)rebuild=1;
+            if(warnings->action_all || v.selected==timed_item)rebuild=1;
             if(v.remaining) {
                 start_second(timer);
                 ticking=1;

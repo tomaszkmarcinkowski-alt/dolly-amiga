@@ -5214,3 +5214,13 @@ byte. Host comparison after emulator shutdown confirmed the original
 source, destination RDB and neighboring partition were unchanged.
 The injection and test shortcut were not included in the production
 build. The ordinary MC68000 build and 82/82 host tests passed again.
+
+Single-approval follow-up: WinUAE AmigaOS 3.2 reopened both v2 files on
+disposable media restored to the exact 64-sector prefix. Both showed the
+resume plan and preflight warnings in one Warning Review. A test-only
+timed row kept Resume disabled even after selecting another row. Cancel
+during the countdown left the full target unchanged. One click after
+the countdown completed each operation without a second approval.
+After shutdown, both full-disk results matched the reference, including
+the untouched RDB and neighboring partition. Both MC68000 builds and
+82/82 host tests passed. No test hooks are in the production build.

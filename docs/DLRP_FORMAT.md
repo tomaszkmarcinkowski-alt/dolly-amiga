@@ -90,8 +90,9 @@ can detect changes in the checked regions, but do not identify media
 uniquely or establish the original contents of an unwritten suffix.
 
 Resume reopens the saved endpoints using the ordinary write preflight,
-including overlap and mount checks. Warning Review shows the exact
-destination write cursor and the uncertain range. Before issuing a
+including overlap and mount checks. Warning Review groups the preflight warnings with the exact destination
+write cursor and uncertain range. One Resume confirms the review after
+any destructive-write countdown. Before issuing a
 write, Dolly compares the committed prefix byte for byte with the
 source and reads the entire uncertain range. Restore also runs its
 ordinary full IFF DOLY validation when applicable. Dolly rechecks the
