@@ -5270,3 +5270,12 @@ opened the new browsable summary. The failed run emitted neither a final
 file nor a staging directory. The earlier valid RAW and the disposable
 HDF remained byte-identical. Both MC68000 builds and 82/82 host tests
 passed.
+
+Main-operation summary consolidation (ordinary WinUAE AmigaOS 3.2 GUI):
+a corrupt middle DOLY member failed Restore Image validation before the
+first write and opened an informational Warning Review without a
+checkpoint option. The destination HDF was unchanged. During a separate
+128 MiB RAW-to-DOLY conversion, Stop still offered the native Abort/Resume
+question; Resume continued and a later Abort opened one Warning Review.
+Neither final output nor a staging directory remained. Both MC68000
+builds and 82/82 host tests passed.

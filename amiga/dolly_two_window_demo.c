@@ -1857,51 +1857,35 @@ static void format_operation_summary(char text[OPERATION_SUMMARY_SIZE],const cha
     }
 }
 
-static void show_operation_summary(const char *result,const char *detail) {
+static void show_operation_review(const char *result,const char *detail,const char *cleanup) {
     char text[OPERATION_SUMMARY_SIZE];
-    DollyWarnings summary={.window_title="Dolly - Operation summary"};
-    format_operation_summary(text,result);
-    if(!detail || !*detail) {
-        dolly_amiga_easy_request(main_view.window,"Dolly - Operation summary",text,"OK",NULL,NULL);
-        return;
-    }
-    const size_t room=strlen(text)+strlen(detail)+12u;
-    char *combined=malloc(room);
-    if(combined) {
-        snprintf(combined,room,"%s\n\nDetails:\n%s",text,detail);
-        dolly_amiga_easy_request(main_view.window,"Dolly - Operation summary",combined,"OK",NULL,NULL);
-        free(combined);
-        return;
-    }
-    /* Preserve the separate detail section if allocation of the combined
-     * plain message failed. */
-    if(dolly_warning_add(&summary,"Operation result",text,"OK")) {
-        if(detail)(void)dolly_warning_add(&summary,"Details",detail,"OK");
-        (void)dolly_warnings_review(main_view.window,&summary);
-    }
-    dolly_warnings_clear(&summary);
-}
-
-static void show_conversion_failure(void) {
-    char text[OPERATION_SUMMARY_SIZE];
-    const char *detail=conversion.failure;
-    const char *cleanup=conversion.cleanup_failure;
-    DollyWarnings review={.window_title="Dolly - Operation summary",.information_only=1};
-    format_operation_summary(text,"Failed");
+    const char *title="Dolly - Operation summary";
+    const char *row=!strcmp(result,"Failed")?"Operation failed":
+                    !strcmp(result,"Stopped")?"Operation stopped":"Operation result";
+    DollyWarnings review={.window_title=title,.information_only=1};
+    const int has_detail=detail && *detail;
+    const int has_cleanup=cleanup && *cleanup;
     int shown=0;
-    if(dolly_warning_add(&review,"Operation failed",text,NULL) &&
-       (!detail || dolly_warning_add(&review,"Details",detail,NULL)) &&
-       (!cleanup || dolly_warning_add(&review,"Cleanup",cleanup,NULL)))
+    format_operation_summary(text,result);
+    if((strcmp(result,"Completed") || has_detail || has_cleanup) &&
+       dolly_warning_add(&review,row,text,NULL) &&
+       (!has_detail || dolly_warning_add(&review,"Details",detail,NULL)) &&
+       (!has_cleanup || dolly_warning_add(&review,"Cleanup",cleanup,NULL)))
         shown=dolly_warnings_review(main_view.window,&review)>0;
     dolly_warnings_clear(&review);
-    if(!shown) {
-        char combined[320];
-        if(cleanup) {
-            snprintf(combined,sizeof(combined),"%s\n%s",detail?detail:"",cleanup);
-            detail=combined;
-        }
-        show_operation_summary("Failed",detail);
-    }
+    if(shown)return;
+    const size_t room=strlen(text)+(has_detail?strlen(detail)+12u:0u)+
+                                 (has_cleanup?strlen(cleanup)+12u:0u)+1u;
+    char *combined=(has_detail || has_cleanup)?malloc(room):NULL;
+    if(combined)
+        snprintf(combined,room,"%s%s%s%s%s",text,has_detail?"\n\nDetails:\n":"",
+                 has_detail?detail:"",has_cleanup?"\n\nCleanup:\n":"",has_cleanup?cleanup:"");
+    dolly_amiga_easy_request(main_view.window,title,combined?combined:text,"OK",NULL,NULL);
+    free(combined);
+}
+
+static void show_operation_summary(const char *result,const char *detail) {
+    show_operation_review(result,detail,NULL);
 }
 
 static void ask_stop(void) {
@@ -2449,7 +2433,7 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                 refresh_main_selection();
             }
             progress_view_update(old,0);
-            if(state<0)show_conversion_failure();
+            if(state<0)show_operation_review("Failed",conversion.failure,conversion.cleanup_failure);
             else if(state==0)show_operation_summary("Completed",NULL);
         } else if(!quit && transfer.opened && operation.state==DOLLY_OP_RUNNING) {
             unsigned old=sheep_progress();
