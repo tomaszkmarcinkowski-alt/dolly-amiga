@@ -1634,6 +1634,14 @@ editable **Selected device** field. Case is ignored and the trailing
 colon is optional. Choosing a list entry populates the field.
 
 
+### Section headings
+
+List headings in the medium picker, Information, and the Disk Vet
+selection views use the same notched top edge as the main window's
+group frames, without sides or a bottom edge. Sheep Counter uses the
+same heading above the grid, with its sector legend still at the right.
+Field labels, status text, and ordinary requesters remain unchanged.
+
 ### Review warnings after Start
 
 Copy, Restore, Create Image and Surface Scan collect applicable warnings

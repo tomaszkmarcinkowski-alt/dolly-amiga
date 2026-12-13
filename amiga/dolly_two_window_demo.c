@@ -1579,10 +1579,15 @@ static void draw_sheep_static(void) {
         label(sheep_view.window,d->right+1-width,d->top+rp->TxBaseline,legend);
         heading_right=d->right-width-8;
     }
-    if(d->left+TextLength(rp,(STRPTR)heading,strlen(heading))>heading_right)
+    /* The grid legend remains a separate right-aligned value. Fit the
+     * section caption and its notch in the part of the row it leaves. */
+    const LONG heading_room=heading_right-d->left+1;
+    const LONG heading_pad=2*TextLength(rp,(STRPTR)" ",1)+
+                            4*dolly_amiga_group_stroke_x(screen_info)+4;
+    if(TextLength(rp,(STRPTR)heading,strlen(heading))+heading_pad>heading_room)
         heading="Sheep Counter";
-    if(d->left+TextLength(rp,(STRPTR)heading,strlen(heading))<=heading_right)
-        label(sheep_view.window,d->left,d->top+rp->TxBaseline,heading);
+    if(TextLength(rp,(STRPTR)heading,strlen(heading))+heading_pad<=heading_room)
+        dolly_amiga_section_heading(rp,screen_info,d->left,d->top,heading_right,heading);
     tags[0].ti_Tag=GT_VisualInfo;
     tags[0].ti_Data=(ULONG)sheep_view.visual;
     tags[1].ti_Tag=GTBB_Recessed;
