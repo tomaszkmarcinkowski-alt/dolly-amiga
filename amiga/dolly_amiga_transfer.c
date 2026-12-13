@@ -1413,7 +1413,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                      DollyPluginProgress smart_progress,void (*show_status)(const char *),
                      const DollyDlrpTransferResume *resume) {
     DollySurfaceScan *disk=NULL;
-    DollyWarnings warnings={0},choice_review={0};
+    DollyWarnings warnings={0},choice_review={0},parts_review={0};
     DollyWarning *write_warning;
     WriteApproval write_approval;
     DollyBlockSource *input=NULL,*locked_reader=NULL;
@@ -1615,8 +1615,12 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     t->check_target_mounts=1;
     batch=disk->transfer_bytes;
     if(restore) {
-        DollyBlockStatus status=dolly_amiga_restore_source_open(&t->image,source,disk->sector_bytes,parent);
+        DollyBlockStatus status=dolly_amiga_restore_source_open(&t->image,source,disk->sector_bytes,parent,&parts_review);
         if(status!=DOLLY_BLOCK_OK) {
+            if(t->image.part_review_handled) {
+                t->failure="Image parts were not resolved. No sectors were written.";
+                goto cancel;
+            }
             snprintf(reason,sizeof(reason),"Cannot open the image or split manifest. Check sector size and required parts: %s.",
                      dolly_block_status_name(status));
             problem=reason;
@@ -1687,7 +1691,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     snprintf(ce_refusal,sizeof(ce_refusal),"%s",roman_refusal);
                 }
 #endif
-                mac_action=review_macintosh_warnings(parent,&warnings,&choice_review,mac_system,has_extended,0,script_options,
+                mac_action=review_macintosh_warnings(parent,&warnings,&choice_review,mac_system,has_extended,t->image.set!=NULL,script_options,
                                                      script_hint,losses_to_review,roman_refusal,ce_refusal);
                 if(!mac_action)goto cancel;
             }
@@ -2157,7 +2161,13 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     }
     t->minimum_opens=1u+(!restore && !strcasecmp(t->reader.device.driver,t->device.driver));
     t->expected_opens=t->minimum_opens;
-    if(!dolly_warnings_prepend_kept(&warnings,&choice_review)) {
+    /* A large review may exceed the built-in list once safety checks
+     * have been added. In that case keep every write warning, not the
+     * already resolved image-part rows. */
+    if(parts_review.count>DOLLY_WARNING_MAX-warnings.count)
+        dolly_warnings_clear(&parts_review);
+    if(!dolly_warnings_prepend_kept(&warnings,&parts_review) ||
+       !dolly_warnings_prepend_kept(&warnings,&choice_review)) {
         problem="Cannot collect all transfer warnings.";
         goto fail;
     }
@@ -2384,6 +2394,7 @@ fail:
     }
 cancel:
     dolly_warnings_clear(&choice_review);
+    dolly_warnings_clear(&parts_review);
     free(hfs_losses);
     if(!preview_only && !problem && !t->failure && show_status)
         show_status("Cancelling transfer. Restoring source access...");

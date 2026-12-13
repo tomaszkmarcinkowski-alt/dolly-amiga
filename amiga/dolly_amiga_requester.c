@@ -787,8 +787,8 @@ int dolly_warnings_choose_and_keep(struct Window *parent,DollyWarnings *review,u
  * checks retain their original order and have not yet been approved. */
 int dolly_warnings_prepend_kept(DollyWarnings *pending,DollyWarnings *review) {
     DollyWarning **items=review->choices?review->choices:review->items;
-    if(pending->choices || pending->retained_window)return 0;
     if(!review->retained_window)return 1;
+    if(pending->choices || pending->retained_window)return 0;
     if(review->count>DOLLY_WARNING_MAX-pending->count)return 0;
     memmove(pending->items+review->count,pending->items,
             pending->count*sizeof(*pending->items));
@@ -1074,9 +1074,9 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
     struct timerequest *timer=NULL;
     unsigned count=0,pending=0,line_capacity=0;
     int timer_open=0,ticking=0;
-    int result=warnings->action_all?-1:0,done=0,rebuild=1;
+    int result=(warnings->action_all || warnings->resolve_rows)?-1:0,done=0,rebuild=1;
     char (*lines)[97]=NULL;
-    const int choose_one=(warnings->select_one || warnings->choices) && !warnings->action_all;
+    const int choose_one=(warnings->select_one || warnings->choices) && !warnings->action_all && !warnings->resolve_rows;
     DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
     if(!warnings->count)return warnings->action_all?0:!choose_one;
     if(warnings->alternate_cycle) {
@@ -1169,7 +1169,7 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
         struct IntuiMessage *msg;
         DollyWarning *warning=items[v.selected];
         const int can_select=!warnings->information_only && (warnings->action_all ||
-            (choose_one?!warning->confirmed:v.selected==pending));
+            ((choose_one || warnings->resolve_rows)?!warning->confirmed:v.selected==pending));
         const unsigned delay=warnings->information_only?0:warnings->action_all?
                              warnings->action_all_delay:v.selected==pending?warning->delay_seconds:0;
         const int timed=delay!=0;
@@ -1285,12 +1285,16 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
                     result=(int)v.selected+1;
                     continue;
                 }
-                int action_result=id==WARN_ACTION && warning->action?warning->action(warning):1;
+                int action_result=1;
+                if(id==WARN_ACTION && warning->window_action)
+                    action_result=warning->window_action(warning,v.window);
+                else if(id==WARN_ACTION && warning->action)
+                    action_result=warning->action(warning);
                 if(action_result<0){done=1;continue;}
                 if(action_result>0) {
                     warning->confirmed=1;
                     warning->kept=id==WARN_KEEP;
-                    do {++pending;} while(pending<warnings->count && items[pending]->confirmed);
+                    while(pending<warnings->count && items[pending]->confirmed)++pending;
                     if(pending==warnings->count){done=1;result=1;continue;}
                     v.selected=pending;
                 }

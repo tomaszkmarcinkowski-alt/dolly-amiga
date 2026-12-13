@@ -5224,3 +5224,16 @@ the countdown completed each operation without a second approval.
 After shutdown, both full-disk results matched the reference, including
 the untouched RDB and neighboring partition. Both MC68000 builds and
 82/82 host tests passed. No test hooks are in the production build.
+
+### Multipart Restore replacement review
+
+WinUAE AmigaOS 3.2 and the ordinary MC68000 GUI: a three-part numbered
+DOLY image had two members in a different drawer. Cancel in ASL returned
+to the pending row; selecting part 3 for part 2 was rejected without
+opening a second error requester. Cancel in Warning Review returned to
+the main window and left the full HDF unchanged. On retry both correct
+parts were accepted, their resolved rows remained visible when the
+destination warnings were added, and the final write required explicit
+approval. After shutdown the entire HDF matched the independent reference,
+including its RDB and neighboring partition. All input files were
+unchanged. Both MC68000 builds and 82/82 host tests passed.

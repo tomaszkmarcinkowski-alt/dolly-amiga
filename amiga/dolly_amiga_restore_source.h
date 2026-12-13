@@ -11,12 +11,14 @@ DollyBlockStatus dolly_amiga_image_file_size(BPTR file,uint64_t *size);
 DollyAppleMedia dolly_amiga_probe_apple_file(BPTR file,uint64_t size);
 
 struct Window;
+struct DollyWarnings;
 struct ImageSet;
 struct DollyMountedVolume;
 
 typedef struct DollyAmigaRestoreSource {
     DollyBlockSource *blocks;
     int is_dly;
+    int part_review_handled; /* Cancel or unrecoverable parts already shown in the review. */
     struct ImageSet *set;
     BPTR lock; /* Borrowed from the source. Kept until close; zero if unavailable. */
     BPTR file; /* Borrowed open handle for a single-file image. */
@@ -29,7 +31,7 @@ typedef struct DollyAmigaRestoreSource {
  * the actual opened file or the manifest on the parts' verified volume. */
 DollyBlockStatus dolly_amiga_restore_source_open(DollyAmigaRestoreSource *source,
                          const DollyEndpoint *image,
-                         uint32_t sector_bytes,struct Window *parent);
+                         uint32_t sector_bytes,struct Window *parent,struct DollyWarnings *pending);
 /* Restricted conversion reader and noninteractive metadata probe; the former
  * caps decoded size before opening the members of a recognized image set. */
 DollyBlockStatus dolly_amiga_conversion_source_open(DollyAmigaRestoreSource *source,

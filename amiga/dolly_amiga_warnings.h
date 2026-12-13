@@ -14,6 +14,8 @@ struct DollyWarning {
     char *text;
     const char *button;
     DollyWarningAction action;
+    /* Same return contract as action; ASL can be parented to the review. */
+    int (*window_action)(DollyWarning *,struct Window *);
     void *context;
     unsigned index,delay_seconds;
     const DollyEndpoint *settings;
@@ -43,6 +45,7 @@ typedef struct DollyWarnings {
     DollyWarning **choices; /* Optional caller-owned array for a single-choice review. */
     unsigned choice_capacity;
     int select_one; /* Use the built-in array as a single-choice list. */
+    int resolve_rows; /* Resolve any unconfirmed row in place, including in an external list. */
     int information_only; /* Browsable rows with a single Close button. */
     const char *action_all; /* Browsable rows with one action for the whole list. */
     const DollyWarning *action_all_summary; /* Optional initial row for the whole-list action. */

@@ -105,7 +105,7 @@ int dolly_amiga_convert_open(DollyAmigaImageConvert *conversion,
     job->output_dly=output_dly;
     DollyBlockStatus status=dolly_amiga_conversion_source_open(&job->source,source,parent);
     if(status!=DOLLY_BLOCK_OK) {
-        conversion->failure=input_failure(status,actual==DOLLY_IMAGE_IFF_DOLY);
+        conversion->failure=job->source.part_review_handled?NULL:input_failure(status,actual==DOLLY_IMAGE_IFF_DOLY);
         goto fail;
     }
     if(output_dly==job->source.is_dly) {
