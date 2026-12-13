@@ -4,6 +4,10 @@
 #include "dolly_block_source.h"
 #include "dolly_sha256.h"
 
+/* Shared with Warning Review so unrelated refusal reasons stay distinct. */
+#define DOLLY_HFS_ROMAN_NAME_REFUSAL "Name is outside the verified Macintosh Roman subset."
+#define DOLLY_HFS_CE_NAME_REFUSAL "Name is outside the experimental Macintosh Central European subset."
+
 enum { DOLLY_HFS_PLUS_CATALOG_LIMIT=1536, DOLLY_HFS_LAYOUT_SIZE_CLASSES=8 };
 
 typedef struct DollyHfsPlusCatalogReport {

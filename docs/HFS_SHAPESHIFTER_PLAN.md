@@ -1208,6 +1208,9 @@ A conflict yields no recommendation and Roman remains the neutral default.
 The approved-omissions path still requires its own separate opt-in.
 If neither script qualifies, the initial Cannot convert row shows both
 reasons, or a single shared reason; the cycle and Convert are disabled.
+If both scripts reject the file or folder names, this row uses one short
+message instead: "Cannot convert to HFS Standard. The filenames use
+characters outside of Roman and CE scripts."
 Continue does not convert HFS+ to HFS Standard and still follows the
 existing raw FileDisk/disk choices and overwrite review.
 

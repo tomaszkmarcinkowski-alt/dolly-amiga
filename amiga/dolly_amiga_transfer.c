@@ -3,6 +3,7 @@
 #endif
 #include "dolly_amiga_transfer.h"
 #include "dolly_format.h"
+#include "dolly_hfs_plus_catalog.h"
 #include "dolly_allocation_probe.h"
 #include "dolly_restore_check.h"
 #include "dolly_rdb.h"
@@ -1063,7 +1064,10 @@ static int review_macintosh_warnings(struct Window *parent,DollyMacSystem versio
     int answer=0;
     if(cycle && !convert) {
         char why[440];
-        if(!strcmp(roman_refusal,ce_refusal))
+        if(!strcmp(roman_refusal,DOLLY_HFS_ROMAN_NAME_REFUSAL) &&
+           !strcmp(ce_refusal,DOLLY_HFS_CE_NAME_REFUSAL))
+            strcpy(why,"Cannot convert to HFS Standard. The filenames use characters outside of Roman and CE scripts.");
+        else if(!strcmp(roman_refusal,ce_refusal))
             snprintf(why,sizeof(why),"Cannot convert to HFS Standard. %s",roman_refusal);
         else
             snprintf(why,sizeof(why),"Cannot convert to HFS Standard.\nRoman: %s\nCE: %s",

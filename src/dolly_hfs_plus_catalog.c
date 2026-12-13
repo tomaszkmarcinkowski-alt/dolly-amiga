@@ -60,8 +60,12 @@ static const char *plus_catalog_name(char *out,const unsigned char *in,unsigned 
             unsigned cp=u16(in+2*i), next=i+1<length?u16(in+2*(i+1)):0;
             unsigned ch=names==MAC_NAME_ROMAN?dolly_classic_roman_byte(cp,next,&used):
                                                dolly_classic_polish_byte(cp,next,&used);
-            if(!ch)return names==MAC_NAME_ROMAN?"Name is outside the verified Macintosh Roman subset.":
-                                                "Name is outside the experimental Macintosh Central European subset.";
+            if(!ch) {
+                if(max==27u)return names==MAC_NAME_ROMAN?
+                    "Volume name is outside the verified Macintosh Roman subset.":
+                    "Volume name is outside the experimental Macintosh Central European subset.";
+                return names==MAC_NAME_ROMAN?DOLLY_HFS_ROMAN_NAME_REFUSAL:DOLLY_HFS_CE_NAME_REFUSAL;
+            }
             if(n>=max)return max==27u?"HFS Standard volume name exceeds 27 bytes.":
                                       "HFS Standard file or folder name exceeds 31 bytes.";
             out[n++]=(char)ch;
