@@ -1024,7 +1024,6 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
     const int choose_one=warnings->choices && !warnings->action_all;
     DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
     if(!warnings->count)return warnings->action_all?0:!choose_one;
-    if(warnings->initial_row<warnings->count)v.selected=warnings->initial_row;
     if(warnings->alternate_cycle) {
         const DollyWarningCycle *cycle=warnings->alternate_cycle;
         if(!warnings->action_all || !warnings->alternate_all || warnings->information_only ||

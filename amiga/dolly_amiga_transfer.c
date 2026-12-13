@@ -1062,25 +1062,27 @@ static int review_macintosh_warnings(struct Window *parent,DollyMacSystem versio
                           .alternate_all=cycle?"Convert":NULL,.alternate_cycle=cycle};
     const int convert=cycle && cycle->eligible;
     int answer=0;
-    if(extended && !dolly_warning_add(&review,"HFS+/X Found",convert?
-        "Mac OS Extended (HFS+ or HFSX) was found in the source. "
-        "This filesystem is not bootable on 68k Macintosh. "
-        "Dolly can clone it to HFS Standard volume. You can also cancel or continue anyway.":
-        "Mac OS Extended (HFS+ or HFSX) was found in the source. "
-        "This filesystem is not bootable on 68k Macintosh. "
-        "You can cancel or continue anyway.",NULL))goto done;
-    if(cycle && !convert) {
-        char why[440];
-        if(!strcmp(roman_refusal,DOLLY_HFS_ROMAN_NAME_REFUSAL) &&
-           !strcmp(ce_refusal,DOLLY_HFS_CE_NAME_REFUSAL))
-            strcpy(why,"Cannot convert to HFS Standard. The filenames use characters outside of Roman and CE scripts.");
+    if(extended) {
+        const char *found="Mac OS Extended (HFS+ or HFSX) was found in the source.";
+        const char *boot="This filesystem is not bootable on 68k Macintosh.";
+        const char *raw="You can cancel or continue anyway.";
+        char message[620];
+        if(convert)
+            snprintf(message,sizeof(message),"%s %s Dolly can clone it to HFS Standard volume. "
+                     "You can also cancel or continue anyway.",found,boot);
+        else if(!cycle)
+            snprintf(message,sizeof(message),"%s %s %s",found,boot,raw);
+        else if(!strcmp(roman_refusal,DOLLY_HFS_ROMAN_NAME_REFUSAL) &&
+                !strcmp(ce_refusal,DOLLY_HFS_CE_NAME_REFUSAL))
+            snprintf(message,sizeof(message),"%s\nCannot convert to HFS Standard. "
+                     "The filenames use characters outside of Roman and CE scripts.\n%s %s",found,boot,raw);
         else if(!strcmp(roman_refusal,ce_refusal))
-            snprintf(why,sizeof(why),"Cannot convert to HFS Standard. %s",roman_refusal);
+            snprintf(message,sizeof(message),"%s\nCannot convert to HFS Standard. %s\n%s %s",
+                     found,roman_refusal,boot,raw);
         else
-            snprintf(why,sizeof(why),"Cannot convert to HFS Standard.\nRoman: %s\nCE: %s",
-                     roman_refusal,ce_refusal);
-        review.initial_row=review.count;
-        if(!dolly_warning_add(&review,"Cannot convert",why,NULL))goto done;
+            snprintf(message,sizeof(message),"%s\nCannot convert to HFS Standard.\nRoman: %s\nCE: %s\n%s %s",
+                     found,roman_refusal,ce_refusal,boot,raw);
+        if(!dolly_warning_add(&review,"HFS+/X Found",message,NULL))goto done;
     }
     if(dolly_mac_system_newer_than_81(version)) {
         char number[22],row[36],message[220];
