@@ -1551,3 +1551,31 @@ fault injection covers both MDB writes, flush/readback failures, failed
 final audit, and rollback that cannot be completed. The verified rollback
 cases restore the entire test disk byte for byte. The mounted-volume and
 fault cases are not emulator or physical-hardware qualification.
+
+### Disk Vet on a Macintosh disk image with Apple Partition Map
+
+The experimental native Disk Vet validates the map before publishing
+any candidates. Only Apple_HFS entries are candidate volumes, including
+entries whose filesystem header is missing or damaged; Driver Descriptor,
+map, driver and free-space entries are not selectable. More than one
+candidate opens the existing Disk Vet ListView picker, with no row
+selected initially. Rows show the name, HFS type and size of the
+partition's logical data area. For Classic HFS the name comes from
+the volume header if readable; otherwise, and for HFS+/HFSX, it falls
+back to the APM entry name. A single candidate goes directly to the
+audit. HFS+/HFSX are identified, not audited.
+
+The selected data area is a separate, bounded read-only source. The
+existing HFS Standard plugin audits it, including MDB damage it can
+corroborate. No repair, write, or copy is offered for APM in this step.
+This does not change APM rules used by clone, conversion or Information.
+
+WinUAE AmigaOS 3.2 QA: a three-volume synthetic image showed all three
+choices with names, types and 32 KiB sizes. Cancel returned to Disk Vet
+without an audit. The clean Classic volume passed, the volume with a
+nonzero logical-data offset and a missing primary MDB was reported
+as damaged, and the HFS+ volume reported the diagnostic limit. The
+whole image's SHA-256 remained unchanged. Host validation rejected
+overlapping entries and logical data outside its partition, kept
+damaged candidates in a valid map, and verified the Classic name
+overrides the APM label. All 82 host tests and both MC68000 builds passed.

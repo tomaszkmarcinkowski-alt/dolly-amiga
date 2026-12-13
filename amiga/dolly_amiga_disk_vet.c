@@ -3,6 +3,7 @@
 #include "dolly_amiga_hfs_mdb_commit.h"
 #include "dolly_amiga_hfs_mount_guard.h"
 #include "dolly_apple_media.h"
+#include "dolly_format.h"
 #endif
 #include "dolly_unformat_ffs.h"
 #include "dolly_unformat_ffs_selective.h"
@@ -6114,8 +6115,7 @@ static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *vie
 }
 
 static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
-                           HfsPartitionRepair *partition) {
-    const int file_repair=v->source_lock!=0 && !v->vet_selected;
+                           HfsPartitionRepair *partition,int file_repair) {
     DollyBlockSource *guarded=NULL,*view=NULL;
     VetHfsRead reads={v,source,read_hfs_blocks};
     DollyAmigaHfs hfs={0};
@@ -6245,12 +6245,93 @@ static int audit_partition_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t star
                 partition->capacity=disk_capacity;partition->dos_type=dos_type;
             }
         }
-        audit_flat_hfs(v,volume,length,partition);
+        audit_flat_hfs(v,volume,length,partition,0);
         if(partition && !v->hfs_repair_available) {free(partition);partition=NULL;}
         v->hfs_partition_repair=partition;
     }
     dolly_block_close(volume);
     return found;
+}
+
+static int audit_apm_hfs_image(VetWindow *v,DollyBlockSource *disk,uint64_t size) {
+    const DollyAppleMedia media=dolly_apple_map_candidates(disk,0,size,NULL);
+    if(media==DOLLY_APPLE_UNKNOWN || media==DOLLY_APPLE_UNREADABLE)return 0;
+    v->result="Apple Partition Map audit incomplete";
+    v->result_level=DOLLY_VET_LIMIT;
+    DollyAppleMap *map=NULL;
+    VetPartitionRow *items=NULL;
+    DollyBlockSource *volume=NULL;
+    int selected=-1;
+    char line[160];
+    if(media!=DOLLY_APPLE_APM) {
+        v->result_level=media==DOLLY_APPLE_INVALID?DOLLY_VET_ISSUE:DOLLY_VET_LIMIT;
+        add_line(v,v->result_level,DOLLY_VET_NO_BLOCK,dolly_apple_media_name(media));
+        return 1;
+    }
+    map=malloc(sizeof(*map));
+    if(!map)goto memory;
+    if(dolly_apple_map_candidates(disk,0,size,map)!=DOLLY_APPLE_APM) {
+        v->result_level=DOLLY_VET_ISSUE;
+        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,"Apple Partition Map could not be rechecked.");
+        goto done;
+    }
+    if(!map->count) {
+        v->result="No Apple_HFS partitions in this map";
+        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,v->result);
+        goto done;
+    }
+    selected=0;
+    if(map->count>1) {
+        items=calloc(map->count,sizeof(*items));
+        if(!items)goto memory;
+        for(unsigned i=0;i<map->count;++i) {
+            const DollyAppleVolume *part=&map->volumes[i];
+            char amount[40];
+            dolly_format_block_amount(amount,part->bytes/512u,512u);
+            char *capacity=strchr(amount,'(');
+            if(capacity) {
+                ++capacity;
+                char *end=strchr(capacity,')');
+                if(end)*end=0;
+            } else capacity=amount;
+            const char *type=part->media==DOLLY_APPLE_HFS?"HFS Standard":
+                part->media==DOLLY_APPLE_HFSX?"HFSX":
+                dolly_apple_media_is_volume(part->media)?"HFS+":"HFS unverified";
+            snprintf(items[i].text,sizeof(items[i].text),"#%lu %.24s | %s | %.17s",
+                     (unsigned long)part->entry,part->name[0]?part->name:"(unnamed)",type,capacity);
+        }
+        selected=pick_vet_rows(v,items,map->count,"Select Macintosh partition","Scan",0,0);
+    }
+    if(selected<0 || (unsigned)selected>=map->count) {
+        v->result=selected==-1?"Apple partition audit cancelled":"Cannot open the partition picker";
+        v->result_level=selected==-1?DOLLY_VET_INFO:DOLLY_VET_ISSUE;
+        goto done;
+    }
+    const DollyAppleVolume *part=&map->volumes[(unsigned)selected];
+    snprintf(line,sizeof(line),"Apple Partition Map: #%lu %.32s (read-only audit).",
+             (unsigned long)part->entry,part->name[0]?part->name:"(unnamed)");
+    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
+    if(dolly_apple_media_is_volume(part->media) && part->media!=DOLLY_APPLE_HFS) {
+        v->result="HFS+/X recognized; audit supports HFS Standard only";
+        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,v->result);
+        goto done;
+    }
+    VetHfsPartition range={disk,part->offset,part->bytes,NULL};
+    if(part->offset>size || part->bytes>size-part->offset ||
+       dolly_block_open_backend(part->bytes,read_hfs_partition,audit_device_no_close,&range,&volume)
+            !=DOLLY_BLOCK_OK) {
+        v->result_level=DOLLY_VET_ISSUE;
+        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,"Cannot open the bounded Apple partition reader.");
+        goto done;
+    }
+    audit_flat_hfs(v,volume,part->bytes,NULL,0);
+    dolly_block_close(volume);
+    goto done;
+memory:
+    add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Not enough memory to list the Apple partitions.");
+done:
+    free(items);free(map);
+    return 1;
 }
 
 /* Re-read the map through the very same device session used for repair. */
@@ -7345,8 +7426,11 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
         dolly_block_close(source);
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
     } else if(status==DOLLY_BLOCK_OK && mode==VET_AUDIT &&
+              audit_apm_hfs_image(v,source,size)) {
+        dolly_block_close(source);
+    } else if(status==DOLLY_BLOCK_OK && mode==VET_AUDIT &&
               disk_vet_can_audit_hfs(source,size)) {
-        audit_flat_hfs(v,source,size,NULL);
+        audit_flat_hfs(v,source,size,NULL,v->source_lock!=0);
         dolly_block_close(source);
 #endif
     } else if(status==DOLLY_BLOCK_OK) {

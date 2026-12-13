@@ -154,6 +154,55 @@ static void check_apple_media(void) {
     dolly_block_close(source.blocks);
 }
 
+static void check_apple_diagnostics(void) {
+    unsigned char disk[32u*512u]={0},saved[sizeof(disk)];
+    unsigned char *map_entry_one=disk+512,*damaged=disk+1024,*plus=disk+1536;
+    map_entry(map_entry_one,"Apple_partition_map",1,3);
+    map_entry(damaged,"Apple_HFS",8,8);
+    map_entry(plus,"Apple_HFS",16,16);
+    put32(map_entry_one+4,3);
+    put32(damaged+4,3);
+    put32(plus+4,3);
+    put32(damaged+80,2);
+    put32(damaged+84,6);
+    strcpy((char *)damaged+16,"Missing MDB");
+    strcpy((char *)plus+16,"Extended");
+    plus_header(disk+18u*512u,0x482b,4,16);
+    memcpy(saved,disk,sizeof(disk));
+
+    DollyBlockSource *source=NULL;
+    DollyAppleMap map;
+    assert(dolly_block_open_backend(sizeof(disk),read_memory,close_memory,disk,&source)==DOLLY_BLOCK_OK);
+    assert(dolly_apple_media_inspect(source,0,sizeof(disk),&map)==DOLLY_APPLE_APM && map.count==1);
+    assert(dolly_apple_map_candidates(source,0,sizeof(disk),&map)==DOLLY_APPLE_APM && map.count==2);
+    assert(map.volumes[0].entry==2 && map.volumes[0].offset==10u*512u &&
+           map.volumes[0].bytes==6u*512u && map.volumes[0].partition_bytes==8u*512u &&
+           map.volumes[0].media==DOLLY_APPLE_UNKNOWN && !strcmp(map.volumes[0].name,"Missing MDB"));
+    assert(map.volumes[1].entry==3 && map.volumes[1].media==DOLLY_APPLE_HFS_PLUS);
+    memcpy(disk+12u*512u,"BD",2); /* Recognizable but malformed MDB. */
+    assert(dolly_apple_media_inspect(source,0,sizeof(disk),&map)==DOLLY_APPLE_INVALID);
+    assert(dolly_apple_map_candidates(source,0,sizeof(disk),&map)==DOLLY_APPLE_APM &&
+           map.count==2 && map.volumes[0].media==DOLLY_APPLE_INVALID);
+    unsigned char *mdb=disk+12u*512u;
+    put16(mdb+14,3);put16(mdb+18,1);put32(mdb+20,512);put16(mdb+28,4);
+    mdb[36]=6;
+    memcpy(mdb+37,"Actual",6);
+    assert(dolly_apple_map_candidates(source,0,sizeof(disk),&map)==DOLLY_APPLE_APM &&
+           map.count==2 && map.volumes[0].media==DOLLY_APPLE_HFS &&
+           !strcmp(map.volumes[0].name,"Actual"));
+    memset(mdb+14,0,29);
+    put32(plus+8,15); /* Later overlap invalidates even the earlier candidate. */
+    assert(dolly_apple_map_candidates(source,0,sizeof(disk),&map)==DOLLY_APPLE_INVALID && !map.count);
+    put32(plus+8,16);
+    put32(damaged+84,7); /* The logical extent may not overrun its partition. */
+    assert(dolly_apple_map_candidates(source,0,sizeof(disk),&map)==DOLLY_APPLE_INVALID && !map.count);
+    put32(damaged+84,6);
+    memset(disk+12u*512u,0,2);
+    assert(dolly_apple_map_candidates(source,16u*512u,16u*512u,&map)==DOLLY_APPLE_UNKNOWN && !map.count);
+    assert(!memcmp(saved,disk,sizeof(disk)));
+    dolly_block_close(source);
+}
+
 static void make_rdb(unsigned char *data,unsigned cylinders) {
     unsigned values[19]={0x5244534b,19,0,0,512,0,0,0xffffffffu,
                          0,0,0,0,0,0,0,0,cylinders,16,4};
@@ -396,6 +445,7 @@ int main(void) {
     assert(dolly_restore_check_raw(4096,4096,0)==DOLLY_BLOCK_EINVAL);
     check_assessment();
     check_apple_media();
+    check_apple_diagnostics();
     check_shapeshifter_limits();
     check_transfer();
     return 0;
