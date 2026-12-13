@@ -6044,20 +6044,26 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes)
         const DollyHfsAudit *audit=audit_only?&result.detail.audit:&result.detail.repair.audit;
         v->reached_end=1;
         const int preserved=audit->issues==DOLLY_HFS_SIGNATURE_PRESERVES_BLESSING;
-        const int signature=audit->issues==DOLLY_HFS_BAD_PRIMARY || preserved;
-        const int erased=audit->issues==DOLLY_HFS_ERASED_PRIMARY;
-        v->result=view?(erased?"Erased HFS MDB; repaired copy available":
-                        signature?"Damaged HFS signature; repaired copy available":
+        const int alternate_signature=audit->issues==DOLLY_HFS_BAD_ALTERNATE_SIGNATURE;
+        const int alternate_erased=audit->issues==DOLLY_HFS_ERASED_ALTERNATE;
+        const int signature=audit->issues==DOLLY_HFS_BAD_PRIMARY || preserved || alternate_signature;
+        const int erased=audit->issues==DOLLY_HFS_ERASED_PRIMARY || alternate_erased;
+        v->result=view?(alternate_erased?"Erased alternate HFS MDB; repaired copy available":
+                        alternate_signature?"Damaged alternate HFS signature; repaired copy available":
+                        erased?"Erased primary HFS MDB; repaired copy available":
+                        signature?"Damaged primary HFS signature; repaired copy available":
                                    "Incorrect HFS free-block count; repaired copy available"):
             status==DOLLY_HFS_AUDIT_OK?"HFS allocation audit passed":"HFS issues found; no supported repair";
         if(view && erased)
-            add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
+            add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,alternate_erased?
+                "The primary MDB agrees with the catalog, extents and allocation bitmap.":
                 "The alternate MDB agrees with the catalog, extents and allocation bitmap.");
         if(view && preserved)
             add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
                 "The MDBs name different System Folders. Signature repair keeps the primary's choice.");
         if(view && signature && !preserved)
-            add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
+            add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,alternate_signature?
+                "Only the alternate MDB signature needs repair. Catalog and allocation checks passed.":
                 "The alternate MDB matches the primary except for its signature. Allocation checks passed.");
         if(audit->bitmap_scanned) {
             if(view && !signature && !erased)
@@ -6118,6 +6124,14 @@ static void run_hfs_repair_copy(VetWindow *v) {
         snprintf(message,sizeof(message),
             "Restore the erased primary MDB from the alternate into a new FileDisk?\n"
             "The alternate may contain an older System Folder choice. The original stays read-only.");
+    else if(repair.audit.issues==DOLLY_HFS_ERASED_ALTERNATE)
+        snprintf(message,sizeof(message),
+            "Rebuild the erased alternate MDB from the verified primary in a new FileDisk?\n"
+            "The primary MDB and original image stay unchanged.");
+    else if(repair.audit.issues==DOLLY_HFS_BAD_ALTERNATE_SIGNATURE)
+        snprintf(message,sizeof(message),
+            "Restore only the alternate MDB signature in a new FileDisk?\n"
+            "The primary MDB and original image stay unchanged.");
     else if(repair.audit.issues==DOLLY_HFS_SIGNATURE_PRESERVES_BLESSING)
         snprintf(message,sizeof(message),
             "Restore only the primary MDB signature in a new FileDisk?\n"

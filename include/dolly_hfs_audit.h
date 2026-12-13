@@ -29,7 +29,9 @@ enum {
     DOLLY_HFS_UNCLAIMED_ALLOCATION = 1u << 14,
     DOLLY_HFS_BAD_OVERFLOW_RECORD = 1u << 15,
     DOLLY_HFS_ERASED_PRIMARY = 1u << 16,
-    DOLLY_HFS_SIGNATURE_PRESERVES_BLESSING = 1u << 17
+    DOLLY_HFS_SIGNATURE_PRESERVES_BLESSING = 1u << 17,
+    DOLLY_HFS_ERASED_ALTERNATE = 1u << 18,
+    DOLLY_HFS_BAD_ALTERNATE_SIGNATURE = 1u << 19
 };
 
 typedef struct DollyHfsAudit {
@@ -70,10 +72,10 @@ typedef struct DollyHfsFreeCountRepair {
 /* Bounded repair routing inside hfs.plugin; never authorizes repair. */
 int dolly_hfs_mdb_recovery_candidate(DollyBlockSource *source);
 /* Flat HFS Standard with verified ownership. Projects either isolated stale
- * free counts, a corroborated primary signature or a completely erased
- * primary MDB supported by a catalog-verified alternate.
+ * free counts, a corroborated signature, or an erased MDB supported by
+ * its catalog-verified peer.
  * The view borrows the unchanged source; no device/image is patched here. */
-const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_primary_recovery,
+const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_recovery,
                                      DollyHfsFreeCountRepair *plan,DollyBlockSource **view);
 
 typedef struct DollyHfsBlessPatch {
@@ -81,7 +83,7 @@ typedef struct DollyHfsBlessPatch {
     unsigned length;
     unsigned char before[28],after[28];
 } DollyHfsBlessPatch;
-/* Return only the validated four-byte edit. The caller must hold the
+/* Return only the validated edit. The caller must hold the
  * source exclusively across planning, write, readback and rollback. */
 const char *dolly_hfs_plan_blessing(DollyBlockSource *,uint32_t,DollyHfsBlessPatch *);
 

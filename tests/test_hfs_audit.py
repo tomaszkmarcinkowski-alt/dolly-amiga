@@ -377,6 +377,40 @@ def run_owner_cases(tool, folder):
     assert repaired.read_bytes() == expected
     repaired.unlink()
 
+    # Repair the backup without touching the live primary or boot area.
+    lost_alternate = newer[:]
+    lost_alternate[ALT:ALT + 162] = bytes(162)
+    run_repair(lost_alternate)  # Counter-only entry point stays unchanged.
+    assert not repaired.exists()
+    assert b"erased alternate HFS MDB" in run_mdb_repair(lost_alternate, True)
+    expected = newer[:]
+    expected[ALT:ALT + 162] = newer[PRIMARY:PRIMARY + 162]
+    assert repaired.read_bytes() == expected
+    assert b"Existing files are protected" in run_mdb_repair(lost_alternate)
+    assert repaired.read_bytes() == expected
+    repaired.unlink()
+    alternate_signature = newer[:]
+    alternate_signature[ALT:ALT + 2] = bytes(2)
+    assert b"alternate MDB signature repair" in run_mdb_repair(alternate_signature, True)
+    assert repaired.read_bytes() == newer  # The verified, older backup blessing survives.
+    repaired.unlink()
+    for payload, offset, patch in (
+        (alternate_signature, ALT + 2, b"\xa5"),
+        (alternate_signature, ALT, b"H+"),
+        (alternate_signature, ALT + 92, struct.pack(">I", 25)),
+        (lost_alternate, ALT + 38, b"X"),
+        (lost_alternate, PRIMARY + 10, bytes(2)),  # Dirty primary.
+        (lost_alternate, PRIMARY + 34, bytes(2)),  # Compound damage.
+        (lost_alternate, PRIMARY + 37, b"X"),  # Root name conflict.
+        (lost_alternate, 3 * SECTOR, bytes(1)),  # Bad bitmap.
+    ):
+        bad = payload[:]
+        bad[offset:offset+len(patch)] = patch
+        run_mdb_repair(bad)
+        assert not repaired.exists()
+    run_mdb_repair(lost_alternate + bytes(SECTOR))
+    assert not repaired.exists()
+
     record = leaf + 14 + len(key)
     changed = bytearray(volume)
     struct.pack_into(">H", changed, record + 86, 29)

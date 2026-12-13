@@ -21,7 +21,7 @@ typedef struct HfsRepairView {
     unsigned char free_bytes[2];
     unsigned char blessing[4];
     int bless;
-    unsigned primary_replace_bytes; /* Zero for counter-only repair. */
+    unsigned replace_index,replace_bytes; /* Zero length for counter-only repair. */
 } HfsRepairView;
 
 static uint16_t get16(const unsigned char *p) {
@@ -69,10 +69,10 @@ static DollyBlockReadResult repaired_read(void *context,uint64_t offset,void *bu
         if(memcmp((unsigned char *)buffer+(size_t)(lo-offset),
                   v->before[i]+(size_t)(lo-start),(size_t)(hi-lo)))
             return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
-        const unsigned char *patch=v->bless?v->blessing:v->primary_replace_bytes?v->before[1]:v->free_bytes;
-        if((v->primary_replace_bytes || v->bless) && i)continue;
-        uint64_t first=start+(v->bless?92u:v->primary_replace_bytes?0u:FREE_FIELD);
-        uint64_t end=first+(v->bless?4u:v->primary_replace_bytes?v->primary_replace_bytes:2u);
+        const unsigned char *patch=v->bless?v->blessing:v->replace_bytes?v->before[1u-i]:v->free_bytes;
+        if((v->replace_bytes && i!=v->replace_index) || (v->bless && i))continue;
+        uint64_t first=start+(v->bless?92u:v->replace_bytes?0u:FREE_FIELD);
+        uint64_t end=first+(v->bless?4u:v->replace_bytes?v->replace_bytes:2u);
         uint64_t from=lo>first?lo:first,to=hi<end?hi:end;
         if(from<to)
             memcpy((unsigned char *)buffer+(size_t)(from-offset),
@@ -81,7 +81,7 @@ static DollyBlockReadResult repaired_read(void *context,uint64_t offset,void *bu
     return r;
 }
 
-const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_primary_recovery,
+const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_recovery,
                                      DollyHfsFreeCountRepair *plan,DollyBlockSource **view) {
     if(!view || !plan)return "Missing HFS repair result.";
     *view=NULL;
@@ -108,11 +108,11 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_primary
         const int different_blessing=pair==DOLLY_HFS_MDB_SIGNATURE_WITH_BLESSING;
         const unsigned issue=missing?DOLLY_HFS_ERASED_PRIMARY:
             different_blessing?DOLLY_HFS_SIGNATURE_PRESERVES_BLESSING:DOLLY_HFS_BAD_PRIMARY;
-        if(!allow_primary_recovery || media!=DOLLY_APPLE_UNKNOWN || pair==DOLLY_HFS_MDB_NO_REPAIR) {
+        if(!allow_mdb_recovery || media!=DOLLY_APPLE_UNKNOWN || pair==DOLLY_HFS_MDB_NO_REPAIR) {
             plan->audit_status=DOLLY_HFS_AUDIT_NOT_STANDARD;
             goto fail;
         }
-        v->primary_replace_bytes=missing?MDB_BYTES:2u;
+        v->replace_bytes=missing?MDB_BYTES:2u;
         plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
         plan->audit.issues=issue;
         why="Cannot construct the read-only HFS repair preview.";
@@ -127,6 +127,40 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_primary
             dolly_block_close(*view);
             *view=NULL;
             return why;
+        }
+        plan->audit=after;
+        plan->audit.issues=issue;
+        return NULL;
+    }
+    const DollyHfsMdbPair reverse=match_mdb_pair(alternate,primary);
+    if(allow_mdb_recovery && reverse!=DOLLY_HFS_MDB_NO_REPAIR) {
+        const int missing=reverse==DOLLY_HFS_MDB_ERASED;
+        const unsigned issue=missing?DOLLY_HFS_ERASED_ALTERNATE:DOLLY_HFS_BAD_ALTERNATE_SIGNATURE;
+        /* A blank sector alone does not establish a volume boundary.
+         * For a complete reconstruction, accept only the unambiguous
+         * layout with no padding between allocation and alternate MDB. */
+        const uint32_t allocation_block=(uint32_t)get16(primary+20)<<16 | get16(primary+22);
+        const uint64_t allocation_end=(uint64_t)get16(primary+28)*SECTOR+
+                                      (uint64_t)get16(primary+18)*allocation_block;
+        if(missing && allocation_end!=v->offsets[1]) {
+            plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
+            plan->audit.issues=DOLLY_HFS_BAD_ALTERNATE;
+            why="Cannot locate an erased alternate HFS MDB unambiguously in a padded image.";
+            goto fail;
+        }
+        v->replace_index=1u;
+        v->replace_bytes=missing?MDB_BYTES:2u;
+        const uint16_t recorded=get16(primary+FREE_FIELD);
+        plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
+        plan->audit.issues=issue;
+        why="Cannot construct the read-only HFS repair preview.";
+        if(dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
+        DollyHfsAudit after;
+        if(dolly_hfs_audit_mdb_candidate(*view,length,&after)!=DOLLY_HFS_AUDIT_OK ||
+           !after.ownership_scanned || after.free_blocks!=recorded) {
+            dolly_block_close(*view);
+            *view=NULL;
+            return "Cannot repair the alternate HFS MDB: the primary, catalog, extents or bitmap do not verify.";
         }
         plan->audit=after;
         plan->audit.issues=issue;

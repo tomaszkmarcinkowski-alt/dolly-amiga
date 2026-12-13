@@ -431,6 +431,23 @@ byte-exact copy to Mac OS 8.1 Finder from that sole FileDisk, with no
 fallback media. This qualifies full primary erasure when the alternate
 still has the working blessing; it does not infer a lost newer choice.
 
+## Disk Vet: alternate HFS MDB repair
+
+The existing verified-copy flow can rebuild completely erased alternate
+MDB fields from the healthy primary, or restore only the signature of
+an otherwise corroborated alternate. The primary, boot blocks, and
+bytes outside the defined MDB remain byte-identical. An existing older
+System Folder selection in the alternate survives a signature-only
+repair when both selections are corroborated by the same catalog.
+
+An erased backup is rebuilt only when the verified HFS allocation area
+ends at the expected alternate sector. A padded image does not prove
+that location. A partial overwrite, inconsistent primary, dirty volume,
+ambiguous catalog, or allocation disagreement still causes refusal.
+The desktop `repair-hfs-mdb` command and the experimental native Disk
+Vet HFS **Repair copy** use the same read-only projection.
+`repair-hfs-free-count` remains counter-only. No in-place repair is added.
+
 ## Information: Change System Folder
 
 **Information** shows a read-only **Volume Details** ListView and a
