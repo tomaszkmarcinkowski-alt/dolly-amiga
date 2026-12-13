@@ -159,19 +159,32 @@ DollyAppleMedia dolly_apple_media_probe(DollyBlockSource *source,uint64_t start,
     return dolly_apple_media_inspect(source,start,bytes,NULL);
 }
 
+DollyHfsMdbPair dolly_apple_hfs_mdb_pair(const unsigned char *primary,const unsigned char *alternate) {
+    static const unsigned char erased[DOLLY_CLASSIC_MDB_BYTES]={0};
+    const uint16_t signature=be16(primary);
+    if(signature==HFS || signature==HFS_PLUS || signature==HFSX || signature==0xd2d7u ||
+       be16(alternate)!=HFS || be16(alternate+124)==HFS_PLUS || be16(alternate+124)==HFSX)
+        return DOLLY_HFS_MDB_NO_REPAIR;
+    if(!memcmp(primary,erased,sizeof(erased)))return DOLLY_HFS_MDB_ERASED;
+    if(!memcmp(primary+2,alternate+2,DOLLY_CLASSIC_MDB_BYTES-2u))return DOLLY_HFS_MDB_SIGNATURE;
+    /* The only permitted surviving disagreement is an explicit Classic
+     * blessing in both copies. Never infer a new blessing from the backup. */
+    if(be32(primary+92) && be32(alternate+92) &&
+       !memcmp(primary+2,alternate+2,90u) &&
+       !memcmp(primary+96,alternate+96,DOLLY_CLASSIC_MDB_BYTES-96u))
+        return DOLLY_HFS_MDB_SIGNATURE_WITH_BLESSING;
+    return DOLLY_HFS_MDB_NO_REPAIR;
+}
+
 int dolly_apple_hfs_mdb_recovery_candidate(DollyBlockSource *source) {
-    unsigned char primary[162],alternate[162];
+    unsigned char primary[DOLLY_CLASSIC_MDB_BYTES],alternate[DOLLY_CLASSIC_MDB_BYTES];
     const uint64_t bytes=dolly_block_size(source);
     if(bytes<6u*SECTOR || bytes>INT32_MAX ||
        dolly_apple_media_probe(source,0,bytes)!=DOLLY_APPLE_UNKNOWN ||
        dolly_block_read(source,2u*SECTOR,primary,sizeof(primary)).status!=DOLLY_BLOCK_OK ||
        dolly_block_read(source,bytes-2u*SECTOR,alternate,sizeof(alternate)).status!=DOLLY_BLOCK_OK)
         return 0;
-    static const unsigned char erased[162]={0};
-    return be16(primary)!=HFS && be16(alternate)==HFS &&
-           be16(alternate+124)!=HFS_PLUS && be16(alternate+124)!=HFSX &&
-           (!memcmp(primary+2,alternate+2,sizeof(primary)-2u) ||
-            !memcmp(primary,erased,sizeof(primary)));
+    return dolly_apple_hfs_mdb_pair(primary,alternate)!=DOLLY_HFS_MDB_NO_REPAIR;
 }
 
 int dolly_apple_media_is_volume(DollyAppleMedia media) {

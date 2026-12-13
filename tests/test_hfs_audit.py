@@ -344,6 +344,39 @@ def run_owner_cases(tool, folder):
         assert run_mdb_repair(ambiguous)
         assert not repaired.exists()
 
+    # A backup can retain an older blessing even though the primary's
+    # surviving selection is consistent with the very same catalog.
+    newer = intact[:]
+    switched = (directory(1, volname, 2, 3), *items[1:4],
+                directory(2, b"Startup Two", 21, 0), items[4])
+    newer[cat:cat + SECTOR] = tree_header(1, 1, len(switched), 1, 1, 37, 2, 0)
+    newer[leaf:leaf + SECTOR] = tree_node(255, 1, switched)
+    for mdb, blessed in ((PRIMARY, 21), (ALT, 20)):
+        struct.pack_into(">HIII", newer, mdb + 82, 2, 1, 2, blessed)
+    damaged = newer[:]
+    damaged[PRIMARY:PRIMARY + 2] = bytes(2)
+    assert b"Kept the primary System Folder choice" in run_mdb_repair(damaged, True)
+    assert repaired.read_bytes() == newer
+    repaired.unlink()
+    for offset, patch in (
+        (PRIMARY + 92, struct.pack(">I", 25)),  # Primary points to a file.
+        (ALT + 92, struct.pack(">I", 22)),  # Alternate points to a missing folder.
+        (PRIMARY + 92, bytes(4)),  # No positive primary selection to corroborate.
+        (PRIMARY + 2, b"\xa5"),  # Conflict outside the blessing.
+    ):
+        ambiguous = damaged[:]
+        ambiguous[offset:offset + len(patch)] = patch
+        run_mdb_repair(ambiguous)
+        assert not repaired.exists()
+    # With all primary fields lost, only the alternate's older choice survives.
+    lost = newer[:]
+    lost[PRIMARY:PRIMARY + 162] = bytes(162)
+    assert b"older System Folder choice" in run_mdb_repair(lost, True)
+    expected = newer[:]
+    expected[PRIMARY:PRIMARY + 162] = newer[ALT:ALT + 162]
+    assert repaired.read_bytes() == expected
+    repaired.unlink()
+
     record = leaf + 14 + len(key)
     changed = bytearray(volume)
     struct.pack_into(">H", changed, record + 86, 29)

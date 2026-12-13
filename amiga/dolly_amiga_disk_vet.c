@@ -6033,7 +6033,8 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes)
     if(!v->stop_now && (status==DOLLY_HFS_AUDIT_OK || status==DOLLY_HFS_AUDIT_ISSUES)) {
         const DollyHfsAudit *audit=audit_only?&result.detail.audit:&result.detail.repair.audit;
         v->reached_end=1;
-        const int signature=audit->issues==DOLLY_HFS_BAD_PRIMARY;
+        const int preserved=audit->issues==DOLLY_HFS_SIGNATURE_PRESERVES_BLESSING;
+        const int signature=audit->issues==DOLLY_HFS_BAD_PRIMARY || preserved;
         const int erased=audit->issues==DOLLY_HFS_ERASED_PRIMARY;
         v->result=view?(erased?"Erased HFS MDB; repaired copy available":
                         signature?"Damaged HFS signature; repaired copy available":
@@ -6042,7 +6043,10 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes)
         if(view && erased)
             add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
                 "The alternate MDB agrees with the catalog, extents and allocation bitmap.");
-        if(view && signature)
+        if(view && preserved)
+            add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
+                "The MDBs name different System Folders. Signature repair keeps the primary's choice.");
+        if(view && signature && !preserved)
             add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
                 "The alternate MDB matches the primary except for its signature. Allocation checks passed.");
         if(audit->bitmap_scanned) {
@@ -6104,6 +6108,10 @@ static void run_hfs_repair_copy(VetWindow *v) {
         snprintf(message,sizeof(message),
             "Restore the erased primary MDB from the alternate into a new FileDisk?\n"
             "The alternate may contain an older System Folder choice. The original stays read-only.");
+    else if(repair.audit.issues==DOLLY_HFS_SIGNATURE_PRESERVES_BLESSING)
+        snprintf(message,sizeof(message),
+            "Restore only the primary MDB signature in a new FileDisk?\n"
+            "The primary's System Folder choice will be kept. The source stays read-only.");
     else if(repair.audit.issues==DOLLY_HFS_BAD_PRIMARY)
         snprintf(message,sizeof(message),
             "Restore the primary MDB signature from the matching alternate MDB?\n"

@@ -36,6 +36,17 @@ DollyAppleMedia dolly_apple_media_probe(DollyBlockSource *source,uint64_t start,
  * intact-looking alternate with either corroborated or fully erased primary
  * fields. Not authorization to restore anything. */
 int dolly_apple_hfs_mdb_recovery_candidate(DollyBlockSource *source);
+
+enum { DOLLY_CLASSIC_MDB_BYTES=162 };
+typedef enum DollyHfsMdbPair {
+    DOLLY_HFS_MDB_NO_REPAIR,
+    DOLLY_HFS_MDB_SIGNATURE,
+    DOLLY_HFS_MDB_ERASED,
+    DOLLY_HFS_MDB_SIGNATURE_WITH_BLESSING
+} DollyHfsMdbPair;
+/* Match two defined 162-byte MDBs. The caller verifies the exact flat
+ * span and audits the result before offering any repair. */
+DollyHfsMdbPair dolly_apple_hfs_mdb_pair(const unsigned char *primary,const unsigned char *alternate);
 /* Only verified HFS-family volumes are listed. A failed map publishes no entries. */
 DollyAppleMedia dolly_apple_media_inspect(DollyBlockSource *source,uint64_t start,uint64_t bytes,
                                          DollyAppleMap *map);

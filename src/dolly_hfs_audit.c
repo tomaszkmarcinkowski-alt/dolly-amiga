@@ -187,6 +187,7 @@ static HfsOverflow *find_overflow(HfsOverflowList *list,uint32_t file_id,
 typedef struct HfsMdbCatalog {
     const unsigned char *mdb;
     uint32_t roots,root_threads,root_files,root_dirs,root_valence,dirs,max_id,blessed_dirs;
+    uint32_t alternate_blessing,alternate_blessed_dirs;
 } HfsMdbCatalog;
 
 typedef struct HfsClaims {
@@ -266,6 +267,10 @@ static int match_mdb_catalog(HfsMdbCatalog *c,const unsigned char *key,
     if(id==u32(c->mdb+92)) {
         if(record[0]!=1u)return 0;
         ++c->blessed_dirs;
+    }
+    if(id==c->alternate_blessing) {
+        if(record[0]!=1u)return 0;
+        ++c->alternate_blessed_dirs;
     }
     if(record[0]==1u) {
         ++c->dirs;
@@ -490,7 +495,13 @@ static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t sta
     if(dolly_block_read(source,start+2u*SECTOR,sector,SECTOR).status!=DOLLY_BLOCK_OK ||
        !read_mdb(sector,bytes/SECTOR,&mdb) || !inline_extents_valid(&mdb))
         return DOLLY_HFS_AUDIT_READ_ERROR;
-    uint32_t files=u32(sector+84);
+    uint32_t files=u32(sector+84),alternate_blessing=0;
+    if(check_identity) {
+        unsigned char blessing[4];
+        if(dolly_block_read(source,start+bytes-2u*SECTOR+92u,blessing,sizeof(blessing)).status!=DOLLY_BLOCK_OK)
+            return DOLLY_HFS_AUDIT_READ_ERROR;
+        alternate_blessing=u32(blessing);
+    }
     if(out->allocation_block_bytes!=mdb.size || out->bitmap_sector!=mdb.bitmap ||
        out->allocation_start_sector!=mdb.first ||
        out->allocated_blocks+out->free_blocks!=mdb.total ||
@@ -504,7 +515,7 @@ static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t sta
         out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
         return DOLLY_HFS_AUDIT_ISSUES;
     }
-    HfsMdbCatalog identity={.mdb=sector,.max_id=15u};
+    HfsMdbCatalog identity={.mdb=sector,.max_id=15u,.alternate_blessing=alternate_blessing};
     HfsClaims claims={.mdb=&mdb,.report=out,.map=calloc((mdb.total+7u)/8u,1),
                       .overflow=&overflow,.identity=check_identity?&identity:NULL};
     if(!claims.map) {
@@ -528,7 +539,8 @@ static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t sta
         identity.root_valence!=identity.root_files+identity.root_dirs ||
         identity.root_files!=u16(sector+12) || identity.root_dirs!=u16(sector+82) ||
         identity.dirs!=u32(sector+88) || u32(sector+30)<=identity.max_id ||
-        (u32(sector+92) && identity.blessed_dirs!=1u))))) {
+        (u32(sector+92) && identity.blessed_dirs!=1u) ||
+        (alternate_blessing && identity.alternate_blessed_dirs!=1u))))) {
         out->issues|=DOLLY_HFS_BAD_CATALOG_RECORD;
         r=TREE_BAD;
     }

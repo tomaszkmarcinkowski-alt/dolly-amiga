@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { SECTOR=512, FREE_FIELD=34, MDB_BYTES=162 };
+enum { SECTOR=512, FREE_FIELD=34, MDB_BYTES=DOLLY_CLASSIC_MDB_BYTES };
 
 typedef struct HfsRepairView {
     DollyBlockSource *source;
@@ -63,14 +63,12 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_primary
     const DollyAppleMedia media=dolly_apple_media_probe(source,0,length);
     why="Select a flat HFS Standard image, not a disk with a partition map or HFS Plus.";
     if(media!=DOLLY_APPLE_HFS) {
-        static const unsigned char erased[MDB_BYTES]={0};
-        const int missing=!memcmp(primary,erased,sizeof(erased));
-        const unsigned issue=missing?DOLLY_HFS_ERASED_PRIMARY:DOLLY_HFS_BAD_PRIMARY;
-        if(!allow_primary_recovery || media!=DOLLY_APPLE_UNKNOWN ||
-           !dolly_apple_hfs_mdb_recovery_candidate(source) ||
-           get16(primary)==0x4244u || get16(primary)==0x482bu || get16(primary)==0x4858u ||
-           get16(alternate)!=0x4244u || get16(alternate+124)==0x482bu ||
-           get16(alternate+124)==0x4858u || (!missing && memcmp(primary+2,alternate+2,MDB_BYTES-2))) {
+        const DollyHfsMdbPair pair=dolly_apple_hfs_mdb_pair(primary,alternate);
+        const int missing=pair==DOLLY_HFS_MDB_ERASED;
+        const int different_blessing=pair==DOLLY_HFS_MDB_SIGNATURE_WITH_BLESSING;
+        const unsigned issue=missing?DOLLY_HFS_ERASED_PRIMARY:
+            different_blessing?DOLLY_HFS_SIGNATURE_PRESERVES_BLESSING:DOLLY_HFS_BAD_PRIMARY;
+        if(!allow_primary_recovery || media!=DOLLY_APPLE_UNKNOWN || pair==DOLLY_HFS_MDB_NO_REPAIR) {
             plan->audit_status=DOLLY_HFS_AUDIT_NOT_STANDARD;
             goto fail;
         }
@@ -83,7 +81,7 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_primary
                     "Cannot restore the HFS signature: catalog, extents or bitmap do not verify.";
         DollyHfsAudit after;
         if(dolly_apple_media_probe(*view,0,length)!=DOLLY_APPLE_HFS ||
-           (missing?dolly_hfs_audit_mdb_candidate(*view,length,&after):
+           ((missing || different_blessing)?dolly_hfs_audit_mdb_candidate(*view,length,&after):
                     dolly_hfs_audit_ownership(*view,0,length,&after))!=DOLLY_HFS_AUDIT_OK ||
            !after.ownership_scanned || after.free_blocks!=plan->previous_alternate) {
             dolly_block_close(*view);

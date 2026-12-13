@@ -345,7 +345,11 @@ repair on a separate staged image, with independent verification.
 
 On a complete flat HFS Standard image below 2 GiB, **Repair copy** can
 restore the primary MDB's two-byte `BD` signature from the alternate
-MDB. The other 160 defined bytes must match exactly. Dolly rechecks the
+MDB. The other 160 defined bytes normally match exactly. A sole
+difference in the Classic System Folder selection is allowed only if both
+nonzero selections resolve to distinct directory records in the same
+verified catalog. In that case the output preserves the primary choice
+and leaves the older alternate untouched. Dolly rechecks the
 projected volume's geometry, Catalog, Extents Overflow and allocation
 bitmap, including ownership for both forks, before offering the repair.
 Competing metadata, additional damage, dirty volumes, HFS Plus/HFSX and
@@ -397,7 +401,13 @@ primary and repairing the copy restored CNID 16. Catalog and allocation
 checks can establish that this directory exists, not that it was the
 last-selected startup folder. The CLI and Disk Vet confirmation now
 make that limit explicit; neither guesses a new blessing. This test
-does not establish which folder a guest boots.
+does not establish which folder a guest boots. A companion hfsutils test
+with only the primary signature erased preserved CNID 17 and restored a
+byte-identical copy of the newer image; the alternate retained CNID 16.
+Regression tests reject a selection pointing to a missing folder or
+a file, a cleared selection, and conflicts elsewhere in the MDB.
+Host 82/82, image tool 7/7 and both MC68000 builds passed for this
+extension. The two directories in the fixture were not bootable systems.
 
 ## Disk Vet: isolated HFS free-block counter repair
 
