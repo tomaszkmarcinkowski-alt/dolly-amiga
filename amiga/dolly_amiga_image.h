@@ -31,6 +31,7 @@ typedef struct DollyAmigaImage {
 #endif
     int resuming,resume_dirty,resume_header_dirty;
     void *resume_buffer;
+    DollyWarnings resume_review; /* Retained across read-only checkpoint verification. */
     DollyBlockSource *resume_decoded;
     uint32_t resume_bytes;
     uint64_t resume_until,resume_checked;

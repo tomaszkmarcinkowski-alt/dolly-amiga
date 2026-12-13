@@ -1124,6 +1124,7 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
             GT_ReplyIMsg(msg);
         }
         if(cancelled)goto out;
+        WindowToFront(v.window);
         ActivateWindow(v.window);
     } else {
         v.window=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
@@ -1294,9 +1295,9 @@ out:
     if(timer_open)CloseDevice(&timer->tr_node);
     if(timer)DeleteIORequest(&timer->tr_node);
     if(timer_port)DeleteMsgPort(timer_port);
-    if(v.window && (warnings->action_all || choose_one) && warnings->keep_window && result>0) {
+    if(v.window && !warnings->information_only && warnings->keep_window && result>0) {
         struct RastPort *rp=v.window->RPort;
-        static const char preparing[]="Preparing transfer...";
+        const char *preparing=warnings->keep_text?warnings->keep_text:"Preparing transfer...";
         if(v.gadgets)RemoveGList(v.window,v.gadgets,-1);
         SetDrMd(rp,JAM1);
         SetAPen(rp,v.info->dri_Pens[BACKGROUNDPEN]);
@@ -1305,7 +1306,7 @@ out:
                  v.window->Height-v.window->BorderBottom-1);
         SetAPen(rp,v.info->dri_Pens[TEXTPEN]);
         Move(rp,v.window->BorderLeft+12,v.window->BorderTop+10+rp->TxBaseline);
-        role_text(rp,preparing,sizeof(preparing)-1,1);
+        role_text(rp,preparing,strlen(preparing),1);
         warnings->retained_window=v.window;
     } else if(v.window)dolly_amiga_frame_close(v.window);
     if(v.gadgets)FreeGadgets(v.gadgets);

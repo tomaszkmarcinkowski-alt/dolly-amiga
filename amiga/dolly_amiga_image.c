@@ -371,6 +371,7 @@ static int retry_split_part(DollyAmigaImage *image) {
 }
 
 static void release(DollyAmigaImage *image,int commit) {
+    dolly_warnings_clear(&image->resume_review);
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
     const char *cleanup=dolly_amiga_raw_output_close(&image->hfs_output,commit);
     if(cleanup)image->failure=cleanup;
@@ -945,7 +946,7 @@ static void close_resume_file(void *context) {
 int dolly_image_resume_open(DollyAmigaImage *image,const DollyDlrpImageResume *resume,
                             struct Window *parent) {
     DollySurfaceScan *reader=&image->reader;
-    DollyWarnings warnings={0};
+    DollyWarnings *review=&image->resume_review;
     uint64_t remaining=(resume->sectors-resume->completed)*resume->sector_bytes;
     uint64_t encoded=remaining;
     DollyDlyWriter plan;
@@ -955,6 +956,9 @@ int dolly_image_resume_open(DollyAmigaImage *image,const DollyDlrpImageResume *r
     dolly_image_cancel(image);
     memset(image,0,sizeof(*image));
     image->parent=parent;
+    review->window_title="Dolly - Resume image";
+    review->keep_text="Verifying the retained image...";
+    review->keep_window=1;
     image->resuming=1;
     image->resume_until=resume->completed;
     image->resume_bytes=resume->output_bytes;
@@ -966,7 +970,7 @@ int dolly_image_resume_open(DollyAmigaImage *image,const DollyDlrpImageResume *r
         if(!tail || strcmp(driver,resume->driver) || unit!=resume->unit ||
            (resume->source.kind==DOLLY_ENDPOINT_UNIT?*tail!=0:strlen(tail)<=3))goto fail;
     }
-    if(!dolly_surface_open(reader,&resume->source,parent,DOLLY_IO_SOURCE,0,&warnings)) {
+    if(!dolly_surface_open(reader,&resume->source,parent,DOLLY_IO_SOURCE,0,review)) {
         image->failure=reader->failure;
         goto fail;
     }
@@ -1002,9 +1006,9 @@ int dolly_image_resume_open(DollyAmigaImage *image,const DollyDlrpImageResume *r
             encoded+=dolly_dly_overhead((remaining-1u)/resume->batch_bytes+1u,0,image->codec!=0);
     }
     if(!lock_resume_image(image,resume))goto fail;
-    if(!check_file_destination(image,image->drawer,&warnings,remaining,encoded,encoded,0))
+    if(!check_file_destination(image,image->drawer,review,remaining,encoded,encoded,0))
         goto fail;
-    image->failure=dolly_amiga_guard_file_transfer(&warnings,image->drawer,
+    image->failure=dolly_amiga_guard_file_transfer(review,image->drawer,
                          &reader->device,reader->first_lba*reader->sector_bytes,
                          reader->total*reader->sector_bytes);
     if(image->failure)goto fail;
@@ -1012,9 +1016,16 @@ int dolly_image_resume_open(DollyAmigaImage *image,const DollyDlrpImageResume *r
     if(!dolly_amiga_guard_read(&reader->mount_guard,parent,
                          &reader->device,reader->first_lba*reader->sector_bytes,
                          reader->total*reader->sector_bytes,image->drawer))goto fail;
-    if(!dolly_warnings_review(parent,&warnings)) {
+    if(!dolly_warnings_review(parent,review)) {
         image->failure=NULL;
         goto fail;
+    }
+    /* The original endpoint belongs to the caller's stack. Reviewed rows
+     * remain readable, but no longer offer settings or perform actions. */
+    for(unsigned i=0;i<review->count;++i) {
+        review->items[i]->settings=NULL;
+        review->items[i]->action=NULL;
+        review->items[i]->context=NULL;
     }
     image->failure="Source filesystem or checkpoint anchor sectors changed.";
     if(!dolly_amiga_read_guard_check(reader->mount_guard) ||
@@ -1039,18 +1050,17 @@ int dolly_image_resume_open(DollyAmigaImage *image,const DollyDlrpImageResume *r
     image->resume_buffer=malloc(reader->transfer_bytes);
     if(!image->resume_buffer)goto fail;
     image->part_end=reader->total;
-    dolly_warnings_clear(&warnings);
+    review->keep_window=0;
     image->failure=NULL;
     return 1;
 fail:
-    dolly_warnings_clear(&warnings);
     release(image,0);
     return 0;
 }
 
 int dolly_image_resume_confirm(DollyAmigaImage *image,const DollyEndpoint *target) {
     char message[650],next[21],verified[21];
-    DollyWarnings review={.window_title="Dolly - Resume image"};
+    DollyWarnings *review=&image->resume_review;
     BPTR previous;
     int available;
     const char *format=image->format_dly?(image->codec==DOLLY_DLY_PACKBITS?"IFF DOLY / Fast":
@@ -1062,12 +1072,12 @@ int dolly_image_resume_confirm(DollyAmigaImage *image,const DollyEndpoint *targe
              "Create Image (%s)\nSource: %s\nDestination: %s\nVerified sectors: %s. Next LBA: %s.",
              format,image->reader.source_path,
              target->path,verified,next);
-    if(!dolly_warning_add(&review,"Verified checkpoint",message,"Resume")) {
+    if(!dolly_warning_add(review,"Verified checkpoint",message,"Resume")) {
         image->failure="Could not open the checkpoint review.";
         return 0;
     }
-    available=dolly_warnings_review(image->parent,&review);
-    dolly_warnings_clear(&review);
+    available=dolly_warnings_review(image->parent,review);
+    dolly_warnings_clear(review);
     if(!available)return 0;
     previous=CurrentDir(image->drawer);
     available=unused_name(image->name);

@@ -5128,3 +5128,19 @@ Re-ran all nine AmigaOS 3.2 / WinUAE cases above with this build: the
 wrong-owner DOS/5 report remained available, but Repair was not offered.
 The stale DOS/5 cache, one SFS/2 root and PFS/3 counter still produced
 the expected copies and passed independent re-audits. No inputs changed.
+
+### One Warning Review when resuming Create Image
+
+If preflight has warnings, Dolly retains the review while it checks
+the retained image against the source, then appends Verified checkpoint
+and the Resume action. Earlier rows can still be read. Without preflight
+warnings, only the final review opens. No output is appended until Resume.
+
+WinUAE AmigaOS 3.2, disposable 8 MiB disk: an injected interruption made
+a 64-sector RAW checkpoint. Cancel at final approval left the checkpoint
+and partial image unchanged. Another run injected a preflight warning
+and confirmed that after prefix verification the original row remained
+browsable without an enabled action, and only the new Resume row could
+authorize writing. Both completed exports matched the whole source
+byte for byte; the source remained unchanged after shutdown. The
+test-only warning, interruption and automation shortcut are not shipped.
