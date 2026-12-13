@@ -44,7 +44,6 @@ extern struct DosLibrary *DOSBase;
 #define PICK_UNIT_TEXT 520u
 #define PICK_PARTITION_NUMBER 521u
 #define PICK_DISK_INFO_TEXT 513u
-#define PICK_DISK_SIZE_TEXT 514u
 #define PICK_QUERY 515u
 #define PICK_PARTITION_INFO_TEXT 516u
 #define PICK_GEOMETRY_INFO_TEXT 517u
@@ -94,11 +93,10 @@ typedef struct PickerGeometry {
     WORD left,right,full_width;
     WORD mode_x,mode_w,query_w,row_h,baseline;
     WORD list_y,list_h,action_y,preview_y,disk_info_y,partition_info_y;
-    WORD geometry_info_y,size_y;
+    WORD geometry_info_y;
     WORD browse_y,path_y,detail_y;
     WORD cycle_y,heading_y,list_label_y;
     WORD value_x,value_w,device_x,device_w,unit_x,unit_w,query_x,partition_x,partition_w;
-    WORD size_x,size_w;
 } PickerGeometry;
 static LONG picker_text_span(struct RastPort *rp,const char *text,LONG minimum) {
     LONG width=TextLength(rp,(STRPTR)text,(ULONG)strlen(text))+10;
@@ -121,11 +119,9 @@ static LONG picker_row_height(const struct TextFont *font) {
 }
 
 static void picker_column(LONG left,LONG total,unsigned count,unsigned index,WORD *x,WORD *w) {
-    const LONG gap=8;
-    LONG available=total-gap*(count-1u);
-    LONG first=available*index/count;
-    *x=(WORD)(left+first+gap*index);
-    *w=(WORD)(available*(index+1u)/count-first);
+    LONG first=total*index/count;
+    *x=(WORD)(left+first);
+    *w=(WORD)(total*(index+1u)/count-first);
 }
 
 static PickerGeometry picker_geometry(const DollyEndpointPicker *p) {
@@ -147,9 +143,17 @@ static PickerGeometry picker_geometry(const DollyEndpointPicker *p) {
                   (p->mode==DOLLY_MODE_LOGICAL?4:row+13);
     LONG action=w->Height-w->BorderBottom-row-(compact?7:15);
     LONG preview=action-step;
-    LONG first=action-(p->mode==DOLLY_MODE_PARTITION?5:4)*step;
-    LONG height=(p->mode==DOLLY_MODE_PHYSICAL ||
-                 p->mode==DOLLY_MODE_PARTITION ? first : preview)-list_top-3;
+    const int device=p->mode==DOLLY_MODE_PHYSICAL || p->mode==DOLLY_MODE_PARTITION;
+    LONG first=action-(p->mode==DOLLY_MODE_PARTITION?4:3)*step;
+    LONG height=preview-list_top-3;
+    if(device) {
+        height=first-list_top;
+        /* GadTools uses two top and two bottom border pixels and full
+         * text rows. Place the gadget strip against the visible border. */
+        const LONG item=w->RPort->TxHeight;
+        if(height>4 && item>0)height=4+(height-4)/item*item;
+        first=list_top+height;
+    }
     g.row_h=(WORD)row;
     g.baseline=(WORD)((row-w->RPort->TxHeight)/2+w->RPort->TxBaseline);
     g.left=(WORD)left;
@@ -175,8 +179,7 @@ static PickerGeometry picker_geometry(const DollyEndpointPicker *p) {
                             p->mode==DOLLY_MODE_PHYSICAL) ?
                             first+step:preview);
     g.geometry_info_y=(WORD)(first+2*step);
-    g.size_y=(WORD)(first+3*step);
-    g.partition_info_y=(WORD)preview;
+    g.partition_info_y=(WORD)(first+3*step);
     g.browse_y=(WORD)list_top;
     g.path_y=(WORD)(list_top+row+16);
     g.detail_y=(WORD)(g.path_y+row+11);
@@ -197,8 +200,6 @@ static PickerGeometry picker_geometry(const DollyEndpointPicker *p) {
         g.query_x=(WORD)(g.unit_x+box-g.query_w);
         if(columns==3u)picker_column(left,right-left,columns,2,&g.partition_x,&g.partition_w);
     }
-    g.size_x=(WORD)(left+picker_text_span(w->RPort,"Size",46));
-    g.size_w=(WORD)(right-g.size_x);
     return g;
 }
 static void init_list(struct List *l) {
@@ -487,21 +488,20 @@ static void update_disk_info(DollyEndpointPicker *p) {
             strcpy(p->disk_info_display,"Query failed / no media");
     }
     if(!physical_choice(p))
-        strcpy(p->geometry_info_display,"Geometry: Select unit...");
+        p->geometry_info_display[0]=0;
     else if(!p->query_attempted)
-        strcpy(p->geometry_info_display,"Geometry: Press Query");
+        p->geometry_info_display[0]=0;
     else if(p->media_geometry.capacity_valid) {
         const DollyMediaGeometry *geometry=&p->media_geometry;
-        if(!dolly_media_supports_512(geometry))
-            strcpy(p->geometry_info_display,"Geometry: Unsupported, requires 512 B sectors");
-        else if(geometry->cylinders && geometry->heads && geometry->sectors_per_track)
-            snprintf(p->geometry_info_display,sizeof(p->geometry_info_display),
-                     "Geometry: %lu B/sector | CHS %lu/%lu/%lu",
-                     (unsigned long)geometry->block_bytes,(unsigned long)geometry->cylinders,
-                     (unsigned long)geometry->heads,(unsigned long)geometry->sectors_per_track);
-        else snprintf(p->geometry_info_display,sizeof(p->geometry_info_display),
-                      "Geometry: %lu B/sector | CHS unavailable",(unsigned long)geometry->block_bytes);
-    } else strcpy(p->geometry_info_display,"Geometry: Unavailable");
+        char chs[37]="CHS unavailable";
+        if(geometry->cylinders && geometry->heads && geometry->sectors_per_track)
+            snprintf(chs,sizeof(chs),"CHS %lu/%lu/%lu",
+                     (unsigned long)geometry->cylinders,(unsigned long)geometry->heads,
+                     (unsigned long)geometry->sectors_per_track);
+        snprintf(p->geometry_info_display,sizeof(p->geometry_info_display),
+                 "%s | %lu B/sector%s | %s",chs,(unsigned long)geometry->block_bytes,
+                 dolly_media_supports_512(geometry)?"":" (unsupported)",p->disk_size_display);
+    } else strcpy(p->geometry_info_display,"Unavailable");
     /* Successful Query results remain in view-owned buffers through
      * resize; changing the selection invalidates them.
      */
@@ -520,21 +520,6 @@ static struct Gadget *disk_info_text(struct Gadget *last,
     return CreateGadget(TEXT_KIND,last,&ng,
                         GTTX_Text,(ULONG)p->disk_info_display,
                         GTTX_Border,TRUE,GTTX_Clipped,TRUE,TAG_DONE);
-}
-static struct Gadget *disk_size_text(struct Gadget *last,
-                                     DollyEndpointPicker *p) {
-    struct NewGadget ng;
-    PickerGeometry g=picker_geometry(p);
-    memset(&ng,0,sizeof(ng));
-    ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=g.size_x;ng.ng_TopEdge=g.size_y;
-    ng.ng_Width=g.size_w;ng.ng_Height=g.row_h;
-    ng.ng_GadgetID=PICK_DISK_SIZE_TEXT;
-    ng.ng_GadgetText=(STRPTR)"";
-    return CreateGadget(TEXT_KIND,last,&ng,
-                        GTTX_Text,(ULONG)p->disk_size_display,
-                        GTTX_Border,TRUE,TAG_DONE);
 }
 static struct Gadget *geometry_info_text(struct Gadget *last,
                                          DollyEndpointPicker *p) {
@@ -558,9 +543,6 @@ static void refresh_disk_info(DollyEndpointPicker *p) {
     if(p->disk_info_text && p->window)
         GT_SetGadgetAttrs(p->disk_info_text,p->window,NULL,
                           GTTX_Text,(ULONG)p->disk_info_display,TAG_DONE);
-    if(p->disk_size_text && p->window)
-        GT_SetGadgetAttrs(p->disk_size_text,p->window,NULL,
-                          GTTX_Text,(ULONG)p->disk_size_display,TAG_DONE);
     if(p->geometry_info_text && p->window)
         GT_SetGadgetAttrs(p->geometry_info_text,p->window,NULL,
                           GTTX_Text,(ULONG)p->geometry_info_display,TAG_DONE);
@@ -847,10 +829,7 @@ static void captions(DollyEndpointPicker *p) {
             Move(rp,g.left,(LONG)g.detail_y+g.baseline);
             Text(rp,(STRPTR)"File info",9);
         }
-    } else if(physical_mode(p)) {
-        Move(rp,g.left,(LONG)g.size_y+g.baseline);
-        Text(rp,(STRPTR)"Size",4);
-    } else {
+    } else if(!physical_mode(p)) {
         Move(rp,g.left,(LONG)g.preview_y+g.baseline);
         Text(rp,(STRPTR)"Selected device",15);
     }
@@ -937,7 +916,6 @@ static int rebuild(DollyEndpointPicker *p) {
     p->file_info=NULL;
     p->selection_text=NULL;p->unit_text=NULL;p->partition_number=NULL;
     p->disk_info_text=NULL;
-    p->disk_size_text=NULL;
     p->partition_info_text=NULL;
     p->geometry_info_text=NULL;
     last=CreateContext(&p->gadgets);
@@ -993,9 +971,6 @@ static int rebuild(DollyEndpointPicker *p) {
             last=disk_info_text(last,p);
             if(!last)return 0;
             p->disk_info_text=last;
-            last=disk_size_text(last,p);
-            if(!last)return 0;
-            p->disk_size_text=last;
         }
     }
     if(physical_mode(p)) {

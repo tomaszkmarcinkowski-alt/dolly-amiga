@@ -16,7 +16,7 @@ typedef struct DollyEndpointPicker {
     struct Gadget *mode_cycle,*device_list,*unit_list,*partition_list;
     struct Gadget *logical_list,*choose_button,*file_text;
     struct Gadget *file_info,*selection_text,*disk_info_text;
-    struct Gadget *disk_size_text,*partition_info_text;
+    struct Gadget *partition_info_text;
     struct Gadget *geometry_info_text,*unit_text,*partition_number;
     struct List devices,units,logical_devices;
     /* Query builds an inactive bank and then swaps the LISTVIEW
@@ -52,7 +52,7 @@ typedef struct DollyEndpointPicker {
     char unit_display[11];
     char disk_info_display[160];
     char disk_size_display[40];
-    char geometry_info_display[96];
+    char geometry_info_display[120];
     char partition_info_display[160];
     unsigned device,unit,partition,logical;
     DollyEndpointMode mode;
