@@ -199,6 +199,16 @@ static void check_apple_diagnostics(void) {
     put32(damaged+84,6);
     memset(disk+12u*512u,0,2);
     assert(dolly_apple_map_candidates(source,16u*512u,16u*512u,&map)==DOLLY_APPLE_UNKNOWN && !map.count);
+    assert(dolly_apple_map_classic_target(source,sizeof(disk),2,10u*512u,6u*512u,8u*512u));
+    assert(!dolly_apple_map_classic_target(source,sizeof(disk),2,8u*512u,6u*512u,8u*512u));
+    assert(!dolly_apple_map_classic_target(source,sizeof(disk),3,16u*512u,16u*512u,16u*512u));
+    memcpy(disk,"ER",2);put16(disk+2,512);put32(disk+4,32);
+    put16(disk+16,1);put32(disk+18,7);put16(disk+22,1);
+    assert(dolly_apple_map_classic_target(source,sizeof(disk),2,10u*512u,6u*512u,8u*512u));
+    put32(disk+18,12); /* A DDR driver overlapping the chosen volume is unsafe. */
+    assert(dolly_apple_map_candidates(source,0,sizeof(disk),&map)==DOLLY_APPLE_APM);
+    assert(!dolly_apple_map_classic_target(source,sizeof(disk),2,10u*512u,6u*512u,8u*512u));
+    memset(disk,0,512);
     assert(!memcmp(saved,disk,sizeof(disk)));
     dolly_block_close(source);
 }

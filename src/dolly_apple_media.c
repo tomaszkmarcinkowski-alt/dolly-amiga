@@ -176,6 +176,35 @@ DollyAppleMedia dolly_apple_map_candidates(DollyBlockSource *source,uint64_t sta
     return inspect_media(source,start,bytes,map,NULL,NULL,1);
 }
 
+int dolly_apple_map_classic_target(DollyBlockSource *source,uint64_t bytes,unsigned entry,
+                                   uint64_t offset,uint64_t data_bytes,uint64_t partition_bytes) {
+    DollyAppleMap *map=malloc(sizeof(*map));
+    int match=0;
+    if(!map)return 0;
+    if(dolly_apple_map_candidates(source,0,bytes,map)==DOLLY_APPLE_APM) {
+        for(unsigned i=0;i<map->count;++i) {
+            const DollyAppleVolume *v=&map->volumes[i];
+            if(v->entry==entry && v->offset==offset && v->bytes==data_bytes &&
+               v->partition_bytes==partition_bytes && v->media!=DOLLY_APPLE_UNREADABLE &&
+               !extended(v->media)) {match=1;break;}
+        }
+    }
+    free(map);
+    unsigned char header[SECTOR];
+    if(!match || !read_sector(source,0,header))return 0;
+    if(be16(header)==DRIVER_DESCRIPTOR) {
+        const unsigned drivers=be16(header+16);
+        if(drivers>(SECTOR-18u)/8u)return 0;
+        for(unsigned i=0;i<drivers;++i) {
+            const unsigned char *driver=header+18u+8u*i;
+            const uint64_t first=(uint64_t)be32(driver)*SECTOR;
+            const uint64_t length=(uint64_t)be16(driver+4)*SECTOR;
+            if(first<offset+data_bytes && offset<first+length)return 0;
+        }
+    }
+    return 1;
+}
+
 DollyAppleMedia dolly_apple_media_probe(DollyBlockSource *source,uint64_t start,uint64_t bytes) {
     return dolly_apple_media_inspect(source,start,bytes,NULL);
 }

@@ -97,7 +97,8 @@ typedef struct VetPickRow {
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
 typedef struct HfsPartitionRepair {
     uint64_t start,length,capacity;
-    uint32_t dos_type;
+    uint32_t dos_type,apm_entry;
+    uint64_t apm_partition_bytes;
     DollyHfsAudit audit;
     HfsFileMdbEdit edits[2];
 } HfsPartitionRepair;
@@ -145,7 +146,7 @@ typedef struct VetWindow {
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
     int hfs_repair_available;
     unsigned hfs_repair_issue;
-    HfsPartitionRepair *hfs_partition_repair;
+    HfsPartitionRepair *hfs_partition_repair,*hfs_apm_repair;
 #endif
 #ifdef DOLLY_VET_MEMORY_QA
     ULONG fast_baseline,fast_minimum;
@@ -6151,10 +6152,13 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
                                    "Incorrect HFS free-block count; repaired copy available"):
             status==DOLLY_HFS_AUDIT_OK?"HFS allocation audit passed":file_repair?
             "HFS issues found; no supported repair":"HFS issues found on the selected partition";
-        if(view && erased)
+        if(view && erased) {
+            add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,alternate_erased?
+                "The alternate HFS MDB is erased.":"The primary HFS MDB is erased.");
             add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,alternate_erased?
                 "The primary MDB agrees with the catalog, extents and allocation bitmap.":
                 "The alternate MDB agrees with the catalog, extents and allocation bitmap.");
+        }
         if(view && preserved)
             add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
                 "The MDBs name different System Folders. Signature repair keeps the primary's choice.");
@@ -6167,6 +6171,9 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
                 snprintf(line,sizeof(line),"HFS free blocks: primary MDB %lu, alternate MDB %lu, verified bitmap %lu.",
                          (unsigned long)audit->recorded_free_blocks,
                          (unsigned long)result.detail.repair.previous_alternate,(unsigned long)audit->free_blocks);
+            else if(view && erased)
+                snprintf(line,sizeof(line),"HFS free blocks: surviving MDB %lu, verified bitmap %lu.",
+                         (unsigned long)audit->recorded_free_blocks,(unsigned long)audit->free_blocks);
             else
                 snprintf(line,sizeof(line),"HFS free blocks: primary MDB %lu, bitmap %lu; audit flags 0x%08lX.",
                          (unsigned long)audit->recorded_free_blocks,(unsigned long)audit->free_blocks,
@@ -6313,7 +6320,6 @@ static int audit_apm_hfs_image(VetWindow *v,DollyBlockSource *disk,uint64_t size
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
     if(dolly_apple_media_is_volume(part->media) && part->media!=DOLLY_APPLE_HFS) {
         v->result="HFS+/X recognized; audit supports HFS Standard only";
-        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,v->result);
         goto done;
     }
     VetHfsPartition range={disk,part->offset,part->bytes,NULL};
@@ -6324,7 +6330,19 @@ static int audit_apm_hfs_image(VetWindow *v,DollyBlockSource *disk,uint64_t size
         add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,"Cannot open the bounded Apple partition reader.");
         goto done;
     }
-    audit_flat_hfs(v,volume,part->bytes,NULL,0);
+    HfsPartitionRepair *plan=NULL;
+    if(v->source_lock && part->bytes<=INT32_MAX &&
+       dolly_apple_map_classic_target(disk,size,part->entry,part->offset,
+                                     part->bytes,part->partition_bytes)) {
+        plan=calloc(1,sizeof(*plan));
+        if(plan) {
+            plan->start=part->offset;plan->length=part->bytes;plan->capacity=size;
+            plan->apm_entry=part->entry;plan->apm_partition_bytes=part->partition_bytes;
+        }
+    }
+    audit_flat_hfs(v,volume,part->bytes,plan,0);
+    if(plan && !v->hfs_repair_available) {free(plan);plan=NULL;}
+    v->hfs_apm_repair=plan;
     dolly_block_close(volume);
     goto done;
 memory:
@@ -6332,6 +6350,16 @@ memory:
 done:
     free(items);free(map);
     return 1;
+}
+
+static int hfs_open_apm_scope(DollyBlockSource *disk,uint64_t size,const HfsPartitionRepair *plan,
+                              VetHfsPartition *range,DollyBlockSource **volume) {
+    if(size!=plan->capacity ||
+       !dolly_apple_map_classic_target(disk,size,plan->apm_entry,plan->start,
+                                     plan->length,plan->apm_partition_bytes))return 0;
+    *range=(VetHfsPartition){disk,plan->start,plan->length,NULL};
+    return dolly_block_open_backend(plan->length,read_hfs_partition,audit_device_no_close,
+                                    range,volume)==DOLLY_BLOCK_OK;
 }
 
 /* Re-read the map through the very same device session used for repair. */
@@ -6514,6 +6542,7 @@ done:
 
 static void run_hfs_repair_copy(VetWindow *v) {
     const HfsPartitionRepair *partition=v->hfs_partition_repair;
+    const HfsPartitionRepair *apm=v->hfs_apm_repair,*snapshot=apm?apm:partition;
     DollySurfaceScan scan={0};
     DollyWarnings warnings={0};
     VetHfsPartition range={0};
@@ -6521,7 +6550,7 @@ static void run_hfs_repair_copy(VetWindow *v) {
     BPTR lock=partition?0:DupLock(v->source_lock),f=lock?OpenFromLock(lock):0,drawer=0;
     if(lock && !f)UnLock(lock);
     DollyAmigaDiagnosticFile reader={0};
-    DollyBlockSource *source=NULL,*guarded=NULL,*view=NULL,*staged=NULL;
+    DollyBlockSource *disk=NULL,*source=NULL,*guarded=NULL,*view=NULL,*staged=NULL;
     DollyRawOutput *output=NULL;
     DollyAmigaHfs hfs={0};
     DollyHfsPluginResult result;
@@ -6550,6 +6579,11 @@ static void run_hfs_repair_copy(VetWindow *v) {
         range=(VetHfsPartition){scan.source,partition->start,size,&scan};
         if(dolly_block_open_backend(size,read_hfs_partition,audit_device_no_close,&range,&source)
                 !=DOLLY_BLOCK_OK)goto done;
+    } else if(apm) {
+        why="The APM selection no longer matches the original image.";
+        if(!f || dolly_amiga_diagnostic_open(&reader,f,&disk,&size)!=DOLLY_BLOCK_OK ||
+           !hfs_open_apm_scope(disk,size,apm,&range,&source))goto done;
+        size=apm->length;
     } else if(!f || dolly_amiga_diagnostic_open(&reader,f,&source,&size)!=DOLLY_BLOCK_OK ||
               !disk_vet_can_audit_hfs(source,size))goto done;
     reads.context=source;
@@ -6558,10 +6592,10 @@ static void run_hfs_repair_copy(VetWindow *v) {
         goto done;
     why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_COPY,guarded,0,size,0,&result);
     if(why)goto done;
-    if(partition) {
+    if(snapshot) {
         why="The HFS partition or the verified repair changed. No file was written.";
         edits=calloc(2,sizeof(*edits));
-        if(!edits || !hfs_recheck_edits(partition,guarded,&result,edits))goto done;
+        if(!edits || !hfs_recheck_edits(snapshot,guarded,&result,edits))goto done;
     }
     view=result.view;
     repair=result.detail.repair;
@@ -6629,6 +6663,10 @@ static void run_hfs_repair_copy(VetWindow *v) {
        !hfs_repair_partition_matches(v,&scan))) {
         why="The source partition changed. No final file was published.";goto done;
     }
+    if(apm && !dolly_apple_map_classic_target(disk,apm->capacity,apm->apm_entry,apm->start,
+                                              apm->length,apm->apm_partition_bytes)) {
+        why="The source Apple partition changed. No final file was published.";goto done;
+    }
     why=dolly_amiga_raw_output_close(&output,1);
 done:;
     dolly_block_close(staged);
@@ -6638,6 +6676,7 @@ done:;
     dolly_amiga_hfs_close(&hfs);
     dolly_block_close(guarded);
     dolly_block_close(source);
+    dolly_block_close(disk);
     dolly_amiga_diagnostic_dispose(&reader);
     if(f)Close(f);
     dolly_surface_close(&scan);
@@ -6713,7 +6752,10 @@ static int hfs_same_file(BPTR lock,BPTR parent,const struct FileInfoBlock *befor
 /* Return 1 only when exclusive access was not obtained and a copy may
  * safely be offered. Never offer a copy after submitting a write. */
 static int run_hfs_repair_in_place(VetWindow *v) {
-    DollyBlockSource *source=NULL;
+    const HfsPartitionRepair *apm=v->hfs_apm_repair;
+    DollyBlockSource *source=NULL,*disk=NULL;
+    VetHfsPartition range={0};
+    const uint64_t base=apm?apm->start:0;
     DollyAmigaDiagnosticFile reader={0};
     DollyAmigaHfs hfs={0};
     DollyHfsPluginResult result;
@@ -6723,10 +6765,14 @@ static int run_hfs_repair_in_place(VetWindow *v) {
     struct FileInfoBlock *before=NULL;
     unsigned pending=0,attempted=0;
     int unavailable=0,consumed=0,reopened=0,exclusive=0;
-    uint64_t bytes=0,old_size=0;
+    uint64_t bytes=0,disk_bytes=0,old_size=0;
     char path[256];
     const char *why="Could not obtain exclusive write access. No bytes were changed.";
     v->repair_requested=0;v->stop_now=0;
+    if(apm && apm->capacity>INT32_MAX) {
+        unavailable=1;
+        goto done;
+    }
     if(!hfs_file_can_write(v) || !NameFromLock(v->source_lock,(STRPTR)path,sizeof(path))) {
         unavailable=1;
         goto done;
@@ -6749,8 +6795,10 @@ static int run_hfs_repair_in_place(VetWindow *v) {
         BPTR shared=DupLock(v->source_lock);
         BPTR input=shared?OpenFromLock(shared):0;
         if(!input && shared)UnLock(shared);
-        int headers=input && hfs_file_mdb_read(input,2u*HFS_MDB_SECTOR,edits[0].before) &&
-                    hfs_file_mdb_read(input,old_size-2u*HFS_MDB_SECTOR,edits[1].before);
+        const uint64_t span=apm?apm->length:old_size;
+        int headers=input && (!apm || apm->capacity==old_size) &&
+                    hfs_file_mdb_read(input,base+2u*HFS_MDB_SECTOR,edits[0].before) &&
+                    hfs_file_mdb_read(input,base+span-2u*HFS_MDB_SECTOR,edits[1].before);
         if(input)Close(input);
         if(!headers) {unavailable=1;goto done;}
         UnLock(v->source_lock);
@@ -6776,13 +6824,17 @@ static int run_hfs_repair_in_place(VetWindow *v) {
         goto done;
     }
     consumed=1; v->source_lock=0;
-    why="Could not verify the locked FileDisk.";
-    if(dolly_amiga_diagnostic_open(&reader,file,&source,&bytes)!=DOLLY_BLOCK_OK ||
-       bytes<6u*HFS_MDB_SECTOR || bytes>INT32_MAX || bytes%HFS_MDB_SECTOR)goto done;
+    why=apm?"The locked image no longer contains the same APM partition.":"Could not verify the locked FileDisk.";
+    if(dolly_amiga_diagnostic_open(&reader,file,&disk,&disk_bytes)!=DOLLY_BLOCK_OK ||
+       disk_bytes<6u*HFS_MDB_SECTOR || disk_bytes>INT32_MAX || disk_bytes%HFS_MDB_SECTOR)goto done;
+    if(apm) {
+        if(!hfs_open_apm_scope(disk,disk_bytes,apm,&range,&source))goto done;
+        bytes=apm->length;
+    } else {source=disk;disk=NULL;bytes=disk_bytes;}
     if(reopened) {
         unsigned char checked[HFS_MDB_SECTOR];
         why="The FileDisk headers changed during reopening. No bytes were changed.";
-        if(bytes!=old_size ||
+        if(disk_bytes!=old_size ||
            dolly_block_read(source,2u*HFS_MDB_SECTOR,checked,sizeof(checked)).status!=DOLLY_BLOCK_OK ||
            memcmp(checked,edits[0].before,sizeof(checked)) ||
            dolly_block_read(source,bytes-2u*HFS_MDB_SECTOR,checked,sizeof(checked)).status!=DOLLY_BLOCK_OK ||
@@ -6794,10 +6846,15 @@ static int run_hfs_repair_in_place(VetWindow *v) {
     why="The HFS repair has changed. Run Disk Vet again before writing.";
     if(planned.issues!=v->hfs_repair_issue)goto done;
     why="The HFS repair would change bytes outside the expected MDB fields.";
-    pending=hfs_collect_edits(source,result.view,bytes,planned.issues,edits);
+    pending=apm?hfs_recheck_edits(apm,source,&result,edits):
+                hfs_collect_edits(source,result.view,bytes,planned.issues,edits);
     if(!pending)goto done;
+    /* The APM plan uses volume-relative offsets. Only add the verified
+     * data-area base when addressing the exclusively held image. */
+    for(unsigned i=0;i<2;++i)edits[i].offset+=base;
     dolly_amiga_hfs_close(&hfs);
     dolly_block_close(source);source=NULL;
+    dolly_block_close(disk);disk=NULL;
     dolly_amiga_diagnostic_dispose(&reader);
     why="The locked HFS headers changed before repair. No bytes were written.";
     if(!pending || !hfs_file_mdb_matches(file,&edits[0]) ||
@@ -6808,8 +6865,14 @@ static int run_hfs_repair_in_place(VetWindow *v) {
         attempted|=1u<<i;
         if(!hfs_file_mdb_write(file,&edits[i],edits[i].after))goto rollback;
     }
-    if(dolly_amiga_diagnostic_open(&reader,file,&source,&bytes)!=DOLLY_BLOCK_OK ||
-       dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT,source,0,bytes,0,&result) ||
+    if(dolly_amiga_diagnostic_open(&reader,file,&disk,&disk_bytes)!=DOLLY_BLOCK_OK)goto rollback;
+    if(apm) {
+        if(!hfs_open_apm_scope(disk,disk_bytes,apm,&range,&source))goto rollback;
+    } else {
+        source=disk;disk=NULL;
+        if(disk_bytes!=bytes)goto rollback;
+    }
+    if(dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT,source,0,bytes,0,&result) ||
        result.audit_status!=DOLLY_HFS_AUDIT_OK || !result.detail.audit.ownership_scanned ||
        result.detail.audit.free_blocks!=planned.free_blocks ||
        result.detail.audit.allocated_blocks!=planned.allocated_blocks)goto rollback;
@@ -6819,6 +6882,7 @@ rollback:;
     int restored=1;
     dolly_amiga_hfs_close(&hfs);
     dolly_block_close(source);source=NULL;
+    dolly_block_close(disk);disk=NULL;
     dolly_amiga_diagnostic_dispose(&reader);
     for(unsigned i=0;i<2;++i)
         if((attempted&(1u<<i)) && !hfs_file_mdb_write(file,&edits[i],edits[i].before))restored=0;
@@ -6829,6 +6893,7 @@ done:;
     if(why)snprintf(result_message,sizeof(result_message),"%s",why);
     dolly_amiga_hfs_close(&hfs);
     dolly_block_close(source);
+    dolly_block_close(disk);
     dolly_amiga_diagnostic_dispose(&reader);
     if(file && !Close(file) && !why) {
         snprintf(result_message,sizeof(result_message),
@@ -6840,11 +6905,12 @@ done:;
     if(parent)UnLock(parent);
     free(edits);
     if(unavailable && AslBase && v->source_lock)return 1;
-    if(!why || !v->source_lock) {
+    if(attempted || !v->source_lock) {
         v->hfs_repair_available=v->repair_available=0;
         (void)layout(v);
     }
     v->result=why?"HFS repair in place not completed":"HFS repair in place verified";
+    v->result_level=why?DOLLY_VET_ISSUE:DOLLY_VET_INFO;
     add_line(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,why?result_message:v->result);
     draw(v,0);
     if(v->w && !v->close_now)
@@ -6856,7 +6922,8 @@ done:;
 static void choose_hfs_repair_method(VetWindow *v) {
     v->repair_requested=0;
     const int partition=v->hfs_partition_repair!=NULL;
-    const int writable=partition || hfs_file_can_write(v);
+    const HfsPartitionRepair *apm=v->hfs_apm_repair;
+    const int writable=partition || ((!apm || apm->capacity<=INT32_MAX) && hfs_file_can_write(v));
     if(!AslBase && !writable) {
         dolly_amiga_easy_request(v->w,"Disk Vet - Repair HFS",
             "The original is write-protected and the ASL file requester is unavailable.",
@@ -6870,10 +6937,15 @@ static void choose_hfs_repair_method(VetWindow *v) {
             partition?"Repair only the verified HFS directory-block fields in the selected partition. "
             "Quit ShapeShifter first. If the primary MDB was erased, the backup may carry "
             "an older startup folder.":
+            apm?"Repair only the selected APM volume in the original image. Other partitions "
+            "and the partition map stay unchanged. Detach the disk image first. If the primary MDB "
+            "was erased, the backup may carry an older startup folder.":
             "Repair only the verified HFS directory-block fields in the original FileDisk. "
             "Quit ShapeShifter or detach the image first. If the primary MDB was erased, "
             "the backup may carry an older startup folder.","Repair")) &&
         (!AslBase || dolly_warning_add(&review,"Repair to image",
+            apm?"Write only the selected volume to a new FileDisk, without the APM. "
+            "The original disk image stays unchanged.":
             writable?"Write a verified repaired copy to a new FileDisk. The original stays unchanged.":
             "The original is write-protected. Write a verified repaired copy to a new FileDisk.",
             "Select file..."));
@@ -7549,6 +7621,7 @@ done:
     if(v->recovery_file)Close(v->recovery_file);
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
     free(v->hfs_partition_repair);
+    free(v->hfs_apm_repair);
 #endif
     free(v->vet_undo);free(v->vet_session);free(v->sfs_catalog);
     close_unformat_scope(v);

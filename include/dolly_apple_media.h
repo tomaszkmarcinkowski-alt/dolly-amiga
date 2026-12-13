@@ -41,6 +41,10 @@ DollyAppleMedia dolly_apple_media_inspect(DollyBlockSource *source,uint64_t star
  * map publishes no entries. Candidate offsets are relative to start. */
 DollyAppleMedia dolly_apple_map_candidates(DollyBlockSource *,uint64_t start,uint64_t bytes,
                                           DollyAppleMap *map);
+/* Revalidate an APM selection on the exact image being opened. Reject
+ * extended filesystems, changed coordinates and overlaps with DDR drivers. */
+int dolly_apple_map_classic_target(DollyBlockSource *,uint64_t bytes,unsigned entry,
+                                   uint64_t offset,uint64_t data_bytes,uint64_t partition_bytes);
 /* Resolve a flat volume or a disk containing exactly one verified Apple_HFS
  * volume. Never choose between multiple candidates. Offsets are absolute. */
 DollyAppleMedia dolly_apple_single_volume(DollyBlockSource *,uint64_t,uint64_t,DollyAppleVolume *);

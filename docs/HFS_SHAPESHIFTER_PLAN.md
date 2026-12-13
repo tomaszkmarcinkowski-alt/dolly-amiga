@@ -1567,8 +1567,9 @@ audit. HFS+/HFSX are identified, not audited.
 
 The selected data area is a separate, bounded read-only source. The
 existing HFS Standard plugin audits it, including MDB damage it can
-corroborate. No repair, write, or copy is offered for APM in this step.
-This does not change APM rules used by clone, conversion or Information.
+corroborate. The audit never writes. A separate verified repair may
+be offered afterward. This does not change the APM rules used by clone,
+conversion or Information.
 
 WinUAE AmigaOS 3.2 QA: a three-volume synthetic image showed all three
 choices with names, types and 32 KiB sizes. Cancel returned to Disk Vet
@@ -1579,3 +1580,29 @@ whole image's SHA-256 remained unchanged. Host validation rejected
 overlapping entries and logical data outside its partition, kept
 damaged candidates in a valid map, and verified the Classic name
 overrides the APM label. All 82 host tests and both MC68000 builds passed.
+
+### Repairing a selected HFS volume in an APM disk image
+
+For a corroborated MDB repair, Disk Vet defaults to **Repair in place**
+when the image can be opened exclusively and fits signed 32-bit file
+offsets. **Repair to image** writes only the selected logical volume to
+a new flat FileDisk without the partition map. Neither option rewrites
+an APM or changes its boot driver.
+
+Disk Vet rechecks the full APM for overlap, binds the chosen entry to
+the same logical offset and length, checks DDR driver extents, and
+compares both original and projected MDB sectors with the audit.
+Exclusive in-place repair changes only explicitly allowed MDB fields
+and verifies the repaired volume through the same file handle. HFS+
+and HFSX are not repair targets. This feature covers image files, not
+physical APM disks.
+
+WinUAE AmigaOS 3.2 QA: repaired entry 3 of a three-volume image with a
+nonzero logical-data offset. Only 26 bytes changed, all in sector 75
+(the primary MDB of the selected volume). The whole repaired image
+matched the reference. The flat FileDisk from **Repair to image**
+matched the reference volume and left its source unchanged. The
+method dialog could be cancelled before any writes. Host tests
+also check refusal for a changed selection, HFS+, and a DDR driver
+overlapping the target. All 82 host tests and both MC68000 builds
+passed.
