@@ -1360,27 +1360,6 @@ static int select_sfs_purged_image(DollyAmigaTransfer *t,struct Window *parent,D
     return 1;
 }
 
-/* Keep the earlier decisions visible, plus just the branch selected here.
- * The review detaches its gadgets before we release the other choice rows. */
-static int review_transfer_choices(struct Window *parent,DollyWarnings *review,unsigned first) {
-    for(unsigned i=0;i<first;++i)review->items[i]->confirmed=1;
-    review->action_all=NULL;
-    review->alternate_all=NULL;
-    review->select_one=1;
-    review->keep_window=1;
-    int picked=dolly_warnings_review(parent,review);
-    if(picked<=(int)first || (unsigned)picked>review->count)return 0;
-    DollyWarning *selected=review->items[picked-1];
-    selected->confirmed=1;
-    for(unsigned i=first;i<review->count;++i)if(review->items[i]!=selected) {
-        free(review->items[i]->text);
-        free(review->items[i]);
-    }
-    review->items[first]=selected;
-    review->count=first+1u;
-    return picked-(int)first;
-}
-
 enum { APPLE_BUILD_DISK=1, APPLE_RESTORE_RAW, APPLE_RESIZE_FLAT };
 
 static int choose_apple_filedisk(struct Window *parent,DollyWarnings *review,
@@ -1408,7 +1387,7 @@ static int choose_apple_filedisk(struct Window *parent,DollyWarnings *review,
         choices[count++]=APPLE_RESIZE_FLAT;
     }
     if(!count)return -1;
-    int picked=review_transfer_choices(parent,review,first);
+    int picked=dolly_warnings_choose_and_keep(parent,review,first);
     return picked>0?choices[picked-1]:0;
 }
 
@@ -1425,26 +1404,8 @@ static int choose_sfs_working_image(struct Window *parent,DollyWarnings *review,
            "Clone directly with an empty recycle bin on the destination. "
            "Dolly has verified the rebuilt metadata. The source and its bin remain intact.",
            "Use this plan")))
-        return review_transfer_choices(parent,review,first);
+        return dolly_warnings_choose_and_keep(parent,review,first);
     return -1;
-}
-
-/* Keep the already reviewed choice rows at the front. Destination
- * checks retain their original order and have not yet been approved. */
-static int prepend_transfer_review(DollyWarnings *pending,DollyWarnings *review) {
-    if(!review->retained_window)return 1;
-    if(review->count>DOLLY_WARNING_MAX-pending->count)return 0;
-    memmove(pending->items+review->count,pending->items,
-            pending->count*sizeof(*pending->items));
-    for(unsigned i=0;i<review->count;++i) {
-        review->items[i]->confirmed=1;
-        pending->items[i]=review->items[i];
-    }
-    pending->count+=review->count;
-    pending->retained_window=review->retained_window;
-    review->count=0;
-    review->retained_window=NULL;
-    return 1;
 }
 
 static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
@@ -1995,7 +1956,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     snprintf(reason,sizeof(reason),"Save a verified copy to %.200s. The source and "
                              "the selected destination partition will not be modified.",working.path);
                     if(!dolly_warning_add(&warnings,"Create working image",reason,"Create image") ||
-                       !prepend_transfer_review(&warnings,&choice_review)) {
+                       !dolly_warnings_prepend_kept(&warnings,&choice_review)) {
                         problem="Cannot collect the SFS working image warnings.";
                         goto fail;
                     }
@@ -2055,7 +2016,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 problem=dolly_amiga_plugin_call(&t->fs_plugin,&preview,NULL);
                 if(problem)goto fail;
                 if(choice_review.retained_window) {
-                    if(!prepend_transfer_review(&warnings,&choice_review)) {
+                    if(!dolly_warnings_prepend_kept(&warnings,&choice_review)) {
                         problem="Cannot collect the SFS analysis rows.";
                         goto fail;
                     }
@@ -2195,7 +2156,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     }
     t->minimum_opens=1u+(!restore && !strcasecmp(t->reader.device.driver,t->device.driver));
     t->expected_opens=t->minimum_opens;
-    if(!prepend_transfer_review(&warnings,&choice_review)) {
+    if(!dolly_warnings_prepend_kept(&warnings,&choice_review)) {
         problem="Cannot collect all transfer warnings.";
         goto fail;
     }

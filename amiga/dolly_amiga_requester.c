@@ -761,6 +761,48 @@ void dolly_warnings_clear(DollyWarnings *warnings) {
     warnings->count=0;
 }
 
+/* Keep the earlier decisions visible, plus just the branch selected here.
+ * The review detaches its gadgets before we release the other choice rows. */
+int dolly_warnings_choose_and_keep(struct Window *parent,DollyWarnings *review,unsigned first) {
+    DollyWarning **items=review->choices?review->choices:review->items;
+    for(unsigned i=0;i<first;++i)items[i]->confirmed=1;
+    review->action_all=NULL;
+    review->alternate_all=NULL;
+    review->select_one=1;
+    review->keep_window=1;
+    int picked=dolly_warnings_review(parent,review);
+    if(picked<=(int)first || (unsigned)picked>review->count)return 0;
+    DollyWarning *selected=items[picked-1];
+    selected->confirmed=1;
+    for(unsigned i=first;i<review->count;++i)if(items[i]!=selected) {
+        free(items[i]->text);
+        free(items[i]);
+    }
+    items[first]=selected;
+    review->count=first+1u;
+    return picked-(int)first;
+}
+
+/* Keep the already reviewed choice rows at the front. Destination
+ * checks retain their original order and have not yet been approved. */
+int dolly_warnings_prepend_kept(DollyWarnings *pending,DollyWarnings *review) {
+    DollyWarning **items=review->choices?review->choices:review->items;
+    if(pending->choices || pending->retained_window)return 0;
+    if(!review->retained_window)return 1;
+    if(review->count>DOLLY_WARNING_MAX-pending->count)return 0;
+    memmove(pending->items+review->count,pending->items,
+            pending->count*sizeof(*pending->items));
+    for(unsigned i=0;i<review->count;++i) {
+        items[i]->confirmed=1;
+        pending->items[i]=items[i];
+    }
+    pending->count+=review->count;
+    pending->retained_window=review->retained_window;
+    review->count=0;
+    review->retained_window=NULL;
+    return 1;
+}
+
 DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
                                const char *details,const char *button) {
     DollyWarning *warning;

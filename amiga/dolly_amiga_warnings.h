@@ -63,5 +63,11 @@ DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
 /* A single-choice review returns a one-based selection, or zero on cancellation.
  * A whole-list action returns 1 (proceed), 2 (alternate), 0 (cancel), or -1 (nothing displayed). */
 int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings);
+/* Keep the window and selected row, discarding unselected branches.
+ * Returns a one-based index relative to first, or 0 on cancel. */
+int dolly_warnings_choose_and_keep(struct Window *parent,DollyWarnings *review,unsigned first);
+/* Move confirmed rows and the window into an inline pending review.
+ * Caller still owns any external choices array in review. */
+int dolly_warnings_prepend_kept(DollyWarnings *pending,DollyWarnings *review);
 void dolly_warnings_clear(DollyWarnings *warnings);
 #endif

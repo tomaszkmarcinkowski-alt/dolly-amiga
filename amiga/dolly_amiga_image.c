@@ -450,22 +450,21 @@ int dolly_image_source_requires_raw(const DollyEndpoint *source,struct Window *p
 
 /* Fill and review choices without creating output or replacing the source extent. */
 static int choose_apple_export(DollyAmigaImage *image,const DollyAppleMap *map,
-                               uint64_t bytes,DollyAppleVolume *selected) {
-    DollyWarnings review={.window_title="Dolly - Export Macintosh disk",
-                          .choice_capacity=map->count+1u};
+                               uint64_t bytes,DollyAppleVolume *selected,DollyWarnings *review) {
     char amount[21],details[240];
     unsigned choices[DOLLY_APPLE_MAP_LIMIT+1u];
     int choice=0;
     image->failure="Could not prepare Macintosh export choices.";
-    review.choices=calloc(review.choice_capacity,sizeof(*review.choices));
-    if(!review.choices)return 0;
+    review->choice_capacity=map->count+1u;
+    review->choices=calloc(review->choice_capacity,sizeof(*review->choices));
+    if(!review->choices)return 0;
     if(dolly_shapeshifter_file_fits(bytes)) {
         dolly_surface_log_decimal(amount,bytes);
         snprintf(details,sizeof(details),
                  "Export %s bytes as an entire RAW disk. Includes the Apple Partition Map, "
                  "Macintosh driver and all volumes.",amount);
-        choices[review.count]=0;
-        if(!dolly_warning_add(&review,"Entire disk (RAW)",details,"Select"))goto done;
+        choices[review->count]=0;
+        if(!dolly_warning_add(review,"Entire disk (RAW)",details,"Select"))goto done;
     }
     for(unsigned i=0;i<map->count;++i) {
         const DollyAppleVolume *volume=&map->volumes[i];
@@ -477,20 +476,18 @@ static int choose_apple_export(DollyAmigaImage *image,const DollyAppleMap *map,
         snprintf(details,sizeof(details),"Export Apple partition %lu as a FileDisk RAW volume.\n"
                  "\"%s\" | %s | %s bytes.\nCopies the selected volume data area.",
                  (unsigned long)volume->entry,volume->name,dolly_apple_media_name(volume->media),amount);
-        choices[review.count]=i+1u;
-        if(!dolly_warning_add(&review,title,details,"Select"))goto done;
+        choices[review->count]=i+1u;
+        if(!dolly_warning_add(review,title,details,"Select"))goto done;
     }
-    if(!review.count) {
+    if(!review->count) {
         image->failure="No Macintosh export fits a single RAW file smaller than 2 GiB.";
         dolly_amiga_easy_request(image->parent,"Dolly - Create Image blocked",image->failure,"OK",NULL,NULL);
         goto done;
     }
-    choice=dolly_warnings_review(image->parent,&review);
+    choice=dolly_warnings_choose_and_keep(image->parent,review,0);
     if(!choice)image->failure="Operation cancelled.";
     else if(choices[(unsigned)choice-1u]) *selected=map->volumes[choices[(unsigned)choice-1u]-1u];
 done:
-    dolly_warnings_clear(&review);
-    free(review.choices);
     return choice;
 }
 
@@ -638,7 +635,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
     DollyAppleMap *apple=NULL;
     DollyAppleVolume selected={0};
     int needs_split;
-    DollyWarnings warnings={0};
+    DollyWarnings warnings={0},layout={0};
     dolly_image_cancel(image);
     memset(image,0,sizeof(*image));
     image->parent=parent;
@@ -673,15 +670,21 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
        dolly_shapeshifter_partition_fits(partition_start,partition_bytes) &&
        dolly_shapeshifter_file_fits(partition_bytes)) {
         unsigned long sectors=(unsigned long)(partition_bytes/512u);
-        int choice=dolly_amiga_easy_request(parent,"Dolly - Export HFS Standard",
-            "Export the selected ShapeShifter partition as one flat RAW FileDisk.",
-            "Keep size","Resize...","Cancel");
+        layout.window_title="Dolly - Export HFS Standard";
+        image->failure="Could not prepare HFS export choices.";
+        if(!dolly_warning_add(&layout,"Keep volume size",
+                "Export the ShapeShifter partition as one flat RAW FileDisk without resizing.",
+                "Keep size") ||
+           !dolly_warning_add(&layout,"Resize HFS Standard",
+                "Export the partition as one flat RAW FileDisk with a different volume size. "
+                "Stop ShapeShifter or detach this disk first.","Resize..."))goto fail;
+        int choice=dolly_warnings_choose_and_keep(parent,&layout,0);
         if(!choice) {
             image->failure="Operation cancelled.";
             goto fail;
         }
         if(choice==2) {
-            if(!dolly_amiga_number_request(parent,"Dolly - FileDisk size",
+            if(!dolly_amiga_number_request(layout.retained_window,"Dolly - FileDisk size",
                 "New size in 512-byte sectors. Dolly checks what fits without moving file data. "
                 "Stop ShapeShifter or detach this disk first.",&sectors)) {
                 image->failure="Operation cancelled.";
@@ -707,7 +710,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
             image->failure="Apple Partition Map changed during inspection.";
             goto fail;
         }
-        if(!choose_apple_export(image,apple,partition_bytes,&selected))goto fail;
+        if(!choose_apple_export(image,apple,partition_bytes,&selected,&layout))goto fail;
         if(selected.entry) {
             image->apple_entry=selected.entry;
             image->reader.first_lba+=selected.offset/512u;
@@ -756,6 +759,18 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
         dolly_amiga_easy_request(parent,"Dolly - Create Image blocked",
                                  image->failure,"OK",NULL,NULL);
         goto fail;
+    }
+    if(layout.retained_window) {
+        char details[420],amount[21];
+        dolly_surface_log_decimal(amount,bytes);
+        snprintf(details,sizeof(details),"Create a RAW image of %s bytes.\n"
+                 "Destination: %s\nNo existing file will be replaced.",amount,target->path);
+        image->failure="Could not collect Macintosh export warnings.";
+        if(!dolly_warning_add(&warnings,"Confirm image output",details,"Create image") ||
+           !dolly_warnings_prepend_kept(&warnings,&layout))goto fail;
+        warnings.window_title=layout.window_title;
+        free(layout.choices);
+        layout.choices=NULL;
     }
     if(!dolly_amiga_guard_read(&image->reader.mount_guard,parent,
                    &image->reader.device,partition_start,partition_bytes,image->drawer)) {
@@ -830,6 +845,8 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
     image->failure=NULL;
     return 1;
 fail:
+    dolly_warnings_clear(&layout);
+    free(layout.choices);
     free(apple);
     dolly_warnings_clear(&warnings);
     release(image,0);

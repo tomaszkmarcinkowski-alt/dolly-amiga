@@ -1700,3 +1700,20 @@ path on an emulated 8 MiB disk with a disjoint MBR: only the expected
 only a copy and remained unchanged. Host tests cover touching ranges,
 one-sector overlap, invalid flags, malformed descriptors, and GPT/EBR
 refusal. All 82 host tests and both MC68000 builds passed.
+
+### Create Image: one Warning Review for Macintosh export
+
+Create Image keeps the same Warning Review after a flat HFS Standard
+Keep size / Resize choice or an APM entire-disk / individual-volume
+choice. The optional size field is a child requester, not another
+Warning Review. The selected choice stays visible before any pending
+destination warnings and the final Create image action; no staging
+file is opened before that action.
+
+WinUAE AmigaOS 3.2, disposable disk: Keep size followed by Cancel
+left the destination empty. Resize from 1,600 to 1,500 sectors created
+a 768,000-byte FileDisk matching the host resize reference (SHA-256
+`03de3022f32c68ca85a6bb4522dc1c92544104c7e4ae9e219087398bd392c4c8`).
+The entire source disk hash was unchanged after shutdown. Host 82/82;
+ordinary and QA MC68000 builds passed. The revised APM export GUI
+was not exercised in this run.
