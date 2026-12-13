@@ -1654,3 +1654,17 @@ selected volume. The whole image matched the reference. The separate
 32 KiB FileDisk also matched its reference, and its creation did not
 change the source. Both MC68000 builds and all 82 host tests passed.
 Real hardware and the hybrid-refusal path were not exercised in WinUAE.
+
+Disk Vet now reports the conservative hybrid-map restriction during
+the audit for APM images and devices. The method chooser offers only
+**Repair to image** if a hybrid map cannot be ruled out. The in-place
+path independently rechecks the restriction after reopening; the
+read-only copy path keeps the verified APM volume bounds. A future
+refinement can permit in-place repairs when all alternate maps have
+been parsed and their protected sectors are proven disjoint.
+
+WinUAE QA with a synthetic APM/MBR hybrid: no in-place choice when
+opening either the disk or a separate image file. The disk repair
+copy matched the expected 32 KiB volume; both complete source hashes
+remained unchanged. This test covered a hybrid MBR, not a hybrid RDB.
+Both MC68000 builds and all 82 host tests passed.

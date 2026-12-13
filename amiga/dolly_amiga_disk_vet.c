@@ -98,6 +98,7 @@ typedef struct VetPickRow {
 typedef struct HfsPartitionRepair {
     uint64_t start,length,capacity;
     uint32_t dos_type,apm_entry;
+    int apm_copy_only;
     uint64_t apm_partition_bytes;
     DollyHfsAudit audit;
     HfsFileMdbEdit edits[2];
@@ -6319,6 +6320,8 @@ static int hfs_apm_audit_selection_matches(DollyBlockSource *disk,uint64_t size,
     return 0;
 }
 
+static int hfs_apm_no_hybrid(DollyBlockSource *disk);
+
 static int audit_apm_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t size,DollySurfaceScan *scan) {
     const DollyAppleMedia media=dolly_apple_map_candidates(disk,0,size,NULL);
     if(media==DOLLY_APPLE_UNKNOWN || media==DOLLY_APPLE_UNREADABLE)return 0;
@@ -6404,6 +6407,7 @@ static int audit_apm_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t size,Dolly
         if(plan) {
             plan->start=part->offset;plan->length=part->bytes;plan->capacity=size;
             plan->apm_entry=part->entry;plan->apm_partition_bytes=part->partition_bytes;
+            plan->apm_copy_only=!hfs_apm_no_hybrid(disk);
         }
     }
     audit_flat_hfs(v,volume,part->bytes,plan,0);
@@ -6415,6 +6419,13 @@ static int audit_apm_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t size,Dolly
         v->hfs_repair_available=v->repair_available=v->reached_end=0;
     }
     if(plan && !v->hfs_repair_available) {free(plan);plan=NULL;}
+    if(plan && plan->apm_copy_only) {
+        v->result=AslBase?"Verified HFS repair available as a copy only":
+                          "Verified HFS repair needs ASL to save a copy";
+        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
+                 "Cannot rule out a hybrid partition map. In-place repair is disabled.");
+        if(!AslBase)v->hfs_repair_available=v->repair_available=0;
+    }
     if(v->vet_selected)v->hfs_partition_repair=plan;
     else v->hfs_apm_repair=plan;
     dolly_block_close(volume);
@@ -6938,6 +6949,11 @@ static int run_hfs_repair_in_place(VetWindow *v) {
        disk_bytes<6u*HFS_MDB_SECTOR || disk_bytes>INT32_MAX || disk_bytes%HFS_MDB_SECTOR)goto done;
     if(apm) {
         if(!hfs_open_apm_scope(disk,disk_bytes,apm,&range,&source))goto done;
+        if(!hfs_apm_no_hybrid(disk)) {
+            why="Cannot rule out a hybrid partition map. No bytes were changed.";
+            unavailable=1;
+            goto done;
+        }
         bytes=apm->length;
     } else {source=disk;disk=NULL;bytes=disk_bytes;}
     if(reopened) {
@@ -7033,10 +7049,13 @@ static void choose_hfs_repair_method(VetWindow *v) {
     const int partition=v->hfs_partition_repair!=NULL;
     const int raw_apm=partition && v->hfs_partition_repair->apm_entry;
     const HfsPartitionRepair *apm=v->hfs_apm_repair;
-    const int writable=partition || ((!apm || apm->capacity<=INT32_MAX) && hfs_file_can_write(v));
+    const int copy_only=(raw_apm && v->hfs_partition_repair->apm_copy_only) ||
+                        (apm && apm->apm_copy_only);
+    const int writable=!copy_only &&
+        (partition || ((!apm || apm->capacity<=INT32_MAX) && hfs_file_can_write(v)));
     if(!AslBase && !writable) {
         dolly_amiga_easy_request(v->w,"Disk Vet - Repair HFS",
-            "The original is write-protected and the ASL file requester is unavailable.",
+            "In-place repair is unavailable and the ASL file requester is missing.",
             "OK",NULL,NULL);
         return;
     }
@@ -7057,6 +7076,8 @@ static void choose_hfs_repair_method(VetWindow *v) {
             "Quit ShapeShifter or detach the image first. If the primary MDB was erased, "
             "the backup may carry an older startup folder.","Repair")) &&
         (!AslBase || dolly_warning_add(&review,"Repair to image",
+            copy_only?"In-place repair is unavailable because a hybrid map cannot be ruled out. "
+            "Save only the repaired HFS volume to a new FileDisk. The original stays unchanged.":
             (apm || raw_apm)?"Write only the selected volume to a new FileDisk, without the APM. "
             "The original stays unchanged.":
             writable?"Write a verified repaired copy to a new FileDisk. The original stays unchanged.":
