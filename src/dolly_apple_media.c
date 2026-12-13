@@ -159,6 +159,19 @@ DollyAppleMedia dolly_apple_media_probe(DollyBlockSource *source,uint64_t start,
     return dolly_apple_media_inspect(source,start,bytes,NULL);
 }
 
+int dolly_apple_hfs_mdb_signature_candidate(DollyBlockSource *source) {
+    unsigned char primary[162],alternate[162];
+    const uint64_t bytes=dolly_block_size(source);
+    if(bytes<6u*SECTOR || bytes>INT32_MAX ||
+       dolly_apple_media_probe(source,0,bytes)!=DOLLY_APPLE_UNKNOWN ||
+       dolly_block_read(source,2u*SECTOR,primary,sizeof(primary)).status!=DOLLY_BLOCK_OK ||
+       dolly_block_read(source,bytes-2u*SECTOR,alternate,sizeof(alternate)).status!=DOLLY_BLOCK_OK)
+        return 0;
+    return be16(primary)!=HFS && be16(alternate)==HFS &&
+           be16(alternate+124)!=HFS_PLUS && be16(alternate+124)!=HFSX &&
+           !memcmp(primary+2,alternate+2,sizeof(primary)-2u);
+}
+
 int dolly_apple_media_is_volume(DollyAppleMedia media) {
     return media>=DOLLY_APPLE_HFS && media<=DOLLY_APPLE_HFSX;
 }

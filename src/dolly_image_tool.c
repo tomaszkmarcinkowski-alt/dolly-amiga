@@ -976,24 +976,25 @@ done:
     return ok;
 }
 
-static int repair_hfs_file(const char *input,const char *destination) {
+static int repair_hfs_file(const char *input,const char *destination,int allow_signature) {
     DollyBlockSource *source=NULL,*view=NULL;
     DollyHfsFreeCountRepair repair;
     int ok=0;
     const char *why="Cannot open the HFS source for reading.";
     if(dolly_block_open_file(input,&source)!=DOLLY_BLOCK_OK)goto done;
-    why="Select a flat HFS Standard image, not a disk with a partition map or HFS Plus.";
-    if(dolly_apple_media_probe(source,0,dolly_block_size(source))!=DOLLY_APPLE_HFS)goto done;
-    why=dolly_hfs_open_free_count_repair(source,&repair,&view);
+    why=dolly_hfs_open_mdb_repair(source,allow_signature,&repair,&view);
     if(why)goto done;
     why="Could not verify or publish the repaired HFS image. Existing files are protected.";
     if(!publish_hfs_file(view,destination,repair.audit.allocated_blocks,repair.audit.free_blocks))
         goto done;
     ok=1;
-    printf("Verified HFS free-block repair: primary %" PRIu32 " -> %" PRIu32
-           ", alternate %u -> %" PRIu32 ". Original image unchanged.\n",
-           repair.audit.recorded_free_blocks,repair.audit.free_blocks,
-           (unsigned)repair.previous_alternate,repair.audit.free_blocks);
+    if(repair.audit.issues==DOLLY_HFS_BAD_PRIMARY)
+        puts("Verified HFS primary MDB signature repair. Original image unchanged.");
+    else
+        printf("Verified HFS free-block repair: primary %" PRIu32 " -> %" PRIu32
+               ", alternate %u -> %" PRIu32 ". Original image unchanged.\n",
+               repair.audit.recorded_free_blocks,repair.audit.free_blocks,
+               (unsigned)repair.previous_alternate,repair.audit.free_blocks);
 done:
     if(!ok)fprintf(stderr,"%s\n",why);
     dolly_block_close(view);
@@ -1077,7 +1078,9 @@ static int image_legacy(int argc,char **argv) {
         return plan_hfs_standard(argv[2],target_bytes/512u);
     }
     if(argc==4 && !strcmp(argv[1],"repair-hfs-free-count"))
-        return repair_hfs_file(argv[2],argv[3])?0:1;
+        return repair_hfs_file(argv[2],argv[3],0)?0:1;
+    if(argc==4 && !strcmp(argv[1],"repair-hfs-mdb"))
+        return repair_hfs_file(argv[2],argv[3],1)?0:1;
     if((argc==5 || argc==7) && !strcmp(argv[1],"resize-hfs")) {
         uint64_t start=0,bytes=0,target=0;
         if(!parse_sectors(argv[4],&target) || !target ||
@@ -1218,6 +1221,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image inspect-mac-system INPUT.raw [START SECTORS]\n"
                    "  dolly-image plan-hfs-resize INPUT.raw TARGET_SECTORS [START SOURCE_SECTORS]\n"
                    "  dolly-image repair-hfs-free-count INPUT.raw NEW_FILE.hfv\n"
+                   "  dolly-image repair-hfs-mdb INPUT.raw NEW_FILE.hfv\n"
                    "  dolly-image resize-hfs INPUT.raw NEW_FILE.hfv TARGET_SECTORS [START SOURCE_SECTORS]\n"
                    "  dolly-image import-apple FILEDISK.hfv DRIVER_TEMPLATE.hda NEW_DISK.hda\n"
                    "  dolly-image resize-ffs INPUT.raw NEW_PARTITION.raw START SOURCE_SECTORS TARGET_SECTORS [RESERVED]\n"
@@ -1287,6 +1291,7 @@ static const ImageArgs commands[]={
     CMD("PLANHFSRESIZE","plan-hfs-resize","FROM/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
         hfs_resize_args,NULL),
     CMD("REPAIRHFSFREECOUNT","repair-hfs-free-count","FROM/A,TO/A",hfs_repair_args,NULL),
+    CMD("REPAIRHFSMDB","repair-hfs-mdb","FROM/A,TO/A",hfs_repair_args,NULL),
     CMD("RESIZEHFS","resize-hfs","FROM/A,TO/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
         hfs_write_args,NULL),
     CMD("IMPORTAPPLE","import-apple","FROM/A,DRIVER/A,TO/A",import_args,NULL),

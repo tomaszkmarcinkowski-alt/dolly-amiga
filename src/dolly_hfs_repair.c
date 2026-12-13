@@ -1,4 +1,5 @@
 #include "dolly_hfs_audit.h"
+#include "dolly_apple_media.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -9,6 +10,7 @@ typedef struct HfsRepairView {
     uint64_t offsets[2];
     unsigned char before[2][SECTOR];
     unsigned char free_bytes[2];
+    int signature_only;
 } HfsRepairView;
 
 static uint16_t get16(const unsigned char *p) {
@@ -28,15 +30,18 @@ static DollyBlockReadResult repaired_read(void *context,uint64_t offset,void *bu
                   v->before[i]+(size_t)(lo-start),(size_t)(hi-lo)))
             return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
         for(unsigned j=0;j<2;++j) {
-            uint64_t at=start+FREE_FIELD+j;
-            if(at>=lo && at<hi)((unsigned char *)buffer)[(size_t)(at-offset)]=v->free_bytes[j];
+            if(v->signature_only && i)break;
+            uint64_t at=start+(v->signature_only?0:FREE_FIELD)+j;
+            if(at>=lo && at<hi)
+                ((unsigned char *)buffer)[(size_t)(at-offset)]=v->signature_only?
+                    v->before[1][j]:v->free_bytes[j];
         }
     }
     return r;
 }
 
-const char *dolly_hfs_open_free_count_repair(DollyBlockSource *source,DollyHfsFreeCountRepair *plan,
-                                          DollyBlockSource **view) {
+const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_signature,
+                                     DollyHfsFreeCountRepair *plan,DollyBlockSource **view) {
     if(!view || !plan)return "Missing HFS repair result.";
     *view=NULL;
     *plan=(DollyHfsFreeCountRepair){.audit_status=DOLLY_HFS_AUDIT_INVALID_SPAN};
@@ -53,9 +58,38 @@ const char *dolly_hfs_open_free_count_repair(DollyBlockSource *source,DollyHfsFr
     for(unsigned i=0;i<2;++i)
         if(dolly_block_read(source,v->offsets[i],v->before[i],SECTOR).status!=DOLLY_BLOCK_OK)goto fail;
     const unsigned char *primary=v->before[0],*alternate=v->before[1];
+    plan->previous_alternate=get16(alternate+FREE_FIELD);
+    const DollyAppleMedia media=dolly_apple_media_probe(source,0,length);
+    why="Select a flat HFS Standard image, not a disk with a partition map or HFS Plus.";
+    if(media!=DOLLY_APPLE_HFS) {
+        if(!allow_signature || media!=DOLLY_APPLE_UNKNOWN ||
+           !dolly_apple_hfs_mdb_signature_candidate(source) ||
+           get16(primary)==0x4244u || get16(primary)==0x482bu || get16(primary)==0x4858u ||
+           get16(alternate)!=0x4244u || get16(alternate+124)==0x482bu ||
+           get16(alternate+124)==0x4858u || memcmp(primary+2,alternate+2,MDB_BYTES-2)) {
+            plan->audit_status=DOLLY_HFS_AUDIT_NOT_STANDARD;
+            goto fail;
+        }
+        v->signature_only=1;
+        plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
+        plan->audit.issues=DOLLY_HFS_BAD_PRIMARY;
+        why="Cannot construct the read-only HFS repair preview.";
+        if(dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
+        why="Cannot restore the HFS signature: catalog, extents or bitmap do not verify.";
+        DollyHfsAudit after;
+        if(dolly_apple_media_probe(*view,0,length)!=DOLLY_APPLE_HFS ||
+           dolly_hfs_audit_ownership(*view,0,length,&after)!=DOLLY_HFS_AUDIT_OK ||
+           !after.ownership_scanned || after.free_blocks!=plan->previous_alternate) {
+            dolly_block_close(*view);
+            *view=NULL;
+            return why;
+        }
+        plan->audit=after;
+        plan->audit.issues=DOLLY_HFS_BAD_PRIMARY;
+        return NULL;
+    }
     const DollyHfsAuditStatus status=plan->audit_status=
         dolly_hfs_audit_ownership(source,0,length,&plan->audit);
-    plan->previous_alternate=get16(alternate+FREE_FIELD);
     const uint32_t free_blocks=plan->audit.free_blocks;
     if(status==DOLLY_HFS_AUDIT_OK) {
         if(plan->previous_alternate==free_blocks) {

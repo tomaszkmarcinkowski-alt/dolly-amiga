@@ -32,6 +32,9 @@ typedef struct DollyAppleMap {
 /* Inspect a bounded 512-byte-sector span. Recognition validates basic
  * geometry and map extents; it does not check filesystem integrity. */
 DollyAppleMedia dolly_apple_media_probe(DollyBlockSource *source,uint64_t start,uint64_t bytes);
+/* Repair routing only. Require a flat image, a non-HFS primary signature
+ * and a matching HFS Standard alternate. Not authorization to repair. */
+int dolly_apple_hfs_mdb_signature_candidate(DollyBlockSource *source);
 /* Only verified HFS-family volumes are listed. A failed map publishes no entries. */
 DollyAppleMedia dolly_apple_media_inspect(DollyBlockSource *source,uint64_t start,uint64_t bytes,
                                          DollyAppleMap *map);

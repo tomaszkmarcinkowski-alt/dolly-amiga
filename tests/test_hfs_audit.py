@@ -245,6 +245,51 @@ def run_owner_cases(tool, folder):
     assert b"disagree outside the free-block count" in run_repair(alternate_only)
     assert not repaired.exists()
 
+    def run_mdb_repair(image, success=False, dest=repaired, named=False):
+        input_file.write_bytes(image)
+        args = (["REPAIRHFSMDB", f"FROM={input_file}", f"TO={dest}"] if named else
+                ["repair-hfs-mdb", str(input_file), str(dest)])
+        out = subprocess.run([tool, *args], capture_output=True)
+        assert (out.returncode == 0) == success, out
+        assert input_file.read_bytes() == image
+        assert not list(folder.glob("*.dolly-*"))
+        return out.stdout + out.stderr
+
+    signature_bad = bytearray(volume)
+    signature_bad[PRIMARY:PRIMARY + 2] = b"\0\0"
+    # Boot code and bytes beyond the defined MDB are not taken from the backup.
+    signature_bad[80] = 0xfe
+    signature_bad[PRIMARY + 500] = 0xa5
+    signature_bad[ALT + 500] = 0x5a
+    expected = signature_bad[:]
+    expected[PRIMARY:PRIMARY + 2] = b"BD"
+    run_repair(signature_bad)  # Legacy command must remain counter-only.
+    assert not repaired.exists()
+    assert b"primary MDB signature repair" in run_mdb_repair(signature_bad, True, named=True)
+    assert repaired.read_bytes() == expected
+    assert b"Existing files are protected" in run_mdb_repair(signature_bad)
+    assert repaired.read_bytes() == expected
+    assert b"Existing files are protected" in run_mdb_repair(signature_bad, dest=input_file)
+    repaired.unlink()
+    for changes in (
+        [(PRIMARY + 2, b"\xf0")],  # Another defined MDB field differs.
+        [(ALT, b"\0\0")],  # Missing backup.
+        [(PRIMARY, b"H+")],  # A recognized Extended signature is never replaced.
+        [(PRIMARY + 124, b"H+"), (ALT + 124, b"H+")],  # Embedded Extended.
+        [(PRIMARY + 10, b"\0\0"), (ALT + 10, b"\0\0")],  # Dirty MDBs.
+        [(PRIMARY + 34, b"\0\x58"), (ALT + 34, b"\0\x58")],  # Compound damage.
+        [(cat + 9, b"\2")],  # Broken catalog.
+        [(SECTOR, b"PM")],  # Apple Partition Map, even if it is damaged.
+        [(0, b"ER")],  # Macintosh driver descriptor.
+    ):
+        ambiguous = bytearray(signature_bad)
+        for offset, patch in changes:
+            ambiguous[offset:offset + len(patch)] = patch
+        run_mdb_repair(ambiguous)
+        assert not repaired.exists()
+    run_mdb_repair(signature_bad + bytes(SECTOR))  # Not the exact flat span.
+    assert not repaired.exists()
+
     record = leaf + 14 + len(key)
     changed = bytearray(volume)
     struct.pack_into(">H", changed, record + 86, 29)

@@ -46,9 +46,9 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
         out->audit_status=dolly_hfs_audit_ownership(r->source,r->start,r->bytes,&out->detail.audit);
         break;
     case DOLLY_HFS_OP_REPAIR_COPY:
-        if(r->start || r->bytes!=capacity)why="HFS counter repair requires a whole flat source.";
+        if(r->start || r->bytes!=capacity)why="HFS repair requires a whole flat source.";
         else {
-            why=dolly_hfs_open_free_count_repair(r->source,&out->detail.repair,&out->view);
+            why=dolly_hfs_open_mdb_repair(r->source,1,&out->detail.repair,&out->view);
             out->audit_status=out->detail.repair.audit_status;
         }
         break;

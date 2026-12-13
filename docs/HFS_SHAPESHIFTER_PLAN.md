@@ -341,6 +341,29 @@ Both native directions are now emulator-qualified for this fixture;
 the QA build gate stays in place. Next: narrowly scoped Disk Vet
 repair on a separate staged image, with independent verification.
 
+## Disk Vet: isolated primary MDB signature repair
+
+On a complete flat HFS Standard image below 2 GiB, **Repair copy** can
+restore the primary MDB's two-byte `BD` signature from the alternate
+MDB. The other 160 defined bytes must match exactly. Dolly rechecks the
+projected volume's geometry, Catalog, Extents Overflow and allocation
+bitmap, including ownership for both forks, before offering the repair.
+Competing metadata, additional damage, dirty volumes, HFS Plus/HFSX and
+partition maps are not repaired by this path. This is not a rebuild of a
+missing MDB. Boot blocks, MDB sector tails and all file content are left
+unchanged. The repair writes and verifies a new FileDisk only.
+
+The host command is `repair-hfs-mdb INPUT.hfv NEW_FILE.hfv`; the original
+`repair-hfs-free-count` command still handles counters only. Host suite
+82/82, image-only suite 7/7, both MC68000 configurations built. WinUAE
+AmigaOS 3.2 (DOS 47.30, 8 MiB Fast RAM) verified the native QA GUI on a
+1 MiB disposable image: cancel saved nothing, **Write copy** produced
+the byte-identical clean reference
+(`2e155046921494df9a1d8dff9527c68ef5ca4b8ff89cc10f9592200f7f8d69a4`),
+and the source remained unchanged. A second fixture with one additional
+disagreement between the MDBs offered no repair and remained unchanged.
+No physical-device tests were performed.
+
 ## Disk Vet: isolated HFS free-block counter repair
 
 The repair corrects an isolated stale `drFreeBks` in the primary MDB,
