@@ -1089,3 +1089,32 @@ boot sectors (including any wrapper code) are not reused. The desktop
 command reports whether it emitted the blocks, not whether the image
 starts. Host regressions use invented boot bytes only. A complete
 HFS+ source containing Mac OS 8.1 still needs end-to-end cold boot.
+
+### Cold boot of a Dolly-converted Mac OS 8.1 startup set
+
+On a disposable 16 MiB HFS+ v4 volume, built a blessed catalog around
+the real Polish Mac OS 8.1 System and Finder forks from the local QA
+installation, with empty source boot sectors. In AmigaOS 3.2 / WinUAE,
+Dolly's Restore Image converted it to the emulated HFSTEST partition
+and read back all 32,768 sectors. A separate read verified all four
+forks, the Classic blessing and the 1,024-byte System boot resource.
+Cold boot got as far as the Finder loader, which reported missing
+AppearanceLib. The reduced fixture intentionally lacked Extensions.
+
+Repeated with the original Polish Appearance Extension in its localized
+Extensions folder. The source name, including the Polish letter, was
+preserved by the explicit Mac CE conversion. Verified both forks of
+each of the three files byte for byte, the blessing (CNID 80), and all
+1,024 boot bytes against the original System resource. The read-only
+HFS+ source, RDB and remaining disk sectors were unchanged. After
+extracting exactly the converted partition, without patching it, the
+result cold-booted to Polish Finder in ShapeShifter 3.12 (68040 via
+WinUAE), as the only FileDisk and with no CD. The desktop volume was
+Dolly Boot QA. All Apple executable bytes stayed on the local machine.
+
+This qualifies the startup path of a minimal real Mac OS 8.1 startup
+set, not conversion of an entire populated installation. A read-only
+inventory of the original Polish installation found 29 names outside
+the initial ASCII repertoire and 3 alias files. The full catalog still
+needs classification under Mac CE and safe alias handling before
+claiming complete installation migration.
