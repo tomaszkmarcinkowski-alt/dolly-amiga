@@ -31,7 +31,6 @@
 
 extern struct Library *AslBase;
 extern struct DosLibrary *DOSBase;
-#define PICK_MODE 500u
 #define PICK_DEVICE 501u
 #define PICK_UNIT 502u
 #define PICK_PARTITION 503u
@@ -49,47 +48,12 @@ extern struct DosLibrary *DOSBase;
 #define PICK_PARTITION_INFO_TEXT 516u
 #define PICK_GEOMETRY_INFO_TEXT 517u
 
-static STRPTR mode_names[]={
-    (STRPTR)"Physical device",
-    (STRPTR)"Logical device",
-    (STRPTR)"Partition",
-    (STRPTR)"File",NULL
-};
 static const char *const fixed_picker_title[2][4]={
     {"Dolly - select source physical device","Dolly - select source logical device",
      "Dolly - select source partition","Dolly - select source file"},
     {"Dolly - select destination physical device","Dolly - select destination logical device",
      "Dolly - select destination partition","Dolly - select destination file"}
 };
-
-static int picker_shows_modes(const DollyEndpointPicker *p) {
-    return p->mode_count>1u && p->mode!=DOLLY_MODE_LOGICAL;
-}
-static int set_allowed_modes(DollyEndpointPicker *p,unsigned mask) {
-    unsigned i;
-    p->allowed_mask=mask;
-    p->mode_count=0;
-    p->mode_index=0;
-    for(i=0;i<4u;++i) {
-        if(dolly_mode_allowed(mask,(DollyEndpointMode)i)) {
-            p->allowed_mode_labels[p->mode_count]=mode_names[i];
-            p->allowed_mode_ids[p->mode_count]=(DollyEndpointMode)i;
-            ++p->mode_count;
-        }
-    }
-    p->allowed_mode_labels[p->mode_count]=NULL;
-    return p->mode_count!=0u;
-}
-static void sync_mode_index(DollyEndpointPicker *p) {
-    unsigned i;
-    for(i=0;i<p->mode_count;++i)
-        if(p->allowed_mode_ids[i]==p->mode) {
-            p->mode_index=i;
-            return;
-        }
-    p->mode_index=0;
-    p->mode=p->allowed_mode_ids[0];
-}
 
 /* The driver/unit lists contain DOS startup tuples and Exec candidates.
  * No guessed devices and no fabricated RDB/MBR partition labels.
@@ -102,11 +66,11 @@ static void sync_mode_index(DollyEndpointPicker *p) {
  */
 typedef struct PickerGeometry {
     WORD left,right,full_width;
-    WORD mode_x,mode_w,query_w,row_h,baseline;
+    WORD query_w,row_h,baseline;
     WORD list_y,list_h,action_y,preview_y,disk_info_y,partition_info_y;
     WORD geometry_info_y;
     WORD browse_y,path_y,detail_y;
-    WORD cycle_y,heading_y,list_label_top;
+    WORD list_label_top;
     WORD value_x,value_w,device_x,device_w,unit_x,unit_w,query_x,partition_x,partition_w;
 } PickerGeometry;
 static LONG picker_text_span(struct RastPort *rp,const char *text,LONG minimum) {
@@ -150,8 +114,7 @@ static PickerGeometry picker_geometry(const DollyEndpointPicker *p) {
     LONG row=picker_row_height(w->RPort->Font);
     LONG step=row+3;
     LONG header=w->BorderTop+(compact?8:13);
-    LONG list_top=header+w->RPort->TxHeight+
-                  (picker_shows_modes(p)?row+13:4);
+    LONG list_top=header+w->RPort->TxHeight+4;
     LONG action=w->Height-w->BorderBottom-row-(compact?7:15);
     LONG preview=action-step;
     const int device=p->mode==DOLLY_MODE_PHYSICAL || p->mode==DOLLY_MODE_PARTITION;
@@ -170,16 +133,8 @@ static PickerGeometry picker_geometry(const DollyEndpointPicker *p) {
     g.left=(WORD)left;
     g.right=(WORD)right;
     g.full_width=(WORD)(right-left);
-    /* Both role-specific captions are longer than the former
-     * "Select type:"; reserve space before the CYCLE gadget.
-     */
-    g.mode_x=(WORD)(left+picker_text_span(w->RPort,p->role?
-                  "Select Destination Medium":"Select Source Medium",230));
-    g.mode_w=(WORD)(right-g.mode_x);
     g.query_w=(WORD)picker_text_span(w->RPort,"Query",80);
     g.list_y=(WORD)list_top;
-    g.cycle_y=(WORD)header;
-    g.heading_y=(WORD)(header+g.baseline);
     g.list_label_top=(WORD)(list_top-4-w->RPort->TxHeight);
     g.list_h=(WORD)height;
     g.action_y=(WORD)action;
@@ -768,19 +723,6 @@ static void file_details(DollyEndpointPicker *p) {
             p->file_details[--len]='\0';
     }
 }
-static struct Gadget *cycle(struct Gadget *last,DollyEndpointPicker *p) {
-    struct NewGadget ng;
-    memset(&ng,0,sizeof(ng));
-    ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=picker_geometry(p).mode_x;
-    ng.ng_TopEdge=picker_geometry(p).cycle_y;
-    ng.ng_Width=picker_geometry(p).mode_w;ng.ng_Height=picker_geometry(p).row_h;
-    ng.ng_GadgetID=PICK_MODE;ng.ng_GadgetText=(STRPTR)"";
-    return CreateGadget(CYCLE_KIND,last,&ng,
-                        GTCY_Labels,(ULONG)p->allowed_mode_labels,
-                        GTCY_Active,(ULONG)p->mode_index,TAG_DONE);
-}
 /* LISTVIEW columns must occupy the whole client width, with the same
  * gutter independent of whether this mode has two or three columns.
  * Geometry follows actual Intuition borders, not absolute screen size.
@@ -800,13 +742,6 @@ static void captions(DollyEndpointPicker *p) {
     info=GetScreenDrawInfo(p->screen);
     SetDrMd(rp,JAM1);
     SetAPen(rp,info?info->dri_Pens[TEXTPEN]:1u);
-    if(picker_shows_modes(p)) {
-        Move(rp,20,g.heading_y);
-        if(p->role)
-            Text(rp,(STRPTR)"Select Destination Medium",25);
-        else
-            Text(rp,(STRPTR)"Select Source Medium",20);
-    }
     if(p->mode==DOLLY_MODE_PHYSICAL || p->mode==DOLLY_MODE_PARTITION) {
         const char *const names[]={"Device","Unit","Partition (RDB/MBR)"};
         const unsigned columns=p->mode==DOLLY_MODE_PHYSICAL?2u:3u;
@@ -913,7 +848,7 @@ static int rebuild(DollyEndpointPicker *p) {
      */
     clear_picker_client(p);
     p->unit_list=NULL;p->partition_list=NULL;
-    p->choose_button=NULL;p->file_text=NULL;p->mode_cycle=NULL;
+    p->choose_button=NULL;p->file_text=NULL;
     p->file_info=NULL;
     p->selection_text=NULL;p->unit_text=NULL;p->partition_number=NULL;
     p->disk_info_text=NULL;
@@ -921,11 +856,6 @@ static int rebuild(DollyEndpointPicker *p) {
     p->geometry_info_text=NULL;
     last=CreateContext(&p->gadgets);
     if(!last)return 0;
-    if(picker_shows_modes(p)) {
-        last=cycle(last,p);
-        if(!last)return 0;
-        p->mode_cycle=last;
-    }
     if(p->mode==DOLLY_MODE_PHYSICAL || p->mode==DOLLY_MODE_PARTITION) {
         WORD x,w;
         unsigned columns=p->mode==DOLLY_MODE_PHYSICAL?2u:3u;
@@ -1087,12 +1017,6 @@ static LONG picker_initial_width(const DollyEndpointPicker *p) {
     SetFont(&measure,dolly_amiga_font(0));
     fields=3*(picker_number_span(&measure,10,58)+
               picker_text_span(&measure,"Query",0)+8);
-    if(picker_shows_modes(p)) {
-        LONG header=picker_text_span(&measure,p->role?"Select Destination Medium":
-                                             "Select Source Medium",230)+
-                    picker_text_span(&measure,"Physical device",0)+30;
-        if(fields<header)fields=header;
-    }
     fields+=64; /* Horizontal margins and Intuition resize border. */
     return fields>606?fields:606;
 }
@@ -1103,23 +1027,19 @@ int dolly_picker_open(DollyEndpointPicker *p,struct Screen *screen,
                       unsigned allowed_mask) {
     LONG top,minheight,available,width;
     if(!p || !screen || role>1u ||
-       (unsigned)preferred_mode>3u)return 0;
+       (unsigned)preferred_mode>DOLLY_MODE_FILE ||
+       !dolly_mode_allowed(allowed_mask,preferred_mode))return 0;
     if(p->window)return 1;
     memset(p,0,sizeof(*p));
     p->screen=screen;
     p->role=role;
-    if(!set_allowed_modes(p,allowed_mask))return 0;
+    p->mode=preferred_mode;
     if(initial) {
         p->result=*initial;
         if(initial->kind==DOLLY_ENDPOINT_FILE) {
             p->pending_file=*initial;
         }
     }
-    p->mode=(initial && initial->kind!=DOLLY_ENDPOINT_NONE &&
-             dolly_mode_allowed(p->allowed_mask,
-                                dolly_endpoint_mode(initial))) ?
-            dolly_endpoint_mode(initial) : preferred_mode;
-    sync_mode_index(p);
     dolly_physical_catalog_snapshot(&p->physical_catalog);
     populate_devices(p);
     populate_units(p,1);
@@ -1170,8 +1090,7 @@ int dolly_picker_open(DollyEndpointPicker *p,struct Screen *screen,
     if(width>screen->Width-12)width=screen->Width-12;
     p->window=OpenWindowTags(NULL,
           WA_PubScreen,(ULONG)screen,
-          WA_Title,(ULONG)(p->mode_count==1u?fixed_picker_title[role][p->mode]:
-                                             (role?"Dolly - Destination":"Dolly - Source")),
+          WA_Title,(ULONG)fixed_picker_title[role][p->mode],
           WA_Left,12,WA_Top,(ULONG)top,
           WA_Width,(ULONG)width,WA_Height,(ULONG)minheight,
           WA_MinWidth,(ULONG)width,WA_MinHeight,(ULONG)minheight,
@@ -1180,7 +1099,7 @@ int dolly_picker_open(DollyEndpointPicker *p,struct Screen *screen,
           WA_SizeGadget,TRUE,
           WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_CloseGadget,TRUE,
           WA_Activate,TRUE,WA_SmartRefresh,TRUE,
-          WA_IDCMP,LISTVIEWIDCMP|CYCLEIDCMP|BUTTONIDCMP|
+          WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|
                    IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
                    IDCMP_NEWSIZE|IDCMP_SIZEVERIFY,
           TAG_DONE);
@@ -1374,7 +1293,7 @@ static void query_picker_unit(DollyEndpointPicker *p) {
  */
 void dolly_picker_pump(DollyEndpointPicker *p) {
     struct IntuiMessage *msg;
-    enum {CHANGE_NONE,CHANGE_MODE,CHANGE_DEVICE,CHANGE_UNIT,RUN_QUERY,SELECT_SOURCE_FILE,
+    enum {CHANGE_NONE,CHANGE_DEVICE,CHANGE_UNIT,RUN_QUERY,
           MANUAL_UNIT,MANUAL_UNIT_QUERY,MANUAL_DEVICE,MANUAL_DEVICE_QUERY};
     unsigned deferred=CHANGE_NONE;
     char pending_driver[DOLLY_PHYS_DRIVER_LEN]={0};
@@ -1413,18 +1332,7 @@ void dolly_picker_pump(DollyEndpointPicker *p) {
             captions(p);
         }
         if(cls==IDCMP_CLOSEWINDOW || id==PICK_CANCEL)close=1;
-        else if(id==PICK_MODE && (unsigned)code<p->mode_count) {
-            if(!p->role && AslBase && p->allowed_mode_ids[code]==DOLLY_MODE_FILE) {
-                deferred=SELECT_SOURCE_FILE;
-                continue;
-            }
-            capture_file_text(p);
-            p->mode_index=code;
-            p->mode=p->allowed_mode_ids[code];
-            p->has_device=0;p->has_unit=0;p->has_manual_unit=0;
-            p->has_partition=0;p->has_logical=0;
-            deferred=CHANGE_MODE;
-        } else if(id==PICK_DEVICE && (unsigned)code<p->device_count) {
+        else if(id==PICK_DEVICE && (unsigned)code<p->device_count) {
             if(!p->has_device || p->device!=code)p->has_manual_unit=0;
             p->device=code;p->has_device=1;
             p->has_unit=0;p->has_partition=0;
@@ -1498,15 +1406,6 @@ void dolly_picker_pump(DollyEndpointPicker *p) {
         /* No IntuiMessage can refer to the old gadgets after this
          * point. Detach BEFORE changing list nodes and label buffers.
          */
-        if(deferred==SELECT_SOURCE_FILE) {
-            if(dolly_amiga_pick_file(p->window,&p->result,0)) {
-                p->changed=1;
-                dolly_picker_close(p);
-            } else if(p->mode_cycle)
-                GT_SetGadgetAttrs(p->mode_cycle,p->window,NULL,
-                                  GTCY_Active,(ULONG)p->mode_index,TAG_DONE);
-            return;
-        }
         if(deferred==RUN_QUERY) {
             if(p->partition_list)
                 GT_SetGadgetAttrs(p->partition_list,p->window,NULL,
@@ -1528,7 +1427,7 @@ void dolly_picker_pump(DollyEndpointPicker *p) {
             p->has_device=1;
             p->has_unit=0;
         }
-        if(deferred==CHANGE_MODE || deferred==CHANGE_DEVICE || deferred==MANUAL_DEVICE) {
+        if(deferred==CHANGE_DEVICE || deferred==MANUAL_DEVICE) {
             invalidate_query(p);
             populate_units(p,1);
         } else if(deferred==CHANGE_UNIT) {

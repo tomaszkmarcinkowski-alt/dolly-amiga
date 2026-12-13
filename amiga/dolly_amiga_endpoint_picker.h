@@ -13,7 +13,7 @@ typedef struct DollyEndpointPicker {
     struct Window *window;
     APTR visual;
     struct Gadget *gadgets;
-    struct Gadget *mode_cycle,*unit_list,*partition_list;
+    struct Gadget *unit_list,*partition_list;
     struct Gadget *choose_button,*file_text;
     struct Gadget *file_info,*selection_text,*disk_info_text;
     struct Gadget *partition_info_text;
@@ -56,12 +56,6 @@ typedef struct DollyEndpointPicker {
     char partition_info_display[160];
     unsigned device,unit,partition,logical;
     DollyEndpointMode mode;
-    /* Cycle labels are filtered per operation/role. Cycle indexes
-     * are NOT DollyEndpointMode enum values after filtering.
-     */
-    STRPTR allowed_mode_labels[5];
-    DollyEndpointMode allowed_mode_ids[4];
-    unsigned allowed_mask,mode_count,mode_index;
     unsigned has_device,has_unit,has_partition,has_logical;
     unsigned logical_count;
     unsigned role;
@@ -69,7 +63,7 @@ typedef struct DollyEndpointPicker {
     unsigned char gadgets_detached;
     char message[64];
 } DollyEndpointPicker;
-/* role: 0 source, 1 target. Two distinct, identical selectors. */
+/* role: 0 source, 1 target. Medium is picked in the parent window. */
 int dolly_picker_open(DollyEndpointPicker *picker,struct Screen *screen,
                       unsigned role,const DollyEndpoint *initial,
                       DollyEndpointMode preferred_mode,
