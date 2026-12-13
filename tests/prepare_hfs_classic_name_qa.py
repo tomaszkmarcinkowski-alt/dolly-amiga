@@ -25,24 +25,41 @@ def macbinary(name, data):
     return h + data + bytes(-len(data) % 128)
 
 
-def prepare(directory, mixed=False):
+def prepare(directory, mixed=False, roman=False):
     directory.mkdir()
     rows = []
     alphabet = "AĄĆĘŁŃÓŚŹŻ"
     if mixed:
         alphabet = string.ascii_uppercase + string.digits + " -._" + alphabet[1:]
-    suffix = "X" if mixed else ""
+    encoding = "mac_roman" if roman else "mac_latin2"
+    if roman:
+        # Exact additional repertoire found on the full English 8.1 QA
+        # volume. Keep CR internal here; the extra cases exercise real suffixes.
+        alphabet = string.ascii_uppercase + string.digits + " -._" + (
+            '\r!"$&\'()+,/?ÇÑ°®™ƒ—')
+    suffix = "X" if (mixed or roman) else ""
     for i, upper in enumerate(alphabet, 1):
         preserved, query = "QA-" + upper + suffix, "qa-" + (upper+suffix).lower()
-        key, other = (s.encode("mac_latin2") for s in (preserved, query))
+        key, other = (s.encode(encoding) for s in (preserved, query))
         payload = f"Dolly Classic filename test {i:02}\r".encode("ascii")
         filename = f"case-{i:02}.bin"
         (directory / filename).write_bytes(macbinary(key, payload))
         rows.append({"file": filename, "name": preserved, "query": query,
                      "mac_ce_hex": key.hex(), "query_hex": other.hex(),
                      "data_sha256": hashlib.sha256(payload).hexdigest()})
-    volume = "Dolly-Łódź"
-    manifest = {"encoding": "Mac OS Central European", "suggested_volume": volume,
+    if roman:
+        for role, name in (("canonical-icon", "Icon\r"),
+                           ("trailing-cr", "QA-tail\r")):
+            key, other = (s.encode(encoding) for s in (name, name.lower()))
+            payload = f"Dolly Classic filename test {len(rows)+1:02}\r".encode("ascii")
+            filename = role + ".bin"
+            (directory / filename).write_bytes(macbinary(key, payload))
+            rows.append({"file": filename, "name": name, "query": name.lower(),
+                         "mac_ce_hex": key.hex(), "query_hex": other.hex(),
+                         "data_sha256": hashlib.sha256(payload).hexdigest()})
+    volume = "DollyNameQA" if roman else "Dolly-Łódź"
+    manifest = {"encoding": "Macintosh Roman" if roman else "Mac OS Central European",
+                "python_codec": encoding, "suggested_volume": volume,
                 "tests": rows}
     (directory / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
                                               encoding="utf-8")
@@ -51,7 +68,8 @@ def prepare(directory, mixed=False):
 
 def host_check(directory, hfsutils):
     """Report a host reference, not a result for the localized Mac OS guest."""
-    rows = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))["tests"]
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    rows = manifest["tests"]
     fmt, cp = (os.fsencode(hfsutils / name) for name in ("hformat", "hcopy"))
     with TemporaryDirectory(prefix="dolly-hfs-classic-name-") as work:
         paths = Path(work)
@@ -62,6 +80,11 @@ def host_check(directory, hfsutils):
                        env=env, check=True, stdout=subprocess.DEVNULL)
         for row in rows:
             subprocess.run([cp, b"-m", os.fsencode(directory / row["file"]), b":"], env=env, check=True)
+        if manifest.get("python_codec") == "mac_roman":
+            # hcopy interprets '?' as a wildcard. Read stored name bytes and
+            # forks directly instead of confusing shell matching with HFS lookup.
+            image_check(directory, hfv)
+            return
         mismatches = []
         for i, row in enumerate(rows):
             for field in ("mac_ce_hex", "query_hex"):
@@ -180,7 +203,8 @@ def read_image(path):
 
 
 def image_check(directory, path):
-    rows = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))["tests"]
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    rows = manifest["tests"]
     expected = {bytes.fromhex(r["mac_ce_hex"]): r for r in rows}
     variants = {bytes.fromhex(r["query_hex"]): r for r in rows}
     image = read_image(path)
@@ -193,7 +217,7 @@ def image_check(directory, path):
     if wrong:
         raise ValueError("incorrect data forks: " + ", ".join(wrong))
     print(f"Verified {len(expected)} exact filenames and data forks over {leaves} catalog leaves.")
-    print("On-disk order: " + ", ".join(n.decode("mac_latin2") for n in found))
+    print("On-disk order: " + ", ".join(n.decode(manifest.get("python_codec", "mac_latin2")).replace("\r", "\\r") for n in found))
     print("Case variants stored alongside originals: " +
           (", ".join(r["query"] for n, r in variants.items() if n in found) or "none"))
     print("Read-only verification; native case lookup and guest boot are not established.")
@@ -222,7 +246,9 @@ if __name__ == "__main__":
     commands = cli.add_subparsers(dest="action", required=True)
     gen = commands.add_parser("prepare")
     gen.add_argument("new_directory", type=Path)
-    gen.add_argument("--mixed-order", action="store_true")
+    mode = gen.add_mutually_exclusive_group()
+    mode.add_argument("--mixed-order", action="store_true")
+    mode.add_argument("--roman-english-81", action="store_true")
     host = commands.add_parser("host-check")
     host.add_argument("suite", type=Path)
     host.add_argument("hfsutils_bin", type=Path)
@@ -235,7 +261,7 @@ if __name__ == "__main__":
     order.add_argument("candidate", type=Path)
     args = cli.parse_args()
     if args.action == "prepare":
-        prepare(args.new_directory, args.mixed_order)
+        prepare(args.new_directory, args.mixed_order, args.roman_english_81)
     elif args.action == "host-check":
         host_check(args.suite.resolve(), args.hfsutils_bin.resolve())
     else:

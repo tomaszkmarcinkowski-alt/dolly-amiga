@@ -4,7 +4,7 @@
 #include "dolly_block_source.h"
 #include "dolly_sha256.h"
 
-enum { DOLLY_HFS_PLUS_CATALOG_LIMIT=1024, DOLLY_HFS_LAYOUT_SIZE_CLASSES=8 };
+enum { DOLLY_HFS_PLUS_CATALOG_LIMIT=1536, DOLLY_HFS_LAYOUT_SIZE_CLASSES=8 };
 
 typedef struct DollyHfsPlusCatalogReport {
     uint32_t files,folders,files_with_resources,classic_folder;

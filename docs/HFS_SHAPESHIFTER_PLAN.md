@@ -1118,3 +1118,37 @@ inventory of the original Polish installation found 29 names outside
 the initial ASCII repertoire and 3 alias files. The full catalog still
 needs classification under Mac CE and safe alias handling before
 claiming complete installation migration.
+
+### Full English 8.1 baseline and remaining gates
+
+Read-only HFS Standard census of the full English Mac OS 8.1
+installation: 1,173 live catalog items including the root (1,011 files,
+162 folders including the root). The source hash remained unchanged.
+The 1,024-item conversion limit was therefore a separate blocker even
+before name or alias checks. The new bounded limit is 1,536 items and
+needs at most 1,142 Classic catalog nodes under the current layout,
+within the 2,048-bit inline node map. Synthetic conversions with 1,173
+and 1,536 items succeeded; 1,537 is refused before output creation.
+This is a count/layout test, not migration of the English installation.
+
+106 names are outside Dolly's initial ASCII set, 67 in the System
+Folder. Ordinary punctuation includes slash, which is not the Classic
+Mac path separator and must remain a literal filename byte. The
+additional MacRoman characters observed were Ç's lowercase form,
+ñ, degree, registered mark, trademark, florin and em dash. Twelve
+names include a literal CR (three in the System Folder); these include
+the Finder's `Icon\r` names, which must not be sanitized on disk.
+The separate `prepare --roman-english-81` QA corpus samples the 19 extra
+characters alongside the 40 existing ranks and two trailing-CR names.
+hfsutils stored all 61 exact names and data forks over 20 leaves. Its
+raw catalog is a host reference, not a verdict on English Finder
+collation or case-equivalence. Native 8.1 lookup/order comes next.
+
+All 16 aliases had a local-looking Classic v2 resource: recorded volume
+name and creation date matched, and their target catalog IDs were
+present; seven aliases lived under System Folder. Matching IDs do not
+prove Alias Manager resolution. Test the aliases against the converted
+volume in the guest, keeping volume identity, target IDs and data
+intact. Do not silently drop aliases or use the match as authorization
+to rewrite an unverified alias. No application, alias, or OS file left
+the user's machine for this census.

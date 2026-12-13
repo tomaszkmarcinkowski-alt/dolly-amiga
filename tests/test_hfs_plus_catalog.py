@@ -107,6 +107,75 @@ def build_ownership(*, attrs=False, sibling=None, file="Demo", additional=()):
     return image
 
 
+def large_catalog(items):
+    """Bounded synthetic HFS+ tree of named empty files."""
+    headers = 3
+    volume = 'CatalogQA'
+    root = bytearray(88)
+    write(root, 0, 'HHII', 1, 0, items-1, 2)
+    records = [(key(1, volume), root), (key(2, ''), thread(3, 1, volume))]
+    threads = []
+    for n in range(items-1):
+        name = f'File{n:04d}'
+        row = bytearray(248)
+        write(row, 0, 'HHII', 2, 2, 0, n+16)
+        records.append((key(2, name), row))
+        threads.append((key(n+16, ''), thread(4, 2, name)))
+    records.extend(threads)
+    groups = [records[i:i+12] for i in range(0,len(records),12)]
+    indexes = [groups[i:i+64] for i in range(0,len(groups),64)]
+    node_total = len(groups)+2+len(indexes)
+    total = headers+node_total+2
+    image = bytearray(total*BLOCK)
+    for block in (*range(headers+node_total),total-1):
+        image[BLOCK+block//8] |= 0x80>>(block%8)
+    h = bytearray(SECTOR)
+    write(h, 0, 'HHI', 0x482b, 4, 0x100)
+    write(h, 32, 'IIIII', items-1, 0, BLOCK, total, 1)
+    write(h, 64, 'I', items+16)
+    write(h, 112, 'Q4I', BLOCK, BLOCK, 1, 1, 1)
+    write(h, 192, 'Q4I', BLOCK, BLOCK, 1, 2, 1)
+    write(h, 272, 'Q4I', node_total*BLOCK, BLOCK, node_total, headers, node_total)
+    image[2*SECTOR:3*SECTOR] = image[-2*SECTOR:-SECTOR] = h
+
+    def append(node, rows):
+        cursor = 14
+        write(image, node+10, 'H', len(rows))
+        for i, row in enumerate(rows):
+            write(image, node+BLOCK-2*(i+1), 'H', cursor)
+            assert cursor+len(row) <= BLOCK-2*(len(rows)+1)
+            image[node+cursor:node+cursor+len(row)] = row
+            cursor += len(row)
+        write(image, node+BLOCK-2*(len(rows)+1), 'H', cursor)
+
+    at = 2*BLOCK
+    image[at+8] = 1
+    write(image, at+10, 'H', 3)
+    write(image, at+32, 'HHII', BLOCK, 10, 1, 0)
+    at = headers*BLOCK
+    image[at+8] = 1
+    write(image, at+10, 'H', 3)
+    last_leaf = len(groups)+1
+    write(image, at+14, 'HIIIIHHII', 3, 1, len(records), 2, last_leaf,
+          BLOCK, 516, node_total, 0)
+    root_index = at+BLOCK
+    image[root_index+9] = 3
+    append(root_index, [part[0][0][0]+struct.pack('>I', last_leaf+1+i)
+                        for i,part in enumerate(indexes)])
+    for i,part in enumerate(indexes):
+        n = last_leaf+1+i
+        index = at+n*BLOCK
+        write(image, index, 'IIBB', n+1 if n+1<node_total else 0,
+              n-1 if i else 0, 0, 2)
+        append(index, [g[0][0]+struct.pack('>I', leaf)
+                       for leaf,g in enumerate(part,2+64*i)])
+    for i,group in enumerate(groups,2):
+        leaf=at+i*BLOCK
+        write(image, leaf, 'IIBB', i+1 if i<last_leaf else 0, i-1 if i>2 else 0, 0xff, 1)
+        append(leaf, [k+r for k,r in group])
+    return image
+
+
 def fork_record_offset(image, name):
     node = 4*BLOCK
     for i in range(struct.unpack_from('>H', image, node+10)[0]):
@@ -313,6 +382,16 @@ def main(tool, dispatch=None):
         def convert(image, needle, ok=False, *target):
             run(image, needle, ok, [tool, 'convert-hfs-standard', str(path),
                                     str(destination), *target])
+
+        # Full English 8.1 QA has 1,173 items including its volume root.
+        for count in (1173, 1536):
+            large = large_catalog(count)
+            convert(large, b'Verified new HFS Standard image', True)
+            assert struct.unpack_from('>I', destination.read_bytes(), 2*SECTOR+84)[0] == count-1
+            assert path.read_bytes() == large
+            destination.unlink()
+        convert(large_catalog(1537), b'Catalog exceeds the initial conversion item limit')
+        assert not destination.exists()
 
         # Check Classic order for common punctuation, with case folding
         # and underscore after Roman letters. Verify all sibling keys,

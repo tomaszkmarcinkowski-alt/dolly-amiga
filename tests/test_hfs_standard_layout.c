@@ -32,8 +32,11 @@ int main(void) {
     report.files=DOLLY_HFS_PLUS_CATALOG_LIMIT-1u;
     assert(!dolly_hfs_plan_standard_layout(&report,0,&plan));
     check(&plan);
-    assert(plan.catalog_records==2048u && plan.catalog_leaves==683u && plan.catalog_index_nodes==77u);
-    assert(plan.catalog_nodes==761u);
+    assert(plan.catalog_records==3072u && plan.catalog_leaves==1024u && plan.catalog_index_nodes==117u);
+    assert(plan.catalog_nodes==1142u);
+    ++report.files;
+    assert(dolly_hfs_plan_standard_layout(&report,0,&plan));
+    --report.files;
     for(unsigned i=0;i<DOLLY_HFS_LAYOUT_SIZE_CLASSES;i++)report.target_fork_blocks[i]=UINT64_MAX;
     assert(dolly_hfs_plan_standard_layout(&report,0,&plan) && !plan.minimum_filedisk_sectors);
     return 0;
