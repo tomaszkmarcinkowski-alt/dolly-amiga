@@ -275,7 +275,7 @@ static const struct OperationModule {
      "Cannot read the installed HFS plugin.",
      "The installed HFS plugin is invalid or incompatible."},
     {DOLLY_OPERATION_DIAGNOSTICS,{"PROGDIR:Plugins/diagnostics.plugin","DOLLY:Plugins/diagnostics.plugin"},
-     "Surface Scan and Inventory require diagnostics.plugin.",
+     "Surface Scan and Information require diagnostics.plugin.",
      "Cannot read the installed Diagnostics plugin.",
      "The installed Diagnostics plugin is invalid or incompatible."},
     {DOLLY_OPERATION_RDB_RECOVERY,{"PROGDIR:Plugins/rdb_recovery.plugin","DOLLY:Plugins/rdb_recovery.plugin"},

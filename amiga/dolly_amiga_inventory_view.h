@@ -6,6 +6,7 @@
  * displayed as unverified, not silently treated as empty.
  */
 #include "dolly_endpoint.h"
+#include "dolly_mac_system.h"
 #include "dolly_inventory_engine.h"
 #include "dolly_amiga_partition_scan.h"
 #include <intuition/intuition.h>
@@ -42,6 +43,14 @@ typedef struct DollyNativeInventoryView {
     unsigned selected_partition;
     unsigned char verified,hfs_file;
     char hfs_path[256];
+    char hfs_metadata[4][88];
+    DollyMacSystemFolders *hfs_folders;
+    char (*hfs_labels)[DOLLY_MAC_SYSTEM_PATH_CAP+40];
+    struct List hfs_rows,hfs_header;
+    struct Node hfs_nodes[DOLLY_MAC_SYSTEM_FOLDER_LIMIT],hfs_header_nodes[4];
+    struct Gadget *hfs_listview,*hfs_header_view,*hfs_bless;
+    unsigned hfs_selected;
+    ULONG hfs_top_item,hfs_header_top;
 } DollyNativeInventoryView;
 int dolly_inventory_view_open(DollyNativeInventoryView *view,
                                struct Screen *screen,

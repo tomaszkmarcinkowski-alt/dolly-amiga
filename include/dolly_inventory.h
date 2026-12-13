@@ -1,6 +1,6 @@
 #ifndef DOLLY_INVENTORY_H
 #define DOLLY_INVENTORY_H
-/* Sheep Inventory foundation: read-only, bounded and allocation-free.
+/* Information foundation: read-only, bounded and allocation-free.
  * Callbacks consume fields synchronously: string pointers are not owned. */
 #include "dolly_partition_map.h"
 #include <stdint.h>

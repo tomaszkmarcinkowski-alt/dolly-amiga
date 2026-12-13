@@ -35,7 +35,7 @@ These checks are **necessary, not sufficient**. DMA bus routing, controller firm
 
 ## MaxTransfer is separate
 
-- The filesystem's `de_MaxTransfer` is read from RDB as part of Sheep Inventory; `0x1FE00` is a conservative reference for some older IDE implementations, **not a universal value**.
+- The filesystem's `de_MaxTransfer` is read from RDB as part of Information; `0x1FE00` is a conservative reference for some older IDE implementations, **not a universal value**.
 - The backend's `max_transfer_bytes` is an explicitly selected raw `DoIO` chunk limit; it is capped by the resolved MaxTransfer for native GUI operations.
 - DMA address mask, memory location, alignment and transfer-size limits must be considered together.
 

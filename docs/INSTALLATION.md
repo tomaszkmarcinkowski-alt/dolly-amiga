@@ -261,6 +261,6 @@ are no longer used and can be removed when upgrading. Missing or
 incompatible modules leave their own audits incomplete and cannot
 authorize repairs. Other filesystem modules remain independent.
 
-`diagnostics.plugin` still supplies Surface Scan and Sheep Inventory.
+`diagnostics.plugin` still supplies Surface Scan and Information.
 `rdb_recovery.plugin` supplies RDB Recovery; its planner does not write
 to devices or images. See the [operation module ABI](OPERATION_PLUGIN_API.md).

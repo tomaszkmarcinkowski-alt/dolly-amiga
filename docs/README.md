@@ -6,7 +6,7 @@
 
 - [Operation workflows, step by step](OPERATIONS_EN.md)
 - [Installation and paths](INSTALLATION.md)
-- [Sheep Inventory and partition-table backups](SHEEP_INVENTORY.md)
+- [Information and partition-table backups](INFORMATION.md)
 - [Surface Scan](SURFACE_SCAN.md)
 - [Create Image](CREATE_IMAGE.md)
 - [Copy, Restore Image and write safety](DEVICE_WRITE.md)

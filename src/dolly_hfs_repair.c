@@ -4,6 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+enum { DOLLY_CLASSIC_MDB_BYTES=162 };
+typedef enum DollyHfsMdbPair {
+    DOLLY_HFS_MDB_NO_REPAIR,
+    DOLLY_HFS_MDB_SIGNATURE,
+    DOLLY_HFS_MDB_ERASED,
+    DOLLY_HFS_MDB_SIGNATURE_WITH_BLESSING
+} DollyHfsMdbPair;
+
 enum { SECTOR=512, FREE_FIELD=34, MDB_BYTES=DOLLY_CLASSIC_MDB_BYTES };
 
 typedef struct HfsRepairView {
@@ -18,6 +26,35 @@ typedef struct HfsRepairView {
 
 static uint16_t get16(const unsigned char *p) {
     return (uint16_t)((uint16_t)p[0]<<8 | p[1]);
+}
+
+static DollyHfsMdbPair match_mdb_pair(const unsigned char *primary,const unsigned char *alternate) {
+    static const unsigned char erased[DOLLY_CLASSIC_MDB_BYTES]={0};
+    const uint16_t signature=get16(primary);
+    if(signature==0x4244u || signature==0x482bu || signature==0x4858u || signature==0xd2d7u ||
+       get16(alternate)!=0x4244u || get16(alternate+124)==0x482bu || get16(alternate+124)==0x4858u)
+        return DOLLY_HFS_MDB_NO_REPAIR;
+    if(!memcmp(primary,erased,sizeof(erased)))return DOLLY_HFS_MDB_ERASED;
+    if(!memcmp(primary+2,alternate+2,DOLLY_CLASSIC_MDB_BYTES-2u))return DOLLY_HFS_MDB_SIGNATURE;
+    /* The only permitted surviving disagreement is an explicit Classic
+     * blessing in both copies. Never infer a new blessing from the backup. */
+    if((get16(primary+92) || get16(primary+94)) &&
+       (get16(alternate+92) || get16(alternate+94)) &&
+       !memcmp(primary+2,alternate+2,90u) &&
+       !memcmp(primary+96,alternate+96,DOLLY_CLASSIC_MDB_BYTES-96u))
+        return DOLLY_HFS_MDB_SIGNATURE_WITH_BLESSING;
+    return DOLLY_HFS_MDB_NO_REPAIR;
+}
+
+int dolly_hfs_mdb_recovery_candidate(DollyBlockSource *source) {
+    unsigned char primary[DOLLY_CLASSIC_MDB_BYTES],alternate[DOLLY_CLASSIC_MDB_BYTES];
+    const uint64_t bytes=dolly_block_size(source);
+    if(bytes<6u*SECTOR || bytes>INT32_MAX ||
+       dolly_apple_media_probe(source,0,bytes)!=DOLLY_APPLE_UNKNOWN ||
+       dolly_block_read(source,2u*SECTOR,primary,sizeof(primary)).status!=DOLLY_BLOCK_OK ||
+       dolly_block_read(source,bytes-2u*SECTOR,alternate,sizeof(alternate)).status!=DOLLY_BLOCK_OK)
+        return 0;
+    return match_mdb_pair(primary,alternate)!=DOLLY_HFS_MDB_NO_REPAIR;
 }
 
 static DollyBlockReadResult repaired_read(void *context,uint64_t offset,void *buffer,size_t bytes) {
@@ -66,7 +103,7 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_primary
     const DollyAppleMedia media=dolly_apple_media_probe(source,0,length);
     why="Select a flat HFS Standard image, not a disk with a partition map or HFS Plus.";
     if(media!=DOLLY_APPLE_HFS) {
-        const DollyHfsMdbPair pair=dolly_apple_hfs_mdb_pair(primary,alternate);
+        const DollyHfsMdbPair pair=match_mdb_pair(primary,alternate);
         const int missing=pair==DOLLY_HFS_MDB_ERASED;
         const int different_blessing=pair==DOLLY_HFS_MDB_SIGNATURE_WITH_BLESSING;
         const unsigned issue=missing?DOLLY_HFS_ERASED_PRIMARY:
@@ -144,10 +181,11 @@ fail:
     return why;
 }
 
-const char *dolly_hfs_open_blessed_view(DollyBlockSource *source,uint32_t folder,DollyHfsAudit *audit,
-                                      DollyBlockSource **view) {
-    if(!view || !audit)return "Missing blessing result.";
-    *view=NULL;
+const char *dolly_hfs_plan_blessing(DollyBlockSource *source,uint32_t folder,DollyHfsBlessPatch *patch) {
+    DollyBlockSource *view=NULL;
+    DollyHfsAudit audit;
+    if(!patch)return "Missing blessing result.";
+    *patch=(DollyHfsBlessPatch){0};
     const uint64_t bytes=dolly_block_size(source);
     if(bytes<6u*SECTOR || bytes>INT32_MAX || bytes%SECTOR || !folder)
         return "Select a flat HFS Standard FileDisk and a System Folder.";
@@ -171,18 +209,21 @@ const char *dolly_hfs_open_blessed_view(DollyBlockSource *source,uint32_t folder
     v->bless=1;
     for(unsigned i=0;i<4;++i)v->blessing[i]=(unsigned char)(folder>>(24u-i*8u));
     why="Cannot construct the read-only System Folder projection.";
-    if(dolly_block_open_backend(bytes,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
+    if(dolly_block_open_backend(bytes,repaired_read,free,v,&view)!=DOLLY_BLOCK_OK)goto fail;
     DollyMacSystem required=selected->version;
-    const DollyMacSystem checked=dolly_mac_system_probe(*view,0,bytes,DOLLY_APPLE_HFS);
+    const DollyMacSystem checked=dolly_mac_system_probe(view,0,bytes,DOLLY_APPLE_HFS);
     why="The projected System Folder or filesystem could not be verified.";
     if(checked.status!=required.status || checked.major!=required.major ||
        checked.minor!=required.minor || checked.patch!=required.patch ||
-       dolly_hfs_audit_mdb_candidate(*view,bytes,audit)!=DOLLY_HFS_AUDIT_OK || !audit->ownership_scanned) {
-        dolly_block_close(*view);
-        *view=NULL;
+       dolly_hfs_audit_mdb_candidate(view,bytes,&audit)!=DOLLY_HFS_AUDIT_OK || !audit.ownership_scanned) {
+        dolly_block_close(view);
         free(rows);
         return why;
     }
+    patch->offset=2u*SECTOR+92u;
+    memcpy(patch->before,v->before[0]+92u,sizeof(patch->before));
+    memcpy(patch->after,v->blessing,sizeof(patch->after));
+    dolly_block_close(view);
     free(rows);
     return NULL;
 fail:

@@ -26,7 +26,9 @@ enum {
     DOLLY_HFS_OP_CONVERT_MACROMAN,
     DOLLY_HFS_OP_SCRIPT_HINT,
     DOLLY_HFS_OP_SYSTEM_FOLDERS,
-    DOLLY_HFS_OP_BLESS_VIEW
+    DOLLY_HFS_OP_PLAN_BLESSING,
+    DOLLY_HFS_OP_SYSTEM_INVENTORY,
+    DOLLY_HFS_OP_PROBE_REPAIR
 };
 
 typedef struct DollyHfsPluginResult {
@@ -37,6 +39,7 @@ typedef struct DollyHfsPluginResult {
     uint32_t bad_cnid;
     union {
         DollyHfsAudit audit;
+        DollyHfsBlessPatch bless;
         DollyHfsFreeCountRepair repair;
         DollyHfsResizePlan resize;
         DollyHfsStandardLayout standard;

@@ -271,7 +271,7 @@ The dated entries are historical. The [roadmap](ROADMAP.md) and [test matrix](TE
 
 **Testy:** lokalna kompilacja GCC C99 z `-Wall -Wextra -Werror -pedantic`, Clang oraz GCC ASan/UBSan: wszystkie **PASS**; host CLI uruchomiony na syntetycznym MBR `0x76` z RDB na odtworzonym parserze. Nie jest to jeszcze weryfikacja pełnej bieżącej gałęzi GitHub ani kompilacja AmigaOS.
 
-**Ograniczenia:** obecnie tylko dziewięć pól `PART`; brak informacji z aktywnego DosList/urządzeń, pełnej geometrii i woluminów. Dane obrazu nie mogą być automatycznie uznawane za stan sterownika rzeczywistego dysku. Zob. [Issue #13](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/issues/13) i [projekt warstwy informacji](SHEEP_INVENTORY.md).
+**Ograniczenia:** obecnie tylko dziewięć pól `PART`; brak informacji z aktywnego DosList/urządzeń, pełnej geometrii i woluminów. Dane obrazu nie mogą być automatycznie uznawane za stan sterownika rzeczywistego dysku. Zob. [Issue #13](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/issues/13) i [projekt warstwy informacji](INFORMATION.md).
 
 ### DJ-0028 · 2026-11-17 · DosEnvec / wiarygodność · POPRAWIONE, TEST JEDNOSTKOWY PASS
 **Temat:** Zero w polu `de_DosType` nie musi oznaczać tego samego co brak pola.

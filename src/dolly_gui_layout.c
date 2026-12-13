@@ -7,7 +7,7 @@ typedef struct ViewSpec {
 } ViewSpec;
 static const ViewSpec views[DOLLY_GUI_VIEW_COUNT]={
     {68,14}, /* device/operation selector */
-    {70,18}, /* Sheep Inventory: paginated rows */
+    {70,18}, /* Information: paginated rows */
     {64,13}, /* settings with short labelled controls */
     {68,10}, /* progress/status, not full-screen modal */
     {60,8},  /* warning: brief cause and Details page(s) */

@@ -431,27 +431,37 @@ byte-exact copy to Mac OS 8.1 Finder from that sole FileDisk, with no
 fallback media. This qualifies full primary erasure when the alternate
 still has the working blessing; it does not infer a lost newer choice.
 
-## Sheep Inventory: Change System Folder
+## Information: Change System Folder
 
-For a flat HFS Standard FileDisk, **Sheep Inventory → Change System
-Folder** lists catalog paths containing a readable typed System and
-Finder, preselects the primary MDB's current folder when it is on the
-list, and displays the selected System's version in a recessed panel.
+For a flat HFS Standard FileDisk, **Information** shows a read-only
+**Volume Details** ListView (name, filesystem, capacity and free space)
+and a **System Folders** ListView beneath it, split approximately 50/50.
+Both use the standard Dolly scroll arrows. The lower list shows catalog
+paths and each readable System's Mac OS version in parentheses. The
+current folder is marked and preselected when present. The recessed
+panel shows operation status. The layout sizes its rows and controls to
+the selected UI font and retains the selection when resized.
+
 **Bless** is disabled on the current choice and for systems newer than
-Mac OS 8.1. **Cancel** makes no changes. Bless saves a new, verified
-FileDisk through ASL and a separate confirmation; it changes only the
-primary MDB's Classic blessing field. It does not choose a new startup
-disk, modify the alternate, or write to the source or a physical device.
+Mac OS 8.1. It asks for confirmation, then acquires exclusive access to
+the existing FileDisk, rechecks the selected folder and changes only
+the four-byte Classic blessing field in the primary MDB. It flushes and
+reads the field back, attempting to restore the prior value if write
+verification fails. Cancel does not write. The alternate MDB is not
+changed, consistent with the normal primary-only blessing operation.
+No new image is created; physical partitions and HFS+/HFSX are not
+supported targets for this action. HFS metadata, allocation checks,
+recovery detection and blessing planning reside in `hfs.plugin`;
+Dolly supplies the GUI and the generic file I/O.
 
 Desktop equivalents are `list-hfs-system-folders INPUT.hfv` and
-`bless-hfs-system-folder INPUT.hfv NEW_FILE.hfv CNID`. The two-system
-synthetic case has Mac OS 8.1 and 7.5.3: WinUAE verified the default
-selection, selecting the other folder, cancel with no output, and a
-blessed output byte-identical to the expected host projection. The
-source remained unchanged. Both MC68000 configurations compiled;
-82/82 host and 7/7 standalone tests passed. This is not a cold-boot
-test of a newly blessed installation, and physical partitions and
-HFS+/HFSX are not writable targets for this action.
+`bless-hfs-system-folder INPUT.hfv CNID`. The two-system test fixture has
+Mac OS 8.1 and 7.5.3. It tests metadata selection, not cold boot.
+
+WinUAE on AmigaOS 3.2 at 640×256 (Topaz 8) showed both lists with
+16×8 scroll arrows. On a disposable FileDisk, cancelling left all
+bytes intact; blessing the second folder changed only the primary
+MDB blessing field and created no file.
 
 ## Disk Vet: isolated HFS free-block counter repair
 

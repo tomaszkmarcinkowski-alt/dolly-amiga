@@ -23,6 +23,10 @@ typedef struct DollyMacSystemFolder {
 typedef struct DollyMacSystemFolders {
     uint32_t current_cnid;
     unsigned count;
+    uint64_t volume_bytes,free_bytes;
+    unsigned free_verified;
+    char volume_name[28];
+    char scan_error[100];
     DollyMacSystemFolder folders[DOLLY_MAC_SYSTEM_FOLDER_LIMIT];
 } DollyMacSystemFolders;
 

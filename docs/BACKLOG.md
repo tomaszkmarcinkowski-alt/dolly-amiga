@@ -531,13 +531,13 @@ Szczegóły: [Disk Vet po Alpha 10](DISK_VET_ALPHA11.md#optional-metadata-backup
 **Stan:** wstępna diagnostyka hostowa i CLI dodana; porównanie z aktywnymi mountlistami i profilami sterowników pozostaje otwarte.
 
 
-## Epic: Diagnostics UX / Sheep Inventory
+## Epic: Diagnostics UX / Information
 
-### DOL-060 — Sheep Inventory: szczegółowy inwentarz dowolnego obiektu
+### DOL-060 — Information: szczegółowy inwentarz dowolnego obiektu
 
 **Priorytet:** P1 (wstępnie) · **Etap:** M5 (UI), możliwość wcześniejszego prototypu CLI · **Story Points:** do rozbicia · [Issue #13](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/issues/13)
 
-**User story:** Jako użytkownik Dolly chcę otworzyć okno **Sheep Inventory** dla wybranego urządzenia, dysku, obrazu, partycji, woluminu lub systemu plików, by zobaczyć możliwie kompletne informacje techniczne, geometrię, właściwości, stan i zdiagnozowane niespójności.
+**User story:** Jako użytkownik Dolly chcę otworzyć okno **Information** dla wybranego urządzenia, dysku, obrazu, partycji, woluminu lub systemu plików, by zobaczyć możliwie kompletne informacje techniczne, geometrię, właściwości, stan i zdiagnozowane niespójności.
 
 **Akceptacja:** pola pogrupowane kontekstowo; źródło i status wiarygodności każdego pomiaru; Hex/bajty/LBA i inne jednostki, dane kontrolera oraz urządzenia, RDB/MBR, MaxTransfer/Mask, filesystem; niewspierane dane oznaczone jako nieznane. Okno tylko do odczytu, na małej pamięci 68000, z oddzielnym uruchamianiem kosztownych analiz, opcją kopiowania informacji i wersją CLI.
 
@@ -699,7 +699,7 @@ Szczegóły: [Disk Vet po Alpha 10](DISK_VET_ALPHA11.md#optional-metadata-backup
 
 **Bezpieczeństwo:** Restore wymaga weryfikacji nośnika docelowego, kopii aktualnego RDB, podglądu planowanych zmian blok po bloku, jawnego potwierdzenia, zapisu z późniejszym odczytem weryfikującym, procedury odzyskiwania po przerwanym zapisie. Nie obiecywać atomowości. W przypadku niezgodnej pojemności nie wykonywać Restore bez osobnej, bezpiecznej analizy.
 
-**Status:** Sheep Inventory zapisuje surową kopię zarezerwowanego obszaru RDB na obsługiwanym dysku oraz sektor LBA 0 dla klasycznego MBR z partycjami podstawowymi. Restore RDB ma ograniczoną ścieżkę offline dla ROM scsi.device i zgodnych metadanych RDSK/PART. Restore MBR oraz przywracanie metadanych na cele o zmienionym układzie pozostają otwarte.
+**Status:** Information zapisuje surową kopię zarezerwowanego obszaru RDB na obsługiwanym dysku oraz sektor LBA 0 dla klasycznego MBR z partycjami podstawowymi. Restore RDB ma ograniczoną ścieżkę offline dla ROM scsi.device i zgodnych metadanych RDSK/PART. Restore MBR oraz przywracanie metadanych na cele o zmienionym układzie pozostają otwarte.
 
 #### Restore RDB i Restore MBR — wymagania przed wdrożeniem
 
@@ -716,7 +716,7 @@ Szczegóły: [Disk Vet po Alpha 10](DISK_VET_ALPHA11.md#optional-metadata-backup
 
 **Klasyfikacja:** `zgodne`, `większy nośnik / końcowe miejsce niewykorzystane`, `mniejszy nośnik / wyjście partycji lub metadanych poza koniec`, `niespójna geometria`, `nieznane / brak wiarygodnej pojemności`. Raportować rozbieżności w bajtach, LBA i (gdy sensowne) cylindrach, z pochodzeniem każdego pomiaru.
 
-**Pułapki:** RDB zapisany wewnątrz partycji MBR typu `0x76` musi być oceniany według granic **tego kontenera**, a nie swobodnego obszaru całej karty; hybrydowy MBR+RDB, inne systemy plików, bloki zarezerwowane i nieznane obszary mają być uwzględniane. Nie nazywać obszaru „wolnym do zapisu”, dopóki nie wykluczono istniejących danych. Ostrzeżenie i bezpieczne porady w Sheep Inventory/CLI/GadTools 640×256.
+**Pułapki:** RDB zapisany wewnątrz partycji MBR typu `0x76` musi być oceniany według granic **tego kontenera**, a nie swobodnego obszaru całej karty; hybrydowy MBR+RDB, inne systemy plików, bloki zarezerwowane i nieznane obszary mają być uwzględniane. Nie nazywać obszaru „wolnym do zapisu”, dopóki nie wykluczono istniejących danych. Ostrzeżenie i bezpieczne porady w Information/CLI/GadTools 640×256.
 
 **Status:** backlog, **brak nowej implementacji**; wykorzystać obecny parser RDB i częściowy audyt kolizji.
 
@@ -892,7 +892,7 @@ copied byte count alone is insufficient to locate its cursor.
 Surface Scan, Create Image, all Copy modes and Restore Image display
 a result after a started operation completes, stops or fails. The
 result includes both endpoints, processed sectors and bytes, and the
-counters applicable to the operation. Sheep Inventory shows export
+counters applicable to the operation. Information shows export
 sizes for Backup RDB and Backup MBR and separate comparison,
 verified-write and final verification counters for Restore RDB.
 
@@ -1209,19 +1209,14 @@ w ShapeShifterze dla DeviceDisk i całego startowego dysku SCSI.
 Brak zgodnego sterownika lub zbyt mały cel nie może skutkować zapisem
 w wariancie startowym.
 
-### DOL-088 — Sheep Inventory: zmiana folderu startowego Classic Mac OS
+### DOL-088 — Information: zmiana folderu startowego Classic Mac OS
 
-**Status:** backlog. W Sheep Inventory pokazać bieżący blessed folder
-i pozwolić użytkownikowi wskazać inny folder na tym samym wolumenie.
-Zakres: HFS Standard i obsługiwane warianty HFS Plus, dla Classic Mac OS
-do 8.1 włącznie; bez zmiany blessingu OS X.
-
-Przed zapisem sprawdzić, czy wybrany katalog zawiera rozpoznawalny
-plik System. W Warning Review pokazać obecną i nową ścieżkę oraz
-wykrytą wersję systemu. Po potwierdzeniu zaktualizować wyłącznie
-metadane blessingu w nagłówku głównym i zapasowym na wybranym,
-bezpiecznie odmontowanym wolumenie. Anulowanie lub niepewny stan
-wolumenu nie zmienia danych.
+**Status:** działa dla plików HFS Standard. Information wyświetla
+ścieżki i wersje Systemów, zaznacza bieżący folder i po potwierdzeniu
+zmienia wyłącznie pole blessingu w głównym MDB w istniejącym,
+wyłącznie zablokowanym FileDisku. Zapasowy MDB pozostaje bez zmian.
+Przy anulowaniu lub braku wyłącznego dostępu nie ma zapisu.
+Obsługa partycji i HFS Plus pozostaje otwarta; bez blessingu OS X.
 
 **Warunek ukończenia:** na kopii testowej z dwoma folderami systemowymi
 sprawdzić zmianę i odczyt nowego blessingu po ponownym otwarciu oraz

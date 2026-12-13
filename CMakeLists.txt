@@ -822,7 +822,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   endforeach()
 endif()
 
-# Shared field-streaming layer for future Sheep Inventory GUI and host CLI.
+# Shared field-streaming layer for future Information GUI and host CLI.
 add_library(dollyinventory STATIC src/dolly_inventory.c)
 target_include_directories(dollyinventory PUBLIC ${PROJECT_SOURCE_DIR}/include)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -835,11 +835,11 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-inventory PRIVATE -UNDEBUG)
 endif()
 
-# Host-only Sheep Inventory CLI prototype. Later GadTools UI consumes same field stream.
+# Host-only Information CLI prototype. Later GadTools UI consumes same field stream.
 add_executable(dolly-inventory src/dolly_inventory_inspect.c)
 target_link_libraries(dolly-inventory PRIVATE dollydosargs dollyinventory dollymap dollymaxtransfer)
 
-# Unified non-destructive notices used by future Sheep Inventory UI.
+# Unified non-destructive notices used by future Information UI.
 add_library(dollyinventorynotices STATIC src/dolly_inventory_notices.c)
 target_include_directories(dollyinventorynotices PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(dollyinventorynotices PUBLIC dollymaxtransfer dollyrdbaudit)

@@ -16,6 +16,6 @@ ctest --test-dir build --output-on-failure
 ```
 
 Later development added the [native MC68000 build](NATIVE_SMOKE.md),
-[Sheep Inventory](SHEEP_INVENTORY.md), [Surface Scan](SURFACE_SCAN.md)
+[Information](INFORMATION.md), [Surface Scan](SURFACE_SCAN.md)
 and [Create Image](CREATE_IMAGE.md). The [roadmap](ROADMAP.md) and
 [test matrix](TEST_MATRIX.md) give the current status.

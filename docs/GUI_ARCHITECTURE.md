@@ -1,6 +1,6 @@
 # Dolly GUI architecture — MVP GadTools only; future optional backends
 
-**Current status:** the native GadTools prototype includes the Cycle-based main window, endpoint pickers, Sheep Inventory, resizable Sheep Counter via Details, ASL file selection and font settings, and a shared transfer warning window. Optional ReAction/MUI backends remain design work. Dated entries below record the state at their milestones. See the [current test matrix](TEST_MATRIX.md).
+**Current status:** the native GadTools prototype includes the Cycle-based main window, endpoint pickers, Information, resizable Sheep Counter via Details, ASL file selection and font settings, and a shared transfer warning window. Optional ReAction/MUI backends remain design work. Dated entries below record the state at their milestones. See the [current test matrix](TEST_MATRIX.md).
 
 ## GUI backends
 
@@ -10,7 +10,7 @@
 | ReAction | **Post-MVP optional external module** | Developed and distributed later, only when its classes/libraries are installed |
 | MUI | **Post-MVP, later than the core GUI**, independent optional module | Only if installed, never mandatory |
 
-**MVP freeze (2026-11-17):** No ReAction/MUI implementation, runtime loading, compatibility testing or packaging is a condition for the MVP release. Their design contract may be retained to avoid future architectural coupling, but their delivery is an independent **post-MVP** milestone. All screens, dialogs, warnings and Sheep Inventory in MVP use GadTools. The standard executable has no link-time dependency on ReAction or MUI. Resource files and future plug-ins use the installation root `DOLLY:`; see [installation layout](INSTALLATION.md).
+**MVP freeze (2026-11-17):** No ReAction/MUI implementation, runtime loading, compatibility testing or packaging is a condition for the MVP release. Their design contract may be retained to avoid future architectural coupling, but their delivery is an independent **post-MVP** milestone. All screens, dialogs, warnings and Information in MVP use GadTools. The standard executable has no link-time dependency on ReAction or MUI. Resource files and future plug-ins use the installation root `DOLLY:`; see [installation layout](INSTALLATION.md).
 
 The versioned toolkit-neutral contract lives in `include/dolly_gui_backend.h`. It defines a core-owned host interface and a backend table for events/main window/notice/window relayout. **It is a design contract, not an implemented dynamic loader**. We must verify actual AmigaOS shared-library/LoadSeg ABI, compiler calling conventions, symbol lifetime and packaging before describing modules as loadable plugins. Backend failure must show a brief message and revert to built-in GadTools, never fail to launch Dolly.
 
@@ -1286,7 +1286,7 @@ then **Source** and **Destination**. Removed the decorative in-client
 heading "Dolly / Operation & devices" entirely, and reclaimed the
 vertical row previously reserved for it. The three primary buttons
 share the same calculated width (with matching 6px gaps):
-**Sheep Counter**, **Sheep Inventory**, **Quit**. Sheep Inventory
+**Sheep Counter**, **Information**, **Quit**. Information
 is a disabled BUTTON_KIND placeholder and performs no action; it
 must stay disabled even while an operation is running.
 
@@ -1435,7 +1435,7 @@ validates that the physical sector size returned by either
 128 and 65536 bytes inclusive. A nonzero sector size alone is not
 adequate evidence of usable media. If TD geometry is invalid, attempt
 the existing SCSI capacity fallback. A verified geometry also records
-its origin (`TRACKDISK` or `SCSI_CAPACITY10`) for future Sheep Inventory
+its origin (`TRACKDISK` or `SCSI_CAPACITY10`) for future Information
 and capacity audits. Where SCSI INQUIRY did not identify the model,
 the Device info field shows the sector size and evidence source.
 No writes, enumeration of arbitrary unit numbers or auto-probing have
@@ -1458,7 +1458,7 @@ not only the GadTools enabled state. Query never writes media; it does
 not certify the controller for future imaging or repair operations.
 Cross-build and visual testing remain pending.
 
-### M1.45 — first Sheep Inventory window
+### M1.45 — first Information window
 
 The approved Dolly main layout remains frozen. Only the version string
 changes to `Dolly M1.45`. Choosing the Inventory operation and pressing
@@ -1474,10 +1474,10 @@ The M1.45 window has a fixed 606x204 outer rectangle designed for the
 640x256 baseline. Its real hardware behavior and pixel-fit are pending
 WinUAE verification; no media writer is connected.
 
-### M1.46 — Sheep Inventory details beside partition list
+### M1.46 — Information details beside partition list
 
 Keep the accepted main window exactly as in M1.41; update only the
-SHINEPEN build label to `Dolly M1.46`. In the separate Sheep Inventory
+SHINEPEN build label to `Dolly M1.46`. In the separate Information
 view, the LISTVIEW is narrowed to the left column and the right panel
 shows details for the selected partition. Initial state prompts for a
 selection. LISTVIEW IDCMP_GADGETUP code is copied before GT_ReplyIMsg,
@@ -1531,7 +1531,7 @@ MBR calls must use it before submitting writes.
 ### Read-only data views
 
 Use a GadTools LISTVIEW with clipboard support for new views that present
-queried or parsed data. In Sheep Inventory, clicking a header or detail
+queried or parsed data. In Information, clicking a header or detail
 row copies its complete text to the Amiga clipboard, even when the
 visible label is clipped. The left list selects a partition. Keep the existing meaning of the row selection and show the copy
 result in the status area. Use IFF FTXT/CHRS on clipboard.device unit 0.
@@ -1548,7 +1548,7 @@ the current text, including edits made without pressing Return.
 | Main | Size rows from the active font and align Settings, Start and Stop with the three selector columns. Measure Progress and the percentage field. Details is half a column wide and opens Sheep Counter during an operation. The progress row is ghosted when idle. |
 | Source and Destination | Measure the mode heading, selection and property columns and Query. Use a compact partition heading when the full caption does not fit its column. |
 | Sheep Counter | Measure footer rows and gadget widths from the active font. Align the scan frame with the footer and place the percentage inside the progress well. Grid markers use the active interface font when the glyph fits the tile. |
-| Sheep Inventory | Measure footer buttons and clip status text using the window raster port. |
+| Information | Measure footer buttons and clip status text using the window raster port. |
 | Settings | Size the client area from measured labels, help messages and row height. Use the actual gadget placement for hover help. |
 | Surface Scan parameters and log | Measure form labels, editable fields, and footer buttons. Use the font height for control rows. |
 | Destructive confirmation | Wrap the operation and warning by pixel width and size the dialog from the actual line count. Refuse confirmation if the warning cannot fit. |

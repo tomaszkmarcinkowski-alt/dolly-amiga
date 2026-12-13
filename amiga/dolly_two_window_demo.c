@@ -176,7 +176,7 @@ static DollyEndpointPicker source_picker,target_picker;
 static DollyNativeInventoryView inventory_view;
 static STRPTR demo_operations[]={
     (STRPTR)"Surface Scan",
-    (STRPTR)"Inventory",
+    (STRPTR)"Information",
     (STRPTR)"Copy",
     (STRPTR)"Restore Image",
     (STRPTR)"Create Image",
@@ -748,7 +748,7 @@ static void update_main_status(void) {
         text_copy(main_view.status_label,sizeof(main_view.status_label),source_file_status);
     else if(selected_operation==DOLLY_DEMO_INVENTORY && can)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
-                  "Ready for read-only Inventory.");
+                  "Ready for read-only Information.");
     else if(selected_operation==DOLLY_DEMO_DISK_VET)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   can?(vet_mode==VET_HISTORY_MODE?"Ready to scan for deleted files (read-only).":
@@ -2147,7 +2147,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                     if(!dolly_inventory_view_open(&inventory_view,
                                                    public_screen,&selected_source) &&
                        notices==plugin_notice_count)
-                        dolly_amiga_easy_request(v->window,"Dolly","Could not open Sheep Inventory.","OK",NULL,NULL);
+                        dolly_amiga_easy_request(v->window,"Dolly","Could not open Information.","OK",NULL,NULL);
                 } else if(selected_operation==DOLLY_DEMO_DISK_VET) {
                     const int opened=vet_mode==VET_HISTORY_MODE?
                         dolly_amiga_disk_vet_history(v->window,selected_source.path,MAIN_DETAILS_ID,MAIN_STOP_ID,

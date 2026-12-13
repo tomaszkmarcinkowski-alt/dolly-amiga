@@ -10,7 +10,7 @@ Prove that the portable read-only core can run as an AmigaOS CLI program on a Mo
 
 The executable `dolly-native-smoke` supports:
 - `--version` — print the tool identity;
-- `--selftest` — build a tiny synthetic RDSK/PART inside an in-memory buffer, parse it, verify checksums, inspect byte ranges, execute the RDB collision audit, stream the PART's Sheep Inventory fields, evaluate MaxTransfer, verify DMA mask/address boundaries and check NSD64 command planning;
+- `--selftest` — build a tiny synthetic RDSK/PART inside an in-memory buffer, parse it, verify checksums, inspect byte ranges, execute the RDB collision audit, stream the PART's Information fields, evaluate MaxTransfer, verify DMA mask/address boundaries and check NSD64 command planning;
 - `--help` / no arguments — show instructions.
 
 **This tool does NOT open any device.** It cannot write to any disk. A successful smoke test proves only a small portable code path, not the correctness of AmigaOS I/O drivers, NSD/TD64, DMA or bootability.

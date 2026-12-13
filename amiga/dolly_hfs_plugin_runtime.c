@@ -39,15 +39,44 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
         out->media=dolly_apple_media_probe(r->source,r->start,r->bytes);
         out->mac_system=dolly_mac_system_probe(r->source,r->start,r->bytes,out->media);
         break;
+    case DOLLY_HFS_OP_PROBE_REPAIR:
+        out->media=dolly_apple_media_probe(r->source,r->start,r->bytes);
+        if(out->media==DOLLY_APPLE_UNKNOWN && !r->start && r->bytes==capacity &&
+           dolly_hfs_mdb_recovery_candidate(r->source))
+            out->media=DOLLY_APPLE_HFS;
+        break;
+    case DOLLY_HFS_OP_SYSTEM_INVENTORY: {
+        DollyMacSystemFolders *rows=r->system_folders;
+        unsigned char mdb[512];
+        if(!rows || dolly_apple_media_probe(r->source,r->start,r->bytes)!=DOLLY_APPLE_HFS ||
+           dolly_block_read(r->source,r->start+1024u,mdb,sizeof(mdb)).status!=DOLLY_BLOCK_OK) {
+            why="Not a supported Classic HFS FileDisk.";
+            break;
+        }
+        const char *scan=dolly_mac_system_folders(r->source,r->start,r->bytes,rows);
+        if(scan)snprintf(rows->scan_error,sizeof(rows->scan_error),"%s",scan);
+        rows->volume_bytes=r->bytes;
+        if(mdb[36] && mdb[36]<=27u) {
+            for(unsigned i=0;i<mdb[36];++i)
+                rows->volume_name[i]=mdb[37u+i]>=32u && mdb[37u+i]!=127u?(char)mdb[37u+i]:'?';
+            rows->volume_name[mdb[36]]=0;
+        }
+        out->audit_status=dolly_hfs_audit(r->source,r->start,r->bytes,&out->detail.audit);
+        if((out->audit_status==DOLLY_HFS_AUDIT_OK || out->audit_status==DOLLY_HFS_AUDIT_ISSUES) &&
+           out->detail.audit.bitmap_scanned) {
+            rows->free_verified=1;
+            rows->free_bytes=(uint64_t)out->detail.audit.free_blocks*out->detail.audit.allocation_block_bytes;
+        }
+        break;
+    }
     case DOLLY_HFS_OP_SYSTEM_FOLDERS:
         why=dolly_mac_system_folders(r->source,r->start,r->bytes,r->system_folders);
         break;
-    case DOLLY_HFS_OP_BLESS_VIEW:
+    case DOLLY_HFS_OP_PLAN_BLESSING:
         if(r->start || r->bytes!=capacity || r->target_sectors>UINT32_MAX)
             why="Choose a whole flat HFS image and a valid System Folder.";
         else
-            why=dolly_hfs_open_blessed_view(r->source,(uint32_t)r->target_sectors,
-                                           &out->detail.audit,&out->view);
+            why=dolly_hfs_plan_blessing(r->source,(uint32_t)r->target_sectors,&out->detail.bless);
         break;
     case DOLLY_HFS_OP_SCRIPT_HINT:
         out->detail.script_hint=dolly_mac_hfs_plus_script_hint(r->source,r->start,r->bytes);

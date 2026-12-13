@@ -39,6 +39,12 @@ const char *dolly_amiga_hfs_call(DollyAmigaHfs *h,uint32_t action,DollyBlockSour
     return dolly_amiga_hfs_call_review(h,action,source,start,bytes,sectors,out,NULL);
 }
 
+const char *dolly_amiga_hfs_inventory(DollyAmigaHfs *h,DollyBlockSource *source,
+                                      uint64_t bytes,DollyMacSystemFolders *rows) {
+    DollyHfsPluginResult out;
+    return call(h,DOLLY_HFS_OP_SYSTEM_INVENTORY,source,0,bytes,0,&out,NULL,rows);
+}
+
 void dolly_amiga_hfs_close(DollyAmigaHfs *h) {
     if(!h->segment)return;
     if(h->view) {

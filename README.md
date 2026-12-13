@@ -18,7 +18,7 @@ Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga compu
 
 The main program still handles device I/O, confirmations, verification and
 undo. Optional modules are now grouped by responsibility: one each for OFS/FFS,
-SFS and PFS/3, plus Diagnostics (Surface Scan and Sheep Inventory) and RDB
+SFS and PFS/3, plus Diagnostics (Surface Scan and Information) and RDB
 Recovery. Undelete uses the same OFS/FFS module as Disk Vet.
 
 Missing or incompatible plugins disable the affected actions once their
@@ -59,7 +59,7 @@ report only a 512-byte logical sector size remain usable.
 
 | Feature | Current scope |
 | --- | --- |
-| Sheep Inventory | Inspect device geometry and RDB/MBR partitions, copy details to the clipboard, export partition-table backups and restore RDB on supported offline targets. |
+| Information | Inspect device geometry and RDB/MBR partitions, copy details to the clipboard, export partition-table backups and restore RDB on supported offline targets. |
 | Surface Scan | Read-only scan of a selected sector range with retries, LBA/CHS reporting and an exportable log. |
 | Create Image | Write staged RAW, HDF or IFF DOLY images, with split output available in IFF DOLY. Resume single-file images from a verified DLRP checkpoint through **Project → Resume operation...**. DOLY offers raw, Fast (PackBits) and Compact (LZSS/PackBits) modes. |
 | Restore Image | Write RAW/HDF or single-file and split IFF DOLY images to a whole device or in-range RDB partition. Size differences and layout discrepancies require explicit confirmation. **Resume operation...** also accepts Restore and sector-copy checkpoints. |

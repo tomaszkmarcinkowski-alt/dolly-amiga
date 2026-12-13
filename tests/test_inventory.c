@@ -127,5 +127,5 @@ int main(void){
     assert(!strcmp(dolly_inventory_availability_name(DOLLY_INV_INCONSISTENT),"inconsistent"));
     assert(dolly_inventory_partition(0,collect,&c)==-1);
     assert(dolly_inventory_partition(&p,0,&c)==-1);
-    puts("Sheep Inventory streaming field tests passed");return 0;
+    puts("Information streaming field tests passed");return 0;
 }

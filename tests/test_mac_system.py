@@ -1,4 +1,5 @@
 """Synthetic blessed HFS/HFS+ sources and resource forks for read-only preflight."""
+import os
 import pathlib
 import struct
 import subprocess
@@ -195,36 +196,44 @@ def main(tool):
 
         original = classic_inventory()
         path.write_bytes(original)
-        dst = path.with_name('blessed.hfv')
         def invoke(*args, expected=0):
             r = subprocess.run([tool, *map(str,args)], capture_output=True)
             assert r.returncode==expected, r
             return r.stdout
         assert b'80 Proof:Mac OS | Mac OS 8.1.0' in invoke('list-hfs-system-folders',path)
-        invoke('bless-hfs-system-folder',path,dst,82,expected=1)
-        assert not dst.exists()
-        invoke('bless-hfs-system-folder',path,dst,80)
+        invoke('bless-hfs-system-folder',path,82,expected=1)
+        assert path.read_bytes()==original
+        if os.name == 'posix':
+            import fcntl
+            with path.open('rb') as guard:
+                fcntl.flock(guard, fcntl.LOCK_SH)
+                invoke('bless-hfs-system-folder',path,80,expected=1)
+                assert path.read_bytes()==original
+        invoke('bless-hfs-system-folder',path,80)
         expect=original[:]
         pack(expect, 'I', HEADER+92, 80)
-        assert dst.read_bytes()==expect and path.read_bytes()==original
-        assert b'* 80 Proof:Mac OS' in invoke('list-hfs-system-folders',dst)
-        invoke('bless-hfs-system-folder',path,dst,80,expected=1)
-        assert dst.read_bytes()==expect
-        dst.unlink()
+        assert path.read_bytes()==expect
+        assert b'* 80 Proof:Mac OS' in invoke('list-hfs-system-folders',path)
+        invoke('bless-hfs-system-folder',path,80,expected=1)
+        assert path.read_bytes()==expect
         for bad in (classic_inventory(0x08,0x50), original.replace(b'FNDR',b'APPL',1)):
             path.write_bytes(bad)
-            invoke('bless-hfs-system-folder',path,dst,80,expected=1)
-            assert not dst.exists() and path.read_bytes()==bad
+            invoke('bless-hfs-system-folder',path,80,expected=1)
+            assert path.read_bytes()==bad
+        absent=path.with_name('absent.hfv')
+        invoke('bless-hfs-system-folder',absent,80,expected=1)
+        assert not absent.exists()
         dual=classic_inventory(two=True)
         path.write_bytes(dual)
         found=invoke('list-hfs-system-folders',path)
         assert b'* 80 Proof:Mac OS | Mac OS 8.1.0' in found
         assert b'90 Proof:Older Mac | Mac OS 7.5.3' in found
-        invoke('bless-hfs-system-folder',path,dst,90)
+        invoke('bless-hfs-system-folder',path,90)
         expect=dual[:]
         pack(expect,'I',HEADER+92,90)
-        assert dst.read_bytes()==expect and path.read_bytes()==dual
-        assert b'Mac OS 7.5.3' in invoke('inspect-mac-system',dst)
+        assert path.read_bytes()==expect
+        assert b'Mac OS 7.5.3' in invoke('inspect-mac-system',path)
+        assert list(path.parent.iterdir())==[path]
         for plus in (False, True):
             run(fixture(plus, 0x08, 0x10), b'Mac OS 8.1: within')
             run(fixture(plus, 0x08, 0x50), b'Mac OS 8.5: will not boot')

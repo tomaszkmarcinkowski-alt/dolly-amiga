@@ -67,6 +67,8 @@ typedef struct DollyHfsFreeCountRepair {
     DollyHfsAuditStatus audit_status;
     uint16_t previous_alternate;
 } DollyHfsFreeCountRepair;
+/* Bounded repair routing inside hfs.plugin; never authorizes repair. */
+int dolly_hfs_mdb_recovery_candidate(DollyBlockSource *source);
 /* Flat HFS Standard with verified ownership. Projects either isolated stale
  * free counts, a corroborated primary signature or a completely erased
  * primary MDB supported by a catalog-verified alternate.
@@ -74,8 +76,13 @@ typedef struct DollyHfsFreeCountRepair {
 const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_primary_recovery,
                                      DollyHfsFreeCountRepair *plan,DollyBlockSource **view);
 
-/* Verified copy-only blessing. Exact flat HFS Standard, no overwrite. */
-const char *dolly_hfs_open_blessed_view(DollyBlockSource *,uint32_t,DollyHfsAudit *,DollyBlockSource **);
+typedef struct DollyHfsBlessPatch {
+    uint32_t offset;
+    unsigned char before[4],after[4];
+} DollyHfsBlessPatch;
+/* Return only the validated four-byte edit. The caller must hold the
+ * source exclusively across planning, write, readback and rollback. */
+const char *dolly_hfs_plan_blessing(DollyBlockSource *,uint32_t,DollyHfsBlessPatch *);
 
 typedef enum DollyHfsResizeStatus {
     DOLLY_HFS_RESIZE_GEOMETRY_FITS,

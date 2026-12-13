@@ -575,7 +575,7 @@ The image was attached read-only.
 | --- | --- | --- |
 | Host CTest | 32/32 passed | GitHub Actions is tracked separately. |
 | Native build | MC68000 `dolly-two-window-demo` compiled with the m68k toolchain. | Physical Amiga certification. |
-| Sheep Inventory | FS-UAE A600 / AmigaOS 2.05 exercised RDB/MBR detail views and clipboard. | Real controllers and broader disk layouts. |
+| Information | FS-UAE A600 / AmigaOS 2.05 exercised RDB/MBR detail views and clipboard. | Real controllers and broader disk layouts. |
 | Surface Scan | Whole-unit and partition checks, a 5 GiB image with distinct test data across 4 GiB, retry/error injection, LBA/CHS log export and Sheep Counter resize. | Interactive ASL selection for log export, all-media coverage and intermittent READ CAPACITY(10) sentinel on reopen. |
 | Create Image | FS-UAE wrote a 6,193,152-byte partition HDF to RAM: and matched the source byte for byte. DLY v1 for that extent passed independent CRC32 verification for 378 data chunks. | Interactive ASL selection, output to a separate physical unit and ADF creation. |
 | DLY v2 | Both modes decoded byte for byte with independent CRC verification on a 192-sector mixed fixture. Cycle-exact A600: Fast 66,276 bytes in 7.40 s, Compact 38,164 bytes in 9.56 s, raw DLY reference 98,508 bytes. | Larger media and additional profiles. |
@@ -1439,8 +1439,8 @@ in this stage.
 | ID | 640×256 WinUAE regression | Expected |
 |---|---|---|
 | GUI-131 | Open main window | Operation, Info, Source, Destination in order; no decorative heading |
-| GUI-132 | Sheep Counter / Sheep Inventory / Quit | Equal widths and even gaps, no overlap |
-| GUI-133 | Sheep Inventory | Always disabled; never launches a window or operation |
+| GUI-132 | Sheep Counter / Information / Quit | Equal widths and even gaps, no overlap |
+| GUI-133 | Information | Always disabled; never launches a window or operation |
 | GUI-134 | Main titles, buttons, Operation Cycle | No visible "demo" or "preview" suffixes; title "Dolly" |
 | GUI-135 | Main Progress at idle | `0 / 192 (0%)`, recessed field and Progress label |
 | GUI-136 | Run demo engine (no actual I/O) | Percentage reaches 100% without overflowing its field |
@@ -1560,11 +1560,11 @@ Source changes not yet cross-compiled or tested in WinUAE. Device selection is n
 
 Native cross-build and WinUAE tests remain pending; this is not media-write certification.
 
-## AM. M1.45 — first native Sheep Inventory view
+## AM. M1.45 — first native Information view
 
 | ID | WinUAE check | Expected |
 |---|---|---|
-| GUI-190 | Select Inventory operation, Source Physical, press Start | Opens separate Dolly - Sheep Inventory; no synthetic Sheep Counter operation |
+| GUI-190 | Select Information operation, Source Physical, press Start | Opens separate Dolly - Information; no synthetic Sheep Counter operation |
 | GUI-191 | Query supported 512 B/sector physical unit | Shows queried device name, capacity and source of geometry |
 | GUI-192 | Drive with valid RDB/MBR | Read-only scan lists up to 16 partition labels and reports declared partition count |
 | GUI-193 | Unsupported/failed RDB/MBR or sector size !=512 | Explicit unavailable/unsupported message, not a fabricated partition list |
@@ -1583,7 +1583,7 @@ A verified device (`scsi.device` unit 0, UAE-IDE image) returned `RDB: 0 partiti
 
 User confirmed the tested UAE-IDE image has four partitions. Initial screenshot displayed four list entries as `0:` with damaged captions and `RDB: 0 partition(s) declared`. Thus the earlier empty-list hypothesis was wrong and did not explain the defect. The native inventory renderer used `%u` for its list indices/count while existing working Amiga GUI code uses `%lu` with `(unsigned long)`; the affected formatting is now consistent with the working code. Added diagnostic `INVENTORY:` lines for scanner result/count and each raw partition label in the Amiga Shell. RDB/MBR default partition labels also use `%lu`. Re-test the same four-partition disk: require count 4 and all four correct labels before closing the incident. If raw diagnostic labels are also corrupt, the partition parser needs a separate correction; never misreport the medium as empty.
 
-## AN. M1.46 — Sheep Inventory: selected partition details
+## AN. M1.46 — Information: selected partition details
 
 | ID | WinUAE test | Expected |
 |---|---|---|
@@ -1595,7 +1595,7 @@ User confirmed the tested UAE-IDE image has four partitions. Initial screenshot 
 | GUI-203 | MBR image | Declared type code/name, role, active flag, LBA range, sector count and size |
 | GUI-204 | Refresh/close/reopen | Selected row and text stay consistent; no stale gadgets |
 | GUI-205 | Main Dolly window | M1.41 approved layout unchanged, SHINEPEN build marker Dolly M1.46 |
-| GUI-206 | Resize Sheep Inventory with a selected MBR or RDB row | Driver, Unit, Geometry, Disk Name and the partition count stay at the top. The list scales, the selection stays visible, and the buttons follow the bottom edge. |
+| GUI-206 | Resize Information with a selected MBR or RDB row | Driver, Unit, Geometry, Disk Name and the partition count stay at the top. The list scales, the selection stays visible, and the buttons follow the bottom edge. |
 
 M1.46 Release cross-build passed with `-m68000 -noixemul`.
 `m68k-amigaos-objdump -f` identified `dolly-two-window-demo` as Amiga
@@ -1622,7 +1622,7 @@ The view uses a saved, bounded read-only scan result; selection never sends
 additional device I/O and all displayed RDB fields are *declared* metadata,
 not an assertion about active filesystem/controller configuration.
 
-### Sheep Inventory RDB backup
+### Information RDB backup
 
 On the same FS-UAE A600 with GadTools 37.110, **Backup RDB** opened the
 ASL save requester and saved to the selected `DOLLYTEST:` drawer. The
@@ -2733,7 +2733,7 @@ for RAW, IFF DOLY, ShapeShifter's RAW-only mode, Smart Copy and both
 Disk Vet modes. It also checked that operation options are disabled
 while an operation is running.
 
-### Sheep Inventory metadata results
+### Information metadata results
 
 FS-UAE on an A600 with Kickstart 37.350 used two disposable IDE
 hardfiles. **Backup RDB** reported 32 sectors and 16384 output bytes.

@@ -22,11 +22,13 @@
 #ifdef _WIN32
 #include <direct.h>
 #include <io.h>
+#include <share.h>
 #include <windows.h>
 #include <winioctl.h>
 #include <bcrypt.h>
 #else
 #include <unistd.h>
+#include <sys/file.h>
 #endif
 
 enum { SECTOR = 512, BATCH = 16384, PATH_CAP = 4096, DEFAULT_PART = 524288 };
@@ -999,18 +1001,77 @@ static int list_hfs_system_folders(const char *input) {
     return !!why;
 }
 
-static int bless_hfs_file(const char *input,const char *destination,uint32_t folder) {
-    DollyBlockSource *source=NULL,*view=NULL;
-    DollyHfsAudit audit;
-    const char *why="Cannot open the HFS source for reading.";
-    if(dolly_block_open_file(input,&source)==DOLLY_BLOCK_OK)
-        why=dolly_hfs_open_blessed_view(source,folder,&audit,&view);
-    if(!why && !publish_hfs_file(view,destination,audit.allocated_blocks,audit.free_blocks))
-        why="Could not verify or publish the new HFS image. Existing files are protected.";
-    if(why)fprintf(stderr,"%s\n",why);
-    else printf("Blessed System Folder CNID %" PRIu32 " in the new FileDisk. Original image unchanged.\n",folder);
-    dolly_block_close(view);
+static FILE *open_existing_bless_target(const char *path) {
+#ifdef _WIN32
+    FILE *f=_fsopen(path,"r+b",_SH_DENYRW);
+    if(f && GetFileType((HANDLE)_get_osfhandle(_fileno(f)))!=FILE_TYPE_DISK) {
+        fclose(f);f=NULL;
+    }
+    return f;
+#else
+    struct stat status;
+    int fd=open(path,O_RDWR|O_NONBLOCK);
+    if(fd<0)return NULL;
+    if(fstat(fd,&status)!=0 || !S_ISREG(status.st_mode) || flock(fd,LOCK_EX|LOCK_NB)!=0) {
+        close(fd);return NULL;
+    }
+    FILE *f=fdopen(fd,"r+b");
+    if(!f)close(fd);
+    return f;
+#endif
+}
+
+static DollyBlockReadResult read_bless_target(void *context,uint64_t at,void *out,size_t bytes) {
+    FILE *f=context;
+    if(at>INT32_MAX || fseek(f,(long)at,SEEK_SET)!=0 || fread(out,1,bytes,f)!=bytes)
+        return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,bytes};
+}
+
+static void borrow_bless_target(void *f){(void)f;}
+
+static int write_bless_target(FILE *f,const DollyHfsBlessPatch *patch,const unsigned char bytes[4]) {
+    unsigned char actual[4];
+    clearerr(f);
+    return patch->offset<=INT32_MAX && fseek(f,(long)patch->offset,SEEK_SET)==0 &&
+           fwrite(bytes,1,4,f)==4 && fflush(f)==0 &&
+#ifdef _WIN32
+           _commit(_fileno(f))==0 &&
+#else
+           fsync(fileno(f))==0 &&
+#endif
+           read_bless_target(f,patch->offset,actual,sizeof(actual)).status==DOLLY_BLOCK_OK &&
+           !memcmp(bytes,actual,sizeof(actual));
+}
+
+static int bless_hfs_file(const char *input,uint32_t folder) {
+    DollyBlockSource *source=NULL;
+    DollyHfsBlessPatch patch;
+    FILE *f=open_existing_bless_target(input);
+    const char *why="Could not lock an existing regular image for writing.";
+    if(!f)goto done;
+    why="Could not size the locked HFS image.";
+    if(fseek(f,0,SEEK_END)!=0)goto done;
+    const long length=ftell(f);
+    if(length<=0 || length>INT32_MAX ||
+       dolly_block_open_backend((uint64_t)length,read_bless_target,borrow_bless_target,f,&source)!=DOLLY_BLOCK_OK)
+        goto done;
+    why=dolly_hfs_plan_blessing(source,folder,&patch);
+    if(why)goto done;
+    unsigned char actual[4];
+    why="The verified blessing field changed before writing; nothing was saved.";
+    if(read_bless_target(f,patch.offset,actual,sizeof(actual)).status!=DOLLY_BLOCK_OK ||
+       memcmp(patch.before,actual,sizeof(actual)))goto done;
+    why=NULL;
+    if(!write_bless_target(f,&patch,patch.after))
+        why=write_bless_target(f,&patch,patch.before)?
+            "Could not verify the new blessing. The old selection was restored.":
+            "Could not write or restore the blessing. Check this FileDisk before use.";
+done:
     dolly_block_close(source);
+    if(f && fclose(f)!=0 && !why)why="The image did not close cleanly. Recheck before use.";
+    if(why)fprintf(stderr,"%s\n",why);
+    else printf("Blessed System Folder CNID %" PRIu32 " in place.\n",folder);
     return !!why;
 }
 
@@ -1122,13 +1183,13 @@ static int image_legacy(int argc,char **argv) {
     }
     if(argc==3 && !strcmp(argv[1],"list-hfs-system-folders"))
         return list_hfs_system_folders(argv[2]);
-    if(argc==5 && !strcmp(argv[1],"bless-hfs-system-folder")) {
+    if(argc==4 && !strcmp(argv[1],"bless-hfs-system-folder")) {
         uint64_t n;
-        if(!parse_sectors(argv[4],&n) || !n || n/512u>UINT32_MAX) {
+        if(!parse_sectors(argv[3],&n) || !n || n/512u>UINT32_MAX) {
             fputs("Provide the nonzero folder CNID from list-hfs-system-folders.\n",stderr);
             return 2;
         }
-        return bless_hfs_file(argv[2],argv[3],(uint32_t)(n/512u));
+        return bless_hfs_file(argv[2],(uint32_t)(n/512u));
     }
     if(argc==4 && !strcmp(argv[1],"repair-hfs-free-count"))
         return repair_hfs_file(argv[2],argv[3],0)?0:1;
@@ -1276,7 +1337,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image repair-hfs-free-count INPUT.raw NEW_FILE.hfv\n"
                    "  dolly-image repair-hfs-mdb INPUT.raw NEW_FILE.hfv\n"
                    "  dolly-image list-hfs-system-folders INPUT.hfv\n"
-                   "  dolly-image bless-hfs-system-folder INPUT.hfv NEW_FILE.hfv CNID\n"
+                   "  dolly-image bless-hfs-system-folder INPUT.hfv CNID\n"
                    "  dolly-image resize-hfs INPUT.raw NEW_FILE.hfv TARGET_SECTORS [START SOURCE_SECTORS]\n"
                    "  dolly-image import-apple FILEDISK.hfv DRIVER_TEMPLATE.hda NEW_DISK.hda\n"
                    "  dolly-image resize-ffs INPUT.raw NEW_PARTITION.raw START SOURCE_SECTORS TARGET_SECTORS [RESERVED]\n"
@@ -1303,7 +1364,7 @@ static const DollyDosArg hfs_convert_qa_args[]={AR("FROM"),AR("TO"),OPT("TARGETS
 static const DollyDosArg hfs_convert_args[]={AR("FROM"),AR("TO"),OPT("TARGETSECTORS"),SW("MACCE"),SW("MACROMAN")};
 static const DollyDosArg hfs_standard_args[]={AR("FROM"),OPT("TARGETSECTORS")};
 static const DollyDosArg hfs_list_folders_args[]={AR("FROM")};
-static const DollyDosArg hfs_bless_args[]={AR("FROM"),AR("TO"),AR("CNID")};
+static const DollyDosArg hfs_bless_args[]={AR("FROM"),AR("CNID")};
 static const DollyDosArg hfs_args[]={AR("FROM"),OPT("START"),OPT("SECTORS")};
 static const DollyDosArg import_args[]={AR("FROM"),AR("DRIVER"),AR("TO")};
 static const DollyDosArg resize_ffs_args[]={AR("FROM"),AR("TO"),AR("START"),
@@ -1350,7 +1411,7 @@ static const ImageArgs commands[]={
     CMD("REPAIRHFSFREECOUNT","repair-hfs-free-count","FROM/A,TO/A",hfs_repair_args,NULL),
     CMD("REPAIRHFSMDB","repair-hfs-mdb","FROM/A,TO/A",hfs_repair_args,NULL),
     CMD("LISTHFSSYSTEMFOLDERS","list-hfs-system-folders","FROM/A",hfs_list_folders_args,NULL),
-    CMD("BLESSHFSSYSTEMFOLDER","bless-hfs-system-folder","FROM/A,TO/A,CNID/A",hfs_bless_args,NULL),
+    CMD("BLESSHFSSYSTEMFOLDER","bless-hfs-system-folder","FROM/A,CNID/A",hfs_bless_args,NULL),
     CMD("RESIZEHFS","resize-hfs","FROM/A,TO/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
         hfs_write_args,NULL),
     CMD("IMPORTAPPLE","import-apple","FROM/A,DRIVER/A,TO/A",import_args,NULL),

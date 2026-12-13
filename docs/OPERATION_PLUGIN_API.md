@@ -98,7 +98,7 @@ layouts, not the current installation names.
 
 `diagnostics.plugin` uses manifest ID `DIAG` and the same installation
 precedence. It replaces the experimental `SURF`-only segment and offers
-two independent GUI operations: Surface Scan and Sheep Inventory. The
+two independent GUI operations: Surface Scan and Information. The
 ABI 2 Undelete module and filesystem ABI 11 modules are unchanged.
 Without Diagnostics, these two operations are unavailable. Restart
 Dolly or re-select the operation after adding the module.

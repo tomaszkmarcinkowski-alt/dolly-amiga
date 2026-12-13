@@ -6010,8 +6010,14 @@ static DollyBlockReadResult read_hfs_vet(void *context,uint64_t offset,void *dat
 
 static int disk_vet_can_audit_hfs(DollyBlockSource *source,uint64_t size) {
     DollyAppleMedia media=dolly_apple_media_probe(source,0,size);
-    return media==DOLLY_APPLE_HFS ||
-           (media==DOLLY_APPLE_UNKNOWN && dolly_apple_hfs_mdb_recovery_candidate(source));
+    if(media==DOLLY_APPLE_HFS)return 1;
+    if(media!=DOLLY_APPLE_UNKNOWN || dolly_amiga_operation_status(DOLLY_OPERATION_HFS))return 0;
+    DollyAmigaHfs hfs={0};
+    DollyHfsPluginResult probe;
+    const int found=!dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_PROBE_REPAIR,source,0,size,0,&probe) &&
+                    probe.media==DOLLY_APPLE_HFS;
+    dolly_amiga_hfs_close(&hfs);
+    return found;
 }
 
 static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes) {
