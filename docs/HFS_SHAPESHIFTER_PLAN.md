@@ -364,6 +364,31 @@ and the source remained unchanged. A second fixture with one additional
 disagreement between the MDBs offered no repair and remained unchanged.
 No physical-device tests were performed.
 
+## Disk Vet: recovery of a completely erased primary MDB
+
+**Repair copy** can also recover all 162 defined primary MDB bytes from the
+alternate when those bytes are entirely zero on a flat HFS Standard
+FileDisk below 2 GiB. It does not replace a partly surviving MDB with
+competing metadata. The preview must pass the complete supported
+allocation audit. It also checks the alternate's volume name against both
+root catalog records, root counts and valence, directory and file counts,
+the next catalog ID against existing IDs, and that Classic blessing, if
+present, resolves to a directory. These checks do not prove the old value
+of fields not recorded elsewhere, such as backup dates. The source,
+boot blocks, and bytes outside the defined MDB remain unchanged.
+
+Host suite 82/82, image-only suite 7/7, both MC68000 builds passed.
+An 8 MiB disk formatted with hfsutils demonstrated why the additional
+checks matter: its naturally stale alternate was refused after the
+primary was erased. A test copy with synchronized MDBs restored to
+the byte-identical reference, and an independent hfsutils mount and
+file export recovered the original payload. In WinUAE AmigaOS 3.2,
+**Repair copy** produced the same reference SHA-256
+`d978d9d278a421897612734293df5356407a880f54e10f581f0d078c4b513f09`.
+Cancel produced no output; a backup with a wrong volume name was refused
+and left untouched. No physical I/O or Macintosh guest boot was tested
+for this repair.
+
 ## Disk Vet: isolated HFS free-block counter repair
 
 The repair corrects an isolated stale `drFreeBks` in the primary MDB,

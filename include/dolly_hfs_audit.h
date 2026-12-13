@@ -27,7 +27,8 @@ enum {
     DOLLY_HFS_SHARED_ALLOCATION = 1u << 12,
     DOLLY_HFS_CLAIMED_BLOCK_FREE = 1u << 13,
     DOLLY_HFS_UNCLAIMED_ALLOCATION = 1u << 14,
-    DOLLY_HFS_BAD_OVERFLOW_RECORD = 1u << 15
+    DOLLY_HFS_BAD_OVERFLOW_RECORD = 1u << 15,
+    DOLLY_HFS_ERASED_PRIMARY = 1u << 16
 };
 
 typedef struct DollyHfsAudit {
@@ -56,16 +57,20 @@ DollyHfsAuditStatus dolly_hfs_audit_trees(DollyBlockSource *source,uint64_t star
  * and metadata against the bitmap. Not a complete filesystem validation. */
 DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t start,
                                              uint64_t bytes,DollyHfsAudit *out);
+/* Restore candidates additionally require catalog evidence for the MDB's
+ * volume name, root counts, next CNID and Classic blessing. */
+DollyHfsAuditStatus dolly_hfs_audit_mdb_candidate(DollyBlockSource *source,uint64_t bytes,
+                                                 DollyHfsAudit *out);
 typedef struct DollyHfsFreeCountRepair {
     DollyHfsAudit audit;
     DollyHfsAuditStatus audit_status;
     uint16_t previous_alternate;
 } DollyHfsFreeCountRepair;
 /* Flat HFS Standard with verified ownership. Projects either isolated stale
- * free counts or (when requested) an isolated primary signature supported by
- * the alternate MDB. A signature repair reports DOLLY_HFS_BAD_PRIMARY.
+ * free counts, a corroborated primary signature or a completely erased
+ * primary MDB supported by a catalog-verified alternate.
  * The view borrows the unchanged source; no device/image is patched here. */
-const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_signature,
+const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_primary_recovery,
                                      DollyHfsFreeCountRepair *plan,DollyBlockSource **view);
 
 typedef enum DollyHfsResizeStatus {

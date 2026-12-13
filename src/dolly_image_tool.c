@@ -976,19 +976,21 @@ done:
     return ok;
 }
 
-static int repair_hfs_file(const char *input,const char *destination,int allow_signature) {
+static int repair_hfs_file(const char *input,const char *destination,int allow_primary_recovery) {
     DollyBlockSource *source=NULL,*view=NULL;
     DollyHfsFreeCountRepair repair;
     int ok=0;
     const char *why="Cannot open the HFS source for reading.";
     if(dolly_block_open_file(input,&source)!=DOLLY_BLOCK_OK)goto done;
-    why=dolly_hfs_open_mdb_repair(source,allow_signature,&repair,&view);
+    why=dolly_hfs_open_mdb_repair(source,allow_primary_recovery,&repair,&view);
     if(why)goto done;
     why="Could not verify or publish the repaired HFS image. Existing files are protected.";
     if(!publish_hfs_file(view,destination,repair.audit.allocated_blocks,repair.audit.free_blocks))
         goto done;
     ok=1;
-    if(repair.audit.issues==DOLLY_HFS_BAD_PRIMARY)
+    if(repair.audit.issues==DOLLY_HFS_ERASED_PRIMARY)
+        puts("Verified recovery of the erased primary HFS MDB from the alternate. Original image unchanged.");
+    else if(repair.audit.issues==DOLLY_HFS_BAD_PRIMARY)
         puts("Verified HFS primary MDB signature repair. Original image unchanged.");
     else
         printf("Verified HFS free-block repair: primary %" PRIu32 " -> %" PRIu32

@@ -6011,7 +6011,7 @@ static DollyBlockReadResult read_hfs_vet(void *context,uint64_t offset,void *dat
 static int disk_vet_can_audit_hfs(DollyBlockSource *source,uint64_t size) {
     DollyAppleMedia media=dolly_apple_media_probe(source,0,size);
     return media==DOLLY_APPLE_HFS ||
-           (media==DOLLY_APPLE_UNKNOWN && dolly_apple_hfs_mdb_signature_candidate(source));
+           (media==DOLLY_APPLE_UNKNOWN && dolly_apple_hfs_mdb_recovery_candidate(source));
 }
 
 static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes) {
@@ -6034,14 +6034,19 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes)
         const DollyHfsAudit *audit=audit_only?&result.detail.audit:&result.detail.repair.audit;
         v->reached_end=1;
         const int signature=audit->issues==DOLLY_HFS_BAD_PRIMARY;
-        v->result=view?(signature?"Damaged HFS signature; repaired copy available":
+        const int erased=audit->issues==DOLLY_HFS_ERASED_PRIMARY;
+        v->result=view?(erased?"Erased HFS MDB; repaired copy available":
+                        signature?"Damaged HFS signature; repaired copy available":
                                    "Incorrect HFS free-block count; repaired copy available"):
             status==DOLLY_HFS_AUDIT_OK?"HFS allocation audit passed":"HFS issues found; no supported repair";
+        if(view && erased)
+            add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
+                "The alternate MDB agrees with the catalog, extents and allocation bitmap.");
         if(view && signature)
             add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
                 "The alternate MDB matches the primary except for its signature. Allocation checks passed.");
         if(audit->bitmap_scanned) {
-            if(view && !signature)
+            if(view && !signature && !erased)
                 snprintf(line,sizeof(line),"HFS free blocks: primary MDB %lu, alternate MDB %lu, verified bitmap %lu.",
                          (unsigned long)audit->recorded_free_blocks,
                          (unsigned long)result.detail.repair.previous_alternate,(unsigned long)audit->free_blocks);
@@ -6055,7 +6060,8 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes)
             add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
         v->hfs_repair_available=v->repair_available=view && AslBase && v->source_lock;
         if(view && !v->repair_available)
-            v->result=signature?"Damaged HFS signature; repair unavailable":
+            v->result=erased?"Erased HFS MDB; repair unavailable":
+                signature?"Damaged HFS signature; repair unavailable":
                                 "Incorrect HFS free-block count; repair unavailable";
     } else if(why && !v->stop_now)
         add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
@@ -6094,7 +6100,11 @@ static void run_hfs_repair_copy(VetWindow *v) {
     why="HFS repair cancelled; no file was written.";
     if(v->stop_now || !v->w ||
        !(drawer=choose_image_copy(v,name,path,"Save repaired HFS image","repaired.hfv")))goto done;
-    if(repair.audit.issues==DOLLY_HFS_BAD_PRIMARY)
+    if(repair.audit.issues==DOLLY_HFS_ERASED_PRIMARY)
+        snprintf(message,sizeof(message),
+            "Restore the erased primary MDB from the verified alternate?\n"
+            "Only the 162 MDB bytes in the new FileDisk will change. The original stays read-only.");
+    else if(repair.audit.issues==DOLLY_HFS_BAD_PRIMARY)
         snprintf(message,sizeof(message),
             "Restore the primary MDB signature from the matching alternate MDB?\n"
             "Only two bytes will change in the new FileDisk. The original stays read-only.");

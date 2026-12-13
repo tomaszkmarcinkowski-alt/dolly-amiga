@@ -290,6 +290,60 @@ def run_owner_cases(tool, folder):
     run_mdb_repair(signature_bad + bytes(SECTOR))  # Not the exact flat span.
     assert not repaired.exists()
 
+    def entry_key(parent, name=b""):
+        k = bytes([6 + len(name), 0]) + struct.pack(">I", parent) + bytes([len(name)]) + name
+        return k + bytes(len(k) % 2)
+
+    def directory(parent, name, ident, children):
+        d = bytearray(70)
+        d[0] = 1
+        struct.pack_into(">HI", d, 4, children, ident)
+        return entry_key(parent, name) + d
+
+    def thread(ident, parent, name):
+        t = bytearray(46)
+        t[0] = 3
+        struct.pack_into(">I", t, 10, parent)
+        t[14] = len(name)
+        t[15:15 + len(name)] = name
+        return entry_key(ident) + t
+
+    intact = volume[:]
+    volname = b"Classic"
+    foldername = b"System Folder"
+    items = (directory(1, volname, 2, 2), thread(2, 1, volname), key + file,
+             directory(2, foldername, 20, 0), thread(20, 2, foldername))
+    intact[cat:cat + SECTOR] = tree_header(1, 1, len(items), 1, 1, 37, 2, 0)
+    intact[leaf:leaf + SECTOR] = tree_node(255, 1, items)
+    for mdb in (PRIMARY, ALT):
+        struct.pack_into(">H", intact, mdb + 12, 1)
+        struct.pack_into(">I", intact, mdb + 30, 26)
+        intact[mdb + 36:mdb + 37 + len(volname)] = bytes([len(volname)]) + volname
+        struct.pack_into(">HIII", intact, mdb + 82, 1, 1, 1, 20)
+    intact[PRIMARY + 500] = 0xa5
+    intact[ALT + 500] = 0x5a
+    intact[80] = 0xfe
+    missing = intact[:]
+    missing[PRIMARY:PRIMARY + 162] = bytes(162)
+    assert b"erased primary HFS MDB" in run_mdb_repair(missing, True)
+    assert repaired.read_bytes() == intact
+    repaired.unlink()
+    for offset, patch in (
+        (PRIMARY + 38, b"X"),  # Unexplained surviving metadata is not erased.
+        (ALT + 37, b"X"),  # The backup uses a different volume name.
+        (ALT + 12, b"\0\2"),  # Root file count does not match.
+        (ALT + 34, b"\0\x58"),  # Stale free count.
+        (ALT + 30, struct.pack(">I", 25)),  # Next ID already allocated to file.
+        (ALT + 88, struct.pack(">I", 2)),  # Stale directory count.
+        (ALT + 92, struct.pack(">I", 25)),  # Blessing points to a file.
+        (leaf + 14 + len(items[0]) + len(entry_key(2)) + 15, b"X"),  # Root thread conflict.
+        (3 * SECTOR, b"\0"),  # Allocation bitmap conflict.
+    ):
+        ambiguous = missing[:]
+        ambiguous[offset:offset + len(patch)] = patch
+        assert run_mdb_repair(ambiguous)
+        assert not repaired.exists()
+
     record = leaf + 14 + len(key)
     changed = bytearray(volume)
     struct.pack_into(">H", changed, record + 86, 29)

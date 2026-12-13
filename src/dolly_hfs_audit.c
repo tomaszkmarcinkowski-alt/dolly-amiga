@@ -1,5 +1,6 @@
 #include "dolly_hfs_audit.h"
 #include <stdlib.h>
+#include <string.h>
 
 enum { SECTOR=512, HFS=0x4244, PLUS=0x482b, HFSX=0x4858 };
 
@@ -183,11 +184,17 @@ static HfsOverflow *find_overflow(HfsOverflowList *list,uint32_t file_id,
     return NULL;
 }
 
+typedef struct HfsMdbCatalog {
+    const unsigned char *mdb;
+    uint32_t roots,root_threads,root_files,root_dirs,root_valence,dirs,max_id,blessed_dirs;
+} HfsMdbCatalog;
+
 typedef struct HfsClaims {
     const HfsMdb *mdb;
     DollyHfsAudit *report;
     unsigned char *map;
     HfsOverflowList *overflow;
+    HfsMdbCatalog *identity;
 } HfsClaims;
 
 static int claim_blocks(HfsClaims *claims,uint32_t start,uint32_t count) {
@@ -236,16 +243,53 @@ static TreeResult claim_fork(HfsClaims *claims,uint32_t file_id,unsigned char fo
     return TREE_OK;
 }
 
+static int match_volume_name(const HfsMdbCatalog *c,const unsigned char *name,unsigned len) {
+    return len && len<28u && len==c->mdb[36] && !memcmp(name,c->mdb+37,len);
+}
+
+static int match_mdb_catalog(HfsMdbCatalog *c,const unsigned char *key,
+                             const unsigned char *record) {
+    const uint32_t parent=u32(key+2);
+    if(record[0]==3u && parent==2u) {
+        ++c->root_threads;
+        return u32(record+10)==1u && match_volume_name(c,record+15,record[14]);
+    }
+    if(record[0]==3u || record[0]==4u)return 1;
+    const uint32_t id=u32(record+(record[0]==1u?6u:20u));
+    if(id==2u || parent==1u) {
+        ++c->roots;
+        if(record[0]==1u)c->root_valence=u16(record+4);
+        return id==2u && parent==1u && record[0]==1u && match_volume_name(c,key+7,key[6]);
+    }
+    if(id<16u || parent<2u)return 0;
+    if(id>c->max_id)c->max_id=id;
+    if(id==u32(c->mdb+92)) {
+        if(record[0]!=1u)return 0;
+        ++c->blessed_dirs;
+    }
+    if(record[0]==1u) {
+        ++c->dirs;
+        if(parent==2u)++c->root_dirs;
+    } else if(parent==2u)++c->root_files;
+    return 1;
+}
+
 static TreeResult catalog_claim(HfsClaims *claims,const unsigned char *key,
                                  const unsigned char *record,unsigned length) {
     if(key[0]<6u || key[6]>31u)return TREE_BAD;
-    if(record[0]==3u || record[0]==4u)
-        return length==46u && !key[6] && key[0]<=7u && record[14]<=31u?TREE_OK:TREE_BAD;
+    if(record[0]==3u || record[0]==4u) {
+        if(length!=46u || key[6] || key[0]>7u || record[14]>31u)return TREE_BAD;
+        return !claims->identity || match_mdb_catalog(claims->identity,key,record)?TREE_OK:TREE_BAD;
+    }
     unsigned name_key_bytes=6u+key[6];
     /* Some writers include the even-byte alignment pad in the key length. */
     if(key[0]!=name_key_bytes && key[0]!=(name_key_bytes|1u))return TREE_BAD;
-    if(record[0]==1u)return length==70u && key[6]?TREE_OK:TREE_BAD;
+    if(record[0]==1u) {
+        if(length!=70u || !key[6])return TREE_BAD;
+        return !claims->identity || match_mdb_catalog(claims->identity,key,record)?TREE_OK:TREE_BAD;
+    }
     if(record[0]!=2u || length!=102u || !key[6] || u32(record+20)<16u)return TREE_BAD;
+    if(claims->identity && !match_mdb_catalog(claims->identity,key,record))return TREE_BAD;
     ++claims->report->catalog_files;
     uint32_t file_id=u32(record+20);
     TreeResult r=claim_fork(claims,file_id,HFS_DATA_FORK,record+74,u32(record+26),u32(record+30),
@@ -432,8 +476,8 @@ static TreeResult load_overflow(DollyBlockSource *source,uint64_t start,const Hf
 }
 
 
-DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t start,
-                                             uint64_t bytes,DollyHfsAudit *out) {
+static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t start,
+                                           uint64_t bytes,DollyHfsAudit *out,int check_identity) {
     DollyHfsAuditStatus status=dolly_hfs_audit_trees(source,start,bytes,out);
     if(status!=DOLLY_HFS_AUDIT_OK && status!=DOLLY_HFS_AUDIT_ISSUES)return status;
     if(out->trees_checked!=3u ||
@@ -460,8 +504,9 @@ DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t 
         out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
         return DOLLY_HFS_AUDIT_ISSUES;
     }
+    HfsMdbCatalog identity={.mdb=sector,.max_id=15u};
     HfsClaims claims={.mdb=&mdb,.report=out,.map=calloc((mdb.total+7u)/8u,1),
-                      .overflow=&overflow};
+                      .overflow=&overflow,.identity=check_identity?&identity:NULL};
     if(!claims.map) {
         free(overflow.entries);
         out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
@@ -478,7 +523,12 @@ DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t 
                    .max_key=37u,.claims=&claims};
     uint32_t records=0;
     r=audit_tree(&scan,mdb.tree_bytes[1],&records);
-    if(r==TREE_OK && (records!=out->tree_leaf_records[1] || out->catalog_files!=files)) {
+    if(r==TREE_OK && (records!=out->tree_leaf_records[1] || out->catalog_files!=files ||
+       (check_identity && (identity.roots!=1u || identity.root_threads!=1u ||
+        identity.root_valence!=identity.root_files+identity.root_dirs ||
+        identity.root_files!=u16(sector+12) || identity.root_dirs!=u16(sector+82) ||
+        identity.dirs!=u32(sector+88) || u32(sector+30)<=identity.max_id ||
+        (u32(sector+92) && identity.blessed_dirs!=1u))))) {
         out->issues|=DOLLY_HFS_BAD_CATALOG_RECORD;
         r=TREE_BAD;
     }
@@ -525,6 +575,16 @@ DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t 
     return out->issues?DOLLY_HFS_AUDIT_ISSUES:DOLLY_HFS_AUDIT_OK;
 }
 
+
+DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t start,
+                                             uint64_t bytes,DollyHfsAudit *out) {
+    return audit_ownership(source,start,bytes,out,0);
+}
+
+DollyHfsAuditStatus dolly_hfs_audit_mdb_candidate(DollyBlockSource *source,uint64_t bytes,
+                                                DollyHfsAudit *out) {
+    return audit_ownership(source,0,bytes,out,1);
+}
 
 DollyHfsResizeStatus dolly_hfs_preview_resize(DollyBlockSource *source,uint64_t start,
                                               uint64_t bytes,uint64_t target_bytes,
