@@ -1211,8 +1211,9 @@ shows both reasons, or a single shared reason; the cycle and Convert are
 disabled. If both scripts reject the file or folder names, the row uses one short
 message instead: "Cannot convert to HFS Standard. The filenames use
 characters outside of Roman and CE scripts."
-Continue does not convert HFS+ to HFS Standard and still follows the
-existing raw FileDisk/disk choices and overwrite review.
+Keep HFS+ continues without conversion and still follows the existing raw
+FileDisk/disk choices and overwrite review. Reviews without Mac OS Extended
+keep the Continue label.
 
 WinUAE 3.2 QA: both scripts selected CE from the HFS+ hint, could switch
 to Roman, and the separate write review stated Macintosh Roman. Roman-only

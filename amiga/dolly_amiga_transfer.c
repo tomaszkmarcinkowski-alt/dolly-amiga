@@ -1058,7 +1058,8 @@ enum { HFS_CONVERT_NONE, HFS_CONVERT_ASCII, HFS_CONVERT_MACCE, HFS_CONVERT_MACRO
 static int review_macintosh_warnings(struct Window *parent,DollyMacSystem version,int extended,
                                       const DollyWarningCycle *cycle,unsigned hint,int omissions,
                                       const char *roman_refusal,const char *ce_refusal) {
-    DollyWarnings review={.window_title="Dolly - Review warnings",.action_all="Continue",
+    DollyWarnings review={.window_title="Dolly - Review warnings",
+                          .action_all=extended?"Keep HFS+":"Continue",
                           .alternate_all=cycle?"Convert":NULL,.alternate_cycle=cycle};
     const int convert=cycle && cycle->eligible;
     int answer=0;
