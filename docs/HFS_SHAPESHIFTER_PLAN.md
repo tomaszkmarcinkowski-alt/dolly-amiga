@@ -1152,3 +1152,24 @@ volume in the guest, keeping volume identity, target IDs and data
 intact. Do not silently drop aliases or use the match as authorization
 to rewrite an unverified alias. No application, alias, or OS file left
 the user's machine for this census.
+
+Native English Mac OS 8.1 verification: the guest created all 61 names
+on an otherwise empty HFS Standard secondary FileDisk and read the
+expected payload through exact and alternate-case names (61/61 each).
+It refused all 61 alternate-case creations as duplicates (-48).
+This included both trailing-CR keys and the literal slash and question
+mark. Stored leaf order agreed with hfsutils for all 61 keys across
+23 native and 20 reference leaves, i.e. 1,830 pair orderings. The
+single-byte representatives, in measured order, were:
+
+```text
+0D 20 21 22 24 26 27 28 29 2B 2C 2D 2E 2F 30 31 32 33 34 35 36 37 38 39 3F 41 42 43 82 44 45 46 47 48 49 4A 4B 4C 4D 4E 84 4F 50 51 52 53 54 55 56 57 58 59 5A 5F A1 A8 AA C4 D1
+```
+
+ASCII lowercase and the tested lowercase ç/ñ fold to their respective
+uppercase ranks. Comparing with the resulting weights on the complete
+English installation covered all 1,173 live catalog names, with no
+missing characters and no discrepancies in 1,014 consecutive sibling
+key comparisons across 494 leaves. That qualifies the measured name
+set for a separate, explicit MacRoman conversion profile, not a general
+MacRoman table, and does not change alias handling or the Mac CE mode.
