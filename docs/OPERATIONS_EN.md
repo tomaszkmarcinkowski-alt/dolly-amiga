@@ -637,6 +637,12 @@ Direct Partition or Logical device selections, mounted disks, and other
 drivers retain read-only audit behavior. Dolly does not unmount a unit to
 make it eligible for writing.
 
+For an eligible offline repair, one Warning Review offers **Repair in
+place**, **Repair to image** when available, and **Restore repair
+journal**. It keeps the chosen method visible and adds the backup
+decision and exact write confirmation in the same window. File pickers
+do not authorize any writes.
+
 For an isolated root-block checksum error, the repair review asks whether
 to save the original sector. **Save backup** opens an ASL picker for a
 new .dvb file on a separate persistent volume. **No file** retains the
@@ -654,7 +660,7 @@ mount the disk if verification fails.
 
 Use **Undo repair...** in the same window. If you saved a file, after
 restarting Dolly audit the same offline unit and select the same partition. A clean audit
-of an eligible offline partition offers **Restore...**. Choose **Sector backup** and the
+of an eligible offline partition offers **Restore...**. Choose **Restore sector backup** and the
 `.dvb` file from the repair, then confirm the disk, LBA and backup path.
 Dolly compares the device selection and partition layout, verifies the
 entire current root sector matches the repaired bytes, and compares a
@@ -721,7 +727,7 @@ authenticate a journal or distinguish a byte-identical clone.
 
 On a verified offline fixed ROM `scsi.device` disk with an unambiguous
 RDB, select the whole unit or its exact RDB partition. **Repair...**
-offers **Repair to image** and **Offline actions** when both are eligible.
+offers **Repair to image** and **Repair in place** when both are eligible.
 The latter can repair a single SFS root, a verified SFS bitmap (mark
 confirmed owners used, never free blocks), or just the PFS/3 free-block
 counter. It does not repair ambiguous ownership, other metadata, or

@@ -5158,3 +5158,15 @@ reference (SHA-256
 `a8266b818e2995ae8b4fd562f7cef9e15cd474d05ca34663aea7f283ebc08933`).
 Host tests 82/82 and both MC68000 builds passed. The separate earlier
 method and offline-action menus were not changed.
+
+### Disk Vet: grouped offline repair and restore methods
+
+The offline method chooser now shares its window with backup, journal
+selection and write confirmation. WinUAE AmigaOS 3.2 and synthetic
+DOS/3 RDB disks: cancelling Repair to image after ASL left no file;
+Repair in place followed by No file and Write sector repaired the root
+and produced a complete disk identical to the clean reference. In a
+cold session Restore repair journal plus final approval restored the
+second disk to the exact original pre-repair image without changing
+the .dvm file. Full-disk hashes matched the references after shutdown.
+Both MC68000 builds and 82/82 host tests passed. No hardware tested.

@@ -223,7 +223,7 @@ static int same_pfs_index_sequence_copy(DollyBlockSource *source,const DollyVetL
     return same;
 }
 
-static void run_repair_copy(VetWindow *);
+static void run_repair_copy(VetWindow *,DollyWarnings *);
 
 static const char *const stages[]={"Source","Root","Bitmap","Directory / files","Scanning free blocks","Scanning SFS metadata"};
 
@@ -2770,7 +2770,8 @@ static DollyBlockReadResult native_copy_preview_read(void *context,uint64_t offs
 }
 
 static const char *open_native_copy(VetWindow *v,DollySurfaceScan *scan,DollyBlockSource **source,
-                                    DollyVetLayout *layout,VetCopyPreview *preview) {
+                                    DollyVetLayout *layout,VetCopyPreview *preview,
+                                    DollyWarnings *review) {
     if(!vet_logical_binding(v))return "The selected logical device changed.";
     *layout=v->repair_layout;
     if(v->vet_disk_reader) {
@@ -2787,14 +2788,12 @@ static const char *open_native_copy(VetWindow *v,DollySurfaceScan *scan,DollyBlo
                  v->vet_device.driver,(unsigned long)v->vet_device.unit);
     }
     endpoint.outside_range=DOLLY_RANGE_STRICT;
-    DollyWarnings warnings={0};
-    const int opened=dolly_surface_open(scan,&endpoint,v->w,DOLLY_IO_SOURCE,0,&warnings);
-    /* Preflight is read-only and uses the same conservative DMA defaults.
-     * Display warnings for the actual copy; no write has started. */
-    const int reviewed=opened && (preview || dolly_warnings_review(v->w,&warnings));
-    dolly_warnings_clear(&warnings);
-    if(!reviewed)return opened?"Copy cancelled before opening the source.":scan->failure?
-                        scan->failure:"Could not open the backing device.";
+    DollyWarnings preview_warnings={0};
+    DollyWarnings *warnings=preview?&preview_warnings:review;
+    const unsigned first=warnings->count;
+    const int opened=dolly_surface_open(scan,&endpoint,v->w,DOLLY_IO_SOURCE,0,warnings);
+    dolly_warnings_clear(&preview_warnings);
+    if(!opened)return scan->failure?scan->failure:"Could not open the backing device.";
     const uint64_t start=scan->first_lba*512u,length=scan->total*512u;
     if(scan->geometry.block_count*512u!=v->vet_capacity ||
        strcmp(scan->device_name,v->vet_device_name) ||
@@ -2808,10 +2807,18 @@ static const char *open_native_copy(VetWindow *v,DollySurfaceScan *scan,DollyBlo
     const int scoped=preview && !v->vet_raw_copy &&
         v->vet_selected->kind!=DOLLY_ENDPOINT_UNIT && layout->start;
     if(!preview && v->vet_selected->kind!=DOLLY_ENDPOINT_UNIT && !v->vet_raw_copy &&
-       dolly_amiga_easy_request(v->w,"Disk Vet - Backing disk",
+       !dolly_warning_add(review,"Whole backing disk",
             "The repaired image includes the whole backing disk. Dolly must temporarily isolate all of its volumes.",
-            "Continue","Cancel",NULL)!=1)
-        return "Copy cancelled before isolating the backing disk.";
+            "Continue"))
+        return "Could not collect the backing disk warning.";
+    if(!preview && review->count>first) {
+        review->keep_window=1;
+        if(!dolly_warnings_review(v->w,review))
+            return "Copy cancelled before isolating the backing disk.";
+        review->keep_window=0;
+        /* The endpoint was local to this open. Earlier rows are read-only. */
+        for(unsigned i=first;i<review->count;++i)review->items[i]->settings=NULL;
+    }
     if(!vet_logical_binding(v) ||
        !dolly_amiga_guard_read(&scan->mount_guard,v->w,&scan->device,
                               scoped?layout->start:start,scoped?layout->length:length,0))
@@ -2913,7 +2920,7 @@ static void probe_native_copy(VetWindow *v) {
     VetCopyPreview preview={0};
     const DollyVetStage stage=v->stage;
     const uint64_t bytes=v->bytes;
-    if(!open_native_copy(v,&scan,&source,&copy_layout,&preview))
+    if(!open_native_copy(v,&scan,&source,&copy_layout,&preview,NULL))
         v->vet_copy_repair=eligible_repair_copy(v,source,&copy_layout) &&
                            dolly_amiga_read_guard_check(scan.mount_guard);
     if(source!=v->vet_disk_reader)dolly_block_close(source);
@@ -3226,26 +3233,25 @@ static int vet_journal_matches(VetWindow *v,const DollyVetJournal *j) {
  * the exact write plan is appended. Choosing a policy never writes. */
 static int vet_choose_backup_policy(VetWindow *v,DollyWarnings *review,
                                     const char *save,const char *session) {
+    const unsigned first=review->count;
     if(!dolly_warning_add(review,save,
             "Save and verify a rollback file on a separate persistent volume before writing.",
             "Select file...") ||
        !dolly_warning_add(review,session,
             "Keep undo in memory only. Closing Disk Vet or restarting loses the ability to undo.",
             session))return 0;
-    const int choice=dolly_warnings_choose_and_keep(v->w,review,0);
+    const int choice=dolly_warnings_choose_and_keep(v->w,review,first);
     review->select_one=0;
     review->keep_window=0;
     return choice;
 }
 
-static void run_repair_native_single(VetWindow *v) {
+static void run_repair_native_single(VetWindow *v,DollyWarnings *review) {
     v->repair_requested=0;
     if(!v->repair_available || !v->w || !AslBase)return;
     const int reuse=v->vet_undo!=NULL,undo=reuse || v->vet_restore_offer;
     const char *why="Disk or partition changed, or no isolated checksum repair passed verification. No sectors written.";
     BPTR drawer=0;
-    DollyWarnings review={.window_title=undo?"Disk Vet - Undo disk repair":"Disk Vet - Repair disk",
-                          .keep_text="Checking repair and backup..."};
     DollyVetJournal *j=reuse?v->vet_undo:calloc(1,sizeof(*j));
     DollyVetRootChecksumPlan *check=NULL;
     unsigned char *packet=NULL;
@@ -3259,11 +3265,11 @@ static void run_repair_native_single(VetWindow *v) {
     if(!undo) {
         if(!vet_native_plan(v,&j->plan) || !v->w || v->stop_now)goto done;
         why="Cancelled. No sectors written.";
-        const int choice=vet_choose_backup_policy(v,&review,"Save backup","No file");
+        const int choice=vet_choose_backup_policy(v,review,"Save backup","No file");
         if(choice!=1 && choice!=2)goto done;
         if(choice==1) {
             why="Backup cancelled or not on a separate persistent volume. No sectors written.";
-            if(!dolly_amiga_pick_named_rdb_save(review.retained_window,"Save original sector","disk-vet-sector.dvb",path) ||
+            if(!dolly_amiga_pick_named_rdb_save(review->retained_window,"Save original sector","disk-vet-sector.dvb",path) ||
                !(drawer=dolly_amiga_lock_rdb_drawer(path)))goto done;
             BPTR ram=Lock((STRPTR)"RAM:",ACCESS_READ);
             const int separate=ram && SameLock(drawer,ram)==LOCK_DIFFERENT;
@@ -3279,7 +3285,7 @@ static void run_repair_native_single(VetWindow *v) {
         if(reuse)strcpy(path,v->vet_backup);
         else {
             why="Selection cancelled. No sectors written.";
-            if(!dolly_amiga_pick_named_backup_open(v->w,"Select sector backup","disk-vet-sector.dvb",path))goto done;
+            if(!dolly_amiga_pick_named_backup_open(review->retained_window?review->retained_window:v->w,"Select sector backup","disk-vet-sector.dvb",path))goto done;
             why="Invalid, damaged or older sector backup. No sectors written.";
             packet=malloc(DOLLY_VET_JOURNAL_BYTES);
             if(!packet || !read_vet_backup(path,packet,j))goto done;
@@ -3294,13 +3300,13 @@ static void run_repair_native_single(VetWindow *v) {
         drawer?"A verified backup is saved first. A single sector is written. The disk stays offline.":
                "No backup file will be saved. Closing Disk Vet or restarting removes the ability to undo.");
     why="Cancelled. No sectors written.";
-    if(!dolly_warning_add(&review,undo?"Restore original sector":"Repair root checksum",
+    if(!dolly_warning_add(review,undo?"Restore original sector":"Repair root checksum",
                           warning,undo?"Restore sector":"Write sector")) {
         why="Could not collect the sector write confirmation. No sectors written.";
         goto done;
     }
-    if(!dolly_warnings_review(v->w,&review))goto done;
-    dolly_warnings_clear(&review);
+    if(!dolly_warnings_review(v->w,review))goto done;
+    dolly_warnings_clear(review);
     pump(v);
     if(v->stop_now || !v->w)goto done;
 
@@ -3357,7 +3363,7 @@ static void run_repair_native_single(VetWindow *v) {
     }
     why=NULL;
 done:
-    dolly_warnings_clear(&review);
+    dolly_warnings_clear(review);
     if(drawer)UnLock(drawer);
     free(packet);free(check);
     if(j!=v->vet_undo)free(j);
@@ -3397,7 +3403,7 @@ static void show_unformat_refusal(VetWindow *v,const char *reason) {
 
 /* Return false only when a bitmap plan is not applicable, allowing the
  * isolated root checksum repair to keep its original behavior. */
-static int run_repair_native_bitmap(VetWindow *v,int undo) {
+static int run_repair_native_bitmap(VetWindow *v,int undo,DollyWarnings *review) {
     unsigned char *packet=NULL;
     BPTR drawer=0,ref_file=0;
     DollyBlockSource *reference=NULL;
@@ -3412,8 +3418,6 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
         return 1;
     }
     char path[256]={0},warning[800];
-    DollyWarnings review={.window_title=undo?"Disk Vet - Restore metadata":"Disk Vet - Repair metadata",
-                          .keep_text="Checking repair and journal..."};
     int session_only=undo==2;
     DollyVetBitmapJournal *j=session_only?v->vet_session:calloc(1,sizeof(*j));
     DollyVetBitmapPlan plan={0};
@@ -3444,7 +3448,7 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
     if(undo) {
         if(!session_only) {
             why="Selection cancelled. No sectors written.";
-            if(!dolly_amiga_pick_named_backup_open(v->w,"Select filesystem repair journal","disk-vet-bitmap.dvm",path))goto done;
+            if(!dolly_amiga_pick_named_backup_open(review->retained_window?review->retained_window:v->w,"Select filesystem repair journal","disk-vet-bitmap.dvm",path))goto done;
             why="Invalid or damaged filesystem repair journal. No sectors written.";
             if(!read_bitmap_backup(path,j))goto done;
         }
@@ -3484,13 +3488,13 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
         const int bitmap=(j->kind==DOLLY_VET_JOURNAL_BITMAP || j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP);
         if(dolly_vet_repair_can_omit_file(j)) {
             why="Cancelled. No sectors written.";
-            const int pick=vet_choose_backup_policy(v,&review,"Save journal","Session only");
+            const int pick=vet_choose_backup_policy(v,review,"Save journal","Session only");
             if(pick!=1 && pick!=2)goto done;
             session_only=pick==2;
         }
         if(!session_only) {
             why="Choose a new journal on a separate persistent volume. No sectors written.";
-            if(!dolly_amiga_pick_named_rdb_save(review.retained_window?review.retained_window:v->w,unformat?"Save Unformat rollback journal":bitmap?"Save bitmap rollback journal":"Save metadata repair journal",
+            if(!dolly_amiga_pick_named_rdb_save(review->retained_window?review->retained_window:v->w,unformat?"Save Unformat rollback journal":bitmap?"Save bitmap rollback journal":"Save metadata repair journal",
                unformat?"dolly-unformat.dvm":bitmap?"disk-vet-bitmap.dvm":"disk-vet-metadata.dvm",path) ||
                !(drawer=dolly_amiga_lock_rdb_drawer(path)))goto done;
             BPTR ram=Lock((STRPTR)"RAM:",ACCESS_READ);
@@ -3539,12 +3543,12 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
     const char *action=unformat?(undo?"Undo Unformat":"Write Unformat"):undo?(bitmap?"Restore bitmap":"Restore metadata"):
         comment.block?"Discard comment":bitmap?"Write bitmap":
         vet_special_type(j->layout.dos_type)?"Write repair":"Rebuild cache";
-    if(!dolly_warning_add(&review,title,warning,action)) {
+    if(!dolly_warning_add(review,title,warning,action)) {
         why="Could not collect the metadata write confirmation. No sectors written.";
         goto done;
     }
-    if(!dolly_warnings_review(v->w,&review))goto done;
-    dolly_warnings_clear(&review);
+    if(!dolly_warnings_review(v->w,review))goto done;
+    dolly_warnings_clear(review);
     v->repair_phase=4;v->repair_size=j->disk_bytes;v->repair_bytes=0;
     if(!undo) {
         v->result="Fingerprinting the original disk";
@@ -3631,7 +3635,7 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
     v->reached_end=1;
     why=NULL;
 done:
-    dolly_warnings_clear(&review);
+    if(handled)dolly_warnings_clear(review);
     dolly_block_close(reference);
     dolly_amiga_diagnostic_dispose(&ref_reader);
     if(ref_file)Close(ref_file);
@@ -3682,26 +3686,51 @@ static void run_repair_native(VetWindow *v) {
         }
         return;
     }
-    if(v->vet_undo) {run_repair_native_single(v);return;}
-    if(v->vet_session) {run_repair_native_bitmap(v,2);return;}
-    if(v->vet_restore_offer && vet_special_type(v->repair_layout.dos_type)) {
-        if(dolly_amiga_easy_request(v->w,"Disk Vet - Restore backup",
-            "Restore a verified repair journal to this offline disk?","Restore journal","Cancel",NULL)==1)
-            run_repair_native_bitmap(v,1);
-    } else if(v->vet_restore_offer) {
-        LONG pick=dolly_amiga_easy_request(v->w,"Disk Vet - Restore backup",
-                     "Choose which kind of backup to restore.",
-                     "Repair journal","Sector backup","Cancel");
-        if(pick==1)run_repair_native_bitmap(v,1);
-        else if(pick==2)run_repair_native_single(v);
-    } else {
-        LONG pick=dolly_amiga_easy_request(v->w,"Disk Vet - Offline disk",
-                     "Repair the diagnosed damage, or restore a previous filesystem repair?",
-                     "Repair","Restore journal","Cancel");
-        if(pick==1 && !run_repair_native_bitmap(v,0) &&
-           !vet_special_type(v->repair_layout.dos_type))run_repair_native_single(v);
-        else if(pick==2)run_repair_native_bitmap(v,1);
+    DollyWarnings review={.window_title="Disk Vet - Repair",
+                          .keep_text="Checking repair plan..."};
+    if(v->vet_undo)run_repair_native_single(v,&review);
+    else if(v->vet_session)run_repair_native_bitmap(v,2,&review);
+    else {
+        enum { REPAIR_DISK, REPAIR_COPY, RESTORE_DVM, RESTORE_DVB };
+        unsigned actions[4];
+        int built=1;
+        if(!v->vet_restore_offer) {
+            actions[review.count]=REPAIR_DISK;
+            built=dolly_warning_add(&review,"Repair in place",
+                  "Verify the diagnosed repair for this offline disk. Dolly asks again before writing.",
+                  "Select")!=NULL;
+            if(built && v->vet_copy_repair) {
+                actions[review.count]=REPAIR_COPY;
+                built=dolly_warning_add(&review,"Repair to image",
+                      "Write a new image and keep the original disk unchanged.","Select")!=NULL;
+            }
+        }
+        if(built) {
+            actions[review.count]=RESTORE_DVM;
+            built=dolly_warning_add(&review,"Restore repair journal",
+                  "Open a saved .dvm journal and check that it matches this disk before restoring.",
+                  "Select file...")!=NULL;
+        }
+        if(built && v->vet_restore_offer && !vet_special_type(v->repair_layout.dos_type)) {
+            actions[review.count]=RESTORE_DVB;
+            built=dolly_warning_add(&review,"Restore sector backup",
+                  "Open a saved .dvb backup and verify the original sector before restoring.",
+                  "Select file...")!=NULL;
+        }
+        const int chosen=built?dolly_warnings_choose_and_keep(v->w,&review,0):0;
+        review.select_one=0;
+        review.keep_window=0;
+        if(chosen)switch(actions[chosen-1]) {
+            case REPAIR_DISK:
+                if(!run_repair_native_bitmap(v,0,&review) &&
+                   !vet_special_type(v->repair_layout.dos_type))run_repair_native_single(v,&review);
+                break;
+            case REPAIR_COPY: run_repair_copy(v,&review);break;
+            case RESTORE_DVM: run_repair_native_bitmap(v,1,&review);break;
+            case RESTORE_DVB: run_repair_native_single(v,&review);break;
+        }
     }
+    dolly_warnings_clear(&review);
 }
 
 static BPTR choose_image_copy_window(struct Window *parent,char name[256],char path[256],
@@ -7161,7 +7190,7 @@ static void choose_hfs_repair_method(VetWindow *v) {
 
 #endif
 
-static void run_repair_copy(VetWindow *v) {
+static void run_repair_copy(VetWindow *v,DollyWarnings *review) {
     v->repair_requested=0;
     if(!v->repair_available || (!v->source_lock && !v->vet_copy_repair) || !AslBase || !v->w)return;
     const char *why="Could not reopen the original image read-only.";
@@ -7193,7 +7222,7 @@ static void run_repair_copy(VetWindow *v) {
     notify_parent(v,0);
     if(v->native_audit) {
         DollyVetLayout copy_layout;
-        why=open_native_copy(v,&device_scan,&source,&copy_layout,NULL);
+        why=open_native_copy(v,&device_scan,&source,&copy_layout,NULL,review);
         if(why)goto done;
         size=dolly_block_size(source);
         v->repair_layout=copy_layout;
@@ -7270,7 +7299,8 @@ static void run_repair_copy(VetWindow *v) {
         ((use_bitmap || cache.count || comment.block) &&
          vet_extended_ofs_bitmap(selected_layout.dos_type));
     why="Repair copy cancelled. No file was written.";
-    if(v->stop_now || !v->w || !(drawer=choose_image_copy(v,name,path,"Save repaired image copy","repaired.hdf")))goto done;
+    if(v->stop_now || !v->w || !(drawer=choose_image_copy_window(review->retained_window?review->retained_window:v->w,
+                      name,path,"Save repaired image copy","repaired.hdf")))goto done;
     if(v->native_audit && !native_copy_separate(v,drawer)) {
         why="Choose a destination on a different physical device or in RAM:.";
         goto done;
@@ -7368,9 +7398,14 @@ static void run_repair_copy(VetWindow *v) {
         snprintf(warning+used,sizeof(warning)-used,"\n\nCopies %s (%s bytes).",
                  v->vet_raw_copy?"the selected volume":"the whole backing disk",bytes);
     }
-    if(dolly_amiga_easy_request(v->w,comment.block?"Warning - Discard comment":
-        cache.count?"Warning - Rebuild cache":"Warning - Repair image copy",
-        warning,comment.block?"Discard in copy":"Write copy","Cancel",NULL)!=1)goto done;
+    if(!dolly_warning_add(review,comment.block?"Discard comment":
+        cache.count?"Rebuild cache":"Verified repair copy",
+        warning,comment.block?"Discard in copy":"Write copy")) {
+        why="Could not collect the copy confirmation. No file was written.";
+        goto done;
+    }
+    if(!dolly_warnings_review(v->w,review))goto done;
+    dolly_warnings_clear(review);
     if(v->stop_now)goto done;
     if(v->native_audit && (!native_copy_separate(v,drawer) ||
                            !dolly_amiga_read_guard_check(device_scan.mount_guard))) {
@@ -7514,6 +7549,7 @@ static void run_repair_copy(VetWindow *v) {
     }
     why=dolly_amiga_raw_output_close(&output,1);
 done:;
+    dolly_warnings_clear(review);
     dolly_block_close(staged);
     const int cache_rebuilt=cache.count!=0;
     dolly_vet_cache_plan_free(&cache);
@@ -7799,20 +7835,17 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
             if(v->hfs_repair_available){choose_hfs_repair_method(v);continue;}
 #endif
-            if(v->vet_native_repair && v->vet_copy_repair && !v->vet_undo && !v->vet_session &&
-               !v->vet_restore_offer) {
-                v->repair_requested=0;
-                const LONG mode=dolly_amiga_easy_request(v->w,"Disk Vet - Repair method",
-                    "Write a new image or open the separate offline disk repair actions?",
-                    "Repair to image","Offline actions","Cancel");
-                if(mode==1)run_repair_copy(v);
-                else if(mode==2)run_repair_native(v);
-            } else if(v->restore_image_offer)run_restore_image_check(v);
+            if(v->restore_image_offer)run_restore_image_check(v);
             else if(v->mode==VET_UNFORMAT && v->native_audit &&
                     dolly_amiga_unformat_reference_selected(v->vet_selected))run_native_reference_apply(v,0);
             else if(v->mode==VET_UNFORMAT && !v->native_audit)run_unformat_reference_hdf(v);
             else if(v->vet_native_repair)run_repair_native(v);
-            else run_repair_copy(v);
+            else {
+                DollyWarnings review={.window_title="Disk Vet - Repair copy",
+                                      .keep_text="Checking repair plan..."};
+                run_repair_copy(v,&review);
+                dolly_warnings_clear(&review);
+            }
         }
         if(v->changed && !v->close_now)draw(v,0);
     }
