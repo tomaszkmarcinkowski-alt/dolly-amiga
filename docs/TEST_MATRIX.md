@@ -5202,6 +5202,15 @@ after 64 sectors: closing the summary without saving removed the partial
 image; cancelling ASL returned to the same summary without writing a
 restore file. Saving produced a DLRP and retained exactly 32,768 bytes.
 Resume produced a byte-identical RAW copy and removed the staging drawer
-without changing the checkpoint or source. The sector Copy/Restore Image
-summary uses the same UI but was not separately exercised in WinUAE.
-Both MC68000 builds and 82/82 host tests passed.
+without changing the checkpoint or source. Both MC68000 builds and 82/82
+host tests passed.
+
+Follow-up in WinUAE AmigaOS 3.2: injected a read failure after 64 sectors
+in both partition-to-partition Copy and RAW-to-partition Restore Image.
+Both offered Save restore file in the operation summary and saved an IFF
+DLRP v2 with 32,768 committed bytes, no uncertain write and 819,200 total
+bytes. Resuming each operation restored the selected partition byte for
+byte. Host comparison after emulator shutdown confirmed the original
+source, destination RDB and neighboring partition were unchanged.
+The injection and test shortcut were not included in the production
+build. The ordinary MC68000 build and 82/82 host tests passed again.
