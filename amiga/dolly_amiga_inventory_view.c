@@ -25,6 +25,7 @@
 #include <proto/gadtools.h>
 #include <proto/graphics.h>
 #include "dolly_amiga_hfs.h"
+#include "dolly_amiga_hfs_mount_guard.h"
 #include "dolly_amiga_diagnostic_file.h"
 #include "dolly_format.h"
 #include <stdlib.h>
@@ -948,17 +949,16 @@ static void change_system_folder(DollyNativeInventoryView *v) {
         why="Could not verify access to the selected HFS partition.";
         if(!mounts || !scratch || !dolly_amiga_mounted_extents(&scan.device,writer.start,writer.length,1,mounts) ||
            mounts->count>1)goto done;
-        if(mounts->count) {
-            DollyMountedVolume *m=&mounts->entries[0];
-            if(m->start!=writer.start || m->length!=writer.length || !m->entry ||
-               (!m->handler && m->volume[0]))goto done;
-            if(m->handler) {
-                why="Cannot inhibit the DOS handler of the selected partition.";
-                if(!dolly_amiga_inhibit_mount(m,1))goto done;
-                m->suspended=1;
-                if(m->volume[0] &&
-                   dolly_amiga_wait_mount_hidden(&scan.device,m,101,scratch)!=DOLLY_MOUNT_HIDDEN)goto done;
-            }
+        int locked;
+        const DollyHfsMountGuard state=dolly_hfs_acquire_mount(&scan.device,writer.start,
+                                                               writer.length,mounts,scratch,&locked);
+        if(locked)mounts->entries[0].suspended=1;
+        if(state!=DOLLY_HFS_MOUNT_READY) {
+            if(state==DOLLY_HFS_MOUNT_INHIBIT_REFUSED)
+                why="Cannot inhibit the DOS handler of the mounted volume.";
+            else if(state==DOLLY_HFS_MOUNT_STILL_VISIBLE)
+                why="The volume did not go offline after Inhibit.";
+            goto done;
         }
     }
     DollyAppleVolume volume;
@@ -1012,12 +1012,7 @@ static void change_system_folder(DollyNativeInventoryView *v) {
         if(sector<writer.start || sector-writer.start>=writer.length ||
            in_sector+patch.length>sizeof(before) ||
            !dolly_amiga_mounted_extents(&scan.device,writer.start,writer.length,1,scratch) ||
-           scratch->count!=mounts->count)goto done;
-        if(scratch->count) {
-            const DollyMountedVolume *a=&mounts->entries[0],*b=&scratch->entries[0];
-            if(a->entry!=b->entry || a->handler!=b->handler || b->volume[0] ||
-               a->start!=b->start || a->length!=b->length)goto done;
-        }
+           !dolly_hfs_mount_still_offline(mounts,scratch))goto done;
         if(dolly_amiga_write_target_read(&writer,sector,before,sizeof(before)).status!=DOLLY_BLOCK_OK ||
            memcmp(before,v->hfs_volume_header,sizeof(before)) ||
            memcmp(before+in_sector,patch.before,patch.length))goto done;

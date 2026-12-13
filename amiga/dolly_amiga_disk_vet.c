@@ -1,5 +1,7 @@
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
 #include "dolly_amiga_hfs.h"
+#include "dolly_amiga_hfs_mdb_commit.h"
+#include "dolly_amiga_hfs_mount_guard.h"
 #include "dolly_apple_media.h"
 #endif
 #include "dolly_unformat_ffs.h"
@@ -92,13 +94,6 @@ typedef struct VetPickRow {
 } VetPickRow;
 
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
-enum { HFS_MDB_SECTOR=512, HFS_MDB_DEFINED=162 };
-typedef struct HfsFileMdbEdit {
-    uint64_t offset;
-    unsigned first,limit;
-    unsigned char before[HFS_MDB_SECTOR],after[HFS_MDB_SECTOR];
-} HfsFileMdbEdit;
-
 typedef struct HfsPartitionRepair {
     uint64_t start,length,capacity;
     uint32_t dos_type;
@@ -6304,14 +6299,35 @@ static unsigned hfs_recheck_edits(const HfsPartitionRepair *plan,DollyBlockSourc
     return pending;
 }
 
-static int hfs_partition_idle(const DollySurfaceScan *scan,const DollyAmigaWriteTarget *writer,
-                              const DollyMountList *before,DollyMountList *now) {
-    if(!dolly_amiga_mounted_extents(&scan->device,writer->start,writer->length,1,now) ||
-       now->count!=before->count)return 0;
-    if(!now->count)return 1;
-    const DollyMountedVolume *a=&before->entries[0],*b=&now->entries[0];
-    return a->entry==b->entry && a->handler==b->handler && !b->volume[0] &&
-        a->start==b->start && a->length==b->length;
+typedef struct VetHfsCommit {
+    VetWindow *vet;
+    DollySurfaceScan *scan;
+    DollyAmigaWriteTarget *writer;
+    DollyMountList *before,*scratch;
+    DollyBlockSource *volume;
+    DollyAmigaHfs *hfs;
+    DollyHfsPluginResult *result;
+} VetHfsCommit;
+
+static int hfs_commit_safe(void *context,int restoring) {
+    VetHfsCommit *c=context;
+    return (!restoring || hfs_repair_partition_matches(c->vet,c->scan)) &&
+        dolly_amiga_mounted_extents(&c->scan->device,c->writer->start,c->writer->length,1,c->scratch) &&
+        dolly_hfs_mount_still_offline(c->before,c->scratch);
+}
+
+static DollyBlockWriteStatus hfs_commit_write(void *context,uint64_t offset,const unsigned char *data) {
+    VetHfsCommit *c=context;
+    return dolly_amiga_write_batch(c->writer,offset,data,HFS_MDB_SECTOR,1);
+}
+
+static int hfs_commit_audit(void *context) {
+    VetHfsCommit *c=context;
+    const HfsPartitionRepair *plan=c->vet->hfs_partition_repair;
+    return !dolly_amiga_hfs_call(c->hfs,DOLLY_HFS_OP_AUDIT,c->volume,0,plan->length,0,c->result) &&
+        c->result->audit_status==DOLLY_HFS_AUDIT_OK && c->result->detail.audit.ownership_scanned &&
+        c->result->detail.audit.free_blocks==plan->audit.free_blocks &&
+        c->result->detail.audit.allocated_blocks==plan->audit.allocated_blocks;
 }
 
 static int run_hfs_partition_repair(VetWindow *v) {
@@ -6344,23 +6360,18 @@ static int run_hfs_partition_repair(VetWindow *v) {
     if(!mounts || !scratch || !edits ||
        !dolly_amiga_mounted_extents(&scan.device,writer.start,writer.length,1,mounts) ||
        mounts->count>1)goto done;
-    if(mounts->count) {
-        DollyMountedVolume *m=&mounts->entries[0];
-        if(m->start!=writer.start || m->length!=writer.length || !m->entry ||
-           (!m->handler && m->volume[0]))goto done;
-        if(m->handler) {
-            why="Could not inhibit the DOS handler of the selected partition.";
-            if(!dolly_amiga_inhibit_mount(m,1))goto done;
-            locked=1;
-            if(m->volume[0] &&
-               dolly_amiga_wait_mount_hidden(&scan.device,m,101,scratch)!=DOLLY_MOUNT_HIDDEN)
-                goto done;
-        }
+    switch(dolly_hfs_acquire_mount(&scan.device,writer.start,writer.length,mounts,scratch,&locked)) {
+    case DOLLY_HFS_MOUNT_READY: break;
+    case DOLLY_HFS_MOUNT_UNCERTAIN: goto done;
+    case DOLLY_HFS_MOUNT_INHIBIT_REFUSED:
+        why="Could not inhibit the mounted volume. No sectors were written.";goto done;
+    case DOLLY_HFS_MOUNT_STILL_VISIBLE:
+        why="Could not verify that the volume went offline. No sectors were written.";goto done;
     }
-
+    VetHfsCommit commit={v,&scan,&writer,mounts,scratch,NULL,&hfs,&result};
     range.scan=&scan;
     why="The selected HFS metadata or partition changed. Run Disk Vet again.";
-    if(!hfs_partition_idle(&scan,&writer,mounts,scratch) ||
+    if(!hfs_commit_safe(&commit,0) ||
        dolly_block_open_backend(plan->length,read_hfs_partition,audit_device_no_close,&range,&volume)
             !=DOLLY_BLOCK_OK)goto done;
     why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_COPY,volume,0,plan->length,0,&result);
@@ -6377,39 +6388,19 @@ static int run_hfs_partition_repair(VetWindow *v) {
     }
     why="The driver rejected CMD_UPDATE. No sectors were written.";
     if(!dolly_amiga_write_target_update(&writer)){offer_copy=1;goto done;}
-    /* Alternate first; each bounded sector write includes flush and readback. */
-    why="The selected volume is no longer isolated. No sectors were written.";
-    for(unsigned i=2;i--;)if(pending&(1u<<i)) {
-        if(!hfs_partition_idle(&scan,&writer,mounts,scratch)) {
-            if(attempted)goto rollback;
-            goto done;
-        }
-        const DollyBlockWriteStatus status=dolly_amiga_write_batch(&writer,edits[i].offset,
-                                                edits[i].after,HFS_MDB_SECTOR,1);
-        if(status!=DOLLY_WRITE_REJECTED)attempted|=1u<<i;
-        if(status!=DOLLY_WRITE_VERIFIED)goto rollback;
+    commit.volume=volume;
+    const DollyHfsMdbIo io={&commit,hfs_commit_safe,hfs_commit_write,hfs_commit_audit};
+    switch(dolly_hfs_commit_mdb(&io,edits,pending)) {
+    case DOLLY_HFS_MDB_BLOCKED:
+        why="The selected volume is no longer isolated. No sectors were written.";break;
+    case DOLLY_HFS_MDB_WRITE_REJECTED:
+        why="The driver rejected the write. No sectors were written.";offer_copy=1;break;
+    case DOLLY_HFS_MDB_VERIFIED: why=NULL;attempted=1;break;
+    case DOLLY_HFS_MDB_ROLLED_BACK:
+        why="Could not verify the repair. The original MDB sectors were restored.";attempted=1;break;
+    case DOLLY_HFS_MDB_RECOVERY_REQUIRED:
+        why="Could not verify or restore the MDBs. Check the partition before use.";attempted=1;break;
     }
-    if(!hfs_partition_idle(&scan,&writer,mounts,scratch) ||
-       dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT,volume,0,plan->length,0,&result) ||
-       result.audit_status!=DOLLY_HFS_AUDIT_OK || !result.detail.audit.ownership_scanned ||
-       result.detail.audit.free_blocks!=plan->audit.free_blocks ||
-       result.detail.audit.allocated_blocks!=plan->audit.allocated_blocks)goto rollback;
-    why=NULL;
-    goto done;
-
-rollback:;
-    int restored=1;
-    dolly_amiga_hfs_close(&hfs);
-    for(unsigned i=0;i<2;++i)if(attempted&(1u<<i)) {
-        if(!hfs_partition_idle(&scan,&writer,mounts,scratch) ||
-           !hfs_repair_partition_matches(v,&scan) ||
-           dolly_amiga_write_batch(&writer,edits[i].offset,edits[i].before,HFS_MDB_SECTOR,1)
-                !=DOLLY_WRITE_VERIFIED)restored=0;
-    }
-    why=!attempted?"The driver rejected the write. No sectors were written.":
-        restored?"Could not verify the repair. The original MDB sectors were restored.":
-                 "Could not verify or restore the MDBs. Check the partition before use.";
-    offer_copy=!attempted;
     goto done;
 cancelled:
     why="Repair cancelled; no sectors were written.";

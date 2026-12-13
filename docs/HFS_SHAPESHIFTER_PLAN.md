@@ -1527,8 +1527,8 @@ For a selected conventional 512-byte RDB partition tagged `HFS\0`,
 Disk Vet offers **Repair in place** first and **Repair to image** as an
 explicit alternative. A corroborated MDB repair is required. Keep
 ShapeShifter stopped before repairing a DeviceDisk. Dolly rechecks the
-RDB and partition bounds, isolates the exact AmigaDOS volume if present,
-and compares the original and projected MDB sectors against the audit
+RDB and partition bounds, inhibits the exact AmigaDOS volume only if
+it is mounted, and compares the original and projected MDB sectors against the audit
 before writing. It writes the alternate first if both need correction,
 reads each write back, and re-audits allocation ownership. If it cannot
 verify the result it attempts to restore the original MDB sectors, but
@@ -1542,5 +1542,12 @@ MDB. The RDB, neighbouring partition and data were unchanged. The
 explicit copy matched the known-good 32 KiB extent and the complete
 source disk remained unchanged. Cancel returned to Disk Vet without
 applying the repair. Both MC68000 builds and 82 host tests passed.
-This does not qualify physical hardware, mounted-volume Inhibit in this
-repair path, or rollback after injected I/O faults.
+A repeat in WinUAE with the new mount guard confirmed that the unmounted
+partition still repairs in place and the whole disk matches the reference.
+The host AmigaDOS mock covers no registration, an inactive registration
+(no Inhibit packet in either case), delayed disappearance, refused
+Inhibit without writes, and a volume reappearing before a write. Host
+fault injection covers both MDB writes, flush/readback failures, failed
+final audit, and rollback that cannot be completed. The verified rollback
+cases restore the entire test disk byte for byte. The mounted-volume and
+fault cases are not emulator or physical-hardware qualification.
