@@ -448,6 +448,13 @@ if(DOLLY_NATIVE_ONLY)
     set_property(SOURCE src/dolly_disk_vet.c APPEND PROPERTY
       COMPILE_OPTIONS -ffunction-sections -fdata-sections)
 
+    # Size-optimize window construction and setup, not the sector, decode,
+    # scan, transfer, or live progress loops. Keep Debug flags untouched.
+    set_property(SOURCE amiga/dolly_amiga_about.c amiga/dolly_amiga_endpoint_picker.c
+      amiga/dolly_amiga_fonts.c amiga/dolly_amiga_group_frame.c amiga/dolly_amiga_io_settings.c
+      amiga/dolly_amiga_prefs.c amiga/dolly_amiga_requester.c amiga/dolly_amiga_scan_options.c
+      APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:Release>:-Os>")
+
     # Two concurrent views share a single C99 OperationSession.
     add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c amiga/dolly_amiga_about.c amiga/dolly_amiga_progress.c amiga/dolly_amiga_disk_vet.c
       amiga/dolly_amiga_diagnostic_file.c amiga/dolly_amiga_raw_output.c src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_unformat_ffs_selective.c src/dolly_unformat_selective_txn.c src/dolly_unformat_resume_iff.c src/dolly_sha256.c src/dolly_unformat_selection.c src/dolly_sfs_rescue_hdf.c src/dolly_unformat_sfs.c src/dolly_unformat_pfs.c amiga/dolly_amiga_vet_audit.c

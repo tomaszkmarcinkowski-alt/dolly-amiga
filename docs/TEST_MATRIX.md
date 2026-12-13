@@ -5327,3 +5327,15 @@ member: the browsable summary opened and no partial/final output was
 left. Both MC68000 builds and 82/82 host tests passed. At unchanged GCC
 Release settings the ordinary executable went from 1,064,480 to
 1,063,712 bytes (768 bytes saved).
+
+### Mixed GCC profile for native window code
+
+In ordinary MC68000 Release, using `-Os` only for eight UI/setup sources
+reduced the executable from 1,063,712 to 1,031,304 bytes (32,408 bytes).
+Sector scanning, transfer and DOLY codec object files were byte-identical
+to baseline. Debug flags and plug-in actions were unchanged. WinUAE
+AmigaOS 3.2 opened all four Settings pages and closed without saving,
+selected an RDB partition, and completed multipart DOLY-to-RAW through
+Warning Review. RAW output matched the independent reference, and the
+test HDF was unchanged. Both native builds and 82/82 host tests passed.
+No physical hardware or native speed comparison was run.
