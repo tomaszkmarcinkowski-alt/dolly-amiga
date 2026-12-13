@@ -1007,7 +1007,7 @@ static int rebuild(DollyEndpointPicker *p) {
     }
     /* File mode now commits exactly like every other mode. */
     last=button(last,p,PICK_SELECT,g.left,g.action_y,
-                (WORD)picker_text_span(p->window->RPort,"Use selection",172),"Use selection",1);
+                (WORD)picker_text_span(p->window->RPort,"Use",172),"Use",1);
     if(!last)return 0;
     p->choose_button=last;
     cancel_width=(WORD)picker_text_span(p->window->RPort,"Cancel",176);

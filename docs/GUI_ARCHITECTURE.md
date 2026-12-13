@@ -1621,14 +1621,14 @@ is horizontal.
 
 ### Medium picker font and type selection
 
-The Source and Destination pickers use the same allowed-medium masks
-as the main window. A Cycle appears when multiple types are allowed.
-For a single allowed type, the header displays its name. **Use selection**
-commits the endpoint and updates the main window's Cycle. **Cancel**
-discards the choice.
+Choose the medium type in the main window. The Source and Destination
+pickers do not repeat that Cycle or its caption: their window title
+names the requested type, for example `Dolly - select destination physical device`.
+The space above the lists is available for additional rows.
+**Use** commits the endpoint; **Cancel** discards the choice.
 
 Field heights and caption baselines follow the active Dolly font.
-Unit and Partition number widths account for the widest digit.
+Device, Unit and Partition fields align with their respective lists.
 The Logical device view accepts a registered DOS device name in the
 editable **Selected device** field. Case is ignored and the trailing
 colon is optional. Choosing a list entry populates the field.
