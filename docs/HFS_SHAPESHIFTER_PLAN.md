@@ -1729,7 +1729,7 @@ marker in partition padding at LBA 72 or any neighbouring volumes.
 The entire RDB disk remained byte-identical after emulator shutdown.
 This test does not qualify Apple driver boot or physical hardware.
 
-### Disk Vet: one Warning Review for HFS repair to an image
+### Disk Vet: one Warning Review for HFS repair
 
 Selecting Repair to image keeps the method review open; the ASL save
 picker is its child. Dolly adds any partition I/O warnings and then
@@ -1744,5 +1744,15 @@ file. Approval produced the exact reference image (SHA-256
 `dff2af46e154f48f2b140b73aa00239d9286db331ab18fb85f81a5fedc3a5f1c`)
 with the source unchanged. The earlier confirmed method remained
 browsable without an enabled action. Both MC68000 builds and 82/82 host
-tests passed. The revised in-place partition warning path was not
-exercised in this WinUAE run.
+tests passed.
+
+The in-place branch was then tested on two identical synthetic APM
+disks in WinUAE AmigaOS 3.2, using the unmodified HFS QA binary. Selecting
+Repair in place for entry 3 appended the real destination I/O fallback
+warning to the existing review. The previous row was read-only.
+Cancel left the complete first disk unchanged. Approval on the second
+disk produced the independently prepared whole-disk reference
+(SHA-256 `7f95938f348054b817feb8dbab196259c4b92b0f3821c2fe24e1dd30262942ee`):
+only 26 bytes in the selected primary MDB at disk LBA 75 changed.
+No FileDisk was emitted. This covers unmounted APM in WinUAE, not a
+mounted volume or physical hardware.
