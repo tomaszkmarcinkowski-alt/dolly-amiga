@@ -110,7 +110,7 @@ typedef struct DollyDemoView {
     struct Window *window;
     struct Gadget *gadgets;
     struct Gadget *details, *settings, *stop;
-    struct Gadget *start, *hide, *log, *pause, *count, *errors;
+    struct Gadget *start, *log, *pause, *count, *errors;
     const char *action_label,*dismiss_label;
     struct Gadget *device,*target_button;
     struct Gadget *selectors[3],*operation_options[2],*status;
@@ -1136,7 +1136,7 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
         FreeGadgets(v->gadgets);
         v->gadgets=NULL;
         v->details=NULL;v->settings=NULL;
-        v->stop=NULL;v->start=NULL;v->hide=NULL;
+        v->stop=NULL;v->start=NULL;
         v->count=NULL;v->errors=NULL;v->log=NULL;v->pause=NULL;
         v->device=NULL;v->target_button=NULL;
         v->status=NULL;
@@ -1222,7 +1222,6 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
         last=make_button(last,v,SHEEP_HIDE_ID,d->hide_x,d->controls_y,
                          d->footer_button_w,dolly_amiga_progress_dismiss_label(operation_active()));
         if(!last)return 0;
-        v->hide=last;
     }
     AddGList(v->window,v->gadgets,(ULONG)-1,-1,NULL);
     v->gadgets_detached=0;
@@ -1247,7 +1246,7 @@ static void destroy_view(DollyDemoView *v) {
     v->cell_result=NULL;
     v->cell_allocated=v->cell_count=0;
     v->details=NULL;v->settings=NULL;
-    v->stop=NULL;v->start=NULL;v->hide=NULL;
+    v->stop=NULL;v->start=NULL;
     v->count=NULL;v->errors=NULL;
     v->device=NULL;v->target_button=NULL;
     v->status=NULL;

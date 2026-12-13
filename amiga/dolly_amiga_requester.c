@@ -834,7 +834,7 @@ static const char restore_pick[]="Select file...";
 typedef struct WarningView {
     struct Window *window;
     struct DrawInfo *info;
-    struct Gadget *gadgets,*listview,*action,*settings,*next;
+    struct Gadget *gadgets,*action,*settings,*next;
     struct List labels;
     APTR visual;
     LONG x,y,width,height,row,button_y,list_min,detail_min;
@@ -912,7 +912,7 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
     ng.ng_GadgetID=WARN_LIST;
     ng.ng_VisualInfo=v->visual;
     ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    v->listview=last=CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&v->labels,
+    last=CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&v->labels,
                                 GTLV_ShowSelected,0UL,GTLV_Selected,(ULONG)v->selected,
                                 GTLV_MakeVisible,(ULONG)v->selected,TAG_DONE);
     if(!last)return 0;

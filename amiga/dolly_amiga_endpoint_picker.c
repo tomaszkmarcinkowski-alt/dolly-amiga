@@ -912,8 +912,7 @@ static int rebuild(DollyEndpointPicker *p) {
      * explicitly cleared. Do this after removing all old gadgets.
      */
     clear_picker_client(p);
-    p->device_list=NULL;p->unit_list=NULL;
-    p->partition_list=NULL;p->logical_list=NULL;
+    p->unit_list=NULL;p->partition_list=NULL;
     p->choose_button=NULL;p->file_text=NULL;p->mode_cycle=NULL;
     p->file_info=NULL;
     p->selection_text=NULL;p->unit_text=NULL;p->partition_number=NULL;
@@ -934,7 +933,6 @@ static int rebuild(DollyEndpointPicker *p) {
         last=list(last,p,PICK_DEVICE,x,g.list_y,w,&p->devices,
                   !p->device_count);
         if(!last)return 0;
-        p->device_list=last;
         column_geometry(p,columns,1u,&x,&w);
         last=list(last,p,PICK_UNIT,x,g.list_y,w,&p->units,
                   !p->has_device || !p->unit_count);
@@ -953,7 +951,6 @@ static int rebuild(DollyEndpointPicker *p) {
                   g.full_width,&p->logical_devices,
                   !p->logical_count);
         if(!last)return 0;
-        p->logical_list=last;
     }
     if(p->mode!=DOLLY_MODE_FILE) {
         last=selection_text(last,p,0);
@@ -1083,9 +1080,6 @@ int dolly_amiga_pick_titled_drawer(struct Window *parent,char path[256],const ch
     }
     FreeAslRequest(fr);
     return ok;
-}
-int dolly_amiga_pick_drawer(struct Window *parent,char path[256]) {
-    return dolly_amiga_pick_titled_drawer(parent,path,"Select recovery destination drawer");
 }
 static LONG picker_initial_width(const DollyEndpointPicker *p) {
     struct RastPort measure=p->screen->RastPort;

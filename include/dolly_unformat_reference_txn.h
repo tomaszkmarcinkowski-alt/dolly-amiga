@@ -108,10 +108,6 @@ DollyVetSectorResult dolly_unformat_reference_apply_volatile(
  * medium and returns an unapproved local DURF. Apply/Resume/Undo rederive
  * the projected tree from the normalized on-disk preimage every time.
  * An independently approved IFF is required for a cold Resume/Undo. */
-DollyUnformatReferenceResult dolly_unformat_pfs_local_prepare(
-    const DollyUnformatReferenceOffline *,uint64_t,
-    const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],unsigned partition,
-    const DollyVetHooks *,DollyUnformatReferenceJournal *,void **,size_t *);
 DollyUnformatReferenceResult dolly_unformat_pfs_local_prepare_review(
     const DollyUnformatReferenceOffline *,uint64_t,
     const unsigned char[DOLLY_UNFORMAT_REFERENCE_ID_BYTES],unsigned partition,

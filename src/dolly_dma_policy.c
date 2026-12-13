@@ -22,17 +22,6 @@ DollyDmaStatus dolly_dma_check_buffer(uint64_t addr,uint64_t bytes,
     if((end|low_bits)&~range_mask)return DOLLY_DMA_OUTSIDE_MASK;
     return DOLLY_DMA_OK;
 }
-const char *dolly_dma_status_name(DollyDmaStatus s){
-    switch(s){
-    case DOLLY_DMA_OK:return "OK";
-    case DOLLY_DMA_BAD_PROFILE:return "Invalid or missing DMA profile";
-    case DOLLY_DMA_OUTSIDE_MASK:return "Buffer outside configured DMA mask";
-    case DOLLY_DMA_MISALIGNED:return "DMA buffer misaligned";
-    case DOLLY_DMA_ADDRESS_OVERFLOW:return "DMA buffer address overflow";
-    case DOLLY_DMA_NO_COMPATIBLE_MEMORY:return "No compatible DMA memory";
-    default:return "Unknown DMA status";
-    }
-}
 
 const char *dolly_dma_user_message(DollyDmaStatus status){
     switch(status){

@@ -5307,3 +5307,15 @@ reference and the original fixture was unchanged. HFS/bitmap repair
 and Undelete/SFS export results share the presenter; those specific
 results were compile-tested in this pass. Both MC68000 builds and
 82/82 host tests passed.
+
+### First native GUI dead-code pass
+
+Removed four uncalled helper entry points and four write-only GadTools
+pointer fields. The controls themselves, the assembly-backed HFS row
+painting callback, and the HFS plug-in action ABI were retained. At
+matching GCC Release settings, the ordinary MC68000 executable shrank
+from 1,065,680 to 1,064,480 bytes (1,200 bytes). A separate experiment
+with global function/data sections grew to 1,076,892 bytes, so it was
+not applied. Both native builds and a fresh host build with 82/82 tests
+passed. WinUAE AmigaOS 3.2 verified partition selection and multipart
+replacement in Warning Review followed by byte-exact RAW conversion.

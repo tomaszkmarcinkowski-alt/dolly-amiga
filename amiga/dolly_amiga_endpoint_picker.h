@@ -13,8 +13,8 @@ typedef struct DollyEndpointPicker {
     struct Window *window;
     APTR visual;
     struct Gadget *gadgets;
-    struct Gadget *mode_cycle,*device_list,*unit_list,*partition_list;
-    struct Gadget *logical_list,*choose_button,*file_text;
+    struct Gadget *mode_cycle,*unit_list,*partition_list;
+    struct Gadget *choose_button,*file_text;
     struct Gadget *file_info,*selection_text,*disk_info_text;
     struct Gadget *partition_info_text;
     struct Gadget *geometry_info_text,*unit_text,*partition_number;
@@ -79,7 +79,6 @@ int dolly_amiga_pick_file(struct Window *parent,DollyEndpoint *result,unsigned d
 int dolly_amiga_pick_titled_file(struct Window *parent,DollyEndpoint *result,const char *title);
 void dolly_amiga_describe_file(const DollyEndpoint *file,char *out,size_t capacity);
 int dolly_amiga_pick_titled_drawer(struct Window *parent,char path[256],const char *title);
-int dolly_amiga_pick_drawer(struct Window *parent,char path[256]);
 void dolly_picker_pump(DollyEndpointPicker *picker);
 void dolly_picker_refresh_font(DollyEndpointPicker *p);
 void dolly_picker_close(DollyEndpointPicker *picker);

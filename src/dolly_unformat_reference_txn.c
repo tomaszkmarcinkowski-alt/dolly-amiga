@@ -733,12 +733,6 @@ static DollyUnformatReferenceResult prepare_local(
     return progress.stopped?DOLLY_UNFORMAT_REFERENCE_STOPPED:DOLLY_UNFORMAT_REFERENCE_REFUSED;
 }
 
-DollyUnformatReferenceResult dolly_unformat_pfs_local_prepare(
-    const DollyUnformatReferenceOffline *io,uint64_t bytes,const unsigned char id[32],
-    unsigned partition,const DollyVetHooks *hooks,DollyUnformatReferenceJournal *out,
-    void **packet,size_t *packet_bytes) {
-    return dolly_unformat_pfs_local_prepare_review(io,bytes,id,partition,hooks,out,packet,packet_bytes,NULL);
-}
 DollyUnformatReferenceResult dolly_unformat_pfs_local_prepare_review(
     const DollyUnformatReferenceOffline *io,uint64_t bytes,const unsigned char id[32],
     unsigned partition,const DollyVetHooks *hooks,DollyUnformatReferenceJournal *out,

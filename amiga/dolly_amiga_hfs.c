@@ -28,11 +28,6 @@ const char *dolly_amiga_hfs_call_review(DollyAmigaHfs *h,uint32_t action,DollyBl
     return call(h,action,source,start,bytes,sectors,out,review,NULL);
 }
 
-const char *dolly_amiga_hfs_list_system_folders(DollyAmigaHfs *h,DollyBlockSource *source,
-                                               uint64_t bytes,DollyMacSystemFolders *rows) {
-    DollyHfsPluginResult out;
-    return call(h,DOLLY_HFS_OP_SYSTEM_FOLDERS,source,0,bytes,0,&out,NULL,rows);
-}
 
 const char *dolly_amiga_hfs_call(DollyAmigaHfs *h,uint32_t action,DollyBlockSource *source,
                                  uint64_t start,uint64_t bytes,uint64_t sectors,DollyHfsPluginResult *out) {
