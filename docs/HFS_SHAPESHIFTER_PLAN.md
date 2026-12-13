@@ -1728,3 +1728,21 @@ its map and tail marker). Selecting APM entry 3 produced exactly the
 marker in partition padding at LBA 72 or any neighbouring volumes.
 The entire RDB disk remained byte-identical after emulator shutdown.
 This test does not qualify Apple driver boot or physical hardware.
+
+### Disk Vet: one Warning Review for HFS repair to an image
+
+Selecting Repair to image keeps the method review open; the ASL save
+picker is its child. Dolly adds any partition I/O warnings and then
+the verified repair and output path to the same list. No staging output
+is opened before Write copy. For a partition repaired in place, any I/O
+warning is also attached to the selected method's review without
+changing the existing write checks.
+
+WinUAE AmigaOS 3.2, synthetic flat HFS Standard FileDisk with an invalid
+alternate MDB signature: Cancel at Write copy left no output or staging
+file. Approval produced the exact reference image (SHA-256
+`dff2af46e154f48f2b140b73aa00239d9286db331ab18fb85f81a5fedc3a5f1c`)
+with the source unchanged. The earlier confirmed method remained
+browsable without an enabled action. Both MC68000 builds and 82/82 host
+tests passed. The revised in-place partition warning path was not
+exercised in this WinUAE run.

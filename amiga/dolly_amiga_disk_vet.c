@@ -6549,7 +6549,7 @@ static int hfs_commit_audit(void *context) {
         c->result->detail.audit.allocated_blocks==plan->audit.allocated_blocks;
 }
 
-static int run_hfs_partition_repair(VetWindow *v) {
+static int run_hfs_partition_repair(VetWindow *v,DollyWarnings *review) {
     const HfsPartitionRepair *plan=v->hfs_partition_repair;
     DollySurfaceScan scan={0};
     DollyWarnings warnings={0};
@@ -6570,7 +6570,14 @@ static int run_hfs_partition_repair(VetWindow *v) {
         offer_copy=1;
         goto done;
     }
-    if(!dolly_warnings_review(v->w,&warnings))goto cancelled;
+    if(warnings.count) {
+        if(!dolly_warnings_prepend_kept(&warnings,review)) {
+            why="Could not collect all HFS repair warnings.";
+            goto done;
+        }
+        if(!dolly_warnings_review(v->w,&warnings))goto cancelled;
+    }
+    dolly_warnings_clear(review);
     why=plan->apm_entry?"The selected Apple partition changed or is no longer supported.":
         "The selected RDB partition changed, overlaps another partition, or is no longer supported.";
     if(writer.capacity!=plan->capacity || !hfs_repair_partition_matches(v,&scan))goto done;
@@ -6635,6 +6642,7 @@ static int run_hfs_partition_repair(VetWindow *v) {
 cancelled:
     why="Repair cancelled; no sectors were written.";
 done:
+    dolly_warnings_clear(review);
     if(locked && !dolly_amiga_inhibit_mount(&mounts->entries[0],0)) {
         why=why?"Could not release Inhibit. Check the Disk Vet results before using this partition.":
                 "Repair verified, but could not release Inhibit on the selected partition.";
@@ -6661,11 +6669,10 @@ done:
     return offer_copy && AslBase;
 }
 
-static void run_hfs_repair_copy(VetWindow *v) {
+static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
     const HfsPartitionRepair *partition=v->hfs_partition_repair;
     const HfsPartitionRepair *apm=v->hfs_apm_repair,*snapshot=apm?apm:partition;
     DollySurfaceScan scan={0};
-    DollyWarnings warnings={0};
     VetHfsPartition range={0};
     HfsFileMdbEdit *edits=NULL;
     BPTR lock=partition?0:DupLock(v->source_lock),f=lock?OpenFromLock(lock):0,drawer=0;
@@ -6679,10 +6686,11 @@ static void run_hfs_repair_copy(VetWindow *v) {
     VetHfsRead reads={v,NULL,read_hfs_blocks},verify={v,NULL,dolly_amiga_raw_output_read};
     unsigned char *buffer=NULL;
     uint64_t size=0;
-    char name[256],path[256],message[210];
+    char name[256],path[256],message[210],details[490];
     const char *why="Could not reopen the flat HFS image read-only.";
     if(partition) {
-        drawer=choose_image_copy(v,name,path,"Save repaired HFS image","repaired.hfv");
+        drawer=choose_image_copy_window(review->retained_window?review->retained_window:v->w,
+                                        name,path,"Save repaired HFS image","repaired.hfv");
         if(!drawer)return;
     }
     v->repair_requested=0;v->stop_now=0;v->running=1;v->reached_end=0;v->repair_phase=1;
@@ -6691,9 +6699,13 @@ static void run_hfs_repair_copy(VetWindow *v) {
     notify_parent(v,0);
     if(partition) {
         why="Could not reopen or isolate the same HFS partition for a read-only copy.";
-        if(!dolly_surface_open(&scan,v->vet_selected,v->w,DOLLY_IO_SOURCE,0,&warnings) ||
-           !dolly_warnings_review(v->w,&warnings) ||
-           !hfs_repair_partition_matches(v,&scan) ||
+        const unsigned previous=review->count;
+        if(!dolly_surface_open(&scan,v->vet_selected,v->w,DOLLY_IO_SOURCE,0,review))goto done;
+        if(review->count!=previous && !dolly_warnings_review(v->w,review)) {
+            why="HFS repair cancelled; no file was written.";
+            goto done;
+        }
+        if(!hfs_repair_partition_matches(v,&scan) ||
            !dolly_amiga_guard_read(&scan.mount_guard,v->w,&scan.device,
                                  partition->start,partition->length,drawer))goto done;
         size=partition->length;
@@ -6722,7 +6734,9 @@ static void run_hfs_repair_copy(VetWindow *v) {
     repair=result.detail.repair;
     why="HFS repair cancelled; no file was written.";
     if(v->stop_now || !v->w ||
-       (!drawer && !(drawer=choose_image_copy(v,name,path,"Save repaired HFS image","repaired.hfv"))))goto done;
+       (!drawer && !(drawer=choose_image_copy_window(
+            review->retained_window?review->retained_window:v->w,
+            name,path,"Save repaired HFS image","repaired.hfv"))))goto done;
     if(repair.audit.issues==DOLLY_HFS_ERASED_PRIMARY)
         snprintf(message,sizeof(message),
             "Restore the erased primary MDB from the alternate into a new FileDisk?\n"
@@ -6749,8 +6763,15 @@ static void run_hfs_repair_copy(VetWindow *v) {
             "Only these MDB counters will change in the new FileDisk. The original stays read-only.",
             (unsigned long)repair.audit.recorded_free_blocks,(unsigned long)repair.previous_alternate,
             (unsigned long)repair.audit.free_blocks);
-    if(dolly_amiga_easy_request(v->w,"Disk Vet - Repair HFS copy",message,
-                               "Write copy","Cancel",NULL)!=1 || v->stop_now)goto done;
+    snprintf(details,sizeof(details),"%s\nDestination: %s",message,path);
+    if(!dolly_warning_add(review,"Verified HFS repair",details,"Write copy")) {
+        why="Could not collect the HFS copy confirmation.";
+        goto done;
+    }
+    review->select_one=0;
+    review->keep_window=0;
+    if(!dolly_warnings_review(v->w,review) || v->stop_now)goto done;
+    dolly_warnings_clear(review);
     why="Not enough memory to stage the HFS copy.";
     buffer=malloc(REPAIR_COPY_BATCH);
     if(!buffer)goto done;
@@ -6790,6 +6811,7 @@ static void run_hfs_repair_copy(VetWindow *v) {
     }
     why=dolly_amiga_raw_output_close(&output,1);
 done:;
+    dolly_warnings_clear(review);
     dolly_block_close(staged);
     const char *cleanup=dolly_amiga_raw_output_close(&output,0);
     if(cleanup)why=cleanup;
@@ -6802,7 +6824,6 @@ done:;
     if(f)Close(f);
     dolly_surface_close(&scan);
     dolly_surface_log_clear(&scan.log);
-    dolly_warnings_clear(&warnings);
     free(edits);free(buffer);
     v->repair_phase=0;
     if(!why)v->reached_end=1;
@@ -7069,8 +7090,8 @@ static void choose_hfs_repair_method(VetWindow *v) {
             "OK",NULL,NULL);
         return;
     }
-    DollyWarning *choices[2];
-    DollyWarnings review={.window_title="Disk Vet - Repair HFS method",.choices=choices,.choice_capacity=2};
+    DollyWarnings review={.window_title="Disk Vet - Repair HFS",
+                          .keep_text="Checking HFS repair..."};
     const int built=(!writable ||
         dolly_warning_add(&review,"Repair in place",
             raw_apm?"Repair only the verified directory-block fields in the selected APM volume. "
@@ -7093,15 +7114,23 @@ static void choose_hfs_repair_method(VetWindow *v) {
             writable?"Write a verified repaired copy to a new FileDisk. The original stays unchanged.":
             "The original is write-protected. Write a verified repaired copy to a new FileDisk.",
             "Select file..."));
-    const int selected=built?dolly_warnings_review(v->w,&review):0;
-    dolly_warnings_clear(&review);
-    if(!selected)return;
-    if(!writable || selected==2)run_hfs_repair_copy(v);
-    else if((partition?run_hfs_partition_repair(v):run_hfs_repair_in_place(v)) &&
-            dolly_amiga_easy_request(v->w,"Disk Vet - Repair HFS",
+    const int selected=built?dolly_warnings_choose_and_keep(v->w,&review,0):0;
+    review.select_one=0;
+    if(selected && (!writable || selected==2)) {
+        run_hfs_repair_copy(v,&review);
+    } else if(selected) {
+        int offer_copy;
+        if(partition)offer_copy=run_hfs_partition_repair(v,&review);
+        else {
+            dolly_warnings_clear(&review);
+            offer_copy=run_hfs_repair_in_place(v);
+        }
+        if(offer_copy && dolly_amiga_easy_request(v->w,"Disk Vet - Repair HFS",
                 "In-place repair was not available. No bytes were changed. Repair to a new image instead?",
                 "Repair to image","Cancel",NULL)==1)
-        run_hfs_repair_copy(v);
+            run_hfs_repair_copy(v,&review);
+    }
+    dolly_warnings_clear(&review);
 }
 
 #endif
