@@ -1715,5 +1715,16 @@ left the destination empty. Resize from 1,600 to 1,500 sectors created
 a 768,000-byte FileDisk matching the host resize reference (SHA-256
 `03de3022f32c68ca85a6bb4522dc1c92544104c7e4ae9e219087398bd392c4c8`).
 The entire source disk hash was unchanged after shutdown. Host 82/82;
-ordinary and QA MC68000 builds passed. The revised APM export GUI
-was not exercised in this run.
+ordinary and QA MC68000 builds passed.
+
+The ordinary MC68000 build at `3bfbe44` was subsequently tested in
+WinUAE on an RDB partition containing a synthetic APM disk with three
+Macintosh volumes. Both Entire disk and the individually selected
+entry continued to Create image in the same Warning Review. Cancel
+after selecting Entire disk left neither output nor a staging directory.
+The entire 256-sector APM disk matched its source extent (including
+its map and tail marker). Selecting APM entry 3 produced exactly the
+64-sector data area (APM-relative LBAs 73–136), without the preceding
+marker in partition padding at LBA 72 or any neighbouring volumes.
+The entire RDB disk remained byte-identical after emulator shutdown.
+This test does not qualify Apple driver boot or physical hardware.
