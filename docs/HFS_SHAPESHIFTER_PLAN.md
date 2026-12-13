@@ -1594,8 +1594,8 @@ the same logical offset and length, checks DDR driver extents, and
 compares both original and projected MDB sectors with the audit.
 Exclusive in-place repair changes only explicitly allowed MDB fields
 and verifies the repaired volume through the same file handle. HFS+
-and HFSX are not repair targets. This feature covers image files, not
-physical APM disks.
+and HFSX are not repair targets. This path is for image files;
+the corresponding raw-device path is described below.
 
 WinUAE AmigaOS 3.2 QA: repaired entry 3 of a three-volume image with a
 nonzero logical-data offset. Only 26 bytes changed, all in sector 75
@@ -1614,8 +1614,8 @@ the Apple partition picker and read-only HFS Standard audit. The
 offline device reader is preferred. In the normal guarded path Dolly
 inspects the APM before inhibiting anything, then isolates only the
 chosen data extent. An unmounted partition needs no Inhibit. Both
-paths revalidate the APM selection around the audit. No device repair
-or repair copy is offered for physical APM media yet.
+paths revalidate the APM selection around the audit. A verified MDB
+repair may be offered as a separate step.
 
 WinUAE AmigaOS 3.2 QA: an 8 MiB disk with three Apple_HFS entries was
 attached as `scsi.device`, unit 1, and selected via Physical device.
@@ -1632,3 +1632,25 @@ the labels. The name column is at least 27 characters (the Classic HFS
 MDB name limit) and expands for a longer APM label, up to 32. The
 window measures the rows before opening, with Topaz 8 as the list-font
 fallback when the configured fixed-width font is too wide.
+
+
+### Repairing the selected HFS volume on an APM device
+
+For corroborated MDB damage, Disk Vet defaults to **Repair in place**
+and offers **Repair to image** as a separate choice. The raw write
+target is narrowed from the whole disk to the APM entry's logical
+data extent before the first write. The same opened device session
+rechecks that extent, driver bounds, overlapping entries and both
+MDB snapshots. Raw repair does not write to hybrid maps (suspected
+MBR or any RDB result other than a clean not-found); keep ShapeShifter
+stopped. An AmigaDOS volume must go offline first if it was mounted.
+Each sector write is flushed, read back and followed by a filesystem
+audit; rollback is attempted only while the same extent is safe.
+
+WinUAE AmigaOS 3.2 QA: repaired the erased primary MDB in entry 3
+of the 8 MiB disk exposed as scsi.device unit 1. The whole-disk
+comparison found exactly 26 changed bytes, all in sector 75 of the
+selected volume. The whole image matched the reference. The separate
+32 KiB FileDisk also matched its reference, and its creation did not
+change the source. Both MC68000 builds and all 82 host tests passed.
+Real hardware and the hybrid-refusal path were not exercised in WinUAE.
