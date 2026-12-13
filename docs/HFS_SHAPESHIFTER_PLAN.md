@@ -1518,9 +1518,29 @@ read-only and their hashes remained unchanged.
 ### Disk Vet on a selected ShapeShifter RDB partition
 
 The native HFS QA build presents the selected RDB extent as a bounded
-volume to the existing HFS Standard Disk Vet audit. The plug-in checks
-the MDBs, allocation bitmap, B-trees and ownership. On a partition, even
-a corroborated MDB repair is only a read-only projection: the repair
-button is not offered. The HFS DosType is a detection hint, not proof
-that the selected extent contains valid HFS Standard metadata. This
-path does not auto-select an HFS volume from a whole disk or an APM.
+volume for HFS Standard audit. The plug-in checks the MDBs, allocation
+bitmap, B-trees and ownership. The HFS DosType is a detection hint,
+not proof of valid HFS Standard metadata. This path does not auto-select
+a volume from a whole disk or an APM.
+
+For a selected conventional 512-byte RDB partition tagged `HFS\0`,
+Disk Vet offers **Repair in place** first and **Repair to image** as an
+explicit alternative. A corroborated MDB repair is required. Keep
+ShapeShifter stopped before repairing a DeviceDisk. Dolly rechecks the
+RDB and partition bounds, isolates the exact AmigaDOS volume if present,
+and compares the original and projected MDB sectors against the audit
+before writing. It writes the alternate first if both need correction,
+reads each write back, and re-audits allocation ownership. If it cannot
+verify the result it attempts to restore the original MDB sectors, but
+only if the same extent is still isolated. The optional FileDisk copy
+contains only the selected partition and leaves its source unchanged.
+
+In the WinUAE AmigaOS 3.2 QA run, both counters in a disposable 64-sector
+partition were corrected from 8 to 49. The whole 8 MiB disk after repair
+matched a known-good reference: exactly two bytes changed, one in each
+MDB. The RDB, neighbouring partition and data were unchanged. The
+explicit copy matched the known-good 32 KiB extent and the complete
+source disk remained unchanged. Cancel returned to Disk Vet without
+applying the repair. Both MC68000 builds and 82 host tests passed.
+This does not qualify physical hardware, mounted-volume Inhibit in this
+repair path, or rollback after injected I/O faults.
