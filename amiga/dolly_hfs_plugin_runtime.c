@@ -96,6 +96,12 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
         else why=dolly_hfs_open_standard_conversion(r->source,r->target_sectors,&out->detail.standard,
                                                    &out->view,&out->bad_cnid);
         break;
+    case DOLLY_HFS_OP_CONVERT_MACCE:
+        if(r->omissions)why="Macintosh Central European conversion does not apply omissions.";
+        else if(r->start || r->bytes!=capacity)why="Conversion requires a whole flat HFS Plus source.";
+        else why=dolly_hfs_open_standard_conversion_macce_qa(r->source,r->target_sectors,
+                                       &out->detail.standard,&out->view,&out->bad_cnid);
+        break;
     case DOLLY_HFS_OP_CONVERT_APPROVED:
         if(r->start || r->bytes!=capacity)why="Conversion requires a whole flat HFS Plus source.";
         else why=dolly_hfs_open_standard_conversion_approved(r->source,r->target_sectors,

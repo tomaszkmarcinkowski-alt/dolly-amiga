@@ -216,10 +216,26 @@ static void plugin_conversion(const char *path,const char *reference,int approve
         }
     } else {
         Bytes expected=read_fixture(reference);
-        const uint32_t action=approve?DOLLY_HFS_OP_CONVERT_APPROVED:DOLLY_HFS_OP_CONVERT_VIEW;
+        const uint32_t action=approve<0?DOLLY_HFS_OP_CONVERT_MACCE:
+                              approve?DOLLY_HFS_OP_CONVERT_APPROVED:DOLLY_HFS_OP_CONVERT_VIEW;
         req.target_sectors=expected.length/SECTOR;
         DollyHfsPlusLossReview *review=NULL;
-        if(approve) {
+        if(approve<0) {
+            assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CONVERT_VIEW,&req));
+            assert(!result.view && !dolly_plugin_host);
+            review=calloc(1,sizeof(*review));
+            assert(review);
+            req.omissions=review;
+            assert(!dolly_hfs_plugin_entry(&host,action,&req) && !result.view);
+            assert(strstr(result.error,"does not apply omissions"));
+            req.omissions=NULL;
+            req.start=SECTOR;
+            req.bytes-=SECTOR;
+            assert(!dolly_hfs_plugin_entry(&host,action,&req) && !result.view);
+            req.start=0;
+            req.bytes=bytes.length;
+        }
+        if(approve>0) {
             assert(!dolly_hfs_plugin_entry(&host,action,&req) && !result.view);
             review=calloc(1,sizeof(*review));
             assert(review);
@@ -309,6 +325,7 @@ int main(int argc,char **argv) {
             if(!strcmp(argv[3],"approve"))approve=1;
             else if(!strcmp(argv[3],"approve-dates"))approve=2;
             else if(!strcmp(argv[3],"approve-bsd"))approve=3;
+            else if(!strcmp(argv[3],"macce"))approve=-1;
             else return 1;
         }
         plugin_conversion(argv[1],argv[2],approve);

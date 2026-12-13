@@ -518,7 +518,7 @@ filesystem identification, Classic System version detection, Disk Vet
 audit and repair, ShapeShifter resize, and HFS+ to Standard conversion.
 There is no separate repair module or Plus module. The operation
 descriptor uses standalone ID `HFS `, operation ABI 2 and HFS operation
-revision 8. Unlike the native Amiga filesystems, the HFS module is not
+revision 9. Unlike the native Amiga filesystems, the HFS module is not
 dispatched by the partition's configured DosType.
 
 The module reads only a bounded source or returns a read-only projected
@@ -554,6 +554,11 @@ They do not emulate native loading or relocation. The separate
 `dolly-plugin-probe HFS LOAD` checks the native loader; WinUAE tests
 using the integrated GUI and missing/incompatible module are still
 needed. The desktop CLI links the same engines directly. The QA
-Restore Image path can request either a strict view or an explicitly
-approved bounded omission view. Public builds do not enable these
-experimental actions; the desktop converter remains strict.
+Restore Image path can request a strict view, an explicitly approved
+bounded omission view, or the strict `CONVERT_MACCE` view introduced in
+revision 9. The latter uses the tested Polish Macintosh Central
+European repertoire and rejects any omission list. Dolly closes the
+read-only preview before offering **Convert (Mac CE)** and repeats
+the same conversion after locking the source. Normal conversion is
+unchanged and the normal build does not expose the experimental
+native actions. The desktop converter requires explicit `MACCE`.

@@ -1052,10 +1052,13 @@ static const char *check_mac_system(DollyAmigaTransfer *t,DollyBlockSource *sour
     return why;
 }
 
+enum { HFS_CONVERT_NONE, HFS_CONVERT_ASCII, HFS_CONVERT_MACCE };
+
 static int review_macintosh_warnings(struct Window *parent,DollyMacSystem version,int extended,int convert,
                                       const char *conversion_refusal) {
     DollyWarnings review={.window_title="Dolly - Review warnings",.action_all="Continue",
-                          .alternate_all=convert?"Convert to HFS":NULL};
+                          .alternate_all=convert==HFS_CONVERT_MACCE?"Convert (Mac CE)":
+                                         convert==HFS_CONVERT_ASCII?"Convert to HFS":NULL};
     int answer=0;
     if(dolly_mac_system_newer_than_81(version)) {
         char number[22],row[36],message[220];
@@ -1074,6 +1077,11 @@ static int review_macintosh_warnings(struct Window *parent,DollyMacSystem versio
         "Mac OS Extended (HFS+ or HFSX) was found in the source. "
         "This filesystem is not bootable on 68k Macintosh. "
         "You can cancel or continue anyway.",NULL))goto done;
+    if(convert==HFS_CONVERT_MACCE &&
+       !dolly_warning_add(&review,"Filename encoding",
+          "The names can be preserved in Macintosh Central European. "
+          "Choose this only if the destination Mac uses that encoding. "
+          "Polish uppercase and lowercase letters remain distinct in HFS Standard.",NULL))goto done;
     if(conversion_refusal && *conversion_refusal &&
        !dolly_warning_add(&review,"Conversion unavailable",conversion_refusal,NULL))goto done;
     answer=review.count?dolly_warnings_review(parent,&review):1;
@@ -1083,11 +1091,15 @@ done:
 }
 
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
-static const char *open_hfs_conversion(DollyAmigaTransfer *t,DollyHfsPlusLossReview *approved) {
+static const char *open_hfs_conversion(DollyAmigaTransfer *t,DollyHfsPlusLossReview *approved,int mode) {
     const uint64_t bytes=dolly_block_size(t->image.blocks);
     DollyHfsPluginResult result;
-    const char *why=dolly_amiga_hfs_call_review(&t->hfs,approved?DOLLY_HFS_OP_CONVERT_APPROVED:
-              DOLLY_HFS_OP_CONVERT_VIEW,t->image.blocks,0,bytes,t->target.length/512u,&result,approved);
+    if(mode==HFS_CONVERT_MACCE && approved)
+        return "Macintosh Central European conversion does not apply omissions.";
+    const uint32_t action=mode==HFS_CONVERT_MACCE?DOLLY_HFS_OP_CONVERT_MACCE:
+        approved?DOLLY_HFS_OP_CONVERT_APPROVED:DOLLY_HFS_OP_CONVERT_VIEW;
+    const char *why=dolly_amiga_hfs_call_review(&t->hfs,action,
+                       t->image.blocks,0,bytes,t->target.length/512u,&result,approved);
     if(why)return why;
     if(!t->hfs.view || dolly_block_size(t->hfs.view)!=t->target.length ||
        dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_AUDIT,t->hfs.view,0,t->target.length,0,&result) ||
@@ -1322,6 +1334,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     DollyMacSystem mac_system={0};
     DollyHfsPlusLossReview *hfs_losses=NULL;
     unsigned hfs_omitted=0;
+    int hfs_macce=0;
     uint64_t transfer_bytes,smart_block=0;
     SmartCopyPlan smart_report={0};
     uint32_t plugin_requirements=0;
@@ -1513,7 +1526,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             goto fail;
         }
         if(disk->is_rdb_partition && disk->sector_bytes==512u) {
-            int hfs_choice=0,convert=0,mac_action=1;
+            int hfs_choice=0,convert=HFS_CONVERT_NONE,mac_action=1;
             char conversion_refusal[224]="";
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
             hfs_choice=!resume && !t->image.is_dly &&
@@ -1532,8 +1545,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
                 if(try_conversion && apple_format==DOLLY_APPLE_HFS_PLUS) {
                     if(show_status)show_status("Checking if this FileDisk can be converted to HFS Standard...");
-                    const char *strict=open_hfs_conversion(t,NULL);
-                    convert=strict==NULL;
+                    const char *strict=open_hfs_conversion(t,NULL,HFS_CONVERT_ASCII);
+                    if(!strict)convert=HFS_CONVERT_ASCII;
                     if(strict)snprintf(conversion_refusal,sizeof(conversion_refusal),"%s",strict);
                     dolly_amiga_hfs_close(&t->hfs);
                     if(!convert && (hfs_losses=malloc(sizeof(*hfs_losses)))!=NULL) {
@@ -1541,10 +1554,15 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                         const char *why=dolly_amiga_hfs_call_review(&t->hfs,DOLLY_HFS_OP_PLAN_OMISSIONS,
                             t->image.blocks,0,dolly_block_size(t->image.blocks),t->target.length/512u,
                             &plan,hfs_losses);
-                        convert=!why && hfs_losses->count>0;
+                        if(!why && hfs_losses->count>0)convert=HFS_CONVERT_ASCII;
                         if(why)snprintf(conversion_refusal,sizeof(conversion_refusal),"%s",why);
                         dolly_amiga_hfs_close(&t->hfs);
                         if(!convert){free(hfs_losses);hfs_losses=NULL;}
+                    }
+                    if(!convert) {
+                        const char *ce=open_hfs_conversion(t,NULL,HFS_CONVERT_MACCE);
+                        if(!ce)convert=HFS_CONVERT_MACCE;
+                        dolly_amiga_hfs_close(&t->hfs);
                     }
                     if(convert)conversion_refusal[0]=0;
                 }
@@ -1557,9 +1575,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 if(hfs_losses && !review_hfs_omissions(parent,hfs_losses))goto cancel;
                 problem=lock_hfs_filedisk(t,source->path,disk->buffer);
                 if(!problem && show_status)show_status("Preparing and auditing HFS Standard...");
-                if(!problem)problem=open_hfs_conversion(t,hfs_losses);
+                if(!problem)problem=open_hfs_conversion(t,hfs_losses,convert);
                 if(problem)goto fail;
                 hfs_omitted=hfs_losses?hfs_losses->count:0;
+                hfs_macce=convert==HFS_CONVERT_MACCE;
                 free(hfs_losses);
                 hfs_losses=NULL;
                 if(!extent_anchors(disk->source,t->target.start,t->target.length,
@@ -1912,10 +1931,11 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     } else if(t->hfs_projection==DOLLY_HFS_PROJECTION_CONVERT) {
         char omission[86]="";
         if(hfs_omitted)snprintf(omission,sizeof(omission),"%u reviewed metadata entries will be omitted from the destination.\n",hfs_omitted);
-        snprintf(reason,sizeof(reason),"Convert the HFS Plus FileDisk to HFS Standard.\n%s"
+        snprintf(reason,sizeof(reason),"Convert the HFS Plus FileDisk to HFS Standard.\n%s%s"
                  "Destination: %.135s, starting at LBA %s. Overwrite %s sectors; the RDB is not rewritten.\n"
                  "Read-back verification is required. No resume file will be available. "
                  "No boot code is generated. ShapeShifter must be stopped or the guest disks detached.",
+                 hfs_macce?"Filename encoding: Macintosh Central European.\n":"",
                  omission,destination->path,a,b);
     } else if(t->hfs_projection) {
         char original[21];

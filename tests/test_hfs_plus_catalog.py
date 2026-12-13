@@ -381,6 +381,8 @@ def main(tool, dispatch=None):
             [tool, 'CONVERTHFSSTANDARD', f'FROM={path}', f'TO={destination}',
              'TARGETSECTORS=2048', 'MACCE'])
         assert destination.stat().st_size == 2048*SECTOR
+        if dispatch:
+            subprocess.run([dispatch, str(path), str(destination), 'macce'], check=True)
         destination.unlink()
         run(ce, b'Verified new HFS Standard image', True,
             [tool, 'qa-convert-hfs-standard-macce', str(path), str(destination)])

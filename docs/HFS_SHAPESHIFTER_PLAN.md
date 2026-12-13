@@ -1011,3 +1011,16 @@ When adding it to the native Warning Review, offer it only after
 successful read-only preflight, and keep the conversion choice,
 any omission consent, and target overwrite separately reviewable.
 No implicit selection from HFS+ metadata or the Amiga's locale.
+
+Native QA integration: if the ASCII conversion (including its existing
+independent omission-review path) is unavailable, the QA Restore Image
+flow can audit a strict Macintosh Central European projection using the
+revision 9 HFS plugin. Only after a successful read-only check does the
+left-list Warning Review show **Filename encoding** and offer
+**Convert (Mac CE)**. Continuing without conversion and cancelling stay
+available. Selecting conversion reopens the same projection after the
+source is locked; the ordinary overwrite review still comes separately.
+Mac CE and metadata omissions cannot be combined in this revision.
+The host dispatcher result matches the CLI image byte for byte.
+This change was cross-built; the native GUI interaction still needs a
+WinUAE run.
