@@ -164,6 +164,10 @@ typedef struct VetWindow {
     UBYTE log_level[LOG_LINES];
 } VetWindow;
 
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+static int audit_partition_hfs(VetWindow *,DollyBlockSource *,uint64_t,uint64_t,uint32_t);
+#endif
+
 static int setup(VetWindow *,struct Screen *);
 static LONG footer_counter_width(const VetWindow *v,struct RastPort *rp,int selecting) {
     LONG digit_width=0;
@@ -2622,6 +2626,14 @@ static void run_device_audit(VetWindow *v,const DollyEndpoint *endpoint) {
         why="Cannot open the bounded audit reader.";
         goto done;
     }
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    if(v->mode==VET_AUDIT && scan.is_rdb_partition &&
+       audit_partition_hfs(v,source,start,length,scan.rdb_dos_type)) {
+        if(!dolly_amiga_read_guard_check(scan.mount_guard))
+            why="Source filesystem changed during the audit.";
+        goto done;
+    }
+#endif
     DollyVetReport result;
     if(v->mode==VET_VALIDATE) {
         const DollyVetLayout layout={start,length,512u,fs.reserved,fs.dos_type};
@@ -3070,6 +3082,15 @@ static const char *audit_offline_repair_disk(VetWindow *v,const DollyEndpoint *e
         dolly_amiga_close_scanned_rdb_disk(v->vet_disk);v->vet_disk=NULL;
         return "The selected partition no longer matches the disk's RDB.";
     }
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    if(v->mode==VET_AUDIT && ep->kind==DOLLY_ENDPOINT_PARTITION &&
+       audit_partition_hfs(v,v->vet_disk_reader,ep->partition_start_bytes,
+                           ep->partition_length_bytes,ep->selected_rdb_dos_type)) {
+        dolly_block_close(v->vet_disk_reader);v->vet_disk_reader=NULL;
+        dolly_amiga_close_scanned_rdb_disk(v->vet_disk);v->vet_disk=NULL;
+        return NULL;
+    }
+#endif
     const DollyVetHooks hooks={v,tick,add_line};
     const DollyVetPick pick=ep->kind==DOLLY_ENDPOINT_PARTITION?select_native_partition:pick_partition;
     const DollyVetReport r=v->mode==VET_VALIDATE?
@@ -6058,7 +6079,7 @@ static int disk_vet_can_audit_hfs(DollyBlockSource *source,uint64_t size) {
     return found;
 }
 
-static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes) {
+static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,int file_repair) {
     DollyBlockSource *guarded=NULL,*view=NULL;
     VetHfsRead reads={v,source,read_hfs_blocks};
     DollyAmigaHfs hfs={0};
@@ -6068,7 +6089,10 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes)
     v->result_level=DOLLY_VET_LIMIT;
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,
              "HFS Standard: checking the directory blocks, bitmap and ownership of both forks.");
-    if(dolly_block_open_backend(bytes,read_hfs_vet,audit_device_no_close,&reads,&guarded)!=DOLLY_BLOCK_OK)return;
+    if(dolly_block_open_backend(bytes,read_hfs_vet,audit_device_no_close,&reads,&guarded)!=DOLLY_BLOCK_OK) {
+        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,"Cannot open the bounded HFS audit reader.");
+        return;
+    }
     /* Large sources remain eligible for the read-only audit. */
     const int audit_only=bytes>INT32_MAX;
     const char *why=dolly_amiga_hfs_call(&hfs,audit_only?DOLLY_HFS_OP_AUDIT:DOLLY_HFS_OP_REPAIR_COPY,
@@ -6089,7 +6113,8 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes)
                         erased?"Erased primary HFS MDB; repaired copy available":
                         signature?"Damaged primary HFS signature; repaired copy available":
                                    "Incorrect HFS free-block count; repaired copy available"):
-            status==DOLLY_HFS_AUDIT_OK?"HFS allocation audit passed":"HFS issues found; no supported repair";
+            status==DOLLY_HFS_AUDIT_OK?"HFS allocation audit passed":file_repair?
+            "HFS issues found; no supported repair":"HFS issues found on the selected partition";
         if(view && erased)
             add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,alternate_erased?
                 "The primary MDB agrees with the catalog, extents and allocation bitmap.":
@@ -6116,19 +6141,59 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes)
         }
         if(!view && status!=DOLLY_HFS_AUDIT_OK && why)
             add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,why);
-        v->hfs_repair_available=v->repair_available=view && v->source_lock;
+        v->hfs_repair_available=v->repair_available=file_repair && view && v->source_lock;
         v->hfs_repair_issue=view?audit->issues:0;
-        if(view && !v->repair_available)
+        if(view && !file_repair)
+            v->result="HFS issues found on the selected partition; no writes";
+        else if(view && !v->repair_available)
             v->result=erased?"Erased HFS MDB; repair unavailable":
                 signature?"Damaged HFS signature; repair unavailable":
                                 "Incorrect HFS free-block count; repair unavailable";
     } else if(v->stop_now) {
         v->result="Stopped; partial log";
         v->result_level=DOLLY_VET_INFO;
-    } else if(why)
-        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,why);
+    } else {
+        const char *failure=why?why:status==DOLLY_HFS_AUDIT_NOT_STANDARD?
+            "No valid HFS Standard MDB could be verified.":
+            status==DOLLY_HFS_AUDIT_READ_ERROR?
+            "Could not read the HFS metadata.":"The HFS audit could not verify the selected extent.";
+        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,failure);
+        v->result_level=DOLLY_VET_ISSUE;
+    }
     dolly_amiga_hfs_close(&hfs);
     dolly_block_close(guarded);
+}
+
+typedef struct VetHfsPartition {
+    DollyBlockSource *disk;
+    uint64_t start,length;
+} VetHfsPartition;
+
+static DollyBlockReadResult read_hfs_partition(void *context,uint64_t offset,void *data,size_t bytes) {
+    const VetHfsPartition *p=context;
+    if(offset>p->length || (uint64_t)bytes>p->length-offset)
+        return (DollyBlockReadResult){DOLLY_BLOCK_ERANGE,0};
+    return dolly_block_read(p->disk,p->start+offset,data,bytes);
+}
+
+/* Present the exact PART extent at offset zero. This also keeps alternate
+ * MDB recovery probes from inspecting the end of the enclosing disk. The
+ * plugin's projected repair is read-only and never enables raw writes. */
+static int audit_partition_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t start,uint64_t length,
+                               uint32_t dos_type) {
+    const uint64_t capacity=dolly_block_size(disk);
+    if(!length || (start%512u) || (length%512u) || start>capacity || length>capacity-start)
+        return 0;
+    VetHfsPartition range={disk,start,length};
+    DollyBlockSource *volume=NULL;
+    if(dolly_block_open_backend(length,read_hfs_partition,audit_device_no_close,&range,&volume)
+            !=DOLLY_BLOCK_OK)return 0;
+    /* The RDB tag is only a hint: the plugin still checks every HFS
+     * claim. It lets us report damaged metadata even without an MDB magic. */
+    const int found=dos_type==UINT32_C(0x48465300) || disk_vet_can_audit_hfs(volume,length);
+    if(found) audit_flat_hfs(v,volume,length,0);
+    dolly_block_close(volume);
+    return found;
 }
 
 static void run_hfs_repair_copy(VetWindow *v) {
@@ -7021,7 +7086,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
     } else if(status==DOLLY_BLOCK_OK && mode==VET_AUDIT &&
               disk_vet_can_audit_hfs(source,size)) {
-        audit_flat_hfs(v,source,size);
+        audit_flat_hfs(v,source,size,1);
         dolly_block_close(source);
 #endif
     } else if(status==DOLLY_BLOCK_OK) {

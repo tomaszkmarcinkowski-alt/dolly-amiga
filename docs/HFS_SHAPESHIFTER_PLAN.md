@@ -1514,3 +1514,13 @@ Only the alternate counter differed from the damaged input. A second
 fixture with the same bad alternate counter and another MDB discrepancy
 was refused, with Repair copy unavailable. Both source files were
 read-only and their hashes remained unchanged.
+
+### Disk Vet on a selected ShapeShifter RDB partition
+
+The native HFS QA build presents the selected RDB extent as a bounded
+volume to the existing HFS Standard Disk Vet audit. The plug-in checks
+the MDBs, allocation bitmap, B-trees and ownership. On a partition, even
+a corroborated MDB repair is only a read-only projection: the repair
+button is not offered. The HFS DosType is a detection hint, not proof
+that the selected extent contains valid HFS Standard metadata. This
+path does not auto-select an HFS volume from a whole disk or an APM.
