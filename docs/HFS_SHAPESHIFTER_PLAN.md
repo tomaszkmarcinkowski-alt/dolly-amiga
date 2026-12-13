@@ -690,7 +690,9 @@ inline source extents. It writes both data and resource forks, Classic
 Finder fields, lock flags, catalog IDs, hierarchy, and creation,
 modification and backup date fields. The verified Classic blessed
 folder ID is mapped into the HFS MDB; OS X blessing and UUIDs are not
-used. No boot code is generated or transplanted. HFS+ access/attribute
+used. For the qualified Mac OS 8.1 case, boot blocks can be copied
+from the source System resource, not from disk sectors or a bundled
+template. HFS+ access/attribute
 dates, BSD permissions, alias payloads and unsupported or unreviewed
 extended attributes are refused rather than silently discarded.
 Classic usability and booting inside a Macintosh guest are separate
@@ -1074,3 +1076,16 @@ a shipped template or a donor installation. Still unqualified: bounded
 extraction during HFS+ conversion, validation against the projected
 Classic names, and a cold boot of a fully converted source. No
 generation or bootability promise was added to Dolly in this step.
+
+The HFS Standard writer now uses that candidate for flat HFS+ conversion.
+It needs exactly one typed Mac OS 8.1 System file and a typed Finder
+with representable matching names in the projected blessed folder.
+The fork reader locates unique bounded resources and requires a
+1,024-byte `boot` ID 1 with the expected Classic boot header, branch
+into the block, and System/Finder filenames. It copies only those
+source bytes, unchanged, into the new view. An unqualified resource
+leaves both sectors zero without blocking data conversion; raw source
+boot sectors (including any wrapper code) are not reused. The desktop
+command reports whether it emitted the blocks, not whether the image
+starts. Host regressions use invented boot bytes only. A complete
+HFS+ source containing Mac OS 8.1 still needs end-to-end cold boot.

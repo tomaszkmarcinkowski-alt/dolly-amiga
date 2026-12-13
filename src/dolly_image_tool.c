@@ -1016,6 +1016,12 @@ static int convert_hfs_standard(const char *input,const char *destination,uint64
     printf("Verified new HFS Standard image: %" PRIu32 " sectors. Original image unchanged.\n",
            plan.target_sectors);
     if(classic)printf("Preserved Classic System Folder CNID %" PRIu32 ".\n",classic);
+    unsigned char boot[2];
+    if(dolly_block_read(view,0,boot,sizeof(boot)).status==DOLLY_BLOCK_OK &&
+       !memcmp(boot,"LK",sizeof(boot)))
+        puts("Classic boot blocks copied from the source System file.");
+    else
+        puts("Classic boot blocks were not copied.");
     puts("Bootability has not been tested.");
 done:
     if(!ok)fprintf(stderr,"%s\n",why);

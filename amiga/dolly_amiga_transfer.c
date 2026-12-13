@@ -1934,7 +1934,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         snprintf(reason,sizeof(reason),"Convert the HFS Plus FileDisk to HFS Standard.\n%s%s"
                  "Destination: %.135s, starting at LBA %s. Overwrite %s sectors; the RDB is not rewritten.\n"
                  "Read-back verification is required. No resume file will be available. "
-                 "No boot code is generated. ShapeShifter must be stopped or the guest disks detached.",
+                 "Startup is not verified. ShapeShifter must be stopped or the guest disks detached.",
                  hfs_macce?"Filename encoding: Macintosh Central European.\n":"",
                  omission,destination->path,a,b);
     } else if(t->hfs_projection) {

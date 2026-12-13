@@ -18,7 +18,7 @@ typedef struct ClassicRec {
 typedef struct Convert {
     MacSpan source;
     unsigned char source_header[SECTOR];
-    unsigned char mdb[SECTOR],overflow[SECTOR];
+    unsigned char mdb[SECTOR],overflow[SECTOR],boot[2*SECTOR];
     unsigned char *bitmap,*catalog;
     TargetFork *forks;
     ClassicRec *records;
@@ -209,6 +209,32 @@ static int build_catalog(Convert *v) {
     return 1;
 }
 
+static void build_boot(Convert *v,uint32_t folder) {
+    if(!folder)return;
+    const unsigned char *system=NULL;
+    unsigned systems=0,finders=0;
+    for(uint32_t i=0;i<v->count;++i) {
+        const unsigned char *key=v->records[i].bytes;
+        const unsigned char *r=key+((key[0]+2u)&~1u);
+        if(u32(key+2)!=folder || r[0]!=2)continue;
+        if(!memcmp(r+4,"zsys",4)) {
+            ++systems;
+            if(key[6]==6 && !memcmp(key+7,"System",6))system=r;
+        }
+        if(key[6]==6 && !memcmp(key+7,"Finder",6) &&
+           !memcmp(r+4,"FNDR",4) && (u32(r+26) || u32(r+36)))++finders;
+    }
+    if(!system || systems!=1 || finders!=1 || !u32(system+36))return;
+    uint32_t first=u16(system+86);
+    for(uint32_t i=0;i<v->nforks;++i) {
+        const TargetFork *fork=&v->forks[i];
+        if(fork->first==first) {
+            (void)dolly_mac_read_system_boot(&v->source,&fork->from,v->boot);
+            return;
+        }
+    }
+}
+
 static void build_mdb(Convert *v,const DollyHfsPlusCatalogReport *report) {
     unsigned char *p=v->mdb;
     const DollyHfsStandardLayout *l=&v->plan;
@@ -260,6 +286,7 @@ static DollyBlockReadResult convert_read(void *ctx,uint64_t offset,void *buffer,
     unsigned char *out=buffer;
     uint64_t allocation=(uint64_t)l->allocation_start_sector*SECTOR;
     memset(out,0,count);
+    overlay(offset,out,count,0,v->boot,sizeof(v->boot));
     overlay(offset,out,count,2u*SECTOR,v->mdb,sizeof(v->mdb));
     overlay(offset,out,count,(uint64_t)l->alternate_mdb_sector*SECTOR,v->mdb,sizeof(v->mdb));
     overlay(offset,out,count,3u*SECTOR,v->bitmap,l->bitmap_sectors*SECTOR);
@@ -366,6 +393,7 @@ static const char *open_standard_conversion(DollyBlockSource *source,uint64_t se
     why="Cannot represent this catalog in the current HFS Standard writer.";
     if(!build_catalog(v))goto error;
     build_mdb(v,&verified);
+    build_boot(v,verified.classic_folder);
     free(v->records);
     v->records=NULL;
     why="Cannot open the HFS Standard conversion view.";

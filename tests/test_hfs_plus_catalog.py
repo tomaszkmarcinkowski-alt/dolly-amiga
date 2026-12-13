@@ -428,6 +428,75 @@ def main(tool, dispatch=None):
                 if dispatch:
                     subprocess.run([dispatch, str(path), str(destination)], check=True)
             destination.unlink()
+        # Synthetic boot bytes, never extracted Apple code or executed.
+        startup = bytearray(1024)
+        write(startup, 0, 'HHH', 0x4c4b, 0x6000, 0x86)
+        startup[10:17] = b'\x06System'
+        startup[26:33] = b'\x06Finder'
+        startup[-32:] = bytes(range(32))
+
+        def boot_resource(major=0x08, minor=0x10, boot_id=1, duplicate=False, split=False):
+            blob = bytearray(6144 if split else 2048)
+            data, rmap = (4032, 5376) if split else (64, 1280)
+            refs = 3 if duplicate else 2
+            size = 28 + 2 + 16 + 12 * refs
+            write(blob, 0, '4I', data, rmap, 12 + 4 + len(startup), size)
+            blob[rmap:rmap+16] = blob[:16]
+            write(blob, rmap+24, 'HHH', 28, size, 1)
+            blob[rmap+30:rmap+34] = b'vers'
+            write(blob, rmap+34, 'HH', 0, 18)
+            blob[rmap+38:rmap+42] = b'boot'
+            write(blob, rmap+42, 'HH', int(duplicate), 30)
+            write(blob, rmap+46, 'HHII', 1, 0xffff, 0, 0)
+            for x in range(refs-1):
+                write(blob, rmap+58+12*x, 'HHII', boot_id, 0xffff, 12, 0)
+            write(blob, data, 'I8B', 8, major, minor, 0x80, 0, 0, 0, 0, 0)
+            write(blob, data+12, 'I', len(startup))
+            blob[data+16:data+16+len(startup)] = startup
+            return blob
+
+        for variant in ('valid', 'split', 'version', 'wrong-id', 'duplicate',
+                        'wrong-finder-type', 'wrong-system-name', 'invalid-jump',
+                        'no-blessing', 'wrong-size', 'truncated-map', 'different-finder-name'):
+            sysname = 'System Renamed' if variant == 'wrong-system-name' else 'System'
+            findername = 'Finder Renamed' if variant == 'different-finder-name' else 'Finder'
+            sample = build_ownership(file=sysname, sibling=findername)
+            sysrec = fork_record_offset(sample, sysname)
+            findrec = fork_record_offset(sample, findername)
+            sample[sysrec+48:sysrec+56] = b'zsysMACS'
+            sample[findrec+48:findrec+56] = b'APPLMACS' if variant == 'wrong-finder-type' else b'FNDRMACS'
+            size = (0 if variant == 'no-blessing' else 80)
+            for header in (2*SECTOR, len(sample)-2*SECTOR):
+                write(sample, header+92, 'I', size)
+            rf = boot_resource(major=0x09 if variant == 'version' else 0x08,
+                               boot_id=2 if variant == 'wrong-id' else 1,
+                               duplicate=variant == 'duplicate', split=variant == 'split')
+            if variant == 'invalid-jump':
+                write(rf, 64+16+4, 'H', 2)
+            if variant == 'wrong-size':
+                write(rf, 64+12, 'I', 1023)
+            if variant == 'truncated-map':
+                write(rf, 1280+42, 'HH', 1, 30)
+            write(sample, sysrec+168, 'Q', len(rf))
+            if variant == 'split':
+                write(sample, sysrec+168+12, '5I', 2, 9, 1, 18, 1)
+                sample[9*BLOCK:10*BLOCK] = rf[:BLOCK]
+                sample[18*BLOCK:18*BLOCK+len(rf)-BLOCK] = rf[BLOCK:]
+                sample[BLOCK+18//8] |= 0x80 >> (18%8)
+                for header in (2*SECTOR, len(sample)-2*SECTOR):
+                    free = struct.unpack_from('>I', sample, header+48)[0]
+                    write(sample, header+48, 'I', free-1)
+            else:
+                sample[9*BLOCK:9*BLOCK+len(rf)] = rf
+            sample[:1024] = b'X'*1024  # Source boot sectors must never be copied.
+            eligible = variant in ('valid', 'split')
+            convert(sample, b'Classic boot blocks copied' if eligible else
+                    b'Classic boot blocks were not copied', True)
+            assert destination.read_bytes()[:1024] == (startup if eligible else bytes(1024)), variant
+            assert path.read_bytes() == sample, variant
+            if variant == 'valid' and dispatch:
+                subprocess.run([dispatch, str(path), str(destination)], check=True)
+            destination.unlink()
         if dispatch:
             # Both source forks contain distinctive bytes; the reviewed copy must
             # match the strict result from the source with no attributes at all.

@@ -60,50 +60,80 @@ int dolly_mac_read_fork(const MacSpan *v,const MacFork *f,uint64_t at,void *out,
     return !n;
 }
 
-static DollyMacSystem read_version(const MacSpan *v,const MacFork *f) {
-    DollyMacSystem result={0};
-    unsigned char h[16],map[28],type[8],ref[12],num[8];
-    if(!dolly_mac_read_fork(v,f,0,h,sizeof(h)))return result;
+/* Locate a unique resource without materializing the System file. */
+static int locate_resource(const MacSpan *v,const MacFork *f,const char wanted[4],
+                           uint16_t id,uint64_t *at,uint32_t *bytes) {
+    unsigned char h[16],map[28],type[8],ref[12],num[4];
+    if(!dolly_mac_read_fork(v,f,0,h,sizeof(h)))return 0;
     uint32_t data=u32(h),map_at=u32(h+4),data_bytes=u32(h+8),map_bytes=u32(h+12);
     if(data<16 || map_at<16 || map_bytes<30 || !fits(data,data_bytes,f->logical) ||
        !fits(map_at,map_bytes,f->logical) ||
        ((uint64_t)data+data_bytes>map_at && (uint64_t)map_at+map_bytes>data) ||
-       !dolly_mac_read_fork(v,f,map_at,map,sizeof(map)))return result;
+       !dolly_mac_read_fork(v,f,map_at,map,sizeof(map)))return 0;
     /* Some older writers leave the resource map's copied header zero. */
     static const unsigned char zero[16]={0};
-    if(memcmp(h,map,16) && memcmp(zero,map,16))return result;
+    if(memcmp(h,map,16) && memcmp(zero,map,16))return 0;
     uint64_t types=u16(map+24),names=u16(map+26);
     if(types<28 || names<types+2 || names>map_bytes ||
-       !dolly_mac_read_fork(v,f,map_at+types,num,2))return result;
+       !dolly_mac_read_fork(v,f,(uint64_t)map_at+types,num,2))return 0;
     unsigned type_count=(unsigned)u16(num)+1u;
-    if(type_count>512u || !fits(types+2,type_count*8u,names))return result;
-    unsigned found=0,vers_type=0;
+    if(type_count>512u || !fits(types+2,type_count*8u,names))return 0;
+    unsigned found=0,seen_type=0;
     for(unsigned i=0;i<type_count;i++) {
-        if(!dolly_mac_read_fork(v,f,map_at+types+2+i*8u,type,8))return (DollyMacSystem){0};
-        if(memcmp(type,"vers",4))continue;
-        if(vers_type++)return (DollyMacSystem){0};
+        if(!dolly_mac_read_fork(v,f,(uint64_t)map_at+types+2+i*8u,type,8))return 0;
+        if(memcmp(type,wanted,4))continue;
+        if(seen_type++)return 0;
         unsigned refs=(unsigned)u16(type+4)+1u;
         uint64_t list=types+u16(type+6);
-        if(refs>512u || list<types+2+type_count*8u || !fits(list,refs*12u,names))
-            return (DollyMacSystem){0};
+        if(refs>512u || list<types+2+type_count*8u || !fits(list,refs*12u,names))return 0;
         for(unsigned j=0;j<refs;j++) {
-            if(!dolly_mac_read_fork(v,f,map_at+list+j*12u,ref,12))return (DollyMacSystem){0};
-            if(u16(ref)!=1)continue; /* 'vers' 2 describes a set, not this System file. */
-            if(found++)return (DollyMacSystem){0};
+            if(!dolly_mac_read_fork(v,f,(uint64_t)map_at+list+j*12u,ref,12))return 0;
+            if(u16(ref)!=id)continue;
+            if(found++)return 0;
             uint32_t off=u32(ref+4)&0xffffffu;
-            if(!fits(off,12,data_bytes) || !dolly_mac_read_fork(v,f,(uint64_t)data+off,num,8))
-                return (DollyMacSystem){0};
+            if(!fits(off,4,data_bytes) || !dolly_mac_read_fork(v,f,(uint64_t)data+off,num,4))
+                return 0;
             uint32_t payload=u32(num);
-            unsigned major=(num[4]>>4)*10u+(num[4]&15u);
-            unsigned minor=num[5]>>4,patch=num[5]&15u,stage=num[6];
-            if(payload<8 || !fits(off+4,payload,data_bytes) || !major || (num[4]>>4)>9 ||
-               (num[4]&15u)>9 || minor>9 || patch>9 ||
-               (stage!=0x20 && stage!=0x40 && stage!=0x60 && stage!=0x80))
-                return (DollyMacSystem){0};
-            result=(DollyMacSystem){DOLLY_MAC_SYSTEM_VERSION_FOUND,major,minor,patch};
+            if(!fits(off+4,payload,data_bytes))return 0;
+            *at=(uint64_t)data+off+4;
+            *bytes=payload;
         }
     }
-    return result;
+    return found==1;
+}
+
+static DollyMacSystem read_version(const MacSpan *v,const MacFork *f) {
+    uint64_t at;
+    uint32_t bytes;
+    unsigned char num[4];
+    if(!locate_resource(v,f,"vers",1,&at,&bytes) || bytes<8 ||
+       !dolly_mac_read_fork(v,f,at,num,sizeof(num)))return (DollyMacSystem){0};
+    unsigned major=(num[0]>>4)*10u+(num[0]&15u);
+    unsigned minor=num[1]>>4,patch=num[1]&15u,stage=num[2];
+    if(!major || (num[0]>>4)>9 || (num[0]&15u)>9 || minor>9 || patch>9 ||
+       (stage!=0x20 && stage!=0x40 && stage!=0x60 && stage!=0x80))
+        return (DollyMacSystem){0};
+    return (DollyMacSystem){DOLLY_MAC_SYSTEM_VERSION_FOUND,major,minor,patch};
+}
+
+int dolly_mac_read_system_boot(const MacSpan *v,const MacFork *f,unsigned char *out) {
+    const DollyMacSystem system=read_version(v,f);
+    unsigned char boot[2*SECTOR];
+    uint64_t at;
+    uint32_t bytes;
+    if(system.status!=DOLLY_MAC_SYSTEM_VERSION_FOUND || system.major!=8 ||
+       system.minor!=1 || system.patch!=0 ||
+       !locate_resource(v,f,"boot",1,&at,&bytes) || bytes!=sizeof(boot) ||
+       !dolly_mac_read_fork(v,f,at,boot,sizeof(boot)))return 0;
+    /* The tested 68040 boot blocks branch into the body after the file
+     * names. Validate that narrow format, and never execute these bytes. */
+    unsigned entry=2u+u16(boot+4);
+    if(u16(boot)!=0x4c4bu || u16(boot+2)!=0x6000u ||
+       entry<122u || entry>sizeof(boot)-2u || (entry&1u) ||
+       boot[10]!=6 || memcmp(boot+11,"System",6) ||
+       boot[26]!=6 || memcmp(boot+27,"Finder",6))return 0;
+    memcpy(out,boot,sizeof(boot));
+    return 1;
 }
 
 int dolly_mac_walk_leaves(const MacSpan *v,const MacFork *cat,int plus,MacLeafRecordFn visit,void *ctx) {
