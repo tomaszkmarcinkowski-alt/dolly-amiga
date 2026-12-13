@@ -637,12 +637,16 @@ Direct Partition or Logical device selections, mounted disks, and other
 drivers retain read-only audit behavior. Dolly does not unmount a unit to
 make it eligible for writing.
 
-For an isolated root-block checksum error, **Repair...** asks whether to save the original sector. **Save backup**
-writes a new, verified .dvb file on a separate persistent volume.
-**No file** retains the original sector only in the open Disk Vet window;
-closing the window or restarting loses the undo. **Cancel** writes nothing.
-The final confirmation names the exact disk, absolute sector and backup
-choice. Dolly checks that the same disk is still offline, rechecks the RDB
+For an isolated root-block checksum error, the repair review asks whether
+to save the original sector. **Save backup** opens an ASL picker for a
+new .dvb file on a separate persistent volume. **No file** retains the
+original sector only until Disk Vet closes or the Amiga restarts.
+The same review then adds the final confirmation, with the disk,
+absolute sector and backup choice. **Cancel** at final confirmation
+writes neither the backup nor the repair. If a backup was selected,
+Dolly saves and verifies it before writing the disk.
+Optional filesystem repair journals use the same flow.
+Dolly checks that the same disk is still offline, rechecks the RDB
 and filesystem, then writes and reads back exactly one sector. It audits the selected partition again. A
 failed or uncertain write is reported separately from refusal to write;
 retain the backup (or keep Disk Vet open if there is no file) and do not

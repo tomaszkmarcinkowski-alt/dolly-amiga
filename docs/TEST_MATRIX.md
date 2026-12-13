@@ -5144,3 +5144,17 @@ browsable without an enabled action, and only the new Resume row could
 authorize writing. Both completed exports matched the whole source
 byte for byte; the source remained unchanged after shutdown. The
 test-only warning, interruption and automation shortcut are not shipped.
+
+### Disk Vet: backup policy and final write in one Warning Review
+
+WinUAE AmigaOS 3.2, two disposable offline DOS/3 disks: selecting a
+sector backup and cancelling at final confirmation left no .dvb file.
+The subsequent No file root checksum repair produced the exact clean
+reference without a backup. On the second disk, selecting the bitmap
+journal path returned to the same review; the journal only appeared
+after Write bitmap. The verified 2,560-byte .dvm was retained, and
+after emulator shutdown both whole 8 MiB disks matched the clean
+reference (SHA-256
+`a8266b818e2995ae8b4fd562f7cef9e15cd474d05ca34663aea7f283ebc08933`).
+Host tests 82/82 and both MC68000 builds passed. The separate earlier
+method and offline-action menus were not changed.

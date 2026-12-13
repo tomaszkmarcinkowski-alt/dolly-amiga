@@ -3222,12 +3222,30 @@ static int vet_journal_matches(VetWindow *v,const DollyVetJournal *j) {
            root==j->plan.offset;
 }
 
+/* Keep the selected backup policy visible while ASL chooses a path and
+ * the exact write plan is appended. Choosing a policy never writes. */
+static int vet_choose_backup_policy(VetWindow *v,DollyWarnings *review,
+                                    const char *save,const char *session) {
+    if(!dolly_warning_add(review,save,
+            "Save and verify a rollback file on a separate persistent volume before writing.",
+            "Select file...") ||
+       !dolly_warning_add(review,session,
+            "Keep undo in memory only. Closing Disk Vet or restarting loses the ability to undo.",
+            session))return 0;
+    const int choice=dolly_warnings_choose_and_keep(v->w,review,0);
+    review->select_one=0;
+    review->keep_window=0;
+    return choice;
+}
+
 static void run_repair_native_single(VetWindow *v) {
     v->repair_requested=0;
     if(!v->repair_available || !v->w || !AslBase)return;
     const int reuse=v->vet_undo!=NULL,undo=reuse || v->vet_restore_offer;
     const char *why="Disk or partition changed, or no isolated checksum repair passed verification. No sectors written.";
     BPTR drawer=0;
+    DollyWarnings review={.window_title=undo?"Disk Vet - Undo disk repair":"Disk Vet - Repair disk",
+                          .keep_text="Checking repair and backup..."};
     DollyVetJournal *j=reuse?v->vet_undo:calloc(1,sizeof(*j));
     DollyVetRootChecksumPlan *check=NULL;
     unsigned char *packet=NULL;
@@ -3241,14 +3259,11 @@ static void run_repair_native_single(VetWindow *v) {
     if(!undo) {
         if(!vet_native_plan(v,&j->plan) || !v->w || v->stop_now)goto done;
         why="Cancelled. No sectors written.";
-        const LONG choice=dolly_amiga_easy_request(v->w,"Disk Vet - Sector backup",
-          "Save the original sector to a .dvb backup file?\n\n"
-          "Without a file you can only undo while this Disk Vet window remains open.",
-          "Save backup","No file","Cancel");
+        const int choice=vet_choose_backup_policy(v,&review,"Save backup","No file");
         if(choice!=1 && choice!=2)goto done;
         if(choice==1) {
             why="Backup cancelled or not on a separate persistent volume. No sectors written.";
-            if(!dolly_amiga_pick_named_rdb_save(v->w,"Save original sector","disk-vet-sector.dvb",path) ||
+            if(!dolly_amiga_pick_named_rdb_save(review.retained_window,"Save original sector","disk-vet-sector.dvb",path) ||
                !(drawer=dolly_amiga_lock_rdb_drawer(path)))goto done;
             BPTR ram=Lock((STRPTR)"RAM:",ACCESS_READ);
             const int separate=ram && SameLock(drawer,ram)==LOCK_DIFFERENT;
@@ -3279,8 +3294,13 @@ static void run_repair_native_single(VetWindow *v) {
         drawer?"A verified backup is saved first. A single sector is written. The disk stays offline.":
                "No backup file will be saved. Closing Disk Vet or restarting removes the ability to undo.");
     why="Cancelled. No sectors written.";
-    if(dolly_amiga_easy_request(v->w,undo?"Warning - Undo disk repair":"Warning - Repair disk",
-                              warning,undo?"Restore sector":"Write sector","Cancel",NULL)!=1)goto done;
+    if(!dolly_warning_add(&review,undo?"Restore original sector":"Repair root checksum",
+                          warning,undo?"Restore sector":"Write sector")) {
+        why="Could not collect the sector write confirmation. No sectors written.";
+        goto done;
+    }
+    if(!dolly_warnings_review(v->w,&review))goto done;
+    dolly_warnings_clear(&review);
     pump(v);
     if(v->stop_now || !v->w)goto done;
 
@@ -3337,6 +3357,7 @@ static void run_repair_native_single(VetWindow *v) {
     }
     why=NULL;
 done:
+    dolly_warnings_clear(&review);
     if(drawer)UnLock(drawer);
     free(packet);free(check);
     if(j!=v->vet_undo)free(j);
@@ -3391,6 +3412,8 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
         return 1;
     }
     char path[256]={0},warning[800];
+    DollyWarnings review={.window_title=undo?"Disk Vet - Restore metadata":"Disk Vet - Repair metadata",
+                          .keep_text="Checking repair and journal..."};
     int session_only=undo==2;
     DollyVetBitmapJournal *j=session_only?v->vet_session:calloc(1,sizeof(*j));
     DollyVetBitmapPlan plan={0};
@@ -3461,16 +3484,13 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
         const int bitmap=(j->kind==DOLLY_VET_JOURNAL_BITMAP || j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP);
         if(dolly_vet_repair_can_omit_file(j)) {
             why="Cancelled. No sectors written.";
-            const LONG pick=dolly_amiga_easy_request(v->w,"Disk Vet - Repair backup",
-                "Save a rollback file, or keep undo only until Disk Vet closes?\n"
-                "A file is recommended: a restart loses in-memory undo.",
-                "Save journal","Session only","Cancel");
+            const int pick=vet_choose_backup_policy(v,&review,"Save journal","Session only");
             if(pick!=1 && pick!=2)goto done;
             session_only=pick==2;
         }
         if(!session_only) {
             why="Choose a new journal on a separate persistent volume. No sectors written.";
-            if(!dolly_amiga_pick_named_rdb_save(v->w,unformat?"Save Unformat rollback journal":bitmap?"Save bitmap rollback journal":"Save metadata repair journal",
+            if(!dolly_amiga_pick_named_rdb_save(review.retained_window?review.retained_window:v->w,unformat?"Save Unformat rollback journal":bitmap?"Save bitmap rollback journal":"Save metadata repair journal",
                unformat?"dolly-unformat.dvm":bitmap?"disk-vet-bitmap.dvm":"disk-vet-metadata.dvm",path) ||
                !(drawer=dolly_amiga_lock_rdb_drawer(path)))goto done;
             BPTR ram=Lock((STRPTR)"RAM:",ACCESS_READ);
@@ -3514,12 +3534,17 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
         comment.block?"The comment will be lost on the disk. Its old block remains allocated. The verified journal is saved first. Do not mount an interrupted disk.":
         "A verified rollback journal is saved first. Do not mount the disk during or after an interrupted repair.");
     why="Cancelled. No sectors written.";
-    const char *title=unformat?"Warning - Unformat OFS/FFS":undo?(bitmap?"Warning - Restore bitmap":"Warning - Restore metadata"):
-        bitmap?"Warning - Repair bitmap":"Warning - Repair metadata";
+    const char *title=unformat?"Unformat OFS/FFS":undo?(bitmap?"Restore bitmap":"Restore metadata"):
+        bitmap?"Repair bitmap":"Repair metadata";
     const char *action=unformat?(undo?"Undo Unformat":"Write Unformat"):undo?(bitmap?"Restore bitmap":"Restore metadata"):
         comment.block?"Discard comment":bitmap?"Write bitmap":
         vet_special_type(j->layout.dos_type)?"Write repair":"Rebuild cache";
-    if(dolly_amiga_easy_request(v->w,title,warning,action,"Cancel",NULL)!=1)goto done;
+    if(!dolly_warning_add(&review,title,warning,action)) {
+        why="Could not collect the metadata write confirmation. No sectors written.";
+        goto done;
+    }
+    if(!dolly_warnings_review(v->w,&review))goto done;
+    dolly_warnings_clear(&review);
     v->repair_phase=4;v->repair_size=j->disk_bytes;v->repair_bytes=0;
     if(!undo) {
         v->result="Fingerprinting the original disk";
@@ -3606,6 +3631,7 @@ static int run_repair_native_bitmap(VetWindow *v,int undo) {
     v->reached_end=1;
     why=NULL;
 done:
+    dolly_warnings_clear(&review);
     dolly_block_close(reference);
     dolly_amiga_diagnostic_dispose(&ref_reader);
     if(ref_file)Close(ref_file);
