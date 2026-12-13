@@ -974,3 +974,16 @@ leaves) matched an independent hfsutils image using the same bytes.
 This establishes a rank order for the tested byte repertoire, not
 arbitrary legacy encodings, name lengths/normalization, or a
 Dolly-written conversion.
+
+Experimental writer: host QA command `dolly-image
+qa-convert-hfs-standard-macce INPUT NEW_FILE [TARGET_SECTORS]` stages a
+new FileDisk using the measured Polish Mac OS 8.1 order. It supports
+exactly the existing ASCII set plus the 18 Polish letter spellings in
+Macintosh Central European, including their canonical decompositions.
+It counts encoded bytes, rejects other characters without transliteration
+or truncation and refuses Classic ASCII case collisions. This entry
+point is explicit, strict and not used by the normal CLI command or
+the native GUI. The target Mac must interpret names as Macintosh
+Central European. Source text-encoding hints are not a destination
+setting. A Dolly-generated image still needs a guest File Manager
+checkout before exposing this mode as a supported option.

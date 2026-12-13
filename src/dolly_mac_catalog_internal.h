@@ -41,7 +41,8 @@ int dolly_mac_inline_fork(const MacSpan *,MacFork *,int,const unsigned char *,ui
 int dolly_mac_walk_leaves(const MacSpan *,const MacFork *,int,MacLeafRecordFn,void *);
 int dolly_mac_walk_catalog(const MacSpan *,const MacFork *,int,MacCatalogRecordFn,void *);
 DollyMacSystem dolly_mac_catalog_system(const MacSpan *,const MacFork *,int,uint32_t);
+/* Inventory visitors receive encoded Classic name bytes, not UTF-16. */
 const char *dolly_hfs_plus_read_inventory(DollyBlockSource *,uint64_t,uint64_t,int,
                                          DollyHfsPlusCatalogReport *,uint32_t *,DollyHfsPlusLossReview *,
-                                         MacCatalogRecordFn,void *);
+                                         MacCatalogRecordFn,void *,int macce_qa);
 #endif

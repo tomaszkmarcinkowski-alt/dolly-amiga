@@ -1,4 +1,5 @@
 #include "dolly_hfs_plus_catalog.h"
+#include "dolly_hfs_classic_name.h"
 #include "dolly_mac_catalog_internal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +23,7 @@ typedef struct PlusIndex {
     MacCatalogRecordFn visit;
     void *visit_ctx;
     uint32_t bad_id;
+    int macce_qa;
     const char *why;
 } PlusIndex;
 
@@ -34,7 +36,7 @@ static int inventory_refuse(PlusIndex *c,uint32_t id,const char *why) {
 /* Diagnose unsupported names before narrowing to one-byte keys.
  * A decomposed Unicode name can fit after encoding even when its UTF-16
  * length exceeds the Classic byte limit. Do not prescribe truncation. */
-static const char *plus_ascii_name(char *out,const unsigned char *in,unsigned length,unsigned max) {
+static const char *plus_catalog_name(char *out,const unsigned char *in,unsigned length,unsigned max,int macce_qa) {
     if(!length)return "Empty HFS Plus catalog name.";
     int unicode=0;
     for(unsigned i=0;i<length;i++) {
@@ -50,6 +52,21 @@ static const char *plus_ascii_name(char *out,const unsigned char *in,unsigned le
         }else if(ch<32 || ch==127u || ch==':') {
             return "HFS Plus catalog name contains a control character or path separator.";
         }else if(ch>127u)unicode=1;
+    }
+    if(macce_qa) {
+        unsigned n=0;
+        for(unsigned i=0;i<length;) {
+            unsigned used=0;
+            unsigned ch=dolly_classic_polish_byte(u16(in+2*i),
+                            i+1<length?u16(in+2*(i+1)):0,&used);
+            if(!ch)return "Name is outside the experimental Macintosh Central European subset.";
+            if(n>=max)return max==27u?"HFS Standard volume name exceeds 27 bytes.":
+                                      "HFS Standard file or folder name exceeds 31 bytes.";
+            out[n++]=(char)ch;
+            i+=used;
+        }
+        out[n]=0;
+        return NULL;
     }
     if(unicode)return "HFS Plus catalog name requires a Classic text encoding not yet supported for conversion.";
     if(length>max)return max==27u?"HFS Standard volume name exceeds 27 bytes.":
@@ -191,7 +208,7 @@ static int inventory_record(void *context,uint32_t parent,const unsigned char *n
         unsigned chars=u16(r+8);
         if(chars>255 || length<10u+2u*chars)
             return inventory_refuse(c,parent,"Malformed HFS Plus catalog thread name.");
-        const char *name_error=plus_ascii_name(thread->name,r+10,chars,parent==PLUS_ROOT?27u:31u);
+        const char *name_error=plus_catalog_name(thread->name,r+10,chars,parent==PLUS_ROOT?27u:31u,c->macce_qa);
         if(name_error)return inventory_refuse(c,parent,name_error);
         return 1;
     }
@@ -200,7 +217,7 @@ static int inventory_record(void *context,uint32_t parent,const unsigned char *n
         return inventory_refuse(c,id,"Invalid catalog ID or item count.");
     PlusItem *item=&c->items[c->count++];
     *item=(PlusItem){.id=id,.parent=parent,.children=kind==1?u32(r+4):0u,.kind=kind};
-    const char *name_error=plus_ascii_name(item->name,name,namelen,id==PLUS_ROOT?27u:31u);
+    const char *name_error=plus_catalog_name(item->name,name,namelen,id==PLUS_ROOT?27u:31u,c->macce_qa);
     if(name_error)return inventory_refuse(c,id,name_error);
     /* Do not silently drop HFS+ catalog features. At this stage only
      * the classic lock and thread bits (Apple hfs_format.h) are modeled. */
@@ -227,7 +244,7 @@ static int inventory_record(void *context,uint32_t parent,const unsigned char *n
             memcpy(item->bsd_permissions,r+32,sizeof(item->bsd_permissions));
         }
     }
-    if(c->visit && !c->visit(c->visit_ctx,parent,name,namelen,kind,r,length))
+    if(c->visit && !c->visit(c->visit_ctx,parent,(const unsigned char *)item->name,(unsigned)strlen(item->name),kind,r,length))
         return inventory_refuse(c,id,"Catalog item is outside the initial HFS Standard writer subset.");
     if(kind==1) {
         if(id!=PLUS_ROOT)report->folders++;
@@ -452,7 +469,7 @@ static int review_losses(PlusIndex *c,const MacFork *attributes) {
 const char *dolly_hfs_plus_read_inventory(DollyBlockSource *source,uint64_t start,uint64_t bytes,
                                          int audit_ownership,DollyHfsPlusCatalogReport *out,
                                          uint32_t *bad_id,DollyHfsPlusLossReview *loss_review,
-                                         MacCatalogRecordFn visit,void *visit_ctx) {
+                                         MacCatalogRecordFn visit,void *visit_ctx,int macce_qa) {
     unsigned char h[SECTOR];
     MacFork catalog,bitmap={0},attributes={0};
     uint32_t budget=MAX_TREE_SCAN;
@@ -476,7 +493,7 @@ const char *dolly_hfs_plus_read_inventory(DollyBlockSource *source,uint64_t star
     const uint64_t items=(uint64_t)u32(h+32)+u32(h+36)+1u;
     if(items>DOLLY_HFS_PLUS_CATALOG_LIMIT)return "Catalog exceeds the initial conversion item limit.";
     PlusIndex c={.capacity=(unsigned)items,.span=&volume,.report=&report,.losses=loss_review,
-                 .visit=visit,.visit_ctx=visit_ctx};
+                 .visit=visit,.visit_ctx=visit_ctx,.macce_qa=macce_qa};
     c.items=calloc(c.capacity,sizeof(*c.items));
     c.threads=calloc(c.capacity,sizeof(*c.threads));
     const char *why=NULL;
@@ -504,5 +521,5 @@ const char *dolly_hfs_plus_read_inventory(DollyBlockSource *source,uint64_t star
 const char *dolly_hfs_plus_inspect_catalog(DollyBlockSource *source,uint64_t start,uint64_t bytes,
                                           int audit_ownership,DollyHfsPlusCatalogReport *out,
                                           uint32_t *bad_id,DollyHfsPlusLossReview *loss_review) {
-    return dolly_hfs_plus_read_inventory(source,start,bytes,audit_ownership,out,bad_id,loss_review,NULL,NULL);
+    return dolly_hfs_plus_read_inventory(source,start,bytes,audit_ownership,out,bad_id,loss_review,NULL,NULL,0);
 }

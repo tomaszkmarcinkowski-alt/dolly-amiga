@@ -321,19 +321,22 @@ def main(tool, dispatch=None):
         for i in range(5):
             punct[(8+2*i)*BLOCK:(8+2*i)*BLOCK+3] = bytes([i])*3
         convert(punct, b'Verified new HFS Standard image', True)
-        target = destination.read_bytes()
-        mdb = target[2*SECTOR:3*SECTOR]
-        alloc = struct.unpack_from('>I', mdb, 20)[0]
-        base = struct.unpack_from('>H', mdb, 28)[0]*SECTOR
-        catalog = base + struct.unpack_from('>H', mdb, 150)[0]*alloc
-        leaves = struct.unpack_from('>I', target, catalog+28)[0]
-        ordered = []
-        for leaf in range(1, leaves+1):
-            node = target[catalog+leaf*SECTOR:catalog+(leaf+1)*SECTOR]
-            for i in range(struct.unpack_from('>H', node, 10)[0]):
-                at = struct.unpack_from('>H', node, SECTOR-2*(i+1))[0]
-                if struct.unpack_from('>I', node, at+2)[0] == 80 and node[at+6]:
-                    ordered.append(node[at+7:at+7+node[at+6]])
+        def classic_order(target):
+            mdb = target[2*SECTOR:3*SECTOR]
+            alloc = struct.unpack_from('>I', mdb, 20)[0]
+            base = struct.unpack_from('>H', mdb, 28)[0]*SECTOR
+            catalog = base + struct.unpack_from('>H', mdb, 150)[0]*alloc
+            leaves = struct.unpack_from('>I', target, catalog+28)[0]
+            ordered = []
+            for leaf in range(1, leaves+1):
+                node = target[catalog+leaf*SECTOR:catalog+(leaf+1)*SECTOR]
+                for i in range(struct.unpack_from('>H', node, 10)[0]):
+                    at = struct.unpack_from('>H', node, SECTOR-2*(i+1))[0]
+                    if struct.unpack_from('>I', node, at+2)[0] == 80 and node[at+6]:
+                        ordered.append(node[at+7:at+7+node[at+6]])
+            return ordered
+
+        ordered = classic_order(destination.read_bytes())
         assert ordered == [b'A-File', b'A.File', b'A0File', b'AAFile', b'A_File'], ordered
         destination.unlink()
         convert(build_ownership(file='A+File'), b'outside the initial HFS Standard writer subset')
@@ -344,6 +347,35 @@ def main(tool, dispatch=None):
         assert not destination.exists()
         convert(build_ownership(file='A_File', sibling='a_fILE'), b'Names collide')
         assert not destination.exists()
+
+        def convert_ce(image, needle, ok=False):
+            run(image, needle, ok, [tool, 'qa-convert-hfs-standard-macce', str(path),
+                                    str(destination)])
+
+        # Guest rank: A < a-ogonek < C-acute < B < underscore.
+        mixed = ('QA-_X', 'QA-BX', 'QA-ĆX', 'qa-ąx', 'QA-AX')
+        prepared = tuple(unicodedata.normalize('NFD', name) for name in mixed)
+        convert_ce(build_ownership(file=prepared[0], additional=prepared[1:]),
+                   b'Verified new HFS Standard image', True)
+        ordered = classic_order(destination.read_bytes())
+        assert ordered == [n.encode('mac_latin2') for n in reversed(mixed)], ordered
+        destination.unlink()
+        convert_ce(build_ownership(file='QA-Zażółć', sibling='qa-zażółć'),
+                   b'Names collide')
+        assert not destination.exists()
+        convert_ce(build_ownership(file='😀'), b'experimental Macintosh Central European subset')
+        assert not destination.exists()
+        convert_ce(build_ownership(file='ZA-' + 'C\u0301'*28),
+                   b'Verified new HFS Standard image', True)
+        assert classic_order(destination.read_bytes()) == [b'ZA-'+bytes([0x8c])*28]
+        destination.unlink()
+        convert_ce(build_ownership(file='ZA-' + 'C\u0301'*29),
+                   b'name exceeds 31 bytes')
+        assert not destination.exists()
+        convert_ce(build_ownership(file='Ł', sibling='ł'),
+                   b'Verified new HFS Standard image', True)
+        assert classic_order(destination.read_bytes()) == [bytes([0xb8]),bytes([0xfc])]
+        destination.unlink()
 
         convert(all_losses, b'Extended attributes are outside')
         assert not destination.exists()

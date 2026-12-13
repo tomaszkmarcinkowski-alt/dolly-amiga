@@ -1,5 +1,6 @@
 #include "dolly_hfs_standard_writer.h"
 #include "dolly_hfs_plus.h"
+#include "dolly_hfs_classic_name.h"
 #include "dolly_mac_catalog_internal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -38,17 +39,9 @@ static unsigned cat_key(unsigned char *p,uint32_t parent,const unsigned char *na
     p[0]=(unsigned char)(6+n);
     put32(p+2,parent);
     p[6]=(unsigned char)n;
-    for(unsigned i=0;i<n;++i)p[7+i]=name[2*i+1];
+    if(n)memcpy(p+7,name,n);
     return (p[0]+2u)&~1u;
 }
-/* Only the verified ASCII subset, not a general MacRoman collation.
- * Within this subset Classic orders underscore after Roman letters. */
-static unsigned classic_name_rank(unsigned ch) {
-    if(ch=='_' || ch==' ' || ch=='-' || ch=='.' || (ch>='0' && ch<='9') || (ch>='A' && ch<='Z'))
-        return ch;
-    return ch>='a' && ch<='z'?ch-('a'-'A'):0;
-}
-
 static int capture(void *ctx,uint32_t parent,const unsigned char *name,unsigned n,
                    unsigned kind,const unsigned char *r,unsigned len) {
     Convert *v=ctx;
@@ -56,7 +49,7 @@ static int capture(void *ctx,uint32_t parent,const unsigned char *name,unsigned 
     if(v->count+2>v->capacity || n>31)return 0;
     /* Unsupported dates and BSD metadata are checked by the inventory. */
     for(unsigned i=0;i<n;++i)
-        if(!classic_name_rank(u16(name+2*i)))return 0;
+        if(!dolly_classic_name_rank(name[i]))return 0;
     uint32_t id=u32(r+8);
     if(id==UINT32_MAX)return 0;
     if(id>=v->next_id)v->next_id=id+1;
@@ -116,7 +109,7 @@ static int capture(void *ctx,uint32_t parent,const unsigned char *name,unsigned 
     p[0]=(unsigned char)(kind+2);
     put32(p+10,parent);
     p[14]=(unsigned char)n;
-    for(unsigned i=0;i<n;++i)p[15+i]=name[2*i+1];
+    memcpy(p+15,name,n);
     thread->length=k+46;
     return 1;
 }
@@ -127,7 +120,7 @@ static int record_order(const void *pa,const void *pb) {
     if(x!=y)return x<y?-1:1;
     unsigned m=a->bytes[6],n=b->bytes[6];
     for(unsigned i=0;i<m && i<n;++i) {
-        x=classic_name_rank(a->bytes[7+i]);y=classic_name_rank(b->bytes[7+i]);
+        x=dolly_classic_name_rank(a->bytes[7+i]);y=dolly_classic_name_rank(b->bytes[7+i]);
         if(x!=y)return x<y?-1:1;
     }
     return m<n?-1:m>n;
@@ -316,7 +309,7 @@ static int same_omissions(const DollyHfsPlusLossReview *expected,const DollyHfsP
 static const char *open_standard_conversion(DollyBlockSource *source,uint64_t sectors,
                                               DollyHfsStandardLayout *plan,
                                               DollyBlockSource **view,uint32_t *classic_folder,
-                                              const DollyHfsPlusLossReview *approved) {
+                                              const DollyHfsPlusLossReview *approved,int macce_qa) {
     if(!source || !plan || !view || !classic_folder)return "Invalid conversion request.";
     *view=NULL;
     *classic_folder=0;
@@ -335,7 +328,7 @@ static const char *open_standard_conversion(DollyBlockSource *source,uint64_t se
         if(!observed)return "Not enough memory to verify the approved omissions.";
     }
     static const char changed[]="The approved HFS Plus omissions no longer match the source.";
-    why=dolly_hfs_plus_inspect_catalog(source,0,bytes,1,&report,&bad_id,observed);
+    why=dolly_hfs_plus_read_inventory(source,0,bytes,1,&report,&bad_id,observed,NULL,NULL,macce_qa);
     if(!why && !same_omissions(approved,observed))why=changed;
     if(!why)why=dolly_hfs_plan_standard_layout(&report,sectors,plan);
     Convert *v=why?NULL:calloc(1,sizeof(*v));
@@ -356,7 +349,7 @@ static const char *open_standard_conversion(DollyBlockSource *source,uint64_t se
     if(!v->records || !v->forks || !v->catalog || !v->bitmap)goto error;
     why="Cannot read the HFS Plus volume header.";
     if(dolly_block_read(source,2u*SECTOR,v->source_header,SECTOR).status!=DOLLY_BLOCK_OK)goto error;
-    why=dolly_hfs_plus_read_inventory(source,0,bytes,1,&verified,&bad_id,observed,capture,v);
+    why=dolly_hfs_plus_read_inventory(source,0,bytes,1,&verified,&bad_id,observed,capture,v,macce_qa);
     if(why) { if(v->refusal)why=v->refusal; goto error; }
     if(!same_omissions(approved,observed)){why=changed;goto error;}
     free(observed);
@@ -390,7 +383,7 @@ error:
 const char *dolly_hfs_open_standard_conversion(DollyBlockSource *source,uint64_t sectors,
                                               DollyHfsStandardLayout *plan,
                                               DollyBlockSource **view,uint32_t *classic_folder) {
-    return open_standard_conversion(source,sectors,plan,view,classic_folder,NULL);
+    return open_standard_conversion(source,sectors,plan,view,classic_folder,NULL,0);
 }
 
 const char *dolly_hfs_open_standard_conversion_approved(DollyBlockSource *source,uint64_t sectors,
@@ -401,5 +394,11 @@ const char *dolly_hfs_open_standard_conversion_approved(DollyBlockSource *source
         if(view)*view=NULL;
         return "Missing HFS Plus omission approval.";
     }
-    return open_standard_conversion(source,sectors,plan,view,classic_folder,approved);
+    return open_standard_conversion(source,sectors,plan,view,classic_folder,approved,0);
+}
+
+const char *dolly_hfs_open_standard_conversion_macce_qa(DollyBlockSource *source,uint64_t sectors,
+                                              DollyHfsStandardLayout *plan,
+                                              DollyBlockSource **view,uint32_t *classic_folder) {
+    return open_standard_conversion(source,sectors,plan,view,classic_folder,NULL,1);
 }

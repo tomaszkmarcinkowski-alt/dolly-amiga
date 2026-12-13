@@ -12,4 +12,7 @@ const char *dolly_hfs_open_standard_conversion(DollyBlockSource *,uint64_t,Dolly
 const char *dolly_hfs_open_standard_conversion_approved(DollyBlockSource *,uint64_t,
                                               DollyHfsStandardLayout *,DollyBlockSource **,uint32_t *,
                                               const DollyHfsPlusLossReview *);
+/* Host QA only: explicit Polish Macintosh CE subset; no omission approvals. */
+const char *dolly_hfs_open_standard_conversion_macce_qa(DollyBlockSource *,uint64_t,
+                                              DollyHfsStandardLayout *,DollyBlockSource **,uint32_t *);
 #endif
