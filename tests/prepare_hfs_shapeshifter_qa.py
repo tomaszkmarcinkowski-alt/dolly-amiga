@@ -39,21 +39,21 @@ def part(next_block, first, last, name):
     return block
 
 
-def destination(size):
-    if size % CYLINDER or not 0 < size <= 8192:
-        raise ValueError("target must contain whole 32-sector cylinders, at most 8192 sectors")
-    disk = bytearray(DISK_CYLINDERS * CYLINDER * SECTOR)
+def destination(size, disk_cylinders=DISK_CYLINDERS):
+    edge = FIRST_CYLINDER + size // CYLINDER
+    if (size % CYLINDER or size <= 0 or not edge + 8 < disk_cylinders <= 16383):
+        raise ValueError("target must fit whole 32-sector cylinders before the neighbor")
+    disk = bytearray(disk_cylinders * CYLINDER * SECTOR)
     rdb = bytearray(SECTOR)
     rdb[:4] = b"RDSK"
     for offset, value in ((16, SECTOR), (24, 0xFFFFFFFF), (28, 1),
                           (32, 0xFFFFFFFF), (36, 0xFFFFFFFF),
-                          (64, DISK_CYLINDERS), (68, CYLINDER), (72, 1),
+                          (64, disk_cylinders), (68, CYLINDER), (72, 1),
                           (128, 0), (132, 31), (136, 1),
-                          (140, DISK_CYLINDERS - 1), (144, CYLINDER), (152, 2)):
+                          (140, disk_cylinders - 1), (144, CYLINDER), (152, 2)):
         be32(rdb, offset, value)
     seal(rdb)
     disk[:SECTOR] = rdb
-    edge = FIRST_CYLINDER + size // CYLINDER
     disk[SECTOR:2 * SECTOR] = part(2, FIRST_CYLINDER, edge - 1, b"HFSTEST")
     disk[2 * SECTOR:3 * SECTOR] = part(0xFFFFFFFF, edge, edge + 7, b"NEIGHBOR")
     start = FIRST_CYLINDER * CYLINDER * SECTOR
