@@ -272,8 +272,16 @@ the layout in the same window. The reviewed row could still be read but
 could not reissue the choice. Choosing **Restore raw** advanced to the
 destination review; choosing **Build disk** opened the template picker.
 Cancelling at each step preserved both test images byte for byte.
-These tests exercised the new UI, not writes or the HFS Standard resize
-itself.
+A separate WinUAE AmigaOS 3.2 run on `a88060b` confirmed the full
+**Resize to fit** path with a 2,048-sector synthetic HFS Standard FileDisk
+and a 1,600-sector RDB target at LBA 512–2111. Since the flat source
+did not fit, the review offered only resizing. The same warning window
+carried the size acknowledgement and delayed **Proceed** step.
+The source SHA-256 stayed unchanged. The entire result matched
+the original hardfile with only the target range replaced by the
+desktop `resize-hfs` projection, confirming that the RDB and the
+neighboring partition were unchanged. This tested writes to an
+emulated disk, not physical hardware or Macintosh bootability.
 
 The QA path reopens the existing FileDisk with an exclusive DOS lock and
 checks the original size and anchors. It builds the audited bounded
