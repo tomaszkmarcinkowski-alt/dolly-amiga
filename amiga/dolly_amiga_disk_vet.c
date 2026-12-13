@@ -179,6 +179,7 @@ typedef struct VetWindow {
 } VetWindow;
 
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+static int audit_apm_hfs(VetWindow *,DollyBlockSource *,uint64_t,DollySurfaceScan *);
 static int audit_partition_hfs(VetWindow *,DollyBlockSource *,uint64_t,uint64_t,uint32_t,uint64_t);
 #endif
 
@@ -2630,6 +2631,19 @@ static void run_device_audit(VetWindow *v,const DollyEndpoint *endpoint) {
         why="Audit cancelled before reading filesystem metadata.";
         goto done;
     }
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    if(v->mode==VET_AUDIT && endpoint->kind==DOLLY_ENDPOINT_UNIT && !start) {
+        /* Inspect the map before inhibiting anything. Once a volume is
+         * chosen, only its logical data extent needs a read guard. */
+        if(dolly_block_open_backend(length,audit_device_absolute_read,audit_device_no_close,
+                                    &scan,&source)!=DOLLY_BLOCK_OK) {
+            why="Cannot open the physical disk for APM detection.";
+            goto done;
+        }
+        if(audit_apm_hfs(v,source,length,&scan))goto done;
+        dolly_block_close(source);source=NULL;
+    }
+#endif
     if(!dolly_amiga_guard_read(&scan.mount_guard,v->w,&scan.device,start,length,0)) {
         why="Cannot isolate the selected source for a consistent audit.";
         goto done;
@@ -3099,10 +3113,12 @@ static const char *audit_offline_repair_disk(VetWindow *v,const DollyEndpoint *e
         return "The selected partition no longer matches the disk's RDB.";
     }
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
-    if(v->mode==VET_AUDIT && ep->kind==DOLLY_ENDPOINT_PARTITION &&
-       audit_partition_hfs(v,v->vet_disk_reader,ep->partition_start_bytes,
-                           ep->partition_length_bytes,ep->selected_rdb_dos_type,
-                           dolly_block_size(v->vet_disk_reader))) {
+    const uint64_t capacity=dolly_block_size(v->vet_disk_reader);
+    if(v->mode==VET_AUDIT &&
+       ((ep->kind==DOLLY_ENDPOINT_UNIT && audit_apm_hfs(v,v->vet_disk_reader,capacity,NULL)) ||
+        (ep->kind==DOLLY_ENDPOINT_PARTITION &&
+         audit_partition_hfs(v,v->vet_disk_reader,ep->partition_start_bytes,
+                             ep->partition_length_bytes,ep->selected_rdb_dos_type,capacity)))) {
         dolly_block_close(v->vet_disk_reader);v->vet_disk_reader=NULL;
         dolly_amiga_close_scanned_rdb_disk(v->vet_disk);v->vet_disk=NULL;
         return NULL;
@@ -6260,7 +6276,22 @@ static int audit_partition_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t star
     return found;
 }
 
-static int audit_apm_hfs_image(VetWindow *v,DollyBlockSource *disk,uint64_t size) {
+/* Compare only the selected entry while revalidating the whole map.
+ * The native reader also checks the chosen device's mount guard. */
+static int hfs_apm_audit_selection_matches(DollyBlockSource *disk,uint64_t size,
+                                          const DollyAppleVolume *chosen,DollyAppleMap *map) {
+    if(dolly_apple_map_candidates(disk,0,size,map)!=DOLLY_APPLE_APM)return 0;
+    for(unsigned i=0;i<map->count;++i) {
+        const DollyAppleVolume *p=&map->volumes[i];
+        if(p->entry==chosen->entry)
+            return p->offset==chosen->offset && p->bytes==chosen->bytes &&
+                p->partition_bytes==chosen->partition_bytes && p->media==chosen->media &&
+                !strcmp(p->name,chosen->name);
+    }
+    return 0;
+}
+
+static int audit_apm_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t size,DollySurfaceScan *scan) {
     const DollyAppleMedia media=dolly_apple_map_candidates(disk,0,size,NULL);
     if(media==DOLLY_APPLE_UNKNOWN || media==DOLLY_APPLE_UNREADABLE)return 0;
     v->result="Apple Partition Map audit incomplete";
@@ -6314,7 +6345,17 @@ static int audit_apm_hfs_image(VetWindow *v,DollyBlockSource *disk,uint64_t size
         v->result_level=selected==-1?DOLLY_VET_INFO:DOLLY_VET_ISSUE;
         goto done;
     }
-    const DollyAppleVolume *part=&map->volumes[(unsigned)selected];
+    const DollyAppleVolume chosen=map->volumes[(unsigned)selected],*part=&chosen;
+    if(scan && !dolly_amiga_guard_read(&scan->mount_guard,v->w,&scan->device,part->offset,part->bytes,0)) {
+        v->result="Cannot isolate the selected Apple partition for audit";
+        v->result_level=DOLLY_VET_ISSUE;
+        goto done;
+    }
+    if(v->vet_selected && !hfs_apm_audit_selection_matches(disk,size,part,map)) {
+        v->result="Apple partition changed before audit";
+        v->result_level=DOLLY_VET_ISSUE;
+        goto done;
+    }
     snprintf(line,sizeof(line),"Apple Partition Map: #%lu %.32s (read-only audit).",
              (unsigned long)part->entry,part->name[0]?part->name:"(unnamed)");
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
@@ -6331,7 +6372,7 @@ static int audit_apm_hfs_image(VetWindow *v,DollyBlockSource *disk,uint64_t size
         goto done;
     }
     HfsPartitionRepair *plan=NULL;
-    if(v->source_lock && part->bytes<=INT32_MAX &&
+    if(!v->vet_selected && v->source_lock && part->bytes<=INT32_MAX &&
        dolly_apple_map_classic_target(disk,size,part->entry,part->offset,
                                      part->bytes,part->partition_bytes)) {
         plan=calloc(1,sizeof(*plan));
@@ -6341,6 +6382,13 @@ static int audit_apm_hfs_image(VetWindow *v,DollyBlockSource *disk,uint64_t size
         }
     }
     audit_flat_hfs(v,volume,part->bytes,plan,0);
+    if(v->vet_selected && !v->stop_now &&
+       (!hfs_apm_audit_selection_matches(disk,size,part,map) ||
+        (scan && !dolly_amiga_read_guard_check(scan->mount_guard)))) {
+        v->result="Apple partition changed during audit";
+        v->result_level=DOLLY_VET_ISSUE;
+        v->reached_end=0;
+    }
     if(plan && !v->hfs_repair_available) {free(plan);plan=NULL;}
     v->hfs_apm_repair=plan;
     dolly_block_close(volume);
@@ -7498,7 +7546,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
         dolly_block_close(source);
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
     } else if(status==DOLLY_BLOCK_OK && mode==VET_AUDIT &&
-              audit_apm_hfs_image(v,source,size)) {
+              audit_apm_hfs(v,source,size,NULL)) {
         dolly_block_close(source);
     } else if(status==DOLLY_BLOCK_OK && mode==VET_AUDIT &&
               disk_vet_can_audit_hfs(source,size)) {

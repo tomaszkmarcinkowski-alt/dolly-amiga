@@ -1606,3 +1606,22 @@ method dialog could be cancelled before any writes. Host tests
 also check refusal for a changed selection, HFS+, and a DDR driver
 overlapping the target. All 82 host tests and both MC68000 builds
 passed.
+
+### Disk Vet on a selected physical APM device
+
+Disk Vet also accepts a whole 512-byte-sector device as the source for
+the Apple partition picker and read-only HFS Standard audit. The
+offline device reader is preferred. In the normal guarded path Dolly
+inspects the APM before inhibiting anything, then isolates only the
+chosen data extent. An unmounted partition needs no Inhibit. Both
+paths revalidate the APM selection around the audit. No device repair
+or repair copy is offered for physical APM media yet.
+
+WinUAE AmigaOS 3.2 QA: an 8 MiB disk with three Apple_HFS entries was
+attached as `scsi.device`, unit 1, and selected via Physical device.
+The picker did not pick a row automatically; Cancel returned without an
+audit. Entry 2 passed its ownership audit. Entry 3 reported its erased
+primary MDB, with the alternate and 49 free blocks independently
+corroborated. The complete disk SHA-256 remained unchanged. This test
+does not qualify real hardware or an actively mounted APM volume.
+Both MC68000 builds and all 82 host tests passed.
