@@ -240,6 +240,167 @@ DollyMacSystem dolly_mac_catalog_system(const MacSpan *v,const MacFork *cat,int 
     return catalog_system(v,cat,plus,folder,NULL);
 }
 
+enum { CLASSIC_DIRECTORY_LIMIT=4096, CLASSIC_PAIR_LIMIT=64 };
+
+typedef struct ClassicDirectory {
+    uint32_t id,parent;
+    unsigned len;
+    unsigned char name[31];
+} ClassicDirectory;
+
+typedef struct ClassicPair {
+    uint32_t id;
+    unsigned systems,finders;
+    DollyMacSystem version;
+    int finder_readable;
+} ClassicPair;
+
+typedef struct ClassicSearch {
+    const MacSpan *span;
+    ClassicDirectory *dirs;
+    unsigned count,capacity,n_pairs;
+    ClassicPair pairs[CLASSIC_PAIR_LIMIT];
+} ClassicSearch;
+
+static int inventory_system_record(void *context,uint32_t parent,const unsigned char *name,
+                                     unsigned n,unsigned kind,const unsigned char *r,unsigned length) {
+    ClassicSearch *c=context;
+    (void)length;
+    if(kind==1) {
+        if(c->count==CLASSIC_DIRECTORY_LIMIT)return 0;
+        if(c->count==c->capacity) {
+            unsigned next=c->capacity?c->capacity*2u:64u;
+            ClassicDirectory *dirs=realloc(c->dirs,next*sizeof(*dirs));
+            if(!dirs)return 0;
+            c->dirs=dirs;
+            c->capacity=next;
+        }
+        ClassicDirectory *d=&c->dirs[c->count++];
+        d->id=u32(r+6);d->parent=parent;d->len=n;
+        if(d->id<2u || (d->id!=2u && d->id<16u))return 0;
+        memcpy(d->name,name,n);
+        return 1;
+    }
+    if(kind!=2)return 1;
+    int system=!memcmp(r+4,"zsys",4),finder=!memcmp(r+4,"FNDR",4);
+    if(!system && !finder)return 1;
+    unsigned i=0;
+    while(i<c->n_pairs && c->pairs[i].id!=parent)++i;
+    if(i==c->n_pairs) {
+        if(i==CLASSIC_PAIR_LIMIT)return 0;
+        c->pairs[i].id=parent;
+        ++c->n_pairs;
+    }
+    ClassicPair *pair=&c->pairs[i];
+    MacFork f;
+    if(system) {
+        if(++pair->systems==1u && dolly_mac_inline_fork(c->span,&f,0,r+86,u32(r+36)))
+            pair->version=read_version(c->span,&f,NULL);
+    } else {
+        unsigned char edge;
+        if(++pair->finders==1u)
+            pair->finder_readable=
+                (dolly_mac_inline_fork(c->span,&f,0,r+74,u32(r+26)) ||
+                 dolly_mac_inline_fork(c->span,&f,0,r+86,u32(r+36))) &&
+                dolly_mac_read_fork(c->span,&f,0,&edge,1) &&
+                dolly_mac_read_fork(c->span,&f,f.logical-1,&edge,1);
+    }
+    return 1;
+}
+
+static int order_dir(const void *left,const void *right) {
+    uint32_t a=((const ClassicDirectory *)left)->id,b=((const ClassicDirectory *)right)->id;
+    return a<b?-1:a>b;
+}
+
+static const ClassicDirectory *find_dir(const ClassicSearch *c,uint32_t id) {
+    if(!c->count)return NULL;
+    ClassicDirectory k={.id=id};
+    return bsearch(&k,c->dirs,c->count,sizeof(k),order_dir);
+}
+
+static int classic_path(const ClassicSearch *c,uint32_t id,char *path) {
+    const ClassicDirectory *parts[48];
+    unsigned count=0,needed=0;
+    do {
+        const ClassicDirectory *d=find_dir(c,id);
+        if(!d || count==sizeof(parts)/sizeof(*parts) || !d->len)return 0;
+        for(unsigned i=0;i<d->len;++i)
+            if(d->name[i]<32u || d->name[i]==127u || d->name[i]==':')return 0;
+        if(needed+d->len+1u>=DOLLY_MAC_SYSTEM_PATH_CAP)return 0;
+        needed+=d->len+1u;
+        parts[count++]=d;
+        if(id==2u) {
+            if(d->parent!=1u)return 0;
+            break;
+        }
+        id=d->parent;
+    } while(1);
+    unsigned used=0;
+    while(count) {
+        const ClassicDirectory *d=parts[--count];
+        memcpy(path+used,d->name,d->len);
+        used+=d->len;
+        if(count || d->id==2u)path[used++]=':';
+    }
+    path[used]=0;
+    return 1;
+}
+
+const char *dolly_mac_system_folders(DollyBlockSource *source,uint64_t start,uint64_t bytes,
+                                    DollyMacSystemFolders *out) {
+    if(!out)return "Missing System Folder list.";
+    memset(out,0,sizeof(*out));
+    unsigned char h[SECTOR];
+    MacFork catalog;
+    uint32_t budget=MAX_TREE_SCAN;
+    MacSpan volume={.source=source,.start=start,.bytes=bytes,.budget=&budget};
+    if(bytes<6u*SECTOR || dolly_apple_media_probe(source,start,bytes)!=DOLLY_APPLE_HFS ||
+       !dolly_mac_span_read(&volume,2u*SECTOR,h,sizeof(h)) || !(u16(h+10)&0x100u))
+        return "Select a clean Classic HFS volume.";
+    volume.block=u32(h+20);volume.blocks=u16(h+18);
+    volume.allocation=(uint64_t)u16(h+28)*SECTOR;
+    if(!fits(volume.allocation,(uint64_t)volume.block*volume.blocks,bytes-2u*SECTOR) ||
+       !dolly_mac_inline_fork(&volume,&catalog,0,h+150,u32(h+146)))
+        return "Cannot read the Classic HFS catalog.";
+    ClassicSearch *c=calloc(1,sizeof(*c));
+    if(!c)return "Not enough memory to list System Folders.";
+    c->span=&volume;
+    const char *why="Could not verify the Classic HFS catalog within the scan limits.";
+    if(!dolly_mac_walk_catalog(&volume,&catalog,0,inventory_system_record,c) || !c->count)
+        goto done;
+    qsort(c->dirs,c->count,sizeof(*c->dirs),order_dir);
+    for(unsigned i=1;i<c->count;++i)
+        if(c->dirs[i].id==c->dirs[i-1].id)goto done;
+    const ClassicDirectory *root=find_dir(c,2u);
+    if(!root || root->parent!=1u || !root->len || root->len!=h[36] ||
+       root->len>27u || memcmp(root->name,h+37,root->len))goto done;
+    out->current_cnid=u32(h+92);
+    for(unsigned i=0;i<c->n_pairs;++i) {
+        ClassicPair *pair=&c->pairs[i];
+        if(pair->systems!=1u || pair->finders!=1u || !pair->finder_readable ||
+           pair->version.status!=DOLLY_MAC_SYSTEM_VERSION_FOUND)continue;
+        if(out->count==DOLLY_MAC_SYSTEM_FOLDER_LIMIT) {
+            why="Too many System Folders to present a complete list.";
+            goto done;
+        }
+        DollyMacSystemFolder *row=&out->folders[out->count];
+        if(!classic_path(c,pair->id,row->path)) {
+            why="Cannot verify a complete System Folder path.";
+            goto done;
+        }
+        row->cnid=pair->id;
+        row->version=pair->version;
+        ++out->count;
+    }
+    why=NULL;
+done:
+    if(why)memset(out,0,sizeof(*out));
+    free(c->dirs);
+    free(c);
+    return why;
+}
+
 static DollyMacSystem probe_volume(MacSpan v,DollyAppleMedia media,unsigned *hint) {
     unsigned char h[SECTOR],alt[SECTOR];
     DollyMacSystem unknown={0};
@@ -268,7 +429,7 @@ static DollyMacSystem probe_volume(MacSpan v,DollyAppleMedia media,unsigned *hin
     if(plus)v.bytes=(uint64_t)v.block*v.blocks;
     if(v.bytes<6u*SECTOR || !dolly_mac_span_read(&v,v.bytes-2u*SECTOR,alt,SECTOR))return unknown;
     uint32_t folder=u32(h+92); /* Classic MDB index 0 or HFS Plus index 3. */
-    if(u16(h)!=(plus?0x482b:0x4244) || u16(alt)!=u16(h) || (u32(alt+92) && u32(alt+92)!=folder))
+    if(u16(h)!=(plus?0x482b:0x4244) || u16(alt)!=u16(h) || (plus && u32(alt+92) && u32(alt+92)!=folder))
         return unknown;
     unsigned bitmap_hint=0;
     if(hint && plus && u16(h+2)==4 && u16(alt+2)==4 && !memcmp(h+72,alt+72,8)) {

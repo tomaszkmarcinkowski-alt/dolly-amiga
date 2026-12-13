@@ -40,7 +40,8 @@ typedef struct DollyNativeInventoryView {
     char status[112];
     unsigned count;
     unsigned selected_partition;
-    unsigned char verified;
+    unsigned char verified,hfs_file;
+    char hfs_path[256];
 } DollyNativeInventoryView;
 int dolly_inventory_view_open(DollyNativeInventoryView *view,
                                struct Screen *screen,

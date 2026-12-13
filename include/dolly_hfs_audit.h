@@ -74,6 +74,9 @@ typedef struct DollyHfsFreeCountRepair {
 const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_primary_recovery,
                                      DollyHfsFreeCountRepair *plan,DollyBlockSource **view);
 
+/* Verified copy-only blessing. Exact flat HFS Standard, no overwrite. */
+const char *dolly_hfs_open_blessed_view(DollyBlockSource *,uint32_t,DollyHfsAudit *,DollyBlockSource **);
+
 typedef enum DollyHfsResizeStatus {
     DOLLY_HFS_RESIZE_GEOMETRY_FITS,
     DOLLY_HFS_RESIZE_SOURCE_UNVERIFIED,

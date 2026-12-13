@@ -23,6 +23,10 @@
 #include <proto/intuition.h>
 #include <proto/gadtools.h>
 #include <proto/graphics.h>
+#include "dolly_amiga_hfs.h"
+#include "dolly_amiga_diagnostic_file.h"
+#include "dolly_amiga_raw_output.h"
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -32,6 +36,7 @@
 #define INV_RESTORE_ID 604u
 #define INV_DETAIL_ID 605u
 #define INV_HEADER_ID 606u
+#define INV_BLESS_ID 607u
 #define INV_COPY_MENU FULLMENUNUM(0,0,NOSUB)
 #define INV_MAX_PARTITIONS DOLLY_PART_MAX
 #define INV_WIDTH 606
@@ -320,6 +325,13 @@ static int rebuild_gadgets(DollyNativeInventoryView *v,int details_changed) {
     }
     {
         int mbr=v->map.format==DOLLY_NATIVE_PARTITION_MBR;
+        if(v->hfs_path[0]) {
+            LONG bw=TextLength(w->RPort,(STRPTR)"Change System Folder",20)+24;
+            last=create_button(last,v,left,button_top,bw,INV_BLESS_ID,
+                (STRPTR)"Change System Folder",(ULONG)(!v->hfs_file || !AslBase ||
+                    dolly_amiga_operation_status(DOLLY_OPERATION_HFS)!=NULL));
+            if(!last)return 0;
+        } else {
         last=create_button(last,v,left,button_top,button_width,
                            INV_BACKUP_ID,(STRPTR)(mbr?"Backup MBR":"Backup RDB"),
                            (ULONG)!backup_available(v));
@@ -328,6 +340,7 @@ static int rebuild_gadgets(DollyNativeInventoryView *v,int details_changed) {
                            button_top,button_width,INV_RESTORE_ID,
                            (STRPTR)"Restore RDB",FALSE);
         if(!last)return 0;
+        }
     }
     last=create_button(last,v,right-button_width,button_top,button_width,
                        INV_CLOSE_ID,(STRPTR)"Close",FALSE);
@@ -552,6 +565,221 @@ static void restore_partition_table(DollyNativeInventoryView *v) {
     }
 }
 
+typedef struct BlessRows {
+    struct List list;
+    struct Node rows[DOLLY_MAC_SYSTEM_FOLDER_LIMIT];
+} BlessRows;
+
+static void paint_system_version(struct Window *w,APTR visual,LONG x,LONG y,LONG right,
+                                 LONG height,const char *detail) {
+    struct DrawInfo *info=GetScreenDrawInfo(w->WScreen);
+    if(!info)return;
+    const struct TagItem frame[]={{GT_VisualInfo,(ULONG)visual},{GTBB_Recessed,TRUE},{TAG_DONE,0}};
+    SetDrMd(w->RPort,JAM1);
+    SetAPen(w->RPort,info->dri_Pens[BACKGROUNDPEN]);
+    RectFill(w->RPort,x+2,y+2,right-3,y+height-3);
+    DrawBevelBoxA(w->RPort,x,y,right-x,height,frame);
+    draw_text(w,info,x+6,y+(height-w->RPort->TxHeight)/2+w->RPort->TxBaseline,right-6,detail);
+    FreeScreenDrawInfo(w->WScreen,info);
+}
+
+static int pick_system_folder(struct Window *parent,DollyMacSystemFolders *list) {
+    enum { PICK=701, BLESS, CANCEL };
+    struct Screen *screen=parent->WScreen;
+    LONG width=screen->Width<610?screen->Width:610;
+    LONG height=screen->Height<198?screen->Height-12:186;
+    if(width<312 || height<110)return -1;
+    struct Window *w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
+        WA_Title,(ULONG)"Dolly - Change System Folder",WA_Width,width,WA_Height,height,
+        WA_Left,(screen->Width-width)/2,WA_Top,(screen->Height-height)/2,
+        WA_DragBar,TRUE,WA_DepthGadget,TRUE,WA_CloseGadget,TRUE,WA_Activate,TRUE,
+        WA_SmartRefresh,TRUE,WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW,
+        TAG_DONE);
+    if(!w)return -1;
+    dolly_amiga_window_font(w,0);
+    APTR visual=GetVisualInfo(screen,TAG_DONE);
+    BlessRows *storage=calloc(1,sizeof(*storage));
+    struct Gadget *gads=NULL,*prev=NULL,*bless=NULL;
+    int result=-1;
+    if(!visual || !storage)goto done;
+    init_list(&storage->list);
+    unsigned selected=~0u;
+    for(unsigned i=0;i<list->count;++i) {
+        storage->rows[i].ln_Name=list->folders[i].path;
+        AddTail(&storage->list,&storage->rows[i]);
+        if(list->folders[i].cnid==list->current_cnid)selected=i;
+    }
+    prev=CreateContext(&gads);
+    if(!prev)goto done;
+    LONG x=w->BorderLeft+12, y=w->BorderTop+8;
+    LONG right=w->Width-w->BorderRight-12;
+    LONG bottom=w->Height-w->BorderBottom-8;
+    LONG h=w->RPort->TxHeight+6, by=bottom-h, vy=by-h-4;
+    if(vy-y-3<h)goto done;
+    struct NewGadget ng={0};
+    ng.ng_VisualInfo=visual;ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    ng.ng_LeftEdge=(WORD)x;ng.ng_TopEdge=(WORD)y;
+    ng.ng_Width=(WORD)(right-x);ng.ng_Height=(WORD)(vy-y-3);
+    ng.ng_GadgetID=PICK;
+    prev=CreateGadget(LISTVIEW_KIND,prev,&ng,GTLV_Labels,(ULONG)&storage->list,
+        GTLV_ShowSelected,0,GTLV_Selected,(ULONG)selected,
+        GTLV_Top,(ULONG)(selected<list->count?selected:0u),TAG_DONE);
+    if(!prev)goto done;
+    char detail[112]="";
+    LONG bw=(right-x-16)/2;
+    ng.ng_TopEdge=(WORD)by;ng.ng_Height=(WORD)h;ng.ng_Width=(WORD)bw;
+    ng.ng_GadgetText=(STRPTR)"Bless";ng.ng_GadgetID=BLESS;
+    bless=prev=CreateGadget(BUTTON_KIND,prev,&ng,GA_Disabled,TRUE,TAG_DONE);
+    if(!prev)goto done;
+    ng.ng_LeftEdge=(WORD)(right-bw);ng.ng_GadgetText=(STRPTR)"Cancel";ng.ng_GadgetID=CANCEL;
+    prev=CreateGadget(BUTTON_KIND,prev,&ng,TAG_DONE);
+    if(!prev)goto done;
+    AddGList(w,gads,(ULONG)-1,-1,NULL);
+    RefreshGList(gads,w,NULL,-1);
+    GT_RefreshWindow(w,NULL);
+    for(;;) {
+        int enabled=0;
+        if(selected<list->count) {
+            const DollyMacSystemFolder *row=&list->folders[selected];
+            snprintf(detail,sizeof(detail),"Mac OS %u.%u.%u%s",row->version.major,row->version.minor,
+                     row->version.patch,row->cnid==list->current_cnid?" (current System Folder)":
+                     dolly_mac_system_newer_than_81(row->version)?" (newer than 8.1)":"");
+            enabled=row->cnid!=list->current_cnid && !dolly_mac_system_newer_than_81(row->version);
+        } else strcpy(detail,"Select a System Folder.");
+        paint_system_version(w,visual,x,vy,right,h,detail);
+        GT_SetGadgetAttrs(bless,w,NULL,GA_Disabled,(ULONG)!enabled,TAG_DONE);
+        int selected_row=0;
+        while(!selected_row) {
+            WaitPort(w->UserPort);
+            struct IntuiMessage *msg;
+            while((msg=GT_GetIMsg(w->UserPort))!=NULL) {
+                ULONG cls=msg->Class;
+                UWORD code=msg->Code,id=0;
+                if(cls==IDCMP_GADGETUP && msg->IAddress)
+                    id=((struct Gadget *)msg->IAddress)->GadgetID;
+                if(cls==IDCMP_REFRESHWINDOW){
+                    GT_BeginRefresh(w);
+                    paint_system_version(w,visual,x,vy,right,h,detail);
+                    GT_EndRefresh(w,TRUE);
+                }
+                GT_ReplyIMsg(msg);
+                if(cls==IDCMP_CLOSEWINDOW || id==CANCEL)goto done;
+                if(id==BLESS && enabled){result=(int)selected;goto done;}
+                if(id==PICK && code<list->count){selected=code;selected_row=1;break;}
+            }
+        }
+    }
+done:
+    CloseWindow(w);
+    if(gads)FreeGadgets(gads);
+    if(visual)FreeVisualInfo(visual);
+    free(storage);
+    return result;
+}
+
+static int is_flat_hfs_file(const char *path) {
+    DollyBlockSource *source=NULL;
+    DollyAmigaDiagnosticFile reader={0};
+    uint64_t size=0;
+    BPTR file=Open((STRPTR)path,MODE_OLDFILE);
+    int hfs=file && dolly_amiga_diagnostic_open(&reader,file,&source,&size)==DOLLY_BLOCK_OK &&
+        size<=INT32_MAX && dolly_apple_media_probe(source,0,size)==DOLLY_APPLE_HFS;
+    dolly_block_close(source);
+    dolly_amiga_diagnostic_dispose(&reader);
+    if(file)Close(file);
+    return hfs;
+}
+
+static void borrow_hfs_output(void *output) { (void)output; }
+
+static void change_system_folder(DollyNativeInventoryView *v) {
+    enum { BATCH=16384 };
+    DollyBlockSource *source=NULL,*staged=NULL;
+    DollyAmigaDiagnosticFile reader={0};
+    DollyAmigaHfs hfs={0};
+    DollyHfsPluginResult result;
+    DollyRawOutput *output=NULL;
+    DollyMacSystemFolders *rows=NULL;
+    struct FileRequester *fr=NULL;
+    unsigned char *block=NULL;
+    uint64_t bytes=0;
+    BPTR drawer=0,file=0;
+    const char *why=NULL;
+    char name[256],question[256];
+    if(!v->hfs_file || !AslBase)return;
+    why="Could not open the HFS image read-only.";
+    file=Open((STRPTR)v->hfs_path,MODE_OLDFILE);
+    if(!file || dolly_amiga_diagnostic_open(&reader,file,&source,&bytes)!=DOLLY_BLOCK_OK)goto done;
+    why="Not enough memory to list System Folders.";
+    rows=malloc(sizeof(*rows));
+    if(!rows)goto done;
+    why=dolly_amiga_hfs_list_system_folders(&hfs,source,bytes,rows);
+    if(why)goto done;
+    if(!rows->count){why="No folder with a readable System and Finder was found.";goto done;}
+    int choice=pick_system_folder(v->window,rows);
+    if(choice<0)goto done;
+    const DollyMacSystemFolder *row=&rows->folders[choice];
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_BLESS_VIEW,source,0,bytes,row->cnid,&result);
+    if(why)goto done;
+    fr=(struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,ASL_FuncFlags,(ULONG)FILF_SAVE,
+        ASLFR_Window,(ULONG)v->window,ASLFR_TitleText,(ULONG)"Save blessed HFS copy",
+        ASLFR_InitialFile,(ULONG)"blessed.hfv",TAG_DONE);
+    if(!fr){why="Could not open save requester.";goto done;}
+    if(!AslRequest(fr,NULL))goto done;
+    why="Invalid destination filename or drawer.";
+    if(!fr->fr_File || !*fr->fr_File || strpbrk((const char *)fr->fr_File,":/") ||
+       strlen((const char *)fr->fr_File)>=sizeof(name) || !fr->fr_Drawer ||
+       !(drawer=Lock(fr->fr_Drawer,SHARED_LOCK)))goto done;
+    strcpy(name,(const char *)fr->fr_File);
+    FreeAslRequest(fr);fr=NULL;
+    why=NULL;
+    snprintf(question,sizeof(question),"Bless %.110s (Mac OS %u.%u.%u) in a new FileDisk?\nThe original image stays read-only.",
+             row->path,row->version.major,row->version.minor,row->version.patch);
+    if(dolly_amiga_easy_request(v->window,"Change System Folder",question,"Write copy","Cancel",NULL)!=1)goto done;
+    why="Not enough memory to write the HFS copy.";
+    block=malloc(BATCH);if(!block)goto done;
+    why=dolly_amiga_raw_output_open(&output,drawer,name,bytes,BATCH);
+    if(why)goto done;
+    set_status(v,"Writing and verifying the new HFS copy...");
+    for(uint64_t at=0;at<bytes;) {
+        const size_t amount=bytes-at<BATCH?(size_t)(bytes-at):BATCH;
+        if(dolly_block_read(hfs.view,at,block,amount).status!=DOLLY_BLOCK_OK ||
+           dolly_amiga_raw_output_write(output,at,block,amount,1)!=DOLLY_WRITE_VERIFIED) {
+            why="Could not read the HFS source or verify the new copy.";goto done;
+        }
+        at+=amount;
+    }
+    why="The staged HFS copy could not be verified.";
+    if(!dolly_amiga_raw_output_reopen_readonly(output) ||
+       dolly_block_open_backend(bytes,dolly_amiga_raw_output_read,borrow_hfs_output,output,&staged)!=DOLLY_BLOCK_OK ||
+       dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT,staged,0,bytes,0,&result) ||
+       result.audit_status!=DOLLY_HFS_AUDIT_OK || !result.detail.audit.ownership_scanned)goto done;
+    unsigned char blessed[4];
+    if(dolly_block_read(staged,2u*512u+92u,blessed,sizeof(blessed)).status!=DOLLY_BLOCK_OK ||
+       (((uint32_t)blessed[0]<<24)|((uint32_t)blessed[1]<<16)|((uint32_t)blessed[2]<<8)|blessed[3])!=row->cnid)
+        goto done;
+    dolly_block_close(staged);staged=NULL;
+    why=dolly_amiga_raw_output_close(&output,1);
+    if(!why)set_status(v,"System Folder blessed in new copy; source unchanged.");
+done:
+    dolly_block_close(staged);
+    {
+        const char *cleanup=dolly_amiga_raw_output_close(&output,0);
+        if(cleanup)why=cleanup;
+    }
+    if(fr)FreeAslRequest(fr);
+    if(drawer)UnLock(drawer);
+    if(why) {
+        set_status(v,why);
+        dolly_amiga_easy_request(v->window,"Change System Folder",why,"OK",NULL,NULL);
+    }
+    dolly_amiga_hfs_close(&hfs);
+    dolly_block_close(source);
+    dolly_amiga_diagnostic_dispose(&reader);
+    if(file)Close(file);
+    free(rows);free(block);
+}
+
 void dolly_inventory_view_close(DollyNativeInventoryView *v) {
     if(!v)return;
     if(v->window) {
@@ -625,6 +853,11 @@ int dolly_inventory_view_open(DollyNativeInventoryView *v,
             copy_text(v->status,sizeof(v->status),
                       "Query failed: media capacity not verified");
         }
+    } else if(source->kind==DOLLY_ENDPOINT_FILE) {
+        copy_text(v->hfs_path,sizeof(v->hfs_path),source->path);
+        v->hfs_file=(unsigned char)is_flat_hfs_file(v->hfs_path);
+        copy_text(v->device_info,sizeof(v->device_info),source->path);
+        copy_text(v->status,sizeof(v->status),v->hfs_file?"Classic HFS FileDisk":"Not a supported Classic HFS FileDisk");
     } else {
         copy_text(v->device_info,sizeof(v->device_info),
                   source->path[0]?source->path:"No source");
@@ -705,6 +938,7 @@ void dolly_inventory_view_pump(DollyNativeInventoryView *v) {
         }
         if(!relayout && id==INV_BACKUP_ID)backup_partition_table(v);
         if(id==INV_RESTORE_ID)restore_partition_table(v);
+        if(!relayout && id==INV_BLESS_ID)change_system_folder(v);
         if(id==INV_HEADER_ID && (unsigned)code<DOLLY_INVENTORY_HEADER_ROWS) {
             row=v->header_text[code];
         } else if(id==INV_PART_ID && (unsigned)code<v->count) {

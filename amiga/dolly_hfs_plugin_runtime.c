@@ -39,6 +39,16 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
         out->media=dolly_apple_media_probe(r->source,r->start,r->bytes);
         out->mac_system=dolly_mac_system_probe(r->source,r->start,r->bytes,out->media);
         break;
+    case DOLLY_HFS_OP_SYSTEM_FOLDERS:
+        why=dolly_mac_system_folders(r->source,r->start,r->bytes,r->system_folders);
+        break;
+    case DOLLY_HFS_OP_BLESS_VIEW:
+        if(r->start || r->bytes!=capacity || r->target_sectors>UINT32_MAX)
+            why="Choose a whole flat HFS image and a valid System Folder.";
+        else
+            why=dolly_hfs_open_blessed_view(r->source,(uint32_t)r->target_sectors,
+                                           &out->detail.audit,&out->view);
+        break;
     case DOLLY_HFS_OP_SCRIPT_HINT:
         out->detail.script_hint=dolly_mac_hfs_plus_script_hint(r->source,r->start,r->bytes);
         break;

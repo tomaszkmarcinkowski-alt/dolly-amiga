@@ -1,5 +1,6 @@
 #include "dolly_hfs_audit.h"
 #include "dolly_apple_media.h"
+#include "dolly_mac_system.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -10,6 +11,8 @@ typedef struct HfsRepairView {
     uint64_t offsets[2];
     unsigned char before[2][SECTOR];
     unsigned char free_bytes[2];
+    unsigned char blessing[4];
+    int bless;
     unsigned primary_replace_bytes; /* Zero for counter-only repair. */
 } HfsRepairView;
 
@@ -29,10 +32,10 @@ static DollyBlockReadResult repaired_read(void *context,uint64_t offset,void *bu
         if(memcmp((unsigned char *)buffer+(size_t)(lo-offset),
                   v->before[i]+(size_t)(lo-start),(size_t)(hi-lo)))
             return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
-        const unsigned char *patch=v->primary_replace_bytes?v->before[1]:v->free_bytes;
-        if(v->primary_replace_bytes && i)continue;
-        uint64_t first=start+(v->primary_replace_bytes?0:FREE_FIELD);
-        uint64_t end=first+(v->primary_replace_bytes?v->primary_replace_bytes:2u);
+        const unsigned char *patch=v->bless?v->blessing:v->primary_replace_bytes?v->before[1]:v->free_bytes;
+        if((v->primary_replace_bytes || v->bless) && i)continue;
+        uint64_t first=start+(v->bless?92u:v->primary_replace_bytes?0u:FREE_FIELD);
+        uint64_t end=first+(v->bless?4u:v->primary_replace_bytes?v->primary_replace_bytes:2u);
         uint64_t from=lo>first?lo:first,to=hi<end?hi:end;
         if(from<to)
             memcpy((unsigned char *)buffer+(size_t)(from-offset),
@@ -137,6 +140,53 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_primary
     }
     return NULL;
 fail:
+    free(v);
+    return why;
+}
+
+const char *dolly_hfs_open_blessed_view(DollyBlockSource *source,uint32_t folder,DollyHfsAudit *audit,
+                                      DollyBlockSource **view) {
+    if(!view || !audit)return "Missing blessing result.";
+    *view=NULL;
+    const uint64_t bytes=dolly_block_size(source);
+    if(bytes<6u*SECTOR || bytes>INT32_MAX || bytes%SECTOR || !folder)
+        return "Select a flat HFS Standard FileDisk and a System Folder.";
+    HfsRepairView *v=calloc(1,sizeof(*v));
+    DollyMacSystemFolders *rows=malloc(sizeof(*rows));
+    if(!v || !rows){free(v);free(rows);return "Not enough memory to verify the System Folder.";}
+    v->source=source;
+    v->offsets[0]=2u*SECTOR;v->offsets[1]=bytes-2u*SECTOR;
+    const char *why="Could not read the Classic HFS headers.";
+    for(unsigned i=0;i<2;++i)
+        if(dolly_block_read(source,v->offsets[i],v->before[i],SECTOR).status!=DOLLY_BLOCK_OK)goto fail;
+    why=dolly_mac_system_folders(source,0,bytes,rows);
+    if(why)goto fail;
+    why="The selected System Folder is already blessed.";
+    if(rows->current_cnid==folder)goto fail;
+    const DollyMacSystemFolder *selected=NULL;
+    for(unsigned i=0;i<rows->count;++i)
+        if(rows->folders[i].cnid==folder)selected=&rows->folders[i];
+    why="Select a verified System Folder with Mac OS 8.1 or earlier.";
+    if(!selected || dolly_mac_system_newer_than_81(selected->version))goto fail;
+    v->bless=1;
+    for(unsigned i=0;i<4;++i)v->blessing[i]=(unsigned char)(folder>>(24u-i*8u));
+    why="Cannot construct the read-only System Folder projection.";
+    if(dolly_block_open_backend(bytes,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
+    DollyMacSystem required=selected->version;
+    const DollyMacSystem checked=dolly_mac_system_probe(*view,0,bytes,DOLLY_APPLE_HFS);
+    why="The projected System Folder or filesystem could not be verified.";
+    if(checked.status!=required.status || checked.major!=required.major ||
+       checked.minor!=required.minor || checked.patch!=required.patch ||
+       dolly_hfs_audit_mdb_candidate(*view,bytes,audit)!=DOLLY_HFS_AUDIT_OK || !audit->ownership_scanned) {
+        dolly_block_close(*view);
+        *view=NULL;
+        free(rows);
+        return why;
+    }
+    free(rows);
+    return NULL;
+fail:
+    free(rows);
     free(v);
     return why;
 }

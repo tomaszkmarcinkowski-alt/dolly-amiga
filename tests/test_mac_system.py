@@ -81,6 +81,75 @@ def fixture(plus, major, minor_patch):
     return p
 
 
+def classic_inventory(major=0x08, minor_patch=0x10, two=False):
+    data = fixture(False, major, minor_patch)
+    def key(parent, name=b''):
+        k = bytes([6 + len(name), 0]) + struct.pack('>I', parent) + bytes([len(name)]) + name
+        return k + bytes(len(k) % 2)
+    def directory(parent, name, ident, children):
+        r = bytearray(70)
+        r[0] = 1
+        pack(r, 'HI', 4, children, ident)
+        return key(parent, name) + r
+    def file(name, ident, filetype, block, parent=80):
+        r = bytearray(102)
+        r[0] = 2
+        r[4:8] = filetype
+        pack(r, 'I', 20, ident)
+        pack(r, 'II', 36, 256, SECTOR)
+        pack(r, 'HH', 86, block, 1)
+        return key(parent, name) + r
+    for mdb in (HEADER, ALT):
+        pack(data, 'I', mdb + 30, 96 if two else 86)
+        pack(data, 'H', mdb + 34, 47 if two else 51)
+        data[mdb + 36:mdb + 42] = b'\5Proof'
+        pack(data, 'HIII', mdb + 82, 2 if two else 1, 4 if two else 2, 2 if two else 1, 80 if two else 0)
+        pack(data, 'IHH', mdb + 130, 512, 1, 1)
+        if two:
+            pack(data, 'IHH', mdb + 146, 2048, 2, 4)
+    for block in (1, 2, 3, 8, 9) + ((4, 5, 10, 11) if two else ()):
+        data[3 * SECTOR + block // 8] |= 0x80 >> (block % 8)
+    ext = 5 * SECTOR
+    data[ext + 8] = 1
+    pack(data, 'H', ext + 10, 3)
+    pack(data, 'HIIIIHHII', ext + 14, 0, 0, 0, 0, 0, 512, 7, 1, 0)
+    pack(data, '4H', ext + 504, 502, 248, 120, 14)
+    cat = 6 * SECTOR
+    pack(data, '4H', cat + 504, 502, 248, 120, 14)
+    leaf = 7 * SECTOR
+    thread = bytearray(46)
+    thread[0] = 3
+    pack(thread, 'I', 10, 1)
+    thread[14:20] = b'\5Proof'
+    records = (directory(1, b'Proof', 2, 2 if two else 1), key(2) + thread,
+               directory(2, b'Mac OS', 80, 2), file(b'Finder', 82, b'FNDR', 9),
+               file(b'System', 84, b'zsys', 8))
+
+    def node(off, kind, depth, rows, forward=0, back=0):
+        data[off:off+SECTOR] = bytes(SECTOR)
+        pack(data, 'IIBBH', off, forward, back, kind, depth, len(rows))
+        at = 14
+        for i, record in enumerate(rows):
+            pack(data, 'H', off + 510 - i * 2, at)
+            data[off + at:off + at + len(record)] = record
+            at += len(record)
+        pack(data, 'H', off + 510 - len(rows)*2, at)
+        assert at<=SECTOR-2*(len(rows)+1)
+    if two:
+        other = (directory(2,b'Older Mac',90,2),file(b'Finder',91,b'FNDR',11,90),
+                 file(b'System',92,b'zsys',10,90))
+        pack(data, 'HIIIIHHII', cat+14, 2, 1, len(records)+len(other), 2, 3, 512, 37, 4, 0)
+        index = tuple(bytes([37])+bytes(37)+struct.pack('>I',child) for child in (2,3))
+        node(leaf, 0, 2, index)
+        node(leaf+SECTOR, 255, 1, (*records[:3],other[0],records[3]), forward=3)
+        node(leaf+2*SECTOR, 255, 1, (records[4],*other[1:]), back=2)
+        data[14*SECTOR:14*SECTOR+256]=resource(0x07,0x53)
+    else:
+        pack(data, 'I', cat + 20, len(records))
+        node(leaf, 255, 1, records)
+    return data
+
+
 def wrapped(inner):
     start = 6
     p = bytearray((SECTORS + 12) * SECTOR)
@@ -124,6 +193,38 @@ def main(tool):
             assert needle in cmd.stdout, cmd
             assert path.read_bytes() == blob
 
+        original = classic_inventory()
+        path.write_bytes(original)
+        dst = path.with_name('blessed.hfv')
+        def invoke(*args, expected=0):
+            r = subprocess.run([tool, *map(str,args)], capture_output=True)
+            assert r.returncode==expected, r
+            return r.stdout
+        assert b'80 Proof:Mac OS | Mac OS 8.1.0' in invoke('list-hfs-system-folders',path)
+        invoke('bless-hfs-system-folder',path,dst,82,expected=1)
+        assert not dst.exists()
+        invoke('bless-hfs-system-folder',path,dst,80)
+        expect=original[:]
+        pack(expect, 'I', HEADER+92, 80)
+        assert dst.read_bytes()==expect and path.read_bytes()==original
+        assert b'* 80 Proof:Mac OS' in invoke('list-hfs-system-folders',dst)
+        invoke('bless-hfs-system-folder',path,dst,80,expected=1)
+        assert dst.read_bytes()==expect
+        dst.unlink()
+        for bad in (classic_inventory(0x08,0x50), original.replace(b'FNDR',b'APPL',1)):
+            path.write_bytes(bad)
+            invoke('bless-hfs-system-folder',path,dst,80,expected=1)
+            assert not dst.exists() and path.read_bytes()==bad
+        dual=classic_inventory(two=True)
+        path.write_bytes(dual)
+        found=invoke('list-hfs-system-folders',path)
+        assert b'* 80 Proof:Mac OS | Mac OS 8.1.0' in found
+        assert b'90 Proof:Older Mac | Mac OS 7.5.3' in found
+        invoke('bless-hfs-system-folder',path,dst,90)
+        expect=dual[:]
+        pack(expect,'I',HEADER+92,90)
+        assert dst.read_bytes()==expect and path.read_bytes()==dual
+        assert b'Mac OS 7.5.3' in invoke('inspect-mac-system',dst)
         for plus in (False, True):
             run(fixture(plus, 0x08, 0x10), b'Mac OS 8.1: within')
             run(fixture(plus, 0x08, 0x50), b'Mac OS 8.5: will not boot')
@@ -133,7 +234,10 @@ def main(tool):
             run(source, b'Mac OS 7.5.3: within')
             run(bytes(SECTOR) + source + bytes(SECTOR), b'Mac OS 7.5.3', args=('1', '64'))
             pack(source, 'I', ALT + 92, 81)
-            run(source, b'could not be verified', False)
+            if plus:
+                run(source, b'could not be verified', False)
+            else:
+                run(source, b'Mac OS 7.5.3: within')
             pack(source, 'I', ALT + 92, 0)
             pack(source, 'I', HEADER + 92, 0)
             run(source, b'No blessed Classic System Folder', False)

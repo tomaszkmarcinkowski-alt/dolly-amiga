@@ -147,7 +147,7 @@ static void plugin_lifecycle(void) {
     const DollyPluginHost common={.size=sizeof(common)},other={.size=sizeof(other)};
     const DollyOperationHost host={sizeof(host),&common,NULL},alien={sizeof(alien),&other,NULL};
     DollyHfsPluginResult result;
-    DollyHfsPluginRequest r={sizeof(r),input,0,FROM,0,NULL,NULL,&result};
+    DollyHfsPluginRequest r={sizeof(r),input,0,FROM,0,NULL,NULL,&result,NULL};
 
     assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_PROBE,&r));
     assert(result.media==DOLLY_APPLE_HFS && !dolly_plugin_host);
@@ -199,7 +199,7 @@ static void plugin_conversion(const char *path,const char *reference,int approve
     const DollyPluginHost common={.size=sizeof(common)};
     const DollyOperationHost host={sizeof(host),&common,NULL};
     DollyHfsPluginResult result;
-    DollyHfsPluginRequest req={sizeof(req),input,0,bytes.length,1600,NULL,NULL,&result};
+    DollyHfsPluginRequest req={sizeof(req),input,0,bytes.length,1600,NULL,NULL,&result,NULL};
     if(!strcmp(reference,"reject") || !strcmp(reference,"reject-unsafe")) {
         assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CONVERT_VIEW,&req));
         assert(!result.view && !dolly_plugin_host && result.error[0]);
@@ -326,7 +326,7 @@ int main(int argc,char **argv) {
         const DollyPluginHost common={.size=sizeof(common)};
         const DollyOperationHost host={sizeof(host),&common,NULL};
         DollyHfsPluginResult result;
-        DollyHfsPluginRequest req={sizeof(req),input,0,bytes.length,0,NULL,NULL,&result};
+        DollyHfsPluginRequest req={sizeof(req),input,0,bytes.length,0,NULL,NULL,&result,NULL};
         assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_SCRIPT_HINT,&req));
         assert(result.detail.script_hint==(unsigned)atoi(argv[2]));
         assert(!result.view && !dolly_plugin_host);

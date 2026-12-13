@@ -24,7 +24,9 @@ enum {
     DOLLY_HFS_OP_PLAN_OMISSIONS,
     DOLLY_HFS_OP_CONVERT_MACCE,
     DOLLY_HFS_OP_CONVERT_MACROMAN,
-    DOLLY_HFS_OP_SCRIPT_HINT
+    DOLLY_HFS_OP_SCRIPT_HINT,
+    DOLLY_HFS_OP_SYSTEM_FOLDERS,
+    DOLLY_HFS_OP_BLESS_VIEW
 };
 
 typedef struct DollyHfsPluginResult {
@@ -51,6 +53,7 @@ typedef struct DollyHfsPluginRequest {
     DollyBlockSource *close_view;
     DollyHfsPlusLossReview *omissions; /* Output for PLAN/PLAN_OMISSIONS, input for CONVERT_APPROVED. */
     DollyHfsPluginResult *result;
+    DollyMacSystemFolders *system_folders;
 } DollyHfsPluginRequest;
 #endif
 #endif

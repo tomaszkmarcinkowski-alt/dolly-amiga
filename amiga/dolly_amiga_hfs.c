@@ -2,16 +2,16 @@
 #include <proto/dos.h>
 #include <string.h>
 
-const char *dolly_amiga_hfs_call_review(DollyAmigaHfs *h,uint32_t action,DollyBlockSource *source,
+static const char *call(DollyAmigaHfs *h,uint32_t action,DollyBlockSource *source,
                                  uint64_t start,uint64_t bytes,uint64_t sectors,DollyHfsPluginResult *out,
-                                 DollyHfsPlusLossReview *review) {
+                                 DollyHfsPlusLossReview *review,DollyMacSystemFolders *folders) {
     memset(out,0,sizeof(*out));
     out->audit_status=DOLLY_HFS_AUDIT_INVALID_SPAN;
     if(!h->segment) {
         const char *why=dolly_amiga_operation_open(DOLLY_OPERATION_HFS,&h->segment,&h->entry);
         if(why)return why;
     }
-    const DollyHfsPluginRequest req={sizeof(req),source,start,bytes,sectors,NULL,review,out};
+    const DollyHfsPluginRequest req={sizeof(req),source,start,bytes,sectors,NULL,review,out,folders};
     if(!dolly_amiga_operation_call(h->segment,h->entry,action,&req,NULL)) {
         if(!out->error[0])return "hfs.plugin refused the operation.";
         memcpy(h->error,out->error,sizeof(h->error));
@@ -20,6 +20,18 @@ const char *dolly_amiga_hfs_call_review(DollyAmigaHfs *h,uint32_t action,DollyBl
     }
     if(out->view)h->view=out->view;
     return NULL;
+}
+
+const char *dolly_amiga_hfs_call_review(DollyAmigaHfs *h,uint32_t action,DollyBlockSource *source,
+                                 uint64_t start,uint64_t bytes,uint64_t sectors,DollyHfsPluginResult *out,
+                                 DollyHfsPlusLossReview *review) {
+    return call(h,action,source,start,bytes,sectors,out,review,NULL);
+}
+
+const char *dolly_amiga_hfs_list_system_folders(DollyAmigaHfs *h,DollyBlockSource *source,
+                                               uint64_t bytes,DollyMacSystemFolders *rows) {
+    DollyHfsPluginResult out;
+    return call(h,DOLLY_HFS_OP_SYSTEM_FOLDERS,source,0,bytes,0,&out,NULL,rows);
 }
 
 const char *dolly_amiga_hfs_call(DollyAmigaHfs *h,uint32_t action,DollyBlockSource *source,
@@ -31,7 +43,7 @@ void dolly_amiga_hfs_close(DollyAmigaHfs *h) {
     if(!h->segment)return;
     if(h->view) {
         DollyHfsPluginResult out;
-        const DollyHfsPluginRequest req={sizeof(req),NULL,0,0,0,h->view,NULL,&out};
+        const DollyHfsPluginRequest req={sizeof(req),NULL,0,0,0,h->view,NULL,&out,NULL};
         if(!dolly_amiga_operation_call(h->segment,h->entry,DOLLY_HFS_OP_CLOSE_VIEW,&req,NULL))
             dolly_block_close(h->view); /* Still loaded; no view can outlive it. */
     }

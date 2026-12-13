@@ -431,6 +431,28 @@ byte-exact copy to Mac OS 8.1 Finder from that sole FileDisk, with no
 fallback media. This qualifies full primary erasure when the alternate
 still has the working blessing; it does not infer a lost newer choice.
 
+## Sheep Inventory: Change System Folder
+
+For a flat HFS Standard FileDisk, **Sheep Inventory → Change System
+Folder** lists catalog paths containing a readable typed System and
+Finder, preselects the primary MDB's current folder when it is on the
+list, and displays the selected System's version in a recessed panel.
+**Bless** is disabled on the current choice and for systems newer than
+Mac OS 8.1. **Cancel** makes no changes. Bless saves a new, verified
+FileDisk through ASL and a separate confirmation; it changes only the
+primary MDB's Classic blessing field. It does not choose a new startup
+disk, modify the alternate, or write to the source or a physical device.
+
+Desktop equivalents are `list-hfs-system-folders INPUT.hfv` and
+`bless-hfs-system-folder INPUT.hfv NEW_FILE.hfv CNID`. The two-system
+synthetic case has Mac OS 8.1 and 7.5.3: WinUAE verified the default
+selection, selecting the other folder, cancel with no output, and a
+blessed output byte-identical to the expected host projection. The
+source remained unchanged. Both MC68000 configurations compiled;
+82/82 host and 7/7 standalone tests passed. This is not a cold-boot
+test of a newly blessed installation, and physical partitions and
+HFS+/HFSX are not writable targets for this action.
+
 ## Disk Vet: isolated HFS free-block counter repair
 
 The repair corrects an isolated stale `drFreeBks` in the primary MDB,
