@@ -1345,9 +1345,9 @@ done:
 
 enum { SFS_SELECT_IMAGE=1, SFS_EXPORT_IMAGE, SFS_SHOW_ANALYSIS, SFS_OMIT_RECYCLED };
 
-static int select_sfs_purged_image(DollyAmigaTransfer *t,DollyEndpoint *working,const char **problem) {
+static int select_sfs_purged_image(DollyAmigaTransfer *t,struct Window *parent,DollyEndpoint *working,const char **problem) {
     *problem=NULL;
-    if(!dolly_amiga_pick_titled_file(t->parent,working,"Select offline SFS working image"))return 0;
+    if(!dolly_amiga_pick_titled_file(parent,working,"Select offline SFS working image"))return 0;
     if(dolly_amiga_open_working_raw(working->path,&t->sfs_working,
                                    &t->sfs_working_parent)!=DOLLY_BLOCK_OK) {
         *problem="Cannot open the raw working image exclusively. Take it offline and close other users.";
@@ -1360,29 +1360,39 @@ static int select_sfs_purged_image(DollyAmigaTransfer *t,DollyEndpoint *working,
     return 1;
 }
 
-static int choose_sfs_working_image(struct Window *parent,const char *reason,int direct) {
-    DollyWarning *choices[4];
-    DollyWarnings review={.choices=choices,.choice_capacity=4,.window_title="Dolly - SFS working image"};
+static int choose_sfs_working_image(struct Window *parent,DollyWarnings *review,const char *reason,int direct) {
+    review->select_one=1;
+    review->keep_window=1;
     int choice=-1;
-    if(dolly_warning_add(&review,"Select offline working copy",reason,"Select file...") &&
-       dolly_warning_add(&review,"Prepare a new working copy",
+    if(dolly_warning_add(review,"Select offline working copy",reason,"Select file...") &&
+       dolly_warning_add(review,"Prepare a new working copy",
            "Save a flat working image containing only the source partition. "
            "Dolly verifies the file and preserves the recycle bin. Mount only this copy "
            "to empty the bin. Take it offline before selecting it for the resize.","Save as...") &&
-       dolly_warning_add(&review,"Show analysis",
+       dolly_warning_add(review,"Show analysis",
            "Review the resize limits without writing a working image or modifying either partition.","Show") &&
-       (!direct || dolly_warning_add(&review,"Omit recycle-bin files on destination",
+       (!direct || dolly_warning_add(review,"Omit recycle-bin files on destination",
            "Clone directly with an empty recycle bin on the destination. "
            "Dolly has verified the rebuilt metadata. The source and its bin remain intact.",
            "Use this plan")))
-        choice=dolly_warnings_review(parent,&review);
-    dolly_warnings_clear(&review);
+        choice=dolly_warnings_review(parent,review);
+    if(choice>0) {
+        /* Only the selected branch belongs in the resulting review.
+         * The choice gadgets have already detached from these nodes. */
+        DollyWarning *selected=review->items[choice-1];
+        for(unsigned i=0;i<review->count;++i)if(review->items[i]!=selected) {
+            free(review->items[i]->text);
+            free(review->items[i]);
+        }
+        review->items[0]=selected;
+        review->count=1;
+    }
     return choice;
 }
 
-/* Keep the already reviewed Macintosh rows at the front. Destination
+/* Keep the already reviewed choice rows at the front. Destination
  * checks retain their original order and have not yet been approved. */
-static int prepend_macintosh_review(DollyWarnings *pending,DollyWarnings *review) {
+static int prepend_transfer_review(DollyWarnings *pending,DollyWarnings *review) {
     if(!review->retained_window)return 1;
     if(review->count>DOLLY_WARNING_MAX-pending->count)return 0;
     memmove(pending->items+review->count,pending->items,
@@ -1403,7 +1413,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                      DollyPluginProgress smart_progress,void (*show_status)(const char *),
                      const DollyDlrpTransferResume *resume) {
     DollySurfaceScan *disk=NULL;
-    DollyWarnings warnings={0},mac_review={0};
+    DollyWarnings warnings={0},choice_review={0};
     DollyWarning *write_warning;
     WriteApproval write_approval;
     DollyBlockSource *input=NULL,*locked_reader=NULL;
@@ -1677,7 +1687,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     snprintf(ce_refusal,sizeof(ce_refusal),"%s",roman_refusal);
                 }
 #endif
-                mac_action=review_macintosh_warnings(parent,&warnings,&mac_review,mac_system,has_extended,0,script_options,
+                mac_action=review_macintosh_warnings(parent,&warnings,&choice_review,mac_system,has_extended,0,script_options,
                                                      script_hint,losses_to_review,roman_refusal,ce_refusal);
                 if(!mac_action)goto cancel;
             }
@@ -1942,7 +1952,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     problem="Unsupported recovery request from the filesystem plugin.";
                     goto fail;
                 }
-                const int choice=choose_sfs_working_image(parent,plugin_plan.recovery_details,
+                const int choice=choose_sfs_working_image(parent,&choice_review,plugin_plan.recovery_details,
                                                            options&DOLLY_PLUGIN_RECYCLE_DIRECT);
                 if(choice<0) {
                     problem="Cannot prepare the SFS working image choices.";
@@ -1951,7 +1961,15 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 if(!choice)goto cancel;
                 if(choice==SFS_EXPORT_IMAGE) {
                     DollyEndpoint working={0};
-                    if(!dolly_amiga_pick_file(parent,&working,1))goto cancel;
+                    if(!dolly_amiga_pick_file(choice_review.retained_window,&working,1))goto cancel;
+                    snprintf(reason,sizeof(reason),"Save a verified copy to %.200s. The source and "
+                             "the selected destination partition will not be modified.",working.path);
+                    if(!dolly_warning_add(&warnings,"Create working image",reason,"Create image") ||
+                       !prepend_transfer_review(&warnings,&choice_review)) {
+                        problem="Cannot collect the SFS working image warnings.";
+                        goto fail;
+                    }
+                    if(!dolly_warnings_review(parent,&warnings))goto cancel;
                     dolly_amiga_plugin_close(&t->fs_plugin);
                     problem=prepare_sfs_export(t,input,&working,(uint32_t)smart_block);
                     if(problem)goto fail;
@@ -1968,7 +1986,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                         if(show_status)show_status("Checking SFS recycle-bin omission...");
                     } else if(choice==SFS_SELECT_IMAGE) {
                         DollyEndpoint working={0};
-                        if(!select_sfs_purged_image(t,&working,&problem)) {
+                        if(!select_sfs_purged_image(t,choice_review.retained_window,&working,&problem)) {
                             if(problem)goto fail;
                             goto cancel;
                         }
@@ -2006,6 +2024,13 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     .dos_type=t->reader.rdb_dos_type,.finding=add_plugin_finding,.context=&warnings};
                 problem=dolly_amiga_plugin_call(&t->fs_plugin,&preview,NULL);
                 if(problem)goto fail;
+                if(choice_review.retained_window) {
+                    if(!prepend_transfer_review(&warnings,&choice_review)) {
+                        problem="Cannot collect the SFS analysis rows.";
+                        goto fail;
+                    }
+                    warnings.information_only=1;
+                }
                 resize_preview_ready=preview_only=1;
                 goto cancel;
             }
@@ -2140,8 +2165,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     }
     t->minimum_opens=1u+(!restore && !strcasecmp(t->reader.device.driver,t->device.driver));
     t->expected_opens=t->minimum_opens;
-    if(!prepend_macintosh_review(&warnings,&mac_review)) {
-        problem="Cannot collect all Macintosh and destination warnings.";
+    if(!prepend_transfer_review(&warnings,&choice_review)) {
+        problem="Cannot collect all transfer warnings.";
         goto fail;
     }
     if(!dolly_warnings_review(parent,&warnings)) {
@@ -2358,7 +2383,7 @@ fail:
         problem=reason;
     }
 cancel:
-    dolly_warnings_clear(&mac_review);
+    dolly_warnings_clear(&choice_review);
     free(hfs_losses);
     if(!preview_only && !problem && !t->failure && show_status)
         show_status("Cancelling transfer. Restoring source access...");

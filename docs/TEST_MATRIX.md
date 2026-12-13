@@ -3565,6 +3565,16 @@ and the MC68000 build passed.
 
 ### Direct SFS recycle-bin omission on AmigaOS
 
+In the non-instrumented WinUAE AmigaOS 3.2 GUI, a synthetic SFS/2
+RDB disk offered the recycle-bin choices for a shrink from 32 to
+20 sectors. **Use this plan** advanced to the remaining checks in
+the same Warning Review, with the selected plan visible but no longer
+actionable. **Show analysis** reused it as a read-only report. Choosing
+a new image in ASL returned to the review; cancelling before creation
+left no new image. The complete test disk was byte-identical after
+all three trials. These runs verified navigation and cancellation,
+not successful export or partition writes.
+
 An instrumented **Clone and resize** run in FS-UAE with AROS m68k used a
 SmartFilesystem 1.279 SFS/2 volume. The direct plan released 49 file blocks
 and wrote a 513-sector clone. Cancelling at the overwrite review preserved

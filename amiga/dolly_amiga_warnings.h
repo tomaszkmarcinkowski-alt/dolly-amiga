@@ -42,6 +42,7 @@ typedef struct DollyWarnings {
     int *mount_destination; /* Optional. Updated only on approval. */
     DollyWarning **choices; /* Optional caller-owned array for a single-choice review. */
     unsigned choice_capacity;
+    int select_one; /* Use the built-in array as a single-choice list. */
     int information_only; /* Browsable rows with a single Close button. */
     const char *action_all; /* Browsable rows with one action for the whole list. */
     const char *alternate_all; /* Optional second whole-list action, returns 2. */
@@ -52,7 +53,7 @@ typedef struct DollyWarnings {
     /* Optional picker on a stopped-operation summary; not called on Close. */
     void (*select_restore_file)(struct Window *,void *);
     void *restore_context;
-    /* Whole-list callers can retain the window after an accepted choice.
+    /* Choice callers can retain the window after an accepted choice.
      * The next review consumes it; clear closes it if preflight stops. */
     int keep_window;
     struct Window *retained_window;

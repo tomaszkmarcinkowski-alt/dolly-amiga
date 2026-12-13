@@ -1024,7 +1024,7 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
     int timer_open=0,ticking=0;
     int result=warnings->action_all?-1:0,done=0,rebuild=1;
     char (*lines)[97]=NULL;
-    const int choose_one=warnings->choices && !warnings->action_all;
+    const int choose_one=(warnings->select_one || warnings->choices) && !warnings->action_all;
     DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
     if(!warnings->count)return warnings->action_all?0:!choose_one;
     if(warnings->alternate_cycle) {
@@ -1039,6 +1039,8 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
         while(pending<warnings->count && items[pending]->confirmed)++pending;
         if(pending==warnings->count)goto out;
         v.selected=pending;
+    } else if(warnings->information_only && warnings->retained_window) {
+        while(v.selected+1u<warnings->count && items[v.selected]->confirmed)++v.selected;
     }
     for(unsigned i=pending;!warnings->information_only && !warnings->action_all && i<warnings->count;++i)
         if(items[i]->delay_seconds) {
@@ -1249,7 +1251,7 @@ out:
     if(timer_open)CloseDevice(&timer->tr_node);
     if(timer)DeleteIORequest(&timer->tr_node);
     if(timer_port)DeleteMsgPort(timer_port);
-    if(v.window && warnings->action_all && warnings->keep_window && result>0) {
+    if(v.window && (warnings->action_all || choose_one) && warnings->keep_window && result>0) {
         struct RastPort *rp=v.window->RPort;
         static const char preparing[]="Preparing transfer...";
         if(v.gadgets)RemoveGList(v.window,v.gadgets,-1);

@@ -1662,6 +1662,13 @@ preflight rows and the dedicated **Proceed** confirmation. Earlier rows
 stay visible and marked as reviewed. The write confirmation still has
 its original delay, and Cancel or Esc aborts without writing.
 
+When SFS resize needs a recycle-bin decision, keep the selected option
+in the same review. Append the relevant checks and final action there.
+The ASL requester chooses the working-image path but does not authorize
+a write. **Show analysis** turns the existing window into a read-only
+report; an output image or a partition write still needs its own
+confirmation.
+
 Ordinary acknowledgement actions have no countdown. If dismounting fails, the same row shows the
 failure and requests an explicit decision to proceed at the user's risk.
 Cancel aborts the operation. Any successfully unmounted destination
