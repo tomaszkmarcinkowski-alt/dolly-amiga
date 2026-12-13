@@ -5189,3 +5189,19 @@ reconstructed the exact source SHA-256:
 The original disk hash was unchanged after shutdown. The injected
 failure, reduced limit and synthetic warning are not in the production
 build. Both MC68000 builds and 82/82 host tests passed.
+
+### Failed operation summary and optional restore file
+
+Eligible Create Image and sector Copy/Restore Image failures use one
+Warning Review for progress, error details and Save restore file. ASL
+opens only after checking the option and selecting a file. The save
+result is shown in the same list. Restore RDB is not affected.
+
+WinUAE AmigaOS 3.2, synthetic 8 MiB disk with a test-only interruption
+after 64 sectors: closing the summary without saving removed the partial
+image; cancelling ASL returned to the same summary without writing a
+restore file. Saving produced a DLRP and retained exactly 32,768 bytes.
+Resume produced a byte-identical RAW copy and removed the staging drawer
+without changing the checkpoint or source. The sector Copy/Restore Image
+summary uses the same UI but was not separately exercised in WinUAE.
+Both MC68000 builds and 82/82 host tests passed.

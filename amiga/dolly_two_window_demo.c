@@ -2463,10 +2463,11 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                     snprintf(reason,sizeof(reason),"%s\nDestination batch starts at LBA %s.\n%s",
                              transfer.failure,lba,transfer.may_have_written?
                              "The destination may be partly overwritten.":"No sectors were written.");
-                    show_operation_summary("Failed",reason);
-                    if(!transfer.job.ranges && !transfer.resizing)
-                        dolly_operation_pointer_offer_transfer(main_view.window,&selected_source,
-                                                                &selected_target,&transfer);
+                    char summary[OPERATION_SUMMARY_SIZE];
+                    format_operation_summary(summary,"Failed");
+                    if(!dolly_operation_pointer_offer_transfer(main_view.window,&selected_source,
+                                      &selected_target,&transfer,summary,reason))
+                        show_operation_summary("Failed",reason);
                 }
                 if(!transfer.failure && !transfer.sfs_export_path[0]) {
                     progress_view_update(old,0);
@@ -2514,18 +2515,24 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                 (void)dolly_operation_rewind(&operation,image.reader.processed);
             else
                 (void)dolly_operation_progress(&operation,image.reader.processed,0,0);
+            int reviewed=0;
             if(image.failure && dolly_image_active(&image)) {
-                if(image.file)
-                    dolly_operation_pointer_offer(main_view.window,&selected_source,&selected_target,
-                                                  &image.reader,&image);
+                const char *detail=image.failure;
+                if(image.file) {
+                    char summary[OPERATION_SUMMARY_SIZE];
+                    format_operation_summary(summary,"Failed");
+                    reviewed=dolly_operation_pointer_offer(main_view.window,&selected_source,
+                                                        &selected_target,&image,summary,detail);
+                }
                 dolly_image_cancel(&image);
+                if(image.failure!=detail)reviewed=0;
             }
             if(!dolly_image_active(&image)) {
                 (void)dolly_operation_finish(&operation,image.failure==NULL);
                 refresh_main_selection();
             }
             progress_view_update(old,0);
-            if(!dolly_image_active(&image))
+            if(!dolly_image_active(&image) && !reviewed)
                 show_operation_summary(image.failure?"Failed":"Completed",image.failure);
         } else if(!quit && surface.source && operation.state==DOLLY_OP_RUNNING) {
             unsigned old=sheep_progress();

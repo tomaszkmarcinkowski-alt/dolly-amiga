@@ -1223,7 +1223,14 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
                 rebuild=1;
             } else if(id==WARN_SELECT_RESTORE && warning==warnings->restore_summary &&
                       warnings->select_restore_file && v.restore_checked) {
+                warnings->restore_feedback=NULL;
                 warnings->select_restore_file(v.window,warnings->restore_context);
+                if(warnings->restore_feedback) {
+                    for(unsigned i=0;i<warnings->count;++i)
+                        if(items[i]==warnings->restore_feedback) {v.selected=i;break;}
+                    v.page=0;
+                    rebuild=1;
+                }
             } else if(id==WARN_ALTERNATE_CYCLE && warnings->alternate_cycle &&
                       warnings->alternate_cycle->eligible==3u && code<2u) {
                 v.alternate_option=code;
