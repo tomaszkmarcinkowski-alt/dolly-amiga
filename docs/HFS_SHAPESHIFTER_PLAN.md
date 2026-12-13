@@ -999,3 +999,15 @@ all 49 exact data forks, all 40 ASCII alternate-case lookups succeeded,
 and all nine Polish alternate-case lookups returned the expected -43.
 This is not a boot test of a converted System Folder, and the explicit
 QA entry point is not yet a GUI feature.
+
+Explicit desktop selection: `dolly-image convert-hfs-standard SOURCE
+NEW_FILE [TARGET_SECTORS] MACCE` selects the qualified Polish subset
+and reports the required destination encoding. Without `MACCE`, the
+usual ASCII-only conversion is unchanged. The AmigaDOS-style form is
+`CONVERTHFSSTANDARD FROM=... TO=... MACCE`. The current QA alias is
+retained for reproducibility. The new selector regenerated the exact
+same FileDisk bytes as the image already read in Polish Mac OS 8.1.
+When adding it to the native Warning Review, offer it only after
+successful read-only preflight, and keep the conversion choice,
+any omission consent, and target overwrite separately reviewable.
+No implicit selection from HFS+ metadata or the Amiga's locale.

@@ -349,8 +349,8 @@ def main(tool, dispatch=None):
         assert not destination.exists()
 
         def convert_ce(image, needle, ok=False):
-            run(image, needle, ok, [tool, 'qa-convert-hfs-standard-macce', str(path),
-                                    str(destination)])
+            run(image, needle, ok, [tool, 'convert-hfs-standard', str(path),
+                                    str(destination), 'MACCE'])
 
         # Guest rank: A < a-ogonek < C-acute < B < underscore.
         mixed = ('QA-_X', 'QA-BX', 'QA-ĆX', 'qa-ąx', 'QA-AX')
@@ -376,6 +376,20 @@ def main(tool, dispatch=None):
                    b'Verified new HFS Standard image', True)
         assert classic_order(destination.read_bytes()) == [bytes([0xb8]),bytes([0xfc])]
         destination.unlink()
+        ce = build_ownership(file='Ł')
+        run(ce, b'destination Mac must use that encoding', True,
+            [tool, 'CONVERTHFSSTANDARD', f'FROM={path}', f'TO={destination}',
+             'TARGETSECTORS=2048', 'MACCE'])
+        assert destination.stat().st_size == 2048*SECTOR
+        destination.unlink()
+        run(ce, b'Verified new HFS Standard image', True,
+            [tool, 'qa-convert-hfs-standard-macce', str(path), str(destination)])
+        destination.unlink()
+        rejected = subprocess.run([tool, 'convert-hfs-standard', str(path),
+                                   str(destination), 'MACCE=0'], capture_output=True)
+        assert rejected.returncode == 2 and b'A switch does not take a value' in rejected.stderr
+        assert not destination.exists()
+
 
         convert(all_losses, b'Extended attributes are outside')
         assert not destination.exists()

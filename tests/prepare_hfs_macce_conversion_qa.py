@@ -103,7 +103,7 @@ def main():
     src, dst = a.output/"source-plus.hfv", a.output/"dolly-macce.hfv"
     src.write_bytes(make_input(suite, probe))
     before = hashlib.sha256(src.read_bytes()).digest()
-    subprocess.run([a.image_tool, "qa-convert-hfs-standard-macce", str(src), str(dst), "2048"], check=True)
+    subprocess.run([a.image_tool, "convert-hfs-standard", str(src), str(dst), "2048", "MACCE"], check=True)
     subprocess.run([a.image_tool, "audit-hfs-owners", str(dst)], check=True)
     image_check(suite, dst)
     if before != hashlib.sha256(src.read_bytes()).digest():
