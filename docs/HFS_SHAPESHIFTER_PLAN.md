@@ -37,9 +37,9 @@ map, such as a stale free-block count, or recovery of an invalid MDB from
 an independently corroborated alternate MDB. A signature, newer date, or
 matching candidate pair is not sufficient by itself. Conflicting valid
 headers, overlapping extents, ambiguous owners and damaged B-tree
-structure remain diagnostics only until qualified separately. Initially
-repair a new image and verify it independently before considering guarded
-in-place repair.
+structure remain diagnostics only until qualified separately. Prefer guarded in-place repair when the exact write set and exclusive
+access are established. Offer a repaired image when in-place repair
+is unavailable or the user explicitly selects it.
 
 ## HFS Plus to HFS Standard
 
@@ -446,7 +446,31 @@ that location. A partial overwrite, inconsistent primary, dirty volume,
 ambiguous catalog, or allocation disagreement still causes refusal.
 The desktop `repair-hfs-mdb` command and the experimental native Disk
 Vet HFS **Repair copy** use the same read-only projection.
-`repair-hfs-free-count` remains counter-only. No in-place repair is added.
+`repair-hfs-free-count` remains counter-only.
+
+### Native FileDisk repair in place
+
+For a flat HFS Standard FileDisk in the experimental native Disk Vet,
+the repair method chooser starts on **Repair in place** for writable
+images. **Repair to image** remains an explicit choice and is the only
+method offered for write-protected input. If exclusive access cannot
+be obtained, Disk Vet may offer the copy path, but never chooses it
+automatically or switches to it after attempting a write.
+
+Dolly acquires an exclusive lock on the original, reruns the same
+plugin checks, and confines writes to the approved primary/alternate
+MDB fields. If a handler cannot upgrade its lock, the program
+reopens exclusively and verifies the parent, file identity, length,
+and both MDB snapshots. Each edit is flushed and read back; a failed
+post-write check triggers a verified rollback attempt. The FileDisk
+must be detached from ShapeShifter before repair. This is not a
+DeviceDisk or whole-disk repair path.
+
+WinUAE on disposable FileDisks confirmed byte-exact reconstruction
+of an erased alternate MDB in place and the correction of both
+free-block counters without a new file. Cancellation produced no
+write; explicit copy and protection fallback left the originals
+byte-for-byte unchanged.
 
 ## Information: Change System Folder
 

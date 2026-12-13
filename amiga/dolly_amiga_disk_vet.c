@@ -132,6 +132,7 @@ typedef struct VetWindow {
     uint64_t repair_bytes,repair_size;
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
     int hfs_repair_available;
+    unsigned hfs_repair_issue;
 #endif
 #ifdef DOLLY_VET_MEMORY_QA
     ULONG fast_baseline,fast_minimum;
@@ -6078,7 +6079,8 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes)
         }
         if(!view && status!=DOLLY_HFS_AUDIT_OK && why)
             add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,why);
-        v->hfs_repair_available=v->repair_available=view && AslBase && v->source_lock;
+        v->hfs_repair_available=v->repair_available=view && v->source_lock;
+        v->hfs_repair_issue=view?audit->issues:0;
         if(view && !v->repair_available)
             v->result=erased?"Erased HFS MDB; repair unavailable":
                 signature?"Damaged HFS signature; repair unavailable":
@@ -6197,6 +6199,253 @@ done:;
     if(v->w && !v->close_now)
         dolly_amiga_easy_request(v->w,"Disk Vet - Repair HFS copy",why?why:v->result,"OK",NULL,NULL);
 }
+enum { HFS_MDB_SECTOR=512, HFS_MDB_DEFINED=162 };
+typedef struct HfsFileMdbEdit {
+    uint64_t offset;
+    unsigned first,limit;
+    unsigned char before[HFS_MDB_SECTOR],after[HFS_MDB_SECTOR];
+} HfsFileMdbEdit;
+
+static int hfs_expected_mdb_edit(unsigned issue,unsigned index,unsigned *first,unsigned *limit) {
+    *first=0;*limit=0;
+    switch(issue) {
+    case DOLLY_HFS_FREE_COUNT_DIFFERS: *first=34;*limit=36;break;
+    case DOLLY_HFS_ERASED_PRIMARY: if(!index)*limit=HFS_MDB_DEFINED;break;
+    case DOLLY_HFS_ERASED_ALTERNATE: if(index)*limit=HFS_MDB_DEFINED;break;
+    case DOLLY_HFS_BAD_PRIMARY:
+    case DOLLY_HFS_SIGNATURE_PRESERVES_BLESSING: if(!index)*limit=2;break;
+    case DOLLY_HFS_BAD_ALTERNATE_SIGNATURE: if(index)*limit=2;break;
+    default:return 0;
+    }
+    return 1;
+}
+
+static int hfs_file_mdb_read(BPTR file,uint64_t at,void *buffer) {
+    return at<=INT32_MAX && Seek(file,(LONG)at,OFFSET_BEGINNING)>=0 &&
+           Read(file,buffer,HFS_MDB_SECTOR)==HFS_MDB_SECTOR;
+}
+
+static int hfs_file_mdb_write(BPTR file,const HfsFileMdbEdit *edit,const unsigned char *data) {
+    unsigned char checked[HFS_MDB_SECTOR];
+    const unsigned length=edit->limit-edit->first;
+    const uint64_t at=edit->offset+edit->first;
+    return length && at<=INT32_MAX && Seek(file,(LONG)at,OFFSET_BEGINNING)>=0 &&
+           Write(file,(APTR)(data+edit->first),length)==(LONG)length && Flush(file) &&
+           hfs_file_mdb_read(file,edit->offset,checked) &&
+           !memcmp(data,checked,sizeof(checked));
+}
+
+static int hfs_file_mdb_matches(BPTR file,const HfsFileMdbEdit *edit) {
+    unsigned char checked[HFS_MDB_SECTOR];
+    return hfs_file_mdb_read(file,edit->offset,checked) &&
+           !memcmp(checked,edit->before,sizeof(checked));
+}
+
+static int hfs_file_can_write(VetWindow *v) {
+    struct FileInfoBlock *fib=v->source_lock?AllocDosObject(DOS_FIB,NULL):NULL;
+    const int ok=fib && Examine(v->source_lock,fib) && fib->fib_DirEntryType<0 &&
+                 !(fib->fib_Protection&FIBF_WRITE);
+    if(fib)FreeDosObject(DOS_FIB,fib);
+    return ok;
+}
+
+static int hfs_same_file(BPTR lock,BPTR parent,const struct FileInfoBlock *before) {
+    struct FileInfoBlock *after=lock?AllocDosObject(DOS_FIB,NULL):NULL;
+    BPTR directory=after?ParentDir(lock):0;
+    const int same=directory && SameLock(directory,parent)==LOCK_SAME && Examine(lock,after) &&
+                   after->fib_DirEntryType<0 && after->fib_DiskKey==before->fib_DiskKey &&
+                   after->fib_Size==before->fib_Size &&
+                   after->fib_Date.ds_Days==before->fib_Date.ds_Days &&
+                   after->fib_Date.ds_Minute==before->fib_Date.ds_Minute &&
+                   after->fib_Date.ds_Tick==before->fib_Date.ds_Tick &&
+                   !strncmp((const char *)after->fib_FileName,(const char *)before->fib_FileName,sizeof(after->fib_FileName));
+    if(directory)UnLock(directory);
+    if(after)FreeDosObject(DOS_FIB,after);
+    return same;
+}
+
+/* Return 1 only when exclusive access was not obtained and a copy may
+ * safely be offered. Never offer a copy after submitting a write. */
+static int run_hfs_repair_in_place(VetWindow *v) {
+    DollyBlockSource *source=NULL;
+    DollyAmigaDiagnosticFile reader={0};
+    DollyAmigaHfs hfs={0};
+    DollyHfsPluginResult result;
+    DollyHfsAudit planned;
+    HfsFileMdbEdit *edits=NULL;
+    BPTR file=0,parent=0;
+    struct FileInfoBlock *before=NULL;
+    unsigned pending=0,attempted=0;
+    int unavailable=0,consumed=0,reopened=0,exclusive=0;
+    uint64_t bytes=0,old_size=0;
+    char path[256];
+    const char *why="Could not obtain exclusive write access. No bytes were changed.";
+    v->repair_requested=0;v->stop_now=0;
+    if(!hfs_file_can_write(v) || !NameFromLock(v->source_lock,(STRPTR)path,sizeof(path))) {
+        unavailable=1;
+        goto done;
+    }
+    edits=calloc(2,sizeof(*edits));
+    if(!edits) {why="Not enough memory to stage the HFS metadata edit.";goto done;}
+    exclusive=ChangeMode(CHANGE_LOCK,v->source_lock,EXCLUSIVE_LOCK)!=0;
+    if(!exclusive) {
+        /* Some older or emulated handlers cannot upgrade a lock.
+         * Reacquire by canonical name, but only accept the same pinned
+         * parent, file identity, length and two exact header snapshots. */
+        parent=ParentDir(v->source_lock);
+        before=AllocDosObject(DOS_FIB,NULL);
+        if(!parent || !before || !Examine(v->source_lock,before) ||
+           before->fib_Size<6*HFS_MDB_SECTOR || before->fib_Size%HFS_MDB_SECTOR) {
+            unavailable=1;
+            goto done;
+        }
+        old_size=(uint64_t)before->fib_Size;
+        BPTR shared=DupLock(v->source_lock);
+        BPTR input=shared?OpenFromLock(shared):0;
+        if(!input && shared)UnLock(shared);
+        int headers=input && hfs_file_mdb_read(input,2u*HFS_MDB_SECTOR,edits[0].before) &&
+                    hfs_file_mdb_read(input,old_size-2u*HFS_MDB_SECTOR,edits[1].before);
+        if(input)Close(input);
+        if(!headers) {unavailable=1;goto done;}
+        UnLock(v->source_lock);
+        v->source_lock=Lock((STRPTR)path,ACCESS_WRITE);
+        exclusive=v->source_lock!=0;
+        if(!exclusive)v->source_lock=Lock((STRPTR)path,ACCESS_READ);
+        if(!hfs_same_file(v->source_lock,parent,before)) {
+            if(v->source_lock)UnLock(v->source_lock);
+            v->source_lock=0;
+            why="The source could not be reidentified after reopening. No bytes were changed.";
+            goto done;
+        }
+        if(!exclusive) {unavailable=1;goto done;}
+        reopened=1;
+    }
+    file=OpenFromLock(v->source_lock);
+    if(!file) {
+        if(ChangeMode(CHANGE_LOCK,v->source_lock,SHARED_LOCK))unavailable=1;
+        else {
+            UnLock(v->source_lock);v->source_lock=0;
+            why="Could not reopen the locked source. Select it again before retrying.";
+        }
+        goto done;
+    }
+    consumed=1; v->source_lock=0;
+    why="Could not verify the locked FileDisk.";
+    if(dolly_amiga_diagnostic_open(&reader,file,&source,&bytes)!=DOLLY_BLOCK_OK ||
+       bytes<6u*HFS_MDB_SECTOR || bytes>INT32_MAX || bytes%HFS_MDB_SECTOR)goto done;
+    if(reopened) {
+        unsigned char checked[HFS_MDB_SECTOR];
+        why="The FileDisk headers changed during reopening. No bytes were changed.";
+        if(bytes!=old_size ||
+           dolly_block_read(source,2u*HFS_MDB_SECTOR,checked,sizeof(checked)).status!=DOLLY_BLOCK_OK ||
+           memcmp(checked,edits[0].before,sizeof(checked)) ||
+           dolly_block_read(source,bytes-2u*HFS_MDB_SECTOR,checked,sizeof(checked)).status!=DOLLY_BLOCK_OK ||
+           memcmp(checked,edits[1].before,sizeof(checked)))goto done;
+    }
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_COPY,source,0,bytes,0,&result);
+    if(why)goto done;
+    planned=result.detail.repair.audit;
+    why="The HFS repair has changed. Run Disk Vet again before writing.";
+    if(planned.issues!=v->hfs_repair_issue)goto done;
+    why="The HFS repair would change bytes outside the expected MDB fields.";
+    for(unsigned i=0;i<2;++i) {
+        HfsFileMdbEdit *e=&edits[i];
+        e->offset=i?bytes-2u*HFS_MDB_SECTOR:2u*HFS_MDB_SECTOR;
+        if(!hfs_expected_mdb_edit(planned.issues,i,&e->first,&e->limit) ||
+           dolly_block_read(source,e->offset,e->before,sizeof(e->before)).status!=DOLLY_BLOCK_OK ||
+           dolly_block_read(result.view,e->offset,e->after,sizeof(e->after)).status!=DOLLY_BLOCK_OK ||
+           memcmp(e->before,e->after,e->first) ||
+           memcmp(e->before+e->limit,e->after+e->limit,sizeof(e->before)-e->limit))goto done;
+        if(memcmp(e->before,e->after,sizeof(e->before)))pending|=1u<<i;
+    }
+    dolly_amiga_hfs_close(&hfs);
+    dolly_block_close(source);source=NULL;
+    dolly_amiga_diagnostic_dispose(&reader);
+    why="The locked HFS headers changed before repair. No bytes were written.";
+    if(!pending || !hfs_file_mdb_matches(file,&edits[0]) ||
+       !hfs_file_mdb_matches(file,&edits[1]))goto done;
+    /* If both independent free counts need repair, alter backup first.
+     * Always keep the successful operations bounded to the planned bytes. */
+    for(unsigned i=2;i--;)if(pending&(1u<<i)) {
+        attempted|=1u<<i;
+        if(!hfs_file_mdb_write(file,&edits[i],edits[i].after))goto rollback;
+    }
+    if(dolly_amiga_diagnostic_open(&reader,file,&source,&bytes)!=DOLLY_BLOCK_OK ||
+       dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT,source,0,bytes,0,&result) ||
+       result.audit_status!=DOLLY_HFS_AUDIT_OK || !result.detail.audit.ownership_scanned ||
+       result.detail.audit.free_blocks!=planned.free_blocks ||
+       result.detail.audit.allocated_blocks!=planned.allocated_blocks)goto rollback;
+    why=NULL;
+    goto done;
+rollback:;
+    int restored=1;
+    dolly_amiga_hfs_close(&hfs);
+    dolly_block_close(source);source=NULL;
+    dolly_amiga_diagnostic_dispose(&reader);
+    for(unsigned i=0;i<2;++i)
+        if((attempted&(1u<<i)) && !hfs_file_mdb_write(file,&edits[i],edits[i].before))restored=0;
+    why=restored?"Could not verify the repair. The original MDB bytes were restored.":
+                 "Could not verify or restore the MDBs. Check the image before using it again.";
+done:;
+    char result_message[192];
+    if(why)snprintf(result_message,sizeof(result_message),"%s",why);
+    dolly_amiga_hfs_close(&hfs);
+    dolly_block_close(source);
+    dolly_amiga_diagnostic_dispose(&reader);
+    if(file && !Close(file) && !why) {
+        snprintf(result_message,sizeof(result_message),
+                 "The repaired headers were verified, but the file did not close cleanly. Recheck it.");
+        why=result_message;
+    }
+    if(consumed)v->source_lock=Lock((STRPTR)path,ACCESS_READ);
+    if(before)FreeDosObject(DOS_FIB,before);
+    if(parent)UnLock(parent);
+    free(edits);
+    if(unavailable && AslBase && v->source_lock)return 1;
+    if(!why || !v->source_lock) {
+        v->hfs_repair_available=v->repair_available=0;
+        (void)layout(v);
+    }
+    v->result=why?"HFS repair in place not completed":"HFS repair in place verified";
+    add_line(v,why?DOLLY_VET_LIMIT:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,why?result_message:v->result);
+    draw(v,0);
+    if(v->w && !v->close_now)
+        dolly_amiga_easy_request(v->w,"Disk Vet - Repair HFS in place",
+                                 why?result_message:v->result,"OK",NULL,NULL);
+    return 0;
+}
+
+static void choose_hfs_repair_method(VetWindow *v) {
+    v->repair_requested=0;
+    const int writable=hfs_file_can_write(v);
+    if(!AslBase && !writable) {
+        dolly_amiga_easy_request(v->w,"Disk Vet - Repair HFS",
+            "The original is write-protected and the ASL file requester is unavailable.",
+            "OK",NULL,NULL);
+        return;
+    }
+    DollyWarning *choices[2];
+    DollyWarnings review={.window_title="Disk Vet - Repair HFS method",.choices=choices,.choice_capacity=2};
+    const int built=(!writable ||
+        dolly_warning_add(&review,"Repair in place",
+            "Repair only the verified HFS directory-block fields in the original FileDisk. "
+            "Quit ShapeShifter or detach the image first. If the primary MDB was erased, "
+            "the backup may carry an older startup folder.","Repair")) &&
+        (!AslBase || dolly_warning_add(&review,"Repair to image",
+            writable?"Write a verified repaired copy to a new FileDisk. The original stays unchanged.":
+            "The original is write-protected. Write a verified repaired copy to a new FileDisk.",
+            "Select file..."));
+    const int selected=built?dolly_warnings_review(v->w,&review):0;
+    dolly_warnings_clear(&review);
+    if(!selected)return;
+    if(!writable || selected==2)run_hfs_repair_copy(v);
+    else if(run_hfs_repair_in_place(v) &&
+            dolly_amiga_easy_request(v->w,"Disk Vet - Repair HFS",
+                "Exclusive access was not available. No bytes were changed. Repair to a new image instead?",
+                "Repair to image","Cancel",NULL)==1)
+        run_hfs_repair_copy(v);
+}
+
 #endif
 
 static void run_repair_copy(VetWindow *v) {
@@ -6822,7 +7071,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
         if(v->rdb_action && !v->close_now)run_rdb_action(v);
         if(v->repair_requested && !v->close_now) {
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
-            if(v->hfs_repair_available){run_hfs_repair_copy(v);continue;}
+            if(v->hfs_repair_available){choose_hfs_repair_method(v);continue;}
 #endif
             if(v->vet_native_repair && v->vet_copy_repair && !v->vet_undo && !v->vet_session &&
                !v->vet_restore_offer) {
