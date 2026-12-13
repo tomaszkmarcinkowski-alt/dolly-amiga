@@ -1016,11 +1016,39 @@ Native QA integration: if the ASCII conversion (including its existing
 independent omission-review path) is unavailable, the QA Restore Image
 flow can audit a strict Macintosh Central European projection using the
 revision 9 HFS plugin. Only after a successful read-only check does the
-left-list Warning Review show **Filename encoding** and offer
+left-list Warning Review show **Name encoding** and offer
 **Convert (Mac CE)**. Continuing without conversion and cancelling stay
 available. Selecting conversion reopens the same projection after the
 source is locked; the ordinary overwrite review still comes separately.
 Mac CE and metadata omissions cannot be combined in this revision.
 The host dispatcher result matches the CLI image byte for byte.
-This change was cross-built; the native GUI interaction still needs a
-WinUAE run.
+On WinUAE AmigaOS 3.2, selecting Mac CE in Warning Review reached a
+separate overwrite confirmation. Cancelling there left the whole image
+unchanged. Approving wrote and read back 2,048 sectors of the disposable
+HFSTEST partition. The complete result matched the reference image with
+the CLI output spliced in; the source, RDB and surrounding sectors were
+unchanged.
+
+### Classic startup: FileDisk control
+
+Tested cold boot in ShapeShifter 3.12 (68040 in WinUAE) using a disposable
+copy of a known-working Polish Mac OS 8.1 HFS Standard FileDisk as its
+only disk, with no CD. The unmodified image reached Finder. Zeroing
+bytes [0, 1024) left the volume's blessing and every byte after the boot
+area unchanged, but two launches did not reach Finder; the repeat showed
+the diskette prompt. The original boot area had the `LK` signature and
+the names `System` and `Finder`. Restoring only those 1,024 original bytes
+made the full image hash match the unmodified control again, and the
+restored copy cold-booted to Finder. No original media were written.
+
+This isolates the boot area from the blessing: retaining the Classic
+System Folder ID alone is insufficient in this configuration. It does
+not qualify arbitrary boot code, HFS+ wrapper boot code, or a Dolly
+conversion of a complete OS 8.1 installation. Next, independently
+qualify where suitable boot blocks come from and cold-boot a converted
+system, with its source and converted image distinct. The conversion
+currently creates no boot code and remains a data conversion until
+that test passes.
+
+Format references: [Inside Macintosh: Files, File Manager](https://developer.apple.com/library/archive/documentation/mac/pdf/Files/File_Manager.pdf)
+and [Apple TN1150, HFS Plus Volume Format](https://developer.apple.com/library/archive/technotes/tn/tn1150.html).
