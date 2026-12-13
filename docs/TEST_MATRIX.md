@@ -5237,3 +5237,15 @@ destination warnings were added, and the final write required explicit
 approval. After shutdown the entire HDF matched the independent reference,
 including its RDB and neighboring partition. All input files were
 unchanged. Both MC68000 builds and 82/82 host tests passed.
+
+Starting from a later member: WinUAE AmigaOS 3.2 selected part 3/3 with
+the correct first and second members in separate drawers. ASL Cancel
+returned to First image part, a same-named part 1 from a different set
+was rejected in that row, and cancelling left the entire target HDF
+unchanged. With the correct part 1, its resolved row stayed in the
+review while part 2 was located; the originally selected part 3 did
+not need to be chosen again. Destination write approval followed in
+the same window. The completed HDF matched the independent reference
+after shutdown, and all three source members were unchanged. Both
+MC68000 builds and 82/82 host tests passed. The ordinary GUI exercised
+Restore Image; the shared conversion reader was compile-tested.

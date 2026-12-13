@@ -787,14 +787,16 @@ int dolly_warnings_choose_and_keep(struct Window *parent,DollyWarnings *review,u
  * checks retain their original order and have not yet been approved. */
 int dolly_warnings_prepend_kept(DollyWarnings *pending,DollyWarnings *review) {
     DollyWarning **items=review->choices?review->choices:review->items;
+    DollyWarning **destination=pending->choices?pending->choices:pending->items;
+    const unsigned capacity=pending->choices?pending->choice_capacity:DOLLY_WARNING_MAX;
     if(!review->retained_window)return 1;
-    if(pending->choices || pending->retained_window)return 0;
-    if(review->count>DOLLY_WARNING_MAX-pending->count)return 0;
-    memmove(pending->items+review->count,pending->items,
-            pending->count*sizeof(*pending->items));
+    if(pending->retained_window || pending->count>capacity ||
+       review->count>capacity-pending->count)return 0;
+    memmove(destination+review->count,destination,
+            pending->count*sizeof(*destination));
     for(unsigned i=0;i<review->count;++i) {
         items[i]->confirmed=1;
-        pending->items[i]=items[i];
+        destination[i]=items[i];
     }
     pending->count+=review->count;
     pending->retained_window=review->retained_window;

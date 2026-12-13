@@ -232,32 +232,31 @@ static void set_stem(char stem[256],const char *path) {
     stem[length]='\0';
 }
 
-static const char *check_set_member(ImageSet *set,uint32_t index) {
-    ImageSetPart *part=&set->parts[index];
+static const char *check_set_member(const DollyDlySetInfo *set,ImageSetPart *part,uint32_t index) {
     DollyBlockSource *container=NULL;
     DollyDlyImageInfo geometry;
     DollyBlockStatus status;
     if(!part->image.file)return "Missing or cannot open";
     if(dolly_amiga_image_file_size(part->image.file,&part->bytes)!=DOLLY_BLOCK_OK)
         return "Cannot measure file";
-    if(set->info.part) {
+    if(set->part) {
         unsigned char header[DOLLY_DLY_GEOM_END+DOLLY_DLY_NUMBERED_MSET_BYTES];
         DollyDlySetInfo info;
         if(part->bytes<sizeof(header) ||
            read_image(&part->image,0,header,sizeof(header)).status!=DOLLY_BLOCK_OK ||
            dolly_dly_set_unpack(header,sizeof(header),&info)!=DOLLY_BLOCK_OK)
             return "Invalid part header";
-        if(info.part!=index+1u || info.set_id!=set->info.set_id ||
-           info.parts!=set->info.parts || info.first_lba!=set->info.first_lba ||
-           info.sectors!=set->info.sectors || info.sector_bytes!=set->info.sector_bytes ||
-           info.sectors_per_part!=set->info.sectors_per_part)
+        if(info.part!=index+1u || info.set_id!=set->set_id ||
+           info.parts!=set->parts || info.first_lba!=set->first_lba ||
+           info.sectors!=set->sectors || info.sector_bytes!=set->sector_bytes ||
+           info.sectors_per_part!=set->sectors_per_part)
             return "Wrong part or another image";
     }
     if(dolly_block_open_backend(part->bytes,read_image,keep_set_part,&part->image,&container)
        !=DOLLY_BLOCK_OK)return "Cannot allocate part reader";
     status=dolly_dly_probe_header(container,&geometry);
     dolly_block_close(container);
-    if(status!=DOLLY_BLOCK_OK || !dolly_dly_set_matches(&set->info,index,&geometry))
+    if(status!=DOLLY_BLOCK_OK || !dolly_dly_set_matches(set,index,&geometry))
         return "Invalid IFF DOLY header or geometry";
     return NULL;
 }
@@ -287,7 +286,7 @@ static int locate_set_member(DollyWarning *warning,struct Window *parent) {
     if(!dolly_amiga_pick_named_file(parent,&replacement,name))return 0;
     if(part->image.file)Close(part->image.file);
     part->image.file=Open((STRPTR)replacement.path,MODE_OLDFILE);
-    part->problem=check_set_member(review->set,index);
+    part->problem=check_set_member(&review->set->info,part,index);
     set_problem_text(warning->text,review,index,
                      part->problem?part->problem:"Replacement header accepted.");
     if(part->problem)return 0;
@@ -309,10 +308,11 @@ static int resolve_set_problems(ImageSet *set,const char *stem,struct Window *pa
     for(uint32_t i=0;i<set->info.parts;++i)
         if(set->parts[i].problem && ++problems>SET_REVIEW_LIMIT)return -1;
     if(!problems)return 1;
-    review.keep_window=pending && stem && problems<=16u;
-    review.keep_text="Checking Restore compatibility...";
-    review.choice_capacity=problems;
-    review.choices=calloc(problems,sizeof(*review.choices));
+    const unsigned kept=pending?pending->count:0;
+    review.keep_window=pending && stem && problems+kept<=16u;
+    review.keep_text="Checking image compatibility...";
+    review.choice_capacity=problems+kept;
+    review.choices=calloc(review.choice_capacity,sizeof(*review.choices));
     if(!review.choices)return -1;
     for(uint32_t i=0;i<set->info.parts;++i) {
         char label[46],details[SET_PROBLEM_BYTES];
@@ -332,6 +332,7 @@ static int resolve_set_problems(ImageSet *set,const char *stem,struct Window *pa
             warning->window_action=locate_set_member;
         }
     }
+    if(pending && !dolly_warnings_prepend_kept(&review,pending))goto out;
     result=dolly_warnings_review(parent,&review);
     if(!stem && result>0)result=0;
     if(result>0 && review.retained_window && !dolly_warnings_prepend_kept(pending,&review))
@@ -342,12 +343,78 @@ out:
     return result;
 }
 
+typedef struct FirstPartReview {
+    const DollyDlySetInfo *set;
+    ImageSetPart *candidate;
+    const char *name;
+} FirstPartReview;
+
+static void describe_first_part(DollyWarning *warning,const FirstPartReview *review) {
+    snprintf(warning->text,SET_PROBLEM_BYTES,"Selected part %lu/%lu. Dolly needs part 1: \"%.240s\".\n%s",
+             (unsigned long)review->set->part,(unsigned long)review->set->parts,review->name,
+             review->candidate->problem?review->candidate->problem:"Matching first part found.");
+}
+
+static int choose_first_part(DollyWarning *warning,struct Window *parent) {
+    FirstPartReview *review=warning->context;
+    ImageSetPart *candidate=review->candidate;
+    if(candidate->problem) {
+        DollyEndpoint replacement={0};
+        if(!dolly_amiga_pick_named_file(parent,&replacement,review->name))return 0;
+        if(candidate->image.file)Close(candidate->image.file);
+        candidate->image.file=Open((STRPTR)replacement.path,MODE_OLDFILE);
+        candidate->problem=check_set_member(review->set,candidate,0);
+        describe_first_part(warning,review);
+        if(candidate->problem)return 0;
+    }
+    warning->window_action=NULL;
+    warning->context=NULL;
+    return 1;
+}
+
+static int review_first_part(const DollyDlySetInfo *set,const DollyEndpoint *image,const char *stem,
+                             ImageSetPart *candidate,struct Window *parent,DollyWarnings *pending) {
+    DollyWarnings review={.window_title=pending?"Dolly - Review warnings":"Dolly - Check image parts",
+                          .resolve_rows=1,.keep_window=pending!=NULL,
+                          .keep_text="Checking remaining image parts..."};
+    const char *filename=(const char *)FilePart((STRPTR)image->path);
+    const size_t directory=(size_t)(filename-image->path);
+    char name[280],path[256],details[SET_PROBLEM_BYTES];
+    int result=-1;
+    set_member_name(name,stem,0);
+    if(directory+strlen(name)<sizeof(path)) {
+        memcpy(path,image->path,directory);
+        strcpy(path+directory,name);
+        candidate->image.file=Open((STRPTR)path,MODE_OLDFILE);
+    }
+    candidate->problem=check_set_member(set,candidate,0);
+    FirstPartReview context={set,candidate,name};
+    DollyWarning preview={.text=details};
+    describe_first_part(&preview,&context);
+    DollyWarning *warning=dolly_warning_add(&review,"First image part",details,
+                                    candidate->problem?"Locate file...":"Open first");
+    if(warning) {
+        char *space=realloc(warning->text,sizeof(details));
+        if(space) {
+            warning->text=space;
+            warning->context=&context;
+            warning->window_action=choose_first_part;
+            result=dolly_warnings_review(parent,&review);
+            if(result>0 && review.retained_window &&
+               !dolly_warnings_prepend_kept(pending,&review))result=-1;
+        }
+    }
+    dolly_warnings_clear(&review);
+    return result;
+}
+
 /* The set owns the manifest and holds the same file handles throughout
  * validation and transfer. One decoded index and cache are live at a time. */
 static DollyBlockStatus open_set(DollyAmigaRestoreSource *source,ImageFile *manifest,
                                  uint64_t bytes,uint32_t sector_bytes,
                                  const DollyDlySetInfo *embedded,const char *path,
-                                 struct Window *parent,uint64_t logical_limit,DollyWarnings *pending) {
+                                 struct Window *parent,uint64_t logical_limit,DollyWarnings *pending,
+                                 const char *original_stem,BPTR selected_file,uint32_t selected_part) {
     ImageSet *set=calloc(1,sizeof(*set));
     BPTR directory=0,previous;
     char text[256],name[280],stem[256];
@@ -355,6 +422,7 @@ static DollyBlockStatus open_set(DollyAmigaRestoreSource *source,ImageFile *mani
     DollyBlockStatus status=DOLLY_BLOCK_ENOMEM;
     uint32_t index;
     if(!set) {
+        if(selected_file)Close(selected_file);
         close_image(manifest);
         return status;
     }
@@ -363,7 +431,7 @@ static DollyBlockStatus open_set(DollyAmigaRestoreSource *source,ImageFile *mani
         set->info=*embedded;
         if(embedded->part) {
             set_stem(stem,path);
-            numbered=stem;
+            numbered=original_stem?original_stem:stem;
         }
     } else {
         if(bytes>sizeof(text)) {
@@ -396,13 +464,16 @@ static DollyBlockStatus open_set(DollyAmigaRestoreSource *source,ImageFile *mani
         if(embedded && !index) {
             part->image.file=manifest->file;
             manifest->file=0;
+        } else if(selected_file && index+1u==selected_part) {
+            part->image.file=selected_file;
+            selected_file=0;
         } else {
             set_member_name(name,numbered,index);
             previous=CurrentDir(directory);
             part->image.file=Open((STRPTR)name,MODE_OLDFILE);
             CurrentDir(previous);
         }
-        part->problem=check_set_member(set,index);
+        part->problem=check_set_member(&set->info,part,index);
     }
     status=DOLLY_BLOCK_EIO;
     const int resolved=resolve_set_problems(set,numbered,parent,pending);
@@ -431,6 +502,7 @@ static DollyBlockStatus open_set(DollyAmigaRestoreSource *source,ImageFile *mani
         source->lock=manifest->lock;
     }
 done:
+    if(selected_file)Close(selected_file);
     if(directory)UnLock(directory);
     if(status!=DOLLY_BLOCK_OK)close_set(set);
     return status;
@@ -450,7 +522,7 @@ static int canonical_manifest(const unsigned char *header,uint64_t size) {
 
 static DollyBlockStatus dolly_amiga_restore_source_open_first(DollyAmigaRestoreSource *source,
                          const DollyEndpoint *image,
-                         uint32_t sector_bytes,struct Window *parent,uint64_t expected_set,
+                         uint32_t sector_bytes,struct Window *parent,
                          uint64_t logical_limit,DollyWarnings *pending) {
     ImageFile *file;
     DollyBlockSource *container=NULL;
@@ -474,8 +546,8 @@ static DollyBlockStatus dolly_amiga_restore_source_open_first(DollyAmigaRestoreS
         status=read_image(file,0,header,prefix).status;
         if(status!=DOLLY_BLOCK_OK)goto fail;
     }
-    if(!expected_set && canonical_manifest(header,size))
-        return open_set(source,file,size,sector_bytes,NULL,image->path,parent,logical_limit,pending);
+    if(canonical_manifest(header,size))
+        return open_set(source,file,size,sector_bytes,NULL,image->path,parent,logical_limit,pending,NULL,0,0);
     if(logical_limit && conversion_manifest_family(header,size)) {
         status=DOLLY_BLOCK_EINVAL;
         goto fail;
@@ -486,42 +558,40 @@ static DollyBlockStatus dolly_amiga_restore_source_open_first(DollyAmigaRestoreS
         size_t prefix=size<sizeof(header)?(size_t)size:sizeof(header);
         status=dolly_dly_set_unpack(header,prefix,&set);
         if(status!=DOLLY_BLOCK_OK)goto fail;
-        if(expected_set && (set.set_id!=expected_set || set.part!=1u)) {
-            status=DOLLY_BLOCK_EINVAL;
-            goto fail;
-        }
         if(logical_limit && set.sector_bytes==sector_bytes &&
            set.sectors>logical_limit/sector_bytes) {
             status=DOLLY_BLOCK_ERANGE;
             goto fail;
         }
         if(set.part>1u) {
-            DollyEndpoint first=*image;
-            char stem[256],name[280],notice[420];
-            BPTR first_lock;
-            const char *filename=(const char *)FilePart((STRPTR)image->path);
-            size_t directory_bytes=(size_t)(filename-image->path);
+            ImageSetPart first={0};
+            char stem[256];
+            if(set.sector_bytes!=sector_bytes) {status=DOLLY_BLOCK_EINVAL;goto fail;}
             set_stem(stem,image->path);
-            set_member_name(name,stem,0);
-            snprintf(notice,sizeof(notice),"You selected part %lu/%lu. Open %s, the first part?",
-                     (unsigned long)set.part,(unsigned long)set.parts,name);
-            status=DOLLY_BLOCK_EUNSUPPORTED;
-            if(!dolly_amiga_easy_request(parent,"Dolly - Image part",notice,"Open first","Cancel",NULL))
+            const int result=review_first_part(&set,image,stem,&first,parent,pending);
+            if(result<=0) {
+                if(first.image.file)Close(first.image.file);
+                source->part_review_handled=result==0;
+                status=DOLLY_BLOCK_EIO;
                 goto fail;
-            first_lock=0;
-            if(directory_bytes+strlen(name)<sizeof(first.path)) {
-                strcpy(first.path+directory_bytes,name);
-                first_lock=Lock((STRPTR)first.path,ACCESS_READ);
             }
-            if(first_lock)UnLock(first_lock);
-            else if(!dolly_amiga_pick_named_file(parent,&first,name))goto fail;
+            ImageFile *manifest=malloc(sizeof(*manifest));
+            if(!manifest) {
+                Close(first.image.file);
+                status=DOLLY_BLOCK_ENOMEM;
+                goto fail;
+            }
+            *manifest=first.image;
+            const uint32_t selected_part=set.part;
+            const BPTR selected_file=file->file;
+            file->file=0;
             close_image(file);
-            /* A renamed part must never trigger recursive redirection. */
-            return dolly_amiga_restore_source_open_first(source,&first,sector_bytes,parent,set.set_id,logical_limit,pending);
+            set.part=1;
+            return open_set(source,manifest,first.bytes,sector_bytes,&set,image->path,
+                            parent,logical_limit,pending,stem,selected_file,selected_part);
         }
-        return open_set(source,file,size,sector_bytes,&set,image->path,parent,logical_limit,pending);
+        return open_set(source,file,size,sector_bytes,&set,image->path,parent,logical_limit,pending,NULL,0,0);
     }
-    if(expected_set) {status=DOLLY_BLOCK_EINVAL;goto fail;}
     encoded=size>=12u && !memcmp(header,"FORM",4) && !memcmp(header+8,"DOLY",4);
     if(!logical_limit && !strcasecmp((const char *)FilePart((STRPTR)image->path),"manifest.txt")) {
         status=DOLLY_BLOCK_EINVAL;
@@ -575,7 +645,7 @@ fail:
 DollyBlockStatus dolly_amiga_restore_source_open(DollyAmigaRestoreSource *source,
                          const DollyEndpoint *image,uint32_t sector_bytes,struct Window *parent,
                          DollyWarnings *pending) {
-    return dolly_amiga_restore_source_open_first(source,image,sector_bytes,parent,0,0,pending);
+    return dolly_amiga_restore_source_open_first(source,image,sector_bytes,parent,0,pending);
 }
 
 DollyBlockStatus dolly_amiga_conversion_source_open(DollyAmigaRestoreSource *source,
@@ -586,7 +656,11 @@ DollyBlockStatus dolly_amiga_conversion_source_open(DollyAmigaRestoreSource *sou
      * individual parts or asking for missing ones. */
     DollyEndpoint input=*image;
     input.image_format=DOLLY_IMAGE_RAW;
-    return dolly_amiga_restore_source_open_first(source,&input,512u,parent,0,INT32_MAX,NULL);
+    DollyWarnings review={0};
+    const DollyBlockStatus status=dolly_amiga_restore_source_open_first(source,&input,512u,
+                                                                         parent,INT32_MAX,&review);
+    dolly_warnings_clear(&review);
+    return status;
 }
 
 DollyBlockStatus dolly_amiga_conversion_source_probe(const DollyEndpoint *path,int *dly) {
