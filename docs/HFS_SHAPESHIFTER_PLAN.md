@@ -389,6 +389,16 @@ Cancel produced no output; a backup with a wrong volume name was refused
 and left untouched. No physical I/O or Macintosh guest boot was tested
 for this repair.
 
+The alternate MDB can retain an earlier Classic System Folder choice.
+A host test on an hfsutils image with two directories changed the
+selected folder from CNID 16 to 17 in the primary while the alternate
+and all sectors except the primary MDB stayed unchanged. Erasing the
+primary and repairing the copy restored CNID 16. Catalog and allocation
+checks can establish that this directory exists, not that it was the
+last-selected startup folder. The CLI and Disk Vet confirmation now
+make that limit explicit; neither guesses a new blessing. This test
+does not establish which folder a guest boots.
+
 ## Disk Vet: isolated HFS free-block counter repair
 
 The repair corrects an isolated stale `drFreeBks` in the primary MDB,

@@ -6102,8 +6102,8 @@ static void run_hfs_repair_copy(VetWindow *v) {
        !(drawer=choose_image_copy(v,name,path,"Save repaired HFS image","repaired.hfv")))goto done;
     if(repair.audit.issues==DOLLY_HFS_ERASED_PRIMARY)
         snprintf(message,sizeof(message),
-            "Restore the erased primary MDB from the verified alternate?\n"
-            "Only the 162 MDB bytes in the new FileDisk will change. The original stays read-only.");
+            "Restore the erased primary MDB from the alternate into a new FileDisk?\n"
+            "The alternate may contain an older System Folder choice. The original stays read-only.");
     else if(repair.audit.issues==DOLLY_HFS_BAD_PRIMARY)
         snprintf(message,sizeof(message),
             "Restore the primary MDB signature from the matching alternate MDB?\n"

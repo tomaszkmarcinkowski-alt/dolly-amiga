@@ -989,7 +989,8 @@ static int repair_hfs_file(const char *input,const char *destination,int allow_p
         goto done;
     ok=1;
     if(repair.audit.issues==DOLLY_HFS_ERASED_PRIMARY)
-        puts("Verified recovery of the erased primary HFS MDB from the alternate. Original image unchanged.");
+        puts("Verified recovery of the erased primary HFS MDB from the alternate. Original image unchanged.\n"
+             "The alternate may contain an older System Folder choice.");
     else if(repair.audit.issues==DOLLY_HFS_BAD_PRIMARY)
         puts("Verified HFS primary MDB signature repair. Original image unchanged.");
     else
