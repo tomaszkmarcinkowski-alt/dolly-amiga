@@ -2406,8 +2406,11 @@ cancel:
         free(disk);
     }
     dolly_amiga_transfer_close(t);
-    if(problem)dolly_amiga_easy_request(parent,restore?"Dolly - Restore blocked":"Dolly - Copy blocked",
-                                       problem,"OK",NULL,NULL);
+    if(problem) {
+        if(resume)dolly_warnings_blocked(parent,"Dolly - Resume blocked",problem);
+        else dolly_amiga_easy_request(parent,restore?"Dolly - Restore blocked":"Dolly - Copy blocked",
+                                      problem,"OK",NULL,NULL);
+    }
     if(preview_only) {
         if(resize_preview_ready) {
             (void)dolly_warnings_review(parent,&warnings);

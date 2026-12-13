@@ -5291,3 +5291,10 @@ normal write preflight and completed only after Resume. The complete
 destination HDF matched the reference, with source unchanged. Both
 MC68000 builds and 82/82 host tests passed; the menu shortcut used for
 GUI automation was not included in production.
+
+Preflight refusal follow-up: with valid Copy and Restore Image DLRP v2
+files, a deliberately changed final destination sector caused both
+WinUAE AmigaOS 3.2 runs to show a read-only Resume blocked review. No
+Resume action was available and the full destination HDF was unchanged
+after shutdown. Both MC68000 builds and 82/82 host tests passed; the
+Create Image preflight uses the same notice but was compile-tested only.

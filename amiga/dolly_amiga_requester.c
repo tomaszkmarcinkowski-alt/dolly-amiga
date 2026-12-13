@@ -1347,3 +1347,11 @@ out:
     if(result<=0)ActivateWindow(parent);
     return result;
 }
+
+void dolly_warnings_blocked(struct Window *parent,const char *title,const char *reason) {
+    DollyWarnings review={.window_title=title,.information_only=1};
+    const int shown=dolly_warning_add(&review,"Operation blocked",reason,NULL) &&
+                    dolly_warnings_review(parent,&review)>0;
+    dolly_warnings_clear(&review);
+    if(!shown)dolly_amiga_easy_request(parent,title,reason,"OK",NULL,NULL);
+}

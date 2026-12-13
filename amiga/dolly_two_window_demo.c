@@ -1954,7 +1954,7 @@ static void begin_checkpoint_resume(void) {
     } else {
         if(!dolly_image_resume_open(&image,&imaging,parent)) {
             if(image.failure)
-                dolly_amiga_easy_request(parent,"Dolly - Resume image blocked",image.failure,"OK",NULL,NULL);
+                dolly_warnings_blocked(parent,"Dolly - Resume blocked",image.failure);
             refresh_main_selection();
             return;
         }

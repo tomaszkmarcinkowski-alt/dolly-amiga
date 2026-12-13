@@ -78,4 +78,6 @@ int dolly_warnings_choose_and_keep(struct Window *parent,DollyWarnings *review,u
  * Caller still owns any external choices array in review. */
 int dolly_warnings_prepend_kept(DollyWarnings *pending,DollyWarnings *review);
 void dolly_warnings_clear(DollyWarnings *warnings);
+/* Report a blocked operation after preflight without granting any action. */
+void dolly_warnings_blocked(struct Window *parent,const char *title,const char *reason);
 #endif
