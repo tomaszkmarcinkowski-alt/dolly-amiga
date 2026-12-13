@@ -61,7 +61,7 @@ int dolly_mac_read_fork(const MacSpan *v,const MacFork *f,uint64_t at,void *out,
 }
 
 /* Locate a unique resource without materializing the System file. */
-static int locate_resource(const MacSpan *v,const MacFork *f,const char wanted[4],
+int dolly_mac_locate_resource(const MacSpan *v,const MacFork *f,const char wanted[4],
                            uint16_t id,uint64_t *at,uint32_t *bytes) {
     unsigned char h[16],map[28],type[8],ref[12],num[4];
     if(!dolly_mac_read_fork(v,f,0,h,sizeof(h)))return 0;
@@ -89,7 +89,7 @@ static int locate_resource(const MacSpan *v,const MacFork *f,const char wanted[4
         for(unsigned j=0;j<refs;j++) {
             if(!dolly_mac_read_fork(v,f,(uint64_t)map_at+list+j*12u,ref,12))return 0;
             if(u16(ref)!=id)continue;
-            if(found++)return 0;
+            if(found++ || (ref[4]&1u))return 0; /* Compressed resources are not raw records. */
             uint32_t off=u32(ref+4)&0xffffffu;
             if(!fits(off,4,data_bytes) || !dolly_mac_read_fork(v,f,(uint64_t)data+off,num,4))
                 return 0;
@@ -106,7 +106,7 @@ static DollyMacSystem read_version(const MacSpan *v,const MacFork *f,unsigned *r
     uint64_t at;
     uint32_t bytes;
     unsigned char num[6];
-    if(!locate_resource(v,f,"vers",1,&at,&bytes) || bytes<8 ||
+    if(!dolly_mac_locate_resource(v,f,"vers",1,&at,&bytes) || bytes<8 ||
        !dolly_mac_read_fork(v,f,at,num,sizeof(num)))return (DollyMacSystem){0};
     unsigned major=(num[0]>>4)*10u+(num[0]&15u);
     unsigned minor=num[1]>>4,patch=num[1]&15u,stage=num[2];
@@ -124,7 +124,7 @@ int dolly_mac_read_system_boot(const MacSpan *v,const MacFork *f,unsigned char *
     uint32_t bytes;
     if(system.status!=DOLLY_MAC_SYSTEM_VERSION_FOUND || system.major!=8 ||
        system.minor!=1 || system.patch!=0 ||
-       !locate_resource(v,f,"boot",1,&at,&bytes) || bytes!=sizeof(boot) ||
+       !dolly_mac_locate_resource(v,f,"boot",1,&at,&bytes) || bytes!=sizeof(boot) ||
        !dolly_mac_read_fork(v,f,at,boot,sizeof(boot)))return 0;
     /* The tested 68040 boot blocks branch into the body after the file
      * names. Validate that narrow format, and never execute these bytes. */

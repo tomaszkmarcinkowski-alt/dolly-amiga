@@ -1223,3 +1223,27 @@ reasons were visible in the initially displayed pane. With raw Continue,
 Restore raw reached the separate write review. No trial approved a write;
 the test destination hash remained unchanged. Host 82/82, image tool 7/7,
 and both 68000 builds passed.
+
+### Classic Finder alias validation for HFS Standard conversion
+
+The full English Mac OS 8.1 control (inspected read-only) contains 16 Classic
+version-2 aliases. All agree with the catalog on volume identity, target
+CNID, target kind, date, and absolute path. One records a stale relative
+path, so the control is not yet a full-conversion pass. The source's
+resource data was not redistributed.
+
+The conversion writer preserves a qualified same-volume alias fork
+byte-for-byte. It checks the fixed-disk Classic signature, volume name and
+date, target and parent IDs, target kind and creation date, file type and
+creator, exact projected Classic names, and the folder-name, CNID-path,
+and absolute-path entries. If present, the relative path must reach the
+same shared directory from both sides. A mismatch, alias chain, external
+target, unsupported tag or malformed resource refuses conversion instead
+of dropping the alias or choosing a target by name. Support for aliases
+whose records identify an HFS+ volume is not claimed. A ShapeShifter
+Alias Manager test on converted output is still pending.
+
+Reference material: [Apple Alias Manager](https://developer.apple.com/documentation/coreservices/carbon_core/alias_manager)
+and the [mac_alias parser's record layout](https://mac-alias.readthedocs.io/en/stable/alias_fmt/).
+The Finder field byte order and path form here were checked against the
+Classic guest fixture.

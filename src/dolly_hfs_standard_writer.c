@@ -25,7 +25,7 @@ typedef struct Convert {
     uint32_t count,capacity,nforks,next,root_files,root_dirs,next_id;
     DollyHfsStandardLayout plan;
     MacNameMode names;
-    const char *refusal;
+    unsigned alias_count;
 } Convert;
 
 static void put16(unsigned char *p,uint32_t x) {
@@ -70,12 +70,7 @@ static int capture(void *ctx,uint32_t parent,const unsigned char *name,unsigned 
         item->length=k+70;
         if(parent==2)++v->root_dirs;
     }else {
-        /* Alias payloads contain external/catalog references. Do not claim
-         * compatibility merely because their two forks are copyable. */
-        if(u16(r+56)&0x8000u) {
-            v->refusal="Alias records are outside the initial HFS Standard writer subset.";
-            return 0;
-        }
+        if(u16(r+56)&0x8000u)++v->alias_count;
         p[2]=(unsigned char)(2u|(u16(r+2)&1u));
         memcpy(p+4,r+48,16);
         put32(p+20,id);
@@ -113,6 +108,146 @@ static int capture(void *ctx,uint32_t parent,const unsigned char *name,unsigned 
     memcpy(p+15,name,n);
     thread->length=k+46;
     return 1;
+}
+
+/* Validate the projected catalog, not just the input: the alias locators
+ * must still match the exact Classic name bytes, dates and CNIDs we emit. */
+typedef struct AliasItem {
+    const ClassicRec *entry;
+    uint32_t id;
+} AliasItem;
+
+static const unsigned char *classic_record(const ClassicRec *r) {
+    return r->bytes+((r->bytes[0]+2u)&~1u);
+}
+static int alias_id_order(const void *pa,const void *pb) {
+    const AliasItem *a=pa,*b=pb;
+    return a->id<b->id?-1:a->id>b->id;
+}
+static const ClassicRec *alias_lookup(const AliasItem *items,unsigned n,uint32_t id) {
+    AliasItem key={NULL,id};
+    const AliasItem *hit=bsearch(&key,items,n,sizeof(*items),alias_id_order);
+    return hit?hit->entry:NULL;
+}
+static uint32_t alias_ascend(const AliasItem *items,unsigned n,uint32_t id,unsigned levels) {
+    if(!levels || levels>n)return 0;
+    for(unsigned i=1;i<levels;++i) {
+        if(id<=2)return 0;
+        const ClassicRec *dir=alias_lookup(items,n,id);
+        if(!dir || classic_record(dir)[0]!=1u)return 0;
+        id=u32(dir->bytes+2);
+    }
+    return id;
+}
+static int alias_absolute_matches(const AliasItem *items,unsigned n,const ClassicRec *target,
+                                  const unsigned char *path,unsigned bytes) {
+    for(unsigned i=0;i<n;++i) {
+        unsigned len=target->bytes[6];
+        if(bytes<len || memcmp(path+bytes-len,target->bytes+7,len))return 0;
+        bytes-=len;
+        uint32_t parent=u32(target->bytes+2);
+        if(parent==1u)return !bytes;
+        if(!bytes || path[--bytes]!=':')return 0;
+        target=alias_lookup(items,n,parent);
+        if(!target || classic_record(target)[0]!=1u)return 0;
+    }
+    return 0;
+}
+static int alias_tags_match(const AliasItem *items,unsigned count,const ClassicRec *target,
+                            const ClassicRec *parent,const unsigned char *a,unsigned bytes) {
+    unsigned seen=0;
+    for(unsigned i=150;i+4<=bytes;) {
+        unsigned tag=u16(a+i),len=u16(a+i+2);
+        i+=4;
+        if(tag==65535u)return !len && i==bytes && seen==7u;
+        if(tag>2u || (seen&(1u<<tag)) || !fits(i,len+(len&1u),bytes))return 0;
+        const unsigned char *value=a+i;
+        seen|=1u<<tag;
+        if(tag==0u && (len!=parent->bytes[6] || memcmp(value,parent->bytes+7,len)))return 0;
+        if(tag==1u) {
+            uint32_t folder=u32(target->bytes+2);
+            if(len%4u)return 0;
+            for(unsigned j=0;j<len;j+=4) {
+                if(folder<=2 || u32(value+j)!=folder)return 0;
+                const ClassicRec *dir=alias_lookup(items,count,folder);
+                if(!dir || classic_record(dir)[0]!=1u)return 0;
+                folder=u32(dir->bytes+2);
+            }
+            if(folder!=2u)return 0;
+        }
+        if(tag==2u && !alias_absolute_matches(items,count,target,value,len))return 0;
+        i+=len+(len&1u);
+    }
+    return 0;
+}
+static const char *check_alias(const Convert *v,const AliasItem *items,unsigned count,
+                               const ClassicRec *entry,const ClassicRec *root) {
+    static const char malformed[]="Finder alias has no supported Classic alis record.";
+    static const char target_error[]="Finder alias target does not match the source catalog.";
+    unsigned char a[1024];
+    const unsigned char *r=classic_record(entry);
+    if(!u32(r+36))return malformed;
+    unsigned first=u16(r+86);
+    unsigned lo=0,hi=v->nforks;
+    while(lo<hi) {
+        unsigned mid=lo+(hi-lo)/2u;
+        if(v->forks[mid].first<first)lo=mid+1u;
+        else hi=mid;
+    }
+    if(lo==v->nforks || v->forks[lo].first!=first)return malformed;
+    uint32_t bytes;
+    uint64_t offset;
+    const MacFork *fork=&v->forks[lo].from;
+    if(!dolly_mac_locate_resource(&v->source,fork,"alis",0,&offset,&bytes) ||
+       bytes<154u || bytes>sizeof(a) || !dolly_mac_read_fork(&v->source,fork,offset,a,bytes) ||
+       u32(a) || u16(a+4)!=bytes || u16(a+6)!=2u || u16(a+8)>1u ||
+       memcmp(a+140,(const unsigned char[10]){0},10))return malformed;
+    if(memcmp(a+42,"BD",2) || u16(a+44) || u32(a+134) || u16(a+138) ||
+       !u32(a+38) || u32(a+38)!=u32(v->source_header+16) ||
+       a[10]!=root->bytes[6] || memcmp(a+11,root->bytes+7,a[10]))
+        return "Finder alias does not identify this fixed HFS Standard volume.";
+    const uint32_t id=u32(a+114),parent_id=u32(a+46);
+    const ClassicRec *target=alias_lookup(items,count,id),*parent=alias_lookup(items,count,parent_id);
+    const unsigned folder=u16(a+8);
+    if(!target || !parent || classic_record(parent)[0]!=1u ||
+       u32(target->bytes+2)!=parent_id || a[50]!=target->bytes[6] ||
+       memcmp(a+51,target->bytes+7,a[50]))return target_error;
+    const unsigned char *t=classic_record(target);
+    if(t[0]!=(folder?1u:2u) || !u32(a+118) ||
+       u32(a+118)!=u32(t+(folder?10:44)) ||
+       (folder?u64(a+122)!=0:(memcmp(a+122,t+4,8) || (u16(t+12)&0x8000u))))
+        return target_error;
+    if(!alias_tags_match(items,count,target,parent,a,bytes))
+        return "Finder alias path does not match the source catalog.";
+    unsigned from=u16(a+130),to=u16(a+132);
+    if(from!=65535u || to!=65535u) {
+        uint32_t common=alias_ascend(items,count,u32(entry->bytes+2),from);
+        if(!common || common!=alias_ascend(items,count,parent_id,to))
+            return "Finder alias has a stale or unresolved relative path.";
+    }
+    return NULL;
+}
+static const char *validate_aliases(const Convert *v) {
+    if(!v->alias_count)return NULL;
+    AliasItem *items=malloc((v->count/2u)*sizeof(*items));
+    if(!items)return "Not enough memory to verify Finder aliases.";
+    unsigned count=0;
+    /* Capture emits one actual entry followed by its thread. */
+    for(unsigned i=0;i<v->count;i+=2) {
+        const ClassicRec *entry=&v->records[i];
+        const unsigned char *r=classic_record(entry);
+        items[count++]=(AliasItem){entry,u32(r+(r[0]==1u?6:20))};
+    }
+    qsort(items,count,sizeof(*items),alias_id_order);
+    const ClassicRec *root=alias_lookup(items,count,2u);
+    const char *why=root?NULL:"Cannot identify the root of the Finder alias volume.";
+    for(unsigned i=0;!why && i<count;++i) {
+        const ClassicRec *entry=items[i].entry;
+        const unsigned char *r=classic_record(entry);
+        if(r[0]==2u && (u16(r+12)&0x8000u))why=check_alias(v,items,count,entry,root);
+    }
+    free(items);
+    return why;
 }
 
 static int record_order_for(const void *pa,const void *pb,unsigned (*rank)(unsigned)) {
@@ -387,7 +522,7 @@ static const char *open_standard_conversion(DollyBlockSource *source,uint64_t se
     why="Cannot read the HFS Plus volume header.";
     if(dolly_block_read(source,2u*SECTOR,v->source_header,SECTOR).status!=DOLLY_BLOCK_OK)goto error;
     why=dolly_hfs_plus_read_inventory(source,0,bytes,1,&verified,&bad_id,observed,capture,v,names);
-    if(why) { if(v->refusal)why=v->refusal; goto error; }
+    if(why)goto error;
     if(!same_omissions(approved,observed)){why=changed;goto error;}
     free(observed);
     observed=NULL;
@@ -400,6 +535,8 @@ static const char *open_standard_conversion(DollyBlockSource *source,uint64_t se
        u32(v->source_header+40)!=v->source.block || u32(v->source_header+44)!=v->source.blocks ||
        dolly_block_read(source,2u*SECTOR,after,SECTOR).status!=DOLLY_BLOCK_OK ||
        memcmp(after,v->source_header,SECTOR))goto error;
+    why=validate_aliases(v);
+    if(why)goto error;
     why="Cannot represent this catalog in the current HFS Standard writer.";
     if(!build_catalog(v))goto error;
     build_mdb(v,&verified);

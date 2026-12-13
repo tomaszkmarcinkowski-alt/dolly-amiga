@@ -658,8 +658,72 @@ def main(tool, dispatch=None):
         assert not destination.exists()
         plus_alias = bytearray(classic)
         write(plus_alias, record+56, 'H', 0x8000)
-        convert(plus_alias, b'outside the initial HFS Standard writer subset')
+        convert(plus_alias, b'Finder alias has no supported Classic alis record')
         assert not destination.exists()
+
+        def classic_alias_sample(folder=False):
+            img = build_ownership(sibling='Shortcut')
+            volume_date, object_date = 0xD000ABCD, 0xD1000001
+            for header in (2*SECTOR, len(img)-2*SECTOR):
+                write(img, header+16, 'I', volume_date)
+            target = fork_record_offset(img, 'System Folder' if folder else 'Demo')
+            write(img, target+12, 'I', object_date)
+            if not folder:
+                img[target+48:target+56] = b'TEXTTEST'
+            alias_entry = fork_record_offset(img, 'Shortcut')
+            write(img, alias_entry+56, 'H', 0x8000)
+            a = bytearray(150)
+            write(a, 6, 'HH', 2, int(folder))
+            a[10:18] = b'\x07DollyQA'
+            write(a, 38, 'IHHI', volume_date, 0x4244, 0, 2 if folder else 80)
+            name = b'System Folder' if folder else b'Demo'
+            a[50:51+len(name)] = bytes([len(name)]) + name
+            write(a, 114, 'II', 80 if folder else 81, object_date)
+            if not folder:
+                a[122:130] = b'TEXTTEST'
+            write(a, 130, 'HH', 2 if folder else 1, 1)
+            for tag, payload in ((0, b'DollyQA' if folder else b'System Folder'),
+                                 (1, b'' if folder else struct.pack('>I', 80)),
+                                 (2, b'DollyQA:System Folder' + (b'' if folder else b':Demo')),
+                                 (65535, b'')):
+                a += struct.pack('>HH', tag, len(payload)) + payload + bytes(len(payload) % 2)
+            write(a, 4, 'H', len(a))
+            resource = bytearray(434)
+            write(resource, 0, '4I', 16, 384, 4 + len(a), 50)
+            write(resource, 16, 'I', len(a))
+            resource[20:20+len(a)] = a
+            resource[384:400] = resource[:16]
+            write(resource, 408, 'HHHH', 28, 50, 0, 0)
+            resource[414:418] = b'alis'
+            write(resource, 418, 'HHHHII', 0, 10, 0, 0xFFFF, 0, 0)
+            write(img, alias_entry+168, 'Q', len(resource))
+            img[11*BLOCK:11*BLOCK+len(resource)] = resource
+            return img, resource
+
+        for folder in (False, True):
+            alias_image, alias_resource = classic_alias_sample(folder)
+            convert(alias_image, b'Verified new HFS Standard image', True, '1600', 'MACROMAN')
+            out = destination.read_bytes()
+            assert out.count(alias_resource) == 1
+            assert classic_order(out) == [b'Demo', b'Shortcut']
+            assert path.read_bytes() == alias_image
+            destination.unlink()
+        local_alias, alias_resource = classic_alias_sample()
+        for change_at, fmt, value, reason in (
+                (6, 'H', 3, b'no supported Classic alis record'),
+                (38, 'I', 1, b'does not identify this fixed'),
+                (42, 'H', 0x482b, b'does not identify this fixed'),
+                (46, 'I', 2, b'target does not match'),
+                (114, 'I', 82, b'target does not match'),
+                (118, 'I', 0xD1000002, b'target does not match'),
+                (130, 'H', 2, b'stale or unresolved relative path'),
+                (150, 'H', 9, b'path does not match'),
+                (152, 'H', 65535, b'path does not match'),
+                (alias_resource.index(b':Demo')-20+1, 'B', ord('X'), b'path does not match')):
+            damaged = bytearray(local_alias)
+            write(damaged, 11*BLOCK+20+change_at, fmt, value)
+            convert(damaged, reason, False, '1600', 'MACROMAN')
+            assert path.read_bytes() == damaged and not destination.exists()
         plus_mode = bytearray(classic)
         write(plus_mode, record+42, 'H', 0x81A4)
         convert(plus_mode, b'Unrepresentable HFS Plus BSD permissions')

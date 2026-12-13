@@ -40,6 +40,7 @@ int dolly_mac_read_fork(const MacSpan *,const MacFork *,uint64_t,void *,size_t);
 int dolly_mac_inline_fork(const MacSpan *,MacFork *,int,const unsigned char *,uint64_t);
 int dolly_mac_walk_leaves(const MacSpan *,const MacFork *,int,MacLeafRecordFn,void *);
 int dolly_mac_walk_catalog(const MacSpan *,const MacFork *,int,MacCatalogRecordFn,void *);
+int dolly_mac_locate_resource(const MacSpan *,const MacFork *,const char [4],uint16_t,uint64_t *,uint32_t *);
 /* Copies exactly two sectors on success; leaves output untouched on refusal. */
 int dolly_mac_read_system_boot(const MacSpan *,const MacFork *,unsigned char *);
 DollyMacSystem dolly_mac_catalog_system(const MacSpan *,const MacFork *,int,uint32_t);
