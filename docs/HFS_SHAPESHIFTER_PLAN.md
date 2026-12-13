@@ -1052,3 +1052,25 @@ that test passes.
 
 Format references: [Inside Macintosh: Files, File Manager](https://developer.apple.com/library/archive/documentation/mac/pdf/Files/File_Manager.pdf)
 and [Apple TN1150, HFS Plus Volume Format](https://developer.apple.com/library/archive/technotes/tn/tn1150.html).
+
+### Boot blocks from the same System file
+
+Read-only comparison of local Polish and English Mac OS 8.1 controls:
+each blessed folder contains one System file (Finder type `zsys`) whose
+resource fork contains a `boot` resource with ID 1, exactly 1,024 bytes
+and starting with `LK`. The English resource exactly matches that
+volume's boot blocks. The Polish resource matches all but eight bytes,
+all outside the declared length of the Pascal string for the Clipboard
+filename. The filename itself is identical. Resources 2, 3, and 22460
+are not interchangeable with ID 1.
+
+Starting from the negative Polish HFS Standard control, replacing only
+its zeroed boot area with the unmodified Polish `boot` resource ID 1
+made the only attached FileDisk cold-boot to Finder in ShapeShifter 3.12
+(WinUAE, 68040, no CD). No OS image or Apple boot bytes were transferred
+outside the local QA environment. The candidate for conversion is
+therefore the matching resource carried by the source System file, not
+a shipped template or a donor installation. Still unqualified: bounded
+extraction during HFS+ conversion, validation against the projected
+Classic names, and a cold boot of a fully converted source. No
+generation or bootability promise was added to Dolly in this step.
