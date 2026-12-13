@@ -52,6 +52,10 @@ typedef struct DollyWarnings {
     /* Optional picker on a stopped-operation summary; not called on Close. */
     void (*select_restore_file)(struct Window *,void *);
     void *restore_context;
+    /* Whole-list callers can retain the window after an accepted choice.
+     * The next review consumes it; clear closes it if preflight stops. */
+    int keep_window;
+    struct Window *retained_window;
 } DollyWarnings;
 DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
                                const char *details,const char *button);

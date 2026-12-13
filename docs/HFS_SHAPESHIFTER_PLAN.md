@@ -917,7 +917,8 @@ and selects the first new row. No data or metadata is silently omitted.
 
 After the user chooses conversion, Dolly opens the original FileDisk
 exclusively, checks size and anchors, then plans and audits the output
-again. A separate destination overwrite review precedes writes.
+again. The same Warning Review appends the destination warnings and
+requires a separate overwrite approval before writing.
 The existing destination Inhibit, geometry, RDB and range checks still
 apply. Dolly reads the whole projection before writing, verifies the
 written batches, then audits the destination HFS while still locked.
@@ -1069,7 +1070,7 @@ Use separate copies of the correct, missing and stale plugin setups.
 | review.hfv / Cancel in the omission review | `unchanged` |
 | dates.hfv / Convert to HFS, Extra timestamps row, Omit listed items, then approve overwrite | `converted` (same Classic dates as strict.hfv) |
 | permissions.hfv / Convert to HFS, BSD permissions row, Omit listed items, then approve overwrite | `converted` (same Classic lock as strict.hfv) |
-| review.hfv / Omit listed items, then Cancel overwrite | `unchanged` |
+| review.hfv / Omit listed items, then Cancel overwrite in the same window | `unchanged` |
 | review.hfv / Keep HFS+, then approve overwrite | `raw:review.hfv` |
 | payload.hfv / no Convert action; refusal identifies compressed data; Cancel | `unchanged` |
 | strict.hfv / missing or outdated plugin; refuse before overwrite | `unchanged` |
@@ -1469,7 +1470,8 @@ The native WinUAE QA build with the HFS plug-in restored the full English
 8.1 fixture through the ordinary Restore Image GUI: source
 `full-source-plus.hfv`, target `scsi.device` unit 0, RDB partition
 `HFSTEST`, LBA 512–262655. Roman was selected and CE was unavailable.
-Convert was followed by the separate ten-second overwrite confirmation.
+Convert was followed by the ten-second overwrite confirmation. The
+current UI appends that confirmation to the open warning list.
 The summary reported 262,144/262,144 sectors and 134,217,728 read-back
 verified bytes (6:13 elapsed, 2:44 active). Independent host readback
 preserved all 1,173 items and both forks apart from the one already

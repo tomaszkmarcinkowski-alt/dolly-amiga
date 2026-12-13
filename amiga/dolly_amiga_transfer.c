@@ -1079,19 +1079,22 @@ static int finish_macintosh_review(DollyWarnings *review,int action,void *contex
 }
 #endif
 
-static int review_macintosh_warnings(struct Window *parent,DollyWarnings *pending,
+static int review_macintosh_warnings(struct Window *parent,DollyWarnings *pending,DollyWarnings *continuing,
                                       DollyMacSystem version,int extended,int raw_only,
                                       const DollyWarningCycle *cycle,unsigned hint,DollyHfsPlusLossReview *losses,
                                       const char *roman_refusal,const char *ce_refusal) {
-    DollyWarnings review={.window_title="Dolly - Review warnings",
+    DollyWarnings standalone={.window_title="Dolly - Review warnings",
                           .action_all=extended?"Keep HFS+":"Continue",
-                          .alternate_all=cycle?"Convert":NULL,.alternate_cycle=cycle};
+                          .alternate_all=cycle?"Convert":NULL,.alternate_cycle=cycle,
+                          .keep_window=continuing!=NULL};
+    DollyWarnings *review=continuing?continuing:&standalone;
+    if(continuing)*continuing=standalone;
     const int convert=cycle && cycle->eligible;
     const int omissions=losses && losses->count;
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
     if(omissions) {
-        review.continue_all=finish_macintosh_review;
-        review.continue_context=losses;
+        review->continue_all=finish_macintosh_review;
+        review->continue_context=losses;
     }
 #endif
     int answer=0;
@@ -1115,7 +1118,7 @@ static int review_macintosh_warnings(struct Window *parent,DollyWarnings *pendin
         else
             snprintf(message,sizeof(message),"%s Cannot convert to HFS Standard.\nRoman: %s\nCE: %s\n%s",
                      intro,roman_refusal,ce_refusal,raw);
-        if(!dolly_warning_add(raw_only?pending:&review,"HFS+/X Found",message,
+        if(!dolly_warning_add(raw_only?pending:review,"HFS+/X Found",message,
                               raw_only?"Keep HFS+":NULL))goto done;
     }
     if(dolly_mac_system_newer_than_81(version)) {
@@ -1130,7 +1133,7 @@ static int review_macintosh_warnings(struct Window *parent,DollyWarnings *pendin
          * If no format decision is needed, show it with the I/O and
          * overwrite review at the final preflight. */
         const int choose_format=extended && !raw_only;
-        if(!dolly_warning_add(choose_format?&review:pending,row,message,
+        if(!dolly_warning_add(choose_format?review:pending,row,message,
                               choose_format?NULL:"Continue"))goto done;
     }
     if(cycle && convert) {
@@ -1143,15 +1146,20 @@ static int review_macintosh_warnings(struct Window *parent,DollyWarnings *pendin
                  "Roman is Macintosh Roman; CE is Macintosh Central European. "
                  "%s Choose the encoding used by the destination Mac.%s",
                  selection,omissions?" Optional metadata omissions will be listed here if you choose Convert.":"");
-        if(!dolly_warning_add(&review,"Name encoding",message,NULL))goto done;
+        if(!dolly_warning_add(review,"Name encoding",message,NULL))goto done;
     }
     if(convert && !(cycle->eligible&1u) && roman_refusal &&
-       !dolly_warning_add(&review,"Roman blocked",roman_refusal,NULL))goto done;
+       !dolly_warning_add(review,"Roman blocked",roman_refusal,NULL))goto done;
     if(convert && !(cycle->eligible&2u) && ce_refusal &&
-       !dolly_warning_add(&review,"CE blocked",ce_refusal,NULL))goto done;
-    answer=review.count?dolly_warnings_review(parent,&review):1;
+       !dolly_warning_add(review,"CE blocked",ce_refusal,NULL))goto done;
+    answer=review->count?dolly_warnings_review(parent,review):1;
 done:
-    dolly_warnings_clear(&review);
+    if(answer<=0 || !review->retained_window)dolly_warnings_clear(review);
+    /* The next phase has its own pending rows and approval actions.
+     * Do not hold the caller's script selector or omission callback. */
+    review->alternate_cycle=NULL;
+    review->continue_all=NULL;
+    review->continue_context=NULL;
     return answer>0?answer:0;
 }
 
@@ -1372,12 +1380,30 @@ static int choose_sfs_working_image(struct Window *parent,const char *reason,int
     return choice;
 }
 
+/* Keep the already reviewed Macintosh rows at the front. Destination
+ * checks retain their original order and have not yet been approved. */
+static int prepend_macintosh_review(DollyWarnings *pending,DollyWarnings *review) {
+    if(!review->retained_window)return 1;
+    if(review->count>DOLLY_WARNING_MAX-pending->count)return 0;
+    memmove(pending->items+review->count,pending->items,
+            pending->count*sizeof(*pending->items));
+    for(unsigned i=0;i<review->count;++i) {
+        review->items[i]->confirmed=1;
+        pending->items[i]=review->items[i];
+    }
+    pending->count+=review->count;
+    pending->retained_window=review->retained_window;
+    review->count=0;
+    review->retained_window=NULL;
+    return 1;
+}
+
 static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                      const DollyEndpoint *source,const DollyEndpoint *destination,int restore,unsigned copy_mode,
                      DollyPluginProgress smart_progress,void (*show_status)(const char *),
                      const DollyDlrpTransferResume *resume) {
     DollySurfaceScan *disk=NULL;
-    DollyWarnings warnings={0};
+    DollyWarnings warnings={0},mac_review={0};
     DollyWarning *write_warning;
     WriteApproval write_approval;
     DollyBlockSource *input=NULL,*locked_reader=NULL;
@@ -1651,7 +1677,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     snprintf(ce_refusal,sizeof(ce_refusal),"%s",roman_refusal);
                 }
 #endif
-                mac_action=review_macintosh_warnings(parent,&warnings,mac_system,has_extended,0,script_options,
+                mac_action=review_macintosh_warnings(parent,&warnings,&mac_review,mac_system,has_extended,0,script_options,
                                                      script_hint,losses_to_review,roman_refusal,ce_refusal);
                 if(!mac_action)goto cancel;
             }
@@ -1864,7 +1890,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             if(!resume && (apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format))) {
                 problem=check_mac_system(t,input,&mac_system);
                 if(problem)goto fail;
-                if(!review_macintosh_warnings(parent,&warnings,mac_system,has_extended,1,NULL,0,NULL,NULL,NULL))goto cancel;
+                if(!review_macintosh_warnings(parent,&warnings,NULL,mac_system,has_extended,1,NULL,0,NULL,NULL,NULL))goto cancel;
             }
         }
     }
@@ -2114,6 +2140,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     }
     t->minimum_opens=1u+(!restore && !strcasecmp(t->reader.device.driver,t->device.driver));
     t->expected_opens=t->minimum_opens;
+    if(!prepend_macintosh_review(&warnings,&mac_review)) {
+        problem="Cannot collect all Macintosh and destination warnings.";
+        goto fail;
+    }
     if(!dolly_warnings_review(parent,&warnings)) {
         if(t->failure) {
             problem=t->failure;
@@ -2328,6 +2358,7 @@ fail:
         problem=reason;
     }
 cancel:
+    dolly_warnings_clear(&mac_review);
     free(hfs_losses);
     if(!preview_only && !problem && !t->failure && show_status)
         show_status("Cancelling transfer. Restoring source access...");

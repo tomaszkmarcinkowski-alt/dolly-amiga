@@ -1656,10 +1656,13 @@ reveals additional findings, append them to the open review and move the
 selection to the first new row. For example, **Convert** appends the HFS
 metadata omissions and offers **Omit listed items** without reopening the
 window. That approval does not authorize overwriting the destination.
-The current HFS restore path still reviews overwriting separately, after
-validating the selected conversion and final destination range.
+Restore Image keeps the same window open while it validates the selected
+conversion and final destination range. Dolly then appends the remaining
+preflight rows and the dedicated **Proceed** confirmation. Earlier rows
+stay visible and marked as reviewed. The write confirmation still has
+its original delay, and Cancel or Esc aborts without writing.
 
-The actions have no countdown. If dismounting fails, the same row shows the
+Ordinary acknowledgement actions have no countdown. If dismounting fails, the same row shows the
 failure and requests an explicit decision to proceed at the user's risk.
 Cancel aborts the operation. Any successfully unmounted destination
 partition stays unmounted for the session. Choosing Settings on a pending

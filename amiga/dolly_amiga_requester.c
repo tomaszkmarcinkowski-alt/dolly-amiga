@@ -752,6 +752,8 @@ fallback:
 void dolly_warnings_clear(DollyWarnings *warnings) {
     DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
     unsigned i;
+    if(warnings->retained_window)dolly_amiga_frame_close(warnings->retained_window);
+    warnings->retained_window=NULL;
     for(i=0;i<warnings->count;++i) {
         free(items[i]->text);
         free(items[i]);
@@ -824,7 +826,8 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
     const DollyWarningCycle *cycle=!information?warnings->alternate_cycle:NULL;
     const LONG cycle_extra=cycle?warning_cycle_width(v->window->RPort,cycle)+
                           warning_cycle_label_width(v->window->RPort,cycle)+6:0;
-    const char *button=warnings->action_all?warnings->action_all:warning->button;
+    const char *button=warnings->action_all?warnings->action_all:
+                       warning->button?warning->button:"Proceed";
     LONG action_width=information?0:TextLength(v->window->RPort,(STRPTR)button,strlen(button))+14;
     if(!information && !warnings->action_all && warning->delay_seconds) {
         if(remaining) {
@@ -967,7 +970,7 @@ static void measure_warning_view(WarningView *v,struct RastPort *rp,
     for(i=0;!warnings->information_only && i<warnings->count;++i) {
         const DollyWarning *warning=items[i];
         LONG width=warning_label_width(rp,warnings->action_all?
-                                       warnings->action_all:warning->button)+14;
+                                       warnings->action_all:warning->button?warning->button:"Proceed")+14;
         if(warnings->action_all) {
             if(warnings->alternate_all)width+=warning_label_width(rp,warnings->alternate_all)+14;
             if(warnings->alternate_cycle)width+=warning_cycle_width(rp,warnings->alternate_cycle)+
@@ -1032,7 +1035,12 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
            (cycle->eligible && !(cycle->eligible&(1u<<cycle->initial))))return 0;
         v.alternate_option=cycle->initial;
     }
-    for(unsigned i=0;!warnings->information_only && !warnings->action_all && i<warnings->count;++i)
+    if(!warnings->action_all && !choose_one && !warnings->information_only) {
+        while(pending<warnings->count && items[pending]->confirmed)++pending;
+        if(pending==warnings->count)goto out;
+        v.selected=pending;
+    }
+    for(unsigned i=pending;!warnings->information_only && !warnings->action_all && i<warnings->count;++i)
         if(items[i]->delay_seconds) {
             timer_port=CreateMsgPort();
             if(!timer_port)goto out;
@@ -1055,7 +1063,26 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
     inner_height=max_height-screen->BarHeight-15;
     if(inner_height>10*v.row+28)inner_height=10*v.row+28;
     if(inner_height<min_height)inner_height=min_height;
-    v.window=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
+    v.window=warnings->retained_window;
+    warnings->retained_window=NULL;
+    if(v.window) {
+        struct IntuiMessage *msg;
+        int cancelled=0;
+        /* Ignore old gadget input; a close or Esc during planning
+         * still cancels before any destructive action can be shown. */
+        while((msg=dolly_amiga_frame_message(v.window->UserPort))!=NULL) {
+            if(msg->Class==IDCMP_CLOSEWINDOW ||
+               (msg->Class==IDCMP_RAWKEY && msg->Code==0x45))cancelled=1;
+            if(msg->Class==IDCMP_REFRESHWINDOW) {
+                GT_BeginRefresh(v.window);
+                GT_EndRefresh(v.window,TRUE);
+            }
+            GT_ReplyIMsg(msg);
+        }
+        if(cancelled)goto out;
+        ActivateWindow(v.window);
+    } else {
+        v.window=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
         WA_Title,(ULONG)(warnings->window_title?warnings->window_title:"Dolly - Review warnings"),
         WA_InnerWidth,(ULONG)inner_width,
         WA_InnerHeight,(ULONG)inner_height,
@@ -1066,9 +1093,10 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
         WA_Activate,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_CloseGadget,TRUE,WA_SmartRefresh,TRUE,
         WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|CYCLEIDCMP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
                  IDCMP_RAWKEY|IDCMP_NEWSIZE,TAG_DONE);
-    if(!v.window)goto out;
-    position_open_message(parent,v.window);
-    dolly_amiga_window_font(v.window,0);
+        if(!v.window)goto out;
+        position_open_message(parent,v.window);
+        dolly_amiga_window_font(v.window,0);
+    }
     if(!layout_warning_view(&v) || !WindowLimits(v.window,
            min_width+v.window->BorderLeft+v.window->BorderRight,
            min_height+v.window->BorderTop+v.window->BorderBottom,
@@ -1193,7 +1221,8 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
                 if(action_result>0) {
                     warning->confirmed=1;
                     warning->kept=id==WARN_KEEP;
-                    if(++pending==warnings->count){done=1;result=1;continue;}
+                    do {++pending;} while(pending<warnings->count && items[pending]->confirmed);
+                    if(pending==warnings->count){done=1;result=1;continue;}
                     v.selected=pending;
                 }
                 v.page=0;
@@ -1220,7 +1249,20 @@ out:
     if(timer_open)CloseDevice(&timer->tr_node);
     if(timer)DeleteIORequest(&timer->tr_node);
     if(timer_port)DeleteMsgPort(timer_port);
-    if(v.window)dolly_amiga_frame_close(v.window);
+    if(v.window && warnings->action_all && warnings->keep_window && result>0) {
+        struct RastPort *rp=v.window->RPort;
+        static const char preparing[]="Preparing transfer...";
+        if(v.gadgets)RemoveGList(v.window,v.gadgets,-1);
+        SetDrMd(rp,JAM1);
+        SetAPen(rp,v.info->dri_Pens[BACKGROUNDPEN]);
+        RectFill(rp,v.window->BorderLeft,v.window->BorderTop,
+                 v.window->Width-v.window->BorderRight-1,
+                 v.window->Height-v.window->BorderBottom-1);
+        SetAPen(rp,v.info->dri_Pens[TEXTPEN]);
+        Move(rp,v.window->BorderLeft+12,v.window->BorderTop+10+rp->TxBaseline);
+        role_text(rp,preparing,sizeof(preparing)-1,1);
+        warnings->retained_window=v.window;
+    } else if(v.window)dolly_amiga_frame_close(v.window);
     if(v.gadgets)FreeGadgets(v.gadgets);
     if(v.visual)FreeVisualInfo(v.visual);
     if(v.info)FreeScreenDrawInfo(screen,v.info);
