@@ -418,8 +418,18 @@ whose SHA-256 matched the expected signature-only patch exactly:
 `d01058dab18c5f845366f606765e5b3d9f9fbbd02c737e100abecab8e942d648`.
 The source hash was unchanged. A byte-exact boot copy of the output
 cold-booted to Finder in ShapeShifter 3.12 as its sole FileDisk, with
-no CD, floppy or physical device. This test does not qualify boot after
-full primary erasure or a volume with two bootable installations.
+no CD, floppy or physical device. That test qualifies signature-only repair, not a volume with two
+bootable installations.
+
+The companion cold-boot test used a fresh copy of the same volume, with
+all 162 primary MDB bytes erased and the intact alternate still pointing
+to CNID 18. Disk Vet **Repair copy** under AmigaOS 3.2 produced exactly
+the pre-damage FileDisk (SHA-256
+`cb8d99d11d861cac934bc5f6234e67da29ee1c6a9b67a65b9611b2df4a71ba66`);
+the damaged input remained unchanged. ShapeShifter 3.12 cold-booted a
+byte-exact copy to Mac OS 8.1 Finder from that sole FileDisk, with no
+fallback media. This qualifies full primary erasure when the alternate
+still has the working blessing; it does not infer a lost newer choice.
 
 ## Disk Vet: isolated HFS free-block counter repair
 
