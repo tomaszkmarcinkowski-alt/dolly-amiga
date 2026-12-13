@@ -661,14 +661,6 @@ out:
     return result;
 }
 
-/* Intuition uses one screen font, so wrap the plain text before handing it
- * over. Dolly Warning retains its badges; an oversized native notice falls
- * back to a plain Dolly window, not a role-marked warning. */
-int dolly_amiga_message_request(struct Window *parent,const char *title,const char *body,
-                               const char *first,const char *second,const char *third) {
-    return message_request(parent,title,body,first,second,third,NULL,NULL);
-}
-
 int dolly_amiga_evidence_request(struct Window *parent,const char *title,const char *body,
                                 const char *question,const char *note,
                                 const char *accept,const char *cancel) {
@@ -746,7 +738,8 @@ int dolly_amiga_easy_request(struct Window *parent,const char *title,const char 
     return result<0?0:count==1u?1:(int)result;
 fallback:
     if(screen_font)CloseFont(screen_font);
-    return dolly_amiga_message_request(parent,title,body,first,second,third);
+    /* Oversized native notices use a plain Dolly window, without warning badges. */
+    return message_request(parent,title,body,first,second,third,NULL,NULL);
 }
 
 void dolly_warnings_clear(DollyWarnings *warnings) {

@@ -443,9 +443,10 @@ if(DOLLY_NATIVE_ONLY)
     set_property(SOURCE src/dolly_allocation_probe.c APPEND PROPERTY
       COMPILE_OPTIONS -ffunction-sections -fdata-sections)
 
-    # Do not keep host-only history reporting in the native GUI binary
-    # until that mode has an Amiga entry point.
-    set_property(SOURCE src/dolly_disk_vet.c APPEND PROPERTY
+    # Let the native GUI omit host-only audit/transaction wrappers and
+    # helpers only the standalone plugin probe needs.
+    set_property(SOURCE src/dolly_disk_vet.c src/dolly_unformat_selective_txn.c
+      src/dolly_unformat_sfs.c amiga/dolly_amiga_plugin_catalog.c APPEND PROPERTY
       COMPILE_OPTIONS -ffunction-sections -fdata-sections)
 
     # Size-optimize GUI setup and inspection, not the sector, decode,
