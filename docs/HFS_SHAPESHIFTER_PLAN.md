@@ -343,11 +343,11 @@ repair on a separate staged image, with independent verification.
 
 ## Disk Vet: isolated HFS free-block counter repair
 
-The first repair only corrects a stale primary `drFreeBks` on a clean,
-flat HFS Standard image. Both MDBs must agree outside that field in
+The repair corrects an isolated stale `drFreeBks` in the primary MDB,
+the alternate MDB, or both, on a clean flat HFS Standard image. Both MDBs must agree outside that field in
 their defined metadata, and the Catalog, Extents Overflow and allocation
 bitmap must independently account for both forks and all used blocks.
-A stale alternate alone is not repaired. Competing MDBs, dirty volumes,
+Competing MDBs, dirty volumes,
 shared, free-but-claimed or unclaimed allocations, and invalid or
 incomplete tree checks are not repaired. Nothing is rebuilt or freed.
 

@@ -6030,9 +6030,14 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes)
         v->result=view?"Incorrect HFS free-block count; repaired copy available":
             status==DOLLY_HFS_AUDIT_OK?"HFS allocation audit passed":"HFS issues found; no supported repair";
         if(audit->bitmap_scanned) {
-            snprintf(line,sizeof(line),"HFS free blocks: MDB %lu, bitmap %lu; audit flags 0x%08lX.",
-                     (unsigned long)audit->recorded_free_blocks,(unsigned long)audit->free_blocks,
-                     (unsigned long)audit->issues);
+            if(view)
+                snprintf(line,sizeof(line),"HFS free blocks: primary MDB %lu, alternate MDB %lu, verified bitmap %lu.",
+                         (unsigned long)audit->recorded_free_blocks,
+                         (unsigned long)result.detail.repair.previous_alternate,(unsigned long)audit->free_blocks);
+            else
+                snprintf(line,sizeof(line),"HFS free blocks: primary MDB %lu, bitmap %lu; audit flags 0x%08lX.",
+                         (unsigned long)audit->recorded_free_blocks,(unsigned long)audit->free_blocks,
+                         (unsigned long)audit->issues);
             add_line(v,audit->issues?DOLLY_VET_LIMIT:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
         }
         if(!view && status!=DOLLY_HFS_AUDIT_OK && why)

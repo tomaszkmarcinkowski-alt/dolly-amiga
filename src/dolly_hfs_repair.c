@@ -55,13 +55,21 @@ const char *dolly_hfs_open_free_count_repair(DollyBlockSource *source,DollyHfsFr
     const unsigned char *primary=v->before[0],*alternate=v->before[1];
     const DollyHfsAuditStatus status=plan->audit_status=
         dolly_hfs_audit_ownership(source,0,length,&plan->audit);
+    plan->previous_alternate=get16(alternate+FREE_FIELD);
+    const uint32_t free_blocks=plan->audit.free_blocks;
     if(status==DOLLY_HFS_AUDIT_OK) {
-        why="No incorrect primary HFS free-block count was found.";
-        goto fail;
+        if(plan->previous_alternate==free_blocks) {
+            why="No incorrect HFS free-block count was found.";
+            goto fail;
+        }
+        /* The general ownership audit compares the primary MDB. Report
+         * a backup-only discrepancy in this more restrictive repair path. */
+        plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
+        plan->audit.issues|=DOLLY_HFS_FREE_COUNT_DIFFERS;
     }
     why="Dolly can only correct an isolated HFS free-block count with verified allocation ownership.";
-    if(status!=DOLLY_HFS_AUDIT_ISSUES || !plan->audit.ownership_scanned ||
-       plan->audit.issues!=DOLLY_HFS_FREE_COUNT_DIFFERS || plan->audit.free_blocks>UINT16_MAX ||
+    if(plan->audit_status!=DOLLY_HFS_AUDIT_ISSUES || !plan->audit.ownership_scanned ||
+       plan->audit.issues!=DOLLY_HFS_FREE_COUNT_DIFFERS || free_blocks>UINT16_MAX ||
        get16(primary+FREE_FIELD)!=plan->audit.recorded_free_blocks)
         goto fail;
     /* Do not synchronize old alternate metadata or infer which layout is
@@ -70,20 +78,21 @@ const char *dolly_hfs_open_free_count_repair(DollyBlockSource *source,DollyHfsFr
     if(memcmp(primary,alternate,FREE_FIELD) ||
        memcmp(primary+FREE_FIELD+2,alternate+FREE_FIELD+2,MDB_BYTES-FREE_FIELD-2))
         goto fail;
-    plan->previous_alternate=get16(alternate+FREE_FIELD);
-    const uint32_t free_blocks=plan->audit.free_blocks;
     v->free_bytes[0]=(unsigned char)(free_blocks>>8);
     v->free_bytes[1]=(unsigned char)free_blocks;
     why="Cannot construct the read-only HFS repair preview.";
     if(dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
     DollyHfsAudit after;
+    unsigned char checked_alternate[2];
     if(dolly_hfs_audit_ownership(*view,0,length,&after)!=DOLLY_HFS_AUDIT_OK ||
        !after.ownership_scanned || after.free_blocks!=free_blocks ||
        after.allocated_blocks!=plan->audit.allocated_blocks ||
        after.catalog_files!=plan->audit.catalog_files ||
        after.data_blocks!=plan->audit.data_blocks ||
        after.resource_blocks!=plan->audit.resource_blocks ||
-       after.overflow_records_matched!=plan->audit.overflow_records_matched) {
+       after.overflow_records_matched!=plan->audit.overflow_records_matched ||
+       dolly_block_read(*view,v->offsets[1]+FREE_FIELD,checked_alternate,sizeof(checked_alternate)).status!=DOLLY_BLOCK_OK ||
+       get16(checked_alternate)!=free_blocks) {
         dolly_block_close(*view);
         *view=NULL;
         return "The proposed HFS repair failed its independent allocation check.";

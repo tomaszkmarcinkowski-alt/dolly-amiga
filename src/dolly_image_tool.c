@@ -990,8 +990,10 @@ static int repair_hfs_file(const char *input,const char *destination) {
     if(!publish_hfs_file(view,destination,repair.audit.allocated_blocks,repair.audit.free_blocks))
         goto done;
     ok=1;
-    printf("Verified HFS free-block repair: %" PRIu32 " -> %" PRIu32
-           ". Original image unchanged.\n",repair.audit.recorded_free_blocks,repair.audit.free_blocks);
+    printf("Verified HFS free-block repair: primary %" PRIu32 " -> %" PRIu32
+           ", alternate %u -> %" PRIu32 ". Original image unchanged.\n",
+           repair.audit.recorded_free_blocks,repair.audit.free_blocks,
+           (unsigned)repair.previous_alternate,repair.audit.free_blocks);
 done:
     if(!ok)fprintf(stderr,"%s\n",why);
     dolly_block_close(view);

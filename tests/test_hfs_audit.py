@@ -212,7 +212,7 @@ def run_owner_cases(tool, folder):
     assert repaired.read_bytes() == expected
     assert b"Existing files are protected" in run_repair(stale, dest=input_file)
     repaired.unlink()
-    assert b"No incorrect primary" in run_repair(volume)
+    assert b"No incorrect HFS free-block count" in run_repair(volume)
     for offset, fmt, value in (
         (PRIMARY + 10, ">H", 0),  # dirty primary
         (ALT + 10, ">H", 0),  # alternate does not corroborate
@@ -228,7 +228,21 @@ def run_owner_cases(tool, folder):
         assert not repaired.exists()
     alternate_only = bytearray(volume)
     struct.pack_into(">H", alternate_only, ALT + 34, 88)
-    assert b"No incorrect primary" in run_repair(alternate_only)
+    assert b"alternate 88 -> 4993" in run_repair(alternate_only, success=True)
+    assert repaired.read_bytes() == volume
+    repaired.unlink()
+    primary_only = bytearray(volume)
+    struct.pack_into(">H", primary_only, PRIMARY + 34, 1234)
+    assert b"primary 1234 -> 4993" in run_repair(primary_only, success=True)
+    assert repaired.read_bytes() == volume
+    repaired.unlink()
+    both_equal_stale = bytearray(primary_only)
+    struct.pack_into(">H", both_equal_stale, ALT + 34, 1234)
+    assert b"alternate 1234 -> 4993" in run_repair(both_equal_stale, success=True)
+    assert repaired.read_bytes() == volume
+    repaired.unlink()
+    alternate_only[ALT + 2] ^= 1  # Same geometry but metadata elsewhere disagree.
+    assert b"disagree outside the free-block count" in run_repair(alternate_only)
     assert not repaired.exists()
 
     record = leaf + 14 + len(key)

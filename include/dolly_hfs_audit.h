@@ -61,7 +61,7 @@ typedef struct DollyHfsFreeCountRepair {
     DollyHfsAuditStatus audit_status;
     uint16_t previous_alternate;
 } DollyHfsFreeCountRepair;
-/* Flat HFS Standard, isolated stale primary free count, verified ownership.
+/* Flat HFS Standard, isolated stale free count in either MDB, verified ownership.
  * Projects only the two MDB counter fields. The view borrows the unchanged
  * source until closed. Never patches a device or existing image. */
 const char *dolly_hfs_open_free_count_repair(DollyBlockSource *source,DollyHfsFreeCountRepair *plan,
