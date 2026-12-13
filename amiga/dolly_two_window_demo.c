@@ -748,7 +748,7 @@ static void update_main_status(void) {
         text_copy(main_view.status_label,sizeof(main_view.status_label),source_file_status);
     else if(selected_operation==DOLLY_DEMO_INVENTORY && can)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
-                  "Ready for read-only Information.");
+                  "Ready for Information.");
     else if(selected_operation==DOLLY_DEMO_DISK_VET)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   can?(vet_mode==VET_HISTORY_MODE?"Ready to scan for deleted files (read-only).":

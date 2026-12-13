@@ -13,6 +13,7 @@
 #include <intuition/screens.h>
 #include <libraries/gadtools.h>
 #include <exec/lists.h>
+#include <utility/hooks.h>
 #define DOLLY_INVENTORY_ROWS (DOLLY_PART_MAX + 1u)
 typedef struct DollyNativeInventoryView {
     struct Window *window;
@@ -52,6 +53,7 @@ typedef struct DollyNativeInventoryView {
     struct List hfs_rows,hfs_header;
     struct Node hfs_nodes[DOLLY_MAC_SYSTEM_FOLDER_LIMIT],hfs_header_nodes[4];
     struct Gadget *hfs_listview,*hfs_header_view,*hfs_bless;
+    struct Hook hfs_row_render;
     unsigned hfs_selected;
     ULONG hfs_top_item,hfs_header_top;
 } DollyNativeInventoryView;

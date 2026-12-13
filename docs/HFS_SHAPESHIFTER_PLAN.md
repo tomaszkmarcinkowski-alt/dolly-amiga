@@ -437,7 +437,8 @@ still has the working blessing; it does not infer a lost newer choice.
 **System Folders** ListView beneath it, split approximately 50/50.
 Both use the standard Dolly scroll arrows. The lower list shows catalog
 paths and each readable System's Mac OS version in parentheses. The
-current folder is marked and preselected when present. The recessed
+current folder is shown in bold (GadTools V39+) and preselected when
+present. On older GadTools the row has a (Current) prefix. The recessed
 panel shows operation status. The layout sizes its rows and controls to
 the selected UI font and retains the selection when resized.
 
@@ -472,7 +473,11 @@ journaled volumes. They test metadata selection, not cold boot.
 WinUAE on AmigaOS 3.2 at 640×256 (Topaz 8) showed both lists with
 16×8 scroll arrows. On a disposable FileDisk, cancelling left all
 bytes intact; blessing the second folder changed only the primary
-MDB blessing field and created no file.
+MDB blessing field and created no file. A separate WinUAE run on
+disposable images verified a DeviceDisk in an RDB partition and a selected
+HFSX volume on a two-volume APM disk. Whole-image comparisons confirmed
+that only the expected primary header bytes changed and neighboring volumes
+and the partition tables were untouched.
 
 ## Disk Vet: isolated HFS free-block counter repair
 

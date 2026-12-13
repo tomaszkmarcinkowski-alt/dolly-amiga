@@ -584,10 +584,51 @@ static int hfs_bless_enabled(const DollyNativeInventoryView *v) {
         !dolly_mac_system_newer_than_81(list->folders[v->hfs_selected].version);
 }
 
+/* GadTools V39 listview hook: a0=hook, a2=row, a1=draw message.
+ * The entry bridge supplies the stack ABI used by our C build. */
+extern ULONG dolly_inventory_system_row_hook(void);
+__asm__(".text\n"
+        "_dolly_inventory_system_row_hook:\n"
+        "move.l %a1,-(%sp)\n"
+        "move.l %a2,-(%sp)\n"
+        "move.l %a0,-(%sp)\n"
+        "jsr _dolly_inventory_system_row_draw\n"
+        "lea 12(%sp),%sp\n"
+        "rts\n");
+
+ULONG __attribute__((used)) dolly_inventory_system_row_draw(struct Hook *hook,
+                                           struct Node *node,const struct LVDrawMsg *msg) {
+    if(msg->lvdm_MethodID!=LV_DRAW)return LVCB_UNKNOWN;
+    (void)hook;
+    const struct Rectangle bounds=msg->lvdm_Bounds;
+    struct RastPort rp=*msg->lvdm_RastPort;
+    const UWORD *pens=msg->lvdm_DrawInfo->dri_Pens;
+    const int selected=msg->lvdm_State==LVR_SELECTED || msg->lvdm_State==LVR_SELECTEDDISABLED;
+    const int is_current=node->ln_Pri!=0;
+    SetDrMd(&rp,JAM1);
+    SetAPen(&rp,pens[selected?FILLPEN:BACKGROUNDPEN]);
+    RectFill(&rp,bounds.MinX,bounds.MinY,bounds.MaxX,bounds.MaxY);
+    SetAPen(&rp,pens[selected?FILLTEXTPEN:TEXTPEN]);
+    SetSoftStyle(&rp,is_current?FSF_BOLD:0,FSF_BOLD);
+    LONG w=bounds.MaxX-bounds.MinX+1,h=bounds.MaxY-bounds.MinY+1;
+    struct TextExtent extent;
+    if(w>5 && h>=rp.TxHeight) {
+        ULONG fit=TextFit(&rp,(STRPTR)node->ln_Name,strlen(node->ln_Name),&extent,NULL,1,w-5,h);
+        if(fit) {
+            Move(&rp,bounds.MinX+2,bounds.MinY+(h-rp.TxHeight)/2+rp.TxBaseline);
+            Text(&rp,(STRPTR)node->ln_Name,fit);
+        }
+    }
+    return LVCB_OK;
+}
+
 static void format_system_row(DollyNativeInventoryView *v,unsigned i,LONG width) {
     const DollyMacSystemFolder *row=&v->hfs_folders->folders[i];
     DollyMacSystem version=row->version;
-    const char *mark=row->cnid==v->hfs_folders->current_cnid?"* ":"";
+    const int current=row->cnid==v->hfs_folders->current_cnid;
+    const char *mark=current && GadToolsBase->lib_Version<39?"(Current) ":"";
+    v->hfs_nodes[i].ln_Pri=(BYTE)current;
+    if(current && GadToolsBase->lib_Version>=39)width-=3;
     char suffix[36];
     if(version.patch)snprintf(suffix,sizeof(suffix)," (Mac OS %u.%u.%u)",version.major,version.minor,version.patch);
     else snprintf(suffix,sizeof(suffix)," (Mac OS %u.%u)",version.major,version.minor);
@@ -694,8 +735,10 @@ static int rebuild_hfs_inventory(DollyNativeInventoryView *v) {
         ng.ng_LeftEdge=(WORD)l.x;ng.ng_TopEdge=(WORD)l.list_y;
         ng.ng_Width=(WORD)(l.right-l.x);ng.ng_Height=(WORD)l.list_h;
         ng.ng_GadgetID=INV_SYSTEM_ID;
+        v->hfs_row_render.h_Entry=(HOOKFUNC)dolly_inventory_system_row_hook;
         v->hfs_listview=last=CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&v->hfs_rows,
             GTLV_ShowSelected,0,GTLV_Selected,(ULONG)v->hfs_selected,GTLV_Top,v->hfs_top_item,
+            GadToolsBase->lib_Version>=39?GTLV_CallBack:TAG_IGNORE,(ULONG)&v->hfs_row_render,
             GTLV_ScrollWidth,(ULONG)INV_MAC_SCROLL_WIDTH,TAG_DONE);
         if(!last)return 0;
     }
