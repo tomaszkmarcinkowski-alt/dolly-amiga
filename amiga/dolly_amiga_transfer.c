@@ -1054,13 +1054,23 @@ static const char *check_mac_system(DollyAmigaTransfer *t,DollyBlockSource *sour
 
 enum { HFS_CONVERT_NONE, HFS_CONVERT_ASCII, HFS_CONVERT_MACCE, HFS_CONVERT_MACROMAN };
 
-static int review_macintosh_warnings(struct Window *parent,DollyMacSystem version,int extended,int convert,
-                                      const char *conversion_refusal) {
+static int review_macintosh_warnings(struct Window *parent,DollyMacSystem version,int extended,
+                                      const DollyWarningCycle *cycle,unsigned hint,int omissions,
+                                      const char *roman_refusal,const char *ce_refusal) {
     DollyWarnings review={.window_title="Dolly - Review warnings",.action_all="Continue",
-                          .alternate_all=convert==HFS_CONVERT_MACCE?"Convert (Mac CE)":
-                                         convert==HFS_CONVERT_MACROMAN?"Convert (MacRoman)":
-                                         convert==HFS_CONVERT_ASCII?"Convert to HFS":NULL};
+                          .alternate_all=cycle?"Convert":NULL,.alternate_cycle=cycle};
+    const int convert=cycle && cycle->eligible;
     int answer=0;
+    if(cycle && !convert) {
+        char why[440];
+        if(!strcmp(roman_refusal,ce_refusal))
+            snprintf(why,sizeof(why),"Cannot convert to HFS Standard. %s",roman_refusal);
+        else
+            snprintf(why,sizeof(why),"Cannot convert to HFS Standard.\nRoman: %s\nCE: %s",
+                     roman_refusal,ce_refusal);
+        /* Keep the refusal in the first, initially selected row. */
+        if(!dolly_warning_add(&review,"Cannot convert",why,NULL))goto done;
+    }
     if(dolly_mac_system_newer_than_81(version)) {
         char number[22],row[36],message[220];
         if(version.patch)snprintf(number,sizeof(number),"%u.%u.%u",version.major,version.minor,version.patch);
@@ -1078,18 +1088,22 @@ static int review_macintosh_warnings(struct Window *parent,DollyMacSystem versio
         "Mac OS Extended (HFS+ or HFSX) was found in the source. "
         "This filesystem is not bootable on 68k Macintosh. "
         "You can cancel or continue anyway.",NULL))goto done;
-    if(convert==HFS_CONVERT_MACCE &&
-       !dolly_warning_add(&review,"Name encoding",
-          "The names can be preserved in Macintosh Central European. "
-          "Choose this only if the destination Mac uses that encoding. "
-          "Polish uppercase and lowercase letters remain distinct in HFS Standard.",NULL))goto done;
-    if(convert==HFS_CONVERT_MACROMAN &&
-       !dolly_warning_add(&review,"Name encoding",
-          "The names can be preserved in Macintosh Roman. "
-          "Choose this only if the destination Mac uses that encoding. "
-          "Dolly uses the name order checked on English Mac OS 8.1.",NULL))goto done;
-    if(conversion_refusal && *conversion_refusal &&
-       !dolly_warning_add(&review,"Conversion unavailable",conversion_refusal,NULL))goto done;
+    if(cycle && convert) {
+        const char *selection=cycle->eligible==1u?"Only Roman preserves all names.":
+                              cycle->eligible==2u?"Only CE preserves all names.":
+                              hint==1u?"The source suggests Roman.":hint==2u?"The source suggests CE.":
+                              "No clear source preference. Roman is the default.";
+        char message[300];
+        snprintf(message,sizeof(message),
+                 "Roman is Macintosh Roman; CE is Macintosh Central European. "
+                 "%s Choose the encoding used by the destination Mac.%s",
+                 selection,omissions?" Optional metadata omissions are reviewed separately.":"");
+        if(!dolly_warning_add(&review,"Name encoding",message,NULL))goto done;
+    }
+    if(convert && !(cycle->eligible&1u) && roman_refusal &&
+       !dolly_warning_add(&review,"Roman blocked",roman_refusal,NULL))goto done;
+    if(convert && !(cycle->eligible&2u) && ce_refusal &&
+       !dolly_warning_add(&review,"CE blocked",ce_refusal,NULL))goto done;
     answer=review.count?dolly_warnings_review(parent,&review):1;
 done:
     dolly_warnings_clear(&review);
@@ -1533,9 +1547,14 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             goto fail;
         }
         if(disk->is_rdb_partition && disk->sector_bytes==512u) {
-            int hfs_choice=0,convert=HFS_CONVERT_NONE,mac_action=1;
-            char conversion_refusal[224]="";
+            int hfs_choice=0,mac_action=1,review_omissions=0;
+            char roman_refusal[192]="",ce_refusal[192]="";
+            unsigned script_hint=0;
+            const DollyWarningCycle *script_options=NULL;
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+            static const char *script_labels[]={"Roman","CE",NULL};
+            unsigned script=0;
+            DollyWarningCycle script_cycle={"Script:",script_labels,0,0,&script};
             hfs_choice=!resume && !t->image.is_dly &&
                 dolly_block_size(t->image.blocks)!=t->target.length &&
                 dolly_shapeshifter_file_fits(t->target.length);
@@ -1551,43 +1570,57 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 if(problem)goto fail;
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
                 if(try_conversion && apple_format==DOLLY_APPLE_HFS_PLUS) {
-                    if(show_status)show_status("Checking if this FileDisk can be converted to HFS Standard...");
-                    const char *strict=open_hfs_conversion(t,NULL,HFS_CONVERT_ASCII);
-                    if(!strict)convert=HFS_CONVERT_ASCII;
-                    if(strict)snprintf(conversion_refusal,sizeof(conversion_refusal),"%s",strict);
+                    script_options=&script_cycle;
+                    if(show_status)show_status("Checking Macintosh Roman and Central European names...");
+                    const char *why=open_hfs_conversion(t,NULL,HFS_CONVERT_MACROMAN);
+                    if(!why)script_cycle.eligible|=1u;
+                    else snprintf(roman_refusal,sizeof(roman_refusal),"%s",why);
                     dolly_amiga_hfs_close(&t->hfs);
-                    if(!convert && (hfs_losses=malloc(sizeof(*hfs_losses)))!=NULL) {
+                    why=open_hfs_conversion(t,NULL,HFS_CONVERT_MACCE);
+                    if(!why)script_cycle.eligible|=2u;
+                    else snprintf(ce_refusal,sizeof(ce_refusal),"%s",why);
+                    dolly_amiga_hfs_close(&t->hfs);
+                    /* Preserve the separate, explicitly reviewed ASCII
+                     * omissions path. The two scripts encode the tested
+                     * ASCII repertoire identically and omit nothing else. */
+                    if(!script_cycle.eligible && (hfs_losses=malloc(sizeof(*hfs_losses)))!=NULL) {
                         DollyHfsPluginResult plan;
-                        const char *why=dolly_amiga_hfs_call_review(&t->hfs,DOLLY_HFS_OP_PLAN_OMISSIONS,
+                        why=dolly_amiga_hfs_call_review(&t->hfs,DOLLY_HFS_OP_PLAN_OMISSIONS,
                             t->image.blocks,0,dolly_block_size(t->image.blocks),t->target.length/512u,
                             &plan,hfs_losses);
-                        if(!why && hfs_losses->count>0)convert=HFS_CONVERT_ASCII;
-                        if(why)snprintf(conversion_refusal,sizeof(conversion_refusal),"%s",why);
+                        if(!why && hfs_losses->count) {
+                            script_cycle.eligible=3u;
+                            review_omissions=1;
+                        }
                         dolly_amiga_hfs_close(&t->hfs);
-                        if(!convert){free(hfs_losses);hfs_losses=NULL;}
+                        if(!review_omissions){free(hfs_losses);hfs_losses=NULL;}
                     }
-                    if(!convert) {
-                        const char *ce=open_hfs_conversion(t,NULL,HFS_CONVERT_MACCE);
-                        if(!ce)convert=HFS_CONVERT_MACCE;
+                    if(script_cycle.eligible==3u) {
+                        DollyHfsPluginResult advisory;
+                        if(!dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_SCRIPT_HINT,t->image.blocks,
+                                               0,dolly_block_size(t->image.blocks),0,&advisory))
+                            script_hint=advisory.detail.script_hint;
                         dolly_amiga_hfs_close(&t->hfs);
                     }
-                    if(!convert) {
-                        const char *roman=open_hfs_conversion(t,NULL,HFS_CONVERT_MACROMAN);
-                        if(!roman)convert=HFS_CONVERT_MACROMAN;
-                        dolly_amiga_hfs_close(&t->hfs);
-                    }
-                    if(convert)conversion_refusal[0]=0;
+                    if(script_cycle.eligible==2u ||
+                       (script_cycle.eligible==3u && script_hint==2u))script_cycle.initial=1u;
+                } else if(try_conversion && has_extended) {
+                    script_options=&script_cycle;
+                    snprintf(roman_refusal,sizeof(roman_refusal),"Conversion requires a flat, supported HFS Plus volume.");
+                    snprintf(ce_refusal,sizeof(ce_refusal),"%s",roman_refusal);
                 }
 #endif
-                mac_action=review_macintosh_warnings(parent,mac_system,has_extended,convert,conversion_refusal);
+                mac_action=review_macintosh_warnings(parent,mac_system,has_extended,script_options,
+                                                     script_hint,review_omissions,roman_refusal,ce_refusal);
                 if(!mac_action)goto cancel;
             }
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
-            if(mac_action==2 && convert) {
+            if(mac_action==2 && script<2u && (script_cycle.eligible&(1u<<script))) {
+                const int convert=script?HFS_CONVERT_MACCE:HFS_CONVERT_MACROMAN;
                 if(hfs_losses && !review_hfs_omissions(parent,hfs_losses))goto cancel;
                 problem=lock_hfs_filedisk(t,source->path,disk->buffer);
                 if(!problem && show_status)show_status("Preparing and auditing HFS Standard...");
-                if(!problem)problem=open_hfs_conversion(t,hfs_losses,convert);
+                if(!problem)problem=open_hfs_conversion(t,hfs_losses,hfs_losses?HFS_CONVERT_ASCII:convert);
                 if(problem)goto fail;
                 hfs_omitted=hfs_losses?hfs_losses->count:0;
                 hfs_name_mode=convert;
@@ -1791,7 +1824,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             if(!resume && (apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format))) {
                 problem=check_mac_system(t,input,&mac_system);
                 if(problem)goto fail;
-                if(!review_macintosh_warnings(parent,mac_system,has_extended,0,NULL))goto cancel;
+                if(!review_macintosh_warnings(parent,mac_system,has_extended,NULL,0,0,NULL,NULL))goto cancel;
             }
         }
     }

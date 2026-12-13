@@ -780,7 +780,7 @@ DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
     return warning;
 }
 
-enum { WARN_LIST=1,WARN_ACTION,WARN_SETTINGS,WARN_NEXT,WARN_CANCEL,WARN_KEEP,WARN_MOUNT, WARN_SAVE_RESTORE,WARN_SELECT_RESTORE,WARN_ALTERNATE_ALL };
+enum { WARN_LIST=1,WARN_ACTION,WARN_SETTINGS,WARN_NEXT,WARN_CANCEL,WARN_KEEP,WARN_MOUNT, WARN_SAVE_RESTORE,WARN_SELECT_RESTORE,WARN_ALTERNATE_ALL,WARN_ALTERNATE_CYCLE };
 enum { WARN_MOUNT_WIDTH=26 };
 static const char mount_label[]="Mount destination volumes";
 static const char restore_label[]="Save restore file";
@@ -793,7 +793,7 @@ typedef struct WarningView {
     APTR visual;
     LONG x,y,width,height,row,button_y,list_min,detail_min;
     unsigned selected,page,lines_per_page,linked_warnings;
-    unsigned remaining;
+    unsigned remaining,alternate_option;
     char timed_label[40];
     int mount_checked,restore_checked;
 } WarningView;
@@ -801,6 +801,16 @@ typedef struct WarningView {
 static struct Gadget *warning_button(WarningView *v,struct Gadget *last,UWORD id,
                                     LONG x,LONG y,LONG width,const char *label,int disabled) {
     return dolly_amiga_dialog_button(last,v->visual,x,y,width,v->row,id,label,disabled);
+}
+
+static LONG warning_cycle_width(struct RastPort *rp,const DollyWarningCycle *cycle) {
+    LONG a=TextLength(rp,(STRPTR)cycle->labels[0],strlen(cycle->labels[0]));
+    LONG b=TextLength(rp,(STRPTR)cycle->labels[1],strlen(cycle->labels[1]));
+    return (a>b?a:b)+34;
+}
+
+static LONG warning_cycle_label_width(struct RastPort *rp,const DollyWarningCycle *cycle) {
+    return TextLength(rp,(STRPTR)cycle->label,strlen(cycle->label))+10;
 }
 
 static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWarning *warning,
@@ -811,6 +821,9 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
     struct NewGadget ng={0};
     LONG left=v->window->BorderLeft+6;
     const int information=warnings->information_only;
+    const DollyWarningCycle *cycle=!information?warnings->alternate_cycle:NULL;
+    const LONG cycle_extra=cycle?warning_cycle_width(v->window->RPort,cycle)+
+                          warning_cycle_label_width(v->window->RPort,cycle)+6:0;
     const char *button=warnings->action_all?warnings->action_all:warning->button;
     LONG action_width=information?0:TextLength(v->window->RPort,(STRPTR)button,strlen(button))+14;
     if(!information && !warnings->action_all && warning->delay_seconds) {
@@ -840,7 +853,7 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
     for(i=0;i<warnings->count;++i)
         items[i]->row[0]=items[i]->kept?'-':items[i]->confirmed?'+':' ';
     last=CreateContext(&v->gadgets);
-    if(!last || action_width+more_width+alternate_width+20>v->width)return 0;
+    if(!last || action_width+more_width+alternate_width+cycle_extra+20>v->width)return 0;
     ng.ng_LeftEdge=(WORD)left;
     ng.ng_TopEdge=(WORD)v->y;
     ng.ng_Width=(WORD)(v->x-left-6);
@@ -861,7 +874,22 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
     if(alternate_width) {
         v->settings=last=warning_button(v,last,warnings->action_all?WARN_ALTERNATE_ALL:
                                        warning->can_keep?WARN_KEEP:WARN_SETTINGS,
-                                       v->x+10+action_width,v->button_y,alternate_width,alternate,!can_act);
+                                       v->x+10+action_width,v->button_y,alternate_width,alternate,
+                                       !can_act || (cycle && !(cycle->eligible&(1u<<v->alternate_option))));
+        if(!last)return 0;
+    }
+    if(cycle && alternate_width) {
+        ng.ng_LeftEdge=(WORD)(v->x+16+action_width+alternate_width+
+                               warning_cycle_label_width(v->window->RPort,cycle));
+        ng.ng_TopEdge=(WORD)v->button_y;
+        ng.ng_Width=(WORD)warning_cycle_width(v->window->RPort,cycle);
+        ng.ng_Height=(WORD)v->row;
+        ng.ng_GadgetID=WARN_ALTERNATE_CYCLE;
+        ng.ng_GadgetText=(STRPTR)cycle->label;
+        ng.ng_Flags=PLACETEXT_LEFT;
+        last=CreateGadget(CYCLE_KIND,last,&ng,GTCY_Labels,(ULONG)cycle->labels,
+                          GTCY_Active,(ULONG)v->alternate_option,
+                          GA_Disabled,(ULONG)(!can_act || cycle->eligible!=3u),TAG_DONE);
         if(!last)return 0;
     }
     v->next=last=warning_button(v,last,WARN_NEXT,v->x+v->width-more_width-4,
@@ -942,6 +970,8 @@ static void measure_warning_view(WarningView *v,struct RastPort *rp,
                                        warnings->action_all:warning->button)+14;
         if(warnings->action_all) {
             if(warnings->alternate_all)width+=warning_label_width(rp,warnings->alternate_all)+14;
+            if(warnings->alternate_cycle)width+=warning_cycle_width(rp,warnings->alternate_cycle)+
+                                                warning_cycle_label_width(rp,warnings->alternate_cycle)+6;
             if(width>v->detail_min)v->detail_min=width;
             break;
         }
@@ -994,6 +1024,14 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
     const int choose_one=warnings->choices && !warnings->action_all;
     DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
     if(!warnings->count)return warnings->action_all?0:!choose_one;
+    if(warnings->alternate_cycle) {
+        const DollyWarningCycle *cycle=warnings->alternate_cycle;
+        if(!warnings->action_all || !warnings->alternate_all || warnings->information_only ||
+           !cycle->label || !cycle->labels || !cycle->labels[0] || !cycle->labels[1] ||
+           !cycle->selected || cycle->initial>1u || cycle->eligible>3u ||
+           (cycle->eligible && !(cycle->eligible&(1u<<cycle->initial))))return 0;
+        v.alternate_option=cycle->initial;
+    }
     for(unsigned i=0;!warnings->information_only && !warnings->action_all && i<warnings->count;++i)
         if(items[i]->delay_seconds) {
             timer_port=CreateMsgPort();
@@ -1026,7 +1064,7 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
         WA_MinWidth,120UL,WA_MinHeight,80UL,WA_MaxWidth,(ULONG)max_width,
         WA_MaxHeight,(ULONG)max_height,WA_SizeGadget,TRUE,WA_SizeBBottom,TRUE,
         WA_Activate,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_CloseGadget,TRUE,WA_SmartRefresh,TRUE,
-        WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
+        WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|CYCLEIDCMP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
                  IDCMP_RAWKEY|IDCMP_NEWSIZE,TAG_DONE);
     if(!v.window)goto out;
     position_open_message(parent,v.window);
@@ -1112,6 +1150,9 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
             } else if(id==WARN_SELECT_RESTORE && warning==warnings->restore_summary &&
                       warnings->select_restore_file && v.restore_checked) {
                 warnings->select_restore_file(v.window,warnings->restore_context);
+            } else if(id==WARN_ALTERNATE_CYCLE && warnings->alternate_cycle &&
+                      warnings->alternate_cycle->eligible==3u && code<2u) {
+                v.alternate_option=code;
             } else if(id==WARN_NEXT) {
                 if(++v.page*v.lines_per_page>=count)v.page=0;
                 paint_warning(&v,(const char (*)[97])lines,count,can_select && !remaining,warning->can_keep);
@@ -1121,7 +1162,14 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
             } else if((id==WARN_ACTION || (id==WARN_KEEP && warning->can_keep) ||
                        (id==WARN_ALTERNATE_ALL && warnings->action_all && warnings->alternate_all)) &&
                       can_select && !remaining) {
-                if(warnings->action_all) {done=1;result=id==WARN_ALTERNATE_ALL?2:1;continue;}
+                if(warnings->action_all) {
+                    const DollyWarningCycle *cycle=warnings->alternate_cycle;
+                    if(id==WARN_ALTERNATE_ALL && cycle) {
+                        if(!(cycle->eligible&(1u<<v.alternate_option)))continue;
+                        *cycle->selected=v.alternate_option;
+                    }
+                    done=1;result=id==WARN_ALTERNATE_ALL?2:1;continue;
+                }
                 if(choose_one) {
                     done=1;
                     result=(int)v.selected+1;

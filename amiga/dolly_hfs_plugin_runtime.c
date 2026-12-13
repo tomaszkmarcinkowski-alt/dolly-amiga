@@ -39,6 +39,9 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
         out->media=dolly_apple_media_probe(r->source,r->start,r->bytes);
         out->mac_system=dolly_mac_system_probe(r->source,r->start,r->bytes,out->media);
         break;
+    case DOLLY_HFS_OP_SCRIPT_HINT:
+        out->detail.script_hint=dolly_mac_hfs_plus_script_hint(r->source,r->start,r->bytes);
+        break;
     case DOLLY_HFS_OP_AUDIT:
         out->audit_status=dolly_hfs_audit_ownership(r->source,r->start,r->bytes,&out->detail.audit);
         break;

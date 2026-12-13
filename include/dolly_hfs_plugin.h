@@ -23,7 +23,8 @@ enum {
     DOLLY_HFS_OP_CONVERT_APPROVED,
     DOLLY_HFS_OP_PLAN_OMISSIONS,
     DOLLY_HFS_OP_CONVERT_MACCE,
-    DOLLY_HFS_OP_CONVERT_MACROMAN
+    DOLLY_HFS_OP_CONVERT_MACROMAN,
+    DOLLY_HFS_OP_SCRIPT_HINT
 };
 
 typedef struct DollyHfsPluginResult {
@@ -37,6 +38,7 @@ typedef struct DollyHfsPluginResult {
         DollyHfsFreeCountRepair repair;
         DollyHfsResizePlan resize;
         DollyHfsStandardLayout standard;
+        unsigned script_hint;
     } detail;
     char error[192]; /* Host-owned, safe after UnLoadSeg. */
 } DollyHfsPluginResult;

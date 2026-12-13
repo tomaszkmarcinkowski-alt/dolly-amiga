@@ -516,6 +516,20 @@ def main(tool, dispatch=None):
         system_resource = classic_version_resource(0x08, 0x10)
         write(legacy, system+168, 'Q', len(system_resource))
         legacy[9*BLOCK:9*BLOCK+len(system_resource)] = system_resource
+        if dispatch:
+            for country, primary, alternate, hint in (
+                    (42, 0, 0, 2), (2, 0, 0, 1), (255, 0, 0, 0),
+                    (255, 1 << 29, 1 << 29, 2), (255, 1, 1, 1),
+                    (42, 1, 1, 0), (255, 1, 1 << 29, 0),
+                    (255, 1 | (1 << 29), 1 | (1 << 29), 0)):
+                sample = bytearray(legacy)
+                for header, bits in ((2*SECTOR, primary), (len(sample)-2*SECTOR, alternate)):
+                    write(sample, header+72, 'Q', bits)
+                    write(sample, header+92, 'I', 80)
+                write(sample, 9*BLOCK+72, 'H', country)
+                path.write_bytes(sample)
+                subprocess.run([dispatch, str(path), str(hint), 'hint'], check=True)
+                assert path.read_bytes() == sample
         for variant in ('valid', 'osx', 'different-headers', 'bad-resource', 'wrong-file-type'):
             sample = bytearray(legacy)
             if variant == 'osx':

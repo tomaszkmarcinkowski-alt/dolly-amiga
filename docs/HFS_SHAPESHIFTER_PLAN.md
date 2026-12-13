@@ -1196,3 +1196,26 @@ File Manager reads matched the expected payload 61/61 each (122/122).
 The 68000 builds and host module dispatch passed, but the new Amiga
 GUI button itself has not yet been driven in WinUAE. A complete
 English installation conversion still needs safe alias handling.
+
+### Script selection in the native Warning Review
+
+Uses one Convert action beside the Script: Roman / CE cycle. Both projections
+are checked (including allocation); when only one passes, it is selected
+and the cycle is disabled. When both pass, the cycle stays editable. HFS
+module revision 11 adds an advisory operation using the corroborated Classic
+System version region and the matching HFS+ headers' encoding bitmap.
+A conflict yields no recommendation and Roman remains the neutral default.
+The approved-omissions path still requires its own separate opt-in.
+If neither script qualifies, the initial Cannot convert row shows both
+reasons, or a single shared reason; the cycle and Convert are disabled.
+Continue does not convert HFS+ to HFS Standard and still follows the
+existing raw FileDisk/disk choices and overwrite review.
+
+WinUAE 3.2 QA: both scripts selected CE from the HFS+ hint, could switch
+to Roman, and the separate write review stated Macintosh Roman. Roman-only
+and CE-only inputs locked the cycle; an unrepresentable filename disabled
+Convert and a click did not advance. On the final build both refusal
+reasons were visible in the initially displayed pane. With raw Continue,
+Restore raw reached the separate write review. No trial approved a write;
+the test destination hash remained unchanged. Host 82/82, image tool 7/7,
+and both 68000 builds passed.

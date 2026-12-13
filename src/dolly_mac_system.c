@@ -102,10 +102,10 @@ static int locate_resource(const MacSpan *v,const MacFork *f,const char wanted[4
     return found==1;
 }
 
-static DollyMacSystem read_version(const MacSpan *v,const MacFork *f) {
+static DollyMacSystem read_version(const MacSpan *v,const MacFork *f,unsigned *region) {
     uint64_t at;
     uint32_t bytes;
-    unsigned char num[4];
+    unsigned char num[6];
     if(!locate_resource(v,f,"vers",1,&at,&bytes) || bytes<8 ||
        !dolly_mac_read_fork(v,f,at,num,sizeof(num)))return (DollyMacSystem){0};
     unsigned major=(num[0]>>4)*10u+(num[0]&15u);
@@ -113,11 +113,12 @@ static DollyMacSystem read_version(const MacSpan *v,const MacFork *f) {
     if(!major || (num[0]>>4)>9 || (num[0]&15u)>9 || minor>9 || patch>9 ||
        (stage!=0x20 && stage!=0x40 && stage!=0x60 && stage!=0x80))
         return (DollyMacSystem){0};
+    if(region)*region=u16(num+4);
     return (DollyMacSystem){DOLLY_MAC_SYSTEM_VERSION_FOUND,major,minor,patch};
 }
 
 int dolly_mac_read_system_boot(const MacSpan *v,const MacFork *f,unsigned char *out) {
-    const DollyMacSystem system=read_version(v,f);
+    const DollyMacSystem system=read_version(v,f,NULL);
     unsigned char boot[2*SECTOR];
     uint64_t at;
     uint32_t bytes;
@@ -228,14 +229,18 @@ static int system_record(void *context,uint32_t parent,const unsigned char *name
     return 1;
 }
 
-DollyMacSystem dolly_mac_catalog_system(const MacSpan *v,const MacFork *cat,int plus,uint32_t folder) {
+static DollyMacSystem catalog_system(const MacSpan *v,const MacFork *cat,int plus,uint32_t folder,unsigned *region) {
     MacSystemCatalog c={.span=v,.plus=plus,.folder=folder};
     if(dolly_mac_walk_catalog(v,cat,plus,system_record,&c) && c.folders==1 && c.systems==1)
-        return read_version(v,&c.system);
+        return read_version(v,&c.system,region);
     return (DollyMacSystem){0};
 }
 
-static DollyMacSystem probe_volume(MacSpan v,DollyAppleMedia media) {
+DollyMacSystem dolly_mac_catalog_system(const MacSpan *v,const MacFork *cat,int plus,uint32_t folder) {
+    return catalog_system(v,cat,plus,folder,NULL);
+}
+
+static DollyMacSystem probe_volume(MacSpan v,DollyAppleMedia media,unsigned *hint) {
     unsigned char h[SECTOR],alt[SECTOR];
     DollyMacSystem unknown={0};
     if(!dolly_mac_span_read(&v,2u*SECTOR,h,SECTOR))return unknown;
@@ -265,6 +270,13 @@ static DollyMacSystem probe_volume(MacSpan v,DollyAppleMedia media) {
     uint32_t folder=u32(h+92); /* Classic MDB index 0 or HFS Plus index 3. */
     if(u16(h)!=(plus?0x482b:0x4244) || u16(alt)!=u16(h) || (u32(alt+92) && u32(alt+92)!=folder))
         return unknown;
+    unsigned bitmap_hint=0;
+    if(hint && plus && u16(h+2)==4 && u16(alt+2)==4 && !memcmp(h+72,alt+72,8)) {
+        uint64_t bits=u64(h+72); /* TN1150: MacRoman 0, MacCentralEurRoman 29. */
+        if(bits==1u)bitmap_hint=1;
+        if(bits==(UINT32_C(1)<<29))bitmap_hint=2;
+    }
+    if(hint)*hint=bitmap_hint;
     if(plus && !folder) {
         /* Older Classic systems may only set finderInfo[0]. Accept it only
          * if a unique directory and its typed System file are corroborated. */
@@ -276,7 +288,15 @@ static DollyMacSystem probe_volume(MacSpan v,DollyAppleMedia media) {
     MacFork catalog;
     if(!dolly_mac_inline_fork(&v,&catalog,plus,h+(plus?288:150),plus?u64(h+272):u32(h+146)))
         return unknown;
-    return dolly_mac_catalog_system(&v,&catalog,plus,folder);
+    unsigned region=65535u;
+    DollyMacSystem result=catalog_system(&v,&catalog,plus,folder,hint?&region:NULL);
+    if(hint && result.status==DOLLY_MAC_SYSTEM_VERSION_FOUND) {
+        /* Classic vers country codes: US=0, Britain=2, Poland=42. These
+         * are suggestions only, and a conflicting bitmap yields no vote. */
+        unsigned locale=(region==0u || region==2u)?1u:region==42u?2u:0u;
+        if(locale)*hint=bitmap_hint && bitmap_hint!=locale?0u:locale;
+    }
+    return result;
 }
 
 static unsigned key(DollyMacSystem v) {
@@ -290,7 +310,7 @@ DollyMacSystem dolly_mac_system_probe(DollyBlockSource *source,uint64_t start,ui
        !fits(start,bytes,dolly_block_size(source)))return best;
     uint32_t budget=MAX_TREE_SCAN;
     MacSpan volume={.source=source,.start=start,.bytes=bytes,.budget=&budget};
-    if(media!=DOLLY_APPLE_APM)return probe_volume(volume,media);
+    if(media!=DOLLY_APPLE_APM)return probe_volume(volume,media,NULL);
     DollyAppleMap *map=malloc(sizeof(*map));
     if(!map)return best;
     if(dolly_apple_media_inspect(source,start,bytes,map)==DOLLY_APPLE_APM && map->count) {
@@ -303,7 +323,7 @@ DollyMacSystem dolly_mac_system_probe(DollyBlockSource *source,uint64_t start,ui
             }
             volume.start=start+part->offset;
             volume.bytes=part->bytes;
-            DollyMacSystem current=probe_volume(volume,part->media);
+            DollyMacSystem current=probe_volume(volume,part->media,NULL);
             if(current.status!=DOLLY_MAC_SYSTEM_NO_BLESSED_FOLDER)all_empty=0;
             if(current.status==DOLLY_MAC_SYSTEM_VERSION_FOUND && key(current)>key(best))best=current;
         }
@@ -311,4 +331,14 @@ DollyMacSystem dolly_mac_system_probe(DollyBlockSource *source,uint64_t start,ui
     }
     free(map);
     return best;
+}
+
+unsigned dolly_mac_hfs_plus_script_hint(DollyBlockSource *source,uint64_t start,uint64_t bytes) {
+    if(!source || start%SECTOR || bytes%SECTOR || bytes<6u*SECTOR ||
+       !fits(start,bytes,dolly_block_size(source)))return 0;
+    uint32_t budget=MAX_TREE_SCAN;
+    MacSpan volume={.source=source,.start=start,.bytes=bytes,.budget=&budget};
+    unsigned hint=0;
+    (void)probe_volume(volume,DOLLY_APPLE_HFS_PLUS,&hint);
+    return hint;
 }

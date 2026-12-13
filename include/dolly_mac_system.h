@@ -19,6 +19,8 @@ typedef struct DollyMacSystem {
  * an Apple map, return the highest version actually verified. */
 DollyMacSystem dolly_mac_system_probe(DollyBlockSource *source,uint64_t start,uint64_t bytes,
                                       DollyAppleMedia media);
+/* Advisory only. 1 = Roman, 2 = Central European, 0 = inconclusive. */
+unsigned dolly_mac_hfs_plus_script_hint(DollyBlockSource *,uint64_t,uint64_t);
 static inline int dolly_mac_system_newer_than_81(DollyMacSystem version) {
     return version.status==DOLLY_MAC_SYSTEM_VERSION_FOUND &&
            (version.major*100u+version.minor*10u+version.patch)>810u;

@@ -320,6 +320,20 @@ static void plugin_conversion(const char *path,const char *reference,int approve
 }
 
 int main(int argc,char **argv) {
+    if(argc==4 && !strcmp(argv[3],"hint")) {
+        Bytes bytes=read_fixture(argv[1]);
+        DollyBlockSource *input=source(&bytes);
+        const DollyPluginHost common={.size=sizeof(common)};
+        const DollyOperationHost host={sizeof(host),&common,NULL};
+        DollyHfsPluginResult result;
+        DollyHfsPluginRequest req={sizeof(req),input,0,bytes.length,0,NULL,NULL,&result};
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_SCRIPT_HINT,&req));
+        assert(result.detail.script_hint==(unsigned)atoi(argv[2]));
+        assert(!result.view && !dolly_plugin_host);
+        dolly_block_close(input);
+        free(bytes.p);
+        return 0;
+    }
     if(argc==3 || argc==4) {
         int approve=0;
         if(argc==4) {

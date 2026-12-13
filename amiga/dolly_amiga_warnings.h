@@ -20,6 +20,14 @@ struct DollyWarning {
     int confirmed,can_keep,kept;
 };
 #define DOLLY_WARNING_MAX 40u
+/* Optional two-state cycle beside the whole-list alternate action.
+ * The selected state is returned only when that action is confirmed. */
+typedef struct DollyWarningCycle {
+    const char *label;
+    const char **labels; /* Two labels and a NULL terminator. */
+    unsigned eligible,initial;
+    unsigned *selected;
+} DollyWarningCycle;
 typedef struct DollyWarnings {
     DollyWarning *items[DOLLY_WARNING_MAX];
     unsigned count;
@@ -32,6 +40,7 @@ typedef struct DollyWarnings {
     const char *action_all; /* Browsable rows with one action for the whole list. */
     const char *alternate_all; /* Optional second whole-list action, returns 2. */
     const DollyWarning *restore_summary;
+    const DollyWarningCycle *alternate_cycle;
     /* Optional picker on a stopped-operation summary; not called on Close. */
     void (*select_restore_file)(struct Window *,void *);
     void *restore_context;
