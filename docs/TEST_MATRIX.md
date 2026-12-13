@@ -5249,3 +5249,14 @@ the same window. The completed HDF matched the independent reference
 after shutdown, and all three source members were unchanged. Both
 MC68000 builds and 82/82 host tests passed. The ordinary GUI exercised
 Restore Image; the shared conversion reader was compile-tested.
+
+File-to-file conversion follow-up in WinUAE AmigaOS 3.2, ordinary GUI:
+opened part 3/3 of the same numbered IFF DOLY set and selected a RAW
+destination. The review rejected a same-named first part from another
+set. After accepting the correct first part, cancelling the remaining
+member review did not create an output or staging file. On retry the
+correct middle member produced one 819,200-byte RAW image matching the
+independent reference. A separate middle member with a valid header
+but a corrupted payload caused conversion to fail with no new output or
+staging file. The previously converted RAW, original input parts, and
+disposable HDF were unchanged after the error.
