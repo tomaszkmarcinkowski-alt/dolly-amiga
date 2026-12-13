@@ -54,6 +54,16 @@ static STRPTR mode_names[]={
     (STRPTR)"Partition",
     (STRPTR)"File",NULL
 };
+static const char *const fixed_picker_title[2][4]={
+    {"Dolly - select source physical device","Dolly - select source logical device",
+     "Dolly - select source partition","Dolly - select source file"},
+    {"Dolly - select destination physical device","Dolly - select destination logical device",
+     "Dolly - select destination partition","Dolly - select destination file"}
+};
+
+static int picker_shows_modes(const DollyEndpointPicker *p) {
+    return p->mode_count>1u && p->mode!=DOLLY_MODE_LOGICAL;
+}
 static int set_allowed_modes(DollyEndpointPicker *p,unsigned mask) {
     unsigned i;
     p->allowed_mask=mask;
@@ -140,7 +150,7 @@ static PickerGeometry picker_geometry(const DollyEndpointPicker *p) {
     LONG step=row+3;
     LONG header=w->BorderTop+(compact?8:13);
     LONG list_top=header+w->RPort->TxHeight+
-                  (p->mode==DOLLY_MODE_LOGICAL?4:row+13);
+                  (picker_shows_modes(p)?row+13:4);
     LONG action=w->Height-w->BorderBottom-row-(compact?7:15);
     LONG preview=action-step;
     const int device=p->mode==DOLLY_MODE_PHYSICAL || p->mode==DOLLY_MODE_PARTITION;
@@ -789,17 +799,12 @@ static void captions(DollyEndpointPicker *p) {
     info=GetScreenDrawInfo(p->screen);
     SetDrMd(rp,JAM1);
     SetAPen(rp,info?info->dri_Pens[TEXTPEN]:1u);
-    if(p->mode!=DOLLY_MODE_LOGICAL) {
+    if(picker_shows_modes(p)) {
         Move(rp,20,g.heading_y);
         if(p->role)
             Text(rp,(STRPTR)"Select Destination Medium",25);
         else
             Text(rp,(STRPTR)"Select Source Medium",20);
-        if(p->mode_count==1u) {
-            STRPTR name=p->allowed_mode_labels[0];
-            Move(rp,g.mode_x,g.heading_y);
-            Text(rp,name,strlen((const char *)name));
-        }
     }
     if(p->mode==DOLLY_MODE_PHYSICAL || p->mode==DOLLY_MODE_PARTITION) {
         WORD x,w;
@@ -920,7 +925,7 @@ static int rebuild(DollyEndpointPicker *p) {
     p->geometry_info_text=NULL;
     last=CreateContext(&p->gadgets);
     if(!last)return 0;
-    if(p->mode_count>1u && p->mode!=DOLLY_MODE_LOGICAL) {
+    if(picker_shows_modes(p)) {
         last=cycle(last,p);
         if(!last)return 0;
         p->mode_cycle=last;
@@ -1085,16 +1090,18 @@ int dolly_amiga_pick_titled_drawer(struct Window *parent,char path[256],const ch
 int dolly_amiga_pick_drawer(struct Window *parent,char path[256]) {
     return dolly_amiga_pick_titled_drawer(parent,path,"Select recovery destination drawer");
 }
-static LONG picker_initial_width(struct Screen *screen,unsigned role) {
-    struct RastPort measure=screen->RastPort;
-    LONG fields,header;
+static LONG picker_initial_width(const DollyEndpointPicker *p) {
+    struct RastPort measure=p->screen->RastPort;
+    LONG fields;
     SetFont(&measure,dolly_amiga_font(0));
     fields=3*(picker_number_span(&measure,10,58)+
               picker_text_span(&measure,"Query",0)+8);
-    header=picker_text_span(&measure,role?"Select Destination Medium":
-                                         "Select Source Medium",230)+
-           picker_text_span(&measure,"Physical device",0)+30;
-    if(fields<header)fields=header;
+    if(picker_shows_modes(p)) {
+        LONG header=picker_text_span(&measure,p->role?"Select Destination Medium":
+                                             "Select Source Medium",230)+
+                    picker_text_span(&measure,"Physical device",0)+30;
+        if(fields<header)fields=header;
+    }
     fields+=64; /* Horizontal margins and Intuition resize border. */
     return fields>606?fields:606;
 }
@@ -1168,11 +1175,12 @@ int dolly_picker_open(DollyEndpointPicker *p,struct Screen *screen,
     available=(LONG)screen->Height-top;
     minheight+=6*(picker_row_height(dolly_amiga_font(0))-16);
     if(minheight>available)minheight=available;
-    width=picker_initial_width(screen,role);
+    width=picker_initial_width(p);
     if(width>screen->Width-12)width=screen->Width-12;
     p->window=OpenWindowTags(NULL,
           WA_PubScreen,(ULONG)screen,
-          WA_Title,(ULONG)(role?"Dolly - Destination":"Dolly - Source"),
+          WA_Title,(ULONG)(p->mode_count==1u?fixed_picker_title[role][p->mode]:
+                                             (role?"Dolly - Destination":"Dolly - Source")),
           WA_Left,12,WA_Top,(ULONG)top,
           WA_Width,(ULONG)width,WA_Height,(ULONG)minheight,
           WA_MinWidth,(ULONG)width,WA_MinHeight,(ULONG)minheight,

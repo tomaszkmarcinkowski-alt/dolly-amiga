@@ -2044,7 +2044,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                         source_picker.changed=1;
                 } else if(!dolly_picker_open(&source_picker,public_screen,0,
                                       &selected_source,
-                                      medium_modes[0],source_mode_mask()))
+                                      medium_modes[0],source_mode_mask() & DOLLY_MODE_BIT(medium_modes[0])))
                     dolly_picker_close(&source_picker);
                 update_main_actions();
             } else if(id==MAIN_TARGET_ID && can_select && destination_button_available()) {
@@ -2061,7 +2061,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                     }
                 } else if(!dolly_picker_open(&target_picker,public_screen,1,
                                              &selected_target,
-                                             medium_modes[1],destination_mode_mask()))
+                                             medium_modes[1],destination_mode_mask() & DOLLY_MODE_BIT(medium_modes[1])))
                     dolly_picker_close(&target_picker);
                 update_main_actions();
             } else if(cls==IDCMP_GADGETUP && can_select &&
