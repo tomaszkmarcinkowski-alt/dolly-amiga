@@ -4,6 +4,7 @@
 #include "dolly_dly_writer.h"
 #include "dolly_image_convert_plan.h"
 #include <proto/dos.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -156,8 +157,17 @@ int dolly_amiga_convert_step(DollyAmigaImageConvert *conversion) {
     const size_t count=remaining>DOLLY_IMAGE_CONVERT_BATCH?DOLLY_IMAGE_CONVERT_BATCH:(size_t)remaining;
     const DollyBlockReadResult read=dolly_block_read(job->source.blocks,offset,job->batch,count);
     if(read.status!=DOLLY_BLOCK_OK || read.bytes_read!=count) {
-        conversion->failure=job->source.is_dly?"Cannot decode or verify the IFF DOLY payload; no final file was published.":
-                             "The flat source could not be fully read; no final file was published.";
+        uint32_t parts=0;
+        const uint32_t part=dolly_amiga_restore_failed_part(&job->source,&parts);
+        if(part) {
+            snprintf(conversion->failure_detail,sizeof(conversion->failure_detail),
+                     "Cannot decode or verify IFF DOLY part %lu/%lu. No final file was published.",
+                     (unsigned long)part,(unsigned long)parts);
+            conversion->failure=conversion->failure_detail;
+        } else {
+            conversion->failure=job->source.is_dly?"Cannot decode or verify the IFF DOLY payload; no final file was published.":
+                                 "The flat source could not be fully read; no final file was published.";
+        }
         goto fail;
     }
     if(!(job->output_dly?dolly_dly_append(&job->writer,job->batch,count):
@@ -177,6 +187,6 @@ int dolly_amiga_convert_step(DollyAmigaImageConvert *conversion) {
     conversion->output_bytes=complete;
     return 0;
 fail:
-    dolly_amiga_convert_cancel(conversion);
+    conversion->cleanup_failure=release_job(conversion,0);
     return -1;
 }

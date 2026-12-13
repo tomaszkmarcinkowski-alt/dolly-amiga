@@ -1882,6 +1882,28 @@ static void show_operation_summary(const char *result,const char *detail) {
     dolly_warnings_clear(&summary);
 }
 
+static void show_conversion_failure(void) {
+    char text[OPERATION_SUMMARY_SIZE];
+    const char *detail=conversion.failure;
+    const char *cleanup=conversion.cleanup_failure;
+    DollyWarnings review={.window_title="Dolly - Operation summary",.information_only=1};
+    format_operation_summary(text,"Failed");
+    int shown=0;
+    if(dolly_warning_add(&review,"Operation failed",text,NULL) &&
+       (!detail || dolly_warning_add(&review,"Details",detail,NULL)) &&
+       (!cleanup || dolly_warning_add(&review,"Cleanup",cleanup,NULL)))
+        shown=dolly_warnings_review(main_view.window,&review)>0;
+    dolly_warnings_clear(&review);
+    if(!shown) {
+        char combined[320];
+        if(cleanup) {
+            snprintf(combined,sizeof(combined),"%s\n%s",detail?detail:"",cleanup);
+            detail=combined;
+        }
+        show_operation_summary("Failed",detail);
+    }
+}
+
 static void ask_stop(void) {
     char reason[580];
     snprintf(reason,sizeof(reason),"%s\nSource: \"%s\"\nDestination: \"%s\"",
@@ -2427,7 +2449,8 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                 refresh_main_selection();
             }
             progress_view_update(old,0);
-            if(state<=0)show_operation_summary(state<0?"Failed":"Completed",conversion.failure);
+            if(state<0)show_conversion_failure();
+            else if(state==0)show_operation_summary("Completed",NULL);
         } else if(!quit && transfer.opened && operation.state==DOLLY_OP_RUNNING) {
             unsigned old=sheep_progress();
             int finished,was_validating=validating_restore();

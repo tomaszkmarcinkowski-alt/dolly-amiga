@@ -5260,3 +5260,13 @@ independent reference. A separate middle member with a valid header
 but a corrupted payload caused conversion to fail with no new output or
 staging file. The previously converted RAW, original input parts, and
 disposable HDF were unchanged after the error.
+
+Conversion diagnostics follow-up: the runtime failure review shows the
+operation result and details together. A failed multipart read now
+captures the member number before closing the input; any staging
+cleanup error is reported separately rather than hiding the read
+failure. WinUAE AmigaOS 3.2 reproduced a bad payload in member 2/3 and
+opened the new browsable summary. The failed run emitted neither a final
+file nor a staging directory. The earlier valid RAW and the disposable
+HDF remained byte-identical. Both MC68000 builds and 82/82 host tests
+passed.
