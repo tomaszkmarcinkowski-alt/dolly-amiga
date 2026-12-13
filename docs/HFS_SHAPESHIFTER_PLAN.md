@@ -1322,3 +1322,16 @@ Finder reached the desktop; Show Original from the Trash alias selected
 ConvertAICK in Client Access, with 38.6 MiB free. The untouched retained
 restore result still matched the post-restore partition digest above.
 This is direct DeviceDisk coverage in WinUAE, not a physical disk test.
+
+### Backup-only HFS free-count repair in Disk Vet
+
+WinUAE / AmigaOS 3.2 qualified a synthetic 1 MiB FileDisk with primary
+`drFreeBks=1918`, alternate `drFreeBks=88`, and a verified bitmap count
+of 1918. Disk Vet offered Repair copy; cancelling the save requester
+created no file. On approval, the new FileDisk was byte-identical to the
+clean reference (SHA-256
+`2e155046921494df9a1d8dff9527c68ef5ca4b8ff89cc10f9592200f7f8d69a4`).
+Only the alternate counter differed from the damaged input. A second
+fixture with the same bad alternate counter and another MDB discrepancy
+was refused, with Repair copy unavailable. Both source files were
+read-only and their hashes remained unchanged.
