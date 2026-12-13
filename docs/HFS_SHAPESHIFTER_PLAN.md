@@ -1756,3 +1756,12 @@ disk produced the independently prepared whole-disk reference
 only 26 bytes in the selected primary MDB at disk LBA 75 changed.
 No FileDisk was emitted. This covers unmounted APM in WinUAE, not a
 mounted volume or physical hardware.
+
+The complementary no-warning path passed in WinUAE AmigaOS 3.2 on two
+identical offline RDB disks with complete partition I/O hints. Cancel
+at the method review left the first disk byte-identical. Repair in
+place on the second went straight to the result without an additional
+pre-write requester. The 8 MiB disk SHA-256 matched the known-good
+reference (`c84fee10f3b2193151f09b96f57ee47804afb783288fab18304ba334161a43ad`);
+only the two MDB free-block counters changed from 8 to 49. The RDB,
+neighbour partition and user data were unchanged. No file was created.
