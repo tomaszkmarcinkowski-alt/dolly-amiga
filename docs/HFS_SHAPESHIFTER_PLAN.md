@@ -1206,7 +1206,10 @@ module revision 11 adds an advisory operation using the corroborated Classic
 System version region and the matching HFS+ headers' encoding bitmap.
 A conflict yields no recommendation and Roman remains the neutral default.
 The approved-omissions path still requires its own separate opt-in.
-HFS+/X Found is listed first. If neither script qualifies, the same row
+HFS+/X Found is listed first and always explains the 68k boot limit.
+When conversion is available, the row says Dolly can convert to HFS
+Standard. Otherwise it gives the reason and points to Keep HFS+.
+If neither script qualifies, the same row
 shows both reasons, or a single shared reason; the cycle and Convert are
 disabled. If both scripts reject the file or folder names, the row uses one short
 message instead: "Cannot convert to HFS Standard. The filenames use
