@@ -1625,3 +1625,10 @@ primary MDB, with the alternate and 49 free blocks independently
 corroborated. The complete disk SHA-256 remained unchanged. This test
 does not qualify real hardware or an actively mounted APM volume.
 Both MC68000 builds and all 82 host tests passed.
+
+The APM picker uses a fixed-width list font and pads both the volume
+name and filesystem type so their separators align independently of
+the labels. The name column is at least 27 characters (the Classic HFS
+MDB name limit) and expands for a longer APM label, up to 32. The
+window measures the rows before opening, with Topaz 8 as the list-font
+fallback when the configured fixed-width font is too wide.

@@ -2,7 +2,7 @@
 #include "dolly_amiga_hfs.h"
 #include "dolly_amiga_hfs_mdb_commit.h"
 #include "dolly_amiga_hfs_mount_guard.h"
-#include "dolly_apple_media.h"
+#include "dolly_apm_display.h"
 #include "dolly_format.h"
 #endif
 #include "dolly_unformat_ffs.h"
@@ -928,9 +928,11 @@ typedef struct VetPartitionRow {
 } VetPartitionRow;
 
 static int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,unsigned count,
-                         const char *title,const char *action,int multiple,int review,const char *alt) {
+                         const char *title,const char *action,int multiple,int review,const char *alt,int fixed_columns) {
     struct Window *w=NULL;
     struct Gadget *gadgets=NULL,*last,*scan,*listview;
+    struct TextFont *fallback=NULL;
+    struct TextAttr fallback_attr={(STRPTR)"topaz.font",8,FS_NORMAL,FPF_ROMFONT};
     APTR visual=NULL;
     struct NewGadget ng={0};
     struct List rows;
@@ -952,9 +954,34 @@ static int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,unsigned count,
     const LONG row=measure.TxHeight+6L,cancel_w=dolly_amiga_dialog_button_width(&measure,"Cancel");
     const LONG action_w=dolly_amiga_dialog_button_width(&measure,action);
     const LONG button_w=cancel_w>action_w?cancel_w:action_w;
-    const LONG width=screen->Width-24L<520?screen->Width-24L:520;
+    const LONG max_width=screen->Width-24L;
+    LONG width=max_width<520?max_width:520;
+    struct TextAttr *list_font=dolly_amiga_text_attr(0);
     const LONG height=156L+4L*(row-14);
     const LONG alt_w=alt?dolly_amiga_dialog_button_width(&measure,alt):0;
+    if(fixed_columns) {
+        struct TextFont *font=dolly_amiga_font(1);
+        list_font=dolly_amiga_text_attr(1);
+        /* Width needed for text, frame, margins and the scrollbar.
+         * Measure the actual rows, not just the longest name. */
+        const LONG chrome=screen->WBorLeft+screen->WBorRight+50;
+        LONG needed;
+        for(;;) {
+            if(!font)goto out;
+            SetFont(&measure,font);
+            LONG widest=0;
+            for(unsigned i=0;i<count;++i) {
+                const LONG pixels=TextLength(&measure,items[i].text,(ULONG)strlen(items[i].text));
+                if(pixels>widest)widest=pixels;
+            }
+            needed=widest+chrome;
+            if(needed<=max_width || fallback)break;
+            fallback=OpenFont(&fallback_attr);
+            font=fallback;
+            list_font=&fallback_attr;
+        }
+        if(needed>width)width=needed<max_width?needed:max_width;
+    }
     if(width<2*button_w+28 || height+screen->BarHeight+4>screen->Height)goto out;
     /* On a narrow screen keep ordinary review usable. */
     if(alt && width<2*button_w+alt_w+42L+screen->WBorLeft+screen->WBorRight)alt=NULL;
@@ -970,7 +997,7 @@ static int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,unsigned count,
     dolly_amiga_window_font(w,0);
     last=CreateContext(&gadgets);
     if(!last)goto out;
-    ng.ng_VisualInfo=visual;ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    ng.ng_VisualInfo=visual;ng.ng_TextAttr=list_font;
     const LONG left=w->BorderLeft+10,right=w->Width-w->BorderRight-10;
     const LONG top=w->BorderTop+5,footer=w->Height-w->BorderBottom-row-7;
     ng.ng_LeftEdge=(WORD)left;ng.ng_TopEdge=(WORD)top;
@@ -1033,13 +1060,14 @@ out:
     if(w)dolly_amiga_frame_close(w);
     if(gadgets)FreeGadgets(gadgets);
     if(visual)FreeVisualInfo(visual);
+    if(fallback)CloseFont(fallback);
 
     return result;
 }
 
 static int pick_vet_rows(VetWindow *v,VetPartitionRow *items,unsigned count,
                          const char *title,const char *action,int multiple,int review) {
-    return pick_vet_rows_alt(v,items,count,title,action,multiple,review,NULL);
+    return pick_vet_rows_alt(v,items,count,title,action,multiple,review,NULL,0);
 }
 
 static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned count) {
@@ -5204,7 +5232,7 @@ static int sfs_review_proposal(VetWindow *v,const DollyUnformatSfsReview *review
         if(!unformat_review_row(rows,&count,&rp,pixels,line))goto done;
     }
     result=pick_vet_rows_alt(v,rows,count,"SFS Unformat - Review files","Continue",0,1,
-                            !selective && review->count>=2u?"Choose files...":NULL);
+                            !selective && review->count>=2u?"Choose files...":NULL,0);
 done:
     free(rows);
     return result;
@@ -5258,7 +5286,7 @@ static int pfs_review_proposal(VetWindow *v,const DollyPfsUnformatReview *review
         if(!unformat_review_row(rows,&count,&rp,pixels,line))goto done;
     }
     result=pick_vet_rows_alt(v,rows,count,"PFS Unformat - Review files","Continue",0,1,
-                            !excluded_count && !omitted && !links && files>=2u?"Choose files...":NULL);
+                            !excluded_count && !omitted && !links && files>=2u?"Choose files...":NULL,0);
 done:
     free(rows);
     return result;
@@ -6322,6 +6350,7 @@ static int audit_apm_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t size,Dolly
     if(map->count>1) {
         items=calloc(map->count,sizeof(*items));
         if(!items)goto memory;
+        const unsigned name_width=dolly_apm_display_name_width(map);
         for(unsigned i=0;i<map->count;++i) {
             const DollyAppleVolume *part=&map->volumes[i];
             char amount[40];
@@ -6332,13 +6361,9 @@ static int audit_apm_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t size,Dolly
                 char *end=strchr(capacity,')');
                 if(end)*end=0;
             } else capacity=amount;
-            const char *type=part->media==DOLLY_APPLE_HFS?"HFS Standard":
-                part->media==DOLLY_APPLE_HFSX?"HFSX":
-                dolly_apple_media_is_volume(part->media)?"HFS+":"HFS unverified";
-            snprintf(items[i].text,sizeof(items[i].text),"#%lu %.24s | %s | %.17s",
-                     (unsigned long)part->entry,part->name[0]?part->name:"(unnamed)",type,capacity);
+            dolly_apm_display_row(items[i].text,sizeof(items[i].text),part,name_width,capacity);
         }
-        selected=pick_vet_rows(v,items,map->count,"Select Macintosh partition","Scan",0,0);
+        selected=pick_vet_rows_alt(v,items,map->count,"Select Macintosh partition","Scan",0,0,NULL,1);
     }
     if(selected<0 || (unsigned)selected>=map->count) {
         v->result=selected==-1?"Apple partition audit cancelled":"Cannot open the partition picker";

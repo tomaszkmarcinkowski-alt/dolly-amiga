@@ -1,7 +1,7 @@
 #include "dolly_restore_source.h"
 #include "dolly_restore_check.h"
 #include "dolly_restore_transfer.h"
-#include "dolly_apple_media.h"
+#include "dolly_apm_display.h"
 #include <assert.h>
 #include <string.h>
 
@@ -211,6 +211,26 @@ static void check_apple_diagnostics(void) {
     memset(disk,0,512);
     assert(!memcmp(saved,disk,sizeof(disk)));
     dolly_block_close(source);
+}
+
+static void check_apple_picker_columns(void) {
+    DollyAppleMap map={.count=3};
+    map.volumes[0]=(DollyAppleVolume){.name="Mac",.entry=2,.media=DOLLY_APPLE_HFS};
+    map.volumes[1]=(DollyAppleVolume){.name="ABCDEFGHIJKLMNOPQRSTUVWXYZ1",.entry=13,.media=DOLLY_APPLE_HFS};
+    map.volumes[2]=(DollyAppleVolume){.name="",.entry=128,.media=DOLLY_APPLE_UNKNOWN};
+    char rows[3][100];
+    assert(dolly_apm_display_name_width(&map)==27);
+    for(unsigned n=27;n<=32;n+=5) {
+        for(unsigned i=0;i<3;++i) {
+            dolly_apm_display_row(rows[i],sizeof(rows[i]),&map.volumes[i],
+                                  dolly_apm_display_name_width(&map),"32 KiB");
+            assert(rows[i][6+n]=='|' && rows[i][23+n]=='|');
+            assert(!strcmp(rows[i]+25+n,"32 KiB"));
+        }
+        assert(strstr(rows[1],"ABCDEFGHIJKLMNOPQRSTUVWXYZ1"));
+        strcpy(map.volumes[2].name,"ABCDEFGHIJKLMNOPQRSTUVWXYZ123456");
+    }
+    assert(strstr(rows[2],"ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"));
 }
 
 static void make_rdb(unsigned char *data,unsigned cylinders) {
@@ -456,6 +476,7 @@ int main(void) {
     check_assessment();
     check_apple_media();
     check_apple_diagnostics();
+    check_apple_picker_columns();
     check_shapeshifter_limits();
     check_transfer();
     return 0;
