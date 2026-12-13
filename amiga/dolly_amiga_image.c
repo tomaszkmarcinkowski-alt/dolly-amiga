@@ -294,10 +294,12 @@ static int discard_failed_part(DollyAmigaImage *image) {
 
 static int find_split_destination(DollyAmigaImage *image) {
     DollySurfaceScan *reader=&image->reader;
+    DollyWarnings warnings={.window_title="Dolly - Image write failed",
+                            .keep_text="Checking replacement destination..."};
+    int opened=0;
     while(image->split && image->drawers && image->failure) {
         char path[256],message[250];
         BPTR drawer;
-        DollyWarnings warnings={0};
         const char *problem;
         uint64_t sectors=image->part_end-image->part_start;
         uint64_t payload=sectors*reader->sector_bytes;
@@ -306,9 +308,18 @@ static int find_split_destination(DollyAmigaImage *image) {
                           DOLLY_DLY_NUMBERED_MSET_BYTES;
         snprintf(message,sizeof(message),"Part %lu: %s Choose a new destination to retry it from the beginning.",
                  (unsigned long)(image->parts+(image->part_opened?0u:1u)),image->failure);
-        if(!dolly_amiga_easy_request(image->parent,"Dolly - Image write failed",message,
-                                    "Choose drawer...","Cancel",NULL) ||
-           !dolly_amiga_pick_titled_drawer(image->parent,path,"Select new image destination"))return 0;
+        /* A rejected destination invalidates its approvals, not the window. */
+        struct Window *window=warnings.retained_window;
+        warnings.retained_window=NULL;
+        dolly_warnings_clear(&warnings);
+        warnings.retained_window=window;
+        if(!dolly_warning_add(&warnings,"Image part write failed",message,"Choose drawer...")) {
+            image->failure="Could not collect the image retry warning.";
+            break;
+        }
+        if(!dolly_warnings_choose_and_keep(image->parent,&warnings,0) ||
+           !dolly_amiga_pick_titled_drawer(warnings.retained_window,path,"Select new image destination"))break;
+        warnings.select_one=0;
         drawer=Lock((STRPTR)path,ACCESS_READ);
         if(!drawer) {
             image->failure="Cannot open the selected drawer.";
@@ -322,22 +333,26 @@ static int find_split_destination(DollyAmigaImage *image) {
         if(!problem && !check_file_destination(image,drawer,&warnings,payload,required,required,0))
             problem=image->failure;
         if(problem) {
-            dolly_warnings_clear(&warnings);
             UnLock(drawer);
             image->failure=problem;
             continue;
         }
+        char retry[340];
+        snprintf(retry,sizeof(retry),"Destination: %s\nRetry this part from its first sector.",path);
+        if(!dolly_warning_add(&warnings,"Retry image part",retry,"Retry")) {
+            UnLock(drawer);
+            image->failure="Could not collect the image retry confirmation.";
+            break;
+        }
         if(!dolly_warnings_review(image->parent,&warnings)) {
-            dolly_warnings_clear(&warnings);
             UnLock(drawer);
             image->failure="Part recovery cancelled.";
-            return 0;
+            break;
         }
-        dolly_warnings_clear(&warnings);
         if(!dolly_amiga_read_guard_check(reader->mount_guard)) {
             UnLock(drawer);
             image->failure="Source filesystem changed while choosing a destination.";
-            return 0;
+            break;
         }
         {
             DollyImageDrawer *next=stage_split_drawer(image,drawer);
@@ -353,14 +368,15 @@ static int find_split_destination(DollyAmigaImage *image) {
                 UnLock(drawer);
                 free(next);
                 image->failure="Cannot remove the incomplete part from the previous destination.";
-                return 0;
+                break;
             }
             use_split_drawer(image,next);
         }
         reader->processed=image->part_start;
-        if(open_part(image))return 1;
+        if((opened=open_part(image)))break;
     }
-    return 0;
+    dolly_warnings_clear(&warnings);
+    return opened;
 }
 
 static int retry_split_part(DollyAmigaImage *image) {

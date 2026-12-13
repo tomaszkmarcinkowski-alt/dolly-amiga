@@ -5170,3 +5170,22 @@ cold session Restore repair journal plus final approval restored the
 second disk to the exact original pre-repair image without changing
 the .dvm file. Full-disk hashes matched the references after shutdown.
 Both MC68000 builds and 82/82 host tests passed. No hardware tested.
+
+### One Warning Review when retrying a split image part
+
+The failed part and its error are shown in Warning Review. Choose
+drawer opens a child ASL requester; destination warnings and Retry are
+then added to the same review. Rejected destinations do not retain
+write approval. Retry rechecks source access before staging the new
+output, and resumes at the failed part's first sector.
+
+WinUAE AmigaOS 3.2, synthetic 8 MiB disk with test-only 4 MiB parts,
+an injected failure in part 2 and a test destination warning: Cancel
+after choosing the new drawer removed all staging and published
+nothing. Retry kept part 1 in the original drawer and published part 2
+in the new drawer. Independent decoding checked every chunk CRC and
+reconstructed the exact source SHA-256:
+`923807c14b5dc9f606d37f4e8ab68f76977da27bb5c0a88f497878d14b9b32dd`.
+The original disk hash was unchanged after shutdown. The injected
+failure, reduced limit and synthetic warning are not in the production
+build. Both MC68000 builds and 82/82 host tests passed.
