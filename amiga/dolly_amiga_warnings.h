@@ -31,6 +31,7 @@ typedef struct DollyWarningCycle {
 typedef struct DollyWarnings {
     DollyWarning *items[DOLLY_WARNING_MAX];
     unsigned count;
+    unsigned initial_row; /* Zero-based; defaults to the first row. */
     const char *window_title;
     const DollyWarning *mount_summary;
     int *mount_destination; /* Optional. Updated only on approval. */

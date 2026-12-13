@@ -1062,6 +1062,13 @@ static int review_macintosh_warnings(struct Window *parent,DollyMacSystem versio
                           .alternate_all=cycle?"Convert":NULL,.alternate_cycle=cycle};
     const int convert=cycle && cycle->eligible;
     int answer=0;
+    if(extended && !dolly_warning_add(&review,"HFS+/X Found",convert?
+        "Mac OS Extended (HFS+ or HFSX) was found in the source. "
+        "This filesystem is not bootable on 68k Macintosh. "
+        "Dolly can clone it to HFS Standard volume. You can also cancel or continue anyway.":
+        "Mac OS Extended (HFS+ or HFSX) was found in the source. "
+        "This filesystem is not bootable on 68k Macintosh. "
+        "You can cancel or continue anyway.",NULL))goto done;
     if(cycle && !convert) {
         char why[440];
         if(!strcmp(roman_refusal,DOLLY_HFS_ROMAN_NAME_REFUSAL) &&
@@ -1072,7 +1079,7 @@ static int review_macintosh_warnings(struct Window *parent,DollyMacSystem versio
         else
             snprintf(why,sizeof(why),"Cannot convert to HFS Standard.\nRoman: %s\nCE: %s",
                      roman_refusal,ce_refusal);
-        /* Keep the refusal in the first, initially selected row. */
+        review.initial_row=review.count;
         if(!dolly_warning_add(&review,"Cannot convert",why,NULL))goto done;
     }
     if(dolly_mac_system_newer_than_81(version)) {
@@ -1085,13 +1092,6 @@ static int review_macintosh_warnings(struct Window *parent,DollyMacSystem versio
         snprintf(row,sizeof(row),"MacOS %s found",number);
         if(!dolly_warning_add(&review,row,message,NULL))goto done;
     }
-    if(extended && !dolly_warning_add(&review,"HFS+/X Found",convert?
-        "Mac OS Extended (HFS+ or HFSX) was found in the source. "
-        "This filesystem is not bootable on 68k Macintosh. "
-        "Dolly can clone it to HFS Standard volume. You can also cancel or continue anyway.":
-        "Mac OS Extended (HFS+ or HFSX) was found in the source. "
-        "This filesystem is not bootable on 68k Macintosh. "
-        "You can cancel or continue anyway.",NULL))goto done;
     if(cycle && convert) {
         const char *selection=cycle->eligible==1u?"Only Roman preserves all names.":
                               cycle->eligible==2u?"Only CE preserves all names.":
