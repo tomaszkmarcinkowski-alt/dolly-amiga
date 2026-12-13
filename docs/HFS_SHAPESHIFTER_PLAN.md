@@ -987,3 +987,15 @@ the native GUI. The target Mac must interpret names as Macintosh
 Central European. Source text-encoding hints are not a destination
 setting. A Dolly-generated image still needs a guest File Manager
 checkout before exposing this mode as a supported option.
+
+Dolly-produced FileDisk qualification: `tests/prepare_hfs_macce_conversion_qa.py
+OUT DOLLY_IMAGE M68K_TOOL_PREFIX` creates a synthetic HFS+ leaf-chain fixture
+with 49 data files and the 68k application, converts to a fresh 2,048-sector
+HFS Standard image, and audits allocation and exact bytes. The source copy
+is unchanged. Nothing is imported into the destination after conversion.
+In WinUAE / ShapeShifter 3.12, Polish Mac OS 8.1 mounted that secondary
+FileDisk and ran the converted application's resource fork. It verified
+all 49 exact data forks, all 40 ASCII alternate-case lookups succeeded,
+and all nine Polish alternate-case lookups returned the expected -43.
+This is not a boot test of a converted System Folder, and the explicit
+QA entry point is not yet a GUI feature.
