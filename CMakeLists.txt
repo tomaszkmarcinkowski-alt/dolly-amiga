@@ -448,10 +448,11 @@ if(DOLLY_NATIVE_ONLY)
     set_property(SOURCE src/dolly_disk_vet.c APPEND PROPERTY
       COMPILE_OPTIONS -ffunction-sections -fdata-sections)
 
-    # Size-optimize window construction and setup, not the sector, decode,
+    # Size-optimize GUI setup and inspection, not the sector, decode,
     # scan, transfer, or live progress loops. Keep Debug flags untouched.
-    set_property(SOURCE amiga/dolly_amiga_about.c amiga/dolly_amiga_endpoint_picker.c
-      amiga/dolly_amiga_fonts.c amiga/dolly_amiga_group_frame.c amiga/dolly_amiga_io_settings.c
+    set_property(SOURCE amiga/dolly_amiga_about.c amiga/dolly_amiga_clipboard.c
+      amiga/dolly_amiga_endpoint_picker.c amiga/dolly_amiga_fonts.c amiga/dolly_amiga_group_frame.c
+      amiga/dolly_amiga_inventory_view.c amiga/dolly_amiga_io_settings.c amiga/dolly_amiga_log_view.c
       amiga/dolly_amiga_prefs.c amiga/dolly_amiga_requester.c amiga/dolly_amiga_scan_options.c
       APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:Release>:-Os>")
 
