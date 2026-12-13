@@ -5298,3 +5298,12 @@ WinUAE AmigaOS 3.2 runs to show a read-only Resume blocked review. No
 Resume action was available and the full destination HDF was unchanged
 after shutdown. Both MC68000 builds and 82/82 host tests passed; the
 Create Image preflight uses the same notice but was compile-tested only.
+
+Disk Vet result review: WinUAE AmigaOS 3.2 selected a disposable DOS/3
+RDB partition, requested the optional DVB2 sector backup and approved
+the in-place root repair. One informational Warning Review showed the
+result. The backup was present, the complete repaired HDF matched the
+reference and the original fixture was unchanged. HFS/bitmap repair
+and Undelete/SFS export results share the presenter; those specific
+results were compile-tested in this pass. Both MC68000 builds and
+82/82 host tests passed.

@@ -1864,6 +1864,23 @@ static void export_finish(void *ctx,unsigned i,DollyVetUndeleteResult result) {
     draw(v,0);
 }
 
+/* Results belong together even when the log window has been closed. */
+static void vet_result_review(struct Window *parent,const char *title,const char *result,
+                              const char *detail,const char *saved) {
+    DollyWarnings review={.window_title=title,.information_only=1};
+    const int shown=dolly_warning_add(&review,"Operation result",result,NULL) &&
+        (!detail || dolly_warning_add(&review,"Details",detail,NULL)) &&
+        (!saved || dolly_warning_add(&review,"Saved file",saved,NULL)) &&
+        dolly_warnings_review(parent,&review)>0;
+    dolly_warnings_clear(&review);
+    if(!shown) {
+        char fallback[760];
+        snprintf(fallback,sizeof(fallback),"%s%s%s%s%s",result,
+                 detail?"\n\n":"",detail?detail:"",saved?"\n\nSaved file: ":"",saved?saved:"");
+        dolly_amiga_easy_request(parent,title,fallback,"OK",NULL,NULL);
+    }
+}
+
 static void run_undelete_export(VetWindow *v) {
     v->export_requested=0;
     if(!v->files || !v->selected || !v->target_lock ||
@@ -1914,10 +1931,10 @@ static void run_undelete_export(VetWindow *v) {
     v->result=v->history_result;
     finish_diagnostic_view(v,v->stop_now?DOLLY_VET_INFO:v->recovered!=n?DOLLY_VET_ISSUE:DOLLY_VET_INFO);
     char summary[320];
-    snprintf(summary,sizeof(summary),"%s.\nSkipped: %u. Not processed: %u.%s%.250s",
-        v->result,v->processed-v->recovered,n-v->processed,e.root_lock?"\nTarget: ":"",
+    snprintf(summary,sizeof(summary),"Skipped: %u. Not processed: %u.%s%.250s",
+        v->processed-v->recovered,n-v->processed,e.root_lock?"\nTarget: ":"",
         e.root_lock?e.root:"");
-    dolly_amiga_easy_request(v->w?v->w:v->parent,"Dolly - Undelete result",summary,"OK",NULL,NULL);
+    vet_result_review(v->w?v->w:v->parent,"Dolly - Undelete result",v->result,summary,NULL);
 }
 
 typedef struct SfsFileExport {
@@ -2280,9 +2297,8 @@ static void run_sfs_export(VetWindow *v) {
         add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
     }
     finish_diagnostic_view(v,!ok && !v->stop_now?DOLLY_VET_ISSUE:DOLLY_VET_INFO);
-    char summary[425];
-    snprintf(summary,sizeof(summary),"%s.%s%.315s",v->result,ok?"\n":"",ok?out.completed:"");
-    dolly_amiga_easy_request(v->w?v->w:v->parent,"Dolly - SFS export",summary,"OK",NULL,NULL);
+    vet_result_review(v->w?v->w:v->parent,"Dolly - SFS export",v->result,
+                      NULL,ok?out.completed:NULL);
 }
 
 static int choose_rdb_unit(VetWindow *v,DollyEndpoint *target) {
@@ -3372,7 +3388,7 @@ done:
               undo?"Original sector restored and verified":"Disk repair written and audited";
     if(why)add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,why);
     finish_diagnostic_view(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO);
-    if(v->w)dolly_amiga_easy_request(v->w,"Dolly - Disk repair",why?why:v->result,"OK",NULL,NULL);
+    if(v->w)vet_result_review(v->w,"Dolly - Disk repair",v->result,why,NULL);
 }
 
 static int read_bitmap_backup(const char *path,DollyVetBitmapJournal *j) {
@@ -3655,8 +3671,9 @@ done:
     if(why)add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,why);
     if(written && *path)add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,path);
     finish_diagnostic_view(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO);
-    if(v->w)dolly_amiga_easy_request(v->w,unformat?"Dolly - Unformat OFS/FFS":was_bitmap?"Dolly - Bitmap repair":"Dolly - Metadata repair",
-                                    why?why:v->result,"OK",NULL,NULL);
+    if(v->w)vet_result_review(v->w,unformat?"Dolly - Unformat OFS/FFS":
+                                   was_bitmap?"Dolly - Bitmap repair":"Dolly - Metadata repair",
+                             v->result,why,written && *path?path:NULL);
     return 1;
 }
 
@@ -6886,7 +6903,7 @@ done:;
     add_line(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,why?why:v->result);
     finish_diagnostic_view(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO);
     if(v->w && !v->close_now)
-        dolly_amiga_easy_request(v->w,"Disk Vet - Repair HFS copy",why?why:v->result,"OK",NULL,NULL);
+        vet_result_review(v->w,"Disk Vet - Repair HFS copy",v->result,why,NULL);
 }
 static int hfs_expected_mdb_edit(unsigned issue,unsigned index,unsigned *first,unsigned *limit) {
     *first=0;*limit=0;
@@ -7125,8 +7142,8 @@ done:;
     add_line(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,why?result_message:v->result);
     draw(v,0);
     if(v->w && !v->close_now)
-        dolly_amiga_easy_request(v->w,"Disk Vet - Repair HFS in place",
-                                 why?result_message:v->result,"OK",NULL,NULL);
+        vet_result_review(v->w,"Disk Vet - Repair HFS in place",v->result,
+                          why?result_message:NULL,NULL);
     return 0;
 }
 
@@ -7575,7 +7592,7 @@ done:;
         "Repaired copy saved and verified; source unchanged";
     if(why)add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,why);
     finish_diagnostic_view(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO);
-    if(v->w)dolly_amiga_easy_request(v->w,"Dolly - Repair copy",why?why:v->result,"OK",NULL,NULL);
+    if(v->w)vet_result_review(v->w,"Dolly - Repair copy",v->result,why,NULL);
 }
 
 static int disk_metadata_window(struct Window *parent,const char *path,VetMode mode,int physical,
