@@ -1308,3 +1308,17 @@ Restore compatibility. After the write and read-back verification the
 summary showed “HFS projection bytes validated: 1048576.” Host tests
 also check that raw copy and HFS resize retain separate descriptions and
 that the labels do not change the restore compatibility decision.
+
+### Direct DeviceDisk cold boot
+
+ShapeShifter 3.12 cold-booted the same English Mac OS 8.1 volume
+directly from the HFS partition written by Dolly Restore Image, on a
+disposable byte-identical copy of the complete emulated RDB disk.
+DeviceDisk 1 was the sole boot medium: `scsi.device`, unit 0, first
+sector 512, 262,144 sectors, MaxTransfer `0x1fe00`. Both FileDisks were
+empty, SCSI passthrough was disabled and no CD or floppy was attached.
+No Apple partition map or Apple_Driver was added for this path.
+Finder reached the desktop; Show Original from the Trash alias selected
+ConvertAICK in Client Access, with 38.6 MiB free. The untouched retained
+restore result still matched the post-restore partition digest above.
+This is direct DeviceDisk coverage in WinUAE, not a physical disk test.
