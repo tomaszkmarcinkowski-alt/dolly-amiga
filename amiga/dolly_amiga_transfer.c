@@ -1078,7 +1078,7 @@ static int review_macintosh_warnings(struct Window *parent,DollyMacSystem versio
         "This filesystem is not bootable on 68k Macintosh. "
         "You can cancel or continue anyway.",NULL))goto done;
     if(convert==HFS_CONVERT_MACCE &&
-       !dolly_warning_add(&review,"Filename encoding",
+       !dolly_warning_add(&review,"Name encoding",
           "The names can be preserved in Macintosh Central European. "
           "Choose this only if the destination Mac uses that encoding. "
           "Polish uppercase and lowercase letters remain distinct in HFS Standard.",NULL))goto done;

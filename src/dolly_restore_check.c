@@ -85,7 +85,7 @@ static const char *inspect(const DollyRestoreExtent *span,RestoreInfo *info,int 
             return dolly_apple_media_name(info->apple);
         }
     }
-    return "No supported RDB or filesystem signature recognized.";
+    return "No known RDB or filesystem signature detected.";
 }
 
 static int valid_span(const DollyRestoreExtent *span) {
