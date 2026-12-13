@@ -2,6 +2,7 @@
 #include "dolly_restore_check.h"
 #include "dolly_restore_transfer.h"
 #include "dolly_apm_display.h"
+#include "dolly_apm_mbr_guard.h"
 #include <assert.h>
 #include <string.h>
 
@@ -233,6 +234,37 @@ static void check_apple_picker_columns(void) {
     assert(strstr(rows[2],"ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"));
 }
 
+static void check_disjoint_apm_mbr(void) {
+    unsigned char sector[512]={0};
+    unsigned char *p=sector+446;
+    const uint64_t cap=128u*512u,start=32u*512u,length=32u*512u;
+    assert(dolly_apm_mbr_disjoint(sector,cap,start,length)); /* pure APM */
+    sector[510]=0x55;sector[511]=0xaa;
+    assert(!dolly_apm_mbr_disjoint(sector,cap,start,length)); /* not a complete MBR */
+    p[4]=6;p[8]=16;p[12]=16;
+    assert(dolly_apm_mbr_disjoint(sector,cap,start,length)); /* touches at LBA 32 */
+    p[8]=17;
+    assert(!dolly_apm_mbr_disjoint(sector,cap,start,length)); /* a one-sector collision */
+    p[8]=64;
+    assert(dolly_apm_mbr_disjoint(sector,cap,start,length)); /* touches at LBA 64 */
+    p[8]=63;
+    assert(!dolly_apm_mbr_disjoint(sector,cap,start,length));
+    p[8]=64;p[16+4]=6;p[16+8]=70;p[16+12]=4;
+    assert(!dolly_apm_mbr_disjoint(sector,cap,start,length)); /* MBR entries overlap each other */
+    p[16+8]=80;
+    assert(dolly_apm_mbr_disjoint(sector,cap,start,length));
+    p[16+8]=127;
+    assert(!dolly_apm_mbr_disjoint(sector,cap,start,length)); /* extent off disk */
+    memset(p+16,0,16);
+    p[0]=1;
+    assert(!dolly_apm_mbr_disjoint(sector,cap,start,length));
+    p[0]=0;p[4]=0x0f;
+    assert(!dolly_apm_mbr_disjoint(sector,cap,start,length)); /* extended */
+    p[4]=0xee;
+    assert(!dolly_apm_mbr_disjoint(sector,cap,start,length)); /* protective GPT */
+    p[4]=0;
+    assert(!dolly_apm_mbr_disjoint(sector,cap,start,length)); /* half-empty entry */
+}
 static void make_rdb(unsigned char *data,unsigned cylinders) {
     unsigned values[19]={0x5244534b,19,0,0,512,0,0,0xffffffffu,
                          0,0,0,0,0,0,0,0,cylinders,16,4};
@@ -477,6 +509,7 @@ int main(void) {
     check_apple_media();
     check_apple_diagnostics();
     check_apple_picker_columns();
+    check_disjoint_apm_mbr();
     check_shapeshifter_limits();
     check_transfer();
     return 0;

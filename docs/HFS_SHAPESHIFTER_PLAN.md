@@ -1668,3 +1668,14 @@ opening either the disk or a separate image file. The disk repair
 copy matched the expected 32 KiB volume; both complete source hashes
 remained unchanged. This test covered a hybrid MBR, not a hybrid RDB.
 Both MC68000 builds and all 82 host tests passed.
+
+The hybrid guard now accepts a simple primary MBR if all entries are
+valid, within the device, mutually disjoint, and outside the selected
+APM volume. GPT, extended MBR, uncertain RDB or overlapping entries
+still allow only a repaired copy. Dolly repeats the check on reopening
+and before any rollback to the original. WinUAE verified the positive
+path on an emulated 8 MiB disk with a disjoint MBR: only the expected
+26 bytes changed. A second image with an overlapping MBR entry offered
+only a copy and remained unchanged. Host tests cover touching ranges,
+one-sector overlap, invalid flags, malformed descriptors, and GPT/EBR
+refusal. All 82 host tests and both MC68000 builds passed.

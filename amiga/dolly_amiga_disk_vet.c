@@ -3,6 +3,7 @@
 #include "dolly_amiga_hfs_mdb_commit.h"
 #include "dolly_amiga_hfs_mount_guard.h"
 #include "dolly_apm_display.h"
+#include "dolly_apm_mbr_guard.h"
 #include "dolly_format.h"
 #endif
 #include "dolly_unformat_ffs.h"
@@ -6320,7 +6321,7 @@ static int hfs_apm_audit_selection_matches(DollyBlockSource *disk,uint64_t size,
     return 0;
 }
 
-static int hfs_apm_no_hybrid(DollyBlockSource *disk);
+static int hfs_apm_write_map_safe(DollyBlockSource *,const HfsPartitionRepair *);
 
 static int audit_apm_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t size,DollySurfaceScan *scan) {
     const DollyAppleMedia media=dolly_apple_map_candidates(disk,0,size,NULL);
@@ -6407,7 +6408,7 @@ static int audit_apm_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t size,Dolly
         if(plan) {
             plan->start=part->offset;plan->length=part->bytes;plan->capacity=size;
             plan->apm_entry=part->entry;plan->apm_partition_bytes=part->partition_bytes;
-            plan->apm_copy_only=!hfs_apm_no_hybrid(disk);
+            plan->apm_copy_only=!hfs_apm_write_map_safe(disk,plan);
         }
     }
     audit_flat_hfs(v,volume,part->bytes,plan,0);
@@ -6423,7 +6424,7 @@ static int audit_apm_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t size,Dolly
         v->result=AslBase?"Verified HFS repair available as a copy only":
                           "Verified HFS repair needs ASL to save a copy";
         add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
-                 "Cannot rule out a hybrid partition map. In-place repair is disabled.");
+                 "An overlapping or unsupported secondary map prevents in-place repair.");
         if(!AslBase)v->hfs_repair_available=v->repair_available=0;
     }
     if(v->vet_selected)v->hfs_partition_repair=plan;
@@ -6489,12 +6490,14 @@ static int hfs_repair_partition_matches(const VetWindow *v,const DollySurfaceSca
     return match;
 }
 
-/* Do not write to hybrid maps via the raw APM repair path. Such
- * volumes can still be inspected or copied using their APM extents. */
-static int hfs_apm_no_hybrid(DollyBlockSource *disk) {
+/* The APM is checked separately. Accept only simple MBR primary ranges
+ * proven disjoint. RDB ownership and reserved-sector conflicts are not
+ * qualified on combined APM/RDB media yet. */
+static int hfs_apm_write_map_safe(DollyBlockSource *disk,const HfsPartitionRepair *plan) {
     unsigned char first[512];
-    if(dolly_block_read(disk,0,first,sizeof(first)).status!=DOLLY_BLOCK_OK ||
-       (first[510]==0x55 && first[511]==0xaa))return 0;
+    if(dolly_block_size(disk)!=plan->capacity ||
+       dolly_block_read(disk,0,first,sizeof(first)).status!=DOLLY_BLOCK_OK ||
+       !dolly_apm_mbr_disjoint(first,plan->capacity,plan->start,plan->length))return 0;
     DollyRdb *map=malloc(sizeof(*map));
     if(!map)return 0;
     const int safe=dolly_rdb_scan(disk,0,512u,DOLLY_RDB_PLACEMENT_MAX_SECTORS,map)==DOLLY_RDB_NOT_FOUND;
@@ -6527,7 +6530,7 @@ typedef struct VetHfsCommit {
 static int hfs_commit_safe(void *context,int restoring) {
     VetHfsCommit *c=context;
     return (!restoring || (hfs_repair_partition_matches(c->vet,c->scan) &&
-        (!c->vet->hfs_partition_repair->apm_entry || hfs_apm_no_hybrid(c->scan->source)))) &&
+        (!c->vet->hfs_partition_repair->apm_entry || hfs_apm_write_map_safe(c->scan->source,c->vet->hfs_partition_repair)))) &&
         dolly_amiga_mounted_extents(&c->scan->device,c->writer->start,c->writer->length,1,c->scratch) &&
         dolly_hfs_mount_still_offline(c->before,c->scratch);
 }
@@ -6541,7 +6544,7 @@ static int hfs_commit_audit(void *context) {
     VetHfsCommit *c=context;
     const HfsPartitionRepair *plan=c->vet->hfs_partition_repair;
     return (!plan->apm_entry || (hfs_repair_partition_matches(c->vet,c->scan) &&
-            hfs_apm_no_hybrid(c->scan->source))) &&
+            hfs_apm_write_map_safe(c->scan->source,c->vet->hfs_partition_repair))) &&
         !dolly_amiga_hfs_call(c->hfs,DOLLY_HFS_OP_AUDIT,c->volume,0,plan->length,0,c->result) &&
         c->result->audit_status==DOLLY_HFS_AUDIT_OK && c->result->detail.audit.ownership_scanned &&
         c->result->detail.audit.free_blocks==plan->audit.free_blocks &&
@@ -6576,8 +6579,8 @@ static int run_hfs_partition_repair(VetWindow *v) {
     if(plan->apm_entry) {
         if(writer.start || writer.length!=writer.capacity || plan->start>writer.capacity ||
            plan->length>writer.capacity-plan->start)goto done;
-        why="Cannot rule out a hybrid partition map. Dolly will not write to this disk.";
-        if(!hfs_apm_no_hybrid(scan.source)){offer_copy=1;goto done;}
+        why="The secondary partition map overlaps or cannot be verified. No sectors were written.";
+        if(!hfs_apm_write_map_safe(scan.source,plan)){offer_copy=1;goto done;}
         /* Qualify the entire disk for reads, but never give the commit
          * helper a whole-device write extent. */
         writer.start=plan->start;
@@ -6607,7 +6610,7 @@ static int run_hfs_partition_repair(VetWindow *v) {
     why="The verified HFS repair or partition changed. Run Disk Vet again.";
     if(!(pending=hfs_recheck_edits(plan,volume,&result,edits)) ||
        !hfs_repair_partition_matches(v,&scan) ||
-       (plan->apm_entry && !hfs_apm_no_hybrid(scan.source)))goto done;
+       (plan->apm_entry && !hfs_apm_write_map_safe(scan.source,plan)))goto done;
     dolly_amiga_hfs_close(&hfs);
     why="The verified MDB sectors changed before repair.";
     for(unsigned i=0;i<2;++i) {
@@ -6949,8 +6952,8 @@ static int run_hfs_repair_in_place(VetWindow *v) {
        disk_bytes<6u*HFS_MDB_SECTOR || disk_bytes>INT32_MAX || disk_bytes%HFS_MDB_SECTOR)goto done;
     if(apm) {
         if(!hfs_open_apm_scope(disk,disk_bytes,apm,&range,&source))goto done;
-        if(!hfs_apm_no_hybrid(disk)) {
-            why="Cannot rule out a hybrid partition map. No bytes were changed.";
+        if(!hfs_apm_write_map_safe(disk,apm)) {
+            why="The secondary partition map overlaps or cannot be verified. No bytes were changed.";
             unavailable=1;
             goto done;
         }
@@ -6992,7 +6995,8 @@ static int run_hfs_repair_in_place(VetWindow *v) {
     }
     if(dolly_amiga_diagnostic_open(&reader,file,&disk,&disk_bytes)!=DOLLY_BLOCK_OK)goto rollback;
     if(apm) {
-        if(!hfs_open_apm_scope(disk,disk_bytes,apm,&range,&source))goto rollback;
+        if(!hfs_open_apm_scope(disk,disk_bytes,apm,&range,&source) ||
+           !hfs_apm_write_map_safe(disk,apm))goto rollback;
     } else {
         source=disk;disk=NULL;
         if(disk_bytes!=bytes)goto rollback;
@@ -7006,10 +7010,18 @@ static int run_hfs_repair_in_place(VetWindow *v) {
 rollback:;
     int restored=1;
     dolly_amiga_hfs_close(&hfs);
+    if(apm) {
+        if(!disk && dolly_amiga_diagnostic_open(&reader,file,&disk,&disk_bytes)!=DOLLY_BLOCK_OK)
+            restored=0;
+        if(restored && (!dolly_apple_map_classic_target(disk,apm->capacity,apm->apm_entry,apm->start,
+                                                        apm->length,apm->apm_partition_bytes) ||
+                        !hfs_apm_write_map_safe(disk,apm)))restored=0;
+    }
+    const int safe_to_restore=restored;
     dolly_block_close(source);source=NULL;
     dolly_block_close(disk);disk=NULL;
     dolly_amiga_diagnostic_dispose(&reader);
-    for(unsigned i=0;i<2;++i)
+    for(unsigned i=0;safe_to_restore && i<2;++i)
         if((attempted&(1u<<i)) && !hfs_file_mdb_write(file,&edits[i],edits[i].before))restored=0;
     why=restored?"Could not verify the repair. The original MDB bytes were restored.":
                  "Could not verify or restore the MDBs. Check the image before using it again.";
@@ -7076,7 +7088,7 @@ static void choose_hfs_repair_method(VetWindow *v) {
             "Quit ShapeShifter or detach the image first. If the primary MDB was erased, "
             "the backup may carry an older startup folder.","Repair")) &&
         (!AslBase || dolly_warning_add(&review,"Repair to image",
-            copy_only?"In-place repair is unavailable because a hybrid map cannot be ruled out. "
+            copy_only?"In-place repair needs a verified, non-overlapping partition map. "
             "Save only the repaired HFS volume to a new FileDisk. The original stays unchanged.":
             (apm || raw_apm)?"Write only the selected volume to a new FileDisk, without the APM. "
             "The original stays unchanged.":
