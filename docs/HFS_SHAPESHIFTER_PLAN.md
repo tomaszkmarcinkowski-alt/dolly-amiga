@@ -260,10 +260,20 @@ images before treating the native feature as ready.
 The MC68000 QA build enables this path with
 `-DDOLLY_QA_SHAPESHIFTER_RESIZE=ON`; ordinary builds keep it disabled.
 In Restore Image, selecting a flat HFS Standard FileDisk and a validated
-512-byte RDB partition of a different size opens **Flat volume → Resize
-to fit**. **Build disk** remains separate. **Restore raw** is still offered
-when the original volume fits without truncation. No automatic resizing,
-APM rewrite or HFS Plus conversion occurs.
+512-byte RDB partition of a different size offers **Resize to fit**
+directly in **Warning Review**, alongside **Build disk** and **Restore
+raw** when the original volume fits. Only **Build disk** opens a template
+picker. Dolly adds the selected layout and the final overwrite checks
+to the same review. No automatic resizing, APM rewrite or HFS Plus
+conversion occurs.
+
+On WinUAE AmigaOS 3.2, keeping HFS+ retained its warning row and offered
+the layout in the same window. The reviewed row could still be read but
+could not reissue the choice. Choosing **Restore raw** advanced to the
+destination review; choosing **Build disk** opened the template picker.
+Cancelling at each step preserved both test images byte for byte.
+These tests exercised the new UI, not writes or the HFS Standard resize
+itself.
 
 The QA path reopens the existing FileDisk with an exclusive DOS lock and
 checks the original size and anchors. It builds the audited bounded

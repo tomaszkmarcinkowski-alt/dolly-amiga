@@ -1039,7 +1039,7 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
         while(pending<warnings->count && items[pending]->confirmed)++pending;
         if(pending==warnings->count)goto out;
         v.selected=pending;
-    } else if(warnings->information_only && warnings->retained_window) {
+    } else if(warnings->retained_window && (choose_one || warnings->information_only)) {
         while(v.selected+1u<warnings->count && items[v.selected]->confirmed)++v.selected;
     }
     for(unsigned i=pending;!warnings->information_only && !warnings->action_all && i<warnings->count;++i)
@@ -1111,7 +1111,8 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
     while(!done) {
         struct IntuiMessage *msg;
         DollyWarning *warning=items[v.selected];
-        const int can_select=!warnings->information_only && (warnings->action_all || choose_one || v.selected==pending);
+        const int can_select=!warnings->information_only && (warnings->action_all ||
+            (choose_one?!warning->confirmed:v.selected==pending));
         const int timed=!warnings->information_only && !warnings->action_all && v.selected==pending && warning->delay_seconds!=0;
         if(timed && timed_item!=pending) {
             timed_item=pending;

@@ -1360,10 +1360,60 @@ static int select_sfs_purged_image(DollyAmigaTransfer *t,struct Window *parent,D
     return 1;
 }
 
-static int choose_sfs_working_image(struct Window *parent,DollyWarnings *review,const char *reason,int direct) {
+/* Keep the earlier decisions visible, plus just the branch selected here.
+ * The review detaches its gadgets before we release the other choice rows. */
+static int review_transfer_choices(struct Window *parent,DollyWarnings *review,unsigned first) {
+    for(unsigned i=0;i<first;++i)review->items[i]->confirmed=1;
+    review->action_all=NULL;
+    review->alternate_all=NULL;
     review->select_one=1;
     review->keep_window=1;
-    int choice=-1;
+    int picked=dolly_warnings_review(parent,review);
+    if(picked<=(int)first || (unsigned)picked>review->count)return 0;
+    DollyWarning *selected=review->items[picked-1];
+    selected->confirmed=1;
+    for(unsigned i=first;i<review->count;++i)if(review->items[i]!=selected) {
+        free(review->items[i]->text);
+        free(review->items[i]);
+    }
+    review->items[first]=selected;
+    review->count=first+1u;
+    return picked-(int)first;
+}
+
+enum { APPLE_BUILD_DISK=1, APPLE_RESTORE_RAW, APPLE_RESIZE_FLAT };
+
+static int choose_apple_filedisk(struct Window *parent,DollyWarnings *review,
+                                DollyAppleMedia format,int can_raw,int can_resize) {
+    const unsigned first=review->count;
+    int choices[3];
+    unsigned count=0;
+    char details[440];
+    if(can_raw) {
+        snprintf(details,sizeof(details),"The source is a flat %s FileDisk. Build disk uses "
+                 "a template to add an Apple Partition Map and a Macintosh driver.",
+                 dolly_apple_media_name(format));
+        if(!dolly_warning_add(review,"Build Macintosh disk",details,"Build disk"))return -1;
+        choices[count++]=APPLE_BUILD_DISK;
+        snprintf(details,sizeof(details),"Restore the flat %s FileDisk sector for sector "
+                 "without adding a partition map or changing the filesystem size.",
+                 dolly_apple_media_name(format));
+        if(!dolly_warning_add(review,"Restore flat volume",details,"Restore raw"))return -1;
+        choices[count++]=APPLE_RESTORE_RAW;
+    }
+    if(can_resize) {
+        if(!dolly_warning_add(review,"Resize flat HFS volume",
+             "Resize HFS Standard to fit the selected RDB partition without moving allocation blocks. "
+             "Close ShapeShifter or detach both guest disks before continuing.","Resize to fit"))return -1;
+        choices[count++]=APPLE_RESIZE_FLAT;
+    }
+    if(!count)return -1;
+    int picked=review_transfer_choices(parent,review,first);
+    return picked>0?choices[picked-1]:0;
+}
+
+static int choose_sfs_working_image(struct Window *parent,DollyWarnings *review,const char *reason,int direct) {
+    const unsigned first=review->count;
     if(dolly_warning_add(review,"Select offline working copy",reason,"Select file...") &&
        dolly_warning_add(review,"Prepare a new working copy",
            "Save a flat working image containing only the source partition. "
@@ -1375,19 +1425,8 @@ static int choose_sfs_working_image(struct Window *parent,DollyWarnings *review,
            "Clone directly with an empty recycle bin on the destination. "
            "Dolly has verified the rebuilt metadata. The source and its bin remain intact.",
            "Use this plan")))
-        choice=dolly_warnings_review(parent,review);
-    if(choice>0) {
-        /* Only the selected branch belongs in the resulting review.
-         * The choice gadgets have already detached from these nodes. */
-        DollyWarning *selected=review->items[choice-1];
-        for(unsigned i=0;i<review->count;++i)if(review->items[i]!=selected) {
-            free(review->items[i]->text);
-            free(review->items[i]);
-        }
-        review->items[0]=selected;
-        review->count=1;
-    }
-    return choice;
+        return review_transfer_choices(parent,review,first);
+    return -1;
 }
 
 /* Keep the already reviewed choice rows at the front. Destination
@@ -1722,19 +1761,18 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     problem="The original FileDisk does not fit the destination partition. No sectors were written.";
                     goto fail;
                 }
-                snprintf(reason,sizeof(reason),"Detected a flat %s FileDisk.\n"
-                         "Build disk adds a partition map and Macintosh driver for ShapeShifter.\n"
-                         "%s",dolly_apple_media_name(apple_format),hfs_choice && apple_format==DOLLY_APPLE_HFS?
-                         "Flat volume lets you choose an exact copy or resize to fit.":
-                         "Restore raw copies the FileDisk sectors as they are.");
-                int choice=dolly_amiga_easy_request(parent,"Dolly - Macintosh FileDisk",reason,
-                                                   "Build disk",
-                                                   hfs_choice && apple_format==DOLLY_APPLE_HFS?"Flat volume":"Restore raw",
-                                                   "Cancel");
+                const int choice=choose_apple_filedisk(parent,&choice_review,apple_format,
+                    dolly_block_size(t->image.blocks)<=t->target.length,
+                    hfs_choice && apple_format==DOLLY_APPLE_HFS);
+                if(choice<0) {
+                    problem="Cannot collect the Macintosh FileDisk choices.";
+                    goto fail;
+                }
                 if(!choice)goto cancel;
-                if(choice==1) {
+                if(choice==APPLE_BUILD_DISK) {
                     DollyEndpoint template={0};
-                    if(!dolly_amiga_pick_titled_file(parent,&template,"Select Macintosh driver template"))goto cancel;
+                    if(!dolly_amiga_pick_titled_file(choice_review.retained_window,&template,
+                                                     "Select Macintosh driver template"))goto cancel;
                     problem=dolly_amiga_restore_build_apple(&t->image,template.path);
                     if(problem)goto fail;
                     if(dolly_block_size(t->image.blocks)>t->target.length) {
@@ -1754,35 +1792,27 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     }
                 }
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
-                else if(hfs_choice && apple_format==DOLLY_APPLE_HFS) {
+                else if(choice==APPLE_RESIZE_FLAT) {
                     const uint64_t original=dolly_block_size(t->image.blocks);
-                    int action=dolly_amiga_easy_request(parent,"Dolly - HFS Standard",
-                        "Resize to fit keeps allocation blocks in place. The selected RDB partition will be overwritten. "
-                        "Close ShapeShifter or detach both guest disks before continuing.",
-                        "Resize to fit",original<=t->target.length?"Restore raw":"Cancel",
-                        original<=t->target.length?"Cancel":NULL);
-                    if(!action)goto cancel;
-                    if(action==1) {
-                        problem=lock_hfs_filedisk(t,source->path,disk->buffer);
-                        if(problem)goto fail;
-                        DollyHfsPluginResult resized;
-                        const DollyShapeExtent from={DOLLY_SHAPE_FILEDISK,0,original},
-                            to={DOLLY_SHAPE_DEVICEDISK,t->target.start,t->target.length};
-                        if(show_status)show_status("Checking HFS allocation and resize geometry...");
-                        problem=dolly_shapeshifter_check_extents(t->image.blocks,from,to);
-                        if(!problem)
-                            problem=dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_RESIZE_VIEW,t->image.blocks,
-                                                        0,original,to.bytes/512u,&resized);
-                        if(problem)goto fail;
-                        t->resized_extent=resized.view;
-                        if(!extent_anchors(disk->source,t->target.start,t->target.length,
-                                          disk->sector_bytes,disk->buffer,&apple_first,&apple_last)) {
-                            problem="Cannot read the destination anchors before HFS resize.";
-                            goto fail;
-                        }
-                        t->hfs_projection=DOLLY_HFS_PROJECTION_RESIZE;
-                        verify=1;
+                    problem=lock_hfs_filedisk(t,source->path,disk->buffer);
+                    if(problem)goto fail;
+                    DollyHfsPluginResult resized;
+                    const DollyShapeExtent from={DOLLY_SHAPE_FILEDISK,0,original},
+                        to={DOLLY_SHAPE_DEVICEDISK,t->target.start,t->target.length};
+                    if(show_status)show_status("Checking HFS allocation and resize geometry...");
+                    problem=dolly_shapeshifter_check_extents(t->image.blocks,from,to);
+                    if(!problem)
+                        problem=dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_RESIZE_VIEW,t->image.blocks,
+                                                    0,original,to.bytes/512u,&resized);
+                    if(problem)goto fail;
+                    t->resized_extent=resized.view;
+                    if(!extent_anchors(disk->source,t->target.start,t->target.length,
+                                      disk->sector_bytes,disk->buffer,&apple_first,&apple_last)) {
+                        problem="Cannot read the destination anchors before HFS resize.";
+                        goto fail;
                     }
+                    t->hfs_projection=DOLLY_HFS_PROJECTION_RESIZE;
+                    verify=1;
                 }
 #endif
                 if(!t->image.apple_template) {
