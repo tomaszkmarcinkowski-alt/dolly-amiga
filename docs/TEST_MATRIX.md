@@ -5279,3 +5279,15 @@ checkpoint option. The destination HDF was unchanged. During a separate
 question; Resume continued and a later Abort opened one Warning Review.
 Neither final output nor a staging directory remained. Both MC68000
 builds and 82/82 host tests passed.
+
+### Retry selection of a rejected operation restore file
+
+WinUAE AmigaOS 3.2 opened a non-DLRP file, then a DLRP v2 with a
+corrupted checksum. Both were rejected in one Warning Review. Cancel
+in ASL returned to that review, and its Cancel returned to the main
+window without entering device-write approval. A further attempt
+changed from the rejected file to a valid Copy DLRP v2, reached the
+normal write preflight and completed only after Resume. The complete
+destination HDF matched the reference, with source unchanged. Both
+MC68000 builds and 82/82 host tests passed; the menu shortcut used for
+GUI automation was not included in production.

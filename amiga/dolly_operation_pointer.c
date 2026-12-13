@@ -54,31 +54,79 @@ static int choose_path(struct Window *parent,char path[256],int save) {
 static int read_pointer(void *ctx,void *data,size_t size) {
     return Read(*(BPTR *)ctx,data,(LONG)size)==(LONG)size;
 }
-int dolly_operation_pointer_pick(struct Window *parent,DollyDlrpImageResume *image,
-                                  DollyDlrpTransferResume *transfer) {
-    char path[256];
-    int picked=choose_path(parent,path,0);
-    BPTR file;
+enum { POINTER_OPEN_DETAILS=406 };
+typedef struct PointerOpen {
+    DollyDlrpImageResume *image;
+    DollyDlrpTransferResume *transfer;
+    int kind;
+} PointerOpen;
+
+/* Only the file is opened here. Source and destination are still checked
+ * and confirmed by the operation's own write preflight. */
+static const char *check_pointer(PointerOpen *out,const char *path) {
+    BPTR file=Open((STRPTR)path,MODE_OLDFILE);
     LONG length;
     int kind=DOLLY_RESUME_IMAGE;
     DollyDlrpStatus status=DOLLY_DLRP_INVALID;
-    if(!picked)return 0;
-    file=picked>0?Open((STRPTR)path,MODE_OLDFILE):0;
-    if(file) {
-        if(Seek(file,0,OFFSET_END)>=0 && (length=Seek(file,0,OFFSET_BEGINNING))>0) {
-            status=dolly_dlrp_read_image(read_pointer,&file,(uint32_t)length,image);
-            if(status==DOLLY_DLRP_UNSUPPORTED && Seek(file,0,OFFSET_BEGINNING)>=0) {
-                status=dolly_dlrp_read_transfer(read_pointer,&file,(uint32_t)length,transfer);
-                kind=DOLLY_RESUME_TRANSFER;
-            }
+    out->kind=0;
+    if(!file)return "Cannot open the selected restore file.";
+    if(Seek(file,0,OFFSET_END)>=0 && (length=Seek(file,0,OFFSET_BEGINNING))>0) {
+        status=dolly_dlrp_read_image(read_pointer,&file,(uint32_t)length,out->image);
+        if(status==DOLLY_DLRP_UNSUPPORTED && Seek(file,0,OFFSET_BEGINNING)>=0) {
+            status=dolly_dlrp_read_transfer(read_pointer,&file,(uint32_t)length,out->transfer);
+            kind=DOLLY_RESUME_TRANSFER;
         }
-        Close(file);
     }
-    if(status!=DOLLY_DLRP_READY)
-        notice(parent,status==DOLLY_DLRP_UNSUPPORTED?
-               "This checkpoint operation or version is not supported.":
-               "Could not validate the Operation Restore File.");
-    return status==DOLLY_DLRP_READY?kind:0;
+    Close(file);
+    if(status==DOLLY_DLRP_READY) {
+        out->kind=kind;
+        return NULL;
+    }
+    return status==DOLLY_DLRP_UNSUPPORTED?"This checkpoint operation or version is not supported.":
+                                        "Could not validate the Operation Restore File.";
+}
+
+static void pointer_open_details(char text[POINTER_OPEN_DETAILS],const char *path,const char *error) {
+    if(path)snprintf(text,POINTER_OPEN_DETAILS,"File: %.255s\n%s",path,error);
+    else snprintf(text,POINTER_OPEN_DETAILS,"%s",error);
+}
+
+static int choose_replacement_pointer(DollyWarning *warning,struct Window *parent) {
+    PointerOpen *out=warning->context;
+    char path[256];
+    const int picked=choose_path(parent,path,0);
+    if(!picked)return 0;
+    const char *error=picked>0?check_pointer(out,path):"Could not select an Operation Restore File.";
+    if(!error)return 1;
+    pointer_open_details(warning->text,picked>0?path:NULL,error);
+    return 0;
+}
+
+int dolly_operation_pointer_pick(struct Window *parent,DollyDlrpImageResume *image,
+                                  DollyDlrpTransferResume *transfer) {
+    PointerOpen out={image,transfer,0};
+    char path[256],details[POINTER_OPEN_DETAILS];
+    const int picked=choose_path(parent,path,0);
+    if(!picked)return 0;
+    const char *error=picked>0?check_pointer(&out,path):"Could not select an Operation Restore File.";
+    if(!error)return out.kind;
+
+    DollyWarnings review={.window_title="Dolly - Operation Restore File",.resolve_rows=1};
+    pointer_open_details(details,picked>0?path:NULL,error);
+    DollyWarning *warning=dolly_warning_add(&review,"Restore file rejected",details,"Select file...");
+    int result=-1;
+    if(warning) {
+        char *space=realloc(warning->text,sizeof(details));
+        if(space) {
+            warning->text=space;
+            warning->context=&out;
+            warning->window_action=choose_replacement_pointer;
+            result=dolly_warnings_review(parent,&review);
+        }
+    }
+    dolly_warnings_clear(&review);
+    if(result<0)notice(parent,details);
+    return result>0?out.kind:0;
 }
 static int unused(const char *path) {
     BPTR lock=Lock((STRPTR)path,ACCESS_READ);
