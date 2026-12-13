@@ -42,7 +42,10 @@ typedef struct DollyNativeInventoryView {
     unsigned count;
     unsigned selected_partition;
     unsigned char verified,hfs_file;
-    char hfs_path[256];
+    DollyEndpoint hfs_endpoint;
+    uint64_t hfs_media_bytes;
+    DollyAppleVolume hfs_volume;
+    unsigned char hfs_volume_header[512];
     char hfs_metadata[4][88];
     DollyMacSystemFolders *hfs_folders;
     char (*hfs_labels)[DOLLY_MAC_SYSTEM_PATH_CAP+40];
@@ -53,7 +56,7 @@ typedef struct DollyNativeInventoryView {
     ULONG hfs_top_item,hfs_header_top;
 } DollyNativeInventoryView;
 int dolly_inventory_view_open(DollyNativeInventoryView *view,
-                               struct Screen *screen,
+                               struct Window *parent,struct Screen *screen,
                                const DollyEndpoint *source);
 void dolly_inventory_view_pump(DollyNativeInventoryView *view);
 void dolly_inventory_view_close(DollyNativeInventoryView *view);

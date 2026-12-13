@@ -70,7 +70,8 @@ const char *dolly_hfs_plus_read_conversion_headers(DollyBlockSource *source,
     /* Mutable timestamps, counts and UUID alone are not gates. */
     if(u16(alt)!=HFS_PLUS || u16(alt+2)!=4 || u32(alt+12) ||
        (u32(alt+4)&0x2900u)!=(attrs&0x2900u) ||
-       memcmp(main+40,alt+40,8) || u32(main+92)!=u32(alt+92) ||
+       memcmp(main+40,alt+40,8) ||
+       (u32(main+92)!=u32(alt+92) && u32(main+68)==u32(alt+68)) ||
        memcmp(main+112,alt+112,400))
         return "Primary and alternate HFS Plus layout or Classic blessing disagree.";
     for(unsigned i=0;i<5;i++) {

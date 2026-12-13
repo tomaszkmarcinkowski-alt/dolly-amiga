@@ -311,3 +311,25 @@ failed:
     free(disk);
     return error;
 }
+
+
+DollyAppleMedia dolly_apple_single_volume(DollyBlockSource *source,uint64_t start,uint64_t bytes,
+                                         DollyAppleVolume *out) {
+    if(!out)return DOLLY_APPLE_INVALID;
+    *out=(DollyAppleVolume){0};
+    DollyAppleMedia media=dolly_apple_media_probe(source,start,bytes);
+    if(media==DOLLY_APPLE_APM) {
+        DollyAppleMap *map=malloc(sizeof(*map));
+        if(!map)return DOLLY_APPLE_UNSUPPORTED;
+        media=dolly_apple_media_inspect(source,start,bytes,map);
+        if(media==DOLLY_APPLE_APM && map->count==1) {
+            *out=map->volumes[0];
+            out->offset+=start;
+            media=out->media;
+        }
+        free(map);
+    } else if(dolly_apple_media_is_volume(media)) {
+        *out=(DollyAppleVolume){.offset=start,.bytes=bytes,.partition_bytes=bytes,.media=media};
+    }
+    return media;
+}

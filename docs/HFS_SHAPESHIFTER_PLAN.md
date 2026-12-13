@@ -433,30 +433,41 @@ still has the working blessing; it does not infer a lost newer choice.
 
 ## Information: Change System Folder
 
-For a flat HFS Standard FileDisk, **Information** shows a read-only
-**Volume Details** ListView (name, filesystem, capacity and free space)
-and a **System Folders** ListView beneath it, split approximately 50/50.
+**Information** shows a read-only **Volume Details** ListView and a
+**System Folders** ListView beneath it, split approximately 50/50.
 Both use the standard Dolly scroll arrows. The lower list shows catalog
 paths and each readable System's Mac OS version in parentheses. The
 current folder is marked and preselected when present. The recessed
 panel shows operation status. The layout sizes its rows and controls to
 the selected UI font and retains the selection when resized.
 
+The same view opens a flat FileDisk, the selected ShapeShifter RDB
+partition (DeviceDisk), or a volume on an Apple Partition Map disk or
+image. For more than one Apple_HFS volume Dolly asks which one to
+inspect. The RDB, APM and neighboring partitions are not write targets.
+Stop ShapeShifter before changing disks it may use. A matching DOS
+handler, if present, must pass Inhibit before a device write.
+
 **Bless** is disabled on the current choice and for systems newer than
-Mac OS 8.1. It asks for confirmation, then acquires exclusive access to
-the existing FileDisk, rechecks the selected folder and changes only
-the four-byte Classic blessing field in the primary MDB. It flushes and
-reads the field back, attempting to restore the prior value if write
-verification fails. Cancel does not write. The alternate MDB is not
-changed, consistent with the normal primary-only blessing operation.
-No new image is created; physical partitions and HFS+/HFSX are not
-supported targets for this action. HFS metadata, allocation checks,
-recovery detection and blessing planning reside in `hfs.plugin`;
-Dolly supplies the GUI and the generic file I/O.
+Mac OS 8.1. It asks for confirmation, then rechecks the selected source,
+folder and primary header. No copy is created. Cancel does not write.
+The HFS Standard edit is still only four bytes in the primary MDB.
+On clean non-journaled HFS Plus/HFSX, including embedded HFS Plus, the
+operation sets the three Classic Finder fields and increments
+`writeCount` in the primary volume header, per
+[Apple TN1150](https://developer.apple.com/library/archive/technotes/tn/tn1150.html).
+It does not change the alternate header, the HFS wrapper, OS X
+blessing fields, or boot blocks. It neither makes HFS Plus/HFSX bootable
+on 68k nor converts the filesystem. The file adapter verifies its
+bounded edit; the device adapter verifies the one written sector and
+attempts rollback on failure. HFS parsing and write planning reside in
+`hfs.plugin`; Dolly supplies the GUI and generic file/device I/O.
 
 Desktop equivalents are `list-hfs-system-folders INPUT.hfv` and
-`bless-hfs-system-folder INPUT.hfv CNID`. The two-system test fixture has
-Mac OS 8.1 and 7.5.3. It tests metadata selection, not cold boot.
+`bless-hfs-system-folder INPUT.hfv CNID`, also for a disk image with
+one verified Apple_HFS volume. The host fixtures verify both choices,
+the exact bytes modified, refusal on ambiguous maps and dirty or
+journaled volumes. They test metadata selection, not cold boot.
 
 WinUAE on AmigaOS 3.2 at 640×256 (Topaz 8) showed both lists with
 16×8 scroll arrows. On a disposable FileDisk, cancelling left all

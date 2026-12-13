@@ -2144,7 +2144,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                 quit_blocked=0;
                 if(selected_operation==DOLLY_DEMO_INVENTORY) {
                     const unsigned notices=plugin_notice_count;
-                    if(!dolly_inventory_view_open(&inventory_view,
+                    if(!dolly_inventory_view_open(&inventory_view,v->window,
                                                    public_screen,&selected_source) &&
                        notices==plugin_notice_count)
                         dolly_amiga_easy_request(v->window,"Dolly","Could not open Information.","OK",NULL,NULL);

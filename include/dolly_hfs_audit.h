@@ -77,12 +77,15 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_primary
                                      DollyHfsFreeCountRepair *plan,DollyBlockSource **view);
 
 typedef struct DollyHfsBlessPatch {
-    uint32_t offset;
-    unsigned char before[4],after[4];
+    uint64_t offset;
+    unsigned length;
+    unsigned char before[28],after[28];
 } DollyHfsBlessPatch;
 /* Return only the validated four-byte edit. The caller must hold the
  * source exclusively across planning, write, readback and rollback. */
 const char *dolly_hfs_plan_blessing(DollyBlockSource *,uint32_t,DollyHfsBlessPatch *);
+
+const char *dolly_hfs_plan_blessing_at(DollyBlockSource *,uint64_t,uint64_t,uint32_t,DollyHfsBlessPatch *);
 
 typedef enum DollyHfsResizeStatus {
     DOLLY_HFS_RESIZE_GEOMETRY_FITS,

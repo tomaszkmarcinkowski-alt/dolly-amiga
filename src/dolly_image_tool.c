@@ -984,7 +984,12 @@ static int list_hfs_system_folders(const char *input) {
     if(!rows)return 1;
     const char *why="Cannot open the HFS source for reading.";
     if(dolly_block_open_file(input,&source)==DOLLY_BLOCK_OK)
-        why=dolly_mac_system_folders(source,0,dolly_block_size(source),rows);
+        {
+        DollyAppleVolume volume;
+        if(dolly_apple_media_is_volume(dolly_apple_single_volume(source,0,dolly_block_size(source),&volume)))
+            why=dolly_mac_system_folders(source,volume.offset,volume.bytes,rows);
+        else why="Select one verified HFS volume.";
+    }
     if(why)fprintf(stderr,"%s\n",why);
     else {
         printf("Current System Folder CNID: %" PRIu32 "\n",rows->current_cnid);
@@ -1030,18 +1035,18 @@ static DollyBlockReadResult read_bless_target(void *context,uint64_t at,void *ou
 
 static void borrow_bless_target(void *f){(void)f;}
 
-static int write_bless_target(FILE *f,const DollyHfsBlessPatch *patch,const unsigned char bytes[4]) {
-    unsigned char actual[4];
+static int write_bless_target(FILE *f,const DollyHfsBlessPatch *patch,const unsigned char *bytes) {
+    unsigned char actual[sizeof(patch->before)];
     clearerr(f);
     return patch->offset<=INT32_MAX && fseek(f,(long)patch->offset,SEEK_SET)==0 &&
-           fwrite(bytes,1,4,f)==4 && fflush(f)==0 &&
+           fwrite(bytes,1,patch->length,f)==patch->length && fflush(f)==0 &&
 #ifdef _WIN32
            _commit(_fileno(f))==0 &&
 #else
            fsync(fileno(f))==0 &&
 #endif
-           read_bless_target(f,patch->offset,actual,sizeof(actual)).status==DOLLY_BLOCK_OK &&
-           !memcmp(bytes,actual,sizeof(actual));
+           read_bless_target(f,patch->offset,actual,patch->length).status==DOLLY_BLOCK_OK &&
+           !memcmp(bytes,actual,patch->length);
 }
 
 static int bless_hfs_file(const char *input,uint32_t folder) {
@@ -1058,10 +1063,11 @@ static int bless_hfs_file(const char *input,uint32_t folder) {
         goto done;
     why=dolly_hfs_plan_blessing(source,folder,&patch);
     if(why)goto done;
-    unsigned char actual[4];
+    unsigned char actual[sizeof(patch.before)];
     why="The verified blessing field changed before writing; nothing was saved.";
-    if(read_bless_target(f,patch.offset,actual,sizeof(actual)).status!=DOLLY_BLOCK_OK ||
-       memcmp(patch.before,actual,sizeof(actual)))goto done;
+    if(!patch.length || patch.length>sizeof(actual) ||
+       read_bless_target(f,patch.offset,actual,patch.length).status!=DOLLY_BLOCK_OK ||
+       memcmp(patch.before,actual,patch.length))goto done;
     why=NULL;
     if(!write_bless_target(f,&patch,patch.after))
         why=write_bless_target(f,&patch,patch.before)?

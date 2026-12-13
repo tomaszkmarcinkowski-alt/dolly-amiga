@@ -151,6 +151,53 @@ def classic_inventory(major=0x08, minor_patch=0x10, two=False):
     return data
 
 
+def extended_inventory(hfsx=False):
+    data = fixture(True, 0x08, 0x10)
+    for off in (HEADER, ALT):
+        pack(data, 'HH', off, 0x4858 if hfsx else 0x482B, 5 if hfsx else 4)
+        pack(data, 'Q4I', off + 272, 3072, 1024, 6, 6, 6)
+        pack(data, 'I', off + 68, 11)
+        pack(data, '3I', off + 80, 80, 80, 9)
+        pack(data, 'I', off + 100, 91)
+    data[6*SECTOR:12*SECTOR] = bytes(6*SECTOR)
+
+    def cat(parent, name, ident, folder=False, kind=b'zsys', block=0):
+        name_bytes = name.encode('utf-16be')
+        key = struct.pack('>HIH', 6 + len(name_bytes), parent, len(name)) + name_bytes
+        value = bytearray(88 if folder else 248)
+        pack(value, 'H', 0, 1 if folder else 2)
+        pack(value, 'I', 8, ident)
+        if not folder:
+            value[48:52] = kind
+            pack(value, 'Q4I', 168 if kind == b'zsys' else 88,
+                 256, SECTOR, 1, block, 1)
+        return key + value
+
+    root = 6*SECTOR
+    data[root+8] = 1
+    pack(data, 'H', root+10, 3)
+    pack(data, 'HIIIIHHII', root+14, 1, 1, 7, 1, 2, 1024, 255, 3, 0)
+    leaves = [
+        [cat(1, 'Proof', 2, True), cat(2, 'Mac OS', 80, True), cat(2, 'Starszy Ł', 90, True),
+         cat(80, 'Finder', 81, kind=b'FNDR', block=13)],
+        [cat(80, 'System', 82, block=12), cat(90, 'Finder', 92, kind=b'FNDR', block=14),
+         cat(90, 'System', 93, block=15)],
+    ]
+    for ix, rows in enumerate(leaves):
+        leaf = root + (ix+1)*1024
+        pack(data, 'II', leaf, 2 if ix==0 else 0, ix)
+        data[leaf+8:leaf+10] = b'\xff\x01'
+        pack(data, 'H', leaf+10, len(rows))
+        at = 14
+        for ri, row in enumerate(rows):
+            pack(data, 'H', leaf+1024-2*(ri+1), at)
+            data[leaf+at:leaf+at+len(row)] = row
+            at += len(row)
+        pack(data, 'H', leaf+1024-2*(len(rows)+1), at)
+    data[15*SECTOR:15*SECTOR+256] = resource(0x07,0x53)
+    return data
+
+
 def wrapped(inner):
     start = 6
     p = bytearray((SECTORS + 12) * SECTOR)
@@ -234,6 +281,36 @@ def main(tool):
         assert path.read_bytes()==expect
         assert b'Mac OS 7.5.3' in invoke('inspect-mac-system',path)
         assert list(path.parent.iterdir())==[path]
+        mapped=apm(dual)
+        path.write_bytes(mapped)
+        assert b'90 Proof:Older Mac' in invoke('list-hfs-system-folders',path)
+        invoke('bless-hfs-system-folder',path,90)
+        expect=mapped[:]
+        pack(expect,'I',3*SECTOR+HEADER+92,90)
+        assert path.read_bytes()==expect
+        ambiguous=apm(dual,dual)
+        path.write_bytes(ambiguous)
+        invoke('bless-hfs-system-folder',path,90,expected=1)
+        assert path.read_bytes()==ambiguous
+        extended=extended_inventory()
+        for blob, base in ((extended,0),(wrapped(extended),6*SECTOR),
+                           (apm(extended),3*SECTOR),(extended_inventory(True),0)):
+            path.write_bytes(blob)
+            found=invoke('list-hfs-system-folders',path)
+            assert b'* 80 Proof:Mac OS' in found and b'90 Proof:Starszy %0141' in found
+            invoke('bless-hfs-system-folder',path,90)
+            expect=blob[:]
+            pack(expect,'I',base+HEADER+68,12)
+            pack(expect,'II',base+HEADER+80,90,90)
+            pack(expect,'I',base+HEADER+92,90)
+            assert path.read_bytes()==expect
+            assert b'* 90 Proof:Starszy' in invoke('list-hfs-system-folders',path)
+        for flag in (0x0800,0x2000,0x8000):
+            dirty=extended[:]
+            pack(dirty,'I',HEADER+4,0x100|flag)
+            path.write_bytes(dirty)
+            invoke('bless-hfs-system-folder',path,90,expected=1)
+            assert path.read_bytes()==dirty
         for plus in (False, True):
             run(fixture(plus, 0x08, 0x10), b'Mac OS 8.1: within')
             run(fixture(plus, 0x08, 0x50), b'Mac OS 8.5: will not boot')

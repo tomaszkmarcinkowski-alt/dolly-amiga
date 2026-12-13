@@ -379,3 +379,13 @@ DollyBlockStatus dolly_amiga_open_partition_io(const DollyAmigaDeviceOptions *op
        opt->required_read_end!=opt->capacity_bytes)return DOLLY_BLOCK_EINVAL;
     return open_device(opt,out,writer,start,length);
 }
+
+DollyBlockStatus dolly_amiga_open_whole_io(const DollyAmigaDeviceOptions *opt,
+                      DollyBlockSource **out,DollyAmigaWriteTarget *writer) {
+    if(out)*out=NULL;
+    if(!writer)return DOLLY_BLOCK_EINVAL;
+    *writer=(DollyAmigaWriteTarget){0};
+    if(!opt || !opt->capacity_bytes || opt->capacity_bytes%512u ||
+       opt->required_read_end!=opt->capacity_bytes)return DOLLY_BLOCK_EINVAL;
+    return open_device(opt,out,writer,0,opt->capacity_bytes);
+}

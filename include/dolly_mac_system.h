@@ -23,7 +23,9 @@ typedef struct DollyMacSystemFolder {
 typedef struct DollyMacSystemFolders {
     uint32_t current_cnid;
     unsigned count;
-    uint64_t volume_bytes,free_bytes;
+    uint64_t volume_start,volume_bytes,free_bytes,header_offset;
+    DollyAppleMedia media;
+    uint32_t volume_entry;
     unsigned free_verified;
     char volume_name[28];
     char scan_error[100];

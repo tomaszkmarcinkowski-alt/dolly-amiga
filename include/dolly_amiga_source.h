@@ -43,6 +43,8 @@ DollyBlockStatus dolly_amiga_open_device(const DollyAmigaDeviceOptions *opts,
 /* Shares the DMA-qualified reader and request; close the source only
  * after the caller is done with the borrowed, partition-bounded writer. */
 struct DollyAmigaWriteTarget;
+DollyBlockStatus dolly_amiga_open_whole_io(const DollyAmigaDeviceOptions *,
+                              DollyBlockSource **,struct DollyAmigaWriteTarget *);
 DollyBlockStatus dolly_amiga_open_partition_io(const DollyAmigaDeviceOptions *,
     uint64_t start,uint64_t length,DollyBlockSource **,struct DollyAmigaWriteTarget *);
 #endif

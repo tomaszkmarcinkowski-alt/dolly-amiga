@@ -724,16 +724,56 @@ static int rebuild_hfs_inventory(DollyNativeInventoryView *v) {
     return 1;
 }
 
-static void inventory_hfs_file(DollyNativeInventoryView *v) {
-    DollyBlockSource *source=NULL;
-    DollyAmigaDiagnosticFile reader={0};
+/* One candidate needs no extra dialog. Multiple Apple volumes must be
+ * selected explicitly; a cancelled chooser must never pick a default. */
+static int choose_hfs_volume(struct Window *parent,DollyBlockSource *source,
+        uint64_t start,uint64_t size,unsigned entry,int apm_required,DollyAppleVolume *volume) {
+    DollyAppleMedia media=dolly_apple_single_volume(source,start,size,volume);
+    if(media!=DOLLY_APPLE_APM)
+        return dolly_apple_media_is_volume(media) && (!entry || volume->entry==entry) &&
+               (!apm_required || volume->entry);
+    DollyAppleMap *map=malloc(sizeof(*map));
+    int selected=0;
+    if(!map)return 0;
+    if(dolly_apple_media_inspect(source,start,size,map)!=DOLLY_APPLE_APM || !map->count)goto done;
+    if(entry) {
+        for(unsigned i=0;i<map->count;++i)
+            if(map->volumes[i].entry==entry)selected=(int)i+1;
+    } else if(parent) {
+        DollyWarnings review={.window_title="Dolly - Select Macintosh partition",.choice_capacity=map->count};
+        review.choices=calloc(map->count,sizeof(*review.choices));
+        if(!review.choices)goto done;
+        for(unsigned i=0;i<map->count;++i) {
+            const DollyAppleVolume *part=&map->volumes[i];
+            char label[48],details[120],amount[21];
+            dolly_format_decimal(amount,part->bytes);
+            snprintf(label,sizeof(label),"%lu: %s",(unsigned long)part->entry,
+                     part->name[0]?part->name:"Macintosh volume");
+            snprintf(details,sizeof(details),"%s, %s bytes. Inspect this volume and its System Folders.",
+                     dolly_apple_media_name(part->media),amount);
+            if(!dolly_warning_add(&review,label,details,"Select"))break;
+        }
+        if(review.count==map->count)selected=dolly_warnings_review(parent,&review);
+        dolly_warnings_clear(&review);
+        free(review.choices);
+    }
+    if(selected>0 && (unsigned)selected<=map->count) {
+        *volume=map->volumes[(unsigned)selected-1u];
+        volume->offset+=start;
+    }
+done:
+    free(map);
+    return selected>0;
+}
+
+static void inventory_hfs_volume(DollyNativeInventoryView *v,struct Window *parent,
+                                 DollyBlockSource *source,uint64_t start,uint64_t size) {
     DollyAmigaHfs hfs={0};
-    uint64_t size=0;
-    BPTR file=Open((STRPTR)v->hfs_path,MODE_OLDFILE);
-    snprintf(v->status,sizeof(v->status),"Not a supported Classic HFS FileDisk");
-    if(!file || dolly_amiga_diagnostic_open(&reader,file,&source,&size)!=DOLLY_BLOCK_OK ||
-       !dolly_shapeshifter_file_fits(size) || dolly_apple_media_probe(source,0,size)!=DOLLY_APPLE_HFS)
-        goto done;
+    DollyAppleVolume volume;
+    if(!choose_hfs_volume(parent,source,start,size,0,v->hfs_endpoint.kind==DOLLY_ENDPOINT_UNIT,&volume))
+        return;
+    v->hfs_volume=volume;
+    v->hfs_media_bytes=dolly_block_size(source);
     v->hfs_file=1;
     v->hfs_selected=~0u;
     init_list(&v->hfs_rows);
@@ -744,12 +784,12 @@ static void inventory_hfs_file(DollyNativeInventoryView *v) {
     }
     char number[21];
     strcpy(v->hfs_metadata[0],"Volume: not verified");
-    strcpy(v->hfs_metadata[1],"Filesystem: HFS Standard");
-    dolly_format_decimal(number,size);
+    snprintf(v->hfs_metadata[1],sizeof(v->hfs_metadata[1]),"Filesystem: %s",dolly_apple_media_name(volume.media));
+    dolly_format_decimal(number,volume.bytes);
     snprintf(v->hfs_metadata[2],sizeof(v->hfs_metadata[2]),"Capacity: %s bytes",number);
     strcpy(v->hfs_metadata[3],"Free space: not verified");
     v->hfs_folders=malloc(sizeof(*v->hfs_folders));
-    const char *why=v->hfs_folders?dolly_amiga_hfs_inventory(&hfs,source,size,v->hfs_folders):
+    const char *why=v->hfs_folders?dolly_amiga_hfs_inventory(&hfs,source,volume.offset,volume.bytes,v->hfs_folders):
                                       "Not enough memory to list System Folders.";
     if(why) {
         copy_text(v->status,sizeof(v->status),why);
@@ -766,6 +806,12 @@ static void inventory_hfs_file(DollyNativeInventoryView *v) {
         copy_text(v->status,sizeof(v->status),v->hfs_folders->scan_error);
         goto done;
     }
+    if(dolly_block_read(source,v->hfs_folders->header_offset,v->hfs_volume_header,
+                         sizeof(v->hfs_volume_header)).status!=DOLLY_BLOCK_OK) {
+        copy_text(v->status,sizeof(v->status),"Could not verify the selected HFS volume header.");
+        v->hfs_folders->count=0;
+        goto done;
+    }
     if(v->hfs_folders->count) {
         v->hfs_labels=calloc(v->hfs_folders->count,sizeof(*v->hfs_labels));
         if(!v->hfs_labels) {
@@ -780,24 +826,36 @@ static void inventory_hfs_file(DollyNativeInventoryView *v) {
         if(v->hfs_folders->folders[i].cnid==v->hfs_folders->current_cnid)v->hfs_selected=i;
     }
     v->hfs_top_item=v->hfs_selected<v->hfs_folders->count?v->hfs_selected:0u;
-    copy_text(v->status,sizeof(v->status),"Bless changes the selected FileDisk in place.");
+    copy_text(v->status,sizeof(v->status),volume.media==DOLLY_APPLE_HFS?
+        "Bless changes the selected volume in place.":"Bless changes Classic metadata only; not bootable on 68k.");
 done:
     dolly_amiga_hfs_close(&hfs);
+}
+
+static void inventory_hfs_file(DollyNativeInventoryView *v,struct Window *parent) {
+    DollyBlockSource *source=NULL;
+    DollyAmigaDiagnosticFile reader={0};
+    uint64_t size=0;
+    BPTR file=Open((STRPTR)v->hfs_endpoint.path,MODE_OLDFILE);
+    snprintf(v->status,sizeof(v->status),"Not a supported HFS image");
+    if(file && dolly_amiga_diagnostic_open(&reader,file,&source,&size)==DOLLY_BLOCK_OK &&
+       dolly_shapeshifter_file_fits(size))
+        inventory_hfs_volume(v,parent,source,0,size);
     dolly_block_close(source);
     dolly_amiga_diagnostic_dispose(&reader);
     if(file)Close(file);
 }
 
-static int read_file_blessing(BPTR file,uint32_t at,unsigned char bytes[4]) {
+static int read_file_blessing(BPTR file,uint64_t at,void *bytes,unsigned n) {
     return at<=INT32_MAX && Seek(file,(LONG)at,OFFSET_BEGINNING)>=0 &&
-           Read(file,bytes,4)==4;
+           Read(file,bytes,n)==(LONG)n;
 }
 
-static int write_file_blessing(BPTR file,uint32_t at,const unsigned char bytes[4]) {
-    unsigned char actual[4];
+static int write_file_blessing(BPTR file,uint64_t at,const void *bytes,unsigned n) {
+    unsigned char actual[sizeof(((DollyHfsBlessPatch *)0)->before)];
     return at<=INT32_MAX && Seek(file,(LONG)at,OFFSET_BEGINNING)>=0 &&
-           Write(file,(APTR)bytes,4)==4 && Flush(file) &&
-           read_file_blessing(file,at,actual) && !memcmp(actual,bytes,sizeof(actual));
+           Write(file,(APTR)bytes,n)==(LONG)n && Flush(file) &&
+           read_file_blessing(file,at,actual,n) && !memcmp(actual,bytes,n);
 }
 
 static void change_system_folder(DollyNativeInventoryView *v) {
@@ -806,55 +864,148 @@ static void change_system_folder(DollyNativeInventoryView *v) {
     DollyAmigaHfs hfs={0};
     DollyHfsPluginResult result;
     DollyMacSystemFolders *rows=NULL;
-    uint64_t bytes=0;
+    const int is_file=v->hfs_endpoint.kind==DOLLY_ENDPOINT_FILE;
+    DollySurfaceScan scan={0};
+    DollyAmigaWriteTarget writer={0};
+    DollyWarnings warnings={0};
+    DollyMountList *mounts=NULL,*scratch=NULL;
+    uint64_t start=0,bytes=0;
     BPTR file=0,lock=0;
     const char *why=NULL;
     int changed=0;
     if(!hfs_bless_enabled(v))return;
     const DollyMacSystemFolder *chosen=&v->hfs_folders->folders[v->hfs_selected];
     char question[256];
-    snprintf(question,sizeof(question),"Bless %.110s (Mac OS %u.%u.%u) in this FileDisk?\n"
-             "This changes the original image, not a copy.",
-             chosen->path,chosen->version.major,chosen->version.minor,chosen->version.patch);
+    snprintf(question,sizeof(question),"Bless %.86s (Mac OS %u.%u.%u)?\n%s%s",
+             chosen->path,chosen->version.major,chosen->version.minor,chosen->version.patch,
+             is_file?"This changes the original image, not a copy.":
+                     "This changes the selected disk in place. Stop ShapeShifter first.",
+             v->hfs_volume.media==DOLLY_APPLE_HFS?"":"\nHFS Plus/HFSX will not boot on 68k.");
     if(dolly_amiga_easy_request(v->window,"Change System Folder",question,"Bless","Cancel",NULL)!=1)return;
-    why="Could not lock the existing HFS image for exclusive writing.";
-    lock=Lock((STRPTR)v->hfs_path,ACCESS_WRITE);
-    if(!lock || !(file=OpenFromLock(lock)))goto done;
-    lock=0; /* The file handle now owns the exclusive lock. */
-    why="Could not open the locked HFS image.";
-    if(dolly_amiga_diagnostic_open(&reader,file,&source,&bytes)!=DOLLY_BLOCK_OK ||
-       bytes!=v->hfs_folders->volume_bytes)goto done;
+    if(is_file) {
+        why="Could not lock the existing HFS image for exclusive writing.";
+        lock=Lock((STRPTR)v->hfs_endpoint.path,ACCESS_WRITE);
+        if(!lock || !(file=OpenFromLock(lock)))goto done;
+        lock=0; /* The file handle now owns the exclusive lock. */
+        why="Could not reopen the same HFS image.";
+        if(dolly_amiga_diagnostic_open(&reader,file,&source,&bytes)!=DOLLY_BLOCK_OK ||
+           bytes!=v->hfs_media_bytes)goto done;
+    } else {
+        why="Could not reopen the selected disk for a bounded write.";
+        if(!dolly_surface_open_hfs_io(&scan,&v->hfs_endpoint,v->window,&warnings,&writer))goto done;
+        if(!dolly_warnings_review(v->window,&warnings))goto done;
+        source=scan.source;
+        start=writer.start;bytes=writer.length;
+        if(writer.capacity!=v->hfs_media_bytes)goto done;
+        writer.start=v->hfs_volume.offset;
+        writer.length=v->hfs_volume.bytes;
+        mounts=calloc(1,sizeof(*mounts));scratch=malloc(sizeof(*scratch));
+        why="Could not verify access to the selected HFS partition.";
+        if(!mounts || !scratch || !dolly_amiga_mounted_extents(&scan.device,writer.start,writer.length,1,mounts) ||
+           mounts->count>1)goto done;
+        if(mounts->count) {
+            DollyMountedVolume *m=&mounts->entries[0];
+            if(m->start!=writer.start || m->length!=writer.length || !m->entry ||
+               (!m->handler && m->volume[0]))goto done;
+            if(m->handler) {
+                why="Cannot inhibit the DOS handler of the selected partition.";
+                if(!dolly_amiga_inhibit_mount(m,1))goto done;
+                m->suspended=1;
+                if(m->volume[0] &&
+                   dolly_amiga_wait_mount_hidden(&scan.device,m,101,scratch)!=DOLLY_MOUNT_HIDDEN)goto done;
+            }
+        }
+    }
+    DollyAppleVolume volume;
+    why="The HFS partition changed. Reopen Information.";
+    if(!choose_hfs_volume(NULL,source,start,bytes,v->hfs_volume.entry,
+                          v->hfs_endpoint.kind==DOLLY_ENDPOINT_UNIT,&volume) ||
+       volume.media!=v->hfs_volume.media || volume.entry!=v->hfs_volume.entry ||
+       volume.offset!=v->hfs_volume.offset || volume.bytes!=v->hfs_volume.bytes ||
+       volume.partition_bytes!=v->hfs_volume.partition_bytes)goto done;
+    start=volume.offset;bytes=volume.bytes;
     why="Not enough memory to verify the selected System Folder.";
     rows=malloc(sizeof(*rows));
     if(!rows)goto done;
-    why=dolly_amiga_hfs_list_system_folders(&hfs,source,bytes,rows);
+    why=dolly_amiga_hfs_inventory(&hfs,source,start,bytes,rows);
     if(why)goto done;
     const DollyMacSystemFolder *row=NULL;
     for(unsigned i=0;i<rows->count;++i)
         if(rows->folders[i].cnid==chosen->cnid)row=&rows->folders[i];
-    if(!row || rows->current_cnid!=v->hfs_folders->current_cnid ||
+    if(!row || rows->scan_error[0] || rows->volume_start!=v->hfs_folders->volume_start ||
+       rows->media!=v->hfs_folders->media || rows->header_offset!=v->hfs_folders->header_offset ||
+       rows->volume_bytes!=v->hfs_folders->volume_bytes || rows->volume_entry!=v->hfs_folders->volume_entry ||
+       rows->current_cnid!=v->hfs_folders->current_cnid ||
        strcmp(row->path,chosen->path) || row->version.major!=chosen->version.major ||
        row->version.minor!=chosen->version.minor || row->version.patch!=chosen->version.patch) {
         why="System Folders have changed. Reopen Information before blessing.";goto done;
     }
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_PLAN_BLESSING,source,0,bytes,row->cnid,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_PLAN_BLESSING,source,start,bytes,row->cnid,&result);
     if(why)goto done;
     DollyHfsBlessPatch patch=result.detail.bless;
-    unsigned char actual[4];
-    why="The verified blessing field changed before writing; nothing was saved.";
-    if(patch.offset>bytes || bytes-patch.offset<sizeof(actual) ||
-       !read_file_blessing(file,patch.offset,actual) || memcmp(actual,patch.before,sizeof(actual)))goto done;
-    why=NULL;
-    if(!write_file_blessing(file,patch.offset,patch.after)) {
-        why=write_file_blessing(file,patch.offset,patch.before)?
-            "Could not verify the new blessing. The old selection was restored.":
-            "Could not write or restore the blessing. Check this FileDisk before use.";
-        goto done;
+    unsigned char actual[512];
+    why="The verified HFS header changed before writing; nothing was saved.";
+    if(!patch.length || patch.length>sizeof(patch.before) ||
+       patch.offset<rows->header_offset || patch.offset-rows->header_offset>sizeof(actual)-patch.length)goto done;
+    size_t patch_pos=(size_t)(patch.offset-rows->header_offset);
+    if(is_file) {
+        if(patch.offset<start || patch.offset-start>bytes || bytes-(patch.offset-start)<patch.length ||
+           !read_file_blessing(file,rows->header_offset,actual,sizeof(actual)) ||
+           memcmp(actual,v->hfs_volume_header,sizeof(actual)) ||
+           memcmp(actual+patch_pos,patch.before,patch.length))goto done;
+        why=NULL;
+        if(!write_file_blessing(file,patch.offset,patch.after,patch.length)) {
+            why=write_file_blessing(file,patch.offset,patch.before,patch.length)?
+                "Could not verify the new blessing. The old selection was restored.":
+                "Could not write or restore the blessing. Check this image before use.";
+            goto done;
+        }
+    } else {
+        uint64_t sector=patch.offset&~UINT64_C(511);
+        size_t in_sector=(size_t)(patch.offset-sector);
+        unsigned char before[512],after[512];
+        if(sector<writer.start || sector-writer.start>=writer.length ||
+           in_sector+patch.length>sizeof(before) ||
+           !dolly_amiga_mounted_extents(&scan.device,writer.start,writer.length,1,scratch) ||
+           scratch->count!=mounts->count)goto done;
+        if(scratch->count) {
+            const DollyMountedVolume *a=&mounts->entries[0],*b=&scratch->entries[0];
+            if(a->entry!=b->entry || a->handler!=b->handler || b->volume[0] ||
+               a->start!=b->start || a->length!=b->length)goto done;
+        }
+        if(dolly_amiga_write_target_read(&writer,sector,before,sizeof(before)).status!=DOLLY_BLOCK_OK ||
+           memcmp(before,v->hfs_volume_header,sizeof(before)) ||
+           memcmp(before+in_sector,patch.before,patch.length))goto done;
+        memcpy(after,before,sizeof(after));
+        memcpy(after+in_sector,patch.after,patch.length);
+        if(!dolly_amiga_write_target_update(&writer)) {
+            why="The driver rejected CMD_UPDATE. No sectors were written.";
+            goto done;
+        }
+        DollyBlockWriteStatus written=dolly_amiga_write_batch(&writer,sector-writer.start,after,sizeof(after),1);
+        if(written==DOLLY_WRITE_REJECTED)goto done;
+        if(written!=DOLLY_WRITE_VERIFIED) {
+            why=dolly_amiga_write_batch(&writer,sector-writer.start,before,sizeof(before),1)==DOLLY_WRITE_VERIFIED &&
+                dolly_amiga_write_target_update(&writer)?
+                "Could not verify the new blessing. The original sector was restored.":
+                "Could not verify or restore the HFS header. Check this partition before use.";
+            goto done;
+        }
     }
+    memcpy(v->hfs_volume_header+patch_pos,patch.after,patch.length);
     changed=1;
 done:
     dolly_amiga_hfs_close(&hfs);
-    dolly_block_close(source);
+    if(is_file)dolly_block_close(source);
+    else dolly_surface_close(&scan);
+    if(mounts && mounts->count && mounts->entries[0].suspended &&
+       !dolly_amiga_inhibit_mount(&mounts->entries[0],0)) {
+        why=changed?"System Folder blessed, but Inhibit could not be released.":
+                    "Inhibit could not be released on the selected partition.";
+        changed=0;
+    }
+    free(mounts);free(scratch);
+    dolly_warnings_clear(&warnings);
     dolly_amiga_diagnostic_dispose(&reader);
     if(file && !Close(file) && changed) {
         why="The blessing was read back, but closing the FileDisk failed. Recheck before use.";
@@ -863,7 +1014,7 @@ done:
     if(lock)UnLock(lock);
     if(changed) {
         v->hfs_folders->current_cnid=chosen->cnid;
-        set_status(v,"System Folder blessed in the selected FileDisk.");
+        set_status(v,"System Folder blessed in the selected volume.");
         GT_SetGadgetAttrs(v->hfs_bless,v->window,NULL,GA_Disabled,TRUE,TAG_DONE);
     } else if(why) {
         set_status(v,why);
@@ -887,7 +1038,7 @@ void dolly_inventory_view_close(DollyNativeInventoryView *v) {
     dolly_amiga_diagnostics_release(&v->module);
 }
 int dolly_inventory_view_open(DollyNativeInventoryView *v,
-                               struct Screen *screen,
+                               struct Window *parent,struct Screen *screen,
                                const DollyEndpoint *source) {
     LONG top;
     LONG width,height;
@@ -915,7 +1066,22 @@ int dolly_inventory_view_open(DollyNativeInventoryView *v,
     v->selected_partition=~0u;
     copy_text(v->device_info,sizeof(v->device_info),"Unavailable");
     char size[40]="";
-    if((source->kind==DOLLY_ENDPOINT_UNIT || source->kind==DOLLY_ENDPOINT_PARTITION) &&
+    v->hfs_endpoint=*source;
+    if(source->kind==DOLLY_ENDPOINT_UNIT || source->kind==DOLLY_ENDPOINT_PARTITION ||
+       source->kind==DOLLY_ENDPOINT_LOGICAL) {
+        DollySurfaceScan scan={0};
+        DollyWarnings warnings={0};
+        if(dolly_surface_open(&scan,source,parent,DOLLY_IO_SOURCE,0,&warnings) &&
+           scan.outside_range==DOLLY_RANGE_STRICT && scan.sector_bytes==512u)
+            if(source->kind!=DOLLY_ENDPOINT_UNIT ||
+               dolly_apple_media_probe(scan.source,0,scan.total*512u)==DOLLY_APPLE_APM)
+                inventory_hfs_volume(v,parent,scan.source,scan.first_lba*512u,scan.total*512u);
+        dolly_surface_close(&scan);
+        dolly_warnings_clear(&warnings);
+    }
+    if(v->hfs_file) {
+        copy_text(v->device_info,sizeof(v->device_info),source->path);
+    } else if((source->kind==DOLLY_ENDPOINT_UNIT || source->kind==DOLLY_ENDPOINT_PARTITION) &&
        dolly_amiga_parse_unit(source->path,v->driver,sizeof(v->driver),&v->unit)) {
         char device_name[112];
         int queried=dolly_amiga_device_query(v->driver,v->unit,
@@ -948,19 +1114,18 @@ int dolly_inventory_view_open(DollyNativeInventoryView *v,
                       "Query failed: media capacity not verified");
         }
     } else if(source->kind==DOLLY_ENDPOINT_FILE) {
-        copy_text(v->hfs_path,sizeof(v->hfs_path),source->path);
-        inventory_hfs_file(v);
+        inventory_hfs_file(v,parent);
         copy_text(v->device_info,sizeof(v->device_info),source->path);
-        if(v->hfs_file) {
-            LONG preferred=20*dolly_amiga_font(0)->tf_YSize+52;
-            LONG available=(LONG)screen->Height-top;
-            height=preferred<available?preferred:available;
-        }
     } else {
         copy_text(v->device_info,sizeof(v->device_info),
                   source->path[0]?source->path:"No source");
         copy_text(v->status,sizeof(v->status),
                   "Information for this source type is not yet supported");
+    }
+    if(v->hfs_file) {
+        LONG preferred=20*dolly_amiga_font(0)->tf_YSize+52;
+        LONG available=(LONG)screen->Height-top;
+        height=preferred<available?preferred:available;
     }
     /* A zero-partition result is NOT a LISTVIEW with placeholder
      * nodes. Display that state as plain text instead. */

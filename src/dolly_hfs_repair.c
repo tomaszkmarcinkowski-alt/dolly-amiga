@@ -181,14 +181,14 @@ fail:
     return why;
 }
 
-const char *dolly_hfs_plan_blessing(DollyBlockSource *source,uint32_t folder,DollyHfsBlessPatch *patch) {
+static const char *plan_flat_blessing(DollyBlockSource *source,uint32_t folder,DollyHfsBlessPatch *patch) {
     DollyBlockSource *view=NULL;
     DollyHfsAudit audit;
     if(!patch)return "Missing blessing result.";
     *patch=(DollyHfsBlessPatch){0};
     const uint64_t bytes=dolly_block_size(source);
-    if(bytes<6u*SECTOR || bytes>INT32_MAX || bytes%SECTOR || !folder)
-        return "Select a flat HFS Standard FileDisk and a System Folder.";
+    if(bytes<6u*SECTOR || bytes%SECTOR || !folder)
+        return "Select a bounded HFS Standard volume and a System Folder.";
     HfsRepairView *v=calloc(1,sizeof(*v));
     DollyMacSystemFolders *rows=malloc(sizeof(*rows));
     if(!v || !rows){free(v);free(rows);return "Not enough memory to verify the System Folder.";}
@@ -221,8 +221,9 @@ const char *dolly_hfs_plan_blessing(DollyBlockSource *source,uint32_t folder,Dol
         return why;
     }
     patch->offset=2u*SECTOR+92u;
-    memcpy(patch->before,v->before[0]+92u,sizeof(patch->before));
-    memcpy(patch->after,v->blessing,sizeof(patch->after));
+    patch->length=4;
+    memcpy(patch->before,v->before[0]+92u,patch->length);
+    memcpy(patch->after,v->blessing,patch->length);
     dolly_block_close(view);
     free(rows);
     return NULL;
@@ -230,4 +231,81 @@ fail:
     free(rows);
     free(v);
     return why;
+}
+
+typedef struct BlessSpan {
+    DollyBlockSource *source;
+    uint64_t start;
+} BlessSpan;
+
+static DollyBlockReadResult bless_span_read(void *context,uint64_t offset,void *data,size_t bytes) {
+    BlessSpan *span=context;
+    return dolly_block_read(span->source,span->start+offset,data,bytes);
+}
+
+static void bless_span_close(void *context) {(void)context;}
+
+static void bless_store_be32(unsigned char *p,uint32_t v) {
+    for(unsigned i=0;i<4u;++i)p[i]=(unsigned char)(v>>(24u-i*8u));
+}
+
+static const char *plan_extended_blessing(DollyBlockSource *source,const DollyAppleVolume *volume,
+                                         uint32_t folder,DollyHfsBlessPatch *patch) {
+    DollyMacSystemFolders *rows=malloc(sizeof(*rows));
+    if(!rows)return "Not enough memory to verify the System Folder.";
+    const char *why=dolly_mac_system_folders(source,volume->offset,volume->bytes,rows);
+    if(!why) {
+        unsigned found=0;
+        for(unsigned i=0;i<rows->count;++i)
+            if(rows->folders[i].cnid==folder &&
+               !dolly_mac_system_newer_than_81(rows->folders[i].version))found=1;
+        if(!found)why="Select a verified System Folder with Mac OS 8.1 or earlier.";
+        else if(rows->current_cnid==folder)why="The selected System Folder is already blessed.";
+        else {
+            unsigned char header[SECTOR];
+            if(dolly_block_read(source,rows->header_offset,header,sizeof(header)).status!=DOLLY_BLOCK_OK ||
+               (get16(header)!=0x482bu && get16(header)!=0x4858u))
+                why="Cannot read the verified HFS Plus header.";
+            else if(get16(header+6)&0x8080u)
+                why="The HFS Plus volume header is software-locked.";
+            else {
+                /* TN1150: use the primary header. Its alternate is only for
+                 * repair and is updated when special-file locations change. */
+                patch->offset=rows->header_offset+68u;
+                patch->length=28u;
+                memcpy(patch->before,header+68,patch->length);
+                memcpy(patch->after,patch->before,patch->length);
+                const uint32_t writes=(uint32_t)get16(header+68)<<16 | get16(header+70);
+                bless_store_be32(patch->after,writes+1u);
+                bless_store_be32(patch->after+12,folder); /* finderInfo[0] */
+                bless_store_be32(patch->after+16,folder); /* finderInfo[1] */
+                bless_store_be32(patch->after+24,folder); /* finderInfo[3] */
+            }
+        }
+    }
+    free(rows);
+    return why;
+}
+
+const char *dolly_hfs_plan_blessing_at(DollyBlockSource *source,uint64_t start,uint64_t bytes,
+                                       uint32_t folder,DollyHfsBlessPatch *patch) {
+    if(!patch)return "Missing blessing result.";
+    *patch=(DollyHfsBlessPatch){0};
+    DollyAppleVolume volume;
+    DollyAppleMedia media=dolly_apple_single_volume(source,start,bytes,&volume);
+    if(media==DOLLY_APPLE_APM)return "Select a single Apple HFS partition.";
+    if(!dolly_apple_media_is_volume(media))return "Select a verified HFS volume.";
+    if(media!=DOLLY_APPLE_HFS)return plan_extended_blessing(source,&volume,folder,patch);
+    BlessSpan span={source,volume.offset};
+    DollyBlockSource *bounded=NULL;
+    if(dolly_block_open_backend(volume.bytes,bless_span_read,bless_span_close,&span,&bounded)!=DOLLY_BLOCK_OK)
+        return "Cannot create a bounded HFS volume view.";
+    const char *why=plan_flat_blessing(bounded,folder,patch);
+    if(!why)patch->offset+=volume.offset;
+    dolly_block_close(bounded);
+    return why;
+}
+
+const char *dolly_hfs_plan_blessing(DollyBlockSource *source,uint32_t folder,DollyHfsBlessPatch *patch) {
+    return dolly_hfs_plan_blessing_at(source,0,dolly_block_size(source),folder,patch);
 }

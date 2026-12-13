@@ -1211,12 +1211,12 @@ w wariancie startowym.
 
 ### DOL-088 — Information: zmiana folderu startowego Classic Mac OS
 
-**Status:** działa dla plików HFS Standard. Information wyświetla
-ścieżki i wersje Systemów, zaznacza bieżący folder i po potwierdzeniu
-zmienia wyłącznie pole blessingu w głównym MDB w istniejącym,
-wyłącznie zablokowanym FileDisku. Zapasowy MDB pozostaje bez zmian.
-Przy anulowaniu lub braku wyłącznego dostępu nie ma zapisu.
-Obsługa partycji i HFS Plus pozostaje otwarta; bez blessingu OS X.
+**Status:** Bless w miejscu dla FileDisk, partycji RDB/DeviceDisk i
+wolumenów na dyskach oraz obrazach APM. Przy kilku wolumenach Apple_HFS
+Dolly prosi o wybór. HFS Standard zmienia główny MDB; czyste
+HFS+/HFSX bez dziennika zmieniają wyłącznie metadane Classic w głównym
+nagłówku. Bez zmiany blessingu OS X i bez obietnicy startu HFS+/HFSX
+na 68k. Testy nośników wykonujemy na kopiach.
 
 **Warunek ukończenia:** na kopii testowej z dwoma folderami systemowymi
 sprawdzić zmianę i odczyt nowego blessingu po ponownym otwarciu oraz
