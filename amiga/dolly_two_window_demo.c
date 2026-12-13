@@ -174,7 +174,10 @@ static DollyEndpoint selected_source,selected_target;
 static char source_file_status[64];
 /* Main controls prevent opening a second picker over the active one.
  * Keep one gadget/list buffer for either role, not two permanent copies. */
-static DollyEndpointPicker endpoint_picker;
+static DollyEndpointPicker *endpoint_picker;
+static DollyEndpoint pending_endpoint;
+enum { PICKER_PENDING_NONE,PICKER_PENDING_SOURCE,PICKER_PENDING_DESTINATION };
+static unsigned pending_endpoint_role;
 static STRPTR demo_operations[]={
     (STRPTR)"Surface Scan",
     (STRPTR)"Information",
@@ -479,7 +482,7 @@ static uint64_t diagnostic_current,diagnostic_total;
 
 static int main_controls_busy(void) {
     return operation_active() || diagnostic_view!=DOLLY_DIAGNOSTIC_VIEW_CLOSED ||
-           endpoint_picker.window;
+           endpoint_picker;
 }
 
 typedef struct DollyOperationOption {
@@ -1649,7 +1652,7 @@ static void set_cycle_state(struct Gadget *g,STRPTR *labels,unsigned active,int 
 }
 static int about_available(void) {
     return operation.state!=DOLLY_OP_RUNNING && diagnostic_view==DOLLY_DIAGNOSTIC_VIEW_CLOSED &&
-           !endpoint_picker.window;
+           !endpoint_picker;
 }
 
 static void update_main_actions(void) {
@@ -1681,16 +1684,16 @@ static void update_main_actions(void) {
                           GA_Disabled,(ULONG)(!active && diagnostic_view!=DOLLY_DIAGNOSTIC_VIEW_HIDDEN),TAG_DONE);
     if(main_view.start)
         GT_SetGadgetAttrs(main_view.start,main_view.window,NULL,
-                          GA_Disabled,(ULONG)(diagnostic || (!active && (endpoint_picker.window ||
+                          GA_Disabled,(ULONG)(diagnostic || (!active && (endpoint_picker ||
                           !can_start_operation()))),TAG_DONE);
     if(main_view.device)
         GT_SetGadgetAttrs(main_view.device,main_view.window,NULL,
                           GA_Disabled,(ULONG)(diagnostic || active || !source_mode_mask() ||
-                          endpoint_picker.window),TAG_DONE);
+                          endpoint_picker),TAG_DONE);
     if(main_view.target_button)
         GT_SetGadgetAttrs(main_view.target_button,main_view.window,NULL,
                           GA_Disabled,(ULONG)(diagnostic || active || !destination_button_available() ||
-                          endpoint_picker.window),TAG_DONE);
+                          endpoint_picker),TAG_DONE);
     {
         unsigned role;
         set_cycle_state(main_view.selectors[0],demo_operations,primary_operation(),0);
@@ -1994,6 +1997,26 @@ static void show_diagnostic_progress(void *context,DollyDiagnosticViewState stat
     if(progress_units(100)!=view->displayed_percent)draw_main_progress(0);
 }
 
+static void close_main_endpoint_picker(void) {
+    dolly_picker_close(endpoint_picker);
+    free(endpoint_picker);
+    endpoint_picker=NULL;
+}
+
+static void open_main_endpoint_picker(struct Window *parent,unsigned role,
+                                      const DollyEndpoint *initial,unsigned mask) {
+    if(endpoint_picker)return;
+    endpoint_picker=calloc(1,sizeof(*endpoint_picker));
+    if(!endpoint_picker) {
+        dolly_amiga_easy_request(parent,"Dolly","Not enough memory to open the device picker.",
+                                 "OK",NULL,NULL);
+        return;
+    }
+    if(!dolly_picker_open(endpoint_picker,public_screen,role,initial,medium_modes[role],
+                          mask & DOLLY_MODE_BIT(medium_modes[role])))
+        close_main_endpoint_picker();
+}
+
 static void process_view(DollyDemoView *v,int main_window,int *quit) {
     struct IntuiMessage *msg;
     int relayout=0,redraw=0,hide=0,hover_changed=0;
@@ -2026,7 +2049,8 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                 hover_changed=1;
                 continue;
             }
-            const int can_select=!relayout && !main_controls_busy() && !endpoint_picker.changed;
+            const int can_select=!relayout && !main_controls_busy() &&
+                                 pending_endpoint_role==PICKER_PENDING_NONE;
             if(cls==IDCMP_CLOSEWINDOW) {
                 if(operation_active()) {
                     quit_blocked=1;
@@ -2035,14 +2059,9 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
             }
             else if(id==MAIN_SOURCE_ID && can_select && source_mode_mask()) {
                 if(medium_modes[0]==DOLLY_MODE_FILE && AslBase) {
-                    if(dolly_amiga_pick_file(v->window,&endpoint_picker.result,0)) {
-                        endpoint_picker.role=0;
-                        endpoint_picker.changed=1;
-                    }
-                } else if(!dolly_picker_open(&endpoint_picker,public_screen,0,
-                                      &selected_source,
-                                      medium_modes[0],source_mode_mask() & DOLLY_MODE_BIT(medium_modes[0])))
-                    dolly_picker_close(&endpoint_picker);
+                    if(dolly_amiga_pick_file(v->window,&pending_endpoint,0))
+                        pending_endpoint_role=PICKER_PENDING_SOURCE;
+                } else open_main_endpoint_picker(v->window,0,&selected_source,source_mode_mask());
                 update_main_actions();
             } else if(id==MAIN_TARGET_ID && can_select && destination_button_available()) {
                 if(converting_files()) {
@@ -2056,10 +2075,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                         selected_target.image_format=selected_image_format();
                         refresh_main_selection();
                     }
-                } else if(!dolly_picker_open(&endpoint_picker,public_screen,1,
-                                             &selected_target,
-                                             medium_modes[1],destination_mode_mask() & DOLLY_MODE_BIT(medium_modes[1])))
-                    dolly_picker_close(&endpoint_picker);
+                } else open_main_endpoint_picker(v->window,1,&selected_target,destination_mode_mask());
                 update_main_actions();
             } else if(cls==IDCMP_GADGETUP && can_select &&
                       (id==MAIN_OPERATION_ID || id==MAIN_SOURCE_MODE_ID ||
@@ -2367,18 +2383,24 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
     while(!quit) {
         if(operation.state==DOLLY_OP_RUNNING)WaitTOF();
         else dolly_amiga_frame_wait(window_signal(main_view.window) | window_signal(sheep_view.window) |
-                  window_signal(endpoint_picker.window) |
+                  window_signal(endpoint_picker?endpoint_picker->window:NULL) |
                   dolly_inventory_view_signal() | dolly_amiga_log_view_signal());
         process_view(&main_view,1,&quit);
-        {
-            int was_open=endpoint_picker.window!=NULL;
-            dolly_picker_pump(&endpoint_picker);
-            if(was_open && !endpoint_picker.window)
+        if(endpoint_picker) {
+            dolly_picker_pump(endpoint_picker);
+            if(!endpoint_picker->window) {
+                if(endpoint_picker->changed) {
+                    pending_endpoint=endpoint_picker->result;
+                    pending_endpoint_role=endpoint_picker->role?PICKER_PENDING_DESTINATION:
+                                                               PICKER_PENDING_SOURCE;
+                }
+                close_main_endpoint_picker();
                 update_main_actions();
+            }
         }
-        if(endpoint_picker.changed && !endpoint_picker.role) {
+        if(pending_endpoint_role==PICKER_PENDING_SOURCE) {
             transfer_result=conversion_result=0;
-            selected_source=endpoint_picker.result;
+            selected_source=pending_endpoint;
             refresh_convert_source();
             if(selected_operation==DOLLY_DEMO_CREATE_IMAGE) {
                 shape_raw_only=dolly_image_source_requires_raw(&selected_source,main_view.window);
@@ -2388,17 +2410,17 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
             if(selected_source.kind==DOLLY_ENDPOINT_FILE)
                 dolly_amiga_describe_file(&selected_source,source_file_status,sizeof(source_file_status));
             medium_modes[0]=dolly_endpoint_mode(&selected_source);
-            endpoint_picker.changed=0;
+            pending_endpoint_role=PICKER_PENDING_NONE;
             if(!dolly_mode_allowed(destination_mode_mask(),
                                    dolly_endpoint_mode(&selected_target)))
                 dolly_endpoint_clear(&selected_target);
             if(rebuild_gadgets(&main_view,1))draw_full(&main_view,1);
             refresh_main_selection();
-        } else if(endpoint_picker.changed) {
+        } else if(pending_endpoint_role==PICKER_PENDING_DESTINATION) {
             transfer_result=0;
-            selected_target=endpoint_picker.result;
+            selected_target=pending_endpoint;
             medium_modes[1]=dolly_endpoint_mode(&selected_target);
-            endpoint_picker.changed=0;
+            pending_endpoint_role=PICKER_PENDING_NONE;
             if(rebuild_gadgets(&main_view,1))draw_full(&main_view,1);
             refresh_main_selection();
         }
@@ -2561,7 +2583,13 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
             if(!open_main_with_fallback())goto cleanup;
             if(counter_open)show_sheep();
             if(log_open)dolly_amiga_log_view_open(public_screen,&surface,log_outcome());
-            dolly_picker_refresh_font(&endpoint_picker);
+            if(endpoint_picker) {
+                dolly_picker_refresh_font(endpoint_picker);
+                if(!endpoint_picker->window) {
+                    close_main_endpoint_picker();
+                    update_main_actions();
+                }
+            }
             dolly_inventory_view_refresh_font();
             dolly_amiga_fonts_release_previous();
         }
@@ -2577,7 +2605,7 @@ cleanup:
     dolly_surface_close(&surface);
     dolly_surface_log_clear(&surface.log);
     dolly_inventory_view_close();
-    dolly_picker_close(&endpoint_picker);
+    close_main_endpoint_picker();
     hide_sheep();
     dolly_amiga_io_settings_clear();
     close_main_window();
