@@ -999,17 +999,29 @@ done:
     return ok;
 }
 
-static int convert_hfs_standard(const char *input,const char *destination,uint64_t sectors,int macce_qa) {
+enum HfsCliEncoding { HFS_CLI_ASCII, HFS_CLI_MACCE, HFS_CLI_MACROMAN };
+
+static int convert_hfs_standard(const char *input,const char *destination,uint64_t sectors,enum HfsCliEncoding encoding) {
     DollyBlockSource *source=NULL,*view=NULL;
     DollyHfsStandardLayout plan;
     uint32_t classic;
     int ok=0;
     const char *why="Cannot open the HFS Plus source for reading.";
     if(dolly_block_open_file(input,&source)!=DOLLY_BLOCK_OK)goto done;
-    why=macce_qa?dolly_hfs_open_standard_conversion_macce_qa(source,sectors,&plan,&view,&classic):
-                 dolly_hfs_open_standard_conversion(source,sectors,&plan,&view,&classic);
+    switch(encoding) {
+    case HFS_CLI_MACROMAN:
+        why=dolly_hfs_open_standard_conversion_macroman(source,sectors,&plan,&view,&classic);
+        break;
+    case HFS_CLI_MACCE:
+        why=dolly_hfs_open_standard_conversion_macce_qa(source,sectors,&plan,&view,&classic);
+        break;
+    default:
+        why=dolly_hfs_open_standard_conversion(source,sectors,&plan,&view,&classic);
+        break;
+    }
     if(why)goto done;
-    if(macce_qa)puts("Names use Macintosh Central European (tested Polish subset); the destination Mac must use that encoding.");
+    if(encoding==HFS_CLI_MACCE)puts("Names use Macintosh Central European (tested Polish subset); the destination Mac must use that encoding.");
+    if(encoding==HFS_CLI_MACROMAN)puts("Names use Macintosh Roman (tested English Mac OS 8.1 subset); the destination Mac must use that encoding.");
     why="Could not verify or publish the new HFS Standard image. Existing files are protected.";
     if(!publish_hfs_file(view,destination,plan.used_blocks,plan.free_blocks))goto done;
     ok=1;
@@ -1033,10 +1045,18 @@ done:
 static int image_legacy(int argc,char **argv) {
     if(argc>=4 && argc<=6 && (!strcmp(argv[1],"convert-hfs-standard") ||
                             !strcmp(argv[1],"qa-convert-hfs-standard-macce"))) {
-        int macce=!strcmp(argv[1],"qa-convert-hfs-standard-macce");
+        enum HfsCliEncoding encoding=!strcmp(argv[1],"qa-convert-hfs-standard-macce")?
+                                     HFS_CLI_MACCE:HFS_CLI_ASCII;
         int args=argc;
         if(args>4 && !strcmp(argv[args-1],"--mac-ce")) {
-            macce=1;
+            encoding=HFS_CLI_MACCE;
+            --args;
+        }else if(args>4 && !strcmp(argv[args-1],"--mac-roman")) {
+            if(encoding!=HFS_CLI_ASCII) {
+                fputs("Choose Macintosh Roman or Macintosh Central European, not both.\n",stderr);
+                return 2;
+            }
+            encoding=HFS_CLI_MACROMAN;
             --args;
         }
         uint64_t target_bytes=0;
@@ -1044,7 +1064,7 @@ static int image_legacy(int argc,char **argv) {
             fprintf(stderr,"Provide a nonzero target sector count.\n");
             return 2;
         }
-        return convert_hfs_standard(argv[2],argv[3],target_bytes/512u,macce)?0:1;
+        return convert_hfs_standard(argv[2],argv[3],target_bytes/512u,encoding)?0:1;
     }
     if((argc==3 || argc==4) && !strcmp(argv[1],"plan-hfs-standard")) {
         uint64_t target_bytes=0;
@@ -1191,7 +1211,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image inspect-hfs-plus-catalog INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-plus-ownership INPUT.raw [START SECTORS]\n"
                    "  dolly-image plan-hfs-standard INPUT.raw [TARGET_SECTORS]\n"
-                   "  dolly-image convert-hfs-standard INPUT.raw NEW_FILE [TARGET_SECTORS] [MACCE]\n"
+                   "  dolly-image convert-hfs-standard INPUT.raw NEW_FILE [TARGET_SECTORS] [MACCE|MACROMAN]\n"
                    "  dolly-image review-hfs-plus-omissions INPUT.raw [START SECTORS]\n"
                    "  dolly-image inspect-mac-system INPUT.raw [START SECTORS]\n"
                    "  dolly-image plan-hfs-resize INPUT.raw TARGET_SECTORS [START SOURCE_SECTORS]\n"
@@ -1219,7 +1239,7 @@ static const DollyDosArg hfs_write_args[]={AR("FROM"),AR("TO"),AR("TARGETSECTORS
 static const DollyDosArg hfs_resize_args[]={AR("FROM"),AR("TARGETSECTORS"),
     OPT("START"),OPT("SOURCESECTORS")};
 static const DollyDosArg hfs_convert_qa_args[]={AR("FROM"),AR("TO"),OPT("TARGETSECTORS")};
-static const DollyDosArg hfs_convert_args[]={AR("FROM"),AR("TO"),OPT("TARGETSECTORS"),SW("MACCE")};
+static const DollyDosArg hfs_convert_args[]={AR("FROM"),AR("TO"),OPT("TARGETSECTORS"),SW("MACCE"),SW("MACROMAN")};
 static const DollyDosArg hfs_standard_args[]={AR("FROM"),OPT("TARGETSECTORS")};
 static const DollyDosArg hfs_args[]={AR("FROM"),OPT("START"),OPT("SECTORS")};
 static const DollyDosArg import_args[]={AR("FROM"),AR("DRIVER"),AR("TO")};
@@ -1259,7 +1279,7 @@ static const ImageArgs commands[]={
     CMD("AUDITHFSPLUSOWNERSHIP","audit-hfs-plus-ownership","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("INSPECTHFSPLUSCATALOG","inspect-hfs-plus-catalog","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("INSPECTHFSPLUS","inspect-hfs-plus","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
-    CMD("CONVERTHFSSTANDARD","convert-hfs-standard","FROM/A,TO/A,TARGETSECTORS/N,MACCE/S",hfs_convert_args,"--mac-ce"),
+    CMD("CONVERTHFSSTANDARD","convert-hfs-standard","FROM/A,TO/A,TARGETSECTORS/N,MACCE/S,MACROMAN/S",hfs_convert_args,"--mac-ce"),
     CMD("QACONVERTHFSCENTRALEUROPE","qa-convert-hfs-standard-macce","FROM/A,TO/A,TARGETSECTORS/N",hfs_convert_qa_args,NULL),
     CMD("PLANHFSSTANDARD","plan-hfs-standard","FROM/A,TARGETSECTORS/N",hfs_standard_args,NULL),
     CMD("PLANHFSRESIZE","plan-hfs-resize","FROM/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
@@ -1301,6 +1321,8 @@ int main(int argc,char **argv) {
         return image_legacy(argc,argv);
     const char *v[7];
     const char *problem=dolly_dos_parse(argc-2,argv+2,cmd->spec,cmd->size,v);
+    if(!problem && cmd->spec==hfs_convert_args && v[3] && v[4])
+        problem="Choose MACCE or MACROMAN, not both.";
     if(!problem && cmd->spec==hfs_write_args && ((!v[3])!=(!v[4])))
         problem="Provide START and SOURCESECTORS together.";
     if(!problem && cmd->spec==hfs_resize_args && ((!v[2])!=(!v[3])))
@@ -1322,7 +1344,8 @@ int main(int argc,char **argv) {
         /* Normalize into the unchanged operation dispatcher. It only
          * reads the strings and retains all preflight and write guards. */
         for(size_t i=0;i<cmd->size;++i)if(v[i])
-            old[used++]=(cmd->spec[i].flags&DOLLY_ARG_SWITCH)?cmd->legacy_switch:(char *)v[i];
+            old[used++]=cmd->spec==hfs_convert_args && i==4?"--mac-roman":
+                        (cmd->spec[i].flags&DOLLY_ARG_SWITCH)?cmd->legacy_switch:(char *)v[i];
     }
     return image_legacy(used,old);
 }

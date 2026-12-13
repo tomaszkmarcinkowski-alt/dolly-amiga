@@ -15,4 +15,7 @@ const char *dolly_hfs_open_standard_conversion_approved(DollyBlockSource *,uint6
 /* Host QA only: explicit Polish Macintosh CE subset; no omission approvals. */
 const char *dolly_hfs_open_standard_conversion_macce_qa(DollyBlockSource *,uint64_t,
                                               DollyHfsStandardLayout *,DollyBlockSource **,uint32_t *);
+/* Explicit English 8.1 Macintosh Roman subset; no omission approvals. */
+const char *dolly_hfs_open_standard_conversion_macroman(DollyBlockSource *,uint64_t,
+                                              DollyHfsStandardLayout *,DollyBlockSource **,uint32_t *);
 #endif

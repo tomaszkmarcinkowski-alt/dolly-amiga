@@ -43,8 +43,11 @@ int dolly_mac_walk_catalog(const MacSpan *,const MacFork *,int,MacCatalogRecordF
 /* Copies exactly two sectors on success; leaves output untouched on refusal. */
 int dolly_mac_read_system_boot(const MacSpan *,const MacFork *,unsigned char *);
 DollyMacSystem dolly_mac_catalog_system(const MacSpan *,const MacFork *,int,uint32_t);
+typedef enum MacNameMode {
+    MAC_NAME_ASCII, MAC_NAME_CE, MAC_NAME_ROMAN
+} MacNameMode;
 /* Inventory visitors receive encoded Classic name bytes, not UTF-16. */
 const char *dolly_hfs_plus_read_inventory(DollyBlockSource *,uint64_t,uint64_t,int,
                                          DollyHfsPlusCatalogReport *,uint32_t *,DollyHfsPlusLossReview *,
-                                         MacCatalogRecordFn,void *,int macce_qa);
+                                         MacCatalogRecordFn,void *,MacNameMode);
 #endif

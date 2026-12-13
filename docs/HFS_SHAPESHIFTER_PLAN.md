@@ -1173,3 +1173,26 @@ missing characters and no discrepancies in 1,014 consecutive sibling
 key comparisons across 494 leaves. That qualifies the measured name
 set for a separate, explicit MacRoman conversion profile, not a general
 MacRoman table, and does not change alias handling or the Mac CE mode.
+
+Dolly now exposes that exact English repertoire as `MACROMAN` for
+`dolly-image convert-hfs-standard FROM NEW_FILE [TARGET_SECTORS]`
+or `CONVERTHFSSTANDARD FROM=... TO=... MACROMAN`. It preserves literal
+slash and CR; other control bytes and colon remain refused. It
+recognizes composed and decomposed ç/ñ and their uppercase forms,
+checks 27/31-byte limits after encoding, and rejects case-equivalent
+siblings. Mac CE stays independent and the two switches are mutually
+exclusive. The QA Restore Image flow uses HFS module revision 10
+and offers Convert (MacRoman) only after successful projection and
+audit; selecting encoding still does not approve target overwrite.
+This mode does not accept omission approval or enable alias copying.
+
+The desktop writer's test projection used a synthetic HFS+ source
+including the probe's resource fork, plus all 61 names and payloads.
+The HFS Standard output matched the independently measured native
+leaf order and passed ownership audit; source hash was unchanged.
+English Mac OS 8.1 in ShapeShifter mounted the output as a secondary
+FileDisk and launched the converted probe. Exact and alternate-case
+File Manager reads matched the expected payload 61/61 each (122/122).
+The 68000 builds and host module dispatch passed, but the new Amiga
+GUI button itself has not yet been driven in WinUAE. A complete
+English installation conversion still needs safe alias handling.

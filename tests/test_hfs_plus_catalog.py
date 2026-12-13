@@ -107,7 +107,7 @@ def build_ownership(*, attrs=False, sibling=None, file="Demo", additional=()):
     return image
 
 
-def large_catalog(items):
+def large_catalog(items, names=None):
     """Bounded synthetic HFS+ tree of named empty files."""
     headers = 3
     volume = 'CatalogQA'
@@ -116,7 +116,7 @@ def large_catalog(items):
     records = [(key(1, volume), root), (key(2, ''), thread(3, 1, volume))]
     threads = []
     for n in range(items-1):
-        name = f'File{n:04d}'
+        name = f'File{n:04d}' if names is None else names[n]
         row = bytearray(248)
         write(row, 0, 'HHII', 2, 2, 0, n+16)
         records.append((key(2, name), row))
@@ -400,7 +400,7 @@ def main(tool, dispatch=None):
         for i in range(5):
             punct[(8+2*i)*BLOCK:(8+2*i)*BLOCK+3] = bytes([i])*3
         convert(punct, b'Verified new HFS Standard image', True)
-        def classic_order(target):
+        def classic_order(target, parent=80):
             mdb = target[2*SECTOR:3*SECTOR]
             alloc = struct.unpack_from('>I', mdb, 20)[0]
             base = struct.unpack_from('>H', mdb, 28)[0]*SECTOR
@@ -411,7 +411,7 @@ def main(tool, dispatch=None):
                 node = target[catalog+leaf*SECTOR:catalog+(leaf+1)*SECTOR]
                 for i in range(struct.unpack_from('>H', node, 10)[0]):
                     at = struct.unpack_from('>H', node, SECTOR-2*(i+1))[0]
-                    if struct.unpack_from('>I', node, at+2)[0] == 80 and node[at+6]:
+                    if struct.unpack_from('>I', node, at+2)[0] == parent and node[at+6]:
                         ordered.append(node[at+7:at+7+node[at+6]])
             return ordered
 
@@ -471,6 +471,36 @@ def main(tool, dispatch=None):
         assert rejected.returncode == 2 and b'A switch does not take a value' in rejected.stderr
         assert not destination.exists()
 
+
+
+        # 61 keys in the measured English Mac OS 8.1 raw leaf order.
+        roman_order = [bytes.fromhex(k) for k in (
+            "49636F6E0D 51412D0D58 51412D2058 51412D2158 51412D2258 51412D2458 51412D2658 51412D2758 51412D2858 51412D2958 51412D2B58 51412D2C58 51412D2D58 51412D2E58 51412D2F58 51412D3058 51412D3158 51412D3258 51412D3358 51412D3458 51412D3558 51412D3658 51412D3758 51412D3858 51412D3958 51412D3F58 51412D4158 51412D4258 51412D4358 51412D8258 51412D4458 51412D4558 51412D4658 51412D4758 51412D4858 51412D4958 51412D4A58 51412D4B58 51412D4C58 51412D4D58 51412D4E58 51412D8458 51412D4F58 51412D5058 51412D5158 51412D5258 51412D5358 51412D7461696C0D 51412D5458 51412D5558 51412D5658 51412D5758 51412D5858 51412D5958 51412D5A58 51412D5F58 51412DA158 51412DA858 51412DAA58 51412DC458 51412DD158"
+        ).split()]
+        names = [unicodedata.normalize('NFD', k.decode('mac_roman')) for k in reversed(roman_order)]
+        roman = large_catalog(len(names)+1, names)
+        run(roman, b'Names use Macintosh Roman', True,
+            [tool, 'CONVERTHFSSTANDARD', f'FROM={path}', f'TO={destination}', 'MACROMAN'])
+        assert classic_order(destination.read_bytes(), 2) == roman_order
+        assert path.read_bytes() == roman
+        destination.unlink()
+        roman_plugin = build_ownership(file='Icon\r', sibling='Quote/Ñ?')
+        convert(roman_plugin, b'Names use Macintosh Roman', True, '1600', 'MACROMAN')
+        if dispatch:
+            subprocess.run([dispatch, str(path), str(destination), 'macroman'], check=True)
+        destination.unlink()
+        for bad, expected in ((('QA-Ç', 'qa-ç'), b'Names collide'),
+                              (('QA-Ñ', 'qa-ñ'), b'Names collide'),
+                              (('X\nY',), b'control character'),
+                              (('X:Y',), b'path separator'),
+                              (('Ł',), b'verified Macintosh Roman subset')):
+            convert(large_catalog(len(bad)+1, bad), expected, False, 'MACROMAN')
+            assert not destination.exists()
+        convert(large_catalog(2, ('Icon\r',)), b'control character')
+        assert not destination.exists()
+        conflict = subprocess.run([tool, 'convert-hfs-standard', str(path),
+                                   str(destination), 'MACCE', 'MACROMAN'], capture_output=True)
+        assert conflict.returncode == 2 and b'not both' in conflict.stderr and not destination.exists()
 
         convert(all_losses, b'Extended attributes are outside')
         assert not destination.exists()

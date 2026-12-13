@@ -102,6 +102,12 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
         else why=dolly_hfs_open_standard_conversion_macce_qa(r->source,r->target_sectors,
                                        &out->detail.standard,&out->view,&out->bad_cnid);
         break;
+    case DOLLY_HFS_OP_CONVERT_MACROMAN:
+        if(r->omissions)why="Macintosh Roman conversion does not apply omissions.";
+        else if(r->start || r->bytes!=capacity)why="Conversion requires a whole flat HFS Plus source.";
+        else why=dolly_hfs_open_standard_conversion_macroman(r->source,r->target_sectors,
+                                       &out->detail.standard,&out->view,&out->bad_cnid);
+        break;
     case DOLLY_HFS_OP_CONVERT_APPROVED:
         if(r->start || r->bytes!=capacity)why="Conversion requires a whole flat HFS Plus source.";
         else why=dolly_hfs_open_standard_conversion_approved(r->source,r->target_sectors,

@@ -24,6 +24,7 @@ typedef struct Convert {
     ClassicRec *records;
     uint32_t count,capacity,nforks,next,root_files,root_dirs,next_id;
     DollyHfsStandardLayout plan;
+    MacNameMode names;
     const char *refusal;
 } Convert;
 
@@ -49,7 +50,7 @@ static int capture(void *ctx,uint32_t parent,const unsigned char *name,unsigned 
     if(v->count+2>v->capacity || n>31)return 0;
     /* Unsupported dates and BSD metadata are checked by the inventory. */
     for(unsigned i=0;i<n;++i)
-        if(!dolly_classic_name_rank(name[i]))return 0;
+        if(!(v->names==MAC_NAME_ROMAN?dolly_classic_roman_rank(name[i]):dolly_classic_name_rank(name[i])))return 0;
     uint32_t id=u32(r+8);
     if(id==UINT32_MAX)return 0;
     if(id>=v->next_id)v->next_id=id+1;
@@ -114,16 +115,23 @@ static int capture(void *ctx,uint32_t parent,const unsigned char *name,unsigned 
     return 1;
 }
 
-static int record_order(const void *pa,const void *pb) {
+static int record_order_for(const void *pa,const void *pb,unsigned (*rank)(unsigned)) {
     const ClassicRec *a=pa,*b=pb;
     uint32_t x=u32(a->bytes+2),y=u32(b->bytes+2);
     if(x!=y)return x<y?-1:1;
     unsigned m=a->bytes[6],n=b->bytes[6];
     for(unsigned i=0;i<m && i<n;++i) {
-        x=dolly_classic_name_rank(a->bytes[7+i]);y=dolly_classic_name_rank(b->bytes[7+i]);
+        x=rank(a->bytes[7+i]);y=rank(b->bytes[7+i]);
         if(x!=y)return x<y?-1:1;
     }
     return m<n?-1:m>n;
+}
+
+static int record_order(const void *a,const void *b) {
+    return record_order_for(a,b,dolly_classic_name_rank);
+}
+static int roman_record_order(const void *a,const void *b) {
+    return record_order_for(a,b,dolly_classic_roman_rank);
 }
 
 static int node_append(unsigned char *node,unsigned index,unsigned *cursor,
@@ -157,9 +165,10 @@ static void tree_header(unsigned char *node,unsigned max_key,uint32_t nodes,
 }
 static int build_catalog(Convert *v) {
     const DollyHfsStandardLayout *p=&v->plan;
-    qsort(v->records,v->count,sizeof(*v->records),record_order);
+    int (*order)(const void *,const void *)=v->names==MAC_NAME_ROMAN?roman_record_order:record_order;
+    qsort(v->records,v->count,sizeof(*v->records),order);
     for(unsigned i=1;i<v->count;++i)
-        if(!record_order(&v->records[i-1],&v->records[i]))return 0;
+        if(!order(&v->records[i-1],&v->records[i]))return 0;
     uint32_t at=0;
     for(uint32_t i=1;i<=p->catalog_leaves;++i) {
         unsigned char *node=v->catalog+i*SECTOR;
@@ -336,7 +345,7 @@ static int same_omissions(const DollyHfsPlusLossReview *expected,const DollyHfsP
 static const char *open_standard_conversion(DollyBlockSource *source,uint64_t sectors,
                                               DollyHfsStandardLayout *plan,
                                               DollyBlockSource **view,uint32_t *classic_folder,
-                                              const DollyHfsPlusLossReview *approved,int macce_qa) {
+                                              const DollyHfsPlusLossReview *approved,MacNameMode names) {
     if(!source || !plan || !view || !classic_folder)return "Invalid conversion request.";
     *view=NULL;
     *classic_folder=0;
@@ -355,7 +364,7 @@ static const char *open_standard_conversion(DollyBlockSource *source,uint64_t se
         if(!observed)return "Not enough memory to verify the approved omissions.";
     }
     static const char changed[]="The approved HFS Plus omissions no longer match the source.";
-    why=dolly_hfs_plus_read_inventory(source,0,bytes,1,&report,&bad_id,observed,NULL,NULL,macce_qa);
+    why=dolly_hfs_plus_read_inventory(source,0,bytes,1,&report,&bad_id,observed,NULL,NULL,names);
     if(!why && !same_omissions(approved,observed))why=changed;
     if(!why)why=dolly_hfs_plan_standard_layout(&report,sectors,plan);
     Convert *v=why?NULL:calloc(1,sizeof(*v));
@@ -365,6 +374,7 @@ static const char *open_standard_conversion(DollyBlockSource *source,uint64_t se
     }
     v->source=(MacSpan){source,0,bytes,0,headers.allocation_block_bytes,headers.total_blocks,NULL};
     v->plan=*plan;
+    v->names=names;
     v->capacity=plan->catalog_records;
     v->next=plan->first_fork_block;
     v->next_id=16;
@@ -376,7 +386,7 @@ static const char *open_standard_conversion(DollyBlockSource *source,uint64_t se
     if(!v->records || !v->forks || !v->catalog || !v->bitmap)goto error;
     why="Cannot read the HFS Plus volume header.";
     if(dolly_block_read(source,2u*SECTOR,v->source_header,SECTOR).status!=DOLLY_BLOCK_OK)goto error;
-    why=dolly_hfs_plus_read_inventory(source,0,bytes,1,&verified,&bad_id,observed,capture,v,macce_qa);
+    why=dolly_hfs_plus_read_inventory(source,0,bytes,1,&verified,&bad_id,observed,capture,v,names);
     if(why) { if(v->refusal)why=v->refusal; goto error; }
     if(!same_omissions(approved,observed)){why=changed;goto error;}
     free(observed);
@@ -411,7 +421,7 @@ error:
 const char *dolly_hfs_open_standard_conversion(DollyBlockSource *source,uint64_t sectors,
                                               DollyHfsStandardLayout *plan,
                                               DollyBlockSource **view,uint32_t *classic_folder) {
-    return open_standard_conversion(source,sectors,plan,view,classic_folder,NULL,0);
+    return open_standard_conversion(source,sectors,plan,view,classic_folder,NULL,MAC_NAME_ASCII);
 }
 
 const char *dolly_hfs_open_standard_conversion_approved(DollyBlockSource *source,uint64_t sectors,
@@ -422,11 +432,17 @@ const char *dolly_hfs_open_standard_conversion_approved(DollyBlockSource *source
         if(view)*view=NULL;
         return "Missing HFS Plus omission approval.";
     }
-    return open_standard_conversion(source,sectors,plan,view,classic_folder,approved,0);
+    return open_standard_conversion(source,sectors,plan,view,classic_folder,approved,MAC_NAME_ASCII);
 }
 
 const char *dolly_hfs_open_standard_conversion_macce_qa(DollyBlockSource *source,uint64_t sectors,
                                               DollyHfsStandardLayout *plan,
                                               DollyBlockSource **view,uint32_t *classic_folder) {
-    return open_standard_conversion(source,sectors,plan,view,classic_folder,NULL,1);
+    return open_standard_conversion(source,sectors,plan,view,classic_folder,NULL,MAC_NAME_CE);
+}
+
+const char *dolly_hfs_open_standard_conversion_macroman(DollyBlockSource *source,uint64_t sectors,
+                                              DollyHfsStandardLayout *plan,
+                                              DollyBlockSource **view,uint32_t *classic_folder) {
+    return open_standard_conversion(source,sectors,plan,view,classic_folder,NULL,MAC_NAME_ROMAN);
 }

@@ -216,7 +216,8 @@ static void plugin_conversion(const char *path,const char *reference,int approve
         }
     } else {
         Bytes expected=read_fixture(reference);
-        const uint32_t action=approve<0?DOLLY_HFS_OP_CONVERT_MACCE:
+        const uint32_t action=approve==-2?DOLLY_HFS_OP_CONVERT_MACROMAN:
+                              approve==-1?DOLLY_HFS_OP_CONVERT_MACCE:
                               approve?DOLLY_HFS_OP_CONVERT_APPROVED:DOLLY_HFS_OP_CONVERT_VIEW;
         req.target_sectors=expected.length/SECTOR;
         DollyHfsPlusLossReview *review=NULL;
@@ -326,6 +327,7 @@ int main(int argc,char **argv) {
             else if(!strcmp(argv[3],"approve-dates"))approve=2;
             else if(!strcmp(argv[3],"approve-bsd"))approve=3;
             else if(!strcmp(argv[3],"macce"))approve=-1;
+            else if(!strcmp(argv[3],"macroman"))approve=-2;
             else return 1;
         }
         plugin_conversion(argv[1],argv[2],approve);

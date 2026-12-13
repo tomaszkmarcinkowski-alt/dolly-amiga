@@ -1052,12 +1052,13 @@ static const char *check_mac_system(DollyAmigaTransfer *t,DollyBlockSource *sour
     return why;
 }
 
-enum { HFS_CONVERT_NONE, HFS_CONVERT_ASCII, HFS_CONVERT_MACCE };
+enum { HFS_CONVERT_NONE, HFS_CONVERT_ASCII, HFS_CONVERT_MACCE, HFS_CONVERT_MACROMAN };
 
 static int review_macintosh_warnings(struct Window *parent,DollyMacSystem version,int extended,int convert,
                                       const char *conversion_refusal) {
     DollyWarnings review={.window_title="Dolly - Review warnings",.action_all="Continue",
                           .alternate_all=convert==HFS_CONVERT_MACCE?"Convert (Mac CE)":
+                                         convert==HFS_CONVERT_MACROMAN?"Convert (MacRoman)":
                                          convert==HFS_CONVERT_ASCII?"Convert to HFS":NULL};
     int answer=0;
     if(dolly_mac_system_newer_than_81(version)) {
@@ -1082,6 +1083,11 @@ static int review_macintosh_warnings(struct Window *parent,DollyMacSystem versio
           "The names can be preserved in Macintosh Central European. "
           "Choose this only if the destination Mac uses that encoding. "
           "Polish uppercase and lowercase letters remain distinct in HFS Standard.",NULL))goto done;
+    if(convert==HFS_CONVERT_MACROMAN &&
+       !dolly_warning_add(&review,"Name encoding",
+          "The names can be preserved in Macintosh Roman. "
+          "Choose this only if the destination Mac uses that encoding. "
+          "Dolly uses the name order checked on English Mac OS 8.1.",NULL))goto done;
     if(conversion_refusal && *conversion_refusal &&
        !dolly_warning_add(&review,"Conversion unavailable",conversion_refusal,NULL))goto done;
     answer=review.count?dolly_warnings_review(parent,&review):1;
@@ -1094,9 +1100,10 @@ done:
 static const char *open_hfs_conversion(DollyAmigaTransfer *t,DollyHfsPlusLossReview *approved,int mode) {
     const uint64_t bytes=dolly_block_size(t->image.blocks);
     DollyHfsPluginResult result;
-    if(mode==HFS_CONVERT_MACCE && approved)
-        return "Macintosh Central European conversion does not apply omissions.";
+    if(mode!=HFS_CONVERT_ASCII && approved)
+        return "Conversion with a selected name encoding does not apply omissions.";
     const uint32_t action=mode==HFS_CONVERT_MACCE?DOLLY_HFS_OP_CONVERT_MACCE:
+        mode==HFS_CONVERT_MACROMAN?DOLLY_HFS_OP_CONVERT_MACROMAN:
         approved?DOLLY_HFS_OP_CONVERT_APPROVED:DOLLY_HFS_OP_CONVERT_VIEW;
     const char *why=dolly_amiga_hfs_call_review(&t->hfs,action,
                        t->image.blocks,0,bytes,t->target.length/512u,&result,approved);
@@ -1334,7 +1341,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     DollyMacSystem mac_system={0};
     DollyHfsPlusLossReview *hfs_losses=NULL;
     unsigned hfs_omitted=0;
-    int hfs_macce=0;
+    int hfs_name_mode=HFS_CONVERT_NONE;
     uint64_t transfer_bytes,smart_block=0;
     SmartCopyPlan smart_report={0};
     uint32_t plugin_requirements=0;
@@ -1564,6 +1571,11 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                         if(!ce)convert=HFS_CONVERT_MACCE;
                         dolly_amiga_hfs_close(&t->hfs);
                     }
+                    if(!convert) {
+                        const char *roman=open_hfs_conversion(t,NULL,HFS_CONVERT_MACROMAN);
+                        if(!roman)convert=HFS_CONVERT_MACROMAN;
+                        dolly_amiga_hfs_close(&t->hfs);
+                    }
                     if(convert)conversion_refusal[0]=0;
                 }
 #endif
@@ -1578,7 +1590,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 if(!problem)problem=open_hfs_conversion(t,hfs_losses,convert);
                 if(problem)goto fail;
                 hfs_omitted=hfs_losses?hfs_losses->count:0;
-                hfs_macce=convert==HFS_CONVERT_MACCE;
+                hfs_name_mode=convert;
                 free(hfs_losses);
                 hfs_losses=NULL;
                 if(!extent_anchors(disk->source,t->target.start,t->target.length,
@@ -1935,7 +1947,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                  "Destination: %.135s, starting at LBA %s. Overwrite %s sectors; the RDB is not rewritten.\n"
                  "Read-back verification is required. No resume file will be available. "
                  "Startup is not verified. ShapeShifter must be stopped or the guest disks detached.",
-                 hfs_macce?"Filename encoding: Macintosh Central European.\n":"",
+                 hfs_name_mode==HFS_CONVERT_MACCE?"Filename encoding: Macintosh Central European.\n":
+                 hfs_name_mode==HFS_CONVERT_MACROMAN?"Filename encoding: Macintosh Roman.\n":"",
                  omission,destination->path,a,b);
     } else if(t->hfs_projection) {
         char original[21];
