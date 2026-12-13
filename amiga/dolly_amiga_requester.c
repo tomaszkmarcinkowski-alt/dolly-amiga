@@ -1348,10 +1348,28 @@ out:
     return result;
 }
 
-void dolly_warnings_blocked(struct Window *parent,const char *title,const char *reason) {
+void dolly_warnings_note(struct Window *parent,const char *title,const char *row,const char *result,
+                         const char *detail,const char *extra_row,const char *extra) {
     DollyWarnings review={.window_title=title,.information_only=1};
-    const int shown=dolly_warning_add(&review,"Operation blocked",reason,NULL) &&
-                    dolly_warnings_review(parent,&review)>0;
+    const int has_detail=detail && *detail;
+    const int has_extra=extra_row && extra && *extra;
+    const int shown=dolly_warning_add(&review,row,result,NULL) &&
+        (!has_detail || dolly_warning_add(&review,"Details",detail,NULL)) &&
+        (!has_extra || dolly_warning_add(&review,extra_row,extra,NULL)) &&
+        dolly_warnings_review(parent,&review)>0;
     dolly_warnings_clear(&review);
-    if(!shown)dolly_amiga_easy_request(parent,title,reason,"OK",NULL,NULL);
+    if(shown)return;
+    const size_t room=strlen(result)+(has_detail?strlen(detail)+12u:0u)+
+                                    (has_extra?strlen(extra_row)+strlen(extra)+5u:0u)+1u;
+    char *combined=(has_detail || has_extra)?malloc(room):NULL;
+    if(combined)
+        snprintf(combined,room,"%s%s%s%s%s%s%s",result,has_detail?"\n\nDetails:\n":"",
+                 has_detail?detail:"",has_extra?"\n\n":"",has_extra?extra_row:"",
+                 has_extra?":\n":"",has_extra?extra:"");
+    dolly_amiga_easy_request(parent,title,combined?combined:result,"OK",NULL,NULL);
+    free(combined);
+}
+
+void dolly_warnings_blocked(struct Window *parent,const char *title,const char *reason) {
+    dolly_warnings_note(parent,title,"Operation blocked",reason,NULL,NULL,NULL);
 }

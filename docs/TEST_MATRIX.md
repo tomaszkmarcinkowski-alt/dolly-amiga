@@ -5319,3 +5319,11 @@ with global function/data sections grew to 1,076,892 bytes, so it was
 not applied. Both native builds and a fresh host build with 82/82 tests
 passed. WinUAE AmigaOS 3.2 verified partition selection and multipart
 replacement in Warning Review followed by byte-exact RAW conversion.
+
+Shared informational-window presenter: main-operation failures and
+stops, Disk Vet results and resume refusals share the same review and
+native fallback. Ordinary WinUAE AmigaOS 3.2 reproduced a corrupt DOLY
+member: the browsable summary opened and no partial/final output was
+left. Both MC68000 builds and 82/82 host tests passed. At unchanged GCC
+Release settings the ordinary executable went from 1,064,480 to
+1,063,712 bytes (768 bytes saved).

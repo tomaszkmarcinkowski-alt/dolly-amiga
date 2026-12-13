@@ -1861,26 +1861,10 @@ static void show_operation_review(const char *result,const char *detail,const ch
     const char *title="Dolly - Operation summary";
     const char *row=!strcmp(result,"Failed")?"Operation failed":
                     !strcmp(result,"Stopped")?"Operation stopped":"Operation result";
-    DollyWarnings review={.window_title=title,.information_only=1};
-    const int has_detail=detail && *detail;
-    const int has_cleanup=cleanup && *cleanup;
-    int shown=0;
     format_operation_summary(text,result);
-    if((strcmp(result,"Completed") || has_detail || has_cleanup) &&
-       dolly_warning_add(&review,row,text,NULL) &&
-       (!has_detail || dolly_warning_add(&review,"Details",detail,NULL)) &&
-       (!has_cleanup || dolly_warning_add(&review,"Cleanup",cleanup,NULL)))
-        shown=dolly_warnings_review(main_view.window,&review)>0;
-    dolly_warnings_clear(&review);
-    if(shown)return;
-    const size_t room=strlen(text)+(has_detail?strlen(detail)+12u:0u)+
-                                 (has_cleanup?strlen(cleanup)+12u:0u)+1u;
-    char *combined=(has_detail || has_cleanup)?malloc(room):NULL;
-    if(combined)
-        snprintf(combined,room,"%s%s%s%s%s",text,has_detail?"\n\nDetails:\n":"",
-                 has_detail?detail:"",has_cleanup?"\n\nCleanup:\n":"",has_cleanup?cleanup:"");
-    dolly_amiga_easy_request(main_view.window,title,combined?combined:text,"OK",NULL,NULL);
-    free(combined);
+    if(!strcmp(result,"Completed") && (!detail || !*detail) && (!cleanup || !*cleanup))
+        dolly_amiga_easy_request(main_view.window,title,text,"OK",NULL,NULL);
+    else dolly_warnings_note(main_view.window,title,row,text,detail,"Cleanup",cleanup);
 }
 
 static void show_operation_summary(const char *result,const char *detail) {

@@ -1867,18 +1867,7 @@ static void export_finish(void *ctx,unsigned i,DollyVetUndeleteResult result) {
 /* Results belong together even when the log window has been closed. */
 static void vet_result_review(struct Window *parent,const char *title,const char *result,
                               const char *detail,const char *saved) {
-    DollyWarnings review={.window_title=title,.information_only=1};
-    const int shown=dolly_warning_add(&review,"Operation result",result,NULL) &&
-        (!detail || dolly_warning_add(&review,"Details",detail,NULL)) &&
-        (!saved || dolly_warning_add(&review,"Saved file",saved,NULL)) &&
-        dolly_warnings_review(parent,&review)>0;
-    dolly_warnings_clear(&review);
-    if(!shown) {
-        char fallback[760];
-        snprintf(fallback,sizeof(fallback),"%s%s%s%s%s",result,
-                 detail?"\n\n":"",detail?detail:"",saved?"\n\nSaved file: ":"",saved?saved:"");
-        dolly_amiga_easy_request(parent,title,fallback,"OK",NULL,NULL);
-    }
+    dolly_warnings_note(parent,title,"Operation result",result,detail,"Saved file",saved);
 }
 
 static void run_undelete_export(VetWindow *v) {
