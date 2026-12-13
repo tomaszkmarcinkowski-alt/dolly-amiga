@@ -440,7 +440,10 @@ static DollyRestoreAssessment assess_image(const DollyAmigaTransfer *t,
                              sector,DOLLY_RESTORE_UNKNOWN};
     DollyRestoreExtent disk={target,t->target.start,t->target.length,sector,
         destination->kind==DOLLY_ENDPOINT_UNIT?DOLLY_RESTORE_RDB_DISK:DOLLY_RESTORE_PARTITION};
-    return dolly_restore_assess(&image,&disk);
+    DollyRestoreAppleAction action=t->hfs_projection==DOLLY_HFS_PROJECTION_CONVERT?
+        DOLLY_RESTORE_APPLE_HFS_CONVERT:t->hfs_projection==DOLLY_HFS_PROJECTION_RESIZE?
+        DOLLY_RESTORE_APPLE_HFS_RESIZE:DOLLY_RESTORE_APPLE_RAW;
+    return dolly_restore_assess_with_apple_action(&image,&disk,action);
 }
 
 /* Read using the same handle and bounce buffer that will submit writes. */

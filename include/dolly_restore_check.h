@@ -34,6 +34,17 @@ typedef struct DollyRestoreAssessment {
     char reason[192];
 } DollyRestoreAssessment;
 
+typedef enum DollyRestoreAppleAction {
+    DOLLY_RESTORE_APPLE_RAW,
+    DOLLY_RESTORE_APPLE_HFS_CONVERT,
+    DOLLY_RESTORE_APPLE_HFS_RESIZE
+} DollyRestoreAppleAction;
+
+/* Action changes only the description of an already prepared Apple image. */
+DollyRestoreAssessment dolly_restore_assess_with_apple_action(const DollyRestoreExtent *image,
+                                             const DollyRestoreExtent *target,
+                                             DollyRestoreAppleAction action);
+
 /* Assess read-only spans before authorization. Size relation is reported
  * separately for explicit approval of a bounded sector transfer. This interface transfers no data. */
 DollyRestoreAssessment dolly_restore_assess(const DollyRestoreExtent *image,

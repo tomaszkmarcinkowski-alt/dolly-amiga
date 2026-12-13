@@ -105,6 +105,18 @@ static void check_apple_media(void) {
     put16(header+28,4);
     assert(dolly_shapeshifter_media_limits(source.blocks,0,sizeof(image),NULL,&extended)
            ==DOLLY_APPLE_HFS && !extended);
+    DollyRestoreAssessment raw=dolly_restore_assess(&source,&destination);
+    assert(raw.decision==DOLLY_RESTORE_MISMATCH && raw.size==DOLLY_RESTORE_SIZE_EQUAL);
+    assert(strstr(raw.reason,"without converting the Apple layout"));
+    assert(strstr(raw.reason,"signature detected.\n") && !strstr(raw.reason,"detected.."));
+    DollyRestoreAssessment convert=dolly_restore_assess_with_apple_action(
+        &source,&destination,DOLLY_RESTORE_APPLE_HFS_CONVERT);
+    assert(convert.decision==raw.decision && convert.size==raw.size);
+    assert(strstr(convert.reason,"converted HFS Standard volume") && !strstr(convert.reason,"raw sectors"));
+    DollyRestoreAssessment resize=dolly_restore_assess_with_apple_action(
+        &source,&destination,DOLLY_RESTORE_APPLE_HFS_RESIZE);
+    assert(resize.decision==raw.decision && resize.size==raw.size);
+    assert(strstr(resize.reason,"resized HFS Standard volume") && !strstr(resize.reason,"raw sectors"));
     memcpy(header+124,"H+",2);
     put16(header+126,1);
     put16(header+128,8);

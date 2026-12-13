@@ -1825,7 +1825,8 @@ static void format_operation_summary(char text[OPERATION_SUMMARY_SIZE],const cha
         } else if(transfer.job.source_check_bytes && !transfer.job.resume_read) {
             char checked[21];
             dolly_surface_log_decimal(checked,transfer.job.source_checked);
-            snprintf(text+used,OPERATION_SUMMARY_SIZE-used,"\nIFF DOLY bytes validated: %s.",checked);
+            snprintf(text+used,OPERATION_SUMMARY_SIZE-used,"\n%s bytes validated: %s.",
+                     transfer.hfs_projection?"HFS projection":"IFF DOLY",checked);
         }
     }
     if((image_result || conversion_result) && strcmp(result,"Completed")==0) {

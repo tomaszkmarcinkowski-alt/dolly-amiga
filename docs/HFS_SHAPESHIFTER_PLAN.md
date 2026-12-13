@@ -1302,7 +1302,9 @@ English Mac OS 8.1 in ShapeShifter 3.12 without CD; Finder showed 38.6 MiB
 free and Show Original selected ConvertAICK in Client Access. This does
 not qualify direct ShapeShifter DeviceDisk boot or physical writes.
 
-Follow-up GUI copy: the compatibility row described raw Restore despite
-the prepared HFS conversion, and the summary called the projection
-validation “IFF DOLY bytes validated.” The transfer and independent
-readback were HFS, not IFF DOLY.
+Follow-up wording regression: a fresh 2,048-sector synthetic target in
+WinUAE showed “Dolly will write the converted HFS Standard volume” in
+Restore compatibility. After the write and read-back verification the
+summary showed “HFS projection bytes validated: 1048576.” Host tests
+also check that raw copy and HFS resize retain separate descriptions and
+that the labels do not change the restore compatibility decision.

@@ -99,8 +99,14 @@ static const char *kind_name(DollyRestoreKind kind) {
     return kind==DOLLY_RESTORE_PARTITION?"partition":"whole RDB disk";
 }
 
-DollyRestoreAssessment dolly_restore_assess(const DollyRestoreExtent *image,
-                                             const DollyRestoreExtent *target) {
+static const char *sentence_end(const char *text) {
+    size_t n=strlen(text);
+    return n && text[n-1]=='.'?"":".";
+}
+
+DollyRestoreAssessment dolly_restore_assess_with_apple_action(const DollyRestoreExtent *image,
+                                             const DollyRestoreExtent *target,
+                                             DollyRestoreAppleAction action) {
     DollyRestoreAssessment result={DOLLY_RESTORE_BLOCKED,DOLLY_RESTORE_SIZE_EQUAL,""};
     RestoreInfo source={0},dest={0};
     const char *source_error,*dest_error;
@@ -131,11 +137,17 @@ DollyRestoreAssessment dolly_restore_assess(const DollyRestoreExtent *image,
     if(dest.unavailable && !source.unavailable && !source.encoded)
         snprintf(result.reason,sizeof(result.reason),"Target: %s",dest_error);
     else if(!source.unavailable && !source.encoded &&
-            (source.apple!=DOLLY_APPLE_UNKNOWN || dest.apple!=DOLLY_APPLE_UNKNOWN))
-        snprintf(result.reason,sizeof(result.reason),
-                 "Image: %s.\nDestination: %s.\nRestore copies raw sectors without converting the Apple layout.",
-                 source_error?source_error:kind_name(source.kind),
-                 dest_error?dest_error:kind_name(dest.kind));
+            (source.apple!=DOLLY_APPLE_UNKNOWN || dest.apple!=DOLLY_APPLE_UNKNOWN)) {
+        const char *image_name=source_error?source_error:kind_name(source.kind);
+        const char *dest_name=dest_error?dest_error:kind_name(dest.kind);
+        const char *operation=action==DOLLY_RESTORE_APPLE_HFS_CONVERT?
+            "Dolly will write the converted HFS Standard volume.":
+            action==DOLLY_RESTORE_APPLE_HFS_RESIZE?
+            "Dolly will write the resized HFS Standard volume.":
+            "Restore copies raw sectors without converting the Apple layout.";
+        snprintf(result.reason,sizeof(result.reason),"Image: %s%s\nDestination: %s%s\n%s",
+                 image_name,sentence_end(image_name),dest_name,sentence_end(dest_name),operation);
+    }
     else if(source_error)
         snprintf(result.reason,sizeof(result.reason),"Image: %s",source_error);
     else if(dest_error)
@@ -202,4 +214,10 @@ done:
     free(source.rdb);
     free(dest.rdb);
     return result;
+}
+
+
+DollyRestoreAssessment dolly_restore_assess(const DollyRestoreExtent *image,
+                                             const DollyRestoreExtent *target) {
+    return dolly_restore_assess_with_apple_action(image,target,DOLLY_RESTORE_APPLE_RAW);
 }
