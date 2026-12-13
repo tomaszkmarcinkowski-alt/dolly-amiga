@@ -17,6 +17,7 @@
 #include <graphics/text.h>
 #include <proto/intuition.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 extern struct Library *AslBase;
@@ -31,7 +32,7 @@ static struct {
     const DollySurfaceScan *scan;
     const DollySurfaceLogPage *page;
     const char *outcome;
-    char lines[DOLLY_LOG_PAGE_SIZE][DOLLY_LOG_LINE_SIZE];
+    char (*lines)[DOLLY_LOG_LINE_SIZE];
     char status_text[96];
     unsigned long page_number;
     ULONG list_top,line_count,visible;
@@ -257,6 +258,7 @@ void dolly_amiga_log_view_close(void) {
     if(view.window)dolly_amiga_frame_close(view.window);
     if(view.gadgets)FreeGadgets(view.gadgets);
     if(view.visual)FreeVisualInfo(view.visual);
+    free(view.lines);
     memset(&view,0,sizeof(view));
 }
 static WORD minimum_list_height(void) {
@@ -332,6 +334,8 @@ int dolly_amiga_log_view_open(struct Screen *screen,const DollySurfaceScan *scan
         dolly_amiga_frame_front(view.window);
         return 1;
     }
+    view.lines=malloc(DOLLY_LOG_PAGE_SIZE*sizeof(*view.lines));
+    if(!view.lines)return 0;
     view.scan=scan;
     view.outcome=outcome;
     view.page=scan->log.first;
