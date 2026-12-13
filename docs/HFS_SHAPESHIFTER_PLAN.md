@@ -1282,3 +1282,27 @@ Show Original from the Trash alias selected ConvertAICK in Client Access.
 This exercised the native conversion core, not the full Restore Image
 GUI write path or a physical partition. The minimum-size target left
 2 KiB free after startup; use a larger output for a practical migration.
+
+### Restore Image to a 128 MiB disposable emulated partition
+
+The native WinUAE QA build with the HFS plug-in restored the full English
+8.1 fixture through the ordinary Restore Image GUI: source
+`full-source-plus.hfv`, target `scsi.device` unit 0, RDB partition
+`HFSTEST`, LBA 512–262655. Roman was selected and CE was unavailable.
+Convert was followed by the separate ten-second overwrite confirmation.
+The summary reported 262,144/262,144 sectors and 134,217,728 read-back
+verified bytes (6:13 elapsed, 2:44 active). Independent host readback
+preserved all 1,173 items and both forks apart from the one already
+qualified alias hint. The source, RDB, surrounding ranges and adjacent
+`NEIGHBOR` partition were byte-for-byte unchanged. The output partition
+SHA-256 was `cb8d99d11d861cac934bc5f6234e67da29ee1c6a9b67a65b9611b2df4a71ba66`.
+
+A verbatim FileDisk extracted from the tested partition cold-booted
+English Mac OS 8.1 in ShapeShifter 3.12 without CD; Finder showed 38.6 MiB
+free and Show Original selected ConvertAICK in Client Access. This does
+not qualify direct ShapeShifter DeviceDisk boot or physical writes.
+
+Follow-up GUI copy: the compatibility row described raw Restore despite
+the prepared HFS conversion, and the summary called the projection
+validation “IFF DOLY bytes validated.” The transfer and independent
+readback were HFS, not IFF DOLY.
