@@ -1255,3 +1255,30 @@ Reference material: [Apple Alias Manager](https://developer.apple.com/documentat
 and the [mac_alias parser's record layout](https://mac-alias.readthedocs.io/en/stable/alias_fmt/).
 The Finder field byte order and path form here were checked against the
 Classic guest fixture.
+
+### Full English Mac OS 8.1 conversion and cold boot
+
+The local QA generator (`tests/prepare_hfs_full_install_qa.py`) reads a
+private clean Classic FileDisk and writes a synthetic flat HFS+ input with
+the same names, CNIDs, file and resource forks, Classic Finder fields,
+dates, and blessing. The HFS+ catalog is built for Dolly's independently
+validated leaf-chain reader; this is not a third-party HFS+ interoperability
+test, and neither image nor any Apple resources belong in the repository.
+
+On AmigaOS 3.2 in WinUAE, the disposable native test program
+(`tests/hfs_full_native_qa.c`) used Dolly's MacRoman conversion writer and
+ownership audit. The 96,407,552-byte source remained unchanged; all 1,011
+files and all 162 folders including root were represented. The output
+was 183,045 sectors, with blessing CNID 18, ownership scanned, no issues.
+Independent host readback checked all 1,173 items, both forks, and the
+first two boot sectors against the full Classic control; the only fork
+difference was the four relative-path bytes in one verified Finder alias.
+The program needs an explicit `Stack 262144` in the AmigaDOS QA shell; a
+first run with the shell's smaller stack hit a Guru before output creation.
+
+A byte-identical copy of that output cold-booted English Mac OS 8.1 to
+Finder in ShapeShifter 3.12 with no CD and no secondary FileDisk. Finder
+Show Original from the Trash alias selected ConvertAICK in Client Access.
+This exercised the native conversion core, not the full Restore Image
+GUI write path or a physical partition. The minimum-size target left
+2 KiB free after startup; use a larger output for a practical migration.
