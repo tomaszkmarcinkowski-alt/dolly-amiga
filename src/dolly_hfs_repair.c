@@ -327,12 +327,14 @@ static const char *open_mdb_repair(DollyBlockSource *source,int allow_mdb_recove
     }
     if(allow_mdb_recovery && status==DOLLY_HFS_AUDIT_ISSUES &&
        (plan->audit.issues&(DOLLY_HFS_BAD_EXTENTS_TREE|DOLLY_HFS_BAD_CATALOG_TREE))) {
-        why="Cannot repair this HFS B-tree: no single leaf link could be corroborated.";
+        why="Cannot repair this HFS B-tree: no single leaf link or header field could be corroborated.";
         if(memcmp(primary,alternate,MDB_BYTES) || (get16(primary+10)&0x8080u))goto fail;
-        DollyHfsLeafCount count;
-        if(dolly_hfs_find_leaf_count(source,length,&count)) {
-            const unsigned field=20u; /* B-tree header's bthNRecs. */
-            why="Cannot construct the verified HFS B-tree leaf count repair.";
+        DollyHfsLeafHeaderPatch count;
+        if(dolly_hfs_find_leaf_header_patch(source,length,0,&count) ||
+           dolly_hfs_find_leaf_header_patch(source,length,1,&count)) {
+            const unsigned field=count.field;
+            if(field!=20u && field!=24u && field!=28u)goto fail;
+            why="Cannot construct the verified HFS B-tree header repair.";
             if(dolly_block_read(source,count.header,v->extra_before,SECTOR).status!=DOLLY_BLOCK_OK)
                 goto fail;
             for(unsigned i=0;i<4u;++i)
@@ -351,10 +353,10 @@ static const char *open_mdb_repair(DollyBlockSource *source,int allow_mdb_recove
                !after.ownership_scanned || after.free_blocks!=plan->previous_alternate) {
                 dolly_block_close(*view);
                 *view=NULL;
-                return "The projected HFS B-tree leaf count repair failed verification.";
+                return "The projected HFS B-tree header repair failed verification.";
             }
             plan->audit=after;
-            plan->audit.issues=DOLLY_HFS_LEAF_COUNT_COPY_REPAIR;
+            plan->audit.issues=field==20u?DOLLY_HFS_LEAF_COUNT_COPY_REPAIR:DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR;
             plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
             plan->repair_sector=(uint32_t)(count.header/SECTOR);
             plan->repair_field=(uint16_t)field;
@@ -560,7 +562,7 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
     /* Legacy ownership verification does not check the routing keys.
      * Do not offer another repair that would leave proven routing damage. */
     if(!why && !(plan->audit.issues&(DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|
-                                     DOLLY_HFS_LEAF_COUNT_COPY_REPAIR)) &&
+                                     DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR)) &&
        dolly_hfs_audit_extent_index(*view,0,dolly_block_size(*view))==DOLLY_HFS_AUDIT_ISSUES) {
         dolly_block_close(*view);
         *view=NULL;

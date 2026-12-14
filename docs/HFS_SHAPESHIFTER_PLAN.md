@@ -2052,3 +2052,15 @@ four-byte counter changes. It matches the reviewed sector and MDB before
 writing and rechecks both trees, the node maps and allocation ownership
 after readback; on verification failure it restores the prior sector.
 When it cannot establish a writable scope, repair to a copy remains available.
+
+### Isolated first/last B-tree leaf header repair (Classic HFS)
+
+Correct one endpoint in the Catalog or Extents Overflow header only
+when rooted index traversal, key order, both directions of the leaf
+chain, and the declared leaf record count agree. The projected edit
+must also pass exact node-map and allocation/ownership checks with
+unchanged agreeing MDBs. A second damaged field or ambiguous traversal
+is not repaired. Disk Vet can apply the four-byte change in place after
+proving the inline header sector and obtaining an exclusive file lock
+or a qualified selected-partition write lease. Otherwise a verified
+new FileDisk is available without changing the source.

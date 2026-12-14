@@ -674,7 +674,8 @@ int main(int argc,char **argv) {
         free(expected.p);free(bytes.p);
         return 0;
     }
-    if(argc==4 && !strcmp(argv[3],"leaf-count-copy")) {
+    if(argc==4 && (!strcmp(argv[3],"leaf-count-copy") || !strcmp(argv[3],"leaf-anchor-copy"))) {
+        const int anchor=!strcmp(argv[3],"leaf-anchor-copy");
         Bytes bytes=read_fixture(argv[1]),expected=read_fixture(argv[2]);
         assert(bytes.length==expected.length);
         DollyBlockSource *input=source(&bytes);
@@ -688,9 +689,16 @@ int main(int argc,char **argv) {
             assert(!dolly_hfs_plugin_entry(&host,legacy[i],&req));
             assert(!result.view && !dolly_plugin_host);
         }
-        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_LEAF_COUNT,&req));
-        assert(result.detail.repair.audit.issues==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR && result.view);
-        assert(result.detail.repair.repair_field==20u && !result.detail.repair.repair_aux_sector);
+        if(anchor) {
+            assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_LEAF_COUNT,&req));
+            assert(!result.view && !dolly_plugin_host);
+        }
+        assert(dolly_hfs_plugin_entry(&host,anchor?DOLLY_HFS_OP_REPAIR_LEAF_HEADER:
+                                                     DOLLY_HFS_OP_REPAIR_LEAF_COUNT,&req));
+        assert(result.detail.repair.audit.issues==(anchor?DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR:
+                                                          DOLLY_HFS_LEAF_COUNT_COPY_REPAIR) && result.view);
+        const unsigned field=result.detail.repair.repair_field;
+        assert((anchor?(field==24u || field==28u):field==20u) && !result.detail.repair.repair_aux_sector);
         DollyBlockSource *view=result.view;
         const size_t at=(size_t)result.detail.repair.repair_sector*SECTOR;
         HfsFileMdbEdit edits[2];
@@ -721,29 +729,38 @@ int main(int argc,char **argv) {
         header->offset=at;
         memcpy(header->before,bytes.p+at,SECTOR);
         memcpy(header->after,expected.p+at,SECTOR);
-        assert(dolly_hfs_inline_leaf_count_edit(mdb,bytes.length/SECTOR,header,20u));
-        assert(header->first==20u && header->limit==24u);
-        assert(!dolly_hfs_inline_leaf_count_edit(mdb,bytes.length/SECTOR,header,21u));
+        assert(dolly_hfs_inline_leaf_header_edit(mdb,bytes.length/SECTOR,header,field));
+        assert(header->first==field && header->limit==field+4u);
+        assert(!dolly_hfs_inline_leaf_header_edit(mdb,bytes.length/SECTOR,header,field+1u));
         for(unsigned i=0;i<SECTOR;++i) {
-            if(i>=20u && i<24u)continue;
+            if(i>=field && i<field+4u)continue;
             header->after[i]^=1u;
-            assert(!dolly_hfs_inline_leaf_count_edit(mdb,bytes.length/SECTOR,header,20u));
+            assert(!dolly_hfs_inline_leaf_header_edit(mdb,bytes.length/SECTOR,header,field));
             header->after[i]^=1u;
+        }
+        if(anchor) {
+            unsigned char valid[4];
+            memcpy(valid,header->after+field,4u);
+            memset(header->after+field,0,4u);
+            assert(!dolly_hfs_inline_leaf_header_edit(mdb,bytes.length/SECTOR,header,field));
+            memset(header->after+field,0xff,4u);
+            assert(!dolly_hfs_inline_leaf_header_edit(mdb,bytes.length/SECTOR,header,field));
+            memcpy(header->after+field,valid,4u);
         }
         const unsigned is_catalog=header->before[35]==37u;
         unsigned char disputed[SECTOR];
         memcpy(disputed,mdb,SECTOR);
         const unsigned owner=is_catalog?150u:134u,other=is_catalog?134u:150u;
         memcpy(disputed+other,disputed+owner,4u);
-        assert(!dolly_hfs_inline_leaf_count_edit(disputed,bytes.length/SECTOR,header,20u));
+        assert(!dolly_hfs_inline_leaf_header_edit(disputed,bytes.length/SECTOR,header,field));
         memcpy(disputed,mdb,SECTOR);
         ++disputed[owner+1u]; /* Sector no longer maps to node zero. */
-        assert(!dolly_hfs_inline_leaf_count_edit(disputed,bytes.length/SECTOR,header,20u));
+        assert(!dolly_hfs_inline_leaf_header_edit(disputed,bytes.length/SECTOR,header,field));
         memcpy(disputed,mdb,SECTOR);
         disputed[(is_catalog?146u:130u)+2u]^=2u; /* MDB tree size contradicts header. */
-        assert(!dolly_hfs_inline_leaf_count_edit(disputed,bytes.length/SECTOR,header,20u));
+        assert(!dolly_hfs_inline_leaf_header_edit(disputed,bytes.length/SECTOR,header,field));
         header->before[507]^=1u;header->after[507]^=1u;
-        assert(!dolly_hfs_inline_leaf_count_edit(mdb,bytes.length/SECTOR,header,20u));
+        assert(!dolly_hfs_inline_leaf_header_edit(mdb,bytes.length/SECTOR,header,field));
         header->before[507]^=1u;header->after[507]^=1u;
         HfsFileMdbEdit replayed[2];
         memcpy(replayed,edits,sizeof(replayed));

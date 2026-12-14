@@ -40,7 +40,8 @@ enum {
     DOLLY_HFS_DIR_THREAD_COPY_REPAIR = 1u << 25,
     DOLLY_HFS_INDEX_COPY_REPAIR = 1u << 26,
     DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR = 1u << 27,
-    DOLLY_HFS_LEAF_COUNT_COPY_REPAIR = 1u << 28
+    DOLLY_HFS_LEAF_COUNT_COPY_REPAIR = 1u << 28,
+    DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR = 1u << 29
 };
 
 typedef struct DollyHfsAudit {
@@ -136,19 +137,20 @@ int dolly_hfs_find_index_separator(DollyBlockSource *,uint64_t,DollyHfsIndexPatc
 DollyHfsAuditStatus dolly_hfs_audit_extent_index(DollyBlockSource *,uint64_t,uint64_t);
 /* Identifies a candidate; allocation and node map proof is separate. */
 int dolly_hfs_find_extent_separator(DollyBlockSource *,uint64_t,DollyHfsIndexPatch *);
-typedef struct DollyHfsLeafCount {
+typedef struct DollyHfsLeafHeaderPatch {
     uint64_t header;
     uint32_t observed,expected;
-} DollyHfsLeafCount;
-/* A single proven header count mismatch on otherwise intact inline trees. */
-int dolly_hfs_find_leaf_count(DollyBlockSource *,uint64_t,DollyHfsLeafCount *);
+    unsigned field;
+} DollyHfsLeafHeaderPatch;
+/* A single header count or endpoint mismatch on otherwise intact inline trees. */
+int dolly_hfs_find_leaf_header_patch(DollyBlockSource *,uint64_t,int,DollyHfsLeafHeaderPatch *);
 int dolly_hfs_verify_node_maps(DollyBlockSource *,uint64_t);
 typedef struct DollyHfsFreeCountRepair {
     DollyHfsAudit audit;
     DollyHfsAuditStatus audit_status;
     uint16_t previous_alternate;
     uint32_t repair_sector; /* Non-MDB repair sector, volume-relative. */
-    uint16_t repair_field; /* Directory valence or index key byte offset within that sector. */
+    uint16_t repair_field; /* Byte offset of directory valence, index key or B-tree header field. */
     uint32_t repair_aux_sector; /* Catalog header sector for directory thread insertion. */
 } DollyHfsFreeCountRepair;
 /* Bounded repair routing inside hfs.plugin; never authorizes repair. */

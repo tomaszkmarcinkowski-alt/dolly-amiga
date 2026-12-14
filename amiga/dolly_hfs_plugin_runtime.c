@@ -120,6 +120,7 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     case DOLLY_HFS_OP_REPAIR_CATALOG_INDEX:
     case DOLLY_HFS_OP_REPAIR_EXTENT_INDEX:
     case DOLLY_HFS_OP_REPAIR_LEAF_COUNT:
+    case DOLLY_HFS_OP_REPAIR_LEAF_HEADER:
         if(r->start || r->bytes!=capacity)why="HFS repair requires a whole flat source.";
         else {
             why=dolly_hfs_open_mdb_repair(r->source,1,&out->detail.repair,&out->view);
@@ -131,10 +132,13 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
                  out->detail.repair.audit.issues>=DOLLY_HFS_BITMAP_REPAIR) ||
                 (action==DOLLY_HFS_OP_REPAIR_METADATA &&
                  out->detail.repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR) ||
-                (action!=DOLLY_HFS_OP_REPAIR_EXTENT_INDEX && action!=DOLLY_HFS_OP_REPAIR_LEAF_COUNT &&
+                (action!=DOLLY_HFS_OP_REPAIR_EXTENT_INDEX &&
+                 action!=DOLLY_HFS_OP_REPAIR_LEAF_HEADER && action!=DOLLY_HFS_OP_REPAIR_LEAF_COUNT &&
                  out->detail.repair.audit.issues==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR) ||
-                (action!=DOLLY_HFS_OP_REPAIR_LEAF_COUNT &&
-                 out->detail.repair.audit.issues==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR))) {
+                (action!=DOLLY_HFS_OP_REPAIR_LEAF_HEADER && action!=DOLLY_HFS_OP_REPAIR_LEAF_COUNT &&
+                 out->detail.repair.audit.issues==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR) ||
+                (action!=DOLLY_HFS_OP_REPAIR_LEAF_HEADER &&
+                 out->detail.repair.audit.issues==DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR))) {
                 dolly_block_close(out->view);
                 out->view=NULL;
                 why="This repair requires a newer Dolly.";

@@ -106,9 +106,9 @@ static inline int dolly_hfs_inline_extent_index_edit(const unsigned char *mdb,ui
 
 /* A leaf-record counter is writable only in node zero of exactly one
  * inline metadata fork. Never accept a similarly formatted data sector. */
-static inline int dolly_hfs_inline_leaf_count_edit(const unsigned char *mdb,uint64_t sectors,
+static inline int dolly_hfs_inline_leaf_header_edit(const unsigned char *mdb,uint64_t sectors,
                                                    HfsFileMdbEdit *edit,unsigned first) {
-    if(sectors<6u || memcmp(mdb,"BD",2u) || edit->offset%512u || first!=20u)return 0;
+    if(sectors<6u || memcmp(mdb,"BD",2u) || edit->offset%512u || (first!=20u && first!=24u && first!=28u))return 0;
     const unsigned start=hfs_edit_read16(mdb+28),count=hfs_edit_read16(mdb+18);
     const uint32_t block=(uint32_t)hfs_edit_read16(mdb+20)*65536u+hfs_edit_read16(mdb+22);
     const uint64_t sector=edit->offset/512u;
@@ -144,10 +144,12 @@ static inline int dolly_hfs_inline_leaf_count_edit(const unsigned char *mdb,uint
        !hfs_edit_read16(old+14u) || hfs_edit_read16(old+32u)!=512u ||
        hfs_edit_read16(old+34u)!=key ||
        (uint32_t)hfs_edit_read16(old+36u)*65536u+hfs_edit_read16(old+38u)!=total ||
-       memcmp(old,next,20u) || !memcmp(old+20u,next+20u,4u) ||
-       !(next[20] || next[21] || next[22] || next[23]) || memcmp(old+24u,next+24u,488u))return 0;
-    edit->first=20u;
-    edit->limit=24u;
+       memcmp(old,next,first) || !memcmp(old+first,next+first,4u) ||
+       memcmp(old+first+4u,next+first+4u,512u-first-4u))return 0;
+    const uint32_t value=(uint32_t)hfs_edit_read16(next+first)*65536u+hfs_edit_read16(next+first+2u);
+    if(!value || (first!=20u && value>=total))return 0;
+    edit->first=first;
+    edit->limit=first+4u;
     return 1;
 }
 

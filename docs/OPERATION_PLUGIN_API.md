@@ -575,3 +575,10 @@ projection; any in-place write must be independently qualified by
 the host. Older repair operations refuse the new projection. `VERIFY_NODE_MAPS` accepts a complete flat source and
 checks that the node maps require no changes; it may verify staged output
 while the repair view is open.
+
+HFS operation revision 27 adds `REPAIR_LEAF_HEADER`. In addition to
+older projections, it may return a one-field repair of the Classic HFS
+B-tree header's first or last leaf node number (byte offset 24 or 28).
+Older actions refuse that projection. The new action uses the same
+source, result and view lifetime as `REPAIR_LEAF_COUNT`. The host must
+independently qualify in-place edits; the plugin never writes.

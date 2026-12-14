@@ -517,6 +517,36 @@ def run_owner_cases(tool, folder):
         mixed[offset] ^= flip
         run_mdb_repair(mixed)
         assert not repaired.exists()
+    # Ordered index and a complete forward/backward chain must prove one endpoint.
+    for tree,field in ((cat,24),(cat,28),(ext_header,24),(ext_header,28)):
+        for old in (0, 0xffffffff, 1):
+            if struct.unpack_from(">I",extent_expected,tree+field)[0] == old:
+                continue
+            misplaced = extent_expected[:]
+            struct.pack_into(">I", misplaced, tree+field, old)
+            assert b"Verified HFS B-tree leaf anchor repair" in run_mdb_repair(misplaced, True)
+            assert repaired.read_bytes() == extent_expected
+            if len(sys.argv)>2:
+                subprocess.run([sys.argv[2],str(input_file),str(repaired),"leaf-anchor-copy"],check=True)
+            repaired.unlink()
+            run_repair(misplaced)
+            assert not repaired.exists()
+    misplaced = extent_expected[:]
+    struct.pack_into(">I", misplaced, cat+24, 0)
+    for offset,flip in ((cat+31,1),                     # Two fields in one header.
+                        (ext_header+31,1),              # One in each tree.
+                        (cat+23,1),                     # Wrong record count.
+                        (ext_left+3,1),                 # Broken forward chain.
+                        (right+7,1),                    # Broken backward chain.
+                        (ext_header+map_record,32),     # Contradictory node map.
+                        (leaf+22,1),                    # Wrong catalog separator.
+                        (ext_root+21,1),                # Wrong overflow separator.
+                        (bitmap+53//8,0x80>>(53%8)),    # Inconsistent allocation.
+                        (ALT+39,1)):                    # Conflicting MDBs.
+        mixed = misplaced[:]
+        mixed[offset] ^= flip
+        run_mdb_repair(mixed)
+        assert not repaired.exists()
     second_key = leaf+14+len(entry_key(1,volname))+4
     for offset, patch in (
         (second_key+7, b"W"),                            # Two wrong separators.
