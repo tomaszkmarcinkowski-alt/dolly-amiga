@@ -562,3 +562,9 @@ read-only preview before offering **Convert (Mac CE)** and repeats
 the same conversion after locking the source. Normal conversion is
 unchanged and the normal build does not expose the experimental
 native actions. The desktop converter requires explicit `MACCE`.
+
+HFS operation revision 25 adds `REPAIR_EXTENT_INDEX`, which can return a
+copy-only Extents Overflow index repair projection. The older repair
+operations refuse that projection so older callers cannot mistake it for
+a different repair. `AUDIT_EXTENT_INDEX` may verify a staged FileDisk
+while the host holds the repair view open.

@@ -22,7 +22,8 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     const int has_view=active_view!=NULL;
     if(has_view && (dolly_plugin_host!=host->common ||
                     (action!=DOLLY_HFS_OP_AUDIT && action!=DOLLY_HFS_OP_MAC_VERSION &&
-                     action!=DOLLY_HFS_OP_AUDIT_CATALOG_ORDER)))return 0;
+                     action!=DOLLY_HFS_OP_AUDIT_CATALOG_ORDER &&
+                     action!=DOLLY_HFS_OP_AUDIT_EXTENT_INDEX)))return 0;
     dolly_plugin_host=host->common;
     const int lists_omissions=action==DOLLY_HFS_OP_STANDARD_PLAN || action==DOLLY_HFS_OP_PLAN_OMISSIONS;
     if(lists_omissions && r->omissions)r->omissions->count=0;
@@ -110,6 +111,7 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     case DOLLY_HFS_OP_REPAIR_COPY:
     case DOLLY_HFS_OP_REPAIR_METADATA:
     case DOLLY_HFS_OP_REPAIR_CATALOG_INDEX:
+    case DOLLY_HFS_OP_REPAIR_EXTENT_INDEX:
         if(r->start || r->bytes!=capacity)why="HFS repair requires a whole flat source.";
         else {
             why=dolly_hfs_open_mdb_repair(r->source,1,&out->detail.repair,&out->view);
@@ -120,7 +122,9 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
                ((action==DOLLY_HFS_OP_REPAIR_COPY &&
                  out->detail.repair.audit.issues>=DOLLY_HFS_BITMAP_REPAIR) ||
                 (action==DOLLY_HFS_OP_REPAIR_METADATA &&
-                 out->detail.repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR))) {
+                 out->detail.repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR) ||
+                (action!=DOLLY_HFS_OP_REPAIR_EXTENT_INDEX &&
+                 out->detail.repair.audit.issues==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR))) {
                 dolly_block_close(out->view);
                 out->view=NULL;
                 why="This repair requires a newer Dolly.";

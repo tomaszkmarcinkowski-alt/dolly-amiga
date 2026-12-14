@@ -454,6 +454,44 @@ def run_owner_cases(tool, folder):
     repaired.unlink()
     run_repair(sep)
     assert not repaired.exists()
+    # The overflow keys reserve verified bad blocks, without relying on
+    # a fabricated or unresolved user-file owner. Both tree maps are exact.
+    extent_expected = clean_map[:]
+    for block in (2, 3, 50, 51, 53):
+        extent_expected[bitmap+block//8] |= 0x80 >> (block%8)
+    for mdb in (PRIMARY, ALT):
+        struct.pack_into(">H", extent_expected, mdb+10, 0x300)
+        struct.pack_into(">H", extent_expected, mdb+34, COUNT-len(USED)-4-5)
+        struct.pack_into(">IHH", extent_expected, mdb+130, 4*SECTOR, 0, 4)
+    ext_root, ext_left, ext_right = (ext_header+n*SECTOR for n in (1, 2, 3))
+    extent_expected[ext_header:ext_root] = tree_header(2, 1, 2, 2, 3, 7, 4, 0)
+    extent_expected[ext_header+map_record] = 0xf0
+    reservation = (struct.pack(">BBIH6H", 7, 0, 5, 0, 50, 2, 0, 0, 0, 0),
+                   struct.pack(">BBIH6H", 7, 0, 5, 2, 53, 1, 0, 0, 0, 0))
+    extent_expected[ext_root:ext_left] = tree_node(0, 2, tuple(
+        rec[:8]+struct.pack(">I", child) for child, rec in enumerate(reservation, 2)))
+    extent_expected[ext_left:ext_right] = tree_node(255, 1, reservation[:1], forward=3)
+    extent_expected[ext_right:ext_right+SECTOR] = tree_node(255, 1, reservation[1:], back=2)
+    extent_stale = extent_expected[:]
+    extent_stale[ext_root+21] ^= 1
+    assert b"Verified HFS Extents Overflow index repair" in run_mdb_repair(extent_stale, True)
+    assert repaired.read_bytes() == extent_expected
+    if len(sys.argv)>2:
+        subprocess.run([sys.argv[2],str(input_file),str(repaired),"extent-index-copy"],check=True)
+    repaired.unlink()
+    run_repair(extent_stale)
+    assert not repaired.exists()
+    for offset, flip in ((ext_root+33, 1),            # second separator
+                         (ext_root+25, 1),            # repeated child pointer
+                         (ext_header+map_record, 32), # free bit in node map
+                         (leaf+22, 1),                # broken Catalog index too
+                         (ext_right+21, 2),           # duplicated leaf key
+                         (bitmap+53//8, 0x80>>(53%8)), # allocation contradicts ownership
+                         (ALT+39, 1)):               # conflicting MDBs
+        mixed = extent_stale[:]
+        mixed[offset] ^= flip
+        run_mdb_repair(mixed)
+        assert not repaired.exists()
     second_key = leaf+14+len(entry_key(1,volname))+4
     for offset, patch in (
         (second_key+7, b"W"),                            # Two wrong separators.

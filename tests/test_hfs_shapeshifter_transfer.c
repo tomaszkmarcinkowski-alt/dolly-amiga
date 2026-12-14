@@ -596,6 +596,41 @@ int main(int argc,char **argv) {
         plugin_catalog_copy(argv[1],argv[2],!strcmp(argv[3],"index-copy"));
         return 0;
     }
+    if(argc==4 && !strcmp(argv[3],"extent-index-copy")) {
+        Bytes bytes=read_fixture(argv[1]),expected=read_fixture(argv[2]);
+        assert(bytes.length==expected.length);
+        DollyBlockSource *input=source(&bytes),*good=source(&expected);
+        const DollyPluginHost common={.size=sizeof(common)};
+        const DollyOperationHost host={sizeof(host),&common,NULL};
+        DollyHfsPluginResult result;
+        DollyHfsPluginRequest req={sizeof(req),input,0,bytes.length,0,NULL,NULL,&result,NULL};
+        const unsigned legacy[]={DOLLY_HFS_OP_REPAIR_COPY,DOLLY_HFS_OP_REPAIR_METADATA,
+                                 DOLLY_HFS_OP_REPAIR_CATALOG_INDEX};
+        for(unsigned i=0;i<sizeof(legacy)/sizeof(*legacy);++i) {
+            assert(!dolly_hfs_plugin_entry(&host,legacy[i],&req));
+            assert(!result.view && !dolly_plugin_host);
+        }
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_EXTENT_INDEX,&req));
+        assert(result.detail.repair.audit.issues==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR && result.view);
+        DollyBlockSource *view=result.view;
+        const size_t at=(size_t)result.detail.repair.repair_sector*SECTOR;
+        for(size_t off=0;off<bytes.length;off+=SECTOR) {
+            unsigned char emitted[SECTOR];
+            assert(dolly_block_read(view,off,emitted,SECTOR).status==DOLLY_BLOCK_OK);
+            assert(!memcmp(expected.p+off,emitted,SECTOR));
+        }
+        req.source=good;
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,&req));
+        bytes.p[at+100]^=1; /* Unrelated byte in the source preimage changed. */
+        unsigned char blocked[SECTOR];
+        assert(dolly_block_read(view,at,blocked,SECTOR).status==DOLLY_BLOCK_EIO);
+        bytes.p[at+100]^=1;
+        req.close_view=view;
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
+        dolly_block_close(good);dolly_block_close(input);
+        free(expected.p);free(bytes.p);
+        return 0;
+    }
     if(argc==4 && !strcmp(argv[3],"extent-index-candidate")) {
         Bytes bytes=read_fixture(argv[1]),expected=read_fixture(argv[2]);
         assert(bytes.length==expected.length);

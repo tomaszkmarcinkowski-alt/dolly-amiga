@@ -949,7 +949,7 @@ static int preview_hfs_resize(const char *path,uint64_t target,uint64_t start,ui
 /* Publish only after readback and filesystem verification, without ever
  * replacing an existing final path. The stage lives on the same filesystem. */
 static int publish_hfs_file(DollyBlockSource *view,const char *destination,
-                            uint32_t expected_allocated,uint32_t expected_free,int check_catalog) {
+                            uint32_t expected_allocated,uint32_t expected_free,unsigned repair_issue) {
     char folder[PATH_CAP],path[PATH_CAP];
     uint64_t id;
     uint64_t bytes=dolly_block_size(view);
@@ -973,7 +973,11 @@ static int publish_hfs_file(DollyBlockSource *view,const char *destination,
            report.ownership_scanned &&
            report.allocated_blocks==expected_allocated &&
            report.free_blocks==expected_free &&
-           (!check_catalog || dolly_hfs_audit_catalog_order(file,0,bytes,NULL)==DOLLY_HFS_GRAPH_OK)) {
+           (!(repair_issue&(DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_DIR_THREAD_COPY_REPAIR|
+                             DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR)) ||
+            dolly_hfs_audit_catalog_order(file,0,bytes,NULL)==DOLLY_HFS_GRAPH_OK) &&
+           (!(repair_issue&(DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR)) ||
+            dolly_hfs_audit_extent_index(file,0,bytes)==DOLLY_HFS_AUDIT_OK)) {
             dolly_block_close(file);
             file=NULL;
 #ifdef _WIN32
@@ -1127,11 +1131,13 @@ static int repair_hfs_file(const char *input,const char *destination,int allow_m
     if(why)goto done;
     why="Could not verify or publish the repaired HFS image. Existing files are protected.";
     if(!publish_hfs_file(view,destination,repair.audit.allocated_blocks,repair.audit.free_blocks,
-                         (repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR ||
-                          repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR)))
+                         repair.audit.issues))
         goto done;
     ok=1;
-    if(repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR)
+    if(repair.audit.issues==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR)
+        printf("Verified HFS Extents Overflow index repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR)
         printf("Verified HFS catalog index repair at sector %" PRIu32 ". Original image unchanged.\n",
                repair.repair_sector);
     else if(repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR)

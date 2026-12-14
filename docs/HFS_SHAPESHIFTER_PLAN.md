@@ -2010,3 +2010,14 @@ and [hfsutils](https://github.com/Distrotech/hfsutils/blob/master/libhfs/record.
 The check is read-only and does not infer a mapping for an overflow tree
 that cannot be addressed wholly through the MDB. A verified-looking
 separator is still only a candidate, not an authorized metadata edit.
+
+Disk Vet can now use that candidate to correct exactly one fixed-size Extents
+Overflow index key above a corroborated leaf. It requires agreeing clean
+MDBs, verified node maps, strictly ordered Catalog and Extents Overflow
+trees, and consistent allocation ownership after the projection. It never
+rewrites a child pointer or a leaf. Flat FileDisk and selected APM/RDB
+partitions can produce a new FileDisk; the original is opened read-only.
+Dolly rechecks the reviewed index sector and independently audits the staged
+copy before publishing it. Multiple defects, missing evidence, and stale
+preimages refuse this repair. In-place write and emulator qualification
+remain separate.

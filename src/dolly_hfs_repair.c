@@ -217,7 +217,7 @@ static int plan_directory_thread(HfsRepairView *v,const DollyHfsMissingThread *p
     return 1;
 }
 
-const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_recovery,
+static const char *open_mdb_repair(DollyBlockSource *source,int allow_mdb_recovery,
                                      DollyHfsFreeCountRepair *plan,DollyBlockSource **view) {
     if(!view || !plan)return "Missing HFS repair result.";
     *view=NULL;
@@ -444,9 +444,13 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
     if(allow_mdb_recovery && status==DOLLY_HFS_AUDIT_OK &&
        !memcmp(primary,alternate,MDB_BYTES) && !(get16(primary+10)&0x8080u)) {
         DollyHfsIndexPatch patch;
-        if(dolly_hfs_find_index_separator(source,length,&patch)) {
-            why="Cannot construct the verified HFS catalog index repair.";
-            if(patch.field<16u || patch.length<5u || patch.length>sizeof(patch.before) ||
+        /* Repair a single key confirmed by its child leaf, never change a
+         * child pointer or rewrite a leaf. Verify both trees afterwards. */
+        const int extent=dolly_hfs_find_extent_separator(source,length,&patch);
+        if(extent || dolly_hfs_find_index_separator(source,length,&patch)) {
+            why="Cannot construct the verified HFS B-tree index repair.";
+            if((extent?(patch.field<15u || patch.length!=7u):(patch.field<16u || patch.length<5u)) ||
+               patch.length>sizeof(patch.before) ||
                patch.field+patch.length>SECTOR ||
                dolly_block_read(source,patch.sector,v->extra_before,SECTOR).status!=DOLLY_BLOCK_OK ||
                memcmp(v->extra_before+patch.field,patch.before,patch.length))goto fail;
@@ -457,6 +461,7 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
             DollyHfsAudit after;
             DollyHfsNodeMapPatch *maps=malloc(sizeof(*maps));
             const int verified=maps && dolly_hfs_prove_node_maps(*view,length,maps) && !maps->offset &&
+                dolly_hfs_audit_extent_index(*view,0,length)==DOLLY_HFS_AUDIT_OK &&
                 dolly_hfs_audit_catalog_order(*view,0,length,NULL)==DOLLY_HFS_GRAPH_OK &&
                 dolly_hfs_audit_mdb_candidate(*view,length,&after)==DOLLY_HFS_AUDIT_OK &&
                 after.ownership_scanned && after.free_blocks==plan->previous_alternate;
@@ -464,10 +469,10 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
             if(!verified) {
                 dolly_block_close(*view);
                 *view=NULL;
-                return "The projected HFS catalog index repair failed verification.";
+                return "The projected HFS B-tree index repair failed verification.";
             }
             plan->audit=after;
-            plan->audit.issues=DOLLY_HFS_INDEX_COPY_REPAIR;
+            plan->audit.issues=extent?DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR:DOLLY_HFS_INDEX_COPY_REPAIR;
             plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
             plan->repair_sector=(uint32_t)(patch.sector/SECTOR);
             plan->repair_field=(uint16_t)patch.field;
@@ -518,6 +523,21 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
     return NULL;
 fail:
     close_repair_view(v);
+    return why;
+}
+
+const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_recovery,
+                                     DollyHfsFreeCountRepair *plan,DollyBlockSource **view) {
+    const char *why=open_mdb_repair(source,allow_mdb_recovery,plan,view);
+    /* Legacy ownership verification does not check the routing keys.
+     * Do not offer another repair that would leave proven routing damage. */
+    if(!why && !(plan->audit.issues&(DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR)) &&
+       dolly_hfs_audit_extent_index(*view,0,dolly_block_size(*view))==DOLLY_HFS_AUDIT_ISSUES) {
+        dolly_block_close(*view);
+        *view=NULL;
+        plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
+        return "The HFS Extents Overflow index would still be damaged. No verified repair is available.";
+    }
     return why;
 }
 
