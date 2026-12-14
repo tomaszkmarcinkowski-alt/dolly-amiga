@@ -115,7 +115,7 @@ typedef char VetLogPageCount[(LOG_LINES%VET_LOG_PAGE_ROWS)==0?1:-1];
 
 typedef struct VetWindow {
     struct Window *w,*parent;
-    struct Gadget *gadgets,*stop,*scroll,*recover,*pick_list[2];
+    struct Gadget *gadgets,*scroll,*recover,*pick_list[2];
     unsigned details_id,stop_id;
     DollyDiagnosticViewUpdate update;
     void *update_context;
@@ -1147,7 +1147,7 @@ static VET_UI_SIZE void close_view(VetWindow *v) {
     if(v->gadgets)FreeGadgets(v->gadgets);
     if(v->visual)FreeVisualInfo(v->visual);
     if(v->di)FreeScreenDrawInfo(v->parent->WScreen,v->di);
-    v->gadgets=v->stop=v->scroll=v->recover=NULL;
+    v->gadgets=v->scroll=v->recover=NULL;
     v->visual=NULL;v->di=NULL;v->detached=0;
 }
 
@@ -1208,7 +1208,7 @@ static VET_UI_SIZE int layout(VetWindow *v) {
         v->gadgets=NULL;
     }
     v->detached=1;
-    v->stop=v->scroll=v->recover=v->pick_list[0]=v->pick_list[1]=NULL;
+    v->scroll=v->recover=v->pick_list[0]=v->pick_list[1]=NULL;
     v->last_clicked=NULL;
     ng.ng_VisualInfo=v->visual;
     last=CreateContext(&v->gadgets);
@@ -1261,7 +1261,6 @@ static VET_UI_SIZE int layout(VetWindow *v) {
                     !sfs_export && !repair && !v->running && (v->mode!=VET_RDB || !v->reached_end ||
                           !(v->source_lock || v->recovery_file || v->recovery_disk) || !AslBase));
         if(!last)return 0;
-        v->stop=last;
         last=button(last,&ng,footer.log_x,v->controls,footer.button_w,footer.controls_h,VET_SAVE,"Save log...",
                      v->running || !AslBase || (!v->source_lock && !v->native_audit));
         if(!last)return 0;
