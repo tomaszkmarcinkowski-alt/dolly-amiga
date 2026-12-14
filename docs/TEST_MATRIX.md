@@ -63,6 +63,16 @@ combined OFS/FFS, PFS and SFS test batch.
   completion summaries, and multipart copy to an exact 819,200-byte
   RAW image (SHA-256
   `760648167b6b1e84c7366031077e1927e38d322e48478f84cbf9910cec5abfeb`).
+- Repeat GUI check with `291d753` (WinUAE 3.2): actual SFS/0 and PFS/3
+  Unformat previews opened on disposable NoMount fixtures, with no reference
+  image. PFS opened the separate file-selection view and returned on Abort;
+  SFS returned on Cancel. Both complete HDFs were unchanged. This check
+  stops before Apply and does not qualify the write or resume paths.
+- WinUAE / AmigaOS 3.1, emulated 68000, 2 MiB Chip RAM: the guest confirmed
+  zero Fast/slow expansion RAM. At idle with only the main window open, the
+  same profile had 466,768 bytes of Chip RAM free at `1ad817f` versus
+  574,880 bytes at `291d753` (+108,112 bytes). The optimized build opened
+  Settings and both lists in HFS Information on a read-only FileDisk.
 - Host Release: 82/82 tests passed. Ordinary and HFS QA MC68000
   executables and the native plugin probe compiled. There was no physical
   hardware or AmigaOS 2.x execution in this pass.
