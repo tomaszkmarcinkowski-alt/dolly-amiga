@@ -102,6 +102,14 @@ combined OFS/FFS, PFS and SFS test batch.
   the reference. When a disposable output volume filled, the summary
   refused an existing restore-file name unchanged and saved a valid
   386-byte FORM DLRP under a new name. The input HDF stayed unchanged.
+- At `dde4c85`, Warning Review lays out the selected text once and
+  renders spans without copying fixed-width rows. A native helper
+  matched 426 cases against the prior wrapper (including long paths,
+  inline badges, narrow widths and blank lines) and rejected allocation
+  failure. WinUAE 3.2 checked More, partial RDB approval then Cancel,
+  complete read-only draft, conflict without approval, and multipart
+  relinking. Source images remained unchanged and result RAW matched
+  the reference. The ordinary executable is 996,744 bytes.
 - Host Release: 82/82 tests passed. Ordinary and HFS QA MC68000
   executables and the native plugin probe compiled. There was no physical
   hardware or AmigaOS 2.x execution in this pass.
