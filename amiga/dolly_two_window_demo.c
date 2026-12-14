@@ -2605,6 +2605,7 @@ cleanup:
     dolly_surface_close(&surface);
     dolly_surface_log_clear(&surface.log);
     dolly_inventory_view_close();
+    dolly_amiga_plugin_dispose();
     close_main_endpoint_picker();
     hide_sheep();
     dolly_amiga_io_settings_clear();
