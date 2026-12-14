@@ -204,13 +204,16 @@ static void plugin_metadata_repair_lifecycle(void) {
     leaf[92]=6;w32(leaf+94,2);
     leaf[100]=3;w32(leaf+110,1);leaf[114]=1;leaf[115]='V';
     memcpy(clean,fixture,FROM);
-    fixture[3*SECTOR]&=(unsigned char)~0x80u;
+
     Bytes bytes={fixture,FROM};
     DollyBlockSource *input=source(&bytes);
     const DollyPluginHost common={.size=sizeof(common)};
     const DollyOperationHost host={sizeof(host),&common,NULL};
     DollyHfsPluginResult result;
     DollyHfsPluginRequest req={sizeof(req),input,0,FROM,0,NULL,NULL,&result,NULL};
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH,&req));
+    assert(result.audit_status==DOLLY_HFS_AUDIT_OK && !result.bad_cnid && !result.view);
+    fixture[3*SECTOR]&=(unsigned char)~0x80u;
     assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&req) && !result.view);
     assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_METADATA,&req));
     DollyBlockSource *view=result.view;

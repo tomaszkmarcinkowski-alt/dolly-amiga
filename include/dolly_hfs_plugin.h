@@ -29,7 +29,8 @@ enum {
     DOLLY_HFS_OP_PLAN_BLESSING,
     DOLLY_HFS_OP_SYSTEM_INVENTORY,
     DOLLY_HFS_OP_PROBE_REPAIR,
-    DOLLY_HFS_OP_REPAIR_METADATA /* Host can review non-MDB repairs. */
+    DOLLY_HFS_OP_REPAIR_METADATA, /* Host can review non-MDB repairs. */
+    DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH
 };
 
 typedef struct DollyHfsPluginResult {

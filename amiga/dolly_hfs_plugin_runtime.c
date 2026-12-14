@@ -89,6 +89,14 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     case DOLLY_HFS_OP_AUDIT:
         out->audit_status=dolly_hfs_audit_ownership(r->source,r->start,r->bytes,&out->detail.audit);
         break;
+    case DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH: {
+        const DollyHfsCatalogGraphStatus graph=dolly_hfs_audit_catalog_graph(
+            r->source,r->start,r->bytes,&out->bad_cnid);
+        out->audit_status=graph==DOLLY_HFS_GRAPH_OK?DOLLY_HFS_AUDIT_OK:
+            graph==DOLLY_HFS_GRAPH_INCOMPLETE?DOLLY_HFS_AUDIT_INVALID_SPAN:DOLLY_HFS_AUDIT_ISSUES;
+        if(graph!=DOLLY_HFS_GRAPH_OK)why=dolly_hfs_catalog_graph_description(graph);
+        break;
+    }
     case DOLLY_HFS_OP_REPAIR_COPY:
     case DOLLY_HFS_OP_REPAIR_METADATA:
         if(r->start || r->bytes!=capacity)why="HFS repair requires a whole flat source.";

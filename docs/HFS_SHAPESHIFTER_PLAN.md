@@ -1865,3 +1865,18 @@ orphan refusal, contradictory counters, external map chains,
 multiple affected trees, wrong separator and conflicting MDBs. A
 converted FileDisk with a single lost catalog-root bit repairs to the
 exact pre-damage image. WinUAE execution is a separate QA gate.
+
+### Disk Vet: Classic HFS catalog relationships
+
+After a successful allocation review with no proposed repair, Disk Vet
+checks the catalog graph read-only. The host command is
+`dolly-image audit-hfs-catalog-graph INPUT.raw [START SECTORS]`.
+It reports the first offending CNID for duplicate IDs, missing or
+non-directory parents, parent cycles, or missing, orphaned or
+inconsistent catalog threads. Directory threads are required; file
+threads, when present, must match the file's parent and byte-exact
+name. The [Classic HFS catalog record definitions](https://developer.apple.com/library/archive/documentation/mac/pdf/Files/File_Manager.pdf#page=66)
+define these IDs and relationships. The graph walk is iterative and
+bounded to 8,192 records; dirty volumes or unverifiable trees report
+an incomplete check. It does not check script-specific ordering,
+rebuild records or modify disk data.

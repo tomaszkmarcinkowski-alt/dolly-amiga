@@ -323,6 +323,43 @@ def run_owner_cases(tool, folder):
     intact[PRIMARY + 500] = 0xa5
     intact[ALT + 500] = 0x5a
     intact[80] = 0xfe
+    def graph_case(img, success, needle):
+        framed = bytes(4 * SECTOR) + img + bytes(3 * SECTOR)
+        path.write_bytes(framed)
+        out = subprocess.run([tool, "AUDITHFSCATALOGGRAPH", f"FROM={path}",
+                              "START=4", f"SECTORS={SECTORS}"], capture_output=True)
+        assert (out.returncode == 0) == success, out
+        assert needle in out.stdout + out.stderr, out
+        assert path.read_bytes() == framed
+
+    graph_case(intact, True, b"catalog relationships verified")
+
+    def graph_variant(records):
+        variant = intact[:]
+        variant[cat:cat + SECTOR] = tree_header(1, 1, len(records), 1, 1, 37, 2, 0)
+        variant[leaf:leaf + SECTOR] = tree_node(255, 1, records)
+        return variant
+
+    graph_case(graph_variant(items[1:]), False, b"root directory")
+    graph_case(graph_variant(items[:3]+(directory(2, foldername, 25, 0),thread(25,2,foldername))),
+               False, b"Duplicate HFS catalog node ID")
+    graph_case(graph_variant(items[:2]+(entry_key(66,b"A")+file,)+items[3:]),
+               False, b"parent is missing")
+    graph_case(graph_variant(items[:2]+(entry_key(25,b"A")+file,)+items[3:]),
+               False, b"parent is missing")
+    graph_case(graph_variant(items[:-1]), False, b"catalog thread")
+    graph_case(graph_variant(items[:-1]+(thread(20,2,b"Wrong"),)),
+               False, b"catalog thread")
+    graph_case(graph_variant(items+(thread(42,2,b"Orphan"),)),
+               False, b"catalog thread")
+    root_records=items[:2]
+    graph_case(graph_variant(root_records+(directory(21,b"P",20,1),thread(20,21,b"P"),
+                                         directory(20,b"Q",21,1),thread(21,20,b"Q"))),
+               False, b"Cycle in the HFS directory hierarchy")
+    file_thread = bytearray(thread(25,2,b"A"))
+    file_thread[len(entry_key(25))]=4
+    graph_case(graph_variant(items+(file_thread,)),True,b"catalog relationships verified")
+
     # The complete catalog and matching MDB pair can prove a missing
     # allocation bit, but may never be used to discard an orphan.
     bitmap = 3 * SECTOR

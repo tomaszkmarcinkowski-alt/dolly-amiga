@@ -89,6 +89,15 @@ typedef struct DollyHfsNodeMapPatch {
 /* Strict proof for both header-only node maps. Never clears a bit;
  * accepts at most one affected tree. No map-chain repair. */
 int dolly_hfs_prove_node_maps(DollyBlockSource *,uint64_t,DollyHfsNodeMapPatch *);
+typedef enum DollyHfsCatalogGraphStatus {
+    DOLLY_HFS_GRAPH_OK, DOLLY_HFS_GRAPH_INCOMPLETE, DOLLY_HFS_GRAPH_BAD_RECORD,
+    DOLLY_HFS_GRAPH_BAD_ROOT, DOLLY_HFS_GRAPH_DUPLICATE_ID, DOLLY_HFS_GRAPH_BAD_PARENT,
+    DOLLY_HFS_GRAPH_CYCLE, DOLLY_HFS_GRAPH_BAD_THREAD
+} DollyHfsCatalogGraphStatus;
+/* Read-only catalog relationship check. No script collation or repair. */
+DollyHfsCatalogGraphStatus dolly_hfs_audit_catalog_graph(DollyBlockSource *,
+                                  uint64_t,uint64_t,uint32_t *bad_cnid);
+const char *dolly_hfs_catalog_graph_description(DollyHfsCatalogGraphStatus);
 typedef struct DollyHfsFreeCountRepair {
     DollyHfsAudit audit;
     DollyHfsAuditStatus audit_status;

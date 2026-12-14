@@ -304,6 +304,53 @@ static TreeResult catalog_claim(HfsClaims *claims,const unsigned char *key,
                       &claims->report->resource_blocks);
 }
 
+enum { HFS_GRAPH_MAX_RECORDS=8192 };
+typedef struct HfsGraphEntry {
+    uint32_t id,parent;
+    unsigned char type,len,state;
+    unsigned char name[31];
+} HfsGraphEntry;
+
+typedef struct HfsCatalogGraph {
+    HfsGraphEntry *entries;
+    uint32_t count,capacity,bad_id;
+    DollyHfsCatalogGraphStatus issue;
+} HfsCatalogGraph;
+
+static TreeResult collect_graph_record(HfsCatalogGraph *g,const unsigned char *key,
+                                        const unsigned char *record,unsigned length) {
+    if(key[0]<6u) {
+        g->issue=DOLLY_HFS_GRAPH_BAD_RECORD;
+        return TREE_BAD;
+    }
+    const unsigned type=record[0];
+    const uint32_t key_id=u32(key+2);
+    const unsigned key_length=key[0],name_length=key[6];
+    if(key_length<6u || name_length>31u || name_length>key_length-6u ||
+       key_length-(6u+name_length)>1u || type<1u || type>4u)goto invalid;
+    if(g->count>=g->capacity)return TREE_LIMIT;
+    HfsGraphEntry *entry=&g->entries[g->count];
+    entry->type=(unsigned char)type;
+    if(type<=2u) {
+        if(length!=(type==1u?70u:102u) || !name_length)goto invalid;
+        entry->id=u32(record+(type==1u?6u:20u));
+        entry->parent=key_id;
+        entry->len=(unsigned char)name_length;
+        memcpy(entry->name,key+7,name_length);
+    } else {
+        if(length!=46u || name_length || !record[14] || record[14]>31u)goto invalid;
+        entry->id=key_id;
+        entry->parent=u32(record+10);
+        entry->len=record[14];
+        memcpy(entry->name,record+15,entry->len);
+    }
+    ++g->count;
+    return TREE_OK;
+invalid:
+    g->bad_id=key_id;
+    g->issue=DOLLY_HFS_GRAPH_BAD_RECORD;
+    return TREE_BAD;
+}
 typedef struct TreeScan {
     DollyBlockSource *source;
     const HfsMdb *mdb;
@@ -314,6 +361,7 @@ typedef struct TreeScan {
     unsigned max_key;
     unsigned char *visited;
     HfsClaims *claims;
+    HfsCatalogGraph *graph;
     HfsOverflowList *overflow;
     DollyHfsLeafLink *link;
     DollyHfsNodeMapPatch *node_map;
@@ -445,6 +493,9 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
                 if(r==TREE_BAD)t->claims->report->issues|=DOLLY_HFS_BAD_CATALOG_RECORD;
                 return r;
             }
+        }else if(t->graph) {
+            r=collect_graph_record(t->graph,t->node+start,t->node+payload,end-payload);
+            if(r!=TREE_OK)return r;
         }else if(t->overflow) {
             r=collect_overflow_record(t->overflow,t->mdb,t->node+start,t->node+payload,end-payload);
             if(r!=TREE_OK)return r;
@@ -578,6 +629,120 @@ int dolly_hfs_prove_node_maps(DollyBlockSource *source,uint64_t bytes,DollyHfsNo
        audit.trees_checked==3u)return 1;
     patch->offset=0;
     return 0;
+}
+
+static int graph_by_id(const void *pa,const void *pb) {
+    const HfsGraphEntry *a=pa,*b=pb;
+    if(a->id!=b->id)return a->id>b->id?1:-1;
+    return (int)a->type-(int)b->type;
+}
+
+static HfsGraphEntry *graph_find(const HfsCatalogGraph *g,uint32_t id) {
+    uint32_t lo=0,hi=g->count;
+    while(lo<hi) {
+        const uint32_t mid=lo+(hi-lo)/2u;
+        if(g->entries[mid].id<id)lo=mid+1u;
+        else hi=mid;
+    }
+    return lo<g->count && g->entries[lo].id==id && g->entries[lo].type<=2u?&g->entries[lo]:NULL;
+}
+
+static DollyHfsCatalogGraphStatus verify_catalog_graph(HfsCatalogGraph *g) {
+    qsort(g->entries,g->count,sizeof(*g->entries),graph_by_id);
+    HfsGraphEntry *root=graph_find(g,2u);
+    g->bad_id=2u;
+    if(!root || root->type!=1u || root->parent!=1u)return DOLLY_HFS_GRAPH_BAD_ROOT;
+    root->state=2u;
+    for(uint32_t i=0;i<g->count;) {
+        const HfsGraphEntry *entry=&g->entries[i++];
+        const HfsGraphEntry *thread=NULL;
+        g->bad_id=entry->id;
+        while(i<g->count && g->entries[i].id==entry->id) {
+            if(g->entries[i].type<=2u)return DOLLY_HFS_GRAPH_DUPLICATE_ID;
+            if(thread)return DOLLY_HFS_GRAPH_BAD_THREAD;
+            thread=&g->entries[i++];
+        }
+        if(entry->type>2u)return DOLLY_HFS_GRAPH_BAD_THREAD;
+        if(entry!=root) {
+            if(entry->id<16u)return DOLLY_HFS_GRAPH_BAD_RECORD;
+            const HfsGraphEntry *parent=graph_find(g,entry->parent);
+            if(!parent || parent->type!=1u)return DOLLY_HFS_GRAPH_BAD_PARENT;
+        }
+        if((entry->type==1u && !thread) ||
+           (thread && (thread->type!=entry->type+2u || thread->parent!=entry->parent ||
+                       thread->len!=entry->len || memcmp(thread->name,entry->name,entry->len))))
+            return DOLLY_HFS_GRAPH_BAD_THREAD;
+    }
+    /* Every parent is a directory. Mark each chain once without
+     * unbounded call-stack growth, rejecting cycles before marking clean. */
+    for(uint32_t i=0;i<g->count;++i) {
+        HfsGraphEntry *entry=&g->entries[i];
+        if(entry->type>2u || entry->state==2u)continue;
+        HfsGraphEntry *node=entry;
+        while(!node->state) {
+            node->state=1u;
+            node=graph_find(g,node->parent);
+        }
+        if(node->state==1u) {
+            g->bad_id=node->id;
+            return DOLLY_HFS_GRAPH_CYCLE;
+        }
+        node=entry;
+        while(node->state==1u) {
+            node->state=2u;
+            node=graph_find(g,node->parent);
+        }
+    }
+    g->bad_id=0;
+    return DOLLY_HFS_GRAPH_OK;
+}
+
+DollyHfsCatalogGraphStatus dolly_hfs_audit_catalog_graph(DollyBlockSource *source,
+                                  uint64_t start,uint64_t bytes,uint32_t *bad_cnid) {
+    if(bad_cnid)*bad_cnid=0;
+    DollyHfsAudit basic;
+    const DollyHfsAuditStatus status=dolly_hfs_audit(source,start,bytes,&basic);
+    if((status!=DOLLY_HFS_AUDIT_OK && status!=DOLLY_HFS_AUDIT_ISSUES) ||
+       (basic.issues&(DOLLY_HFS_BAD_PRIMARY|DOLLY_HFS_BAD_INLINE_EXTENTS|
+                      DOLLY_HFS_MDB_LAYOUT_DIFFERS|DOLLY_HFS_NOT_CLEANLY_UNMOUNTED)))
+        return DOLLY_HFS_GRAPH_INCOMPLETE;
+    unsigned char sector[SECTOR];
+    HfsMdb mdb={0};
+    if(dolly_block_read(source,start+2u*SECTOR,sector,SECTOR).status!=DOLLY_BLOCK_OK ||
+       !read_mdb(sector,bytes/SECTOR,&mdb) || !inline_extents_valid(&mdb))
+        return DOLLY_HFS_GRAPH_INCOMPLETE;
+    TreeScan scan={.source=source,.mdb=&mdb,.volume=start,.extents=mdb.inline_extents+3u,.max_key=37u};
+    if(mdb.tree_bytes[1]<SECTOR)return DOLLY_HFS_GRAPH_INCOMPLETE;
+    scan.total=mdb.tree_bytes[1]/SECTOR;
+    if(read_node(&scan,0)!=TREE_OK)return DOLLY_HFS_GRAPH_INCOMPLETE;
+    const uint32_t count=u32(scan.node+NODE_DESCRIPTOR+6u);
+    if(!count || count>HFS_GRAPH_MAX_RECORDS)return DOLLY_HFS_GRAPH_INCOMPLETE;
+    HfsCatalogGraph graph={.entries=calloc(count,sizeof(*graph.entries)),.capacity=count,
+                          .issue=DOLLY_HFS_GRAPH_INCOMPLETE};
+    if(!graph.entries)return DOLLY_HFS_GRAPH_INCOMPLETE;
+    scan.graph=&graph;
+    uint32_t observed=0;
+    DollyHfsCatalogGraphStatus result=graph.issue;
+    if(audit_tree(&scan,mdb.tree_bytes[1],&observed)==TREE_OK &&
+       observed==graph.count && graph.count==count)
+        result=verify_catalog_graph(&graph);
+    else result=graph.issue;
+    if(bad_cnid)*bad_cnid=graph.bad_id;
+    free(graph.entries);
+    return result;
+}
+
+const char *dolly_hfs_catalog_graph_description(DollyHfsCatalogGraphStatus status) {
+    switch(status) {
+    case DOLLY_HFS_GRAPH_OK:return "HFS catalog relationships verified.";
+    case DOLLY_HFS_GRAPH_BAD_RECORD:return "Invalid HFS catalog record or reserved CNID.";
+    case DOLLY_HFS_GRAPH_BAD_ROOT:return "Missing or invalid HFS root directory.";
+    case DOLLY_HFS_GRAPH_DUPLICATE_ID:return "Duplicate HFS catalog node ID.";
+    case DOLLY_HFS_GRAPH_BAD_PARENT:return "HFS catalog parent is missing or is not a directory.";
+    case DOLLY_HFS_GRAPH_CYCLE:return "Cycle in the HFS directory hierarchy.";
+    case DOLLY_HFS_GRAPH_BAD_THREAD:return "HFS catalog thread is missing, orphaned, duplicated or inconsistent.";
+    default:return "HFS catalog relationships could not be fully checked.";
+    }
 }
 
 static TreeResult load_overflow(DollyBlockSource *source,uint64_t start,const HfsMdb *mdb,

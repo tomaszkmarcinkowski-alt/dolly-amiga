@@ -6541,6 +6541,25 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
         add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,failure);
         v->result_level=DOLLY_VET_ISSUE;
     }
+    if(!view && status==DOLLY_HFS_AUDIT_OK && !v->stop_now) {
+        DollyHfsPluginResult graph;
+        const char *why_graph=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH,
+                                                  guarded,0,bytes,0,&graph);
+        if(!why_graph && graph.audit_status==DOLLY_HFS_AUDIT_OK)
+            add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"HFS catalog relationships verified.");
+        else if(!v->stop_now) {
+            const int issue=graph.audit_status==DOLLY_HFS_AUDIT_ISSUES;
+            const char *detail=why_graph?why_graph:"HFS catalog relationships could not be fully checked.";
+            if(graph.bad_cnid)snprintf(line,sizeof(line),"CNID %lu: %s",(unsigned long)graph.bad_cnid,detail);
+            else snprintf(line,sizeof(line),"%s",detail);
+            add_line(v,issue?DOLLY_VET_ISSUE:DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,line);
+            v->result=issue?"HFS catalog issues found; no writes":"HFS catalog relationship check incomplete";
+            v->result_level=issue?DOLLY_VET_ISSUE:DOLLY_VET_LIMIT;
+        } else {
+            v->result="Stopped; partial log";
+            v->result_level=DOLLY_VET_INFO;
+        }
+    }
     dolly_amiga_hfs_close(&hfs);
     dolly_block_close(guarded);
 }
