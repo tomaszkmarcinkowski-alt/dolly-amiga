@@ -73,6 +73,20 @@ combined OFS/FFS, PFS and SFS test batch.
   same profile had 466,768 bytes of Chip RAM free at `1ad817f` versus
   574,880 bytes at `291d753` (+108,112 bytes). The optimized build opened
   Settings and both lists in HFS Information on a read-only FileDisk.
+- At `fe79d2e`, Unformat outcomes use the common Warning Review.
+  WinUAE 3.2 refused overlapping PFS evidence without writes. On a
+  separate NoMount test copy, approving PFS in-place changed only
+  LBAs 514 and 515 and produced SHA-256
+  `2411809cc4afeaeededab6f25bf4768b9784b9f7da308cdd84774532080d9fff`,
+  the same as the expected image carrying the same PART flags.
+- At `4a28506`, RDB Recovery presents surviving PART rows in one
+  read-only Warning Review. On WinUAE 3.2, accepting the first of
+  two items then canceling discarded the whole draft; accepting both
+  let Dolly create a read-only draft with proposed LBAs 0, 3 and 4.
+  A conflicting PART fixture gave no approval action. Both source
+  images remained byte-identical. Restore RDB was not changed.
+  The ordinary executable is 996,236 bytes (SHA-256
+  `86cd2204d3d27442e8171fc12f7075ddafa29a8f24352364165d12d33df91885`).
 - Host Release: 82/82 tests passed. Ordinary and HFS QA MC68000
   executables and the native plugin probe compiled. There was no physical
   hardware or AmigaOS 2.x execution in this pass.
