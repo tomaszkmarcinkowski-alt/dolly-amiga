@@ -366,26 +366,6 @@ if(DOLLY_NATIVE_ONLY)
     dolly_native_plugin(diagnostics src/dolly_surface_engine.c src/dolly_inventory_engine.c)
     target_compile_options(dolly-diagnostics-plugin PRIVATE -ffunction-sections -fdata-sections)
     target_link_options(dolly-diagnostics-plugin PRIVATE -Wl,--gc-sections)
-    # Size comparison only: isolate the same engines in two files without
-    # exposing these modules in the production Plugins catalogue.
-    foreach(kind surface inventory)
-      add_executable(dolly-diag-split-${kind} EXCLUDE_FROM_ALL amiga/dolly_diagnostics_plugin.S
-        amiga/dolly_diagnostics_plugin_runtime.c amiga/dolly_plugin_runtime.c)
-      target_include_directories(dolly-diag-split-${kind} PRIVATE ${PROJECT_SOURCE_DIR}/include)
-      target_compile_options(dolly-diag-split-${kind} PRIVATE -m68000 -ffreestanding -fno-builtin
-        -ffunction-sections -fdata-sections)
-      target_link_options(dolly-diag-split-${kind} PRIVATE -m68000 -nostdlib
-        -Wl,-e,_dolly_plugin_header,--gc-sections)
-      target_link_libraries(dolly-diag-split-${kind} PRIVATE gcc nix13)
-      set_target_properties(dolly-diag-split-${kind} PROPERTIES OUTPUT_NAME ${kind} SUFFIX ".plugin"
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/SplitPlugins")
-    endforeach()
-    target_sources(dolly-diag-split-surface PRIVATE src/dolly_surface_engine.c)
-    target_compile_definitions(dolly-diag-split-surface PRIVATE DOLLY_DIAG_SURFACE_ONLY
-      DOLLY_DIAG_SEGMENT_ID=0x53555246)
-    target_sources(dolly-diag-split-inventory PRIVATE src/dolly_inventory_engine.c)
-    target_compile_definitions(dolly-diag-split-inventory PRIVATE DOLLY_DIAG_INVENTORY_ONLY
-      DOLLY_DIAG_SEGMENT_ID=0x494e5654)
     foreach(target dolly-pfs-plugin dolly-sfs-plugin)
       target_compile_options(${target} PRIVATE -Os -ffunction-sections -fdata-sections)
       target_link_options(${target} PRIVATE -Wl,--gc-sections)

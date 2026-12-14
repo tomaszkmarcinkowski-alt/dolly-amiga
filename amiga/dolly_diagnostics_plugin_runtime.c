@@ -4,10 +4,7 @@
 
 int dolly_diagnostics_plugin_entry(const DollyOperationHost *host,uint32_t action,const void *args) {
     if(!host || host->size!=sizeof(*host) || !args)return 0;
-#ifndef DOLLY_DIAG_INVENTORY_ONLY
     if(action==DOLLY_SURFACE_SCAN_STEP)return dolly_surface_engine_step(args);
-#endif
-#ifndef DOLLY_DIAG_SURFACE_ONLY
     if(dolly_plugin_host || !dolly_plugin_host_compatible(host->common))return 0;
     dolly_plugin_host=host->common;
     int status=0;
@@ -19,7 +16,4 @@ int dolly_diagnostics_plugin_entry(const DollyOperationHost *host,uint32_t actio
     }
     dolly_plugin_host=NULL;
     return status;
-#else
-    return 0;
-#endif
 }

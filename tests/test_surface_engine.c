@@ -158,14 +158,7 @@ int main(void) {
     }
     dolly_amiga_diagnostics_release(&segment);
     assert(!segment);
-    const BPTR surface=LoadSeg("PROGDIR:SplitPlugins/surface.plugin");
-    const unsigned long surface_size=segment_bytes(surface);
-    const BPTR inventory=LoadSeg("PROGDIR:SplitPlugins/inventory.plugin");
-    const unsigned long split_size=surface_size+segment_bytes(inventory);
-    if(inventory)UnLoadSeg(inventory);
-    if(surface)UnLoadSeg(surface);
     printf("Grouped segment memory: %lu B; same segment for both users.\n",combined_size);
-    if(surface && inventory)printf("Split segment memory: %lu B scan only, %lu B both.\n",surface_size,split_size);
     return RETURN_OK;
 }
 #endif
