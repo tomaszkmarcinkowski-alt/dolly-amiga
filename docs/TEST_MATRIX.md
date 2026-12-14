@@ -139,6 +139,24 @@ combined OFS/FFS, PFS and SFS test batch.
   in an otherwise identical target made the ordinary build report
   Resume blocked; the entire altered disk SHA-256 stayed unchanged.
   The injected failure was not included in the ordinary build.
+- At `4b218f7` the unused split diagnostics size experiment was
+  retired. The ordinary executable and combined diagnostics.plugin
+  remained byte-identical. An extracted ten-file QA package matched
+  its release manifest. WinUAE 3.2 loaded the native filesystem
+  modules; the grouped module passed the native Surface/Information
+  regression and shared one 8,396-byte segment.
+- At `d4f06eb`, Information keeps only the compact verified rows and
+  releases the fixed-size HFS plugin result after scanning. A two-System
+  HFS list uses 8,638 fewer bytes of retained view/row storage.
+  In a matched 68000 cold-boot profile with the window open, available
+  Chip RAM was 526,776 before vs 533,288 bytes after. Largest available
+  block was 497,240 vs 488,944 bytes (do not infer less fragmentation).
+  WinUAE 3.2 checked two RDB rows, re-open/zoom, empty HFS list, and
+  in-place Bless on a disposable two-System image: Cancel made no
+  change; approval changed one byte in the intended four-byte MDB
+  field. Original HFS image and both RDB fixtures stayed unchanged.
+  Ordinary executable: 988,252 bytes, SHA-256
+  `af607e3fe31ffeb51c222f92cf01f5bb3ebb935c8c6456b5e2c5ad6b4f0de752`.
 - Host Release: 82/82 tests passed. Ordinary and HFS QA MC68000
   executables and the native plugin probe compiled. There was no physical
   hardware or AmigaOS 2.x execution in this pass.
