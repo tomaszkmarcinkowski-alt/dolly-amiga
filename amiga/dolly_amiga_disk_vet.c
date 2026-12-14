@@ -6602,11 +6602,12 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
                 v->result="Verified HFS catalog index repair available";
             } else free(snapshot);
         }
-        if(view && partition && !index_copy && !v->stop_now &&
+        if(view && partition && !v->stop_now &&
            hfs_collect_edits(source,view,bytes,&result.detail.repair,partition->edits)) {
             partition->audit=*audit;
             v->hfs_repair_available=v->repair_available=1;
-            v->result=valence?"Verified HFS directory item count repair available":
+            v->result=index_copy?"Verified HFS catalog index repair available":
+                      valence?"Verified HFS directory item count repair available":
                       node_map?"Verified HFS B-tree node map repair available":
                       (backlink || forward)?"Verified HFS leaf link repair available":
                       bitmap?"Verified HFS bitmap repair available":"Verified HFS MDB repair available";
@@ -6903,8 +6904,10 @@ typedef struct VetHfsCommit {
 
 static int hfs_commit_safe(void *context,int restoring) {
     VetHfsCommit *c=context;
-    return (!restoring || (hfs_repair_partition_matches(c->vet,c->scan) &&
-        (!c->vet->hfs_partition_repair->apm_entry || hfs_apm_write_map_safe(c->scan->source,c->vet->hfs_partition_repair)))) &&
+    const HfsPartitionRepair *plan=c->vet->hfs_partition_repair;
+    const int recheck=restoring || plan->audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR;
+    return (!recheck || (hfs_repair_partition_matches(c->vet,c->scan) &&
+        (!plan->apm_entry || hfs_apm_write_map_safe(c->scan->source,plan)))) &&
         dolly_amiga_mounted_extents(&c->scan->device,c->writer->start,c->writer->length,1,c->scratch) &&
         dolly_hfs_mount_still_offline(c->before,c->scratch);
 }
@@ -6917,12 +6920,16 @@ static DollyBlockWriteStatus hfs_commit_write(void *context,uint64_t offset,cons
 static int hfs_commit_audit(void *context) {
     VetHfsCommit *c=context;
     const HfsPartitionRepair *plan=c->vet->hfs_partition_repair;
-    return (!plan->apm_entry || (hfs_repair_partition_matches(c->vet,c->scan) &&
-            hfs_apm_write_map_safe(c->scan->source,c->vet->hfs_partition_repair))) &&
-        !dolly_amiga_hfs_call(c->hfs,DOLLY_HFS_OP_AUDIT,c->volume,0,plan->length,0,c->result) &&
-        c->result->audit_status==DOLLY_HFS_AUDIT_OK && c->result->detail.audit.ownership_scanned &&
-        c->result->detail.audit.free_blocks==plan->audit.free_blocks &&
-        c->result->detail.audit.allocated_blocks==plan->audit.allocated_blocks;
+    const int index=plan->audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR;
+    if((plan->apm_entry || index) && !hfs_repair_partition_matches(c->vet,c->scan))return 0;
+    if(plan->apm_entry && !hfs_apm_write_map_safe(c->scan->source,plan))return 0;
+    if(dolly_amiga_hfs_call(c->hfs,DOLLY_HFS_OP_AUDIT,c->volume,0,plan->length,0,c->result) ||
+       c->result->audit_status!=DOLLY_HFS_AUDIT_OK || !c->result->detail.audit.ownership_scanned ||
+       c->result->detail.audit.free_blocks!=plan->audit.free_blocks ||
+       c->result->detail.audit.allocated_blocks!=plan->audit.allocated_blocks)return 0;
+    return !index ||
+        (!dolly_amiga_hfs_call(c->hfs,DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,c->volume,0,plan->length,0,c->result) &&
+         c->result->audit_status==DOLLY_HFS_AUDIT_OK);
 }
 
 static int run_hfs_partition_repair(VetWindow *v,DollyWarnings *review) {
@@ -6993,14 +7000,14 @@ static int run_hfs_partition_repair(VetWindow *v,DollyWarnings *review) {
        !hfs_repair_partition_matches(v,&scan) ||
        (plan->apm_entry && !hfs_apm_write_map_safe(scan.source,plan)))goto done;
     dolly_amiga_hfs_close(&hfs);
+    why="The driver rejected CMD_UPDATE. No sectors were written.";
+    if(!dolly_amiga_write_target_update(&writer)){offer_copy=1;goto done;}
     why="The verified HFS metadata sectors changed before repair.";
     for(unsigned i=0;i<2;++i) {
         unsigned char actual[HFS_MDB_SECTOR];
         if(dolly_block_read(volume,edits[i].offset,actual,sizeof(actual)).status!=DOLLY_BLOCK_OK ||
            memcmp(actual,edits[i].before,sizeof(actual)))goto done;
     }
-    why="The driver rejected CMD_UPDATE. No sectors were written.";
-    if(!dolly_amiga_write_target_update(&writer)){offer_copy=1;goto done;}
     commit.volume=volume;
     const DollyHfsMdbIo io={&commit,hfs_commit_safe,hfs_commit_write,hfs_commit_audit};
     switch(dolly_hfs_commit_mdb(&io,edits,pending)) {
@@ -7394,8 +7401,10 @@ static int run_hfs_repair_in_place(VetWindow *v) {
     if(!pending)goto done;
     if(planned.issues==DOLLY_HFS_INDEX_COPY_REPAIR) {
         why="The catalog index differs from the reviewed repair. No bytes were changed.";
-        if(apm || !v->hfs_flat_index_edits || pending!=2u ||
-           !dolly_hfs_same_edits(edits,v->hfs_flat_index_edits))goto done;
+        /* APM already matched its reviewed edits above; flat FileDisk
+         * needs the independent scan snapshot, not only an issue code. */
+        if(pending!=2u || (!apm && (!v->hfs_flat_index_edits ||
+           !dolly_hfs_same_edits(edits,v->hfs_flat_index_edits))))goto done;
     }
     /* The APM plan uses volume-relative offsets. Only add the verified
      * data-area base when addressing the exclusively held image. */
@@ -7486,7 +7495,7 @@ static void choose_hfs_repair_method(VetWindow *v) {
     const HfsPartitionRepair *apm=v->hfs_apm_repair;
     const int thread_copy=v->hfs_repair_issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR;
     const int index_copy=v->hfs_repair_issue==DOLLY_HFS_INDEX_COPY_REPAIR;
-    const int copy_only=thread_copy || (index_copy && !v->hfs_flat_index_edits) || (raw_apm && v->hfs_partition_repair->apm_copy_only) ||
+    const int copy_only=thread_copy || (index_copy && !partition && !apm && !v->hfs_flat_index_edits) || (raw_apm && v->hfs_partition_repair->apm_copy_only) ||
                         (apm && apm->apm_copy_only);
     const int writable=!copy_only &&
         (partition || ((!apm || apm->capacity<=INT32_MAX) && hfs_file_can_write(v)));
@@ -7500,7 +7509,9 @@ static void choose_hfs_repair_method(VetWindow *v) {
                           .keep_text="Checking HFS repair..."};
     const int built=(!writable ||
         dolly_warning_add(&review,"Repair in place",
-            index_copy?"Correct one verified HFS catalog index key. Detach this FileDisk from ShapeShifter first.":
+            index_copy?(partition || apm?
+            "Correct one verified HFS catalog index key in the selected partition. Quit ShapeShifter first.":
+            "Correct one verified HFS catalog index key. Detach this FileDisk from ShapeShifter first."):
             v->hfs_repair_issue==DOLLY_HFS_DIR_VALENCE_REPAIR?
             "Correct one verified HFS directory item count. Quit ShapeShifter or detach the volume first.":
             v->hfs_repair_issue==DOLLY_HFS_NODE_MAP_REPAIR?

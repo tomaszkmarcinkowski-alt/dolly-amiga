@@ -1984,5 +1984,12 @@ For a flat FileDisk, the same index repair can also be applied in place when
 the index sector lies in an inline Catalog extent. The native writer checks
 the exact reviewed sector and write range after locking the file, verifies
 the edited bytes and re-runs the audit. The original bytes are restored if
-verification fails. FileDisk copy remains available; this does not enable
-index writes on APM or RDB partitions.
+verification fails. FileDisk copy remains available.
+
+Disk Vet applies the same one-sector limit to selected HFS APM and RDB
+partitions. A raw device must expose 512-byte sectors and a confirmed,
+non-overlapping partition extent; Dolly checks isolation and the current map
+before write and checks the map, ownership and Catalog after readback. An
+APM image file uses the exclusive FileDisk lock and verified APM bounds.
+This does not enable writing an arbitrary Catalog sector or a partition
+whose geometry cannot be verified.

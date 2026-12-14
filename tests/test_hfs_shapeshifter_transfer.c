@@ -310,6 +310,64 @@ static Bytes read_fixture(const char *path) {
     return bytes;
 }
 
+typedef struct IndexPartitionIo {
+    Bytes *partition;
+    DollyBlockSource *source;
+    uint64_t edit_offset;
+    unsigned writes;
+    int online,bad_audit;
+} IndexPartitionIo;
+
+static int index_partition_safe(void *context,int restoring) {
+    IndexPartitionIo *io=context;
+    (void)restoring;
+    return !io->online;
+}
+
+static DollyBlockWriteStatus index_partition_write(void *context,uint64_t at,const unsigned char *data) {
+    IndexPartitionIo *io=context;
+    if(at!=io->edit_offset || at>io->partition->length || SECTOR>io->partition->length-at)
+        return DOLLY_WRITE_REJECTED;
+    ++io->writes;
+    memcpy(io->partition->p+at,data,SECTOR);
+    return DOLLY_WRITE_VERIFIED;
+}
+
+static int index_partition_audit(void *context) {
+    IndexPartitionIo *io=context;
+    DollyHfsAudit audit;
+    return !io->bad_audit &&
+        dolly_hfs_audit_ownership(io->source,0,io->partition->length,&audit)==DOLLY_HFS_AUDIT_OK &&
+        audit.ownership_scanned &&
+        dolly_hfs_audit_catalog_order(io->source,0,io->partition->length,NULL)==DOLLY_HFS_GRAPH_OK;
+}
+
+static void test_index_partition(const Bytes *damaged,const Bytes *expected,
+                                 const HfsFileMdbEdit edits[2]) {
+    const size_t start=3u*SECTOR,size=damaged->length+start+5u*SECTOR;
+    unsigned char *disk=malloc(size),*reference=malloc(size);
+    assert(disk && reference);
+    memset(disk,0x6a,size);
+    memcpy(disk+start,damaged->p,damaged->length);
+    memcpy(reference,disk,size);
+    Bytes partition={disk+start,damaged->length};
+    DollyBlockSource *input=source(&partition);
+    IndexPartitionIo target={&partition,input,edits[1].offset,0,1,0};
+    const DollyHfsMdbIo io={&target,index_partition_safe,index_partition_write,index_partition_audit};
+    assert(dolly_hfs_commit_mdb(&io,edits,2u)==DOLLY_HFS_MDB_BLOCKED);
+    assert(!target.writes && !memcmp(disk,reference,size));
+    target.online=0;target.bad_audit=1;
+    assert(dolly_hfs_commit_mdb(&io,edits,2u)==DOLLY_HFS_MDB_ROLLED_BACK);
+    assert(target.writes==2u && !memcmp(disk,reference,size));
+    target.bad_audit=0;
+    assert(dolly_hfs_commit_mdb(&io,edits,2u)==DOLLY_HFS_MDB_VERIFIED);
+    memcpy(reference+start,expected->p,expected->length);
+    assert(target.writes==3u && !memcmp(disk,reference,size));
+    dolly_block_close(input);
+    free(reference);
+    free(disk);
+}
+
 static void plugin_catalog_copy(const char *path,const char *reference,int index) {
     Bytes bytes=read_fixture(path),expected=read_fixture(reference);
     assert(bytes.length==expected.length);
@@ -380,6 +438,7 @@ static void plugin_catalog_copy(const char *path,const char *reference,int index
         current[1]=edit;
         current[0].before[34]^=1u;
         assert(!dolly_hfs_same_edits(reviewed,current));
+        test_index_partition(&bytes,&expected,reviewed);
         /* Apply only the native write envelope and re-audit the actual bytes. */
         memcpy(bytes.p+leaf+edit.first,edit.after+edit.first,edit.limit-edit.first);
         assert(!memcmp(bytes.p,expected.p,bytes.length));
