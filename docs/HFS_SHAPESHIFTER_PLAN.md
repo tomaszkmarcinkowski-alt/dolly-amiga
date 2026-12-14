@@ -1973,3 +1973,9 @@ sectors. The output is verified after reopening before it is published.
 This path is copy-only. It refuses root or additional missing threads,
 edge insertion, lack of space, unsupported ordering and unrelated
 structural damage. It never recovers a missing directory record itself.
+
+Disk Vet can correct one fixed-size Catalog index key in a new FileDisk when its
+child is a verified leaf. The leaf chain, ordered catalog, hierarchy,
+allocation ownership and both node maps must all corroborate the repair.
+Dolly does not rewrite child pointers, resize index records, or attempt
+combinations with other tree damage. The original remains untouched.

@@ -440,6 +440,38 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
             return NULL;
         }
     }
+    if(allow_mdb_recovery && status==DOLLY_HFS_AUDIT_OK &&
+       !memcmp(primary,alternate,MDB_BYTES) && !(get16(primary+10)&0x8080u)) {
+        DollyHfsIndexPatch patch;
+        if(dolly_hfs_find_index_separator(source,length,&patch)) {
+            why="Cannot construct the verified HFS catalog index repair.";
+            if(patch.field<16u || patch.length<5u || patch.length>sizeof(patch.before) ||
+               patch.field+patch.length>SECTOR ||
+               dolly_block_read(source,patch.sector,v->extra_before,SECTOR).status!=DOLLY_BLOCK_OK ||
+               memcmp(v->extra_before+patch.field,patch.before,patch.length))goto fail;
+            v->extra_offset=patch.sector;
+            memcpy(v->extra_after,v->extra_before,SECTOR);
+            memcpy(v->extra_after+patch.field,patch.after,patch.length);
+            if(dolly_block_open_backend(length,repaired_read,close_repair_view,v,view)!=DOLLY_BLOCK_OK)goto fail;
+            DollyHfsAudit after;
+            DollyHfsNodeMapPatch *maps=malloc(sizeof(*maps));
+            const int verified=maps && dolly_hfs_prove_node_maps(*view,length,maps) && !maps->offset &&
+                dolly_hfs_audit_catalog_order(*view,0,length,NULL)==DOLLY_HFS_GRAPH_OK &&
+                dolly_hfs_audit_mdb_candidate(*view,length,&after)==DOLLY_HFS_AUDIT_OK &&
+                after.ownership_scanned && after.free_blocks==plan->previous_alternate;
+            free(maps);
+            if(!verified) {
+                dolly_block_close(*view);
+                *view=NULL;
+                return "The projected HFS catalog index repair failed verification.";
+            }
+            plan->audit=after;
+            plan->audit.issues=DOLLY_HFS_INDEX_COPY_REPAIR;
+            plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
+            plan->repair_sector=(uint32_t)(patch.sector/SECTOR);
+            return NULL;
+        }
+    }
     const uint32_t free_blocks=plan->audit.free_blocks;
     if(status==DOLLY_HFS_AUDIT_OK) {
         if(plan->previous_alternate==free_blocks) {

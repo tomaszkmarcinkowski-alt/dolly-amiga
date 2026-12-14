@@ -37,7 +37,8 @@ enum {
     DOLLY_HFS_LEAF_FORWARD_REPAIR = 1u << 22,
     DOLLY_HFS_NODE_MAP_REPAIR = 1u << 23,
     DOLLY_HFS_DIR_VALENCE_REPAIR = 1u << 24,
-    DOLLY_HFS_DIR_THREAD_COPY_REPAIR = 1u << 25
+    DOLLY_HFS_DIR_THREAD_COPY_REPAIR = 1u << 25,
+    DOLLY_HFS_INDEX_COPY_REPAIR = 1u << 26
 };
 
 typedef struct DollyHfsAudit {
@@ -123,6 +124,13 @@ typedef struct DollyHfsMissingThread {
 /* One missing non-root directory thread, only in the interior of a
  * verified leaf so an insertion need not alter its index separator. */
 int dolly_hfs_find_missing_thread(DollyBlockSource *,uint64_t,DollyHfsMissingThread *);
+typedef struct DollyHfsIndexPatch {
+    uint64_t sector;
+    unsigned field,length;
+    unsigned char before[36],after[36];
+} DollyHfsIndexPatch;
+/* One fixed-size index separator pointing directly to a verified leaf. */
+int dolly_hfs_find_index_separator(DollyBlockSource *,uint64_t,DollyHfsIndexPatch *);
 typedef struct DollyHfsFreeCountRepair {
     DollyHfsAudit audit;
     DollyHfsAuditStatus audit_status;

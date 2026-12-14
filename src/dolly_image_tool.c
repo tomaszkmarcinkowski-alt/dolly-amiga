@@ -1112,10 +1112,14 @@ static int repair_hfs_file(const char *input,const char *destination,int allow_m
     if(why)goto done;
     why="Could not verify or publish the repaired HFS image. Existing files are protected.";
     if(!publish_hfs_file(view,destination,repair.audit.allocated_blocks,repair.audit.free_blocks,
-                         repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR))
+                         (repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR ||
+                          repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR)))
         goto done;
     ok=1;
-    if(repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR)
+    if(repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR)
+        printf("Verified HFS catalog index repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR)
         printf("Verified HFS directory thread reconstruction at sector %" PRIu32 ". Original image unchanged.\n",
                repair.repair_sector);
     else if(repair.audit.issues==DOLLY_HFS_DIR_VALENCE_REPAIR)

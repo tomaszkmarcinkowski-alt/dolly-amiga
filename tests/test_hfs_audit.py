@@ -444,6 +444,29 @@ def run_owner_cases(tool, folder):
     clean_map[cat + map_record] = 0xf0         # Header, root and both leaves.
     run_mdb_repair(clean_map)
     assert not repaired.exists()
+    # Fix a key, not the child pointer, using verified leaves and maps.
+    sep = clean_map[:]
+    sep[leaf+22] ^= 1
+    assert b"Verified HFS catalog index repair" in run_mdb_repair(sep, True)
+    assert repaired.read_bytes() == clean_map
+    if len(sys.argv)>2:
+        subprocess.run([sys.argv[2],str(input_file),str(repaired),"index-copy"],check=True)
+    repaired.unlink()
+    run_repair(sep)
+    assert not repaired.exists()
+    second_key = leaf+14+len(entry_key(1,volname))+4
+    for offset, patch in (
+        (second_key+7, b"W"),                            # Two wrong separators.
+        (second_key+len(entry_key(2,b"A")), struct.pack(">I",2)),  # Repeated child.
+        (cat+map_record, b"\xd0"),                        # Bad node map too.
+        (right+4, struct.pack(">I",0)),                   # Broken leaf chain too.
+        (ALT+37, bytes([clean_map[ALT+37]^1])),           # Conflicting MDBs.
+        (leaf+20, b"\x00"),                               # Different semantic key size.
+    ):
+        mixed = sep[:]
+        mixed[offset:offset+len(patch)] = patch
+        run_mdb_repair(mixed)
+        assert not repaired.exists()
     for at, mask in ((cat, 0x70), (ext_header, 0x80)):
         lost_nodes = clean_map[:]
         lost_nodes[at + map_record] &= ~mask

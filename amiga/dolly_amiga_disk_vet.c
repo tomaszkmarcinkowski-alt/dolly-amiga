@@ -6353,7 +6353,7 @@ static int hfs_valence_field(const unsigned char sector[512],unsigned field) {
 static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *view,uint64_t bytes,
                                   const DollyHfsFreeCountRepair *repair,HfsFileMdbEdit edits[2]) {
     const unsigned issue=repair->audit.issues;
-    if(issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR)return 0;
+    if(issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR || issue==DOLLY_HFS_INDEX_COPY_REPAIR)return 0;
     unsigned pending=0;
     if(bytes<5u*HFS_MDB_SECTOR)return 0;
     const int leaf=issue==DOLLY_HFS_LEAF_BACKLINK_REPAIR || issue==DOLLY_HFS_LEAF_FORWARD_REPAIR;
@@ -6492,7 +6492,7 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
     }
     /* Large sources remain eligible for the read-only audit. */
     const int audit_only=bytes>INT32_MAX;
-    const char *why=dolly_amiga_hfs_call(&hfs,audit_only?DOLLY_HFS_OP_AUDIT:DOLLY_HFS_OP_REPAIR_METADATA,
+    const char *why=dolly_amiga_hfs_call(&hfs,audit_only?DOLLY_HFS_OP_AUDIT:DOLLY_HFS_OP_REPAIR_CATALOG_INDEX,
                                         guarded,0,bytes,0,&result);
     const DollyHfsAuditStatus status=result.audit_status;
     view=hfs.view;
@@ -6511,7 +6511,9 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
         const int node_map=view && audit->issues==DOLLY_HFS_NODE_MAP_REPAIR;
         const int valence=view && audit->issues==DOLLY_HFS_DIR_VALENCE_REPAIR;
         const int thread_copy=view && audit->issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR;
-        v->result=view?(thread_copy?"HFS directory thread missing; verified copy repair available":
+        const int index_copy=view && audit->issues==DOLLY_HFS_INDEX_COPY_REPAIR;
+        v->result=view?(index_copy?"HFS catalog index damage; verified copy repair available":
+                        thread_copy?"HFS directory thread missing; verified copy repair available":
                         valence?"HFS directory item count damage; verified repair available":
                         node_map?"HFS B-tree node map damage; verified repair available":
                         (backlink || forward)?"HFS B-tree leaf link damage; verified repair available":
@@ -6555,7 +6557,10 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
         if(thread_copy)
             add_line(v,DOLLY_VET_ISSUE,result.detail.repair.repair_sector,
                      "One HFS directory thread can be reconstructed from its verified directory record. Copy only.");
-        if(audit->bitmap_scanned && !bitmap && !backlink && !forward && !node_map && !valence && !thread_copy) {
+        if(index_copy)
+            add_line(v,DOLLY_VET_ISSUE,result.detail.repair.repair_sector,
+                     "One HFS catalog index key disagrees with its verified leaf. Copy only.");
+        if(audit->bitmap_scanned && !bitmap && !backlink && !forward && !node_map && !valence && !thread_copy && !index_copy) {
             if(view && !signature && !erased)
                 snprintf(line,sizeof(line),"HFS free blocks: primary MDB %lu, alternate MDB %lu, verified bitmap %lu.",
                          (unsigned long)audit->recorded_free_blocks,
@@ -6964,7 +6969,7 @@ static int run_hfs_partition_repair(VetWindow *v,DollyWarnings *review) {
     if(!hfs_commit_safe(&commit,0) ||
        dolly_block_open_backend(plan->length,read_hfs_partition,audit_device_no_close,&range,&volume)
             !=DOLLY_BLOCK_OK)goto done;
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_METADATA,volume,0,plan->length,0,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_CATALOG_INDEX,volume,0,plan->length,0,&result);
     if(why)goto done;
     why="The verified HFS repair or partition changed. Run Disk Vet again.";
     if(!(pending=hfs_recheck_edits(plan,volume,&result,edits)) ||
@@ -7077,7 +7082,7 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
     why="Could not open the guarded HFS reader.";
     if(dolly_block_open_backend(size,read_hfs_vet,audit_device_no_close,&reads,&guarded)!=DOLLY_BLOCK_OK)
         goto done;
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_METADATA,guarded,0,size,0,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_CATALOG_INDEX,guarded,0,size,0,&result);
     if(why)goto done;
     if(snapshot) {
         why="The HFS partition or the verified repair changed. No file was written.";
@@ -7091,7 +7096,9 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
        (!drawer && !(drawer=choose_image_copy_window(
             review->retained_window?review->retained_window:v->w,
             name,path,"Save repaired HFS image","repaired.hfv"))))goto done;
-    if(repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR)
+    if(repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR)
+        snprintf(message,sizeof(message),"Correct one verified HFS catalog index key in a new FileDisk? The original stays read-only.");
+    else if(repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR)
         snprintf(message,sizeof(message),"Reconstruct one verified HFS directory thread in a new FileDisk? The original stays read-only.");
     else if(repair.audit.issues==DOLLY_HFS_DIR_VALENCE_REPAIR)
         snprintf(message,sizeof(message),"Correct one verified HFS directory item count in the new FileDisk? The original stays read-only.");
@@ -7169,7 +7176,7 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
        result.audit_status!=DOLLY_HFS_AUDIT_OK || !result.detail.audit.ownership_scanned ||
        result.detail.audit.free_blocks!=repair.audit.free_blocks ||
        result.detail.audit.allocated_blocks!=repair.audit.allocated_blocks || v->stop_now)goto done;
-    if(repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR &&
+    if((repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR || repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR) &&
        (dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,staged,0,size,0,&result) ||
         result.audit_status!=DOLLY_HFS_AUDIT_OK || v->stop_now))goto done;
     dolly_block_close(staged);staged=NULL;
@@ -7359,7 +7366,7 @@ static int run_hfs_repair_in_place(VetWindow *v) {
            dolly_block_read(source,bytes-2u*HFS_MDB_SECTOR,checked,sizeof(checked)).status!=DOLLY_BLOCK_OK ||
            memcmp(checked,edits[1].before,sizeof(checked)))goto done;
     }
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_METADATA,source,0,bytes,0,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_CATALOG_INDEX,source,0,bytes,0,&result);
     if(why)goto done;
     planned=result.detail.repair.audit;
     why="The HFS repair has changed. Run Disk Vet again before writing.";
@@ -7453,7 +7460,8 @@ static void choose_hfs_repair_method(VetWindow *v) {
     const int raw_apm=partition && v->hfs_partition_repair->apm_entry;
     const HfsPartitionRepair *apm=v->hfs_apm_repair;
     const int thread_copy=v->hfs_repair_issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR;
-    const int copy_only=thread_copy || (raw_apm && v->hfs_partition_repair->apm_copy_only) ||
+    const int index_copy=v->hfs_repair_issue==DOLLY_HFS_INDEX_COPY_REPAIR;
+    const int copy_only=thread_copy || index_copy || (raw_apm && v->hfs_partition_repair->apm_copy_only) ||
                         (apm && apm->apm_copy_only);
     const int writable=!copy_only &&
         (partition || ((!apm || apm->capacity<=INT32_MAX) && hfs_file_can_write(v)));
@@ -7492,6 +7500,7 @@ static void choose_hfs_repair_method(VetWindow *v) {
             "Quit ShapeShifter or detach the image first. If the primary MDB was erased, "
             "the backup may carry an older startup folder.","Repair")) &&
         (!AslBase || dolly_warning_add(&review,"Repair to image",
+            index_copy?"The verified catalog index key will be repaired only in a new FileDisk. The original stays unchanged.":
             thread_copy?"The missing directory thread and its tree header will be repaired only in a new FileDisk. "
             "The original stays unchanged.":
             copy_only?"In-place repair needs a verified, non-overlapping partition map. "

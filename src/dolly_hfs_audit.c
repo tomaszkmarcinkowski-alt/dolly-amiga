@@ -417,6 +417,7 @@ typedef struct TreeScan {
     HfsOverflowList *overflow;
     DollyHfsLeafLink *link;
     int catalog_order;
+    DollyHfsIndexPatch *index_patch;
     DollyHfsNodeMapPatch *node_map;
     unsigned char node[SECTOR];
 } TreeScan;
@@ -463,7 +464,8 @@ static int record_leaf_link(TreeScan *t,uint64_t offset,unsigned field,
 }
 
 typedef struct HfsSemanticKey {
-    unsigned length;
+    uint64_t sector;
+    unsigned field,length;
     unsigned char bytes[36];
 } HfsSemanticKey;
 
@@ -472,6 +474,8 @@ static int semantic_key(const TreeScan *t,unsigned record,HfsSemanticKey *out) {
     const unsigned char *p=t->node+at;
     const unsigned key=p[0];
     if(!key || key>t->max_key || at+((key+2u)&~1u)>=end)return 0;
+    out->sector=t->node_at;
+    out->field=at+2u;
     if(t->max_key==7u) {
         if(key!=7u)return 0;
         out->length=7u;
@@ -499,8 +503,18 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
         /* Require exact key equality after removing padding. This is a
          * deliberately stricter repair gate than ordinary topology audit;
          * it does not guess separators or collate unfamiliar scripts. */
-        if(!semantic_key(t,0,&first) || first.length!=separator->length ||
-           memcmp(first.bytes,separator->bytes,first.length))return TREE_BAD;
+        if(!semantic_key(t,0,&first) || first.length!=separator->length)return TREE_BAD;
+        if(memcmp(first.bytes,separator->bytes,first.length)) {
+            DollyHfsIndexPatch *p=t->index_patch;
+            /* The leaf must also be confirmed by header, chain and graph.
+             * Leave upper index levels and record sizes untouched. */
+            if(!p || p->sector || depth!=1u || !separator->sector)return TREE_BAD;
+            p->sector=separator->sector;
+            p->field=separator->field;
+            p->length=first.length;
+            memcpy(p->before,separator->bytes,p->length);
+            memcpy(p->after,first.bytes,p->length);
+        }
     }
     if(depth==1) {
         uint32_t forward=u32(t->node),back=u32(t->node+4);
@@ -997,7 +1011,8 @@ static DollyHfsCatalogGraphStatus verify_catalog_graph(HfsCatalogGraph *g,DollyH
 
 static DollyHfsCatalogGraphStatus catalog_graph(DollyBlockSource *source,
                       uint64_t start,uint64_t bytes,uint32_t *bad_cnid,
-                      DollyHfsDirValence *patch,DollyHfsMissingThread *thread_patch,int check_order) {
+                      DollyHfsDirValence *patch,DollyHfsMissingThread *thread_patch,int check_order,
+                      DollyHfsIndexPatch *index_patch) {
     if(bad_cnid)*bad_cnid=0;
     DollyHfsAudit basic;
     const DollyHfsAuditStatus status=dolly_hfs_audit(source,start,bytes,&basic);
@@ -1044,6 +1059,7 @@ static DollyHfsCatalogGraphStatus catalog_graph(DollyBlockSource *source,
     }
     scan.graph=&graph;
     scan.catalog_order=check_order;
+    scan.index_patch=index_patch;
     uint32_t observed=0;
     DollyHfsCatalogGraphStatus result=graph.issue;
     if(audit_tree(&scan,mdb.tree_bytes[1],&observed)==TREE_OK &&
@@ -1067,26 +1083,33 @@ static DollyHfsCatalogGraphStatus catalog_graph(DollyBlockSource *source,
 
 DollyHfsCatalogGraphStatus dolly_hfs_audit_catalog_graph(DollyBlockSource *source,
                                   uint64_t start,uint64_t bytes,uint32_t *bad_cnid) {
-    return catalog_graph(source,start,bytes,bad_cnid,NULL,NULL,0);
+    return catalog_graph(source,start,bytes,bad_cnid,NULL,NULL,0,NULL);
 }
 
 DollyHfsCatalogGraphStatus dolly_hfs_audit_catalog_order(DollyBlockSource *source,
                                   uint64_t start,uint64_t bytes,uint32_t *bad_cnid) {
-    return catalog_graph(source,start,bytes,bad_cnid,NULL,NULL,1);
+    return catalog_graph(source,start,bytes,bad_cnid,NULL,NULL,1,NULL);
 }
 
 int dolly_hfs_find_dir_valence(DollyBlockSource *source,uint64_t bytes,DollyHfsDirValence *patch) {
     if(!patch)return 0;
     *patch=(DollyHfsDirValence){0};
-    return catalog_graph(source,0,bytes,NULL,patch,NULL,1)==DOLLY_HFS_GRAPH_BAD_VALENCE &&
+    return catalog_graph(source,0,bytes,NULL,patch,NULL,1,NULL)==DOLLY_HFS_GRAPH_BAD_VALENCE &&
            patch->sector_offset;
 }
 
 int dolly_hfs_find_missing_thread(DollyBlockSource *source,uint64_t bytes,DollyHfsMissingThread *patch) {
     if(!patch)return 0;
     *patch=(DollyHfsMissingThread){0};
-    return catalog_graph(source,0,bytes,NULL,NULL,patch,1)==DOLLY_HFS_GRAPH_BAD_THREAD &&
+    return catalog_graph(source,0,bytes,NULL,NULL,patch,1,NULL)==DOLLY_HFS_GRAPH_BAD_THREAD &&
            patch->header && patch->leaf && patch->header!=patch->leaf;
+}
+
+int dolly_hfs_find_index_separator(DollyBlockSource *source,uint64_t bytes,DollyHfsIndexPatch *patch) {
+    if(!patch)return 0;
+    *patch=(DollyHfsIndexPatch){0};
+    return catalog_graph(source,0,bytes,NULL,NULL,NULL,1,patch)==DOLLY_HFS_GRAPH_OK &&
+           patch->sector;
 }
 
 const char *dolly_hfs_catalog_graph_description(DollyHfsCatalogGraphStatus status) {
