@@ -1149,3 +1149,8 @@ add_test(NAME scsi_cache_report_readonly COMMAND test-scsi-cache-report)
 add_executable(test-relocation tests/test_relocation.c src/dolly_relocation.c)
 target_include_directories(test-relocation PRIVATE include)
 add_test(NAME verified_block_relocation_plan COMMAND test-relocation)
+
+add_executable(test-relocation-view tests/test_relocation_view.c
+  src/dolly_relocation.c src/dolly_relocation_view.c)
+target_link_libraries(test-relocation-view PRIVATE dollyblock)
+add_test(NAME verified_block_relocation_view COMMAND test-relocation-view)

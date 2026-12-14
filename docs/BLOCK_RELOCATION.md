@@ -34,3 +34,18 @@ It adds no plugin ABI change.
 Host tests cover tail-only shrink, whole-run moves, split reservations,
 adjacent holes, 64-bit bounds, rejection without a published plan, and
 4,000 deterministic cases with byte-payload verification after copying.
+
+## Data projection
+
+`dolly_relocation_view_open()` consumes a successful plan and wraps an
+unchanged source as another read-only `DollyBlockSource`. Streaming the
+projection to a distinct target reads nominated bytes from their original
+positions and the rest at the same offsets. New space past the source end
+reads as zero except where a move was planned. Released blocks still within
+the view retain old bytes, as in an unmodified raw clone; this projection is
+not a scrubber or substitute for applying the new allocation map.
+
+The view independently bounds addresses and rejects overlapping targets,
+copies the move map, and propagates partial reads/errors without issuing
+writes. The adapter can compose its verified metadata overlay on top and use
+the existing transfer APIs only after checking physical target identity.
