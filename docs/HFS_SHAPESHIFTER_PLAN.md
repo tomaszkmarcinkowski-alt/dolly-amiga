@@ -2129,3 +2129,9 @@ its mappings can be used. The existing inline-only native write guard
 remains unchanged, so this extension does not enable in-place writes on
 those volumes. Independent fsck_hfs and byte comparison cover all three
 header fields; the fixture with damage in both trees is refused.
+
+Negative tests point the Catalog continuation at an apparently valid cloned
+index node in a free block, the same cloned node in a block also claimed by
+a file's data fork, and the wrong logical continuation. Dolly refuses all
+three without modifying the source or creating a repaired image. The first
+two verify that structural traversal alone cannot authorize a repair.

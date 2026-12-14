@@ -139,7 +139,7 @@ def fragment_catalog(source):
     # Data fork of Catalog (CNID 4): its fourth block is at index.
     struct.pack_into(">BBIHHH",out,at+14,7,0,4,3,index,1)
     struct.pack_into(">HH",out,at+508,34,14)
-    return out, ext_header
+    return out, ext_header, at, allocation+index*SECTOR
 
 
 def extend_catalog_map(source):
@@ -239,7 +239,7 @@ def prepare(tool, out):
     variants["NativeChainMapExpected.hfv"] = chained
     variants["NativeChainMapMissing.hfv"] = broken
     variants["NativeChainMapTwoSectorsBad.hfv"] = two_sections
-    fragmented, ext_header = fragment_catalog(clean)
+    fragmented, ext_header, mapping, index = fragment_catalog(clean)
     variants["NativeFragmentedCatalogExpected.hfv"] = fragmented
     for label,field,value in (("LeafCount",20,5),("FirstLeaf",24,0),("LastLeaf",28,0)):
         damaged = bytearray(fragmented)
@@ -248,6 +248,22 @@ def prepare(tool, out):
     damaged = bytearray(damaged)
     struct.pack_into(">I",damaged,ext_header+20,0)
     variants["NativeFragmentedCatalogTwoTreesBad.hfv"] = damaged
+    # Give the first two wrong mappings a perfectly valid look-alike index
+    # node. Only checking the B-tree would let them pass.
+    damaged = variants["NativeFragmentedCatalogLeafCountBad.hfv"]
+    allocation = u16(damaged,MDB+28)*SECTOR
+    bitmap = u16(damaged,MDB+14)*SECTOR
+    for label, block, used in (("FreeBlock",24,False),("FileBlock",5,True)):
+        at = allocation+block*SECTOR
+        if bool(damaged[bitmap+block//8] & (0x80>>(block%8))) != used:
+            raise ValueError("unexpected false mapping fixture allocation")
+        wrong = bytearray(damaged)
+        wrong[at:at+SECTOR] = damaged[index:index+SECTOR]
+        struct.pack_into(">H",wrong,mapping+22,block)
+        variants[f"NativeFragmentedCatalog{label}Bad.hfv"] = wrong
+    wrong = bytearray(damaged)
+    struct.pack_into(">H",wrong,mapping+20,2)
+    variants["NativeFragmentedCatalogLogicalBlockBad.hfv"] = wrong
     for name,data in variants.items():
         (out/name).write_bytes(data)
     for image in sorted(out.glob("*.hfv")):

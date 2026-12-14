@@ -66,7 +66,9 @@ if len(sys.argv)>1:
             assert repaired.read_bytes()==expected.read_bytes()
             assert original.read_bytes()==before
         for label in ("FileThreadOptional","CatalogTwoLinksBad","ChainMapTwoSectorsBad",
-                      "FragmentedCatalogTwoTreesBad"):
+                      "FragmentedCatalogTwoTreesBad",
+                      "FragmentedCatalogFreeBlockBad","FragmentedCatalogFileBlockBad",
+                      "FragmentedCatalogLogicalBlockBad"):
             refused=root/f"Native{label}.hfv"
             result_path=root/f"Refused{label}.hfv"
             before=refused.read_bytes()
