@@ -6355,12 +6355,15 @@ static int hfs_index_repair(unsigned issue) {
     return issue==DOLLY_HFS_INDEX_COPY_REPAIR || issue==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR;
 }
 
+static int hfs_reviewed_tree_edit(unsigned issue) {
+    return hfs_index_repair(issue) || issue==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR;
+}
+
 static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *view,uint64_t bytes,
                                   const DollyHfsFreeCountRepair *repair,HfsFileMdbEdit edits[2]) {
     const unsigned issue=repair->audit.issues;
-    if(issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR || issue==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR ||
-       bytes%HFS_MDB_SECTOR)return 0;
-    if(hfs_index_repair(issue)) {
+    if(issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR || bytes%HFS_MDB_SECTOR)return 0;
+    if(hfs_reviewed_tree_edit(issue)) {
         HfsFileMdbEdit *mdb=&edits[0],*index=&edits[1];
         mdb->offset=2u*HFS_MDB_SECTOR; mdb->first=mdb->limit=0;
         index->offset=(uint64_t)repair->repair_sector*HFS_MDB_SECTOR;
@@ -6369,10 +6372,12 @@ static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *vie
            memcmp(mdb->before,mdb->after,HFS_MDB_SECTOR) ||
            dolly_block_read(source,index->offset,index->before,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
            dolly_block_read(view,index->offset,index->after,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
-           !(issue==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR?
+           !(issue==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR?
+             dolly_hfs_inline_leaf_count_edit(mdb->before,bytes/HFS_MDB_SECTOR,index,repair->repair_field):
+             issue==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR?
              dolly_hfs_inline_extent_index_edit(mdb->before,bytes/HFS_MDB_SECTOR,index,repair->repair_field):
              dolly_hfs_inline_index_edit(mdb->before,bytes/HFS_MDB_SECTOR,index,repair->repair_field)))return 0;
-        return 2u; /* MDB is an unchanged guard and only the index is written. */
+        return 2u; /* MDB is an unchanged guard and only the tree sector is written. */
     }
     unsigned pending=0;
     if(bytes<5u*HFS_MDB_SECTOR)return 0;
@@ -6500,7 +6505,7 @@ static unsigned hfs_snapshot_projected_copy(DollyBlockSource *source,DollyBlockS
     const unsigned issue=repair->audit.issues;
     if(issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR && repair->repair_aux_sector)
         return dolly_hfs_copy_snapshot(source,view,bytes,repair->repair_sector,repair->repair_aux_sector,edits);
-    if(hfs_index_repair(issue) || issue==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR)
+    if(hfs_reviewed_tree_edit(issue))
         return dolly_hfs_copy_snapshot(source,view,bytes,repair->repair_sector,0,edits);
     return 0;
 }
@@ -6601,7 +6606,7 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
                      "One HFS Extents Overflow index key disagrees with its verified leaf.");
         if(leaf_count)
             add_line(v,DOLLY_VET_ISSUE,result.detail.repair.repair_sector,
-                     "One HFS B-tree header count disagrees with the verified leaf chain. Copy only.");
+                     "One HFS B-tree header count disagrees with the verified leaf chain.");
         if(audit->bitmap_scanned && !bitmap && !backlink && !forward && !node_map && !valence &&
            !thread_copy && !index_copy && !extent_copy && !leaf_count) {
             if(view && !signature && !erased)
@@ -6627,7 +6632,8 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
             HfsFileMdbEdit *snapshot=calloc(2,sizeof(*snapshot));
             if(snapshot && hfs_collect_edits(source,view,bytes,&result.detail.repair,snapshot)) {
                 v->hfs_flat_index_edits=snapshot;
-                v->result=extent_copy?"Verified HFS Extents Overflow index repair available":
+                v->result=leaf_count?"Verified HFS B-tree leaf count repair available":
+                          extent_copy?"Verified HFS Extents Overflow index repair available":
                                       "Verified HFS catalog index repair available";
             } else if((extent_copy || leaf_count) && snapshot &&
                       hfs_snapshot_projected_copy(source,view,bytes,&result.detail.repair,snapshot))
@@ -6641,7 +6647,8 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
            hfs_collect_edits(source,view,bytes,&result.detail.repair,partition->edits)) {
             partition->audit=*audit;
             v->hfs_repair_available=v->repair_available=1;
-            v->result=extent_copy?"Verified HFS Extents Overflow index repair available":
+            v->result=leaf_count?"Verified HFS B-tree leaf count repair available":
+                      extent_copy?"Verified HFS Extents Overflow index repair available":
                       index_copy?"Verified HFS catalog index repair available":
                       valence?"Verified HFS directory item count repair available":
                       node_map?"Verified HFS B-tree node map repair available":
@@ -6979,7 +6986,7 @@ typedef struct VetHfsCommit {
 static int hfs_commit_safe(void *context,int restoring) {
     VetHfsCommit *c=context;
     const HfsPartitionRepair *plan=c->vet->hfs_partition_repair;
-    const int recheck=restoring || hfs_index_repair(plan->audit.issues);
+    const int recheck=restoring || hfs_reviewed_tree_edit(plan->audit.issues);
     return (!recheck || (hfs_repair_partition_matches(c->vet,c->scan) &&
         (!plan->apm_entry || hfs_apm_write_map_safe(c->scan->source,plan)))) &&
         dolly_amiga_mounted_extents(&c->scan->device,c->writer->start,c->writer->length,1,c->scratch) &&
@@ -6991,21 +6998,28 @@ static DollyBlockWriteStatus hfs_commit_write(void *context,uint64_t offset,cons
     return dolly_amiga_write_batch(c->writer,offset,data,HFS_MDB_SECTOR,1);
 }
 
+static int hfs_verify_edited_tree(DollyAmigaHfs *hfs,DollyBlockSource *source,uint64_t size,
+                                   unsigned issue,DollyHfsPluginResult *result) {
+    if(!hfs_reviewed_tree_edit(issue))return 1;
+    return !dolly_amiga_hfs_call(hfs,DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,source,0,size,0,result) &&
+           result->audit_status==DOLLY_HFS_AUDIT_OK &&
+           !dolly_amiga_hfs_call(hfs,DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,source,0,size,0,result) &&
+           result->audit_status==DOLLY_HFS_AUDIT_OK &&
+           (issue!=DOLLY_HFS_LEAF_COUNT_COPY_REPAIR ||
+            !dolly_amiga_hfs_call(hfs,DOLLY_HFS_OP_VERIFY_NODE_MAPS,source,0,size,0,result));
+}
+
 static int hfs_commit_audit(void *context) {
     VetHfsCommit *c=context;
     const HfsPartitionRepair *plan=c->vet->hfs_partition_repair;
-    const int index=hfs_index_repair(plan->audit.issues);
-    if((plan->apm_entry || index) && !hfs_repair_partition_matches(c->vet,c->scan))return 0;
+    const int tree=hfs_reviewed_tree_edit(plan->audit.issues);
+    if((plan->apm_entry || tree) && !hfs_repair_partition_matches(c->vet,c->scan))return 0;
     if(plan->apm_entry && !hfs_apm_write_map_safe(c->scan->source,plan))return 0;
     if(dolly_amiga_hfs_call(c->hfs,DOLLY_HFS_OP_AUDIT,c->volume,0,plan->length,0,c->result) ||
        c->result->audit_status!=DOLLY_HFS_AUDIT_OK || !c->result->detail.audit.ownership_scanned ||
        c->result->detail.audit.free_blocks!=plan->audit.free_blocks ||
        c->result->detail.audit.allocated_blocks!=plan->audit.allocated_blocks)return 0;
-    return !index ||
-        (!dolly_amiga_hfs_call(c->hfs,DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,c->volume,0,plan->length,0,c->result) &&
-         c->result->audit_status==DOLLY_HFS_AUDIT_OK &&
-         !dolly_amiga_hfs_call(c->hfs,DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,c->volume,0,plan->length,0,c->result) &&
-         c->result->audit_status==DOLLY_HFS_AUDIT_OK);
+    return hfs_verify_edited_tree(c->hfs,c->volume,plan->length,plan->audit.issues,c->result);
 }
 
 static int run_hfs_partition_repair(VetWindow *v,DollyWarnings *review) {
@@ -7069,7 +7083,7 @@ static int run_hfs_partition_repair(VetWindow *v,DollyWarnings *review) {
     if(!hfs_commit_safe(&commit,0) ||
        dolly_block_open_backend(plan->length,read_hfs_partition,audit_device_no_close,&range,&volume)
             !=DOLLY_BLOCK_OK)goto done;
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_EXTENT_INDEX,volume,0,plan->length,0,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_LEAF_COUNT,volume,0,plan->length,0,&result);
     if(why)goto done;
     why="The verified HFS repair or partition changed. Run Disk Vet again.";
     if(!(pending=hfs_recheck_edits(plan,volume,&result,edits)) ||
@@ -7490,7 +7504,7 @@ static int run_hfs_repair_in_place(VetWindow *v) {
            dolly_block_read(source,bytes-2u*HFS_MDB_SECTOR,checked,sizeof(checked)).status!=DOLLY_BLOCK_OK ||
            memcmp(checked,edits[1].before,sizeof(checked)))goto done;
     }
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_EXTENT_INDEX,source,0,bytes,0,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_LEAF_COUNT,source,0,bytes,0,&result);
     if(why)goto done;
     planned=result.detail.repair.audit;
     why="The HFS repair has changed. Run Disk Vet again before writing.";
@@ -7499,8 +7513,8 @@ static int run_hfs_repair_in_place(VetWindow *v) {
     pending=apm?hfs_recheck_edits(apm,source,&result,edits):
                 hfs_collect_edits(source,result.view,bytes,&result.detail.repair,edits);
     if(!pending)goto done;
-    if(hfs_index_repair(planned.issues)) {
-        why="The HFS index differs from the reviewed repair. No bytes were changed.";
+    if(hfs_reviewed_tree_edit(planned.issues)) {
+        why="The HFS B-tree metadata differs from the reviewed repair. No bytes were changed.";
         /* APM already matched its reviewed edits above; flat FileDisk
          * needs the independent scan snapshot, not only an issue code. */
         if(pending!=2u || (!apm && (!v->hfs_flat_index_edits ||
@@ -7534,11 +7548,7 @@ static int run_hfs_repair_in_place(VetWindow *v) {
        result.audit_status!=DOLLY_HFS_AUDIT_OK || !result.detail.audit.ownership_scanned ||
        result.detail.audit.free_blocks!=planned.free_blocks ||
        result.detail.audit.allocated_blocks!=planned.allocated_blocks)goto rollback;
-    if(hfs_index_repair(planned.issues) &&
-       (dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,source,0,bytes,0,&result) ||
-        result.audit_status!=DOLLY_HFS_AUDIT_OK ||
-        dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,source,0,bytes,0,&result) ||
-        result.audit_status!=DOLLY_HFS_AUDIT_OK))goto rollback;
+    if(!hfs_verify_edited_tree(&hfs,source,bytes,planned.issues,&result))goto rollback;
     why=NULL;
     goto done;
 rollback:;
@@ -7600,7 +7610,8 @@ static void choose_hfs_repair_method(VetWindow *v) {
     const int extent_copy=v->hfs_repair_issue==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR;
     const int flat_index_write=v->hfs_flat_index_edits && v->hfs_flat_index_edits[1].limit;
     const int leaf_count=v->hfs_repair_issue==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR;
-    const int copy_only=leaf_count || thread_copy || ((index_copy || extent_copy) && !partition && !apm && !flat_index_write) ||
+    const int copy_only=thread_copy || (hfs_reviewed_tree_edit(v->hfs_repair_issue) &&
+                        !partition && !apm && !flat_index_write) ||
                         (partition && v->hfs_partition_repair->projected_copy_only) ||
                         (raw_apm && v->hfs_partition_repair->apm_copy_only) ||
                         (apm && (apm->apm_copy_only || apm->projected_copy_only));
@@ -7616,6 +7627,9 @@ static void choose_hfs_repair_method(VetWindow *v) {
                           .keep_text="Checking HFS repair..."};
     const int built=(!writable ||
         dolly_warning_add(&review,"Repair in place",
+            leaf_count?(partition || apm?
+            "Correct one verified HFS B-tree leaf record count in the selected partition. Quit ShapeShifter first.":
+            "Correct one verified HFS B-tree leaf record count. Detach this FileDisk from ShapeShifter first."):
             extent_copy?(partition || apm?
             "Correct one verified HFS Extents Overflow key in the selected partition. Quit ShapeShifter first.":
             "Correct one verified HFS Extents Overflow key. Detach this FileDisk from ShapeShifter first."):

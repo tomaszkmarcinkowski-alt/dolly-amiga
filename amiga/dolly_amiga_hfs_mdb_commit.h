@@ -104,6 +104,53 @@ static inline int dolly_hfs_inline_extent_index_edit(const unsigned char *mdb,ui
     return 1;
 }
 
+/* A leaf-record counter is writable only in node zero of exactly one
+ * inline metadata fork. Never accept a similarly formatted data sector. */
+static inline int dolly_hfs_inline_leaf_count_edit(const unsigned char *mdb,uint64_t sectors,
+                                                   HfsFileMdbEdit *edit,unsigned first) {
+    if(sectors<6u || memcmp(mdb,"BD",2u) || edit->offset%512u || first!=20u)return 0;
+    const unsigned start=hfs_edit_read16(mdb+28),count=hfs_edit_read16(mdb+18);
+    const uint32_t block=(uint32_t)hfs_edit_read16(mdb+20)*65536u+hfs_edit_read16(mdb+22);
+    const uint64_t sector=edit->offset/512u;
+    if(start<3u || sector<start || sector>=sectors-2u || !block || block%512u)return 0;
+    const unsigned stride=block/512u;
+    if((sector-start)%stride)return 0;
+    const uint64_t allocation=(sector-start)/stride;
+    uint32_t total=0;
+    unsigned key=0,owners=0;
+    for(unsigned tree=0;tree<2u;++tree) {
+        const unsigned base=tree?150u:134u;
+        uint64_t blocks=0;
+        for(unsigned i=0;i<3u;++i) {
+            const unsigned from=hfs_edit_read16(mdb+base+4u*i);
+            const unsigned n=hfs_edit_read16(mdb+base+4u*i+2u);
+            if(n && (from>=count || n>count-from))return 0;
+            blocks+=n;
+            if(n && allocation>=from && allocation-from<n)++owners;
+        }
+        if(hfs_edit_read16(mdb+base+2u) && allocation==hfs_edit_read16(mdb+base)) {
+            const unsigned at=tree?146u:130u;
+            const uint32_t bytes=(uint32_t)hfs_edit_read16(mdb+at)*65536u+hfs_edit_read16(mdb+at+2u);
+            if(key || bytes<1024u || bytes%512u || blocks*stride<bytes/512u)return 0;
+            total=bytes/512u;
+            key=tree?37u:7u;
+        }
+    }
+    const unsigned char *old=edit->before,*next=edit->after;
+    if(!key || owners!=1u || old[8]!=1u || old[9] || hfs_edit_read16(old+10)!=3u ||
+       old[4] || old[5] || old[6] || old[7] ||
+       hfs_edit_read16(old+510u)!=14u || hfs_edit_read16(old+508u)!=120u ||
+       hfs_edit_read16(old+506u)!=248u || hfs_edit_read16(old+504u)!=504u ||
+       !hfs_edit_read16(old+14u) || hfs_edit_read16(old+32u)!=512u ||
+       hfs_edit_read16(old+34u)!=key ||
+       (uint32_t)hfs_edit_read16(old+36u)*65536u+hfs_edit_read16(old+38u)!=total ||
+       memcmp(old,next,20u) || !memcmp(old+20u,next+20u,4u) ||
+       !(next[20] || next[21] || next[22] || next[23]) || memcmp(old+24u,next+24u,488u))return 0;
+    edit->first=20u;
+    edit->limit=24u;
+    return 1;
+}
+
 /* Snapshot only the known changed sectors for review of a read-only
  * projection. The resulting records have no writable byte range. */
 static inline unsigned dolly_hfs_copy_snapshot(DollyBlockSource *source,DollyBlockSource *view,

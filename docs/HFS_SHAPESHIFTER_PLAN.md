@@ -2040,7 +2040,15 @@ rooted index and cross-checking leaf links independently of the stored
 count; it does not scan unattached sectors or recover missing records.
 A projected four-byte header change must pass strict Catalog and Extents
 Overflow checks, allocation ownership and exact node-map verification.
-The staged FileDisk is audited again before publishing. The original
-FileDisk or selected APM/RDB volume is unchanged. This is a copy-only
-repair; more than one bad count, an empty tree with contradictory fields,
-or unrelated metadata damage is refused.
+The copy path audits the staged FileDisk before publishing and leaves
+the original untouched. More than one bad count, an empty tree with
+contradictory fields, or unrelated metadata damage is refused.
+
+The verified leaf-record counter repair can also run in place on an
+exclusively locked FileDisk or on a selected, isolated APM/RDB volume.
+Dolly's native writer independently confirms the target is B-tree node
+zero in exactly one inline metadata fork and that only that node's
+four-byte counter changes. It matches the reviewed sector and MDB before
+writing and rechecks both trees, the node maps and allocation ownership
+after readback; on verification failure it restores the prior sector.
+When it cannot establish a writable scope, repair to a copy remains available.

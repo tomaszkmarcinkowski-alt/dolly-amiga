@@ -340,7 +340,8 @@ static int index_partition_audit(void *context) {
         dolly_hfs_audit_ownership(io->source,0,io->partition->length,&audit)==DOLLY_HFS_AUDIT_OK &&
         audit.ownership_scanned &&
         dolly_hfs_audit_catalog_order(io->source,0,io->partition->length,NULL)==DOLLY_HFS_GRAPH_OK &&
-        dolly_hfs_audit_extent_index(io->source,0,io->partition->length)==DOLLY_HFS_AUDIT_OK;
+        dolly_hfs_audit_extent_index(io->source,0,io->partition->length)==DOLLY_HFS_AUDIT_OK &&
+        dolly_hfs_verify_node_maps(io->source,io->partition->length);
 }
 
 static void test_index_partition(const Bytes *damaged,const Bytes *expected,
@@ -711,6 +712,52 @@ int main(int argc,char **argv) {
         bytes.p[at+100]^=1;
         req.close_view=view;
         assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
+        memset(edits,0,sizeof(edits));
+        const unsigned char *mdb=bytes.p+2u*SECTOR;
+        HfsFileMdbEdit *header=&edits[1];
+        edits[0].offset=2u*SECTOR;
+        memcpy(edits[0].before,mdb,SECTOR);
+        memcpy(edits[0].after,mdb,SECTOR);
+        header->offset=at;
+        memcpy(header->before,bytes.p+at,SECTOR);
+        memcpy(header->after,expected.p+at,SECTOR);
+        assert(dolly_hfs_inline_leaf_count_edit(mdb,bytes.length/SECTOR,header,20u));
+        assert(header->first==20u && header->limit==24u);
+        assert(!dolly_hfs_inline_leaf_count_edit(mdb,bytes.length/SECTOR,header,21u));
+        for(unsigned i=0;i<SECTOR;++i) {
+            if(i>=20u && i<24u)continue;
+            header->after[i]^=1u;
+            assert(!dolly_hfs_inline_leaf_count_edit(mdb,bytes.length/SECTOR,header,20u));
+            header->after[i]^=1u;
+        }
+        const unsigned is_catalog=header->before[35]==37u;
+        unsigned char disputed[SECTOR];
+        memcpy(disputed,mdb,SECTOR);
+        const unsigned owner=is_catalog?150u:134u,other=is_catalog?134u:150u;
+        memcpy(disputed+other,disputed+owner,4u);
+        assert(!dolly_hfs_inline_leaf_count_edit(disputed,bytes.length/SECTOR,header,20u));
+        memcpy(disputed,mdb,SECTOR);
+        ++disputed[owner+1u]; /* Sector no longer maps to node zero. */
+        assert(!dolly_hfs_inline_leaf_count_edit(disputed,bytes.length/SECTOR,header,20u));
+        memcpy(disputed,mdb,SECTOR);
+        disputed[(is_catalog?146u:130u)+2u]^=2u; /* MDB tree size contradicts header. */
+        assert(!dolly_hfs_inline_leaf_count_edit(disputed,bytes.length/SECTOR,header,20u));
+        header->before[507]^=1u;header->after[507]^=1u;
+        assert(!dolly_hfs_inline_leaf_count_edit(mdb,bytes.length/SECTOR,header,20u));
+        header->before[507]^=1u;header->after[507]^=1u;
+        HfsFileMdbEdit replayed[2];
+        memcpy(replayed,edits,sizeof(replayed));
+        replayed[0].before[34]^=1u;
+        assert(!dolly_hfs_same_edits(edits,replayed));
+        memcpy(replayed,edits,sizeof(replayed));
+        replayed[1].before[100]^=1u;
+        assert(!dolly_hfs_same_edits(edits,replayed));
+        test_index_partition(&bytes,&expected,edits);
+        memcpy(bytes.p+at+header->first,header->after+header->first,4u);
+        assert(!memcmp(bytes.p,expected.p,bytes.length));
+        req.source=input;
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_VERIFY_NODE_MAPS,&req));
+        assert(result.audit_status==DOLLY_HFS_AUDIT_OK);
         dolly_block_close(input);
         free(expected.p);free(bytes.p);
         return 0;
