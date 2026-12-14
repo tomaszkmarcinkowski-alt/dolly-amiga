@@ -106,6 +106,13 @@ typedef struct HfsPartitionRepair {
 } HfsPartitionRepair;
 #endif
 
+enum { VET_LOG_PAGE_ROWS=16, VET_LOG_PAGES=LOG_LINES/VET_LOG_PAGE_ROWS };
+typedef struct VetLogRow {
+    UBYTE level;
+    char text[LOG_COLS];
+} VetLogRow;
+typedef char VetLogPageCount[(LOG_LINES%VET_LOG_PAGE_ROWS)==0?1:-1];
+
 typedef struct VetWindow {
     struct Window *w,*parent;
     struct Gadget *gadgets,*stop,*scroll,*recover,*pick_list[2];
@@ -176,8 +183,10 @@ typedef struct VetWindow {
     const char *path,*result;
     DollyVetLevel result_level;
     VetPaint paint;
-    char log[LOG_LINES][LOG_COLS];
-    UBYTE log_level[LOG_LINES];
+    /* Keep the first page even under memory pressure. Further pages
+     * only exist once the audit actually has that many findings. */
+    VetLogRow first_log[VET_LOG_PAGE_ROWS];
+    VetLogRow *more_log[VET_LOG_PAGES-1u];
 } VetWindow;
 
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
@@ -242,9 +251,23 @@ static unsigned view_count(const VetWindow *v) {
     return tree_lines(v)+v->count;
 }
 
+static const VetLogRow *log_row(const VetWindow *v,unsigned index) {
+    const unsigned page=index/VET_LOG_PAGE_ROWS;
+    const VetLogRow *rows=page?v->more_log[page-1u]:v->first_log;
+    return &rows[index%VET_LOG_PAGE_ROWS];
+}
+
+static void reset_log(VetWindow *v) {
+    for(unsigned i=0;i<VET_LOG_PAGES-1u;++i) {
+        if(v->more_log[i])FreeVec(v->more_log[i]);
+        v->more_log[i]=NULL;
+    }
+    v->count=v->omitted=v->top=0;
+}
+
 static const char *view_line(const VetWindow *v,unsigned row,char buf[LOG_COLS]) {
     const unsigned lines=tree_lines(v);
-    if(row>=lines)return v->log[row-lines];
+    if(row>=lines)return log_row(v,row-lines)->text;
     if(!row)return "Undelete results (inferred paths; nothing written)";
     if(row==lines-1u)return "--- Scan log ---";
     const DollyVetUndeleteRow *r=dolly_vet_undelete_tree_row(v->tree,row-1u);
@@ -266,14 +289,19 @@ static unsigned last_top(const VetWindow *v) {
 static void add_line(void *ctx,DollyVetLevel level,uint32_t block,const char *s) {
     VetWindow *v=ctx;
     const char *tag=level==DOLLY_VET_INFO?"INFO":level==DOLLY_VET_ISSUE?"ERR!":"LIMIT";
-    if(v->count==LOG_LINES) {
-        if(v->omitted!=~0u)++v->omitted;
-        v->changed=1;
-        return;
+    if(v->count==LOG_LINES || v->omitted)goto omitted;
+    const unsigned page=v->count/VET_LOG_PAGE_ROWS;
+    VetLogRow *rows=v->first_log;
+    if(page) {
+        VetLogRow **entry=&v->more_log[page-1u];
+        if(!*entry)*entry=AllocVec(sizeof(v->first_log),MEMF_PUBLIC);
+        if(!*entry)goto omitted;
+        rows=*entry;
     }
     const int following=v->top==last_top(v);
-    v->log_level[v->count]=(UBYTE)level;
-    char *dst=v->log[v->count++];
+    VetLogRow *line=&rows[v->count++%VET_LOG_PAGE_ROWS];
+    line->level=(UBYTE)level;
+    char *dst=line->text;
     int prefix=block==DOLLY_VET_NO_BLOCK?snprintf(dst,LOG_COLS,"[%s] ",tag):
                  snprintf(dst,LOG_COLS,"[%s] Block %lu: ",tag,(unsigned long)block);
     if(prefix>=0 && (size_t)prefix<LOG_COLS) {
@@ -283,6 +311,10 @@ static void add_line(void *ctx,DollyVetLevel level,uint32_t block,const char *s)
         dst[(size_t)prefix+text_n]=0;
     } else dst[0]=0;
     if(following)v->top=last_top(v);
+    v->changed=1;
+    return;
+omitted:
+    if(v->omitted!=~0u)++v->omitted;
     v->changed=1;
 }
 
@@ -341,7 +373,7 @@ static void paint_log(VetWindow *v,struct RastPort *rp,const UWORD *pen,int full
         const int present=row<count,was_present=old_row<p->count;
         if(full ? present : present!=was_present || (present && row!=old_row)) {
             char buf[LOG_COLS];
-            const int error=present && row>=tree && v->log_level[row-tree]!=DOLLY_VET_INFO;
+            const int error=present && row>=tree && log_row(v,row-tree)->level!=DOLLY_VET_INFO;
             if(error!=bold) {
                 SetSoftStyle(rp,error?FSF_BOLD:0,FSF_BOLD);
                 bold=error;
@@ -1885,7 +1917,8 @@ static void run_undelete_export(VetWindow *v) {
     if(!n)return;
     v->selected=n;
     v->export_mode=v->running=1;v->tree_visible=v->reached_end=v->stop_now=0;
-    v->count=v->omitted=v->top=v->processed=v->recovered=0;
+    reset_log(v);
+    v->processed=v->recovered=0;
     v->stage=DOLLY_VET_SOURCE;v->bytes=0;v->paint.valid=0;
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Rechecking selected files; source stays read-only.");
     if(v->history_layout.dos_type&1u)
@@ -5392,6 +5425,7 @@ static int choose_rebuild_files(VetWindow *v,const char *title,const RebuildChoi
 done:
     close_view(pick);
     free_pick_rows(pick);
+    reset_log(pick);
     free(pick);
     return result;
 }
@@ -7874,6 +7908,7 @@ done:
     dolly_vet_undelete_tree_close(v->tree);
     if(v->operation_segment)UnLoadSeg(v->operation_segment);
     dolly_rdb_rebuild_free(&v->draft);
+    reset_log(v);
     free(v);
     return ok;
 }
