@@ -185,7 +185,14 @@ static int audit_apm_hfs(VetWindow *,DollyBlockSource *,uint64_t,DollySurfaceSca
 static int audit_partition_hfs(VetWindow *,DollyBlockSource *,uint64_t,uint64_t,uint32_t,uint64_t);
 #endif
 
-static int setup(VetWindow *,struct Screen *);
+/* Keep scan/repair and incremental redraw at the target's normal
+ * optimization level. Only measure size optimization in one-shot UI. */
+#if defined(__GNUC__) && !defined(__clang__) && defined(__OPTIMIZE__)
+#define VET_UI_SIZE __attribute__((optimize("Os")))
+#else
+#define VET_UI_SIZE
+#endif
+static VET_UI_SIZE int setup(VetWindow *,struct Screen *);
 static LONG footer_counter_width(const VetWindow *v,struct RastPort *rp,int selecting) {
     LONG digit_width=0;
     for(char d='0';d<='9';++d) {
@@ -200,8 +207,8 @@ static LONG footer_counter_width(const VetWindow *v,struct RastPort *rp,int sele
     return TextLength(rp,(STRPTR)label,(ULONG)strlen(label))+digits*digit_width;
 }
 
-static int layout(VetWindow *);
-static void close_view(VetWindow *);
+static VET_UI_SIZE int layout(VetWindow *);
+static VET_UI_SIZE void close_view(VetWindow *);
 static void run_undelete_export(VetWindow *);
 static void run_sfs_export(VetWindow *);
 static void audit_device_no_close(void *);
@@ -511,7 +518,7 @@ static int path_unused(const char *s) {
     return IoErr()==ERROR_OBJECT_NOT_FOUND;
 }
 
-static void save_log(VetWindow *v) {
+static VET_UI_SIZE void save_log(VetWindow *v) {
     struct FileRequester *f;
     char path[256],partial[261],summary[310],count[21];
     BPTR dest=0,fh=0;
@@ -929,7 +936,7 @@ typedef struct VetPartitionRow {
     int unavailable;
 } VetPartitionRow;
 
-static int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,unsigned count,
+static VET_UI_SIZE int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,unsigned count,
                          const char *title,const char *action,int multiple,int review,const char *alt,int fixed_columns) {
     struct Window *w=NULL;
     struct Gadget *gadgets=NULL,*last,*scan,*listview;
@@ -1106,7 +1113,7 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
     return result;
 }
 
-static void close_view(VetWindow *v) {
+static VET_UI_SIZE void close_view(VetWindow *v) {
     if(v->w) {
         v->saved_x=v->w->LeftEdge;v->saved_y=v->w->TopEdge;
         v->saved_width=v->w->Width;v->saved_height=v->w->Height;
@@ -1120,7 +1127,7 @@ static void close_view(VetWindow *v) {
     v->visual=NULL;v->di=NULL;v->detached=0;
 }
 
-static int layout(VetWindow *v) {
+static VET_UI_SIZE int layout(VetWindow *v) {
     struct NewGadget ng={0};
     struct Gadget *last;
     const int following=v->top==last_top(v);
@@ -1266,7 +1273,7 @@ static int layout(VetWindow *v) {
     return 1;
 }
 
-static int setup(VetWindow *v,struct Screen *screen) {
+static VET_UI_SIZE int setup(VetWindow *v,struct Screen *screen) {
     const LONG top=(LONG)screen->BarHeight+2;
     const LONG usable=(LONG)screen->Height-top;
     LONG width=v->saved_width?v->saved_width:600;
