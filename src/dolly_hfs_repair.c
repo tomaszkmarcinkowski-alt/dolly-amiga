@@ -20,6 +20,8 @@ typedef struct HfsRepairView {
     unsigned char before[2][SECTOR];
     unsigned char free_bytes[2];
     unsigned char blessing[4];
+    uint64_t bitmap_offset; /* Zero unless exactly one bitmap sector needs repair. */
+    unsigned char bitmap_before[SECTOR],bitmap_after[SECTOR];
     int bless;
     unsigned replace_index,replace_bytes; /* Zero length for counter-only repair. */
 } HfsRepairView;
@@ -69,6 +71,7 @@ static DollyBlockReadResult repaired_read(void *context,uint64_t offset,void *bu
         if(memcmp((unsigned char *)buffer+(size_t)(lo-offset),
                   v->before[i]+(size_t)(lo-start),(size_t)(hi-lo)))
             return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+        if(v->bitmap_offset)continue;
         const unsigned char *patch=v->bless?v->blessing:v->replace_bytes?v->before[1u-i]:v->free_bytes;
         if((v->replace_bytes && i!=v->replace_index) || (v->bless && i))continue;
         uint64_t first=start+(v->bless?92u:v->replace_bytes?0u:FREE_FIELD);
@@ -78,7 +81,63 @@ static DollyBlockReadResult repaired_read(void *context,uint64_t offset,void *bu
             memcpy((unsigned char *)buffer+(size_t)(from-offset),
                    patch+(size_t)(from-first),(size_t)(to-from));
     }
+    if(v->bitmap_offset) {
+        const uint64_t start=v->bitmap_offset;
+        const uint64_t lo=offset>start?offset:start;
+        const uint64_t hi=offset+bytes<start+SECTOR?offset+bytes:start+SECTOR;
+        if(lo<hi) {
+            unsigned char *at=(unsigned char *)buffer+(size_t)(lo-offset);
+            const size_t within=(size_t)(lo-start),n=(size_t)(hi-lo);
+            if(memcmp(at,v->bitmap_before+within,n))
+                return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+            memcpy(at,v->bitmap_after+within,n);
+        }
+    }
     return r;
+}
+
+static int plan_bitmap(HfsRepairView *v,uint64_t length,DollyHfsAudit *out) {
+    const unsigned char *primary=v->before[0],*alternate=v->before[1];
+    const unsigned allowed=DOLLY_HFS_METADATA_MARKED_FREE|DOLLY_HFS_CLAIMED_BLOCK_FREE|
+                           DOLLY_HFS_FREE_COUNT_DIFFERS;
+    /* This is not a blind rebuild: never clear a bit. Require the two
+     * defined MDBs to match and to independently record the expected
+     * final allocation count. Reject dirty or software-locked media. */
+    if(memcmp(primary,alternate,MDB_BYTES) || (get16(primary+10)&0x8000u))return 0;
+    const unsigned total=get16(primary+18);
+    unsigned char *owned=calloc((total+7u)/8u,1);
+    if(!owned)return 0;
+    unsigned char sector[SECTOR],projected[SECTOR];
+    int ok=0;
+    if(dolly_hfs_audit_claims(v->source,length,out,owned,(total+7u)/8u)!=DOLLY_HFS_AUDIT_ISSUES ||
+       !out->ownership_scanned || !out->claimed_free_blocks || (out->issues&~allowed) ||
+       out->claimed_free_blocks>out->free_blocks ||
+       out->free_blocks-out->claimed_free_blocks!=get16(primary+FREE_FIELD))goto done;
+    uint32_t fixed=0;
+    for(unsigned base=0;base<total;base+=4096u) {
+        const uint64_t off=((uint64_t)out->bitmap_sector+base/4096u)*SECTOR;
+        if(dolly_block_read(v->source,off,sector,SECTOR).status!=DOLLY_BLOCK_OK)goto done;
+        memcpy(projected,sector,SECTOR);
+        unsigned valid=total-base;
+        if(valid>4096u)valid=4096u;
+        for(unsigned bit=0;bit<valid;++bit) {
+            const unsigned mask=0x80u>>(bit%8u);
+            const int expected=(owned[(base+bit)/8u]&mask)!=0;
+            const int present=(sector[bit/8u]&mask)!=0;
+            if(present && !expected)goto done;
+            if(expected && !present){projected[bit/8u]|=(unsigned char)mask;++fixed;}
+        }
+        if(memcmp(sector,projected,SECTOR)) {
+            if(v->bitmap_offset)goto done;
+            v->bitmap_offset=off;
+            memcpy(v->bitmap_before,sector,SECTOR);
+            memcpy(v->bitmap_after,projected,SECTOR);
+        }
+    }
+    ok=v->bitmap_offset && fixed==out->claimed_free_blocks;
+done:
+    free(owned);
+    return ok;
 }
 
 const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_recovery,
@@ -168,6 +227,27 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
     }
     const DollyHfsAuditStatus status=plan->audit_status=
         dolly_hfs_audit_ownership(source,0,length,&plan->audit);
+    if(allow_mdb_recovery && status==DOLLY_HFS_AUDIT_ISSUES &&
+       (plan->audit.issues&(DOLLY_HFS_METADATA_MARKED_FREE|DOLLY_HFS_CLAIMED_BLOCK_FREE))) {
+        why="Cannot repair the HFS allocation bitmap safely: ownership or MDB counts disagree, or multiple sectors need repair.";
+        DollyHfsAudit original,after;
+        if(!plan_bitmap(v,length,&original) ||
+           dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
+        if(dolly_hfs_audit_mdb_candidate(*view,length,&after)!=DOLLY_HFS_AUDIT_OK ||
+           !after.ownership_scanned || after.free_blocks!=plan->previous_alternate ||
+           after.allocated_blocks!=original.allocated_blocks+original.claimed_free_blocks ||
+           after.catalog_files!=original.catalog_files || after.data_blocks!=original.data_blocks ||
+           after.resource_blocks!=original.resource_blocks ||
+           after.overflow_records_matched!=original.overflow_records_matched) {
+            dolly_block_close(*view);
+            *view=NULL;
+            return "The projected HFS bitmap repair failed verification.";
+        }
+        plan->audit=after;
+        plan->audit.issues=DOLLY_HFS_BITMAP_REPAIR;
+        plan->audit.claimed_free_blocks=original.claimed_free_blocks;
+        return NULL;
+    }
     const uint32_t free_blocks=plan->audit.free_blocks;
     if(status==DOLLY_HFS_AUDIT_OK) {
         if(plan->previous_alternate==free_blocks) {

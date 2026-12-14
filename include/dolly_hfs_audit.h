@@ -31,7 +31,8 @@ enum {
     DOLLY_HFS_ERASED_PRIMARY = 1u << 16,
     DOLLY_HFS_SIGNATURE_PRESERVES_BLESSING = 1u << 17,
     DOLLY_HFS_ERASED_ALTERNATE = 1u << 18,
-    DOLLY_HFS_BAD_ALTERNATE_SIGNATURE = 1u << 19
+    DOLLY_HFS_BAD_ALTERNATE_SIGNATURE = 1u << 19,
+    DOLLY_HFS_BITMAP_REPAIR = 1u << 20
 };
 
 typedef struct DollyHfsAudit {
@@ -64,6 +65,11 @@ DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t 
  * volume name, root counts, next CNID and Classic blessing. */
 DollyHfsAuditStatus dolly_hfs_audit_mdb_candidate(DollyBlockSource *source,uint64_t bytes,
                                                  DollyHfsAudit *out);
+/* Like the strict MDB audit; emits the independent ownership bitmap only
+ * after every supported fork and overflow record has been accounted for.
+ * Ownership may be verified even when the on-disk allocation bits differ. */
+DollyHfsAuditStatus dolly_hfs_audit_claims(DollyBlockSource *,uint64_t,
+                                         DollyHfsAudit *,unsigned char *,size_t);
 typedef struct DollyHfsFreeCountRepair {
     DollyHfsAudit audit;
     DollyHfsAuditStatus audit_status;

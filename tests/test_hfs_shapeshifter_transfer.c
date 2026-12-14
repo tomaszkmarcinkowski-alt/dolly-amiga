@@ -183,6 +183,52 @@ static void plugin_lifecycle(void) {
     dolly_block_close(input);
 }
 
+static void plugin_bitmap_lifecycle(void) {
+    unsigned char fixture[FROM],clean[FROM],readback[FROM];
+    hfs(fixture);
+    unsigned char *mdb=fixture+2*SECTOR,*leaf=fixture+6*SECTOR;
+    w16(mdb+12,1);w32(mdb+30,17);
+    mdb[36]=1;mdb[37]='V';
+    memcpy(fixture+30*SECTOR,mdb,SECTOR);
+    /* The strict repair proof requires a catalog root and its thread. */
+    w32(fixture+5*SECTOR+20,3);
+    memmove(leaf+138,leaf+14,110);
+    memset(leaf+14,0,124);
+    w16(leaf+10,3);w16(leaf+508,92);w16(leaf+506,146);w16(leaf+504,256);
+    /* Shift the original file to its exact 146-byte record boundary. */
+    memmove(leaf+146,leaf+138,110);
+    memset(leaf+138,0,8);
+    w32(leaf+148,2);
+    leaf[14]=7;w32(leaf+16,1);leaf[20]=1;leaf[21]='V';
+    leaf[22]=1;w16(leaf+26,1);w32(leaf+28,2);
+    leaf[92]=6;w32(leaf+94,2);
+    leaf[100]=3;w32(leaf+110,1);leaf[114]=1;leaf[115]='V';
+    memcpy(clean,fixture,FROM);
+    fixture[3*SECTOR]&=(unsigned char)~0x80u;
+    Bytes bytes={fixture,FROM};
+    DollyBlockSource *input=source(&bytes);
+    const DollyPluginHost common={.size=sizeof(common)};
+    const DollyOperationHost host={sizeof(host),&common,NULL};
+    DollyHfsPluginResult result;
+    DollyHfsPluginRequest req={sizeof(req),input,0,FROM,0,NULL,NULL,&result,NULL};
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&req));
+    DollyBlockSource *view=result.view;
+    assert(view && result.detail.repair.audit.issues==DOLLY_HFS_BITMAP_REPAIR &&
+           result.detail.repair.audit.claimed_free_blocks==1);
+    assert(dolly_block_read(view,0,readback,FROM).status==DOLLY_BLOCK_OK &&
+           !memcmp(clean,readback,FROM));
+    assert(fixture[3*SECTOR]==(clean[3*SECTOR]&~0x80u));
+    fixture[3*SECTOR]^=0x40u;
+    assert(dolly_block_read(view,3*SECTOR+0u,readback,1).status==DOLLY_BLOCK_EIO);
+    fixture[3*SECTOR]^=0x40u;
+    req.source=view;
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT,&req));
+    assert(result.audit_status==DOLLY_HFS_AUDIT_OK && result.detail.audit.ownership_scanned);
+    req.close_view=view;
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
+    dolly_block_close(input);
+}
+
 static Bytes read_fixture(const char *path) {
     FILE *f=fopen(path,"rb");
     assert(f && !fseek(f,0,SEEK_END));
@@ -349,6 +395,7 @@ int main(int argc,char **argv) {
     }
     assert(argc==1);
     plugin_lifecycle();
+    plugin_bitmap_lifecycle();
     static unsigned char flat[FROM],disk[DISK],old_disk[DISK],out[OUT],initial[FROM];
     hfs(flat);memcpy(initial,flat,FROM);
     rdb(disk);memcpy(old_disk,disk,DISK);

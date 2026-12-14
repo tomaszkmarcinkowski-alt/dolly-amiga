@@ -434,12 +434,13 @@ static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_reco
     return TREE_OK;
 }
 
-DollyHfsAuditStatus dolly_hfs_audit_trees(DollyBlockSource *source,uint64_t start,
-                                         uint64_t bytes,DollyHfsAudit *out) {
+static DollyHfsAuditStatus audit_trees(DollyBlockSource *source,uint64_t start,
+                                      uint64_t bytes,DollyHfsAudit *out,int claims_only) {
     DollyHfsAuditStatus status=dolly_hfs_audit(source,start,bytes,out);
     if(status!=DOLLY_HFS_AUDIT_OK && status!=DOLLY_HFS_AUDIT_ISSUES)return status;
-    if(out->issues & (DOLLY_HFS_BAD_PRIMARY | DOLLY_HFS_BAD_INLINE_EXTENTS |
-                      DOLLY_HFS_MDB_LAYOUT_DIFFERS | DOLLY_HFS_METADATA_MARKED_FREE)) {
+    const unsigned bad_layout=DOLLY_HFS_BAD_PRIMARY | DOLLY_HFS_BAD_INLINE_EXTENTS |
+                              DOLLY_HFS_MDB_LAYOUT_DIFFERS;
+    if((out->issues&bad_layout) || (!claims_only && (out->issues&DOLLY_HFS_METADATA_MARKED_FREE))) {
         out->issues|=DOLLY_HFS_TREE_CHECK_INCOMPLETE;
         return DOLLY_HFS_AUDIT_ISSUES;
     }
@@ -459,6 +460,11 @@ DollyHfsAuditStatus dolly_hfs_audit_trees(DollyBlockSource *source,uint64_t star
         else out->trees_checked|=1u<<i;
     }
     return out->issues?DOLLY_HFS_AUDIT_ISSUES:DOLLY_HFS_AUDIT_OK;
+}
+
+DollyHfsAuditStatus dolly_hfs_audit_trees(DollyBlockSource *source,uint64_t start,
+                                         uint64_t bytes,DollyHfsAudit *out) {
+    return audit_trees(source,start,bytes,out,0);
 }
 
 static TreeResult load_overflow(DollyBlockSource *source,uint64_t start,const HfsMdb *mdb,
@@ -482,8 +488,9 @@ static TreeResult load_overflow(DollyBlockSource *source,uint64_t start,const Hf
 
 
 static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t start,
-                                           uint64_t bytes,DollyHfsAudit *out,int check_identity) {
-    DollyHfsAuditStatus status=dolly_hfs_audit_trees(source,start,bytes,out);
+                                           uint64_t bytes,DollyHfsAudit *out,int check_identity,
+                                           unsigned char *map,size_t map_capacity) {
+    DollyHfsAuditStatus status=audit_trees(source,start,bytes,out,map!=NULL);
     if(status!=DOLLY_HFS_AUDIT_OK && status!=DOLLY_HFS_AUDIT_ISSUES)return status;
     if(out->trees_checked!=3u ||
        (out->issues & DOLLY_HFS_NOT_CLEANLY_UNMOUNTED)) {
@@ -572,6 +579,8 @@ static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t sta
             }
         }
     }
+    if(r==TREE_OK && map && map_capacity<(mdb.total+7u)/8u)r=TREE_LIMIT;
+    if(r==TREE_OK && map)memcpy(map,claims.map,(mdb.total+7u)/8u);
     free(claims.map);
     free(overflow.entries);
     if(r==TREE_IO || (r==TREE_OK &&
@@ -591,12 +600,17 @@ static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t sta
 
 DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t start,
                                              uint64_t bytes,DollyHfsAudit *out) {
-    return audit_ownership(source,start,bytes,out,0);
+    return audit_ownership(source,start,bytes,out,0,NULL,0);
 }
 
 DollyHfsAuditStatus dolly_hfs_audit_mdb_candidate(DollyBlockSource *source,uint64_t bytes,
                                                 DollyHfsAudit *out) {
-    return audit_ownership(source,0,bytes,out,1);
+    return audit_ownership(source,0,bytes,out,1,NULL,0);
+}
+
+DollyHfsAuditStatus dolly_hfs_audit_claims(DollyBlockSource *source,uint64_t bytes,
+                                          DollyHfsAudit *out,unsigned char *map,size_t capacity) {
+    return audit_ownership(source,0,bytes,out,1,map,capacity);
 }
 
 DollyHfsResizeStatus dolly_hfs_preview_resize(DollyBlockSource *source,uint64_t start,

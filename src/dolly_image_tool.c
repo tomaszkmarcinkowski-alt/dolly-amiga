@@ -1093,7 +1093,10 @@ static int repair_hfs_file(const char *input,const char *destination,int allow_m
     if(!publish_hfs_file(view,destination,repair.audit.allocated_blocks,repair.audit.free_blocks))
         goto done;
     ok=1;
-    if(repair.audit.issues==DOLLY_HFS_ERASED_PRIMARY)
+    if(repair.audit.issues==DOLLY_HFS_BITMAP_REPAIR)
+        printf("Verified HFS bitmap repair: %" PRIu32 " owned blocks marked used. Original image unchanged.\n",
+               repair.audit.claimed_free_blocks);
+    else if(repair.audit.issues==DOLLY_HFS_ERASED_PRIMARY)
         puts("Verified recovery of the erased primary HFS MDB from the alternate. Original image unchanged.\n"
              "The alternate may contain an older System Folder choice.");
     else if(repair.audit.issues==DOLLY_HFS_SIGNATURE_PRESERVES_BLESSING)

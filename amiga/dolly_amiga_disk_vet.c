@@ -6333,6 +6333,42 @@ static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *vie
                                   unsigned issue,HfsFileMdbEdit edits[2]) {
     unsigned pending=0;
     if(bytes<5u*HFS_MDB_SECTOR)return 0;
+    if(issue==DOLLY_HFS_BITMAP_REPAIR) {
+        HfsFileMdbEdit *header=&edits[0],*bitmap=&edits[1];
+        header->offset=2u*HFS_MDB_SECTOR;
+        header->first=header->limit=0;
+        if(dolly_block_read(source,header->offset,header->before,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
+           dolly_block_read(view,header->offset,header->after,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
+           memcmp(header->before,header->after,HFS_MDB_SECTOR) ||
+           memcmp(header->before,"BD",2u))return 0;
+        const unsigned char *mdb=header->before;
+        const unsigned start=(unsigned)mdb[14]*256u+mdb[15];
+        const unsigned count=(unsigned)mdb[18]*256u+mdb[19];
+        const unsigned first=(unsigned)mdb[28]*256u+mdb[29];
+        const unsigned end=start+(count+4095u)/4096u;
+        if(start<3u || start>=end || end>first || end>bytes/HFS_MDB_SECTOR-2u)return 0;
+        unsigned char before[HFS_MDB_SECTOR],after[HFS_MDB_SECTOR];
+        for(unsigned sector=start;sector<end;++sector) {
+            const uint64_t off=(uint64_t)sector*HFS_MDB_SECTOR;
+            if(dolly_block_read(source,off,before,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
+               dolly_block_read(view,off,after,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK)return 0;
+            if(!memcmp(before,after,HFS_MDB_SECTOR))continue;
+            if(pending)return 0;
+            const unsigned base=(sector-start)*4096u;
+            for(unsigned bit=0;bit<4096u;++bit) {
+                const unsigned mask=0x80u>>(bit%8u);
+                if(((before[bit/8u]^after[bit/8u])&mask) &&
+                   (base+bit>=count || (before[bit/8u]&mask)))return 0;
+            }
+            bitmap->offset=off;
+            bitmap->first=0;
+            bitmap->limit=HFS_MDB_SECTOR;
+            memcpy(bitmap->before,before,HFS_MDB_SECTOR);
+            memcpy(bitmap->after,after,HFS_MDB_SECTOR);
+            pending=2u;
+        }
+        return pending;
+    }
     for(unsigned i=0;i<2;++i) {
         HfsFileMdbEdit *e=&edits[i];
         e->offset=i?bytes-2u*HFS_MDB_SECTOR:2u*HFS_MDB_SECTOR;
@@ -6376,7 +6412,9 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
         const int alternate_erased=audit->issues==DOLLY_HFS_ERASED_ALTERNATE;
         const int signature=audit->issues==DOLLY_HFS_BAD_PRIMARY || preserved || alternate_signature;
         const int erased=audit->issues==DOLLY_HFS_ERASED_PRIMARY || alternate_erased;
-        v->result=view?(alternate_erased?"Erased alternate HFS MDB; repaired copy available":
+        const int bitmap=view && audit->issues==DOLLY_HFS_BITMAP_REPAIR;
+        v->result=view?(bitmap?"HFS allocation bitmap damage; verified repair available":
+                        alternate_erased?"Erased alternate HFS MDB; repaired copy available":
                         alternate_signature?"Damaged alternate HFS signature; repaired copy available":
                         erased?"Erased primary HFS MDB; repaired copy available":
                         signature?"Damaged primary HFS signature; repaired copy available":
@@ -6397,7 +6435,12 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
             add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,alternate_signature?
                 "Only the alternate MDB signature needs repair. Catalog and allocation checks passed.":
                 "The alternate MDB matches the primary except for its signature. Allocation checks passed.");
-        if(audit->bitmap_scanned) {
+        if(bitmap) {
+            snprintf(line,sizeof(line),"HFS bitmap: %lu verified used blocks are incorrectly marked free.",
+                     (unsigned long)audit->claimed_free_blocks);
+            add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,line);
+        }
+        if(audit->bitmap_scanned && !bitmap) {
             if(view && !signature && !erased)
                 snprintf(line,sizeof(line),"HFS free blocks: primary MDB %lu, alternate MDB %lu, verified bitmap %lu.",
                          (unsigned long)audit->recorded_free_blocks,
@@ -6421,7 +6464,7 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
            hfs_collect_edits(source,view,bytes,audit->issues,partition->edits)) {
             partition->audit=*audit;
             v->hfs_repair_available=v->repair_available=1;
-            v->result="Verified HFS MDB repair available";
+            v->result=bitmap?"Verified HFS bitmap repair available":"Verified HFS MDB repair available";
         } else if(view && !file_repair)
             v->result="HFS issues found on the selected partition; no writes";
         else if(view && !v->repair_available)
@@ -6675,10 +6718,13 @@ static unsigned hfs_recheck_edits(const HfsPartitionRepair *plan,DollyBlockSourc
                                   const DollyHfsPluginResult *result,HfsFileMdbEdit edits[2]) {
     const DollyHfsAudit *audit=&result->detail.repair.audit;
     if(audit->issues!=plan->audit.issues || audit->free_blocks!=plan->audit.free_blocks ||
-       audit->allocated_blocks!=plan->audit.allocated_blocks)return 0;
+       audit->allocated_blocks!=plan->audit.allocated_blocks ||
+       audit->claimed_free_blocks!=plan->audit.claimed_free_blocks)return 0;
     const unsigned pending=hfs_collect_edits(source,result->view,plan->length,audit->issues,edits);
     for(unsigned i=0;pending && i<2;++i)
-        if(memcmp(edits[i].before,plan->edits[i].before,sizeof(edits[i].before)) ||
+        if(edits[i].offset!=plan->edits[i].offset || edits[i].first!=plan->edits[i].first ||
+           edits[i].limit!=plan->edits[i].limit ||
+           memcmp(edits[i].before,plan->edits[i].before,sizeof(edits[i].before)) ||
            memcmp(edits[i].after,plan->edits[i].after,sizeof(edits[i].after)))return 0;
     return pending;
 }
@@ -6785,7 +6831,7 @@ static int run_hfs_partition_repair(VetWindow *v,DollyWarnings *review) {
        !hfs_repair_partition_matches(v,&scan) ||
        (plan->apm_entry && !hfs_apm_write_map_safe(scan.source,plan)))goto done;
     dolly_amiga_hfs_close(&hfs);
-    why="The verified MDB sectors changed before repair.";
+    why="The verified HFS metadata sectors changed before repair.";
     for(unsigned i=0;i<2;++i) {
         unsigned char actual[HFS_MDB_SECTOR];
         if(dolly_block_read(volume,edits[i].offset,actual,sizeof(actual)).status!=DOLLY_BLOCK_OK ||
@@ -6802,9 +6848,9 @@ static int run_hfs_partition_repair(VetWindow *v,DollyWarnings *review) {
         why="The driver rejected the write. No sectors were written.";offer_copy=1;break;
     case DOLLY_HFS_MDB_VERIFIED: why=NULL;attempted=1;break;
     case DOLLY_HFS_MDB_ROLLED_BACK:
-        why="Could not verify the repair. The original MDB sectors were restored.";attempted=1;break;
+        why="Could not verify the repair. The original HFS metadata sectors were restored.";attempted=1;break;
     case DOLLY_HFS_MDB_RECOVERY_REQUIRED:
-        why="Could not verify or restore the MDBs. Check the partition before use.";attempted=1;break;
+        why="Could not verify or restore the HFS metadata. Check the partition before use.";attempted=1;break;
     }
     goto done;
 cancelled:
@@ -6905,7 +6951,11 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
        (!drawer && !(drawer=choose_image_copy_window(
             review->retained_window?review->retained_window:v->w,
             name,path,"Save repaired HFS image","repaired.hfv"))))goto done;
-    if(repair.audit.issues==DOLLY_HFS_ERASED_PRIMARY)
+    if(repair.audit.issues==DOLLY_HFS_BITMAP_REPAIR)
+        snprintf(message,sizeof(message),
+            "Mark %lu verified used blocks in the new FileDisk? Only one bitmap sector will change. "
+            "The original stays read-only.",(unsigned long)repair.audit.claimed_free_blocks);
+    else if(repair.audit.issues==DOLLY_HFS_ERASED_PRIMARY)
         snprintf(message,sizeof(message),
             "Restore the erased primary MDB from the alternate into a new FileDisk?\n"
             "The alternate may contain an older System Folder choice. The original stays read-only.");
@@ -7160,7 +7210,7 @@ static int run_hfs_repair_in_place(VetWindow *v) {
     planned=result.detail.repair.audit;
     why="The HFS repair has changed. Run Disk Vet again before writing.";
     if(planned.issues!=v->hfs_repair_issue)goto done;
-    why="The HFS repair would change bytes outside the expected MDB fields.";
+    why="The HFS repair would change bytes outside the verified metadata.";
     pending=apm?hfs_recheck_edits(apm,source,&result,edits):
                 hfs_collect_edits(source,result.view,bytes,planned.issues,edits);
     if(!pending)goto done;
@@ -7210,8 +7260,8 @@ rollback:;
     dolly_amiga_diagnostic_dispose(&reader);
     for(unsigned i=0;safe_to_restore && i<2;++i)
         if((attempted&(1u<<i)) && !hfs_file_mdb_write(file,&edits[i],edits[i].before))restored=0;
-    why=restored?"Could not verify the repair. The original MDB bytes were restored.":
-                 "Could not verify or restore the MDBs. Check the image before using it again.";
+    why=restored?"Could not verify the repair. The original HFS metadata bytes were restored.":
+                 "Could not verify or restore the HFS metadata. Check the image before using it again.";
 done:;
     char result_message[192];
     if(why)snprintf(result_message,sizeof(result_message),"%s",why);
@@ -7262,6 +7312,9 @@ static void choose_hfs_repair_method(VetWindow *v) {
                           .keep_text="Checking HFS repair..."};
     const int built=(!writable ||
         dolly_warning_add(&review,"Repair in place",
+            v->hfs_repair_issue==DOLLY_HFS_BITMAP_REPAIR?
+            "Mark verified used blocks in one allocation bitmap sector of the selected volume. "
+            "Quit ShapeShifter or detach the volume first. Data, directory blocks and disk maps stay unchanged.":
             raw_apm?"Repair only the verified directory-block fields in the selected APM volume. "
             "Quit ShapeShifter first. If the primary MDB was erased, the backup may carry "
             "an older startup folder.":

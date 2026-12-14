@@ -1792,3 +1792,26 @@ revalidation, malformed and overlapping entries, smaller targets,
 exact selected-volume bytes and read bounds. The user-facing WinUAE
 run (Cancel and exact sector comparison with a neighboring partition)
 and the 3.12 two-volume attachment test are separate QA gates.
+
+### Disk Vet: corroborated HFS Standard allocation-bitmap repair
+
+The conservative repair path can mark used blocks incorrectly marked free,
+including blocks owned by the Catalog or Extents Overflow file and user
+data/resource forks. It requires the complete supported ownership walk
+and the strict MDB identity checks. Both clean, unlocked MDBs must agree
+byte-for-byte in their defined fields, and their free-block count must
+already match the independently projected bitmap. Padding and all unrelated
+data are preserved. Dolly refuses orphan allocations, conflicting owners,
+uncorroborated counts, and damage spanning multiple bitmap sectors.
+
+Disk Vet exposes this as the same in-place or repaired FileDisk choice
+used for MDB repairs. The plugin supplies a checked read-only projection
+with a pinned sector preimage. Dolly restricts native writes to the
+verified bitmap sector within the selected volume, rechecks the plan,
+uses the existing guard and readback/rollback, and scopes APM separately
+from its neighboring volumes. The host command is `repair-hfs-mdb`;
+`repair-hfs-free-count` still limits edits to the MDB counters.
+
+This is not general catalog or extents-tree reconstruction, nor does it
+repair HFS Plus/HFSX. Unsupported overflow chains, malformed tree topology
+and missing records remain refusal cases rather than guesses.

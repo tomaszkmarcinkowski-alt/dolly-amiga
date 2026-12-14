@@ -323,6 +323,35 @@ def run_owner_cases(tool, folder):
     intact[PRIMARY + 500] = 0xa5
     intact[ALT + 500] = 0x5a
     intact[80] = 0xfe
+    # The complete catalog and matching MDB pair can prove a missing
+    # allocation bit, but may never be used to discard an orphan.
+    bitmap = 3 * SECTOR
+    lost_bit = intact[:]
+    first_owned = next(bit for bit in range(8) if intact[bitmap] & (0x80 >> bit))
+    lost_bit[bitmap] &= ~(0x80 >> first_owned)
+    assert b"Verified HFS bitmap repair" in run_mdb_repair(lost_bit, True)
+    assert repaired.read_bytes() == intact
+    repaired.unlink()
+    data_bit = intact[:]
+    data_bit[bitmap + 30 // 8] &= ~(0x80 >> (30 % 8))  # Resource fork.
+    assert b"Verified HFS bitmap repair" in run_mdb_repair(data_bit, True)
+    assert repaired.read_bytes() == intact
+    repaired.unlink()
+    two_sectors = lost_bit[:]
+    two_sectors[bitmap + 4700 // 8] &= ~(0x80 >> (4700 % 8))
+    run_mdb_repair(two_sectors)
+    assert not repaired.exists()
+    orphan = lost_bit[:]
+    orphan[bitmap + 1] |= 1
+    run_mdb_repair(orphan)
+    assert not repaired.exists()
+    mismatch = lost_bit[:]
+    mismatch[ALT + 34] ^= 1
+    run_mdb_repair(mismatch)
+    assert not repaired.exists()
+    run_repair(lost_bit)
+    assert not repaired.exists()
+
     missing = intact[:]
     missing[PRIMARY:PRIMARY + 162] = bytes(162)
     assert b"erased primary HFS MDB" in run_mdb_repair(missing, True)
