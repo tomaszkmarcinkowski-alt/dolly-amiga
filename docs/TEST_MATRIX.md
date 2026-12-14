@@ -110,6 +110,24 @@ combined OFS/FFS, PFS and SFS test batch.
   complete read-only draft, conflict without approval, and multipart
   relinking. Source images remained unchanged and result RAW matched
   the reference. The ordinary executable is 996,744 bytes.
+- At `bf8de79`, only one-shot transfer/image review and setup helpers
+  use GCC size optimization. A same-profile AmigaOS 3.1 real-speed
+  68000 survey of the 1,936-sector synthetic HDF took 29.578 s on
+  `1ad817f` versus 29.466 s on this variant (median, three runs each).
+  The full input image stayed unchanged. This benchmark does not
+  measure all transfer or filesystem workloads.
+- At `f9efec0`, a hidden Sheep Counter does not calculate the grid.
+  WinUAE 3.1 completed RAW-to-IFF-to-RAW with the counter hidden,
+  opened, zoomed (640×245 to 546×157), closed and reopened. The result
+  matched the complete input (`ee399ab656dc57b41ef95e93081b19a67787c5964a3744175adf0058a855fbb0`).
+  WinUAE 3.2 verified Cancel changed nothing, then ADF Restore and
+  Create Image both matched the full 8 MiB disk
+  (`a8266b818e2995ae8b4fd562f7cef9e15cd474d05ca34663aea7f283ebc08933`).
+  The HFS QA build reproduced the previously verified resized
+  partition (`acb604352331033a4ab8e3785344475e5542b4b60046a613ca5153c088faf8a1`);
+  source, RDB and neighbor were unchanged. Ordinary executable
+  988,184 bytes (SHA-256 `beb488beabefa3a1ea0950d3e3be4ae03c1e794736f0558613ed48649cb03aff`),
+  77,496 bytes (7.27%) smaller than the `1ad817f` baseline.
 - Host Release: 82/82 tests passed. Ordinary and HFS QA MC68000
   executables and the native plugin probe compiled. There was no physical
   hardware or AmigaOS 2.x execution in this pass.
