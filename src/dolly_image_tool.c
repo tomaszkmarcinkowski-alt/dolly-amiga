@@ -804,18 +804,23 @@ static int inspect_hfs_plus(const char *path,uint64_t start,uint64_t bytes) {
     return 0;
 }
 
-static int audit_hfs_catalog_graph(const char *path,uint64_t start,uint64_t bytes) {
+static int audit_hfs_catalog_graph(const char *path,uint64_t start,uint64_t bytes,int order) {
     DollyBlockSource *source=NULL;
     if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
         fprintf(stderr,"Cannot open the HFS source for reading.\n");
         return 1;
     }
     uint32_t bad_cnid=0;
-    const DollyHfsCatalogGraphStatus result=dolly_hfs_audit_catalog_graph(source,start,
-                                 bytes?bytes:dolly_block_size(source),&bad_cnid);
+    if(!bytes)bytes=dolly_block_size(source);
+    const DollyHfsCatalogGraphStatus result=order?
+        dolly_hfs_audit_catalog_order(source,start,bytes,&bad_cnid):
+        dolly_hfs_audit_catalog_graph(source,start,bytes,&bad_cnid);
     dolly_block_close(source);
     if(bad_cnid)fprintf(stderr,"CNID %" PRIu32 ": ",bad_cnid);
-    fprintf(result==DOLLY_HFS_GRAPH_OK?stdout:stderr,"%s\n",dolly_hfs_catalog_graph_description(result));
+    const char *description=order && result==DOLLY_HFS_GRAPH_OK?
+        "HFS catalog relationships and supported key order verified.":
+        dolly_hfs_catalog_graph_description(result);
+    fprintf(result==DOLLY_HFS_GRAPH_OK?stdout:stderr,"%s\n",description);
     return result!=DOLLY_HFS_GRAPH_OK;
 }
 
@@ -1259,6 +1264,7 @@ static int image_legacy(int argc,char **argv) {
                                !strcmp(argv[1],"audit-hfs-trees") ||
                                !strcmp(argv[1],"audit-hfs-owners") ||
                                !strcmp(argv[1],"audit-hfs-catalog-graph") ||
+                               !strcmp(argv[1],"audit-hfs-catalog-order") ||
                                !strcmp(argv[1],"inspect-hfs-plus") ||
                                !strcmp(argv[1],"inspect-hfs-plus-catalog") ||
                                !strcmp(argv[1],"audit-hfs-plus-ownership") ||
@@ -1270,7 +1276,8 @@ static int image_legacy(int argc,char **argv) {
             fprintf(stderr,"Provide the start sector and a nonzero sector count.\n");
             return 2;
         }
-        if(!strcmp(argv[1],"audit-hfs-catalog-graph"))return audit_hfs_catalog_graph(argv[2],start,bytes);
+        if(!strcmp(argv[1],"audit-hfs-catalog-graph"))return audit_hfs_catalog_graph(argv[2],start,bytes,0);
+        if(!strcmp(argv[1],"audit-hfs-catalog-order"))return audit_hfs_catalog_graph(argv[2],start,bytes,1);
         if(!strcmp(argv[1],"inspect-mac-system"))return inspect_mac_system(argv[2],start,bytes);
         if(!strcmp(argv[1],"inspect-hfs-plus-catalog"))return inspect_hfs_plus_catalog(argv[2],start,bytes,0,0);
         if(!strcmp(argv[1],"audit-hfs-plus-ownership"))return inspect_hfs_plus_catalog(argv[2],start,bytes,1,0);
@@ -1369,6 +1376,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image audit-hfs-trees INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-owners INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-catalog-graph INPUT.raw [START SECTORS]\n"
+                   "  dolly-image audit-hfs-catalog-order INPUT.raw [START SECTORS]\n"
                    "  dolly-image inspect-hfs-plus INPUT.raw [START SECTORS]\n"
                    "  dolly-image inspect-hfs-plus-catalog INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-plus-ownership INPUT.raw [START SECTORS]\n"
@@ -1441,6 +1449,7 @@ static const ImageArgs commands[]={
     CMD("AUDITHFS","audit-hfs","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSTREES","audit-hfs-trees","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSCATALOGGRAPH","audit-hfs-catalog-graph","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("AUDITHFSCATALOGORDER","audit-hfs-catalog-order","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSOWNERS","audit-hfs-owners","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("INSPECTMACSYSTEM","inspect-mac-system","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("REVIEWHFSPLUSOMISSIONS","review-hfs-plus-omissions","FROM/A,START/N,SECTORS/N",hfs_args,NULL),

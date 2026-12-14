@@ -89,11 +89,15 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     case DOLLY_HFS_OP_AUDIT:
         out->audit_status=dolly_hfs_audit_ownership(r->source,r->start,r->bytes,&out->detail.audit);
         break;
-    case DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH: {
-        const DollyHfsCatalogGraphStatus graph=dolly_hfs_audit_catalog_graph(
-            r->source,r->start,r->bytes,&out->bad_cnid);
+    case DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH:
+    case DOLLY_HFS_OP_AUDIT_CATALOG_ORDER: {
+        const DollyHfsCatalogGraphStatus graph=action==DOLLY_HFS_OP_AUDIT_CATALOG_ORDER?
+            dolly_hfs_audit_catalog_order(r->source,r->start,r->bytes,&out->bad_cnid):
+            dolly_hfs_audit_catalog_graph(r->source,r->start,r->bytes,&out->bad_cnid);
+        out->detail.catalog_graph_status=(unsigned)graph;
         out->audit_status=graph==DOLLY_HFS_GRAPH_OK?DOLLY_HFS_AUDIT_OK:
-            graph==DOLLY_HFS_GRAPH_INCOMPLETE?DOLLY_HFS_AUDIT_INVALID_SPAN:DOLLY_HFS_AUDIT_ISSUES;
+            (graph==DOLLY_HFS_GRAPH_INCOMPLETE || graph==DOLLY_HFS_GRAPH_ORDER_INCOMPLETE)?
+                DOLLY_HFS_AUDIT_INVALID_SPAN:DOLLY_HFS_AUDIT_ISSUES;
         if(graph!=DOLLY_HFS_GRAPH_OK)why=dolly_hfs_catalog_graph_description(graph);
         break;
     }

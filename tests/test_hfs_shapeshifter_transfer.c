@@ -213,6 +213,8 @@ static void plugin_metadata_repair_lifecycle(void) {
     DollyHfsPluginRequest req={sizeof(req),input,0,FROM,0,NULL,NULL,&result,NULL};
     assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH,&req));
     assert(result.audit_status==DOLLY_HFS_AUDIT_OK && !result.bad_cnid && !result.view);
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,&req));
+    assert(result.audit_status==DOLLY_HFS_AUDIT_OK && !result.bad_cnid && !result.view);
     fixture[3*SECTOR]&=(unsigned char)~0x80u;
     assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&req) && !result.view);
     assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_METADATA,&req));

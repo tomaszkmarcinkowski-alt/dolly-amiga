@@ -1944,3 +1944,18 @@ and repair. Other corroborated metadata can be repaired without clearing
 any of those reservations. No bad sector is tested, released or remapped
 by Dolly. Host fixtures cover valid reservations, independent MDB count
 repair, and the refusal paths.
+
+### Disk Vet: qualified HFS catalog key order
+
+Disk Vet additionally checks the linked leaf stream for strictly
+increasing catalog keys, including across leaf boundaries, with
+index separators corroborated by their children. The optional CLI
+`dolly-image audit-hfs-catalog-order INPUT.raw [START SECTORS]`
+uses the same check; `audit-hfs-catalog-graph` still checks the
+relationships independently. Parent CNIDs compare numerically,
+empty thread keys precede named entries, and known ASCII name pairs
+use the intersection of the measured Roman and Central European
+collations. An exact repeated key is also invalid. Unknown collation
+makes the order check incomplete, not evidence of corruption. No
+catalog record is rewritten by this check. A directory-count repair
+requires this order proof in addition to its prior checks.

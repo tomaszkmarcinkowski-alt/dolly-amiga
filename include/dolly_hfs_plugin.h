@@ -30,7 +30,8 @@ enum {
     DOLLY_HFS_OP_SYSTEM_INVENTORY,
     DOLLY_HFS_OP_PROBE_REPAIR,
     DOLLY_HFS_OP_REPAIR_METADATA, /* Host can review non-MDB repairs. */
-    DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH
+    DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH,
+    DOLLY_HFS_OP_AUDIT_CATALOG_ORDER
 };
 
 typedef struct DollyHfsPluginResult {
@@ -46,6 +47,7 @@ typedef struct DollyHfsPluginResult {
         DollyHfsResizePlan resize;
         DollyHfsStandardLayout standard;
         unsigned script_hint;
+        unsigned catalog_graph_status;
     } detail;
     char error[192]; /* Host-owned, safe after UnLoadSeg. */
 } DollyHfsPluginResult;

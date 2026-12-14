@@ -6596,17 +6596,20 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
     }
     if(!view && status==DOLLY_HFS_AUDIT_OK && !v->stop_now) {
         DollyHfsPluginResult graph;
-        const char *why_graph=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH,
+        const char *why_graph=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,
                                                   guarded,0,bytes,0,&graph);
         if(!why_graph && graph.audit_status==DOLLY_HFS_AUDIT_OK)
-            add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"HFS catalog relationships verified.");
+            add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"HFS catalog relationships and supported key order verified.");
         else if(!v->stop_now) {
             const int issue=graph.audit_status==DOLLY_HFS_AUDIT_ISSUES;
             const char *detail=why_graph?why_graph:"HFS catalog relationships could not be fully checked.";
             if(graph.bad_cnid)snprintf(line,sizeof(line),"CNID %lu: %s",(unsigned long)graph.bad_cnid,detail);
             else snprintf(line,sizeof(line),"%s",detail);
             add_line(v,issue?DOLLY_VET_ISSUE:DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,line);
-            v->result=issue?"HFS catalog issues found; no writes":"HFS catalog relationship check incomplete";
+            v->result=issue?"HFS catalog issues found; no writes":
+                graph.detail.catalog_graph_status==DOLLY_HFS_GRAPH_ORDER_INCOMPLETE?
+                "HFS catalog relationships verified; key-order check incomplete":
+                "HFS catalog check incomplete";
             v->result_level=issue?DOLLY_VET_ISSUE:DOLLY_VET_LIMIT;
         } else {
             v->result="Stopped; partial log";

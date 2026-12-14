@@ -95,10 +95,15 @@ int dolly_hfs_prove_node_maps(DollyBlockSource *,uint64_t,DollyHfsNodeMapPatch *
 typedef enum DollyHfsCatalogGraphStatus {
     DOLLY_HFS_GRAPH_OK, DOLLY_HFS_GRAPH_INCOMPLETE, DOLLY_HFS_GRAPH_BAD_RECORD,
     DOLLY_HFS_GRAPH_BAD_ROOT, DOLLY_HFS_GRAPH_DUPLICATE_ID, DOLLY_HFS_GRAPH_BAD_PARENT,
-    DOLLY_HFS_GRAPH_CYCLE, DOLLY_HFS_GRAPH_BAD_THREAD, DOLLY_HFS_GRAPH_BAD_VALENCE
+    DOLLY_HFS_GRAPH_CYCLE, DOLLY_HFS_GRAPH_BAD_THREAD, DOLLY_HFS_GRAPH_BAD_VALENCE,
+    DOLLY_HFS_GRAPH_BAD_KEY_ORDER, DOLLY_HFS_GRAPH_ORDER_INCOMPLETE
 } DollyHfsCatalogGraphStatus;
 /* Read-only catalog relationship check. No script collation or repair. */
 DollyHfsCatalogGraphStatus dolly_hfs_audit_catalog_graph(DollyBlockSource *,
+                                  uint64_t,uint64_t,uint32_t *bad_cnid);
+/* Also prove key order where the measured Roman and CE ASCII ranks
+ * agree. An unqualified comparison is a limit, not a corruption claim. */
+DollyHfsCatalogGraphStatus dolly_hfs_audit_catalog_order(DollyBlockSource *,
                                   uint64_t,uint64_t,uint32_t *bad_cnid);
 const char *dolly_hfs_catalog_graph_description(DollyHfsCatalogGraphStatus);
 typedef struct DollyHfsDirValence {

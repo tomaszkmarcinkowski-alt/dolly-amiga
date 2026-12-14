@@ -323,10 +323,11 @@ def run_owner_cases(tool, folder):
     intact[PRIMARY + 500] = 0xa5
     intact[ALT + 500] = 0x5a
     intact[80] = 0xfe
-    def graph_case(img, success, needle):
+    def graph_case(img, success, needle, order=False):
         framed = bytes(4 * SECTOR) + img + bytes(3 * SECTOR)
         path.write_bytes(framed)
-        out = subprocess.run([tool, "AUDITHFSCATALOGGRAPH", f"FROM={path}",
+        method="AUDITHFSCATALOGORDER" if order else "AUDITHFSCATALOGGRAPH"
+        out = subprocess.run([tool, method, f"FROM={path}",
                               "START=4", f"SECTORS={SECTORS}"], capture_output=True)
         assert (out.returncode == 0) == success, out
         assert needle in out.stdout + out.stderr, out
@@ -363,6 +364,28 @@ def run_owner_cases(tool, folder):
     file_thread = bytearray(thread(25,2,b"A"))
     file_thread[len(entry_key(25))]=4
     graph_case(graph_variant(items+(file_thread,)),True,b"catalog relationships verified")
+
+    graph_case(intact,True,b"supported key order verified",order=True)
+    by_name=graph_variant(items[:2]+(items[3],items[2],items[4]))
+    graph_case(by_name,True,b"catalog relationships verified")
+    graph_case(by_name,False,b"keys are duplicated or out of order",order=True)
+    by_parent=graph_variant((items[1],items[0])+items[2:])
+    graph_case(by_parent,False,b"keys are duplicated or out of order",order=True)
+    dupe=graph_variant(items[:3]+(directory(2,b"a",20,0),thread(20,2,b"a")))
+    graph_case(dupe,True,b"catalog relationships verified")
+    graph_case(dupe,False,b"keys are duplicated or out of order",order=True)
+    unqualified=graph_variant(items[:3]+(directory(2,b"\x8e",20,0),thread(20,2,b"\x8e")))
+    graph_case(unqualified,True,b"catalog relationships verified")
+    graph_case(unqualified,False,b"outside the verified subset",order=True)
+    # Both observed Classic collations sort '_' after ASCII letters,
+    # unlike a lexicographical comparison of upper-case ASCII bytes.
+    z_folder=directory(2,b"Z",20,0)
+    underscore_file=entry_key(2,b"_")+file
+    z_thread=thread(20,2,b"Z")
+    graph_case(graph_variant(items[:2]+(z_folder,underscore_file,z_thread)),
+               True,b"supported key order verified",order=True)
+    graph_case(graph_variant(items[:2]+(underscore_file,z_folder,z_thread)),
+               False,b"keys are duplicated or out of order",order=True)
 
     # The complete catalog and matching MDB pair can prove a missing
     # allocation bit, but may never be used to discard an orphan.
@@ -410,6 +433,10 @@ def run_owner_cases(tool, folder):
     ))
     pair[left:left + SECTOR] = tree_node(255, 1, items[:2], forward=3)
     pair[right:right + SECTOR] = tree_node(255, 1, items[2:], back=2)
+    graph_case(pair,True,b"supported key order verified",order=True)
+    index_conflict=pair[:]
+    index_conflict[leaf+22]^=1
+    graph_case(index_conflict,False,b"could not be fully checked",order=True)
     ext_header = 6 * SECTOR
     map_record = 248
     clean_map = pair[:]
