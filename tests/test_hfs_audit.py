@@ -374,6 +374,26 @@ def run_owner_cases(tool, folder):
     assert b"Verified HFS B-tree leaf backlink repair" in run_mdb_repair(lost_back, True)
     assert repaired.read_bytes() == pair
     repaired.unlink()
+    for at, corrupt in ((left, 0), (left, 0xffffffff), (right, 2)):
+        lost_forward = pair[:]
+        struct.pack_into(">I", lost_forward, at, corrupt)
+        assert b"Verified HFS B-tree forward leaf link repair" in run_mdb_repair(lost_forward, True)
+        assert repaired.read_bytes() == pair
+        repaired.unlink()
+    lost_forward = pair[:]
+    struct.pack_into(">I", lost_forward, left, 1)
+    for offset, patch in (
+        (right, struct.pack(">I", 2)),                    # Two broken forward links.
+        (right + 4, bytes(4)),                            # Conflicting reverse evidence.
+        (cat + 24, struct.pack(">I", 1)),                 # Wrong first leaf in header.
+        (cat + 28, struct.pack(">I", 2)),                 # Wrong last leaf in header.
+        (leaf + 22, b"X"),                                # Altered separator key.
+        (leaf + 28, struct.pack(">I", 1)),                # Index child no longer points to a leaf.
+    ):
+        ambiguous = lost_forward[:]
+        ambiguous[offset:offset + len(patch)] = patch
+        run_mdb_repair(ambiguous)
+        assert not repaired.exists()
     for offset, patch in (
         (left + 4, struct.pack(">I", 3)),                  # Two damaged backlinks.
         (left, struct.pack(">I", 1)),                      # Forward/index disagreement.

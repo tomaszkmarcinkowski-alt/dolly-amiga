@@ -33,7 +33,8 @@ enum {
     DOLLY_HFS_ERASED_ALTERNATE = 1u << 18,
     DOLLY_HFS_BAD_ALTERNATE_SIGNATURE = 1u << 19,
     DOLLY_HFS_BITMAP_REPAIR = 1u << 20,
-    DOLLY_HFS_LEAF_BACKLINK_REPAIR = 1u << 21
+    DOLLY_HFS_LEAF_BACKLINK_REPAIR = 1u << 21,
+    DOLLY_HFS_LEAF_FORWARD_REPAIR = 1u << 22
 };
 
 typedef struct DollyHfsAudit {
@@ -71,24 +72,25 @@ DollyHfsAuditStatus dolly_hfs_audit_mdb_candidate(DollyBlockSource *source,uint6
  * Ownership may be verified even when the on-disk allocation bits differ. */
 DollyHfsAuditStatus dolly_hfs_audit_claims(DollyBlockSource *,uint64_t,
                                          DollyHfsAudit *,unsigned char *,size_t);
-typedef struct DollyHfsLeafBacklink {
-    uint64_t offset; /* Sector start; patch field is the four bytes at +4. */
-    uint32_t previous,expected;
-} DollyHfsLeafBacklink;
-/* Recover one backward leaf link only when complete root traversal and
- * the independent forward chain agree on every leaf and count. */
-int dolly_hfs_find_leaf_backlink(DollyBlockSource *,uint64_t,DollyHfsLeafBacklink *);
+typedef struct DollyHfsLeafLink {
+    uint64_t offset; /* Sector start. */
+    uint32_t observed,expected;
+    unsigned field; /* Forward at +0, backward at +4. */
+} DollyHfsLeafLink;
+/* Recover exactly one link only when complete root traversal agrees with
+ * every other backward/forward relationship and all declared leaf counts. */
+int dolly_hfs_find_leaf_link(DollyBlockSource *,uint64_t,DollyHfsLeafLink *);
 typedef struct DollyHfsFreeCountRepair {
     DollyHfsAudit audit;
     DollyHfsAuditStatus audit_status;
     uint16_t previous_alternate;
-    uint32_t repair_sector; /* Leaf backlink only, volume-relative. */
+    uint32_t repair_sector; /* Leaf link only, volume-relative. */
 } DollyHfsFreeCountRepair;
 /* Bounded repair routing inside hfs.plugin; never authorizes repair. */
 int dolly_hfs_mdb_recovery_candidate(DollyBlockSource *source);
 /* Flat HFS Standard with verified ownership. Projects isolated stale
  * free counts, a corroborated MDB signature or erased MDB, proven missing
- * allocation bits in one sector, or a redundant B-tree leaf backlink.
+ * allocation bits in one sector, or a redundant B-tree leaf link.
  * The view borrows the unchanged source; no device/image is patched here. */
 const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_recovery,
                                      DollyHfsFreeCountRepair *plan,DollyBlockSource **view);

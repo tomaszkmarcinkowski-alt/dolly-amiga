@@ -307,7 +307,7 @@ static TreeResult catalog_claim(HfsClaims *claims,const unsigned char *key,
 typedef struct TreeScan {
     DollyBlockSource *source;
     const HfsMdb *mdb;
-    uint64_t volume,node_at;
+    uint64_t volume,node_at,previous_leaf_at;
     const HfsExtent *extents;
     uint32_t total, leaf_records, first_leaf, last_leaf;
     uint32_t observed_records, previous_leaf, next_leaf;
@@ -315,7 +315,7 @@ typedef struct TreeScan {
     unsigned char *visited;
     HfsClaims *claims;
     HfsOverflowList *overflow;
-    DollyHfsLeafBacklink *backlink;
+    DollyHfsLeafLink *link;
     unsigned char node[SECTOR];
 } TreeScan;
 
@@ -353,7 +353,36 @@ static int record_table_valid(const unsigned char *node,unsigned records) {
     return 1;
 }
 
-static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth) {
+static int record_leaf_link(TreeScan *t,uint64_t offset,unsigned field,
+                            uint32_t observed,uint32_t expected) {
+    if(!t->link || t->link->offset || !offset)return 0;
+    *t->link=(DollyHfsLeafLink){offset,observed,expected,field};
+    return 1;
+}
+
+typedef struct HfsSemanticKey {
+    unsigned length;
+    unsigned char bytes[36];
+} HfsSemanticKey;
+
+static int semantic_key(const TreeScan *t,unsigned record,HfsSemanticKey *out) {
+    const unsigned at=record_offset(t->node,record),end=record_offset(t->node,record+1u);
+    const unsigned char *p=t->node+at;
+    const unsigned key=p[0];
+    if(!key || key>t->max_key || at+((key+2u)&~1u)>=end)return 0;
+    if(t->max_key==7u) {
+        if(key!=7u)return 0;
+        out->length=7u;
+        memcpy(out->bytes,p+1u,7u);
+    } else {
+        if(key<6u || p[6]>31u || p[6]>key-6u)return 0;
+        out->length=5u+p[6];
+        memcpy(out->bytes,p+2u,out->length);
+    }
+    return 1;
+}
+
+static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const HfsSemanticKey *separator) {
     if(!number || number>=t->total)return TREE_BAD;
     unsigned bit=1u<<(number%8u);
     if(t->visited[number/8u]&bit)return TREE_BAD;
@@ -363,16 +392,30 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth) {
     unsigned records=u16(t->node+10);
     if(t->node[8]!=(depth==1?255u:0u) || t->node[9]!=depth ||
        !record_table_valid(t->node,records))return TREE_BAD;
+    if(separator) {
+        HfsSemanticKey first;
+        /* Require exact key equality after removing padding. This is a
+         * deliberately stricter repair gate than ordinary topology audit;
+         * it does not guess separators or collate unfamiliar scripts. */
+        if(!semantic_key(t,0,&first) || first.length!=separator->length ||
+           memcmp(first.bytes,separator->bytes,first.length))return TREE_BAD;
+    }
     if(depth==1) {
         uint32_t forward=u32(t->node),back=u32(t->node+4);
-        uint32_t expected=t->previous_leaf?t->next_leaf:t->first_leaf;
-        if(number!=expected || forward>=t->total ||
-           records>t->leaf_records-t->observed_records)return TREE_BAD;
-        if(back!=t->previous_leaf) {
-            if(!t->backlink || t->backlink->offset)return TREE_BAD;
-            *t->backlink=(DollyHfsLeafBacklink){t->node_at,back,t->previous_leaf};
-        }
+        /* Root index traversal determines the order. The header must
+         * still name this first leaf. Later forward pointers belong to
+         * the previous leaf; cross-check both directions independently. */
+        if(records>t->leaf_records-t->observed_records ||
+           (!t->previous_leaf && number!=t->first_leaf) ||
+           (!t->link && forward>=t->total))return TREE_BAD;
+        if(t->previous_leaf && number!=t->next_leaf &&
+           !record_leaf_link(t,t->previous_leaf_at,0u,t->next_leaf,number))
+            return TREE_BAD;
+        if(back!=t->previous_leaf &&
+           !record_leaf_link(t,t->node_at,4u,back,t->previous_leaf))
+            return TREE_BAD;
         t->previous_leaf=number;
+        t->previous_leaf_at=t->node_at;
         t->next_leaf=forward;
         t->observed_records+=records;
     }
@@ -390,7 +433,9 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth) {
         if(depth!=1) {
             if(end-payload!=4u)return TREE_BAD;
             uint32_t child=u32(t->node+payload);
-            r=visit_node(t,child,depth-1u);
+            HfsSemanticKey child_key;
+            if(t->link && !semantic_key(t,i,&child_key))return TREE_BAD;
+            r=visit_node(t,child,depth-1u,t->link?&child_key:NULL);
             if(r!=TREE_OK)return r;
         }else if(t->claims) {
             r=catalog_claim(t->claims,t->node+start,t->node+payload,end-payload);
@@ -431,10 +476,11 @@ static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_reco
     if(t->total>MAX_TREE_NODES)return TREE_LIMIT;
     t->visited=calloc((t->total+7u)/8u,1);
     if(!t->visited)return TREE_LIMIT;
-    r=visit_node(t,root,depth);
+    r=visit_node(t,root,depth,NULL);
     free(t->visited);
     if(r!=TREE_OK)return r;
-    if(t->observed_records!=t->leaf_records || t->previous_leaf!=t->last_leaf || t->next_leaf)
+    if(t->observed_records!=t->leaf_records || t->previous_leaf!=t->last_leaf ||
+       (t->next_leaf && !record_leaf_link(t,t->previous_leaf_at,0u,t->next_leaf,0u)))
         return TREE_BAD;
     *leaf_records=t->observed_records;
     return TREE_OK;
@@ -442,7 +488,7 @@ static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_reco
 
 static DollyHfsAuditStatus audit_trees(DollyBlockSource *source,uint64_t start,
                                       uint64_t bytes,DollyHfsAudit *out,int claims_only,
-                                      DollyHfsLeafBacklink *backlink) {
+                                      DollyHfsLeafLink *link) {
     DollyHfsAuditStatus status=dolly_hfs_audit(source,start,bytes,out);
     if(status!=DOLLY_HFS_AUDIT_OK && status!=DOLLY_HFS_AUDIT_ISSUES)return status;
     const unsigned bad_layout=DOLLY_HFS_BAD_PRIMARY | DOLLY_HFS_BAD_INLINE_EXTENTS |
@@ -459,7 +505,7 @@ static DollyHfsAuditStatus audit_trees(DollyBlockSource *source,uint64_t start,
         return DOLLY_HFS_AUDIT_READ_ERROR;
     for(unsigned i=0;i<2;++i) {
         TreeScan scan={.source=source,.mdb=&v,.volume=start,.extents=v.inline_extents+3u*i,
-                      .max_key=i?37u:7u,.backlink=backlink};
+                      .max_key=i?37u:7u,.link=link};
         TreeResult r=audit_tree(&scan,v.tree_bytes[i],&out->tree_leaf_records[i]);
         if(r==TREE_IO)return DOLLY_HFS_AUDIT_READ_ERROR;
         if(r==TREE_LIMIT)out->issues|=DOLLY_HFS_TREE_CHECK_INCOMPLETE;
@@ -474,10 +520,10 @@ DollyHfsAuditStatus dolly_hfs_audit_trees(DollyBlockSource *source,uint64_t star
     return audit_trees(source,start,bytes,out,0,NULL);
 }
 
-int dolly_hfs_find_leaf_backlink(DollyBlockSource *source,uint64_t bytes,DollyHfsLeafBacklink *patch) {
+int dolly_hfs_find_leaf_link(DollyBlockSource *source,uint64_t bytes,DollyHfsLeafLink *patch) {
     DollyHfsAudit audit;
     if(!patch)return 0;
-    *patch=(DollyHfsLeafBacklink){0};
+    *patch=(DollyHfsLeafLink){0};
     return audit_trees(source,0,bytes,&audit,0,patch)==DOLLY_HFS_AUDIT_OK &&
            audit.trees_checked==3u && patch->offset;
 }

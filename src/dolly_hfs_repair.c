@@ -250,27 +250,27 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
     }
     if(allow_mdb_recovery && status==DOLLY_HFS_AUDIT_ISSUES &&
        (plan->audit.issues&(DOLLY_HFS_BAD_EXTENTS_TREE|DOLLY_HFS_BAD_CATALOG_TREE))) {
-        why="Cannot repair this HFS B-tree: no single backward leaf link could be corroborated.";
+        why="Cannot repair this HFS B-tree: no single leaf link could be corroborated.";
         if(memcmp(primary,alternate,MDB_BYTES) || (get16(primary+10)&0x8080u))goto fail;
-        DollyHfsLeafBacklink patch;
-        if(!dolly_hfs_find_leaf_backlink(source,length,&patch) ||
+        DollyHfsLeafLink patch;
+        if(!dolly_hfs_find_leaf_link(source,length,&patch) || (patch.field!=0u && patch.field!=4u) ||
            dolly_block_read(source,patch.offset,v->extra_before,SECTOR).status!=DOLLY_BLOCK_OK)
             goto fail;
         for(unsigned i=0;i<4;++i)
-            if(v->extra_before[4u+i]!=(unsigned char)(patch.previous>>(24u-i*8u)))goto fail;
+            if(v->extra_before[patch.field+i]!=(unsigned char)(patch.observed>>(24u-i*8u)))goto fail;
         v->extra_offset=patch.offset;
         memcpy(v->extra_after,v->extra_before,SECTOR);
-        for(unsigned i=0;i<4;++i)v->extra_after[4u+i]=(unsigned char)(patch.expected>>(24u-i*8u));
+        for(unsigned i=0;i<4;++i)v->extra_after[patch.field+i]=(unsigned char)(patch.expected>>(24u-i*8u));
         if(dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
         DollyHfsAudit after;
         if(dolly_hfs_audit_mdb_candidate(*view,length,&after)!=DOLLY_HFS_AUDIT_OK ||
            !after.ownership_scanned || after.free_blocks!=plan->previous_alternate) {
             dolly_block_close(*view);
             *view=NULL;
-            return "The projected HFS leaf backlink repair failed verification.";
+            return "The projected HFS leaf link repair failed verification.";
         }
         plan->audit=after;
-        plan->audit.issues=DOLLY_HFS_LEAF_BACKLINK_REPAIR;
+        plan->audit.issues=patch.field?DOLLY_HFS_LEAF_BACKLINK_REPAIR:DOLLY_HFS_LEAF_FORWARD_REPAIR;
         plan->repair_sector=(uint32_t)(patch.offset/SECTOR);
         return NULL;
     }

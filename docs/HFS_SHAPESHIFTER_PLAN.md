@@ -1818,17 +1818,22 @@ repair HFS Plus/HFSX. Unsupported overflow chains, malformed tree topology
 and missing records remain refusal cases rather than guesses.
 
 
-### Disk Vet: corroborated HFS Standard B-tree leaf backlink
+### Disk Vet: corroborated HFS Standard B-tree leaf links
 
-Dolly can repair one backward leaf link in the Catalog or Extents Overflow
-B-tree. The root index and complete forward chain must independently
-agree on the same first leaf, ordered list and last leaf. All node types,
+Dolly can repair one forward or backward leaf link in the Catalog or
+Extents Overflow B-tree. The root index, B-tree header leaf bounds and
+all other links must agree on the same ordered leaf list. Each separator
+must exactly match its child's first key, ignoring alignment padding.
+This is a sufficient repair condition, not a general key-order audit.
+Each adjacent
+leaf pair must corroborate its relationship in the unaffected direction;
+for the ends, the header must name the first and last leaf. All node types,
 record boundaries, depths and leaf record counts must agree. Both MDBs
 must also agree and the projected volume must pass the strict catalog
-identity and fork-ownership audit. The transaction changes only the
-four backlink bytes in a verified inline B-tree extent. No leaf is
-moved, re-sorted or created. Broken forward/index paths, ambiguous
-ownership, a missing tree, and more than one bad backlink are not accepted.
+identity and fork-ownership audit. The transaction changes only one
+four-byte link in a verified inline B-tree extent. No leaf is moved,
+re-sorted or created. Broken index paths, ambiguous ownership, a missing
+tree, and more than one incorrect link are not accepted.
 
 This closes a recoverable B-tree link case, not general fsck. Remaining
 work includes semantic catalog traversal (unique IDs, parents, threads
