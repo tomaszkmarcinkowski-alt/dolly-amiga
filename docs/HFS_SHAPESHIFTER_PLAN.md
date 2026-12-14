@@ -2021,3 +2021,14 @@ Dolly rechecks the reviewed index sector and independently audits the staged
 copy before publishing it. Multiple defects, missing evidence, and stale
 preimages refuse this repair. In-place write and emulator qualification
 remain separate.
+
+Disk Vet can also apply the verified Extents Overflow key repair in place on
+a writable FileDisk or on a selected, isolated APM/RDB partition. The
+native writer independently bounds the edit to the seven key bytes in one
+512-byte index node within the declared inline overflow fork. It rechecks
+the exact reviewed sector and MDB before writing, verifies both trees and
+allocation ownership after readback, and rolls back on verification failure.
+When in-place writing is unavailable, the read-only export remains available.
+Host tests exercise the edit bounds, the shared commit helper and rollback,
+including preservation of bytes outside the selected partition. Native
+runtime verification remains separate.

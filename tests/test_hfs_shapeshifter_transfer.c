@@ -339,7 +339,8 @@ static int index_partition_audit(void *context) {
     return !io->bad_audit &&
         dolly_hfs_audit_ownership(io->source,0,io->partition->length,&audit)==DOLLY_HFS_AUDIT_OK &&
         audit.ownership_scanned &&
-        dolly_hfs_audit_catalog_order(io->source,0,io->partition->length,NULL)==DOLLY_HFS_GRAPH_OK;
+        dolly_hfs_audit_catalog_order(io->source,0,io->partition->length,NULL)==DOLLY_HFS_GRAPH_OK &&
+        dolly_hfs_audit_extent_index(io->source,0,io->partition->length)==DOLLY_HFS_AUDIT_OK;
 }
 
 static void test_index_partition(const Bytes *damaged,const Bytes *expected,
@@ -614,6 +615,7 @@ int main(int argc,char **argv) {
         assert(result.detail.repair.audit.issues==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR && result.view);
         DollyBlockSource *view=result.view;
         const size_t at=(size_t)result.detail.repair.repair_sector*SECTOR;
+        const unsigned field=result.detail.repair.repair_field;
         for(size_t off=0;off<bytes.length;off+=SECTOR) {
             unsigned char emitted[SECTOR];
             assert(dolly_block_read(view,off,emitted,SECTOR).status==DOLLY_BLOCK_OK);
@@ -627,6 +629,46 @@ int main(int argc,char **argv) {
         bytes.p[at+100]^=1;
         req.close_view=view;
         assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
+        HfsFileMdbEdit reviewed[2]={{0},{.offset=at}},fresh[2];
+        HfsFileMdbEdit *edit=&reviewed[1];
+        const unsigned char *mdb=bytes.p+2u*SECTOR;
+        reviewed[0].offset=2u*SECTOR;
+        memcpy(reviewed[0].before,mdb,SECTOR);
+        memcpy(reviewed[0].after,mdb,SECTOR);
+        memcpy(edit->before,bytes.p+at,SECTOR);
+        memcpy(edit->after,expected.p+at,SECTOR);
+        assert(dolly_hfs_inline_extent_index_edit(mdb,bytes.length/SECTOR,edit,field));
+        assert(edit->first==field && edit->limit==field+7u);
+        assert(!dolly_hfs_inline_index_edit(mdb,bytes.length/SECTOR,edit,field));
+        assert(!dolly_hfs_inline_extent_index_edit(mdb,bytes.length/SECTOR,edit,field+1u));
+        for(unsigned i=0;i<SECTOR;++i) {
+            if(i>=field && i<field+7u)continue;
+            edit->after[i]^=1u;
+            assert(!dolly_hfs_inline_extent_index_edit(mdb,bytes.length/SECTOR,edit,field));
+            edit->after[i]^=1u;
+        }
+        unsigned char disputed[SECTOR];
+        memcpy(disputed,mdb,SECTOR);
+        disputed[131]=0;disputed[132]=2;disputed[133]=0; /* logical EOF at first node */
+        assert(!dolly_hfs_inline_extent_index_edit(disputed,bytes.length/SECTOR,edit,field));
+        memcpy(disputed,mdb,SECTOR);
+        memcpy(disputed+150u,disputed+134u,4u); /* Catalog claims the same sectors. */
+        assert(!dolly_hfs_inline_extent_index_edit(disputed,bytes.length/SECTOR,edit,field));
+        memcpy(disputed,mdb,SECTOR);
+        disputed[137]=0; /* No inline extent owns the sector. */
+        assert(!dolly_hfs_inline_extent_index_edit(disputed,bytes.length/SECTOR,edit,field));
+        memcpy(fresh,reviewed,sizeof(fresh));
+        fresh[0].before[34]^=1u;
+        assert(!dolly_hfs_same_edits(reviewed,fresh));
+        memcpy(fresh,reviewed,sizeof(fresh));
+        fresh[1].before[150]^=1u;
+        assert(!dolly_hfs_same_edits(reviewed,fresh));
+        test_index_partition(&bytes,&expected,reviewed);
+        memcpy(bytes.p+at+field,edit->after+field,7u);
+        assert(!memcmp(expected.p,bytes.p,bytes.length));
+        req.source=input;
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,&req));
+        assert(result.audit_status==DOLLY_HFS_AUDIT_OK);
         dolly_block_close(good);dolly_block_close(input);
         free(expected.p);free(bytes.p);
         return 0;

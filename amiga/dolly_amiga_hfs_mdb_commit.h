@@ -57,6 +57,53 @@ static inline int dolly_hfs_inline_index_edit(const unsigned char *mdb,uint64_t 
     return 1;
 }
 
+/* Overflow records are fixed (1 length byte, 7 key bytes, 4 child
+ * bytes). Enforce a single complete key envelope independently of the
+ * plugin, in a sector covered by the MDB's logical overflow fork. */
+static inline int dolly_hfs_inline_extent_index_edit(const unsigned char *mdb,uint64_t sectors,
+                                                     HfsFileMdbEdit *edit,unsigned first) {
+    if(sectors<6u || memcmp(mdb,"BD",2u) || edit->offset%512u)return 0;
+    const uint64_t sector=edit->offset/512u;
+    const unsigned start=hfs_edit_read16(mdb+28),count=hfs_edit_read16(mdb+18);
+    const uint32_t block=(uint32_t)hfs_edit_read16(mdb+20)*65536u+hfs_edit_read16(mdb+22);
+    const uint32_t size=(uint32_t)hfs_edit_read16(mdb+130)*65536u+hfs_edit_read16(mdb+132);
+    if(start<3u || sector<start || sector>=sectors-2u || !block || block%512u ||
+       size<1024u || size%512u)return 0;
+    const uint64_t allocation=(sector-start)/(block/512u);
+    uint64_t prefix=0,logical=0;
+    unsigned matches=0;
+    for(unsigned i=0;i<6u;++i) {
+        const unsigned at=(i<3u?134u:150u)+4u*(i%3u);
+        const unsigned from=hfs_edit_read16(mdb+at),n=hfs_edit_read16(mdb+at+2u);
+        if(n && (from>=count || n>count-from))return 0;
+        if(n && allocation>=from && allocation-from<n) {
+            if(i>=3u)return 0;
+            logical=prefix+(sector-start-(uint64_t)from*(block/512u));
+            ++matches;
+        }
+        if(i<3u)prefix+=(uint64_t)n*(block/512u);
+    }
+    if(matches!=1u || logical==0 || logical>=size/512u || prefix<size/512u)return 0;
+    const unsigned char *old=edit->before,*next=edit->after;
+    if(old[8]!=0u || old[9]!=2u || first<15u || first>512u-7u)return 0;
+    const unsigned records=hfs_edit_read16(old+10);
+    if(!records || records>(512u-16u)/14u || hfs_edit_read16(old+510u)!=14u)return 0;
+    const unsigned table=512u-2u*(records+1u);
+    if(14u+12u*records>table)return 0;
+    unsigned matched=0;
+    for(unsigned i=0;i<records;++i) {
+        const unsigned at=14u+i*12u;
+        if(old[at]!=7u || hfs_edit_read16(old+508u-2u*i)!=at+12u)return 0;
+        if(first==at+1u)matched=1;
+    }
+    const unsigned limit=first+7u;
+    if(!matched || memcmp(old,next,first) || !memcmp(old+first,next+first,7u) ||
+       memcmp(old+limit,next+limit,512u-limit))return 0;
+    edit->first=first;
+    edit->limit=limit;
+    return 1;
+}
+
 /* Snapshot only the known changed sectors for review of a read-only
  * projection. The resulting records have no writable byte range. */
 static inline unsigned dolly_hfs_copy_snapshot(DollyBlockSource *source,DollyBlockSource *view,
