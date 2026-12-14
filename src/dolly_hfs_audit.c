@@ -123,7 +123,8 @@ typedef enum TreeResult {
     TREE_OK, TREE_BAD, TREE_LIMIT, TREE_IO, TREE_CONFLICT
 } TreeResult;
 
-enum { HFS_MAX_OVERFLOW_RECORDS=1024, HFS_CATALOG_CNID=4, HFS_DATA_FORK=0, HFS_RESOURCE_FORK=255 };
+enum { HFS_MAX_OVERFLOW_RECORDS=1024, HFS_CATALOG_CNID=4, HFS_BAD_BLOCK_CNID=5,
+       HFS_MDB_SPARED_BLOCKS=0x0200, HFS_DATA_FORK=0, HFS_RESOURCE_FORK=255 };
 
 typedef struct HfsOverflow {
     uint32_t file_id;
@@ -152,12 +153,13 @@ static TreeResult collect_overflow_record(HfsOverflowList *list,const HfsMdb *md
        (key[1]!=HFS_DATA_FORK && key[1]!=HFS_RESOURCE_FORK))return TREE_BAD;
     uint32_t file=u32(key+2);
     /* The Catalog data fork can be resolved once the Extents Overflow
-     * tree is fully readable from its MDB extents. Self-hosted overflow
-     * and special files such as bad blocks require a different proof. */
-    if(file<16u && file!=HFS_CATALOG_CNID)return file?TREE_LIMIT:TREE_BAD;
-    if(file==HFS_CATALOG_CNID && key[1]!=HFS_DATA_FORK)return TREE_BAD;
+     * tree is fully readable from its MDB extents. The bad-block file
+     * is a separate reserved owner; it never has a Catalog record. */
+    if(file<16u && file!=HFS_CATALOG_CNID && file!=HFS_BAD_BLOCK_CNID)
+        return file?TREE_LIMIT:TREE_BAD;
+    if(file<16u && key[1]!=HFS_DATA_FORK)return TREE_BAD;
     uint16_t logical_start=u16(key+6);
-    if(!logical_start || !u16(data+2))return TREE_BAD;
+    if((!logical_start && file!=HFS_BAD_BLOCK_CNID) || !u16(data+2))return TREE_BAD;
     unsigned hole=0;
     for(unsigned i=0;i<3u;++i) {
         uint32_t first=u16(data+i*4u),count=u16(data+i*4u+2u);
@@ -211,6 +213,39 @@ static int claim_blocks(HfsClaims *claims,uint32_t start,uint32_t count) {
         claims->map[block/8u]|=(unsigned char)bit;
     }
     return 1;
+}
+
+/* Bad sectors are not user data. Require the volume's spared-block
+ * flag, an unbroken virtual fork starting at zero, plus the on-disk
+ * allocation bit for every claimed block. Never read the bad block itself. */
+static TreeResult claim_spared_blocks(HfsClaims *claims,DollyBlockSource *source,uint64_t start) {
+    const int spared=(claims->mdb->attributes&HFS_MDB_SPARED_BLOCKS)!=0;
+    uint32_t logical=0,loaded_sector=UINT32_MAX;
+    unsigned char bitmap[SECTOR];
+    for(uint32_t i=0;i<claims->overflow->count;++i) {
+        HfsOverflow *entry=&claims->overflow->entries[i];
+        if(entry->file_id!=HFS_BAD_BLOCK_CNID)continue;
+        if(!spared || entry->logical_start!=logical || entry->used)return TREE_CONFLICT;
+        for(unsigned j=0;j<3u;++j) {
+            const uint32_t block=u16(entry->extents+4u*j),count=u16(entry->extents+4u*j+2u);
+            if(!count)break;
+            if(count>claims->mdb->total-logical || !claim_blocks(claims,block,count))return TREE_CONFLICT;
+            for(uint32_t n=block;n<block+count;++n) {
+                const uint32_t sector=claims->mdb->bitmap+n/4096u;
+                if(sector!=loaded_sector) {
+                    if(dolly_block_read(source,start+(uint64_t)sector*SECTOR,bitmap,SECTOR).status!=DOLLY_BLOCK_OK)
+                        return TREE_IO;
+                    loaded_sector=sector;
+                }
+                const uint32_t local=n%4096u;
+                if(!(bitmap[local/8u]&(0x80u>>(local%8u))))return TREE_CONFLICT;
+            }
+            logical+=count;
+        }
+        entry->used=1;
+        ++claims->overflow->consumed;
+    }
+    return spared!=(logical!=0)?TREE_CONFLICT:TREE_OK;
 }
 
 static TreeResult claim_fork(HfsClaims *claims,uint32_t file_id,unsigned char fork,
@@ -1041,6 +1076,10 @@ static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t sta
             r=TREE_CONFLICT;
             break;
         }
+    if(r==TREE_OK) {
+        r=claim_spared_blocks(&claims,source,start);
+        if(r==TREE_CONFLICT)out->issues|=DOLLY_HFS_BAD_OVERFLOW_RECORD;
+    }
     TreeScan scan={.source=source,.mdb=&mdb,.volume=start,
                    .extents=catalog?catalog:mdb.inline_extents+3,.extent_count=extent_count,
                    .max_key=37u,.claims=&claims};

@@ -472,6 +472,40 @@ def run_owner_cases(tool, folder):
     bad[overflow_leaf:overflow_leaf+SECTOR]=tree_node(255,1,(catalog_extent(0,3,22),catalog_extent(0,4,24)))
     run(bad,False,b"Ownership audit incomplete")
 
+    # HFS allocation sparing reserves blocks under CNID 5 without a
+    # Catalog file. Keep the reservation even during other repairs.
+    def spared_extent(logical,block,count):
+        return struct.pack(">BBIH6H",7,0,5,logical,block,count,0,0,0,0)
+    spared=fragmented[:]
+    for mdb in (PRIMARY,ALT):
+        struct.pack_into(">H",spared,mdb+10,0x0300)
+        free=struct.unpack_from(">H",spared,mdb+34)[0]
+        struct.pack_into(">H",spared,mdb+34,free-3)
+    for block in (50,51,53):
+        spared[bitmap+block//8] |= 0x80>>(block%8)
+    spared[overflow_hdr:overflow_hdr+SECTOR]=tree_header(1,1,3,1,1,7,2,0)
+    spared[overflow_leaf:overflow_leaf+SECTOR]=tree_node(255,1,(
+        catalog_extent(0,3,22),spared_extent(0,50,2),spared_extent(2,53,1)))
+    run(spared,True,b"Matched 3 Extents Overflow records")
+    stale_spared=spared[:]
+    struct.pack_into(">H",stale_spared,PRIMARY+34,88)
+    assert b"Verified HFS free-block repair" in run_mdb_repair(stale_spared,True)
+    assert repaired.read_bytes()==spared
+    repaired.unlink()
+    for change in ("flag","bitmap","gap","collision"):
+        uncertain=spared[:]
+        if change=="flag":
+            for mdb in (PRIMARY,ALT): struct.pack_into(">H",uncertain,mdb+10,0x0100)
+        elif change=="bitmap":
+            uncertain[bitmap+53//8] &= ~(0x80>>(53%8))
+        else:
+            logical,block=(3,53) if change=="gap" else (2,22)
+            uncertain[overflow_leaf:overflow_leaf+SECTOR]=tree_node(255,1,(
+                catalog_extent(0,3,22),spared_extent(0,50,2),spared_extent(logical,block,1)))
+        run(uncertain,False,b"Ownership audit incomplete")
+        run_mdb_repair(uncertain)
+        assert not repaired.exists()
+
     # Sparse tree with a verified continuation map. Its root leaf and
     # continuation node lie beyond the header's 2,048-bit capacity.
     chain = intact[:]

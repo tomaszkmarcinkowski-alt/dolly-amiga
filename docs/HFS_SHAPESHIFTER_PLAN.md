@@ -1930,3 +1930,17 @@ user data, and an unused extra entry. This does not bootstrap an Extents
 Overflow tree that itself requires overflow mapping, or reconstruct a
 lost extent record. The native in-place write guard still does not
 write into metadata sectors outside the MDB extents.
+
+### Disk Vet: Classic HFS bad-block reservations
+
+Disk Vet accounts for spared allocation blocks recorded under the
+[Classic HFS bad-block file ID](https://developer.apple.com/library/archive/documentation/mac/pdf/Files/File_Manager.pdf#page=72)
+without looking for a normal Catalog record or reading those blocks.
+The supported representation is a bounded, non-overlapping data-fork
+chain starting at logical block zero, with the MDB spared-block flag and
+every corresponding on-disk allocation bit already set. Conflicting
+flags, missing allocation bits, gaps and overlaps refuse ownership proof
+and repair. Other corroborated metadata can be repaired without clearing
+any of those reservations. No bad sector is tested, released or remapped
+by Dolly. Host fixtures cover valid reservations, independent MDB count
+repair, and the refusal paths.
