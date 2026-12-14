@@ -1106,7 +1106,7 @@ out:
 static int pick_apple_rows(VetWindow *v,struct Window *parent,const DollyAppleMap *map,
                            const char *action,uint64_t limit) {
     if(!map->count)return -2;
-    if(map->count==1 && !limit)return 0;
+    if(map->count==1)return !limit || dolly_apple_volume_fits_filedisk(map->volumes,limit)?0:-3;
     VetPartitionRow *items=calloc(map->count,sizeof(*items));
     if(!items)return -2;
     const unsigned name_width=dolly_apm_display_name_width(map);
