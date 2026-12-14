@@ -167,6 +167,13 @@ combined OFS/FFS, PFS and SFS test batch.
   606×245 and zoomed to 220×187 with both lists and bottom controls
   in bounds. Surviving PART Warning Review fit at 548×209; paging
   and Cancel worked. Only disposable profile preferences were used.
+- After warm-up, 20 consecutive HFS Information open/close cycles
+  under WinUAE AmigaOS 3.2 left exactly the same total free Chip and
+  Fast RAM and the same largest free blocks as before the series.
+  The source FileDisk remained byte-identical.
+- Fresh host Debug build with AddressSanitizer and UndefinedBehaviorSanitizer:
+  82/82 passed. LeakSanitizer was disabled in the sandbox. The separate
+  native-only host dry run was 11/11. Neither run tested physical hardware.
 - Host Release: 82/82 tests passed. Ordinary and HFS QA MC68000
   executables and the native plugin probe compiled. There was no physical
   hardware or AmigaOS 2.x execution in this pass.
