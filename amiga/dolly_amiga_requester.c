@@ -88,6 +88,24 @@ static LONG role_text(struct RastPort *rp,const char *text,size_t n,int draw) {
     return width;
 }
 
+/* Return the next span without copying the line. */
+static const char *wrap_segment(struct RastPort *rp,const char *text,LONG width,
+                                int roles,size_t *length) {
+    size_t limit=strcspn(text,"\n"),n=limit<96?limit:96;
+    while(n && (roles?role_text(rp,text,n,0):TextLength(rp,(STRPTR)text,n))>width)--n;
+    if(!n && limit)return NULL;
+    if(n<limit) {
+        size_t word=n;
+        while(word && text[word]!=' ')--word;
+        if(word)n=word;
+    }
+    *length=n;
+    text+=n;
+    while(*text==' ')++text;
+    if(*text=='\n')++text;
+    return text;
+}
+
 static int wrap_lines_at(struct RastPort *rp,const char *body,LONG width,
                          char lines[][97],size_t *offsets,unsigned *count,unsigned max_lines,int roles) {
     char marked[768];
@@ -97,24 +115,17 @@ static int wrap_lines_at(struct RastPort *rp,const char *body,LONG width,
         text=marked;
     }
     while(*text) {
-        size_t limit=strcspn(text,"\n"),n=limit<96?limit:96,word;
+        size_t n;
         if(*count>=max_lines)return 0;
-        while(n && (roles?role_text(rp,text,n,0):TextLength(rp,(STRPTR)text,n))>width)--n;
-        if(!n && limit)return 0;
-        if(n<limit) {
-            word=n;
-            while(word && text[word]!=' ')--word;
-            if(word)n=word;
-        }
+        const char *next=wrap_segment(rp,text,width,roles,&n);
+        if(!next)return 0;
         if(lines) {
             memcpy(lines[*count],text,n);
             lines[*count][n]=0;
         }
         if(offsets)offsets[*count]=(size_t)(text-(roles?marked:body));
         ++*count;
-        text+=n;
-        while(*text==' ')++text;
-        if(*text=='\n')++text;
+        text=next;
     }
     return 1;
 }
@@ -936,8 +947,34 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
     return 1;
 }
 
-static void paint_warning(WarningView *v,
-                          const char lines[][97],unsigned count,int can_act,int keep) {
+typedef struct WarningSpan {
+    UWORD offset,length;
+} WarningSpan;
+
+static int wrap_warning(struct RastPort *rp,const char *body,LONG width,
+                        char marked[768],WarningSpan **lines,unsigned *capacity,unsigned *count) {
+    if(!body || !mark_roles(body,marked))return 0;
+    *count=0;
+    const char *text=marked;
+    while(*text) {
+        size_t length;
+        const char *next=wrap_segment(rp,text,width,1,&length);
+        if(!next)return 0;
+        if(*count==*capacity) {
+            unsigned room=*capacity?2u*(*capacity):16u;
+            WarningSpan *larger=realloc(*lines,room*sizeof(*larger));
+            if(!larger)return 0;
+            *lines=larger;
+            *capacity=room;
+        }
+        (*lines)[(*count)++]=(WarningSpan){(UWORD)(text-marked),(UWORD)length};
+        text=next;
+    }
+    return 1;
+}
+
+static void paint_warning(WarningView *v,const char *marked,
+                          const WarningSpan *lines,unsigned count,int can_act,int keep) {
     struct RastPort *rp=v->window->RPort;
     unsigned i,first=v->page*v->lines_per_page;
     SetDrMd(rp,JAM1);
@@ -949,7 +986,8 @@ static void paint_warning(WarningView *v,
     SetAPen(rp,v->info->dri_Pens[TEXTPEN]);
     for(i=0;i<v->lines_per_page && first+i<count;++i) {
         Move(rp,v->x+6,v->y+5+rp->TxBaseline+(LONG)i*v->row);
-        role_text(rp,lines[first+i],strlen(lines[first+i]),1);
+        const WarningSpan *line=&lines[first+i];
+        role_text(rp,marked+line->offset,line->length,1);
     }
     RefreshGList(v->gadgets,v->window,NULL,-1);
     GT_RefreshWindow(v->window,NULL);
@@ -1032,7 +1070,8 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
     unsigned count=0,pending=0,line_capacity=0;
     int timer_open=0,ticking=0;
     int result=(warnings->action_all || warnings->resolve_rows)?-1:0,done=0,rebuild=1;
-    char (*lines)[97]=NULL;
+    char marked[768];
+    WarningSpan *lines=NULL;
     const int choose_one=(warnings->select_one || warnings->choices) && !warnings->action_all && !warnings->resolve_rows;
     DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
     if(!warnings->count)return warnings->action_all?0:!choose_one;
@@ -1139,7 +1178,6 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
         if(!timed && !ticking)v.remaining=0;
         unsigned remaining=timed?v.remaining:0;
         if(rebuild) {
-            unsigned needed=0;
             LONG text_bottom=v.button_y;
             if((warnings->mount_destination && warning==warnings->mount_summary) ||
                (warnings->select_restore_file && warning==warnings->restore_summary))
@@ -1147,18 +1185,10 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
             v.lines_per_page=(text_bottom-v.y-9)/v.row;
             const char *body=warnings->row_details?
                 warnings->row_details(warning,warnings->row_details_context):warning->text;
-            if(!body || !wrap_lines(v.window->RPort,body,v.width-12,NULL,&needed,768,1))break;
-            if(needed>line_capacity) {
-                char (*larger)[97]=realloc(lines,needed*sizeof(*lines));
-                if(!larger)break;
-                lines=larger;
-                line_capacity=needed;
-            }
-            count=0;
-            if(!wrap_lines(v.window->RPort,body,v.width-12,lines,&count,line_capacity,1))break;
+            if(!wrap_warning(v.window->RPort,body,v.width-12,marked,&lines,&line_capacity,&count))break;
             const int can_act=can_select && !remaining;
             if(!warning_controls(&v,warnings,warning,remaining,can_act))break;
-            paint_warning(&v,(const char (*)[97])lines,count,can_act,warning->can_keep);
+            paint_warning(&v,marked,lines,count,can_act,warning->can_keep);
             if(result<0)result=0;
             rebuild=0;
         }
@@ -1187,7 +1217,7 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
             if(id==WARN_MOUNT)v.mount_checked=code!=0;
             if(done || rebuild)continue;
             if(cls==IDCMP_REFRESHWINDOW)
-                paint_warning(&v,(const char (*)[97])lines,count,can_select && !remaining,warning->can_keep);
+                paint_warning(&v,marked,lines,count,can_select && !remaining,warning->can_keep);
             else if(id==WARN_LIST && code<warnings->count) {
                 v.selected=code;
                 v.page=0;
@@ -1211,7 +1241,7 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
                 v.alternate_option=code;
             } else if(id==WARN_NEXT) {
                 if(++v.page*v.lines_per_page>=count)v.page=0;
-                paint_warning(&v,(const char (*)[97])lines,count,can_select && !remaining,warning->can_keep);
+                paint_warning(&v,marked,lines,count,can_select && !remaining,warning->can_keep);
             } else if(id==WARN_SETTINGS && warning->settings) {
                 settings=warning->settings;
                 done=1;
