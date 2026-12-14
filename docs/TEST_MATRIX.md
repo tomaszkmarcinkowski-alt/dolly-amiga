@@ -87,6 +87,21 @@ combined OFS/FFS, PFS and SFS test batch.
   images remained byte-identical. Restore RDB was not changed.
   The ordinary executable is 996,236 bytes (SHA-256
   `86cd2204d3d27442e8171fc12f7075ddafa29a8f24352364165d12d33df91885`).
+- At `29f083d`, the transfer workspace is allocated only for Copy and
+  Restore, then released when its displayed result is cleared. On the
+  same 68000 / 2 MiB Chip-only profile, idle Chip RAM increased from
+  576,168 to 581,304 bytes. WinUAE 3.2 checked canceling Restore with
+  zero changes, ADF-to-partition Restore and Copy between two emulated
+  disks. Both successful outputs matched the full healthy image
+  (`a8266b818e2995ae8b4fd562f7cef9e15cd474d05ca34663aea7f283ebc08933`);
+  source and neighbor bytes were unchanged.
+- At `a90b607`, the row and its mutable description use one allocation.
+  An Amiga-native helper checked allocation counts, the 340-byte detail
+  case, capacity limits and allocation failure. On WinUAE 3.2, two
+  missing multipart inputs were located and the RAW output matched
+  the reference. When a disposable output volume filled, the summary
+  refused an existing restore-file name unchanged and saved a valid
+  386-byte FORM DLRP under a new name. The input HDF stayed unchanged.
 - Host Release: 82/82 tests passed. Ordinary and HFS QA MC68000
   executables and the native plugin probe compiled. There was no physical
   hardware or AmigaOS 2.x execution in this pass.
