@@ -247,7 +247,8 @@ static void plugin_metadata_repair_lifecycle(void) {
     w32(fixture+6*SECTOR,1u); /* The only leaf must have no successor. */
     req.source=input;
     req.close_view=NULL;
-    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&req));
+    assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&req) && !result.view);
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_METADATA,&req));
     view=result.view;
     assert(view && result.detail.repair.audit.issues==DOLLY_HFS_LEAF_FORWARD_REPAIR &&
            result.detail.repair.repair_sector==6u);
