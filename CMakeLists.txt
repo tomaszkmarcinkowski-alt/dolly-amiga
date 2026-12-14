@@ -180,7 +180,7 @@ endif()
 
 # In-process executable self-check runs inside Dolly, not a separate launcher.
 add_library(dollyselfcheck STATIC
-  src/dolly_selfcheck.c src/dolly_selfcheck_embedded.c src/dolly_version.c)
+  src/dolly_selfcheck_embedded.c src/dolly_version.c)
 target_include_directories(dollyselfcheck PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(dollyselfcheck PUBLIC dollychecksum)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
