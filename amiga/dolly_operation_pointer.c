@@ -478,7 +478,7 @@ int dolly_operation_pointer_offer_transfer(struct Window *parent,const DollyEndp
                          const DollyEndpoint *destination,const DollyAmigaTransfer *transfer,
                          const char *summary,const char *detail) {
     if(!AslBase || !transfer->failure || transfer->image.apple_template ||
-       transfer->hfs_projection || transfer->job.ranges || transfer->resizing ||
+       transfer->hfs_projection || transfer->apple_selection.entry || transfer->job.ranges || transfer->resizing ||
        (transfer->job.state!=DOLLY_RESTORE_READ_FAILED && transfer->job.state!=DOLLY_RESTORE_WRITE_FAILED) ||
        transfer->job.processed>=transfer->job.bytes ||
        (transfer->job.resume_read && transfer->job.processed==transfer->job.resume_committed))return 0;

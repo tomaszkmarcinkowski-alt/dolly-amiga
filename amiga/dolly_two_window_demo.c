@@ -266,8 +266,11 @@ static unsigned destination_mode_mask(void) {
         return 0u;
     if(selected_operation==DOLLY_DEMO_COPY && copy_mode!=0u)
         return dolly_smart_copy_modes();
-    return dolly_allowed_modes((DollyDemoOperation)selected_operation,
-                               1u,selected_source.kind,berserk_mode);
+    unsigned modes=dolly_allowed_modes((DollyDemoOperation)selected_operation,
+                                      1u,selected_source.kind,berserk_mode);
+    if(selected_operation==DOLLY_DEMO_COPY && selected_source.kind==DOLLY_ENDPOINT_UNIT)
+        modes|=DOLLY_MODE_BIT(DOLLY_MODE_PARTITION);
+    return modes;
 }
 
 static int destination_button_available(void) {

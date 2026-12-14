@@ -2,7 +2,10 @@
 #define DOLLY_AMIGA_DISK_VET_H
 #include <stdint.h>
 #include "dolly_endpoint.h"
+#include "dolly_apple_media.h"
 struct Window;
+/* Zero-based row, -1 cancel, -2 unavailable, -3 no volume fits. */
+int dolly_amiga_pick_apple_volume(struct Window *,const DollyAppleMap *,uint64_t limit);
 typedef enum DollyDiagnosticViewState {
     DOLLY_DIAGNOSTIC_VIEW_CLOSED,
     DOLLY_DIAGNOSTIC_VIEW_VISIBLE,

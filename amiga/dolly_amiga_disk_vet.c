@@ -1,10 +1,10 @@
+#include "dolly_format.h"
+#include "dolly_apm_display.h"
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
 #include "dolly_amiga_hfs.h"
 #include "dolly_amiga_hfs_mdb_commit.h"
 #include "dolly_amiga_hfs_mount_guard.h"
-#include "dolly_apm_display.h"
 #include "dolly_apm_mbr_guard.h"
-#include "dolly_format.h"
 #endif
 #include "dolly_unformat_ffs.h"
 #include "dolly_unformat_ffs_selective.h"
@@ -961,7 +961,7 @@ typedef struct VetPartitionRow {
 } VetPartitionRow;
 
 static VET_UI_SIZE int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,unsigned count,
-                         const char *title,const char *action,int multiple,int review,const char *alt,int fixed_columns) {
+                         const char *title,const char *action,int multiple,int review,const char *alt,int fixed_columns,struct Window *parent) {
     struct Window *w=NULL;
     struct Gadget *gadgets=NULL,*last,*scan,*listview;
     struct TextFont *fallback=NULL;
@@ -972,16 +972,19 @@ static VET_UI_SIZE int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,uns
     int result=-2,selected=-1,done=0;
     uint32_t mask=0;
     if(multiple && (!count || count>=32u))goto out;
-    pump(v);
-    if(v->stop_now || v->close_now){result=-1;goto out;}
-    if(!items)goto out;
-    draw(v,0);
+    if(v) {
+        pump(v);
+        if(v->stop_now || v->close_now){result=-1;goto out;}
+        parent=v->parent;
+    }
+    if(!items || !parent)goto out;
+    if(v)draw(v,0);
     NewList(&rows);
     for(unsigned i=0;i<count;++i) {
         items[i].node.ln_Name=items[i].text;
         AddTail(&rows,&items[i].node);
     }
-    struct Screen *screen=v->parent->WScreen;
+    struct Screen *screen=parent->WScreen;
     struct RastPort measure=screen->RastPort;
     SetFont(&measure,dolly_amiga_font(0));
     const LONG row=measure.TxHeight+6L,cancel_w=dolly_amiga_dialog_button_width(&measure,"Cancel");
@@ -1055,10 +1058,12 @@ static VET_UI_SIZE int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,uns
     GT_RefreshWindow(w,NULL);
     while(!done) {
         struct IntuiMessage *m;
-        dolly_amiga_frame_wait((1UL<<w->UserPort->mp_SigBit)|view_signals(v));
-        pump(v);
-        if(v->stop_now || v->close_now){result=-1;break;}
-        if(v->changed)draw(v,0);
+        dolly_amiga_frame_wait((1UL<<w->UserPort->mp_SigBit)|(v?view_signals(v):0));
+        if(v) {
+            pump(v);
+            if(v->stop_now || v->close_now){result=-1;break;}
+            if(v->changed)draw(v,0);
+        }
         while(!done && (m=dolly_amiga_frame_message(w->UserPort))!=NULL) {
             const ULONG cls=m->Class;
             const UWORD id=cls==IDCMP_GADGETUP && m->IAddress?
@@ -1098,9 +1103,41 @@ out:
     return result;
 }
 
+static int pick_apple_rows(VetWindow *v,struct Window *parent,const DollyAppleMap *map,
+                           const char *action,uint64_t limit) {
+    if(!map->count)return -2;
+    if(map->count==1 && !limit)return 0;
+    VetPartitionRow *items=calloc(map->count,sizeof(*items));
+    if(!items)return -2;
+    const unsigned name_width=dolly_apm_display_name_width(map);
+    unsigned usable=0;
+    for(unsigned i=0;i<map->count;++i) {
+        const DollyAppleVolume *part=&map->volumes[i];
+        char amount[40];
+        dolly_format_block_amount(amount,part->bytes/512u,512u);
+        char *capacity=strchr(amount,'(');
+        if(capacity) {
+            ++capacity;
+            char *end=strchr(capacity,')');
+            if(end)*end=0;
+        } else capacity=amount;
+        dolly_apm_display_row(items[i].text,sizeof(items[i].text),part,name_width,capacity);
+        items[i].unavailable=limit && !dolly_apple_volume_fits_filedisk(part,limit);
+        usable+=!items[i].unavailable;
+    }
+    const int selected=usable?pick_vet_rows_alt(v,items,map->count,
+        "Dolly - Select Macintosh partition",action,0,0,NULL,1,parent):-3;
+    free(items);
+    return selected;
+}
+
+int dolly_amiga_pick_apple_volume(struct Window *parent,const DollyAppleMap *map,uint64_t limit) {
+    return pick_apple_rows(NULL,parent,map,"Use",limit);
+}
+
 static int pick_vet_rows(VetWindow *v,VetPartitionRow *items,unsigned count,
                          const char *title,const char *action,int multiple,int review) {
-    return pick_vet_rows_alt(v,items,count,title,action,multiple,review,NULL,0);
+    return pick_vet_rows_alt(v,items,count,title,action,multiple,review,NULL,0,NULL);
 }
 
 static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned count) {
@@ -5382,7 +5419,7 @@ static int sfs_review_proposal(VetWindow *v,const DollyUnformatSfsReview *review
         if(!unformat_review_row(&rows,&rp,pixels,line))goto done;
     }
     result=pick_vet_rows_alt(v,rows.items,rows.count,"SFS Unformat - Review files","Continue",0,1,
-                            !selective && review->count>=2u?"Choose files...":NULL,0);
+                            !selective && review->count>=2u?"Choose files...":NULL,0,NULL);
 done:
     free(rows.items);
     return result;
@@ -5438,7 +5475,7 @@ static int pfs_review_proposal(VetWindow *v,const DollyPfsUnformatReview *review
         if(!unformat_review_row(&rows,&rp,pixels,line))goto done;
     }
     result=pick_vet_rows_alt(v,rows.items,rows.count,"PFS Unformat - Review files","Continue",0,1,
-                            !excluded_count && !omitted && !links && files>=2u?"Choose files...":NULL,0);
+                            !excluded_count && !omitted && !links && files>=2u?"Choose files...":NULL,0,NULL);
 done:
     free(rows.items);
     return result;
@@ -6477,7 +6514,6 @@ static int audit_apm_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t size,Dolly
     v->result="Apple Partition Map audit incomplete";
     v->result_level=DOLLY_VET_LIMIT;
     DollyAppleMap *map=NULL;
-    VetPartitionRow *items=NULL;
     DollyBlockSource *volume=NULL;
     int selected=-1;
     char line[160];
@@ -6498,25 +6534,7 @@ static int audit_apm_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t size,Dolly
         add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,v->result);
         goto done;
     }
-    selected=0;
-    if(map->count>1) {
-        items=calloc(map->count,sizeof(*items));
-        if(!items)goto memory;
-        const unsigned name_width=dolly_apm_display_name_width(map);
-        for(unsigned i=0;i<map->count;++i) {
-            const DollyAppleVolume *part=&map->volumes[i];
-            char amount[40];
-            dolly_format_block_amount(amount,part->bytes/512u,512u);
-            char *capacity=strchr(amount,'(');
-            if(capacity) {
-                ++capacity;
-                char *end=strchr(capacity,')');
-                if(end)*end=0;
-            } else capacity=amount;
-            dolly_apm_display_row(items[i].text,sizeof(items[i].text),part,name_width,capacity);
-        }
-        selected=pick_vet_rows_alt(v,items,map->count,"Select Macintosh partition","Scan",0,0,NULL,1);
-    }
+    selected=pick_apple_rows(v,NULL,map,"Scan",0);
     if(selected<0 || (unsigned)selected>=map->count) {
         v->result=selected==-1?"Apple partition audit cancelled":"Cannot open the partition picker";
         v->result_level=selected==-1?DOLLY_VET_INFO:DOLLY_VET_ISSUE;
@@ -6582,7 +6600,7 @@ static int audit_apm_hfs(VetWindow *v,DollyBlockSource *disk,uint64_t size,Dolly
 memory:
     add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Not enough memory to list the Apple partitions.");
 done:
-    free(items);free(map);
+    free(map);
     return 1;
 }
 

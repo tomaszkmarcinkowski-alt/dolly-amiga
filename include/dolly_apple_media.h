@@ -35,6 +35,12 @@ DollyAppleMedia dolly_apple_media_probe(DollyBlockSource *source,uint64_t start,
 /* Only verified HFS-family volumes are listed. A failed map publishes no entries. */
 DollyAppleMedia dolly_apple_media_inspect(DollyBlockSource *source,uint64_t start,uint64_t bytes,
                                          DollyAppleMap *map);
+/* Copy selection: validate capacity and identity against a fresh map. */
+int dolly_apple_volume_fits_filedisk(const DollyAppleVolume *,uint64_t target_bytes);
+int dolly_apple_volume_still_selected(DollyBlockSource *,const DollyAppleVolume *);
+/* Flat read-only view borrowing the original APM source until close. */
+DollyBlockStatus dolly_apple_open_selected_filedisk(DollyBlockSource *,
+                                  const DollyAppleVolume *,DollyBlockSource **out);
 /* Read-only diagnostics: after validating the entire map, return bounded
  * Apple_HFS candidates even if their volume headers are damaged or unreadable.
  * Unlike media_inspect, this does not recognize flat volumes. A failed

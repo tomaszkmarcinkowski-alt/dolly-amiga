@@ -115,7 +115,7 @@ static DollyAppleMedia probe_map(DollyBlockSource *source,uint64_t start,uint64_
             uint64_t bytes=(uint64_t)data_count*SECTOR;
             char volume_name[33]={0};
             DollyAppleMedia volume=diagnostic && !map?DOLLY_APPLE_UNKNOWN:
-                probe_volume(source,start+offset,bytes,diagnostic?volume_name:NULL);
+                probe_volume(source,start+offset,bytes,map?volume_name:NULL);
             if(!diagnostic && (volume==DOLLY_APPLE_INVALID || volume==DOLLY_APPLE_UNREADABLE))
                 return volume;
             if(extended(volume))found_extended=1;
@@ -176,6 +176,22 @@ DollyAppleMedia dolly_apple_map_candidates(DollyBlockSource *source,uint64_t sta
     return inspect_media(source,start,bytes,map,NULL,NULL,1);
 }
 
+static int disjoint_apple_drivers(DollyBlockSource *source,uint64_t offset,uint64_t data_bytes) {
+    unsigned char header[SECTOR];
+    if(!read_sector(source,0,header))return 0;
+    if(be16(header)==DRIVER_DESCRIPTOR) {
+        const unsigned drivers=be16(header+16);
+        if(drivers>(SECTOR-18u)/8u)return 0;
+        for(unsigned i=0;i<drivers;++i) {
+            const unsigned char *driver=header+18u+8u*i;
+            const uint64_t first=(uint64_t)be32(driver)*SECTOR;
+            const uint64_t length=(uint64_t)be16(driver+4)*SECTOR;
+            if(first<offset+data_bytes && offset<first+length)return 0;
+        }
+    }
+    return 1;
+}
+
 int dolly_apple_map_classic_target(DollyBlockSource *source,uint64_t bytes,unsigned entry,
                                    uint64_t offset,uint64_t data_bytes,uint64_t partition_bytes) {
     DollyAppleMap *map=malloc(sizeof(*map));
@@ -190,19 +206,7 @@ int dolly_apple_map_classic_target(DollyBlockSource *source,uint64_t bytes,unsig
         }
     }
     free(map);
-    unsigned char header[SECTOR];
-    if(!match || !read_sector(source,0,header))return 0;
-    if(be16(header)==DRIVER_DESCRIPTOR) {
-        const unsigned drivers=be16(header+16);
-        if(drivers>(SECTOR-18u)/8u)return 0;
-        for(unsigned i=0;i<drivers;++i) {
-            const unsigned char *driver=header+18u+8u*i;
-            const uint64_t first=(uint64_t)be32(driver)*SECTOR;
-            const uint64_t length=(uint64_t)be16(driver+4)*SECTOR;
-            if(first<offset+data_bytes && offset<first+length)return 0;
-        }
-    }
-    return 1;
+    return match && disjoint_apple_drivers(source,offset,data_bytes);
 }
 
 DollyAppleMedia dolly_apple_media_probe(DollyBlockSource *source,uint64_t start,uint64_t bytes) {
@@ -215,6 +219,56 @@ int dolly_apple_media_is_volume(DollyAppleMedia media) {
 
 int dolly_shapeshifter_file_fits(uint64_t bytes) {
     return bytes && !(bytes%SECTOR) && bytes<=INT32_MAX;
+}
+
+int dolly_apple_volume_fits_filedisk(const DollyAppleVolume *volume,uint64_t target_bytes) {
+    return volume && volume->entry && dolly_apple_media_is_volume(volume->media) &&
+           volume->bytes<=volume->partition_bytes && volume->bytes<=target_bytes &&
+           dolly_shapeshifter_file_fits(volume->bytes) &&
+           dolly_shapeshifter_file_fits(volume->partition_bytes);
+}
+
+int dolly_apple_volume_still_selected(DollyBlockSource *source,const DollyAppleVolume *selected) {
+    if(!source || !selected || !selected->entry)return 0;
+    DollyAppleMap *map=malloc(sizeof(*map));
+    int same=0;
+    if(map && dolly_apple_media_inspect(source,0,dolly_block_size(source),map)==DOLLY_APPLE_APM)
+        for(unsigned i=0;i<map->count;++i) {
+            const DollyAppleVolume *p=&map->volumes[i];
+            if(p->entry==selected->entry) {
+                same=p->offset==selected->offset && p->bytes==selected->bytes &&
+                     p->partition_bytes==selected->partition_bytes &&
+                     p->media==selected->media && !strcmp(p->name,selected->name);
+                break;
+            }
+        }
+    free(map);
+    return same && disjoint_apple_drivers(source,selected->offset,selected->bytes);
+}
+
+typedef struct AppleVolumeView {
+    DollyBlockSource *source;
+    uint64_t start;
+} AppleVolumeView;
+
+static DollyBlockReadResult read_apple_volume_view(void *context,uint64_t offset,
+                                      void *data,size_t bytes) {
+    AppleVolumeView *view=context;
+    return dolly_block_read(view->source,view->start+offset,data,bytes);
+}
+
+DollyBlockStatus dolly_apple_open_selected_filedisk(DollyBlockSource *source,
+                                  const DollyAppleVolume *selected,DollyBlockSource **out) {
+    if(!out)return DOLLY_BLOCK_EINVAL;
+    *out=NULL;
+    if(!dolly_apple_volume_fits_filedisk(selected,UINT64_MAX) ||
+       !dolly_apple_volume_still_selected(source,selected))return DOLLY_BLOCK_EINVAL;
+    AppleVolumeView *view=malloc(sizeof(*view));
+    if(!view)return DOLLY_BLOCK_ENOMEM;
+    *view=(AppleVolumeView){source,selected->offset};
+    const DollyBlockStatus status=dolly_block_open_backend(selected->bytes,read_apple_volume_view,free,view,out);
+    if(status!=DOLLY_BLOCK_OK)free(view);
+    return status;
 }
 
 int dolly_shapeshifter_partition_fits(uint64_t start,uint64_t bytes) {

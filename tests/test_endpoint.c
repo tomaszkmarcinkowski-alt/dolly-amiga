@@ -22,6 +22,18 @@ static void test_smart_copy_selection(void) {
     assert(dolly_smart_copy_can_start(&logical,&other));
 }
 
+static void test_apple_physical_copy_route(void) {
+    DollyEndpoint disk={0},partition={0};
+    assert(dolly_endpoint_set_unit(&disk,0,1));
+    assert(dolly_endpoint_set_partition(&partition,0,2,0));
+    assert(!dolly_demo_can_start(DOLLY_DEMO_COPY,&disk,&partition));
+    partition.selected_rdb_dos_type=UINT32_C(0x48465300);
+    assert(dolly_demo_can_start(DOLLY_DEMO_COPY,&disk,&partition));
+    assert(!dolly_smart_copy_can_start(&disk,&partition));
+    assert(dolly_endpoint_set_unit(&disk,0,2));
+    assert(!dolly_demo_can_start(DOLLY_DEMO_COPY,&disk,&partition));
+}
+
 static void test_selected_filesystem_capabilities(void) {
     const uint32_t copy=1u<<DOLLY_PLUGIN_COPY_SLOT;
     const uint32_t grow=1u<<DOLLY_PLUGIN_GROW_SLOT;
@@ -181,6 +193,7 @@ int main(void) {
     test_operation_manifest();
     test_combined_fs_manifests();
     test_smart_copy_selection();
+    test_apple_physical_copy_route();
     test_selected_filesystem_capabilities();
     test_plugin_revision();
     assert(dolly_unit_relation(0,1024,512,512)==DOLLY_UNIT_RANGE_OVERLAP);

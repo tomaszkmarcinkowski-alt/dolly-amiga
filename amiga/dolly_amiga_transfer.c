@@ -2,6 +2,7 @@
 #include "dolly_shapeshifter_resize.h"
 #endif
 #include "dolly_amiga_transfer.h"
+#include "dolly_amiga_disk_vet.h"
 #include "dolly_format.h"
 #include "dolly_hfs_plus_catalog.h"
 #include "dolly_allocation_probe.h"
@@ -420,6 +421,9 @@ static void close_transfer_io(DollyAmigaTransfer *t) {
     dolly_block_close(t->sfs_working);
     t->sfs_working=NULL;
     t->sfs_working_parent=0;
+    dolly_block_close(t->apm_extent);
+    t->apm_extent=NULL;
+    t->apm_original=NULL;
     dolly_block_close(t->copy_extent);
     dolly_amiga_restore_source_close(&t->image);
     dolly_surface_close(&t->reader);
@@ -1037,6 +1041,44 @@ static void describe_import_target(DollyBlockSource *blocks,uint64_t start,uint6
     else snprintf(text,170,"%s",dolly_apple_media_name(format));
 }
 
+/* DeviceDisk takes a flat volume. Keep the enclosing RAW file open
+ * and use the exact verified APM extent as the restore input. */
+static const char *select_apm_transfer_volume(DollyAmigaTransfer *t,struct Window *parent,
+                                           DollyBlockSource *original,DollyWarnings *warnings,int *cancelled) {
+    DollyAppleMap *map=malloc(sizeof(*map));
+    DollyBlockSource *flat=NULL;
+    const char *why="Cannot verify the Apple Partition Map.";
+    if(!map)return "Not enough memory to inspect the Apple Partition Map.";
+    if(dolly_apple_media_inspect(original,0,dolly_block_size(original),map)!=DOLLY_APPLE_APM ||
+       !map->count)goto done;
+    const int row=dolly_amiga_pick_apple_volume(parent,map,t->target.length);
+    if(row<0) {
+        why=row==-3?"No verified Macintosh volume fits the destination partition.":
+            "Cannot open the Macintosh partition picker.";
+        if(row==-1){*cancelled=1;why=NULL;}
+        goto done;
+    }
+    t->apple_selection=map->volumes[row];
+    if(dolly_apple_open_selected_filedisk(original,&t->apple_selection,&flat)!=DOLLY_BLOCK_OK) {
+        why="Cannot verify and open the selected Macintosh volume.";
+        goto done;
+    }
+    t->apm_original=original;
+    t->apm_extent=flat;
+    char details[275],amount[21];
+    dolly_surface_log_decimal(amount,t->apple_selection.bytes);
+    snprintf(details,sizeof(details),"Apple partition %lu: \"%.32s\" | %s | %s bytes. "
+             "Only this volume will be written, without the Apple partition map or driver. "
+             "Close ShapeShifter or detach the disks before continuing.",
+             (unsigned long)t->apple_selection.entry,t->apple_selection.name,
+             dolly_apple_media_name(t->apple_selection.media),amount);
+    why=dolly_warning_add(warnings,"Selected Macintosh volume",details,NULL)?
+        NULL:"Cannot collect the selected Macintosh volume warning.";
+done:
+    free(map);
+    return why;
+}
+
 static const char *check_shapeshifter_write(const DollyAmigaTransfer *t,DollyBlockSource *input,
                                            DollyAppleMedia *format,int allow_hfs_resize,int allow_hfs_conversion,
                                            int *has_extended) {
@@ -1447,6 +1489,9 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     DollyAllocationFamily smart_family=DOLLY_ALLOCATION_UNKNOWN;
     int smart=!restore && copy_mode==1u;
     int resize=!restore && copy_mode==2u;
+    const int apm_copy=!restore && !smart && !resize && !resume &&
+        source->kind==DOLLY_ENDPOINT_UNIT && destination->kind==DOLLY_ENDPOINT_PARTITION &&
+        destination->selected_rdb_dos_type==UINT32_C(0x48465300);
     int whole_restore=restore && destination->kind==DOLLY_ENDPOINT_UNIT;
     int whole_copy=!restore && source->kind==DOLLY_ENDPOINT_UNIT &&
                    destination->kind==DOLLY_ENDPOINT_UNIT;
@@ -1504,8 +1549,13 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     if(whole_copy || whole_restore)describe_partition_table(disk,table);
     if(!smart && !resize && !whole_copy && !whole_restore &&
        (!rdb_or_empty(disk,destination,"Destination",reason,sizeof(reason)) ||
-       (!restore && !rdb_or_empty(&t->reader,source,"Source",reason,sizeof(reason))))) {
+       (!restore && !apm_copy && !rdb_or_empty(&t->reader,source,"Source",reason,sizeof(reason))))) {
         problem=reason;
+        goto fail;
+    }
+    if(apm_copy && (!disk->is_rdb_partition || disk->sector_bytes!=512u ||
+                   disk->rdb_dos_type!=UINT32_C(0x48465300) || disk->rdb_overlaps_reserved)) {
+        problem="Select a validated, in-range ShapeShifter RDB partition.";
         goto fail;
     }
     if(smart || resize) {
@@ -1635,6 +1685,17 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             goto fail;
         }
         if(disk->is_rdb_partition && disk->sector_bytes==512u) {
+            if(!resume && !t->image.is_dly &&
+               dolly_apple_media_probe(t->image.blocks,0,dolly_block_size(t->image.blocks))==DOLLY_APPLE_APM) {
+                int cancelled=0;
+                problem=select_apm_transfer_volume(t,parent,t->image.blocks,&warnings,&cancelled);
+                if(cancelled)goto cancel;
+                if(problem)goto fail;
+                t->image.apple_volume=t->image.blocks;
+                t->image.blocks=t->apm_extent;
+                t->apm_extent=NULL; /* RestoreSource now owns both handles. */
+                verify=1;
+            }
             int hfs_choice=0,mac_action=1;
             DollyHfsPlusLossReview *losses_to_review=NULL;
             char roman_refusal[192]="",ce_refusal[192]="";
@@ -1647,7 +1708,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             hfs_choice=!resume && !t->image.is_dly &&
                 dolly_block_size(t->image.blocks)!=t->target.length &&
                 dolly_shapeshifter_file_fits(t->target.length);
-            const int try_conversion=!resume && !t->image.is_dly &&
+            const int try_conversion=!resume && !t->apple_selection.entry && !t->image.is_dly &&
                 dolly_shapeshifter_file_fits(t->target.length);
 #else
             const int try_conversion=0;
@@ -1729,7 +1790,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 hfs_losses=NULL;
             }
 #endif
-            if(!resume && !t->hfs_projection && dolly_apple_media_is_volume(apple_format)) {
+            if(!resume && !t->apple_selection.entry && !t->hfs_projection && dolly_apple_media_is_volume(apple_format)) {
                 if(dolly_block_size(t->image.blocks)>t->target.length && !(hfs_choice && apple_format==DOLLY_APPLE_HFS)) {
                     problem="The original FileDisk does not fit the destination partition. No sectors were written.";
                     goto fail;
@@ -1846,7 +1907,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         }
         input=t->hfs_projection?t->resized_extent:t->image.blocks;
     } else {
-        if((!resize && length_of(&t->reader)!=t->target.length) || t->reader.sector_bytes!=disk->sector_bytes) {
+        if((!apm_copy && !resize && length_of(&t->reader)!=t->target.length) || t->reader.sector_bytes!=disk->sector_bytes) {
             dolly_surface_log_decimal(a,length_of(&t->reader));
             dolly_surface_log_decimal(b,t->target.length);
             snprintf(reason,sizeof(reason),"Source: %s bytes, %lu B/sector.\n"
@@ -1897,6 +1958,14 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             goto fail;
         }
         input=t->copy_extent;
+        if(apm_copy) {
+            int cancelled=0;
+            problem=select_apm_transfer_volume(t,parent,input,&warnings,&cancelled);
+            if(cancelled)goto cancel;
+            if(problem)goto fail;
+            input=t->apm_extent;
+            verify=1;
+        }
         if(!smart && !resize && disk->is_rdb_partition && disk->sector_bytes==512u) {
             problem=check_shapeshifter_write(t,input,&apple_format,0,0,&has_extended);
             if(problem)goto fail;
@@ -2220,7 +2289,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     }
     if(!smart && !resize && !whole_copy && !whole_restore &&
        (!rdb_or_empty(disk,destination,"Destination",reason,sizeof(reason)) ||
-       (!restore && !rdb_or_empty(&t->reader,source,"Source",reason,sizeof(reason))))) {
+       (!restore && !apm_copy && !rdb_or_empty(&t->reader,source,"Source",reason,sizeof(reason))))) {
         problem=reason;
         goto fail;
     }
@@ -2251,6 +2320,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             goto fail;
         }
         t->target_first_crc=resume->target.first_crc;
+    }
+    if(t->apple_selection.entry && !dolly_apple_volume_still_selected(t->apm_original,&t->apple_selection)) {
+        problem="The selected Apple partition changed during confirmation.";
+        goto fail;
     }
     if(apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format)) {
         DollyAppleMedia checked;
@@ -2363,7 +2436,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         problem="Destination driver refused CMD_UPDATE. No sectors were written.";
         goto fail;
     }
-    if(restore?dolly_restore_transfer_init_prefix(&t->job,input,t->target.length,
+    if((restore || apm_copy)?dolly_restore_transfer_init_prefix(&t->job,input,t->target.length,
                    t->target.sector_bytes,batch,t,write_extent,verify):
                dolly_restore_transfer_init(&t->job,input,t->target.length,
                    t->target.sector_bytes,batch,t,write_extent,verify)) {
@@ -2381,7 +2454,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             if(type==UINT32_C(0x50465303) || type==UINT32_C(0x53465300) || type==UINT32_C(0x53465302))
                 t->allocation_family=dolly_allocation_family(type);
         }
-        if(t->image.is_dly || t->hfs_projection)t->job.source_check_bytes=dolly_block_size(input);
+        if(t->image.is_dly || t->hfs_projection || t->apple_selection.entry)t->job.source_check_bytes=dolly_block_size(input);
         if(resume) {
             if(t->job.bytes!=resume->bytes ||
                !dolly_restore_transfer_set_resume(&t->job,resume->committed,resume->uncertain,

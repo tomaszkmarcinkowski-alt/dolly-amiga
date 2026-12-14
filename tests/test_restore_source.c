@@ -191,6 +191,35 @@ static void check_apple_diagnostics(void) {
     assert(dolly_apple_map_candidates(source,0,sizeof(disk),&map)==DOLLY_APPLE_APM &&
            map.count==2 && map.volumes[0].media==DOLLY_APPLE_HFS &&
            !strcmp(map.volumes[0].name,"Actual"));
+    assert(dolly_apple_media_inspect(source,0,sizeof(disk),&map)==DOLLY_APPLE_APM &&
+           map.count==2 && !strcmp(map.volumes[0].name,"Actual"));
+    const DollyAppleVolume selected=map.volumes[0], extended=map.volumes[1];
+    assert(dolly_apple_volume_still_selected(source,&selected));
+    assert(dolly_apple_volume_still_selected(source,&extended));
+    assert(dolly_apple_volume_fits_filedisk(&selected,6u*512u));
+    assert(!dolly_apple_volume_fits_filedisk(&selected,5u*512u));
+    assert(dolly_apple_volume_fits_filedisk(&extended,16u*512u));
+    assert(!dolly_apple_volume_fits_filedisk(&extended,15u*512u));
+    DollyBlockSource *filedisk=NULL;
+    unsigned char volume_bytes[6u*512u],edge[2];
+    assert(dolly_apple_open_selected_filedisk(source,&selected,&filedisk)==DOLLY_BLOCK_OK);
+    assert(dolly_block_size(filedisk)==sizeof(volume_bytes));
+    assert(dolly_block_read(filedisk,0,volume_bytes,sizeof(volume_bytes)).status==DOLLY_BLOCK_OK);
+    assert(!memcmp(volume_bytes,disk+10u*512u,sizeof(volume_bytes)));
+    assert(dolly_block_read(filedisk,sizeof(volume_bytes)-1u,edge,2).status==DOLLY_BLOCK_ESHORT);
+    dolly_block_close(filedisk);
+    assert(dolly_apple_open_selected_filedisk(source,&extended,&filedisk)==DOLLY_BLOCK_OK);
+    assert(dolly_block_size(filedisk)==16u*512u);
+    dolly_block_close(filedisk);
+    mdb[37]='X';
+    assert(!dolly_apple_volume_still_selected(source,&selected));
+    assert(dolly_apple_open_selected_filedisk(source,&selected,&filedisk)==DOLLY_BLOCK_EINVAL && !filedisk);
+    assert(dolly_apple_volume_still_selected(source,&extended));
+    mdb[37]='A';
+    put32(plus+8,15);
+    assert(!dolly_apple_volume_still_selected(source,&selected));
+    put32(plus+8,16);
+    assert(dolly_apple_volume_still_selected(source,&selected));
     memset(mdb+14,0,29);
     put32(plus+8,15); /* Later overlap invalidates even the earlier candidate. */
     assert(dolly_apple_map_candidates(source,0,sizeof(disk),&map)==DOLLY_APPLE_INVALID && !map.count);

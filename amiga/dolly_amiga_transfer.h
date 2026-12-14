@@ -25,6 +25,8 @@ typedef struct DollyAmigaTransfer {
     struct MsgPort *port;
     struct IOStdReq *request;
     DollyBlockSource *copy_extent,*resized_extent,*sfs_working;
+    DollyAppleVolume apple_selection;
+    DollyBlockSource *apm_original,*apm_extent;
     BPTR sfs_working_parent;
     struct DollyRawOutput *sfs_export;
     char sfs_export_path[256];

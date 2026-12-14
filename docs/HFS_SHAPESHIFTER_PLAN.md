@@ -1765,3 +1765,30 @@ pre-write requester. The 8 MiB disk SHA-256 matched the known-good
 reference (`c84fee10f3b2193151f09b96f57ee47804afb783288fab18304ba334161a43ad`);
 only the two MDB free-block counters changed from 8 to 49. The RDB,
 neighbour partition and user data were unchanged. No file was created.
+
+### Select an APM volume for a ShapeShifter partition
+
+FileDisk and DeviceDisk in the published ShapeShifter 3.11 source
+present one flat guest volume per configured slot. A complete APM
+disk belongs to the separate Direct SCSI path. The earlier 3.12
+cold boots in this document exercise flat FileDisk and DeviceDisk,
+not attachment of a multi-volume APM image as either of those modes.
+
+Restore Image from a RAW APM image to a selected RDB partition and
+sector Copy from a physical APM disk to a selected HFS-tagged RDB
+partition now reuse the Disk Vet Macintosh partition ListView.
+The source is opened read-only as a selected APM data span. Dolly
+revalidates the map and entry after selection and after write approval,
+blocks oversized entries and overlaps with DDR driver spans, and
+verifies the write. It never writes the source APM, a driver, or data
+outside the selected destination span. There is no implicit resize or
+conversion in this path. Whole-disk operations remain separate;
+Create Image can still export either the entire disk or a FileDisk.
+Restore files for interrupted selected-volume writes are not offered
+until their format can preserve and revalidate the APM selection.
+
+Host regression coverage includes a two-volume map, name/offset
+revalidation, malformed and overlapping entries, smaller targets,
+exact selected-volume bytes and read bounds. The user-facing WinUAE
+run (Cancel and exact sector comparison with a neighboring partition)
+and the 3.12 two-volume attachment test are separate QA gates.
