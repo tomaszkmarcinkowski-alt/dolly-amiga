@@ -6425,7 +6425,7 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
     }
     /* Large sources remain eligible for the read-only audit. */
     const int audit_only=bytes>INT32_MAX;
-    const char *why=dolly_amiga_hfs_call(&hfs,audit_only?DOLLY_HFS_OP_AUDIT:DOLLY_HFS_OP_REPAIR_COPY,
+    const char *why=dolly_amiga_hfs_call(&hfs,audit_only?DOLLY_HFS_OP_AUDIT:DOLLY_HFS_OP_REPAIR_METADATA,
                                         guarded,0,bytes,0,&result);
     const DollyHfsAuditStatus status=result.audit_status;
     view=hfs.view;
@@ -6856,7 +6856,7 @@ static int run_hfs_partition_repair(VetWindow *v,DollyWarnings *review) {
     if(!hfs_commit_safe(&commit,0) ||
        dolly_block_open_backend(plan->length,read_hfs_partition,audit_device_no_close,&range,&volume)
             !=DOLLY_BLOCK_OK)goto done;
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_COPY,volume,0,plan->length,0,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_METADATA,volume,0,plan->length,0,&result);
     if(why)goto done;
     why="The verified HFS repair or partition changed. Run Disk Vet again.";
     if(!(pending=hfs_recheck_edits(plan,volume,&result,edits)) ||
@@ -6969,7 +6969,7 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
     why="Could not open the guarded HFS reader.";
     if(dolly_block_open_backend(size,read_hfs_vet,audit_device_no_close,&reads,&guarded)!=DOLLY_BLOCK_OK)
         goto done;
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_COPY,guarded,0,size,0,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_METADATA,guarded,0,size,0,&result);
     if(why)goto done;
     if(snapshot) {
         why="The HFS partition or the verified repair changed. No file was written.";
@@ -7241,7 +7241,7 @@ static int run_hfs_repair_in_place(VetWindow *v) {
            dolly_block_read(source,bytes-2u*HFS_MDB_SECTOR,checked,sizeof(checked)).status!=DOLLY_BLOCK_OK ||
            memcmp(checked,edits[1].before,sizeof(checked)))goto done;
     }
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_COPY,source,0,bytes,0,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_METADATA,source,0,bytes,0,&result);
     if(why)goto done;
     planned=result.detail.repair.audit;
     why="The HFS repair has changed. Run Disk Vet again before writing.";

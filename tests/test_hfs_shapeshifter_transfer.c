@@ -211,7 +211,8 @@ static void plugin_metadata_repair_lifecycle(void) {
     const DollyOperationHost host={sizeof(host),&common,NULL};
     DollyHfsPluginResult result;
     DollyHfsPluginRequest req={sizeof(req),input,0,FROM,0,NULL,NULL,&result,NULL};
-    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&req));
+    assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&req) && !result.view);
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_METADATA,&req));
     DollyBlockSource *view=result.view;
     assert(view && result.detail.repair.audit.issues==DOLLY_HFS_BITMAP_REPAIR &&
            result.detail.repair.audit.claimed_free_blocks==1);
@@ -231,7 +232,8 @@ static void plugin_metadata_repair_lifecycle(void) {
     w32(fixture+6*SECTOR+4,1u); /* The only leaf must have no predecessor. */
     req.source=input;
     req.close_view=NULL;
-    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&req));
+    assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&req) && !result.view);
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_METADATA,&req));
     view=result.view;
     assert(view && result.detail.repair.audit.issues==DOLLY_HFS_LEAF_BACKLINK_REPAIR &&
            result.detail.repair.repair_sector==6u);
