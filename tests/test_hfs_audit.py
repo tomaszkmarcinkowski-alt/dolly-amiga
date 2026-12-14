@@ -146,7 +146,7 @@ def run_tree_cases(tool, folder):
 
     changed = bytearray(volume)
     struct.pack_into(">HH", changed, PRIMARY + 154, 0, 0)
-    run(changed, False, b"Tree audit incomplete")
+    run(changed, False, b"Missing, duplicate, invalid or unused file extent overflow record")
     changed = bytearray(volume)
     changed[extents + 9] = 2
     run(changed, False, b"Invalid Extents Overflow B-tree structure")
@@ -437,6 +437,40 @@ def run_owner_cases(tool, folder):
         ambiguous[offset:offset + len(patch)] = patch
         run_mdb_repair(ambiguous)
         assert not repaired.exists()
+
+    # Four noncontiguous catalog runs. The last leaf is reachable only
+    # through a Catalog (CNID 4) data-fork record in Extents Overflow.
+    fragmented=pair[:]
+    for mdb in (PRIMARY,ALT):
+        struct.pack_into(">6H",fragmented,mdb+150,16,1,18,1,20,1)
+    for old in (17,19):
+        fragmented[bitmap+old//8] &= ~(0x80>>(old%8))
+    for block in (20,22):
+        fragmented[bitmap+block//8] |= 0x80>>(block%8)
+    for logical,physical in ((1,18),(2,20),(3,22)):
+        at=(6+physical)*SECTOR
+        fragmented[at:at+SECTOR]=pair[cat+logical*SECTOR:cat+(logical+1)*SECTOR]
+    overflow_hdr=6*SECTOR
+    overflow_leaf=7*SECTOR
+    fragmented[overflow_hdr:overflow_hdr+SECTOR]=tree_header(1,1,1,1,1,7,2,0)
+    def catalog_extent(fork,start,block):
+        return struct.pack(">BBIH6H",7,fork,4,start,block,1,0,0,0,0)
+    fragmented[overflow_leaf:overflow_leaf+SECTOR]=tree_node(255,1,(catalog_extent(0,3,22),))
+    run(fragmented,True,b"Matched 1 Extents Overflow records")
+    graph_case(fragmented,True,b"catalog relationships verified")
+    bad_link=fragmented[:]
+    struct.pack_into(">I",bad_link,(6+22)*SECTOR+4,0xffffffff)
+    assert b"Verified HFS B-tree leaf backlink repair" in run_mdb_repair(bad_link,True)
+    assert repaired.read_bytes()==fragmented
+    repaired.unlink()
+    for fork,start,block in ((0,4,22),(255,3,22),(0,3,18),(0,3,0),(0,3,29)):
+        bad=fragmented[:]
+        bad[overflow_leaf:overflow_leaf+SECTOR]=tree_node(255,1,(catalog_extent(fork,start,block),))
+        run(bad,False,b"Ownership audit incomplete")
+    bad=fragmented[:]
+    bad[overflow_hdr:overflow_hdr+SECTOR]=tree_header(1,1,2,1,1,7,2,0)
+    bad[overflow_leaf:overflow_leaf+SECTOR]=tree_node(255,1,(catalog_extent(0,3,22),catalog_extent(0,4,24)))
+    run(bad,False,b"Ownership audit incomplete")
 
     # Sparse tree with a verified continuation map. Its root leaf and
     # continuation node lie beyond the header's 2,048-bit capacity.

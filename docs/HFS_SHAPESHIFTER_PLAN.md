@@ -1911,3 +1911,22 @@ and 6,004 nodes cover the first and second map continuation, partial
 header maps, conflicts, and repeat verification of the full output.
 The catalog and extent metadata must still be readable and auditable
 within the supported bounds. Native execution remains to be tested.
+
+### Disk Vet: Catalog extents beyond the MDB
+
+The read-only tree, ownership and graph checks can now follow the
+Catalog data fork into Extents Overflow records keyed by CNID 4. This
+requires an independently readable Extents Overflow tree through its MDB
+extents. Each continuation must start at the expected logical block,
+stay within the volume, and be disjoint from the other metadata runs;
+the ownership pass also rejects overlap with user forks or unused
+overflow entries. The Catalog's additional allocation blocks are
+included in the audited bitmap and ownership map.
+
+The fragmented fixture places the final Catalog leaf outside the three
+MDB runs and verifies the graph and ownership with no writes. Negative
+fixtures cover a logical gap, wrong fork, overlapping metadata, shared
+user data, and an unused extra entry. This does not bootstrap an Extents
+Overflow tree that itself requires overflow mapping, or reconstruct a
+lost extent record. The native in-place write guard still does not
+write into metadata sectors outside the MDB extents.
