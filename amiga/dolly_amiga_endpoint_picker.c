@@ -147,7 +147,7 @@ static PickerGeometry picker_geometry(const DollyEndpointPicker *p) {
     g.geometry_info_y=(WORD)(first+2*step);
     g.partition_info_y=(WORD)(first+3*step);
     g.browse_y=(WORD)list_top;
-    g.path_y=(WORD)(list_top+row+16);
+    g.path_y=(WORD)(list_top+(AslBase?row+16:0));
     g.detail_y=(WORD)(g.path_y+row+11);
     label_width=picker_text_span(w->RPort,p->mode==DOLLY_MODE_FILE?
                                 "Selected file":"Selected device",140);
@@ -284,11 +284,7 @@ static void invalidate_query(DollyEndpointPicker *p) {
 static void make_logical_list(DollyEndpointPicker *p) {
     struct List *l=&p->logical_devices;
     unsigned i;
-    l->lh_Head=(struct Node *)&l->lh_Tail;
-    l->lh_Tail=NULL;
-    l->lh_TailPred=(struct Node *)&l->lh_Head;
-    l->lh_Type=NT_USER;
-    l->l_pad=0;
+    init_list(l);
     for(i=0;i<p->logical_count;++i) {
         struct Node *n=&p->logical_nodes[i];
         memset(n,0,sizeof(*n));
@@ -916,10 +912,11 @@ static int rebuild(DollyEndpointPicker *p) {
         p->partition_info_text=last;
     }
     if(p->mode==DOLLY_MODE_FILE) {
-        /* Reuse the otherwise empty LISTVIEW area. Full client width. */
-        last=button(last,p,PICK_FILE,g.left,g.browse_y,
-                    g.full_width,"Browse file...",0);
-        if(!last)return 0;
+        if(AslBase) {
+            last=button(last,p,PICK_FILE,g.left,g.browse_y,
+                        g.full_width,"Browse file...",0);
+            if(!last)return 0;
+        }
         last=file_text(last,p);
         if(!last)return 0;
         p->file_text=last;
@@ -929,7 +926,6 @@ static int rebuild(DollyEndpointPicker *p) {
             p->file_info=last;
         }
     }
-    /* File mode now commits exactly like every other mode. */
     last=button(last,p,PICK_SELECT,g.left,g.action_y,
                 (WORD)picker_text_span(p->window->RPort,"Use",172),"Use",1);
     if(!last)return 0;
@@ -1040,42 +1036,38 @@ int dolly_picker_open(DollyEndpointPicker *p,struct Screen *screen,
             p->pending_file=*initial;
         }
     }
-    dolly_physical_catalog_snapshot(&p->physical_catalog);
-    populate_devices(p);
-    populate_units(p,1);
-    (void)populate_partitions(p);
-    dolly_amiga_discover_dos_devices(&p->dos_devices);
-    p->logical_count=p->dos_devices.count;
-    make_logical_list(p);
-    if(initial && (initial->kind==DOLLY_ENDPOINT_UNIT ||
-                   initial->kind==DOLLY_ENDPOINT_PARTITION)) {
-        unsigned u;
-        ULONG actual;
+    if(physical_mode(p)) {
         char driver[DOLLY_PHYS_DRIVER_LEN];
-        if(physical_mode(p) &&
+        ULONG actual;
+        dolly_physical_catalog_snapshot(&p->physical_catalog);
+        populate_devices(p);
+        if(initial && (initial->kind==DOLLY_ENDPOINT_UNIT ||
+                       initial->kind==DOLLY_ENDPOINT_PARTITION) &&
            dolly_amiga_parse_unit(initial->path,driver,sizeof(driver),&actual)) {
             p->device=append_device(p,driver);
             p->has_device=1;
             p->manual_unit=actual;
             p->has_manual_unit=1;
-            populate_units(p,1);
-            for(u=0;u<p->unit_count;++u)
-                if(p->physical_units[u]==actual) {
+        }
+        populate_units(p,1);
+        if(p->has_manual_unit)
+            for(unsigned u=0;u<p->unit_count;++u)
+                if(p->physical_units[u]==p->manual_unit) {
                     p->unit=u;p->has_unit=1;
                     break;
                 }
-        }
-    }
-    if(initial && initial->kind==DOLLY_ENDPOINT_LOGICAL &&
-       initial->path[0]) {
-        unsigned i;
-        for(i=0;i<p->logical_count;++i) {
-            if(strcmp(initial->path,p->dos_devices.names[i])==0) {
-                p->logical=i;
-                p->has_logical=1;
-                break;
-            }
-        }
+        if(p->mode==DOLLY_MODE_PARTITION)(void)populate_partitions(p);
+    } else if(p->mode==DOLLY_MODE_LOGICAL) {
+        dolly_amiga_discover_dos_devices(&p->dos_devices);
+        p->logical_count=p->dos_devices.count;
+        make_logical_list(p);
+        if(initial && initial->kind==DOLLY_ENDPOINT_LOGICAL && initial->path[0])
+            for(unsigned i=0;i<p->logical_count;++i)
+                if(strcmp(initial->path,p->dos_devices.names[i])==0) {
+                    p->logical=i;
+                    p->has_logical=1;
+                    break;
+                }
     }
     p->visual=GetVisualInfo(screen,TAG_DONE);
     if(!p->visual)return 0;
