@@ -469,6 +469,7 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
             plan->audit.issues=DOLLY_HFS_INDEX_COPY_REPAIR;
             plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
             plan->repair_sector=(uint32_t)(patch.sector/SECTOR);
+            plan->repair_field=(uint16_t)patch.field;
             return NULL;
         }
     }

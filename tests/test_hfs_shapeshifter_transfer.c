@@ -1,4 +1,5 @@
 #include "dolly_rdb.h"
+#include "../amiga/dolly_amiga_hfs_mdb_commit.h"
 #include "dolly_hfs_plugin.h"
 #include "dolly_restore_transfer.h"
 #include "dolly_shapeshifter_resize.h"
@@ -332,6 +333,7 @@ static void plugin_catalog_copy(const char *path,const char *reference,int index
     const unsigned extent=(unsigned)mdb[150]*256u+mdb[151];
     const uint64_t header=(uint64_t)first*SECTOR+(uint64_t)extent*allocation;
     const uint64_t leaf=(uint64_t)result.detail.repair.repair_sector*SECTOR;
+    const unsigned field=result.detail.repair.repair_field;
     assert(header!=leaf && header+SECTOR<=bytes.length && leaf+SECTOR<=bytes.length);
     if(!index) {
         bytes.p[header+20u]^=1u;
@@ -346,6 +348,45 @@ static void plugin_catalog_copy(const char *path,const char *reference,int index
     assert(result.audit_status==DOLLY_HFS_AUDIT_OK);
     req.close_view=view;
     assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
+    if(index) {
+        HfsFileMdbEdit edit={.offset=leaf};
+        memcpy(edit.before,bytes.p+leaf,SECTOR);
+        memcpy(edit.after,expected.p+leaf,SECTOR);
+        assert(dolly_hfs_inline_index_edit(mdb,bytes.length/SECTOR,&edit,field));
+        assert(edit.first==field && edit.limit>field && edit.limit<SECTOR);
+        assert(!dolly_hfs_inline_index_edit(mdb,bytes.length/SECTOR,&edit,field+1u));
+        edit.after[edit.limit]^=1u; /* Immediately outside meaningful key bytes. */
+        assert(!dolly_hfs_inline_index_edit(mdb,bytes.length/SECTOR,&edit,field));
+        edit.after[edit.limit]^=1u;
+        edit.after[field+4u]^=1u; /* Don't resize a name. */
+        assert(!dolly_hfs_inline_index_edit(mdb,bytes.length/SECTOR,&edit,field));
+        edit.after[field+4u]^=1u;
+        const unsigned end=(unsigned)edit.before[508]*256u+edit.before[509];
+        edit.after[end-1u]^=1u; /* No child pointer edits. */
+        assert(!dolly_hfs_inline_index_edit(mdb,bytes.length/SECTOR,&edit,field));
+        edit.after[end-1u]^=1u;
+        unsigned char disjoint_mdb[SECTOR];
+        memcpy(disjoint_mdb,mdb,SECTOR);
+        memset(disjoint_mdb+150u,0,12u);
+        assert(!dolly_hfs_inline_index_edit(disjoint_mdb,bytes.length/SECTOR,&edit,field));
+        assert(dolly_hfs_inline_index_edit(mdb,bytes.length/SECTOR,&edit,field));
+        HfsFileMdbEdit reviewed[2]={{0},edit},current[2]={{0},edit};
+        assert(dolly_hfs_same_edits(reviewed,current));
+        current[1].before[field]^=1u;
+        assert(!dolly_hfs_same_edits(reviewed,current));
+        current[1]=edit;
+        current[1].offset+=SECTOR;
+        assert(!dolly_hfs_same_edits(reviewed,current));
+        current[1]=edit;
+        current[0].before[34]^=1u;
+        assert(!dolly_hfs_same_edits(reviewed,current));
+        /* Apply only the native write envelope and re-audit the actual bytes. */
+        memcpy(bytes.p+leaf+edit.first,edit.after+edit.first,edit.limit-edit.first);
+        assert(!memcmp(bytes.p,expected.p,bytes.length));
+        req.source=input;
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,&req));
+        assert(result.audit_status==DOLLY_HFS_AUDIT_OK);
+    }
     free(actual);
     dolly_block_close(input);
     free(bytes.p);

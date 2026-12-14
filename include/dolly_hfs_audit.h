@@ -136,7 +136,7 @@ typedef struct DollyHfsFreeCountRepair {
     DollyHfsAuditStatus audit_status;
     uint16_t previous_alternate;
     uint32_t repair_sector; /* Non-MDB repair sector, volume-relative. */
-    uint16_t repair_field; /* Directory valence byte offset within that sector. */
+    uint16_t repair_field; /* Directory valence or index key byte offset within that sector. */
 } DollyHfsFreeCountRepair;
 /* Bounded repair routing inside hfs.plugin; never authorizes repair. */
 int dolly_hfs_mdb_recovery_candidate(DollyBlockSource *source);

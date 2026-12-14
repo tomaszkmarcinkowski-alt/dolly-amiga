@@ -1979,3 +1979,10 @@ child is a verified leaf. The leaf chain, ordered catalog, hierarchy,
 allocation ownership and both node maps must all corroborate the repair.
 Dolly does not rewrite child pointers, resize index records, or attempt
 combinations with other tree damage. The original remains untouched.
+
+For a flat FileDisk, the same index repair can also be applied in place when
+the index sector lies in an inline Catalog extent. The native writer checks
+the exact reviewed sector and write range after locking the file, verifies
+the edited bytes and re-runs the audit. The original bytes are restored if
+verification fails. FileDisk copy remains available; this does not enable
+index writes on APM or RDB partitions.

@@ -1,6 +1,7 @@
 #ifndef DOLLY_AMIGA_HFS_MDB_COMMIT_H
 #define DOLLY_AMIGA_HFS_MDB_COMMIT_H
 #include "dolly_block_target.h"
+#include <string.h>
 
 enum { HFS_MDB_SECTOR=512, HFS_MDB_DEFINED=162 };
 typedef struct HfsFileMdbEdit {
@@ -8,6 +9,61 @@ typedef struct HfsFileMdbEdit {
     unsigned first,limit;
     unsigned char before[HFS_MDB_SECTOR],after[HFS_MDB_SECTOR];
 } HfsFileMdbEdit;
+
+/* The plugin proves semantics. Independently enforce a native write envelope:
+ * one index record in an inline Catalog extent, not its pointer or slot table. */
+static inline unsigned hfs_edit_read16(const unsigned char *p) {
+    return (unsigned)p[0]*256u+p[1];
+}
+
+static inline int dolly_hfs_inline_index_edit(const unsigned char *mdb,uint64_t sectors,
+                                              HfsFileMdbEdit *edit,unsigned first) {
+    if(sectors<6u || memcmp(mdb,"BD",2u) || edit->offset%512u)return 0;
+    const uint64_t sector=edit->offset/512u;
+    const unsigned start=hfs_edit_read16(mdb+28),count=hfs_edit_read16(mdb+18);
+    const uint32_t block=(uint32_t)hfs_edit_read16(mdb+20)*65536u+hfs_edit_read16(mdb+22);
+    if(start<3u || sector<start || sector>=sectors-2u || !block || block%512u)return 0;
+    const uint64_t allocation=(sector-start)/(block/512u);
+    int inline_catalog=0;
+    for(unsigned i=0;i<3u;++i) {
+        const unsigned from=hfs_edit_read16(mdb+150u+4u*i);
+        const unsigned n=hfs_edit_read16(mdb+152u+4u*i);
+        if(n && from<count && n<=count-from && allocation>=from && allocation-from<n)
+            inline_catalog=1;
+    }
+    const unsigned char *old=edit->before,*next=edit->after;
+    if(!inline_catalog || old[8]!=0u || old[9]!=2u || first<16u || first>512u-5u)return 0;
+    const unsigned records=hfs_edit_read16(old+10);
+    if(!records || records>(512u-14u-2u)/12u)return 0;
+    const unsigned table=512u-2u*(records+1u);
+    unsigned record=14u;
+    if(hfs_edit_read16(old+510u)!=record)return 0;
+    unsigned limit=0;
+    for(unsigned i=0;i<records;++i) {
+        const unsigned end=hfs_edit_read16(old+508u-2u*i);
+        if(end<=record || end>table || end%2u || end-record<12u)return 0;
+        if(first==record+2u) {
+            const unsigned key=old[record],len=old[record+6u];
+            if(key<6u || key>37u || len>31u || len>key-6u ||
+               next[record+6u]!=len || ((key+2u)&~1u)+4u!=end-record)return 0;
+            limit=first+5u+len;
+        }
+        record=end;
+    }
+    if(!limit || memcmp(old,next,first) || !memcmp(old+first,next+first,limit-first) ||
+       memcmp(old+limit,next+limit,512u-limit))return 0;
+    edit->first=first;
+    edit->limit=limit;
+    return 1;
+}
+
+static inline int dolly_hfs_same_edits(const HfsFileMdbEdit a[2],const HfsFileMdbEdit b[2]) {
+    for(unsigned i=0;i<2u;++i)
+        if(a[i].offset!=b[i].offset || a[i].first!=b[i].first || a[i].limit!=b[i].limit ||
+           memcmp(a[i].before,b[i].before,HFS_MDB_SECTOR) ||
+           memcmp(a[i].after,b[i].after,HFS_MDB_SECTOR))return 0;
+    return 1;
+}
 
 typedef enum DollyHfsMdbOutcome {
     DOLLY_HFS_MDB_BLOCKED,
