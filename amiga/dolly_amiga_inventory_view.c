@@ -37,7 +37,19 @@
 #include "dolly_amiga_partition_scan.h"
 #include <utility/hooks.h>
 
-#define DOLLY_INVENTORY_ROWS (DOLLY_PART_MAX + 1u)
+/* GadTools keeps both pointers while a list is attached. Allocate the
+ * nodes and labels together once the source has supplied an exact count. */
+typedef struct InventoryPartitionRow {
+    struct Node node;
+    char text[88];
+} InventoryPartitionRow;
+
+typedef struct InventorySystemRow {
+    struct Node node;
+    DollyMacSystemFolder folder;
+    char text[DOLLY_MAC_SYSTEM_PATH_CAP+48];
+} InventorySystemRow;
+
 typedef struct DollyNativeInventoryView {
     struct Window *window;
     APTR visual;
@@ -46,8 +58,7 @@ typedef struct DollyNativeInventoryView {
     struct Gadget *gadgets;
     struct Menu *menu;
     struct List rows;
-    struct Node nodes[DOLLY_INVENTORY_ROWS];
-    char row_text[DOLLY_INVENTORY_ROWS][88];
+    InventoryPartitionRow *partition_rows;
     struct List header_rows;
     char ata_identify[88];
     struct Node header_nodes[DOLLY_INVENTORY_HEADER_ROWS];
@@ -71,10 +82,17 @@ typedef struct DollyNativeInventoryView {
     DollyAppleVolume hfs_volume;
     unsigned char hfs_volume_header[512];
     char hfs_metadata[4][88];
-    DollyMacSystemFolders *hfs_folders;
-    char (*hfs_labels)[DOLLY_MAC_SYSTEM_PATH_CAP+40];
+    /* Keep the verified volume identity and only the rows actually shown.
+     * The plugin's fixed-size scan result is temporary and does not change ABI. */
+    struct {
+        uint64_t volume_start,volume_bytes,header_offset;
+        DollyAppleMedia media;
+        uint32_t volume_entry,current_cnid;
+        unsigned count;
+    } hfs_snapshot;
+    InventorySystemRow *system_rows;
     struct List hfs_rows,hfs_header;
-    struct Node hfs_nodes[DOLLY_MAC_SYSTEM_FOLDER_LIMIT],hfs_header_nodes[4];
+    struct Node hfs_header_nodes[4];
     struct Gadget *hfs_listview,*hfs_header_view,*hfs_bless;
     struct Hook hfs_row_render;
     unsigned hfs_selected;
@@ -93,7 +111,6 @@ static DollyNativeInventoryView *view;
 #define INV_MAC_HEADER_ID 609u
 #define INV_MAC_SCROLL_WIDTH 16u
 #define INV_COPY_MENU FULLMENUNUM(0,0,NOSUB)
-#define INV_MAX_PARTITIONS DOLLY_PART_MAX
 #define INV_WIDTH 606
 #define INV_MIN_WIDTH 504
 #define INV_HEIGHT 246
@@ -180,14 +197,12 @@ static void add_header(void *context,const char *text) {
 }
 static void add_row(void *context,const char *description) {
     DollyNativeInventoryView *v=context;
-    struct Node *n;
     unsigned i=v->count;
-    if(i>=INV_MAX_PARTITIONS)return;
-    copy_text(v->row_text[i],sizeof(v->row_text[i]),description);
-    n=&v->nodes[i];
-    memset(n,0,sizeof(*n));
-    n->ln_Name=v->row_text[i];
-    AddTail(&v->rows,n);
+    if(!v->partition_rows || i>=v->map.count || i>=DOLLY_PART_MAX)return;
+    InventoryPartitionRow *row=&v->partition_rows[i];
+    copy_text(row->text,sizeof(row->text),description);
+    row->node.ln_Name=row->text;
+    AddTail(&v->rows,&row->node);
     v->count++;
 }
 static struct Gadget *create_button(struct Gadget *previous,
@@ -631,10 +646,10 @@ static LONG measure_system_text(struct RastPort *rp,const char *label) {
 }
 
 static int hfs_bless_enabled(const DollyNativeInventoryView *v) {
-    const DollyMacSystemFolders *list=v->hfs_folders;
-    return list && v->hfs_selected<list->count &&
-        list->folders[v->hfs_selected].cnid!=list->current_cnid &&
-        !dolly_mac_system_newer_than_81(list->folders[v->hfs_selected].version);
+    if(v->hfs_selected>=v->hfs_snapshot.count)return 0;
+    const DollyMacSystemFolder *chosen=&v->system_rows[v->hfs_selected].folder;
+    return chosen->cnid!=v->hfs_snapshot.current_cnid &&
+           !dolly_mac_system_newer_than_81(chosen->version);
 }
 
 /* GadTools V39 listview hook: a0=hook, a2=row, a1=draw message.
@@ -676,17 +691,17 @@ ULONG __attribute__((used)) dolly_inventory_system_row_draw(struct Hook *hook,
 }
 
 static void format_system_row(DollyNativeInventoryView *v,unsigned i,LONG width) {
-    const DollyMacSystemFolder *row=&v->hfs_folders->folders[i];
+    const DollyMacSystemFolder *row=&v->system_rows[i].folder;
     DollyMacSystem version=row->version;
-    const int current=row->cnid==v->hfs_folders->current_cnid;
+    const int current=row->cnid==v->hfs_snapshot.current_cnid;
     const char *mark=current && GadToolsBase->lib_Version<39?"(Current) ":"";
-    v->hfs_nodes[i].ln_Pri=(BYTE)current;
+    v->system_rows[i].node.ln_Pri=(BYTE)current;
     if(current && GadToolsBase->lib_Version>=39)width-=3;
     char suffix[36];
     if(version.patch)snprintf(suffix,sizeof(suffix)," (Mac OS %u.%u.%u)",version.major,version.minor,version.patch);
     else snprintf(suffix,sizeof(suffix)," (Mac OS %u.%u)",version.major,version.minor);
-    char *label=v->hfs_labels[i];
-    size_t cap=sizeof(v->hfs_labels[i]);
+    char *label=v->system_rows[i].text;
+    size_t cap=sizeof(v->system_rows[i].text);
     snprintf(label,cap,"%s%s%s",mark,row->path,suffix);
     if(measure_system_text(v->window->RPort,label)<=width)return;
     for(const char *tail=row->path;*tail;++tail) {
@@ -747,7 +762,7 @@ static void paint_hfs_inventory(DollyNativeInventoryView *v) {
     RectFill(w->RPort,l.x+2,l.status_y+2,l.right-3,l.status_y+l.control_h-3);
     DrawBevelBoxA(w->RPort,l.x,l.status_y,l.right-l.x,l.control_h,frame);
     draw_text(w,info,l.x+l.pad,l.status_y+l.gap+w->RPort->TxBaseline,l.right-l.pad,v->status);
-    if(!v->hfs_folders || !v->hfs_folders->count)
+    if(!v->hfs_snapshot.count)
         draw_text(w,info,l.x,l.list_y+w->RPort->TxBaseline,l.right,"No verified System Folders to display.");
     FreeScreenDrawInfo(w->WScreen,info);
 }
@@ -755,7 +770,7 @@ static void paint_hfs_inventory(DollyNativeInventoryView *v) {
 static int rebuild_hfs_inventory(DollyNativeInventoryView *v) {
     struct Window *w=v->window;
     HfsInventoryLayout l=hfs_inventory_geometry(w);
-    unsigned count=v->hfs_folders?v->hfs_folders->count:0u;
+    unsigned count=v->hfs_snapshot.count;
     if(v->hfs_listview && GadToolsBase->lib_Version>=39) {
         ULONG top=0;
         if(GT_GetGadgetAttrs(v->hfs_listview,w,NULL,GTLV_Top,(ULONG)&top,TAG_DONE)==1 &&
@@ -884,47 +899,54 @@ static void inventory_hfs_volume(DollyNativeInventoryView *v,struct Window *pare
     dolly_format_decimal(number,volume.bytes);
     snprintf(v->hfs_metadata[2],sizeof(v->hfs_metadata[2]),"Capacity: %s bytes",number);
     strcpy(v->hfs_metadata[3],"Free space: not verified");
-    v->hfs_folders=malloc(sizeof(*v->hfs_folders));
-    const char *why=v->hfs_folders?dolly_amiga_hfs_inventory(&hfs,source,volume.offset,volume.bytes,v->hfs_folders):
-                                      "Not enough memory to list System Folders.";
+    /* Returned immediately to Exec so a closed scan does not leave a
+     * fixed-size block reserved in the application's malloc arena. */
+    DollyMacSystemFolders *found=AllocVec(sizeof(*found),MEMF_PUBLIC);
+    const char *why=found?dolly_amiga_hfs_inventory(&hfs,source,volume.offset,volume.bytes,found):
+                          "Not enough memory to list System Folders.";
     if(why) {
         copy_text(v->status,sizeof(v->status),why);
-        free(v->hfs_folders);v->hfs_folders=NULL;
         goto done;
     }
-    if(v->hfs_folders->volume_name[0])
-        snprintf(v->hfs_metadata[0],sizeof(v->hfs_metadata[0]),"Volume: %s",v->hfs_folders->volume_name);
-    if(v->hfs_folders->free_verified) {
-        dolly_format_decimal(number,v->hfs_folders->free_bytes);
+    if(found->volume_name[0])
+        snprintf(v->hfs_metadata[0],sizeof(v->hfs_metadata[0]),"Volume: %s",found->volume_name);
+    if(found->free_verified) {
+        dolly_format_decimal(number,found->free_bytes);
         snprintf(v->hfs_metadata[3],sizeof(v->hfs_metadata[3]),"Free space: %s bytes",number);
     }
-    if(v->hfs_folders->scan_error[0]) {
-        copy_text(v->status,sizeof(v->status),v->hfs_folders->scan_error);
+    if(found->scan_error[0]) {
+        copy_text(v->status,sizeof(v->status),found->scan_error);
         goto done;
     }
-    if(dolly_block_read(source,v->hfs_folders->header_offset,v->hfs_volume_header,
-                         sizeof(v->hfs_volume_header)).status!=DOLLY_BLOCK_OK) {
+    if(found->count>DOLLY_MAC_SYSTEM_FOLDER_LIMIT ||
+       dolly_block_read(source,found->header_offset,v->hfs_volume_header,
+                        sizeof(v->hfs_volume_header)).status!=DOLLY_BLOCK_OK) {
         copy_text(v->status,sizeof(v->status),"Could not verify the selected HFS volume header.");
-        v->hfs_folders->count=0;
         goto done;
     }
-    if(v->hfs_folders->count) {
-        v->hfs_labels=calloc(v->hfs_folders->count,sizeof(*v->hfs_labels));
-        if(!v->hfs_labels) {
-            copy_text(v->status,sizeof(v->status),"Not enough memory to display System Folders.");
-            free(v->hfs_folders);v->hfs_folders=NULL;
-            goto done;
-        }
+    if(found->count && !(v->system_rows=AllocVec(found->count*sizeof(*v->system_rows),MEMF_PUBLIC|MEMF_CLEAR))) {
+        copy_text(v->status,sizeof(v->status),"Not enough memory to display System Folders.");
+        goto done;
     }
-    for(unsigned i=0;i<v->hfs_folders->count;++i) {
-        v->hfs_nodes[i].ln_Name=v->hfs_labels[i];
-        AddTail(&v->hfs_rows,&v->hfs_nodes[i]);
-        if(v->hfs_folders->folders[i].cnid==v->hfs_folders->current_cnid)v->hfs_selected=i;
+    v->hfs_snapshot.volume_start=found->volume_start;
+    v->hfs_snapshot.volume_bytes=found->volume_bytes;
+    v->hfs_snapshot.header_offset=found->header_offset;
+    v->hfs_snapshot.media=found->media;
+    v->hfs_snapshot.volume_entry=found->volume_entry;
+    v->hfs_snapshot.current_cnid=found->current_cnid;
+    v->hfs_snapshot.count=found->count;
+    for(unsigned i=0;i<found->count;++i) {
+        InventorySystemRow *row=&v->system_rows[i];
+        row->folder=found->folders[i];
+        row->node.ln_Name=row->text;
+        AddTail(&v->hfs_rows,&row->node);
+        if(row->folder.cnid==found->current_cnid)v->hfs_selected=i;
     }
-    v->hfs_top_item=v->hfs_selected<v->hfs_folders->count?v->hfs_selected:0u;
+    v->hfs_top_item=v->hfs_selected<found->count?v->hfs_selected:0u;
     copy_text(v->status,sizeof(v->status),volume.media==DOLLY_APPLE_HFS?
         "Bless changes the selected volume in place.":"Bless changes Classic metadata only; not bootable on 68k.");
 done:
+    if(found)FreeVec(found);
     dolly_amiga_hfs_close(&hfs);
 }
 
@@ -970,7 +992,7 @@ static void change_system_folder(DollyNativeInventoryView *v) {
     const char *why=NULL;
     int changed=0;
     if(!hfs_bless_enabled(v))return;
-    const DollyMacSystemFolder *chosen=&v->hfs_folders->folders[v->hfs_selected];
+    const DollyMacSystemFolder *chosen=&v->system_rows[v->hfs_selected].folder;
     char question[256];
     snprintf(question,sizeof(question),"Bless %.86s (Mac OS %u.%u.%u)?\n%s%s",
              chosen->path,chosen->version.major,chosen->version.minor,chosen->version.patch,
@@ -1020,17 +1042,21 @@ static void change_system_folder(DollyNativeInventoryView *v) {
        volume.partition_bytes!=v->hfs_volume.partition_bytes)goto done;
     start=volume.offset;bytes=volume.bytes;
     why="Not enough memory to verify the selected System Folder.";
-    rows=malloc(sizeof(*rows));
+    rows=AllocVec(sizeof(*rows),MEMF_PUBLIC);
     if(!rows)goto done;
     why=dolly_amiga_hfs_inventory(&hfs,source,start,bytes,rows);
     if(why)goto done;
+    if(rows->count>DOLLY_MAC_SYSTEM_FOLDER_LIMIT) {
+        why="The System Folder list cannot be verified.";
+        goto done;
+    }
     const DollyMacSystemFolder *row=NULL;
     for(unsigned i=0;i<rows->count;++i)
         if(rows->folders[i].cnid==chosen->cnid)row=&rows->folders[i];
-    if(!row || rows->scan_error[0] || rows->volume_start!=v->hfs_folders->volume_start ||
-       rows->media!=v->hfs_folders->media || rows->header_offset!=v->hfs_folders->header_offset ||
-       rows->volume_bytes!=v->hfs_folders->volume_bytes || rows->volume_entry!=v->hfs_folders->volume_entry ||
-       rows->current_cnid!=v->hfs_folders->current_cnid ||
+    if(!row || rows->scan_error[0] || rows->volume_start!=v->hfs_snapshot.volume_start ||
+       rows->media!=v->hfs_snapshot.media || rows->header_offset!=v->hfs_snapshot.header_offset ||
+       rows->volume_bytes!=v->hfs_snapshot.volume_bytes || rows->volume_entry!=v->hfs_snapshot.volume_entry ||
+       rows->current_cnid!=v->hfs_snapshot.current_cnid ||
        strcmp(row->path,chosen->path) || row->version.major!=chosen->version.major ||
        row->version.minor!=chosen->version.minor || row->version.patch!=chosen->version.patch) {
         why="System Folders have changed. Reopen Information before blessing.";goto done;
@@ -1103,14 +1129,14 @@ done:
     }
     if(lock)UnLock(lock);
     if(changed) {
-        v->hfs_folders->current_cnid=chosen->cnid;
+        v->hfs_snapshot.current_cnid=chosen->cnid;
         set_status(v,"System Folder blessed in the selected volume.");
         GT_SetGadgetAttrs(v->hfs_bless,v->window,NULL,GA_Disabled,TRUE,TAG_DONE);
     } else if(why) {
         set_status(v,why);
         dolly_amiga_easy_request(v->window,"Change System Folder",why,"OK",NULL,NULL);
     }
-    free(rows);
+    if(rows)FreeVec(rows);
 }
 
 static void inventory_close(DollyNativeInventoryView *v) {
@@ -1123,8 +1149,10 @@ static void inventory_close(DollyNativeInventoryView *v) {
     if(v->menu){FreeMenus(v->menu);v->menu=NULL;}
     if(v->gadgets){FreeGadgets(v->gadgets);v->gadgets=NULL;}
     if(v->visual){FreeVisualInfo(v->visual);v->visual=NULL;}
-    free(v->hfs_folders);v->hfs_folders=NULL;
-    free(v->hfs_labels);v->hfs_labels=NULL;
+    if(v->system_rows)FreeVec(v->system_rows);
+    v->system_rows=NULL;
+    if(v->partition_rows)FreeVec(v->partition_rows);
+    v->partition_rows=NULL;
     dolly_amiga_diagnostics_release(&v->module);
 }
 static int inventory_open(DollyNativeInventoryView *v,
@@ -1180,7 +1208,12 @@ static int inventory_open(DollyNativeInventoryView *v,
             copy_text(v->device_info,sizeof(v->device_info),device_name);
             if(dolly_amiga_inventory_scan(v->driver,v->unit,
                                           &v->geometry,&v->map)) {
-                for(i=0;i<v->map.count && i<DOLLY_PART_MAX;++i) {
+                const unsigned count=v->map.count<DOLLY_PART_MAX?v->map.count:DOLLY_PART_MAX;
+                if(count && !(v->partition_rows=AllocVec(count*sizeof(*v->partition_rows),MEMF_PUBLIC|MEMF_CLEAR))) {
+                    inventory_close(v);
+                    return 0;
+                }
+                for(i=0;i<count;++i) {
                     const DollyInventoryPartitionText row={&v->map.parts[i],i+1u,add_row,v};
                     if(!dolly_amiga_operation_call(v->module,v->module_entry,DOLLY_DIAG_INVENTORY_ROW,&row,NULL)) {
                         inventory_close(v);
@@ -1295,7 +1328,7 @@ static void inventory_pump(DollyNativeInventoryView *v) {
         }
         if(v->hfs_file) {
             if(!relayout && id==INV_BLESS_ID){change_system_folder(v);relayout=1;}
-            if(id==INV_SYSTEM_ID && v->hfs_folders && code<v->hfs_folders->count) {
+            if(id==INV_SYSTEM_ID && code<v->hfs_snapshot.count) {
                 v->hfs_selected=code;
                 if(!relayout) {
                     paint_hfs_inventory(v);
@@ -1356,7 +1389,7 @@ static void inventory_refresh_font(DollyNativeInventoryView *v) {
  * the HFS row-render hook refer to this state until the window closes. */
 static void retire_closed_inventory(void) {
     if(view && !view->window) {
-        free(view);
+        FreeVec(view);
         view=NULL;
     }
 }
@@ -1365,7 +1398,7 @@ int dolly_inventory_view_open(struct Window *parent,struct Screen *screen,
                               const DollyEndpoint *source) {
     if(!screen || !source)return 0;
     if(view)return 1;
-    view=calloc(1,sizeof(*view));
+    view=AllocVec(sizeof(*view),MEMF_PUBLIC|MEMF_CLEAR);
     if(!view)return 0;
     if(inventory_open(view,parent,screen,source))return 1;
     dolly_inventory_view_close();
