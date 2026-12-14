@@ -6353,6 +6353,7 @@ static int hfs_valence_field(const unsigned char sector[512],unsigned field) {
 static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *view,uint64_t bytes,
                                   const DollyHfsFreeCountRepair *repair,HfsFileMdbEdit edits[2]) {
     const unsigned issue=repair->audit.issues;
+    if(issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR)return 0;
     unsigned pending=0;
     if(bytes<5u*HFS_MDB_SECTOR)return 0;
     const int leaf=issue==DOLLY_HFS_LEAF_BACKLINK_REPAIR || issue==DOLLY_HFS_LEAF_FORWARD_REPAIR;
@@ -6509,7 +6510,9 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
         const int backlink=view && audit->issues==DOLLY_HFS_LEAF_BACKLINK_REPAIR;
         const int node_map=view && audit->issues==DOLLY_HFS_NODE_MAP_REPAIR;
         const int valence=view && audit->issues==DOLLY_HFS_DIR_VALENCE_REPAIR;
-        v->result=view?(valence?"HFS directory item count damage; verified repair available":
+        const int thread_copy=view && audit->issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR;
+        v->result=view?(thread_copy?"HFS directory thread missing; verified copy repair available":
+                        valence?"HFS directory item count damage; verified repair available":
                         node_map?"HFS B-tree node map damage; verified repair available":
                         (backlink || forward)?"HFS B-tree leaf link damage; verified repair available":
                         bitmap?"HFS allocation bitmap damage; verified repair available":
@@ -6549,7 +6552,10 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
         if(valence)
             add_line(v,DOLLY_VET_ISSUE,result.detail.repair.repair_sector,
                      "One HFS directory item count differs from the verified catalog hierarchy.");
-        if(audit->bitmap_scanned && !bitmap && !backlink && !forward && !node_map && !valence) {
+        if(thread_copy)
+            add_line(v,DOLLY_VET_ISSUE,result.detail.repair.repair_sector,
+                     "One HFS directory thread can be reconstructed from its verified directory record. Copy only.");
+        if(audit->bitmap_scanned && !bitmap && !backlink && !forward && !node_map && !valence && !thread_copy) {
             if(view && !signature && !erased)
                 snprintf(line,sizeof(line),"HFS free blocks: primary MDB %lu, alternate MDB %lu, verified bitmap %lu.",
                          (unsigned long)audit->recorded_free_blocks,
@@ -7085,7 +7091,9 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
        (!drawer && !(drawer=choose_image_copy_window(
             review->retained_window?review->retained_window:v->w,
             name,path,"Save repaired HFS image","repaired.hfv"))))goto done;
-    if(repair.audit.issues==DOLLY_HFS_DIR_VALENCE_REPAIR)
+    if(repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR)
+        snprintf(message,sizeof(message),"Reconstruct one verified HFS directory thread in a new FileDisk? The original stays read-only.");
+    else if(repair.audit.issues==DOLLY_HFS_DIR_VALENCE_REPAIR)
         snprintf(message,sizeof(message),"Correct one verified HFS directory item count in the new FileDisk? The original stays read-only.");
     else if(repair.audit.issues==DOLLY_HFS_NODE_MAP_REPAIR)
         snprintf(message,sizeof(message),
@@ -7161,6 +7169,9 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
        result.audit_status!=DOLLY_HFS_AUDIT_OK || !result.detail.audit.ownership_scanned ||
        result.detail.audit.free_blocks!=repair.audit.free_blocks ||
        result.detail.audit.allocated_blocks!=repair.audit.allocated_blocks || v->stop_now)goto done;
+    if(repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR &&
+       (dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,staged,0,size,0,&result) ||
+        result.audit_status!=DOLLY_HFS_AUDIT_OK || v->stop_now))goto done;
     dolly_block_close(staged);staged=NULL;
     if(partition && (!dolly_amiga_read_guard_check(scan.mount_guard) ||
        !hfs_repair_partition_matches(v,&scan))) {
@@ -7441,7 +7452,8 @@ static void choose_hfs_repair_method(VetWindow *v) {
     const int partition=v->hfs_partition_repair!=NULL;
     const int raw_apm=partition && v->hfs_partition_repair->apm_entry;
     const HfsPartitionRepair *apm=v->hfs_apm_repair;
-    const int copy_only=(raw_apm && v->hfs_partition_repair->apm_copy_only) ||
+    const int thread_copy=v->hfs_repair_issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR;
+    const int copy_only=thread_copy || (raw_apm && v->hfs_partition_repair->apm_copy_only) ||
                         (apm && apm->apm_copy_only);
     const int writable=!copy_only &&
         (partition || ((!apm || apm->capacity<=INT32_MAX) && hfs_file_can_write(v)));
@@ -7480,6 +7492,8 @@ static void choose_hfs_repair_method(VetWindow *v) {
             "Quit ShapeShifter or detach the image first. If the primary MDB was erased, "
             "the backup may carry an older startup folder.","Repair")) &&
         (!AslBase || dolly_warning_add(&review,"Repair to image",
+            thread_copy?"The missing directory thread and its tree header will be repaired only in a new FileDisk. "
+            "The original stays unchanged.":
             copy_only?"In-place repair needs a verified, non-overlapping partition map. "
             "Save only the repaired HFS volume to a new FileDisk. The original stays unchanged.":
             (apm || raw_apm)?"Write only the selected volume to a new FileDisk, without the APM. "

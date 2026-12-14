@@ -22,9 +22,17 @@ typedef struct HfsRepairView {
     unsigned char blessing[4];
     uint64_t extra_offset; /* Zero unless one non-MDB repair sector is involved. */
     unsigned char extra_before[SECTOR],extra_after[SECTOR];
+    uint64_t thread_header_offset;
+    unsigned char *thread_header; /* Both preimage and projection, copy-only. */
     int bless;
     unsigned replace_index,replace_bytes; /* Zero length for counter-only repair. */
 } HfsRepairView;
+
+static void close_repair_view(void *context) {
+    HfsRepairView *v=context;
+    if(v)free(v->thread_header);
+    free(v);
+}
 
 static uint16_t get16(const unsigned char *p) {
     return (uint16_t)((uint16_t)p[0]<<8 | p[1]);
@@ -93,6 +101,18 @@ static DollyBlockReadResult repaired_read(void *context,uint64_t offset,void *bu
             memcpy(at,v->extra_after+within,n);
         }
     }
+    if(v->thread_header) {
+        const uint64_t start=v->thread_header_offset;
+        const uint64_t lo=offset>start?offset:start;
+        const uint64_t hi=offset+bytes<start+SECTOR?offset+bytes:start+SECTOR;
+        if(lo<hi) {
+            unsigned char *at=(unsigned char *)buffer+(size_t)(lo-offset);
+            const size_t within=(size_t)(lo-start),n=(size_t)(hi-lo);
+            if(memcmp(at,v->thread_header+within,n))
+                return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+            memcpy(at,v->thread_header+SECTOR+within,n);
+        }
+    }
     return r;
 }
 
@@ -140,6 +160,63 @@ done:
     return ok;
 }
 
+static void put16(unsigned char *p,unsigned n){p[0]=(unsigned char)(n>>8);p[1]=(unsigned char)n;}
+static void put32(unsigned char *p,uint32_t n){put16(p,n>>16);put16(p+2u,n&65535u);}
+static uint32_t get32(const unsigned char *p){return (uint32_t)get16(p)<<16|get16(p+2u);}
+
+static int plan_directory_thread(HfsRepairView *v,const DollyHfsMissingThread *patch) {
+    enum { THREAD_RECORD_BYTES=54, MAX_RECORDS=124 };
+    if(!patch->header || !patch->leaf || patch->header==patch->leaf ||
+       !patch->length || patch->length>31u || patch->cnid<16u ||
+       patch->leaf_records==UINT32_MAX ||
+       dolly_block_read(v->source,patch->leaf,v->extra_before,SECTOR).status!=DOLLY_BLOCK_OK)return 0;
+    const unsigned char *p=v->extra_before;
+    const unsigned slots=get16(p+10u);
+    if(p[8]!=255u || p[9]!=1u || !slots || slots>=MAX_RECORDS ||
+       !patch->slot || patch->slot>=slots)return 0;
+    const unsigned end=SECTOR-2u*(slots+2u),old_end=get16(p+510u-2u*slots);
+    if(old_end>end || THREAD_RECORD_BYTES>end-old_end)return 0;
+    uint16_t offsets[MAX_RECORDS+1u];
+    for(unsigned i=0;i<=slots;++i) {
+        offsets[i]=get16(p+510u-2u*i);
+        if((offsets[i]&1u) || offsets[i]>old_end ||
+           (i?offsets[i]<=offsets[i-1u]:offsets[i]!=14u))return 0;
+    }
+    const unsigned at=offsets[patch->slot];
+    const unsigned before=offsets[patch->slot-1u];
+    if(at-before<8u || offsets[patch->slot+1u]-at<8 || p[before]<6u || p[at]<6u ||
+       get32(p+before+2u)>=patch->cnid || get32(p+at+2u)<patch->cnid ||
+       (get32(p+at+2u)==patch->cnid && !p[at+6u]))return 0;
+    v->thread_header=malloc(2u*SECTOR);
+    if(!v->thread_header)return 0;
+    if(dolly_block_read(v->source,patch->header,v->thread_header,SECTOR).status!=DOLLY_BLOCK_OK ||
+       v->thread_header[8]!=1u || v->thread_header[9] ||
+       get32(v->thread_header+20u)!=patch->leaf_records)return 0;
+    memcpy(v->thread_header+SECTOR,v->thread_header,SECTOR);
+    put32(v->thread_header+SECTOR+20u,patch->leaf_records+1u);
+    v->thread_header_offset=patch->header;
+    v->extra_offset=patch->leaf;
+    unsigned char *q=v->extra_after;
+    memcpy(q,p,SECTOR);
+    /* Standalone Amiga hfs.plugin does not import libnix's memmove
+     * helper. Copy backwards explicitly across the overlapping span. */
+    volatile unsigned char *move=q;
+    for(unsigned j=old_end;j>at;--j)move[j-1u+THREAD_RECORD_BYTES]=move[j-1u];
+    memset(q+at,0,THREAD_RECORD_BYTES);
+    q[at]=6u;
+    put32(q+at+2u,patch->cnid);
+    q[at+8u]=3u; /* Directory thread data. */
+    put32(q+at+18u,patch->parent);
+    q[at+22u]=patch->length;
+    memcpy(q+at+23u,patch->name,patch->length);
+    put16(q+10u,slots+1u);
+    for(unsigned i=0;i<=slots+1u;++i) {
+        const unsigned offset=i<=patch->slot?offsets[i]:offsets[i-1u]+THREAD_RECORD_BYTES;
+        put16(q+510u-2u*i,offset);
+    }
+    return 1;
+}
+
 const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_recovery,
                                      DollyHfsFreeCountRepair *plan,DollyBlockSource **view) {
     if(!view || !plan)return "Missing HFS repair result.";
@@ -175,7 +252,7 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
         plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
         plan->audit.issues=issue;
         why="Cannot construct the read-only HFS repair preview.";
-        if(dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
+        if(dolly_block_open_backend(length,repaired_read,close_repair_view,v,view)!=DOLLY_BLOCK_OK)goto fail;
         why=missing?"Cannot restore the erased HFS MDB: the backup does not match the catalog, extents or bitmap.":
                     "Cannot restore the HFS signature: catalog, extents or bitmap do not verify.";
         DollyHfsAudit after;
@@ -213,7 +290,7 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
         plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
         plan->audit.issues=issue;
         why="Cannot construct the read-only HFS repair preview.";
-        if(dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
+        if(dolly_block_open_backend(length,repaired_read,close_repair_view,v,view)!=DOLLY_BLOCK_OK)goto fail;
         DollyHfsAudit after;
         if(dolly_hfs_audit_mdb_candidate(*view,length,&after)!=DOLLY_HFS_AUDIT_OK ||
            !after.ownership_scanned || after.free_blocks!=recorded) {
@@ -232,7 +309,7 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
         why="Cannot repair the HFS allocation bitmap safely: ownership or MDB counts disagree, or multiple sectors need repair.";
         DollyHfsAudit original,after;
         if(!plan_bitmap(v,length,&original) ||
-           dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
+           dolly_block_open_backend(length,repaired_read,close_repair_view,v,view)!=DOLLY_BLOCK_OK)goto fail;
         if(dolly_hfs_audit_mdb_candidate(*view,length,&after)!=DOLLY_HFS_AUDIT_OK ||
            !after.ownership_scanned || after.free_blocks!=plan->previous_alternate ||
            after.allocated_blocks!=original.allocated_blocks+original.claimed_free_blocks ||
@@ -261,7 +338,7 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
         v->extra_offset=patch.offset;
         memcpy(v->extra_after,v->extra_before,SECTOR);
         for(unsigned i=0;i<4;++i)v->extra_after[patch.field+i]=(unsigned char)(patch.expected>>(24u-i*8u));
-        if(dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
+        if(dolly_block_open_backend(length,repaired_read,close_repair_view,v,view)!=DOLLY_BLOCK_OK)goto fail;
         DollyHfsAudit after;
         if(dolly_hfs_audit_mdb_candidate(*view,length,&after)!=DOLLY_HFS_AUDIT_OK ||
            !after.ownership_scanned || after.free_blocks!=plan->previous_alternate) {
@@ -282,7 +359,7 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
             memcpy(v->extra_before,patch->before,SECTOR);
             memcpy(v->extra_after,patch->after,SECTOR);
             why="Cannot construct the read-only HFS node map repair.";
-            if(dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK) {
+            if(dolly_block_open_backend(length,repaired_read,close_repair_view,v,view)!=DOLLY_BLOCK_OK) {
                 free(patch);
                 goto fail;
             }
@@ -321,7 +398,7 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
             v->extra_after[patch.field]=(unsigned char)(patch.expected>>8);
             v->extra_after[patch.field+1u]=(unsigned char)patch.expected;
             why="Cannot construct the read-only HFS directory item count repair.";
-            if(dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
+            if(dolly_block_open_backend(length,repaired_read,close_repair_view,v,view)!=DOLLY_BLOCK_OK)goto fail;
             DollyHfsAudit after;
             if(dolly_hfs_audit_catalog_graph(*view,0,length,NULL)!=DOLLY_HFS_GRAPH_OK ||
                dolly_hfs_audit_mdb_candidate(*view,length,&after)!=DOLLY_HFS_AUDIT_OK ||
@@ -335,6 +412,31 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
             plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
             plan->repair_sector=(uint32_t)(patch.sector_offset/SECTOR);
             plan->repair_field=patch.field;
+            return NULL;
+        }
+    }
+    if(allow_mdb_recovery && status==DOLLY_HFS_AUDIT_OK &&
+       !memcmp(primary,alternate,MDB_BYTES) && !(get16(primary+10)&0x8080u)) {
+        DollyHfsMissingThread patch;
+        if(dolly_hfs_find_missing_thread(source,length,&patch)) {
+            DollyHfsNodeMapPatch *maps=malloc(sizeof(*maps));
+            const int corroborated=maps && dolly_hfs_prove_node_maps(source,length,maps) && !maps->offset;
+            free(maps);
+            why="Cannot rebuild the HFS directory thread within the existing verified leaf.";
+            if(!corroborated || !plan_directory_thread(v,&patch) ||
+               dolly_block_open_backend(length,repaired_read,close_repair_view,v,view)!=DOLLY_BLOCK_OK)goto fail;
+            DollyHfsAudit after;
+            if(dolly_hfs_audit_catalog_order(*view,0,length,NULL)!=DOLLY_HFS_GRAPH_OK ||
+               dolly_hfs_audit_mdb_candidate(*view,length,&after)!=DOLLY_HFS_AUDIT_OK ||
+               !after.ownership_scanned || after.free_blocks!=plan->previous_alternate) {
+                dolly_block_close(*view);
+                *view=NULL;
+                return "The projected HFS directory thread repair failed verification.";
+            }
+            plan->audit=after;
+            plan->audit.issues=DOLLY_HFS_DIR_THREAD_COPY_REPAIR;
+            plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
+            plan->repair_sector=(uint32_t)(patch.leaf/SECTOR);
             return NULL;
         }
     }
@@ -363,7 +465,7 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
     v->free_bytes[0]=(unsigned char)(free_blocks>>8);
     v->free_bytes[1]=(unsigned char)free_blocks;
     why="Cannot construct the read-only HFS repair preview.";
-    if(dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
+    if(dolly_block_open_backend(length,repaired_read,close_repair_view,v,view)!=DOLLY_BLOCK_OK)goto fail;
     DollyHfsAudit after;
     unsigned char checked_alternate[2];
     if(dolly_hfs_audit_ownership(*view,0,length,&after)!=DOLLY_HFS_AUDIT_OK ||
@@ -381,7 +483,7 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
     }
     return NULL;
 fail:
-    free(v);
+    close_repair_view(v);
     return why;
 }
 
@@ -413,7 +515,7 @@ static const char *plan_flat_blessing(DollyBlockSource *source,uint32_t folder,D
     v->bless=1;
     for(unsigned i=0;i<4;++i)v->blessing[i]=(unsigned char)(folder>>(24u-i*8u));
     why="Cannot construct the read-only System Folder projection.";
-    if(dolly_block_open_backend(bytes,repaired_read,free,v,&view)!=DOLLY_BLOCK_OK)goto fail;
+    if(dolly_block_open_backend(bytes,repaired_read,close_repair_view,v,&view)!=DOLLY_BLOCK_OK)goto fail;
     DollyMacSystem required=selected->version;
     const DollyMacSystem checked=dolly_mac_system_probe(view,0,bytes,DOLLY_APPLE_HFS);
     why="The projected System Folder or filesystem could not be verified.";

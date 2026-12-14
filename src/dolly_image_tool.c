@@ -934,7 +934,7 @@ static int preview_hfs_resize(const char *path,uint64_t target,uint64_t start,ui
 /* Publish only after readback and filesystem verification, without ever
  * replacing an existing final path. The stage lives on the same filesystem. */
 static int publish_hfs_file(DollyBlockSource *view,const char *destination,
-                            uint32_t expected_allocated,uint32_t expected_free) {
+                            uint32_t expected_allocated,uint32_t expected_free,int check_catalog) {
     char folder[PATH_CAP],path[PATH_CAP];
     uint64_t id;
     uint64_t bytes=dolly_block_size(view);
@@ -957,7 +957,8 @@ static int publish_hfs_file(DollyBlockSource *view,const char *destination,
            dolly_hfs_audit_ownership(file,0,bytes,&report)==DOLLY_HFS_AUDIT_OK &&
            report.ownership_scanned &&
            report.allocated_blocks==expected_allocated &&
-           report.free_blocks==expected_free) {
+           report.free_blocks==expected_free &&
+           (!check_catalog || dolly_hfs_audit_catalog_order(file,0,bytes,NULL)==DOLLY_HFS_GRAPH_OK)) {
             dolly_block_close(file);
             file=NULL;
 #ifdef _WIN32
@@ -987,7 +988,7 @@ static int resize_hfs_file(const char *input,const char *destination,uint64_t ta
     why=dolly_hfs_open_resized_view(source,start,bytes,target,&plan,&view);
     if(why)goto done;
     why="Could not verify or publish the new HFS image. Existing files are protected.";
-    if(!publish_hfs_file(view,destination,plan.audit.allocated_blocks,plan.target_free_blocks))goto done;
+    if(!publish_hfs_file(view,destination,plan.audit.allocated_blocks,plan.target_free_blocks,0))goto done;
     ok=1;
     printf("Verified new HFS image: %" PRIu64 " sectors, %" PRIu32 " free allocation blocks.\n",
            target/SECTOR,plan.target_free_blocks);
@@ -1110,10 +1111,14 @@ static int repair_hfs_file(const char *input,const char *destination,int allow_m
     why=dolly_hfs_open_mdb_repair(source,allow_mdb_recovery,&repair,&view);
     if(why)goto done;
     why="Could not verify or publish the repaired HFS image. Existing files are protected.";
-    if(!publish_hfs_file(view,destination,repair.audit.allocated_blocks,repair.audit.free_blocks))
+    if(!publish_hfs_file(view,destination,repair.audit.allocated_blocks,repair.audit.free_blocks,
+                         repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR))
         goto done;
     ok=1;
-    if(repair.audit.issues==DOLLY_HFS_DIR_VALENCE_REPAIR)
+    if(repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR)
+        printf("Verified HFS directory thread reconstruction at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_DIR_VALENCE_REPAIR)
         printf("Verified HFS directory item count repair at sector %" PRIu32 ". Original image unchanged.\n",
                repair.repair_sector);
     else if(repair.audit.issues==DOLLY_HFS_NODE_MAP_REPAIR)
@@ -1175,7 +1180,7 @@ static int convert_hfs_standard(const char *input,const char *destination,uint64
     if(encoding==HFS_CLI_MACCE)puts("Names use Macintosh Central European (tested Polish subset); the destination Mac must use that encoding.");
     if(encoding==HFS_CLI_MACROMAN)puts("Names use Macintosh Roman (tested English Mac OS 8.1 subset); the destination Mac must use that encoding.");
     why="Could not verify or publish the new HFS Standard image. Existing files are protected.";
-    if(!publish_hfs_file(view,destination,plan.used_blocks,plan.free_blocks))goto done;
+    if(!publish_hfs_file(view,destination,plan.used_blocks,plan.free_blocks,0))goto done;
     ok=1;
     printf("Verified new HFS Standard image: %" PRIu32 " sectors. Original image unchanged.\n",
            plan.target_sectors);

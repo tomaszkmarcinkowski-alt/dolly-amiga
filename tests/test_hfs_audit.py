@@ -465,6 +465,68 @@ def run_owner_cases(tool, folder):
         run_mdb_repair(ambiguous)
         assert not repaired.exists()
 
+    # Rebuild a thread strictly inside a leaf, with room and without
+    # changing the index separator. The original directory is authoritative.
+    empty_file=bytearray(102)
+    empty_file[0]=2
+    struct.pack_into(">I",empty_file,20,26)
+    short_name=b"Folder"
+    nested=entry_key(20,b"B")+empty_file
+    subject=directory(2,short_name,20,1)
+    intact_thread=thread(20,2,short_name)
+    thread_expected=pair[:]
+    thread_expected[6*SECTOR+248]=0x80
+    thread_expected[cat+248]=0xf0
+    for mdb in (PRIMARY,ALT):
+        struct.pack_into(">I",thread_expected,mdb+30,27)
+        struct.pack_into(">I",thread_expected,mdb+84,2)
+    struct.pack_into(">I",thread_expected,cat+20,6)
+    thread_expected[right:right+SECTOR]=tree_node(255,1,(items[2],subject,intact_thread,nested),back=2)
+    missing_thread=thread_expected[:]
+    missing_thread[right:right+SECTOR]=tree_node(255,1,(items[2],subject,nested),back=2)
+    struct.pack_into(">I",missing_thread,cat+20,5)
+    assert b"Verified HFS directory thread reconstruction" in run_mdb_repair(missing_thread,True)
+    assert repaired.read_bytes()==thread_expected
+    if len(sys.argv)>2:
+        subprocess.run([sys.argv[2],str(input_file),str(repaired),"thread-copy"],check=True)
+    repaired.unlink()
+    for change in ("unrelated_count","separator","alternate"):
+        uncertain=missing_thread[:]
+        if change=="unrelated_count":
+            directory_rec=right+struct.unpack_from(">H",uncertain,right+508)[0]+len(entry_key(2,short_name))
+            uncertain[directory_rec+5]^=1
+        elif change=="separator":
+            uncertain[leaf+22]^=1
+        else:
+            uncertain[ALT+37]^=1
+        run_mdb_repair(uncertain)
+        assert not repaired.exists()
+    no_room=missing_thread[:]
+    filler=bytearray(empty_file)
+    struct.pack_into(">I",filler,20,27)
+    no_room[right:right+SECTOR]=tree_node(255,1,(
+        items[2],directory(2,short_name,20,2),nested,entry_key(20,b"C"*30)+filler),back=2)
+    struct.pack_into(">I",no_room,cat+20,6)
+    for mdb in (PRIMARY,ALT):
+        struct.pack_into(">I",no_room,mdb+30,28)
+        struct.pack_into(">I",no_room,mdb+84,3)
+    assert b"existing verified leaf" in run_mdb_repair(no_room)
+    assert not repaired.exists()
+    two_threads=missing_thread[:]
+    two_threads[right:right+SECTOR]=tree_node(255,1,(
+        items[2],subject,directory(20,b"B",26,0)),back=2)
+    for mdb in (PRIMARY,ALT):
+        struct.pack_into(">II",two_threads,mdb+84,1,2)
+    run_mdb_repair(two_threads)
+    assert not repaired.exists()
+    missing_tail=pair[:]
+    missing_tail[6*SECTOR+248]=0x80
+    missing_tail[cat+248]=0xf0
+    missing_tail[right:right+SECTOR]=tree_node(255,1,items[2:-1],back=2)
+    struct.pack_into(">I",missing_tail,cat+20,4)
+    run_mdb_repair(missing_tail)
+    assert not repaired.exists()
+
     # Four noncontiguous catalog runs. The last leaf is reachable only
     # through a Catalog (CNID 4) data-fork record in Extents Overflow.
     fragmented=pair[:]

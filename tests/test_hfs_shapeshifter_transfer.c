@@ -309,6 +309,45 @@ static Bytes read_fixture(const char *path) {
     return bytes;
 }
 
+static void plugin_thread_copy(const char *path,const char *reference) {
+    Bytes bytes=read_fixture(path),expected=read_fixture(reference);
+    assert(bytes.length==expected.length);
+    DollyBlockSource *input=source(&bytes);
+    const DollyPluginHost common={.size=sizeof(common)};
+    const DollyOperationHost host={sizeof(host),&common,NULL};
+    DollyHfsPluginResult result;
+    DollyHfsPluginRequest req={sizeof(req),input,0,bytes.length,0,NULL,NULL,&result,NULL};
+    assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&req) && !result.view);
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_METADATA,&req));
+    DollyBlockSource *view=result.view;
+    assert(view && result.detail.repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR);
+    unsigned char *actual=malloc(bytes.length);
+    assert(actual && dolly_block_read(view,0,actual,bytes.length).status==DOLLY_BLOCK_OK &&
+           !memcmp(expected.p,actual,bytes.length));
+    const unsigned char *mdb=bytes.p+2u*SECTOR;
+    const unsigned first=(unsigned)mdb[28]*256u+mdb[29];
+    const unsigned allocation=(unsigned)mdb[20]<<24|(unsigned)mdb[21]<<16|(unsigned)mdb[22]<<8|mdb[23];
+    const unsigned extent=(unsigned)mdb[150]*256u+mdb[151];
+    const uint64_t header=(uint64_t)first*SECTOR+(uint64_t)extent*allocation;
+    const uint64_t leaf=(uint64_t)result.detail.repair.repair_sector*SECTOR;
+    assert(header!=leaf && header+SECTOR<=bytes.length && leaf+SECTOR<=bytes.length);
+    bytes.p[header+20u]^=1u;
+    assert(dolly_block_read(view,header,actual,SECTOR).status==DOLLY_BLOCK_EIO);
+    bytes.p[header+20u]^=1u;
+    bytes.p[leaf+14u]^=1u;
+    assert(dolly_block_read(view,leaf,actual,SECTOR).status==DOLLY_BLOCK_EIO);
+    bytes.p[leaf+14u]^=1u;
+    req.source=view;
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,&req));
+    assert(result.audit_status==DOLLY_HFS_AUDIT_OK);
+    req.close_view=view;
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
+    free(actual);
+    dolly_block_close(input);
+    free(bytes.p);
+    free(expected.p);
+}
+
 static void plugin_conversion(const char *path,const char *reference,int approve) {
     Bytes bytes=read_fixture(path);
     DollyBlockSource *input=source(&bytes);
@@ -436,6 +475,10 @@ static void plugin_conversion(const char *path,const char *reference,int approve
 }
 
 int main(int argc,char **argv) {
+    if(argc==4 && !strcmp(argv[3],"thread-copy")) {
+        plugin_thread_copy(argv[1],argv[2]);
+        return 0;
+    }
     if(argc==4 && !strcmp(argv[3],"hint")) {
         Bytes bytes=read_fixture(argv[1]);
         DollyBlockSource *input=source(&bytes);

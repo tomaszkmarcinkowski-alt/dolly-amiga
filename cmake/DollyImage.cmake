@@ -56,7 +56,7 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
   add_test(NAME image_tool_hfs_standard_audit
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_hfs_audit.py"
-      $<TARGET_FILE:dolly-image>)
+      $<TARGET_FILE:dolly-image> $<TARGET_FILE:test-hfs-shapeshifter>)
   add_test(NAME image_tool_mac_system_preflight
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_mac_system.py"
       $<TARGET_FILE:dolly-image>)

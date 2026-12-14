@@ -1959,3 +1959,17 @@ collations. An exact repeated key is also invalid. Unknown collation
 makes the order check incomplete, not evidence of corruption. No
 catalog record is rewritten by this check. A directory-count repair
 requires this order proof in addition to its prior checks.
+
+### Disk Vet: reconstruct one missing directory thread to a new FileDisk
+
+An existing, unambiguous directory record can supply the CNID, parent
+and exact name for its missing thread. Dolly requires a complete ordered
+catalog and consistent hierarchy apart from that one thread, agreeing
+MDBs, verified ownership and B-tree allocation maps. It inserts only
+inside an already verified leaf with room for both the record and slot;
+no index separator, allocation bit or link changes. The projection
+updates the Catalog header's leaf-record total and pins both original
+sectors. The output is verified after reopening before it is published.
+This path is copy-only. It refuses root or additional missing threads,
+edge insertion, lack of space, unsupported ordering and unrelated
+structural damage. It never recovers a missing directory record itself.

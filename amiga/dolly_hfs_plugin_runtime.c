@@ -21,7 +21,8 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     }
     const int has_view=active_view!=NULL;
     if(has_view && (dolly_plugin_host!=host->common ||
-                    (action!=DOLLY_HFS_OP_AUDIT && action!=DOLLY_HFS_OP_MAC_VERSION)))return 0;
+                    (action!=DOLLY_HFS_OP_AUDIT && action!=DOLLY_HFS_OP_MAC_VERSION &&
+                     action!=DOLLY_HFS_OP_AUDIT_CATALOG_ORDER)))return 0;
     dolly_plugin_host=host->common;
     const int lists_omissions=action==DOLLY_HFS_OP_STANDARD_PLAN || action==DOLLY_HFS_OP_PLAN_OMISSIONS;
     if(lists_omissions && r->omissions)r->omissions->count=0;
