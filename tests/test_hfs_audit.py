@@ -352,6 +352,41 @@ def run_owner_cases(tool, folder):
     run_repair(lost_bit)
     assert not repaired.exists()
 
+    # Two independent paths lead to each leaf: the root index and the
+    # forward chain. A single corrupt reverse link is redundant.
+    pair = intact[:]
+    left = cat + 2 * SECTOR
+    right = cat + 3 * SECTOR
+    for new_block in (18, 19):
+        pair[bitmap + new_block // 8] |= 0x80 >> (new_block % 8)
+    for mdb in (PRIMARY, ALT):
+        struct.pack_into(">H", pair, mdb + 34, COUNT - len(USED) - 4)
+        struct.pack_into(">IHH", pair, mdb + 146, 4 * SECTOR, 16, 4)
+    pair[cat:cat + SECTOR] = tree_header(2, 1, len(items), 2, 3, 37, 4, 0)
+    pair[leaf:leaf + SECTOR] = tree_node(0, 2, (
+        entry_key(1, volname) + struct.pack(">I", 2),
+        entry_key(2, b"A") + struct.pack(">I", 3),
+    ))
+    pair[left:left + SECTOR] = tree_node(255, 1, items[:2], forward=3)
+    pair[right:right + SECTOR] = tree_node(255, 1, items[2:], back=2)
+    lost_back = pair[:]
+    struct.pack_into(">I", lost_back, right + 4, 0xffffffff)
+    assert b"Verified HFS B-tree leaf backlink repair" in run_mdb_repair(lost_back, True)
+    assert repaired.read_bytes() == pair
+    repaired.unlink()
+    for offset, patch in (
+        (left + 4, struct.pack(">I", 3)),                  # Two damaged backlinks.
+        (left, struct.pack(">I", 1)),                      # Forward/index disagreement.
+        (cat + 20, struct.pack(">I", len(items) + 1)),      # Uncorroborated node count.
+        (right + 10, struct.pack(">H", 2)),                 # Bad record table or leaf count.
+        (bitmap + 30 // 8, bytes([pair[bitmap + 30 // 8] & ~(0x80 >> (30 % 8))])),
+        (ALT + 37, b"X"),                                 # Alternate MDB differs.
+    ):
+        ambiguous = lost_back[:]
+        ambiguous[offset:offset + len(patch)] = patch
+        run_mdb_repair(ambiguous)
+        assert not repaired.exists()
+
     missing = intact[:]
     missing[PRIMARY:PRIMARY + 162] = bytes(162)
     assert b"erased primary HFS MDB" in run_mdb_repair(missing, True)

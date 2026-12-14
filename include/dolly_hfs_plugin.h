@@ -48,6 +48,10 @@ typedef struct DollyHfsPluginResult {
     char error[192]; /* Host-owned, safe after UnLoadSeg. */
 } DollyHfsPluginResult;
 
+/* Keep the result union and the host-owned error buffer ABI unchanged. */
+typedef char DollyHfsRepairFitsExistingResult[
+    sizeof(DollyHfsFreeCountRepair)<=sizeof(DollyHfsResizePlan)?1:-1];
+
 typedef struct DollyHfsPluginRequest {
     uint32_t size;
     DollyBlockSource *source;

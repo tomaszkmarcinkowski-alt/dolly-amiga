@@ -6330,10 +6330,11 @@ static int disk_vet_can_audit_hfs(DollyBlockSource *source,uint64_t size) {
 static int hfs_expected_mdb_edit(unsigned,unsigned,unsigned *,unsigned *);
 
 static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *view,uint64_t bytes,
-                                  unsigned issue,HfsFileMdbEdit edits[2]) {
+                                  const DollyHfsFreeCountRepair *repair,HfsFileMdbEdit edits[2]) {
+    const unsigned issue=repair->audit.issues;
     unsigned pending=0;
     if(bytes<5u*HFS_MDB_SECTOR)return 0;
-    if(issue==DOLLY_HFS_BITMAP_REPAIR) {
+    if(issue==DOLLY_HFS_BITMAP_REPAIR || issue==DOLLY_HFS_LEAF_BACKLINK_REPAIR) {
         HfsFileMdbEdit *header=&edits[0],*bitmap=&edits[1];
         header->offset=2u*HFS_MDB_SECTOR;
         header->first=header->limit=0;
@@ -6345,6 +6346,31 @@ static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *vie
         const unsigned start=(unsigned)mdb[14]*256u+mdb[15];
         const unsigned count=(unsigned)mdb[18]*256u+mdb[19];
         const unsigned first=(unsigned)mdb[28]*256u+mdb[29];
+        if(issue==DOLLY_HFS_LEAF_BACKLINK_REPAIR) {
+            const uint32_t block_bytes=(uint32_t)mdb[20]<<24 | (uint32_t)mdb[21]<<16 |
+                                       (uint32_t)mdb[22]<<8 | mdb[23];
+            const unsigned sector=repair->repair_sector;
+            if(!block_bytes || block_bytes%HFS_MDB_SECTOR || sector<first ||
+               sector>=bytes/HFS_MDB_SECTOR-2u)return 0;
+            const uint32_t owned=(sector-first)/(block_bytes/HFS_MDB_SECTOR);
+            int metadata=0;
+            for(unsigned i=0;i<6;++i) {
+                const unsigned char *e=mdb+(i<3u?134u:150u)+4u*(i%3u);
+                const unsigned from=(unsigned)e[0]*256u+e[1],n=(unsigned)e[2]*256u+e[3];
+                if(n && from<count && n<=count-from && owned>=from && owned-from<n)metadata=1;
+            }
+            if(!metadata)return 0;
+            bitmap->offset=(uint64_t)sector*HFS_MDB_SECTOR;
+            bitmap->first=4u;
+            bitmap->limit=8u;
+            if(dolly_block_read(source,bitmap->offset,bitmap->before,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
+               dolly_block_read(view,bitmap->offset,bitmap->after,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
+               bitmap->before[8]!=255u || bitmap->before[9]!=1u ||
+               memcmp(bitmap->before,bitmap->after,4u) ||
+               !memcmp(bitmap->before+4u,bitmap->after+4u,4u) ||
+               memcmp(bitmap->before+8u,bitmap->after+8u,HFS_MDB_SECTOR-8u))return 0;
+            return 2u;
+        }
         const unsigned end=start+(count+4095u)/4096u;
         if(start<3u || start>=end || end>first || end>bytes/HFS_MDB_SECTOR-2u)return 0;
         unsigned char before[HFS_MDB_SECTOR],after[HFS_MDB_SECTOR];
@@ -6413,7 +6439,9 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
         const int signature=audit->issues==DOLLY_HFS_BAD_PRIMARY || preserved || alternate_signature;
         const int erased=audit->issues==DOLLY_HFS_ERASED_PRIMARY || alternate_erased;
         const int bitmap=view && audit->issues==DOLLY_HFS_BITMAP_REPAIR;
-        v->result=view?(bitmap?"HFS allocation bitmap damage; verified repair available":
+        const int backlink=view && audit->issues==DOLLY_HFS_LEAF_BACKLINK_REPAIR;
+        v->result=view?(backlink?"HFS B-tree backlink damage; verified repair available":
+                        bitmap?"HFS allocation bitmap damage; verified repair available":
                         alternate_erased?"Erased alternate HFS MDB; repaired copy available":
                         alternate_signature?"Damaged alternate HFS signature; repaired copy available":
                         erased?"Erased primary HFS MDB; repaired copy available":
@@ -6440,7 +6468,10 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
                      (unsigned long)audit->claimed_free_blocks);
             add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,line);
         }
-        if(audit->bitmap_scanned && !bitmap) {
+        if(backlink)
+            add_line(v,DOLLY_VET_ISSUE,result.detail.repair.repair_sector,
+                     "One HFS B-tree leaf backlink disagrees with the verified index and forward chain.");
+        if(audit->bitmap_scanned && !bitmap && !backlink) {
             if(view && !signature && !erased)
                 snprintf(line,sizeof(line),"HFS free blocks: primary MDB %lu, alternate MDB %lu, verified bitmap %lu.",
                          (unsigned long)audit->recorded_free_blocks,
@@ -6461,10 +6492,11 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
         v->hfs_repair_available=v->repair_available=file_repair && view && v->source_lock;
         v->hfs_repair_issue=view?audit->issues:0;
         if(view && partition && !v->stop_now &&
-           hfs_collect_edits(source,view,bytes,audit->issues,partition->edits)) {
+           hfs_collect_edits(source,view,bytes,&result.detail.repair,partition->edits)) {
             partition->audit=*audit;
             v->hfs_repair_available=v->repair_available=1;
-            v->result=bitmap?"Verified HFS bitmap repair available":"Verified HFS MDB repair available";
+            v->result=backlink?"Verified HFS leaf backlink repair available":
+                      bitmap?"Verified HFS bitmap repair available":"Verified HFS MDB repair available";
         } else if(view && !file_repair)
             v->result="HFS issues found on the selected partition; no writes";
         else if(view && !v->repair_available)
@@ -6720,7 +6752,7 @@ static unsigned hfs_recheck_edits(const HfsPartitionRepair *plan,DollyBlockSourc
     if(audit->issues!=plan->audit.issues || audit->free_blocks!=plan->audit.free_blocks ||
        audit->allocated_blocks!=plan->audit.allocated_blocks ||
        audit->claimed_free_blocks!=plan->audit.claimed_free_blocks)return 0;
-    const unsigned pending=hfs_collect_edits(source,result->view,plan->length,audit->issues,edits);
+    const unsigned pending=hfs_collect_edits(source,result->view,plan->length,&result->detail.repair,edits);
     for(unsigned i=0;pending && i<2;++i)
         if(edits[i].offset!=plan->edits[i].offset || edits[i].first!=plan->edits[i].first ||
            edits[i].limit!=plan->edits[i].limit ||
@@ -6951,7 +6983,11 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
        (!drawer && !(drawer=choose_image_copy_window(
             review->retained_window?review->retained_window:v->w,
             name,path,"Save repaired HFS image","repaired.hfv"))))goto done;
-    if(repair.audit.issues==DOLLY_HFS_BITMAP_REPAIR)
+    if(repair.audit.issues==DOLLY_HFS_LEAF_BACKLINK_REPAIR)
+        snprintf(message,sizeof(message),
+            "Repair a verified HFS B-tree leaf backlink in the new FileDisk? Only four bytes will change. "
+            "The original stays read-only.");
+    else if(repair.audit.issues==DOLLY_HFS_BITMAP_REPAIR)
         snprintf(message,sizeof(message),
             "Mark %lu verified used blocks in the new FileDisk? Only one bitmap sector will change. "
             "The original stays read-only.",(unsigned long)repair.audit.claimed_free_blocks);
@@ -7212,7 +7248,7 @@ static int run_hfs_repair_in_place(VetWindow *v) {
     if(planned.issues!=v->hfs_repair_issue)goto done;
     why="The HFS repair would change bytes outside the verified metadata.";
     pending=apm?hfs_recheck_edits(apm,source,&result,edits):
-                hfs_collect_edits(source,result.view,bytes,planned.issues,edits);
+                hfs_collect_edits(source,result.view,bytes,&result.detail.repair,edits);
     if(!pending)goto done;
     /* The APM plan uses volume-relative offsets. Only add the verified
      * data-area base when addressing the exclusively held image. */
@@ -7312,6 +7348,9 @@ static void choose_hfs_repair_method(VetWindow *v) {
                           .keep_text="Checking HFS repair..."};
     const int built=(!writable ||
         dolly_warning_add(&review,"Repair in place",
+            v->hfs_repair_issue==DOLLY_HFS_LEAF_BACKLINK_REPAIR?
+            "Repair only the verified backward link in one HFS B-tree leaf. "
+            "Quit ShapeShifter or detach the volume first. Data, allocation bits and disk maps stay unchanged.":
             v->hfs_repair_issue==DOLLY_HFS_BITMAP_REPAIR?
             "Mark verified used blocks in one allocation bitmap sector of the selected volume. "
             "Quit ShapeShifter or detach the volume first. Data, directory blocks and disk maps stay unchanged.":

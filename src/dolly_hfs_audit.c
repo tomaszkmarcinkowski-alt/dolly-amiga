@@ -307,7 +307,7 @@ static TreeResult catalog_claim(HfsClaims *claims,const unsigned char *key,
 typedef struct TreeScan {
     DollyBlockSource *source;
     const HfsMdb *mdb;
-    uint64_t volume;
+    uint64_t volume,node_at;
     const HfsExtent *extents;
     uint32_t total, leaf_records, first_leaf, last_leaf;
     uint32_t observed_records, previous_leaf, next_leaf;
@@ -315,6 +315,7 @@ typedef struct TreeScan {
     unsigned char *visited;
     HfsClaims *claims;
     HfsOverflowList *overflow;
+    DollyHfsLeafBacklink *backlink;
     unsigned char node[SECTOR];
 } TreeScan;
 
@@ -326,7 +327,8 @@ static TreeResult read_node(TreeScan *t,uint32_t number) {
         HfsExtent e=t->extents[i];
         if(block<e.count) {
             uint64_t sector=t->mdb->first+(uint64_t)(e.start+block)*per_block+number%per_block;
-            return dolly_block_read(t->source,t->volume+sector*SECTOR,t->node,SECTOR).status
+            t->node_at=t->volume+sector*SECTOR;
+            return dolly_block_read(t->source,t->node_at,t->node,SECTOR).status
                 ==DOLLY_BLOCK_OK?TREE_OK:TREE_IO;
         }
         block-=e.count;
@@ -364,8 +366,12 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth) {
     if(depth==1) {
         uint32_t forward=u32(t->node),back=u32(t->node+4);
         uint32_t expected=t->previous_leaf?t->next_leaf:t->first_leaf;
-        if(number!=expected || back!=t->previous_leaf || forward>=t->total ||
+        if(number!=expected || forward>=t->total ||
            records>t->leaf_records-t->observed_records)return TREE_BAD;
+        if(back!=t->previous_leaf) {
+            if(!t->backlink || t->backlink->offset)return TREE_BAD;
+            *t->backlink=(DollyHfsLeafBacklink){t->node_at,back,t->previous_leaf};
+        }
         t->previous_leaf=number;
         t->next_leaf=forward;
         t->observed_records+=records;
@@ -435,7 +441,8 @@ static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_reco
 }
 
 static DollyHfsAuditStatus audit_trees(DollyBlockSource *source,uint64_t start,
-                                      uint64_t bytes,DollyHfsAudit *out,int claims_only) {
+                                      uint64_t bytes,DollyHfsAudit *out,int claims_only,
+                                      DollyHfsLeafBacklink *backlink) {
     DollyHfsAuditStatus status=dolly_hfs_audit(source,start,bytes,out);
     if(status!=DOLLY_HFS_AUDIT_OK && status!=DOLLY_HFS_AUDIT_ISSUES)return status;
     const unsigned bad_layout=DOLLY_HFS_BAD_PRIMARY | DOLLY_HFS_BAD_INLINE_EXTENTS |
@@ -452,7 +459,7 @@ static DollyHfsAuditStatus audit_trees(DollyBlockSource *source,uint64_t start,
         return DOLLY_HFS_AUDIT_READ_ERROR;
     for(unsigned i=0;i<2;++i) {
         TreeScan scan={.source=source,.mdb=&v,.volume=start,.extents=v.inline_extents+3u*i,
-                      .max_key=i?37u:7u};
+                      .max_key=i?37u:7u,.backlink=backlink};
         TreeResult r=audit_tree(&scan,v.tree_bytes[i],&out->tree_leaf_records[i]);
         if(r==TREE_IO)return DOLLY_HFS_AUDIT_READ_ERROR;
         if(r==TREE_LIMIT)out->issues|=DOLLY_HFS_TREE_CHECK_INCOMPLETE;
@@ -464,7 +471,15 @@ static DollyHfsAuditStatus audit_trees(DollyBlockSource *source,uint64_t start,
 
 DollyHfsAuditStatus dolly_hfs_audit_trees(DollyBlockSource *source,uint64_t start,
                                          uint64_t bytes,DollyHfsAudit *out) {
-    return audit_trees(source,start,bytes,out,0);
+    return audit_trees(source,start,bytes,out,0,NULL);
+}
+
+int dolly_hfs_find_leaf_backlink(DollyBlockSource *source,uint64_t bytes,DollyHfsLeafBacklink *patch) {
+    DollyHfsAudit audit;
+    if(!patch)return 0;
+    *patch=(DollyHfsLeafBacklink){0};
+    return audit_trees(source,0,bytes,&audit,0,patch)==DOLLY_HFS_AUDIT_OK &&
+           audit.trees_checked==3u && patch->offset;
 }
 
 static TreeResult load_overflow(DollyBlockSource *source,uint64_t start,const HfsMdb *mdb,
@@ -490,7 +505,7 @@ static TreeResult load_overflow(DollyBlockSource *source,uint64_t start,const Hf
 static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t start,
                                            uint64_t bytes,DollyHfsAudit *out,int check_identity,
                                            unsigned char *map,size_t map_capacity) {
-    DollyHfsAuditStatus status=audit_trees(source,start,bytes,out,map!=NULL);
+    DollyHfsAuditStatus status=audit_trees(source,start,bytes,out,map!=NULL,NULL);
     if(status!=DOLLY_HFS_AUDIT_OK && status!=DOLLY_HFS_AUDIT_ISSUES)return status;
     if(out->trees_checked!=3u ||
        (out->issues & DOLLY_HFS_NOT_CLEANLY_UNMOUNTED)) {

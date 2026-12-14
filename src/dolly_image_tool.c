@@ -1093,7 +1093,10 @@ static int repair_hfs_file(const char *input,const char *destination,int allow_m
     if(!publish_hfs_file(view,destination,repair.audit.allocated_blocks,repair.audit.free_blocks))
         goto done;
     ok=1;
-    if(repair.audit.issues==DOLLY_HFS_BITMAP_REPAIR)
+    if(repair.audit.issues==DOLLY_HFS_LEAF_BACKLINK_REPAIR)
+        printf("Verified HFS B-tree leaf backlink repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_BITMAP_REPAIR)
         printf("Verified HFS bitmap repair: %" PRIu32 " owned blocks marked used. Original image unchanged.\n",
                repair.audit.claimed_free_blocks);
     else if(repair.audit.issues==DOLLY_HFS_ERASED_PRIMARY)

@@ -183,7 +183,7 @@ static void plugin_lifecycle(void) {
     dolly_block_close(input);
 }
 
-static void plugin_bitmap_lifecycle(void) {
+static void plugin_metadata_repair_lifecycle(void) {
     unsigned char fixture[FROM],clean[FROM],readback[FROM];
     hfs(fixture);
     unsigned char *mdb=fixture+2*SECTOR,*leaf=fixture+6*SECTOR;
@@ -224,6 +224,20 @@ static void plugin_bitmap_lifecycle(void) {
     req.source=view;
     assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT,&req));
     assert(result.audit_status==DOLLY_HFS_AUDIT_OK && result.detail.audit.ownership_scanned);
+    req.close_view=view;
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
+
+    memcpy(fixture,clean,FROM);
+    w32(fixture+6*SECTOR+4,1u); /* The only leaf must have no predecessor. */
+    req.source=input;
+    req.close_view=NULL;
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&req));
+    view=result.view;
+    assert(view && result.detail.repair.audit.issues==DOLLY_HFS_LEAF_BACKLINK_REPAIR &&
+           result.detail.repair.repair_sector==6u);
+    assert(dolly_block_read(view,0,readback,FROM).status==DOLLY_BLOCK_OK &&
+           !memcmp(clean,readback,FROM));
+    assert(fixture[6*SECTOR+7]==1u);
     req.close_view=view;
     assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
     dolly_block_close(input);
@@ -395,7 +409,7 @@ int main(int argc,char **argv) {
     }
     assert(argc==1);
     plugin_lifecycle();
-    plugin_bitmap_lifecycle();
+    plugin_metadata_repair_lifecycle();
     static unsigned char flat[FROM],disk[DISK],old_disk[DISK],out[OUT],initial[FROM];
     hfs(flat);memcpy(initial,flat,FROM);
     rdb(disk);memcpy(old_disk,disk,DISK);

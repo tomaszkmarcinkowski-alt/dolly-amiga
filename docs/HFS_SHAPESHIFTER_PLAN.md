@@ -1816,3 +1816,25 @@ from its neighboring volumes. The host command is `repair-hfs-mdb`;
 This is not general catalog or extents-tree reconstruction, nor does it
 repair HFS Plus/HFSX. Unsupported overflow chains, malformed tree topology
 and missing records remain refusal cases rather than guesses.
+
+
+### Disk Vet: corroborated HFS Standard B-tree leaf backlink
+
+Dolly can repair one backward leaf link in the Catalog or Extents Overflow
+B-tree. The root index and complete forward chain must independently
+agree on the same first leaf, ordered list and last leaf. All node types,
+record boundaries, depths and leaf record counts must agree. Both MDBs
+must also agree and the projected volume must pass the strict catalog
+identity and fork-ownership audit. The transaction changes only the
+four backlink bytes in a verified inline B-tree extent. No leaf is
+moved, re-sorted or created. Broken forward/index paths, ambiguous
+ownership, a missing tree, and more than one bad backlink are not accepted.
+
+This closes a recoverable B-tree link case, not general fsck. Remaining
+work includes semantic catalog traversal (unique IDs, parents, threads
+and script-correct key ordering), an independently proven B-tree node
+allocation-map check, overflow/fragmentation support for the B-tree
+files themselves, and reconstruction of safe counters or trees from
+verified data. Corrupt records or lost fork pointers cannot be guessed.
+HFS Plus/HFSX audit/repair is a separate implementation; classic repair
+does not apply to a wrapper or an Extended volume.

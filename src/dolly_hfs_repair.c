@@ -20,8 +20,8 @@ typedef struct HfsRepairView {
     unsigned char before[2][SECTOR];
     unsigned char free_bytes[2];
     unsigned char blessing[4];
-    uint64_t bitmap_offset; /* Zero unless exactly one bitmap sector needs repair. */
-    unsigned char bitmap_before[SECTOR],bitmap_after[SECTOR];
+    uint64_t extra_offset; /* Zero unless one non-MDB repair sector is involved. */
+    unsigned char extra_before[SECTOR],extra_after[SECTOR];
     int bless;
     unsigned replace_index,replace_bytes; /* Zero length for counter-only repair. */
 } HfsRepairView;
@@ -71,7 +71,7 @@ static DollyBlockReadResult repaired_read(void *context,uint64_t offset,void *bu
         if(memcmp((unsigned char *)buffer+(size_t)(lo-offset),
                   v->before[i]+(size_t)(lo-start),(size_t)(hi-lo)))
             return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
-        if(v->bitmap_offset)continue;
+        if(v->extra_offset)continue;
         const unsigned char *patch=v->bless?v->blessing:v->replace_bytes?v->before[1u-i]:v->free_bytes;
         if((v->replace_bytes && i!=v->replace_index) || (v->bless && i))continue;
         uint64_t first=start+(v->bless?92u:v->replace_bytes?0u:FREE_FIELD);
@@ -81,16 +81,16 @@ static DollyBlockReadResult repaired_read(void *context,uint64_t offset,void *bu
             memcpy((unsigned char *)buffer+(size_t)(from-offset),
                    patch+(size_t)(from-first),(size_t)(to-from));
     }
-    if(v->bitmap_offset) {
-        const uint64_t start=v->bitmap_offset;
+    if(v->extra_offset) {
+        const uint64_t start=v->extra_offset;
         const uint64_t lo=offset>start?offset:start;
         const uint64_t hi=offset+bytes<start+SECTOR?offset+bytes:start+SECTOR;
         if(lo<hi) {
             unsigned char *at=(unsigned char *)buffer+(size_t)(lo-offset);
             const size_t within=(size_t)(lo-start),n=(size_t)(hi-lo);
-            if(memcmp(at,v->bitmap_before+within,n))
+            if(memcmp(at,v->extra_before+within,n))
                 return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
-            memcpy(at,v->bitmap_after+within,n);
+            memcpy(at,v->extra_after+within,n);
         }
     }
     return r;
@@ -103,7 +103,7 @@ static int plan_bitmap(HfsRepairView *v,uint64_t length,DollyHfsAudit *out) {
     /* This is not a blind rebuild: never clear a bit. Require the two
      * defined MDBs to match and to independently record the expected
      * final allocation count. Reject dirty or software-locked media. */
-    if(memcmp(primary,alternate,MDB_BYTES) || (get16(primary+10)&0x8000u))return 0;
+    if(memcmp(primary,alternate,MDB_BYTES) || (get16(primary+10)&0x8080u))return 0;
     const unsigned total=get16(primary+18);
     unsigned char *owned=calloc((total+7u)/8u,1);
     if(!owned)return 0;
@@ -128,13 +128,13 @@ static int plan_bitmap(HfsRepairView *v,uint64_t length,DollyHfsAudit *out) {
             if(expected && !present){projected[bit/8u]|=(unsigned char)mask;++fixed;}
         }
         if(memcmp(sector,projected,SECTOR)) {
-            if(v->bitmap_offset)goto done;
-            v->bitmap_offset=off;
-            memcpy(v->bitmap_before,sector,SECTOR);
-            memcpy(v->bitmap_after,projected,SECTOR);
+            if(v->extra_offset)goto done;
+            v->extra_offset=off;
+            memcpy(v->extra_before,sector,SECTOR);
+            memcpy(v->extra_after,projected,SECTOR);
         }
     }
-    ok=v->bitmap_offset && fixed==out->claimed_free_blocks;
+    ok=v->extra_offset && fixed==out->claimed_free_blocks;
 done:
     free(owned);
     return ok;
@@ -246,6 +246,32 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
         plan->audit=after;
         plan->audit.issues=DOLLY_HFS_BITMAP_REPAIR;
         plan->audit.claimed_free_blocks=original.claimed_free_blocks;
+        return NULL;
+    }
+    if(allow_mdb_recovery && status==DOLLY_HFS_AUDIT_ISSUES &&
+       (plan->audit.issues&(DOLLY_HFS_BAD_EXTENTS_TREE|DOLLY_HFS_BAD_CATALOG_TREE))) {
+        why="Cannot repair this HFS B-tree: no single backward leaf link could be corroborated.";
+        if(memcmp(primary,alternate,MDB_BYTES) || (get16(primary+10)&0x8080u))goto fail;
+        DollyHfsLeafBacklink patch;
+        if(!dolly_hfs_find_leaf_backlink(source,length,&patch) ||
+           dolly_block_read(source,patch.offset,v->extra_before,SECTOR).status!=DOLLY_BLOCK_OK)
+            goto fail;
+        for(unsigned i=0;i<4;++i)
+            if(v->extra_before[4u+i]!=(unsigned char)(patch.previous>>(24u-i*8u)))goto fail;
+        v->extra_offset=patch.offset;
+        memcpy(v->extra_after,v->extra_before,SECTOR);
+        for(unsigned i=0;i<4;++i)v->extra_after[4u+i]=(unsigned char)(patch.expected>>(24u-i*8u));
+        if(dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
+        DollyHfsAudit after;
+        if(dolly_hfs_audit_mdb_candidate(*view,length,&after)!=DOLLY_HFS_AUDIT_OK ||
+           !after.ownership_scanned || after.free_blocks!=plan->previous_alternate) {
+            dolly_block_close(*view);
+            *view=NULL;
+            return "The projected HFS leaf backlink repair failed verification.";
+        }
+        plan->audit=after;
+        plan->audit.issues=DOLLY_HFS_LEAF_BACKLINK_REPAIR;
+        plan->repair_sector=(uint32_t)(patch.offset/SECTOR);
         return NULL;
     }
     const uint32_t free_blocks=plan->audit.free_blocks;
