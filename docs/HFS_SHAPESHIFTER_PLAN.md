@@ -2115,3 +2115,9 @@ Apple fsck_hfs independently detects all five corruptions and accepts each
 byte-identical repair. The case with both links damaged is deliberately
 refused without output or source changes. This does not qualify repair of
 arbitrary simultaneous faults or replace a WinUAE run.
+
+A larger complete fixture uses a linked map node at Catalog node 2048.
+Apple fsck_hfs reports `Invalid map node` after that node's allocation bit
+is cleared. Dolly restores only the bit in the linked map sector; the result
+is byte-identical to the independently accepted control. Missing bits in both
+the header map and linked map are refused without writes.

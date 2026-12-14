@@ -102,6 +102,45 @@ def remove_thread(source, target, clear_flag=False):
     return output
 
 
+def extend_catalog_map(source):
+    """Make one real linked map node while retaining the complete Catalog."""
+    out = bytearray(source)
+    old_header = catalog(out)
+    bitmap = u16(out,MDB+14)*SECTOR
+    allocation = u16(out,MDB+28)*SECTOR
+    old_start = u16(out,MDB+150)
+    new_start, map_node = 32, 2048
+    nodes = map_node+1
+    if u32(out,MDB+20)!=SECTOR or new_start+nodes>u16(out,MDB+18):
+        raise ValueError("unexpected chained-map allocation geometry")
+
+    def mark(i, used, expected):
+        byte, mask = bitmap+i//8, 0x80>>(i%8)
+        if bool(out[byte]&mask) != expected:
+            raise ValueError("unexpected chained-map candidate allocation")
+        out[byte] = out[byte]|mask if used else out[byte]&~mask
+
+    for n in range(old_start,old_start+4):
+        mark(n,False,True)
+    for n in range(new_start,new_start+nodes):
+        mark(n,True,False)
+    header = allocation+new_start*SECTOR
+    out[header:header+4*SECTOR] = out[old_header:old_header+4*SECTOR]
+    out[old_header:old_header+4*SECTOR] = bytes(4*SECTOR)
+    for mdb in (MDB,len(out)-2*SECTOR):
+        struct.pack_into(">IHH",out,mdb+146,nodes*SECTOR,new_start,nodes)
+        struct.pack_into(">H",out,mdb+34,u16(out,mdb+34)+4-nodes)
+    struct.pack_into(">I",out,header,map_node)
+    struct.pack_into(">II",out,header+36,nodes,nodes-5)  # 4 tree nodes, 1 map node.
+    linked = header+map_node*SECTOR
+    out[linked:linked+SECTOR] = bytes(SECTOR)
+    out[linked+8] = 2
+    struct.pack_into(">H",out,linked+10,1)
+    struct.pack_into(">HH",out,linked+508,506,14)
+    out[linked+14] = 0x80
+    return out, header, linked
+
+
 def prepare(tool, out):
     out.mkdir()
     plus = build_ownership(file="B", volume="Classic", folder_name="Folder", folder_id=DIRECTORY_ID,
@@ -113,6 +152,9 @@ def prepare(tool, out):
         source.write_bytes(plus)
         clean_path = out/"NativeThreadExpected.hfv"
         subprocess.run([tool,"convert-hfs-standard",str(source),str(clean_path),"1600"],check=True)
+        wide = Path(work)/"Wide.hfv"
+        subprocess.run([tool,"convert-hfs-standard",str(source),str(wide),"5000"],check=True)
+        chained, ch_header, map_node = extend_catalog_map(wide.read_bytes())
     clean = rebalance(clean_path.read_bytes())
     clean_path.write_bytes(clean)
     optional = remove_thread(clean, (4,FILE_ID), True)
@@ -150,6 +192,13 @@ def prepare(tool, out):
         for fmt, offset, value in fields:
             struct.pack_into(">"+fmt,damaged,offset,value)
         variants[f"Native{name}.hfv"]=damaged
+    broken = bytearray(chained)
+    broken[map_node+14] = 0
+    two_sections = bytearray(broken)
+    two_sections[ch_header+248] &= ~0x20
+    variants["NativeChainMapExpected.hfv"] = chained
+    variants["NativeChainMapMissing.hfv"] = broken
+    variants["NativeChainMapTwoSectorsBad.hfv"] = two_sections
     for name,data in variants.items():
         (out/name).write_bytes(data)
     for image in sorted(out.glob("*.hfv")):
