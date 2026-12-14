@@ -157,6 +157,16 @@ combined OFS/FFS, PFS and SFS test batch.
   field. Original HFS image and both RDB fixtures stayed unchanged.
   Ordinary executable: 988,252 bytes, SHA-256
   `af607e3fe31ffeb51c222f92cf01f5bb3ebb935c8c6456b5e2c5ad6b4f0de752`.
+- In a second same-profile real-speed 68000 benchmark, RAW to IFF DOLY
+  (source 991,232 bytes; Sheep Counter closed) took 43.692 s on
+  `1ad817f` and 44.330 s on `ab521e6` (median of three each, +1.46%).
+  All six 992,036-byte outputs matched
+  `edcd3edadeb23623057f3e2e57d737de2eb71dc09596d05b82d7e9a52c7c164d`.
+  Source image unchanged.
+- AmigaOS 3.1 with Helvetica 11 in 640×256: HFS Information opened at
+  606×245 and zoomed to 220×187 with both lists and bottom controls
+  in bounds. Surviving PART Warning Review fit at 548×209; paging
+  and Cancel worked. Only disposable profile preferences were used.
 - Host Release: 82/82 tests passed. Ordinary and HFS QA MC68000
   executables and the native plugin probe compiled. There was no physical
   hardware or AmigaOS 2.x execution in this pass.
