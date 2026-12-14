@@ -82,13 +82,15 @@ typedef struct DollyHfsLeafLink {
 /* Recover exactly one link only when complete root traversal agrees with
  * every other backward/forward relationship and all declared leaf counts. */
 int dolly_hfs_find_leaf_link(DollyBlockSource *,uint64_t,DollyHfsLeafLink *);
-enum { DOLLY_HFS_NODE_MAP_START=248, DOLLY_HFS_NODE_MAP_BYTES=256 };
+enum { DOLLY_HFS_NODE_MAP_START=248, DOLLY_HFS_NODE_MAP_BYTES=256,
+       DOLLY_HFS_MAP_NODE_START=14, DOLLY_HFS_MAP_NODE_END=508,
+       DOLLY_HFS_MAP_NODE_PADDED_END=506 };
 typedef struct DollyHfsNodeMapPatch {
-    uint64_t offset; /* The header sector. Zero means no differences. */
+    uint64_t offset; /* Header or map node sector; zero means no differences. */
     unsigned char before[512],after[512];
 } DollyHfsNodeMapPatch;
-/* Strict proof for both header-only node maps. Never clears a bit;
- * accepts at most one affected tree. No map-chain repair. */
+/* Strict proof for both complete node maps. Never clears a bit;
+ * accepts edits to at most one sector and no changes to the chain. */
 int dolly_hfs_prove_node_maps(DollyBlockSource *,uint64_t,DollyHfsNodeMapPatch *);
 typedef enum DollyHfsCatalogGraphStatus {
     DOLLY_HFS_GRAPH_OK, DOLLY_HFS_GRAPH_INCOMPLETE, DOLLY_HFS_GRAPH_BAD_RECORD,

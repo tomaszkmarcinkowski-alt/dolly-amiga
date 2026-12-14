@@ -1894,3 +1894,20 @@ A mixed map or count error, unsupported script, or conflicting catalog
 record is not repaired by this path. This does not rebuild lost records.
 Host tests compare the full repaired output to its undamaged fixture;
 emulator qualification remains separate.
+
+### Disk Vet: chained B-tree allocation maps
+
+The verified allocation-map pass also follows continuation map nodes
+described in [Inside Macintosh: Files](https://developer.apple.com/library/archive/documentation/mac/pdf/Files/File_Manager.pdf#page=65).
+Dolly checks the map record bounds and chain coverage, counts the map
+nodes themselves as allocated, corroborates the header free count, and
+refuses cycles, missing or surplus links, overlap with live tree nodes,
+and unclaimed allocations. It can set missing in-use bits in one sector
+of the header or a continuation node. It never reconstructs chain links,
+clears allocation bits, or repairs more than one map sector at a time.
+The 512-byte node path accepts the Classic 494-byte map record and the
+492-byte padded layout; padding is untouched. Host fixtures with 2,051
+and 6,004 nodes cover the first and second map continuation, partial
+header maps, conflicts, and repeat verification of the full output.
+The catalog and extent metadata must still be readable and auditable
+within the supported bounds. Native execution remains to be tested.

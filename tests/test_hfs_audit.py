@@ -438,6 +438,83 @@ def run_owner_cases(tool, folder):
         run_mdb_repair(ambiguous)
         assert not repaired.exists()
 
+    # Sparse tree with a verified continuation map. Its root leaf and
+    # continuation node lie beyond the header's 2,048-bit capacity.
+    chain = intact[:]
+    first_block,nodes = 100,2051
+    chain_cat = (6+first_block)*SECTOR
+    chain_leaf = chain_cat+2049*SECTOR
+    map_node = chain_cat+2050*SECTOR
+    for bit in (16,17):
+        chain[bitmap+bit//8] &= ~(0x80>>(bit%8))
+    for bit in range(first_block,first_block+nodes):
+        chain[bitmap+bit//8] |= 0x80>>(bit%8)
+    for mdb in (PRIMARY,ALT):
+        struct.pack_into(">H",chain,mdb+34,COUNT-len(USED)-nodes)
+        struct.pack_into(">IHH",chain,mdb+146,nodes*SECTOR,first_block,nodes)
+    chain[ext_header+map_record]=0x80
+    chain[chain_cat:chain_cat+SECTOR]=tree_header(1,2049,len(items),2049,2049,37,nodes,nodes-3)
+    struct.pack_into(">I",chain,chain_cat,2050)
+    chain[chain_cat+map_record]=0x80
+    chain[chain_leaf:chain_leaf+SECTOR]=tree_node(255,1,items)
+    chain[map_node:map_node+SECTOR]=tree_node(2,0,(bytes(494),))
+    chain[map_node+14]=0x60
+    run_mdb_repair(chain)
+    assert not repaired.exists()
+    for padded in (False,True):
+        for at,mask in ((map_node+14,0x20),(map_node+14,0x40),(chain_cat+map_record,0x80)):
+            good = chain[:]
+            if padded: struct.pack_into(">H",good,map_node+508,506)
+            lost = good[:]
+            lost[at] &= ~mask
+            assert b"Verified HFS B-tree node map repair" in run_mdb_repair(lost,True)
+            assert repaired.read_bytes()==good
+            repaired.unlink()
+    for off,fragment in (
+        (chain_cat,bytes(4)),                           # Missing required continuation.
+        (chain_cat,struct.pack(">I",2049)),              # Reaches an occupied leaf.
+        (map_node,struct.pack(">I",2050)),               # Loop/extra map.
+        (map_node+4,struct.pack(">I",2049)),             # Conflicting reverse link.
+        (map_node+508,struct.pack(">H",504)),            # Unknown record span.
+        (map_node+14,bytes([0xa0])),                     # Extra allocation + missing leaf.
+        (chain_cat+40,struct.pack(">I",nodes-2)),        # Free count disagrees.
+        (chain_cat+map_record,bytes(1)),                 # Two sectors need edits.
+    ):
+        bad = chain[:]
+        bad[map_node+14] &= ~0x40
+        bad[off:off+len(fragment)] = fragment
+        run_mdb_repair(bad)
+        assert not repaired.exists()
+
+    # More than 6,000 nodes, with a second map node linked from the
+    # first. Move the fixture's second data extent out of the expanded tree.
+    count2,nodes2 = 7200,6004
+    twice = chain + bytes((count2-COUNT)*SECTOR)
+    alt2=(count2+6)*SECTOR
+    twice[alt2:alt2+SECTOR]=chain[ALT:ALT+SECTOR]
+    for mdb in (PRIMARY,alt2):
+        struct.pack_into(">H",twice,mdb+18,count2)
+        struct.pack_into(">H",twice,mdb+34,count2-len(USED)-nodes2)
+        struct.pack_into(">IHH",twice,mdb+146,nodes2*SECTOR,first_block,nodes2)
+    for bit in range(first_block+nodes,first_block+nodes2):
+        twice[bitmap+bit//8] |= 0x80>>(bit%8)
+    twice[bitmap+7000//8] |= 0x80>>(7000%8)
+    file_record = chain_leaf+struct.unpack_from(">H",twice,chain_leaf+506)[0]+len(key)
+    struct.pack_into(">H",twice,file_record+78,7000)
+    struct.pack_into(">II",twice,chain_cat+36,nodes2,nodes2-4)
+    map_node2=chain_cat+6002*SECTOR
+    struct.pack_into(">I",twice,map_node,6002)
+    twice[map_node2:map_node2+SECTOR]=tree_node(2,0,(bytes(492),),back=2050)
+    twice[map_node2+14]=0x20
+    damaged=twice[:]
+    damaged[map_node2+14]=0
+    assert b"Verified HFS B-tree node map repair" in run_mdb_repair(damaged,True)
+    assert repaired.read_bytes()==twice
+    repaired.unlink()
+    struct.pack_into(">I",damaged,map_node2,2050)
+    run_mdb_repair(damaged)
+    assert not repaired.exists()
+
     valence_clean = intact[:]
     valence_clean[ext_header + map_record] = 0x80
     valence_clean[cat + map_record] = 0xc0

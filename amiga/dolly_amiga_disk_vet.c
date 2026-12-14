@@ -6377,13 +6377,16 @@ static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *vie
             if(!block_bytes || block_bytes%HFS_MDB_SECTOR || sector<first ||
                sector>=bytes/HFS_MDB_SECTOR-2u)return 0;
             const uint32_t owned=(sector-first)/(block_bytes/HFS_MDB_SECTOR);
-            int metadata=0;
+            int metadata=0,tree_header=0;
             for(unsigned i=0;i<6;++i) {
                 const unsigned char *e=mdb+(i<3u?134u:150u)+4u*(i%3u);
                 const unsigned from=(unsigned)e[0]*256u+e[1],n=(unsigned)e[2]*256u+e[3];
                 if(n && from<count && n<=count-from && owned>=from && owned-from<n &&
-                   (!valence || i>=3u) && (!node_map || ((i%3u)==0 && owned==from && (sector-first)%(block_bytes/HFS_MDB_SECTOR)==0)))
+                   (!valence || i>=3u)) {
                     metadata=1;
+                    if((i%3u)==0 && owned==from && (sector-first)%(block_bytes/HFS_MDB_SECTOR)==0)
+                        tree_header=1;
+                }
             }
             if(!metadata)return 0;
             bitmap->offset=(uint64_t)sector*HFS_MDB_SECTOR;
@@ -6401,13 +6404,22 @@ static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *vie
                 return 2u;
             }
             if(node_map) {
-                bitmap->first=DOLLY_HFS_NODE_MAP_START;
-                bitmap->limit=bitmap->first+DOLLY_HFS_NODE_MAP_BYTES;
                 if(dolly_block_read(source,bitmap->offset,bitmap->before,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
                    dolly_block_read(view,bitmap->offset,bitmap->after,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
-                   bitmap->before[8]!=1u || bitmap->before[9] ||
-                   memcmp(bitmap->before,bitmap->after,bitmap->first) ||
-                   !memcmp(bitmap->before+bitmap->first,bitmap->after+bitmap->first,DOLLY_HFS_NODE_MAP_BYTES) ||
+                   bitmap->before[9])return 0;
+                if(tree_header && bitmap->before[8]==1u) {
+                    bitmap->first=DOLLY_HFS_NODE_MAP_START;
+                    bitmap->limit=bitmap->first+DOLLY_HFS_NODE_MAP_BYTES;
+                } else if(!tree_header && bitmap->before[8]==2u &&
+                          bitmap->before[10]==0u && bitmap->before[11]==1u &&
+                          bitmap->before[510]==0u && bitmap->before[511]==DOLLY_HFS_MAP_NODE_START) {
+                    bitmap->first=DOLLY_HFS_MAP_NODE_START;
+                    bitmap->limit=(unsigned)bitmap->before[508]*256u+bitmap->before[509];
+                    if(bitmap->limit!=DOLLY_HFS_MAP_NODE_END &&
+                       bitmap->limit!=DOLLY_HFS_MAP_NODE_PADDED_END)return 0;
+                } else return 0;
+                if(memcmp(bitmap->before,bitmap->after,bitmap->first) ||
+                   !memcmp(bitmap->before+bitmap->first,bitmap->after+bitmap->first,bitmap->limit-bitmap->first) ||
                    memcmp(bitmap->before+bitmap->limit,bitmap->after+bitmap->limit,
                           HFS_MDB_SECTOR-bitmap->limit))return 0;
                 for(unsigned j=bitmap->first;j<bitmap->limit;++j)
@@ -6533,7 +6545,7 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
                      "One HFS B-tree leaf backlink disagrees with the verified index and forward chain.");
         if(node_map)
             add_line(v,DOLLY_VET_ISSUE,result.detail.repair.repair_sector,
-                     "Verified HFS B-tree nodes are incorrectly marked free in the header node map.");
+                     "Verified HFS B-tree nodes are incorrectly marked free in the node map.");
         if(valence)
             add_line(v,DOLLY_VET_ISSUE,result.detail.repair.repair_sector,
                      "One HFS directory item count differs from the verified catalog hierarchy.");
@@ -7443,7 +7455,7 @@ static void choose_hfs_repair_method(VetWindow *v) {
             v->hfs_repair_issue==DOLLY_HFS_DIR_VALENCE_REPAIR?
             "Correct one verified HFS directory item count. Quit ShapeShifter or detach the volume first.":
             v->hfs_repair_issue==DOLLY_HFS_NODE_MAP_REPAIR?
-            "Mark verified HFS B-tree nodes used in one header sector. "
+            "Mark verified HFS B-tree nodes used in one map sector. "
             "Quit ShapeShifter or detach the volume first. No data or catalog records will be changed.":
             (v->hfs_repair_issue==DOLLY_HFS_LEAF_BACKLINK_REPAIR ||
              v->hfs_repair_issue==DOLLY_HFS_LEAF_FORWARD_REPAIR)?

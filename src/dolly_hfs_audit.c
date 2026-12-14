@@ -513,39 +513,77 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
     return TREE_OK;
 }
 
-static TreeResult prove_header_map(TreeScan *t) {
+static int map_used(const TreeScan *t,uint32_t node) {
+    return (t->visited[node/8u]&(1u<<(node%8u)))!=0;
+}
+
+static TreeResult prove_tree_map(TreeScan *t) {
     TreeResult r=read_node(t,0);
     if(r!=TREE_OK)return r;
     /* Classic HFS: descriptor, 106-byte header, 128-byte reserved
-     * record, then 256 map bytes. Refuse chained map nodes for now. */
-    if(u32(t->node) || u32(t->node+4) ||
-       u16(t->node+10)!=3 || t->node[8]!=1 || t->node[9] ||
+     * record, then 256 map bytes. Linked map nodes extend that bitmap. */
+    if(u32(t->node+4) || u16(t->node+10)!=3 || t->node[8]!=1 || t->node[9] ||
        !record_table_valid(t->node,3) || record_offset(t->node,1)!=120u ||
        record_offset(t->node,2)!=DOLLY_HFS_NODE_MAP_START ||
        record_offset(t->node,3)!=DOLLY_HFS_NODE_MAP_START+DOLLY_HFS_NODE_MAP_BYTES ||
        u32(t->node+NODE_DESCRIPTOR+22)!=t->total)return TREE_BAD;
-    unsigned char required[DOLLY_HFS_NODE_MAP_BYTES]={0};
-    uint32_t used=0;
-    for(uint32_t n=0;n<t->total;++n) {
-        const unsigned mask=0x80u>>(n%8u);
-        if(!n || (t->visited && (t->visited[n/8u]&(1u<<(n%8u))))) {
-            required[n/8u]|=(unsigned char)mask;
-            ++used;
-        } else if(t->node[DOLLY_HFS_NODE_MAP_START+n/8u]&mask)
-            return TREE_BAD; /* Do not release unreferenced allocations. */
+    const uint32_t recorded_free=u32(t->node+NODE_DESCRIPTOR+26);
+    uint32_t coverage=DOLLY_HFS_NODE_MAP_BYTES*8u;
+    enum { MAX_MAP_NODES=1+MAX_TREE_NODES/((DOLLY_HFS_MAP_NODE_PADDED_END-DOLLY_HFS_MAP_NODE_START)*8u) };
+    uint32_t chain[MAX_MAP_NODES+1u]={0},next=u32(t->node);
+    uint16_t lengths[MAX_MAP_NODES+1u]={DOLLY_HFS_NODE_MAP_BYTES};
+    unsigned segments=1;
+    t->visited[0]|=1u; /* The header is always allocated. */
+    while(coverage<t->total) {
+        if(!next || next>=t->total || segments>MAX_MAP_NODES || map_used(t,next))
+            return TREE_BAD; /* Cycle, tree-node collision or missing map. */
+        r=read_node(t,next);
+        if(r!=TREE_OK)return r;
+        const unsigned end=record_offset(t->node,1);
+        const uint32_t back=u32(t->node+4);
+        if(t->node[8]!=2u || t->node[9] || u16(t->node+10)!=1u ||
+           record_offset(t->node,0)!=DOLLY_HFS_MAP_NODE_START ||
+           (end!=DOLLY_HFS_MAP_NODE_END && end!=DOLLY_HFS_MAP_NODE_PADDED_END) ||
+           (back && back!=chain[segments-1u]))return TREE_BAD;
+        t->visited[next/8u]|=(unsigned char)(1u<<(next%8u));
+        chain[segments]=next;
+        lengths[segments]=(uint16_t)(end-DOLLY_HFS_MAP_NODE_START);
+        coverage+=(uint32_t)lengths[segments++]*8u;
+        next=u32(t->node);
     }
-    if(u32(t->node+NODE_DESCRIPTOR+26)!=t->total-used)return TREE_BAD;
-    const unsigned char *map=t->node+DOLLY_HFS_NODE_MAP_START;
-    unsigned missing=0;
-    for(unsigned i=0;i<sizeof(required);++i)missing|=required[i]&~map[i];
-    if(!missing)return TREE_OK;
-    if(t->node_map->offset || !t->node_at)return TREE_BAD;
-    t->node_map->offset=t->node_at;
-    memcpy(t->node_map->before,t->node,SECTOR);
-    memcpy(t->node_map->after,t->node,SECTOR);
-    for(unsigned i=0;i<sizeof(required);++i)
-        t->node_map->after[DOLLY_HFS_NODE_MAP_START+i]|=required[i];
-    return TREE_OK;
+    if(next)return TREE_BAD; /* Extra map nodes are not needed for this tree. */
+    uint32_t used=0,base=0;
+    for(unsigned i=0;i<segments;++i) {
+        r=read_node(t,chain[i]);
+        if(r!=TREE_OK)return r;
+        if(u32(t->node)!=(i+1u<segments?chain[i+1u]:0u))return TREE_BAD;
+        const unsigned from=i?DOLLY_HFS_MAP_NODE_START:DOLLY_HFS_NODE_MAP_START;
+        if(i && (t->node[8]!=2u || t->node[9] || u16(t->node+10)!=1u ||
+                 record_offset(t->node,0)!=from ||
+                 record_offset(t->node,1)!=from+lengths[i] ||
+                 (u32(t->node+4) && u32(t->node+4)!=chain[i-1u])))return TREE_BAD;
+        if(!i && (t->node[8]!=1u || t->node[9] || u16(t->node+10)!=3u ||
+                  record_offset(t->node,2)!=from || record_offset(t->node,3)!=from+lengths[i] ||
+                  recorded_free!=u32(t->node+NODE_DESCRIPTOR+26)))return TREE_BAD;
+        int captured=0;
+        for(uint32_t bit=0;bit<(uint32_t)lengths[i]*8u && base+bit<t->total;++bit) {
+            const unsigned mask=0x80u>>(bit%8u),at=from+bit/8u;
+            if(map_used(t,base+bit)) {
+                ++used;
+                if(t->node[at]&mask)continue;
+                if(!captured) {
+                    if(t->node_map->offset || !t->node_at)return TREE_BAD;
+                    t->node_map->offset=t->node_at;
+                    memcpy(t->node_map->before,t->node,SECTOR);
+                    memcpy(t->node_map->after,t->node,SECTOR);
+                    captured=1;
+                }
+                t->node_map->after[at]|=(unsigned char)mask;
+            } else if(t->node[at]&mask)return TREE_BAD; /* Keep unknown allocated nodes. */
+        }
+        base+=(uint32_t)lengths[i]*8u;
+    }
+    return recorded_free==t->total-used?TREE_OK:TREE_BAD;
 }
 
 static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_records) {
@@ -565,23 +603,21 @@ static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_reco
     if(u16(h+18)!=SECTOR || u16(h+20)!=t->max_key ||
        u32(h+22)!=t->total || u32(h+26)>=t->total ||
        depth>MAX_TREE_DEPTH)return TREE_BAD;
-    if(t->node_map && t->total>DOLLY_HFS_NODE_MAP_BYTES*8u)return TREE_LIMIT;
     if(!depth) {
         if(root || t->leaf_records || t->first_leaf || t->last_leaf)return TREE_BAD;
-        return t->node_map?prove_header_map(t):TREE_OK;
-    }
-    if(!root || root>=t->total || !t->leaf_records || !t->first_leaf ||
-       t->first_leaf>=t->total || !t->last_leaf || t->last_leaf>=t->total)
+        if(!t->node_map)return TREE_OK;
+    } else if(!root || root>=t->total || !t->leaf_records || !t->first_leaf ||
+              t->first_leaf>=t->total || !t->last_leaf || t->last_leaf>=t->total)
         return TREE_BAD;
     if(t->total>MAX_TREE_NODES)return TREE_LIMIT;
     t->visited=calloc((t->total+7u)/8u,1);
     if(!t->visited)return TREE_LIMIT;
-    r=visit_node(t,root,depth,NULL);
+    r=depth?visit_node(t,root,depth,NULL):TREE_OK;
     if(r==TREE_OK &&
        (t->observed_records!=t->leaf_records || t->previous_leaf!=t->last_leaf ||
         (t->next_leaf && !record_leaf_link(t,t->previous_leaf_at,0u,t->next_leaf,0u))))
         r=TREE_BAD;
-    if(r==TREE_OK && t->node_map)r=prove_header_map(t);
+    if(r==TREE_OK && t->node_map)r=prove_tree_map(t);
     free(t->visited);
     if(r!=TREE_OK)return r;
     *leaf_records=t->observed_records;
