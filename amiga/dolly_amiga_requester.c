@@ -386,22 +386,6 @@ static void paint_message(struct Window *w,const struct DrawInfo *info,
     }
 }
 
-/* Keep the question and its safety note visible regardless of scroll position. */
-static void paint_message_footer(struct Window *w,const struct DrawInfo *info,
-                                 const char *question,const char *note,LONG body_height,LONG row) {
-    struct RastPort *rp=w->RPort;
-    const LONG left=w->BorderLeft+MSG_PAD_X;
-    const LONG top=w->BorderTop+MSG_PAD_Y+body_height+MSG_GAP/2;
-    SetDrMd(rp,JAM1);
-    SetAPen(rp,info->dri_Pens[BACKGROUNDPEN]);
-    RectFill(rp,left,top,w->Width-w->BorderRight-MSG_PAD_X-1,top+2*row-1);
-    SetAPen(rp,info->dri_Pens[TEXTPEN]);
-    Move(rp,left,top+rp->TxBaseline);
-    Text(rp,(STRPTR)question,strlen(question));
-    Move(rp,left,top+rp->TxBaseline+row);
-    Text(rp,(STRPTR)note,strlen(note));
-}
-
 static LONG message_controls_height(unsigned count,unsigned columns,LONG button_height) {
     return 2*MSG_PAD_Y+(LONG)((count+columns-1u)/columns)*(MSG_GAP+button_height);
 }
@@ -409,12 +393,12 @@ static LONG message_controls_height(unsigned count,unsigned columns,LONG button_
 static int message_controls(struct Window *w,APTR visual,struct Gadget **gadgets,
                             struct Gadget **listview,struct List *labels,
                             const char *const *buttons,unsigned count,LONG button_width,
-                            LONG button_height,LONG body_height,LONG footer_height,ULONG list_top) {
+                            LONG button_height,LONG body_height,ULONG list_top) {
     const LONG inner=w->Width-w->BorderLeft-w->BorderRight;
     const unsigned columns=message_columns(inner,button_width,count);
     struct Gadget *g=CreateContext(gadgets);
     if(!g || !columns)return 0;
-    LONG y=w->BorderTop+MSG_PAD_Y+body_height+footer_height+MSG_GAP;
+    LONG y=w->BorderTop+MSG_PAD_Y+body_height+MSG_GAP;
     if(labels) {
         struct NewGadget list={(WORD)(w->BorderLeft+MSG_PAD_X),
             (WORD)(w->BorderTop+MSG_PAD_Y),(WORD)(inner-2*MSG_PAD_X),(WORD)body_height,
@@ -440,8 +424,7 @@ static int message_controls(struct Window *w,APTR visual,struct Gadget **gadgets
 }
 
 static int message_request(struct Window *parent,const char *title,const char *body,
-                           const char *first,const char *second,const char *third,
-                           const char *question,const char *note) {
+                           const char *first,const char *second,const char *third) {
     const char *buttons[]={first,second,third};
     const unsigned count=third?3u:second?2u:1u;
     struct Window *w=NULL;
@@ -453,9 +436,8 @@ static int message_request(struct Window *parent,const char *title,const char *b
     APTR visual=NULL;
     char (*lines)[97]=NULL;
     unsigned total=0,visible;
-    const int fixed_footer=question && note;
-    int done=0,result=0,scroll=fixed_footer;
-    LONG layout_width=0,layout_height=0,layout_body_height=0;
+    int done=0,result=0,scroll=0;
+    LONG layout_width=0,layout_height=0;
     size_t anchor=0;
     if(!parent || !body || !*body)return 0;
     struct Screen *screen=parent->WScreen;
@@ -472,15 +454,7 @@ static int message_request(struct Window *parent,const char *title,const char *b
     SetFont(&measure,dolly_amiga_font(0));
     const LONG row=measure.TxHeight+2L;
     const LONG button_height=dolly_amiga_group_gadget_height(measure.Font);
-    const LONG footer_height=fixed_footer?2*row+MSG_GAP/2:0;
-    LONG footer_width=0,base_height;
     unsigned columns;
-    if(fixed_footer) {
-        const LONG a=TextLength(&measure,(STRPTR)question,strlen(question));
-        const LONG b=TextLength(&measure,(STRPTR)note,strlen(note));
-        footer_width=(a>b?a:b)+2*MSG_PAD_X;
-        if(footer_width>max_width)goto out;
-    }
     for(unsigned i=0;i<count;++i) {
         if(!buttons[i])goto out;
         const LONG needed=dolly_amiga_dialog_button_width(&measure,buttons[i]);
@@ -491,10 +465,9 @@ static int message_request(struct Window *parent,const char *title,const char *b
     columns=message_columns(max_width,button_width,count);
     if(!columns)goto out;
     inner=(LONG)columns*button_width+(LONG)(columns+1u)*MSG_GAP;
-    base_height=message_controls_height(count,columns,button_height)+footer_height;
+    const LONG base_height=message_controls_height(count,columns,button_height);
     if(max_height<base_height+row)goto out;
     if(title_width>inner)inner=title_width;
-    if(footer_width>inner)inner=footer_width;
     for(const char *p=body;*p;) {
         const size_t n=strcspn(p,"\n");
         if(n>255u) {inner=max_width;break;}
@@ -506,7 +479,7 @@ static int message_request(struct Window *parent,const char *title,const char *b
     if(inner<=2*MSG_PAD_X)goto out;
     if(!wrap_lines(&measure,body,inner-2*MSG_PAD_X,NULL,&total,768,0))goto out;
     visible=(unsigned)((max_height-base_height)/row);
-    if(scroll || total>visible) {
+    if(total>visible) {
         scroll=1;
         inner=inner>max_width-MSG_LIST_EXTRAS?max_width:inner+MSG_LIST_EXTRAS;
         total=0;
@@ -519,16 +492,14 @@ static int message_request(struct Window *parent,const char *title,const char *b
         max_height-=bottom_reserve;
         if(max_height<base_height+row)goto out;
         visible=(unsigned)((max_height-base_height)/row);
-        const unsigned initial_rows=fixed_footer?7u:MSG_INITIAL_ROWS;
-        if(visible>initial_rows)visible=initial_rows;
+        if(visible>MSG_INITIAL_ROWS)visible=MSG_INITIAL_ROWS;
     }
     if(visible>total)visible=total;
     if(!total || !visible)goto out;
     const LONG height=base_height+(LONG)visible*row;
     const LONG min_inner=inner<280?inner:280;
     const LONG button_min=(LONG)columns*button_width+(LONG)(columns+1u)*MSG_GAP;
-    LONG min_width=min_inner>button_min?min_inner:button_min;
-    if(footer_width>min_width)min_width=footer_width;
+    const LONG min_width=min_inner>button_min?min_inner:button_min;
     info=GetScreenDrawInfo(screen);
     visual=GetVisualInfo(screen,TAG_DONE);
     if(!info || !visual)goto out;
@@ -564,7 +535,7 @@ static int message_request(struct Window *parent,const char *title,const char *b
                 columns=message_columns(inner,button_width,count);
                 if(!columns)goto out;
                 body_height=w->Height-w->BorderTop-w->BorderBottom-
-                            message_controls_height(count,columns,button_height)-footer_height;
+                            message_controls_height(count,columns,button_height);
                 if(body_height<row)goto out;
                 if(!detached && listview && GadToolsBase->lib_Version>=39 &&
                    GT_GetGadgetAttrs(listview,w,NULL,GTLV_Top,(ULONG)&item,TAG_DONE)==1 &&
@@ -608,10 +579,8 @@ static int message_request(struct Window *parent,const char *title,const char *b
                          w->Width-w->BorderRight-1,w->Height-w->BorderBottom-1);
             }
             if(!message_controls(w,visual,&gadgets,&listview,scroll?&labels:NULL,
-                                 buttons,count,button_width,button_height,body_height,footer_height,top_item))goto out;
+                                 buttons,count,button_width,button_height,body_height,top_item))goto out;
             if(!scroll)paint_message(w,info,(const char (*)[97])lines,total,row);
-            if(fixed_footer)paint_message_footer(w,info,question,note,body_height,row);
-            layout_body_height=body_height;
             layout_width=w->Width;
             layout_height=w->Height;
             rebuild=0;
@@ -636,8 +605,6 @@ static int message_request(struct Window *parent,const char *title,const char *b
             if(cls==IDCMP_REFRESHWINDOW) {
                 GT_BeginRefresh(w);
                 if(!scroll)paint_message(w,info,(const char (*)[97])lines,total,row);
-                if(fixed_footer && !detached && !rebuild)
-                    paint_message_footer(w,info,question,note,layout_body_height,row);
                 GT_EndRefresh(w,TRUE);
             }
             GT_ReplyIMsg(msg);
@@ -659,13 +626,6 @@ out:
     free(lines);
     free(offsets);
     return result;
-}
-
-int dolly_amiga_evidence_request(struct Window *parent,const char *title,const char *body,
-                                const char *question,const char *note,
-                                const char *accept,const char *cancel) {
-    if(!question || !note || !accept || !cancel)return 0;
-    return message_request(parent,title,body,accept,cancel,NULL,question,note);
 }
 
 const char dolly_amiga_unformat_write_unavailable[]=
@@ -739,7 +699,7 @@ int dolly_amiga_easy_request(struct Window *parent,const char *title,const char 
 fallback:
     if(screen_font)CloseFont(screen_font);
     /* Oversized native notices use a plain Dolly window, without warning badges. */
-    return message_request(parent,title,body,first,second,third,NULL,NULL);
+    return message_request(parent,title,body,first,second,third);
 }
 
 void dolly_warnings_clear(DollyWarnings *warnings) {
@@ -1183,7 +1143,9 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
                (warnings->select_restore_file && warning==warnings->restore_summary))
                 text_bottom-=v.row;
             v.lines_per_page=(text_bottom-v.y-9)/v.row;
-            if(!wrap_lines(v.window->RPort,warning->text,v.width-12,NULL,&needed,768,1))break;
+            const char *body=warnings->row_details?
+                warnings->row_details(warning,warnings->row_details_context):warning->text;
+            if(!body || !wrap_lines(v.window->RPort,body,v.width-12,NULL,&needed,768,1))break;
             if(needed>line_capacity) {
                 char (*larger)[97]=realloc(lines,needed*sizeof(*lines));
                 if(!larger)break;
@@ -1191,7 +1153,7 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
                 line_capacity=needed;
             }
             count=0;
-            if(!wrap_lines(v.window->RPort,warning->text,v.width-12,lines,&count,line_capacity,1))break;
+            if(!wrap_lines(v.window->RPort,body,v.width-12,lines,&count,line_capacity,1))break;
             const int can_act=can_select && !remaining;
             if(!warning_controls(&v,warnings,warning,remaining,can_act))break;
             paint_warning(&v,(const char (*)[97])lines,count,can_act,warning->can_keep);

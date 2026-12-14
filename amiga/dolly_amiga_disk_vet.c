@@ -1423,11 +1423,16 @@ static void log_recovery_candidate(void *context,const DollyRdbCandidate *c) {
     if(dolly_rdb_candidate_plan_member(c))remember_recovery_candidate(review,c);
 }
 
-static int ask_part(void *context,const DollyRdbCandidate *c) {
-    VetWindow *v=context;
+typedef struct RdbPartDetails {
+    char text[672];
+} RdbPartDetails;
+
+static const char *describe_part(const DollyWarning *warning,void *context) {
+    RdbPartDetails *details=context;
+    const DollyRdbCandidate *c=warning->context;
     const DollyRdbPartEvidence *e=&c->part;
     const DollyRdbPartSettings *s=&e->settings;
-    char start[21],end[21],boot[24],baud[24],control[24],body[672];
+    char start[21],end[21],boot[24],baud[24],control[24];
     dolly_surface_log_decimal(start,c->start_lba);
     dolly_surface_log_decimal(end,c->start_lba+e->blocks-1u);
     if(s->env_last>=19u)snprintf(boot,sizeof(boot),"%lu",(unsigned long)s->boot_blocks);
@@ -1436,7 +1441,8 @@ static int ask_part(void *context,const DollyRdbCandidate *c) {
     else strcpy(baud,"not recorded");
     if(s->env_last>=18u)snprintf(control,sizeof(control),"$%08lX",(unsigned long)s->control);
     else strcpy(control,"not recorded");
-    int n=snprintf(body,sizeof(body),
+    int n=snprintf(details->text,sizeof(details->text),
+        "Read-only draft. No disk or image will be changed.\n"
         "Surviving PART at LBA %lu: %.31s (DOS/%u)\n"
         "Partition LBA %s to %s; cylinders %lu to %lu\n"
         "Geometry: %lu heads x %lu blocks per track\n"
@@ -1453,16 +1459,42 @@ static int ask_part(void *context,const DollyRdbCandidate *c) {
         (unsigned long)s->buffer_memory,(unsigned long)s->interleave,(unsigned long)s->part_flags,
         (unsigned long)s->host_id,(unsigned long)s->device_flags,boot,baud,control,
         (s->env_last>19u || (s->part_flags&~UINT32_C(3)))?"\nAdditional fields/flags are not interpreted.":"");
-    if(n<0 || (size_t)n>=sizeof(body))return 0;
+    return n>=0 && (size_t)n<sizeof(details->text)?details->text:NULL;
+}
+
+static DollyRdbReviewResult review_recovery_parts(VetWindow *v,const DollyRdbSurveyReport *report,
+                                                  DollyRdbCandidate *rows,unsigned count) {
+    if(!dolly_rdb_review_eligible(report,rows,count))return DOLLY_RDB_REVIEW_BLOCKED;
+    RdbPartDetails details;
+    DollyWarnings warnings={.window_title="Dolly - Warning: Surviving PART",
+                            .resolve_rows=1,.row_details=describe_part,.row_details_context=&details};
+    if(count>DOLLY_WARNING_MAX) {
+        warnings.choices=calloc(count,sizeof(*warnings.choices));
+        if(!warnings.choices)return DOLLY_RDB_REVIEW_BLOCKED;
+        warnings.choice_capacity=count;
+    }
+    DollyRdbReviewResult result=DOLLY_RDB_REVIEW_BLOCKED;
+    for(unsigned i=0;i<count;++i) {
+        char label[46];
+        const DollyRdbPartEvidence *e=&rows[i].part;
+        snprintf(label,sizeof(label),"LBA %lu: %.24s",(unsigned long)e->descriptor_lba,
+                 e->device[0]?e->device:"(unnamed)");
+        DollyWarning *row=dolly_warning_add(&warnings,label,"","Use in draft");
+        if(!row)goto done;
+        row->context=&rows[i];
+    }
     pump(v);
     wait_if_paused(v);
-    if(v->stop_now)return 0;
+    if(v->stop_now || v->close_now) {result=DOLLY_RDB_REVIEW_DECLINED;goto done;}
     draw(v,0);
-    const int choice=dolly_amiga_evidence_request(v->w?v->w:v->parent,
-        "Dolly - Warning: Surviving PART",body,"Use these recorded values in the read-only draft?",
-        "No disk or image will be changed.","Use in draft","Do not use");
+    const int choice=dolly_warnings_review(v->w?v->w:v->parent,&warnings);
     pump(v);
-    return choice==1 && !v->stop_now;
+    if(v->stop_now || v->close_now || choice==0)result=DOLLY_RDB_REVIEW_DECLINED;
+    else if(choice==1)result=DOLLY_RDB_REVIEW_APPROVED;
+done:
+    dolly_warnings_clear(&warnings);
+    free(warnings.choices);
+    return result;
 }
 
 static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
@@ -1521,16 +1553,13 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
         add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"No recovery draft; PART evidence could not be retained.");
     } else if(r.plan.flags || review.overflow) {
         v->result="Unresolved evidence; no recovery draft";
-        if(r.part_matches || review.conflict[0]) {
-            char notice[360];
-            snprintf(notice,sizeof(notice),"%s%sSurviving PART evidence cannot be used in a draft. "
-                "The full plan has conflicts or missing evidence. See the scan log.",
-                review.conflict,review.conflict[0]?"\n\n":"");
-            (void)dolly_amiga_easy_request(v->w?v->w:v->parent,"Dolly - Warning: Surviving PART",notice,"OK",NULL,NULL);
-        }
+        if(r.part_matches || review.conflict[0])
+            dolly_warnings_note(v->w?v->w:v->parent,"Dolly - Warning: Surviving PART",
+                "Recovery draft blocked","The full plan has conflicts or missing evidence. See the scan log.",
+                review.conflict,NULL,NULL);
     } else {
         v->result="Review surviving PART evidence";
-        const DollyRdbReviewResult used=dolly_rdb_review_parts(&r,review.rows,review.count,ask_part,v);
+        const DollyRdbReviewResult used=review_recovery_parts(v,&r,review.rows,review.count);
         if(used==DOLLY_RDB_REVIEW_APPROVED) {
             v->result=r.plan.placement.flags?"Draft accepted; placement blocked":
                                              "Recovery draft accepted (read-only)";

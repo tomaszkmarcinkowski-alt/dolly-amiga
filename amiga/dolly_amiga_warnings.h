@@ -65,6 +65,10 @@ typedef struct DollyWarnings {
     const char *keep_text;
     int keep_window;
     struct Window *retained_window;
+    /* Optional presentation-only formatter for the selected row. Its
+     * scratch output must live until the current rebuild returns. */
+    const char *(*row_details)(const DollyWarning *,void *);
+    void *row_details_context;
 } DollyWarnings;
 DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
                                const char *details,const char *button);

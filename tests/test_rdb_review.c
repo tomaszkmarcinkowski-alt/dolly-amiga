@@ -27,6 +27,9 @@ int main(void) {
     DollyRdbCandidate rows[]={row(32,1),row(160,2)};
     DollyRdbSurveyReport r={.relationships_checked=1,.plan={.exact_entries=2}};
     Decisions d={.rows=rows};
+    assert(dolly_rdb_review_eligible(&r,rows,2));
+    assert(!dolly_rdb_review_eligible(&r,rows,1));
+    assert(!dolly_rdb_review_eligible(NULL,rows,2));
     assert(dolly_rdb_review_parts(&r,rows,2,ask,&d)==DOLLY_RDB_REVIEW_APPROVED && d.count==2);
 
     /* A refusal or modal dismissal clears the entire per-scan draft. */
@@ -51,6 +54,7 @@ int main(void) {
     rows[1].part.settings_conflict=0;rows[1].relation=DOLLY_CANDIDATE_CONTAINED;
     assert(dolly_rdb_review_parts(&r,rows,2,ask,&d)==DOLLY_RDB_REVIEW_BLOCKED);
     rows[1]=row(159,2);
+    assert(!dolly_rdb_review_eligible(&r,rows,2));
     assert(dolly_rdb_review_parts(&r,rows,2,ask,&d)==DOLLY_RDB_REVIEW_BLOCKED);
     assert(d.count==0);
     return 0;
