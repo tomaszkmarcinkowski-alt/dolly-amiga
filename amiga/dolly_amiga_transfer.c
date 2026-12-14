@@ -33,6 +33,14 @@
 #include <string.h>
 #include <strings.h>
 
+/* These helpers run only during review or one-shot setup. Keep the
+ * actual transfer, scan and codec loops at the normal optimization level. */
+#if defined(__GNUC__) && !defined(__clang__) && defined(__OPTIMIZE__)
+#define TRANSFER_UI_SIZE __attribute__((optimize("Os")))
+#else
+#define TRANSFER_UI_SIZE
+#endif
+
 struct ExpansionBase *ExpansionBase;
 
 static int raw_endpoint(const DollyEndpoint *endpoint) {
@@ -106,7 +114,7 @@ static int smart_rdb_unchanged(const DollySurfaceScan *scan) {
     return matches==1u && ok;
 }
 
-static void describe_partition_table(const DollySurfaceScan *scan,char out[110]) {
+TRANSFER_UI_SIZE static void describe_partition_table(const DollySurfaceScan *scan,char out[110]) {
     DollyNativePartitionMap *map=malloc(sizeof(*map));
     if(!map) {
         strcpy(out,"Unknown (out of memory)");
@@ -532,7 +540,7 @@ static ULONG minimum_mount_handler_version(ULONG type) {
     return 0;
 }
 
-static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfaceScan *source,
+TRANSFER_UI_SIZE static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfaceScan *source,
                                           DollySurfaceScan *target,int supported_copy,int *outcome) {
     DollyWarnings review={.window_title="Dolly - Destination RDB plan",.information_only=1};
     DollyNativePartitionMap *map=malloc(sizeof(*map));
@@ -674,7 +682,7 @@ done:
     return error;
 }
 
-static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
+TRANSFER_UI_SIZE static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
                              const DollyEndpoint *destination,int smart,int expected_pfs2,
                              DollyPluginProgress progress) {
     DollySurfaceScan *disk=NULL,*target=NULL;
@@ -973,7 +981,7 @@ static int destination_ffs_volume(const DollySurfaceScan *disk,const DollyNative
            dolly_clone_read_name(DOLLY_CLONE_VOLUME_NAME,disk->buffer,(size_t)block,name);
 }
 
-static int add_volume_overwrite_warning(DollyWarnings *warnings,const char *name,
+TRANSFER_UI_SIZE static int add_volume_overwrite_warning(DollyWarnings *warnings,const char *name,
                                          const char *details) {
     char title[46],message[460];
     snprintf(title,sizeof(title),"Overwrite volume %.21s",name);
@@ -1059,7 +1067,7 @@ static const char *check_mac_system(DollyAmigaTransfer *t,DollyBlockSource *sour
 enum { HFS_CONVERT_NONE, HFS_CONVERT_ASCII, HFS_CONVERT_MACCE, HFS_CONVERT_MACROMAN };
 
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
-static int append_hfs_omissions(DollyWarnings *,const DollyHfsPlusLossReview *);
+TRANSFER_UI_SIZE static int append_hfs_omissions(DollyWarnings *,const DollyHfsPlusLossReview *);
 
 static int continue_macintosh_review(DollyWarnings *review,int action,void *context) {
     const DollyHfsPlusLossReview *losses=context;
@@ -1079,7 +1087,7 @@ static int finish_macintosh_review(DollyWarnings *review,int action,void *contex
 }
 #endif
 
-static int review_macintosh_warnings(struct Window *parent,DollyWarnings *pending,DollyWarnings *continuing,
+TRANSFER_UI_SIZE static int review_macintosh_warnings(struct Window *parent,DollyWarnings *pending,DollyWarnings *continuing,
                                       DollyMacSystem version,int extended,int raw_only,
                                       const DollyWarningCycle *cycle,unsigned hint,DollyHfsPlusLossReview *losses,
                                       const char *roman_refusal,const char *ce_refusal) {
@@ -1184,7 +1192,7 @@ static const char *open_hfs_conversion(DollyAmigaTransfer *t,DollyHfsPlusLossRev
 
 /* A positive result authorizes only the displayed optional attributes,
  * not writing to the destination or omission of anything else. */
-static int append_hfs_omissions(DollyWarnings *review,const DollyHfsPlusLossReview *losses) {
+TRANSFER_UI_SIZE static int append_hfs_omissions(DollyWarnings *review,const DollyHfsPlusLossReview *losses) {
     for(unsigned i=0;i<losses->count;++i) {
         const DollyHfsPlusLoss *item=&losses->items[i];
         const char *label=item->kind==DOLLY_HFS_PLUS_FINDER_TAGS?"Finder tags":
@@ -1224,7 +1232,7 @@ static const char *lock_hfs_filedisk(DollyAmigaTransfer *t,const char *path,void
 }
 #endif
 
-static int collect_volume_overwrite_warnings(DollyAmigaTransfer *t,const DollySurfaceScan *disk,
+TRANSFER_UI_SIZE static int collect_volume_overwrite_warnings(DollyAmigaTransfer *t,const DollySurfaceScan *disk,
                                              uint64_t write_bytes,DollyWarnings *warnings) {
     DollyNativePartitionMap *map=malloc(sizeof(*map));
     unsigned recognized_count=0;
@@ -1362,7 +1370,7 @@ static int select_sfs_purged_image(DollyAmigaTransfer *t,struct Window *parent,D
 
 enum { APPLE_BUILD_DISK=1, APPLE_RESTORE_RAW, APPLE_RESIZE_FLAT };
 
-static int choose_apple_filedisk(struct Window *parent,DollyWarnings *review,
+TRANSFER_UI_SIZE static int choose_apple_filedisk(struct Window *parent,DollyWarnings *review,
                                 DollyAppleMedia format,int can_raw,int can_resize) {
     const unsigned first=review->count;
     int choices[3];
@@ -1391,7 +1399,7 @@ static int choose_apple_filedisk(struct Window *parent,DollyWarnings *review,
     return picked>0?choices[picked-1]:0;
 }
 
-static int choose_sfs_working_image(struct Window *parent,DollyWarnings *review,const char *reason,int direct) {
+TRANSFER_UI_SIZE static int choose_sfs_working_image(struct Window *parent,DollyWarnings *review,const char *reason,int direct) {
     const unsigned first=review->count;
     if(dolly_warning_add(review,"Select offline working copy",reason,"Select file...") &&
        dolly_warning_add(review,"Prepare a new working copy",

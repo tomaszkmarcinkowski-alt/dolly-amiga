@@ -18,6 +18,14 @@
 #include <string.h>
 #include <strings.h>
 
+/* These helpers run only during review or one-shot setup. Keep the
+ * actual transfer, scan and codec loops at the normal optimization level. */
+#if defined(__GNUC__) && !defined(__clang__) && defined(__OPTIMIZE__)
+#define TRANSFER_UI_SIZE __attribute__((optimize("Os")))
+#else
+#define TRANSFER_UI_SIZE
+#endif
+
 extern struct DosLibrary *DOSBase;
 
 #define SPLIT_PART_BYTES (UINT32_C(256)*1024*1024)
@@ -36,7 +44,7 @@ static int select_split(DollyWarning *warning) {
     return 1;
 }
 
-static int check_file_destination(DollyAmigaImage *image,BPTR drawer,DollyWarnings *warnings,
+TRANSFER_UI_SIZE static int check_file_destination(DollyAmigaImage *image,BPTR drawer,DollyWarnings *warnings,
                                   uint64_t payload,uint64_t encoded,
                                   uint64_t single_bytes,uint64_t split_parts) {
     struct InfoData info={0};
@@ -292,7 +300,7 @@ static int discard_failed_part(DollyAmigaImage *image) {
     return 1;
 }
 
-static int find_split_destination(DollyAmigaImage *image) {
+TRANSFER_UI_SIZE static int find_split_destination(DollyAmigaImage *image) {
     DollySurfaceScan *reader=&image->reader;
     DollyWarnings warnings={.window_title="Dolly - Image write failed",
                             .keep_text="Checking replacement destination..."};
@@ -878,7 +886,7 @@ static int plain_child(BPTR drawer,const char *name,LONG type,struct FileInfoBlo
     return 0;
 }
 
-static int lock_resume_image(DollyAmigaImage *image,const DollyDlrpImageResume *resume) {
+TRANSFER_UI_SIZE static int lock_resume_image(DollyAmigaImage *image,const DollyDlrpImageResume *resume) {
     char drawer[256],expected[256];
     const char *path=resume->target.path;
     const char *name=(const char *)FilePart((STRPTR)path);
@@ -1074,7 +1082,7 @@ fail:
     return 0;
 }
 
-int dolly_image_resume_confirm(DollyAmigaImage *image,const DollyEndpoint *target) {
+TRANSFER_UI_SIZE int dolly_image_resume_confirm(DollyAmigaImage *image,const DollyEndpoint *target) {
     char message[650],next[21],verified[21];
     DollyWarnings *review=&image->resume_review;
     BPTR previous;
