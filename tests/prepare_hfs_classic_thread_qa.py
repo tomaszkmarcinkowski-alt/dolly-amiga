@@ -1,0 +1,138 @@
+"""Generate clean, deliberately damaged and control FileDisks for guest QA."""
+import argparse
+import hashlib
+from pathlib import Path
+import struct
+import subprocess
+from tempfile import TemporaryDirectory
+
+from test_hfs_plus_catalog import BLOCK, build_ownership
+
+SECTOR = 512
+MDB = 2 * SECTOR
+FILE_ID = 26
+DIRECTORY_ID = 20
+DATA = bytes(range(140))
+RESOURCE = bytes(reversed(range(145)))
+
+
+def u16(data, at):
+    return struct.unpack_from(">H", data, at)[0]
+
+
+def u32(data, at):
+    return struct.unpack_from(">I", data, at)[0]
+
+
+def catalog(data):
+    """The canonical writer must have created the expected inline tree."""
+    blk = u32(data, MDB+20)
+    start = u16(data, MDB+28) * SECTOR
+    header = start + u16(data, MDB+150) * blk
+    layout = (u16(data,header+14),u32(data,header+16),u32(data,header+24),
+              u32(data,header+28),u32(data,MDB+146))
+    if layout!=(2,3,1,2,4*SECTOR) or u16(data,MDB+152)*blk<4*SECTOR:
+        raise ValueError(f"unexpected Classic HFS test catalog layout: {layout}")
+    return header
+
+
+def read_leaf(data, at):
+    count=u16(data,at+10)
+    slots=[u16(data,at+510-2*i) for i in range(count+1)]
+    if not all(a<b for a,b in zip(slots,slots[1:])):
+        raise ValueError("inconsistent Classic HFS leaf records")
+    return [bytearray(data[at+a:at+b]) for a,b in zip(slots,slots[1:])]
+
+
+def write_leaf(data, at, rows):
+    data[at+14:at+SECTOR] = bytes(SECTOR-14)
+    struct.pack_into(">H", data, at+10, len(rows))
+    cursor = 14
+    for i, row in enumerate(rows):
+        if cursor+len(row)>SECTOR-2*(len(rows)+1):
+            raise ValueError("new leaf exceeds the original node capacity")
+        struct.pack_into(">H", data, at+510-2*i, cursor)
+        data[at+cursor:at+cursor+len(row)] = row
+        cursor += len(row)
+    struct.pack_into(">H", data, at+510-2*len(rows), cursor)
+
+
+def rebalance(source):
+    """Put the folder thread in an interior slot, not on an index boundary."""
+    out=bytearray(source)
+    header=catalog(out)
+    left,right=header+SECTOR,header+2*SECTOR
+    a,b=read_leaf(out,left),read_leaf(out,right)
+    if len(a)!=3 or len(b)!=3 or tag(a[-1])!=(1,2) or tag(b[0])!=(3,DIRECTORY_ID):
+        raise ValueError("unexpected fixture leaf boundary")
+    first = a.pop()
+    b.insert(0, first)
+    write_leaf(out,left,a)
+    write_leaf(out,right,b)
+    root=header+3*SECTOR
+    offset=root+u16(out,root+508)
+    if out[offset]!=37 or u32(out,offset+38)!=2:
+        raise ValueError("unexpected fixed-width separator")
+    out[offset+1:offset+38]=first[1:1+first[0]].ljust(37,b"\0")
+    return out
+
+
+def tag(row):
+    return (row[(row[0]+2)&~1], u32(row,2))
+
+
+def remove_thread(source, target, clear_flag=False):
+    header=catalog(source)
+    left,right=header+SECTOR,header+2*SECTOR
+    rows=read_leaf(source,right)
+    count=len(rows)+len(read_leaf(source,left))
+    if u32(source,header+20)!=count or sum(tag(row)==target for row in rows)!=1:
+        raise ValueError("expected exactly one matching fixture thread")
+    rows = [row for row in rows if tag(row)!=target]
+    if clear_flag:
+        file_records = [row for row in rows if row[(row[0]+2)&~1]==2 and
+                        u32(row,((row[0]+2)&~1)+20)==FILE_ID]
+        if len(file_records)!=1:
+            raise ValueError("missing fixture file")
+        row=file_records[0]
+        row[((row[0]+2)&~1)+2] &= ~2
+    output=bytearray(source)
+    write_leaf(output,right,rows)
+    struct.pack_into(">I", output, header+20, count-1)
+    return output
+
+
+def prepare(tool, out):
+    out.mkdir()
+    plus = build_ownership(file="B", volume="Classic", folder_name="Folder", folder_id=DIRECTORY_ID,
+                           parent=DIRECTORY_ID, file_start=FILE_ID, blessed=0)
+    plus[8*BLOCK:8*BLOCK+len(DATA)] = DATA
+    plus[9*BLOCK:9*BLOCK+len(RESOURCE)] = RESOURCE
+    with TemporaryDirectory(prefix="dolly-hfs-plus-fixture-") as work:
+        source = Path(work)/"FixturePlus.hfv"
+        source.write_bytes(plus)
+        clean_path = out/"NativeThreadExpected.hfv"
+        subprocess.run([tool,"convert-hfs-standard",str(source),str(clean_path),"1600"],check=True)
+    clean = rebalance(clean_path.read_bytes())
+    clean_path.write_bytes(clean)
+    optional = remove_thread(clean, (4,FILE_ID), True)
+    variants = {"NativeFileThreadMissing.hfv": remove_thread(clean,(4,FILE_ID)),
+                "NativeFileThreadOptional.hfv": optional,
+                "NativeDirectoryThreadMissing.hfv": remove_thread(optional,(3,DIRECTORY_ID))}
+    header = catalog(clean)
+    for name, field in (("NativeFirstLeafBad.hfv",24),("NativeLastLeafBad.hfv",28)):
+        damaged=bytearray(clean)
+        struct.pack_into(">I",damaged,header+field,0)
+        variants[name]=damaged
+    for name,data in variants.items():
+        (out/name).write_bytes(data)
+    for image in sorted(out.glob("*.hfv")):
+        print(hashlib.sha256(image.read_bytes()).hexdigest(), image.name)
+
+
+if __name__=="__main__":
+    cli=argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("dolly_image")
+    cli.add_argument("directory",type=Path)
+    args=cli.parse_args()
+    prepare(args.dolly_image,args.directory)

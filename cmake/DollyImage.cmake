@@ -69,7 +69,8 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME hfs_classic_name_filedisk_qa
     COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/test_hfs_classic_name_qa.py")
   add_test(NAME hfs_classic_thread_filedisk_qa
-    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/test_hfs_classic_thread_qa.py")
+    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/test_hfs_classic_thread_qa.py"
+      $<TARGET_FILE:dolly-image>)
   add_test(NAME image_tool_round_trip
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_image_tool.py"
       $<TARGET_FILE:dolly-image>)

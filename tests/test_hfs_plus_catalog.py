@@ -31,7 +31,7 @@ def thread(kind, parent, name):
 
 def fixture(file='Demo', sibling=None, blessed=80, parent=80, wrong_thread=False,
             hardlink=False, overflow=False, cycle=False, wrong_children=False, additional=(),
-            volume='DollyQA'):
+            volume='DollyQA', folder_name='System Folder', folder_id=80, file_start=81):
     names = (file,) + ((sibling,) if sibling is not None else ()) + tuple(additional)
     assert len(names) <= 5
     image = bytearray(BLOCKS * BLOCK)
@@ -62,13 +62,14 @@ def fixture(file='Demo', sibling=None, blessed=80, parent=80, wrong_thread=False
     rows = [
         key(1, volume) + folder(2, 1),
         key(2, '') + thread(3, 1, volume),
-        key(2, 'System Folder') + folder(80, len(names) + wrong_children),
-        key(80, '') + thread(3, 2, 'System Folder'),
-        key(parent, file) + entry(81, 8),
-        key(81, '') + thread(4, parent, 'Other' if wrong_thread else file),
+        key(2, folder_name) + folder(folder_id, len(names) + wrong_children),
+        key(folder_id, '') + thread(3, 2, folder_name),
+        key(parent, file) + entry(file_start, 8),
+        key(file_start, '') + thread(4, parent, 'Other' if wrong_thread else file),
     ]
     for i, name in enumerate(names[1:], 1):
-        rows.extend([key(80, name) + entry(81+i, 8+2*i), key(81+i, '') + thread(4, 80, name)])
+        rows.extend([key(folder_id, name) + entry(file_start+i, 8+2*i),
+                     key(file_start+i, '') + thread(4, folder_id, name)])
     at = 3 * BLOCK
     image[at+8] = 1
     write(image, at+10, 'H', 3)
@@ -87,8 +88,8 @@ def fixture(file='Demo', sibling=None, blessed=80, parent=80, wrong_thread=False
     return image
 
 
-def build_ownership(*, attrs=False, sibling=None, file="Demo", additional=()):
-    image = fixture(sibling=sibling, file=file, additional=additional)
+def build_ownership(*, attrs=False, sibling=None, file="Demo", additional=(), **geometry):
+    image = fixture(sibling=sibling, file=file, additional=additional, **geometry)
     tree = 2*BLOCK
     image[tree+8] = 1
     write(image, tree+10, 'H', 3)
