@@ -300,9 +300,9 @@ def run_owner_cases(tool, folder):
         struct.pack_into(">HI", d, 4, children, ident)
         return entry_key(parent, name) + d
 
-    def thread(ident, parent, name):
+    def thread(ident, parent, name, typ=3):
         t = bytearray(46)
-        t[0] = 3
+        t[0] = typ
         struct.pack_into(">I", t, 10, parent)
         t[14] = len(name)
         t[15:15 + len(name)] = name
@@ -361,9 +361,13 @@ def run_owner_cases(tool, folder):
                False,b"CNID 2: HFS directory item count")
     graph_case(graph_variant(items[:3]+(directory(2,foldername,20,1),items[4])),
                False,b"CNID 20: HFS directory item count")
-    file_thread = bytearray(thread(25,2,b"A"))
-    file_thread[len(entry_key(25))]=4
-    graph_case(graph_variant(items+(file_thread,)),True,b"catalog relationships verified")
+    file_thread=thread(25,2,b"A",4)
+    flagged=file[:]
+    flagged[2]|=2
+    flagged_items=items[:2]+(key+flagged,)+items[3:]
+    graph_case(graph_variant(flagged_items+(file_thread,)),True,b"catalog relationships verified")
+    graph_case(graph_variant(flagged_items),False,b"catalog thread")
+    graph_case(graph_variant(items+(file_thread,)),False,b"catalog thread")
 
     graph_case(intact,True,b"supported key order verified",order=True)
     by_name=graph_variant(items[:2]+(items[3],items[2],items[4]))
@@ -642,6 +646,46 @@ def run_owner_cases(tool, folder):
     struct.pack_into(">I",missing_tail,cat+20,4)
     run_mdb_repair(missing_tail)
     assert not repaired.exists()
+
+    # A normal Classic file has no thread. A saved file-ID reference
+    # requires one; recover it without allocating a new ID or modifying the file.
+    input_file.write_bytes(thread_expected)
+    assert subprocess.run([tool,"audit-hfs-catalog-graph",str(input_file)],capture_output=True).returncode==0
+    run_mdb_repair(thread_expected)
+    assert not repaired.exists()
+    file_thread_flagged=empty_file[:]
+    file_thread_flagged[2]=0x03  # Keep both the lock flag and the existing file-ID flag.
+    fd=entry_key(20,b"B")+file_thread_flagged
+    reference=thread(26,20,b"B",4)
+    file_thread_expected=thread_expected[:]
+    file_thread_expected[right:right+SECTOR]=tree_node(255,1,(items[2],subject,intact_thread,fd,reference),back=2)
+    struct.pack_into(">I",file_thread_expected,cat+20,7)
+    missing_file_thread=thread_expected[:]
+    missing_file_thread[right:right+SECTOR]=tree_node(255,1,(items[2],subject,intact_thread,fd),back=2)
+    input_file.write_bytes(missing_file_thread)
+    assert subprocess.run([tool,"audit-hfs-catalog-graph",str(input_file)],capture_output=True).returncode!=0
+    assert b"Verified HFS file-ID reference reconstruction" in run_mdb_repair(missing_file_thread,True)
+    assert repaired.read_bytes()==file_thread_expected
+    if len(sys.argv)>2:
+        subprocess.run([sys.argv[2],str(input_file),str(repaired),"file-thread-copy"],check=True)
+    repaired.unlink()
+    contradictory=thread_expected[:]
+    for altered in ((items[2],subject,intact_thread,nested,reference),
+                    (items[2],subject,intact_thread,fd,thread(26,2,b"B",4))):
+        contradictory[right:right+SECTOR]=tree_node(255,1,altered,back=2)
+        struct.pack_into(">I",contradictory,cat+20,7)
+        run_mdb_repair(contradictory)
+        assert not repaired.exists()
+    twice=missing_file_thread[:]
+    twice[right:right+SECTOR]=tree_node(255,1,(items[2],subject,fd),back=2)
+    struct.pack_into(">I",twice,cat+20,5)
+    run_mdb_repair(twice)
+    assert not repaired.exists()
+    for where,flip in ((cat+map_record,0x20),(leaf+22,1),(ALT+37,1)):
+        inconsistent=missing_file_thread[:]
+        inconsistent[where]^=flip
+        run_mdb_repair(inconsistent)
+        assert not repaired.exists()
 
     # Four noncontiguous catalog runs. The last leaf is reachable only
     # through a Catalog (CNID 4) data-fork record in Extents Overflow.

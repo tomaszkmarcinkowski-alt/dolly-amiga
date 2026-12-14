@@ -2064,3 +2064,15 @@ is not repaired. Disk Vet can apply the four-byte change in place after
 proving the inline header sector and obtaining an exclusive file lock
 or a qualified selected-partition write lease. Otherwise a verified
 new FileDisk is available without changing the source.
+
+### Classic HFS file-ID references
+
+An ordinary Classic HFS file need not have a thread. An existing file
+thread must agree with the file record's thread flag, ID, parent and name.
+When the flag declares a missing thread and exactly one unambiguous
+insertion fits in a verified leaf without changing its separator, Disk
+Vet can build a new FileDisk. It preserves the numeric file ID, name,
+parent, flags and both forks; the original is not written. The Catalog
+header's record count is updated in the copy, then both trees, their
+node maps and allocation ownership are rechecked. This does not rebuild
+a lost file record or choose between competing references.

@@ -164,16 +164,17 @@ static void put16(unsigned char *p,unsigned n){p[0]=(unsigned char)(n>>8);p[1]=(
 static void put32(unsigned char *p,uint32_t n){put16(p,n>>16);put16(p+2u,n&65535u);}
 static uint32_t get32(const unsigned char *p){return (uint32_t)get16(p)<<16|get16(p+2u);}
 
-static int plan_directory_thread(HfsRepairView *v,const DollyHfsMissingThread *patch) {
+static int plan_catalog_thread(HfsRepairView *v,const DollyHfsMissingThread *patch) {
     enum { THREAD_RECORD_BYTES=54, MAX_RECORDS=124 };
     if(!patch->header || !patch->leaf || patch->header==patch->leaf ||
        !patch->length || patch->length>31u || patch->cnid<16u ||
-       patch->leaf_records==UINT32_MAX ||
+       (patch->type!=3u && patch->type!=4u) || patch->leaf_records==UINT32_MAX ||
        dolly_block_read(v->source,patch->leaf,v->extra_before,SECTOR).status!=DOLLY_BLOCK_OK)return 0;
     const unsigned char *p=v->extra_before;
     const unsigned slots=get16(p+10u);
     if(p[8]!=255u || p[9]!=1u || !slots || slots>=MAX_RECORDS ||
-       !patch->slot || patch->slot>=slots)return 0;
+       !patch->slot || patch->slot>slots ||
+       (patch->slot==slots && (patch->type!=4u || get32(p))))return 0;
     const unsigned end=SECTOR-2u*(slots+2u),old_end=get16(p+510u-2u*slots);
     if(old_end>end || THREAD_RECORD_BYTES>end-old_end)return 0;
     uint16_t offsets[MAX_RECORDS+1u];
@@ -184,9 +185,9 @@ static int plan_directory_thread(HfsRepairView *v,const DollyHfsMissingThread *p
     }
     const unsigned at=offsets[patch->slot];
     const unsigned before=offsets[patch->slot-1u];
-    if(at-before<8u || offsets[patch->slot+1u]-at<8 || p[before]<6u || p[at]<6u ||
-       get32(p+before+2u)>=patch->cnid || get32(p+at+2u)<patch->cnid ||
-       (get32(p+at+2u)==patch->cnid && !p[at+6u]))return 0;
+    if(at-before<8u || p[before]<6u || get32(p+before+2u)>=patch->cnid ||
+       (patch->slot<slots && (offsets[patch->slot+1u]-at<8 || p[at]<6u ||
+        get32(p+at+2u)<patch->cnid || (get32(p+at+2u)==patch->cnid && !p[at+6u]))))return 0;
     v->thread_header=malloc(2u*SECTOR);
     if(!v->thread_header)return 0;
     if(dolly_block_read(v->source,patch->header,v->thread_header,SECTOR).status!=DOLLY_BLOCK_OK ||
@@ -205,7 +206,7 @@ static int plan_directory_thread(HfsRepairView *v,const DollyHfsMissingThread *p
     memset(q+at,0,THREAD_RECORD_BYTES);
     q[at]=6u;
     put32(q+at+2u,patch->cnid);
-    q[at+8u]=3u; /* Directory thread data. */
+    q[at+8u]=patch->type;
     put32(q+at+18u,patch->parent);
     q[at+22u]=patch->length;
     memcpy(q+at+23u,patch->name,patch->length);
@@ -455,19 +456,21 @@ static const char *open_mdb_repair(DollyBlockSource *source,int allow_mdb_recove
             DollyHfsNodeMapPatch *maps=malloc(sizeof(*maps));
             const int corroborated=maps && dolly_hfs_prove_node_maps(source,length,maps) && !maps->offset;
             free(maps);
-            why="Cannot rebuild the HFS directory thread within the existing verified leaf.";
-            if(!corroborated || !plan_directory_thread(v,&patch) ||
+            why="Cannot rebuild the HFS catalog thread within the existing verified leaf.";
+            if(!corroborated || !plan_catalog_thread(v,&patch) ||
                dolly_block_open_backend(length,repaired_read,close_repair_view,v,view)!=DOLLY_BLOCK_OK)goto fail;
             DollyHfsAudit after;
-            if(dolly_hfs_audit_catalog_order(*view,0,length,NULL)!=DOLLY_HFS_GRAPH_OK ||
+            if(!dolly_hfs_verify_node_maps(*view,length) ||
+               dolly_hfs_audit_extent_index(*view,0,length)!=DOLLY_HFS_AUDIT_OK ||
+               dolly_hfs_audit_catalog_order(*view,0,length,NULL)!=DOLLY_HFS_GRAPH_OK ||
                dolly_hfs_audit_mdb_candidate(*view,length,&after)!=DOLLY_HFS_AUDIT_OK ||
                !after.ownership_scanned || after.free_blocks!=plan->previous_alternate) {
                 dolly_block_close(*view);
                 *view=NULL;
-                return "The projected HFS directory thread repair failed verification.";
+                return "The projected HFS catalog thread repair failed verification.";
             }
             plan->audit=after;
-            plan->audit.issues=DOLLY_HFS_DIR_THREAD_COPY_REPAIR;
+            plan->audit.issues=patch.type==4u?DOLLY_HFS_FILE_THREAD_COPY_REPAIR:DOLLY_HFS_DIR_THREAD_COPY_REPAIR;
             plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
             plan->repair_sector=(uint32_t)(patch.leaf/SECTOR);
             plan->repair_aux_sector=(uint32_t)(patch.header/SECTOR);

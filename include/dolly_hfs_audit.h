@@ -41,7 +41,8 @@ enum {
     DOLLY_HFS_INDEX_COPY_REPAIR = 1u << 26,
     DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR = 1u << 27,
     DOLLY_HFS_LEAF_COUNT_COPY_REPAIR = 1u << 28,
-    DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR = 1u << 29
+    DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR = 1u << 29,
+    DOLLY_HFS_FILE_THREAD_COPY_REPAIR = 1u << 30
 };
 
 typedef struct DollyHfsAudit {
@@ -122,10 +123,10 @@ typedef struct DollyHfsMissingThread {
     uint64_t header,leaf;
     uint32_t cnid,parent,leaf_records;
     uint16_t slot;
-    unsigned char length,name[31];
+    unsigned char length,type,name[31];
 } DollyHfsMissingThread;
-/* One missing non-root directory thread, only in the interior of a
- * verified leaf so an insertion need not alter its index separator. */
+/* One missing non-root directory or flagged file thread. Insert only
+ * where a verified leaf can retain its original separator. */
 int dolly_hfs_find_missing_thread(DollyBlockSource *,uint64_t,DollyHfsMissingThread *);
 typedef struct DollyHfsIndexPatch {
     uint64_t sector;

@@ -370,7 +370,8 @@ static void test_index_partition(const Bytes *damaged,const Bytes *expected,
     free(disk);
 }
 
-static void plugin_catalog_copy(const char *path,const char *reference,int index) {
+static void plugin_catalog_copy(const char *path,const char *reference,int mode) {
+    const int index=mode==1,file=mode==2;
     Bytes bytes=read_fixture(path),expected=read_fixture(reference);
     assert(bytes.length==expected.length);
     DollyBlockSource *input=source(&bytes);
@@ -380,10 +381,17 @@ static void plugin_catalog_copy(const char *path,const char *reference,int index
     DollyHfsPluginRequest req={sizeof(req),input,0,bytes.length,0,NULL,NULL,&result,NULL};
     assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&req) && !result.view);
     if(index)assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_METADATA,&req) && !result.view);
-    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_CATALOG_INDEX,&req));
+    if(file) {
+        const unsigned old[]={DOLLY_HFS_OP_REPAIR_METADATA,DOLLY_HFS_OP_REPAIR_CATALOG_INDEX,
+            DOLLY_HFS_OP_REPAIR_EXTENT_INDEX,DOLLY_HFS_OP_REPAIR_LEAF_COUNT,DOLLY_HFS_OP_REPAIR_LEAF_HEADER};
+        for(unsigned i=0;i<sizeof(old)/sizeof(*old);++i)
+            assert(!dolly_hfs_plugin_entry(&host,old[i],&req) && !result.view && !dolly_plugin_host);
+    }
+    assert(dolly_hfs_plugin_entry(&host,file?DOLLY_HFS_OP_REPAIR_CATALOG_THREAD:
+                                            DOLLY_HFS_OP_REPAIR_CATALOG_INDEX,&req));
     DollyBlockSource *view=result.view;
     assert(view && result.detail.repair.audit.issues==
-           (index?DOLLY_HFS_INDEX_COPY_REPAIR:DOLLY_HFS_DIR_THREAD_COPY_REPAIR));
+           (index?DOLLY_HFS_INDEX_COPY_REPAIR:file?DOLLY_HFS_FILE_THREAD_COPY_REPAIR:DOLLY_HFS_DIR_THREAD_COPY_REPAIR));
     unsigned char *actual=malloc(bytes.length);
     assert(actual && dolly_block_read(view,0,actual,bytes.length).status==DOLLY_BLOCK_OK &&
            !memcmp(expected.p,actual,bytes.length));
@@ -594,8 +602,9 @@ static void plugin_conversion(const char *path,const char *reference,int approve
 }
 
 int main(int argc,char **argv) {
-    if(argc==4 && (!strcmp(argv[3],"thread-copy") || !strcmp(argv[3],"index-copy"))) {
-        plugin_catalog_copy(argv[1],argv[2],!strcmp(argv[3],"index-copy"));
+    if(argc==4 && (!strcmp(argv[3],"thread-copy") || !strcmp(argv[3],"index-copy") ||
+                   !strcmp(argv[3],"file-thread-copy"))) {
+        plugin_catalog_copy(argv[1],argv[2],!strcmp(argv[3],"file-thread-copy")?2:!strcmp(argv[3],"index-copy"));
         return 0;
     }
     if(argc==4 && !strcmp(argv[3],"extent-index-copy")) {

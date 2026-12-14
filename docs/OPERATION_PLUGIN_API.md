@@ -582,3 +582,9 @@ B-tree header's first or last leaf node number (byte offset 24 or 28).
 Older actions refuse that projection. The new action uses the same
 source, result and view lifetime as `REPAIR_LEAF_COUNT`. The host must
 independently qualify in-place edits; the plugin never writes.
+
+HFS operation revision 28 adds `REPAIR_CATALOG_THREAD`. It also accepts
+the existing repair cases, and can project reconstruction of a single
+missing Classic HFS file thread when the file record already declares it.
+The new repair changes the Catalog leaf and its header and is copy-only.
+Previous actions refuse this new projection.

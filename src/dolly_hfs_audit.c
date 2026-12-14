@@ -349,7 +349,7 @@ typedef struct HfsGraphEntry {
     uint32_t id,parent;
     uint16_t recorded_children,children,field,slot;
     uint32_t ordinal;
-    unsigned char type,len,state;
+    unsigned char type,len,state,thread_expected;
     unsigned char name[31];
 } HfsGraphEntry;
 
@@ -381,6 +381,9 @@ static TreeResult collect_graph_record(HfsCatalogGraph *g,const unsigned char *k
         if(length!=(type==1u?70u:102u) || !name_length)goto invalid;
         entry->id=u32(record+(type==1u?6u:20u));
         entry->parent=key_id;
+        /* Classic HFS: directories always have a thread; files only
+         * require one when the file record's thread bit is set. */
+        entry->thread_expected=(unsigned char)(type==1u || (record[2]&0x02u));
         if(type==1u) {
             entry->recorded_children=u16(record+4);
             entry->sector_offset=node_at;
@@ -1028,14 +1031,16 @@ static int graph_thread_slot(const HfsCatalogGraph *g,const HfsGraphEntry *missi
         const HfsGraphEntry *entry=&g->entries[i];
         if(graph_key_parent(entry)>=missing->id && (!next || entry->ordinal<next->ordinal))next=entry;
     }
-    if(!next || !next->ordinal || !next->slot)return 0;
+    if(next?(!next->ordinal || !next->slot):missing->type!=2u)return 0;
+    const uint32_t ordinal=next?next->ordinal:g->count;
     for(uint32_t i=0;i<g->count;++i)
-        if(g->entries[i].ordinal+1u==next->ordinal){previous=&g->entries[i];break;}
-    if(!previous || previous->sector_offset!=next->sector_offset ||
-       previous->slot+1u!=next->slot || graph_key_parent(previous)>=missing->id ||
-       (graph_key_parent(next)==missing->id && !graph_key_length(next)))return 0;
-    *out=(DollyHfsMissingThread){.leaf=next->sector_offset,.cnid=missing->id,
-        .parent=missing->parent,.leaf_records=g->count,.slot=next->slot,.length=missing->len};
+        if(g->entries[i].ordinal+1u==ordinal){previous=&g->entries[i];break;}
+    if(!previous || graph_key_parent(previous)>=missing->id ||
+       (next && (previous->sector_offset!=next->sector_offset || previous->slot+1u!=next->slot ||
+                 (graph_key_parent(next)==missing->id && !graph_key_length(next)))))return 0;
+    *out=(DollyHfsMissingThread){.leaf=previous->sector_offset,.cnid=missing->id,
+        .parent=missing->parent,.leaf_records=g->count,.slot=(uint16_t)(previous->slot+1u),
+        .length=missing->len,.type=(unsigned char)(missing->type+2u)};
     memcpy(out->name,missing->name,missing->len);
     return 1;
 }
@@ -1063,11 +1068,11 @@ static DollyHfsCatalogGraphStatus verify_catalog_graph(HfsCatalogGraph *g,DollyH
             if(!parent || parent->type!=1u)return DOLLY_HFS_GRAPH_BAD_PARENT;
             ++parent->children; /* Bounded by HFS_GRAPH_MAX_RECORDS. */
         }
-        if(entry->type==1u && !thread) {
+        if(entry->thread_expected && !thread) {
             if(!thread_patch || missing || entry==root)return DOLLY_HFS_GRAPH_BAD_THREAD;
             missing=entry;
         }
-        if(thread && (thread->type!=entry->type+2u || thread->parent!=entry->parent ||
+        if(thread && (!entry->thread_expected || thread->type!=entry->type+2u || thread->parent!=entry->parent ||
                       thread->len!=entry->len || memcmp(thread->name,entry->name,entry->len)))
             return DOLLY_HFS_GRAPH_BAD_THREAD;
     }

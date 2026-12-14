@@ -6355,6 +6355,10 @@ static int hfs_index_repair(unsigned issue) {
     return issue==DOLLY_HFS_INDEX_COPY_REPAIR || issue==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR;
 }
 
+static int hfs_thread_copy_repair(unsigned issue) {
+    return issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR || issue==DOLLY_HFS_FILE_THREAD_COPY_REPAIR;
+}
+
 static int hfs_leaf_header_repair(unsigned issue) {
     return issue==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR || issue==DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR;
 }
@@ -6366,7 +6370,7 @@ static int hfs_reviewed_tree_edit(unsigned issue) {
 static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *view,uint64_t bytes,
                                   const DollyHfsFreeCountRepair *repair,HfsFileMdbEdit edits[2]) {
     const unsigned issue=repair->audit.issues;
-    if(issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR || bytes%HFS_MDB_SECTOR)return 0;
+    if(hfs_thread_copy_repair(issue) || bytes%HFS_MDB_SECTOR)return 0;
     if(hfs_reviewed_tree_edit(issue)) {
         const unsigned field=repair->repair_field;
         if((issue==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR && field!=20u) ||
@@ -6510,7 +6514,7 @@ static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *vie
 static unsigned hfs_snapshot_projected_copy(DollyBlockSource *source,DollyBlockSource *view,
                 uint64_t bytes,const DollyHfsFreeCountRepair *repair,HfsFileMdbEdit edits[2]) {
     const unsigned issue=repair->audit.issues;
-    if(issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR && repair->repair_aux_sector)
+    if(hfs_thread_copy_repair(issue) && repair->repair_aux_sector)
         return dolly_hfs_copy_snapshot(source,view,bytes,repair->repair_sector,repair->repair_aux_sector,edits);
     if(hfs_reviewed_tree_edit(issue))
         return dolly_hfs_copy_snapshot(source,view,bytes,repair->repair_sector,0,edits);
@@ -6536,7 +6540,7 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
     }
     /* Large sources remain eligible for the read-only audit. */
     const int audit_only=bytes>INT32_MAX;
-    const char *why=dolly_amiga_hfs_call(&hfs,audit_only?DOLLY_HFS_OP_AUDIT:DOLLY_HFS_OP_REPAIR_LEAF_HEADER,
+    const char *why=dolly_amiga_hfs_call(&hfs,audit_only?DOLLY_HFS_OP_AUDIT:DOLLY_HFS_OP_REPAIR_CATALOG_THREAD,
                                         guarded,0,bytes,0,&result);
     const DollyHfsAuditStatus status=result.audit_status;
     view=hfs.view;
@@ -6554,14 +6558,14 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
         const int backlink=view && audit->issues==DOLLY_HFS_LEAF_BACKLINK_REPAIR;
         const int node_map=view && audit->issues==DOLLY_HFS_NODE_MAP_REPAIR;
         const int valence=view && audit->issues==DOLLY_HFS_DIR_VALENCE_REPAIR;
-        const int thread_copy=view && audit->issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR;
+        const int thread_copy=view && hfs_thread_copy_repair(audit->issues);
         const int index_copy=view && audit->issues==DOLLY_HFS_INDEX_COPY_REPAIR;
         const int extent_copy=view && audit->issues==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR;
         const int leaf_header=view && hfs_leaf_header_repair(audit->issues);
         v->result=view?(leaf_header?"HFS B-tree leaf header damage; verified copy repair available":
                         extent_copy?"HFS Extents Overflow index damage; verified copy repair available":
                         index_copy?"HFS catalog index damage; verified copy repair available":
-                        thread_copy?"HFS directory thread missing; verified copy repair available":
+                        thread_copy?"HFS catalog thread missing; verified copy repair available":
                         valence?"HFS directory item count damage; verified repair available":
                         node_map?"HFS B-tree node map damage; verified repair available":
                         (backlink || forward)?"HFS B-tree leaf link damage; verified repair available":
@@ -6604,6 +6608,8 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
                      "One HFS directory item count differs from the verified catalog hierarchy.");
         if(thread_copy)
             add_line(v,DOLLY_VET_ISSUE,result.detail.repair.repair_sector,
+                     audit->issues==DOLLY_HFS_FILE_THREAD_COPY_REPAIR?
+                     "One HFS file-ID reference can be restored from its verified file record. Copy only.":
                      "One HFS directory thread can be reconstructed from its verified directory record. Copy only.");
         if(index_copy)
             add_line(v,DOLLY_VET_ISSUE,result.detail.repair.repair_sector,
@@ -6639,19 +6645,19 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
             add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,why);
         v->hfs_repair_available=v->repair_available=file_repair && view && v->source_lock;
         v->hfs_repair_issue=view?audit->issues:0;
-        if((index_copy || extent_copy || leaf_header) && file_repair && !partition && v->source_lock && !v->stop_now) {
+        if((index_copy || extent_copy || leaf_header || thread_copy) && file_repair && !partition && v->source_lock && !v->stop_now) {
             HfsFileMdbEdit *snapshot=calloc(2,sizeof(*snapshot));
             if(snapshot && hfs_collect_edits(source,view,bytes,&result.detail.repair,snapshot)) {
                 v->hfs_flat_index_edits=snapshot;
                 v->result=leaf_header?"Verified HFS B-tree leaf header repair available":
                           extent_copy?"Verified HFS Extents Overflow index repair available":
                                       "Verified HFS catalog index repair available";
-            } else if((extent_copy || leaf_header) && snapshot &&
+            } else if((extent_copy || leaf_header || thread_copy) && snapshot &&
                       hfs_snapshot_projected_copy(source,view,bytes,&result.detail.repair,snapshot))
                 v->hfs_flat_index_edits=snapshot;
             else {
                 free(snapshot);
-                if(extent_copy || leaf_header)v->hfs_repair_available=v->repair_available=0;
+                if(extent_copy || leaf_header || thread_copy)v->hfs_repair_available=v->repair_available=0;
             }
         }
         if(view && partition && !v->stop_now &&
@@ -7094,7 +7100,7 @@ static int run_hfs_partition_repair(VetWindow *v,DollyWarnings *review) {
     if(!hfs_commit_safe(&commit,0) ||
        dolly_block_open_backend(plan->length,read_hfs_partition,audit_device_no_close,&range,&volume)
             !=DOLLY_BLOCK_OK)goto done;
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_LEAF_HEADER,volume,0,plan->length,0,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_CATALOG_THREAD,volume,0,plan->length,0,&result);
     if(why)goto done;
     why="The verified HFS repair or partition changed. Run Disk Vet again.";
     if(!(pending=hfs_recheck_edits(plan,volume,&result,edits)) ||
@@ -7207,16 +7213,16 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
     why="Could not open the guarded HFS reader.";
     if(dolly_block_open_backend(size,read_hfs_vet,audit_device_no_close,&reads,&guarded)!=DOLLY_BLOCK_OK)
         goto done;
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_LEAF_HEADER,guarded,0,size,0,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_CATALOG_THREAD,guarded,0,size,0,&result);
     if(why)goto done;
+    view=result.view;
     if(snapshot) {
         why="The HFS partition or the verified repair changed. No file was written.";
         edits=calloc(2,sizeof(*edits));
         if(!edits || !hfs_recheck_copy(snapshot,guarded,&result,edits))goto done;
     }
-    view=result.view;
     repair=result.detail.repair;
-    const unsigned pinned=DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR;
+    const unsigned pinned=DOLLY_HFS_DIR_THREAD_COPY_REPAIR|DOLLY_HFS_FILE_THREAD_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR;
     if((v->hfs_repair_issue|repair.audit.issues)&pinned) {
         why="The reviewed HFS B-tree repair changed. No file was written.";
         if(v->hfs_repair_issue!=repair.audit.issues)goto done;
@@ -7240,8 +7246,8 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
         snprintf(message,sizeof(message),"Correct one verified HFS Extents Overflow index key in a new FileDisk? The original stays read-only.");
     else if(repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR)
         snprintf(message,sizeof(message),"Correct one verified HFS catalog index key in a new FileDisk? The original stays read-only.");
-    else if(repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR)
-        snprintf(message,sizeof(message),"Reconstruct one verified HFS directory thread in a new FileDisk? The original stays read-only.");
+    else if(hfs_thread_copy_repair(repair.audit.issues))
+        snprintf(message,sizeof(message),"Reconstruct one verified HFS catalog thread in a new FileDisk? The original stays read-only.");
     else if(repair.audit.issues==DOLLY_HFS_DIR_VALENCE_REPAIR)
         snprintf(message,sizeof(message),"Correct one verified HFS directory item count in the new FileDisk? The original stays read-only.");
     else if(repair.audit.issues==DOLLY_HFS_NODE_MAP_REPAIR)
@@ -7318,14 +7324,14 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
        result.audit_status!=DOLLY_HFS_AUDIT_OK || !result.detail.audit.ownership_scanned ||
        result.detail.audit.free_blocks!=repair.audit.free_blocks ||
        result.detail.audit.allocated_blocks!=repair.audit.allocated_blocks || v->stop_now)goto done;
-    if((repair.audit.issues&(DOLLY_HFS_DIR_THREAD_COPY_REPAIR|DOLLY_HFS_INDEX_COPY_REPAIR|
+    if((repair.audit.issues&(DOLLY_HFS_DIR_THREAD_COPY_REPAIR|DOLLY_HFS_FILE_THREAD_COPY_REPAIR|DOLLY_HFS_INDEX_COPY_REPAIR|
                              DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR)) &&
        (dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,staged,0,size,0,&result) ||
         result.audit_status!=DOLLY_HFS_AUDIT_OK || v->stop_now))goto done;
-    if((repair.audit.issues&(DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR)) &&
+    if((hfs_thread_copy_repair(repair.audit.issues) || (repair.audit.issues&(DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR))) &&
        (dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,staged,0,size,0,&result) ||
         result.audit_status!=DOLLY_HFS_AUDIT_OK || v->stop_now))goto done;
-    if(hfs_leaf_header_repair(repair.audit.issues) &&
+    if((hfs_leaf_header_repair(repair.audit.issues) || hfs_thread_copy_repair(repair.audit.issues)) &&
        (dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_VERIFY_NODE_MAPS,staged,0,size,0,&result) ||
         v->stop_now))goto done;
     dolly_block_close(staged);staged=NULL;
@@ -7515,7 +7521,7 @@ static int run_hfs_repair_in_place(VetWindow *v) {
            dolly_block_read(source,bytes-2u*HFS_MDB_SECTOR,checked,sizeof(checked)).status!=DOLLY_BLOCK_OK ||
            memcmp(checked,edits[1].before,sizeof(checked)))goto done;
     }
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_LEAF_HEADER,source,0,bytes,0,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_CATALOG_THREAD,source,0,bytes,0,&result);
     if(why)goto done;
     planned=result.detail.repair.audit;
     why="The HFS repair has changed. Run Disk Vet again before writing.";
@@ -7616,7 +7622,7 @@ static void choose_hfs_repair_method(VetWindow *v) {
     const int partition=v->hfs_partition_repair!=NULL;
     const int raw_apm=partition && v->hfs_partition_repair->apm_entry;
     const HfsPartitionRepair *apm=v->hfs_apm_repair;
-    const int thread_copy=v->hfs_repair_issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR;
+    const int thread_copy=hfs_thread_copy_repair(v->hfs_repair_issue);
     const int index_copy=v->hfs_repair_issue==DOLLY_HFS_INDEX_COPY_REPAIR;
     const int extent_copy=v->hfs_repair_issue==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR;
     const int flat_index_write=v->hfs_flat_index_edits && v->hfs_flat_index_edits[1].limit;
@@ -7675,7 +7681,7 @@ static void choose_hfs_repair_method(VetWindow *v) {
             leaf_header?"Save the verified B-tree leaf header field repair to a new FileDisk. The original stays unchanged.":
             extent_copy?"Save the verified Extents Overflow index repair to a new FileDisk. The original stays unchanged.":
             index_copy?"Save the verified index repair to a new FileDisk. The original stays unchanged.":
-            thread_copy?"The missing directory thread and its tree header will be repaired only in a new FileDisk. "
+            thread_copy?"The missing catalog thread and its tree header will be repaired only in a new FileDisk. "
             "The original stays unchanged.":
             copy_only?"In-place repair needs a verified, non-overlapping partition map. "
             "Save only the repaired HFS volume to a new FileDisk. The original stays unchanged.":
