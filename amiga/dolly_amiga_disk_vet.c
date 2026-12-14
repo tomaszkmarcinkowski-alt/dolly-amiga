@@ -1348,10 +1348,25 @@ typedef struct RecoveryReview {
     VetWindow *view;
     DollyChecksum checksum;
     DollyRdbCandidate *rows;
-    unsigned count;
-    int overflow;
+    unsigned count,capacity;
+    int overflow,no_memory;
     char conflict[220];
 } RecoveryReview;
+
+static void remember_recovery_candidate(RecoveryReview *review,const DollyRdbCandidate *candidate) {
+    if(review->no_memory)return;
+    const unsigned limit=DOLLY_RDB_PLACEMENT_MAX_SECTORS;
+    if(review->count==limit){review->overflow=1;return;}
+    if(review->count==review->capacity) {
+        const unsigned doubled=review->capacity?2u*review->capacity:4u;
+        const unsigned capacity=doubled<limit?doubled:limit;
+        DollyRdbCandidate *rows=realloc(review->rows,capacity*sizeof(*rows));
+        if(!rows){review->no_memory=1;return;}
+        review->rows=rows;
+        review->capacity=capacity;
+    }
+    review->rows[review->count++]=*candidate;
+}
 
 static void observe_recovery(void *context,const void *data,size_t bytes) {
     RecoveryReview *review=context;
@@ -1406,11 +1421,7 @@ static void log_recovery_candidate(void *context,const DollyRdbCandidate *c) {
             (unsigned long)e->descriptor_lba,start);
         add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,review->conflict);
     }
-    if(dolly_rdb_candidate_plan_member(c)) {
-        if(review->count<DOLLY_RDB_PLACEMENT_MAX_SECTORS)
-            review->rows[review->count++]=*c;
-        else review->overflow=1;
-    }
+    if(dolly_rdb_candidate_plan_member(c))remember_recovery_candidate(review,c);
 }
 
 static int ask_part(void *context,const DollyRdbCandidate *c) {
@@ -1477,8 +1488,6 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
         return;
     }
     RecoveryReview review={.view=v};
-    review.rows=calloc(DOLLY_RDB_PLACEMENT_MAX_SECTORS,sizeof(*review.rows));
-    if(!review.rows){v->result="Not enough memory to review PART evidence";return;}
     v->result="Scanning sectors for filesystem metadata";
     const unsigned captured=v->total_sectors<DOLLY_RDB_PLACEMENT_MAX_SECTORS?
                             (unsigned)v->total_sectors:DOLLY_RDB_PLACEMENT_MAX_SECTORS;
@@ -1508,6 +1517,9 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
         v->result_level=DOLLY_VET_INFO;
     } else if(r.status!=DOLLY_SURVEY_COMPLETE || !r.relationships_checked) {
         v->result="Incomplete survey; no recovery draft";
+    } else if(review.no_memory) {
+        v->result="Not enough memory to review PART evidence";
+        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"No recovery draft; PART evidence could not be retained.");
     } else if(r.plan.flags || review.overflow) {
         v->result="Unresolved evidence; no recovery draft";
         if(r.part_matches || review.conflict[0]) {
