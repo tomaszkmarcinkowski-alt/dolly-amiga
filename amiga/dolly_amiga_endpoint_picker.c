@@ -466,33 +466,14 @@ static void update_disk_info(DollyEndpointPicker *p) {
      * resize; changing the selection invalidates them.
      */
 }
-static struct Gadget *disk_info_text(struct Gadget *last,
-                                     DollyEndpointPicker *p,const PickerGeometry *g) {
-    struct NewGadget ng;
-    memset(&ng,0,sizeof(ng));
-    ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=g->left;ng.ng_TopEdge=g->disk_info_y;
-    ng.ng_Width=g->full_width;ng.ng_Height=g->row_h;
-    ng.ng_GadgetID=PICK_DISK_INFO_TEXT;
-    ng.ng_GadgetText=(STRPTR)"";
-    return CreateGadget(TEXT_KIND,last,&ng,
-                        GTTX_Text,(ULONG)p->disk_info_display,
-                        GTTX_Border,TRUE,GTTX_Clipped,TRUE,TAG_DONE);
-}
-static struct Gadget *geometry_info_text(struct Gadget *last,
-                                         DollyEndpointPicker *p,const PickerGeometry *g) {
-    struct NewGadget ng;
-    memset(&ng,0,sizeof(ng));
-    ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=g->left;ng.ng_TopEdge=g->geometry_info_y;
-    ng.ng_Width=g->full_width;ng.ng_Height=g->row_h;
-    ng.ng_GadgetID=PICK_GEOMETRY_INFO_TEXT;
-    ng.ng_GadgetText=(STRPTR)"";
-    return CreateGadget(TEXT_KIND,last,&ng,
-                        GTTX_Text,(ULONG)p->geometry_info_display,
-                        GTTX_Border,TRUE,GTTX_Clipped,TRUE,TAG_DONE);
+static struct Gadget *picker_readout(struct Gadget *last,DollyEndpointPicker *p,
+                                     const PickerGeometry *g,UWORD id,WORD y,char *text) {
+    const int file=id==PICK_FILE_INFO;
+    const int clipped=id==PICK_DISK_INFO_TEXT || id==PICK_GEOMETRY_INFO_TEXT;
+    struct NewGadget ng={file?g->value_x:g->left,y,file?g->value_w:g->full_width,g->row_h,
+                         (STRPTR)"",dolly_amiga_text_attr(0),id,0,p->visual,NULL};
+    return CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)text,GTTX_Border,TRUE,
+                        clipped?GTTX_Clipped:TAG_IGNORE,TRUE,TAG_DONE);
 }
 static void refresh_disk_info(DollyEndpointPicker *p) {
     if(p->mode!=DOLLY_MODE_PHYSICAL &&
@@ -566,22 +547,6 @@ static void update_partition_details(DollyEndpointPicker *p,LONG full_width) {
         p->partition_info_display[n-1u]='.';
     }
 }
-static struct Gadget *partition_info_text(struct Gadget *last,
-                                          DollyEndpointPicker *p,const PickerGeometry *g) {
-    struct NewGadget ng;
-    memset(&ng,0,sizeof(ng));
-    ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=g->left;
-    ng.ng_TopEdge=g->partition_info_y;
-    ng.ng_Width=g->full_width;
-    ng.ng_Height=g->row_h;
-    ng.ng_GadgetID=PICK_PARTITION_INFO_TEXT;
-    ng.ng_GadgetText=(STRPTR)"";
-    return CreateGadget(TEXT_KIND,last,&ng,
-                        GTTX_Text,(ULONG)p->partition_info_display,
-                        GTTX_Border,TRUE,TAG_DONE);
-}
 static void refresh_partition_details(DollyEndpointPicker *p) {
     if(!p->partition_info_text || !p->window)return;
     update_partition_details(p,picker_geometry(p).full_width);
@@ -601,19 +566,6 @@ static struct Gadget *file_text(struct Gadget *last,DollyEndpointPicker *p,const
     return CreateGadget(STRING_KIND,last,&ng,
                         GTST_String,(ULONG)p->pending_file.path,
                         GTST_MaxChars,(ULONG)(sizeof(p->pending_file.path)-1u),TAG_DONE);
-}
-static struct Gadget *details_text(struct Gadget *last,DollyEndpointPicker *p,const PickerGeometry *g) {
-    struct NewGadget ng;
-    memset(&ng,0,sizeof(ng));
-    ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=g->value_x;
-    ng.ng_TopEdge=g->detail_y;
-    ng.ng_Width=g->value_w;ng.ng_Height=g->row_h;
-    ng.ng_GadgetID=PICK_FILE_INFO;ng.ng_GadgetText=(STRPTR)"";
-    return CreateGadget(TEXT_KIND,last,&ng,
-                        GTTX_Text,(ULONG)p->file_details,
-                        GTTX_Border,TRUE,TAG_DONE);
 }
 /* The extension is only a hint; never assert that bytes are valid. */
 static int suffix_is(const char *name,const char *ext) {
@@ -879,13 +831,13 @@ static int rebuild(DollyEndpointPicker *p) {
         }
         if(p->mode==DOLLY_MODE_PHYSICAL ||
            p->mode==DOLLY_MODE_PARTITION) {
-            last=disk_info_text(last,p,&g);
+            last=picker_readout(last,p,&g,PICK_DISK_INFO_TEXT,g.disk_info_y,p->disk_info_display);
             if(!last)return 0;
             p->disk_info_text=last;
         }
     }
     if(physical_mode(p)) {
-        last=geometry_info_text(last,p,&g);
+        last=picker_readout(last,p,&g,PICK_GEOMETRY_INFO_TEXT,g.geometry_info_y,p->geometry_info_display);
         if(!last)return 0;
         p->geometry_info_text=last;
     }
@@ -893,7 +845,7 @@ static int rebuild(DollyEndpointPicker *p) {
         last=partition_number(last,p,&g);
         if(!last)return 0;
         p->partition_number=last;
-        last=partition_info_text(last,p,&g);
+        last=picker_readout(last,p,&g,PICK_PARTITION_INFO_TEXT,g.partition_info_y,p->partition_info_display);
         if(!last)return 0;
         p->partition_info_text=last;
     }
@@ -907,7 +859,7 @@ static int rebuild(DollyEndpointPicker *p) {
         if(!last)return 0;
         p->file_text=last;
         if(!p->role) {
-            last=details_text(last,p,&g);
+            last=picker_readout(last,p,&g,PICK_FILE_INFO,g.detail_y,p->file_details);
             if(!last)return 0;
             p->file_info=last;
         }
