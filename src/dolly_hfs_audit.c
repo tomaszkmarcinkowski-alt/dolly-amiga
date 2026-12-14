@@ -902,17 +902,31 @@ int dolly_hfs_find_leaf_header_patch(DollyBlockSource *source,uint64_t bytes,int
        dolly_block_read(source,2u*SECTOR,sector,SECTOR).status!=DOLLY_BLOCK_OK ||
        !read_mdb(sector,bytes/SECTOR,&mdb) || !inline_extents_valid(&mdb))return 0;
     DollyHfsLeafHeaderPatch found={0};
-    /* First prove both trees can be traversed without trusting the
-     * selected header field or resolving unverified overflow mappings. */
+    const int fragmented=catalog_needs_overflow(&mdb);
+    uint32_t overflow_records=0;
+    /* If the Catalog depends on the Extents Overflow tree, prove that
+     * tree independently, without a proposed header correction. */
     for(unsigned i=0;i<2;++i) {
-        const HfsExtent *ext=mdb.inline_extents+3u*i;
-        const uint64_t blocks=(uint64_t)ext[0].count+ext[1].count+ext[2].count;
-        if(blocks*mdb.size<mdb.tree_bytes[i])return 0;
-        TreeScan scan={.source=source,.mdb=&mdb,.extents=ext,.max_key=i?37u:7u,
-                       .catalog_order=i!=0u,.extent_order=i==0u,
-                       .leaf_count=anchor?NULL:&found,.leaf_anchor=anchor?&found:NULL};
-        uint32_t records;
-        if(audit_tree(&scan,mdb.tree_bytes[i],&records)!=TREE_OK)return 0;
+        HfsOverflowList overflow={0};
+        HfsExtent *catalog=NULL;
+        unsigned extent_count=0;
+        TreeResult r=TREE_OK;
+        if(i && fragmented) {
+            r=load_overflow(source,0,&mdb,overflow_records,&overflow);
+            if(r==TREE_OK)r=catalog_extents(&mdb,&overflow,&catalog,&extent_count);
+        }
+        const int allow_candidate=i || !fragmented;
+        TreeScan scan={.source=source,.mdb=&mdb,
+                       .extents=catalog?catalog:mdb.inline_extents+3u*i,.extent_count=extent_count,
+                       .max_key=i?37u:7u,.catalog_order=i!=0u,.extent_order=i==0u,
+                       .leaf_count=allow_candidate && !anchor?&found:NULL,
+                       .leaf_anchor=allow_candidate && anchor?&found:NULL};
+        uint32_t records=0;
+        if(r==TREE_OK)r=audit_tree(&scan,mdb.tree_bytes[i],&records);
+        free(catalog);
+        free(overflow.entries);
+        if(r!=TREE_OK)return 0;
+        if(!i)overflow_records=records;
     }
     *patch=found;
     return found.header!=0;

@@ -2121,3 +2121,11 @@ Apple fsck_hfs reports `Invalid map node` after that node's allocation bit
 is cleared. Dolly restores only the bit in the linked map sector; the result
 is byte-identical to the independently accepted control. Missing bits in both
 the header map and linked map are refused without writes.
+
+Catalog leaf record count and leaf anchor repairs also work in a staged
+copy when the Catalog is split across the MDB extents and Extents Overflow.
+The latter must pass strict audit without a speculative correction before
+its mappings can be used. The existing inline-only native write guard
+remains unchanged, so this extension does not enable in-place writes on
+those volumes. Independent fsck_hfs and byte comparison cover all three
+header fields; the fixture with damage in both trees is refused.

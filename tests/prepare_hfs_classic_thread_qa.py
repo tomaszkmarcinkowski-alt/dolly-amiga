@@ -102,6 +102,46 @@ def remove_thread(source, target, clear_flag=False):
     return output
 
 
+def fragment_catalog(source):
+    """Split the four Catalog nodes; the last uses Extents Overflow."""
+    out=bytearray(source)
+    header=catalog(out)
+    bitmap=u16(out,MDB+14)*SECTOR
+    allocation=u16(out,MDB+28)*SECTOR
+    if header!=allocation or u32(out,MDB+20)!=SECTOR or u32(out,MDB+130)!=SECTOR:
+        raise ValueError("unexpected fragmented Catalog fixture geometry")
+
+    def mark(i, used, expected):
+        byte, mask=bitmap+i//8,0x80>>(i%8)
+        if bool(out[byte]&mask)!=expected:
+            raise ValueError("unexpected fragmented Catalog fixture allocation")
+        out[byte]=out[byte]|mask if used else out[byte]&~mask
+
+    leaf_a, leaf_b, index, ext_leaf=16,18,20,22
+    for i, block in enumerate((leaf_a,leaf_b,index),1):
+        mark(i,False,True)
+        mark(block,True,False)
+        old, new=header+i*SECTOR,allocation+block*SECTOR
+        out[new:new+SECTOR]=out[old:old+SECTOR]
+        out[old:old+SECTOR]=bytes(SECTOR)
+    mark(ext_leaf,True,False)
+    ext_block=u16(out,MDB+134)
+    ext_header=allocation+ext_block*SECTOR
+    for mdb in (MDB,len(out)-2*SECTOR):
+        struct.pack_into(">IHHHH",out,mdb+130,2*SECTOR,ext_block,1,ext_leaf,1)
+        struct.pack_into(">HHHHHH",out,mdb+150,0,1,leaf_a,1,leaf_b,1)
+        struct.pack_into(">H",out,mdb+34,u16(out,mdb+34)-1)
+    struct.pack_into(">HIIIIHHII",out,ext_header+14,1,1,1,1,1,SECTOR,7,2,0)
+    out[ext_header+248]=0xc0
+    at=allocation+ext_leaf*SECTOR
+    out[at:at+SECTOR]=bytes(SECTOR)
+    out[at+8:at+12]=bytes((255,1,0,1))
+    # Data fork of Catalog (CNID 4): its fourth block is at index.
+    struct.pack_into(">BBIHHH",out,at+14,7,0,4,3,index,1)
+    struct.pack_into(">HH",out,at+508,34,14)
+    return out, ext_header
+
+
 def extend_catalog_map(source):
     """Make one real linked map node while retaining the complete Catalog."""
     out = bytearray(source)
@@ -199,6 +239,15 @@ def prepare(tool, out):
     variants["NativeChainMapExpected.hfv"] = chained
     variants["NativeChainMapMissing.hfv"] = broken
     variants["NativeChainMapTwoSectorsBad.hfv"] = two_sections
+    fragmented, ext_header = fragment_catalog(clean)
+    variants["NativeFragmentedCatalogExpected.hfv"] = fragmented
+    for label,field,value in (("LeafCount",20,5),("FirstLeaf",24,0),("LastLeaf",28,0)):
+        damaged = bytearray(fragmented)
+        struct.pack_into(">I",damaged,header+field,value)
+        variants[f"NativeFragmentedCatalog{label}Bad.hfv"] = damaged
+    damaged = bytearray(damaged)
+    struct.pack_into(">I",damaged,ext_header+20,0)
+    variants["NativeFragmentedCatalogTwoTreesBad.hfv"] = damaged
     for name,data in variants.items():
         (out/name).write_bytes(data)
     for image in sorted(out.glob("*.hfv")):

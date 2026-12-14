@@ -53,6 +53,8 @@ if len(sys.argv)>1:
                              ("DirectoryThreadMissing","FileThreadOptional"),
                              ("FirstLeafBad","ThreadExpected"),("LastLeafBad","ThreadExpected"),
                              ("ChainMapMissing","ChainMapExpected"),
+                             *((f"FragmentedCatalog{case}Bad","FragmentedCatalogExpected")
+                               for case in ("LeafCount","FirstLeaf","LastLeaf")),
                              *((f"Catalog{case}Bad","ThreadExpected")
                                for case in ("Index","Valence","LeafCount","Forward","Backward","NodeMap"))):
             original=root/f"Native{label}.hfv"
@@ -63,7 +65,8 @@ if len(sys.argv)>1:
             subprocess.run([tool,"repair-hfs-mdb",str(original),str(repaired)],check=True)
             assert repaired.read_bytes()==expected.read_bytes()
             assert original.read_bytes()==before
-        for label in ("FileThreadOptional","CatalogTwoLinksBad","ChainMapTwoSectorsBad"):
+        for label in ("FileThreadOptional","CatalogTwoLinksBad","ChainMapTwoSectorsBad",
+                      "FragmentedCatalogTwoTreesBad"):
             refused=root/f"Native{label}.hfv"
             result_path=root/f"Refused{label}.hfv"
             before=refused.read_bytes()
