@@ -32,6 +32,23 @@ combined OFS/FFS, PFS and SFS test batch.
   backup and a disk byte-identical to the healthy reference. The shared
   report writer left a pre-existing `.part` file untouched and saved a
   complete report at a fresh name.
+- Follow-up at `893b029`: Disk Vet logs grow in 16-row pages and
+  selective SFS/PFS preview storage starts at eight rows. A native helper
+  verified preservation of report rows, omitted-row counts and actual text
+  wrapping at the unchanged 192-row cap. This does not qualify an entire
+  PFS or SFS Unformat operation; a PFS fixture was auto-mounted before
+  the preview and is not included as a successful run.
+- RDB Recovery now retains PART candidates as discovered. For up to four
+  candidates this avoids 51,408 bytes of the earlier reservation (not
+  counting allocator overhead). The ordinary GUI declined and accepted
+  the draft on the same disposable image in WinUAE / AmigaOS 3.2;
+  saved logs confirmed both outcomes and the source SHA-256 stayed
+  `ee399ab656dc57b41ef95e93081b19a67787c5964a3744175adf0058a855fbb0`.
+  The native helper checked growth limits and forced allocator failure;
+  no restore or on-disk write was part of this test.
+- The ordinary executable at `893b029` is 1,007,572 bytes
+  (SHA-256 `282ef27e014e12b7a0c9e663bd068b727e468738c19a0c6294b52913503a45e2`),
+  still 58,108 bytes smaller than `1ad817f`.
 - Host Release: 82/82 tests passed. Ordinary and HFS QA MC68000
   executables and the native plugin probe compiled. There was no physical
   hardware or AmigaOS 2.x execution in this pass.
