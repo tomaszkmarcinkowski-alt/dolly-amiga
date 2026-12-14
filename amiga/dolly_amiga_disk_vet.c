@@ -5104,9 +5104,9 @@ done:;
     if(why)add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,why);
     finish_diagnostic_view(v,why && !stopped?DOLLY_VET_ISSUE:DOLLY_VET_INFO);
     if(!(offer && stopped && show_native_unformat_stop(v,packet,bytes))) {
-        if(v->w)dolly_amiga_easy_request(v->w,"Dolly - Unformat",
-        offer && stopped?"Unformat stopped with ABRT intact. Not enough memory to save the restore file.":
-        why?why:v->result,"OK",NULL,NULL);
+        if(v->w)vet_result_review(v->w,"Dolly - Unformat",v->result,
+            offer && stopped?"Unformat stopped with ABRT intact. Not enough memory to save the restore file.":
+            why,NULL);
     }
     if(!local_packet)free(packet);
 }
@@ -5780,9 +5780,8 @@ static void run_native_reference_apply(VetWindow *v,int restart) {
     v->result=why?why:local && sfs?"Partial SFS reconstruction completed and verified.":"Unformat completed and verified.";
     add_line(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,v->result);
     finish_diagnostic_view(v,why && !cancelled?DOLLY_VET_ISSUE:DOLLY_VET_INFO);
-    if(v->w && !cancelled)dolly_amiga_easy_request(v->w,v->vet_selected->selected_rdb_dos_type==UINT32_C(0x50465303)?
-            "Dolly - PFS Unformat":"Dolly - SFS Unformat",
-                                                  v->result,"OK",NULL,NULL);
+    if(v->w && !cancelled)vet_result_review(v->w,sfs?"Dolly - SFS Unformat":"Dolly - PFS Unformat",
+        why?(changed?"Unformat not completed":"Unformat not started"):v->result,why,NULL);
 }
 
 static void run_restore_image_check(VetWindow *v) {
@@ -6073,11 +6072,9 @@ done:;
         add_line(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,why?why:path);
         finish_diagnostic_view(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO);
     }
-    if(v->w) {
-        char message[380];
-        snprintf(message,sizeof(message),"Rebuild HDF saved and audited. Original content is unverified.\n%.255s",path);
-        dolly_amiga_easy_request(v->w,"Dolly - Unformat",why?why:message,"OK",NULL,NULL);
-    }
+    if(v->w)vet_result_review(v->w,"Dolly - Unformat",
+        why?"Rebuild HDF not saved":"Rebuild HDF saved and audited; source unchanged",
+        why?why:"Original file contents are unverified.",why?NULL:path);
 }
 
 typedef struct ReferenceHdfOutput {
@@ -6230,8 +6227,8 @@ done:;
     v->result=why?"Reference HDF not saved":"Reference HDF saved and verified; inputs unchanged";
     add_line(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,why?why:path);
     finish_diagnostic_view(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO);
-    if(v->w)dolly_amiga_easy_request(v->w,"Dolly - Reference-assisted Unformat",why?why:v->result,
-                                    "OK",NULL,NULL);
+    if(v->w)vet_result_review(v->w,"Dolly - Reference-assisted Unformat",
+                             v->result,why,why?NULL:path);
 }
 
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE

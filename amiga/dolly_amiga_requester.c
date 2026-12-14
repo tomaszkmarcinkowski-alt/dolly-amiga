@@ -1359,7 +1359,8 @@ void dolly_warnings_note(struct Window *parent,const char *title,const char *row
         snprintf(combined,room,"%s%s%s%s%s%s%s",result,has_detail?"\n\nDetails:\n":"",
                  has_detail?detail:"",has_extra?"\n\n":"",has_extra?extra_row:"",
                  has_extra?":\n":"",has_extra?extra:"");
-    dolly_amiga_easy_request(parent,title,combined?combined:result,"OK",NULL,NULL);
+    /* If both layouts run out of memory, preserve the concrete reason. */
+    dolly_amiga_easy_request(parent,title,combined?combined:(has_detail?detail:result),"OK",NULL,NULL);
     free(combined);
 }
 
