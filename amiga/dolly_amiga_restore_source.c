@@ -321,12 +321,10 @@ static int resolve_set_problems(ImageSet *set,const char *stem,struct Window *pa
         snprintf(label,sizeof(label),"Part %lu/%lu",(unsigned long)(i+1u),
                  (unsigned long)set->info.parts);
         set_problem_text(details,&context,i,problem);
-        DollyWarning *warning=dolly_warning_add(&review,label,details,stem?"Locate file...":NULL);
+        DollyWarning *warning=dolly_warning_add_reserved(&review,label,details,
+                                      stem?"Locate file...":NULL,stem?sizeof(details):0u);
         if(!warning)goto out;
         if(stem) {
-            char *space=realloc(warning->text,sizeof(details));
-            if(!space)goto out;
-            warning->text=space;
             warning->index=i;
             warning->context=&context;
             warning->window_action=locate_set_member;
@@ -391,18 +389,14 @@ static int review_first_part(const DollyDlySetInfo *set,const DollyEndpoint *ima
     FirstPartReview context={set,candidate,name};
     DollyWarning preview={.text=details};
     describe_first_part(&preview,&context);
-    DollyWarning *warning=dolly_warning_add(&review,"First image part",details,
-                                    candidate->problem?"Locate file...":"Open first");
+    DollyWarning *warning=dolly_warning_add_reserved(&review,"First image part",details,
+                                   candidate->problem?"Locate file...":"Open first",sizeof(details));
     if(warning) {
-        char *space=realloc(warning->text,sizeof(details));
-        if(space) {
-            warning->text=space;
-            warning->context=&context;
-            warning->window_action=choose_first_part;
-            result=dolly_warnings_review(parent,&review);
-            if(result>0 && review.retained_window &&
-               !dolly_warnings_prepend_kept(pending,&review))result=-1;
-        }
+        warning->context=&context;
+        warning->window_action=choose_first_part;
+        result=dolly_warnings_review(parent,&review);
+        if(result>0 && review.retained_window &&
+           !dolly_warnings_prepend_kept(pending,&review))result=-1;
     }
     dolly_warnings_clear(&review);
     return result;

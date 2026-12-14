@@ -113,16 +113,13 @@ int dolly_operation_pointer_pick(struct Window *parent,DollyDlrpImageResume *ima
 
     DollyWarnings review={.window_title="Dolly - Operation Restore File",.resolve_rows=1};
     pointer_open_details(details,picked>0?path:NULL,error);
-    DollyWarning *warning=dolly_warning_add(&review,"Restore file rejected",details,"Select file...");
+    DollyWarning *warning=dolly_warning_add_reserved(&review,"Restore file rejected",
+                                                   details,"Select file...",sizeof(details));
     int result=-1;
     if(warning) {
-        char *space=realloc(warning->text,sizeof(details));
-        if(space) {
-            warning->text=space;
-            warning->context=&out;
-            warning->window_action=choose_replacement_pointer;
-            result=dolly_warnings_review(parent,&review);
-        }
+        warning->context=&out;
+        warning->window_action=choose_replacement_pointer;
+        result=dolly_warnings_review(parent,&review);
     }
     dolly_warnings_clear(&review);
     if(result<0)notice(parent,details);
@@ -457,15 +454,10 @@ static int pointer_review(struct Window *parent,PointerOffer *offer,
                     (!detail || dolly_warning_add(&review,"Details",detail,NULL));
     int shown=0;
     if(built) {
-        offer->status=dolly_warning_add(&review,"Restore file","",NULL);
         /* Reserve room for the result, including the path, before saving. */
-        char *result=offer->status?malloc(POINTER_FEEDBACK_BYTES):NULL;
-        if(result) {
-            free(offer->status->text);
-            offer->status->text=result;
-            snprintf(result,POINTER_FEEDBACK_BYTES,"No restore file has been saved.");
-            shown=dolly_warnings_review(parent,&review);
-        }
+        offer->status=dolly_warning_add_reserved(&review,"Restore file",
+            "No restore file has been saved.",NULL,POINTER_FEEDBACK_BYTES);
+        if(offer->status)shown=dolly_warnings_review(parent,&review);
     }
     dolly_warnings_clear(&review);
     return shown;

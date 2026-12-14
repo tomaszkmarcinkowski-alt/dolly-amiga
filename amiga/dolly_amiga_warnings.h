@@ -2,6 +2,7 @@
 #define DOLLY_AMIGA_WARNINGS_H
 #include "dolly_endpoint.h"
 #include <exec/nodes.h>
+#include <stddef.h>
 
 struct Window;
 typedef struct DollyWarning DollyWarning;
@@ -72,6 +73,10 @@ typedef struct DollyWarnings {
 } DollyWarnings;
 DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
                                const char *details,const char *button);
+/* Reserve mutable details with the row, before any user action. The
+ * row owns its text buffer; callers may edit it but not reallocate it. */
+DollyWarning *dolly_warning_add_reserved(DollyWarnings *warnings,const char *title,
+                                        const char *details,const char *button,size_t room);
 /* A single-choice review returns a one-based selection, or zero on cancellation.
  * A whole-list action returns 1 (proceed), 2 (alternate), 0 (cancel), or -1 (nothing displayed). */
 int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings);

@@ -708,7 +708,6 @@ void dolly_warnings_clear(DollyWarnings *warnings) {
     if(warnings->retained_window)dolly_amiga_frame_close(warnings->retained_window);
     warnings->retained_window=NULL;
     for(i=0;i<warnings->count;++i) {
-        free(items[i]->text);
         free(items[i]);
     }
     warnings->count=0;
@@ -728,7 +727,6 @@ int dolly_warnings_choose_and_keep(struct Window *parent,DollyWarnings *review,u
     DollyWarning *selected=items[picked-1];
     selected->confirmed=1;
     for(unsigned i=first;i<review->count;++i)if(items[i]!=selected) {
-        free(items[i]->text);
         free(items[i]);
     }
     items[first]=selected;
@@ -758,25 +756,29 @@ int dolly_warnings_prepend_kept(DollyWarnings *pending,DollyWarnings *review) {
     return 1;
 }
 
-DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
-                               const char *details,const char *button) {
-    DollyWarning *warning;
+DollyWarning *dolly_warning_add_reserved(DollyWarnings *warnings,const char *title,
+                                        const char *details,const char *button,size_t room) {
     DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
-    unsigned capacity=warnings->choices?warnings->choice_capacity:DOLLY_WARNING_MAX;
+    const unsigned capacity=warnings->choices?warnings->choice_capacity:DOLLY_WARNING_MAX;
     if(warnings->count>=capacity)return NULL;
-    warning=calloc(1,sizeof(*warning));
+    const size_t bytes=strlen(details)+1u;
+    if(room<bytes)room=bytes;
+    if(room>SIZE_MAX-sizeof(DollyWarning))return NULL;
+    DollyWarning *warning=malloc(sizeof(*warning)+room);
     if(!warning)return NULL;
-    warning->text=malloc(strlen(details)+1);
-    if(!warning->text) {
-        free(warning);
-        return NULL;
-    }
-    strcpy(warning->text,details);
+    *warning=(DollyWarning){0};
+    warning->text=(char *)(warning+1);
+    memcpy(warning->text,details,bytes);
     snprintf(warning->row,sizeof(warning->row),"  %s",title);
     warning->node.ln_Name=warning->row;
     warning->button=button;
     items[warnings->count++]=warning;
     return warning;
+}
+
+DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
+                               const char *details,const char *button) {
+    return dolly_warning_add_reserved(warnings,title,details,button,0);
 }
 
 enum { WARN_LIST=1,WARN_ACTION,WARN_SETTINGS,WARN_NEXT,WARN_CANCEL,WARN_KEEP,WARN_MOUNT, WARN_SAVE_RESTORE,WARN_SELECT_RESTORE,WARN_ALTERNATE_ALL,WARN_ALTERNATE_CYCLE };
