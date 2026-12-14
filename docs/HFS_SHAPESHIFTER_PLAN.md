@@ -2103,3 +2103,8 @@ header cases to their byte-identical complete controls; Apple fsck_hfs
 then accepted all four repaired images. hfsutils independently re-exported
 140 data bytes and 145 resource bytes with exact contents from the repaired
 file-identity fixture. These are host observations, not Mac OS 8.1 results.
+
+The same complete fixture also carries one bad Catalog index key
+(`NativeCatalogIndexBad.hfv`). Apple fsck_hfs independently diagnoses
+`Invalid index key`; Dolly repairs one sector to the byte-identical
+`NativeThreadExpected.hfv`, which Apple fsck_hfs accepts read-only.

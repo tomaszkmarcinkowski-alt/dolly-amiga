@@ -120,6 +120,13 @@ def prepare(tool, out):
                 "NativeFileThreadOptional.hfv": optional,
                 "NativeDirectoryThreadMissing.hfv": remove_thread(optional,(3,DIRECTORY_ID))}
     header = catalog(clean)
+    index_bad = bytearray(clean)
+    index = header+3*SECTOR
+    separator = index+u16(clean,index+508)
+    if clean[separator:separator+13] != b"\x25\0\0\0\0\x02\x06Folder":
+        raise ValueError("unexpected Classic HFS Catalog index key")
+    index_bad[separator+12] = ord("s")
+    variants["NativeCatalogIndexBad.hfv"] = index_bad
     for name, field in (("NativeFirstLeafBad.hfv",24),("NativeLastLeafBad.hfv",28)):
         damaged=bytearray(clean)
         struct.pack_into(">I",damaged,header+field,0)

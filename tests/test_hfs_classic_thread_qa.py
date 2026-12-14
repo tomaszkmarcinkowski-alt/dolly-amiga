@@ -51,7 +51,8 @@ if len(sys.argv)>1:
         prepare(tool,root)
         for label,target in (("FileThreadMissing","ThreadExpected"),
                              ("DirectoryThreadMissing","FileThreadOptional"),
-                             ("FirstLeafBad","ThreadExpected"),("LastLeafBad","ThreadExpected")):
+                             ("FirstLeafBad","ThreadExpected"),("LastLeafBad","ThreadExpected"),
+                             ("CatalogIndexBad","ThreadExpected")):
             original=root/f"Native{label}.hfv"
             expected=root/f"Native{target}.hfv"
             repaired=root/f"Repaired{label}.hfv"
