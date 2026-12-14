@@ -3,6 +3,39 @@
 Use the [filesystem qualification plan](FILESYSTEM_TEST_PLAN.md) for the
 combined OFS/FFS, PFS and SFS test batch.
 
+## Post-Alpha 11 GUI optimization (development, not release qualification)
+
+- The ordinary MC68000 Release executable at `88fe941` is 1,007,860 bytes
+  (SHA-256 `ffae349b7c7d2968a0595c439508c0e962488064cba8da485d526ee600ec6132`),
+  compared with 1,065,680 bytes for the post-Warning-Review baseline
+  `1ad817f`: **57,820 bytes smaller (5.4%)**. Size optimization applies to
+  GUI setup, inspection and report export. The tested sector scan, transfer,
+  device query, partition read and DOLY codec objects were byte-identical
+  before and after the Release GUI flag change.
+- A matched WinUAE / AmigaOS 3.1 test (Workbench 40.5, DOS 40.3, emulated
+  68000, 8 MiB configured Fast RAM) compared the baseline to `bd2eae1`.
+  With just Dolly's main window open, available Fast RAM was 7,393,024
+  versus 7,486,704 bytes on two cold boots per build: **93,680 bytes
+  (91.5 KiB) more available**. Available Chip RAM was 1,985,408 bytes in
+  both cases. This measurement precedes the final log and catalogue changes.
+- WinUAE / AmigaOS 3.1: source and destination partition pickers, Cancel,
+  multipart Warning Review and exact RAW readback. The HFS Information
+  view opened, closed and reopened without changes to the image. A separate
+  run without `asl.library` retained manual file selection, with no Browse
+  button. The native catalogue probe enumerated OFS/FFS, SFS and PFS,
+  loaded and closed the FFS plugin, then released and rebuilt the catalogue.
+- WinUAE / AmigaOS 3.2: both partition pickers and multipart RAW conversion;
+  RDB and HFS Information; 16,384-sector Surface Scan and log export; native
+  Disk Vet log to RAM: with the checksum error identified as `[ERR!]`.
+  For OFS/FFS root-checksum repair, Cancel preserved the full disposable
+  disk and created no backup. Confirmation produced a 1,536-byte sector
+  backup and a disk byte-identical to the healthy reference. The shared
+  report writer left a pre-existing `.part` file untouched and saved a
+  complete report at a fresh name.
+- Host Release: 82/82 tests passed. Ordinary and HFS QA MC68000
+  executables and the native plugin probe compiled. There was no physical
+  hardware or AmigaOS 2.x execution in this pass.
+
 ## Alpha 10 Unformat development checks (not a release qualification)
 
 | Path | Evidence so far | Not covered by these results |
