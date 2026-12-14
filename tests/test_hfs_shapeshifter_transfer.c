@@ -393,13 +393,26 @@ static void plugin_catalog_copy(const char *path,const char *reference,int index
     const uint64_t leaf=(uint64_t)result.detail.repair.repair_sector*SECTOR;
     const unsigned field=result.detail.repair.repair_field;
     assert(header!=leaf && header+SECTOR<=bytes.length && leaf+SECTOR<=bytes.length);
+    const uint32_t main_sector=result.detail.repair.repair_sector;
+    const uint32_t auxiliary=result.detail.repair.repair_aux_sector;
+    assert(index?auxiliary==0u:auxiliary==header/SECTOR);
+    HfsFileMdbEdit reviewed_copy[2],fresh_copy[2];
+    assert(dolly_hfs_copy_snapshot(input,view,bytes.length,main_sector,auxiliary,reviewed_copy)==(index?1u:2u));
+    assert(!reviewed_copy[0].first && !reviewed_copy[0].limit &&
+           !reviewed_copy[1].first && !reviewed_copy[1].limit);
+    assert(dolly_hfs_copy_snapshot(input,view,bytes.length,main_sector,auxiliary,fresh_copy));
+    assert(dolly_hfs_same_edits(reviewed_copy,fresh_copy));
+    assert(!dolly_hfs_copy_snapshot(input,view,bytes.length,main_sector,main_sector,fresh_copy));
+    assert(!dolly_hfs_copy_snapshot(input,view,bytes.length,2,auxiliary,fresh_copy));
     if(!index) {
         bytes.p[header+20u]^=1u;
         assert(dolly_block_read(view,header,actual,SECTOR).status==DOLLY_BLOCK_EIO);
+        assert(!dolly_hfs_copy_snapshot(input,view,bytes.length,main_sector,auxiliary,fresh_copy));
         bytes.p[header+20u]^=1u;
     }
     bytes.p[leaf+14u]^=1u;
     assert(dolly_block_read(view,leaf,actual,SECTOR).status==DOLLY_BLOCK_EIO);
+    assert(!dolly_hfs_copy_snapshot(input,view,bytes.length,main_sector,auxiliary,fresh_copy));
     bytes.p[leaf+14u]^=1u;
     req.source=view;
     assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,&req));

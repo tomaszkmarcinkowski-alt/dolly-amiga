@@ -1993,3 +1993,11 @@ before write and checks the map, ownership and Catalog after readback. An
 APM image file uses the exclusive FileDisk lock and verified APM bounds.
 This does not enable writing an arbitrary Catalog sector or a partition
 whose geometry cannot be verified.
+
+Disk Vet can export a verified repaired copy of an explicitly selected
+HFS partition (APM or RDB) when the repair cannot be written in place.
+For a missing directory thread, Dolly pins the leaf and its Catalog
+header; for a single index key outside an inline extent, it pins the
+index sector. Dolly rechecks original and projected sector contents
+before copying, and audits the staged FileDisk before publishing it.
+Neither repair writes to the original partition map, volume or neighbors.

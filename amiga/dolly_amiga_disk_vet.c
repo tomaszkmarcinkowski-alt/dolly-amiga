@@ -99,7 +99,7 @@ typedef struct VetPickRow {
 typedef struct HfsPartitionRepair {
     uint64_t start,length,capacity;
     uint32_t dos_type,apm_entry;
-    int apm_copy_only;
+    int apm_copy_only,projected_copy_only;
     uint64_t apm_partition_bytes;
     DollyHfsAudit audit;
     HfsFileMdbEdit edits[2];
@@ -6488,6 +6488,16 @@ static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *vie
     return pending;
 }
 
+static unsigned hfs_snapshot_projected_copy(DollyBlockSource *source,DollyBlockSource *view,
+                uint64_t bytes,const DollyHfsFreeCountRepair *repair,HfsFileMdbEdit edits[2]) {
+    const unsigned issue=repair->audit.issues;
+    if(issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR && repair->repair_aux_sector)
+        return dolly_hfs_copy_snapshot(source,view,bytes,repair->repair_sector,repair->repair_aux_sector,edits);
+    if(issue==DOLLY_HFS_INDEX_COPY_REPAIR)
+        return dolly_hfs_copy_snapshot(source,view,bytes,repair->repair_sector,0,edits);
+    return 0;
+}
+
 static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
                            HfsPartitionRepair *partition,int file_repair) {
     DollyBlockSource *guarded=NULL,*view=NULL;
@@ -6611,6 +6621,12 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
                       node_map?"Verified HFS B-tree node map repair available":
                       (backlink || forward)?"Verified HFS leaf link repair available":
                       bitmap?"Verified HFS bitmap repair available":"Verified HFS MDB repair available";
+        } else if(view && partition && AslBase && !v->stop_now &&
+                  hfs_snapshot_projected_copy(source,view,bytes,&result.detail.repair,partition->edits)) {
+            partition->audit=*audit;
+            partition->projected_copy_only=1;
+            v->hfs_repair_available=v->repair_available=1;
+            v->result="Verified HFS repair available as a copy only";
         } else if(view && !file_repair)
             v->result="HFS issues found on the selected partition; no writes";
         else if(view && !v->repair_available)
@@ -6882,14 +6898,24 @@ static int hfs_apm_write_map_safe(DollyBlockSource *disk,const HfsPartitionRepai
     return safe;
 }
 
+static int hfs_same_repair_counts(const DollyHfsAudit *a,const DollyHfsAudit *b) {
+    return a->issues==b->issues && a->free_blocks==b->free_blocks &&
+           a->allocated_blocks==b->allocated_blocks && a->claimed_free_blocks==b->claimed_free_blocks;
+}
+
 static unsigned hfs_recheck_edits(const HfsPartitionRepair *plan,DollyBlockSource *source,
                                   const DollyHfsPluginResult *result,HfsFileMdbEdit edits[2]) {
-    const DollyHfsAudit *audit=&result->detail.repair.audit;
-    if(audit->issues!=plan->audit.issues || audit->free_blocks!=plan->audit.free_blocks ||
-       audit->allocated_blocks!=plan->audit.allocated_blocks ||
-       audit->claimed_free_blocks!=plan->audit.claimed_free_blocks)return 0;
+    if(plan->projected_copy_only || !hfs_same_repair_counts(&result->detail.repair.audit,&plan->audit))return 0;
     const unsigned pending=hfs_collect_edits(source,result->view,plan->length,&result->detail.repair,edits);
     return pending && dolly_hfs_same_edits(edits,plan->edits)?pending:0;
+}
+
+static int hfs_recheck_copy(const HfsPartitionRepair *plan,DollyBlockSource *source,
+                           const DollyHfsPluginResult *result,HfsFileMdbEdit edits[2]) {
+    if(!plan->projected_copy_only)return hfs_recheck_edits(plan,source,result,edits)!=0;
+    return hfs_same_repair_counts(&result->detail.repair.audit,&plan->audit) &&
+           hfs_snapshot_projected_copy(source,result->view,plan->length,&result->detail.repair,edits) &&
+           dolly_hfs_same_edits(edits,plan->edits);
 }
 
 typedef struct VetHfsCommit {
@@ -7111,7 +7137,7 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
     if(snapshot) {
         why="The HFS partition or the verified repair changed. No file was written.";
         edits=calloc(2,sizeof(*edits));
-        if(!edits || !hfs_recheck_edits(snapshot,guarded,&result,edits))goto done;
+        if(!edits || !hfs_recheck_copy(snapshot,guarded,&result,edits))goto done;
     }
     view=result.view;
     repair=result.detail.repair;
@@ -7495,8 +7521,10 @@ static void choose_hfs_repair_method(VetWindow *v) {
     const HfsPartitionRepair *apm=v->hfs_apm_repair;
     const int thread_copy=v->hfs_repair_issue==DOLLY_HFS_DIR_THREAD_COPY_REPAIR;
     const int index_copy=v->hfs_repair_issue==DOLLY_HFS_INDEX_COPY_REPAIR;
-    const int copy_only=thread_copy || (index_copy && !partition && !apm && !v->hfs_flat_index_edits) || (raw_apm && v->hfs_partition_repair->apm_copy_only) ||
-                        (apm && apm->apm_copy_only);
+    const int copy_only=thread_copy || (index_copy && !partition && !apm && !v->hfs_flat_index_edits) ||
+                        (partition && v->hfs_partition_repair->projected_copy_only) ||
+                        (raw_apm && v->hfs_partition_repair->apm_copy_only) ||
+                        (apm && (apm->apm_copy_only || apm->projected_copy_only));
     const int writable=!copy_only &&
         (partition || ((!apm || apm->capacity<=INT32_MAX) && hfs_file_can_write(v)));
     if(!AslBase && !writable) {

@@ -57,6 +57,26 @@ static inline int dolly_hfs_inline_index_edit(const unsigned char *mdb,uint64_t 
     return 1;
 }
 
+/* Snapshot only the known changed sectors for review of a read-only
+ * projection. The resulting records have no writable byte range. */
+static inline unsigned dolly_hfs_copy_snapshot(DollyBlockSource *source,DollyBlockSource *view,
+                    uint64_t bytes,uint32_t sector,uint32_t auxiliary,HfsFileMdbEdit edits[2]) {
+    const unsigned count=auxiliary?2u:1u;
+    if(bytes%HFS_MDB_SECTOR || bytes<6u*HFS_MDB_SECTOR || sector==auxiliary)return 0;
+    for(unsigned i=0;i<2;++i) {
+        HfsFileMdbEdit *e=&edits[i];
+        memset(e,0,sizeof(*e));
+        if(i>=count)break;
+        const uint32_t current=i?auxiliary:sector;
+        if(current<3u || current>=bytes/HFS_MDB_SECTOR-2u)return 0;
+        e->offset=(uint64_t)current*HFS_MDB_SECTOR;
+        if(dolly_block_read(source,e->offset,e->before,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
+           dolly_block_read(view,e->offset,e->after,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
+           !memcmp(e->before,e->after,HFS_MDB_SECTOR))return 0;
+    }
+    return count;
+}
+
 static inline int dolly_hfs_same_edits(const HfsFileMdbEdit a[2],const HfsFileMdbEdit b[2]) {
     for(unsigned i=0;i<2u;++i)
         if(a[i].offset!=b[i].offset || a[i].first!=b[i].first || a[i].limit!=b[i].limit ||
