@@ -974,10 +974,11 @@ static int publish_hfs_file(DollyBlockSource *view,const char *destination,
            report.allocated_blocks==expected_allocated &&
            report.free_blocks==expected_free &&
            (!(repair_issue&(DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_DIR_THREAD_COPY_REPAIR|
-                             DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR)) ||
+                             DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR)) ||
             dolly_hfs_audit_catalog_order(file,0,bytes,NULL)==DOLLY_HFS_GRAPH_OK) &&
-           (!(repair_issue&(DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR)) ||
-            dolly_hfs_audit_extent_index(file,0,bytes)==DOLLY_HFS_AUDIT_OK)) {
+           (!(repair_issue&(DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR)) ||
+            dolly_hfs_audit_extent_index(file,0,bytes)==DOLLY_HFS_AUDIT_OK) &&
+           (repair_issue!=DOLLY_HFS_LEAF_COUNT_COPY_REPAIR || dolly_hfs_verify_node_maps(file,bytes))) {
             dolly_block_close(file);
             file=NULL;
 #ifdef _WIN32
@@ -1134,7 +1135,10 @@ static int repair_hfs_file(const char *input,const char *destination,int allow_m
                          repair.audit.issues))
         goto done;
     ok=1;
-    if(repair.audit.issues==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR)
+    if(repair.audit.issues==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR)
+        printf("Verified HFS B-tree leaf record count repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR)
         printf("Verified HFS Extents Overflow index repair at sector %" PRIu32 ". Original image unchanged.\n",
                repair.repair_sector);
     else if(repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR)

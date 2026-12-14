@@ -568,3 +568,9 @@ copy-only Extents Overflow index repair projection. The older repair
 operations refuse that projection so older callers cannot mistake it for
 a different repair. `AUDIT_EXTENT_INDEX` may verify a staged FileDisk
 while the host holds the repair view open.
+
+HFS operation revision 26 adds `REPAIR_LEAF_COUNT` for the copy-only
+B-tree leaf-record counter repair. Older repair operations refuse the
+new projection. `VERIFY_NODE_MAPS` accepts a complete flat source and
+checks that the node maps require no changes; it may verify staged output
+while the repair view is open.

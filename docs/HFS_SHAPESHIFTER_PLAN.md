@@ -2032,3 +2032,15 @@ When in-place writing is unavailable, the read-only export remains available.
 Host tests exercise the edit bounds, the shared commit helper and rollback,
 including preservation of bytes outside the selected partition. Native
 runtime verification remains separate.
+
+Disk Vet can correct a single incorrect leaf-record count in the Catalog
+or Extents Overflow tree header. Both trees must be completely readable
+through the MDB's inline extents. Dolly counts records by walking the
+rooted index and cross-checking leaf links independently of the stored
+count; it does not scan unattached sectors or recover missing records.
+A projected four-byte header change must pass strict Catalog and Extents
+Overflow checks, allocation ownership and exact node-map verification.
+The staged FileDisk is audited again before publishing. The original
+FileDisk or selected APM/RDB volume is unchanged. This is a copy-only
+repair; more than one bad count, an empty tree with contradictory fields,
+or unrelated metadata damage is refused.

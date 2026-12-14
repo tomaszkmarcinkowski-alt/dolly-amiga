@@ -23,7 +23,8 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     if(has_view && (dolly_plugin_host!=host->common ||
                     (action!=DOLLY_HFS_OP_AUDIT && action!=DOLLY_HFS_OP_MAC_VERSION &&
                      action!=DOLLY_HFS_OP_AUDIT_CATALOG_ORDER &&
-                     action!=DOLLY_HFS_OP_AUDIT_EXTENT_INDEX)))return 0;
+                     action!=DOLLY_HFS_OP_AUDIT_EXTENT_INDEX &&
+                     action!=DOLLY_HFS_OP_VERIFY_NODE_MAPS)))return 0;
     dolly_plugin_host=host->common;
     const int lists_omissions=action==DOLLY_HFS_OP_STANDARD_PLAN || action==DOLLY_HFS_OP_PLAN_OMISSIONS;
     if(lists_omissions && r->omissions)r->omissions->count=0;
@@ -91,6 +92,12 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     case DOLLY_HFS_OP_AUDIT:
         out->audit_status=dolly_hfs_audit_ownership(r->source,r->start,r->bytes,&out->detail.audit);
         break;
+    case DOLLY_HFS_OP_VERIFY_NODE_MAPS:
+        if(r->start || r->bytes!=capacity || !dolly_hfs_verify_node_maps(r->source,r->bytes))
+            why="The HFS B-tree node maps could not be verified.";
+        else
+            out->audit_status=DOLLY_HFS_AUDIT_OK;
+        break;
     case DOLLY_HFS_OP_AUDIT_EXTENT_INDEX:
         out->audit_status=dolly_hfs_audit_extent_index(r->source,r->start,r->bytes);
         if(out->audit_status==DOLLY_HFS_AUDIT_ISSUES)why="HFS Extents Overflow index or key order is invalid.";
@@ -112,6 +119,7 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     case DOLLY_HFS_OP_REPAIR_METADATA:
     case DOLLY_HFS_OP_REPAIR_CATALOG_INDEX:
     case DOLLY_HFS_OP_REPAIR_EXTENT_INDEX:
+    case DOLLY_HFS_OP_REPAIR_LEAF_COUNT:
         if(r->start || r->bytes!=capacity)why="HFS repair requires a whole flat source.";
         else {
             why=dolly_hfs_open_mdb_repair(r->source,1,&out->detail.repair,&out->view);
@@ -123,8 +131,10 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
                  out->detail.repair.audit.issues>=DOLLY_HFS_BITMAP_REPAIR) ||
                 (action==DOLLY_HFS_OP_REPAIR_METADATA &&
                  out->detail.repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR) ||
-                (action!=DOLLY_HFS_OP_REPAIR_EXTENT_INDEX &&
-                 out->detail.repair.audit.issues==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR))) {
+                (action!=DOLLY_HFS_OP_REPAIR_EXTENT_INDEX && action!=DOLLY_HFS_OP_REPAIR_LEAF_COUNT &&
+                 out->detail.repair.audit.issues==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR) ||
+                (action!=DOLLY_HFS_OP_REPAIR_LEAF_COUNT &&
+                 out->detail.repair.audit.issues==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR))) {
                 dolly_block_close(out->view);
                 out->view=NULL;
                 why="This repair requires a newer Dolly.";

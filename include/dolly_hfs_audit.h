@@ -39,7 +39,8 @@ enum {
     DOLLY_HFS_DIR_VALENCE_REPAIR = 1u << 24,
     DOLLY_HFS_DIR_THREAD_COPY_REPAIR = 1u << 25,
     DOLLY_HFS_INDEX_COPY_REPAIR = 1u << 26,
-    DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR = 1u << 27
+    DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR = 1u << 27,
+    DOLLY_HFS_LEAF_COUNT_COPY_REPAIR = 1u << 28
 };
 
 typedef struct DollyHfsAudit {
@@ -135,6 +136,13 @@ int dolly_hfs_find_index_separator(DollyBlockSource *,uint64_t,DollyHfsIndexPatc
 DollyHfsAuditStatus dolly_hfs_audit_extent_index(DollyBlockSource *,uint64_t,uint64_t);
 /* Identifies a candidate; allocation and node map proof is separate. */
 int dolly_hfs_find_extent_separator(DollyBlockSource *,uint64_t,DollyHfsIndexPatch *);
+typedef struct DollyHfsLeafCount {
+    uint64_t header;
+    uint32_t observed,expected;
+} DollyHfsLeafCount;
+/* A single proven header count mismatch on otherwise intact inline trees. */
+int dolly_hfs_find_leaf_count(DollyBlockSource *,uint64_t,DollyHfsLeafCount *);
+int dolly_hfs_verify_node_maps(DollyBlockSource *,uint64_t);
 typedef struct DollyHfsFreeCountRepair {
     DollyHfsAudit audit;
     DollyHfsAuditStatus audit_status;

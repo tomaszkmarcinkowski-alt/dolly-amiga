@@ -34,7 +34,9 @@ enum {
     DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,
     DOLLY_HFS_OP_REPAIR_CATALOG_INDEX, /* Also understands copy-only index repairs. */
     DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,
-    DOLLY_HFS_OP_REPAIR_EXTENT_INDEX /* Also understands Extents Overflow copy-only repairs. */
+    DOLLY_HFS_OP_REPAIR_EXTENT_INDEX,
+    DOLLY_HFS_OP_REPAIR_LEAF_COUNT,
+    DOLLY_HFS_OP_VERIFY_NODE_MAPS
 };
 
 typedef struct DollyHfsPluginResult {

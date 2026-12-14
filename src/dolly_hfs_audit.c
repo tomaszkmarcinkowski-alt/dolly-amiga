@@ -419,6 +419,7 @@ typedef struct TreeScan {
     int catalog_order,extent_order,extent_key_seen;
     HfsOverflow previous_extent_key;
     DollyHfsIndexPatch *index_patch;
+    DollyHfsLeafCount *leaf_count;
     DollyHfsNodeMapPatch *node_map;
     unsigned char node[SECTOR];
 } TreeScan;
@@ -523,7 +524,7 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
         /* Root index traversal determines the order. The header must
          * still name this first leaf. Later forward pointers belong to
          * the previous leaf; cross-check both directions independently. */
-        if(records>t->leaf_records-t->observed_records ||
+        if((!t->leaf_count && records>t->leaf_records-t->observed_records) ||
            (!t->previous_leaf && number!=t->first_leaf) ||
            (!t->link && forward>=t->total))return TREE_BAD;
         if(t->previous_leaf && number!=t->next_leaf &&
@@ -668,6 +669,7 @@ static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_reco
     unsigned depth=u16(h);
     uint32_t root=u32(h+2);
     t->leaf_records=u32(h+6);
+    const uint64_t header_at=t->node_at;
     t->first_leaf=u32(h+10);
     t->last_leaf=u32(h+14);
     if(u16(h+18)!=SECTOR || u16(h+20)!=t->max_key ||
@@ -676,7 +678,7 @@ static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_reco
     if(!depth) {
         if(root || t->leaf_records || t->first_leaf || t->last_leaf)return TREE_BAD;
         if(!t->node_map)return TREE_OK;
-    } else if(!root || root>=t->total || !t->leaf_records || !t->first_leaf ||
+    } else if(!root || root>=t->total || (!t->leaf_count && !t->leaf_records) || !t->first_leaf ||
               t->first_leaf>=t->total || !t->last_leaf || t->last_leaf>=t->total)
         return TREE_BAD;
     if(t->total>MAX_TREE_NODES)return TREE_LIMIT;
@@ -684,9 +686,15 @@ static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_reco
     if(!t->visited)return TREE_LIMIT;
     r=depth?visit_node(t,root,depth,NULL):TREE_OK;
     if(r==TREE_OK &&
-       (t->observed_records!=t->leaf_records || t->previous_leaf!=t->last_leaf ||
+       (t->previous_leaf!=t->last_leaf ||
         (t->next_leaf && !record_leaf_link(t,t->previous_leaf_at,0u,t->next_leaf,0u))))
         r=TREE_BAD;
+    if(r==TREE_OK && t->observed_records!=t->leaf_records) {
+        if(!t->leaf_count || t->leaf_count->header || !header_at || !t->observed_records)
+            r=TREE_BAD;
+        else
+            *t->leaf_count=(DollyHfsLeafCount){header_at,t->leaf_records,t->observed_records};
+    }
     if(r==TREE_OK && t->node_map)r=prove_tree_map(t);
     free(t->visited);
     if(r!=TREE_OK)return r;
@@ -855,6 +863,38 @@ int dolly_hfs_prove_node_maps(DollyBlockSource *source,uint64_t bytes,DollyHfsNo
        audit.trees_checked==3u)return 1;
     patch->offset=0;
     return 0;
+}
+
+int dolly_hfs_verify_node_maps(DollyBlockSource *source,uint64_t bytes) {
+    DollyHfsNodeMapPatch *maps=malloc(sizeof(*maps));
+    const int ok=maps && dolly_hfs_prove_node_maps(source,bytes,maps) && !maps->offset;
+    free(maps);
+    return ok;
+}
+
+int dolly_hfs_find_leaf_count(DollyBlockSource *source,uint64_t bytes,DollyHfsLeafCount *patch) {
+    DollyHfsAudit basic;
+    unsigned char sector[SECTOR];
+    HfsMdb mdb={0};
+    if(!patch)return 0;
+    *patch=(DollyHfsLeafCount){0};
+    if(dolly_hfs_audit(source,0,bytes,&basic)!=DOLLY_HFS_AUDIT_OK ||
+       dolly_block_read(source,2u*SECTOR,sector,SECTOR).status!=DOLLY_BLOCK_OK ||
+       !read_mdb(sector,bytes/SECTOR,&mdb) || !inline_extents_valid(&mdb))return 0;
+    DollyHfsLeafCount found={0};
+    /* First prove both trees can be traversed without trusting the
+     * reported counters or resolving unverified overflow mappings. */
+    for(unsigned i=0;i<2;++i) {
+        const HfsExtent *ext=mdb.inline_extents+3u*i;
+        const uint64_t blocks=(uint64_t)ext[0].count+ext[1].count+ext[2].count;
+        if(blocks*mdb.size<mdb.tree_bytes[i])return 0;
+        TreeScan scan={.source=source,.mdb=&mdb,.extents=ext,.max_key=i?37u:7u,
+                       .catalog_order=i!=0u,.extent_order=i==0u,.leaf_count=&found};
+        uint32_t records;
+        if(audit_tree(&scan,mdb.tree_bytes[i],&records)!=TREE_OK)return 0;
+    }
+    *patch=found;
+    return found.header!=0;
 }
 
 static int graph_by_id(const void *pa,const void *pb) {

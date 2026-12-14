@@ -673,6 +673,48 @@ int main(int argc,char **argv) {
         free(expected.p);free(bytes.p);
         return 0;
     }
+    if(argc==4 && !strcmp(argv[3],"leaf-count-copy")) {
+        Bytes bytes=read_fixture(argv[1]),expected=read_fixture(argv[2]);
+        assert(bytes.length==expected.length);
+        DollyBlockSource *input=source(&bytes);
+        const DollyPluginHost common={.size=sizeof(common)};
+        const DollyOperationHost host={sizeof(host),&common,NULL};
+        DollyHfsPluginResult result;
+        DollyHfsPluginRequest req={sizeof(req),input,0,bytes.length,0,NULL,NULL,&result,NULL};
+        const unsigned legacy[]={DOLLY_HFS_OP_REPAIR_COPY,DOLLY_HFS_OP_REPAIR_METADATA,
+                                 DOLLY_HFS_OP_REPAIR_CATALOG_INDEX,DOLLY_HFS_OP_REPAIR_EXTENT_INDEX};
+        for(unsigned i=0;i<sizeof(legacy)/sizeof(*legacy);++i) {
+            assert(!dolly_hfs_plugin_entry(&host,legacy[i],&req));
+            assert(!result.view && !dolly_plugin_host);
+        }
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_LEAF_COUNT,&req));
+        assert(result.detail.repair.audit.issues==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR && result.view);
+        assert(result.detail.repair.repair_field==20u && !result.detail.repair.repair_aux_sector);
+        DollyBlockSource *view=result.view;
+        const size_t at=(size_t)result.detail.repair.repair_sector*SECTOR;
+        HfsFileMdbEdit edits[2];
+        assert(dolly_hfs_copy_snapshot(input,view,bytes.length,at/SECTOR,0,edits)==1u);
+        assert(!edits[0].first && !edits[0].limit);
+        for(size_t off=0;off<bytes.length;off+=SECTOR) {
+            unsigned char emitted[SECTOR];
+            assert(dolly_block_read(view,off,emitted,SECTOR).status==DOLLY_BLOCK_OK);
+            assert(!memcmp(expected.p+off,emitted,SECTOR));
+        }
+        req.source=view;
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_VERIFY_NODE_MAPS,&req));
+        assert(result.audit_status==DOLLY_HFS_AUDIT_OK);
+        bytes.p[at+100]^=1;
+        unsigned char blocked[SECTOR];
+        assert(dolly_block_read(view,at,blocked,SECTOR).status==DOLLY_BLOCK_EIO);
+        assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_VERIFY_NODE_MAPS,&req));
+        assert(!dolly_hfs_copy_snapshot(input,view,bytes.length,at/SECTOR,0,edits));
+        bytes.p[at+100]^=1;
+        req.close_view=view;
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
+        dolly_block_close(input);
+        free(expected.p);free(bytes.p);
+        return 0;
+    }
     if(argc==4 && !strcmp(argv[3],"extent-index-candidate")) {
         Bytes bytes=read_fixture(argv[1]),expected=read_fixture(argv[2]);
         assert(bytes.length==expected.length);

@@ -492,6 +492,31 @@ def run_owner_cases(tool, folder):
         mixed[offset] ^= flip
         run_mdb_repair(mixed)
         assert not repaired.exists()
+    # Count only records reached by independently agreeing index and
+    # leaf chains; exhausted, lost or ambiguous trees are not reconstructed.
+    for tree,old in ((cat, 0), (cat, 0xffffffff), (ext_header, 1)):
+        miscount = extent_expected[:]
+        struct.pack_into(">I", miscount, tree+20, old)
+        assert b"Verified HFS B-tree leaf record count repair" in run_mdb_repair(miscount, True)
+        assert repaired.read_bytes() == extent_expected
+        if len(sys.argv)>2:
+            subprocess.run([sys.argv[2],str(input_file),str(repaired),"leaf-count-copy"],check=True)
+        repaired.unlink()
+        run_repair(miscount)
+        assert not repaired.exists()
+    miscount = extent_expected[:]
+    struct.pack_into(">I", miscount, cat+20, 1)
+    for offset, flip in ((ext_header+23, 1),          # Two incorrect counts.
+                         (ext_header+map_record, 32), # Missing node-map bit.
+                         (ext_left+3, 1),             # Invalid next leaf.
+                         (leaf+22, 1),                # Bad Catalog separator.
+                         (ext_root+21, 1),            # Bad Extents separator.
+                         (right+4+3, 1),              # Bad Catalog backlink.
+                         (ALT+39, 1)):               # Conflicting MDBs.
+        mixed = miscount[:]
+        mixed[offset] ^= flip
+        run_mdb_repair(mixed)
+        assert not repaired.exists()
     second_key = leaf+14+len(entry_key(1,volname))+4
     for offset, patch in (
         (second_key+7, b"W"),                            # Two wrong separators.

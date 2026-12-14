@@ -329,6 +329,37 @@ static const char *open_mdb_repair(DollyBlockSource *source,int allow_mdb_recove
        (plan->audit.issues&(DOLLY_HFS_BAD_EXTENTS_TREE|DOLLY_HFS_BAD_CATALOG_TREE))) {
         why="Cannot repair this HFS B-tree: no single leaf link could be corroborated.";
         if(memcmp(primary,alternate,MDB_BYTES) || (get16(primary+10)&0x8080u))goto fail;
+        DollyHfsLeafCount count;
+        if(dolly_hfs_find_leaf_count(source,length,&count)) {
+            const unsigned field=20u; /* B-tree header's bthNRecs. */
+            why="Cannot construct the verified HFS B-tree leaf count repair.";
+            if(dolly_block_read(source,count.header,v->extra_before,SECTOR).status!=DOLLY_BLOCK_OK)
+                goto fail;
+            for(unsigned i=0;i<4u;++i)
+                if(v->extra_before[field+i]!=(unsigned char)(count.observed>>(24u-i*8u)))goto fail;
+            v->extra_offset=count.header;
+            memcpy(v->extra_after,v->extra_before,SECTOR);
+            for(unsigned i=0;i<4u;++i)
+                v->extra_after[field+i]=(unsigned char)(count.expected>>(24u-i*8u));
+            if(dolly_block_open_backend(length,repaired_read,close_repair_view,v,view)!=DOLLY_BLOCK_OK)
+                goto fail;
+            DollyHfsAudit after;
+            if(!dolly_hfs_verify_node_maps(*view,length) ||
+               dolly_hfs_audit_extent_index(*view,0,length)!=DOLLY_HFS_AUDIT_OK ||
+               dolly_hfs_audit_catalog_order(*view,0,length,NULL)!=DOLLY_HFS_GRAPH_OK ||
+               dolly_hfs_audit_mdb_candidate(*view,length,&after)!=DOLLY_HFS_AUDIT_OK ||
+               !after.ownership_scanned || after.free_blocks!=plan->previous_alternate) {
+                dolly_block_close(*view);
+                *view=NULL;
+                return "The projected HFS B-tree leaf count repair failed verification.";
+            }
+            plan->audit=after;
+            plan->audit.issues=DOLLY_HFS_LEAF_COUNT_COPY_REPAIR;
+            plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
+            plan->repair_sector=(uint32_t)(count.header/SECTOR);
+            plan->repair_field=(uint16_t)field;
+            return NULL;
+        }
         DollyHfsLeafLink patch;
         if(!dolly_hfs_find_leaf_link(source,length,&patch) || (patch.field!=0u && patch.field!=4u) ||
            dolly_block_read(source,patch.offset,v->extra_before,SECTOR).status!=DOLLY_BLOCK_OK)
@@ -459,14 +490,11 @@ static const char *open_mdb_repair(DollyBlockSource *source,int allow_mdb_recove
             memcpy(v->extra_after+patch.field,patch.after,patch.length);
             if(dolly_block_open_backend(length,repaired_read,close_repair_view,v,view)!=DOLLY_BLOCK_OK)goto fail;
             DollyHfsAudit after;
-            DollyHfsNodeMapPatch *maps=malloc(sizeof(*maps));
-            const int verified=maps && dolly_hfs_prove_node_maps(*view,length,maps) && !maps->offset &&
-                dolly_hfs_audit_extent_index(*view,0,length)==DOLLY_HFS_AUDIT_OK &&
-                dolly_hfs_audit_catalog_order(*view,0,length,NULL)==DOLLY_HFS_GRAPH_OK &&
-                dolly_hfs_audit_mdb_candidate(*view,length,&after)==DOLLY_HFS_AUDIT_OK &&
-                after.ownership_scanned && after.free_blocks==plan->previous_alternate;
-            free(maps);
-            if(!verified) {
+            if(!dolly_hfs_verify_node_maps(*view,length) ||
+               dolly_hfs_audit_extent_index(*view,0,length)!=DOLLY_HFS_AUDIT_OK ||
+               dolly_hfs_audit_catalog_order(*view,0,length,NULL)!=DOLLY_HFS_GRAPH_OK ||
+               dolly_hfs_audit_mdb_candidate(*view,length,&after)!=DOLLY_HFS_AUDIT_OK ||
+               !after.ownership_scanned || after.free_blocks!=plan->previous_alternate) {
                 dolly_block_close(*view);
                 *view=NULL;
                 return "The projected HFS B-tree index repair failed verification.";
@@ -531,7 +559,8 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
     const char *why=open_mdb_repair(source,allow_mdb_recovery,plan,view);
     /* Legacy ownership verification does not check the routing keys.
      * Do not offer another repair that would leave proven routing damage. */
-    if(!why && !(plan->audit.issues&(DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR)) &&
+    if(!why && !(plan->audit.issues&(DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|
+                                     DOLLY_HFS_LEAF_COUNT_COPY_REPAIR)) &&
        dolly_hfs_audit_extent_index(*view,0,dolly_block_size(*view))==DOLLY_HFS_AUDIT_ISSUES) {
         dolly_block_close(*view);
         *view=NULL;
