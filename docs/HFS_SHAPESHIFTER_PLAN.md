@@ -2076,3 +2076,19 @@ parent, flags and both forks; the original is not written. The Catalog
 header's record count is updated in the copy, then both trees, their
 node maps and allocation ownership are rechecked. This does not rebuild
 a lost file record or choose between competing references.
+
+Guest verification (not a host result): build
+`tests/build_hfs_classic_thread_probe.py build M68K_TOOL_PREFIX OUTPUT` and
+import the MacBinary application into a dedicated FileDisk named
+`HFSProbeLog`. Mount one disposable, preferably read-only, `Classic`
+test FileDisk at a time beside it in Mac OS 8.1. Start the probe from
+`HFSProbeLog`. It reads directory CNID 20, independently opens the catalog
+entry for `B` by name, and resolves its preexisting file-ID reference 26.
+It creates `HFSProbeLog:Thread result` without overwriting an old result
+or writing to `Classic`. Do not reuse the writable log FileDisk between
+cases. After shutdown extract the result's data fork and run
+`tests/build_hfs_classic_thread_probe.py decode FILE file-reference` on
+the repaired file reference, or use `no-file-reference` for the
+ordinary-file control. Use `missing-directory` only for a negative
+directory test on a mounted volume. A failed mount does not prove a
+directory or file-ID lookup failed.
