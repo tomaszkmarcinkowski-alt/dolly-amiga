@@ -443,10 +443,13 @@ if(DOLLY_NATIVE_ONLY)
     set_property(SOURCE src/dolly_allocation_probe.c APPEND PROPERTY
       COMPILE_OPTIONS -ffunction-sections -fdata-sections)
 
-    # Let the native GUI omit host-only audit/transaction wrappers and
-    # helpers only the standalone plugin probe needs.
+    # Let the native GUI omit host-only and QA entry points. Keep this
+    # targeted: sectioning every object increases the size of the Hunk.
     set_property(SOURCE src/dolly_disk_vet.c src/dolly_unformat_selective_txn.c
-      src/dolly_unformat_sfs.c amiga/dolly_amiga_plugin_catalog.c APPEND PROPERTY
+      src/dolly_unformat_sfs.c src/dolly_unformat_pfs.c src/dolly_unformat_reference_txn.c
+      src/dolly_unformat_selection.c src/dolly_dly_reader.c src/dolly_dly_writer.c
+      amiga/dolly_amiga_plugin_catalog.c amiga/dolly_amiga_hfs.c
+      amiga/dolly_amiga_physical_catalog.c APPEND PROPERTY
       COMPILE_OPTIONS -ffunction-sections -fdata-sections)
 
     # Size-optimize GUI setup and inspection, not the sector, decode,
