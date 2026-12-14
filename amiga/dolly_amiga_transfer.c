@@ -115,6 +115,27 @@ static int smart_rdb_unchanged(const DollySurfaceScan *scan) {
     return matches==1u && ok;
 }
 
+/* A selected Macintosh volume must not overwrite the outer RDB or
+ * any neighboring PART, even if the RDB advertises overlapping ranges. */
+static int apple_rdb_target_safe(const DollySurfaceScan *scan) {
+    if(!scan->is_rdb_partition || scan->rdb_overlaps_reserved)return 0;
+    DollyNativePartitionMap *map=malloc(sizeof(*map));
+    if(!map)return 0;
+    int ok=dolly_amiga_partition_scan(scan->device.driver,scan->device.unit,&scan->geometry,map) &&
+           map->format==DOLLY_NATIVE_PARTITION_RDB && !map->rdb_capacity_mismatch;
+    unsigned matches=0;
+    const uint64_t start=start_of(scan),bytes=length_of(scan);
+    for(unsigned i=0;ok && i<map->count;++i) {
+        const DollyNativePartition *part=&map->parts[i];
+        if(part->is_rdb && !part->outside_media && !part->rdb_overlaps_reserved &&
+           part->start_bytes==start && part->length_bytes==bytes)++matches;
+        else if(part->outside_media || dolly_unit_relation(start,bytes,
+                    part->start_bytes,part->length_bytes)!=DOLLY_UNIT_RANGE_DISJOINT)ok=0;
+    }
+    free(map);
+    return ok && matches==1u;
+}
+
 TRANSFER_UI_SIZE static void describe_partition_table(const DollySurfaceScan *scan,char out[110]) {
     DollyNativePartitionMap *map=malloc(sizeof(*map));
     if(!map) {
@@ -1554,7 +1575,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         goto fail;
     }
     if(apm_copy && (!disk->is_rdb_partition || disk->sector_bytes!=512u ||
-                   disk->rdb_dos_type!=UINT32_C(0x48465300) || disk->rdb_overlaps_reserved)) {
+                   disk->rdb_dos_type!=UINT32_C(0x48465300) || !apple_rdb_target_safe(disk))) {
         problem="Select a validated, in-range ShapeShifter RDB partition.";
         goto fail;
     }
@@ -1687,6 +1708,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         if(disk->is_rdb_partition && disk->sector_bytes==512u) {
             if(!resume && !t->image.is_dly &&
                dolly_apple_map_candidates(t->image.blocks,0,dolly_block_size(t->image.blocks),NULL)==DOLLY_APPLE_APM) {
+                if(!apple_rdb_target_safe(disk)) {
+                    problem="The ShapeShifter destination is not disjoint from the RDB or its neighbors.";
+                    goto fail;
+                }
                 int cancelled=0;
                 problem=select_apm_transfer_volume(t,parent,t->image.blocks,&warnings,&cancelled);
                 if(cancelled)goto cancel;
@@ -2321,9 +2346,15 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         }
         t->target_first_crc=resume->target.first_crc;
     }
-    if(t->apple_selection.entry && !dolly_apple_volume_still_selected(t->apm_original,&t->apple_selection)) {
-        problem="The selected Apple partition changed during confirmation.";
-        goto fail;
+    if(t->apple_selection.entry) {
+        if(!dolly_apple_volume_still_selected(t->apm_original,&t->apple_selection)) {
+            problem="The selected Apple partition changed during confirmation.";
+            goto fail;
+        }
+        if(!apple_rdb_target_safe(disk)) {
+            problem="The ShapeShifter destination partition no longer has a safe, disjoint range.";
+            goto fail;
+        }
     }
     if(apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format)) {
         DollyAppleMedia checked;
