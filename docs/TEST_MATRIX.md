@@ -49,6 +49,20 @@ combined OFS/FFS, PFS and SFS test batch.
 - The ordinary executable at `893b029` is 1,007,572 bytes
   (SHA-256 `282ef27e014e12b7a0c9e663bd068b727e468738c19a0c6294b52913503a45e2`),
   still 58,108 bytes smaller than `1ad817f`.
+- At `c73d3f7` the linker omits additional host- and QA-only entry
+  points. Applying function sections to the entire executable instead
+  made it larger and was rejected. WinUAE / AmigaOS 3.2 read an IFF DOLY
+  multipart source and verified RAW → IFF DOLY → RAW byte for byte.
+- At `291d753`, size optimization for main-window and Sheep Counter
+  construction (not live redraw) brings the ordinary MC68000 binary to
+  997,596 bytes (SHA-256
+  `8667d7d85f0d9df2d32ae36b3b8afae29a8d825ccc1041792905d036a916216d`),
+  **68,084 bytes smaller (6.4%)** than `1ad817f`. WinUAE / AmigaOS 3.1,
+  on the 68000 profile, tested Zoom in both views (600×165 ↔ 560×165
+  in the main window, 640×245 → 546×157 in Sheep Counter), Settings,
+  completion summaries, and multipart copy to an exact 819,200-byte
+  RAW image (SHA-256
+  `760648167b6b1e84c7366031077e1927e38d322e48478f84cbf9910cec5abfeb`).
 - Host Release: 82/82 tests passed. Ordinary and HFS QA MC68000
   executables and the native plugin probe compiled. There was no physical
   hardware or AmigaOS 2.x execution in this pass.
