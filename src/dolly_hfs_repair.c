@@ -288,6 +288,7 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
             }
             DollyHfsAudit after;
             const int verified=dolly_hfs_prove_node_maps(*view,length,patch) && !patch->offset &&
+                dolly_hfs_audit_catalog_graph(*view,0,length,NULL)==DOLLY_HFS_GRAPH_OK &&
                 dolly_hfs_audit_mdb_candidate(*view,length,&after)==DOLLY_HFS_AUDIT_OK &&
                 after.ownership_scanned && after.free_blocks==plan->previous_alternate;
             free(patch);
@@ -303,6 +304,39 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
             return NULL;
         }
         free(patch);
+    }
+    if(allow_mdb_recovery && status==DOLLY_HFS_AUDIT_OK &&
+       !memcmp(primary,alternate,MDB_BYTES) && !(get16(primary+10)&0x8080u)) {
+        DollyHfsDirValence patch;
+        if(dolly_hfs_find_dir_valence(source,length,&patch)) {
+            DollyHfsNodeMapPatch *maps=malloc(sizeof(*maps));
+            const int corroborated=maps && dolly_hfs_prove_node_maps(source,length,maps) && !maps->offset;
+            free(maps);
+            why="Cannot repair the HFS directory item count: the catalog node maps do not corroborate it.";
+            if(!corroborated || patch.field<18u || patch.field>SECTOR-2u ||
+               dolly_block_read(source,patch.sector_offset,v->extra_before,SECTOR).status!=DOLLY_BLOCK_OK ||
+               get16(v->extra_before+patch.field)!=patch.observed)goto fail;
+            v->extra_offset=patch.sector_offset;
+            memcpy(v->extra_after,v->extra_before,SECTOR);
+            v->extra_after[patch.field]=(unsigned char)(patch.expected>>8);
+            v->extra_after[patch.field+1u]=(unsigned char)patch.expected;
+            why="Cannot construct the read-only HFS directory item count repair.";
+            if(dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK)goto fail;
+            DollyHfsAudit after;
+            if(dolly_hfs_audit_catalog_graph(*view,0,length,NULL)!=DOLLY_HFS_GRAPH_OK ||
+               dolly_hfs_audit_mdb_candidate(*view,length,&after)!=DOLLY_HFS_AUDIT_OK ||
+               !after.ownership_scanned || after.free_blocks!=plan->previous_alternate) {
+                dolly_block_close(*view);
+                *view=NULL;
+                return "The projected HFS directory item count repair failed verification.";
+            }
+            plan->audit=after;
+            plan->audit.issues=DOLLY_HFS_DIR_VALENCE_REPAIR;
+            plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
+            plan->repair_sector=(uint32_t)(patch.sector_offset/SECTOR);
+            plan->repair_field=patch.field;
+            return NULL;
+        }
     }
     const uint32_t free_blocks=plan->audit.free_blocks;
     if(status==DOLLY_HFS_AUDIT_OK) {

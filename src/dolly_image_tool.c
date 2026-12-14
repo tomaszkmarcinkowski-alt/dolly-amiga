@@ -1108,7 +1108,10 @@ static int repair_hfs_file(const char *input,const char *destination,int allow_m
     if(!publish_hfs_file(view,destination,repair.audit.allocated_blocks,repair.audit.free_blocks))
         goto done;
     ok=1;
-    if(repair.audit.issues==DOLLY_HFS_NODE_MAP_REPAIR)
+    if(repair.audit.issues==DOLLY_HFS_DIR_VALENCE_REPAIR)
+        printf("Verified HFS directory item count repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_NODE_MAP_REPAIR)
         printf("Verified HFS B-tree node map repair at sector %" PRIu32 ". Original image unchanged.\n",
                repair.repair_sector);
     else if(repair.audit.issues==DOLLY_HFS_LEAF_FORWARD_REPAIR)

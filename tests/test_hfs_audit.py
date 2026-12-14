@@ -356,6 +356,10 @@ def run_owner_cases(tool, folder):
     graph_case(graph_variant(root_records+(directory(21,b"P",20,1),thread(20,21,b"P"),
                                          directory(20,b"Q",21,1),thread(21,20,b"Q"))),
                False, b"Cycle in the HFS directory hierarchy")
+    graph_case(graph_variant((directory(1,volname,2,1),)+items[1:]),
+               False,b"CNID 2: HFS directory item count")
+    graph_case(graph_variant(items[:3]+(directory(2,foldername,20,1),items[4])),
+               False,b"CNID 20: HFS directory item count")
     file_thread = bytearray(thread(25,2,b"A"))
     file_thread[len(entry_key(25))]=4
     graph_case(graph_variant(items+(file_thread,)),True,b"catalog relationships verified")
@@ -432,6 +436,32 @@ def run_owner_cases(tool, folder):
         ambiguous = lost_nodes[:]
         ambiguous[offset:offset + len(patch)] = patch
         run_mdb_repair(ambiguous)
+        assert not repaired.exists()
+
+    valence_clean = intact[:]
+    valence_clean[ext_header + map_record] = 0x80
+    valence_clean[cat + map_record] = 0xc0
+    root_count = leaf + 14 + len(entry_key(1,volname)) + 4
+    folder_start = struct.unpack_from(">H", valence_clean, leaf + 510 - 6)[0]
+    folder_count = leaf + folder_start + len(entry_key(2,foldername)) + 4
+    for at in (root_count,folder_count):
+        damaged = valence_clean[:]
+        damaged[at+1] ^= 0x17
+        assert b"Verified HFS directory item count repair" in run_mdb_repair(damaged, True)
+        assert repaired.read_bytes() == valence_clean
+        repaired.unlink()
+    for change,mask in ((folder_count+1,1),(cat+map_record,0x80),(ALT+37,1)):
+        ambiguous = valence_clean[:]
+        ambiguous[root_count+1] ^= 0x17
+        ambiguous[change] ^= mask
+        run_mdb_repair(ambiguous)
+        assert not repaired.exists()
+    for name in (b"a",b"\x8e"): # Ambiguous sibling under ASCII fold, or unqualified script.
+        records=(directory(1,volname,2,7),)+items[1:3]+(directory(2,name,20,0),thread(20,2,name))
+        uncertain=graph_variant(records)
+        uncertain[ext_header+map_record]=0x80
+        uncertain[cat+map_record]=0xc0
+        run_mdb_repair(uncertain)
         assert not repaired.exists()
 
     lost_back = pair[:]

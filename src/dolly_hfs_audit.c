@@ -306,7 +306,9 @@ static TreeResult catalog_claim(HfsClaims *claims,const unsigned char *key,
 
 enum { HFS_GRAPH_MAX_RECORDS=8192 };
 typedef struct HfsGraphEntry {
+    uint64_t sector_offset;
     uint32_t id,parent;
+    uint16_t recorded_children,children,field;
     unsigned char type,len,state;
     unsigned char name[31];
 } HfsGraphEntry;
@@ -318,7 +320,8 @@ typedef struct HfsCatalogGraph {
 } HfsCatalogGraph;
 
 static TreeResult collect_graph_record(HfsCatalogGraph *g,const unsigned char *key,
-                                        const unsigned char *record,unsigned length) {
+                                        const unsigned char *record,unsigned length,
+                                        uint64_t node_at,unsigned record_at) {
     if(key[0]<6u) {
         g->issue=DOLLY_HFS_GRAPH_BAD_RECORD;
         return TREE_BAD;
@@ -335,6 +338,11 @@ static TreeResult collect_graph_record(HfsCatalogGraph *g,const unsigned char *k
         if(length!=(type==1u?70u:102u) || !name_length)goto invalid;
         entry->id=u32(record+(type==1u?6u:20u));
         entry->parent=key_id;
+        if(type==1u) {
+            entry->recorded_children=u16(record+4);
+            entry->sector_offset=node_at;
+            entry->field=(uint16_t)(record_at+4u);
+        }
         entry->len=(unsigned char)name_length;
         memcpy(entry->name,key+7,name_length);
     } else {
@@ -494,7 +502,8 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
                 return r;
             }
         }else if(t->graph) {
-            r=collect_graph_record(t->graph,t->node+start,t->node+payload,end-payload);
+            r=collect_graph_record(t->graph,t->node+start,t->node+payload,end-payload,
+                                   t->node_at,payload);
             if(r!=TREE_OK)return r;
         }else if(t->overflow) {
             r=collect_overflow_record(t->overflow,t->mdb,t->node+start,t->node+payload,end-payload);
@@ -647,7 +656,41 @@ static HfsGraphEntry *graph_find(const HfsCatalogGraph *g,uint32_t id) {
     return lo<g->count && g->entries[lo].id==id && g->entries[lo].type<=2u?&g->entries[lo]:NULL;
 }
 
-static DollyHfsCatalogGraphStatus verify_catalog_graph(HfsCatalogGraph *g) {
+static unsigned graph_ascii_fold(unsigned c) {
+    return c>='A' && c<='Z'?c+('a'-'A'):c;
+}
+
+static int graph_by_sibling_name(const void *pa,const void *pb) {
+    const HfsGraphEntry *a=pa,*b=pb;
+    if((a->type>2u)!=(b->type>2u))return a->type>2u?1:-1;
+    if(a->parent!=b->parent)return a->parent>b->parent?1:-1;
+    const unsigned limit=a->len<b->len?a->len:b->len;
+    for(unsigned i=0;i<limit;++i) {
+        const unsigned x=graph_ascii_fold(a->name[i]),y=graph_ascii_fold(b->name[i]);
+        if(x!=y)return x>y?1:-1;
+    }
+    return (int)a->len-(int)b->len;
+}
+
+static int graph_unique_ascii_siblings(HfsCatalogGraph *g) {
+    for(uint32_t i=0;i<g->count;++i) {
+        const HfsGraphEntry *entry=&g->entries[i];
+        if(entry->type>2u)continue;
+        /* Sufficient-only subset for writing; diagnostic still accepts
+         * byte-exact threads in any script. Do not infer Mac CE ordering. */
+        for(unsigned j=0;j<entry->len;++j) {
+            const unsigned c=graph_ascii_fold(entry->name[j]);
+            if(!((c>='a' && c<='z') || (c>='0' && c<='9') || c==' ' ||
+                 c=='.' || c=='-' || c=='_'))return 0;
+        }
+    }
+    qsort(g->entries,g->count,sizeof(*g->entries),graph_by_sibling_name);
+    for(uint32_t i=1;i<g->count && g->entries[i].type<=2u;++i)
+        if(!graph_by_sibling_name(&g->entries[i-1u],&g->entries[i]))return 0;
+    return 1;
+}
+
+static DollyHfsCatalogGraphStatus verify_catalog_graph(HfsCatalogGraph *g,DollyHfsDirValence *patch) {
     qsort(g->entries,g->count,sizeof(*g->entries),graph_by_id);
     HfsGraphEntry *root=graph_find(g,2u);
     g->bad_id=2u;
@@ -665,8 +708,9 @@ static DollyHfsCatalogGraphStatus verify_catalog_graph(HfsCatalogGraph *g) {
         if(entry->type>2u)return DOLLY_HFS_GRAPH_BAD_THREAD;
         if(entry!=root) {
             if(entry->id<16u)return DOLLY_HFS_GRAPH_BAD_RECORD;
-            const HfsGraphEntry *parent=graph_find(g,entry->parent);
+            HfsGraphEntry *parent=graph_find(g,entry->parent);
             if(!parent || parent->type!=1u)return DOLLY_HFS_GRAPH_BAD_PARENT;
+            ++parent->children; /* Bounded by HFS_GRAPH_MAX_RECORDS. */
         }
         if((entry->type==1u && !thread) ||
            (thread && (thread->type!=entry->type+2u || thread->parent!=entry->parent ||
@@ -693,12 +737,27 @@ static DollyHfsCatalogGraphStatus verify_catalog_graph(HfsCatalogGraph *g) {
             node=graph_find(g,node->parent);
         }
     }
+    DollyHfsDirValence unique={0};
+    for(uint32_t i=0;i<g->count;++i) {
+        const HfsGraphEntry *entry=&g->entries[i];
+        if(entry->type==1u && entry->recorded_children!=entry->children) {
+            g->bad_id=entry->id;
+            if(!patch || unique.sector_offset)return DOLLY_HFS_GRAPH_BAD_VALENCE;
+            unique=(DollyHfsDirValence){entry->sector_offset,entry->id,entry->field,
+                                        entry->recorded_children,entry->children};
+        }
+    }
+    if(patch && unique.sector_offset) {
+        if(!graph_unique_ascii_siblings(g))return DOLLY_HFS_GRAPH_BAD_VALENCE;
+        *patch=unique;
+        return DOLLY_HFS_GRAPH_BAD_VALENCE;
+    }
     g->bad_id=0;
     return DOLLY_HFS_GRAPH_OK;
 }
 
-DollyHfsCatalogGraphStatus dolly_hfs_audit_catalog_graph(DollyBlockSource *source,
-                                  uint64_t start,uint64_t bytes,uint32_t *bad_cnid) {
+static DollyHfsCatalogGraphStatus catalog_graph(DollyBlockSource *source,
+                      uint64_t start,uint64_t bytes,uint32_t *bad_cnid,DollyHfsDirValence *patch) {
     if(bad_cnid)*bad_cnid=0;
     DollyHfsAudit basic;
     const DollyHfsAuditStatus status=dolly_hfs_audit(source,start,bytes,&basic);
@@ -725,11 +784,23 @@ DollyHfsCatalogGraphStatus dolly_hfs_audit_catalog_graph(DollyBlockSource *sourc
     DollyHfsCatalogGraphStatus result=graph.issue;
     if(audit_tree(&scan,mdb.tree_bytes[1],&observed)==TREE_OK &&
        observed==graph.count && graph.count==count)
-        result=verify_catalog_graph(&graph);
+        result=verify_catalog_graph(&graph,patch);
     else result=graph.issue;
     if(bad_cnid)*bad_cnid=graph.bad_id;
     free(graph.entries);
     return result;
+}
+
+DollyHfsCatalogGraphStatus dolly_hfs_audit_catalog_graph(DollyBlockSource *source,
+                                  uint64_t start,uint64_t bytes,uint32_t *bad_cnid) {
+    return catalog_graph(source,start,bytes,bad_cnid,NULL);
+}
+
+int dolly_hfs_find_dir_valence(DollyBlockSource *source,uint64_t bytes,DollyHfsDirValence *patch) {
+    if(!patch)return 0;
+    *patch=(DollyHfsDirValence){0};
+    return catalog_graph(source,0,bytes,NULL,patch)==DOLLY_HFS_GRAPH_BAD_VALENCE &&
+           patch->sector_offset;
 }
 
 const char *dolly_hfs_catalog_graph_description(DollyHfsCatalogGraphStatus status) {
@@ -740,6 +811,7 @@ const char *dolly_hfs_catalog_graph_description(DollyHfsCatalogGraphStatus statu
     case DOLLY_HFS_GRAPH_DUPLICATE_ID:return "Duplicate HFS catalog node ID.";
     case DOLLY_HFS_GRAPH_BAD_PARENT:return "HFS catalog parent is missing or is not a directory.";
     case DOLLY_HFS_GRAPH_CYCLE:return "Cycle in the HFS directory hierarchy.";
+    case DOLLY_HFS_GRAPH_BAD_VALENCE:return "HFS directory item count disagrees with catalog records.";
     case DOLLY_HFS_GRAPH_BAD_THREAD:return "HFS catalog thread is missing, orphaned, duplicated or inconsistent.";
     default:return "HFS catalog relationships could not be fully checked.";
     }

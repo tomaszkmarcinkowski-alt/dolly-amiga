@@ -1880,3 +1880,17 @@ define these IDs and relationships. The graph walk is iterative and
 bounded to 8,192 records; dirty volumes or unverifiable trees report
 an incomplete check. It does not check script-specific ordering,
 rebuild records or modify disk data.
+
+### Disk Vet: one incorrect directory item count
+
+The catalog graph independently counts direct file and directory records
+under each directory; thread records are excluded. The optional repair
+changes a single two-byte Classic HFS directory count only when both MDBs,
+both header-only node maps, complete directory relationships and fork
+ownership corroborate it. For the write path, names must be in the
+qualified ASCII subset and have no same-parent case-folded duplicates.
+Checks of the projected image must pass again before a preview is offered.
+A mixed map or count error, unsupported script, or conflicting catalog
+record is not repaired by this path. This does not rebuild lost records.
+Host tests compare the full repaired output to its undamaged fixture;
+emulator qualification remains separate.

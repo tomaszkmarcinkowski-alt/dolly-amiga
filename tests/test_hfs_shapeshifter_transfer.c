@@ -280,6 +280,20 @@ static void plugin_metadata_repair_lifecycle(void) {
     fixture[cat_map]^=0x40u;
     req.close_view=view;
     assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
+    memcpy(fixture,clean,FROM);
+    const unsigned valence=6*SECTOR+26u;
+    fixture[valence+1u]=3u;
+    req.source=input;
+    req.close_view=NULL;
+    assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&req) && !result.view);
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_METADATA,&req));
+    view=result.view;
+    assert(view && result.detail.repair.audit.issues==DOLLY_HFS_DIR_VALENCE_REPAIR &&
+           result.detail.repair.repair_sector==6u && result.detail.repair.repair_field==26u);
+    assert(dolly_block_read(view,0,readback,FROM).status==DOLLY_BLOCK_OK &&
+           !memcmp(clean,readback,FROM) && fixture[valence+1u]==3u);
+    req.close_view=view;
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
     dolly_block_close(input);
 }
 

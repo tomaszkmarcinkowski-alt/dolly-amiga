@@ -35,7 +35,8 @@ enum {
     DOLLY_HFS_BITMAP_REPAIR = 1u << 20,
     DOLLY_HFS_LEAF_BACKLINK_REPAIR = 1u << 21,
     DOLLY_HFS_LEAF_FORWARD_REPAIR = 1u << 22,
-    DOLLY_HFS_NODE_MAP_REPAIR = 1u << 23
+    DOLLY_HFS_NODE_MAP_REPAIR = 1u << 23,
+    DOLLY_HFS_DIR_VALENCE_REPAIR = 1u << 24
 };
 
 typedef struct DollyHfsAudit {
@@ -92,17 +93,25 @@ int dolly_hfs_prove_node_maps(DollyBlockSource *,uint64_t,DollyHfsNodeMapPatch *
 typedef enum DollyHfsCatalogGraphStatus {
     DOLLY_HFS_GRAPH_OK, DOLLY_HFS_GRAPH_INCOMPLETE, DOLLY_HFS_GRAPH_BAD_RECORD,
     DOLLY_HFS_GRAPH_BAD_ROOT, DOLLY_HFS_GRAPH_DUPLICATE_ID, DOLLY_HFS_GRAPH_BAD_PARENT,
-    DOLLY_HFS_GRAPH_CYCLE, DOLLY_HFS_GRAPH_BAD_THREAD
+    DOLLY_HFS_GRAPH_CYCLE, DOLLY_HFS_GRAPH_BAD_THREAD, DOLLY_HFS_GRAPH_BAD_VALENCE
 } DollyHfsCatalogGraphStatus;
 /* Read-only catalog relationship check. No script collation or repair. */
 DollyHfsCatalogGraphStatus dolly_hfs_audit_catalog_graph(DollyBlockSource *,
                                   uint64_t,uint64_t,uint32_t *bad_cnid);
 const char *dolly_hfs_catalog_graph_description(DollyHfsCatalogGraphStatus);
+typedef struct DollyHfsDirValence {
+    uint64_t sector_offset;
+    uint32_t cnid;
+    uint16_t field,observed,expected;
+} DollyHfsDirValence;
+/* One unambiguous directory item count, with verified graph and keys. */
+int dolly_hfs_find_dir_valence(DollyBlockSource *,uint64_t,DollyHfsDirValence *);
 typedef struct DollyHfsFreeCountRepair {
     DollyHfsAudit audit;
     DollyHfsAuditStatus audit_status;
     uint16_t previous_alternate;
-    uint32_t repair_sector; /* Leaf link only, volume-relative. */
+    uint32_t repair_sector; /* Non-MDB repair sector, volume-relative. */
+    uint16_t repair_field; /* Directory valence byte offset within that sector. */
 } DollyHfsFreeCountRepair;
 /* Bounded repair routing inside hfs.plugin; never authorizes repair. */
 int dolly_hfs_mdb_recovery_candidate(DollyBlockSource *source);
