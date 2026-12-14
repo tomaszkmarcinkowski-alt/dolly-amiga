@@ -824,6 +824,21 @@ static int audit_hfs_catalog_graph(const char *path,uint64_t start,uint64_t byte
     return result!=DOLLY_HFS_GRAPH_OK;
 }
 
+static int audit_hfs_extent_index(const char *path,uint64_t start,uint64_t bytes) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
+        fprintf(stderr,"Cannot open the HFS source for reading.\n");
+        return 1;
+    }
+    if(!bytes)bytes=dolly_block_size(source);
+    const DollyHfsAuditStatus status=dolly_hfs_audit_extent_index(source,start,bytes);
+    dolly_block_close(source);
+    if(status==DOLLY_HFS_AUDIT_OK)puts("HFS Extents Overflow index and key order verified.");
+    else if(status==DOLLY_HFS_AUDIT_ISSUES)fprintf(stderr,"HFS Extents Overflow index or key order is invalid.\n");
+    else fprintf(stderr,"HFS Extents Overflow index check incomplete.\n");
+    return status!=DOLLY_HFS_AUDIT_OK;
+}
+
 static int audit_hfs(const char *path,uint64_t start,uint64_t bytes,int level) {
     DollyBlockSource *source=NULL;
     if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
@@ -1274,6 +1289,7 @@ static int image_legacy(int argc,char **argv) {
                                !strcmp(argv[1],"audit-hfs-owners") ||
                                !strcmp(argv[1],"audit-hfs-catalog-graph") ||
                                !strcmp(argv[1],"audit-hfs-catalog-order") ||
+                               !strcmp(argv[1],"audit-hfs-extent-index") ||
                                !strcmp(argv[1],"inspect-hfs-plus") ||
                                !strcmp(argv[1],"inspect-hfs-plus-catalog") ||
                                !strcmp(argv[1],"audit-hfs-plus-ownership") ||
@@ -1287,6 +1303,7 @@ static int image_legacy(int argc,char **argv) {
         }
         if(!strcmp(argv[1],"audit-hfs-catalog-graph"))return audit_hfs_catalog_graph(argv[2],start,bytes,0);
         if(!strcmp(argv[1],"audit-hfs-catalog-order"))return audit_hfs_catalog_graph(argv[2],start,bytes,1);
+        if(!strcmp(argv[1],"audit-hfs-extent-index"))return audit_hfs_extent_index(argv[2],start,bytes);
         if(!strcmp(argv[1],"inspect-mac-system"))return inspect_mac_system(argv[2],start,bytes);
         if(!strcmp(argv[1],"inspect-hfs-plus-catalog"))return inspect_hfs_plus_catalog(argv[2],start,bytes,0,0);
         if(!strcmp(argv[1],"audit-hfs-plus-ownership"))return inspect_hfs_plus_catalog(argv[2],start,bytes,1,0);
@@ -1386,6 +1403,7 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image audit-hfs-owners INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-catalog-graph INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-catalog-order INPUT.raw [START SECTORS]\n"
+                   "  dolly-image audit-hfs-extent-index INPUT.raw [START SECTORS]\n"
                    "  dolly-image inspect-hfs-plus INPUT.raw [START SECTORS]\n"
                    "  dolly-image inspect-hfs-plus-catalog INPUT.raw [START SECTORS]\n"
                    "  dolly-image audit-hfs-plus-ownership INPUT.raw [START SECTORS]\n"
@@ -1459,6 +1477,7 @@ static const ImageArgs commands[]={
     CMD("AUDITHFSTREES","audit-hfs-trees","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSCATALOGGRAPH","audit-hfs-catalog-graph","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSCATALOGORDER","audit-hfs-catalog-order","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("AUDITHFSEXTENTINDEX","audit-hfs-extent-index","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("AUDITHFSOWNERS","audit-hfs-owners","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("INSPECTMACSYSTEM","inspect-mac-system","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
     CMD("REVIEWHFSPLUSOMISSIONS","review-hfs-plus-omissions","FROM/A,START/N,SECTORS/N",hfs_args,NULL),

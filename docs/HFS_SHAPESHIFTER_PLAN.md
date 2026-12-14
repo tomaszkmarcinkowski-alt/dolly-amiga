@@ -2001,3 +2001,12 @@ header; for a single index key outside an inline extent, it pins the
 index sector. Dolly rechecks original and projected sector contents
 before copying, and audits the staged FileDisk before publishing it.
 Neither repair writes to the original partition map, volume or neighbors.
+
+Disk Vet and `dolly-image audit-hfs-extent-index` additionally check Classic
+HFS Extents Overflow routing keys and key order, including across leaf
+boundaries. Order is by unsigned file ID, fork type, then starting allocation
+block, as implemented by [Linux HFS](https://kernel.googlesource.com/pub/scm/linux/kernel/git/sashal/linux-next/%2B/refs/heads/all-next/fs/hfs/extent.c)
+and [hfsutils](https://github.com/Distrotech/hfsutils/blob/master/libhfs/record.c).
+The check is read-only and does not infer a mapping for an overflow tree
+that cannot be addressed wholly through the MDB. A verified-looking
+separator is still only a candidate, not an authorized metadata edit.

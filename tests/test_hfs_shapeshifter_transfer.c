@@ -596,6 +596,34 @@ int main(int argc,char **argv) {
         plugin_catalog_copy(argv[1],argv[2],!strcmp(argv[3],"index-copy"));
         return 0;
     }
+    if(argc==4 && !strcmp(argv[3],"extent-index-candidate")) {
+        Bytes bytes=read_fixture(argv[1]),expected=read_fixture(argv[2]);
+        assert(bytes.length==expected.length);
+        DollyBlockSource *input=source(&bytes);
+        const DollyPluginHost common={.size=sizeof(common)};
+        const DollyOperationHost host={sizeof(host),&common,NULL};
+        DollyHfsPluginResult result;
+        DollyHfsPluginRequest req={sizeof(req),input,0,bytes.length,0,NULL,NULL,&result,NULL};
+        assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,&req));
+        assert(result.audit_status==DOLLY_HFS_AUDIT_ISSUES && !result.view);
+        DollyHfsIndexPatch patch;
+        assert(dolly_hfs_find_extent_separator(input,bytes.length,&patch));
+        assert(patch.length==7u && patch.field==15u && patch.sector+SECTOR<=bytes.length);
+        const size_t at=(size_t)patch.sector+patch.field;
+        assert(!memcmp(patch.before,bytes.p+at,patch.length));
+        bytes.p[at+12u+6u]^=1u; /* Second separator must not be repaired together. */
+        DollyHfsIndexPatch another;
+        assert(!dolly_hfs_find_extent_separator(input,bytes.length,&another));
+        bytes.p[at+12u+6u]^=1u;
+        memcpy(bytes.p+at,patch.after,patch.length);
+        assert(!memcmp(bytes.p,expected.p,expected.length));
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,&req));
+        assert(result.audit_status==DOLLY_HFS_AUDIT_OK && !result.view);
+        dolly_block_close(input);
+        free(bytes.p);
+        free(expected.p);
+        return 0;
+    }
     if(argc==4 && !strcmp(argv[3],"hint")) {
         Bytes bytes=read_fixture(argv[1]);
         DollyBlockSource *input=source(&bytes);

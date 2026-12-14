@@ -131,6 +131,9 @@ typedef struct DollyHfsIndexPatch {
 } DollyHfsIndexPatch;
 /* One fixed-size index separator pointing directly to a verified leaf. */
 int dolly_hfs_find_index_separator(DollyBlockSource *,uint64_t,DollyHfsIndexPatch *);
+DollyHfsAuditStatus dolly_hfs_audit_extent_index(DollyBlockSource *,uint64_t,uint64_t);
+/* Identifies a candidate; allocation and node map proof is separate. */
+int dolly_hfs_find_extent_separator(DollyBlockSource *,uint64_t,DollyHfsIndexPatch *);
 typedef struct DollyHfsFreeCountRepair {
     DollyHfsAudit audit;
     DollyHfsAuditStatus audit_status;

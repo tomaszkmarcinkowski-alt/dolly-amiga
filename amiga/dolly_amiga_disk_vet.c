@@ -6666,6 +6666,26 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
             v->result_level=DOLLY_VET_INFO;
         }
     }
+    if(!view && status==DOLLY_HFS_AUDIT_OK && !v->stop_now) {
+        DollyHfsPluginResult index;
+        const char *why_index=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,
+                                                  guarded,0,bytes,0,&index);
+        if(!v->stop_now && !why_index && index.audit_status==DOLLY_HFS_AUDIT_OK)
+            add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"HFS Extents Overflow index and key order verified.");
+        else if(!v->stop_now) {
+            const int issue=index.audit_status==DOLLY_HFS_AUDIT_ISSUES;
+            add_line(v,issue?DOLLY_VET_ISSUE:DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
+                why_index?why_index:"HFS Extents Overflow index check incomplete.");
+            if(issue || v->result_level!=DOLLY_VET_ISSUE) {
+                v->result=issue?"HFS Extents Overflow index issues found; no writes":
+                                "HFS Extents Overflow index check incomplete";
+                v->result_level=issue?DOLLY_VET_ISSUE:DOLLY_VET_LIMIT;
+            }
+        } else {
+            v->result="Stopped; partial log";
+            v->result_level=DOLLY_VET_INFO;
+        }
+    }
     dolly_amiga_hfs_close(&hfs);
     dolly_block_close(guarded);
 }

@@ -32,7 +32,8 @@ enum {
     DOLLY_HFS_OP_REPAIR_METADATA, /* Host can review non-MDB repairs. */
     DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH,
     DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,
-    DOLLY_HFS_OP_REPAIR_CATALOG_INDEX /* Also understands copy-only index repairs. */
+    DOLLY_HFS_OP_REPAIR_CATALOG_INDEX, /* Also understands copy-only index repairs. */
+    DOLLY_HFS_OP_AUDIT_EXTENT_INDEX
 };
 
 typedef struct DollyHfsPluginResult {

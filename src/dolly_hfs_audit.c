@@ -416,7 +416,8 @@ typedef struct TreeScan {
     HfsCatalogGraph *graph;
     HfsOverflowList *overflow;
     DollyHfsLeafLink *link;
-    int catalog_order;
+    int catalog_order,extent_order,extent_key_seen;
+    HfsOverflow previous_extent_key;
     DollyHfsIndexPatch *index_patch;
     DollyHfsNodeMapPatch *node_map;
     unsigned char node[SECTOR];
@@ -478,6 +479,7 @@ static int semantic_key(const TreeScan *t,unsigned record,HfsSemanticKey *out) {
     out->field=at+2u;
     if(t->max_key==7u) {
         if(key!=7u)return 0;
+        out->field=at+1u;
         out->length=7u;
         memcpy(out->bytes,p+1u,7u);
     } else {
@@ -550,7 +552,7 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
             if(end-payload!=4u)return TREE_BAD;
             uint32_t child=u32(t->node+payload);
             HfsSemanticKey child_key;
-            const int prove=t->link || t->node_map || t->catalog_order;
+            const int prove=t->link || t->node_map || t->catalog_order || t->extent_order;
             if(prove && !semantic_key(t,i,&child_key))return TREE_BAD;
             r=visit_node(t,child,depth-1u,prove?&child_key:NULL);
             if(r!=TREE_OK)return r;
@@ -564,6 +566,15 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
             r=collect_graph_record(t->graph,t->node+start,t->node+payload,end-payload,
                                    t->node_at,payload,i);
             if(r!=TREE_OK)return r;
+        }else if(t->extent_order) {
+            const unsigned char *p=t->node+start;
+            if(key!=7u || end-payload!=12u ||
+               (p[1]!=HFS_DATA_FORK && p[1]!=HFS_RESOURCE_FORK))return TREE_BAD;
+            const HfsOverflow current={.fork=p[1],.file_id=u32(p+2),.logical_start=u16(p+6)};
+            if(!current.file_id || (t->extent_key_seen &&
+                 compare_overflow(&t->previous_extent_key,&current)>=0))return TREE_BAD;
+            t->previous_extent_key=current;
+            t->extent_key_seen=1;
         }else if(t->overflow) {
             r=collect_overflow_record(t->overflow,t->mdb,t->node+start,t->node+payload,end-payload);
             if(r!=TREE_OK)return r;
@@ -681,6 +692,43 @@ static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_reco
     if(r!=TREE_OK)return r;
     *leaf_records=t->observed_records;
     return TREE_OK;
+}
+
+/* Read the directly addressed overflow tree, never guess extents for
+ * the tree itself. Key order compares unsigned file ID, fork, then FABN. */
+static DollyHfsAuditStatus check_extent_index(DollyBlockSource *source,uint64_t start,
+                                               uint64_t bytes,DollyHfsIndexPatch *patch) {
+    DollyHfsAudit basic;
+    const DollyHfsAuditStatus status=dolly_hfs_audit(source,start,bytes,&basic);
+    if(status!=DOLLY_HFS_AUDIT_OK && status!=DOLLY_HFS_AUDIT_ISSUES)return status;
+    if(basic.issues&(DOLLY_HFS_BAD_PRIMARY|DOLLY_HFS_BAD_INLINE_EXTENTS|
+                     DOLLY_HFS_MDB_LAYOUT_DIFFERS|DOLLY_HFS_NOT_CLEANLY_UNMOUNTED))
+        return DOLLY_HFS_AUDIT_INVALID_SPAN;
+    unsigned char sector[SECTOR];
+    HfsMdb mdb={0};
+    if(dolly_block_read(source,start+2u*SECTOR,sector,SECTOR).status!=DOLLY_BLOCK_OK)
+        return DOLLY_HFS_AUDIT_READ_ERROR;
+    if(!read_mdb(sector,bytes/SECTOR,&mdb) || !inline_extents_valid(&mdb))
+        return DOLLY_HFS_AUDIT_INVALID_SPAN;
+    const uint64_t inline_blocks=(uint64_t)mdb.inline_extents[0].count+
+        mdb.inline_extents[1].count+mdb.inline_extents[2].count;
+    if(inline_blocks*mdb.size<mdb.tree_bytes[0])return DOLLY_HFS_AUDIT_INVALID_SPAN;
+    TreeScan scan={.source=source,.mdb=&mdb,.volume=start,.extents=mdb.inline_extents,
+                   .max_key=7u,.extent_order=1,.index_patch=patch};
+    uint32_t records=0;
+    const TreeResult r=audit_tree(&scan,mdb.tree_bytes[0],&records);
+    return r==TREE_OK?DOLLY_HFS_AUDIT_OK:r==TREE_IO?DOLLY_HFS_AUDIT_READ_ERROR:
+           r==TREE_LIMIT?DOLLY_HFS_AUDIT_INVALID_SPAN:DOLLY_HFS_AUDIT_ISSUES;
+}
+
+DollyHfsAuditStatus dolly_hfs_audit_extent_index(DollyBlockSource *source,uint64_t start,uint64_t bytes) {
+    return check_extent_index(source,start,bytes,NULL);
+}
+
+int dolly_hfs_find_extent_separator(DollyBlockSource *source,uint64_t bytes,DollyHfsIndexPatch *patch) {
+    if(!patch)return 0;
+    *patch=(DollyHfsIndexPatch){0};
+    return check_extent_index(source,0,bytes,patch)==DOLLY_HFS_AUDIT_OK && patch->sector;
 }
 
 static TreeResult load_overflow(DollyBlockSource *,uint64_t,const HfsMdb *,

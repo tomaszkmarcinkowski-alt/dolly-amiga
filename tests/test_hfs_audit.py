@@ -931,6 +931,54 @@ def run_overflow_cases(tool, folder):
     run(entries, True, b"Matched 3 Extents Overflow records")
     good = path.read_bytes()
 
+    def audit_index(image, wanted, span=False):
+        if span:
+            image=bytes(SECTOR)+image+bytes(SECTOR)
+        path.write_bytes(image)
+        args=["AUDITHFSEXTENTINDEX","FROM="+str(path),"START=1","SECTORS="+str(SECTORS)] if span else [
+              "audit-hfs-extent-index",str(path)]
+        result=subprocess.run([tool,*args],capture_output=True)
+        assert wanted in result.stdout+result.stderr, result
+        assert (result.returncode==0)==(wanted==b"index and key order verified"), result
+        assert path.read_bytes()==image
+
+    passed=b"index and key order verified"
+    invalid=b"index or key order is invalid"
+    incomplete=b"index check incomplete"
+    audit_index(good,passed,True)
+    reverse=bytearray(good)
+    reverse[extents+SECTOR:extents+2*SECTOR]=tree_node(255,1,entries[::-1])
+    audit_index(reverse,invalid)
+    split=bytearray(good)
+    for mdb in (PRIMARY,ALT):
+        struct.pack_into(">IHH",split,mdb+130,4*SECTOR,0,4)
+        struct.pack_into(">H",split,mdb+34,COUNT-len(allocated)-2)
+    split[3*SECTOR]|=0x30
+    split[extents:extents+SECTOR]=tree_header(2,1,3,2,3,7,4,0)
+    root,left,right=(extents+i*SECTOR for i in (1,2,3))
+    split[root:root+SECTOR]=tree_node(0,2,(entries[0][:8]+struct.pack(">I",2),
+                                         entries[2][:8]+struct.pack(">I",3)))
+    split[left:left+SECTOR]=tree_node(255,1,entries[:2],forward=3)
+    split[right:right+SECTOR]=tree_node(255,1,entries[2:],back=2)
+    audit_index(split,passed)
+    stale=split[:]
+    stale[root+14+7]^=1
+    audit_index(stale,invalid)
+    if len(sys.argv)>2:
+        expected_path=folder/"extent-index-expected.hfv"
+        expected_path.write_bytes(split)
+        subprocess.run([sys.argv[2],str(path),str(expected_path),"extent-index-candidate"],check=True)
+    order_across_leaf=split[:]
+    order_across_leaf[root:root+SECTOR]=tree_node(0,2,(entries[1][:8]+struct.pack(">I",2),
+                                         entries[0][:8]+struct.pack(">I",3)))
+    order_across_leaf[left:left+SECTOR]=tree_node(255,1,entries[1:],forward=3)
+    order_across_leaf[right:right+SECTOR]=tree_node(255,1,entries[:1],back=2)
+    audit_index(order_across_leaf,invalid)
+    unsupported=split[:]
+    for mdb in (PRIMARY,ALT):
+        struct.pack_into(">H",unsupported,mdb+136,3)
+    audit_index(unsupported,incomplete)
+
     def plan(img, target, success, needle, span=False):
         if span:
             img = bytes(11 * SECTOR) + img + bytes(SECTOR)

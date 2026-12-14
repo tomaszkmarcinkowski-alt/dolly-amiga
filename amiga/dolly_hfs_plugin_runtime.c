@@ -90,6 +90,11 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     case DOLLY_HFS_OP_AUDIT:
         out->audit_status=dolly_hfs_audit_ownership(r->source,r->start,r->bytes,&out->detail.audit);
         break;
+    case DOLLY_HFS_OP_AUDIT_EXTENT_INDEX:
+        out->audit_status=dolly_hfs_audit_extent_index(r->source,r->start,r->bytes);
+        if(out->audit_status==DOLLY_HFS_AUDIT_ISSUES)why="HFS Extents Overflow index or key order is invalid.";
+        else if(out->audit_status!=DOLLY_HFS_AUDIT_OK)why="HFS Extents Overflow index check incomplete.";
+        break;
     case DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH:
     case DOLLY_HFS_OP_AUDIT_CATALOG_ORDER: {
         const DollyHfsCatalogGraphStatus graph=action==DOLLY_HFS_OP_AUDIT_CATALOG_ORDER?
