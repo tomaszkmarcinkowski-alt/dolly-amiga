@@ -4,6 +4,7 @@
 #include <proto/exec.h>
 
 #include <stddef.h>
+#include <string.h>
 
 /* Extended FileSysBox/OS4-layout DOS packets, as implemented by the
  * WinUAE directory handler (filesys.cpp, action_*64). These are file
@@ -159,4 +160,34 @@ DollyBlockStatus dolly_amiga_diagnostic_open(DollyAmigaDiagnosticFile *r,
 void dolly_amiga_diagnostic_dispose(DollyAmigaDiagnosticFile *r) {
     if(r->reply)DeleteMsgPort(r->reply);
     r->reply=NULL;
+}
+
+int dolly_amiga_path_unused(const char *path) {
+    BPTR lock=Lock((STRPTR)path,ACCESS_READ);
+    if(lock){UnLock(lock);return 0;}
+    return IoErr()==ERROR_OBJECT_NOT_FOUND;
+}
+
+DollyDiagnosticReportResult dolly_amiga_save_diagnostic_report(const char *path,
+                    DollyDiagnosticReportWriter write_report,void *context) {
+    static const char suffix[]=".part";
+    char partial[256+sizeof(suffix)-1u];
+    const size_t length=strlen(path);
+    if(!length || length>=256u || !dolly_amiga_path_unused(path))
+        return DOLLY_REPORT_TARGET_UNAVAILABLE;
+    memcpy(partial,path,length);
+    memcpy(partial+length,suffix,sizeof(suffix));
+    if(!dolly_amiga_path_unused(partial))return DOLLY_REPORT_STAGE_UNAVAILABLE;
+    BPTR file=Open((STRPTR)partial,MODE_NEWFILE);
+    if(!file)return DOLLY_REPORT_STAGE_UNAVAILABLE;
+    int ok=write_report(file,context);
+    if(!Close(file))ok=0;
+    if(ok && dolly_amiga_path_unused(path) && Rename((STRPTR)partial,(STRPTR)path))
+        return DOLLY_REPORT_SAVED;
+    return DeleteFile((STRPTR)partial)?DOLLY_REPORT_WRITE_FAILED:DOLLY_REPORT_STAGE_REMAINS;
+}
+
+int dolly_amiga_report_line(BPTR file,const char *line) {
+    const LONG count=(LONG)strlen(line);
+    return Write(file,(APTR)line,count)==count && Write(file,(APTR)"\n",1)==1;
 }

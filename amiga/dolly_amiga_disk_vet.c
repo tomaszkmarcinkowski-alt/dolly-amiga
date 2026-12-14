@@ -507,22 +507,34 @@ static void draw(VetWindow *v,int refresh) {
     }
 }
 
-static int write_line(BPTR fh,const char *s) {
-    LONG n=(LONG)strlen(s);
-    return Write(fh,(APTR)s,n)==n && Write(fh,(APTR)"\n",1)==1;
-}
-
-static int path_unused(const char *s) {
-    BPTR lock=Lock((STRPTR)s,ACCESS_READ);
-    if(lock){UnLock(lock);return 0;}
-    return IoErr()==ERROR_OBJECT_NOT_FOUND;
+static VET_UI_SIZE int write_vet_report(BPTR fh,void *context) {
+    VetWindow *v=context;
+    char summary[310],count[21];
+    int ok;
+    dolly_surface_log_decimal(count,v->bytes/512u);
+    snprintf(summary,sizeof(summary),"Source: %s",v->path);
+    ok=dolly_amiga_report_line(fh,(v->mode==VET_RDB)?"Dolly RDB Recovery (read-only draft)":
+                  v->mode==VET_HISTORY?"Dolly Undelete (read-only)":
+                  v->mode==VET_VALIDATE?"Dolly OFS/FFS validation (read-only scan)":
+                  "Dolly Disk Vet report (source read-only)") && dolly_amiga_report_line(fh,summary);
+    snprintf(summary,sizeof(summary),"Result: %s; %s: %s",v->result,
+             (v->mode==VET_RDB)?"sectors scanned":"sectors read",count);
+    ok=ok && dolly_amiga_report_line(fh,summary);
+    for(unsigned i=0;ok && i<view_count(v);++i) {
+        char buf[LOG_COLS];
+        ok=dolly_amiga_report_line(fh,view_line(v,i,buf));
+    }
+    if(ok && v->omitted) {
+        snprintf(summary,sizeof(summary),"Log truncated: %lu additional entries omitted.",(unsigned long)v->omitted);
+        ok=dolly_amiga_report_line(fh,summary);
+    }
+    return ok;
 }
 
 static VET_UI_SIZE void save_log(VetWindow *v) {
     struct FileRequester *f;
-    char path[256],partial[261],summary[310],count[21];
-    BPTR dest=0,fh=0;
-    int ok=0,wrote=0;
+    char path[256];
+    BPTR dest=0;
     if(!AslBase || (!v->source_lock && !v->native_audit))return;
     f=(struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
         ASL_FuncFlags,(ULONG)FILF_SAVE,ASLFR_Window,(ULONG)v->w,
@@ -547,36 +559,16 @@ static VET_UI_SIZE void save_log(VetWindow *v) {
         goto out;
     }
     if(!NameFromLock(dest,(STRPTR)path,sizeof(path)) ||
-       !AddPart((STRPTR)path,f->fr_File,sizeof(path)) || !path_unused(path)) {
+       !AddPart((STRPTR)path,f->fr_File,sizeof(path))) {
         add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,"Log target exists or its path is invalid.");
         goto out;
     }
-    snprintf(partial,sizeof(partial),"%s.part",path);
-    if(!path_unused(partial) || !(fh=Open((STRPTR)partial,MODE_NEWFILE)))goto out;
-    wrote=1;
-    dolly_surface_log_decimal(count,v->bytes/512u);
-    snprintf(summary,sizeof(summary),"Source: %s",v->path);
-    ok=write_line(fh,(v->mode==VET_RDB)?"Dolly RDB Recovery (read-only draft)":
-                  v->mode==VET_HISTORY?"Dolly Undelete (read-only)":
-                  v->mode==VET_VALIDATE?"Dolly OFS/FFS validation (read-only scan)":
-                  "Dolly Disk Vet report (source read-only)") && write_line(fh,summary);
-    snprintf(summary,sizeof(summary),"Result: %s; %s: %s",v->result,
-             (v->mode==VET_RDB)?"sectors scanned":"sectors read",count);
-    ok=ok && write_line(fh,summary);
-    for(unsigned i=0;ok && i<view_count(v);++i) {
-        char buf[LOG_COLS];
-        ok=write_line(fh,view_line(v,i,buf));
-    }
-    if(ok && v->omitted) {
-        snprintf(summary,sizeof(summary),"Log truncated: %lu additional entries omitted.",(unsigned long)v->omitted);
-        ok=write_line(fh,summary);
-    }
-    if(!Close(fh))ok=0;
-    if(ok && path_unused(path))ok=Rename((STRPTR)partial,(STRPTR)path)!=0;
-    else ok=0;
-    if(!ok && wrote) (void)DeleteFile((STRPTR)partial);
-    add_line(v,ok?DOLLY_VET_INFO:DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,
-             ok?"Log saved.":"Could not save the log.");
+    const DollyDiagnosticReportResult result=dolly_amiga_save_diagnostic_report(path,write_vet_report,v);
+    if(result==DOLLY_REPORT_TARGET_UNAVAILABLE)
+        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,"Log target exists or its path is invalid.");
+    else if(result!=DOLLY_REPORT_STAGE_UNAVAILABLE)
+        add_line(v,result==DOLLY_REPORT_SAVED?DOLLY_VET_INFO:DOLLY_VET_ISSUE,
+                 DOLLY_VET_NO_BLOCK,result==DOLLY_REPORT_SAVED?"Log saved.":"Could not save the log.");
 out:
     if(dest)UnLock(dest);
     FreeAslRequest(f);
@@ -1830,7 +1822,7 @@ static int export_stage(void *ctx,unsigned i,const unsigned char *payload,uint32
         if(!valid_export_name(r->name) || !export_root(e))return 0;
         strcpy(e->part,e->root);
         snprintf(tmpname,sizeof(tmpname),".dolly-part-%lu",(unsigned long)r->block);
-        if(!AddPart(e->part,tmpname,sizeof(e->part)) || !path_unused(e->part) ||
+        if(!AddPart(e->part,tmpname,sizeof(e->part)) || !dolly_amiga_path_unused(e->part) ||
            !(e->staged=Open(e->part,MODE_NEWFILE))) {
             e->part[0]=0;
             return 0;
@@ -1851,7 +1843,7 @@ static void export_finish(void *ctx,unsigned i,DollyVetUndeleteResult result) {
             char dest[288u+(DOLLY_VET_HISTORY_DEPTH_MAX+2u)*(DOLLY_VET_HISTORY_NAME_MAX+1u)];
             strcpy(dest,e->root);
             if((!r->parent || export_subdir(e,r->parent,dest,sizeof(dest))) &&
-               AddPart(dest,(STRPTR)r->name,sizeof(dest)) && path_unused(dest))
+               AddPart(dest,(STRPTR)r->name,sizeof(dest)) && dolly_amiga_path_unused(dest))
                 ok=Rename(e->part,dest)!=0;
         }
         if(!ok && !DeleteFile(e->part))
@@ -1965,7 +1957,7 @@ static int sfs_export_drawer(SfsFileExport *out) {
         strcpy(out->completed,base);
         if(!AddPart(out->completed,name,sizeof(out->completed)))
             return sfs_target_error(v,"target path is too long",0);
-        if(path_unused(out->completed)) {
+        if(dolly_amiga_path_unused(out->completed)) {
             snprintf(name,sizeof(name),"Dolly-SFS-%04u.partial",i);
             strcpy(out->folder,base);
             if(!AddPart(out->folder,name,sizeof(out->folder)))
@@ -2007,9 +1999,9 @@ static int sfs_stage_file(void *ctx,unsigned index,const unsigned char *data,uin
             strcpy(path,out->folder);
             if(!AddPart(path,name,sizeof(path)))
                 return sfs_target_error(v,"target path is too long",0);
-            if(path_unused(path))break;
+            if(dolly_amiga_path_unused(path))break;
         }
-        if(!path_unused(path) || !(out->part=Open(path,MODE_NEWFILE)))
+        if(!dolly_amiga_path_unused(path) || !(out->part=Open(path,MODE_NEWFILE)))
             return sfs_target_error(v,"cannot open a provisional file",IoErr());
         strcpy(out->names[out->next++],name);
     }
@@ -2107,7 +2099,7 @@ static void run_sfs_hdf(VetWindow *v,const DollyVetSfsCandidate *const *items,un
     }
 
     SfsHdfOutput out={.view=v,.plan=plan,.drawer=drawer,.name=name};
-    if(!sfs_hdf_separate(&out) || !path_unused(path)) {
+    if(!sfs_hdf_separate(&out) || !dolly_amiga_path_unused(path)) {
         const char *rule=sfs_hdf_separate(&out)?"Choose a new file name; existing files are not replaced.":
             "Choose a destination on a different volume from the source.";
         dolly_amiga_easy_request(v->w,"Dolly - SFS recovery",rule,"OK",NULL,NULL);
@@ -2156,7 +2148,7 @@ static void run_sfs_hdf(VetWindow *v,const DollyVetSfsCandidate *const *items,un
     dolly_block_close(staged);staged=NULL;
     if(!sfs_hdf_poll(&out))goto done;
     why="The destination changed or the image name is already in use.";
-    if(!sfs_hdf_separate(&out) || !path_unused(path))goto done;
+    if(!sfs_hdf_separate(&out) || !dolly_amiga_path_unused(path))goto done;
     why=dolly_amiga_raw_output_close(&out.raw,1);
 done:;
     dolly_block_close(staged);
@@ -2275,7 +2267,7 @@ static void run_sfs_export(VetWindow *v) {
                            SameLock(v->source_lock,v->target_lock)==LOCK_DIFFERENT;
         UnLock(out.drawer);
         if(closed && out.next==selected && result==DOLLY_VET_SFS_EXPORT_UNVERIFIED && !v->stop_now) {
-            if(!separate || !path_unused(out.completed))
+            if(!separate || !dolly_amiga_path_unused(out.completed))
                 sfs_target_error(v,"cannot confirm a new destination drawer",IoErr());
             else if(!(ok=Rename(out.folder,out.completed)!=0))
                 sfs_target_error(v,"cannot finalize the staged drawer",IoErr());
@@ -4200,7 +4192,7 @@ static int save_unformat_packet(UnformatApproval *a) {
            dolly_amiga_raw_output_write(raw,0,a->packet,a->bytes,1)==DOLLY_WRITE_VERIFIED &&
            dolly_amiga_raw_output_reopen_readonly(raw) &&
            dolly_amiga_raw_output_read(raw,0,a->readback,a->bytes).status==DOLLY_BLOCK_OK &&
-           !memcmp(a->packet,a->readback,a->bytes) && path_unused(a->path);
+           !memcmp(a->packet,a->readback,a->bytes) && dolly_amiga_path_unused(a->path);
     const char *result=dolly_amiga_raw_output_close(&raw,ok);
     if(!ok || result)return 0;
     RestoreImageFile written={0};
@@ -4252,7 +4244,7 @@ static void export_unformat_restore_file(struct Window *parent,void *context) {
     UnformatApproval file={drawer,name,path,approved->packet,approved->bytes,approved->readback,0};
     const int ok=native_copy_separate(export->view,drawer) &&
                  (!approved->drawer || SameLock(approved->drawer,drawer)==LOCK_DIFFERENT) &&
-                 path_unused(path) && save_unformat_packet(&file);
+                 dolly_amiga_path_unused(path) && save_unformat_packet(&file);
     if(ok && export->view->native_audit && !approved->drawer &&
        dolly_amiga_easy_request(parent,"Unformat - Save approval fingerprint",
            "Restore file saved and verified.\n"
@@ -4266,7 +4258,7 @@ static void export_unformat_restore_file(struct Window *parent,void *context) {
             UnformatApproval fp={where,proof_name,proof_path,proof,sizeof(proof),verify,0};
             const int saved=SameLock(drawer,where)==LOCK_DIFFERENT &&
                 native_copy_separate(export->view,where) &&
-                path_unused(proof_path) && dolly_unformat_resume_approval_encode(
+                dolly_amiga_path_unused(proof_path) && dolly_unformat_resume_approval_encode(
                     approved->packet,approved->bytes,proof) && save_unformat_packet(&fp);
             UnLock(where);
             dolly_amiga_easy_request(parent,"Unformat - Save restore file",
@@ -4324,7 +4316,7 @@ static const char *run_unformat_apply_copy(VetWindow *v,DollyBlockSource *refere
     unsigned char id[32],before_close[32],after_open[32];
     uint32_t map;
     if(!native_copy_separate(v,drawer) || SameLock(reference_lock,drawer)!=LOCK_DIFFERENT ||
-       !path_unused(path))goto done;
+       !dolly_amiga_path_unused(path))goto done;
     receipt=choose_image_copy(v,aname,apath,"Choose independent Unformat approval record","Unformat-approved.iff");
     if(!receipt){why=NULL;goto done;}
     why="Choose a new approval file on a separate persistent disk volume, not RAM:.";
@@ -4332,7 +4324,7 @@ static const char *run_unformat_apply_copy(VetWindow *v,DollyBlockSource *refere
     uint64_t record_start,record_length;
     if(dolly_physical_from_lock(receipt,&record,&record_start,&record_length)!=1 || !record_length ||
        !native_copy_separate(v,receipt) || SameLock(receipt,drawer)!=LOCK_DIFFERENT ||
-       SameLock(receipt,reference_lock)!=LOCK_DIFFERENT || !path_unused(apath))goto done;
+       SameLock(receipt,reference_lock)!=LOCK_DIFFERENT || !dolly_amiga_path_unused(apath))goto done;
     snprintf(message,sizeof(message),
         "Apply the verified selection (%u files) to a new working HDF?\n"
         "Working HDF: %.170s\nApproval record: %.170s\n"
@@ -4410,7 +4402,7 @@ static const char *run_unformat_apply_copy(VetWindow *v,DollyBlockSource *refere
                    dolly_unformat_selective_inspect_image(staged,reference,packet,packet_bytes,
                                          readback,packet_bytes,&check)!=DOLLY_VET_SECTOR_VERIFIED))goto done;
     dolly_block_close(staged);staged=NULL;
-    if(v->stop_now || !path_unused(path))goto done;
+    if(v->stop_now || !dolly_amiga_path_unused(path))goto done;
     why=dolly_amiga_raw_output_close(&raw,1);
     success=!why;
 done:;
@@ -4450,7 +4442,7 @@ static const char *restore_image_make_copy(VetWindow *v,RestoreImageFile *img,
     unsigned char before_close[DOLLY_SHA256_BYTES],after_open[DOLLY_SHA256_BYTES];
     if(SameLock(img->lock,drawer)!=LOCK_DIFFERENT || SameLock(reference->lock,drawer)!=LOCK_DIFFERENT ||
        SameLock(iff->lock,drawer)!=LOCK_DIFFERENT || SameLock(approved->lock,drawer)!=LOCK_DIFFERENT ||
-       !path_unused(path))goto done;
+       !dolly_amiga_path_unused(path))goto done;
     if(img->size>INT32_MAX) {why="The working HDF must be smaller than 2 GiB.";goto done;}
     buf=malloc(REPAIR_COPY_BATCH);
     if(!buf){why="Not enough memory to verify the working image.";goto done;}
@@ -4483,7 +4475,7 @@ static const char *restore_image_make_copy(VetWindow *v,RestoreImageFile *img,
     if(!restore_stage_digest(v,raw,img->size,buf,REPAIR_COPY_BATCH,before_close) ||
        !dolly_amiga_raw_output_reopen_readonly(raw) ||
        !restore_stage_digest(v,raw,img->size,buf,REPAIR_COPY_BATCH,after_open) ||
-       memcmp(before_close,after_open,sizeof(before_close)) || v->stop_now || !path_unused(path))goto done;
+       memcmp(before_close,after_open,sizeof(before_close)) || v->stop_now || !dolly_amiga_path_unused(path))goto done;
     why=dolly_amiga_raw_output_close(&raw,1);
 done:;
     const char *cleanup=dolly_amiga_raw_output_close(&raw,0);
@@ -5952,7 +5944,7 @@ static void run_unformat_hdf(VetWindow *v) {
     DollyBlockSource *staged=NULL;
     const char *why="Choose a distinct destination volume and a new filename; nothing was saved.";
     int running=0;
-    if(!native_copy_separate(v,drawer) || !path_unused(path))goto done;
+    if(!native_copy_separate(v,drawer) || !dolly_amiga_path_unused(path))goto done;
     why="The selection does not form a supported draft (up to 256 entries and 128 files).";
     if(!c)goto done;
     c->view=v;
@@ -6000,7 +5992,7 @@ static void run_unformat_hdf(VetWindow *v) {
     dolly_block_close(staged);staged=NULL;
     why="Source or destination changed. No final image was saved.";
     if(!sfs_hdf_poll(&r.output) || !vet_native_map(v,&hash) || hash!=v->vet_disk_map ||
-       !native_copy_separate(v,drawer) || !path_unused(path))goto done;
+       !native_copy_separate(v,drawer) || !dolly_amiga_path_unused(path))goto done;
     why=dolly_amiga_raw_output_close(&r.output.raw,1);
 done:;
     dolly_block_close(staged);
@@ -6132,7 +6124,7 @@ static void run_unformat_reference_hdf(VetWindow *v) {
        !(drawer=choose_image_copy(v,name,path,"Save reference-assisted Unformat HDF","Unformat.hdf")))goto done;
     why="Choose a new file on a different volume from both inputs.";
     if(SameLock(v->source_lock,drawer)!=LOCK_DIFFERENT || SameLock(old,drawer)!=LOCK_DIFFERENT ||
-       !path_unused(path))goto done;
+       !dolly_amiga_path_unused(path))goto done;
     v->repair_phase=2;v->repair_size=sizes[0];v->repair_bytes=0;v->result="Staging the verified reference";
     why=dolly_amiga_raw_output_open(&out.base.raw,drawer,name,sizes[0],REPAIR_COPY_BATCH);
     if(why)goto done;
@@ -6153,7 +6145,7 @@ static void run_unformat_reference_hdf(VetWindow *v) {
     dolly_block_close(staged);staged=NULL;
     why="The destination changed. No final image was saved.";
     if(v->stop_now || SameLock(v->source_lock,drawer)!=LOCK_DIFFERENT ||
-       SameLock(old,drawer)!=LOCK_DIFFERENT || !path_unused(path))goto done;
+       SameLock(old,drawer)!=LOCK_DIFFERENT || !dolly_amiga_path_unused(path))goto done;
     why=dolly_amiga_raw_output_close(&out.base.raw,1);
 done:;
     dolly_block_close(staged);

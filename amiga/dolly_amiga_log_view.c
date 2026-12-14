@@ -2,6 +2,7 @@
 #include "dolly_amiga_fonts.h"
 #include "dolly_amiga_log_view.h"
 #include "dolly_amiga_clipboard.h"
+#include "dolly_amiga_diagnostic_file.h"
 #include <dos/dos.h>
 #include <devices/inputevent.h>
 #include <intuition/gadgetclass.h>
@@ -98,23 +99,12 @@ static int clicked_row(WORD x,WORD y) {
     return visible_row<view.visible && row<view.line_count?(int)row:-1;
 }
 
-static int path_unused(STRPTR path) {
-    BPTR lock=Lock(path,ACCESS_READ);
-    if(lock) {
-        UnLock(lock);
-        return 0;
-    }
-    return IoErr()==ERROR_OBJECT_NOT_FOUND;
-}
 static void status(const char *message) {
     snprintf(view.status_text,sizeof(view.status_text),"%s",message);
     paint_status(0);
 }
-static int write_line(BPTR file,const char *line) {
-    LONG length=(LONG)strlen(line);
-    return Write(file,(APTR)line,length)==length && Write(file,(APTR)"\n",1)==1;
-}
-static int write_log(BPTR file) {
+static int write_log(BPTR file,void *context) {
+    (void)context;
     const DollySurfaceScan *scan=view.scan;
     const DollySurfaceLogPage *page;
     char summary[384],first[21],total[21],processed[21],lost[21],blocks[21],bytes[21];
@@ -125,69 +115,55 @@ static int write_log(BPTR file) {
     dolly_surface_log_decimal(processed,scan->processed);
     dolly_surface_log_decimal(lost,scan->log.omitted);
     snprintf(summary,sizeof(summary),"Source: %s",scan->source_path);
-    if(!write_line(file,"Dolly Surface Scan log") || !write_line(file,summary))
+    if(!dolly_amiga_report_line(file,"Dolly Surface Scan log") || !dolly_amiga_report_line(file,summary))
         return 0;
     snprintf(summary,sizeof(summary),"Device Name: %s",scan->device_name);
-    if(!write_line(file,summary))return 0;
+    if(!dolly_amiga_report_line(file,summary))return 0;
     snprintf(summary,sizeof(summary),"ATA IDENTIFY: %s",scan->ata_identify);
-    if(!write_line(file,summary))return 0;
+    if(!dolly_amiga_report_line(file,summary))return 0;
     if(scan->outside_range==DOLLY_RANGE_ZERO_FILL &&
-       !write_line(file,"Outside driver range: reported as unreadable, not scanned"))return 0;
+       !dolly_amiga_report_line(file,"Outside driver range: reported as unreadable, not scanned"))return 0;
     if(scan->outside_range==DOLLY_RANGE_AS_IS &&
-       !write_line(file,"Outside driver range: attempted reads after timed approval"))return 0;
+       !dolly_amiga_report_line(file,"Outside driver range: attempted reads after timed approval"))return 0;
     dolly_surface_log_geometry(line,&scan->geometry);
-    if(!write_line(file,line))return 0;
+    if(!dolly_amiga_report_line(file,line))return 0;
     dolly_surface_log_decimal(blocks,scan->geometry.block_count);
     dolly_surface_log_decimal(bytes,scan->geometry.block_count*scan->geometry.block_bytes);
     snprintf(summary,sizeof(summary),"Device capacity: %s sectors / %s bytes (%s)\n"
              "CHS numbering: cylinder and head start at 0, sector starts at 1",
              blocks,bytes,scan->geometry.capacity_source==DOLLY_GEOMETRY_TRACKDISK?
              "TD_GETGEOMETRY":"SCSI READ CAPACITY(10)");
-    if(!write_line(file,summary))return 0;
+    if(!dolly_amiga_report_line(file,summary))return 0;
     snprintf(summary,sizeof(summary),
              "Result: %s\nFirst LBA: %s\nSector size: %lu bytes\n"
              "Sectors examined: %s / %s\nRetries: %lu\nUnreadable sectors: %lu",
              view.outcome,first,(unsigned long)scan->sector_bytes,processed,total,
              (unsigned long)scan->retries,(unsigned long)scan->errors);
-    if(!write_line(file,summary))return 0;
+    if(!dolly_amiga_report_line(file,summary))return 0;
     if(scan->log.omitted) {
         snprintf(summary,sizeof(summary),"Incomplete log: %s events omitted (out of memory)",lost);
-        if(!write_line(file,summary))return 0;
+        if(!dolly_amiga_report_line(file,summary))return 0;
     }
-    if(!write_line(file,""))return 0;
+    if(!dolly_amiga_report_line(file,""))return 0;
     if(!scan->log.first && !scan->log.omitted)
-        return write_line(file,"No retry or read error events.");
+        return dolly_amiga_report_line(file,"No retry or read error events.");
     for(page=scan->log.first;page;page=page->next) {
         for(i=0;i<page->count;++i) {
             dolly_surface_log_line(line,&page->entries[i],&scan->geometry);
-            if(!write_line(file,line))return 0;
+            if(!dolly_amiga_report_line(file,line))return 0;
         }
     }
     return 1;
 }
 static void save_log_file(const char *path) {
-    char partial[256+sizeof(".part")-1u];
-    BPTR handle;
-    int ok;
-    if(!path_unused((STRPTR)path)) {
-        status("Destination exists or inaccessible");
-        return;
+    const DollyDiagnosticReportResult result=dolly_amiga_save_diagnostic_report(path,write_log,NULL);
+    switch(result) {
+    case DOLLY_REPORT_SAVED:status("Surface Scan log saved");break;
+    case DOLLY_REPORT_TARGET_UNAVAILABLE:status("Destination exists or inaccessible");break;
+    case DOLLY_REPORT_STAGE_UNAVAILABLE:status("Could not create temporary log file");break;
+    case DOLLY_REPORT_STAGE_REMAINS:status("Save failed. .part file remains");break;
+    default:status("Could not save Surface Scan log");break;
     }
-    strcpy(partial,path);
-    strcat(partial,".part");
-    if(!path_unused((STRPTR)partial) ||
-       !(handle=Open((STRPTR)partial,MODE_NEWFILE))) {
-        status("Could not create temporary log file");
-        return;
-    }
-    ok=write_log(handle);
-    if(!Close(handle))ok=0;
-    if(ok && path_unused((STRPTR)path) && Rename((STRPTR)partial,(STRPTR)path))
-        status("Surface Scan log saved");
-    else if(DeleteFile((STRPTR)partial))
-        status("Could not save Surface Scan log");
-    else
-        status("Save failed. .part file remains");
 }
 static void save_log(void) {
     struct FileRequester *request;
