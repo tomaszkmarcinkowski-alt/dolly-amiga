@@ -128,6 +128,17 @@ combined OFS/FFS, PFS and SFS test batch.
   source, RDB and neighbor were unchanged. Ordinary executable
   988,184 bytes (SHA-256 `beb488beabefa3a1ea0950d3e3be4ae03c1e794736f0558613ed48649cb03aff`),
   77,496 bytes (7.27%) smaller than the `1ad817f` baseline.
+- With the same `f9efec0` executable, the 68000 cold-boot measurement
+  with 2 MiB Chip and no Fast or slow expansion RAM showed 589,264
+  bytes free at idle, versus 466,760 bytes for `1ad817f`: +122,504
+  bytes free, and the largest free block grew by 122,496 bytes.
+- A separate QA-only binary simulated failure after committing the
+  first 16,384 bytes of a 901,120-byte ADF Restore. A 402-byte FORM
+  DLRP was saved and the ordinary `f9efec0` build resumed on cold boot.
+  The final disk matched the healthy 8 MiB reference. One altered byte
+  in an otherwise identical target made the ordinary build report
+  Resume blocked; the entire altered disk SHA-256 stayed unchanged.
+  The injected failure was not included in the ordinary build.
 - Host Release: 82/82 tests passed. Ordinary and HFS QA MC68000
   executables and the native plugin probe compiled. There was no physical
   hardware or AmigaOS 2.x execution in this pass.
