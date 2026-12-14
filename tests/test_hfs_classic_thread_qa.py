@@ -52,7 +52,8 @@ if len(sys.argv)>1:
         for label,target in (("FileThreadMissing","ThreadExpected"),
                              ("DirectoryThreadMissing","FileThreadOptional"),
                              ("FirstLeafBad","ThreadExpected"),("LastLeafBad","ThreadExpected"),
-                             ("CatalogIndexBad","ThreadExpected")):
+                             *((f"Catalog{case}Bad","ThreadExpected")
+                               for case in ("Index","Valence","LeafCount","Forward","Backward","NodeMap"))):
             original=root/f"Native{label}.hfv"
             expected=root/f"Native{target}.hfv"
             repaired=root/f"Repaired{label}.hfv"
@@ -61,8 +62,11 @@ if len(sys.argv)>1:
             subprocess.run([tool,"repair-hfs-mdb",str(original),str(repaired)],check=True)
             assert repaired.read_bytes()==expected.read_bytes()
             assert original.read_bytes()==before
-        ordinary=root/"NativeFileThreadOptional.hfv"
-        result_path=root/"ShouldNotExist.hfv"
-        completed=subprocess.run([tool,"repair-hfs-mdb",str(ordinary),str(result_path)],
-                                 capture_output=True)
-        assert completed.returncode!=0 and not result_path.exists()
+        for label in ("FileThreadOptional","CatalogTwoLinksBad"):
+            refused=root/f"Native{label}.hfv"
+            result_path=root/f"Refused{label}.hfv"
+            before=refused.read_bytes()
+            completed=subprocess.run([tool,"repair-hfs-mdb",str(refused),str(result_path)],
+                                     capture_output=True)
+            assert completed.returncode!=0 and not result_path.exists()
+            assert refused.read_bytes()==before

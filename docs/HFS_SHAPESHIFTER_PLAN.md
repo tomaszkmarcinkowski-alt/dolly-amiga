@@ -2108,3 +2108,10 @@ The same complete fixture also carries one bad Catalog index key
 (`NativeCatalogIndexBad.hfv`). Apple fsck_hfs independently diagnoses
 `Invalid index key`; Dolly repairs one sector to the byte-identical
 `NativeThreadExpected.hfv`, which Apple fsck_hfs accepts read-only.
+
+Additional full-layout Catalog fixtures cover directory valence, leaf-record
+count, both sibling link directions and a cleared bit in the node map.
+Apple fsck_hfs independently detects all five corruptions and accepts each
+byte-identical repair. The case with both links damaged is deliberately
+refused without output or source changes. This does not qualify repair of
+arbitrary simultaneous faults or replace a WinUAE run.

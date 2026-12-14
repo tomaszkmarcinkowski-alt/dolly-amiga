@@ -127,10 +127,29 @@ def prepare(tool, out):
         raise ValueError("unexpected Classic HFS Catalog index key")
     index_bad[separator+12] = ord("s")
     variants["NativeCatalogIndexBad.hfv"] = index_bad
-    for name, field in (("NativeFirstLeafBad.hfv",24),("NativeLastLeafBad.hfv",28)):
+    left, right = header+SECTOR, header+2*SECTOR
+    folder_key = right+u16(clean,right+510)
+    if tag(clean[folder_key:folder_key+64]) != (1,2):
+        raise ValueError("unexpected first record in right leaf")
+    valence = folder_key+((clean[folder_key]+2)&~1)+4
+    map_start = header+u16(clean,header+506)
+    if (u16(clean,valence),u32(clean,header+20),u32(clean,left),
+        u32(clean,right+4),clean[map_start]) != (1,6,2,1,0xf0):
+        raise ValueError("unexpected clean Catalog metadata")
+    for name, fields in (
+        ("FirstLeafBad", (("I",header+24,0),)),
+        ("LastLeafBad", (("I",header+28,0),)),
+        ("CatalogValenceBad", (("H",valence,0),)),
+        ("CatalogLeafCountBad", (("I",header+20,5),)),
+        ("CatalogForwardBad", (("I",left,0),)),
+        ("CatalogBackwardBad", (("I",right+4,0),)),
+        ("CatalogNodeMapBad", (("B",map_start,0xd0),)),
+        ("CatalogTwoLinksBad", (("I",left,0),("I",right+4,0))),
+    ):
         damaged=bytearray(clean)
-        struct.pack_into(">I",damaged,header+field,0)
-        variants[name]=damaged
+        for fmt, offset, value in fields:
+            struct.pack_into(">"+fmt,damaged,offset,value)
+        variants[f"Native{name}.hfv"]=damaged
     for name,data in variants.items():
         (out/name).write_bytes(data)
     for image in sorted(out.glob("*.hfv")):
