@@ -216,6 +216,12 @@ static void check_apple_diagnostics(void) {
     assert(dolly_apple_open_selected_filedisk(source,&selected,&filedisk)==DOLLY_BLOCK_EINVAL && !filedisk);
     assert(dolly_apple_volume_still_selected(source,&extended));
     mdb[37]='A';
+    put16(mdb+18,0); /* Bad sibling volume does not invalidate the map or the good entry. */
+    assert(!dolly_apple_volume_still_selected(source,&selected));
+    assert(dolly_apple_volume_still_selected(source,&extended));
+    assert(dolly_apple_open_selected_filedisk(source,&extended,&filedisk)==DOLLY_BLOCK_OK);
+    dolly_block_close(filedisk);
+    put16(mdb+18,1);
     put32(plus+8,15);
     assert(!dolly_apple_volume_still_selected(source,&selected));
     put32(plus+8,16);

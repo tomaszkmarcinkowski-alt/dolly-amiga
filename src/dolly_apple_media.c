@@ -232,7 +232,7 @@ int dolly_apple_volume_still_selected(DollyBlockSource *source,const DollyAppleV
     if(!source || !selected || !selected->entry)return 0;
     DollyAppleMap *map=malloc(sizeof(*map));
     int same=0;
-    if(map && dolly_apple_media_inspect(source,0,dolly_block_size(source),map)==DOLLY_APPLE_APM)
+    if(map && dolly_apple_map_candidates(source,0,dolly_block_size(source),map)==DOLLY_APPLE_APM)
         for(unsigned i=0;i<map->count;++i) {
             const DollyAppleVolume *p=&map->volumes[i];
             if(p->entry==selected->entry) {

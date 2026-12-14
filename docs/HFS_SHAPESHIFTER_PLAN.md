@@ -1779,7 +1779,8 @@ sector Copy from a physical APM disk to a selected HFS-tagged RDB
 partition now reuse the Disk Vet Macintosh partition ListView.
 The source is opened read-only as a selected APM data span. Dolly
 revalidates the map and entry after selection and after write approval,
-blocks oversized entries and overlaps with DDR driver spans, and
+disables oversized or unrecognized volumes without hiding their healthy
+neighbors, blocks overlaps with DDR driver spans, and
 verifies the write. It never writes the source APM, a driver, or data
 outside the selected destination span. There is no implicit resize or
 conversion in this path. Whole-disk operations remain separate;

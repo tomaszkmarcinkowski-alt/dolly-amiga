@@ -1049,7 +1049,7 @@ static const char *select_apm_transfer_volume(DollyAmigaTransfer *t,struct Windo
     DollyBlockSource *flat=NULL;
     const char *why="Cannot verify the Apple Partition Map.";
     if(!map)return "Not enough memory to inspect the Apple Partition Map.";
-    if(dolly_apple_media_inspect(original,0,dolly_block_size(original),map)!=DOLLY_APPLE_APM ||
+    if(dolly_apple_map_candidates(original,0,dolly_block_size(original),map)!=DOLLY_APPLE_APM ||
        !map->count)goto done;
     const int row=dolly_amiga_pick_apple_volume(parent,map,t->target.length);
     if(row<0) {
@@ -1686,7 +1686,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         }
         if(disk->is_rdb_partition && disk->sector_bytes==512u) {
             if(!resume && !t->image.is_dly &&
-               dolly_apple_media_probe(t->image.blocks,0,dolly_block_size(t->image.blocks))==DOLLY_APPLE_APM) {
+               dolly_apple_map_candidates(t->image.blocks,0,dolly_block_size(t->image.blocks),NULL)==DOLLY_APPLE_APM) {
                 int cancelled=0;
                 problem=select_apm_transfer_volume(t,parent,t->image.blocks,&warnings,&cancelled);
                 if(cancelled)goto cancel;
