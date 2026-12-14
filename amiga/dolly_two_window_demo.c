@@ -991,7 +991,7 @@ static LONG sheep_error_width(struct RastPort *rp) {
     return width>heading?width:heading;
 }
 static unsigned sheep_progress(void) {
-    if(!sheep_view.window)return 0;
+    if(!sheep_view.window || sheep_view.gadgets_detached)return 0;
     uint64_t done,total;
     progress_counts(&done,&total);
     return dolly_sheep_grid_rank(done,total,dolly_sheep_grid_count(sheep_view.l.grid,total));
@@ -1763,16 +1763,19 @@ static void refresh_main_selection(void) {
     update_main_actions();
 }
 static void progress_view_update(unsigned old,int cell_changed) {
+    const int running=operation.state==DOLLY_OP_RUNNING;
+    const int show_counter=sheep_view.window && !sheep_view.gadgets_detached;
+    if(!running && !show_counter)return;
     uint64_t shown,total;
     progress_counts(&shown,&total);
-    unsigned count=dolly_sheep_grid_count(sheep_view.l.grid,total),cell;
-    unsigned now=dolly_sheep_grid_rank(shown,total,count);
-    ULONG percent=progress_units(100);
-    int running=operation.state==DOLLY_OP_RUNNING;
+    ULONG percent=total?(ULONG)(shown*100u/total):0;
     if(running)update_timing_caption(operation_now(),0);
     if(running && (percent!=main_view.displayed_percent ||
                    timing_revision!=main_view.displayed_timing))draw_main_progress(0);
-    if(!sheep_view.window || sheep_view.gadgets_detached)return;
+    if(!show_counter)return;
+    const unsigned count=dolly_sheep_grid_count(sheep_view.l.grid,total);
+    const unsigned now=dolly_sheep_grid_rank(shown,total,count);
+    unsigned cell;
     if(total!=sheep_view.displayed_grid_total)draw_full(&sheep_view,0);
     else if(old!=now || cell_changed || !running)
         for(cell=old<now?old:now;cell<count && cell<=(old>now?old:now);++cell)
