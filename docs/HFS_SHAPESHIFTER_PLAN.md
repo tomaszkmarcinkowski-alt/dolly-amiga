@@ -1843,3 +1843,25 @@ files themselves, and reconstruction of safe counters or trees from
 verified data. Corrupt records or lost fork pointers cannot be guessed.
 HFS Plus/HFSX audit/repair is a separate implementation; classic repair
 does not apply to a wrapper or an Extended volume.
+
+### Disk Vet: Classic HFS B-tree header node maps
+
+Classic HFS places the first 2,048 node-allocation flags in the
+[header node's map record](https://developer.apple.com/library/archive/documentation/mac/pdf/Files/File_Manager.pdf#page=64).
+Dolly can set missing in-use bits in one header sector, without
+changing free counts or clearing any allocations. Both trees must
+have header-only maps, valid complete root traversal and linked
+leaves, matching semantic separator keys, and header free-node counts
+that agree with the resulting set (including the header itself).
+Allocated but unreachable nodes, chained maps, conflicting counts,
+multiple affected trees and ambiguous topology are refused. The
+read-only projection pins the header-sector preimage before use, then
+rechecks both maps and full catalog/fork ownership before offering
+repair. The native write guard permits only added bits in the map
+record of a verified tree header.
+
+Host tests cover exact repairs in either tree, no-op for a clean map,
+orphan refusal, contradictory counters, external map chains,
+multiple affected trees, wrong separator and conflicting MDBs. A
+converted FileDisk with a single lost catalog-root bit repairs to the
+exact pre-damage image. WinUAE execution is a separate QA gate.

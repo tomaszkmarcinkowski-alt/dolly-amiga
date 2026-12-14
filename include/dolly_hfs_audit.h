@@ -34,7 +34,8 @@ enum {
     DOLLY_HFS_BAD_ALTERNATE_SIGNATURE = 1u << 19,
     DOLLY_HFS_BITMAP_REPAIR = 1u << 20,
     DOLLY_HFS_LEAF_BACKLINK_REPAIR = 1u << 21,
-    DOLLY_HFS_LEAF_FORWARD_REPAIR = 1u << 22
+    DOLLY_HFS_LEAF_FORWARD_REPAIR = 1u << 22,
+    DOLLY_HFS_NODE_MAP_REPAIR = 1u << 23
 };
 
 typedef struct DollyHfsAudit {
@@ -80,6 +81,14 @@ typedef struct DollyHfsLeafLink {
 /* Recover exactly one link only when complete root traversal agrees with
  * every other backward/forward relationship and all declared leaf counts. */
 int dolly_hfs_find_leaf_link(DollyBlockSource *,uint64_t,DollyHfsLeafLink *);
+enum { DOLLY_HFS_NODE_MAP_START=248, DOLLY_HFS_NODE_MAP_BYTES=256 };
+typedef struct DollyHfsNodeMapPatch {
+    uint64_t offset; /* The header sector. Zero means no differences. */
+    unsigned char before[512],after[512];
+} DollyHfsNodeMapPatch;
+/* Strict proof for both header-only node maps. Never clears a bit;
+ * accepts at most one affected tree. No map-chain repair. */
+int dolly_hfs_prove_node_maps(DollyBlockSource *,uint64_t,DollyHfsNodeMapPatch *);
 typedef struct DollyHfsFreeCountRepair {
     DollyHfsAudit audit;
     DollyHfsAuditStatus audit_status;

@@ -369,6 +369,34 @@ def run_owner_cases(tool, folder):
     ))
     pair[left:left + SECTOR] = tree_node(255, 1, items[:2], forward=3)
     pair[right:right + SECTOR] = tree_node(255, 1, items[2:], back=2)
+    ext_header = 6 * SECTOR
+    map_record = 248
+    clean_map = pair[:]
+    clean_map[ext_header + map_record] = 0x80  # Empty extents tree: header only.
+    clean_map[cat + map_record] = 0xf0         # Header, root and both leaves.
+    run_mdb_repair(clean_map)
+    assert not repaired.exists()
+    for at, mask in ((cat, 0x70), (ext_header, 0x80)):
+        lost_nodes = clean_map[:]
+        lost_nodes[at + map_record] &= ~mask
+        assert b"Verified HFS B-tree node map repair" in run_mdb_repair(lost_nodes, True)
+        assert repaired.read_bytes() == clean_map
+        repaired.unlink()
+    lost_nodes = clean_map[:]
+    lost_nodes[cat + map_record] &= ~0x20
+    for offset, patch in (
+        (ext_header + map_record, bytes(1)),                  # A second affected tree.
+        (cat + 40, struct.pack(">I", 1)),                      # Free-node count contradicts traversal.
+        (cat, struct.pack(">I", 1)),                           # External map chain not proven.
+        (leaf + 22, b"X"),                                    # Index separator no longer matches.
+        (ext_header + map_record, bytes([0xc0])),             # Unreferenced extents node marked used.
+        (ALT + 37, b"X"),                                     # No matching alternate MDB.
+    ):
+        ambiguous = lost_nodes[:]
+        ambiguous[offset:offset + len(patch)] = patch
+        run_mdb_repair(ambiguous)
+        assert not repaired.exists()
+
     lost_back = pair[:]
     struct.pack_into(">I", lost_back, right + 4, 0xffffffff)
     assert b"Verified HFS B-tree leaf backlink repair" in run_mdb_repair(lost_back, True)

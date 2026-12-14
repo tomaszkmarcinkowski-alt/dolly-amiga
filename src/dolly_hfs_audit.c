@@ -316,6 +316,7 @@ typedef struct TreeScan {
     HfsClaims *claims;
     HfsOverflowList *overflow;
     DollyHfsLeafLink *link;
+    DollyHfsNodeMapPatch *node_map;
     unsigned char node[SECTOR];
 } TreeScan;
 
@@ -434,8 +435,9 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
             if(end-payload!=4u)return TREE_BAD;
             uint32_t child=u32(t->node+payload);
             HfsSemanticKey child_key;
-            if(t->link && !semantic_key(t,i,&child_key))return TREE_BAD;
-            r=visit_node(t,child,depth-1u,t->link?&child_key:NULL);
+            const int prove=t->link || t->node_map;
+            if(prove && !semantic_key(t,i,&child_key))return TREE_BAD;
+            r=visit_node(t,child,depth-1u,prove?&child_key:NULL);
             if(r!=TREE_OK)return r;
         }else if(t->claims) {
             r=catalog_claim(t->claims,t->node+start,t->node+payload,end-payload);
@@ -448,6 +450,41 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
             if(r!=TREE_OK)return r;
         }
     }
+    return TREE_OK;
+}
+
+static TreeResult prove_header_map(TreeScan *t) {
+    TreeResult r=read_node(t,0);
+    if(r!=TREE_OK)return r;
+    /* Classic HFS: descriptor, 106-byte header, 128-byte reserved
+     * record, then 256 map bytes. Refuse chained map nodes for now. */
+    if(u32(t->node) || u32(t->node+4) ||
+       u16(t->node+10)!=3 || t->node[8]!=1 || t->node[9] ||
+       !record_table_valid(t->node,3) || record_offset(t->node,1)!=120u ||
+       record_offset(t->node,2)!=DOLLY_HFS_NODE_MAP_START ||
+       record_offset(t->node,3)!=DOLLY_HFS_NODE_MAP_START+DOLLY_HFS_NODE_MAP_BYTES ||
+       u32(t->node+NODE_DESCRIPTOR+22)!=t->total)return TREE_BAD;
+    unsigned char required[DOLLY_HFS_NODE_MAP_BYTES]={0};
+    uint32_t used=0;
+    for(uint32_t n=0;n<t->total;++n) {
+        const unsigned mask=0x80u>>(n%8u);
+        if(!n || (t->visited && (t->visited[n/8u]&(1u<<(n%8u))))) {
+            required[n/8u]|=(unsigned char)mask;
+            ++used;
+        } else if(t->node[DOLLY_HFS_NODE_MAP_START+n/8u]&mask)
+            return TREE_BAD; /* Do not release unreferenced allocations. */
+    }
+    if(u32(t->node+NODE_DESCRIPTOR+26)!=t->total-used)return TREE_BAD;
+    const unsigned char *map=t->node+DOLLY_HFS_NODE_MAP_START;
+    unsigned missing=0;
+    for(unsigned i=0;i<sizeof(required);++i)missing|=required[i]&~map[i];
+    if(!missing)return TREE_OK;
+    if(t->node_map->offset || !t->node_at)return TREE_BAD;
+    t->node_map->offset=t->node_at;
+    memcpy(t->node_map->before,t->node,SECTOR);
+    memcpy(t->node_map->after,t->node,SECTOR);
+    for(unsigned i=0;i<sizeof(required);++i)
+        t->node_map->after[DOLLY_HFS_NODE_MAP_START+i]|=required[i];
     return TREE_OK;
 }
 
@@ -468,8 +505,11 @@ static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_reco
     if(u16(h+18)!=SECTOR || u16(h+20)!=t->max_key ||
        u32(h+22)!=t->total || u32(h+26)>=t->total ||
        depth>MAX_TREE_DEPTH)return TREE_BAD;
-    if(!depth)return (!root && !t->leaf_records && !t->first_leaf && !t->last_leaf)
-        ?TREE_OK:TREE_BAD;
+    if(t->node_map && t->total>DOLLY_HFS_NODE_MAP_BYTES*8u)return TREE_LIMIT;
+    if(!depth) {
+        if(root || t->leaf_records || t->first_leaf || t->last_leaf)return TREE_BAD;
+        return t->node_map?prove_header_map(t):TREE_OK;
+    }
     if(!root || root>=t->total || !t->leaf_records || !t->first_leaf ||
        t->first_leaf>=t->total || !t->last_leaf || t->last_leaf>=t->total)
         return TREE_BAD;
@@ -477,18 +517,20 @@ static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_reco
     t->visited=calloc((t->total+7u)/8u,1);
     if(!t->visited)return TREE_LIMIT;
     r=visit_node(t,root,depth,NULL);
+    if(r==TREE_OK &&
+       (t->observed_records!=t->leaf_records || t->previous_leaf!=t->last_leaf ||
+        (t->next_leaf && !record_leaf_link(t,t->previous_leaf_at,0u,t->next_leaf,0u))))
+        r=TREE_BAD;
+    if(r==TREE_OK && t->node_map)r=prove_header_map(t);
     free(t->visited);
     if(r!=TREE_OK)return r;
-    if(t->observed_records!=t->leaf_records || t->previous_leaf!=t->last_leaf ||
-       (t->next_leaf && !record_leaf_link(t,t->previous_leaf_at,0u,t->next_leaf,0u)))
-        return TREE_BAD;
     *leaf_records=t->observed_records;
     return TREE_OK;
 }
 
 static DollyHfsAuditStatus audit_trees(DollyBlockSource *source,uint64_t start,
                                       uint64_t bytes,DollyHfsAudit *out,int claims_only,
-                                      DollyHfsLeafLink *link) {
+                                      DollyHfsLeafLink *link,DollyHfsNodeMapPatch *node_map) {
     DollyHfsAuditStatus status=dolly_hfs_audit(source,start,bytes,out);
     if(status!=DOLLY_HFS_AUDIT_OK && status!=DOLLY_HFS_AUDIT_ISSUES)return status;
     const unsigned bad_layout=DOLLY_HFS_BAD_PRIMARY | DOLLY_HFS_BAD_INLINE_EXTENTS |
@@ -505,7 +547,7 @@ static DollyHfsAuditStatus audit_trees(DollyBlockSource *source,uint64_t start,
         return DOLLY_HFS_AUDIT_READ_ERROR;
     for(unsigned i=0;i<2;++i) {
         TreeScan scan={.source=source,.mdb=&v,.volume=start,.extents=v.inline_extents+3u*i,
-                      .max_key=i?37u:7u,.link=link};
+                      .max_key=i?37u:7u,.link=link,.node_map=node_map};
         TreeResult r=audit_tree(&scan,v.tree_bytes[i],&out->tree_leaf_records[i]);
         if(r==TREE_IO)return DOLLY_HFS_AUDIT_READ_ERROR;
         if(r==TREE_LIMIT)out->issues|=DOLLY_HFS_TREE_CHECK_INCOMPLETE;
@@ -517,15 +559,25 @@ static DollyHfsAuditStatus audit_trees(DollyBlockSource *source,uint64_t start,
 
 DollyHfsAuditStatus dolly_hfs_audit_trees(DollyBlockSource *source,uint64_t start,
                                          uint64_t bytes,DollyHfsAudit *out) {
-    return audit_trees(source,start,bytes,out,0,NULL);
+    return audit_trees(source,start,bytes,out,0,NULL,NULL);
 }
 
 int dolly_hfs_find_leaf_link(DollyBlockSource *source,uint64_t bytes,DollyHfsLeafLink *patch) {
     DollyHfsAudit audit;
     if(!patch)return 0;
     *patch=(DollyHfsLeafLink){0};
-    return audit_trees(source,0,bytes,&audit,0,patch)==DOLLY_HFS_AUDIT_OK &&
+    return audit_trees(source,0,bytes,&audit,0,patch,NULL)==DOLLY_HFS_AUDIT_OK &&
            audit.trees_checked==3u && patch->offset;
+}
+
+int dolly_hfs_prove_node_maps(DollyBlockSource *source,uint64_t bytes,DollyHfsNodeMapPatch *patch) {
+    DollyHfsAudit audit;
+    if(!patch)return 0;
+    *patch=(DollyHfsNodeMapPatch){0};
+    if(audit_trees(source,0,bytes,&audit,0,NULL,patch)==DOLLY_HFS_AUDIT_OK &&
+       audit.trees_checked==3u)return 1;
+    patch->offset=0;
+    return 0;
 }
 
 static TreeResult load_overflow(DollyBlockSource *source,uint64_t start,const HfsMdb *mdb,
@@ -551,7 +603,7 @@ static TreeResult load_overflow(DollyBlockSource *source,uint64_t start,const Hf
 static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t start,
                                            uint64_t bytes,DollyHfsAudit *out,int check_identity,
                                            unsigned char *map,size_t map_capacity) {
-    DollyHfsAuditStatus status=audit_trees(source,start,bytes,out,map!=NULL,NULL);
+    DollyHfsAuditStatus status=audit_trees(source,start,bytes,out,map!=NULL,NULL,NULL);
     if(status!=DOLLY_HFS_AUDIT_OK && status!=DOLLY_HFS_AUDIT_ISSUES)return status;
     if(out->trees_checked!=3u ||
        (out->issues & DOLLY_HFS_NOT_CLEANLY_UNMOUNTED)) {

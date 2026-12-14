@@ -274,6 +274,36 @@ const char *dolly_hfs_open_mdb_repair(DollyBlockSource *source,int allow_mdb_rec
         plan->repair_sector=(uint32_t)(patch.offset/SECTOR);
         return NULL;
     }
+    if(allow_mdb_recovery && status==DOLLY_HFS_AUDIT_OK &&
+       !memcmp(primary,alternate,MDB_BYTES) && !(get16(primary+10)&0x8080u)) {
+        DollyHfsNodeMapPatch *patch=malloc(sizeof(*patch));
+        if(patch && dolly_hfs_prove_node_maps(source,length,patch) && patch->offset) {
+            v->extra_offset=patch->offset;
+            memcpy(v->extra_before,patch->before,SECTOR);
+            memcpy(v->extra_after,patch->after,SECTOR);
+            why="Cannot construct the read-only HFS node map repair.";
+            if(dolly_block_open_backend(length,repaired_read,free,v,view)!=DOLLY_BLOCK_OK) {
+                free(patch);
+                goto fail;
+            }
+            DollyHfsAudit after;
+            const int verified=dolly_hfs_prove_node_maps(*view,length,patch) && !patch->offset &&
+                dolly_hfs_audit_mdb_candidate(*view,length,&after)==DOLLY_HFS_AUDIT_OK &&
+                after.ownership_scanned && after.free_blocks==plan->previous_alternate;
+            free(patch);
+            if(!verified) {
+                dolly_block_close(*view);
+                *view=NULL;
+                return "The projected HFS node map repair failed verification.";
+            }
+            plan->audit=after;
+            plan->audit.issues=DOLLY_HFS_NODE_MAP_REPAIR;
+            plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
+            plan->repair_sector=(uint32_t)(v->extra_offset/SECTOR);
+            return NULL;
+        }
+        free(patch);
+    }
     const uint32_t free_blocks=plan->audit.free_blocks;
     if(status==DOLLY_HFS_AUDIT_OK) {
         if(plan->previous_alternate==free_blocks) {

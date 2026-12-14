@@ -257,6 +257,26 @@ static void plugin_metadata_repair_lifecycle(void) {
     assert(fixture[6*SECTOR+3]==1u);
     req.close_view=view;
     assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
+    memcpy(fixture,clean,FROM);
+    const unsigned ext_map=4*SECTOR+DOLLY_HFS_NODE_MAP_START;
+    const unsigned cat_map=5*SECTOR+DOLLY_HFS_NODE_MAP_START;
+    fixture[ext_map]=clean[ext_map]=0x80u;
+    clean[cat_map]=0xc0u;
+    fixture[cat_map]=0x80u;
+    req.source=input;
+    req.close_view=NULL;
+    assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_COPY,&req) && !result.view);
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_METADATA,&req));
+    view=result.view;
+    assert(view && result.detail.repair.audit.issues==DOLLY_HFS_NODE_MAP_REPAIR &&
+           result.detail.repair.repair_sector==5u);
+    assert(dolly_block_read(view,0,readback,FROM).status==DOLLY_BLOCK_OK &&
+           !memcmp(clean,readback,FROM) && fixture[cat_map]==0x80u);
+    fixture[cat_map]^=0x40u;
+    assert(dolly_block_read(view,cat_map,readback,1).status==DOLLY_BLOCK_EIO);
+    fixture[cat_map]^=0x40u;
+    req.close_view=view;
+    assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
     dolly_block_close(input);
 }
 
