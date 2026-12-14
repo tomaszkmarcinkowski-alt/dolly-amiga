@@ -91,6 +91,13 @@ static const char show_log_label[]="Show Log";
 #define MAIN_GROUP_STROKE 2
 #define MAIN_GROUP_GAP (2*MAIN_GROUP_MARGIN_X)
 
+/* Window setup and completed summaries are not live-progress work. */
+#if defined(__GNUC__) && !defined(__clang__) && defined(__OPTIMIZE__)
+#define MAIN_UI_SIZE __attribute__((optimize("Os")))
+#else
+#define MAIN_UI_SIZE
+#endif
+
 typedef struct DemoLayout {
     LONG left, right, top, bottom;
     LONG endpoint_button_y,endpoint_frame_y,main_operation_y,main_group_bottom;
@@ -278,7 +285,7 @@ static STRPTR medium_names[]={
     (STRPTR)"Partition",(STRPTR)"File"
 };
 
-static void prepare_medium_modes(DollyDemoView *v) {
+static MAIN_UI_SIZE void prepare_medium_modes(DollyDemoView *v) {
     const unsigned masks[]={source_mode_mask(),destination_mode_mask()};
     unsigned role,mode;
     for(role=0;role<2u;++role) {
@@ -303,7 +310,7 @@ static void prepare_medium_modes(DollyDemoView *v) {
     }
 }
 #define DEMO_WINDOW_PAD_Y 2
-static LONG place_main_rows(DemoLayout *d,const struct TextFont *font) {
+static MAIN_UI_SIZE LONG place_main_rows(DemoLayout *d,const struct TextFont *font) {
     const LONG margin_y=dolly_amiga_group_margin_y(screen_info);
     LONG row=d->selector_h=dolly_amiga_group_gadget_height(font);
     d->main_operation_y=d->top+margin_y;
@@ -322,7 +329,7 @@ static LONG place_main_rows(DemoLayout *d,const struct TextFont *font) {
     d->main_status_bottom=d->main_status_y+row+1+2*margin_y+MAIN_GROUP_STROKE;
     return d->main_status_bottom+1-d->top;
 }
-static LONG main_selector_width(struct RastPort *rp) {
+static MAIN_UI_SIZE LONG main_selector_width(struct RastPort *rp) {
     LONG width=0;
     unsigned i;
     static const char *const extra_labels[]={
@@ -980,7 +987,7 @@ static void fit_grid(DemoLayout *d) {
         grid_gap(pixel_y,pixel_x),pixel_x,pixel_y);
     d->grid_border_x=pixel_x==pixel_y?1:2;
 }
-static int calculate_layout(DollyDemoView *v,int main_window) {
+static MAIN_UI_SIZE int calculate_layout(DollyDemoView *v,int main_window) {
     struct Window *w=v->window;
     DemoLayout d;
     LONG avail_w,avail_h;
@@ -1042,7 +1049,7 @@ static int calculate_layout(DollyDemoView *v,int main_window) {
     v->l=d;
     return 1;
 }
-static struct Gadget *make_button(struct Gadget *last,DollyDemoView *v,
+static MAIN_UI_SIZE struct Gadget *make_button(struct Gadget *last,DollyDemoView *v,
                                   UWORD id,LONG x,LONG y,LONG width,
                                   const char *title) {
     struct NewGadget ng;
@@ -1066,7 +1073,7 @@ static struct Gadget *make_button(struct Gadget *last,DollyDemoView *v,
                           (id==MAIN_TARGET_ID && !destination_button_available())),
                         TAG_DONE);
 }
-static struct Gadget *make_number(struct Gadget *last,DollyDemoView *v,
+static MAIN_UI_SIZE struct Gadget *make_number(struct Gadget *last,DollyDemoView *v,
                                   UWORD id,LONG x,LONG y,LONG width,
                                   ULONG value) {
     struct NewGadget ng;
@@ -1082,7 +1089,7 @@ static struct Gadget *make_number(struct Gadget *last,DollyDemoView *v,
     return CreateGadget(NUMBER_KIND,last,&ng,
                         GTNM_Number,value,GTNM_Border,TRUE,TAG_DONE);
 }
-static struct Gadget *make_text(struct Gadget *last,DollyDemoView *v,
+static MAIN_UI_SIZE struct Gadget *make_text(struct Gadget *last,DollyDemoView *v,
                                 UWORD id,LONG x,LONG y,LONG width,
                                 char *value,ULONG border) {
     struct NewGadget ng;
@@ -1100,7 +1107,7 @@ static struct Gadget *make_text(struct Gadget *last,DollyDemoView *v,
                         GTTX_Border,border,
                         GTTX_Clipped,TRUE,TAG_DONE);
 }
-static struct Gadget *make_selector(struct Gadget *last,DollyDemoView *v,
+static MAIN_UI_SIZE struct Gadget *make_selector(struct Gadget *last,DollyDemoView *v,
                                     UWORD id,unsigned column,LONG y,STRPTR *choices,
                                     unsigned active,int unavailable) {
     struct NewGadget ng={0};
@@ -1125,7 +1132,7 @@ static struct Gadget *make_selector(struct Gadget *last,DollyDemoView *v,
                         GA_Disabled,(ULONG)disabled,
                         TAG_DONE);
 }
-static int rebuild_gadgets(DollyDemoView *v,int main_window) {
+static MAIN_UI_SIZE int rebuild_gadgets(DollyDemoView *v,int main_window) {
     struct Gadget *last;
     DemoLayout *d=&v->l;
     if(!calculate_layout(v,main_window))return 0;
@@ -1235,7 +1242,7 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
     v->dismiss_label=dolly_amiga_progress_dismiss_label(operation_active());
     return 1;
 }
-static void destroy_view(DollyDemoView *v) {
+static MAIN_UI_SIZE void destroy_view(DollyDemoView *v) {
     if(v->window) {
         if(v->gadgets && v->gadgets_detached) {
             /* Already detached; leave the list freeable below. */
@@ -1260,7 +1267,7 @@ static void destroy_view(DollyDemoView *v) {
  * the smallest outer rectangle that fits the required GadTools controls.
  * Optional explanatory prose is not a sizing constraint.
  */
-static int set_content_minimum(DollyDemoView *v,int main_window) {
+static MAIN_UI_SIZE int set_content_minimum(DollyDemoView *v,int main_window) {
     DollyGuiMinMetrics m;
     DollyGuiMinimum minimum;
     struct Window *w=v->window;
@@ -1304,7 +1311,7 @@ static int set_content_minimum(DollyDemoView *v,int main_window) {
     return WindowLimits(w,(LONG)minimum.outer_width,
                         (LONG)minimum.outer_height,0,0)!=FALSE;
 }
-static int open_view(DollyDemoView *v,int main_window,const char *title,
+static MAIN_UI_SIZE int open_view(DollyDemoView *v,int main_window,const char *title,
                      ULONG left,ULONG top,ULONG width,ULONG height) {
     v->visual=GetVisualInfo(public_screen,TAG_DONE);
     if(!v->visual)return 0;
@@ -1778,7 +1785,7 @@ static void toggle_pause(void) {
 }
 
 #define OPERATION_SUMMARY_SIZE 736u
-static void format_operation_summary(char text[OPERATION_SUMMARY_SIZE],const char *result) {
+static MAIN_UI_SIZE void format_operation_summary(char text[OPERATION_SUMMARY_SIZE],const char *result) {
     const char *source=selected_source.path;
     const char *target=scan_result?"None (read only)":
                        transfer_result && transfer.sfs_export_path[0]?transfer.sfs_export_path:selected_target.path;
@@ -1860,7 +1867,7 @@ static void format_operation_summary(char text[OPERATION_SUMMARY_SIZE],const cha
     }
 }
 
-static void show_operation_review(const char *result,const char *detail,const char *cleanup) {
+static MAIN_UI_SIZE void show_operation_review(const char *result,const char *detail,const char *cleanup) {
     char text[OPERATION_SUMMARY_SIZE];
     const char *title="Dolly - Operation summary";
     const char *row=!strcmp(result,"Failed")?"Operation failed":
@@ -2303,7 +2310,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
     if(relayout && main_window)update_main_actions();
     if(hover_changed && main_window)render_main_status(1);
 }
-static int open_main_window(void) {
+static MAIN_UI_SIZE int open_main_window(void) {
     ULONG top=(ULONG)public_screen->BarHeight+1ul;
     struct RastPort measure=public_screen->RastPort;
     struct TextFont *font=dolly_amiga_font(0);
@@ -2336,7 +2343,7 @@ static void close_main_window(void) {
     }
     destroy_view(&main_view);
 }
-static int open_main_with_fallback(void) {
+static MAIN_UI_SIZE int open_main_with_fallback(void) {
     if(open_main_window())return 1;
     close_main_window();
     if(!dolly_amiga_fonts_use_topaz() || !open_main_window())return 0;
