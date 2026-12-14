@@ -1159,8 +1159,11 @@ i podanie źródła zastosowanego obejścia w logu.
 
 ### DOL-086 — Clone and resize: klonowanie na mniejszy obiekt z realokacją danych
 
-**Status:** backlog. Zakres: wszystkie systemy plików obsługiwane przez
-Clone and resize, z osobną weryfikacją każdego wariantu. To nie jest
+**Status:** wspólny plan relokacji i widok danych są gotowe oraz
+przetestowane na hoście. Do wdrożenia pozostają adaptery metadanych i
+wpięcie w Clone and resize. Zakres: wszystkie systemy plików obsługiwane
+przez Clone and resize, z osobną weryfikacją każdego wariantu.
+Zobacz [mechanizm relokacji](BLOCK_RELOCATION.md). To nie jest
 konwersja między systemami plików ani kasowanie plików, by zwolnić miejsce.
 
 Klonowanie ma być możliwe także wtedy, gdy aktywne dane wykraczają poza
@@ -1180,8 +1183,10 @@ map przydziału, a dla zbyt małego celu wykazać odmowę bez modyfikacji.
 
 ### DOL-087 — Macintosh: kopiowanie obrazów, partycji ShapeShiftera i całych dysków
 
-**Status:** backlog. Zakres: Mac OS do 8.1 włącznie, nośniki używane
-w ShapeShifterze. Wykorzystać istniejące Copy/Create Image/Restore Image
+**Status:** wybór i eksport wolumenu APM oraz wybór wolumenu do zapisu
+w płaskiej partycji są wdrożone. Do zakwalifikowania jest nowa ścieżka
+Copy/Restore w WinUAE i rozruch całego dysku przez Direct SCSI.
+Zakres: Mac OS do 8.1 włącznie, nośniki używane w ShapeShifterze. Wykorzystać istniejące Copy/Create Image/Restore Image
 i jedną wtyczkę HFS. Nie zmieniać zakresu DOL-086.
 
 - Pozwolić kopiować w obie strony między plikiem obrazu Macintosha,
@@ -1190,8 +1195,8 @@ i jedną wtyczkę HFS. Nie zmieniać zakresu DOL-086.
   Map (APM). Przy przejściu od dysku/APM do płaskiego celu wybierać
   konkretny wolumen; odróżnić ekstrakcję wolumenu od klonowania całej
   mapy z partycjami. Nie usuwać ani nie scalać partycji automatycznie.
-- Rozróżnić cały nośnik udostępniony jako DeviceDisk od całego dysku
-  Macintosh wystawionego gościowi jako SCSI. Dla dysku startowego SCSI
+- Rozróżnić płaski wolumen udostępniony jako FileDisk lub DeviceDisk
+  od całego dysku Macintosh wystawionego gościowi jako SCSI. Dla dysku startowego SCSI
   zachować przy klonowaniu lub prawidłowo zbudować Driver Descriptor
   Map, APM i partycję z kompatybilnym sterownikiem `Apple_Driver*`.
   Nie dokładać tego sterownika do płaskiego DeviceDisk. Zweryfikować
