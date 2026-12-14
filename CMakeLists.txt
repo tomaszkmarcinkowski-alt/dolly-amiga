@@ -1145,3 +1145,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-scsi-cache-report PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 endif()
 add_test(NAME scsi_cache_report_readonly COMMAND test-scsi-cache-report)
+
+add_executable(test-relocation tests/test_relocation.c src/dolly_relocation.c)
+target_include_directories(test-relocation PRIVATE include)
+add_test(NAME verified_block_relocation_plan COMMAND test-relocation)
