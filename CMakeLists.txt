@@ -855,6 +855,8 @@ if(Python3_Interpreter_FOUND)
     "${PROJECT_SOURCE_DIR}/tools/locale_release_diff.py")
   set_tests_properties(amiga_locale_release_inventory PROPERTIES
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+  add_test(NAME amiga_locale_release_review COMMAND "${Python3_EXECUTABLE}"
+    "${PROJECT_SOURCE_DIR}/tests/test_locale_release_review.py")
   add_test(NAME disk_vet_sfs_export_cli COMMAND ${Python3_EXECUTABLE}
     ${PROJECT_SOURCE_DIR}/tests/test_sfs_export_cli.py $<TARGET_FILE:dolly-vet> $<TARGET_FILE:test-disk-vet>)
   add_test(NAME disk_vet_history_cli COMMAND ${Python3_EXECUTABLE}
