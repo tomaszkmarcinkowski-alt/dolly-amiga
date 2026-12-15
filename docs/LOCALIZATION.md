@@ -106,7 +106,8 @@ standard AmigaOS actions.
 ## Verification to run in WinUAE
 
 1. On a disposable image without V38 locale, start Dolly and open both pickers
-   in English with no requester. Repeat with the library but no Dolly catalog.
+   in English with no requester. Repeat with the library but no matching Dolly
+   catalog in either `PROGDIR:Catalogs` or `LOCALE:Catalogs`.
 2. Select an installed language without a Dolly catalog before a language
    with one (for example Dutch, then German); restart and check German.
    Reverse two available languages and verify the selection follows the list.
@@ -119,9 +120,21 @@ standard AmigaOS actions.
 4. Check special path spelling from AmigaDOS for French and the Czech alias.
    If a GUI label is too long in a real font, shorten the translation without
    changing the English ID.
+5. Test an upgrade on a disposable system image with Polish first in Locale
+   prefs. Put the Polish catalog built from pre-glossary commit `8fa0756` in
+   `LOCALE:Catalogs/polski`, and the current catalog in the mounted Dolly
+   install's `Catalogs/polski`. With both catalogs present, check that Cancel
+   reads “Poniechaj” rather than the old “Anuluj”, while Abort still reads
+   “Przerwij”. Then test with only the old system catalog (expect “Anuluj”
+   and English for an ID that the old catalog lacks), and finally with neither
+   catalog (test English with no other available preferred translation).
+   Cold-start AmigaOS between these scenarios to avoid catalog caching.
+   Record the two catalog hashes and the selected Polish encoding. These are
+   separate from the missing-library and language-preference tests.
 
 Sources: [AmigaOS Translation Guidelines](https://wiki.amigaos.net/wiki/Translation_Guidelines),
 [NDK OpenCatalogA autodoc](https://d0.se/autodocs/locale.library/OpenCatalogA),
+[Classic locale.library autodoc: search paths and cache](https://www.theflatnet.de/pub/cbm/amiga/AmigaDevDocs/locale.html),
 [Workbench localization](https://wiki.amigaos.net/wiki/AmigaOS_Manual%3A_Workbench_Localization),
 [AmigaDOS character-set conversion](https://wiki.amigaos.net/wiki/AmigaOS_Manual%3A_AmigaDOS_Command_Reference),
 [FlexCat catalog format implementation](https://github.com/adtools/flexcat/blob/master/src/createcat.c).
