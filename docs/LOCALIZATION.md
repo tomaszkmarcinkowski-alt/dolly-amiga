@@ -348,3 +348,21 @@ All five synthetic HFS omission rows remained selectable, and CE selection,
 approval and cancellation produced the expected results. No real HFS writes
 or physical hardware tests were performed; alternate font families were not
 separately exercised in this run.
+
+### Scope of the catalog review
+
+The 863-message preview review compares all seven translations with the
+built-in English. Compared with private preview 7b9398b, 18 new IDs cover
+the HFS script selector, conversion omissions and confirmation; compared
+with Alpha 11, the catalog inventory is new.
+
+`tools/audit_locale_ui.py` found no remaining direct literals at its
+recognized native UI sinks in this preview. That limited result does not
+prove full localization: it does not follow strings through variables,
+printf calls, plugins or all ASL tags. Confirmed examples still in English
+include the Disk Vet/RDB Recovery/Undelete Save Log requester titles and
+the save result or destination feedback in `save_log()`. Prioritize those
+visible paths and the remaining dynamic repair or recovery messages,
+rather than translating every string flagged by the broader heuristic.
+Keep diagnostic report formats, filesystem identifiers and filenames
+unchanged unless explicitly reviewed.
