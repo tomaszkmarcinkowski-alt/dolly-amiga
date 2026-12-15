@@ -1228,3 +1228,17 @@ na 68k. Testy nośników wykonujemy na kopiach.
 **Warunek ukończenia:** na kopii testowej z dwoma folderami systemowymi
 sprawdzić zmianę i odczyt nowego blessingu po ponownym otwarciu oraz
 osobno potwierdzić zimny start z wybranego folderu w ShapeShifterze.
+
+### DOL-089 — Warning Review: przeciągana belka między panelami
+
+**Zakres:** Warning Review jako pierwszy widok. Przeciągnięcie pionowej
+belki zmienia szerokość listy ostrzeżeń i panelu treści bez zmiany
+rozmiaru okna. Pozostałe okna poza zakresem pierwszego wdrożenia.
+
+**Warunek ukończenia:** własny separator Intuition/GadTools, bez
+zależności od ReAction. Minimalna szerokość obu paneli wynika z
+czcionki; przeciąganie pokazuje położenie belki, a układ zmienia się
+po puszczeniu. Zaznaczenie, przewinięcie, kolejność ostrzeżeń,
+zatwierdzenia i liczniki czasu pozostają bez zmian. Sprawdzić
+640×256 z Topaz/8 i dłuższymi tłumaczeniami, także po zmianie
+rozmiaru okna. Zachować ścieżkę zgodną z AmigaOS 2.04.
