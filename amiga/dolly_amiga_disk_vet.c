@@ -7751,9 +7751,9 @@ static void choose_hfs_repair_method(VetWindow *v) {
     const int extent_copy=v->hfs_repair_issue==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR;
     const int flat_index_write=v->hfs_flat_index_edits && v->hfs_flat_index_edits[1].limit;
     const int leaf_header=hfs_leaf_header_repair(v->hfs_repair_issue);
-    const int journal_fresh=thread_copy && v->hfs_repair_available && v->hfs_flat_index_edits &&
+    const int journal_fresh=AslBase && thread_copy && v->hfs_repair_available && v->hfs_flat_index_edits &&
         v->hfs_thread_restore_available && hfs_file_can_write(v);
-    const int journal_restore=v->hfs_thread_restore_available && hfs_file_can_write(v);
+    const int journal_restore=AslBase && v->hfs_thread_restore_available && hfs_file_can_write(v);
     const int copy_only=thread_copy || (hfs_reviewed_tree_edit(v->hfs_repair_issue) &&
                         !partition && !apm && !flat_index_write) ||
                         (partition && v->hfs_partition_repair->projected_copy_only) ||
