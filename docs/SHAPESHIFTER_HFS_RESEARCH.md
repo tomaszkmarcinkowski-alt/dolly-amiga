@@ -134,14 +134,15 @@ volume in AmigaOS. Whole Apple transfers do not generate DLRP files.
 dolly-image import-apple volume.hfv driver-template.hda prepared.hda
 ```
 
-Supply a trusted 512-byte-sector APM template containing a map entry,
+Supply a trusted, non-hybrid 512-byte-sector APM template containing a map entry,
 one Macintosh SCSI driver entry (`Apple_Driver` or `Apple_Driver43`) and
 one `Apple_HFS` entry with data at the start of that partition. The
 portable builder retains the driver area and its descriptor, updates
 the disk and volume lengths, and streams the FileDisk after the driver.
 Gaps outside the driver and map entries are zeroed. The input volume
 keeps its exact length and bytes. The builder checks geometry and bounds
-and leaves driver and guest compatibility to verification in ShapeShifter.
+and rejects MBR/APM and RDB/APM hybrid templates before any output is
+created. Verify driver and guest compatibility in ShapeShifter.
 
 The command creates a new RAW disk image. The native import uses the same
 portable builder directly through the existing Restore write path.
@@ -188,30 +189,24 @@ and unit and forwards SCSI requests. Pointing it at the parent physical
 unit exposes the parent disk from LBA 0. The DeviceDisk range fields do
 not apply to Direct SCSI. [ShapeShifter manual](https://ftp.fau.de/aminet/misc/emu/ShapeShifter311.lha) · [ShapeShifter source](https://ftp.fau.de/aminet/misc/emu/ShapeShifter_src.lha)
 
-### Confirm overwriting the destination
+### Confirm the write range
 
-Before importing, probe the selected destination in read-only mode. Use
-recognized on-disk structures to identify its current filesystem. If the
-destination already contains an Apple Partition Map, inspect the volumes
-inside it within their validated bounds. Report the RDB DosType separately
-as the configured type. If the probe cannot confirm a filesystem, show
-**Filesystem not recognized** or **Filesystem could not be verified** as
-appropriate. An inconclusive probe does not establish that the partition
-is empty.
+In Warning Review, check that **Overwrite destination** names the
+intended device and range. A complete Apple disk, with its map and
+driver, is written only to a whole device starting at LBA 0. For a
+DeviceDisk on an Amiga RDB partition, only the flat volume is written
+within that selected partition; Dolly does not replace the RDB with
+an Apple map. An unrecognized filesystem does not mean the target is
+empty. Back it up before proceeding.
 
-Always show an **Overwrite destination partition** entry in Warning Review
-for this import. Under **DESTINATION**, show the device, unit, RDB partition
-number and name, and the detected filesystem or probe result. Explain that
-writing the Apple disk layout and volume will overwrite existing contents
-and can make existing data unrecoverable. Recommend making a backup first.
-Reuse the existing ten-second destructive confirmation. Enable **Proceed**
-after the countdown and keep **Cancel** available throughout. Require
-approval before any write. Recheck the destination identity and range before
-writing. Test recognized, unrecognized and unreadable metadata, and verify
-that cancellation leaves the destination byte-for-byte unchanged.
+## What is not covered
 
-## Proposed project sequence
-
-1. Read-only identification now reports HFS Standard, HFS Plus, wrapped HFS Plus, HFSX and APM in the flat-file selection status and in Restore compatibility review. The probe checks 512-byte sectors, up to 128 map entries, partition overlap and the bounds of Driver Descriptor Record and Apple partition data ranges. An unrecognized result does not establish that a partition is empty. Restore keeps its existing raw-transfer workflow and prompts before writing. Inventory integration and reporting per-volume APM details remain follow-ups.
-2. Implement and test FileDisk import with APM and a compatible Macintosh driver, and both export modes, through the existing device I/O. Verify that all sectors outside the selected RDB partition remain unchanged. Rejection cases include an incorrect transfer offset, an overrun and a small destination. Validate the resulting media separately in ShapeShifter with HFS Standard and a Mac OS 8.1 HFS Plus data volume.
-3. Prototype a no-relocation shrink on a clean, staged volume. Add controlled growth and relocation only after size, metadata and guest compatibility tests. Keep resize confirmation separate from copying a same-size extent.
+- Whole-disk copies and driver templates on hybrid partition maps.
+- Resizing an APM in place, or resizing HFS Plus or HFSX directly.
+  An eligible HFS Plus volume can instead be converted to a new
+  HFS Standard volume during transfer.
+- General reconstruction of a damaged HFS catalog, or broad HFS Plus
+  and HFSX filesystem repair. Disk Vet repairs selected Classic HFS
+  defects when the surviving metadata proves the correction.
+- Physical controller qualification. The tests document disposable
+  images in WinUAE and guest startup in ShapeShifter, not hardware results.
