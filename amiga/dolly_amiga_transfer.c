@@ -1268,15 +1268,26 @@ TRANSFER_UI_SIZE static int append_hfs_omissions(DollyWarnings *review,const Dol
 
 static const char *lock_hfs_filedisk(DollyAmigaTransfer *t,const char *path,void *buffer) {
     const uint64_t original=dolly_block_size(t->image.blocks);
+    const uint64_t container=t->apple_selection.entry?dolly_block_size(t->apm_original):0;
     uint32_t first_before,last_before,first_after,last_after;
     if(!extent_anchors(t->image.blocks,0,original,512u,buffer,&first_before,&last_before))
         return "Cannot verify the original FileDisk.";
     dolly_amiga_restore_source_close(&t->image);
-    if(dolly_amiga_restore_raw_exclusive(&t->image,path)!=DOLLY_BLOCK_OK ||
-       dolly_block_size(t->image.blocks)!=original ||
+    t->apm_original=NULL;
+    if(dolly_amiga_restore_raw_exclusive(&t->image,path)!=DOLLY_BLOCK_OK)
+        return "The image cannot be opened exclusively. No sectors were written.";
+    if(t->apple_selection.entry) {
+        DollyBlockSource *selected=NULL;
+        if(dolly_block_size(t->image.blocks)!=container ||
+           dolly_apple_open_selected_filedisk(t->image.blocks,&t->apple_selection,&selected)!=DOLLY_BLOCK_OK)
+            return "The selected Apple partition or containing image changed. No sectors were written.";
+        t->apm_original=t->image.apple_volume=t->image.blocks;
+        t->image.blocks=selected;
+    }
+    if(dolly_block_size(t->image.blocks)!=original ||
        !extent_anchors(t->image.blocks,0,original,512u,buffer,&first_after,&last_after) ||
        first_after!=first_before || last_after!=last_before)
-        return "The FileDisk changed or cannot be opened exclusively. No sectors were written.";
+        return "The source volume changed. No sectors were written.";
     return NULL;
 }
 #endif
@@ -1800,7 +1811,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             hfs_choice=!resume && !t->image.is_dly &&
                 dolly_block_size(t->image.blocks)!=t->target.length &&
                 dolly_shapeshifter_file_fits(t->target.length);
-            const int try_conversion=!resume && !t->apple_selection.entry && !t->image.is_dly &&
+            const int try_conversion=!resume && !t->image.is_dly &&
                 dolly_shapeshifter_file_fits(t->target.length);
 #else
             const int try_conversion=0;
