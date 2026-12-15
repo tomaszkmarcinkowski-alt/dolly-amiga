@@ -479,7 +479,7 @@ static int record_leaf_link(TreeScan *t,uint64_t offset,unsigned field,
 
 typedef struct HfsSemanticKey {
     uint64_t sector;
-    unsigned field,length;
+    unsigned field,length,available;
     unsigned char bytes[36];
 } HfsSemanticKey;
 
@@ -490,15 +490,22 @@ static int semantic_key(const TreeScan *t,unsigned record,HfsSemanticKey *out) {
     if(!key || key>t->max_key || at+((key+2u)&~1u)>=end)return 0;
     out->sector=t->node_at;
     out->field=at+2u;
+    out->available=0;
     if(t->max_key==7u) {
         if(key!=7u)return 0;
         out->field=at+1u;
         out->length=7u;
         memcpy(out->bytes,p+1u,7u);
     } else {
-        if(key<6u || p[6]>31u || p[6]>key-6u)return 0;
-        out->length=5u+p[6];
-        memcpy(out->bytes,p+2u,out->length);
+        const int fixed=t->index_patch && t->node[8]==0u && t->node[9]==2u &&
+                        key==37u && end-at==42u;
+        if(key<6u)return 0;
+        if(p[6]>31u || p[6]>key-6u) {
+            if(!fixed)return 0;
+            out->length=0;
+        } else out->length=5u+p[6];
+        out->available=fixed?sizeof(out->bytes):out->length;
+        memcpy(out->bytes,p+2u,out->available);
     }
     return 1;
 }
@@ -518,8 +525,10 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
         /* Require exact key equality after removing padding. This is a
          * deliberately stricter repair gate than ordinary topology audit;
          * it does not guess separators or collate unfamiliar scripts. */
-        if(!semantic_key(t,0,&first) || first.length!=separator->length)return TREE_BAD;
-        if(memcmp(first.bytes,separator->bytes,first.length)) {
+        if(!semantic_key(t,0,&first))return TREE_BAD;
+        const int different_length=first.length!=separator->length;
+        if(different_length && (t->max_key!=37u || separator->available!=36u))return TREE_BAD;
+        if(different_length || memcmp(first.bytes,separator->bytes,first.length)) {
             DollyHfsIndexPatch *p=t->index_patch;
             /* The leaf must also be confirmed by header, chain and graph.
              * Leave upper index levels and record sizes untouched. */

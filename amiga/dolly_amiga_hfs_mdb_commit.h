@@ -43,10 +43,11 @@ static inline int dolly_hfs_inline_index_edit(const unsigned char *mdb,uint64_t 
         const unsigned end=hfs_edit_read16(old+508u-2u*i);
         if(end<=record || end>table || end%2u || end-record<12u)return 0;
         if(first==record+2u) {
-            const unsigned key=old[record],len=old[record+6u];
-            if(key<6u || key>37u || len>31u || len>key-6u ||
-               next[record+6u]!=len || ((key+2u)&~1u)+4u!=end-record)return 0;
-            limit=first+5u+len;
+            const unsigned key=old[record],len=old[record+6u],new_len=next[record+6u];
+            if(key<6u || key>37u || new_len>31u || new_len>key-6u ||
+               ((key+2u)&~1u)+4u!=end-record ||
+               (new_len!=len && (key!=37u || end-record!=42u)))return 0;
+            limit=first+5u+new_len;
         }
         record=end;
     }

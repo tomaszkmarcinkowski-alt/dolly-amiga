@@ -65,6 +65,17 @@ if len(sys.argv)>1:
             subprocess.run([tool,"repair-hfs-mdb",str(original),str(repaired)],check=True)
             assert repaired.read_bytes()==expected.read_bytes()
             assert original.read_bytes()==before
+        full = (root/"NativeThreadExpected.hfv").read_bytes()
+        index = catalog(full) + 3*512
+        separator = index + struct.unpack_from(">H", full, index+508)[0]
+        for wrong_length in (1, 7, 255):
+            damaged = bytearray(full)
+            damaged[separator+6] = wrong_length
+            src, dst = root / "bad-index-length.hfv", root / "repaired-index-length.hfv"
+            src.write_bytes(damaged)
+            subprocess.run([tool,"repair-hfs-mdb",str(src),str(dst)],check=True)
+            assert dst.read_bytes() == full and src.read_bytes() == damaged
+            dst.unlink()
         single = bytearray((root/"NativeThreadExpected.hfv").read_bytes())
         h = catalog(single)
         rows = read_leaf(single, h+512) + read_leaf(single, h+1024)
