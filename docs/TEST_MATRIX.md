@@ -2588,6 +2588,16 @@ linked for MC68000. GUI behavior in the emulator remains unverified.
   fixed-slot Pascal key length and anchored single-leaf root. Originals
   remained unchanged. This is guarded repair of proved defects, not an
   arbitrary reconstruction of an inconsistent Catalog.
+- Native Classic catalog-thread journal, WinUAE AmigaOS 3.2 and MC68000:
+  the shared plugin/DOS adapter passed 11 console checks on two separate
+  FFS hardfiles, including wrong journal, busy target, same volume,
+  changed journal and a same-name replacement in the reopen gap. The
+  actual Disk Vet GUI on a fresh pair of FFS hardfiles then repaired a
+  flagged file-ID reference in place, saved the 2,180-byte journal on the
+  other volume, undid the repair, cold-started WinUAE and finished the
+  repair using the same journal. The three exported FileDisk states and
+  the retained journal matched their byte references. No physical media
+  was used.
 - Native MC68000 conversion of the Polish Basic fixture in a synthetic
   Classic wrapper reproduced the already cold-booted HFS Standard
   reference byte for byte. An Apple-formatted populated wrapper and its
