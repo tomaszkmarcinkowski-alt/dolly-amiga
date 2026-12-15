@@ -11,7 +11,8 @@ typedef struct DollyWarning DollyWarning;
 typedef int (*DollyWarningAction)(DollyWarning *warning);
 struct DollyWarning {
     struct Node node;
-    char row[48];
+    char row[48]; /* GadTools display caption, recalculated for each view. */
+    const char *title; /* Complete caption, owned by this warning. */
     char *text;
     const char *button;
     DollyWarningAction action;

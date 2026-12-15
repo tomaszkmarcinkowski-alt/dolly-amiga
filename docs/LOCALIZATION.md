@@ -328,3 +328,11 @@ Sources: [AmigaOS Translation Guidelines](https://wiki.amigaos.net/wiki/Translat
 [Workbench localization](https://wiki.amigaos.net/wiki/AmigaOS_Manual%3A_Workbench_Localization),
 [AmigaDOS character-set conversion](https://wiki.amigaos.net/wiki/AmigaOS_Manual%3A_AmigaDOS_Command_Reference),
 [FlexCat catalog format implementation](https://github.com/adtools/flexcat/blob/master/src/createcat.c).
+
+Warning Review now measures list captions with the current GadTools font.
+The split gives long captions more room where possible, without increasing the
+minimum screen size or taking room required by the details pane and its controls.
+Captions that do not fit show `...`; selecting one shows its full original
+caption above the details. This also applies to rows appended after a user
+choice, such as HFS conversion omissions. This is automatic sizing, not a
+draggable divider.
