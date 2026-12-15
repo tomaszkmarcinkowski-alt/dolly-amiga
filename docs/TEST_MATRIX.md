@@ -2654,6 +2654,13 @@ linked for MC68000. GUI behavior in the emulator remains unverified.
   the sparse sample and 7.6× less for an all-allocated sample (median
   of three paired runs); this is not an emulator or full Disk Vet
   measurement, and each variant still reads the same 18 sectors.
+  A matched `-Os` MC68000 probe (WinUAE AmigaOS 3.1, accelerated 68000,
+  E-Clock at 709,379 Hz; 32 audits per run, three pairs) measured about
+  95.6× for the sparse and 7.6× for the filled in-memory fixture, with
+  the same 576 sector reads per run. The same optimized `hfs.plugin`
+  then passed all 11 native FileDisk journal cases on AmigaOS 3.2;
+  12 exported FileDisks and two newly written journals matched their
+  byte references. No physical media was used.
 
 ### ShapeShifter export prototype
 
