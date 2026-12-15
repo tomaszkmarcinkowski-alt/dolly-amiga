@@ -742,3 +742,21 @@ VET5_COPY_NO_MAP	La riparazione sul posto richiede una mappa verificata senza pa
 VET5_COPY_NO_APM	Solo il volume selezionato verrà scritto in un nuovo FileDisk, senza APM. L'originale resta invariato.
 VET5_COPY_VERIFIED	Una copia riparata e verificata verrà salvata in un nuovo FileDisk. L'originale resta invariato.
 VET5_COPY_READONLY	L'originale è protetto da scrittura. Una copia riparata e verificata verrà salvata in un nuovo FileDisk.
+VET6_LEAF_PART	Dolly correggerà un campo verificato dell'intestazione delle foglie dell'albero B HFS nella partizione selezionata. Chiudi prima ShapeShifter.
+VET6_LEAF_FILE	Dolly correggerà un campo verificato dell'intestazione delle foglie dell'albero B HFS. Scollega prima questo FileDisk da ShapeShifter.
+VET6_EXT_PART	Dolly correggerà una chiave HFS verificata in Extents Overflow nella partizione selezionata. Chiudi prima ShapeShifter.
+VET6_EXT_FILE	Dolly correggerà una chiave HFS verificata in Extents Overflow. Scollega prima questo FileDisk da ShapeShifter.
+VET6_INDEX_PART	Dolly correggerà una chiave di indice verificata del catalogo HFS nella partizione selezionata. Chiudi prima ShapeShifter.
+VET6_INDEX_FILE	Dolly correggerà una chiave di indice verificata del catalogo HFS. Scollega prima questo FileDisk da ShapeShifter.
+VET6_DIR_COUNT	Dolly correggerà il conteggio verificato delle voci in una cartella HFS. Prima chiudi ShapeShifter o scollega il volume.
+VET6_NODE_MAP	Dolly segnerà come occupati i nodi verificati dell'albero B HFS in un solo settore della mappa. Prima chiudi ShapeShifter o scollega il volume. Dati e voci di catalogo restano invariati.
+VET6_LEAF_LINK	Dolly riparerà solo il collegamento verificato in una foglia dell'albero B HFS. Prima chiudi ShapeShifter o scollega il volume. Dati, bit di allocazione e mappe del disco restano invariati.
+VET6_BITMAP	Dolly segnerà come occupati i blocchi verificati in un settore della bitmap del volume selezionato. Prima chiudi ShapeShifter o scollega il volume. Dati, blocchi delle cartelle e mappe del disco restano invariati.
+VET6_MDB_RAW_APM	Dolly riparerà solo i campi MDB verificati del volume APM selezionato. Chiudi prima ShapeShifter. Se l'MDB primario è stato cancellato, quello di riserva può indicare una cartella sistema precedente.
+VET6_MDB_PART	Dolly riparerà solo i campi HFS verificati dell'MDB nella partizione selezionata. Chiudi prima ShapeShifter. Se l'MDB primario è stato cancellato, quello di riserva può indicare una cartella sistema precedente.
+VET6_MDB_APM_IMAGE	Dolly riparerà solo il volume APM selezionato nell'immagine originale. Le altre partizioni e la mappa restano invariate. Scollega prima l'immagine. Se l'MDB primario è stato cancellato, quello di riserva può indicare una cartella sistema precedente.
+VET6_MDB_FILE	Dolly riparerà solo i campi HFS verificati dell'MDB nel FileDisk originale. Prima chiudi ShapeShifter o scollega l'immagine. Se l'MDB primario è stato cancellato, quello di riserva può indicare una cartella sistema precedente.
+VET6_COPY_LEAF	La riparazione verificata del campo dell'intestazione delle foglie dell'albero B verrà salvata in un nuovo FileDisk. L'originale resta invariato.
+VET6_COPY_EXT	La riparazione verificata dell'indice Extents Overflow verrà salvata in un nuovo FileDisk. L'originale resta invariato.
+VET6_COPY_INDEX	La riparazione verificata dell'indice verrà salvata in un nuovo FileDisk. L'originale resta invariato.
+VET6_COPY_THREAD	Dolly riparerà il riferimento di catalogo mancante e l'intestazione del suo albero in un nuovo FileDisk. L'originale resta invariato.

@@ -742,3 +742,21 @@ VET5_COPY_NO_MAP	Naprawa w miejscu wymaga zweryfikowanej mapy bez nakładającyc
 VET5_COPY_NO_APM	Tylko wybrany wolumen trafi do nowego FileDisku, bez mapy APM. Oryginał pozostanie bez zmian.
 VET5_COPY_VERIFIED	Zweryfikowana, naprawiona kopia trafi do nowego FileDisku. Oryginał pozostanie bez zmian.
 VET5_COPY_READONLY	Oryginał jest chroniony przed zapisem. Zweryfikowana, naprawiona kopia trafi do nowego FileDisku.
+VET6_LEAF_PART	Dolly poprawi jedno zweryfikowane pole nagłówka liści drzewa B HFS na wybranej partycji. Najpierw zamknij ShapeShiftera.
+VET6_LEAF_FILE	Dolly poprawi jedno zweryfikowane pole nagłówka liści drzewa B HFS. Najpierw odłącz ten FileDisk od ShapeShiftera.
+VET6_EXT_PART	Dolly poprawi jeden zweryfikowany klucz HFS w Extents Overflow na wybranej partycji. Najpierw zamknij ShapeShiftera.
+VET6_EXT_FILE	Dolly poprawi jeden zweryfikowany klucz HFS w Extents Overflow. Najpierw odłącz ten FileDisk od ShapeShiftera.
+VET6_INDEX_PART	Dolly poprawi jeden zweryfikowany klucz indeksu katalogu HFS na wybranej partycji. Najpierw zamknij ShapeShiftera.
+VET6_INDEX_FILE	Dolly poprawi jeden zweryfikowany klucz indeksu katalogu HFS. Najpierw odłącz ten FileDisk od ShapeShiftera.
+VET6_DIR_COUNT	Dolly poprawi zweryfikowaną liczbę pozycji w jednym katalogu HFS. Najpierw zamknij ShapeShiftera lub odłącz wolumen.
+VET6_NODE_MAP	Dolly oznaczy zweryfikowane węzły drzewa B HFS jako zajęte w jednym sektorze mapy. Najpierw zamknij ShapeShiftera lub odłącz wolumen. Dane i wpisy katalogu pozostaną bez zmian.
+VET6_LEAF_LINK	Dolly naprawi tylko jeden zweryfikowany odsyłacz w liściu drzewa B HFS. Najpierw zamknij ShapeShiftera lub odłącz wolumen. Dane, bity alokacji i mapy dysku pozostaną bez zmian.
+VET6_BITMAP	Dolly oznaczy zweryfikowane bloki jako zajęte w jednym sektorze mapy bitowej wybranego wolumenu. Najpierw zamknij ShapeShiftera lub odłącz wolumen. Dane, bloki katalogów i mapy dysku pozostaną bez zmian.
+VET6_MDB_RAW_APM	Dolly naprawi tylko zweryfikowane pola MDB na wybranym wolumenie APM. Najpierw zamknij ShapeShiftera. Jeśli główny MDB został wymazany, zapasowy może wskazywać starszy folder systemowy.
+VET6_MDB_PART	Dolly naprawi tylko zweryfikowane pola MDB HFS na wybranej partycji. Najpierw zamknij ShapeShiftera. Jeśli główny MDB został wymazany, zapasowy może wskazywać starszy folder systemowy.
+VET6_MDB_APM_IMAGE	Dolly naprawi tylko wybrany wolumen APM w oryginalnym obrazie. Inne partycje i mapa pozostaną bez zmian. Najpierw odłącz obraz. Jeśli główny MDB został wymazany, zapasowy może wskazywać starszy folder systemowy.
+VET6_MDB_FILE	Dolly naprawi tylko zweryfikowane pola MDB HFS w oryginalnym FileDisku. Najpierw zamknij ShapeShiftera lub odłącz obraz. Jeśli główny MDB został wymazany, zapasowy może wskazywać starszy folder systemowy.
+VET6_COPY_LEAF	Naprawa zweryfikowanego pola nagłówka liści drzewa B zostanie zapisana do nowego FileDisku. Oryginał pozostanie bez zmian.
+VET6_COPY_EXT	Naprawa indeksu Extents Overflow zostanie zapisana do nowego FileDisku. Oryginał pozostanie bez zmian.
+VET6_COPY_INDEX	Zweryfikowana naprawa indeksu zostanie zapisana do nowego FileDisku. Oryginał pozostanie bez zmian.
+VET6_COPY_THREAD	Dolly odbuduje brakujący wpis powiązania w katalogu i poprawi nagłówek drzewa w nowym FileDisku. Oryginał pozostanie bez zmian.

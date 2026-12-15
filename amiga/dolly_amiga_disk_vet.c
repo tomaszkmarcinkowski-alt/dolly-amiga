@@ -7781,45 +7781,33 @@ static void choose_hfs_repair_method(VetWindow *v) {
     built=built && (!writable ||
         dolly_warning_add(&review,DOLLY_TEXT(VET_REPAIR_IN_PLACE),
             leaf_header?(partition || apm?
-            "Correct one verified HFS B-tree leaf header field in the selected partition. Quit ShapeShifter first.":
-            "Correct one verified HFS B-tree leaf header field. Detach this FileDisk from ShapeShifter first."):
+            DOLLY_TEXT(VET6_LEAF_PART):
+            DOLLY_TEXT(VET6_LEAF_FILE)):
             extent_copy?(partition || apm?
-            "Correct one verified HFS Extents Overflow key in the selected partition. Quit ShapeShifter first.":
-            "Correct one verified HFS Extents Overflow key. Detach this FileDisk from ShapeShifter first."):
+            DOLLY_TEXT(VET6_EXT_PART):
+            DOLLY_TEXT(VET6_EXT_FILE)):
             index_copy?(partition || apm?
-            "Correct one verified HFS catalog index key in the selected partition. Quit ShapeShifter first.":
-            "Correct one verified HFS catalog index key. Detach this FileDisk from ShapeShifter first."):
+            DOLLY_TEXT(VET6_INDEX_PART):
+            DOLLY_TEXT(VET6_INDEX_FILE)):
             v->hfs_repair_issue==DOLLY_HFS_DIR_VALENCE_REPAIR?
-            "Correct one verified HFS directory item count. Quit ShapeShifter or detach the volume first.":
+            DOLLY_TEXT(VET6_DIR_COUNT):
             v->hfs_repair_issue==DOLLY_HFS_NODE_MAP_REPAIR?
-            "Mark verified HFS B-tree nodes used in one map sector. "
-            "Quit ShapeShifter or detach the volume first. No data or catalog records will be changed.":
+            DOLLY_TEXT(VET6_NODE_MAP):
             (v->hfs_repair_issue==DOLLY_HFS_LEAF_BACKLINK_REPAIR ||
              v->hfs_repair_issue==DOLLY_HFS_LEAF_FORWARD_REPAIR)?
-            "Repair only the verified link in one HFS B-tree leaf. "
-            "Quit ShapeShifter or detach the volume first. Data, allocation bits and disk maps stay unchanged.":
+            DOLLY_TEXT(VET6_LEAF_LINK):
             v->hfs_repair_issue==DOLLY_HFS_BITMAP_REPAIR?
-            "Mark verified used blocks in one allocation bitmap sector of the selected volume. "
-            "Quit ShapeShifter or detach the volume first. Data, directory blocks and disk maps stay unchanged.":
-            raw_apm?"Repair only the verified directory-block fields in the selected APM volume. "
-            "Quit ShapeShifter first. If the primary MDB was erased, the backup may carry "
-            "an older startup folder.":
-            partition?"Repair only the verified HFS directory-block fields in the selected partition. "
-            "Quit ShapeShifter first. If the primary MDB was erased, the backup may carry "
-            "an older startup folder.":
-            apm?"Repair only the selected APM volume in the original image. Other partitions "
-            "and the partition map stay unchanged. Detach the disk image first. If the primary MDB "
-            "was erased, the backup may carry an older startup folder.":
-            "Repair only the verified HFS directory-block fields in the original FileDisk. "
-            "Quit ShapeShifter or detach the image first. If the primary MDB was erased, "
-            "the backup may carry an older startup folder.",DOLLY_TEXT(VET_REPAIR_PLAIN)));
+            DOLLY_TEXT(VET6_BITMAP):
+            raw_apm?DOLLY_TEXT(VET6_MDB_RAW_APM):
+            partition?DOLLY_TEXT(VET6_MDB_PART):
+            apm?DOLLY_TEXT(VET6_MDB_APM_IMAGE):
+            DOLLY_TEXT(VET6_MDB_FILE),DOLLY_TEXT(VET_REPAIR_PLAIN)));
     if(built && writable)inplace=review.count;
     built=built && (!can_copy || dolly_warning_add(&review,DOLLY_TEXT(VET_REPAIR_TO_IMAGE),
-            leaf_header?"Save the verified B-tree leaf header field repair to a new FileDisk. The original stays unchanged.":
-            extent_copy?"Save the verified Extents Overflow index repair to a new FileDisk. The original stays unchanged.":
-            index_copy?"Save the verified index repair to a new FileDisk. The original stays unchanged.":
-            thread_copy?"Repair the missing catalog thread and its tree header in a new FileDisk. "
-            "The original stays unchanged.":
+            leaf_header?DOLLY_TEXT(VET6_COPY_LEAF):
+            extent_copy?DOLLY_TEXT(VET6_COPY_EXT):
+            index_copy?DOLLY_TEXT(VET6_COPY_INDEX):
+            thread_copy?DOLLY_TEXT(VET6_COPY_THREAD):
             copy_only?DOLLY_TEXT(VET5_COPY_NO_MAP):
             (apm || raw_apm)?DOLLY_TEXT(VET5_COPY_NO_APM):
             writable?DOLLY_TEXT(VET5_COPY_VERIFIED):

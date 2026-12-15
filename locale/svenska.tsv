@@ -742,3 +742,21 @@ VET5_COPY_NO_MAP	Reparation på plats kräver en verifierad karta utan överlapp
 VET5_COPY_NO_APM	Bara den valda volymen skrivs till en ny FileDisk, utan APM. Originalet ändras inte.
 VET5_COPY_VERIFIED	En verifierad, reparerad kopia skrivs till en ny FileDisk. Originalet ändras inte.
 VET5_COPY_READONLY	Originalet är skrivskyddat. En verifierad, reparerad kopia skrivs till en ny FileDisk.
+VET6_LEAF_PART	Dolly rättar ett verifierat fält i HFS B-trädets lövhuvud på vald partition. Avsluta ShapeShifter först.
+VET6_LEAF_FILE	Dolly rättar ett verifierat fält i HFS B-trädets lövhuvud. Koppla först loss denna FileDisk från ShapeShifter.
+VET6_EXT_PART	Dolly rättar en verifierad HFS-nyckel i Extents Overflow på vald partition. Avsluta ShapeShifter först.
+VET6_EXT_FILE	Dolly rättar en verifierad HFS-nyckel i Extents Overflow. Koppla först loss denna FileDisk från ShapeShifter.
+VET6_INDEX_PART	Dolly rättar en verifierad indexnyckel i HFS-katalogen på vald partition. Avsluta ShapeShifter först.
+VET6_INDEX_FILE	Dolly rättar en verifierad indexnyckel i HFS-katalogen. Koppla först loss denna FileDisk från ShapeShifter.
+VET6_DIR_COUNT	Dolly rättar det verifierade antalet poster i en HFS-katalog. Avsluta först ShapeShifter eller koppla loss volymen.
+VET6_NODE_MAP	Dolly markerar verifierade noder i HFS B-trädet som använda i en kartsektor. Avsluta först ShapeShifter eller koppla loss volymen. Data och katalogposter ändras inte.
+VET6_LEAF_LINK	Dolly reparerar bara den verifierade länken i ett löv i HFS B-trädet. Avsluta först ShapeShifter eller koppla loss volymen. Data, allokeringsbitar och diskkartor ändras inte.
+VET6_BITMAP	Dolly markerar verifierade block som använda i en bitkartesektor på vald volym. Avsluta först ShapeShifter eller koppla loss volymen. Data, katalogblock och diskkartor ändras inte.
+VET6_MDB_RAW_APM	Dolly reparerar bara verifierade MDB-fält på vald APM-volym. Avsluta ShapeShifter först. Om primär MDB har raderats kan reserv-MDB peka på en äldre systemmapp.
+VET6_MDB_PART	Dolly reparerar bara verifierade HFS-MDB-fält på vald partition. Avsluta ShapeShifter först. Om primär MDB har raderats kan reserv-MDB peka på en äldre systemmapp.
+VET6_MDB_APM_IMAGE	Dolly reparerar bara vald APM-volym i originalavbilden. Andra partitioner och kartan ändras inte. Koppla loss avbilden först. Om primär MDB har raderats kan reserv-MDB peka på en äldre systemmapp.
+VET6_MDB_FILE	Dolly reparerar bara verifierade HFS-MDB-fält i ursprunglig FileDisk. Avsluta först ShapeShifter eller koppla loss avbilden. Om primär MDB har raderats kan reserv-MDB peka på en äldre systemmapp.
+VET6_COPY_LEAF	Den verifierade lagningen av B-trädets lövhuvud sparas i en ny FileDisk. Originalet ändras inte.
+VET6_COPY_EXT	Den verifierade reparationen av Extents Overflow-indexet sparas i en ny FileDisk. Originalet ändras inte.
+VET6_COPY_INDEX	Den verifierade indexreparationen sparas i en ny FileDisk. Originalet ändras inte.
+VET6_COPY_THREAD	Den saknade katalogreferensen och trädhuvudet repareras i en ny FileDisk. Originalet ändras inte.

@@ -742,3 +742,21 @@ VET5_COPY_NO_MAP	Oprava na místě vyžaduje ověřenou mapu bez překryvu oddí
 VET5_COPY_NO_APM	Do nového FileDisku se zapíše jen vybraný svazek, bez APM. Originál se nezmění.
 VET5_COPY_VERIFIED	Ověřená opravená kopie se zapíše do nového FileDisku. Originál se nezmění.
 VET5_COPY_READONLY	Originál je chráněn proti zápisu. Ověřená opravená kopie se zapíše do nového FileDisku.
+VET6_LEAF_PART	Dolly opraví jedno ověřené pole hlavičky listů B-stromu HFS na vybraném oddílu. Nejprve ukončete ShapeShifter.
+VET6_LEAF_FILE	Dolly opraví jedno ověřené pole hlavičky listů B-stromu HFS. Nejprve odpojte tento FileDisk od ShapeShifteru.
+VET6_EXT_PART	Dolly opraví jeden ověřený klíč HFS v Extents Overflow na vybraném oddílu. Nejprve ukončete ShapeShifter.
+VET6_EXT_FILE	Dolly opraví jeden ověřený klíč HFS v Extents Overflow. Nejprve odpojte tento FileDisk od ShapeShifteru.
+VET6_INDEX_PART	Dolly opraví jeden ověřený klíč indexu katalogu HFS na vybraném oddílu. Nejprve ukončete ShapeShifter.
+VET6_INDEX_FILE	Dolly opraví jeden ověřený klíč indexu katalogu HFS. Nejprve odpojte tento FileDisk od ShapeShifteru.
+VET6_DIR_COUNT	Dolly opraví ověřený počet položek v jednom adresáři HFS. Nejprve ukončete ShapeShifter nebo odpojte svazek.
+VET6_NODE_MAP	Dolly označí ověřené uzly B-stromu HFS jako obsazené v jednom sektoru mapy. Nejprve ukončete ShapeShifter nebo odpojte svazek. Data ani záznamy katalogu se nezmění.
+VET6_LEAF_LINK	Dolly opraví pouze ověřený odkaz v jednom listu B-stromu HFS. Nejprve ukončete ShapeShifter nebo odpojte svazek. Data, alokační bity ani mapy disku se nezmění.
+VET6_BITMAP	Dolly označí ověřené bloky jako obsazené v jednom sektoru bitové mapy vybraného svazku. Nejprve ukončete ShapeShifter nebo odpojte svazek. Data, bloky adresářů ani mapy disku se nezmění.
+VET6_MDB_RAW_APM	Dolly opraví jen ověřená pole MDB na vybraném svazku APM. Nejprve ukončete ShapeShifter. Pokud byl hlavní MDB vymazán, záložní může ukazovat na starší systémovou složku.
+VET6_MDB_PART	Dolly opraví jen ověřená pole MDB HFS na vybraném oddílu. Nejprve ukončete ShapeShifter. Pokud byl hlavní MDB vymazán, záložní může ukazovat na starší systémovou složku.
+VET6_MDB_APM_IMAGE	Dolly opraví jen vybraný svazek APM v původním obrazu. Ostatní oddíly a mapa zůstanou beze změny. Nejprve odpojte obraz. Pokud byl hlavní MDB vymazán, záložní může ukazovat na starší systémovou složku.
+VET6_MDB_FILE	Dolly opraví jen ověřená pole MDB HFS v původním FileDisku. Nejprve ukončete ShapeShifter nebo odpojte obraz. Pokud byl hlavní MDB vymazán, záložní může ukazovat na starší systémovou složku.
+VET6_COPY_LEAF	Ověřená oprava pole hlavičky listů B-stromu se uloží do nového FileDisku. Originál se nezmění.
+VET6_COPY_EXT	Ověřená oprava indexu Extents Overflow se uloží do nového FileDisku. Originál se nezmění.
+VET6_COPY_INDEX	Ověřená oprava indexu se uloží do nového FileDisku. Originál se nezmění.
+VET6_COPY_THREAD	Dolly opraví chybějící vlákno katalogu a hlavičku jeho stromu v novém FileDisku. Originál se nezmění.

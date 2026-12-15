@@ -742,3 +742,21 @@ VET5_COPY_NO_MAP	Korjaus paikallaan vaatii varmennetun osiokartan ilman päälle
 VET5_COPY_NO_APM	Vain valittu taltio kirjoitetaan uuteen FileDiskiin ilman APM:ää. Alkuperäinen ei muutu.
 VET5_COPY_VERIFIED	Varmennettu korjattu kopio kirjoitetaan uuteen FileDiskiin. Alkuperäinen ei muutu.
 VET5_COPY_READONLY	Alkuperäinen on kirjoitussuojattu. Varmennettu korjattu kopio kirjoitetaan uuteen FileDiskiin.
+VET6_LEAF_PART	Dolly korjaa yhden varmennetun HFS-B-puun lehtiotsakkeen kentän valitulla osiolla. Sulje ensin ShapeShifter.
+VET6_LEAF_FILE	Dolly korjaa yhden varmennetun HFS-B-puun lehtiotsakkeen kentän. Irrota tämä FileDisk ensin ShapeShifterista.
+VET6_EXT_PART	Dolly korjaa yhden varmennetun HFS:n Extents Overflow -avaimen valitulla osiolla. Sulje ensin ShapeShifter.
+VET6_EXT_FILE	Dolly korjaa yhden varmennetun HFS:n Extents Overflow -avaimen. Irrota tämä FileDisk ensin ShapeShifterista.
+VET6_INDEX_PART	Dolly korjaa yhden varmennetun HFS-luettelon indeksin avaimen valitulla osiolla. Sulje ensin ShapeShifter.
+VET6_INDEX_FILE	Dolly korjaa yhden varmennetun HFS-luettelon indeksin avaimen. Irrota tämä FileDisk ensin ShapeShifterista.
+VET6_DIR_COUNT	Dolly korjaa yhden HFS-hakemiston varmennetun kohdemäärän. Sulje ensin ShapeShifter tai irrota taltio.
+VET6_NODE_MAP	Dolly merkitsee varmennetut HFS-B-puun solmut käytetyiksi yhdessä karttasektorissa. Sulje ensin ShapeShifter tai irrota taltio. Tiedot ja luettelotietueet eivät muutu.
+VET6_LEAF_LINK	Dolly korjaa vain yhden HFS-B-puun lehden varmennetun linkin. Sulje ensin ShapeShifter tai irrota taltio. Tiedot, varausbitit ja levykartat eivät muutu.
+VET6_BITMAP	Dolly merkitsee varmennetut lohkot käytetyiksi valitun taltion bittikartan yhdessä sektorissa. Sulje ensin ShapeShifter tai irrota taltio. Tiedot, hakemistolohkot ja levykartat eivät muutu.
+VET6_MDB_RAW_APM	Dolly korjaa vain valitun APM-taltion varmennetut MDB-kentät. Sulje ensin ShapeShifter. Jos ensisijainen MDB on pyyhitty, vara-MDB voi osoittaa vanhempaan järjestelmäkansioon.
+VET6_MDB_PART	Dolly korjaa vain valitun osion varmennetut HFS-MDB-kentät. Sulje ensin ShapeShifter. Jos ensisijainen MDB on pyyhitty, vara-MDB voi osoittaa vanhempaan järjestelmäkansioon.
+VET6_MDB_APM_IMAGE	Dolly korjaa vain alkuperäisen kuvan valitun APM-taltion. Muut osiot ja osiokartta eivät muutu. Irrota kuva ensin. Jos ensisijainen MDB on pyyhitty, vara-MDB voi osoittaa vanhempaan järjestelmäkansioon.
+VET6_MDB_FILE	Dolly korjaa vain alkuperäisen FileDiskin varmennetut HFS-MDB-kentät. Sulje ensin ShapeShifter tai irrota kuva. Jos ensisijainen MDB on pyyhitty, vara-MDB voi osoittaa vanhempaan järjestelmäkansioon.
+VET6_COPY_LEAF	B-puun lehtiotsakkeen kentän varmennettu korjaus tallennetaan uuteen FileDiskiin. Alkuperäinen ei muutu.
+VET6_COPY_EXT	Extents Overflow -indeksin varmennettu korjaus tallennetaan uuteen FileDiskiin. Alkuperäinen ei muutu.
+VET6_COPY_INDEX	Indeksin varmennettu korjaus tallennetaan uuteen FileDiskiin. Alkuperäinen ei muutu.
+VET6_COPY_THREAD	Puuttuva luetteloviite ja puun otsake korjataan uudessa FileDiskissä. Alkuperäinen ei muutu.
