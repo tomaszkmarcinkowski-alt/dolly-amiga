@@ -417,6 +417,13 @@ static CopyBackend selected_copy_backend(void) {
     const uint64_t source_bytes=selected_source.partition_length_bytes;
     const uint64_t target_bytes=selected_target.partition_length_bytes;
     const int resize=copy_mode==2u;
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    if(resize && type==UINT32_C(0x48465300) &&
+       selected_source.kind==DOLLY_ENDPOINT_PARTITION &&
+       selected_target.kind==DOLLY_ENDPOINT_PARTITION &&
+       selected_target.selected_rdb_dos_type==type)
+        return dolly_amiga_operation_status(DOLLY_OPERATION_HFS)?COPY_BACKEND_UNAVAILABLE:COPY_BACKEND_MODULE;
+#endif
     const uint32_t capabilities=dolly_amiga_plugin_capabilities(type);
     if(capabilities&dolly_plugin_copy_slots(resize,source_bytes,target_bytes))
         return COPY_BACKEND_MODULE;
@@ -1833,7 +1840,8 @@ static MAIN_UI_SIZE void format_operation_summary(char text[OPERATION_SUMMARY_SI
     else if(transfer_result && t->image.apple_template)name="Build Macintosh disk";
     else if(transfer_result && t->whole_apple)name="Copy complete Apple disk";
     else if(transfer_result && t->hfs_projection==DOLLY_HFS_PROJECTION_CONVERT)name="Convert HFS Plus to HFS Standard";
-    else if(transfer_result && t->hfs_projection)name="Restore and resize HFS Standard";
+    else if(transfer_result && t->hfs_projection)
+        name=t->restoring?"Restore and resize HFS Standard":"Clone and resize HFS Standard";
     else if(selected_operation==DOLLY_DEMO_COPY) {
         snprintf(mode,sizeof(mode),"Copy (%s)",(const char *)copy_modes[copy_mode]);
         name=mode;
