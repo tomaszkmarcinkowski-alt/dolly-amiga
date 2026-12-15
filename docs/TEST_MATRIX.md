@@ -2616,6 +2616,12 @@ linked for MC68000. GUI behavior in the emulator remains unverified.
   that sole FileDisk to the Polish Mac OS 8.1 Finder without any other
   Mac medium or manual blessing. This qualifies the copied Basic System
   Folder, not direct installation to HFS+ or a full optional install.
+- The default `abf1307` MC68000 build restored the second of two volumes
+  from a separate APM image in WinUAE AmigaOS 3.2. The picker distinguished
+  HFS Standard and wrapped HFS+; the Roman option converted the selected
+  HFS+ volume and Dolly re-read and audited all 819,200 destination bytes.
+  The whole target matched its expected reference and the source APM image
+  matched its original hash. This was an isolated emulator test.
 - The default MC68000 build now includes the qualified native HFS paths.
   The wrapper allocation scan checks groups of bits without permitting
   any hole; sparse tests cover both ends and bitmap sector crossings.
