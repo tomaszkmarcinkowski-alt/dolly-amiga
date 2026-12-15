@@ -397,3 +397,23 @@ file, a request to save on the read-only source volume was refused,
 and saving to a separate disposable volume produced a valid report.
 The ADF's hash did not change. This does not qualify every language
 or every Disk Vet/SFS/RDB action on the final preview.
+
+### Dynamic RDB PART evidence
+
+The private `059f8ec` preview adds 18 messages for the read-only RDB PART
+survey and review, including the per-partition geometry and environment
+fields, conflict diagnostics, missing field notes, and cancellation result.
+LBA values, DosType, device names, and technical keys such as MaxTransfer,
+Mask and BootPri are unchanged. Lower-level plugin and post-approval export
+diagnostics are not covered by this pass. Catalog tests check the packed
+format signatures and the widest 32-bit and LBA evidence in all encodings.
+
+The exact executable and bundled catalogs were tested in foreground WinUAE
+AmigaOS 3.2 at 640×256 in Polish (ISO-8859-2 catalog with ISO Topaz/8) and
+French. The read-only damaged-RDB fixture surveyed 4,624 sectors and showed
+the surviving DH0 PART at LBA 1 and partition LBA 16 through 4623. Both pages
+of the localized review were checked, including the page containing unset
+BootBlocks, Baud and Control. Cancel returned to the RDB result without a
+draft in either language, and the fixture SHA-256 stayed
+`67dada48cfbb76786fde266246790872f4c5e398d6ad8b7bf07d9a07a65de6ed`.
+No draft was approved, exported or written; no physical media was used.
