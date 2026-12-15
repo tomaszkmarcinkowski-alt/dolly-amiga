@@ -237,28 +237,28 @@ static const char *check_set_member(const DollyDlySetInfo *set,ImageSetPart *par
     DollyBlockSource *container=NULL;
     DollyDlyImageInfo geometry;
     DollyBlockStatus status;
-    if(!part->image.file)return "Missing or cannot open";
+    if(!part->image.file)return DOLLY_TEXT(REST_PART_MISSING);
     if(dolly_amiga_image_file_size(part->image.file,&part->bytes)!=DOLLY_BLOCK_OK)
-        return "Cannot measure file";
+        return DOLLY_TEXT(REST_PART_SIZE);
     if(set->part) {
         unsigned char header[DOLLY_DLY_GEOM_END+DOLLY_DLY_NUMBERED_MSET_BYTES];
         DollyDlySetInfo info;
         if(part->bytes<sizeof(header) ||
            read_image(&part->image,0,header,sizeof(header)).status!=DOLLY_BLOCK_OK ||
            dolly_dly_set_unpack(header,sizeof(header),&info)!=DOLLY_BLOCK_OK)
-            return "Invalid part header";
+            return DOLLY_TEXT(REST_PART_BAD_HEADER);
         if(info.part!=index+1u || info.set_id!=set->set_id ||
            info.parts!=set->parts || info.first_lba!=set->first_lba ||
            info.sectors!=set->sectors || info.sector_bytes!=set->sector_bytes ||
            info.sectors_per_part!=set->sectors_per_part)
-            return "Wrong part or another image";
+            return DOLLY_TEXT(REST_PART_WRONG);
     }
     if(dolly_block_open_backend(part->bytes,read_image,keep_set_part,&part->image,&container)
-       !=DOLLY_BLOCK_OK)return "Cannot allocate part reader";
+       !=DOLLY_BLOCK_OK)return DOLLY_TEXT(REST_PART_READER);
     status=dolly_dly_probe_header(container,&geometry);
     dolly_block_close(container);
     if(status!=DOLLY_BLOCK_OK || !dolly_dly_set_matches(set,index,&geometry))
-        return "Invalid IFF DOLY header or geometry";
+        return DOLLY_TEXT(REST_PART_GEOMETRY);
     return NULL;
 }
 
@@ -273,7 +273,7 @@ static void set_problem_text(char text[SET_PROBLEM_BYTES],const SetReview *revie
                              const char *problem) {
     char name[280];
     set_member_name(name,review->stem,index);
-    snprintf(text,SET_PROBLEM_BYTES,"Part %lu/%lu\n\"%s\"\n%s",
+    snprintf(text,SET_PROBLEM_BYTES,DOLLY_FORMAT(REST_PART_DETAILS,"Part %lu/%lu\n\"%s\"\n%s"),
              (unsigned long)(index+1u),(unsigned long)review->set->info.parts,name,problem);
 }
 
@@ -289,7 +289,7 @@ static int locate_set_member(DollyWarning *warning,struct Window *parent) {
     part->image.file=Open((STRPTR)replacement.path,MODE_OLDFILE);
     part->problem=check_set_member(&review->set->info,part,index);
     set_problem_text(warning->text,review,index,
-                     part->problem?part->problem:"Replacement header accepted.");
+                     part->problem?part->problem:DOLLY_TEXT(REST_PART_ACCEPTED));
     if(part->problem)return 0;
     warning->window_action=NULL;
     warning->context=NULL;
@@ -300,7 +300,7 @@ static int locate_set_member(DollyWarning *warning,struct Window *parent) {
  * review could not be built. Validated handles stay open for transfer. */
 static int resolve_set_problems(ImageSet *set,const char *stem,struct Window *parent,
                                 DollyWarnings *pending) {
-    DollyWarnings review={.window_title=pending?NULL:"Dolly - Check image parts",
+    DollyWarnings review={.window_title=pending?NULL:DOLLY_TEXT(REST_PARTS_TITLE),
                           .resolve_rows=1,
                           .information_only=!stem};
     SetReview context={set,stem};
@@ -311,7 +311,7 @@ static int resolve_set_problems(ImageSet *set,const char *stem,struct Window *pa
     if(!problems)return 1;
     const unsigned kept=pending?pending->count:0;
     review.keep_window=pending && stem && problems+kept<=16u;
-    review.keep_text="Checking image compatibility...";
+    review.keep_text=DOLLY_TEXT(REST_PARTS_CHECK);
     review.choice_capacity=problems+kept;
     review.choices=calloc(review.choice_capacity,sizeof(*review.choices));
     if(!review.choices)return -1;
@@ -319,11 +319,11 @@ static int resolve_set_problems(ImageSet *set,const char *stem,struct Window *pa
         char label[46],details[SET_PROBLEM_BYTES];
         const char *problem=set->parts[i].problem;
         if(!problem)continue;
-        snprintf(label,sizeof(label),"Part %lu/%lu",(unsigned long)(i+1u),
+        snprintf(label,sizeof(label),DOLLY_FORMAT(REST_PART_LABEL,"Part %lu/%lu"),(unsigned long)(i+1u),
                  (unsigned long)set->info.parts);
         set_problem_text(details,&context,i,problem);
         DollyWarning *warning=dolly_warning_add_reserved(&review,label,details,
-                                      stem?"Locate file...":NULL,stem?sizeof(details):0u);
+                                      stem?DOLLY_TEXT(REST_PART_LOCATE):NULL,stem?sizeof(details):0u);
         if(!warning)goto out;
         if(stem) {
             warning->index=i;
@@ -349,9 +349,9 @@ typedef struct FirstPartReview {
 } FirstPartReview;
 
 static void describe_first_part(DollyWarning *warning,const FirstPartReview *review) {
-    snprintf(warning->text,SET_PROBLEM_BYTES,"Selected part %lu/%lu. Dolly needs part 1: \"%.240s\".\n%s",
+    snprintf(warning->text,SET_PROBLEM_BYTES,DOLLY_FORMAT(REST_PART_FIRST_DETAILS,"Selected part %lu/%lu. Dolly needs part 1: \"%.240s\".\n%s"),
              (unsigned long)review->set->part,(unsigned long)review->set->parts,review->name,
-             review->candidate->problem?review->candidate->problem:"Matching first part found.");
+             review->candidate->problem?review->candidate->problem:DOLLY_TEXT(REST_PART_FIRST_FOUND));
 }
 
 static int choose_first_part(DollyWarning *warning,struct Window *parent) {
@@ -373,9 +373,9 @@ static int choose_first_part(DollyWarning *warning,struct Window *parent) {
 
 static int review_first_part(const DollyDlySetInfo *set,const DollyEndpoint *image,const char *stem,
                              ImageSetPart *candidate,struct Window *parent,DollyWarnings *pending) {
-    DollyWarnings review={.window_title=pending?NULL:"Dolly - Check image parts",
+    DollyWarnings review={.window_title=pending?NULL:DOLLY_TEXT(REST_PARTS_TITLE),
                           .resolve_rows=1,.keep_window=pending!=NULL,
-                          .keep_text="Checking remaining image parts..."};
+                          .keep_text=DOLLY_TEXT(REST_PARTS_REMAINING)};
     const char *filename=(const char *)FilePart((STRPTR)image->path);
     const size_t directory=(size_t)(filename-image->path);
     char name[280],path[256],details[SET_PROBLEM_BYTES];
@@ -391,7 +391,7 @@ static int review_first_part(const DollyDlySetInfo *set,const DollyEndpoint *ima
     DollyWarning preview={.text=details};
     describe_first_part(&preview,&context);
     DollyWarning *warning=dolly_warning_add_reserved(&review,DOLLY_TEXT(XFER_FIRST_PART),details,
-                                   candidate->problem?"Locate file...":"Open first",sizeof(details));
+                                   candidate->problem?DOLLY_TEXT(REST_PART_LOCATE):DOLLY_TEXT(REST_PART_OPEN_FIRST),sizeof(details));
     if(warning) {
         warning->context=&context;
         warning->window_action=choose_first_part;

@@ -827,3 +827,19 @@ HFTXP_WRITE_UNVERIFIED	HFS-återupptagningen stoppades efter en overifierad skri
 HFTXP_READBACK	Kontrolläsningen av HFS matchade inte förväntat läge. Behåll den externa journalen.
 HFTXP_LEASE_FINAL	Exklusiv HFS-skrivåtkomst förlorades före slutkontrollen. Behåll den externa journalen.
 HFTXP_FINAL_STATE	HFS slutade i ett oväntat läge. Behåll den externa journalen.
+REST_PARTS_TITLE	Dolly - kontrollera avbildens delar
+REST_PARTS_CHECK	Kontrollerar avbildens kompatibilitet...
+REST_PARTS_REMAINING	Kontrollerar avbildens återstående delar...
+REST_PART_LABEL	Del %lu/%lu
+REST_PART_DETAILS	Del %lu/%lu\n"%s"\n%s
+REST_PART_MISSING	Filen saknas eller kan inte öppnas
+REST_PART_SIZE	Filens storlek kan inte fastställas
+REST_PART_BAD_HEADER	Ogiltigt delhuvud
+REST_PART_WRONG	Fel del eller en annan avbild
+REST_PART_READER	Ont om minne för att läsa delen
+REST_PART_GEOMETRY	Ogiltigt IFF DOLY-huvud eller ogiltig geometri
+REST_PART_ACCEPTED	Ersättningsfilens huvud godkändes.
+REST_PART_LOCATE	Leta upp fil...
+REST_PART_FIRST_DETAILS	Del %lu/%lu vald. Dolly behöver del 1: "%.240s".\n%s
+REST_PART_FIRST_FOUND	En matchande första del hittades.
+REST_PART_OPEN_FIRST	Öppna första

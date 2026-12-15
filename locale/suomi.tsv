@@ -827,3 +827,19 @@ HFTXP_WRITE_UNVERIFIED	HFS-korjaus pysähtyi varmentamattoman kirjoituksen jälk
 HFTXP_READBACK	HFS:n tarkistusluku ei vastannut odotettua tilaa. Säilytä ulkoinen loki.
 HFTXP_LEASE_FINAL	HFS:n kirjoitusoikeus katosi ennen lopputarkistusta. Säilytä ulkoinen loki.
 HFTXP_FINAL_STATE	HFS:n lopputila poikkesi odotetusta. Säilytä ulkoinen loki.
+REST_PARTS_TITLE	Dolly - tarkista levykuvan osat
+REST_PARTS_CHECK	Tarkistetaan levykuvan yhteensopivuutta...
+REST_PARTS_REMAINING	Tarkistetaan levykuvan loput osat...
+REST_PART_LABEL	Osa %lu/%lu
+REST_PART_DETAILS	Osa %lu/%lu\n"%s"\n%s
+REST_PART_MISSING	Tiedosto puuttuu tai sitä ei voi avata
+REST_PART_SIZE	Tiedoston kokoa ei voi selvittää
+REST_PART_BAD_HEADER	Virheellinen osan otsake
+REST_PART_WRONG	Väärä osa tai eri levykuva
+REST_PART_READER	Muisti ei riitä osan lukuun
+REST_PART_GEOMETRY	Virheellinen IFF DOLY -otsake tai geometria
+REST_PART_ACCEPTED	Korvaavan tiedoston otsake hyväksyttiin.
+REST_PART_LOCATE	Etsi tiedosto...
+REST_PART_FIRST_DETAILS	Valittu osa %lu/%lu. Dolly tarvitsee osan 1: "%.240s".\n%s
+REST_PART_FIRST_FOUND	Täsmäävä ensimmäinen osa löytyi.
+REST_PART_OPEN_FIRST	Avaa ensimmäinen

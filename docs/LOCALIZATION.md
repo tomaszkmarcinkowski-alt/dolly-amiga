@@ -278,6 +278,12 @@ English and every shipped catalog variant. The Macintosh review and
 both shared restore-source reviews now use the localized default window
 title rather than an English override.
 
+The multipart IFF DOLY restore dialogs also localize the part number,
+missing/wrong-part reasons, replacement status and file-picker actions.
+A host regression expands maximum filenames and part counters with
+each possible translated diagnostic and checks the native buffers.
+
+
 Sources: [AmigaOS Translation Guidelines](https://wiki.amigaos.net/wiki/Translation_Guidelines),
 [NDK OpenCatalogA autodoc](https://d0.se/autodocs/locale.library/OpenCatalogA),
 [Classic locale.library autodoc: search paths and cache](https://www.theflatnet.de/pub/cbm/amiga/AmigaDevDocs/locale.html),

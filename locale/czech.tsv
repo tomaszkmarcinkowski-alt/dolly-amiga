@@ -827,3 +827,19 @@ HFTXP_WRITE_UNVERIFIED	Obnova HFS se zastavila po neověřeném zápisu. Zachove
 HFTXP_READBACK	Kontrolní čtení HFS neodpovídá očekávanému stavu. Zachovejte externí žurnál.
 HFTXP_LEASE_FINAL	Výhradní zápis HFS byl ztracen před závěrečným ověřením. Zachovejte externí žurnál.
 HFTXP_FINAL_STATE	Konečný stav HFS je jiný, než se očekávalo. Zachovejte externí žurnál.
+REST_PARTS_TITLE	Dolly - kontrola částí obrazu
+REST_PARTS_CHECK	Kontrola kompatibility obrazu...
+REST_PARTS_REMAINING	Kontrola zbývajících částí obrazu...
+REST_PART_LABEL	Část %lu/%lu
+REST_PART_DETAILS	Část %lu/%lu\n"%s"\n%s
+REST_PART_MISSING	Soubor chybí nebo jej nelze otevřít
+REST_PART_SIZE	Nelze zjistit velikost souboru
+REST_PART_BAD_HEADER	Neplatná hlavička části
+REST_PART_WRONG	Nesprávná část nebo jiný obraz
+REST_PART_READER	Nedostatek paměti pro čtení části
+REST_PART_GEOMETRY	Neplatná hlavička IFF DOLY nebo geometrie
+REST_PART_ACCEPTED	Hlavička náhradního souboru přijata.
+REST_PART_LOCATE	Najít soubor...
+REST_PART_FIRST_DETAILS	Vybrána část %lu/%lu. Dolly potřebuje část 1: "%.240s".\n%s
+REST_PART_FIRST_FOUND	Nalezena odpovídající první část.
+REST_PART_OPEN_FIRST	Otevřít první

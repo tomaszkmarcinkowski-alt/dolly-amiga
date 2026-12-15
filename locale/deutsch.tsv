@@ -827,3 +827,19 @@ HFTXP_WRITE_UNVERIFIED	HFS-Wiederaufnahme nach ungeprüftem Schreibzugriff gesto
 HFTXP_READBACK	HFS-Kontrolllesen ergab einen anderen Zustand. Externes Journal behalten.
 HFTXP_LEASE_FINAL	Exklusiver HFS-Schreibzugriff vor der Endprüfung verloren. Externes Journal behalten.
 HFTXP_FINAL_STATE	Unerwarteter HFS-Endzustand. Externes Journal behalten.
+REST_PARTS_TITLE	Dolly - Abbildteile prüfen
+REST_PARTS_CHECK	Abbildkompatibilität wird geprüft...
+REST_PARTS_REMAINING	Übrige Abbildteile werden geprüft...
+REST_PART_LABEL	Teil %lu/%lu
+REST_PART_DETAILS	Teil %lu/%lu\n"%s"\n%s
+REST_PART_MISSING	Datei fehlt oder lässt sich nicht öffnen
+REST_PART_SIZE	Dateigröße nicht ermittelbar
+REST_PART_BAD_HEADER	Ungültiger Teil-Header
+REST_PART_WRONG	Falscher Teil oder anderes Abbild
+REST_PART_READER	Nicht genug Speicher zum Lesen des Teils
+REST_PART_GEOMETRY	Ungültiger IFF-DOLY-Header oder ungültige Geometrie
+REST_PART_ACCEPTED	Header der Ersatzdatei akzeptiert.
+REST_PART_LOCATE	Datei suchen...
+REST_PART_FIRST_DETAILS	Teil %lu/%lu ausgewählt. Dolly benötigt Teil 1: "%.240s".\n%s
+REST_PART_FIRST_FOUND	Passender erster Teil gefunden.
+REST_PART_OPEN_FIRST	Ersten Teil öffnen

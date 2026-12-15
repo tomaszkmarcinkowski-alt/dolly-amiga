@@ -827,3 +827,19 @@ HFTXP_WRITE_UNVERIFIED	Wznowienie naprawy HFS zatrzymano po niepotwierdzonym zap
 HFTXP_READBACK	Odczyt kontrolny HFS nie zgadza się z oczekiwanym stanem. Zachowaj zewnętrzny dziennik.
 HFTXP_LEASE_FINAL	Utracono wyłączny zapis HFS przed końcową kontrolą. Zachowaj zewnętrzny dziennik.
 HFTXP_FINAL_STATE	Końcowy stan HFS jest inny niż oczekiwany. Zachowaj zewnętrzny dziennik.
+REST_PARTS_TITLE	Dolly - sprawdź części obrazu
+REST_PARTS_CHECK	Sprawdzanie zgodności obrazu...
+REST_PARTS_REMAINING	Sprawdzanie pozostałych części obrazu...
+REST_PART_LABEL	Część %lu/%lu
+REST_PART_DETAILS	Część %lu/%lu\n"%s"\n%s
+REST_PART_MISSING	Brak pliku lub nie można go otworzyć
+REST_PART_SIZE	Nie można odczytać rozmiaru pliku
+REST_PART_BAD_HEADER	Nieprawidłowy nagłówek części
+REST_PART_WRONG	Niewłaściwa część lub inny obraz
+REST_PART_READER	Brak pamięci do odczytu części
+REST_PART_GEOMETRY	Nieprawidłowy nagłówek IFF DOLY lub geometria
+REST_PART_ACCEPTED	Zaakceptowano nagłówek pliku zastępczego.
+REST_PART_LOCATE	Znajdź plik...
+REST_PART_FIRST_DETAILS	Wybrano część %lu/%lu. Dolly potrzebuje części 1: "%.240s".\n%s
+REST_PART_FIRST_FOUND	Znaleziono właściwą pierwszą część.
+REST_PART_OPEN_FIRST	Otwórz pierwszą

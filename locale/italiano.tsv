@@ -827,3 +827,19 @@ HFTXP_WRITE_UNVERIFIED	Ripresa HFS interrotta dopo una scrittura non verificata.
 HFTXP_READBACK	La rilettura HFS non corrisponde allo stato previsto. Conserva il registro esterno.
 HFTXP_LEASE_FINAL	Accesso in scrittura HFS perso prima della verifica finale. Conserva il registro esterno.
 HFTXP_FINAL_STATE	Stato finale HFS diverso da quello previsto. Conserva il registro esterno.
+REST_PARTS_TITLE	Dolly - verifica le parti dell'immagine
+REST_PARTS_CHECK	Verifica della compatibilità dell'immagine...
+REST_PARTS_REMAINING	Verifica delle parti rimanenti dell'immagine...
+REST_PART_LABEL	Parte %lu/%lu
+REST_PART_DETAILS	Parte %lu/%lu\n"%s"\n%s
+REST_PART_MISSING	File mancante o impossibile da aprire
+REST_PART_SIZE	Impossibile determinare la dimensione del file
+REST_PART_BAD_HEADER	Intestazione della parte non valida
+REST_PART_WRONG	Parte errata o appartenente a un'altra immagine
+REST_PART_READER	Memoria insufficiente per leggere la parte
+REST_PART_GEOMETRY	Intestazione IFF DOLY o geometria non valida
+REST_PART_ACCEPTED	Intestazione del file sostitutivo accettata.
+REST_PART_LOCATE	Trova file...
+REST_PART_FIRST_DETAILS	Parte %lu/%lu selezionata. Dolly richiede la parte 1: "%.240s".\n%s
+REST_PART_FIRST_FOUND	Trovata la prima parte corrispondente.
+REST_PART_OPEN_FIRST	Apri la prima

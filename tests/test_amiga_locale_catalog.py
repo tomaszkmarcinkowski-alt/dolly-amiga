@@ -134,6 +134,26 @@ class CatalogTests(unittest.TestCase):
                     self.assertIn(longest_uint, warning)
                     self.assertIn(b"ShapeShifter", warning)
 
+        # Test the numbered-part Warning Review with the longest
+        # representable filename/part numbers and all possible diagnostics.
+        fallback = {}
+        for line in SOURCE.read_text(encoding="utf-8").splitlines():
+            match = re.fullmatch(r'DOLLY_MESSAGE\((\d+), (REST_PART\w+), "((?:[^"\\]|\\.)*)"\)', line)
+            if match:
+                fallback[int(match[1])] = json.loads('"' + match[3] + '"').encode("ascii")
+        for name, entries in {"builtin": {}, **loaded}.items():
+            text = {ident: entries.get(ident, english) for ident, english in fallback.items()}
+            counter = (4294967295, 4294967295)
+            self.assertLessEqual(len(text[833].replace(b"%lu", b"%u") % counter) + 1, 46)
+            for reason in (*range(835, 842), 844):
+                for ident, limit in ((834, 279), (843, 240)):
+                    with self.subTest(name=name, warning=ident, reason=reason):
+                        warning = text[ident].replace(b"%lu", b"%u") % (
+                            *counter, b"f" * 279, text[reason])
+                        self.assertLessEqual(len(warning) + 1, 400)
+                        self.assertIn(b'"' + b"f" * limit + b'"', warning)
+                        self.assertTrue(warning.endswith(text[reason]))
+
         # Disk Vet stores the report text, including its severity prefix, in
         # a 116-byte row. Check the packed catalogs with full ULONG values.
         bounded = {"VET4_SCAN", "VET4_READER", "VET4_BAD_MDB", "VET4_READ_ERROR",
