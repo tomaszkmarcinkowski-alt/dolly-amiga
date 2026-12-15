@@ -677,3 +677,32 @@ VET3_REBUILD_NEW_PROMPT	Rakennetaanko valitut polut uudelleen erillisellä talti
 VET3_WARN_REFERENCE	Varoitus - Alustuksen kumous vertailukuvalla
 VET3_TRUSTED_REFERENCE	Käytä riippumattomasti varmennettua koko levyn HDF-kuvaa ajalta ennen pika-alustusta.\nNykyisen kuvan on oltava edelleen tyhjä. Dolly hylkää muuttuneet tiedot tai yhteensopimattoman rakenteen.\nKumpaakaan syötekuvaa ei muuteta.
 VET3_VERIFY_PROPOSAL	Alustuksen kumous - Tarkista ehdotus
+DIAG_INVALID	Virheellinen argumentti
+DIAG_RANGE	Alue ylittää lähteen rajat
+DIAG_SHORT	Vajaa luku
+DIAG_IO	I/O-virhe
+DIAG_MEMORY	Muisti ei riitä
+DIAG_UNSUPPORTED	Toimintoa ei tueta
+DIAG_DEVICE	Laite tai tietoväline ei ole käytettävissä
+DIAG_UNKNOWN	Tuntematon virhe
+DIAG_LARGE_READ	Ajuri ei tue lukua suurista siirtymistä.
+DIAG_SCAN_PLUGIN	Pintatarkistuksen lisäosaa ei voi suorittaa.
+DIAG_RESTORE_OPEN	Levykuvaa tai osaluetteloa ei voi avata. Tarkista sektorikoko ja tarvittavat osat: %s.
+DIAG_RESUME_TARGET	Kohde poikkeaa tarkistuspisteestä tai sitä ei voi lukea. Sektoreita ei kirjoitettu.
+DIAG_RESUME_SOURCE	Lähde ei vastaa tarkistuspistettä. Sektoreita ei kirjoitettu.
+DIAG_APPLE_CHECK	Apple-lähdelevyn tarkistus epäonnistui. Sektoreita ei kirjoitettu.
+DIAG_HFS_CHECK	Suunnitellun HFS-rakenteen tarkistus epäonnistui. Sektoreita ei kirjoitettu.
+DIAG_DOLY_PART	IFF DOLY -osan %lu/%lu tarkistus epäonnistui. Sektoreita ei kirjoitettu.
+DIAG_DOLY_CHECK	IFF DOLY -tarkistus epäonnistui. Sektoreita ei kirjoitettu.
+DIAG_HFS_REFUSED	hfs.plugin hylkäsi toiminnon.
+DIAG_HFS_OPEN_VIEW	Sulje avoin HFS-näkymä ennen lokin käyttöä.
+DIAG_HFS_JOURNAL	hfs.plugin hylkäsi lokitoiminnon.
+DIAG_PLUGIN_FOUND	Löydetty
+DIAG_PLUGIN_REQUIRED	Vaaditaan
+DIAG_PLUGIN_ABSENT	ei asennettu
+DIAG_PLUGIN_UNREADABLE	versiota ei voi lukea
+DIAG_DMA_PROFILE	DMA-asetus puuttuu tai on virheellinen. Laitteen käyttö keskeytettiin. Tarkista ohjaimen malli, DMA-peite ja kohdistus. Älä arvaa arvoja.
+DIAG_DMA_MASK	DMA-puskuri on sallitun osoitealueen ulkopuolella. Laitteen käyttö keskeytettiin. Tarkista muistityyppi ja DMA-peite.
+DIAG_DMA_ALIGNMENT	DMA-puskurin kohdistus ei sovi ohjaimelle. Laitteen käyttö keskeytettiin. Tarkista vaadittu kohdistus.
+DIAG_DMA_OVERFLOW	DMA-puskurin osoitealue on virheellinen tai ylivuotaa. Laitteen käyttö keskeytettiin. Tarkista ohjainprofiili.
+DIAG_DMA_NO_RAM	Ohjaimen DMA-vaatimuksiin sopivaa muistia ei voi varata. Laitteen käyttö keskeytettiin. Tarkista vapaa yhteensopiva muisti ja ohjaimen asetukset.

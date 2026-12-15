@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_hfs.h"
 #include <proto/dos.h>
 #include <string.h>
@@ -13,7 +14,7 @@ static const char *call(DollyAmigaHfs *h,uint32_t action,DollyBlockSource *sourc
     }
     const DollyHfsPluginRequest req={sizeof(req),source,start,bytes,sectors,NULL,review,out,folders};
     if(!dolly_amiga_operation_call(h->segment,h->entry,action,&req,NULL)) {
-        if(!out->error[0])return "hfs.plugin refused the operation.";
+        if(!out->error[0])return DOLLY_TEXT(DIAG_HFS_REFUSED);
         memcpy(h->error,out->error,sizeof(h->error));
         h->error[sizeof(h->error)-1u]=0;
         return h->error;
@@ -55,7 +56,7 @@ void dolly_amiga_hfs_close(DollyAmigaHfs *h) {
 }
 
 const char *dolly_amiga_hfs_thread(DollyAmigaHfs *h,uint32_t action,DollyHfsPluginThreadRequest *r) {
-    if(!h || !r || h->view)return "An existing HFS view must be closed before using the journal.";
+    if(!h || !r || h->view)return DOLLY_TEXT(DIAG_HFS_OPEN_VIEW);
     if(!h->segment) {
         const char *why=dolly_amiga_operation_open(DOLLY_OPERATION_HFS,&h->segment,&h->entry);
         if(why)return why;
@@ -63,5 +64,5 @@ const char *dolly_amiga_hfs_thread(DollyAmigaHfs *h,uint32_t action,DollyHfsPlug
     r->size=sizeof(*r);
     r->error[0]=0;
     if(dolly_amiga_operation_call(h->segment,h->entry,action,r,NULL))return NULL;
-    return r->error[0]?r->error:"hfs.plugin refused the journal action.";
+    return r->error[0]?r->error:DOLLY_TEXT(DIAG_HFS_JOURNAL);
 }

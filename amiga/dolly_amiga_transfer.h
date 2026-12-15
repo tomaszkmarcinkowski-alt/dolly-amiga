@@ -48,7 +48,7 @@ typedef struct DollyAmigaTransfer {
     DollyAllocationFamily allocation_family;
     unsigned mounted_count,mount_skipped;
     const char *failure;
-    char validation_failure[112];
+    char validation_failure[160];
 } DollyAmigaTransfer;
 
 int dolly_amiga_transfer_open(DollyAmigaTransfer *transfer,struct Window *parent,

@@ -54,6 +54,14 @@ still use English; use `tools/audit_locale_ui.py` for direct-literal gaps, not
 as proof of coverage. CLI/report protocol tokens, driver names, device/volume
 names, filesystem signatures and AmigaDOS command tokens are not translated.
 
+The native GUI translates block status values, Surface Scan DMA failures,
+Copy/Restore validation failures (including the failed IFF DOLY part), plugin
+availability/version labels and its own HFS plugin fallback messages.
+Technical details returned as free text by a plugin still appear as supplied;
+catalog lookup does not depend on matching that text. The portable status APIs,
+plugin ABI and structured reports are unchanged. Add new diagnostics at the
+presentation boundary, using typed statuses and checked format arguments.
+
 See the [shared glossary and sources](LOCALIZATION_TERMS.md) before translating
 standard AmigaOS actions.
 

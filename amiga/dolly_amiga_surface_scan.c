@@ -1,3 +1,4 @@
+#include "dolly_amiga_diagnostic_locale.h"
 #include "dolly_amiga_surface_scan.h"
 #include "dolly_amiga_operation_plugin.h"
 #include "dolly_amiga_transfer_guard.h"
@@ -16,8 +17,14 @@
 
 static void report_dma(DollyDmaStatus status,const char *message,void *user) {
     DollySurfaceScan *scan=user;
-    (void)status;
-    scan->failure=message;
+    switch(status) {
+    case DOLLY_DMA_BAD_PROFILE: scan->failure=DOLLY_TEXT(DIAG_DMA_PROFILE);break;
+    case DOLLY_DMA_OUTSIDE_MASK: scan->failure=DOLLY_TEXT(DIAG_DMA_MASK);break;
+    case DOLLY_DMA_MISALIGNED: scan->failure=DOLLY_TEXT(DIAG_DMA_ALIGNMENT);break;
+    case DOLLY_DMA_ADDRESS_OVERFLOW: scan->failure=DOLLY_TEXT(DIAG_DMA_OVERFLOW);break;
+    case DOLLY_DMA_NO_COMPATIBLE_MEMORY: scan->failure=DOLLY_TEXT(DIAG_DMA_NO_RAM);break;
+    default: scan->failure=message;break;
+    }
 }
 
 void dolly_surface_close(DollySurfaceScan *scan) {
@@ -237,8 +244,8 @@ static int surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
     if(status!=DOLLY_BLOCK_OK) {
         if(!scan->failure)
             scan->failure=status==DOLLY_BLOCK_EUNSUPPORTED?
-                          "Driver has no supported large-offset read.":
-                          dolly_block_status_name(status);
+                          DOLLY_TEXT(DIAG_LARGE_READ):
+                          dolly_amiga_block_diagnostic(status);
         dolly_surface_close(scan);
         return 0;
     }
@@ -341,7 +348,7 @@ void dolly_surface_step(DollySurfaceScan *scan) {
     };
     const DollySurfaceStep call={&w,scan,surface_read_step,surface_event_step};
     if(!dolly_amiga_operation_call(scan->scan_module,scan->scan_entry,DOLLY_SURFACE_SCAN_STEP,&call,NULL)) {
-        scan->failure="Cannot run the Surface Scan plugin.";
+        scan->failure=DOLLY_TEXT(DIAG_SCAN_PLUGIN);
         return;
     }
     scan->processed=w.processed;
@@ -350,5 +357,5 @@ void dolly_surface_step(DollySurfaceScan *scan) {
     scan->retries=w.retries;
     scan->retry_pending=w.retry_pending;
     if(w.failure!=DOLLY_BLOCK_OK && !scan->failure)
-        scan->failure=dolly_block_status_name(w.failure);
+        scan->failure=dolly_amiga_block_diagnostic(w.failure);
 }

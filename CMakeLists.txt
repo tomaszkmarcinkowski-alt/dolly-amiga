@@ -392,14 +392,14 @@ if(DOLLY_NATIVE_ONLY)
       target_link_options(${target} PRIVATE -Wl,--gc-sections)
     endforeach()
 
-    add_executable(dolly-plugin-probe EXCLUDE_FROM_ALL amiga/dolly_plugin_probe.c
+    add_executable(dolly-plugin-probe EXCLUDE_FROM_ALL amiga/dolly_amiga_locale.c amiga/dolly_plugin_probe.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c src/dolly_block_source.c)
     target_compile_options(dolly-plugin-probe PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-plugin-probe PRIVATE -m68000)
     target_link_libraries(dolly-plugin-probe PRIVATE dollydosargs dollypaths amiga)
     add_dependencies(dolly-plugin-probe dolly-hfs-plugin dolly-ffs-plugin dolly-pfs-plugin dolly-sfs-plugin dolly-diagnostics-plugin dolly-rdb_recovery-plugin)
 
-    add_executable(dolly-hfs-module-gate-qa EXCLUDE_FROM_ALL tests/test_amiga_hfs_module_gate.c
+    add_executable(dolly-hfs-module-gate-qa EXCLUDE_FROM_ALL amiga/dolly_amiga_locale.c tests/test_amiga_hfs_module_gate.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c)
     target_include_directories(dolly-hfs-module-gate-qa PRIVATE ${PROJECT_SOURCE_DIR}/amiga)
     target_compile_options(dolly-hfs-module-gate-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror
@@ -423,7 +423,7 @@ if(DOLLY_NATIVE_ONLY)
     endforeach()
     target_compile_definitions(dolly-hftx-race-qa PRIVATE DOLLY_HFTX_REOPEN_QA)
 
-    add_executable(dolly-operation-qa EXCLUDE_FROM_ALL amiga/dolly_plugin_probe.c
+    add_executable(dolly-operation-qa EXCLUDE_FROM_ALL amiga/dolly_amiga_locale.c amiga/dolly_plugin_probe.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c src/dolly_block_source.c
       src/dolly_disk_vet.c src/dolly_unformat_ffs.c amiga/dolly_amiga_vet_audit.c src/dolly_rdb.c src/dolly_allocation_probe.c)
     target_compile_definitions(dolly-operation-qa PRIVATE DOLLY_OPERATION_QA)
@@ -433,10 +433,10 @@ if(DOLLY_NATIVE_ONLY)
     target_link_libraries(dolly-operation-qa PRIVATE dollydosargs dollypaths dollychecksum amiga)
     add_dependencies(dolly-operation-qa dolly-ffs-plugin)
 
-    add_executable(dolly-vet-module-qa EXCLUDE_FROM_ALL tests/test_disk_vet.c
+    add_executable(dolly-vet-module-qa EXCLUDE_FROM_ALL amiga/dolly_amiga_locale.c tests/test_disk_vet.c
       src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_undelete_engine.c src/dolly_undelete_host.c
       amiga/dolly_amiga_vet_audit.c amiga/dolly_amiga_plugin_catalog.c
-      src/dolly_plugin_catalog.c src/dolly_block_source.c src/dolly_rdb.c src/dolly_file_source.c)
+      src/dolly_plugin_catalog.c src/dolly_block_source.c src/dolly_rdb.c src/dolly_file_source.c src/dolly_allocation_probe.c)
     target_compile_definitions(dolly-vet-module-qa PRIVATE DOLLY_VET_NATIVE_QA)
     target_compile_options(dolly-vet-module-qa PRIVATE -m68000 -UNDEBUG
       -ffunction-sections -fdata-sections -Wall -Wextra -Wpedantic -Werror)
@@ -444,7 +444,7 @@ if(DOLLY_NATIVE_ONLY)
     target_link_libraries(dolly-vet-module-qa PRIVATE dollypaths dollychecksum amiga)
     add_dependencies(dolly-vet-module-qa dolly-ffs-plugin dolly-sfs-plugin dolly-pfs-plugin)
 
-    add_executable(dolly-vet-module-bench EXCLUDE_FROM_ALL tests/bench_vet_module_amiga.c
+    add_executable(dolly-vet-module-bench EXCLUDE_FROM_ALL amiga/dolly_amiga_locale.c tests/bench_vet_module_amiga.c
       src/dolly_disk_vet.c src/dolly_unformat_ffs.c amiga/dolly_amiga_vet_audit.c amiga/dolly_amiga_plugin_catalog.c
       src/dolly_plugin_catalog.c src/dolly_block_source.c src/dolly_rdb.c src/dolly_file_source.c)
     target_compile_options(dolly-vet-module-bench PRIVATE -m68000
@@ -453,7 +453,7 @@ if(DOLLY_NATIVE_ONLY)
     target_link_libraries(dolly-vet-module-bench PRIVATE dollypaths dollychecksum amiga)
     add_dependencies(dolly-vet-module-bench dolly-ffs-plugin dolly-sfs-plugin dolly-pfs-plugin)
 
-    add_executable(dolly-surface-qa EXCLUDE_FROM_ALL tests/test_surface_engine.c
+    add_executable(dolly-surface-qa EXCLUDE_FROM_ALL amiga/dolly_amiga_locale.c tests/test_surface_engine.c
       src/dolly_surface_engine.c src/dolly_plugin_catalog.c src/dolly_block_source.c
       amiga/dolly_amiga_plugin_catalog.c)
     target_include_directories(dolly-surface-qa PRIVATE ${PROJECT_SOURCE_DIR}/amiga)
@@ -602,7 +602,7 @@ endif()
 # Host contract test for the native adapter. This does not emulate locale.library.
 add_executable(test-amiga-locale-adapter tests/test_amiga_locale_adapter.c
   amiga/dolly_amiga_locale.c)
-target_include_directories(test-amiga-locale-adapter PRIVATE amiga tests/locale_stub)
+target_include_directories(test-amiga-locale-adapter PRIVATE amiga include tests/locale_stub)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-amiga-locale-adapter PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
 endif()

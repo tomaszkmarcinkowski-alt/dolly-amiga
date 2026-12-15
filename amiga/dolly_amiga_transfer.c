@@ -1,3 +1,4 @@
+#include "dolly_amiga_diagnostic_locale.h"
 #include "dolly_amiga_locale.h"
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
 #include "dolly_shapeshifter_resize.h"
@@ -1779,8 +1780,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 t->failure=DOLLY_TEXT(XFER_PARTS_UNRESOLVED);
                 goto cancel;
             }
-            snprintf(reason,sizeof(reason),"Cannot open the image or split manifest. Check sector size and required parts: %s.",
-                     dolly_block_status_name(status));
+            snprintf(reason,sizeof(reason),DOLLY_FORMAT(DIAG_RESTORE_OPEN,"Cannot open the image or split manifest. Check sector size and required parts: %s."),
+                     dolly_amiga_block_diagnostic(status));
             problem=reason;
             goto fail;
         }
@@ -2816,22 +2817,22 @@ void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
     }
     if(state==DOLLY_RESTORE_READ_FAILED && !t->failure) {
         if(t->job.resume_target_failed)
-            t->failure="Checkpoint destination differs or cannot be read. Resume did not write any sectors.";
+            t->failure=DOLLY_TEXT(DIAG_RESUME_TARGET);
         else if(t->job.resume_read && t->job.source_checked<t->job.source_check_bytes)
-            t->failure="Checkpoint source validation failed. Resume did not write any sectors.";
+            t->failure=DOLLY_TEXT(DIAG_RESUME_SOURCE);
         else if(t->job.source_checked<t->job.source_check_bytes && t->whole_apple)
-            t->failure="Apple disk source validation failed. No sectors were written.";
+            t->failure=DOLLY_TEXT(DIAG_APPLE_CHECK);
         else if(t->job.source_checked<t->job.source_check_bytes && t->hfs_projection)
-            t->failure="HFS projection validation failed. No sectors were written.";
+            t->failure=DOLLY_TEXT(DIAG_HFS_CHECK);
         else if(t->job.source_checked<t->job.source_check_bytes) {
             uint32_t parts,part=dolly_amiga_restore_failed_part(&t->image,&parts);
             if(part) {
                 snprintf(t->validation_failure,sizeof(t->validation_failure),
-                         "IFF DOLY part %lu/%lu failed validation. No sectors were written.",
+                         DOLLY_FORMAT(DIAG_DOLY_PART,"IFF DOLY part %lu/%lu failed validation. No sectors were written."),
                          (unsigned long)part,(unsigned long)parts);
                 t->failure=t->validation_failure;
-            } else t->failure="IFF DOLY validation failed. No sectors were written.";
-        } else t->failure=dolly_block_status_name(t->job.read_status);
+            } else t->failure=DOLLY_TEXT(DIAG_DOLY_CHECK);
+        } else t->failure=dolly_amiga_block_diagnostic(t->job.read_status);
     }
     else if(state==DOLLY_RESTORE_WRITE_FAILED && !t->failure) {
         switch(t->job.write_status) {

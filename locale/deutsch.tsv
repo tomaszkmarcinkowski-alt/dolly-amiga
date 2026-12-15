@@ -677,3 +677,32 @@ VET3_REBUILD_NEW_PROMPT	Die ausgewählten Pfade in einem neuen FFS-Image auf ein
 VET3_WARN_REFERENCE	Warnung - Formatwiederherstellung mit Referenzimage
 VET3_TRUSTED_REFERENCE	Ein unabhängig verifiziertes HDF des gesamten Datenträgers vor der Schnellformatierung verwenden.\nDas aktuelle Image muss noch leer sein. Dolly verweigert geänderte Daten oder ein inkompatibles Layout.\nBeide Eingabe-Images bleiben unverändert.
 VET3_VERIFY_PROPOSAL	Format rückgängig - Vorschlag prüfen
+DIAG_INVALID	Ungültiges Argument
+DIAG_RANGE	Bereich überschreitet die Quelle
+DIAG_SHORT	Unvollständiger Lesevorgang
+DIAG_IO	E/A-Fehler
+DIAG_MEMORY	Nicht genug Speicher
+DIAG_UNSUPPORTED	Nicht unterstützter Vorgang
+DIAG_DEVICE	Gerät oder Medium nicht verfügbar
+DIAG_UNKNOWN	Unbekannter Fehler
+DIAG_LARGE_READ	Der Treiber unterstützt keine Lesezugriffe an großen Offsets.
+DIAG_SCAN_PLUGIN	Das Plugin für den Oberflächentest konnte nicht ausgeführt werden.
+DIAG_RESTORE_OPEN	Image oder Teileliste lässt sich nicht öffnen. Sektorgröße und benötigte Teile prüfen: %s.
+DIAG_RESUME_TARGET	Das Ziel weicht vom Prüfpunkt ab oder ist nicht lesbar. Keine Sektoren geschrieben.
+DIAG_RESUME_SOURCE	Die Quellprüfung am Prüfpunkt ist fehlgeschlagen. Keine Sektoren geschrieben.
+DIAG_APPLE_CHECK	Die Prüfung des Apple-Quelldatenträgers ist fehlgeschlagen. Keine Sektoren geschrieben.
+DIAG_HFS_CHECK	Die Prüfung der geplanten HFS-Struktur ist fehlgeschlagen. Keine Sektoren geschrieben.
+DIAG_DOLY_PART	Die Prüfung von IFF-DOLY-Teil %lu/%lu ist fehlgeschlagen. Keine Sektoren geschrieben.
+DIAG_DOLY_CHECK	Die Prüfung von IFF DOLY ist fehlgeschlagen. Keine Sektoren geschrieben.
+DIAG_HFS_REFUSED	hfs.plugin hat den Vorgang abgelehnt.
+DIAG_HFS_OPEN_VIEW	Vor Verwendung des Journals die offene HFS-Ansicht schließen.
+DIAG_HFS_JOURNAL	hfs.plugin hat den Journalvorgang abgelehnt.
+DIAG_PLUGIN_FOUND	Gefunden
+DIAG_PLUGIN_REQUIRED	Erforderlich
+DIAG_PLUGIN_ABSENT	nicht installiert
+DIAG_PLUGIN_UNREADABLE	Version nicht lesbar
+DIAG_DMA_PROFILE	Die DMA-Konfiguration fehlt oder ist ungültig. Gerätezugriff gestoppt. Controllermodell, DMA-Maske und Ausrichtung prüfen. Werte nicht raten.
+DIAG_DMA_MASK	Der DMA-Puffer liegt außerhalb des zulässigen Adressbereichs. Gerätezugriff gestoppt. Speichertyp und DMA-Maske prüfen.
+DIAG_DMA_ALIGNMENT	Die Ausrichtung des DMA-Puffers ist mit dem Controller inkompatibel. Gerätezugriff gestoppt. Benötigte Ausrichtung prüfen.
+DIAG_DMA_OVERFLOW	Der DMA-Pufferbereich ist ungültig oder läuft über. Gerätezugriff gestoppt. Controllerprofil prüfen.
+DIAG_DMA_NO_RAM	Kein Speicher für die DMA-Anforderungen des Controllers verfügbar. Gerätezugriff gestoppt. Freien kompatiblen RAM und Controllereinstellungen prüfen.

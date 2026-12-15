@@ -677,3 +677,32 @@ VET3_REBUILD_NEW_PROMPT	Odbudować wybrane ścieżki w nowym obrazie FFS na osob
 VET3_WARN_REFERENCE	Ostrzeżenie - Cofanie formatu z obrazem wzorcowym
 VET3_TRUSTED_REFERENCE	Użyj niezależnie zweryfikowanego HDF całego dysku sprzed szybkiego formatu.\nBieżący obraz musi nadal być pusty. Dolly odmówi przy zmienionych danych lub niezgodnym układzie.\nOba obrazy wejściowe pozostaną bez zmian.
 VET3_VERIFY_PROPOSAL	Cofnij format - Sprawdź propozycję
+DIAG_INVALID	Nieprawidłowy argument
+DIAG_RANGE	Zakres wykracza poza źródło
+DIAG_SHORT	Niepełny odczyt
+DIAG_IO	Błąd wejścia/wyjścia
+DIAG_MEMORY	Brak pamięci
+DIAG_UNSUPPORTED	Nieobsługiwana operacja
+DIAG_DEVICE	Urządzenie lub nośnik niedostępne
+DIAG_UNKNOWN	Nieznany błąd
+DIAG_LARGE_READ	Sterownik nie obsługuje odczytu przy dużych przesunięciach.
+DIAG_SCAN_PLUGIN	Nie można uruchomić wtyczki skanowania powierzchni.
+DIAG_RESTORE_OPEN	Nie można otworzyć obrazu lub wykazu części. Sprawdź rozmiar sektora i wymagane części: %s.
+DIAG_RESUME_TARGET	Cel różni się od zapisu kontrolnego lub jest nieczytelny. Nie zapisano żadnych sektorów.
+DIAG_RESUME_SOURCE	Weryfikacja źródła względem zapisu kontrolnego nie powiodła się. Nie zapisano żadnych sektorów.
+DIAG_APPLE_CHECK	Weryfikacja źródłowego dysku Apple nie powiodła się. Nie zapisano żadnych sektorów.
+DIAG_HFS_CHECK	Weryfikacja planowanej struktury HFS nie powiodła się. Nie zapisano żadnych sektorów.
+DIAG_DOLY_PART	Weryfikacja części IFF DOLY %lu/%lu nie powiodła się. Nie zapisano żadnych sektorów.
+DIAG_DOLY_CHECK	Weryfikacja IFF DOLY nie powiodła się. Nie zapisano żadnych sektorów.
+DIAG_HFS_REFUSED	hfs.plugin odrzuciła operację.
+DIAG_HFS_OPEN_VIEW	Przed użyciem dziennika zamknij otwarty widok HFS.
+DIAG_HFS_JOURNAL	hfs.plugin odrzuciła operację na dzienniku.
+DIAG_PLUGIN_FOUND	Wykryto
+DIAG_PLUGIN_REQUIRED	Wymagane
+DIAG_PLUGIN_ABSENT	niezainstalowana
+DIAG_PLUGIN_UNREADABLE	nie można odczytać wersji
+DIAG_DMA_PROFILE	Brak poprawnej konfiguracji DMA. Dostęp do urządzenia wstrzymano. Sprawdź model kontrolera, maskę DMA i wymagane wyrównanie. Nie zgaduj tych wartości.
+DIAG_DMA_MASK	Bufor DMA jest poza zakresem adresów kontrolera. Dostęp wstrzymano, aby zapobiec błędnemu transferowi. Sprawdź typ pamięci i maskę DMA.
+DIAG_DMA_ALIGNMENT	Bufor DMA ma wyrównanie niezgodne z kontrolerem. Dostęp wstrzymano. Sprawdź wymagane wyrównanie.
+DIAG_DMA_OVERFLOW	Zakres adresów bufora DMA jest błędny lub wykracza poza pamięć. Dostęp wstrzymano. Sprawdź profil kontrolera.
+DIAG_DMA_NO_RAM	Nie można przydzielić pamięci zgodnej z DMA kontrolera. Dostęp wstrzymano. Sprawdź wolną zgodną pamięć i ustawienia kontrolera.

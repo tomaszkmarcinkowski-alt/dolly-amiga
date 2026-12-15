@@ -1,4 +1,4 @@
-#include "dolly_amiga_locale.h"
+#include "dolly_amiga_diagnostic_locale.h"
 #include "stub.h"
 #include <assert.h>
 #include <string.h>
@@ -36,6 +36,8 @@ STRPTR GetCatalogStr(struct Catalog *selected, LONG id, STRPTR fallback)
 {
     assert(selected==&catalog && process.pr_WindowPtr==&window);
     ++lookups;
+    if(id==DOLLY_MSG_DIAG_SHORT)return (STRPTR)"Niepelny odczyt";
+    if(id==DOLLY_MSG_DIAG_DOLY_PART)return (STRPTR)"Unexpected %n.";
     if(id==DOLLY_MSG_SETTINGS)return (STRPTR)"Ustawienia";
     if(id==DOLLY_MSG_STOP)return (STRPTR)"";
     if(id==DOLLY_MSG_MAIN_SCAN_COMPLETE)return (STRPTR)"Skan: %lu.";
@@ -61,6 +63,11 @@ int main(void)
         assert(process.pr_WindowPtr==&window);
         if(scenario==FOUND_CATALOG) {
             assert(!strcmp(DOLLY_TEXT(SETTINGS),"Ustawienia"));
+            assert(!strcmp(dolly_amiga_block_diagnostic(DOLLY_BLOCK_ESHORT),"Niepelny odczyt"));
+            assert(!strcmp(dolly_amiga_block_diagnostic(DOLLY_BLOCK_EIO),"I/O error"));
+            assert(!strcmp(DOLLY_FORMAT(DIAG_DOLY_PART,
+                "IFF DOLY part %lu/%lu failed validation. No sectors were written."),
+                "IFF DOLY part %lu/%lu failed validation. No sectors were written."));
             assert(lookups==DOLLY_MSG_COUNT-1);
             assert(!strcmp(DOLLY_TEXT(STOP),"Stop"));
             assert(!strcmp(DOLLY_TEXT(PAUSE),"Pause"));
@@ -76,6 +83,8 @@ int main(void)
             assert(!dolly_amiga_locale_use_english());
         }
         assert(!strcmp(DOLLY_TEXT(SETTINGS),"Settings"));
+        assert(!strcmp(dolly_amiga_block_diagnostic(DOLLY_BLOCK_ESHORT),"Short read"));
+        assert(!strcmp(dolly_amiga_block_diagnostic((DollyBlockStatus)255),"Unknown error"));
         assert(!*dolly_amiga_text((DollyMessage)-1));
         dolly_amiga_locale_close();
         dolly_amiga_locale_close();

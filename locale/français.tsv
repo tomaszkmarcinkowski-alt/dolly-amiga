@@ -677,3 +677,32 @@ VET3_REBUILD_NEW_PROMPT	Reconstruire les chemins sélectionnés dans une nouvell
 VET3_WARN_REFERENCE	Avertissement - Annuler le formatage avec une image de référence
 VET3_TRUSTED_REFERENCE	Utilisez une image HDF du disque entier antérieure au formatage rapide et vérifiée indépendamment.\nL'image actuelle doit toujours être vide. Dolly refuse les données modifiées ou une disposition incompatible.\nLes deux images sources resteront inchangées.
 VET3_VERIFY_PROPOSAL	Annuler le formatage - Vérifier la proposition
+DIAG_INVALID	Argument non valide
+DIAG_RANGE	La plage dépasse la source
+DIAG_SHORT	Lecture incomplète
+DIAG_IO	Erreur d'E/S
+DIAG_MEMORY	Mémoire insuffisante
+DIAG_UNSUPPORTED	Opération non prise en charge
+DIAG_DEVICE	Périphérique ou support indisponible
+DIAG_UNKNOWN	Erreur inconnue
+DIAG_LARGE_READ	Le pilote ne permet pas la lecture aux grands décalages.
+DIAG_SCAN_PLUGIN	Impossible d'exécuter le module du test de surface.
+DIAG_RESTORE_OPEN	Impossible d'ouvrir l'image ou la liste des parties. Vérifiez la taille des secteurs et les parties requises : %s.
+DIAG_RESUME_TARGET	La destination diffère du point de reprise ou est illisible. Aucun secteur n'a été écrit.
+DIAG_RESUME_SOURCE	La source ne correspond pas au point de reprise. Aucun secteur n'a été écrit.
+DIAG_APPLE_CHECK	La vérification du disque Apple source a échoué. Aucun secteur n'a été écrit.
+DIAG_HFS_CHECK	La vérification de la structure HFS prévue a échoué. Aucun secteur n'a été écrit.
+DIAG_DOLY_PART	La vérification de la partie IFF DOLY %lu/%lu a échoué. Aucun secteur n'a été écrit.
+DIAG_DOLY_CHECK	La vérification IFF DOLY a échoué. Aucun secteur n'a été écrit.
+DIAG_HFS_REFUSED	hfs.plugin a refusé l'opération.
+DIAG_HFS_OPEN_VIEW	Fermez la vue HFS ouverte avant d'utiliser le journal.
+DIAG_HFS_JOURNAL	hfs.plugin a refusé l'action sur le journal.
+DIAG_PLUGIN_FOUND	Détecté
+DIAG_PLUGIN_REQUIRED	Requis
+DIAG_PLUGIN_ABSENT	non installé
+DIAG_PLUGIN_UNREADABLE	version illisible
+DIAG_DMA_PROFILE	Configuration DMA absente ou non valide. Accès au périphérique arrêté. Vérifiez le contrôleur, le masque DMA et l'alignement requis. Ne devinez pas ces valeurs.
+DIAG_DMA_MASK	Le tampon DMA est hors de la plage d'adresses autorisée. Accès arrêté. Vérifiez le type de mémoire et le masque DMA.
+DIAG_DMA_ALIGNMENT	L'alignement du tampon DMA est incompatible avec le contrôleur. Accès arrêté. Vérifiez l'alignement requis.
+DIAG_DMA_OVERFLOW	La plage d'adresses DMA est invalide ou déborde. Accès arrêté. Vérifiez le profil du contrôleur.
+DIAG_DMA_NO_RAM	Impossible d'allouer la mémoire requise pour le DMA. Accès arrêté. Vérifiez la mémoire compatible libre et les réglages du contrôleur.

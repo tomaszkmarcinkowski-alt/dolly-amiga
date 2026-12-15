@@ -677,3 +677,32 @@ VET3_REBUILD_NEW_PROMPT	Rekonstruera de valda sökvägarna i en ny FFS-avbild p�
 VET3_WARN_REFERENCE	Varning - Ångra formatering med referensavbild
 VET3_TRUSTED_REFERENCE	Använd en oberoende verifierad HDF av hela disken från före snabbformateringen.\nDen nuvarande avbilden måste fortfarande vara tom. Dolly avvisar ändrade data eller inkompatibel layout.\nBåda indataavbilderna lämnas oförändrade.
 VET3_VERIFY_PROPOSAL	Ångra formatering - Kontrollera förslaget
+DIAG_INVALID	Ogiltigt argument
+DIAG_RANGE	Intervallet går utanför källan
+DIAG_SHORT	Ofullständig läsning
+DIAG_IO	I/O-fel
+DIAG_MEMORY	Minnet räcker inte
+DIAG_UNSUPPORTED	Åtgärden stöds inte
+DIAG_DEVICE	Enheten eller mediet är inte tillgängligt
+DIAG_UNKNOWN	Okänt fel
+DIAG_LARGE_READ	Drivrutinen stöder inte läsning vid stora förskjutningar.
+DIAG_SCAN_PLUGIN	Yttestets insticksmodul kan inte köras.
+DIAG_RESTORE_OPEN	Avbilden eller dellistan kan inte öppnas. Kontrollera sektorstorleken och delarna: %s.
+DIAG_RESUME_TARGET	Målet avviker från kontrollpunkten eller kan inte läsas. Inga sektorer skrevs.
+DIAG_RESUME_SOURCE	Källan kunde inte verifieras mot kontrollpunkten. Inga sektorer skrevs.
+DIAG_APPLE_CHECK	Kontrollen av Apple-källdisken misslyckades. Inga sektorer skrevs.
+DIAG_HFS_CHECK	Kontrollen av den planerade HFS-strukturen misslyckades. Inga sektorer skrevs.
+DIAG_DOLY_PART	Kontrollen av IFF DOLY-del %lu/%lu misslyckades. Inga sektorer skrevs.
+DIAG_DOLY_CHECK	Kontrollen av IFF DOLY misslyckades. Inga sektorer skrevs.
+DIAG_HFS_REFUSED	hfs.plugin avvisade åtgärden.
+DIAG_HFS_OPEN_VIEW	Stäng den öppna HFS-vyn innan journalen används.
+DIAG_HFS_JOURNAL	hfs.plugin avvisade journalåtgärden.
+DIAG_PLUGIN_FOUND	Hittad
+DIAG_PLUGIN_REQUIRED	Krävs
+DIAG_PLUGIN_ABSENT	inte installerad
+DIAG_PLUGIN_UNREADABLE	versionen kan inte läsas
+DIAG_DMA_PROFILE	DMA-konfigurationen saknas eller är ogiltig. Enhetsåtkomsten stoppades. Kontrollera styrenhetens modell, DMA-mask och justering. Gissa inte värdena.
+DIAG_DMA_MASK	DMA-bufferten ligger utanför det tillåtna adressområdet. Enhetsåtkomsten stoppades. Kontrollera minnestyp och DMA-mask.
+DIAG_DMA_ALIGNMENT	DMA-buffertens justering är inte kompatibel med styrenheten. Enhetsåtkomsten stoppades. Kontrollera kravet på justering.
+DIAG_DMA_OVERFLOW	DMA-buffertens adressområde är ogiltigt eller har spill. Enhetsåtkomsten stoppades. Kontrollera styrenhetens profil.
+DIAG_DMA_NO_RAM	Det finns inget minne som uppfyller styrenhetens DMA-krav. Enhetsåtkomsten stoppades. Kontrollera tillgängligt kompatibelt minne och styrenhetens inställningar.

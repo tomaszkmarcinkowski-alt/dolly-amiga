@@ -677,3 +677,32 @@ VET3_REBUILD_NEW_PROMPT	Obnovit vybrané cesty v novém obrazu FFS na jiném sva
 VET3_WARN_REFERENCE	Upozornění - Vrácení formátování s referenčním obrazem
 VET3_TRUSTED_REFERENCE	Použijte nezávisle ověřený HDF celého disku z doby před rychlým formátováním.\nNynější obraz musí být stále prázdný. Dolly odmítne změněná data nebo neslučitelné rozložení.\nOba vstupní obrazy zůstanou beze změny.
 VET3_VERIFY_PROPOSAL	Vrácení formátování - Ověřit návrh
+DIAG_INVALID	Neplatný argument
+DIAG_RANGE	Rozsah přesahuje zdroj
+DIAG_SHORT	Zkrácené čtení
+DIAG_IO	Chyba vstupu/výstupu
+DIAG_MEMORY	Nedostatek paměti
+DIAG_UNSUPPORTED	Nepodporovaná operace
+DIAG_DEVICE	Zařízení nebo médium není dostupné
+DIAG_UNKNOWN	Neznámá chyba
+DIAG_LARGE_READ	Ovladač nepodporuje čtení na velkých pozicích.
+DIAG_SCAN_PLUGIN	Nelze spustit modul kontroly povrchu.
+DIAG_RESTORE_OPEN	Nelze otevřít obraz nebo seznam částí. Zkontrolujte velikost sektoru a požadované části: %s.
+DIAG_RESUME_TARGET	Cíl neodpovídá bodu obnovy nebo jej nelze číst. Nebyly zapsány žádné sektory.
+DIAG_RESUME_SOURCE	Ověření zdroje podle bodu obnovy se nezdařilo. Nebyly zapsány žádné sektory.
+DIAG_APPLE_CHECK	Ověření zdrojového disku Apple se nezdařilo. Nebyly zapsány žádné sektory.
+DIAG_HFS_CHECK	Ověření navržené struktury HFS se nezdařilo. Nebyly zapsány žádné sektory.
+DIAG_DOLY_PART	Ověření části IFF DOLY %lu/%lu se nezdařilo. Nebyly zapsány žádné sektory.
+DIAG_DOLY_CHECK	Ověření IFF DOLY se nezdařilo. Nebyly zapsány žádné sektory.
+DIAG_HFS_REFUSED	hfs.plugin odmítl operaci.
+DIAG_HFS_OPEN_VIEW	Před použitím žurnálu zavřete otevřený pohled HFS.
+DIAG_HFS_JOURNAL	hfs.plugin odmítl operaci se žurnálem.
+DIAG_PLUGIN_FOUND	Nalezeno
+DIAG_PLUGIN_REQUIRED	Vyžadováno
+DIAG_PLUGIN_ABSENT	není nainstalován
+DIAG_PLUGIN_UNREADABLE	verzi nelze přečíst
+DIAG_DMA_PROFILE	Chybí platné nastavení DMA. Přístup k zařízení byl zastaven. Ověřte model řadiče, masku DMA a požadované zarovnání. Tyto hodnoty neodhadujte.
+DIAG_DMA_MASK	Vyrovnávací paměť DMA je mimo povolený rozsah řadiče. Přístup byl zastaven. Ověřte typ paměti a masku DMA.
+DIAG_DMA_ALIGNMENT	Zarovnání paměti DMA nevyhovuje řadiči. Přístup byl zastaven. Ověřte požadované zarovnání.
+DIAG_DMA_OVERFLOW	Rozsah adres paměti DMA je neplatný nebo přetéká. Přístup byl zastaven. Ověřte profil řadiče.
+DIAG_DMA_NO_RAM	Nelze přidělit paměť vhodnou pro DMA řadiče. Přístup byl zastaven. Ověřte volnou kompatibilní paměť a nastavení řadiče.

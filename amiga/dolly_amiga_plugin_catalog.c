@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_plugin_catalog.h"
 #include "dolly_amiga_operation_plugin.h"
 #include <dos/dosextens.h>
@@ -184,7 +185,7 @@ const char *dolly_amiga_plugin_missing(uint32_t type) {
 }
 
 static const char *filesystem_load_error(const char *path,PluginLoadResult result) {
-    static char message[224];
+    static char message[320];
     const char *name=strrchr(path,'/');
     name=name?name+1:path;
     struct Process *process=(struct Process *)FindTask(NULL);
@@ -204,13 +205,15 @@ static const char *filesystem_load_error(const char *path,PluginLoadResult resul
         result==PLUGIN_LOAD_MISMATCH?"The loaded plugin did not match its catalog entry.":
         "Could not load the filesystem plugin.";
     if(version.filesystem_abi)
-        snprintf(message,sizeof(message),"%s\nFound: filesystem ABI %lu (rev %lu).\nRequired: filesystem ABI %u.\n%s",
-                 name,(unsigned long)version.filesystem_abi,(unsigned long)version.filesystem_revision,
+        snprintf(message,sizeof(message),"%s\n%s: filesystem ABI %lu (rev %lu).\n%s: filesystem ABI %u.\n%s",
+                 name,DOLLY_TEXT(DIAG_PLUGIN_FOUND),(unsigned long)version.filesystem_abi,
+                 (unsigned long)version.filesystem_revision,DOLLY_TEXT(DIAG_PLUGIN_REQUIRED),
                  (unsigned)DOLLY_PLUGIN_ABI,why);
     else
-        snprintf(message,sizeof(message),"%s\nFound: %s.\nRequired: filesystem ABI %u.\n%s",
-                 name,error==ERROR_OBJECT_NOT_FOUND || error==ERROR_DIR_NOT_FOUND ||
-                      error==ERROR_DEVICE_NOT_MOUNTED?"not installed":"version not readable",
+        snprintf(message,sizeof(message),"%s\n%s: %s.\n%s: filesystem ABI %u.\n%s",
+                 name,DOLLY_TEXT(DIAG_PLUGIN_FOUND),error==ERROR_OBJECT_NOT_FOUND || error==ERROR_DIR_NOT_FOUND ||
+                      error==ERROR_DEVICE_NOT_MOUNTED?DOLLY_TEXT(DIAG_PLUGIN_ABSENT):DOLLY_TEXT(DIAG_PLUGIN_UNREADABLE),
+                 DOLLY_TEXT(DIAG_PLUGIN_REQUIRED),
                  (unsigned)DOLLY_PLUGIN_ABI,why);
     return message;
 }
@@ -337,10 +340,10 @@ static uint32_t minimum_operation_revision(uint32_t id) {
 
 static void notify_operation(const struct OperationModule *module,const char *error,
                              DollyPluginVersion version,int present) {
-    char body[324],found[128];
+    char body[384],found[128];
     const uint32_t id=module->id;
     const int filesystem=id!=DOLLY_OPERATION_DIAGNOSTICS && id!=DOLLY_OPERATION_RDB_RECOVERY && id!=DOLLY_OPERATION_HFS;
-    if(!present)snprintf(found,sizeof(found),"not installed");
+    if(!present)snprintf(found,sizeof(found),"%s",DOLLY_TEXT(DIAG_PLUGIN_ABSENT));
     else if(version.operation_abi && filesystem && version.filesystem_abi)
         snprintf(found,sizeof(found),"filesystem ABI %lu (rev %lu), operation ABI %lu (rev %lu)",
             (unsigned long)version.filesystem_abi,(unsigned long)version.filesystem_revision,
@@ -351,22 +354,26 @@ static void notify_operation(const struct OperationModule *module,const char *er
     else if(version.filesystem_abi)
         snprintf(found,sizeof(found),"filesystem ABI %lu (rev %lu), required operation not advertised",
             (unsigned long)version.filesystem_abi,(unsigned long)version.filesystem_revision);
-    else snprintf(found,sizeof(found),"version not readable");
+    else snprintf(found,sizeof(found),"%s",DOLLY_TEXT(DIAG_PLUGIN_UNREADABLE));
     const uint32_t minimum=minimum_operation_revision(id);
     if(minimum && filesystem)
-        snprintf(body,sizeof(body),"%s\nFound: %s\nRequired: filesystem ABI %u, operation ABI %u (rev %u or newer).\n%s",
-                 dolly_amiga_operation_filename(id),found,(unsigned)DOLLY_PLUGIN_ABI,
+        snprintf(body,sizeof(body),"%s\n%s: %s\n%s: filesystem ABI %u, operation ABI %u (rev %u or newer).\n%s",
+                 dolly_amiga_operation_filename(id),DOLLY_TEXT(DIAG_PLUGIN_FOUND),found,
+                 DOLLY_TEXT(DIAG_PLUGIN_REQUIRED),(unsigned)DOLLY_PLUGIN_ABI,
                  (unsigned)DOLLY_OPERATION_ABI,(unsigned)minimum,error);
     else if(minimum)
-        snprintf(body,sizeof(body),"%s\nFound: %s\nRequired: operation ABI %u (rev %u or newer).\n%s",
-                 dolly_amiga_operation_filename(id),found,(unsigned)DOLLY_OPERATION_ABI,
+        snprintf(body,sizeof(body),"%s\n%s: %s\n%s: operation ABI %u (rev %u or newer).\n%s",
+                 dolly_amiga_operation_filename(id),DOLLY_TEXT(DIAG_PLUGIN_FOUND),found,
+                 DOLLY_TEXT(DIAG_PLUGIN_REQUIRED),(unsigned)DOLLY_OPERATION_ABI,
                  (unsigned)minimum,error);
     else if(filesystem)
-        snprintf(body,sizeof(body),"%s\nFound: %s\nRequired: filesystem ABI %u, operation ABI %u.\n%s",
-                 dolly_amiga_operation_filename(id),found,(unsigned)DOLLY_PLUGIN_ABI,(unsigned)DOLLY_OPERATION_ABI,error);
+        snprintf(body,sizeof(body),"%s\n%s: %s\n%s: filesystem ABI %u, operation ABI %u.\n%s",
+                 dolly_amiga_operation_filename(id),DOLLY_TEXT(DIAG_PLUGIN_FOUND),found,
+                 DOLLY_TEXT(DIAG_PLUGIN_REQUIRED),(unsigned)DOLLY_PLUGIN_ABI,(unsigned)DOLLY_OPERATION_ABI,error);
     else
-        snprintf(body,sizeof(body),"%s\nFound: %s\nRequired: operation ABI %u.\n%s",
-                 dolly_amiga_operation_filename(id),found,(unsigned)DOLLY_OPERATION_ABI,error);
+        snprintf(body,sizeof(body),"%s\n%s: %s\n%s: operation ABI %u.\n%s",
+                 dolly_amiga_operation_filename(id),DOLLY_TEXT(DIAG_PLUGIN_FOUND),found,
+                 DOLLY_TEXT(DIAG_PLUGIN_REQUIRED),(unsigned)DOLLY_OPERATION_ABI,error);
     operation_notice(body);
 }
 

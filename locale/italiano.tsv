@@ -677,3 +677,32 @@ VET3_REBUILD_NEW_PROMPT	Ricostruire i percorsi selezionati in una nuova immagine
 VET3_WARN_REFERENCE	Avviso - Annulla formattazione con un'immagine di riferimento
 VET3_TRUSTED_REFERENCE	Usa un HDF dell'intero disco precedente alla formattazione rapida e verificato indipendentemente.\nL'immagine attuale deve essere ancora vuota. Dolly rifiuta i dati modificati o una struttura incompatibile.\nEntrambe le immagini di origine resteranno invariate.
 VET3_VERIFY_PROPOSAL	Annulla formattazione - Verifica la proposta
+DIAG_INVALID	Argomento non valido
+DIAG_RANGE	L'intervallo supera la sorgente
+DIAG_SHORT	Lettura incompleta
+DIAG_IO	Errore di I/O
+DIAG_MEMORY	Memoria insufficiente
+DIAG_UNSUPPORTED	Operazione non supportata
+DIAG_DEVICE	Dispositivo o supporto non disponibile
+DIAG_UNKNOWN	Errore sconosciuto
+DIAG_LARGE_READ	Il driver non supporta la lettura a offset elevati.
+DIAG_SCAN_PLUGIN	Impossibile eseguire il modulo di analisi della superficie.
+DIAG_RESTORE_OPEN	Impossibile aprire l'immagine o l'elenco delle parti. Verificare la dimensione dei settori e le parti richieste: %s.
+DIAG_RESUME_TARGET	La destinazione differisce dal punto di ripresa o non è leggibile. Nessun settore è stato scritto.
+DIAG_RESUME_SOURCE	La sorgente non corrisponde al punto di ripresa. Nessun settore è stato scritto.
+DIAG_APPLE_CHECK	Verifica del disco Apple di origine non riuscita. Nessun settore è stato scritto.
+DIAG_HFS_CHECK	Verifica della struttura HFS prevista non riuscita. Nessun settore è stato scritto.
+DIAG_DOLY_PART	Verifica della parte IFF DOLY %lu/%lu non riuscita. Nessun settore è stato scritto.
+DIAG_DOLY_CHECK	Verifica IFF DOLY non riuscita. Nessun settore è stato scritto.
+DIAG_HFS_REFUSED	hfs.plugin ha rifiutato l'operazione.
+DIAG_HFS_OPEN_VIEW	Chiudere la vista HFS aperta prima di usare il registro.
+DIAG_HFS_JOURNAL	hfs.plugin ha rifiutato l'azione sul registro.
+DIAG_PLUGIN_FOUND	Rilevato
+DIAG_PLUGIN_REQUIRED	Richiesto
+DIAG_PLUGIN_ABSENT	non installato
+DIAG_PLUGIN_UNREADABLE	versione illeggibile
+DIAG_DMA_PROFILE	Configurazione DMA mancante o non valida. Accesso al dispositivo interrotto. Verificare modello del controller, maschera DMA e allineamento richiesto. Non stimare questi valori.
+DIAG_DMA_MASK	Buffer DMA fuori dall'intervallo di indirizzi consentito. Accesso interrotto. Verificare tipo di memoria e maschera DMA.
+DIAG_DMA_ALIGNMENT	Allineamento del buffer DMA incompatibile con il controller. Accesso interrotto. Verificare l'allineamento richiesto.
+DIAG_DMA_OVERFLOW	Intervallo di indirizzi DMA non valido o fuori limite. Accesso interrotto. Verificare il profilo del controller.
+DIAG_DMA_NO_RAM	Impossibile allocare memoria adatta al DMA del controller. Accesso interrotto. Verificare la RAM compatibile libera e le impostazioni del controller.
