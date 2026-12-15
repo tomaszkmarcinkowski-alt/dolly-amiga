@@ -1452,7 +1452,7 @@ TRANSFER_UI_SIZE static int choose_apple_filedisk(struct Window *parent,DollyWar
     }
     if(can_resize) {
         if(!dolly_warning_add(review,"Resize flat HFS volume",
-             "Resize HFS Standard to fit the selected RDB partition without moving allocation blocks. "
+             "Resize HFS Standard to fit the selected RDB partition. Dolly moves blocks in the copy if needed. "
              "Close ShapeShifter or detach both guest disks before continuing.","Resize to fit"))return -1;
         choices[count++]=APPLE_RESIZE_FLAT;
     }

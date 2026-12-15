@@ -710,7 +710,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
         }
         if(choice==2) {
             if(!dolly_amiga_number_request(layout.retained_window,"Dolly - FileDisk size",
-                "New size in 512-byte sectors. Dolly checks what fits without moving file data. "
+                "New size in 512-byte sectors. Dolly checks that data and metadata fit, moving blocks in the new image if needed. "
                 "Stop ShapeShifter or detach this disk first.",&sectors)) {
                 image->failure="Operation cancelled.";
                 goto fail;
