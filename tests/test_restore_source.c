@@ -565,6 +565,24 @@ static void check_transfer(void) {
     dolly_block_close(source);
 }
 
+static void check_shapeshifter_320(void) {
+    const uint64_t g2=UINT64_C(0x80000000),g4=UINT64_C(0x100000000);
+    const uint64_t signed_max=(uint64_t)INT32_MAX*512u;
+    assert(dolly_shapeshifter_devicedisk_fit(512,g2-512,g4)==DOLLY_SHAPE_DEVICE_LEGACY);
+    assert(dolly_shapeshifter_devicedisk_fit(512,g2,g4)==DOLLY_SHAPE_DEVICE_320);
+    assert(dolly_shapeshifter_devicedisk_fit(g4-512,512,g4)==DOLLY_SHAPE_DEVICE_LEGACY);
+    assert(dolly_shapeshifter_devicedisk_fit(g4-512,1024,g4+512)==DOLLY_SHAPE_DEVICE_320_IO64);
+    assert(dolly_shapeshifter_devicedisk_fit(g4,512,g4+512)==DOLLY_SHAPE_DEVICE_320_IO64);
+    assert(dolly_shapeshifter_devicedisk_fit(512,g4+512,2*g4)==DOLLY_SHAPE_DEVICE_320_IO64);
+    assert(dolly_shapeshifter_devicedisk_fit(g4,512,g4)==DOLLY_SHAPE_DEVICE_INVALID);
+    assert(dolly_shapeshifter_devicedisk_fit(g4,0,g4)==DOLLY_SHAPE_DEVICE_INVALID);
+    assert(dolly_shapeshifter_devicedisk_fit(1,512,g4)==DOLLY_SHAPE_DEVICE_INVALID);
+    assert(dolly_shapeshifter_devicedisk_fit(512,513,g4)==DOLLY_SHAPE_DEVICE_INVALID);
+    assert(dolly_shapeshifter_devicedisk_fit(signed_max,512,UINT64_MAX)==DOLLY_SHAPE_DEVICE_320_IO64);
+    assert(dolly_shapeshifter_devicedisk_fit(signed_max+512,512,UINT64_MAX)==DOLLY_SHAPE_DEVICE_INVALID);
+    assert(dolly_shapeshifter_devicedisk_fit(512,signed_max+512,UINT64_MAX)==DOLLY_SHAPE_DEVICE_INVALID);
+}
+
 int main(void) {
     check_resume();
     assert(dolly_restore_check_raw(4096,4096,512)==DOLLY_BLOCK_OK);
@@ -583,6 +601,7 @@ int main(void) {
     check_whole_apple_disk();
     check_disjoint_apm_mbr();
     check_shapeshifter_limits();
+    check_shapeshifter_320();
     check_transfer();
     return 0;
 }

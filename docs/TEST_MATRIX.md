@@ -2703,6 +2703,17 @@ linked for MC68000. GUI behavior in the emulator remains unverified.
   `current`, `legacy` (one revision older), `absent` or `corrupt`;
   assign `DOLLY:` to an empty drawer to exclude fallback installations.
 
+### ShapeShifter 3.20 DeviceDisk compatibility
+
+The host restore suite exercises both sides of the 2 GiB and 4 GiB
+boundaries, crossing or starting at 4 GiB, the driver capacity bound,
+alignment, and the limits of the editable sector fields. The Amiga
+writer mock separately verifies that an unqualified range is rejected
+without a write and checks the high and low offset words for NSD
+write and read-back. The native GUI cross-builds for MC68000.
+The new confirmation and live transfer path still require a WinUAE
+end-to-end run; there is no TD64-only write or hardware qualification.
+
 ### ShapeShifter export prototype
 
 `dolly-image export-apple` extracted a 4 MiB HFS Standard FileDisk

@@ -318,6 +318,15 @@ int dolly_shapeshifter_partition_fits(uint64_t start,uint64_t bytes) {
            fits(start,bytes,UINT64_C(0x100000000));
 }
 
+DollyShapeDeviceDiskFit dolly_shapeshifter_devicedisk_fit(uint64_t start,uint64_t bytes,
+                                                         uint64_t capacity) {
+    if(!bytes || start%SECTOR || bytes%SECTOR ||
+       start/SECTOR>INT32_MAX || bytes/SECTOR>INT32_MAX || !fits(start,bytes,capacity))
+        return DOLLY_SHAPE_DEVICE_INVALID;
+    if(!dolly_shapeshifter_partition_fits(start,bytes))return DOLLY_SHAPE_DEVICE_320_IO64;
+    return dolly_shapeshifter_file_fits(bytes)?DOLLY_SHAPE_DEVICE_LEGACY:DOLLY_SHAPE_DEVICE_320;
+}
+
 DollyAppleMedia dolly_shapeshifter_media_limits(DollyBlockSource *source,uint64_t start,
                                                uint64_t bytes,int *volume_too_large,int *has_extended) {
     uint64_t largest=0;

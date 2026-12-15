@@ -28,14 +28,28 @@ They have not been tested with a large disk in a Macintosh guest.
 
 ### Limits enforced in Dolly
 
-- Restore Image and sector-to-sector Copy of recognized Macintosh layouts to an
-  RDB partition require the entire destination partition to end at or before
-  4 GiB. With 512-byte sectors the last permitted LBA is 8,388,607. The
-  complete incoming layout must fit before Dolly writes any sectors.
-- A flat Macintosh volume and each allocated Apple Partition Map entry must
-  be smaller than 2 GiB. Dolly checks each entry's full declared length,
-  including any space outside its logical data area. `Apple_Free` entries
-  describe unused space and are exempt.
+- The legacy path uses DeviceDisks below 2 GiB that end at or before the
+  4 GiB boundary (last LBA 8,388,607). The complete incoming layout must
+  fit before Dolly writes any sectors.
+- For a recognized flat Macintosh volume and a verified 512-byte
+  ShapeShifter RDB destination, raw Copy and Restore can use a larger
+  DeviceDisk or one that reaches past 4 GiB. In Warning Review, first
+  choose **Use 3.20+ DeviceDisk**, then confirm the actual destination
+  write. This is per transfer, not a saved emulator setting. Dolly does
+  not detect the installed emulator, and the compatibility choice does
+  not disable device, partition or overlap checks. Read-back is
+  required and no DLRP resume file is offered.
+- [ShapeShifter 3.20 by Laine Jones](https://github.com/lainejones/ShapeShifter/tree/v3.20)
+  uses NSD or TD64 for guest I/O beyond the first 4 GiB of the drive.
+  Dolly still requires its independently qualified NSD READ64/WRITE64
+  path to write an extent beyond that boundary; a TD64-only driver is
+  not qualified for that Dolly write. Use Mac OS 8.1 for writes beyond
+  4 GiB within the guest volume. Keep the emulator detached during the
+  transfer. Large DeviceDisk geometry does not extend the qualified
+  HFS resize and conversion limits.
+- Every allocated Apple Partition Map entry selected for FileDisk-style
+  extraction must be smaller than 2 GiB. Dolly checks the full declared
+  entry length, including space outside the logical data area.
 - ShapeShifter file transfers use a single RAW file. The maximum for 512-byte
   sectors is 4,194,303 sectors (2,147,483,136 bytes). Create Image offers the
   entire virtual disk when it fits, or an eligible Macintosh volume. A

@@ -311,6 +311,33 @@ static int unmount_transfer_destination(DollyAmigaTransfer *t) {
     return destination_mounts_unchanged(t);
 }
 
+static int qualified_extended_write(const DollyAmigaTransfer *t,struct IOStdReq *request,
+                                    int known_driver) {
+    if(!request->io_Device ||
+       (!known_driver && !dolly_amiga_device_advertises_write(request)))return 0;
+    const int legacy_scsi=!strcasecmp(t->device.driver,"scsi.device") &&
+        request->io_Device->dd_Library.lib_Version<43u &&
+        strncmp(t->device_name,"UAE-IDE ",8) && strcmp(t->device_name,"UAE-IDE");
+    return (!legacy_scsi || dolly_amiga_legacy_override()) &&
+           dolly_amiga_device_advertises_nsd64_write(request);
+}
+
+static int probe_extended_write(const DollyAmigaTransfer *t,int known_driver) {
+    struct MsgPort *port=CreateMsgPort();
+    if(!port)return 0;
+    struct IOStdReq *request=CreateIORequest(port,sizeof(*request)+128u);
+    int ok=0;
+    if(request) {
+        if(!OpenDevice((STRPTR)t->device.driver,t->device.unit,(struct IORequest *)request,0)) {
+            ok=qualified_extended_write(t,request,known_driver);
+            CloseDevice((struct IORequest *)request);
+        }
+        DeleteIORequest((struct IORequest *)request);
+    }
+    DeleteMsgPort(port);
+    return ok;
+}
+
 static int prepare_approved_write(const WriteApproval *approval) {
     DollyAmigaTransfer *t=approval->transfer;
     DollySurfaceScan *disk=approval->disk;
@@ -335,21 +362,16 @@ static int prepare_approved_write(const WriteApproval *approval) {
     }
     t->opened=1;
     t->target.request=t->request;
-    if(!t->request->io_Device ||
-       (!approval->known_driver && !dolly_amiga_device_advertises_write(t->request))) {
-        t->failure="No qualified driver write or flush support.";
-        return 0;
-    }
     if(t->target.start+t->target.length>UINT64_C(0x100000000)) {
-        const int legacy_scsi=!strcasecmp(t->device.driver,"scsi.device") &&
-            t->request->io_Device->dd_Library.lib_Version<43u &&
-            strncmp(t->device_name,"UAE-IDE ",8) && strcmp(t->device_name,"UAE-IDE");
-        if((legacy_scsi && !dolly_amiga_legacy_override()) ||
-           !dolly_amiga_device_advertises_nsd64_write(t->request)) {
+        if(!qualified_extended_write(t,t->request,approval->known_driver)) {
             t->failure="Destination extends beyond 4 GiB and the driver has no qualified NSD READ64/WRITE64 support.";
             return 0;
         }
         t->target.nsd64=1;
+    } else if(!t->request->io_Device ||
+              (!approval->known_driver && !dolly_amiga_device_advertises_write(t->request))) {
+        t->failure="No qualified driver write or flush support.";
+        return 0;
     }
     open_count=t->request->io_Device->dd_Library.lib_OpenCnt;
     if(open_count==t->minimum_opens)return 1;
@@ -1086,6 +1108,10 @@ done:
     return why;
 }
 
+static DollyShapeDeviceDiskFit shapeshifter_target_fit(const DollyAmigaTransfer *t) {
+    return dolly_shapeshifter_devicedisk_fit(t->target.start,t->target.length,t->target.capacity);
+}
+
 static const char *check_shapeshifter_write(const DollyAmigaTransfer *t,DollyBlockSource *input,
                                            DollyAppleMedia *format,int allow_hfs_resize,int allow_hfs_conversion,
                                            int *has_extended) {
@@ -1093,9 +1119,15 @@ static const char *check_shapeshifter_write(const DollyAmigaTransfer *t,DollyBlo
     uint64_t bytes=dolly_block_size(input);
     *format=dolly_shapeshifter_media_limits(input,0,bytes,&oversized,has_extended);
     if(*format!=DOLLY_APPLE_APM && !dolly_apple_media_is_volume(*format))return NULL;
-    if(!dolly_shapeshifter_partition_fits(t->target.start,t->target.length))
-        return "The ShapeShifter destination partition must end within the first 4 GiB (last LBA 8388607).";
-    if(oversized)return "Each Macintosh volume or allocated Apple partition must be smaller than 2 GiB.";
+    const DollyShapeDeviceDiskFit fit=shapeshifter_target_fit(t);
+    const int modern=fit>=DOLLY_SHAPE_DEVICE_320 && dolly_apple_media_is_volume(*format) &&
+        t->target_partition_dos_type==UINT32_C(0x48465300);
+    if(!dolly_shapeshifter_partition_fits(t->target.start,t->target.length) && !modern)
+        return "Use a validated ShapeShifter DeviceDisk partition for disks beyond the first 4 GiB.";
+    if(t->target_partition_dos_type==UINT32_C(0x48465300) && fit==DOLLY_SHAPE_DEVICE_INVALID)
+        return "The DeviceDisk range does not fit the disk or ShapeShifter's sector fields.";
+    if(oversized && !modern)
+        return "Each Macintosh volume or allocated Apple partition must be smaller than 2 GiB.";
     if(t->image.is_dly)return "ShapeShifter restore requires one RAW image. IFF DOLY and split images are unsupported.";
     if(t->image.blocks && !t->image.apple_template && !dolly_shapeshifter_file_fits(bytes))
         return "A ShapeShifter RAW image file must be smaller than 2 GiB.";
@@ -1810,9 +1842,9 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             DollyWarningCycle script_cycle={"Script:",script_labels,0,0,&script};
             hfs_choice=!resume && !t->image.is_dly &&
                 dolly_block_size(t->image.blocks)!=t->target.length &&
-                dolly_shapeshifter_file_fits(t->target.length);
+                shapeshifter_target_fit(t)==DOLLY_SHAPE_DEVICE_LEGACY;
             const int try_conversion=!resume && !t->image.is_dly &&
-                dolly_shapeshifter_file_fits(t->target.length);
+                shapeshifter_target_fit(t)==DOLLY_SHAPE_DEVICE_LEGACY;
 #else
             const int try_conversion=0;
 #endif
@@ -2112,6 +2144,28 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             }
         }
     }
+    if(!whole_apple && t->target_partition_dos_type==UINT32_C(0x48465300) &&
+       dolly_apple_media_is_volume(apple_format) && shapeshifter_target_fit(t)>=DOLLY_SHAPE_DEVICE_320) {
+        if(resume || !apple_rdb_target_safe(disk)) {
+            problem="The ShapeShifter 3.20+ DeviceDisk range must be a verified, disjoint RDB partition. Start a new transfer.";
+            goto fail;
+        }
+        const int needs_io64=shapeshifter_target_fit(t)==DOLLY_SHAPE_DEVICE_320_IO64;
+        if(needs_io64 && !probe_extended_write(t,known_driver)) {
+            problem="Dolly could not qualify NSD READ64/WRITE64 for this destination. No sectors were written.";
+            goto fail;
+        }
+        if(!dolly_warning_add(&warnings,"ShapeShifter 3.20+ DeviceDisk",
+            needs_io64?
+            "Use ShapeShifter 3.20 or newer from Laine Jones, not an older build. This DeviceDisk crosses or lies beyond the first 4 GiB. ShapeShifter needs NSD or TD64; Dolly requires qualified NSD READ64/WRITE64 for the destination. Use Mac OS 8.1 for guest writes beyond 4 GiB. Close ShapeShifter or detach the disks before continuing.":
+            "Use ShapeShifter 3.20 or newer from Laine Jones, not an older build. This DeviceDisk is 2 GiB or larger. Close ShapeShifter or detach the disks before continuing.",
+            "Use 3.20+ DeviceDisk")) {
+            problem="Cannot collect the mandatory ShapeShifter 3.20+ confirmation.";
+            goto fail;
+        }
+        t->shapeshifter_320=1;
+        verify=1;
+    }
     if(resume) {
         uint32_t source_first,source_last,target_first,target_last;
         if(restore && (dolly_block_size(input)!=resume->source.length ||
@@ -2360,7 +2414,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         problem="Cannot collect destination overwrite warning.";
         goto fail;
     }
-    if(whole_apple || t->image.apple_template || t->hfs_projection ||
+    if(whole_apple || t->shapeshifter_320 || t->image.apple_template || t->hfs_projection ||
        (plugin_requirements&DOLLY_PLUGIN_DELAY_WRITE_APPROVAL) ||
        (!existing_volume && (plugin_requirements&DOLLY_PLUGIN_DELAY_IF_UNCONFIRMED)))
         write_warning->delay_seconds=10u;
@@ -2465,6 +2519,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             goto fail;
         }
         t->target_first_crc=resume->target.first_crc;
+    }
+    if(t->shapeshifter_320 && !apple_rdb_target_safe(disk)) {
+        problem="The ShapeShifter 3.20+ destination changed after confirmation.";
+        goto fail;
     }
     if(t->apple_selection.entry) {
         if(!dolly_apple_volume_still_selected(t->apm_original,&t->apple_selection)) {

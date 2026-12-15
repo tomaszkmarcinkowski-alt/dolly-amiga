@@ -66,6 +66,14 @@ const char *dolly_apple_media_name(DollyAppleMedia media);
 int dolly_apple_media_is_volume(DollyAppleMedia media);
 int dolly_shapeshifter_file_fits(uint64_t bytes);
 int dolly_shapeshifter_partition_fits(uint64_t start,uint64_t bytes);
+/* Raw DeviceDisk geometry for the 3.20 fork. Keep both editable sector
+ * fields representable as signed Amiga LONGs. No driver claim is made. */
+typedef enum DollyShapeDeviceDiskFit {
+    DOLLY_SHAPE_DEVICE_INVALID, DOLLY_SHAPE_DEVICE_LEGACY,
+    DOLLY_SHAPE_DEVICE_320, DOLLY_SHAPE_DEVICE_320_IO64
+} DollyShapeDeviceDiskFit;
+DollyShapeDeviceDiskFit dolly_shapeshifter_devicedisk_fit(uint64_t start,uint64_t bytes,
+                                                         uint64_t capacity);
 /* Classify the medium and check declared APM partition sizes, excluding
  * Apple_Free space. For flat media or a fully validated map, the optional
  * has_extended flag identifies HFS Plus, wrapped Plus, or HFSX. */

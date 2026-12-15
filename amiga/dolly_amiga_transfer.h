@@ -42,7 +42,7 @@ typedef struct DollyAmigaTransfer {
     DollyMountList target_mounts,observed_mounts;
     struct Window *parent;
     unsigned minimum_opens,expected_opens;
-    int check_target_mounts,may_have_written,whole_apple;
+    int check_target_mounts,may_have_written,whole_apple,shapeshifter_320;
     int opened,restoring,resizing,hfs_projection,destination_reload_needed,mount_destination;
     int switch_to_smart_copy,destination_reselect;
     DollyAllocationFamily allocation_family;
