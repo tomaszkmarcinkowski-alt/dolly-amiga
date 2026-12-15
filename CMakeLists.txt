@@ -399,6 +399,15 @@ if(DOLLY_NATIVE_ONLY)
     target_link_libraries(dolly-plugin-probe PRIVATE dollydosargs dollypaths amiga)
     add_dependencies(dolly-plugin-probe dolly-hfs-plugin dolly-ffs-plugin dolly-pfs-plugin dolly-sfs-plugin dolly-diagnostics-plugin dolly-rdb_recovery-plugin)
 
+    add_executable(dolly-hfs-module-gate-qa EXCLUDE_FROM_ALL tests/test_amiga_hfs_module_gate.c
+      amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c)
+    target_include_directories(dolly-hfs-module-gate-qa PRIVATE ${PROJECT_SOURCE_DIR}/amiga)
+    target_compile_options(dolly-hfs-module-gate-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror
+      -ffunction-sections -fdata-sections)
+    target_link_options(dolly-hfs-module-gate-qa PRIVATE -m68000 -Wl,--gc-sections)
+    target_link_libraries(dolly-hfs-module-gate-qa PRIVATE dollypaths amiga)
+    add_dependencies(dolly-hfs-module-gate-qa dolly-hfs-plugin)
+
     foreach(hftx_qa dolly-hftx-native-qa dolly-hftx-race-qa)
       add_executable(${hftx_qa} EXCLUDE_FROM_ALL tests/test_amiga_hfs_thread_native.c
         amiga/dolly_amiga_hfs.c amiga/dolly_amiga_hfs_thread.c amiga/dolly_amiga_diagnostic_file.c

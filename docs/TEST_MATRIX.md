@@ -2679,6 +2679,17 @@ linked for MC68000. GUI behavior in the emulator remains unverified.
   relocation code, and passes its own eight tests. The full host
   configuration still runs the native-plugin dispatch tests on host.
 
+- The native HFS operation loader passed four checks in WinUAE AmigaOS
+  3.1/MC68000: current revision 30 loads; old revision 29, missing and
+  corrupt plugins are refused. Status-only probing produced no
+  notification; attempted loads of the bad cases each produced one
+  notice naming `hfs.plugin`, the detected revision/state and the
+  required ABI/revision. This exercises the message passed to the
+  requester, not the native requester's visual layout. To repeat, build
+  `dolly-hfs-module-gate-qa` and run it in isolated drawers with
+  `current`, `legacy` (one revision older), `absent` or `corrupt`;
+  assign `DOLLY:` to an empty drawer to exclude fallback installations.
+
 ### ShapeShifter export prototype
 
 `dolly-image export-apple` extracted a 4 MiB HFS Standard FileDisk
