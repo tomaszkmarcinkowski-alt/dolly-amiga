@@ -237,6 +237,28 @@ Latin-2 bytes; its X-ATO-E2 counterpart uses legacy bytes and stays
 under `CatalogVariants`. The French drawer uses Latin-1, and both
 Polish encodings remain separately available. No installer is included.
 
+### Packaged build: Settings and source picker
+
+The 09d8f94 private LHA was unpacked with an independent extractor and
+the exact Dolly executable was exercised in isolated WinUAE AmigaOS 3.2
+profiles (MC68000, 640×256, 8-pixel fonts). In each of the seven catalog
+languages, all three Settings pages (Device I/O, Options, GUI/Fonts) opened;
+Cancel returned to the main window. The physical source picker also
+opened with a localized title and Cancel returned to the main window.
+
+| Language | Settings | Source picker |
+| --- | ---: | ---: |
+| Polish (AmigaPL font and catalog) | 514×170 | 606×214 |
+| Czech (Latin-2 alias) | 428×170 | 606×214 |
+| German | 530×170 | 606×214 |
+| Finnish | 570×170 | 628×214 |
+| Swedish | 498×170 | 606×214 |
+| French | 546×170 | 628×214 |
+| Italian | 594×170 | 610×214 |
+
+This checks window bounds and navigation, not every translated caption
+for clipping, every language's font mapping, or long Warning Review text.
+
 Sources: [AmigaOS Translation Guidelines](https://wiki.amigaos.net/wiki/Translation_Guidelines),
 [NDK OpenCatalogA autodoc](https://d0.se/autodocs/locale.library/OpenCatalogA),
 [Classic locale.library autodoc: search paths and cache](https://www.theflatnet.de/pub/cbm/amiga/AmigaDevDocs/locale.html),
