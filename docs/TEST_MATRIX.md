@@ -2662,6 +2662,23 @@ linked for MC68000. GUI behavior in the emulator remains unverified.
   12 exported FileDisks and two newly written journals matched their
   byte references. No physical media was used.
 
+- The conversion projection no longer holds a separate output bitmap
+  or reserves fork descriptors for directories and empty catalogs.
+  A two-sector bitmap with an occupied partial byte was checked against
+  a generated bit map, including arbitrary byte reads across its first
+  sector boundary. In WinUAE AmigaOS 3.1/MC68000 the two matched
+  `hfs.plugin` builds generated all 819,200 expected bytes for both
+  a wrapped HFS+ sample and a 599-empty-file catalog. The latter used
+  229,376 bytes of additional Exec memory while the new projection was open, versus
+  331,776 for the old projection: 100 KiB less additional Exec memory
+  committed. This is measured committed memory for the fixture, not a
+  peak-memory claim. The wrapped sample measured no change in committed
+  Exec memory at the allocator's granularity. All input hashes matched.
+- GCC standalone desktop configuration `-DDOLLY_IMAGE_ONLY=ON`
+  builds without any native plugin test target, links the same HFS
+  relocation code, and passes its own eight tests. The full host
+  configuration still runs the native-plugin dispatch tests on host.
+
 ### ShapeShifter export prototype
 
 `dolly-image export-apple` extracted a 4 MiB HFS Standard FileDisk
