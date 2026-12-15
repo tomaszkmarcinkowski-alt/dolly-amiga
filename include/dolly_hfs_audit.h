@@ -176,7 +176,7 @@ const char *dolly_hfs_plan_blessing(DollyBlockSource *,uint32_t,DollyHfsBlessPat
 
 const char *dolly_hfs_plan_blessing_at(DollyBlockSource *,uint64_t,uint64_t,uint32_t,DollyHfsBlessPatch *);
 
-/* Internal resize census: visitor receives only verified user-fork descriptors.
+/* Internal resize census: visitor receives proved movable user and metadata extent descriptors.
  * Offsets are volume relative, with an optional redundant inline start field.
  * The visitor must discard all collected work if the final audit is not OK. */
 typedef int (*DollyHfsResizeExtentFn)(void *context,uint32_t first,uint32_t count,

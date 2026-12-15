@@ -1217,7 +1217,30 @@ def run_overflow_cases(tool, folder):
         assert moved_block < 112
         assert actual[(6 + moved_block)*SECTOR:(7 + moved_block)*SECTOR] == octet * SECTOR
     resized.unlink()
-    write_resize(good, 24, False, b"fixed HFS metadata")
+    # Move both metadata trees as well, including the overflow descriptor
+    # pointing to the displaced user allocation. All node references must be
+    # patched at their new physical addresses, not the old leaf addresses.
+    movable = bytearray(good)
+    for old, new, length, mdb_field in ((0, 3900, 2, 134), (16, 4400, 2, 150)):
+        source_at, disk_at = (6 + old)*SECTOR, (6 + new)*SECTOR
+        movable[disk_at:disk_at + length*SECTOR] = movable[source_at:source_at + length*SECTOR]
+        for x in range(length):
+            movable[3*SECTOR + (old+x)//8] &= ~(0x80 >> ((old+x) % 8))
+            movable[3*SECTOR + (new+x)//8] |= 0x80 >> ((new+x) % 8)
+        for mdb in (PRIMARY, ALT):
+            struct.pack_into(">H", movable, mdb + mdb_field, new)
+    movable[old_payload:old_payload + SECTOR] = payload
+    write_resize(movable, 120, True, b"Verified new HFS image")
+    actual = resized.read_bytes()
+    tree_block, catalog_block = (struct.unpack_from(">H", actual, PRIMARY + field)[0]
+                                 for field in (134, 150))
+    assert tree_block + 2 <= 112 and catalog_block + 2 <= 112
+    overflow_at = (7 + tree_block)*SECTOR + 14 + len(entries[0])
+    moved_block, = struct.unpack_from(">H", actual, overflow_at + 8)
+    assert actual[(6 + moved_block)*SECTOR:(7 + moved_block)*SECTOR] == payload
+    assert actual[(6 + catalog_block)*SECTOR:(8 + catalog_block)*SECTOR] == good[cat:cat+2*SECTOR]
+    assert actual[PRIMARY:PRIMARY + SECTOR] == actual[-2*SECTOR:-SECTOR]
+    resized.unlink()
     write_resize(good, 22, False, b"cannot hold all allocated")
     assert not resized.exists()
     write_resize(bad, 4709, False, b"unverified HFS source")

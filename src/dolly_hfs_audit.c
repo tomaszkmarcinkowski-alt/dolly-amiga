@@ -1361,19 +1361,36 @@ static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t sta
         out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
         return DOLLY_HFS_AUDIT_ISSUES;
     }
-    for(unsigned i=0;i<6;++i)
-        if(!claim_blocks(&claims,mdb.inline_extents[i].start,mdb.inline_extents[i].count)) {
+    for(unsigned i=0;i<6;++i) {
+        const HfsExtent e=mdb.inline_extents[i];
+        if(!claim_blocks(&claims,e.start,e.count) ||
+           (visit && e.count && !visit(context,e.start,e.count,
+                2u*SECTOR+(i<3u?134u:150u)+(i%3u)*4u,0))) {
             free(claims.map);
             free(catalog);
             free(overflow.entries);
             out->issues|=DOLLY_HFS_OWNERSHIP_INCOMPLETE;
             return DOLLY_HFS_AUDIT_ISSUES;
         }
+    }
     for(unsigned i=3;i<extent_count;++i)
         if(!claim_blocks(&claims,catalog[i].start,catalog[i].count)) {
             r=TREE_CONFLICT;
             break;
         }
+    if(r==TREE_OK && visit) {
+        for(size_t i=0;i<overflow.count && r==TREE_OK;++i) {
+            const HfsOverflow *e=&overflow.entries[i];
+            if(e->file_id!=HFS_CATALOG_CNID || !e->used)continue;
+            for(unsigned j=0;j<3u;++j) {
+                uint32_t first=u16(e->extents+j*4u),count=u16(e->extents+j*4u+2u);
+                if(count && !visit(context,first,count,e->descriptor+j*4u,0)) {
+                    r=TREE_LIMIT;
+                    break;
+                }
+            }
+        }
+    }
     if(r==TREE_OK) {
         r=claim_spared_blocks(&claims,source,start);
         if(r==TREE_CONFLICT)out->issues|=DOLLY_HFS_BAD_OVERFLOW_RECORD;

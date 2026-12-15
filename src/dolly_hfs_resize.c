@@ -143,6 +143,25 @@ static void edit_bit(unsigned char *map,uint32_t n,int set) {
     if(set)map[n/8u]|=mask;
     else map[n/8u]&=(unsigned char)~mask;
 }
+/* References in relocated Catalog/Overflow nodes have to be patched at
+ * their new sector, while the MDB copies share the same rewritten bytes. */
+static int stage_reference(HfsResizedView *v,const DollyRelocationMove *moves,size_t moved,
+                           uint32_t block_size,uint64_t at,uint32_t destination) {
+    if(at>=2u*SECTOR && at+2u<=3u*SECTOR) {
+        set16(v->mdb+(size_t)(at-2u*SECTOR),destination);
+        return 1;
+    }
+    if(at<v->allocation_at)return 0;
+    uint64_t relative=at-v->allocation_at;
+    uint64_t block=dolly_relocation_translate(moves,moved,relative/block_size);
+    uint64_t new_offset=v->allocation_at+block*block_size+relative%block_size;
+    if(new_offset+2u>v->copy_bytes || relative%block_size+2u>block_size)return 0;
+    HfsExtentEdit *e=&v->edits[v->edit_count++];
+    e->offset=new_offset;
+    set16(e->value,destination);
+    return 1;
+}
+
 static const char *prepare_relocation(HfsResizedView *v,uint64_t source_bytes,
                                       const DollyHfsResizePlan *p) {
     static const char generic[]="Cannot prove safe HFS allocation relocation.";
@@ -201,20 +220,19 @@ static const char *prepare_relocation(HfsResizedView *v,uint64_t source_bytes,
     }
     v->edits=malloc(2u*moved*sizeof(*v->edits));
     if(!v->edits)goto cleanup;
+    const uint32_t block_size=p->audit.allocation_block_bytes;
+    v->allocation_at=(uint64_t)p->audit.allocation_start_sector*SECTOR;
+    v->copy_bytes=v->allocation_at+(uint64_t)p->target_blocks*block_size;
+    if(get16(v->mdb+16)<p->target_blocks && used(map,get16(v->mdb+16)))
+        set16(v->mdb+16,0);
     for(size_t i=0;i<moved;++i) {
         DollyRelocationMove *m=&moves[i];
         if(m->owner>=c.count)goto cleanup;
         const HfsEvacuate *e=&c.entries[m->owner];
         if(m->source!=e->first || m->count!=e->count ||
-           e->descriptor+2u>v->copy_bytes || (e->legacy && e->legacy+2u>v->copy_bytes))goto cleanup;
-        HfsExtentEdit *edit=&v->edits[v->edit_count++];
-        edit->offset=e->descriptor;
-        set16(edit->value,(uint32_t)m->destination);
-        if(e->legacy) {
-            edit=&v->edits[v->edit_count++];
-            edit->offset=e->legacy;
-            set16(edit->value,(uint32_t)m->destination);
-        }
+           !stage_reference(v,moves,moved,block_size,e->descriptor,(uint32_t)m->destination) ||
+           (e->legacy && !stage_reference(v,moves,moved,block_size,e->legacy,(uint32_t)m->destination)))
+            goto cleanup;
         for(uint64_t n=0;n<m->count;++n) {
             if(m->source+n<p->target_blocks)edit_bit(v->bitmap,(uint32_t)(m->source+n),0);
             edit_bit(v->bitmap,(uint32_t)(m->destination+n),1);
@@ -223,13 +241,10 @@ static const char *prepare_relocation(HfsResizedView *v,uint64_t source_bytes,
     qsort(v->edits,v->edit_count,sizeof(*v->edits),by_offset);
     for(size_t i=1;i<v->edit_count;++i)
         if(v->edits[i-1].offset+2u>v->edits[i].offset)goto cleanup;
-    const uint32_t block_size=p->audit.allocation_block_bytes;
-    v->allocation_at=(uint64_t)p->audit.allocation_start_sector*SECTOR;
     if(dolly_block_open_backend((uint64_t)p->original_blocks*block_size,read_allocation,
         close_allocation,v,&v->allocation)!=DOLLY_BLOCK_OK ||
        dolly_relocation_view_open(v->allocation,block_size,p->target_blocks,moves,
        moved,&v->relocated)!=DOLLY_BLOCK_OK)goto cleanup;
-    v->copy_bytes=v->allocation_at+(uint64_t)p->target_blocks*block_size;
     error=NULL;
 cleanup:
     free(moves);
