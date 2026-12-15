@@ -2577,6 +2577,16 @@ linked for MC68000. GUI behavior in the emulator remains unverified.
   storage device with direct transfers enabled. The earlier whole-disk
   RAW export matched the source, including the driver and partition map.
   These are emulator results, not physical hardware qualification.
+- The desktop `import-apple` regression tests now also check that the
+  shared native/desktop composer rejects an APM driver template with
+  either the MBR signature or an RDB marker in the reserved area before
+  it produces output. The original source and donor remain unchanged.
+  The existing pure-APM donor round-trip still matches both driver and
+  volume byte for byte.
+  In a separate WinUAE AmigaOS 3.1/MC68000 console replay the same shared
+  code produced all 81,920 reference bytes from the known-good Macintosh
+  driver donor, and rejected both markers overlaid on reads from that
+  donor. All inputs were mounted read-only and independently hashed.
 - The reconstructed Classic HFS shrink adapter reproduced the complete
   prior WinUAE reference hardfile exactly by shrinking a 5,024-sector
   source to 256 sectors. Both forks and the Catalog and Extents trees
@@ -2616,6 +2626,9 @@ linked for MC68000. GUI behavior in the emulator remains unverified.
   that sole FileDisk to the Polish Mac OS 8.1 Finder without any other
   Mac medium or manual blessing. This qualifies the copied Basic System
   Folder, not direct installation to HFS+ or a full optional install.
+  With the optimized converter installed in WinUAE AmigaOS 3.1/MC68000,
+  native replay matched all 18,133,504 bytes of that cold-booted FileDisk
+  without changing the wrapped source or its existing reference copy.
 - The default `abf1307` MC68000 build restored the second of two volumes
   from a separate APM image in WinUAE AmigaOS 3.2. The picker distinguished
   HFS Standard and wrapped HFS+; the Roman option converted the selected

@@ -404,7 +404,10 @@ const char *dolly_apple_disk_from_filedisk(DollyBlockSource *volume,DollyBlockSo
     DollyAppleMedia format=dolly_apple_media_probe(volume,0,volume_bytes);
     if(!dolly_apple_media_is_volume(format))
         return "Expected a flat HFS-family FileDisk with valid sector geometry.";
-    if(dolly_apple_media_probe(driver_template,0,dolly_block_size(driver_template))!=DOLLY_APPLE_APM)
+    const DollyAppleMedia template_format=dolly_apple_whole_disk(driver_template,NULL);
+    if(template_format==DOLLY_APPLE_UNSUPPORTED)
+        return "Use a pure Apple Partition Map driver template with 512-byte sectors; hybrid maps are not supported.";
+    if(template_format!=DOLLY_APPLE_APM)
         return "Driver template has no supported Apple Partition Map.";
     DollyAppleDisk *disk=calloc(1,sizeof(*disk));
     if(!disk)return "Cannot allocate the Apple disk header.";
@@ -420,7 +423,8 @@ const char *dolly_apple_disk_from_filedisk(DollyBlockSource *volume,DollyBlockSo
     const uint64_t volume_sectors=volume_bytes/SECTOR;
     unsigned char driver_code[SECTOR];
     error="Use a template with one Macintosh driver and three entries: map, driver and Apple_HFS.";
-    if(be16(descriptor)!=DRIVER_DESCRIPTOR || be16(descriptor+16)!=1u || be16(descriptor+24)!=1u ||
+    if(be16(descriptor)!=DRIVER_DESCRIPTOR || (descriptor[510]==0x55 && descriptor[511]==0xaa) ||
+       be16(descriptor+16)!=1u || be16(descriptor+24)!=1u ||
        be32(map+4)!=TEMPLATE_MAP_ENTRIES ||
        memcmp(map+48,"Apple_partition_map",sizeof("Apple_partition_map")) ||
        (memcmp(driver+48,"Apple_Driver43",sizeof("Apple_Driver43")) &&

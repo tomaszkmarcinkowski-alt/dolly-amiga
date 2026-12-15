@@ -73,7 +73,8 @@ DollyAppleMedia dolly_shapeshifter_media_limits(DollyBlockSource *source,uint64_
                                                uint64_t bytes,int *volume_too_large,int *has_extended);
 
 /* Build a read-only disk view from a flat HFS-family volume and a trusted
- * three-entry APM disk template. The view borrows both inputs until close.
+ * three-entry, 512-byte-sector, non-hybrid APM disk template. The view
+ * borrows both inputs until close.
  * NULL means success. The caller owns the returned view. */
 const char *dolly_apple_disk_from_filedisk(DollyBlockSource *volume,DollyBlockSource *driver_template,
                                           DollyBlockSource **out);
