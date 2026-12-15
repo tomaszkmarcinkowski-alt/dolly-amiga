@@ -295,6 +295,17 @@ English and every shipped catalog variant. The Macintosh review and
 both shared restore-source reviews now use the localized default window
 title rather than an English override.
 
+A separate instrumented WinUAE run used the actual HFS conversion
+and omission review from 0671517 in Polish (AmigaPL) and French.
+Both 640×256 profiles switched Roman to CE, accepted Convert and
+reviewed all five synthetic omission types in the same window.
+Confirming the omissions kept CE selected; Cancel returned no
+approval. All detail lines fit within the panel (at most 416 of
+420 pixels). Some long list labels can still be clipped; their
+complete descriptions are available in the detail panel. This test
+did not write to an HFS volume.
+
+
 The multipart IFF DOLY restore dialogs also localize the part number,
 missing/wrong-part reasons, replacement status and file-picker actions.
 A host regression expands maximum filenames and part counters with
