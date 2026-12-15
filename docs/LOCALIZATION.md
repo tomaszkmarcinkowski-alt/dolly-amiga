@@ -283,6 +283,16 @@ missing/wrong-part reasons, replacement status and file-picker actions.
 A host regression expands maximum filenames and part counters with
 each possible translated diagnostic and checks the native buffers.
 
+On WinUAE AmigaOS 3.2 at 640×256 an instrumented build ran the real
+native reader against a three-part, host-generated IFF DOLY set.
+Opening the second part triggered the localized first-part review.
+After accepting the first part, the missing third part opened the
+localized ASL request for that exact filename. In Polish, cancelling
+ASL returned to the review and cancelling again left no open image
+reader. In French, selecting the matching third part in another
+drawer completed the reader open. The read-only fixture files kept
+their hashes. The diagnostic did not perform a restore write.
+
 
 Sources: [AmigaOS Translation Guidelines](https://wiki.amigaos.net/wiki/Translation_Guidelines),
 [NDK OpenCatalogA autodoc](https://d0.se/autodocs/locale.library/OpenCatalogA),
