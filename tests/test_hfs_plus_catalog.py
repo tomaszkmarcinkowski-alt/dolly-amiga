@@ -868,6 +868,46 @@ def main(tool, dispatch=None):
         destination.unlink()
         run(classic, b'Existing files are protected.', False,
             [tool, 'CONVERTHFSSTANDARD', f'FROM={path}', f'TO={path}'])
+        # Pure directories may have no fork descriptors at all.
+        convert(large_catalog(1), b'Verified new HFS Standard image', True, '1600')
+        empty = destination.read_bytes()
+        assert empty[2*SECTOR:2*SECTOR+2] == b'BD'
+        destination.unlink()
+
+        # One contiguous data fork uses 4,096 Classic allocation bits
+        # on its own. The projected occupied prefix spans two bitmap
+        # sectors and includes a partial byte; leave room for padding.
+        cross = build_ownership()
+        data_blocks = 512
+        total = 10 + data_blocks + 1
+        cross.extend(bytes(total*BLOCK-len(cross)))
+        data_payload = b'\x92\xa5\x10\xbb'*(data_blocks*BLOCK//4)
+        cross[10*BLOCK:(10+data_blocks)*BLOCK] = data_payload
+        cross[BLOCK:2*BLOCK] = bytes(BLOCK)
+        used_blocks = {0, 1, 2, 3, 4, 9, total-1}
+        used_blocks.update(range(10, total-1))
+        for b in used_blocks:
+            cross[BLOCK+b//8] |= 0x80>>(b%8)
+        write(cross, 2*SECTOR+44, 'II', total, total-len(used_blocks))
+        cross[-2*SECTOR:-SECTOR] = cross[2*SECTOR:3*SECTOR]
+        write(cross, fork_record_offset(cross,'Demo')+88, 'Q4I',
+              len(data_payload), BLOCK, data_blocks, 10, data_blocks)
+        convert(cross, b'Verified new HFS Standard image', True, '5000')
+        big = destination.read_bytes()
+        mdb = big[2*SECTOR:3*SECTOR]
+        count, start, free = struct.unpack_from('>H8xH4xH', mdb, 18)
+        used = count-free
+        assert used > 4096 and used%8
+        pool = bytearray((start-3)*SECTOR)
+        for b in range(used):
+            pool[b//8] |= 0x80>>(b%8)
+        assert big[3*SECTOR:start*SECTOR] == pool
+        assert data_payload in big
+        assert path.read_bytes() == cross
+        if dispatch:
+            subprocess.run([dispatch, str(path), str(destination)], check=True)
+        destination.unlink()
+
         for sectors, alloc in [(1600, 512), (66000, 1024)]:
             run(classic, b'Preserved Classic System Folder CNID 80', True,
                 [tool, 'CONVERTHFSSTANDARD', f'FROM={path}', f'TO={destination}',

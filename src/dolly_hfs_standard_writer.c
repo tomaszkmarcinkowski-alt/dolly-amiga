@@ -20,10 +20,10 @@ typedef struct Convert {
     MacSpan source;
     unsigned char source_header[SECTOR];
     unsigned char mdb[SECTOR],overflow[SECTOR],boot[2*SECTOR];
-    unsigned char *bitmap,*catalog;
+    unsigned char *catalog;
     TargetFork *forks;
     ClassicRec *records;
-    uint32_t count,capacity,nforks,next,root_files,root_dirs,next_id;
+    uint32_t count,capacity,nforks,fork_capacity,next,root_files,root_dirs,next_id;
     DollyHfsStandardLayout plan;
     MacNameMode names;
     unsigned alias_count;
@@ -89,6 +89,7 @@ static int capture(void *ctx,uint32_t parent,const unsigned char *name,unsigned 
             if(logical>0x7fffffffu)return 0;
             uint64_t block_bytes=(uint64_t)v->plan.block_sectors*SECTOR;
             if(logical) {
+                if(v->nforks==v->fork_capacity)return 0;
                 TargetFork *f=&v->forks[v->nforks++];
                 if(!dolly_mac_inline_fork(&v->source,&f->from,1,r+off+16,logical))return 0;
                 f->count=(uint32_t)((logical+block_bytes-1)/block_bytes);
@@ -422,7 +423,6 @@ static void build_mdb(Convert *v,const DollyHfsPlusCatalogReport *report) {
     put16(p+136,l->overflow_blocks);
     put32(p+146,l->catalog_blocks*b);
     put16(p+152,l->catalog_blocks);
-    for(uint32_t i=0;i<l->used_blocks;++i)v->bitmap[i/8]|=(unsigned char)(0x80u>>(i%8u));
 }
 
 static void overlay(uint64_t offset,unsigned char *out,size_t count,uint64_t at,
@@ -430,6 +430,21 @@ static void overlay(uint64_t offset,unsigned char *out,size_t count,uint64_t at,
     uint64_t lo=offset>at?offset:at, hi=offset+count<at+size?offset+count:at+size;
     if(lo<hi)memcpy(out+(size_t)(lo-offset),(const unsigned char *)data+(size_t)(lo-at),
                     (size_t)(hi-lo));
+}
+
+/* The writer always packs allocations into one prefix. Synthesize the
+ * bitmap in the read-only projection; no RAM is needed for zero padding
+ * or for bits that are always occupied, even on a large output image. */
+static void overlay_bitmap(uint64_t offset,unsigned char *out,size_t count,
+                           uint32_t used_blocks) {
+    const uint64_t start=3u*SECTOR,complete=start+used_blocks/8u;
+    const uint64_t lo=offset>start?offset:start;
+    const uint64_t hi=offset+count<complete?offset+count:complete;
+    if(lo<hi)memset(out+(size_t)(lo-offset),0xff,(size_t)(hi-lo));
+    if(used_blocks%8u) {
+        const unsigned char tail=(unsigned char)(0xffu<<(8u-used_blocks%8u));
+        overlay(offset,out,count,complete,&tail,1u);
+    }
 }
 
 static uint64_t fork_start(const Convert *v,const TargetFork *f) {
@@ -445,7 +460,7 @@ static DollyBlockReadResult convert_read(void *ctx,uint64_t offset,void *buffer,
     overlay(offset,out,count,0,v->boot,sizeof(v->boot));
     overlay(offset,out,count,2u*SECTOR,v->mdb,sizeof(v->mdb));
     overlay(offset,out,count,(uint64_t)l->alternate_mdb_sector*SECTOR,v->mdb,sizeof(v->mdb));
-    overlay(offset,out,count,3u*SECTOR,v->bitmap,l->bitmap_sectors*SECTOR);
+    overlay_bitmap(offset,out,count,l->used_blocks);
     overlay(offset,out,count,allocation,v->catalog,l->catalog_nodes*SECTOR);
     overlay(offset,out,count,allocation+(uint64_t)l->overflow_start_block*l->block_sectors*SECTOR,
             v->overflow,sizeof(v->overflow));
@@ -476,7 +491,6 @@ static void convert_close(void *ctx) {
     free(v->forks);
     free(v->records);
     free(v->catalog);
-    free(v->bitmap);
     free(v);
 }
 
@@ -530,12 +544,16 @@ static const char *open_standard_conversion(DollyBlockSource *source,uint64_t se
     v->capacity=plan->catalog_records;
     v->next=plan->first_fork_block;
     v->next_id=16;
+    /* Files can contribute one data fork each unless all those forks
+     * were empty. Only observed nonempty resource forks need slots.
+     * Directories and threads have no forks. Guard re-scan growth in
+     * capture() before taking a slot. */
+    v->fork_capacity=(report.data_bytes?report.files:0u)+report.files_with_resources;
     v->records=calloc(v->capacity,sizeof(*v->records));
-    v->forks=calloc(v->capacity,sizeof(*v->forks));
+    if(v->fork_capacity)v->forks=calloc(v->fork_capacity,sizeof(*v->forks));
     v->catalog=calloc(plan->catalog_nodes,SECTOR);
-    v->bitmap=calloc(plan->bitmap_sectors,SECTOR);
     why="Not enough memory for HFS Standard conversion.";
-    if(!v->records || !v->forks || !v->catalog || !v->bitmap)goto error;
+    if(!v->records || (v->fork_capacity && !v->forks) || !v->catalog)goto error;
     why="Cannot read the HFS Plus volume header.";
     if(dolly_block_read(source,headers.volume_start+2u*SECTOR,v->source_header,SECTOR).status!=DOLLY_BLOCK_OK)goto error;
     why=dolly_hfs_plus_read_inventory(source,0,bytes,1,&verified,&bad_id,observed,capture,v,names);
@@ -550,6 +568,7 @@ static const char *open_standard_conversion(DollyBlockSource *source,uint64_t se
        after_headers.volume_start!=headers.volume_start || after_headers.volume_bytes!=headers.volume_bytes ||
        v->count!=v->capacity || v->next!=plan->used_blocks ||
        report.files!=verified.files || report.folders!=verified.folders ||
+       report.files_with_resources!=verified.files_with_resources ||
        report.classic_folder!=verified.classic_folder ||
        strcmp(report.volume_name,verified.volume_name) ||
        u32(v->source_header+40)!=v->source.block || u32(v->source_header+44)!=v->source.blocks ||

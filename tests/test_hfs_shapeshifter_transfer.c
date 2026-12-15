@@ -593,6 +593,13 @@ static void plugin_conversion(const char *path,const char *reference,int approve
             assert(!memcmp(expected.p+offset,buffer,n));
             offset+=n;
         }
+        /* Read overlapping byte slices around the bitmap start and
+         * its first sector break, not only transfer-sized buffers. */
+        const size_t probes[]={3u*SECTOR-5u,3u*SECTOR+1u,4u*SECTOR-7u,4u*SECTOR+3u};
+        for(unsigned i=0;i<sizeof(probes)/sizeof(*probes);++i) {
+            assert(dolly_block_read(view,probes[i],buffer,37u).status==DOLLY_BLOCK_OK);
+            assert(!memcmp(expected.p+probes[i],buffer,37u));
+        }
         req.close_view=view;
         assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req) && !dolly_plugin_host);
         free(expected.p);
