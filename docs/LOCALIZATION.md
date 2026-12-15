@@ -417,3 +417,25 @@ BootBlocks, Baud and Control. Cancel returned to the RDB result without a
 draft in either language, and the fixture SHA-256 stayed
 `67dada48cfbb76786fde266246790872f4c5e398d6ad8b7bf07d9a07a65de6ed`.
 No draft was approved, exported or written; no physical media was used.
+
+### RDB draft and verified file export
+
+The private `585db70` preview adds 16 translated messages for read-only
+draft creation, proposed RDSK/PART placement, and the ASL requester and
+result for verified export. Exact matches translate four legacy planner
+diagnostics at the presentation boundary. Disk-write controls, filenames,
+checks, and the plugin's diagnostic strings/ABI are unchanged. The packed
+catalog test compares those four source literals and checks every translated
+formatted draft row against its 116-byte native log record.
+
+The exact preview passed a foreground WinUAE AmigaOS 3.2 check, 640×256 in
+Polish ISO Topaz/8 with the matching catalog. The damaged RDB input was
+mounted read-only, and the reviewed draft proposed RDSK LBA 0 and PART LBA 2
+without writing. The Polish ASL title was shown; Cancel produced no file.
+Export to a separate disposable drawer then produced 8,192 bytes, identical
+to the independently prepared fixture oracle (SHA-256
+`07028607f16d1c1b81260bd909a442e680e86eaac3493a3ea824fe9b14e61684`),
+and Dolly displayed the localized verified-export confirmation. The input
+retained SHA-256 `67dada48cfbb76786fde266246790872f4c5e398d6ad8b7bf07d9a07a65de6ed`.
+No physical disks, disk-write approval, restore, or write-to-clone path
+were exercised.
