@@ -874,3 +874,13 @@ VET_SFS_PICK_DEST	Scegli la cartella di esportazione SFS
 VET_SFS_PICK_FILES	Clicca per selezionare o deselezionare i file SFS
 VET_SFS_EXPORT_CONSENT	Esportare i file selezionati (%u) come .unverified?\nI metadati non confermano che il contenuto originale sia intatto.\nScegli una cartella su un altro volume. L'immagine resta in sola lettura.
 VET_SFS_RECHECK_EXPORT	Nuova verifica dell'esportazione SFS
+VET_RDB_HEADER_UNREADABLE	Impossibile leggere l'intestazione dell'immagine
+VET_RDB_PLAIN_IMAGE	Il recupero RDB richiede un'immagine disco grezza
+VET_RDB_PARTIAL_SECTOR	L'immagine termina a metà settore. Controlla la lunghezza del file.
+VET_RDB_NO_DRAFT_INCOMPLETE	Analisi incompleta. Nessun piano di recupero
+VET_RDB_COUNTER_NO_ROOM	Il contatore dei settori non entra nello schermo
+VET_RDB_SCAN_METADATA	Ricerca dei metadati del file system nei settori
+VET_RDB_SCAN_PLUGIN_FAILED	Impossibile avviare il modulo di recupero RDB
+VET_RDB_NO_DRAFT_STOPPED	Interrotto. Nessun piano di recupero
+VET_RDB_PART_REVIEW_TITLE	Dolly - Avviso: blocchi PART rimasti
+VET_RDB_PART_USE_IN_DRAFT	Usa nel piano

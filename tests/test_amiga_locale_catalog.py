@@ -136,6 +136,13 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(prompt.count(b"\n"), 2)
                 self.assertLessEqual(len(prompt) + 1, 371)
 
+        for name, entries in loaded.items():
+            for ident in range(877, 887):
+                with self.subTest(name=name, rdb_survey_message=ident):
+                    limit = 116 - len(b"[LIMIT] ") - 1 if ident == 879 else 80
+                    self.assertLessEqual(len(entries[ident]), limit)
+                    self.assertNotIn(b"\n", entries[ident])
+
         # Emulate both large/high-capacity conditions with maximum path
         # fields and numbers. Transfer formats this into a 700-byte buffer
         # before Warning Review wraps it; check the encoded bytes, not Unicode.

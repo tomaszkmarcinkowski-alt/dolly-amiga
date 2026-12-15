@@ -1505,7 +1505,7 @@ static DollyRdbReviewResult review_recovery_parts(VetWindow *v,const DollyRdbSur
                                                   DollyRdbCandidate *rows,unsigned count) {
     if(!dolly_rdb_review_eligible(report,rows,count))return DOLLY_RDB_REVIEW_BLOCKED;
     RdbPartDetails details;
-    DollyWarnings warnings={.window_title="Dolly - Warning: Surviving PART",
+    DollyWarnings warnings={.window_title=DOLLY_TEXT(VET_RDB_PART_REVIEW_TITLE),
                             .resolve_rows=1,.row_details=describe_part,.row_details_context=&details};
     if(count>DOLLY_WARNING_MAX) {
         warnings.choices=calloc(count,sizeof(*warnings.choices));
@@ -1518,7 +1518,7 @@ static DollyRdbReviewResult review_recovery_parts(VetWindow *v,const DollyRdbSur
         const DollyRdbPartEvidence *e=&rows[i].part;
         snprintf(label,sizeof(label),"LBA %lu: %.24s",(unsigned long)e->descriptor_lba,
                  e->device[0]?e->device:"(unnamed)");
-        DollyWarning *row=dolly_warning_add(&warnings,label,"","Use in draft");
+        DollyWarning *row=dolly_warning_add(&warnings,label,"",DOLLY_TEXT(VET_RDB_PART_USE_IN_DRAFT));
         if(!row)goto done;
         row->context=&rows[i];
     }
@@ -1541,24 +1541,24 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
     unsigned char head[12];
     const DollyBlockReadResult first=dolly_block_read(source,0,head,sizeof(head));
     if(first.status!=DOLLY_BLOCK_OK || first.bytes_read!=sizeof(head)) {
-        v->result="Cannot read the image header";return;
+        v->result=DOLLY_TEXT(VET_RDB_HEADER_UNREADABLE);return;
     }
     if(memcmp(head,"FORM",4)==0 && memcmp(head+8,"DOLY",4)==0) {
-        v->result="RDB Recovery needs a plain disk image";return;
+        v->result=DOLLY_TEXT(VET_RDB_PLAIN_IMAGE);return;
     }
     if(size%512u) {
         add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
-                 "Image ends inside a sector; check truncation.");
-        v->result="Incomplete survey; no recovery draft";
+                 DOLLY_TEXT(VET_RDB_PARTIAL_SECTOR));
+        v->result=DOLLY_TEXT(VET_RDB_NO_DRAFT_INCOMPLETE);
         return;
     }
     v->total_sectors=size/512u;
     if(v->total_sectors>=UINT64_C(10000000) && !layout(v)) {
-        v->result="Cannot fit the sector counter on this screen";
+        v->result=DOLLY_TEXT(VET_RDB_COUNTER_NO_ROOM);
         return;
     }
     RecoveryReview review={.view=v};
-    v->result="Scanning sectors for filesystem metadata";
+    v->result=DOLLY_TEXT(VET_RDB_SCAN_METADATA);
     const unsigned captured=v->total_sectors<DOLLY_RDB_PLACEMENT_MAX_SECTORS?
                             (unsigned)v->total_sectors:DOLLY_RDB_PLACEMENT_MAX_SECTORS;
     const size_t snapshot_bytes=(size_t)captured*DOLLY_RDB_REBUILD_SECTOR;
@@ -1575,7 +1575,7 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
     const DollyRdbScanRequest scan={source,0,v->total_sectors,&hooks,observe_recovery,&r};
     if(!dolly_amiga_operation_call(v->operation_segment,v->operation_offset,DOLLY_RDB_OP_SCAN,&scan,NULL)) {
         free(snapshot);free(review.rows);
-        v->result="Cannot run the RDB Recovery plugin";
+        v->result=DOLLY_TEXT(VET_RDB_SCAN_PLUGIN_FAILED);
         return;
     }
     v->bytes=r.sectors_scanned*512u;
@@ -1583,10 +1583,10 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
     pump(v);
     wait_if_paused(v);
     if(r.status==DOLLY_SURVEY_STOPPED || v->stop_now) {
-        v->result="Stopped; no recovery draft";
+        v->result=DOLLY_TEXT(VET_RDB_NO_DRAFT_STOPPED);
         v->result_level=DOLLY_VET_INFO;
     } else if(r.status!=DOLLY_SURVEY_COMPLETE || !r.relationships_checked) {
-        v->result="Incomplete survey; no recovery draft";
+        v->result=DOLLY_TEXT(VET_RDB_NO_DRAFT_INCOMPLETE);
     } else if(review.no_memory) {
         v->result="Not enough memory to review PART evidence";
         add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"No recovery draft; PART evidence could not be retained.");

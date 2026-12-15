@@ -874,3 +874,13 @@ VET_SFS_PICK_DEST	Wybierz katalog eksportu SFS
 VET_SFS_PICK_FILES	Wybierz pliki SFS (kliknij, aby zaznaczyć)
 VET_SFS_EXPORT_CONSENT	Wyeksportować zaznaczone pliki (%u) jako .unverified?\nMetadane nie potwierdzają, że zachowała się oryginalna zawartość.\nWybierz katalog na innym wolumenie. Obraz pozostanie tylko do odczytu.
 VET_SFS_RECHECK_EXPORT	Ponowne sprawdzanie eksportu SFS
+VET_RDB_HEADER_UNREADABLE	Nie można odczytać nagłówka obrazu
+VET_RDB_PLAIN_IMAGE	Odzyskiwanie RDB wymaga surowego obrazu dysku
+VET_RDB_PARTIAL_SECTOR	Obraz kończy się w środku sektora. Sprawdź, czy plik jest kompletny.
+VET_RDB_NO_DRAFT_INCOMPLETE	Skan niepełny. Brak projektu odzyskiwania
+VET_RDB_COUNTER_NO_ROOM	Licznik sektorów nie mieści się na ekranie
+VET_RDB_SCAN_METADATA	Szukanie metadanych systemu plików w sektorach
+VET_RDB_SCAN_PLUGIN_FAILED	Nie można uruchomić wtyczki odzyskiwania RDB
+VET_RDB_NO_DRAFT_STOPPED	Zatrzymano. Brak projektu odzyskiwania
+VET_RDB_PART_REVIEW_TITLE	Dolly - Ostrzeżenie: zachowane bloki PART
+VET_RDB_PART_USE_IN_DRAFT	Użyj w projekcie

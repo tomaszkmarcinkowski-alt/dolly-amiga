@@ -874,3 +874,13 @@ VET_SFS_PICK_DEST	Choisir le dossier d'export SFS
 VET_SFS_PICK_FILES	Cliquer pour sélectionner ou désélectionner les fichiers SFS
 VET_SFS_EXPORT_CONSENT	Exporter les fichiers sélectionnés (%u) avec le suffixe .unverified ?\nLes métadonnées ne confirment pas que le contenu d'origine a été conservé.\nChoisissez un dossier sur un autre volume. L'image reste en lecture seule.
 VET_SFS_RECHECK_EXPORT	Nouvelle vérification de l'export SFS
+VET_RDB_HEADER_UNREADABLE	Impossible de lire l'en-tête de l'image
+VET_RDB_PLAIN_IMAGE	La récupération RDB nécessite une image disque brute
+VET_RDB_PARTIAL_SECTOR	L'image s'arrête au milieu d'un secteur. Vérifiez la taille du fichier.
+VET_RDB_NO_DRAFT_INCOMPLETE	Analyse incomplète. Aucun brouillon de récupération
+VET_RDB_COUNTER_NO_ROOM	Le compteur de secteurs ne tient pas à l'écran
+VET_RDB_SCAN_METADATA	Recherche de métadonnées du système de fichiers
+VET_RDB_SCAN_PLUGIN_FAILED	Impossible de lancer le module de récupération RDB
+VET_RDB_NO_DRAFT_STOPPED	Arrêté. Aucun brouillon de récupération
+VET_RDB_PART_REVIEW_TITLE	Dolly - Avertissement : blocs PART conservés
+VET_RDB_PART_USE_IN_DRAFT	Utiliser dans le brouillon
