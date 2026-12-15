@@ -53,3 +53,15 @@ void dolly_amiga_hfs_close(DollyAmigaHfs *h) {
     h->entry=0;
     h->view=NULL;
 }
+
+const char *dolly_amiga_hfs_thread(DollyAmigaHfs *h,uint32_t action,DollyHfsPluginThreadRequest *r) {
+    if(!h || !r || h->view)return "An existing HFS view must be closed before using the journal.";
+    if(!h->segment) {
+        const char *why=dolly_amiga_operation_open(DOLLY_OPERATION_HFS,&h->segment,&h->entry);
+        if(why)return why;
+    }
+    r->size=sizeof(*r);
+    r->error[0]=0;
+    if(dolly_amiga_operation_call(h->segment,h->entry,action,r,NULL))return NULL;
+    return r->error[0]?r->error:"hfs.plugin refused the journal action.";
+}

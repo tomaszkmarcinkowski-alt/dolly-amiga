@@ -5,6 +5,7 @@
 
 #ifndef __ASSEMBLER__
 #include "dolly_hfs_audit.h"
+#include "dolly_hfs_thread_journal.h"
 #include "dolly_hfs_standard_writer.h"
 #include "dolly_mac_system.h"
 
@@ -39,7 +40,9 @@ enum {
     DOLLY_HFS_OP_VERIFY_NODE_MAPS,
     DOLLY_HFS_OP_REPAIR_LEAF_HEADER,
     DOLLY_HFS_OP_REPAIR_CATALOG_THREAD,
-    DOLLY_HFS_OP_REPAIR_TREE_HEADER
+    DOLLY_HFS_OP_REPAIR_TREE_HEADER,
+    DOLLY_HFS_OP_THREAD_PREPARE, DOLLY_HFS_OP_THREAD_ENCODE, DOLLY_HFS_OP_THREAD_DECODE,
+    DOLLY_HFS_OP_THREAD_ADMIT, DOLLY_HFS_OP_THREAD_REPLAY
 };
 
 typedef struct DollyHfsPluginResult {
@@ -74,5 +77,20 @@ typedef struct DollyHfsPluginRequest {
     DollyHfsPluginResult *result;
     DollyMacSystemFolders *system_folders;
 } DollyHfsPluginRequest;
+
+/* The journal actions have their own sized payload. The existing
+ * operation request/result layouts and CLOSE_VIEW protocol do not change. */
+typedef struct DollyHfsPluginThreadRequest {
+    uint32_t size;
+    DollyBlockSource *source;
+    DollyHfsThreadJournal *journal;
+    void *encoded;
+    size_t encoded_bytes;
+    const DollyHfsThreadIo *io;
+    int undo;
+    unsigned mask;
+    DollyHfsThreadReplay replay;
+    char error[192];
+} DollyHfsPluginThreadRequest;
 #endif
 #endif

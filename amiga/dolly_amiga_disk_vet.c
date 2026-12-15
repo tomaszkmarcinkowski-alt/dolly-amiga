@@ -2,6 +2,7 @@
 #include "dolly_apm_display.h"
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
 #include "dolly_amiga_hfs.h"
+#include "dolly_amiga_hfs_thread.h"
 #include "dolly_amiga_hfs_mdb_commit.h"
 #include "dolly_amiga_hfs_mount_guard.h"
 #include "dolly_apm_mbr_guard.h"
@@ -153,7 +154,7 @@ typedef struct VetWindow {
     int sfs_requested,sfs_modal;
     uint64_t repair_bytes,repair_size;
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
-    int hfs_repair_available;
+    int hfs_repair_available,hfs_thread_restore_available;
     unsigned hfs_repair_issue;
     HfsFileMdbEdit *hfs_flat_index_edits;
     HfsPartitionRepair *hfs_partition_repair,*hfs_apm_repair;
@@ -6574,7 +6575,7 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
         v->result=view?(leaf_header?"HFS B-tree leaf header damage; verified copy repair available":
                         extent_copy?"HFS Extents Overflow index damage; verified copy repair available":
                         index_copy?"HFS catalog index damage; verified copy repair available":
-                        thread_copy?"HFS catalog thread missing; verified copy repair available":
+                        thread_copy?"HFS catalog thread missing; verified repair available":
                         valence?"HFS directory item count damage; verified repair available":
                         node_map?"HFS B-tree node map damage; verified repair available":
                         (backlink || forward)?"HFS B-tree leaf link damage; verified repair available":
@@ -6618,8 +6619,8 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
         if(thread_copy)
             add_line(v,DOLLY_VET_ISSUE,result.detail.repair.repair_sector,
                      audit->issues==DOLLY_HFS_FILE_THREAD_COPY_REPAIR?
-                     "One HFS file-ID reference can be restored from its verified file record. Copy only.":
-                     "One HFS directory thread can be reconstructed from its verified directory record. Copy only.");
+                     "One HFS file-ID reference can be restored from its verified file record.":
+                     "One HFS directory thread can be reconstructed from its verified directory record.");
         if(index_copy)
             add_line(v,DOLLY_VET_ISSUE,result.detail.repair.repair_sector,
                      "One HFS catalog index key disagrees with its verified leaf.");
@@ -6750,6 +6751,12 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
             v->result="Stopped; partial log";
             v->result_level=DOLLY_VET_INFO;
         }
+    }
+    if(file_repair && !partition && AslBase && bytes<=INT32_MAX && !v->stop_now &&
+       v->source_lock && status!=DOLLY_HFS_AUDIT_INVALID_SPAN &&
+       status!=DOLLY_HFS_AUDIT_NOT_STANDARD) {
+        v->hfs_thread_restore_available=1;
+        v->repair_available=1;
     }
     dolly_amiga_hfs_close(&hfs);
     dolly_block_close(guarded);
@@ -7646,6 +7653,94 @@ done:;
     return 0;
 }
 
+static BPTR choose_hftx_existing(struct Window *parent,char name[256]) {
+    struct FileRequester *f=AllocAslRequestTags(ASL_FileRequest,
+        ASLFR_Window,(ULONG)parent,ASLFR_TitleText,(ULONG)"Select HFS restore file",
+        ASLFR_PositiveText,(ULONG)"Use",TAG_DONE);
+    if(!f)return 0;
+    BPTR drawer=0;
+    if(AslRequest(f,NULL) && f->fr_Drawer && *f->fr_Drawer && f->fr_File && *f->fr_File &&
+       !strpbrk((const char *)f->fr_File,":/") && strlen((const char *)f->fr_File)<108u) {
+        drawer=Lock(f->fr_Drawer,ACCESS_READ);
+        if(drawer)snprintf(name,256,"%s",(const char *)f->fr_File);
+    }
+    FreeAslRequest(f);
+    return drawer;
+}
+
+static int hfs_thread_snapshot_matches(const VetWindow *v,const DollyHfsThreadJournal *j) {
+    const HfsFileMdbEdit *edits=v->hfs_flat_index_edits;
+    return edits && j->kind==v->hfs_repair_issue &&
+        edits[0].offset==(uint64_t)j->leaf_sector*512u &&
+        edits[1].offset==(uint64_t)j->header_sector*512u &&
+        !memcmp(edits[0].before,j->before[1],512u) && !memcmp(edits[1].before,j->before[0],512u) &&
+        !memcmp(edits[0].after,j->after[1],512u) && !memcmp(edits[1].after,j->after[0],512u);
+}
+
+static void run_hftx(VetWindow *v,DollyWarnings *review,int restore) {
+    char name[256],path[256];
+    DollyHfsThreadJournal *j=malloc(sizeof(*j));
+    DollyAmigaHfsThreadResult outcome={0};
+    int done=0,undo=0,report=0;
+    BPTR drawer=0;
+    if(!j || !v->source_lock || !v->w || v->hfs_partition_repair || v->hfs_apm_repair)goto cleanup;
+    struct Window *parent=review->retained_window?review->retained_window:v->w;
+    if(restore)drawer=choose_hftx_existing(parent,name);
+    else drawer=choose_image_copy_window(parent,name,path,"Save HFS restore file","HFS-restore.iff");
+    if(!drawer)goto cleanup;
+    if(!dolly_amiga_hfs_thread_preview(v->source_lock,drawer,name,j,restore,&outcome)) {
+        report=1;
+        goto cleanup;
+    }
+    if(!restore && !hfs_thread_snapshot_matches(v,j)) {
+        snprintf(outcome.error,sizeof(outcome.error),
+                 "The reviewed HFS repair has changed. Run Disk Vet again before writing.");
+        report=1;
+        goto cleanup;
+    }
+    const char *state=outcome.applied==3u?"Both repaired sectors are present.":
+        outcome.applied?"One repaired sector is present.":"Neither repaired sector is present.";
+    char detail[240];
+    snprintf(detail,sizeof(detail),"Catalog header sector %lu, leaf sector %lu. %s%s",
+         (unsigned long)j->header_sector,(unsigned long)j->leaf_sector,
+         restore?state:"The external restore file must verify before the first write.",
+         restore?" Undo restores the original damaged metadata; it is not a repair.":"");
+    DollyWarning *item=dolly_warning_add(review,restore?"Verified restore file":"Verified catalog thread",
+                                        detail,NULL);
+    if(!item)goto cleanup;
+    review->action_all=restore?"Finish repair":"Repair";
+    review->alternate_all=restore?"Undo repair":NULL;
+    review->action_all_summary=item;
+    review->action_all_delay=2;
+    int selected=dolly_warnings_review(v->w,review);
+    if(selected<=0)goto cleanup;
+    undo=selected==2;
+    report=1;
+    done=dolly_amiga_hfs_thread_apply(&v->source_lock,drawer,name,j,restore,undo,&outcome);
+cleanup:
+    dolly_warnings_clear(review);
+    if(drawer)UnLock(drawer);
+    free(j);
+    if(!report)return;
+    if(outcome.write_attempted || !v->source_lock) {
+        v->hfs_repair_available=0;
+        if(!v->source_lock)v->hfs_thread_restore_available=0;
+        v->repair_available=v->hfs_thread_restore_available;
+        (void)layout(v);
+    }
+    v->result=done?(undo?"Original HFS catalog sectors restored":"HFS catalog thread repair verified"):
+                     "HFS repair not completed";
+    v->result_level=done && !outcome.error[0]?DOLLY_VET_INFO:DOLLY_VET_ISSUE;
+    add_line(v,v->result_level,DOLLY_VET_NO_BLOCK,v->result);
+    if(outcome.error[0])add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,outcome.error);
+    if(outcome.journal_published)
+        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"The external HFS restore file was retained.");
+    draw(v,0);
+    if(v->w && !v->close_now)vet_result_review(v->w,"Disk Vet - HFS catalog thread",
+        v->result,outcome.error[0]?outcome.error:NULL,
+        outcome.journal_published?"The external HFS restore file was retained.":NULL);
+}
+
 static void choose_hfs_repair_method(VetWindow *v) {
     v->repair_requested=0;
     const int partition=v->hfs_partition_repair!=NULL;
@@ -7656,12 +7751,15 @@ static void choose_hfs_repair_method(VetWindow *v) {
     const int extent_copy=v->hfs_repair_issue==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR;
     const int flat_index_write=v->hfs_flat_index_edits && v->hfs_flat_index_edits[1].limit;
     const int leaf_header=hfs_leaf_header_repair(v->hfs_repair_issue);
+    const int journal_fresh=thread_copy && v->hfs_repair_available && v->hfs_flat_index_edits &&
+        v->hfs_thread_restore_available && hfs_file_can_write(v);
+    const int journal_restore=v->hfs_thread_restore_available && hfs_file_can_write(v);
     const int copy_only=thread_copy || (hfs_reviewed_tree_edit(v->hfs_repair_issue) &&
                         !partition && !apm && !flat_index_write) ||
                         (partition && v->hfs_partition_repair->projected_copy_only) ||
                         (raw_apm && v->hfs_partition_repair->apm_copy_only) ||
                         (apm && (apm->apm_copy_only || apm->projected_copy_only));
-    const int writable=!copy_only &&
+    const int writable=v->hfs_repair_available && !copy_only &&
         (partition || ((!apm || apm->capacity<=INT32_MAX) && hfs_file_can_write(v)));
     if(!AslBase && !writable) {
         dolly_amiga_easy_request(v->w,"Disk Vet - Repair HFS",
@@ -7671,7 +7769,22 @@ static void choose_hfs_repair_method(VetWindow *v) {
     }
     DollyWarnings review={.window_title="Disk Vet - Repair HFS",
                           .keep_text="Checking HFS repair..."};
-    const int built=(!writable ||
+    const int can_copy=AslBase && v->hfs_repair_available;
+    unsigned jnew=0,jload=0,copy=0, inplace=0;
+    int built=1;
+    if(journal_fresh) {
+        built=dolly_warning_add(&review,"Repair in place",
+            "Detach this FileDisk from ShapeShifter. Dolly requires an external restore file on a different volume before it can repair the catalog thread and its tree header.",
+            "Select file...")!=NULL;
+        jnew=review.count;
+    }
+    if(built && journal_restore) {
+        built=dolly_warning_add(&review,"Restore repair journal",
+            "Select a previously saved HFS restore file to finish or undo its exact repair. Detach the FileDisk from ShapeShifter first.",
+            "Select file...")!=NULL;
+        jload=review.count;
+    }
+    built=built && (!writable ||
         dolly_warning_add(&review,"Repair in place",
             leaf_header?(partition || apm?
             "Correct one verified HFS B-tree leaf header field in the selected partition. Quit ShapeShifter first.":
@@ -7705,12 +7818,13 @@ static void choose_hfs_repair_method(VetWindow *v) {
             "was erased, the backup may carry an older startup folder.":
             "Repair only the verified HFS directory-block fields in the original FileDisk. "
             "Quit ShapeShifter or detach the image first. If the primary MDB was erased, "
-            "the backup may carry an older startup folder.","Repair")) &&
-        (!AslBase || dolly_warning_add(&review,"Repair to image",
+            "the backup may carry an older startup folder.","Repair"));
+    if(built && writable)inplace=review.count;
+    built=built && (!can_copy || dolly_warning_add(&review,"Repair to image",
             leaf_header?"Save the verified B-tree leaf header field repair to a new FileDisk. The original stays unchanged.":
             extent_copy?"Save the verified Extents Overflow index repair to a new FileDisk. The original stays unchanged.":
             index_copy?"Save the verified index repair to a new FileDisk. The original stays unchanged.":
-            thread_copy?"The missing catalog thread and its tree header will be repaired only in a new FileDisk. "
+            thread_copy?"Repair the missing catalog thread and its tree header in a new FileDisk. "
             "The original stays unchanged.":
             copy_only?"In-place repair needs a verified, non-overlapping partition map. "
             "Save only the repaired HFS volume to a new FileDisk. The original stays unchanged.":
@@ -7719,11 +7833,14 @@ static void choose_hfs_repair_method(VetWindow *v) {
             writable?"Write a verified repaired copy to a new FileDisk. The original stays unchanged.":
             "The original is write-protected. Write a verified repaired copy to a new FileDisk.",
             "Select file..."));
-    const int selected=built?dolly_warnings_choose_and_keep(v->w,&review,0):0;
+    if(built && can_copy)copy=review.count;
+    const unsigned selected=built?(unsigned)dolly_warnings_choose_and_keep(v->w,&review,0):0u;
     review.select_one=0;
-    if(selected && (!writable || selected==2)) {
+    if(selected && (selected==jnew || selected==jload)) {
+        run_hftx(v,&review,selected==jload);
+    } else if(selected && selected==copy) {
         run_hfs_repair_copy(v,&review);
-    } else if(selected) {
+    } else if(selected && selected==inplace) {
         int offer_copy;
         if(partition)offer_copy=run_hfs_partition_repair(v,&review);
         else {
@@ -8383,7 +8500,7 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
         if(v->rdb_action && !v->close_now)run_rdb_action(v);
         if(v->repair_requested && !v->close_now) {
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
-            if(v->hfs_repair_available){choose_hfs_repair_method(v);continue;}
+            if(v->hfs_repair_available || v->hfs_thread_restore_available){choose_hfs_repair_method(v);continue;}
 #endif
             if(v->restore_image_offer)run_restore_image_check(v);
             else if(v->mode==VET_UNFORMAT && v->native_audit &&

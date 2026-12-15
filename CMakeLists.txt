@@ -355,7 +355,7 @@ if(DOLLY_NATIVE_ONLY)
 
     # Single native module for the Macintosh filesystem operations.
     dolly_native_plugin(hfs src/dolly_apple_media.c src/dolly_mac_system.c
-      src/dolly_hfs_audit.c src/dolly_hfs_resize.c src/dolly_hfs_repair.c
+      src/dolly_hfs_audit.c src/dolly_hfs_resize.c src/dolly_hfs_repair.c src/dolly_hfs_thread_journal.c
       src/dolly_hfs_plus.c src/dolly_hfs_plus_catalog.c
       src/dolly_hfs_standard_layout.c src/dolly_hfs_standard_writer.c src/dolly_sha256.c
       src/dolly_relocation.c src/dolly_relocation_view.c)
@@ -398,6 +398,17 @@ if(DOLLY_NATIVE_ONLY)
     target_link_options(dolly-plugin-probe PRIVATE -m68000)
     target_link_libraries(dolly-plugin-probe PRIVATE dollydosargs dollypaths amiga)
     add_dependencies(dolly-plugin-probe dolly-hfs-plugin dolly-ffs-plugin dolly-pfs-plugin dolly-sfs-plugin dolly-diagnostics-plugin dolly-rdb_recovery-plugin)
+
+    add_executable(dolly-hftx-native-qa EXCLUDE_FROM_ALL tests/test_amiga_hfs_thread_native.c
+      amiga/dolly_amiga_hfs.c amiga/dolly_amiga_hfs_thread.c amiga/dolly_amiga_diagnostic_file.c
+      amiga/dolly_amiga_restore_source.c amiga/dolly_amiga_plugin_catalog.c
+      src/dolly_plugin_catalog.c src/dolly_block_source.c)
+    target_include_directories(dolly-hftx-native-qa PRIVATE ${PROJECT_SOURCE_DIR}/amiga)
+    target_compile_options(dolly-hftx-native-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror
+      -ffunction-sections -fdata-sections)
+    target_link_options(dolly-hftx-native-qa PRIVATE -m68000 -Wl,--gc-sections)
+    target_link_libraries(dolly-hftx-native-qa PRIVATE dollypaths dollyrestoresource amiga)
+    add_dependencies(dolly-hftx-native-qa dolly-hfs-plugin)
 
     add_executable(dolly-operation-qa EXCLUDE_FROM_ALL amiga/dolly_plugin_probe.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c src/dolly_block_source.c
@@ -481,7 +492,7 @@ if(DOLLY_NATIVE_ONLY)
       amiga/dolly_amiga_transfer_guard.c src/dolly_format.c src/dolly_clone_names.c
       src/dolly_allocation_probe.c
       amiga/dolly_amiga_destructive.c amiga/dolly_amiga_requester.c amiga/dolly_amiga_frame.c amiga/dolly_operation_pointer.c src/dolly_dlrp.c
-      amiga/dolly_amiga_restore_source.c amiga/dolly_amiga_transfer.c amiga/dolly_amiga_hfs.c
+      amiga/dolly_amiga_restore_source.c amiga/dolly_amiga_transfer.c amiga/dolly_amiga_hfs.c amiga/dolly_amiga_hfs_thread.c
       src/dolly_restore_check.c src/dolly_rdb.c
       src/dolly_block_source.c src/dolly_io_plan.c
       src/dolly_dly_writer.c src/dolly_dly_reader.c src/dolly_dly_codec.c
@@ -636,7 +647,7 @@ add_test(NAME restore_source_geometry COMMAND test-restore-source)
 
 add_executable(test-hfs-shapeshifter tests/test_hfs_shapeshifter_transfer.c amiga/dolly_hfs_plugin_runtime.c
   src/dolly_hfs_plus_catalog.c src/dolly_hfs_standard_layout.c src/dolly_hfs_standard_writer.c)
-target_link_libraries(test-hfs-shapeshifter PRIVATE dollyshape dollyrdb dollyblocktarget dollysha256)
+target_link_libraries(test-hfs-shapeshifter PRIVATE dollyshape dollyrdb dollyblocktarget dollysha256 dollyhfsthread)
 add_test(NAME hfs_shapeshifter_bounded_roundtrip COMMAND test-hfs-shapeshifter)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-hfs-shapeshifter PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)

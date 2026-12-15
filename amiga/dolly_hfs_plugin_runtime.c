@@ -5,10 +5,42 @@
 
 static DollyBlockSource *active_view;
 
+static int thread_action(const DollyOperationHost *host,uint32_t action,DollyHfsPluginThreadRequest *r) {
+    if(!r || r->size!=sizeof(*r) || active_view)return 0;
+    r->error[0]=0;
+    r->mask=0;
+    r->replay=DOLLY_HFS_THREAD_REFUSED;
+    dolly_plugin_host=host->common;
+    const char *why=NULL;
+    switch(action) {
+    case DOLLY_HFS_OP_THREAD_PREPARE:
+        why=dolly_hfs_thread_journal_prepare(r->source,r->journal);break;
+    case DOLLY_HFS_OP_THREAD_ENCODE:
+        if(!dolly_hfs_thread_journal_encode(r->journal,r->encoded,r->encoded_bytes))
+            why="Cannot encode the verified HFS thread journal.";
+        break;
+    case DOLLY_HFS_OP_THREAD_DECODE:
+        if(!dolly_hfs_thread_journal_decode(r->encoded,r->encoded_bytes,r->journal))
+            why="Invalid HFS thread restore file.";
+        break;
+    case DOLLY_HFS_OP_THREAD_ADMIT:
+        why=dolly_hfs_thread_journal_admit(r->source,r->journal,&r->mask);break;
+    case DOLLY_HFS_OP_THREAD_REPLAY:
+        r->replay=dolly_hfs_thread_journal_replay(r->source,r->journal,r->io,r->undo,&why);break;
+    default:
+        why="Invalid HFS thread journal action.";break;
+    }
+    if(why)snprintf(r->error,sizeof(r->error),"%s",why);
+    dolly_plugin_host=NULL;
+    return why==NULL;
+}
+
 int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
                            const DollyHfsPluginRequest *r) {
-    if(!host || host->size!=sizeof(*host) || !dolly_plugin_host_compatible(host->common) ||
-       !r || r->size!=sizeof(*r) || !r->result)return 0;
+    if(!host || host->size!=sizeof(*host) || !dolly_plugin_host_compatible(host->common) || !r)return 0;
+    if(action>=DOLLY_HFS_OP_THREAD_PREPARE && action<=DOLLY_HFS_OP_THREAD_REPLAY)
+        return thread_action(host,action,(DollyHfsPluginThreadRequest *)(void *)r);
+    if(r->size!=sizeof(*r) || !r->result)return 0;
     DollyHfsPluginResult *out=r->result;
     *out=(DollyHfsPluginResult){.audit_status=DOLLY_HFS_AUDIT_INVALID_SPAN};
     if(action==DOLLY_HFS_OP_CLOSE_VIEW) {
