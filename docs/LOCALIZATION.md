@@ -172,6 +172,29 @@ This does not qualify every localized window, older AmigaOS versions,
 or the installer. The Polish priority test above confirms the catalog
 source, not a full check of Cancel/Abort or missing older entries.
 
+### Seven-language startup and source-picker smoke coverage
+
+In addition to German and both Polish encodings above, isolated WinUAE
+AmigaOS 3.2 boots at 640×256 selected the French, Italian, Swedish,
+Finnish, and Czech catalogs. The diagnostic build confirmed the catalog
+and translated Settings caption before and after the first window opened
+without a font or English retry. The physical source picker opened with a
+translated title, and Cancel returned to the main window in every case.
+Both the French directory name with cedilla and the classic-encoded
+Czech catalog alias loaded successfully. The Czech run also passed with
+the ASCII `czech` catalog path.
+
+French, Italian, and Swedish used their system language files; the
+Finnish and Czech tests set the synthetic Workbench preference strings
+directly. The latter verify Dolly's catalog lookup and GUI startup, not
+that a particular stock Locale editor offers those languages, or that
+the installed font renders Czech diacritics correctly.
+
+With the German and Italian catalogs available concurrently, reversing
+their order in Locale preferences reversed the language used. With
+English first and German second, Dolly used its built-in English strings
+even though the German catalog was installed.
+
 Sources: [AmigaOS Translation Guidelines](https://wiki.amigaos.net/wiki/Translation_Guidelines),
 [NDK OpenCatalogA autodoc](https://d0.se/autodocs/locale.library/OpenCatalogA),
 [Classic locale.library autodoc: search paths and cache](https://www.theflatnet.de/pub/cbm/amiga/AmigaDevDocs/locale.html),
