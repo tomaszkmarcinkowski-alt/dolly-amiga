@@ -336,3 +336,14 @@ Captions that do not fit show `...`; selecting one shows its full original
 caption above the details. This also applies to rows appended after a user
 choice, such as HFS conversion omissions. This is automatic sizing, not a
 draggable divider.
+
+The `dae5460` layout was retested in an instrumented WinUAE MC68000 build at
+640×256 (Polish AmigaPL and French). The native text space for the left captions
+grew from 62 to 216 pixels in Polish and 100 to 236 pixels in French when the
+script control gave way to the omission list. All captions and wrapped detail
+lines stayed within their measured budgets across 17 layouts per language.
+The selected shortened captions appeared in full at the top of the details.
+All five synthetic HFS omission rows remained selectable, and CE selection,
+approval and cancellation produced the expected results. No real HFS writes
+or physical hardware tests were performed; alternate font families were not
+separately exercised in this run.
