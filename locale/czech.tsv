@@ -959,3 +959,44 @@ UNDL_EXPORT_SUMMARY	%s: obnoveno %u z %u
 UNDL_FINISHED	Dokončeno
 UNDL_EXPORT_COUNTS	Přeskočeno: %u. Nezpracováno: %u.%s%.250s
 UNDL_EXPORT_TARGET	\nCíl:\s
+RDBW_CONFIRM	Potvrdit destruktivní operaci
+RDBW_WRITE	Zapsat RDB
+RDBW_IMAGE_TITLE	Varování: zápis RDB do prohledaného obrazu
+RDBW_DISK_TITLE	Varování: zápis RDB na prohledaný disk
+RDBW_RESTORE	Obnovit kopii
+RDBW_UNDO_TITLE	Varování: obnova záložní kopie RDB
+RDBW_FILL	Vyplnit mezeru nulami
+RDBW_AS_IS	Použít beze změny
+RDBW_OUTSIDE_TITLE	Oddíl mimo rozsah ovladače
+RDBW_READONLY	Soubor je jen pro čtení nebo jej nelze otevřít výhradně. Žádné sektory nebyly zapsány.
+RDBW_COPY_INVALID	Kopii RDB nelze přečíst nebo ověřit. Žádné sektory nebyly zapsány.
+RDBW_BACKUP_MEDIA	Zvolte trvalý svazek pro zálohu mimo nezměněný odpojený disk. Žádné sektory nebyly zapsány.
+RDBW_SIZE	Velikost kopie nebo návrhu neodpovídá zdroji. Žádné sektory nebyly zapsány.
+RDBW_WARNING_FMT	%s (%s)?\n%s\nZměnit se mohou jen sektory RDB v rozsahu LBA %u-%u. %s
+RDBW_RESTORE_ACTION	Obnovit záložní kopii RDB
+RDBW_WRITE_ACTION	Zapsat obnovený RDB
+RDBW_DISK	prohledaný disk
+RDBW_IMAGE	prohledaný obraz
+RDBW_RESTORE_EFFECT	Obnova odstraní nový RDB; obnovené oddíly mohou zmizet.
+RDBW_WRITE_EFFECT	Nejprve se uloží ověřená kopie. Obnovené oddíly se automaticky nepřipojí ani nezavedou.
+RDBW_MEMORY	Nedostatek paměti k ověření zdroje. Žádné sektory nebyly zapsány.
+RDBW_SOURCE_CHANGED	Zdroj je změněný, obsazený nebo neodpovídá kopii. Žádné sektory nebyly zapsány.
+RDBW_COMPARE_CANCEL	Porovnání zrušeno. Žádné sektory nebyly zapsány.
+RDBW_BACKUP_FAILED	Kopii nelze uložit a ověřit. Žádné sektory nebyly zapsány.
+RDBW_DISK_CHANGED	Disk se změnil nebo již není odpojený. Žádné sektory nebyly zapsány.
+RDBW_PARTIAL	Zápis nebo kontrola selhaly. Zdroj může být částečně změněn. Kopii zachovejte.
+RDBW_NO_WRITE	Zdroj se změnil nebo odmítl zápis. Žádné sektory nebyly zapsány.
+RDBW_FLUSH	Vyprázdnění vyrovnávací paměti souboru selhalo. Kopii zachovejte a ověřte obraz.
+RDBW_UPDATE_FAIL	Aktualizace zdroje nedokončena
+RDBW_RESTORED	Původní oblast RDB obnovena a ověřena
+RDBW_WRITTEN	Obnovený RDB zapsán a ověřen
+RDBW_RESTORED_DISK	Původní oblast RDB na disku obnovena a ověřena. Disk nebyl připojen.
+RDBW_RESTORED_IMAGE	Původní oblast RDB v obrazu obnovena a ověřena.
+RDBW_WRITTEN_DISK	Obnovený RDB na disku zapsán a ověřen. Disk nebyl připojen.
+RDBW_WRITTEN_IMAGE	Obnovený RDB v obrazu zapsán a ověřen.
+RDBW_RESTORE_DISK_PROMPT	Obnovte záložní kopii RDB na prohledaný disk.
+RDBW_RESTORE_IMAGE_PROMPT	Obnovte záložní kopii RDB do prohledaného obrazu.
+RDBW_REOPEN	Obraz nelze znovu otevřít. Žádné sektory nebyly zapsány.
+RDBW_COMPARE	Porovnávání odpojeného cíle s obrazem
+RDBW_WRITE_FAIL	Zápis obnoveného RDB nebyl dokončen
+RDBW_WRITE_DISK_OK	Sektory RDB zapsány a ověřeny. Disk nebyl připojen.

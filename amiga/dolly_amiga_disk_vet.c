@@ -2526,9 +2526,9 @@ static int image_rdb_write(void *context,uint64_t offset,const void *data,size_t
 
 static const char *change_scanned_rdb(VetWindow *v,int restore) {
     enum { BS=DOLLY_RDB_REBUILD_SECTOR, BATCH=16*1024 };
-    char path[256],target[256],warning[480];
+    char path[256],target[256],warning[512];
     if(!v->recovery_file && !v->recovery_disk)
-        return "The scanned file is read-only or could not be opened exclusively. No sectors written.";
+        return DOLLY_TEXT(RDBW_READONLY);
     const int physical=v->recovery_disk!=NULL;
     strcpy(target,physical?v->path:v->recovery_name);
     if(!dolly_amiga_pick_undo_file(v->w,!restore,path))return NULL;
@@ -2538,7 +2538,7 @@ static const char *change_scanned_rdb(VetWindow *v,int restore) {
     uint32_t fingerprint=v->recovery_fingerprint;
     unsigned char *packet=NULL,*buffer=NULL;
     size_t packet_size=0;
-    const char *failure="Cannot read or verify the RDB recovery copy. No sectors written.";
+    const char *failure=DOLLY_TEXT(RDBW_COPY_INVALID);
     if(restore) {
         handle=Open(path,MODE_OLDFILE);
         if(!handle || Seek(handle,0,OFFSET_END)<0)goto done;
@@ -2560,7 +2560,7 @@ static const char *change_scanned_rdb(VetWindow *v,int restore) {
             const int volatile_target=ram && SameLock(drawer,ram)!=LOCK_DIFFERENT;
             if(ram)UnLock(ram);
             if(volatile_target || !dolly_amiga_recheck_scanned_rdb_disk(v->recovery_disk)) {
-                failure="Choose a persistent backup volume separate from an unchanged offline disk. No sectors written.";
+                failure=DOLLY_TEXT(RDBW_BACKUP_MEDIA);
                 goto done;
             }
         }
@@ -2568,24 +2568,25 @@ static const char *change_scanned_rdb(VetWindow *v,int restore) {
         packet=packet_size?malloc(packet_size):NULL;
         if(!packet || !dolly_rdb_undo_encode(draft,fingerprint,packet,packet_size))goto done;
     }
-    failure="The copy or draft does not match the scanned source size. No sectors written.";
+    failure=DOLLY_TEXT(RDBW_SIZE);
     if((!physical && draft->disk_bytes>INT32_MAX) || draft->disk_bytes/BS!=v->total_sectors)goto done;
     unsigned low=draft->slot[0],high=low;
     for(unsigned i=1;i<draft->count;++i) {
         if(draft->slot[i]<low)low=draft->slot[i];
         if(draft->slot[i]>high)high=draft->slot[i];
     }
-    snprintf(warning,sizeof(warning),"%s the scanned %s?\n%s\n"
-        "Only RDB sectors within LBA %u-%u may change. %s",
-        restore?"Restore the recovery copy to":"Write the reconstructed RDB to",
-        physical?"disk":"image",target,low,high,
-        restore?"Restoring removes the rebuilt RDB; recovered partitions may no longer be visible.":
-                "A verified recovery copy is saved first. Recovered partitions remain disabled for boot and automount.");
+    const int warning_len=snprintf(warning,sizeof(warning),DOLLY_FORMAT(RDBW_WARNING_FMT,
+        "%s the scanned %s?\n%s\nOnly RDB sectors within LBA %u-%u may change. %s"),
+        restore?DOLLY_TEXT(RDBW_RESTORE_ACTION):DOLLY_TEXT(RDBW_WRITE_ACTION),
+        physical?DOLLY_TEXT(RDBW_DISK):DOLLY_TEXT(RDBW_IMAGE),target,low,high,
+        restore?DOLLY_TEXT(RDBW_RESTORE_EFFECT):
+                DOLLY_TEXT(RDBW_WRITE_EFFECT));
     failure=DOLLY_TEXT(VET2_NO_SECTORS_CANCELLED);
+    if(warning_len<0 || (size_t)warning_len>=sizeof(warning))goto done;
     if(!(restore?dolly_amiga_confirm_rdb_rollback(v->w,warning):
                  physical?dolly_amiga_confirm_rdb_disk_write(v->w,warning):
                           dolly_amiga_confirm_rdb_image_write(v->w,warning)))goto done;
-    failure="Not enough memory to verify the scanned source. No sectors written.";
+    failure=DOLLY_TEXT(RDBW_MEMORY);
     buffer=malloc(BATCH);
     if(!buffer)goto done;
     handle=v->recovery_file;
@@ -2597,11 +2598,11 @@ static const char *change_scanned_rdb(VetWindow *v,int restore) {
     if(v->w && !layout(v))close_view(v);
     notify_parent(v,1);draw(v,0);
     DollyChecksum state;dolly_checksum_init(&state);
-    failure="The scanned source changed, became busy or does not match the recovery copy. No sectors written.";
+    failure=DOLLY_TEXT(RDBW_SOURCE_CHANGED);
     for(uint64_t off=0;off<draft->disk_bytes;) {
         const size_t n=draft->disk_bytes-off>BATCH?BATCH:(size_t)(draft->disk_bytes-off);
         if(!poll_rdb_target(v,off/BS)) {
-            failure="Comparison cancelled. No sectors written.";goto done;
+            failure=DOLLY_TEXT(RDBW_COMPARE_CANCEL);goto done;
         }
         if(physical) {
             const DollyBlockReadResult r=dolly_block_read(v->recovery_disk_reader,off,buffer,n);
@@ -2619,37 +2620,37 @@ static const char *change_scanned_rdb(VetWindow *v,int restore) {
     }
     if(dolly_checksum_final(&state)!=fingerprint)goto done;
     if(!restore) {
-        failure="Could not save and verify the recovery copy. No sectors written.";
+        failure=DOLLY_TEXT(RDBW_BACKUP_FAILED);
         const DollyRdbRecoveryFile output={drawer,path};
         if(!dolly_amiga_save_rdb_recovery((void *)&output,packet,(ULONG)packet_size))goto done;
     }
     DollyRdbRebuildIO io={&handle,image_rdb_idle,image_rdb_read,image_rdb_flush,image_rdb_write};
     if(physical) {
-        failure="The disk changed or is no longer offline. No sectors written.";
+        failure=DOLLY_TEXT(RDBW_DISK_CHANGED);
         if(!dolly_amiga_recheck_scanned_rdb_disk(v->recovery_disk))goto done;
         dolly_amiga_scanned_rdb_io(v->recovery_disk,&io);
     }
     const DollyRdbRebuildWrite result=restore?dolly_rdb_rollback_write(draft,&io):dolly_rdb_rebuild_write(draft,&io);
     failure=result==DOLLY_REBUILD_WRITTEN?NULL:result==DOLLY_REBUILD_KEEP_BACKUP?
-        "Write or verification failed. The source may be partially changed. Keep the recovery copy.":
-        "The source changed or did not accept writing. No sectors written.";
+        DOLLY_TEXT(RDBW_PARTIAL):
+        DOLLY_TEXT(RDBW_NO_WRITE);
     if(!failure && !physical && !Flush(handle))
-        failure="The file could not be flushed. Keep the recovery copy and verify the image.";
+        failure=DOLLY_TEXT(RDBW_FLUSH);
     if(!failure && !restore)dolly_rdb_rebuild_free(&v->draft);
 done:
     if(handle && handle!=v->recovery_file)Close(handle);
     if(drawer)UnLock(drawer);
     free(packet);free(buffer);dolly_rdb_rebuild_free(&loaded);
     v->bytes=v->total_sectors*BS;
-    v->result=failure?"Scanned source update not completed":
-                       restore?"Original RDB area restored and verified":"Reconstructed RDB written and verified";
+    v->result=failure?DOLLY_TEXT(RDBW_UPDATE_FAIL):
+                       restore?DOLLY_TEXT(RDBW_RESTORED):DOLLY_TEXT(RDBW_WRITTEN);
     v->stop_now=0;
     finish_diagnostic_view(v,failure?DOLLY_VET_ISSUE:DOLLY_VET_INFO);
     const char *message=failure?failure:restore?(physical?
-        "Original RDB area restored and verified on the scanned disk. It was not mounted.":
-        "Original RDB area restored and verified on the scanned image."):(physical?
-        "Reconstructed RDB written and verified on the scanned disk. It was not mounted.":
-        "Reconstructed RDB written and verified on the scanned image.");
+        DOLLY_TEXT(RDBW_RESTORED_DISK):
+        DOLLY_TEXT(RDBW_RESTORED_IMAGE)):(physical?
+        DOLLY_TEXT(RDBW_WRITTEN_DISK):
+        DOLLY_TEXT(RDBW_WRITTEN_IMAGE));
     add_line(v,failure?DOLLY_VET_ISSUE:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,message);
     return message;
 }
@@ -2662,8 +2663,8 @@ static void run_rdb_action(VetWindow *v) {
             DOLLY_TEXT(VET3_RDB_EXPORT_OR_WRITE),
             DOLLY_TEXT(VET3_RDB_SAVE),DOLLY_TEXT(VET3_RDB_ACTIONS_MORE),DOLLY_TEXT(VET_CANCEL)):
         dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_RDB_RECONSTRUCTED),
-            v->recovery_disk?"Restore an RDB recovery copy to the scanned disk.":
-                             "Restore an RDB recovery copy to the scanned image.",
+            v->recovery_disk?DOLLY_TEXT(RDBW_RESTORE_DISK_PROMPT):
+                             DOLLY_TEXT(RDBW_RESTORE_IMAGE_PROMPT),
             DOLLY_TEXT(VET3_RESTORE_COPY),DOLLY_TEXT(VET_CANCEL),NULL);
     if(!choice)return;
     char path[256];
@@ -2722,11 +2723,11 @@ static void run_rdb_action(VetWindow *v) {
         DollyAmigaDiagnosticFile reader={0};
         DollyBlockSource *image=NULL;
         uint64_t size=0;
-        const char *failure="Cannot reopen the surveyed image. No sectors written.";
+        const char *failure=DOLLY_TEXT(RDBW_REOPEN);
         int submitted=0;
         if(file && dolly_amiga_diagnostic_open(&reader,file,&image,&size)==DOLLY_BLOCK_OK) {
             v->bytes=0;v->running=1;v->stop_now=0;v->paused=0;
-            v->result="Comparing the offline target with the image";
+            v->result=DOLLY_TEXT(RDBW_COMPARE);
             if(v->w && !layout(v))close_view(v);
             notify_parent(v,1);draw(v,0);
             failure=dolly_amiga_write_rebuilt_rdb(v->w?v->w:v->parent,driver,unit,image,
@@ -2739,10 +2740,10 @@ static void run_rdb_action(VetWindow *v) {
         UnLock(drawer);
         if(submitted)dolly_rdb_rebuild_free(&v->draft);
         v->bytes=v->total_sectors*DOLLY_RDB_REBUILD_SECTOR;
-        v->result=failure?"Reconstructed RDB write not completed":"Reconstructed RDB written and verified";
+        v->result=failure?DOLLY_TEXT(RDBW_WRITE_FAIL):DOLLY_TEXT(RDBW_WRITTEN);
         v->stop_now=0;
         finish_diagnostic_view(v,failure?DOLLY_VET_ISSUE:DOLLY_VET_INFO);
-        message=failure?failure:"RDB sectors written and verified. The disk was not mounted.";
+        message=failure?failure:DOLLY_TEXT(RDBW_WRITE_DISK_OK);
         add_line(v,failure?DOLLY_VET_ISSUE:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,message);
     }
     dolly_amiga_easy_request(v->w?v->w:v->parent,DOLLY_TEXT(VET_RDB_RECONSTRUCTED),message,"OK",NULL,NULL);

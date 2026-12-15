@@ -959,3 +959,44 @@ UNDL_EXPORT_SUMMARY	%s: recuperati %u di %u
 UNDL_FINISHED	Terminato
 UNDL_EXPORT_COUNTS	Ignorati: %u. Non elaborati: %u.%s%.250s
 UNDL_EXPORT_TARGET	\nDestinazione:\s
+RDBW_CONFIRM	Conferma operazione distruttiva
+RDBW_WRITE	Scrivi RDB
+RDBW_IMAGE_TITLE	Attenzione: scrittura RDB nell'immagine analizzata
+RDBW_DISK_TITLE	Attenzione: scrittura RDB sul disco analizzato
+RDBW_RESTORE	Ripristina copia
+RDBW_UNDO_TITLE	Attenzione: ripristino copia di recupero RDB
+RDBW_FILL	Riempi lo spazio con zeri
+RDBW_AS_IS	Usa senza modifiche
+RDBW_OUTSIDE_TITLE	Partizione fuori dall'intervallo del driver
+RDBW_READONLY	File in sola lettura o non apribile in modo esclusivo. Nessun settore scritto.
+RDBW_COPY_INVALID	Impossibile leggere o verificare la copia di recupero RDB. Nessun settore scritto.
+RDBW_BACKUP_MEDIA	Scegli un volume di backup persistente, separato dal disco offline intatto. Nessun settore scritto.
+RDBW_SIZE	La dimensione di copia o bozza non corrisponde all'origine. Nessun settore scritto.
+RDBW_WARNING_FMT	%s (%s)?\n%s\nPossono cambiare solo i settori RDB nel tratto LBA %u-%u. %s
+RDBW_RESTORE_ACTION	Ripristinare la copia RDB
+RDBW_WRITE_ACTION	Scrivere il RDB ricostruito
+RDBW_DISK	disco analizzato
+RDBW_IMAGE	immagine analizzata
+RDBW_RESTORE_EFFECT	Il ripristino rimuove il nuovo RDB. Le partizioni recuperate potrebbero sparire.
+RDBW_WRITE_EFFECT	Prima si salva una copia verificata. Avvio e montaggio automatico restano disattivati.
+RDBW_MEMORY	Memoria insufficiente per verificare l'origine. Nessun settore scritto.
+RDBW_SOURCE_CHANGED	Origine modificata, occupata o diversa dalla copia. Nessun settore scritto.
+RDBW_COMPARE_CANCEL	Confronto annullato. Nessun settore scritto.
+RDBW_BACKUP_FAILED	Impossibile salvare e verificare la copia. Nessun settore scritto.
+RDBW_DISK_CHANGED	Disco modificato o non più offline. Nessun settore scritto.
+RDBW_PARTIAL	Scrittura o verifica fallita. Origine forse modificata in parte. Conserva la copia.
+RDBW_NO_WRITE	Origine modificata o scrittura rifiutata. Nessun settore scritto.
+RDBW_FLUSH	Impossibile svuotare il buffer del file. Conserva la copia e verifica l'immagine.
+RDBW_UPDATE_FAIL	Aggiornamento dell'origine incompleto
+RDBW_RESTORED	Area RDB originale ripristinata e verificata
+RDBW_WRITTEN	RDB ricostruito scritto e verificato
+RDBW_RESTORED_DISK	Area RDB originale ripristinata sul disco e verificata. Disco non montato.
+RDBW_RESTORED_IMAGE	Area RDB originale ripristinata nell'immagine e verificata.
+RDBW_WRITTEN_DISK	RDB ricostruito scritto sul disco e verificato. Disco non montato.
+RDBW_WRITTEN_IMAGE	RDB ricostruito scritto nell'immagine e verificato.
+RDBW_RESTORE_DISK_PROMPT	Ripristina una copia di recupero RDB sul disco analizzato.
+RDBW_RESTORE_IMAGE_PROMPT	Ripristina una copia di recupero RDB nell'immagine analizzata.
+RDBW_REOPEN	Impossibile riaprire l'immagine. Nessun settore scritto.
+RDBW_COMPARE	Confronto tra destinazione offline e immagine
+RDBW_WRITE_FAIL	Scrittura del RDB ricostruito incompleta
+RDBW_WRITE_DISK_OK	Settori RDB scritti e verificati. Disco non montato.

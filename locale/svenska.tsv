@@ -959,3 +959,44 @@ UNDL_EXPORT_SUMMARY	%s: återställde %u av %u
 UNDL_FINISHED	Slutfört
 UNDL_EXPORT_COUNTS	Överhoppade: %u. Ej behandlade: %u.%s%.250s
 UNDL_EXPORT_TARGET	\nMål:\s
+RDBW_CONFIRM	Bekräfta förstörande åtgärd
+RDBW_WRITE	Skriv RDB
+RDBW_IMAGE_TITLE	Varning: skriv RDB till genomsökt avbild
+RDBW_DISK_TITLE	Varning: skriv RDB till genomsökt disk
+RDBW_RESTORE	Återställ kopia
+RDBW_UNDO_TITLE	Varning: återställ RDB-säkerhetskopia
+RDBW_FILL	Fyll luckan med nollor
+RDBW_AS_IS	Använd som den är
+RDBW_OUTSIDE_TITLE	Partition utanför drivrutinens område
+RDBW_READONLY	Filen är skrivskyddad eller går inte att öppna exklusivt. Inga sektorer skrevs.
+RDBW_COPY_INVALID	RDB-säkerhetskopian kan inte läsas eller verifieras. Inga sektorer skrevs.
+RDBW_BACKUP_MEDIA	Välj en beständig säkerhetsvolym skild från den oförändrade frånkopplade disken. Inga sektorer skrevs.
+RDBW_SIZE	Kopians eller utkastets storlek matchar inte källan. Inga sektorer skrevs.
+RDBW_WARNING_FMT	%s (%s)?\n%s\nEndast RDB-sektorer inom LBA %u-%u kan ändras. %s
+RDBW_RESTORE_ACTION	Återställ RDB-säkerhetskopian
+RDBW_WRITE_ACTION	Skriv rekonstruerad RDB
+RDBW_DISK	genomsökt disk
+RDBW_IMAGE	genomsökt avbild
+RDBW_RESTORE_EFFECT	Återställning tar bort nya RDB. Återställda partitioner kan döljas.
+RDBW_WRITE_EFFECT	En verifierad kopia sparas först. Återställda partitioner startas eller monteras inte automatiskt.
+RDBW_MEMORY	Minnet räcker inte för källkontroll. Inga sektorer skrevs.
+RDBW_SOURCE_CHANGED	Källan har ändrats, är upptagen eller matchar inte kopian. Inga sektorer skrevs.
+RDBW_COMPARE_CANCEL	Jämförelsen avbröts. Inga sektorer skrevs.
+RDBW_BACKUP_FAILED	Kopian kunde inte sparas och verifieras. Inga sektorer skrevs.
+RDBW_DISK_CHANGED	Disken har ändrats eller är inte längre frånkopplad. Inga sektorer skrevs.
+RDBW_PARTIAL	Skrivning eller verifiering misslyckades. Källan kan vara delvis ändrad. Behåll kopian.
+RDBW_NO_WRITE	Källan ändrades eller nekade skrivning. Inga sektorer skrevs.
+RDBW_FLUSH	Filbufferten kunde inte tömmas. Behåll kopian och kontrollera avbilden.
+RDBW_UPDATE_FAIL	Källuppdateringen slutfördes inte
+RDBW_RESTORED	Ursprungligt RDB-område återställt och verifierat
+RDBW_WRITTEN	Rekonstruerad RDB skriven och verifierad
+RDBW_RESTORED_DISK	Ursprungligt RDB-område på disken återställt och verifierat. Disken monterades inte.
+RDBW_RESTORED_IMAGE	Ursprungligt RDB-område i avbilden återställt och verifierat.
+RDBW_WRITTEN_DISK	Rekonstruerad RDB skriven till disken och verifierad. Disken monterades inte.
+RDBW_WRITTEN_IMAGE	Rekonstruerad RDB skriven till avbilden och verifierad.
+RDBW_RESTORE_DISK_PROMPT	Återställ en RDB-säkerhetskopia till genomsökt disk.
+RDBW_RESTORE_IMAGE_PROMPT	Återställ en RDB-säkerhetskopia till genomsökt avbild.
+RDBW_REOPEN	Avbilden kan inte öppnas igen. Inga sektorer skrevs.
+RDBW_COMPARE	Jämför frånkopplat mål med avbilden
+RDBW_WRITE_FAIL	Skrivning av rekonstruerad RDB slutfördes inte
+RDBW_WRITE_DISK_OK	RDB-sektorer skrivna och verifierade. Disken monterades inte.

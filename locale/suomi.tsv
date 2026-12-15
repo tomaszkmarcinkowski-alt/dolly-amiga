@@ -959,3 +959,44 @@ UNDL_EXPORT_SUMMARY	%s: palautettu %u/%u
 UNDL_FINISHED	Valmis
 UNDL_EXPORT_COUNTS	Ohitettu: %u. Käsittelemättä: %u.%s%.250s
 UNDL_EXPORT_TARGET	\nKohde:\s
+RDBW_CONFIRM	Vahvista tuhoava toiminto
+RDBW_WRITE	Kirjoita RDB
+RDBW_IMAGE_TITLE	Varoitus: kirjoita RDB tutkittuun levykuvaan
+RDBW_DISK_TITLE	Varoitus: kirjoita RDB tutkitulle levylle
+RDBW_RESTORE	Palauta kopio
+RDBW_UNDO_TITLE	Varoitus: palauta RDB-varmuuskopio
+RDBW_FILL	Täytä väli nollilla
+RDBW_AS_IS	Käytä sellaisenaan
+RDBW_OUTSIDE_TITLE	Osio ajurin alueen ulkopuolella
+RDBW_READONLY	Tiedosto on vain luku -tilassa tai yksinoikeus puuttuu. Sektoreita ei kirjoitettu.
+RDBW_COPY_INVALID	RDB-varmuuskopiota ei voi lukea tai tarkistaa. Sektoreita ei kirjoitettu.
+RDBW_BACKUP_MEDIA	Valitse pysyvä varmuustaltio erillään muuttumattomasta offline-levystä. Sektoreita ei kirjoitettu.
+RDBW_SIZE	Kopion tai luonnoksen koko ei vastaa lähdettä. Sektoreita ei kirjoitettu.
+RDBW_WARNING_FMT	%s (%s)?\n%s\nVain RDB-sektorit välillä LBA %u-%u voivat muuttua. %s
+RDBW_RESTORE_ACTION	Palauta RDB-varmuuskopio
+RDBW_WRITE_ACTION	Kirjoita palautettu RDB
+RDBW_DISK	tutkittu levy
+RDBW_IMAGE	tutkittu levykuva
+RDBW_RESTORE_EFFECT	Palautus poistaa uuden RDB:n. Palautetut osiot voivat kadota näkyvistä.
+RDBW_WRITE_EFFECT	Ensin tallennetaan tarkistettu kopio. Osioiden käynnistys ja automaattiliitos estetään.
+RDBW_MEMORY	Muisti ei riitä lähteen tarkistamiseen. Sektoreita ei kirjoitettu.
+RDBW_SOURCE_CHANGED	Lähde muuttui, on varattu tai ei vastaa kopiota. Sektoreita ei kirjoitettu.
+RDBW_COMPARE_CANCEL	Vertailu peruttiin. Sektoreita ei kirjoitettu.
+RDBW_BACKUP_FAILED	Kopiota ei voitu tallentaa ja tarkistaa. Sektoreita ei kirjoitettu.
+RDBW_DISK_CHANGED	Levy muuttui tai ei ole enää offline. Sektoreita ei kirjoitettu.
+RDBW_PARTIAL	Kirjoitus tai tarkistus epäonnistui. Lähde voi olla osin muuttunut. Säilytä kopio.
+RDBW_NO_WRITE	Lähde muuttui tai hylkäsi kirjoituksen. Sektoreita ei kirjoitettu.
+RDBW_FLUSH	Tiedostopuskuria ei voitu tyhjentää. Säilytä kopio ja tarkista levykuva.
+RDBW_UPDATE_FAIL	Lähteen päivitys ei valmistunut
+RDBW_RESTORED	Alkuperäinen RDB-alue palautettu ja tarkistettu
+RDBW_WRITTEN	Palautettu RDB kirjoitettu ja tarkistettu
+RDBW_RESTORED_DISK	Alkuperäinen RDB-alue palautettu levylle ja tarkistettu. Levyä ei liitetty.
+RDBW_RESTORED_IMAGE	Alkuperäinen RDB-alue palautettu levykuvaan ja tarkistettu.
+RDBW_WRITTEN_DISK	Palautettu RDB kirjoitettu levylle ja tarkistettu. Levyä ei liitetty.
+RDBW_WRITTEN_IMAGE	Palautettu RDB kirjoitettu levykuvaan ja tarkistettu.
+RDBW_RESTORE_DISK_PROMPT	Palauta RDB-varmuuskopio tutkitulle levylle.
+RDBW_RESTORE_IMAGE_PROMPT	Palauta RDB-varmuuskopio tutkittuun levykuvaan.
+RDBW_REOPEN	Levykuvaa ei voi avata uudelleen. Sektoreita ei kirjoitettu.
+RDBW_COMPARE	Verrataan offline-kohdetta levykuvaan
+RDBW_WRITE_FAIL	Palautetun RDB:n kirjoitus ei valmistunut
+RDBW_WRITE_DISK_OK	RDB-sektorit kirjoitettu ja tarkistettu. Levyä ei liitetty.

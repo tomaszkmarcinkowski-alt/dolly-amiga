@@ -959,3 +959,44 @@ UNDL_EXPORT_SUMMARY	%s: odzyskano %u z %u
 UNDL_FINISHED	Zakończono
 UNDL_EXPORT_COUNTS	Pominięto: %u. Nie przetworzono: %u.%s%.250s
 UNDL_EXPORT_TARGET	\nCel:\s
+RDBW_CONFIRM	Potwierdź operację niszczącą dane
+RDBW_WRITE	Zapisz RDB
+RDBW_IMAGE_TITLE	Uwaga: zapis RDB do skanowanego obrazu
+RDBW_DISK_TITLE	Uwaga: zapis RDB na skanowany dysk
+RDBW_RESTORE	Przywróć kopię
+RDBW_UNDO_TITLE	Uwaga: przywracanie kopii RDB
+RDBW_FILL	Wypełnij lukę zerami
+RDBW_AS_IS	Użyj bez zmian
+RDBW_OUTSIDE_TITLE	Partycja poza zakresem sterownika
+RDBW_READONLY	Plik jest tylko do odczytu lub nie można go otworzyć na wyłączność. Bez zapisu sektorów.
+RDBW_COPY_INVALID	Nie można odczytać lub sprawdzić kopii RDB. Bez zapisu sektorów.
+RDBW_BACKUP_MEDIA	Wybierz trwały wolumen kopii, inny niż niezmieniony dysk offline. Bez zapisu sektorów.
+RDBW_SIZE	Rozmiar kopii lub projektu nie zgadza się ze źródłem. Bez zapisu sektorów.
+RDBW_WARNING_FMT	%s (%s)?\n%s\nZmienić się mogą tylko sektory RDB w zakresie LBA %u-%u. %s
+RDBW_RESTORE_ACTION	Przywrócić kopię RDB
+RDBW_WRITE_ACTION	Zapisać odbudowany RDB
+RDBW_DISK	skanowany dysk
+RDBW_IMAGE	skanowany obraz
+RDBW_RESTORE_EFFECT	Powrót do kopii usuwa odbudowany RDB. Odzyskane partycje mogą zniknąć.
+RDBW_WRITE_EFFECT	Najpierw zapisana i sprawdzona kopia. Odzyskane partycje nie startują ani nie montują się automatycznie.
+RDBW_MEMORY	Brak pamięci do sprawdzenia źródła. Bez zapisu sektorów.
+RDBW_SOURCE_CHANGED	Źródło jest zmienione, zajęte lub niezgodne z kopią. Bez zapisu sektorów.
+RDBW_COMPARE_CANCEL	Anulowano porównanie. Bez zapisu sektorów.
+RDBW_BACKUP_FAILED	Nie można zapisać i sprawdzić kopii. Bez zapisu sektorów.
+RDBW_DISK_CHANGED	Dysk jest zmieniony lub nie jest już offline. Bez zapisu sektorów.
+RDBW_PARTIAL	Zapis lub kontrola nieudane. Źródło może być częściowo zmienione. Zachowaj kopię.
+RDBW_NO_WRITE	Źródło zmieniło się lub odrzuciło zapis. Bez zapisu sektorów.
+RDBW_FLUSH	Nie zapisano buforów pliku. Zachowaj kopię i sprawdź obraz.
+RDBW_UPDATE_FAIL	Nie ukończono aktualizacji źródła
+RDBW_RESTORED	Przywrócono i sprawdzono oryginalny obszar RDB
+RDBW_WRITTEN	Zapisano i sprawdzono odbudowany RDB
+RDBW_RESTORED_DISK	Przywrócono i sprawdzono oryginalny obszar RDB na skanowanym dysku. Dysku nie zamontowano.
+RDBW_RESTORED_IMAGE	Przywrócono i sprawdzono oryginalny obszar RDB w skanowanym obrazie.
+RDBW_WRITTEN_DISK	Zapisano i sprawdzono odbudowany RDB na skanowanym dysku. Dysku nie zamontowano.
+RDBW_WRITTEN_IMAGE	Zapisano i sprawdzono odbudowany RDB w skanowanym obrazie.
+RDBW_RESTORE_DISK_PROMPT	Przywróć kopię RDB na skanowany dysk.
+RDBW_RESTORE_IMAGE_PROMPT	Przywróć kopię RDB do skanowanego obrazu.
+RDBW_REOPEN	Nie można ponownie otworzyć obrazu. Bez zapisu sektorów.
+RDBW_COMPARE	Porównywanie celu offline z obrazem
+RDBW_WRITE_FAIL	Nie ukończono zapisu odbudowanego RDB
+RDBW_WRITE_DISK_OK	Zapisano i sprawdzono sektory RDB. Dysku nie zamontowano.

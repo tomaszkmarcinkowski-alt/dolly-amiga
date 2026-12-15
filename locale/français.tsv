@@ -959,3 +959,44 @@ UNDL_EXPORT_SUMMARY	%s : %u fichiers récupérés sur %u
 UNDL_FINISHED	Terminé
 UNDL_EXPORT_COUNTS	Ignorés : %u. Non traités : %u.%s%.250s
 UNDL_EXPORT_TARGET	\nDestination :\s
+RDBW_CONFIRM	Confirmer l'opération destructive
+RDBW_WRITE	Écrire le RDB
+RDBW_IMAGE_TITLE	Avertissement : écrire le RDB dans l'image analysée
+RDBW_DISK_TITLE	Avertissement : écrire le RDB sur le disque analysé
+RDBW_RESTORE	Restaurer la copie
+RDBW_UNDO_TITLE	Avertissement : restaurer la copie de secours du RDB
+RDBW_FILL	Combler le vide par des zéros
+RDBW_AS_IS	Utiliser en l'état
+RDBW_OUTSIDE_TITLE	Partition hors de la plage du pilote
+RDBW_READONLY	Fichier en lecture seule ou impossible à ouvrir en accès exclusif. Aucun secteur écrit.
+RDBW_COPY_INVALID	Impossible de lire ou vérifier la copie de secours du RDB. Aucun secteur écrit.
+RDBW_BACKUP_MEDIA	Choisissez un volume de sauvegarde persistant, distinct du disque hors ligne intact. Aucun secteur écrit.
+RDBW_SIZE	La taille de la copie ou du brouillon ne correspond pas à la source. Aucun secteur écrit.
+RDBW_WARNING_FMT	%s (%s) ?\n%s\nSeuls les secteurs RDB dans LBA %u-%u peuvent changer. %s
+RDBW_RESTORE_ACTION	Restaurer la copie du RDB
+RDBW_WRITE_ACTION	Écrire le RDB reconstruit
+RDBW_DISK	disque analysé
+RDBW_IMAGE	image analysée
+RDBW_RESTORE_EFFECT	La restauration retire le nouveau RDB. Les partitions récupérées peuvent disparaître.
+RDBW_WRITE_EFFECT	Copie vérifiée enregistrée d'abord. Amorçage et montage automatique restent désactivés.
+RDBW_MEMORY	Mémoire insuffisante pour vérifier la source. Aucun secteur écrit.
+RDBW_SOURCE_CHANGED	Source modifiée, occupée ou différente de la copie. Aucun secteur écrit.
+RDBW_COMPARE_CANCEL	Comparaison annulée. Aucun secteur écrit.
+RDBW_BACKUP_FAILED	Impossible d'enregistrer et de vérifier la copie. Aucun secteur écrit.
+RDBW_DISK_CHANGED	Disque modifié ou plus hors ligne. Aucun secteur écrit.
+RDBW_PARTIAL	Écriture ou vérification en échec. Source peut-être modifiée en partie. Gardez la copie.
+RDBW_NO_WRITE	Source modifiée ou écriture refusée. Aucun secteur écrit.
+RDBW_FLUSH	Vidage du tampon impossible. Gardez la copie et vérifiez l'image.
+RDBW_UPDATE_FAIL	Mise à jour de la source inachevée
+RDBW_RESTORED	Zone RDB d'origine restaurée et vérifiée
+RDBW_WRITTEN	RDB reconstruit écrit et vérifié
+RDBW_RESTORED_DISK	Zone RDB d'origine restaurée sur le disque et vérifiée. Disque non monté.
+RDBW_RESTORED_IMAGE	Zone RDB d'origine restaurée dans l'image et vérifiée.
+RDBW_WRITTEN_DISK	RDB reconstruit écrit sur le disque et vérifié. Disque non monté.
+RDBW_WRITTEN_IMAGE	RDB reconstruit écrit dans l'image et vérifié.
+RDBW_RESTORE_DISK_PROMPT	Restaurer une copie de secours du RDB sur le disque analysé.
+RDBW_RESTORE_IMAGE_PROMPT	Restaurer une copie de secours du RDB dans l'image analysée.
+RDBW_REOPEN	Impossible de rouvrir l'image. Aucun secteur écrit.
+RDBW_COMPARE	Comparaison de la cible hors ligne avec l'image
+RDBW_WRITE_FAIL	Écriture du RDB reconstruit inachevée
+RDBW_WRITE_DISK_OK	Secteurs RDB écrits et vérifiés. Disque non monté.

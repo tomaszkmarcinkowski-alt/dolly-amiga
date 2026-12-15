@@ -959,3 +959,44 @@ UNDL_EXPORT_SUMMARY	%s: %u von %u wiederhergestellt
 UNDL_FINISHED	Abgeschlossen
 UNDL_EXPORT_COUNTS	Übersprungen: %u. Nicht bearbeitet: %u.%s%.250s
 UNDL_EXPORT_TARGET	\nZiel:\s
+RDBW_CONFIRM	Destruktiven Vorgang bestätigen
+RDBW_WRITE	RDB schreiben
+RDBW_IMAGE_TITLE	Warnung: RDB in geprüftes Abbild schreiben
+RDBW_DISK_TITLE	Warnung: RDB auf geprüften Datenträger schreiben
+RDBW_RESTORE	Kopie wiederherstellen
+RDBW_UNDO_TITLE	Warnung: RDB-Sicherung wiederherstellen
+RDBW_FILL	Lücke mit Nullen füllen
+RDBW_AS_IS	Unverändert verwenden
+RDBW_OUTSIDE_TITLE	Partition außerhalb des Treiberbereichs
+RDBW_READONLY	Datei ist schreibgeschützt oder nicht exklusiv zu öffnen. Keine Sektoren geschrieben.
+RDBW_COPY_INVALID	RDB-Sicherung lässt sich nicht lesen oder prüfen. Keine Sektoren geschrieben.
+RDBW_BACKUP_MEDIA	Dauerhafte Sicherung getrennt vom unveränderten Offline-Datenträger. Keine Sektoren geschrieben.
+RDBW_SIZE	Größe von Kopie oder Entwurf passt nicht zur Quelle. Keine Sektoren geschrieben.
+RDBW_WARNING_FMT	%s (%s)?\n%s\nNur RDB-Sektoren im Bereich LBA %u-%u können sich ändern. %s
+RDBW_RESTORE_ACTION	RDB-Sicherung wiederherstellen
+RDBW_WRITE_ACTION	Rekonstruierten RDB schreiben
+RDBW_DISK	geprüfter Datenträger
+RDBW_IMAGE	geprüftes Abbild
+RDBW_RESTORE_EFFECT	Die Sicherung ersetzt den neuen RDB. Gerettete Partitionen können verschwinden.
+RDBW_WRITE_EFFECT	Zuerst wird eine geprüfte Kopie gespeichert. Gerettete Partitionen starten und mounten nicht automatisch.
+RDBW_MEMORY	Zu wenig Speicher zur Quellprüfung. Keine Sektoren geschrieben.
+RDBW_SOURCE_CHANGED	Quelle wurde geändert, ist belegt oder passt nicht zur Kopie. Keine Sektoren geschrieben.
+RDBW_COMPARE_CANCEL	Vergleich abgebrochen. Keine Sektoren geschrieben.
+RDBW_BACKUP_FAILED	Kopie konnte nicht gespeichert und geprüft werden. Keine Sektoren geschrieben.
+RDBW_DISK_CHANGED	Datenträger geändert oder nicht mehr offline. Keine Sektoren geschrieben.
+RDBW_PARTIAL	Schreiben oder Prüfen fehlgeschlagen. Quelle eventuell teilweise verändert. Kopie behalten.
+RDBW_NO_WRITE	Quelle geändert oder Schreibzugriff abgelehnt. Keine Sektoren geschrieben.
+RDBW_FLUSH	Dateipuffer konnten nicht geschrieben werden. Kopie behalten und Abbild prüfen.
+RDBW_UPDATE_FAIL	Quellaktualisierung nicht abgeschlossen
+RDBW_RESTORED	Ursprünglicher RDB-Bereich wiederhergestellt und geprüft
+RDBW_WRITTEN	Rekonstruierter RDB geschrieben und geprüft
+RDBW_RESTORED_DISK	Ursprünglicher RDB-Bereich auf geprüftem Datenträger wiederhergestellt und geprüft. Nicht eingehängt.
+RDBW_RESTORED_IMAGE	Ursprünglicher RDB-Bereich im geprüften Abbild wiederhergestellt und geprüft.
+RDBW_WRITTEN_DISK	Rekonstruierter RDB auf geprüftem Datenträger geschrieben und geprüft. Nicht eingehängt.
+RDBW_WRITTEN_IMAGE	Rekonstruierter RDB in geprüftes Abbild geschrieben und geprüft.
+RDBW_RESTORE_DISK_PROMPT	RDB-Sicherung auf geprüften Datenträger wiederherstellen.
+RDBW_RESTORE_IMAGE_PROMPT	RDB-Sicherung im geprüften Abbild wiederherstellen.
+RDBW_REOPEN	Abbild lässt sich nicht erneut öffnen. Keine Sektoren geschrieben.
+RDBW_COMPARE	Offline-Ziel wird mit Abbild verglichen
+RDBW_WRITE_FAIL	Schreiben des rekonstruierten RDB nicht abgeschlossen
+RDBW_WRITE_DISK_OK	RDB-Sektoren geschrieben und geprüft. Datenträger nicht eingehängt.
