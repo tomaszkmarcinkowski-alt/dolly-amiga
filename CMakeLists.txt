@@ -66,7 +66,7 @@ if(DOLLY_NATIVE_M68000)
   target_compile_options(dollyrestoresource PRIVATE -m68000)
 endif()
 
-# Shared relocation planner and read-only projection; no native caller yet.
+# Shared relocation planner and read-only projection.
 add_library(dollyrelocation STATIC src/dolly_relocation.c src/dolly_relocation_view.c)
 target_include_directories(dollyrelocation PUBLIC ${PROJECT_SOURCE_DIR}/include)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -80,7 +80,7 @@ endif()
 # until a native caller is added; compile the same code for the MC68000.
 add_library(dollyhfsaudit STATIC src/dolly_hfs_audit.c src/dolly_hfs_resize.c src/dolly_hfs_repair.c src/dolly_hfs_plus.c)
 target_include_directories(dollyhfsaudit PUBLIC ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(dollyhfsaudit PUBLIC dollyrestoresource)
+target_link_libraries(dollyhfsaudit PUBLIC dollyrestoresource dollyrelocation)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dollyhfsaudit PRIVATE -Wall -Wextra -Wpedantic -Werror)
   if(DOLLY_NATIVE_M68000)
@@ -347,7 +347,8 @@ if(DOLLY_NATIVE_ONLY)
     dolly_native_plugin(hfs src/dolly_apple_media.c src/dolly_mac_system.c
       src/dolly_hfs_audit.c src/dolly_hfs_resize.c src/dolly_hfs_repair.c
       src/dolly_hfs_plus.c src/dolly_hfs_plus_catalog.c
-      src/dolly_hfs_standard_layout.c src/dolly_hfs_standard_writer.c src/dolly_sha256.c)
+      src/dolly_hfs_standard_layout.c src/dolly_hfs_standard_writer.c src/dolly_sha256.c
+      src/dolly_relocation.c src/dolly_relocation_view.c)
     target_compile_options(dolly-hfs-plugin PRIVATE -Os -Wall -Wextra -Wpedantic -Werror
       -ffunction-sections -fdata-sections)
     target_link_options(dolly-hfs-plugin PRIVATE -Wl,--gc-sections)

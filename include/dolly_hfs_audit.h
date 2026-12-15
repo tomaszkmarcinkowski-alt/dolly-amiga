@@ -174,6 +174,14 @@ const char *dolly_hfs_plan_blessing(DollyBlockSource *,uint32_t,DollyHfsBlessPat
 
 const char *dolly_hfs_plan_blessing_at(DollyBlockSource *,uint64_t,uint64_t,uint32_t,DollyHfsBlessPatch *);
 
+/* Internal resize census: visitor receives only verified user-fork descriptors.
+ * Offsets are volume relative, with an optional redundant inline start field.
+ * The visitor must discard all collected work if the final audit is not OK. */
+typedef int (*DollyHfsResizeExtentFn)(void *context,uint32_t first,uint32_t count,
+                                      uint64_t descriptor,uint64_t redundant_start);
+DollyHfsAuditStatus dolly_hfs_resize_census(DollyBlockSource *source,uint64_t start,uint64_t bytes,
+    DollyHfsAudit *out,unsigned char *map,size_t map_capacity,DollyHfsResizeExtentFn visit,void *context);
+
 typedef enum DollyHfsResizeStatus {
     DOLLY_HFS_RESIZE_GEOMETRY_FITS,
     DOLLY_HFS_RESIZE_SOURCE_UNVERIFIED,

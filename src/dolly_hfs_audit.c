@@ -132,6 +132,7 @@ typedef struct HfsOverflow {
     uint16_t logical_start;
     unsigned char fork,used;
     unsigned char extents[12];
+    uint64_t descriptor;
 } HfsOverflow;
 
 typedef struct HfsOverflowList {
@@ -149,7 +150,7 @@ static int compare_overflow(const void *left,const void *right) {
 
 static TreeResult collect_overflow_record(HfsOverflowList *list,const HfsMdb *mdb,
                                          const unsigned char *key,const unsigned char *data,
-                                         unsigned length) {
+                                         unsigned length,uint64_t descriptor) {
     if(key[0]!=7 || length!=12 || list->count>=list->capacity ||
        (key[1]!=HFS_DATA_FORK && key[1]!=HFS_RESOURCE_FORK))return TREE_BAD;
     uint32_t file=u32(key+2);
@@ -170,7 +171,7 @@ static TreeResult collect_overflow_record(HfsOverflowList *list,const HfsMdb *md
         }else if(hole || first>=mdb->total || count>mdb->total-first)return TREE_BAD;
     }
     HfsOverflow *entry=&list->entries[list->count++];
-    *entry=(HfsOverflow){.file_id=file,.logical_start=logical_start,.fork=key[1]};
+    *entry=(HfsOverflow){.file_id=file,.logical_start=logical_start,.fork=key[1],.descriptor=descriptor};
     for(unsigned i=0;i<12u;++i)entry->extents[i]=data[i];
     return TREE_OK;
 }
@@ -202,6 +203,8 @@ typedef struct HfsClaims {
     unsigned char *map;
     HfsOverflowList *overflow;
     HfsMdbCatalog *identity;
+    DollyHfsResizeExtentFn resize_visit;
+    void *resize_context;
 } HfsClaims;
 
 static int claim_blocks(HfsClaims *claims,uint32_t start,uint32_t count) {
@@ -251,7 +254,8 @@ static TreeResult claim_spared_blocks(HfsClaims *claims,DollyBlockSource *source
 
 static TreeResult claim_fork(HfsClaims *claims,uint32_t file_id,unsigned char fork,
                              const unsigned char *ext,uint32_t logical,
-                             uint32_t physical,uint32_t *reported) {
+                             uint32_t physical,uint32_t *reported,uint64_t descriptor,
+                             uint64_t redundant_start,uint32_t legacy) {
     if(logical>physical || physical%claims->mdb->size)return TREE_BAD;
     uint32_t blocks=0,target=physical/claims->mdb->size;
     if(target>claims->mdb->total)return TREE_BAD;
@@ -266,6 +270,9 @@ static TreeResult claim_fork(HfsClaims *claims,uint32_t file_id,unsigned char fo
                 if(empty_seen || first>=claims->mdb->total || count>claims->mdb->total-first ||
                    count>target-blocks)return TREE_BAD;
                 if(!claim_blocks(claims,first,count))return TREE_CONFLICT;
+                if(claims->resize_visit &&
+                   !claims->resize_visit(claims->resize_context,first,count,descriptor+i*4u,
+                       !blocks && legacy==first ? redundant_start : 0u))return TREE_LIMIT;
                 blocks+=count;
             }
         }
@@ -278,6 +285,7 @@ static TreeResult claim_fork(HfsClaims *claims,uint32_t file_id,unsigned char fo
         extra->used=1;
         ++claims->overflow->consumed;
         ext=extra->extents;
+        descriptor=extra->descriptor;
     }
     *reported+=blocks;
     return TREE_OK;
@@ -319,7 +327,7 @@ static int match_mdb_catalog(HfsMdbCatalog *c,const unsigned char *key,
 }
 
 static TreeResult catalog_claim(HfsClaims *claims,const unsigned char *key,
-                                 const unsigned char *record,unsigned length) {
+                                 const unsigned char *record,unsigned length,uint64_t at) {
     if(key[0]<6u || key[6]>31u)return TREE_BAD;
     if(record[0]==3u || record[0]==4u) {
         if(length!=46u || key[6] || key[0]>7u || record[14]>31u)return TREE_BAD;
@@ -337,10 +345,10 @@ static TreeResult catalog_claim(HfsClaims *claims,const unsigned char *key,
     ++claims->report->catalog_files;
     uint32_t file_id=u32(record+20);
     TreeResult r=claim_fork(claims,file_id,HFS_DATA_FORK,record+74,u32(record+26),u32(record+30),
-                            &claims->report->data_blocks);
+                            &claims->report->data_blocks,at+74u,at+24u,u16(record+24u));
     if(r!=TREE_OK)return r;
     return claim_fork(claims,file_id,HFS_RESOURCE_FORK,record+86,u32(record+36),u32(record+40),
-                      &claims->report->resource_blocks);
+                      &claims->report->resource_blocks,at+86u,at+34u,u16(record+34u));
 }
 
 enum { HFS_GRAPH_MAX_RECORDS=8192 };
@@ -563,7 +571,7 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
             r=visit_node(t,child,depth-1u,prove?&child_key:NULL);
             if(r!=TREE_OK)return r;
         }else if(t->claims) {
-            r=catalog_claim(t->claims,t->node+start,t->node+payload,end-payload);
+            r=catalog_claim(t->claims,t->node+start,t->node+payload,end-payload,t->node_at-t->volume+payload);
             if(r!=TREE_OK) {
                 if(r==TREE_BAD)t->claims->report->issues|=DOLLY_HFS_BAD_CATALOG_RECORD;
                 return r;
@@ -582,7 +590,8 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
             t->previous_extent_key=current;
             t->extent_key_seen=1;
         }else if(t->overflow) {
-            r=collect_overflow_record(t->overflow,t->mdb,t->node+start,t->node+payload,end-payload);
+            r=collect_overflow_record(t->overflow,t->mdb,t->node+start,t->node+payload,end-payload,
+                                      t->node_at-t->volume+payload);
             if(r!=TREE_OK)return r;
         }
     }
@@ -1275,8 +1284,9 @@ static TreeResult load_overflow(DollyBlockSource *source,uint64_t start,const Hf
 
 static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t start,
                                            uint64_t bytes,DollyHfsAudit *out,int check_identity,
-                                           unsigned char *map,size_t map_capacity) {
-    DollyHfsAuditStatus status=audit_trees(source,start,bytes,out,map!=NULL,NULL,NULL);
+                                           unsigned char *map,size_t map_capacity,
+                                           DollyHfsResizeExtentFn visit,void *context) {
+    DollyHfsAuditStatus status=audit_trees(source,start,bytes,out,map!=NULL && !visit,NULL,NULL);
     if(status!=DOLLY_HFS_AUDIT_OK && status!=DOLLY_HFS_AUDIT_ISSUES)return status;
     if(out->trees_checked!=3u ||
        (out->issues & DOLLY_HFS_NOT_CLEANLY_UNMOUNTED)) {
@@ -1320,7 +1330,8 @@ static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t sta
     }
     HfsMdbCatalog identity={.mdb=sector,.max_id=15u,.alternate_blessing=alternate_blessing};
     HfsClaims claims={.mdb=&mdb,.report=out,.map=calloc((mdb.total+7u)/8u,1),
-                      .overflow=&overflow,.identity=check_identity?&identity:NULL};
+                      .overflow=&overflow,.identity=check_identity?&identity:NULL,
+                      .resize_visit=visit,.resize_context=context};
     if(!claims.map) {
         free(catalog);
         free(overflow.entries);
@@ -1408,17 +1419,22 @@ static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t sta
 
 DollyHfsAuditStatus dolly_hfs_audit_ownership(DollyBlockSource *source,uint64_t start,
                                              uint64_t bytes,DollyHfsAudit *out) {
-    return audit_ownership(source,start,bytes,out,0,NULL,0);
+    return audit_ownership(source,start,bytes,out,0,NULL,0,NULL,NULL);
 }
 
 DollyHfsAuditStatus dolly_hfs_audit_mdb_candidate(DollyBlockSource *source,uint64_t bytes,
                                                 DollyHfsAudit *out) {
-    return audit_ownership(source,0,bytes,out,1,NULL,0);
+    return audit_ownership(source,0,bytes,out,1,NULL,0,NULL,NULL);
 }
 
 DollyHfsAuditStatus dolly_hfs_audit_claims(DollyBlockSource *source,uint64_t bytes,
                                           DollyHfsAudit *out,unsigned char *map,size_t capacity) {
-    return audit_ownership(source,0,bytes,out,1,map,capacity);
+    return audit_ownership(source,0,bytes,out,1,map,capacity,NULL,NULL);
+}
+
+DollyHfsAuditStatus dolly_hfs_resize_census(DollyBlockSource *source,uint64_t start,uint64_t bytes,
+    DollyHfsAudit *out,unsigned char *map,size_t map_capacity,DollyHfsResizeExtentFn visit,void *context) {
+    return audit_ownership(source,start,bytes,out,0,map,map_capacity,visit,context);
 }
 
 DollyHfsResizeStatus dolly_hfs_preview_resize(DollyBlockSource *source,uint64_t start,

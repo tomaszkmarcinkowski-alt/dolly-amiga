@@ -1163,7 +1163,40 @@ def run_overflow_cases(tool, folder):
         assert path.read_bytes() == img
         assert not list(folder.glob("*.dolly-*"))
 
-    write_resize(good, 4708, False, b"moving allocated blocks")
+    # Relocate one data extent owned by the Extents Overflow tree.
+    movable = bytearray(good)
+    payload = bytes((n * 17 + 11) % 256 for n in range(SECTOR))
+    old_payload = (6 + 4700) * SECTOR
+    movable[old_payload:old_payload + SECTOR] = payload
+    write_resize(movable, 4708, True, b"Verified new HFS image", span=True)
+    actual = resized.read_bytes()
+    record_offset = extents + SECTOR + 14 + len(entries[0])
+    moved_block, count = struct.unpack_from(">HH", actual, record_offset + 8)
+    assert moved_block < 4700 and moved_block not in allocated and count == 1
+    assert actual[(6 + moved_block)*SECTOR:(7 + moved_block)*SECTOR] == payload
+    assert actual[3*SECTOR + moved_block//8] & (0x80 >> (moved_block % 8))
+    assert actual[PRIMARY:PRIMARY + SECTOR] == actual[-2*SECTOR:-SECTOR]
+    resized.unlink()
+
+    # Copy both forks' first runs, including the redundant legacy start fields.
+    movable = bytearray(good)
+    file_record = cat + SECTOR + 14 + len(key)
+    for old, new, at, legacy, octet in ((25, 4800, 74, 24, b"D"), (37, 4801, 86, 34, b"R")):
+        movable[3*SECTOR + old//8] &= ~(0x80 >> (old % 8))
+        movable[3*SECTOR + new//8] |= 0x80 >> (new % 8)
+        struct.pack_into(">H", movable, file_record + at, new)
+        struct.pack_into(">H", movable, file_record + legacy, new)
+        movable[(6 + new)*SECTOR:(7 + new)*SECTOR] = octet * SECTOR
+    write_resize(movable, 120, True, b"Verified new HFS image")
+    actual = resized.read_bytes()
+    for at, legacy, octet in ((74, 24, b"D"), (86, 34, b"R")):
+        moved_block, = struct.unpack_from(">H", actual, file_record + at)
+        assert moved_block == struct.unpack_from(">H", actual, file_record + legacy)[0]
+        assert moved_block < 112
+        assert actual[(6 + moved_block)*SECTOR:(7 + moved_block)*SECTOR] == octet * SECTOR
+    resized.unlink()
+    write_resize(good, 24, False, b"fixed HFS metadata")
+    write_resize(good, 22, False, b"cannot hold all allocated")
     assert not resized.exists()
     write_resize(bad, 4709, False, b"unverified HFS source")
     assert not resized.exists()
