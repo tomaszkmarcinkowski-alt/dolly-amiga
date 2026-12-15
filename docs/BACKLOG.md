@@ -1242,3 +1242,25 @@ po puszczeniu. Zaznaczenie, przewinięcie, kolejność ostrzeżeń,
 zatwierdzenia i liczniki czasu pozostają bez zmian. Sprawdzić
 640×256 z Topaz/8 i dłuższymi tłumaczeniami, także po zmianie
 rozmiaru okna. Zachować ścieżkę zgodną z AmigaOS 2.04.
+
+### DOL-090 — Okna: zapas miejsca, diagnostyka i Topaz/8
+
+**Zakres:** przejrzeć wszystkie okna Dolly. Wyliczać minimum i wygodny
+rozmiar startowy osobno, na podstawie rzeczywistej czcionki, przetłumaczonych
+etykiet, kontrolek i obramowania Intuition. Tam, gdzie ekran na to pozwala,
+zachować zapas między rozmiarem minimalnym a dostępnym. Przy małym ekranie
+zwijać lub przewijać treść pomocniczą zamiast obcinać istotne etykiety,
+ukrywać przyciski lub blokować otwarcie okna.
+
+**Diagnostyka:** rozróżnić brak szerokości, brak wysokości oraz błąd samego
+otwierania okna. Jeśli okno jest za duże, przeliczyć je z Topaz/8 i ponowić
+próbę bez zmiany zapisanych preferencji użytkownika. Jeśli nadal się nie
+mieści, użyć krótkiego requestera niezależnego od tego okna lub wypisać
+komunikat w CLI. Podać nazwę okna, przyczynę, wymagany i dostępny rozmiar
+oraz informację o próbie z Topaz/8. Nie mylić problemu z rozmiarem z błędem
+alokacji lub otwierania z innej przyczyny.
+
+**Warunek ukończenia:** testy w 640×256 z Topaz/8, z większą czcionką, na
+niestandardowej geometrii i z dłuższymi tłumaczeniami. Zweryfikować przypadek
+udanego ponowienia z Topaz/8 i przypadki niemożliwego otwarcia w obu
+wymiarach. Wszystkie istotne kontrolki muszą pozostać dostępne.
