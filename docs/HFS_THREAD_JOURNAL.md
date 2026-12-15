@@ -46,3 +46,10 @@ formatted FFS volumes, VOLWORK: and VOLJOURNAL:, and copies of the QA inputs:
 The runner deliberately mutates Changed.iff on the disposable volume.
 Validate successful Finish/Fresh files against the respective Expected
 image, Undo against Missing, and refusals against their starting bytes.
+
+The optional dolly-hftx-race-qa target additionally swaps a second identical
+file into the selected name in the acquire/reopen gap (test hook only, absent
+from Dolly and dolly-hftx-native-qa). On VOLWORK: stage Race.hfv and
+RaceSpare.hfv as separate copies of FileMissing.hfv. Both Race.hfv and
+RaceOriginal.hfv must remain byte-identical to FileMissing.hfv. No Race.iff
+may exist, and the stale selection must be cleared.

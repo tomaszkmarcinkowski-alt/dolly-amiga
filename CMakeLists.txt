@@ -399,16 +399,20 @@ if(DOLLY_NATIVE_ONLY)
     target_link_libraries(dolly-plugin-probe PRIVATE dollydosargs dollypaths amiga)
     add_dependencies(dolly-plugin-probe dolly-hfs-plugin dolly-ffs-plugin dolly-pfs-plugin dolly-sfs-plugin dolly-diagnostics-plugin dolly-rdb_recovery-plugin)
 
-    add_executable(dolly-hftx-native-qa EXCLUDE_FROM_ALL tests/test_amiga_hfs_thread_native.c
-      amiga/dolly_amiga_hfs.c amiga/dolly_amiga_hfs_thread.c amiga/dolly_amiga_diagnostic_file.c
-      amiga/dolly_amiga_restore_source.c amiga/dolly_amiga_plugin_catalog.c
-      src/dolly_plugin_catalog.c src/dolly_block_source.c)
-    target_include_directories(dolly-hftx-native-qa PRIVATE ${PROJECT_SOURCE_DIR}/amiga)
-    target_compile_options(dolly-hftx-native-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror
-      -ffunction-sections -fdata-sections)
-    target_link_options(dolly-hftx-native-qa PRIVATE -m68000 -Wl,--gc-sections)
-    target_link_libraries(dolly-hftx-native-qa PRIVATE dollypaths dollyrestoresource amiga)
-    add_dependencies(dolly-hftx-native-qa dolly-hfs-plugin)
+    foreach(hftx_qa dolly-hftx-native-qa dolly-hftx-race-qa)
+      add_executable(${hftx_qa} EXCLUDE_FROM_ALL tests/test_amiga_hfs_thread_native.c
+        amiga/dolly_amiga_hfs.c amiga/dolly_amiga_hfs_thread.c amiga/dolly_amiga_diagnostic_file.c
+        amiga/dolly_amiga_restore_source.c amiga/dolly_amiga_plugin_catalog.c
+        src/dolly_plugin_catalog.c src/dolly_block_source.c)
+      target_include_directories(${hftx_qa} PRIVATE ${PROJECT_SOURCE_DIR}/amiga)
+      target_compile_options(${hftx_qa} PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror
+        -ffunction-sections -fdata-sections)
+      target_link_options(${hftx_qa} PRIVATE -m68000 -Wl,--gc-sections)
+      target_link_libraries(${hftx_qa} PRIVATE dollypaths dollyrestoresource amiga)
+      add_dependencies(${hftx_qa} dolly-hfs-plugin)
+
+    endforeach()
+    target_compile_definitions(dolly-hftx-race-qa PRIVATE DOLLY_HFTX_REOPEN_QA)
 
     add_executable(dolly-operation-qa EXCLUDE_FROM_ALL amiga/dolly_plugin_probe.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c src/dolly_block_source.c

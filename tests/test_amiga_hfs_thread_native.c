@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { TEST_FRESH, TEST_FINISH, TEST_UNDO, TEST_WRONG, TEST_CHANGED, TEST_BUSY, TEST_SAME };
+enum { TEST_FRESH, TEST_FINISH, TEST_UNDO, TEST_WRONG, TEST_CHANGED, TEST_BUSY, TEST_SAME, TEST_RACE };
 typedef struct Case {
     const char *target,*journal;
     unsigned mode;
@@ -23,13 +23,22 @@ static int alter_journal(const char *name) {
     if(f && !Close(f))ok=0;
     return ok;
 }
+#ifdef DOLLY_HFTX_REOPEN_QA
+static int race_armed,race_swapped;
+void dolly_hftx_qa_reopen_gap(void) {
+    if(!race_armed)return;
+    race_armed=0;
+    race_swapped=Rename((STRPTR)"VOLWORK:Race.hfv",(STRPTR)"VOLWORK:RaceOriginal.hfv") &&
+                 Rename((STRPTR)"VOLWORK:RaceSpare.hfv",(STRPTR)"VOLWORK:Race.hfv");
+}
+#endif
 static int test(const Case *c,BPTR drawer,BPTR local) {
     char target[100];
     snprintf(target,sizeof(target),"VOLWORK:%s.hfv",c->target);
     BPTR lock=Lock((STRPTR)target,ACCESS_READ),other=0;
     DollyHfsThreadJournal *j=malloc(sizeof(*j));
     DollyAmigaHfsThreadResult out={0};
-    const int restore=c->mode!=TEST_FRESH && c->mode!=TEST_BUSY && c->mode!=TEST_SAME;
+    const int restore=c->mode!=TEST_FRESH && c->mode!=TEST_BUSY && c->mode!=TEST_SAME && c->mode!=TEST_RACE;
     int ok=0,prepared=0,applied=0;
     if(!lock || !j)goto done;
     prepared=dolly_amiga_hfs_thread_preview(lock,drawer,c->journal,j,restore,&out);
@@ -37,8 +46,18 @@ static int test(const Case *c,BPTR drawer,BPTR local) {
     if(!prepared)goto done;
     if(c->mode==TEST_BUSY && !(other=Lock((STRPTR)target,ACCESS_READ)))goto done;
     if(c->mode==TEST_CHANGED && !alter_journal(c->journal))goto done;
+#ifdef DOLLY_HFTX_REOPEN_QA
+    race_armed=c->mode==TEST_RACE;
+#endif
     applied=dolly_amiga_hfs_thread_apply(&lock,c->mode==TEST_SAME?local:drawer,c->journal,
                                        j,restore,c->mode==TEST_UNDO,&out);
+#ifdef DOLLY_HFTX_REOPEN_QA
+    if(c->mode==TEST_RACE) {
+        ok=race_swapped && !applied && !lock && !out.write_attempted && !out.journal_published;
+        race_armed=0;
+        goto done;
+    }
+#endif
     if(c->mode>=TEST_CHANGED)
         ok=!applied && lock && !out.write_attempted && !out.journal_published;
     else
@@ -61,6 +80,9 @@ int main(void) {
         {"FileUndo","FileUndo.iff",TEST_UNDO},{"DirUndo","DirUndo.iff",TEST_UNDO},
         {"Wrong","Wrong.iff",TEST_WRONG},{"Changed","Changed.iff",TEST_CHANGED},
         {"Busy","Busy.iff",TEST_BUSY},{"Same","Same.iff",TEST_SAME}
+#ifdef DOLLY_HFTX_REOPEN_QA
+        ,{"Race","Race.iff",TEST_RACE}
+#endif
     };
     BPTR drawer=Lock((STRPTR)"VOLJOURNAL:",ACCESS_READ);
     BPTR local=Lock((STRPTR)"VOLWORK:",ACCESS_READ);

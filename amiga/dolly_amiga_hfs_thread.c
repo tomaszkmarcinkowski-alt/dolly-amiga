@@ -8,6 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef DOLLY_HFTX_REOPEN_QA
+extern void dolly_hftx_qa_reopen_gap(void);
+#endif
 enum { HFTX_BYTES=DOLLY_HFS_THREAD_JOURNAL_BYTES, SECTOR=512 };
 
 typedef struct NativeThreadIo {
@@ -136,8 +139,6 @@ static int publish_journal(NativeThreadIo *io,const void *encoded) {
     file=0;
     CurrentDir(io->drawer);
     if(!ok || !dos_sync(io->journal_handler)) {ok=0;goto done;}
-    guard=Lock((STRPTR)stage,ACCESS_READ);
-    if(guard){UnLock(guard);guard=0;}
     /* Re-resolve final name only in the held drawer, never via a path
      * provided by the requester; must not overwrite a restore point. */
     guard=Lock((STRPTR)io->name,ACCESS_READ);
@@ -244,6 +245,9 @@ int dolly_amiga_hfs_thread_apply(BPTR *slot,BPTR drawer,const char *name,
         LONG error=IoErr();
         if(error!=ERROR_INVALID_LOCK && error!=ERROR_ACTION_NOT_KNOWN)goto done;
         UnLock(*slot);*slot=0;
+#ifdef DOLLY_HFTX_REOPEN_QA
+        dolly_hftx_qa_reopen_gap();
+#endif
         *slot=anchored_reopen(parent,fib,handler,ACCESS_WRITE,1);
         if(!*slot)goto done;
         exclusive=1;
@@ -289,7 +293,12 @@ done:
     }
     if(exclusive && slot && *slot) {UnLock(*slot);*slot=0;}
     if(slot && !*slot && parent && fib) {
-        *slot=anchored_reopen(parent,fib,handler,ACCESS_READ,!out->write_attempted);
+        /* Some handlers update DateStamp when an exclusive file handle
+         * is closed even when no data write was submitted. Date remains
+         * mandatory before opening for write, and when recovering a lock
+         * after a failed acquisition. Read-only restoration after a
+         * consumed handle still binds parent, handler, name, key and size. */
+        *slot=anchored_reopen(parent,fib,handler,ACCESS_READ,!file);
         if(!*slot) {
             if(!out->error[0])message(out,"The FileDisk was verified; reselect it before further work.");
             else {
