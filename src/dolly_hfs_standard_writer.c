@@ -50,8 +50,13 @@ static int capture(void *ctx,uint32_t parent,const unsigned char *name,unsigned 
     (void)len;
     if(v->count+2>v->capacity || n>31)return 0;
     /* Unsupported dates and BSD metadata are checked by the inventory. */
-    for(unsigned i=0;i<n;++i)
-        if(!(v->names==MAC_NAME_ROMAN?dolly_classic_roman_rank(name[i]):dolly_classic_name_rank(name[i])))return 0;
+    for(unsigned i=0;i<n;++i) {
+        unsigned ch=name[i];
+        if(v->names==MAC_NAME_ASCII && !((ch>='0' && ch<='9') ||
+           (ch>='a' && ch<='z') || (ch>='A' && ch<='Z') ||
+           ch==' ' || ch=='-' || ch=='.' || ch=='_'))return 0;
+        if(!(v->names==MAC_NAME_ROMAN?dolly_classic_roman_rank(ch):dolly_classic_name_rank(ch)))return 0;
+    }
     uint32_t id=u32(r+8);
     if(id==UINT32_MAX)return 0;
     if(id>=v->next_id)v->next_id=id+1;
@@ -518,7 +523,8 @@ static const char *open_standard_conversion(DollyBlockSource *source,uint64_t se
         free(observed);
         return why?why:"Not enough memory for HFS Standard conversion.";
     }
-    v->source=(MacSpan){source,0,bytes,0,headers.allocation_block_bytes,headers.total_blocks,NULL};
+    v->source=(MacSpan){source,headers.volume_start,headers.volume_bytes,0,
+                        headers.allocation_block_bytes,headers.total_blocks,NULL};
     v->plan=*plan;
     v->names=names;
     v->capacity=plan->catalog_records;
@@ -531,20 +537,23 @@ static const char *open_standard_conversion(DollyBlockSource *source,uint64_t se
     why="Not enough memory for HFS Standard conversion.";
     if(!v->records || !v->forks || !v->catalog || !v->bitmap)goto error;
     why="Cannot read the HFS Plus volume header.";
-    if(dolly_block_read(source,2u*SECTOR,v->source_header,SECTOR).status!=DOLLY_BLOCK_OK)goto error;
+    if(dolly_block_read(source,headers.volume_start+2u*SECTOR,v->source_header,SECTOR).status!=DOLLY_BLOCK_OK)goto error;
     why=dolly_hfs_plus_read_inventory(source,0,bytes,1,&verified,&bad_id,observed,capture,v,names);
     if(why)goto error;
     if(!same_omissions(approved,observed)){why=changed;goto error;}
     free(observed);
     observed=NULL;
     unsigned char after[SECTOR];
+    DollyHfsPlusHeaders after_headers;
     why="The HFS Plus inventory changed during conversion planning.";
-    if(v->count!=v->capacity || v->next!=plan->used_blocks ||
+    if(dolly_hfs_plus_read_conversion_headers(source,0,bytes,&after_headers) ||
+       after_headers.volume_start!=headers.volume_start || after_headers.volume_bytes!=headers.volume_bytes ||
+       v->count!=v->capacity || v->next!=plan->used_blocks ||
        report.files!=verified.files || report.folders!=verified.folders ||
        report.classic_folder!=verified.classic_folder ||
        strcmp(report.volume_name,verified.volume_name) ||
        u32(v->source_header+40)!=v->source.block || u32(v->source_header+44)!=v->source.blocks ||
-       dolly_block_read(source,2u*SECTOR,after,SECTOR).status!=DOLLY_BLOCK_OK ||
+       dolly_block_read(source,headers.volume_start+2u*SECTOR,after,SECTOR).status!=DOLLY_BLOCK_OK ||
        memcmp(after,v->source_header,SECTOR))goto error;
     why=validate_aliases(v);
     if(why)goto error;

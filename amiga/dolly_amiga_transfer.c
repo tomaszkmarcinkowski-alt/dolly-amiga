@@ -1100,7 +1100,7 @@ static const char *check_shapeshifter_write(const DollyAmigaTransfer *t,DollyBlo
     if(t->image.blocks && !t->image.apple_template && !dolly_shapeshifter_file_fits(bytes))
         return "A ShapeShifter RAW image file must be smaller than 2 GiB.";
     if(bytes>t->target.length && !(allow_hfs_resize && *format==DOLLY_APPLE_HFS) &&
-       !(allow_hfs_conversion && *format==DOLLY_APPLE_HFS_PLUS))
+       !(allow_hfs_conversion && (*format==DOLLY_APPLE_HFS_PLUS || *format==DOLLY_APPLE_WRAPPED_HFS_PLUS)))
         return "The complete Macintosh layout must fit the destination partition. No sectors were written.";
     return NULL;
 }
@@ -1811,7 +1811,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 problem=check_mac_system(t,t->image.blocks,&mac_system);
                 if(problem)goto fail;
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
-                if(try_conversion && apple_format==DOLLY_APPLE_HFS_PLUS) {
+                if(try_conversion && (apple_format==DOLLY_APPLE_HFS_PLUS ||
+                                      apple_format==DOLLY_APPLE_WRAPPED_HFS_PLUS)) {
                     script_options=&script_cycle;
                     if(show_status)show_status("Checking Macintosh Roman and Central European names...");
                     const char *why=open_hfs_conversion(t,NULL,HFS_CONVERT_MACROMAN);

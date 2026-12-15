@@ -169,7 +169,7 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
         DollyHfsPlusCatalogReport report;
         DollyBlockSource *preview=NULL;
         if(!r->omissions || r->start || r->bytes!=capacity) {
-            why="Omission review requires a whole flat HFS Plus source and a result list.";
+            why="Omission review requires one complete HFS Plus volume and a result list.";
             break;
         }
         why=dolly_hfs_plus_read_conversion_headers(r->source,0,capacity,&headers);
@@ -188,24 +188,24 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     }
     case DOLLY_HFS_OP_CONVERT_VIEW:
         if(r->omissions)why="This version cannot apply omissions.";
-        else if(r->start || r->bytes!=capacity)why="Conversion requires a whole flat HFS Plus source.";
+        else if(r->start || r->bytes!=capacity)why="Conversion requires one complete HFS Plus volume.";
         else why=dolly_hfs_open_standard_conversion(r->source,r->target_sectors,&out->detail.standard,
                                                    &out->view,&out->bad_cnid);
         break;
     case DOLLY_HFS_OP_CONVERT_MACCE:
         if(r->omissions)why="Macintosh Central European conversion does not apply omissions.";
-        else if(r->start || r->bytes!=capacity)why="Conversion requires a whole flat HFS Plus source.";
+        else if(r->start || r->bytes!=capacity)why="Conversion requires one complete HFS Plus volume.";
         else why=dolly_hfs_open_standard_conversion_macce_qa(r->source,r->target_sectors,
                                        &out->detail.standard,&out->view,&out->bad_cnid);
         break;
     case DOLLY_HFS_OP_CONVERT_MACROMAN:
         if(r->omissions)why="Macintosh Roman conversion does not apply omissions.";
-        else if(r->start || r->bytes!=capacity)why="Conversion requires a whole flat HFS Plus source.";
+        else if(r->start || r->bytes!=capacity)why="Conversion requires one complete HFS Plus volume.";
         else why=dolly_hfs_open_standard_conversion_macroman(r->source,r->target_sectors,
                                        &out->detail.standard,&out->view,&out->bad_cnid);
         break;
     case DOLLY_HFS_OP_CONVERT_APPROVED:
-        if(r->start || r->bytes!=capacity)why="Conversion requires a whole flat HFS Plus source.";
+        if(r->start || r->bytes!=capacity)why="Conversion requires one complete HFS Plus volume.";
         else why=dolly_hfs_open_standard_conversion_approved(r->source,r->target_sectors,
                                        &out->detail.standard,&out->view,&out->bad_cnid,r->omissions);
         break;

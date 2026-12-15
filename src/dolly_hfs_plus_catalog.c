@@ -1,4 +1,5 @@
 #include "dolly_hfs_plus_catalog.h"
+#include "dolly_hfs_plus.h"
 #include "dolly_hfs_classic_name.h"
 #include "dolly_mac_catalog_internal.h"
 #include <stdlib.h>
@@ -33,10 +34,21 @@ static int inventory_refuse(PlusIndex *c,uint32_t id,const char *why) {
     return 0;
 }
 
+/* Finder creates this exact invisible root artifact on both HFS formats
+ * in Classic 8.1. Do not enable arbitrary control bytes for CE. The file
+ * record independently corroborates the matching thread's name. */
+static int finder_open_folder_name(const unsigned char *in,unsigned length) {
+    static const unsigned char test[]="OpenFolderListDF\r";
+    if(length!=sizeof(test)-1u)return 0;
+    for(unsigned i=0;i<length;i++)
+        if(u16(in+2u*i)!=test[i])return 0;
+    return 1;
+}
+
 /* Diagnose unsupported names before narrowing to one-byte keys.
  * A decomposed Unicode name can fit after encoding even when its UTF-16
  * length exceeds the Classic byte limit. Do not prescribe truncation. */
-static const char *plus_catalog_name(char *out,const unsigned char *in,unsigned length,unsigned max,MacNameMode names) {
+static const char *plus_catalog_name(char *out,const unsigned char *in,unsigned length,unsigned max,MacNameMode names,int finder_cr) {
     if(!length)return "Empty HFS Plus catalog name.";
     int unicode=0;
     for(unsigned i=0;i<length;i++) {
@@ -49,7 +61,7 @@ static const char *plus_catalog_name(char *out,const unsigned char *in,unsigned 
                 return "Invalid UTF-16 in an HFS Plus catalog name.";
             ++i;
             unicode=1;
-        }else if((ch<32 && (ch!=13 || names!=MAC_NAME_ROMAN)) || ch==127u || ch==':') {
+        }else if((ch<32 && (ch!=13 || (names!=MAC_NAME_ROMAN && !finder_cr))) || ch==127u || ch==':') {
             return "HFS Plus catalog name contains a control character or path separator.";
         }else if(ch>127u)unicode=1;
     }
@@ -214,7 +226,10 @@ static int inventory_record(void *context,uint32_t parent,const unsigned char *n
         unsigned chars=u16(r+8);
         if(chars>255 || length<10u+2u*chars)
             return inventory_refuse(c,parent,"Malformed HFS Plus catalog thread name.");
-        const char *name_error=plus_catalog_name(thread->name,r+10,chars,parent==PLUS_ROOT?27u:31u,c->names);
+        int finder_cr=c->names==MAC_NAME_CE && kind==4 && thread->parent==PLUS_ROOT &&
+                      finder_open_folder_name(r+10,chars);
+        const char *name_error=plus_catalog_name(thread->name,r+10,chars,
+                                                parent==PLUS_ROOT?27u:31u,c->names,finder_cr);
         if(name_error)return inventory_refuse(c,parent,name_error);
         return 1;
     }
@@ -223,7 +238,11 @@ static int inventory_record(void *context,uint32_t parent,const unsigned char *n
         return inventory_refuse(c,id,"Invalid catalog ID or item count.");
     PlusItem *item=&c->items[c->count++];
     *item=(PlusItem){.id=id,.parent=parent,.children=kind==1?u32(r+4):0u,.kind=kind};
-    const char *name_error=plus_catalog_name(item->name,name,namelen,id==PLUS_ROOT?27u:31u,c->names);
+    int finder_cr=c->names==MAC_NAME_CE && kind==2 && parent==PLUS_ROOT &&
+                  finder_open_folder_name(name,namelen) && !memcmp(r+48,"FOLDMACS",8) &&
+                  (u16(r+56)&0x4000u) && !u64(r+88) && u64(r+168);
+    const char *name_error=plus_catalog_name(item->name,name,namelen,
+                                            id==PLUS_ROOT?27u:31u,c->names,finder_cr);
     if(name_error)return inventory_refuse(c,id,name_error);
     /* Do not silently drop HFS+ catalog features. At this stage only
      * the classic lock and thread bits (Apple hfs_format.h) are modeled. */
@@ -492,7 +511,11 @@ const char *dolly_hfs_plus_read_inventory(DollyBlockSource *source,uint64_t star
     if(loss_review && !audit_ownership)return "Omission review requires allocation verification.";
     if(!source || start%SECTOR || bytes%SECTOR || bytes<6u*SECTOR ||
        !fits(start,bytes,dolly_block_size(source)))return "Invalid catalog source range.";
-    MacSpan volume={.source=source,.start=start,.bytes=bytes,.budget=&budget};
+    DollyHfsPlusHeaders headers;
+    const char *header_error=dolly_hfs_plus_read_conversion_headers(source,start,bytes,&headers);
+    if(header_error)return header_error;
+    bytes=headers.volume_bytes;
+    MacSpan volume={.source=source,.start=headers.volume_start,.bytes=bytes,.budget=&budget};
     if(!dolly_mac_span_read(&volume,2u*SECTOR,h,SECTOR) || u16(h)!=0x482b || u16(h+2)!=4)
         return "Cannot read the HFS Plus volume header.";
     volume.block=u32(h+40);

@@ -1,20 +1,23 @@
 #ifndef DOLLY_HFS_CLASSIC_NAME_H
 #define DOLLY_HFS_CLASSIC_NAME_H
 
-/* Byte order observed on the Polish Mac OS 8.1 fixture. ASCII case
+/* Byte order observed on the Polish Mac OS 8.1 fixture and checked
+ * against the Classic Catalog order for added punctuation and CR. ASCII case
  * converts to its uppercase rank; the 18 Polish bytes are independent
  * weights. This is deliberately not a full MacRoman/CE comparator. */
 static inline unsigned dolly_classic_name_rank(unsigned ch) {
     static const unsigned char ranks[256]={
-        [' ']=1,['-']=2,['.']=3,['0']=4,['1']=5,['2']=6,['3']=7,
-        ['4']=8,['5']=9,['6']=10,['7']=11,['8']=12,['9']=13,['A']=14,
-        [0x88]=15,[0x8c]=16,['B']=17,['C']=18,[0x8d]=19,['D']=20,['E']=21,
-        [0x8f]=22,[0x90]=23,['F']=24,['G']=25,['H']=26,['I']=27,['J']=28,
-        ['K']=29,['L']=30,['M']=31,['N']=32,[0x84]=33,['O']=34,[0x97]=35,
-        ['P']=36,['Q']=37,['R']=38,['S']=39,['T']=40,['U']=41,['V']=42,
-        ['W']=43,['X']=44,['Y']=45,['Z']=46,['_']=47,[0xa2]=48,[0xab]=49,
-        [0xb8]=50,[0xc1]=51,[0xc4]=52,[0xe5]=53,[0xe6]=54,[0xee]=55,[0xfb]=56,
-        [0xfc]=57,[0xfd]=58,
+        [0x0d]=1,[0x20]=2,[0x2b]=3,[0x2d]=4,[0x2e]=5,[0x2f]=6,
+        [0x30]=7,[0x31]=8,[0x32]=9,[0x33]=10,[0x34]=11,[0x35]=12,
+        [0x36]=13,[0x37]=14,[0x38]=15,[0x39]=16,[0x3f]=17,[0x41]=18,
+        [0x88]=19,[0x8c]=20,[0x42]=21,[0x43]=22,[0x8d]=23,[0x44]=24,
+        [0x45]=25,[0x8f]=26,[0x90]=27,[0x46]=28,[0x47]=29,[0x48]=30,
+        [0x49]=31,[0x4a]=32,[0x4b]=33,[0x4c]=34,[0x4d]=35,[0x4e]=36,
+        [0x84]=37,[0x4f]=38,[0x97]=39,[0x50]=40,[0x51]=41,[0x52]=42,
+        [0x53]=43,[0x54]=44,[0x55]=45,[0x56]=46,[0x57]=47,[0x58]=48,
+        [0x59]=49,[0x5a]=50,[0x5f]=51,[0xa2]=52,[0xaa]=53,[0xab]=54,
+        [0xb8]=55,[0xc1]=56,[0xc4]=57,[0xe5]=58,[0xe6]=59,[0xee]=60,
+        [0xfb]=61,[0xfc]=62,[0xfd]=63,
     };
     if(ch>='a' && ch<='z')ch-='a'-'A';
     return ch<sizeof(ranks)?ranks[ch]:0;
@@ -33,7 +36,7 @@ static inline unsigned dolly_classic_polish_byte(unsigned cp,unsigned next,unsig
         {0x0d3,'O',0x301,0xee},{0x0f3,'o',0x301,0x97},
         {0x15a,'S',0x301,0xe5},{0x15b,'s',0x301,0xe6},
         {0x179,'Z',0x301,0x8f},{0x17a,'z',0x301,0x90},
-        {0x17b,'Z',0x307,0xfb},{0x17c,'z',0x307,0xfd}
+        {0x17b,'Z',0x307,0xfb},{0x17c,'z',0x307,0xfd},{0x2122,0,0,0xaa}
     };
     *used=1;
     for(unsigned i=0;i<sizeof(map)/sizeof(map[0]);++i) {

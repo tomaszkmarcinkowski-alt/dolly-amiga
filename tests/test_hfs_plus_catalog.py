@@ -60,9 +60,9 @@ def fixture(file='Demo', sibling=None, blessed=80, parent=80, wrong_thread=False
         return r
 
     rows = [
-        key(1, volume) + folder(2, 1),
+        key(1, volume) + folder(2, 1 + (parent == 2)),
         key(2, '') + thread(3, 1, volume),
-        key(2, folder_name) + folder(folder_id, len(names) + wrong_children),
+        key(2, folder_name) + folder(folder_id, len(names) + wrong_children - (parent == 2)),
         key(folder_id, '') + thread(3, 2, folder_name),
         key(parent, file) + entry(file_start, 8),
         key(file_start, '') + thread(4, parent, 'Other' if wrong_thread else file),
@@ -208,6 +208,27 @@ def build_omissions(entries, flags=6):
         cursor += len(key)+len(value)
     write(image, leaf+BLOCK-2*(len(entries)+1), 'H', cursor)
     return image
+
+
+
+def hfs_wrapper(inner):
+    # Model the Classic Mac formatter's reservation of the inner image.
+    start, area, count = 9, 5, len(inner)//SECTOR
+    total = count + start - area + 3
+    outer = bytearray((area + total + 2)*SECTOR)
+    mdb = bytearray(SECTOR)
+    write(mdb, 0, 'H', 0x4244)
+    mdb[2:6] = inner[2*SECTOR+16:2*SECTOR+20]
+    write(mdb, 10, 'H', 0x8300)
+    write(mdb, 14, 'H', 3)
+    write(mdb, 18, 'HI', total, SECTOR)
+    write(mdb, 28, 'H', area)
+    write(mdb, 124, 'HHH', 0x482b, start-area, count)
+    outer[2*SECTOR:3*SECTOR] = outer[-2*SECTOR:-SECTOR] = mdb
+    outer[start*SECTOR:(start+count)*SECTOR] = inner
+    for i in range(start-area, start-area+count):
+        outer[3*SECTOR+i//8] |= 0x80>>(i%8)
+    return outer
 
 
 def main(tool, dispatch=None):
@@ -384,6 +405,23 @@ def main(tool, dispatch=None):
             run(image, needle, ok, [tool, 'convert-hfs-standard', str(path),
                                     str(destination), *target])
 
+        convert(classic, b'Verified new HFS Standard image', True)
+        expected_flat = destination.read_bytes()
+        destination.unlink()
+        wrapped = hfs_wrapper(classic)
+        convert(wrapped, b'Verified new HFS Standard image', True)
+        assert destination.read_bytes() == expected_flat
+        destination.unlink()
+        for off in (2*SECTOR+124, len(wrapped)-2*SECTOR+124, 3*SECTOR, 2*SECTOR+11):
+            corrupt = bytearray(wrapped)
+            corrupt[off] ^= 0x08
+            convert(corrupt, b'Unverified HFS wrapper')
+            assert not destination.exists()
+        corrupt = bytearray(wrapped)
+        corrupt[9*SECTOR+len(classic)-2*SECTOR+288] ^= 0x08
+        convert(corrupt, b'Primary and alternate HFS Plus layout')
+        assert not destination.exists()
+
         # Full English 8.1 QA has 1,173 items including its volume root.
         for count in (1173, 1536):
             large = large_catalog(count)
@@ -431,6 +469,35 @@ def main(tool, dispatch=None):
         def convert_ce(image, needle, ok=False):
             run(image, needle, ok, [tool, 'convert-hfs-standard', str(path),
                                     str(destination), 'MACCE'])
+
+        artifact_name = 'OpenFolderListDF\r'
+        artifact = build_ownership(file=artifact_name, parent=2)
+        location = fork_record_offset(artifact, artifact_name)
+        artifact[location+48:location+56] = b'FOLDMACS'
+        write(artifact, location+56, 'H', 0x4000)
+        artifact[location+88:location+168] = bytes(80)
+        artifact[BLOCK+1] &= 0x7f
+        for off in (2*SECTOR, len(artifact)-2*SECTOR):
+            write(artifact, off+48, 'I', BLOCKS-7)
+        sample = bytes(range(145))
+        artifact[9*BLOCK:9*BLOCK+len(sample)] = sample
+        convert_ce(hfs_wrapper(artifact), b'Verified new HFS Standard image', True)
+        result = destination.read_bytes()
+        assert b'OpenFolderListDF\r' in classic_order(result, parent=2)
+        assert sample in result
+        destination.unlink()
+        invalid = bytearray(artifact)
+        invalid[location+48] = ord('X')
+        convert_ce(invalid, b'control character')
+        assert not destination.exists()
+        convert_ce(build_ownership(file='Arbitrary\r'), b'control character')
+        assert not destination.exists()
+        ce_punct = ('Q™Z', 'Q?Z', 'Q/Z', 'Q+Z', 'Q-Z')
+        convert_ce(build_ownership(file=ce_punct[0], additional=ce_punct[1:]),
+                   b'Verified new HFS Standard image', True)
+        assert classic_order(destination.read_bytes()) == [n.encode('mac_latin2') for n in
+                                                            ('Q+Z', 'Q-Z', 'Q/Z', 'Q?Z', 'Q™Z')]
+        destination.unlink()
 
         # Guest rank: A < a-ogonek < C-acute < B < underscore.
         mixed = ('QA-_X', 'QA-BX', 'QA-ĆX', 'qa-ąx', 'QA-AX')

@@ -682,9 +682,9 @@ Dolly currently has no conversion action.
 ### First Dolly preflight gate: HFS+ headers (read-only)
 
 Host `dolly-image inspect-hfs-plus INPUT.raw [START SECTORS]` (AmigaDOS-style
-alias `INSPECTHFSPLUS FROM/A,START/N,SECTORS/N`) checks a selected flat
+alias `INSPECTHFSPLUS FROM/A,START/N,SECTORS/N`) checks a selected flat or verified Classic-wrapped
 HFS+ v4 range and reports only the explicit Classic System Folder candidate.
-It rejects dirty or journaled volumes, wrappers/HFSX, range/geometry
+It rejects dirty or journaled volumes, ambiguous wrappers, HFSX, range/geometry
 mismatches, conflicting copies of layout or Classic blessing, reserved
 blessing IDs, and impossible inline metadata fork descriptors. The header IDs are candidates only; the catalog gate below resolves the
 explicit Classic ID to a directory, without certifying bootability. There is no native GUI change, HFS+ write or automatic conversion.
@@ -752,7 +752,7 @@ Mac OS guest was started.
 ### Second preflight gate: catalog, fork descriptors and Classic folder
 
 Host `dolly-image inspect-hfs-plus-catalog INPUT.raw [START SECTORS]`
-first applies the strict flat HFS+ headers check. It then reads the
+first applies the strict HFS+ headers check. It then reads the
 bounded catalog leaf chain, pairs items with their catalog threads and
 checks unique CNIDs, ancestry, directory child counts and sibling name
 collisions in the initial ASCII subset. It checks inline extent
@@ -880,7 +880,7 @@ source offline or otherwise unchanged while converting. The image is
 staged beside the destination, verified byte for byte, and reopened for
 a Classic Catalog/tree/allocation audit before publication.
 
-This first subset covers clean flat HFS+ v4 (not HFSX), verified
+This first subset covers clean flat or verified Classic-wrapped HFS+ v4 (not HFSX), verified
 ordinary Catalog items with Roman letters, digits, spaces, hyphens,
 periods and underscores, and verified
 inline source extents. It writes both data and resource forks, Classic
@@ -928,7 +928,14 @@ only when the strict module can project and audit an HFS Standard
 volume of exactly the selected ShapeShifter RDB partition's length.
 This is available only in the native HFS QA build. **Continue** retains
 the existing raw-restore choices, subject to their own size limits;
-**Cancel** does not write. HFSX and wrapped HFS+ are not converted.
+**Cancel** does not write. HFSX is not converted. For Classic-wrapped HFS+
+the projection reads only the verified embedded volume; outer startup-shim
+bytes are never imported. The outer MDB copies, extent and allocation mask
+must agree, and the existing inner catalog and fork checks apply.
+For Central European names the exact invisible root Finder file
+`OpenFolderListDF\r` (type `FOLD`, creator `MACS`, resource fork only) is
+preserved; other control characters remain refused. This is not general
+HFS wrapper repair or a license to include Apple code.
 Optional attributes can be omitted only with explicit approval.
 Choosing **Convert** appends the affected items to the open warning list
 and selects the first new row. No data or metadata is silently omitted.

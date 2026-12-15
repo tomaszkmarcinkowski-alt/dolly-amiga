@@ -1268,7 +1268,7 @@ def run_plus_header_cases(tool, folder):
     run(good, True, b"Classic System Folder candidate CNID: 80.")
     run(bytes(SECTOR) + good + bytes(SECTOR), True, b"Header check only", named=True)
     run(good[:-SECTOR], False, b"geometry does not match")
-    run(fixture(), False, b"Expected a flat HFS Plus")
+    run(fixture(), False, b"Expected an HFS Plus v4 volume")
     run(volume((0, ">H", 0x4858), (2, ">H", 5)), False, b"HFSX")
     run(volume((4, ">I", 0x2100)), False, b"Journaled")
     run(volume((4, ">I", 0)), False, b"not cleanly unmounted")

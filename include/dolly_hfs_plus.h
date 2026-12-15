@@ -6,10 +6,11 @@
 typedef struct DollyHfsPlusHeaders {
     uint32_t allocation_block_bytes, total_blocks, free_blocks;
     uint32_t files, folders;
+    uint64_t volume_start, volume_bytes; /* Qualified inner or flat byte range. */
     uint32_t classic_blessing; /* Explicit Classic System Folder candidate. */
 } DollyHfsPlusHeaders;
 
-/* First gate only: bounded, flat, clean, non-journaled HFS Plus v4.
+/* First gate only: bounded flat or verified wrapped, clean, non-journaled HFS Plus v4.
  * The Classic Finder ID is a candidate, not a verified directory. This does
  * not read B-trees/bitmap, decide convertibility, or write anything.
  * Returns NULL on success, otherwise a diagnostic and an empty report. */

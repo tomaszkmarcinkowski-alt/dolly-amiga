@@ -41,6 +41,54 @@ static int fork_valid(const unsigned char *p,uint32_t blocks,uint32_t block_size
     return !count || (inline_blocks && (!ended || inline_blocks==count));
 }
 
+/* Apple TN1150: find a contiguous HFS+ payload from its Classic MDB. */
+static const char *resolve_wrapper(DollyBlockSource *source,uint64_t *start,uint64_t *bytes,
+                                   unsigned char *main,unsigned char *alt) {
+    static const char invalid[]="Unverified HFS wrapper or embedded extent.";
+    const uint64_t begin=*start,length=*bytes;
+    if(dolly_block_read(source,begin+length-2u*SECTOR,alt,SECTOR).status!=DOLLY_BLOCK_OK)
+        return "Cannot read the alternate HFS volume header.";
+    const int a=u16(main)==0x4244u && u16(main+124)==HFS_PLUS;
+    const int b=u16(alt)==0x4244u && u16(alt+124)==HFS_PLUS;
+    if(!a && !b)return NULL;
+    if(!a || !b || length<10u*SECTOR || (u16(main+10)&0x8300u)!=0x8300u ||
+       memcmp(main+2,alt+2,4) || memcmp(main+10,alt+10,2) ||
+       memcmp(main+14,alt+14,2) || memcmp(main+18,alt+18,6) ||
+       memcmp(main+28,alt+28,2) || memcmp(main+124,alt+124,38))
+        return invalid;
+    const unsigned bits=u16(main+14),total=u16(main+18),first=u16(main+126),count=u16(main+128);
+    const uint32_t unit=u32(main+20),created=u32(main+2);
+    const uint64_t area=(uint64_t)u16(main+28)*SECTOR;
+    if(unit<SECTOR || unit%SECTOR || !count || first+count>total || bits<3u ||
+       (uint64_t)(bits+(total+4095u)/4096u)*SECTOR>area ||
+       area+(uint64_t)total*unit>length-2u*SECTOR)return invalid;
+    for(unsigned tree=0;tree<2;tree++) {
+        for(unsigned i=0;i<3;i++) {
+            const unsigned char *ext=main+(tree?150u:134u)+4u*i;
+            unsigned at=u16(ext),n=u16(ext+2);
+            if(n && (at+n>total || (at+n>first && at<first+count)))return invalid;
+        }
+    }
+    unsigned prev=0;
+    for(unsigned i=first;i<first+count;i++) {
+        unsigned sector=bits+i/4096u;
+        if(sector!=prev) {
+            if(dolly_block_read(source,begin+(uint64_t)sector*SECTOR,alt,SECTOR).status!=DOLLY_BLOCK_OK)
+                return "Cannot read the HFS wrapper allocation bitmap.";
+            prev=sector;
+        }
+        if(!(alt[(i%4096u)/8u]&(0x80u>>(i%8u))))return invalid;
+    }
+    uint64_t inner=begin+area+(uint64_t)first*unit,span=(uint64_t)count*unit;
+    if(span<6u*SECTOR ||
+       dolly_block_read(source,inner+2u*SECTOR,main,SECTOR).status!=DOLLY_BLOCK_OK ||
+       u16(main)!=HFS_PLUS || u16(main+2)!=4 || u32(main+16)!=created)
+        return invalid;
+    *start=inner;
+    *bytes=span;
+    return NULL;
+}
+
 const char *dolly_hfs_plus_read_conversion_headers(DollyBlockSource *source,
                                                   uint64_t start,uint64_t bytes,
                                                   DollyHfsPlusHeaders *out) {
@@ -52,9 +100,12 @@ const char *dolly_hfs_plus_read_conversion_headers(DollyBlockSource *source,
        start>capacity || bytes>capacity-start)return "Invalid HFS Plus source range.";
     if(dolly_block_read(source,start+2u*SECTOR,main,SECTOR).status!=DOLLY_BLOCK_OK)
         return "Cannot read the primary HFS Plus header.";
+    const uint64_t selected_start=start;
+    const char *wrapper=resolve_wrapper(source,&start,&bytes,main,alt);
+    if(wrapper)return wrapper;
     if(u16(main)==HFSX)return "HFSX is not supported by this preflight.";
     if(u16(main)!=HFS_PLUS || u16(main+2)!=4)
-        return "Expected a flat HFS Plus v4 volume, not Standard, a wrapper or a disk map.";
+        return "Expected an HFS Plus v4 volume, not HFS Standard or a disk map.";
 
     const uint32_t attrs=u32(main+4),bs=u32(main+40),count=u32(main+44),free_blocks=u32(main+48);
     if((attrs&0x2000u) || u32(main+12))return "Journaled HFS Plus is not supported by this preflight.";
@@ -68,7 +119,8 @@ const char *dolly_hfs_plus_read_conversion_headers(DollyBlockSource *source,
      * choosing one. At header level only the explicit Classic Finder
      * field is meaningful; the catalog can corroborate a legacy hint. */
     /* Mutable timestamps, counts and UUID alone are not gates. */
-    if(u16(alt)!=HFS_PLUS || u16(alt+2)!=4 || u32(alt+12) ||
+    if((start!=selected_start && u32(main+16)!=u32(alt+16)) ||
+       u16(alt)!=HFS_PLUS || u16(alt+2)!=4 || u32(alt+12) ||
        (u32(alt+4)&0x2900u)!=(attrs&0x2900u) ||
        memcmp(main+40,alt+40,8) ||
        (u32(main+92)!=u32(alt+92) && u32(main+68)==u32(alt+68)) ||
@@ -84,6 +136,6 @@ const char *dolly_hfs_plus_read_conversion_headers(DollyBlockSource *source,
         return "HFS Plus Classic blessing references a reserved catalog ID.";
     *out=(DollyHfsPlusHeaders){.allocation_block_bytes=bs,.total_blocks=count,
         .free_blocks=free_blocks,.files=u32(main+32),.folders=u32(main+36),
-        .classic_blessing=classic};
+        .classic_blessing=classic,.volume_start=start,.volume_bytes=bytes};
     return NULL;
 }
