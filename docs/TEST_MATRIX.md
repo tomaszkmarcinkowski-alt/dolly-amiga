@@ -2561,6 +2561,41 @@ as HFS Standard. Its Disk Jockey Jr conversion was recognized as a full
 Apple Partition Map disk. All 38 host tests passed and the Amiga build
 linked for MC68000. GUI behavior in the emulator remains unverified.
 
+### APM and Classic HFS follow-up: 2026-12-15
+
+- WinUAE, AmigaOS 3.1, MC68000, isolated files only: rebuilt native
+  `7aeccb8` copied an entire 160-sector APM disk to a 256-sector device
+  and built another 160-sector APM disk from a 64-sector ShapeShifter
+  DeviceDisk using a separate Macintosh driver template. Dolly verified
+  all 81,920 bytes after each write. Full target hashes matched the
+  previously qualified references, including the 49,152-byte unchanged
+  tails. Both source hashes were unchanged. Host checks refuse a hybrid
+  marker, unsupported block size, overrun and driver outside its entry.
+- The earlier native WinUAE matrix also wrote a complete 43,460-sector
+  disk from a flat Polish 8.1 FileDisk and a donated Apple driver
+  template. ShapeShifter 3.12 cold-booted it as the sole Direct SCSI
+  storage device with direct transfers enabled. The earlier whole-disk
+  RAW export matched the source, including the driver and partition map.
+  These are emulator results, not physical hardware qualification.
+- The reconstructed Classic HFS shrink adapter reproduced the complete
+  prior WinUAE reference hardfile exactly by shrinking a 5,024-sector
+  source to 256 sectors. Both forks and the Catalog and Extents trees
+  moved inside the new geometry. The reconstructed adapter was run on
+  the host; it has not yet been rerun through the native resize UI.
+- Independent Apple `fsck.hfs` detected damage in five full Classic HFS
+  test images and accepted the repaired copies: linked-map free-node
+  count, fragmented Catalog node count, first-continuation index key,
+  fixed-slot Pascal key length and anchored single-leaf root. Originals
+  remained unchanged. This is guarded repair of proved defects, not an
+  arbitrary reconstruction of an inconsistent Catalog.
+- Native MC68000 conversion of the Polish Basic fixture in a synthetic
+  Classic wrapper reproduced the already cold-booted HFS Standard
+  reference byte for byte. An Apple-formatted populated wrapper and its
+  extracted inner volume both reached alias validation and correctly
+  refused an alias referring to a separate volume. No output was
+  published for either negative case. This does not yet qualify a
+  directly installed Polish HFS+ disk for conversion and cold boot.
+
 ### ShapeShifter export prototype
 
 `dolly-image export-apple` extracted a 4 MiB HFS Standard FileDisk

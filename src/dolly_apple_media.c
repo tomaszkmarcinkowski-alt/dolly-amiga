@@ -178,18 +178,22 @@ DollyAppleMedia dolly_apple_map_candidates(DollyBlockSource *source,uint64_t sta
 
 DollyAppleMedia dolly_apple_whole_disk(DollyBlockSource *source,DollyAppleWholeDisk *out) {
     unsigned char first[SECTOR], entry[SECTOR];
-    uint64_t bytes=dolly_block_size(source);
     uint32_t fingerprint=UINT32_C(2166136261);
     if(out)*out=(DollyAppleWholeDisk){0};
-    if(!source || bytes<2u*SECTOR)return DOLLY_APPLE_UNKNOWN;
+    if(!source)return DOLLY_APPLE_UNKNOWN;
+    const uint64_t bytes=dolly_block_size(source);
+    if(bytes<2u*SECTOR)return DOLLY_APPLE_UNKNOWN;
     if(!read_sector(source,0,first) || !read_sector(source,SECTOR,entry))
         return DOLLY_APPLE_UNREADABLE;
     const int ddr=be16(first)==DRIVER_DESCRIPTOR;
     if(!ddr && be16(entry)!=PARTITION_MAP)return DOLLY_APPLE_UNKNOWN;
     if(first[510]==0x55 && first[511]==0xaa)return DOLLY_APPLE_UNSUPPORTED;
+    const unsigned entries=be32(entry+4),drivers=ddr?be16(first+16):0;
+    /* Guard these particular snapshots independently of the re-read below. */
+    if(!entries || entries>DOLLY_APPLE_MAP_LIMIT || drivers>(SECTOR-18u)/8u)
+        return DOLLY_APPLE_INVALID;
     const DollyAppleMedia media=dolly_apple_map_candidates(source,0,bytes,NULL);
     if(media!=DOLLY_APPLE_APM)return media;
-    const unsigned entries=be32(entry+4),drivers=ddr?be16(first+16):0;
     unsigned included[(SECTOR-18u)/8u]={0};
     for(unsigned i=0;i<SECTOR;++i)fingerprint=(fingerprint^first[i])*UINT32_C(16777619);
     for(unsigned i=1;i<=entries;++i) {

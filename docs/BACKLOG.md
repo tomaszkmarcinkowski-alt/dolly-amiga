@@ -1183,9 +1183,11 @@ map przydziału, a dla zbyt małego celu wykazać odmowę bez modyfikacji.
 
 ### DOL-087 — Macintosh: kopiowanie obrazów, partycji ShapeShiftera i całych dysków
 
-**Status:** wybór i eksport wolumenu APM oraz wybór wolumenu do zapisu
-w płaskiej partycji są wdrożone. Do zakwalifikowania jest nowa ścieżka
-Copy/Restore w WinUAE i rozruch całego dysku przez Direct SCSI.
+**Status:** wybór i eksport wolumenu APM, kopiowanie do płaskiej partycji,
+klon całego APM oraz budowa dysku z FileDisk lub DeviceDisk są wdrożone.
+WinUAE potwierdził klon na większy cel oraz DeviceDisk → cały dysk APM;
+poprzedni build potwierdził też rozruch Mac OS 8.1 przez Direct SCSI.
+Zakres zapisu całej mapy: niehybrydowe APM i sektory 512 B.
 Zakres: Mac OS do 8.1 włącznie, nośniki używane w ShapeShifterze. Wykorzystać istniejące Copy/Create Image/Restore Image
 i jedną wtyczkę HFS. Nie zmieniać zakresu DOL-086.
 
