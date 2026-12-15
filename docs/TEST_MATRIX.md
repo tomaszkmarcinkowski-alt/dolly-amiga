@@ -2641,6 +2641,20 @@ linked for MC68000. GUI behavior in the emulator remains unverified.
   position 16–17; the second entry displayed 128 KiB. No writes to the
   fixture, and no change to the AmigaOS 3.2 profile.
 
+- Classic HFS audits now count allocations and compare ownership by
+  bitmap byte. The checker still verifies both metadata extents and
+  ignores undeclared padding bits; a new synthetic test compares 160
+  cases against a bit-by-bit oracle, including short tails, sector
+  crossings, allocation 65,535 and injected read errors. Strict GCC
+  and ASan/UBSan host suites each pass 88/88, and the MC68000 plugin
+  builds. The 5,024→256-sector relocation and wrapped 1,600-sector
+  conversion both reproduce their established host byte references.
+  In a GCC `-O2` memory-backed microbenchmark over 65,535 allocation
+  blocks, preliminary MDB/bitmap audit took about 51× less time for
+  the sparse sample and 7.6× less for an all-allocated sample (median
+  of three paired runs); this is not an emulator or full Disk Vet
+  measurement, and each variant still reads the same 18 sectors.
+
 ### ShapeShifter export prototype
 
 `dolly-image export-apple` extracted a 4 MiB HFS Standard FileDisk

@@ -61,6 +61,43 @@ static int inline_extents_valid(const HfsMdb *v) {
     return 1;
 }
 
+/* Classic HFS allocation bits are MSB first. Callers discard the
+ * undeclared low bits in the last byte before counting or comparing. */
+static unsigned bitmap_prefix_mask(unsigned bits) {
+    return (0xffu<<(8u-bits))&0xffu;
+}
+
+static unsigned bitmap_popcount(unsigned byte) {
+    static const unsigned char nibble[16]={0,1,1,2,1,2,2,3,1,2,2,3,2,3,3,4};
+    return nibble[byte>>4]+nibble[byte&15u];
+}
+
+static unsigned bitmap_last_in_byte(unsigned byte) {
+    unsigned end=8;
+    while(!(byte&1u)) {
+        byte>>=1;
+        --end;
+    }
+    return end;
+}
+
+/* Given a nonempty interval [lo, hi) within this bitmap sector, check
+ * only the pertinent bits in the first and last byte. */
+static int bitmap_span_set(const unsigned char sector[SECTOR],
+                           uint32_t lo,uint32_t hi) {
+    const uint32_t first=lo/8u,last=(hi-1u)/8u;
+    const unsigned begin=0xffu>>(lo%8u);
+    const unsigned end=bitmap_prefix_mask((hi-1u)%8u+1u);
+    if(first==last) {
+        const unsigned mask=begin&end;
+        return (sector[first]&mask)==mask;
+    }
+    if((sector[first]&begin)!=begin || (sector[last]&end)!=end)return 0;
+    for(uint32_t b=first+1u;b<last;++b)
+        if(sector[b]!=0xffu)return 0;
+    return 1;
+}
+
 DollyHfsAuditStatus dolly_hfs_audit(DollyBlockSource *source,uint64_t start,
                                    uint64_t bytes,DollyHfsAudit *out) {
     unsigned char sector[SECTOR];
@@ -94,16 +131,27 @@ DollyHfsAuditStatus dolly_hfs_audit(DollyBlockSource *source,uint64_t start,
             return DOLLY_HFS_AUDIT_READ_ERROR;
         uint32_t remaining=primary.total-base;
         if(remaining>4096u)remaining=4096u;
-        for(uint32_t bit=0;bit<remaining;++bit) {
-            uint32_t block=base+bit;
-            if(sector[bit/8u] & (0x80u>>(bit%8u))) {
-                ++out->allocated_blocks;
-                out->last_allocated_plus_one=block+1u;
-            }else if(inline_ok) {
-                for(unsigned j=0;j<6;++j) {
-                    const HfsExtent e=primary.inline_extents[j];
-                    if(block>=e.start && block-e.start<e.count)
-                        out->issues|=DOLLY_HFS_METADATA_MARKED_FREE;
+        if(remaining%8u)sector[remaining/8u]&=(unsigned char)bitmap_prefix_mask(remaining%8u);
+        uint32_t last=0;
+        for(uint32_t b=0;b<(remaining+7u)/8u;++b) {
+            unsigned bits=sector[b];
+            if(bits) {
+                out->allocated_blocks+=bitmap_popcount(bits);
+                last=b+1u;
+            }
+        }
+        if(last)
+            out->last_allocated_plus_one=base+(last-1u)*8u+
+                                         bitmap_last_in_byte(sector[last-1u]);
+        if(inline_ok && !(out->issues&DOLLY_HFS_METADATA_MARKED_FREE)) {
+            for(unsigned j=0;j<6;++j) {
+                const HfsExtent e=primary.inline_extents[j];
+                uint32_t lo=e.start>base?e.start:base;
+                uint32_t hi=e.start+e.count;
+                if(hi>base+remaining)hi=base+remaining;
+                if(lo<hi && !bitmap_span_set(sector,lo-base,hi-base)) {
+                    out->issues|=DOLLY_HFS_METADATA_MARKED_FREE;
+                    break;
                 }
             }
         }
@@ -1457,16 +1505,27 @@ static DollyHfsAuditStatus audit_ownership(DollyBlockSource *source,uint64_t sta
             }
             uint32_t remaining=mdb.total-base;
             if(remaining>4096u)remaining=4096u;
-            for(uint32_t bit=0;bit<remaining;++bit) {
-                unsigned mask=0x80u>>(bit%8u);
-                int owned=(claims.map[(base+bit)/8u]&mask)!=0;
-                int allocated=(sector[bit/8u]&mask)!=0;
-                if(owned && !allocated)++out->claimed_free_blocks;
-                if(!owned && allocated)++out->unclaimed_blocks;
-                if(allocated) {
-                    ++counted_allocated;
-                    last_allocated_plus_one=base+bit+1u;
+            const unsigned char *owners=claims.map+base/8u;
+            uint32_t last=0;
+            for(uint32_t b=0;b<(remaining+7u)/8u;++b) {
+                unsigned valid=(b==remaining/8u)?
+                    bitmap_prefix_mask(remaining%8u):0xffu;
+                unsigned disk=sector[b]&valid,owned=owners[b]&valid;
+                unsigned diff=disk^owned;
+                if(diff) {
+                    out->claimed_free_blocks+=bitmap_popcount(diff&owned);
+                    out->unclaimed_blocks+=bitmap_popcount(diff&disk);
                 }
+                if(disk) {
+                    counted_allocated+=bitmap_popcount(disk);
+                    last=b+1u;
+                }
+            }
+            if(last) {
+                const uint32_t b=last-1u;
+                const unsigned valid=(b==remaining/8u)?
+                    bitmap_prefix_mask(remaining%8u):0xffu;
+                last_allocated_plus_one=base+b*8u+bitmap_last_in_byte(sector[b]&valid);
             }
         }
     }
