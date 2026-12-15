@@ -86,7 +86,7 @@ DIALOG_VERIFY_WRITES	Vérifier l'écriture en relisant les secteurs
 DIALOG_HIDE_SPEED	Masquer l'alerte de vitesse (même unité)
 DIALOG_ALLOW_RANGE	Autoriser les partitions hors limites
 DIALOG_MOUNT_DEFAULT	Monter les volumes cibles par défaut
-DIALOG_SAVE	Enregistrer
+DIALOG_SAVE	Sauver
 DIALOG_RESET_AUTO	Rétablir Auto
 DIALOG_HELP_MASK	Mask limite les adresses DMA du périphérique.
 DIALOG_HELP_BUF	BufMemType choisit la mémoire des tampons E/S.
@@ -96,9 +96,9 @@ DIALOG_HELP_VERIFY	Comparer les secteurs écrits aux données source.
 DIALOG_HELP_SPEED	Masquer l'alerte de vitesse pour la même unité.
 DIALOG_HELP_RANGE	Lire les partitions source au-delà de la limite du pilote.
 DIALOG_HELP_MOUNT	Présélectionner le montage avant l'écriture.
-DIALOG_HELP_SAVE	Enregistrer les modifications dans les préférences.
-DIALOG_HELP_RESET	Effacer les valeurs de cette unité, puis enregistrer.
-DIALOG_HELP_CLOSE	Fermer les réglages sans enregistrer.
+DIALOG_HELP_SAVE	Sauver les modifications dans les préférences.
+DIALOG_HELP_RESET	Effacer les valeurs de cette unité, puis sauver.
+DIALOG_HELP_CLOSE	Fermer les réglages sans sauver.
 DIALOG_HELP_CENTER	Centrer les dialogues sur la fenêtre parente.
 DIALOG_PAGE_IO	E/S périphérique
 DIALOG_OPTIONS	Options
@@ -113,7 +113,7 @@ DIALOG_SETTINGS_UNIT	Réglages Dolly - %s / unité %lu
 DIALOG_SETTINGS_TITLE	Réglages Dolly
 DIALOG_LEGEND_AUTO	Vide = Auto. Décimal ou 0x hex.
 DIALOG_LEGEND_SOURCE	Choisissez une source pour modifier ses E/S.
-DIALOG_SAVE_PREFS_ERR	Impossible d'enregistrer les préférences.
+DIALOG_SAVE_PREFS_ERR	Impossible de sauver les préférences.
 DIALOG_IO_ERR	Réglages E/S invalides ou indisponibles.
 DIALOG_PREFS_READ	Dolly n'a pas pu lire les préférences. Les valeurs par défaut seront utilisées.
 DIALOG_PREFS_PATH	Le chemin PREFS est invalide. Les valeurs par défaut seront utilisées.
@@ -211,9 +211,9 @@ XFER_CONTINUE	Continuer
 XFER_PART_FAILED	Échec d'écriture du fragment
 XFER_RETRY_PART	Réessayer le fragment
 XFER_RETRY	Réessayer
-XFER_CHOOSE_DRAWER	Choisir un dossier...
+XFER_CHOOSE_DRAWER	Choisir un tiroir...
 XFER_ENTIRE_DISK	Disque entier (RAW)
-XFER_SELECT	Choisir
+XFER_SELECT	Sélectionner
 XFER_KEEP_VOLUME_SIZE	Conserver la taille du volume
 XFER_RESIZE_HFS	Redimensionner HFS Standard
 XFER_CONFIRM_OUTPUT	Confirmer la sortie d'image
@@ -346,7 +346,7 @@ VET_REPAIR_TO_IMAGE	Réparer dans une image
 VET_RESTORE_JOURNAL	Charger le journal de réparation
 VET_RESTORE_BACKUP	Restaurer la sauvegarde du secteur
 VET_SELECT_FILE	Choisir un fichier...
-VET_SELECT	Choisir
+VET_SELECT	Sélectionner
 VET_REPAIR_PLAIN	Réparer
 VET_WRITE_COPY	Écrire la copie
 VET_REVIEW_FILES	Examiner les fichiers
@@ -430,7 +430,7 @@ VIEW_NO_SYSTEM_FOLDERS	Aucun dossier système vérifié.
 VIEW_MAC_SELECT_TITLE	Dolly - Choisir la partition Macintosh
 VIEW_MAC_VOLUME	Volume Macintosh
 VIEW_MAC_SELECT_DETAILS	%s, %s octets. Inspecter le volume et ses dossiers système.
-VIEW_SELECT	Choisir
+VIEW_SELECT	Sélectionner
 VIEW_VOL_UNVERIFIED	Volume : non vérifié
 VIEW_FS_TYPE	Système de fichiers : %s
 VIEW_VOL_CAPACITY	Capacité : %s octets

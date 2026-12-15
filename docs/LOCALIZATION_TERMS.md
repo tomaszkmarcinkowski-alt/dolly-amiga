@@ -9,8 +9,8 @@ paths and filesystem/type identifiers unchanged.
 | Action | Polish | Czech | German | Finnish | Swedish | French | Italian |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Use | Użyj | Použít | Benutzen | Käytä | Använd | Utiliser | Usa |
-| Cancel | Anuluj | Zrušit | Abbrechen | Peruuta | Avbryt | Annuler | Annulla |
-| Save | Zapisz | Uložit | Speichern | Tallenna | Spara | Enregistrer | Salva |
+| Cancel | Poniechaj | Zrušit | Abbrechen | Peruuta | Avbryt | Annuler | Annulla |
+| Save (preferences) | Zapisz | Uložit | Speichern | Tallenna | Spara | Sauver | Salva |
 | Close | Zamknij | Zavřít | Schließen | Sulje | Stäng | Fermer | Chiudi |
 | Continue | Kontynuuj | Pokračovat | Weiter | Jatka | Fortsätt | Continuer | Continua |
 | Resume | Wznów | Pokračovat | Fortsetzen | Jatka | Fortsätt | Reprendre | Riprendi |
@@ -22,27 +22,29 @@ defines Save, Use and Cancel as distinct actions. The
 cover reuse of familiar terms, shortcuts and testing word lengths. The
 [ATO-CZ terminology guide](https://www.amigaportal.cz/filedata/fetch?id=110445)
 and the [documented Polish Locale controls](https://www.exec.pl/magazyn/amigazyn-04.pdf#page=14)
-give direct references for those languages. For the other five languages
-these are working terms, cross-checked where possible against classic Amiga
-application catalogs; the exact text of the AmigaOS 3.2 catalog for each
-language has not yet been verified. In an isolated WinUAE profile, compare
-Dolly's common gadgets against Prefs and a native file requester in each
-installed language, preserving the distinct meanings above.
+give historical references. See below for the newer catalog comparison.
 
-## Offline reference check
+## Offline check against AmigaOS 3.2
 
-The exact AmigaOS 3.2 system catalog binaries have not yet been compared.
-Do not treat examples from older systems as evidence about that release.
+The supplied Locale-DE, Locale-FR, Locale-IT, Locale-PL and Locale-SE disks
+were opened read-only. The comparisons use their AmigaOS 3.2
+`prefs.catalog`, `workbench.catalog`, `libs.catalog`, `system.catalog`
+and `rawbinfo.catalog` (47.x). The original disk images were not changed.
+No system catalog is redistributed with Dolly.
 
-| Language | System or Amiga evidence examined | Scope |
-| --- | --- | --- |
-| Polish | [Classic Locale window, Amigazyn 4](https://www.exec.pl/magazyn/amigazyn/Amigazyn-04.pdf#page=14) | `Użyj` in the historical Polish Locale UI. |
-| Czech | [ATO-CZ translation guide](https://www.amigaportal.cz/filedata/fetch?id=110445) | Recommended standard action captions and menu conventions, including `Použít`, `Zrušit` and `Uložit`. |
-| German | [Classic Workbench Locale screenshot, Amigazyn 6](https://www.exec.pl/magazyn/amigazyn/Amigazyn-06.pdf#page=86) | `Benutzen`, `Speichern`, `Abbrechen` in the pictured Workbench. |
-| Swedish | [Workbench Locale screenshot, Datormagazin 1994/07](https://dmzarkivet.se/pdf/199407.pdf#page=33) | `Använd`, `Spara`, `Avbryt` in the pictured Workbench. |
-| Italian | [Workbench Preferences screenshots, Amiga Magazine 59](https://amigamagazine.info/pdf/AM_59.pdf#page=27) | `Usa`, `Salva`, `Annulla` in the pictured Workbench. |
-| French | [French AmigaOS 4.1 installation manual](https://www.amiga-ng.org/resources/Sam440/Installation_AmigaOS_4.1_Sam440EP_French.pdf#page=16) and [classic ShapeShifter catalog](https://github.com/lainejones/ShapeShifter/tree/v3.20) | ScreenMode 4.1 uses `Enregistrer` and `Annuler`. ShapeShifter uses `Sauver` for Save. Keep the Dolly wording until the 3.2 system catalog settles this. |
-| Finnish | [Classic ShapeShifter Finnish translation](https://github.com/lainejones/ShapeShifter/tree/v3.20) | The application uses `Talleta` and `Peru`. These differ from Dolly's `Tallenna` and `Peruuta`; the application does not establish Workbench 3.2 terminology. |
+| Reference | What Dolly follows |
+| --- | --- |
+| Prefs 19–21 | Save, Use and Cancel. Polish Cancel is `Poniechaj`; leave `Przerwij` for aborting an active operation. French preferences use `Sauver`, not `Enregistrer`. |
+| Workbench 207 / System 6033–6034 | An active interruption and Continue differ from dismissing a dialog (e.g. French `Interrompre` vs `Annuler`). |
+| Prefs 17059 / Libs 1082–1083 | French selection gadget `Sélectionner`. The French file requester title uses different wording; `Choisir un fichier...` remains appropriate for the action that opens it. |
+| Libs 1042–1048 / Workbench 45, 63–68 | German `Datenträger` for the volume, and Amiga drawer terms `Tiroir`, `Cassetto`, `Låda`. Keep filesystem-specific distinctions where the Workbench term conflates two objects (e.g. Italian physical disk vs. logical volume). |
+| Rawbinfo 21 | French `Enregistrer` also occurs in 3.2. Dolly keeps it for file and log output rather than replacing every occurrence with `Sauver`. |
+| Polish 47.x catalogs | The examined Polish preferences, Workbench and library catalogs declare CSET 5 (ISO-8859-2). Dolly retains both ISO-8859-2 and AmigaPL variants; this comparison does not imply the encoding of another installation. |
+
+No Finnish system catalog was supplied; the existing Finnish translation is
+unchanged. Czech remains based on the ATO-CZ guide, not a 3.2 media comparison.
+The checks here establish wording, not typography, display fit or runtime
+language selection. Those still need WinUAE.
 
 The labels of equivalent controls in Dolly are checked for consistency, but
 do not force identical translations where the caption is a menu noun in one
@@ -50,11 +52,9 @@ view and an action verb in another. For example, French `Undelete` is an
 operation name in the main selector and a verb on the actual recovery
 button. A standard word match also does not qualify typography or fit.
 
-For the next offline pass, extract only `prefs.catalog`, `workbench.catalog`
-and, where present, the matching ASL catalog from lawfully supplied Locale
-media, read-only. Compare like system versions and action semantics. The
-`python3 tools/inspect_amiga_catalog.py prefs.catalog --contains <word>`
-prints the file version, language bytes, chosen codeset and matched IDs; no
-ROM or emulator is required. If a classic catalog has CSET 0 and the encoding
-is known to differ, pass `--encoding` explicitly. Do not ship any of the reference catalogs with
-Dolly.
+To repeat the offline check, read only the required catalog files from the
+reference media. The command
+`python3 tools/inspect_amiga_catalog.py prefs.catalog --id 21`
+prints the version, language bytes, chosen codeset and selected entry. If a
+classic catalog has CSET 0 and a known different encoding, pass
+`--encoding` explicitly. Do not copy reference catalogs into the release.

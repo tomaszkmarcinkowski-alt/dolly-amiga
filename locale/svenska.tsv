@@ -211,7 +211,7 @@ XFER_CONTINUE	Fortsätt
 XFER_PART_FAILED	Kunde inte skriva avbildsdelen
 XFER_RETRY_PART	Skriv delen igen
 XFER_RETRY	Försök igen
-XFER_CHOOSE_DRAWER	Välj mapp...
+XFER_CHOOSE_DRAWER	Välj låda...
 XFER_ENTIRE_DISK	Hela disken (RAW)
 XFER_SELECT	Välj
 XFER_KEEP_VOLUME_SIZE	Behåll volymstorlek

@@ -214,7 +214,7 @@ XFER_RETRY	Wiederholen
 XFER_CHOOSE_DRAWER	Ordner wählen...
 XFER_ENTIRE_DISK	Ganzer Datenträger (RAW)
 XFER_SELECT	Auswählen
-XFER_KEEP_VOLUME_SIZE	Volumegröße beibehalten
+XFER_KEEP_VOLUME_SIZE	Datenträgergröße beibehalten
 XFER_RESIZE_HFS	HFS-Standard-Größe anpassen
 XFER_CONFIRM_OUTPUT	Abbildeausgabe bestätigen
 XFER_CREATE_IMAGE	Abbild erstellen
@@ -255,7 +255,7 @@ XFER_WRITE_FLUSH_FAILED	Leeren des Zielpuffers fehlgeschlagen.
 XFER_WRITE_VERIFY_FAILED	Lesekontrolle des Ziels fehlgeschlagen.
 XFER_WRITE_MISMATCH	Die gelesenen Daten stimmen nicht mit den geschriebenen überein.
 XFER_WRITE_FAILED	Schreiben auf das Ziel fehlgeschlagen oder unvollständig.
-XFER_HFS_FINAL_AUDIT_FAILED	Das geschriebene HFS-Volume hat die Abschlussprüfung nicht bestanden.
+XFER_HFS_FINAL_AUDIT_FAILED	Der geschriebene HFS-Datenträger hat die Abschlussprüfung nicht bestanden.
 XFER_PARTS_UNRESOLVED	Nicht alle Abbildteile gefunden. Es wurden keine Sektoren geschrieben.
 XFER_TRANSFER_BLOCKED	Übertragung blockiert.
 XFER_TRANSFER_CANCELLED	Übertragung abgebrochen.
@@ -424,23 +424,23 @@ VIEW_TOO_MANY_PARTS	Zu viele Partitionen
 VIEW_CURRENT	(Aktuell)\s
 VIEW_INFO_TITLE	Dolly - Informationen
 VIEW_BLESS	Startordner wählen
-VIEW_VOLUME_DETAILS	Volume-Details
+VIEW_VOLUME_DETAILS	Datenträger-Details
 VIEW_SYSTEM_FOLDERS	Systemordner
 VIEW_NO_SYSTEM_FOLDERS	Keine geprüften Systemordner vorhanden.
 VIEW_MAC_SELECT_TITLE	Dolly - Macintosh-Partition wählen
-VIEW_MAC_VOLUME	Macintosh-Volume
-VIEW_MAC_SELECT_DETAILS	%s, %s Byte. Volume und Systemordner prüfen.
+VIEW_MAC_VOLUME	Macintosh-Datenträger
+VIEW_MAC_SELECT_DETAILS	%s, %s Byte. Datenträger und Systemordner prüfen.
 VIEW_SELECT	Auswählen
-VIEW_VOL_UNVERIFIED	Volume: nicht geprüft
+VIEW_VOL_UNVERIFIED	Datenträger: nicht geprüft
 VIEW_FS_TYPE	Dateisystem: %s
 VIEW_VOL_CAPACITY	Kapazität: %s Byte
 VIEW_VOL_FREE_UNVERIFIED	Freier Platz: nicht geprüft
 VIEW_LIST_SYS_NOMEM	Zu wenig Speicher für die Liste der Systemordner.
-VIEW_VOL_LABEL	Volume: %s
+VIEW_VOL_LABEL	Datenträger: %s
 VIEW_VOL_FREE	Freier Platz: %s Byte
-VIEW_HFS_HEADER_FAIL	Header des ausgewählten HFS-Volumes konnte nicht geprüft werden.
+VIEW_HFS_HEADER_FAIL	Header des ausgewählten HFS-Datenträgers konnte nicht geprüft werden.
 VIEW_SHOW_SYS_NOMEM	Zu wenig Speicher zum Anzeigen der Systemordner.
-VIEW_BLESS_IN_PLACE	Die Startordnerwahl ändert das gewählte Volume direkt.
+VIEW_BLESS_IN_PLACE	Die Startordnerwahl ändert den gewählten Datenträger direkt.
 VIEW_BLESS_CLASSIC_ONLY	Nur Classic-Metadaten ändern sich. Kein Start auf 68k.
 VIEW_NOT_HFS_IMAGE	Nicht unterstütztes HFS-Abbild
 VIEW_BLESS_QUESTION	Mit %.86s (Mac OS %u.%u.%u) starten?\n%s%s
@@ -452,8 +452,8 @@ VIEW_BLESS_OPEN_LOCK	HFS-Abbild konnte nicht exklusiv zum Schreiben gesperrt wer
 VIEW_BLESS_REOPEN_IMAGE	Dasselbe HFS-Abbild konnte nicht erneut geöffnet werden.
 VIEW_BLESS_REOPEN_DISK	Der Datenträger ließ sich nicht zum begrenzten Schreiben öffnen.
 VIEW_BLESS_VERIFY_ACCESS	Zugriff auf die gewählte HFS-Partition konnte nicht geprüft werden.
-VIEW_INHIBIT_HANDLER_FAIL	DOS-Handler des eingebundenen Volumes lässt sich nicht sperren.
-VIEW_INHIBIT_STILL_ONLINE	Das Volume blieb nach Inhibit eingebunden.
+VIEW_INHIBIT_HANDLER_FAIL	DOS-Handler des eingebundenen Datenträgers lässt sich nicht sperren.
+VIEW_INHIBIT_STILL_ONLINE	Der Datenträger blieb nach Inhibit eingebunden.
 VIEW_BLESS_PART_CHANGED	HFS-Partition geändert. Informationen erneut öffnen.
 VIEW_BLESS_VERIFY_NOMEM	Zu wenig Speicher zum Prüfen des gewählten Systemordners.
 VIEW_BLESS_VERIFY_LIST	Liste der Systemordner kann nicht geprüft werden.
@@ -467,7 +467,7 @@ VIEW_BLESS_VERIFY_SECTOR_FAIL	HFS-Header konnte weder geprüft noch wiederherges
 VIEW_BLESS_INHIBIT_LATCHED	Startordner gesetzt, aber Inhibit konnte nicht aufgehoben werden.
 VIEW_INHIBIT_RELEASE_FAIL	Inhibit konnte auf der gewählten Partition nicht aufgehoben werden.
 VIEW_BLESS_CLOSE_FAIL	Startordner zurückgelesen, aber FileDisk konnte nicht geschlossen werden. Vor Nutzung erneut prüfen.
-VIEW_BLESS_DONE	Startordner auf dem gewählten Volume gesetzt.
+VIEW_BLESS_DONE	Startordner auf dem gewählten Datenträger gesetzt.
 VIEW_PART_COUNT	%lu %sPartitionen
 VIEW_PART_DETAILS	Partitionsdetails
 VIEW_PART_PROMPT	Partition wählen
@@ -585,7 +585,7 @@ VET2_NO_BACKUP_LOSES_UNDO	Es wird keine Sicherungsdatei gespeichert. Nach dem Sc
 VET2_AUDIT_FAILED_KEEP_BACKUP	Der Sektor wurde geschrieben, aber die abschließende Prüfung ist fehlgeschlagen. Den Datenträger offline lassen und die Sicherung aufbewahren.
 VET2_AUDIT_FAILED_KEEP_OPEN	Der Sektor wurde geschrieben, aber die abschließende Prüfung ist fehlgeschlagen. Disk Vet geöffnet und den Datenträger offline lassen.
 VET2_JOURNAL_MISMATCH	Das Journal passt nicht zum Offline-Datenträger oder zur gewählten Partition. Keine Sektoren geschrieben.
-VET2_NEW_JOURNAL_VOLUME	Ein neues Journal auf einem separaten, dauerhaften Volume wählen. Keine Sektoren geschrieben.
+VET2_NEW_JOURNAL_VOLUME	Ein neues Journal auf einem separaten, dauerhaften Datenträger wählen. Keine Sektoren geschrieben.
 VET2_JOURNAL_UNDO_DAMAGE	Der Datenträger muss zum Journal passen. Offline lassen: Die ursprüngliche Beschädigung wird wiederhergestellt.
 VET2_SESSION_UNDO_LOSS	Nach dem Schließen von Disk Vet oder einem Neustart der Amiga kann die Änderung nicht rückgängig gemacht werden. Keine Datei wird gespeichert.
 VET2_JOURNAL_BEFORE_REPAIR	Zuerst wird ein verifiziertes Rückgängig-Journal gespeichert. Den Datenträger während der Reparatur und nach einem Abbruch nicht einbinden.
@@ -614,14 +614,14 @@ XFER_RENAME_INCOMPLETE	Dolly - Umbenennung unvollständig
 XFER_RENAME_UNSAFE	Kopiervorgang abgeschlossen. Der Zielname konnte nicht sicher geändert werden.
 XFER_RENAME_WRITE_UNVERIFIED	Kopiervorgang abgeschlossen. Ein Metadaten-Schreibvorgang am Ziel konnte nicht verifiziert werden. Ziel vor dem Einhängen prüfen.
 XFER_RENAME_TARGET_CHANGED	Kopiervorgang abgeschlossen. Dolly hat das Umbenennen abgebrochen, da sich das Ziel oder DOS-Namen geändert haben.
-XFER_DEST_VOLUMES	Dolly - Ziel-Volumes
-XFER_NO_MOUNTABLE_VOLUME	Kein vollständiges unterstütztes Volume zum Einhängen verfügbar.
+XFER_DEST_VOLUMES	Dolly - Zieldatenträger
+XFER_NO_MOUNTABLE_VOLUME	Kein vollständiger unterstützter Datenträger zum Einhängen verfügbar.
 XFER_MOUNT_REVALIDATION_FAILED	Ziel konnte nicht erneut geprüft oder Einhängeressourcen konnten nicht geöffnet werden.
 XFER_DEST_MOUNTING	Dolly - Ziel einhängen
 XFER_NAME_REVIEW_UNAVAILABLE	Dolly - Namensprüfung nicht verfügbar
 XFER_NAME_REVIEW_FAILED	Kopiervorgang abgeschlossen. Dolly konnte die Namensprüfung nicht vorbereiten.
 XFER_TRANSFER_COMPLETE	Dolly - Übertragung abgeschlossen
-VET3_EXISTING_DIR	Ein vorhandenes Verzeichnis auf einem anderen Volume wählen.
+VET3_EXISTING_DIR	Ein vorhandenes Verzeichnis auf einem anderen Datenträger wählen.
 VET3_PATH_CONFLICT	Eine ausgewählte Datei verwendet diesen Pfad bereits oder steht mit einem seiner Verzeichnisse in Konflikt.
 VET3_YES	Ja
 VET3_NO	Nein
@@ -654,7 +654,7 @@ VET3_SELECT_REFERENCE	Referenz wählen
 VET3_APPLY_NEW_MORE	In neuem HDF anwenden...
 VET3_TITLE_APPLY_NEW	Format rückgängig - In neuem HDF anwenden
 VET3_TITLE_FINGERPRINT	Format rückgängig - Freigabe-Prüfsumme speichern
-VET3_SAVE_SHA_PROMPT	Wiederherstellungsdatei gespeichert und verifiziert.\nIhren SHA-256-Fingerabdruck für eine spätere Fortsetzung auf einem separaten Volume speichern?\nGetrennt von der Wiederherstellungsdatei aufbewahren.
+VET3_SAVE_SHA_PROMPT	Wiederherstellungsdatei gespeichert und verifiziert.\nIhren SHA-256-Fingerabdruck für eine spätere Fortsetzung auf einem separaten Datenträger speichern?\nGetrennt von der Wiederherstellungsdatei aufbewahren.
 VET3_SAVE_FINGERPRINT	Fingerabdruck speichern
 VET3_SKIP	Überspringen
 VET3_APPROVE_SELECTION	Format rückgängig - Genaue Auswahl bestätigen
@@ -666,14 +666,14 @@ VET3_APPLY_IN_PLACE	Direkt anwenden
 VET3_RESUME_PART	Auf Partition fortsetzen
 VET3_SCAN_PART	Partition scannen
 VET3_ABRT_START_OVER	Die Partition ist mit ABRT markiert. Neu beginnen prüft den Datenträger ohne Schreibzugriff.\nFalls die Prüfung fehlschlägt, die freigegebene Wiederherstellungsdatei verwenden.
-VET3_CHECK_RESTORE_PROMPT	Die Wiederherstellungsdatei und das Image der unterbrochenen Operation ohne Schreibzugriff prüfen?\nDazu sind die freigegebene Kopie auf einem separaten Volume und das ursprüngliche Partitionsimage vor der Formatierung nötig.
+VET3_CHECK_RESTORE_PROMPT	Die Wiederherstellungsdatei und das Image der unterbrochenen Operation ohne Schreibzugriff prüfen?\nDazu sind die freigegebene Kopie auf einem separaten Datenträger und das ursprüngliche Partitionsimage vor der Formatierung nötig.
 VET3_CHECK_RESTORE	Wiederherstellungsdatei prüfen
 VET3_RESUME_APPROVED	Die freigegebene OFS/FFS-Rekonstruktion auf der gewählten Partition fortsetzen?\nDolly prüft vor dem Schreiben erneut den genauen Zustand nach dem Abbruch.
 VET3_RESTORE_MATCHES	Die Wiederherstellungsdatei passt. In einem neuen HDF fortsetzen oder rückgängig machen?\nDas Image der unterbrochenen Operation bleibt unverändert.
 VET3_RESUME_NEW	In neuem HDF fortsetzen
 VET3_UNDO_NEW	In neuem HDF rückgängig
 VET3_WARN_UNFORMAT_NEW	Warnung - Format in neuem HDF wiederherstellen
-VET3_REBUILD_NEW_PROMPT	Die ausgewählten Pfade in einem neuen FFS-Image auf einem separaten Volume rekonstruieren?\nDie Quelle bleibt schreibgeschützt. Frühere Inhalte sind nicht garantiert.\nDas neue Image wird nur behalten, wenn alle gewählten Dateien erneut verifiziert sind und das Image die Prüfung besteht.
+VET3_REBUILD_NEW_PROMPT	Die ausgewählten Pfade in einem neuen FFS-Image auf einem separaten Datenträger rekonstruieren?\nDie Quelle bleibt schreibgeschützt. Frühere Inhalte sind nicht garantiert.\nDas neue Image wird nur behalten, wenn alle gewählten Dateien erneut verifiziert sind und das Image die Prüfung besteht.
 VET3_WARN_REFERENCE	Warnung - Formatwiederherstellung mit Referenzimage
 VET3_TRUSTED_REFERENCE	Ein unabhängig verifiziertes HDF des gesamten Datenträgers vor der Schnellformatierung verwenden.\nDas aktuelle Image muss noch leer sein. Dolly verweigert geänderte Daten oder ein inkompatibles Layout.\nBeide Eingabe-Images bleiben unverändert.
 VET3_VERIFY_PROPOSAL	Format rückgängig - Vorschlag prüfen

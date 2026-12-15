@@ -211,7 +211,7 @@ XFER_CONTINUE	Continua
 XFER_PART_FAILED	Errore di scrittura della parte
 XFER_RETRY_PART	Riprova la parte
 XFER_RETRY	Riprova
-XFER_CHOOSE_DRAWER	Scegli cartella...
+XFER_CHOOSE_DRAWER	Scegli cassetto...
 XFER_ENTIRE_DISK	Disco intero (RAW)
 XFER_SELECT	Seleziona
 XFER_KEEP_VOLUME_SIZE	Mantieni dimensione volume

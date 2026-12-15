@@ -43,7 +43,7 @@ CONVERT_TO_FLAT	Konwertuj na RAW
 CONVERT_TO_DLY	Konwertuj na DOLY
 CONVERT_IMAGE	Konwertuj obraz
 USE	Użyj
-CANCEL	Anuluj
+CANCEL	Poniechaj
 QUERY	Odczytaj
 DEVICE	Sterownik
 UNIT	Jednostka
@@ -259,7 +259,7 @@ XFER_HFS_FINAL_AUDIT_FAILED	Zapisany wolumin HFS nie przeszedł końcowej kontro
 XFER_PARTS_UNRESOLVED	Nie odnaleziono wszystkich części obrazu. Nie zapisano żadnych sektorów.
 XFER_TRANSFER_BLOCKED	Transfer zablokowany.
 XFER_TRANSFER_CANCELLED	Transfer anulowany.
-VET_CANCEL	Anuluj
+VET_CANCEL	Poniechaj
 VET_ABORT	Przerwij
 VET_REVIEW	Przejrzyj...
 VET_UNDELETE	Odzyskaj pliki
