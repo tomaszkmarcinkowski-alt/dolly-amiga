@@ -1000,3 +1000,49 @@ RDBW_REOPEN	Abbild lässt sich nicht erneut öffnen. Keine Sektoren geschrieben.
 RDBW_COMPARE	Offline-Ziel wird mit Abbild verglichen
 RDBW_WRITE_FAIL	Schreiben des rekonstruierten RDB nicht abgeschlossen
 RDBW_WRITE_DISK_OK	RDB-Sektoren geschrieben und geprüft. Datenträger nicht eingehängt.
+SFSL_TARGET_ERR	SFS-Export: %s (DOS-Fehler %ld).
+SFSL_CLOSE	temporäre Datei nicht schließbar
+SFSL_RESOLVE	Zielverzeichnis nicht ermittelbar
+SFSL_LONG	Zielpfad ist zu lang
+SFSL_MKDIR	Exportverzeichnis nicht erstellbar
+SFSL_ISOLATE	Exportverzeichnis nicht isolierbar
+SFSL_SEPARATE	Zielvolume nicht mehr getrennt
+SFSL_OPEN	temporäre Datei nicht zu öffnen
+SFSL_WRITE	temporäre Datei nicht schreibbar
+SFSL_DISCARD_FILE	temporäre Datei nicht gelöscht; nicht nutzen
+SFSL_DISCARD_DRAWER	Ordner .partial nicht gelöscht; nicht nutzen
+SFSL_HDF_WRITE	Neues Rettungs-HDF konnte nicht geschrieben oder geprüft werden.
+SFSL_OTHER_VOLUME	Ziel auf einem anderen Volume als die Quelle wählen.
+SFSL_HDF_PROGRESS	Neues Rettungs-HDF schreiben und prüfen
+SFSL_HDF_CONSENT	Verknüpfte Dateien (%u) in neues DOS/1-HDF (FFS) retten?\nDateiinhalte sind unbestätigt. Gerettete Dateien werden nummeriert und enden auf .unverified.\nRecovery-manifest.txt enthält die Originalnamen.\nDie Quelle bleibt schreibgeschützt. Neue Datei auf anderem Volume wählen.
+SFSL_HDF_SAVE	Neues SFS-Rettungs-HDF speichern
+SFSL_NEW_NAME	Neuen Namen wählen; vorhandene Dateien werden nicht ersetzt.
+SFSL_RECHECK	Gewählte SFS-Dateien erneut prüfen
+SFSL_REOPEN	Quellabbild konnte nicht erneut lesend geöffnet werden.
+SFSL_HDF_REFUSED	SFS-Rettung abgelehnt: Quelle geändert oder nicht überprüfbar.
+SFSL_HDF_STAGE_FAIL	Temporäres HDF konnte nicht abgeschlossen werden.
+SFSL_HDF_AUDIT	Neues DOS/1-Rettungs-HDF prüfen
+SFSL_HDF_AUDIT_FAIL	Neues HDF hat die Dateisystemprüfung nicht bestanden. Kein Endabbild gespeichert.
+SFSL_HDF_TARGET_CHANGED	Ziel geändert oder Abbildname bereits vergeben.
+SFSL_HDF_CANCEL	SFS-Rettung gestoppt. Kein Endabbild gespeichert.
+SFSL_HDF_UNSAVED	Rettungs-HDF nicht gespeichert
+SFSL_HDF_SAVED	Rettungs-HDF gespeichert und geprüft; Quelle unverändert
+SFSL_HDF_FILES	Ungeprüfte Dateien (%u): %.64s
+SFSL_CONFIRM_DRAWER	neuer Zielordner nicht bestätigt
+SFSL_FINALIZE_DRAWER	temporärer Ordner nicht abschließbar
+SFSL_EXPORT_SAVED	SFS-Export gespeichert (.unverified)
+SFSL_EXPORT_CANCEL	SFS-Export abgebrochen
+SFSL_EXPORT_REFUSED	SFS-Export abgelehnt: Quelle geändert oder nicht überprüfbar
+SFSL_EXPORT_FAIL	SFS-Export fehlgeschlagen: Zielfehler
+SFSL_EXPORT_FILES	%u gespeichert: %.78s
+SFSL_FILES	Dateien...
+SFSL_LINKED	Verknüpft
+SFSL_OLD	Alt
+SFSL_PLAN_MISSING	Plan für das Rettungsabbild fehlt.
+SFSL_PLAN_SELECTION	Mindestens eine verknüpfte SFS-Datei wählen.
+SFSL_PLAN_SCAN	Für die HDF-Rettung sind verknüpfte Dateien aus einem SFS-Scan nötig.
+SFSL_PLAN_UNIQUE	Die ausgewählten SFS-Einträge sind nicht eindeutig.
+SFSL_PLAN_LIMIT	Die HDF-Rettung unterstützt höchstens 8 MiB ausgewählte Dateidaten.
+SFSL_PLAN_MEMORY	Zu wenig Speicher für den Plan des Rettungs-HDF.
+SFSL_PLAN_MANIFEST	Die Namensliste der Rettung passt nicht.
+SFSL_PLAN_BITMAP	Die Rettungs-Bitmap überschreitet die Layoutgrenze.

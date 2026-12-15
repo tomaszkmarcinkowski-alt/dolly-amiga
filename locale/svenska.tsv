@@ -1000,3 +1000,49 @@ RDBW_REOPEN	Avbilden kan inte öppnas igen. Inga sektorer skrevs.
 RDBW_COMPARE	Jämför frånkopplat mål med avbilden
 RDBW_WRITE_FAIL	Skrivning av rekonstruerad RDB slutfördes inte
 RDBW_WRITE_DISK_OK	RDB-sektorer skrivna och verifierade. Disken monterades inte.
+SFSL_TARGET_ERR	SFS-export: %s (DOS-fel %ld).
+SFSL_CLOSE	kan inte stänga en tillfällig fil
+SFSL_RESOLVE	kan inte hitta målkatalogen
+SFSL_LONG	målsökvägen är för lång
+SFSL_MKDIR	kan inte skapa exportkatalogen
+SFSL_ISOLATE	kan inte isolera exportkatalogen
+SFSL_SEPARATE	målvolymen är inte längre separat
+SFSL_OPEN	kan inte öppna en tillfällig fil
+SFSL_WRITE	kan inte skriva en tillfällig fil
+SFSL_DISCARD_FILE	tillfällig fil kvar; använd den inte
+SFSL_DISCARD_DRAWER	.partial-katalogen kvar; använd den inte
+SFSL_HDF_WRITE	Det gick inte att skriva eller verifiera nytt räddnings-HDF.
+SFSL_OTHER_VOLUME	Välj ett mål på en annan volym än källan.
+SFSL_HDF_PROGRESS	Skriver och verifierar nytt räddnings-HDF
+SFSL_HDF_CONSENT	Återställ länkade filer (%u) till ett nytt DOS/1-HDF (FFS)?\nInnehållet är inte verifierat. Återställda filer numreras med ändelsen .unverified.\nRecovery-manifest.txt anger originalnamnen.\nKällan förblir skrivskyddad. Välj en ny fil på en annan volym.
+SFSL_HDF_SAVE	Spara nytt SFS-räddnings-HDF
+SFSL_NEW_NAME	Välj ett nytt namn; befintliga filer ersätts inte.
+SFSL_RECHECK	Kontrollerar valda SFS-filer igen
+SFSL_REOPEN	Källavbilden gick inte att öppna igen för läsning.
+SFSL_HDF_REFUSED	SFS-räddning nekad: källan ändrades eller kunde inte verifieras.
+SFSL_HDF_STAGE_FAIL	Tillfälligt HDF kunde inte slutföras.
+SFSL_HDF_AUDIT	Kontrollerar nytt räddnings-HDF med DOS/1
+SFSL_HDF_AUDIT_FAIL	Nytt HDF klarade inte filsystemskontrollen. Ingen slutlig avbild sparades.
+SFSL_HDF_TARGET_CHANGED	Målet ändrades eller avbildens namn används redan.
+SFSL_HDF_CANCEL	SFS-räddning stoppad. Ingen slutlig avbild sparades.
+SFSL_HDF_UNSAVED	Räddnings-HDF sparades inte
+SFSL_HDF_SAVED	Räddnings-HDF sparat och verifierat; källan oförändrad
+SFSL_HDF_FILES	Sparat overifierade filer (%u): %.64s
+SFSL_CONFIRM_DRAWER	kan inte bekräfta ny målkatalog
+SFSL_FINALIZE_DRAWER	kan inte slutföra tillfällig katalog
+SFSL_EXPORT_SAVED	SFS-export sparad (.unverified)
+SFSL_EXPORT_CANCEL	SFS-export avbruten
+SFSL_EXPORT_REFUSED	SFS-export nekad: källan ändrades eller kunde inte verifieras
+SFSL_EXPORT_FAIL	SFS-export misslyckades: målfel
+SFSL_EXPORT_FILES	%u sparade: %.78s
+SFSL_FILES	Filer...
+SFSL_LINKED	Länkad
+SFSL_OLD	Gammal
+SFSL_PLAN_MISSING	Plan för räddningsavbild saknas.
+SFSL_PLAN_SELECTION	Välj minst en länkad SFS-fil.
+SFSL_PLAN_SCAN	HDF-räddning kräver länkade filer från samma SFS-genomsökning.
+SFSL_PLAN_UNIQUE	Valda SFS-poster är inte unika.
+SFSL_PLAN_LIMIT	HDF-räddning stöder högst 8 MiB valda fildata.
+SFSL_PLAN_MEMORY	Inte tillräckligt med minne för att planera räddnings-HDF.
+SFSL_PLAN_MANIFEST	Räddningens namnlista får inte plats.
+SFSL_PLAN_BITMAP	Räddningens bitkarta överskrider layoutgränsen.

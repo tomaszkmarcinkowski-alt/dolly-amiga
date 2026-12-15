@@ -1000,3 +1000,49 @@ RDBW_REOPEN	Levykuvaa ei voi avata uudelleen. Sektoreita ei kirjoitettu.
 RDBW_COMPARE	Verrataan offline-kohdetta levykuvaan
 RDBW_WRITE_FAIL	Palautetun RDB:n kirjoitus ei valmistunut
 RDBW_WRITE_DISK_OK	RDB-sektorit kirjoitettu ja tarkistettu. Levyä ei liitetty.
+SFSL_TARGET_ERR	SFS-vienti: %s (DOS-virhe %ld).
+SFSL_CLOSE	väliaikaistiedostoa ei voi sulkea
+SFSL_RESOLVE	kohdekansiota ei löydy
+SFSL_LONG	kohdepolku on liian pitkä
+SFSL_MKDIR	vientikansiota ei voi luoda
+SFSL_ISOLATE	vientikansiota ei voi eristää
+SFSL_SEPARATE	kohdetaltio ei ole enää erillinen
+SFSL_OPEN	väliaikaistiedostoa ei voi avata
+SFSL_WRITE	väliaikaistiedostoon ei voi kirjoittaa
+SFSL_DISCARD_FILE	väliaikaistiedosto jäi; älä käytä sitä
+SFSL_DISCARD_DRAWER	.partial-kansio jäi; älä käytä sitä
+SFSL_HDF_WRITE	Uuden pelastus-HDF:n kirjoitus tai tarkistus epäonnistui.
+SFSL_OTHER_VOLUME	Valitse kohde eri taltiolta kuin lähde.
+SFSL_HDF_PROGRESS	Uuden pelastus-HDF:n kirjoitus ja tarkistus
+SFSL_HDF_CONSENT	Palautetaanko linkitetyt tiedostot (%u) uuteen DOS/1 (FFS) -HDF:ään?\nSisältöä ei ole varmennettu. Tiedostot numeroidaan ja merkitään .unverified-päätteellä.\nAlkuperäiset nimet ovat tiedostossa Recovery-manifest.txt.\nLähde pysyy vain luettavana. Valitse uusi tiedosto eri taltiolta.
+SFSL_HDF_SAVE	Tallenna uusi SFS-pelastus-HDF
+SFSL_NEW_NAME	Valitse uusi nimi; olemassa olevia tiedostoja ei korvata.
+SFSL_RECHECK	Valittujen SFS-tiedostojen uusintatarkistus
+SFSL_REOPEN	Lähdekuvaa ei voitu avata uudelleen vain luettavaksi.
+SFSL_HDF_REFUSED	SFS-palautus estetty: lähde muuttui tai sitä ei voitu tarkistaa.
+SFSL_HDF_STAGE_FAIL	Väliaikaista HDF:ää ei voitu viimeistellä.
+SFSL_HDF_AUDIT	Uuden DOS/1-pelastus-HDF:n tarkistus
+SFSL_HDF_AUDIT_FAIL	Uusi HDF ei läpäissyt tarkistusta. Lopullista levykuvaa ei tallennettu.
+SFSL_HDF_TARGET_CHANGED	Kohde muuttui tai levykuvan nimi on jo käytössä.
+SFSL_HDF_CANCEL	SFS-palautus pysäytetty. Lopullista levykuvaa ei tallennettu.
+SFSL_HDF_UNSAVED	Pelastus-HDF:ää ei tallennettu
+SFSL_HDF_SAVED	Pelastus-HDF tallennettu ja tarkistettu; lähde ennallaan
+SFSL_HDF_FILES	Tallennettu varmentamattomia (%u): %.64s
+SFSL_CONFIRM_DRAWER	uutta kohdekansiota ei voi vahvistaa
+SFSL_FINALIZE_DRAWER	väliaikaista kansiota ei voi viimeistellä
+SFSL_EXPORT_SAVED	SFS-vienti tallennettu (.unverified)
+SFSL_EXPORT_CANCEL	SFS-vienti peruttu
+SFSL_EXPORT_REFUSED	SFS-vienti estetty: lähde muuttui tai sitä ei voitu tarkistaa
+SFSL_EXPORT_FAIL	SFS-vienti epäonnistui: kohdevirhe
+SFSL_EXPORT_FILES	Tallennettu %u: %.78s
+SFSL_FILES	Tiedostot...
+SFSL_LINKED	Linkitetty
+SFSL_OLD	Vanha
+SFSL_PLAN_MISSING	Pelastuskuvan suunnitelma puuttuu.
+SFSL_PLAN_SELECTION	Valitse vähintään yksi linkitetty SFS-tiedosto.
+SFSL_PLAN_SCAN	HDF-palautus vaatii linkitetyt tiedostot yhdestä SFS-tarkistuksesta.
+SFSL_PLAN_UNIQUE	Valitut SFS-kohteet eivät ole yksilöllisiä.
+SFSL_PLAN_LIMIT	HDF-palautus tukee enintään 8 MiB valittua tiedostodataa.
+SFSL_PLAN_MEMORY	Muisti ei riitä pelastus-HDF:n suunnitteluun.
+SFSL_PLAN_MANIFEST	Palautuksen nimiluettelo ei mahdu.
+SFSL_PLAN_BITMAP	Palautuksen bittikartta ylittää asettelurajan.

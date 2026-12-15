@@ -1000,3 +1000,49 @@ RDBW_REOPEN	Impossibile riaprire l'immagine. Nessun settore scritto.
 RDBW_COMPARE	Confronto tra destinazione offline e immagine
 RDBW_WRITE_FAIL	Scrittura del RDB ricostruito incompleta
 RDBW_WRITE_DISK_OK	Settori RDB scritti e verificati. Disco non montato.
+SFSL_TARGET_ERR	Esportazione SFS: %s (errore DOS %ld).
+SFSL_CLOSE	impossibile chiudere il file temporaneo
+SFSL_RESOLVE	cartella di destinazione non trovata
+SFSL_LONG	percorso di destinazione troppo lungo
+SFSL_MKDIR	impossibile creare la cartella di esportazione
+SFSL_ISOLATE	impossibile isolare la cartella di esportazione
+SFSL_SEPARATE	volume di destinazione non più separato
+SFSL_OPEN	impossibile aprire il file temporaneo
+SFSL_WRITE	impossibile scrivere il file temporaneo
+SFSL_DISCARD_FILE	file temporaneo non rimosso; non utilizzarlo
+SFSL_DISCARD_DRAWER	cartella .partial non rimossa; non utilizzarla
+SFSL_HDF_WRITE	Impossibile scrivere o verificare il nuovo HDF di soccorso.
+SFSL_OTHER_VOLUME	Scegli una destinazione su un volume diverso dalla sorgente.
+SFSL_HDF_PROGRESS	Scrittura e verifica del nuovo HDF di soccorso
+SFSL_HDF_CONSENT	Recuperare i file collegati (%u) in un nuovo HDF DOS/1 (FFS)?\nIl contenuto non è verificato. I file recuperati sono numerati con estensione .unverified.\nRecovery-manifest.txt elenca i nomi originali.\nLa sorgente resta in sola lettura. Scegli un nuovo file su un altro volume.
+SFSL_HDF_SAVE	Salva il nuovo HDF di soccorso SFS
+SFSL_NEW_NAME	Scegli un nome nuovo; i file esistenti non vengono sostituiti.
+SFSL_RECHECK	Nuova verifica dei file SFS selezionati
+SFSL_REOPEN	Impossibile riaprire l'immagine sorgente in sola lettura.
+SFSL_HDF_REFUSED	Recupero SFS rifiutato: sorgente cambiata o non verificabile.
+SFSL_HDF_STAGE_FAIL	Impossibile completare l'HDF temporaneo.
+SFSL_HDF_AUDIT	Controllo del nuovo HDF di soccorso DOS/1
+SFSL_HDF_AUDIT_FAIL	HDF non conforme al controllo del file system. Nessuna immagine finale salvata.
+SFSL_HDF_TARGET_CHANGED	Destinazione cambiata o nome immagine già in uso.
+SFSL_HDF_CANCEL	Recupero SFS interrotto. Nessuna immagine finale salvata.
+SFSL_HDF_UNSAVED	HDF di soccorso non salvato
+SFSL_HDF_SAVED	HDF di soccorso salvato e verificato; sorgente invariata
+SFSL_HDF_FILES	File non verificati (%u): %.64s
+SFSL_CONFIRM_DRAWER	impossibile confermare la nuova cartella di destinazione
+SFSL_FINALIZE_DRAWER	impossibile finalizzare la cartella temporanea
+SFSL_EXPORT_SAVED	Esportazione SFS salvata (.unverified)
+SFSL_EXPORT_CANCEL	Esportazione SFS annullata
+SFSL_EXPORT_REFUSED	Esportazione SFS rifiutata: sorgente cambiata o non verificabile
+SFSL_EXPORT_FAIL	Esportazione SFS fallita: errore di destinazione
+SFSL_EXPORT_FILES	%u file salvati: %.78s
+SFSL_FILES	File...
+SFSL_LINKED	Collegato
+SFSL_OLD	Vecchio
+SFSL_PLAN_MISSING	Manca il piano dell'immagine di soccorso.
+SFSL_PLAN_SELECTION	Seleziona almeno un file SFS collegato.
+SFSL_PLAN_SCAN	Il recupero in HDF richiede file collegati da una sola scansione SFS.
+SFSL_PLAN_UNIQUE	Le voci SFS selezionate non sono univoche.
+SFSL_PLAN_LIMIT	Il recupero in HDF supporta al massimo 8 MiB di dati dei file selezionati.
+SFSL_PLAN_MEMORY	Memoria insufficiente per pianificare l'HDF di soccorso.
+SFSL_PLAN_MANIFEST	L'elenco dei nomi recuperati non entra.
+SFSL_PLAN_BITMAP	La bitmap di soccorso supera il limite della struttura.

@@ -1000,3 +1000,49 @@ RDBW_REOPEN	Nie można ponownie otworzyć obrazu. Bez zapisu sektorów.
 RDBW_COMPARE	Porównywanie celu offline z obrazem
 RDBW_WRITE_FAIL	Nie ukończono zapisu odbudowanego RDB
 RDBW_WRITE_DISK_OK	Zapisano i sprawdzono sektory RDB. Dysku nie zamontowano.
+SFSL_TARGET_ERR	Eksport SFS: %s (błąd DOS %ld).
+SFSL_CLOSE	nie można zamknąć pliku tymczasowego
+SFSL_RESOLVE	nie można ustalić katalogu docelowego
+SFSL_LONG	ścieżka docelowa jest za długa
+SFSL_MKDIR	nie można utworzyć katalogu eksportu
+SFSL_ISOLATE	nie można wydzielić katalogu eksportu
+SFSL_SEPARATE	wolumen docelowy nie jest już odrębny
+SFSL_OPEN	nie można otworzyć pliku tymczasowego
+SFSL_WRITE	nie można zapisać pliku tymczasowego
+SFSL_DISCARD_FILE	nie usunięto pliku tymczasowego; nie używaj go
+SFSL_DISCARD_DRAWER	nie usunięto katalogu .partial; nie używaj go
+SFSL_HDF_WRITE	Nie udało się zapisać lub sprawdzić nowego ratunkowego HDF.
+SFSL_OTHER_VOLUME	Wybierz cel na innym wolumenie niż źródło.
+SFSL_HDF_PROGRESS	Zapis i weryfikacja nowego ratunkowego HDF
+SFSL_HDF_CONSENT	Odzyskać powiązane pliki (%u) do nowego HDF DOS/1 (FFS)?\nZawartość plików nie jest potwierdzona. Pliki będą numerowane z rozszerzeniem .unverified.\nRecovery-manifest.txt zawiera oryginalne nazwy.\nŹródło pozostaje tylko do odczytu. Wybierz nowy plik na innym wolumenie.
+SFSL_HDF_SAVE	Zapisz nowy ratunkowy HDF SFS
+SFSL_NEW_NAME	Wybierz nową nazwę pliku; istniejące pliki nie są zastępowane.
+SFSL_RECHECK	Ponowna kontrola wybranych plików SFS
+SFSL_REOPEN	Nie udało się ponownie otworzyć obrazu źródłowego do odczytu.
+SFSL_HDF_REFUSED	Odzysk SFS odrzucony: źródło zmieniło się lub nie przeszło weryfikacji.
+SFSL_HDF_STAGE_FAIL	Nie udało się ukończyć tymczasowego HDF.
+SFSL_HDF_AUDIT	Kontrola nowego ratunkowego HDF DOS/1
+SFSL_HDF_AUDIT_FAIL	Nowy HDF nie przeszedł kontroli systemu plików. Nie zapisano obrazu końcowego.
+SFSL_HDF_TARGET_CHANGED	Cel zmienił się lub nazwa obrazu jest już używana.
+SFSL_HDF_CANCEL	Odzysk SFS zatrzymany. Nie zapisano obrazu końcowego.
+SFSL_HDF_UNSAVED	Nie zapisano ratunkowego HDF
+SFSL_HDF_SAVED	Ratunkowy HDF zapisany i zweryfikowany; źródło bez zmian
+SFSL_HDF_FILES	Pliki niezweryfikowane: %u, %.64s
+SFSL_CONFIRM_DRAWER	nie można potwierdzić nowego katalogu docelowego
+SFSL_FINALIZE_DRAWER	nie można zatwierdzić katalogu tymczasowego
+SFSL_EXPORT_SAVED	Eksport SFS zapisany (.unverified)
+SFSL_EXPORT_CANCEL	Eksport SFS anulowany
+SFSL_EXPORT_REFUSED	Eksport SFS odrzucony: źródło zmieniło się lub nie przeszło weryfikacji
+SFSL_EXPORT_FAIL	Eksport SFS nieudany: błąd celu
+SFSL_EXPORT_FILES	Zapisano %u plików: %.78s
+SFSL_FILES	Pliki...
+SFSL_LINKED	Powiązany
+SFSL_OLD	Stary
+SFSL_PLAN_MISSING	Brak planu obrazu ratunkowego.
+SFSL_PLAN_SELECTION	Wybierz co najmniej jeden powiązany plik SFS.
+SFSL_PLAN_SCAN	Odzysk do HDF wymaga powiązanych plików z jednego skanu SFS.
+SFSL_PLAN_UNIQUE	Wybrane wpisy SFS nie są unikatowe.
+SFSL_PLAN_LIMIT	Odzysk do HDF obsługuje maksymalnie 8 MiB danych wybranych plików.
+SFSL_PLAN_MEMORY	Za mało pamięci na przygotowanie ratunkowego HDF.
+SFSL_PLAN_MANIFEST	Lista nazw odzysku nie mieści się.
+SFSL_PLAN_BITMAP	Bitmapa odzysku przekracza limit układu.

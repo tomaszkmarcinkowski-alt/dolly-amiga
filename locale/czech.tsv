@@ -1000,3 +1000,49 @@ RDBW_REOPEN	Obraz nelze znovu otevřít. Žádné sektory nebyly zapsány.
 RDBW_COMPARE	Porovnávání odpojeného cíle s obrazem
 RDBW_WRITE_FAIL	Zápis obnoveného RDB nebyl dokončen
 RDBW_WRITE_DISK_OK	Sektory RDB zapsány a ověřeny. Disk nebyl připojen.
+SFSL_TARGET_ERR	Export SFS: %s (chyba DOS %ld).
+SFSL_CLOSE	nelze zavřít dočasný soubor
+SFSL_RESOLVE	nelze najít cílový adresář
+SFSL_LONG	cílová cesta je příliš dlouhá
+SFSL_MKDIR	nelze vytvořit adresář exportu
+SFSL_ISOLATE	nelze oddělit nový adresář exportu
+SFSL_SEPARATE	cílový svazek již není samostatný
+SFSL_OPEN	nelze otevřít dočasný soubor
+SFSL_WRITE	nelze zapsat dočasný soubor
+SFSL_DISCARD_FILE	dočasný soubor nesmazán; nepoužívejte jej
+SFSL_DISCARD_DRAWER	adresář .partial nesmazán; nepoužívejte jej
+SFSL_HDF_WRITE	Nový záchranný HDF nelze zapsat nebo ověřit.
+SFSL_OTHER_VOLUME	Zvolte cíl na jiném svazku než zdroj.
+SFSL_HDF_PROGRESS	Zápis a ověření nového záchranného HDF
+SFSL_HDF_CONSENT	Obnovit propojené soubory (%u) do nového HDF DOS/1 (FFS)?\nObsah není ověřen. Obnovené soubory budou číslované s příponou .unverified.\nPůvodní názvy jsou v Recovery-manifest.txt.\nZdroj zůstane jen pro čtení. Zvolte nový soubor na jiném svazku.
+SFSL_HDF_SAVE	Uložit nový záchranný HDF SFS
+SFSL_NEW_NAME	Zvolte nový název; existující soubory se nenahrazují.
+SFSL_RECHECK	Opětovná kontrola vybraných souborů SFS
+SFSL_REOPEN	Zdrojový obraz nelze znovu otevřít jen pro čtení.
+SFSL_HDF_REFUSED	Obnova SFS odmítnuta: zdroj se změnil nebo jej nelze ověřit.
+SFSL_HDF_STAGE_FAIL	Dočasný HDF nelze dokončit.
+SFSL_HDF_AUDIT	Kontrola nového záchranného HDF DOS/1
+SFSL_HDF_AUDIT_FAIL	Nový HDF neprošel kontrolou systému souborů. Obraz nebyl uložen.
+SFSL_HDF_TARGET_CHANGED	Cíl se změnil nebo je název obrazu již použitý.
+SFSL_HDF_CANCEL	Obnova SFS zastavena. Obraz nebyl uložen.
+SFSL_HDF_UNSAVED	Záchranný HDF neuložen
+SFSL_HDF_SAVED	Záchranný HDF uložen a ověřen; zdroj nezměněn
+SFSL_HDF_FILES	Neověřené soubory (%u): %.64s
+SFSL_CONFIRM_DRAWER	nelze potvrdit nový cílový adresář
+SFSL_FINALIZE_DRAWER	nelze dokončit dočasný adresář
+SFSL_EXPORT_SAVED	Export SFS uložen (.unverified)
+SFSL_EXPORT_CANCEL	Export SFS zrušen
+SFSL_EXPORT_REFUSED	Export SFS odmítnut: zdroj se změnil nebo jej nelze ověřit
+SFSL_EXPORT_FAIL	Export SFS selhal: chyba cíle
+SFSL_EXPORT_FILES	Uloženo %u: %.78s
+SFSL_FILES	Soubory...
+SFSL_LINKED	Propojený
+SFSL_OLD	Starý
+SFSL_PLAN_MISSING	Chybí plán záchranného obrazu.
+SFSL_PLAN_SELECTION	Vyberte alespoň jeden propojený soubor SFS.
+SFSL_PLAN_SCAN	Obnova do HDF vyžaduje propojené soubory z jedné kontroly SFS.
+SFSL_PLAN_UNIQUE	Vybrané položky SFS nejsou jedinečné.
+SFSL_PLAN_LIMIT	Obnova do HDF podporuje nejvýše 8 MiB dat vybraných souborů.
+SFSL_PLAN_MEMORY	Nedostatek paměti pro plán záchranného HDF.
+SFSL_PLAN_MANIFEST	Seznam názvů se nevejde.
+SFSL_PLAN_BITMAP	Záchranná bitová mapa překračuje limit rozložení.

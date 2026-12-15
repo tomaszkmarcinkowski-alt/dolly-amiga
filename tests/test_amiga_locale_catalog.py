@@ -246,6 +246,30 @@ class CatalogTests(unittest.TestCase):
                 self.assertIn(b"MaxTransfer $FFFFFFFF", draft_rows[0])
                 self.assertIn(b"Mask $FFFFFFFF", draft_rows[0])
                 self.assertIn(b"RDSK", draft_rows[1])
+                for action, effect in (("RESTORE", "RESTORE"), ("WRITE", "WRITE")):
+                    for medium in ("DISK", "IMAGE"):
+                        warning = fmt("RDBW_WARNING_FMT", text("RDBW_"+action+"_ACTION"),
+                                      text("RDBW_"+medium), b"p"*255, u32, u32,
+                                      text("RDBW_"+effect+"_EFFECT"))
+                        self.assertLessEqual(len(warning)+1, 512)
+                        self.assertIn(b"LBA 4294967295-4294967295", warning)
+                        self.assertTrue(warning.endswith(text("RDBW_"+effect+"_EFFECT")))
+                consent = fmt("SFSL_HDF_CONSENT", u32)
+                self.assertLessEqual(len(consent)+1, 384)
+                self.assertIn(b".unverified", consent)
+                self.assertIn(b"Recovery-manifest.txt", consent)
+                for key in ("CLOSE", "RESOLVE", "LONG", "MKDIR", "ISOLATE", "SEPARATE", "OPEN",
+                            "WRITE", "DISCARD_FILE", "DISCARD_DRAWER", "CONFIRM_DRAWER", "FINALIZE_DRAWER"):
+                    error = fmt("SFSL_TARGET_ERR", text("SFSL_"+key), -2147483648)
+                    self.assertLessEqual(len(b"[ERR!] "+error)+1, 116)
+                for key in ("SFSL_HDF_FILES", "SFSL_EXPORT_FILES"):
+                    row = fmt(key, u32, b"path"*60)
+                    self.assertLessEqual(len(b"[INFO] "+row)+1, 116)
+                self.assertLessEqual(len(fmt("UNDL_EXPORT_COUNTS", u32, u32,
+                                             text("UNDL_EXPORT_TARGET"), b"p"*250))+1, 320)
+                for args in (("UNDL_FILE_LEAD", b"p"*45, u32),
+                             ("UNDL_CURRENT", u32, u32, u32), ("UNDL_FREE", u32, u32)):
+                    self.assertLessEqual(len(b"[INFO] Block 4294967295: "+fmt(*args))+1, 116)
                 preview = fmt("VETRC_DRAFT_PREVIEW", u32, u32,
                               text("VET2_HISTORICAL_NOT_VERIFIED"))
                 for note in ("VETRC_DRAFT_ABRT", "VETRC_DRAFT_REFERENCE", "VETRC_DRAFT_NO_WRITE"):

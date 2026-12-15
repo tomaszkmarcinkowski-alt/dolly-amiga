@@ -939,7 +939,7 @@ UNDL_SCAN_LOG	--- Journal d'analyse ---
 UNDL_TREE_FILE	%*s%s (%lu octets ; bloc %lu)
 UNDL_TREE_UNKNOWN	 [inconnu]
 UNDL_FILE_LEAD	Trace de fichier : "%.45s" (%lu octets)
-UNDL_CURRENT	  Actuel : %lu métadonnées, %lu données actives, %lu autres blocs occupés
+UNDL_CURRENT	  Actuel : %lu métad., %lu données actives, %lu autres blocs occupés
 UNDL_FREE	  Libres : %lu correspondances OFS, %lu non vérifiés
 UNDL_PLUGIN_FAIL	Impossible d'exécuter le module de récupération de fichiers.
 UNDL_NO_QUICK_FORMAT_PROOF	Lecture seule : des en-têtes orphelins ne prouvent pas un formatage rapide.
@@ -1000,3 +1000,49 @@ RDBW_REOPEN	Impossible de rouvrir l'image. Aucun secteur écrit.
 RDBW_COMPARE	Comparaison de la cible hors ligne avec l'image
 RDBW_WRITE_FAIL	Écriture du RDB reconstruit inachevée
 RDBW_WRITE_DISK_OK	Secteurs RDB écrits et vérifiés. Disque non monté.
+SFSL_TARGET_ERR	Export SFS : %s (erreur DOS %ld).
+SFSL_CLOSE	impossible de fermer le fichier temporaire
+SFSL_RESOLVE	dossier cible introuvable
+SFSL_LONG	chemin cible trop long
+SFSL_MKDIR	impossible de créer le dossier d'export
+SFSL_ISOLATE	impossible d'isoler le dossier d'export
+SFSL_SEPARATE	volume cible plus distinct
+SFSL_OPEN	impossible d'ouvrir le fichier temporaire
+SFSL_WRITE	impossible d'écrire le fichier temporaire
+SFSL_DISCARD_FILE	fichier temporaire non supprimé ; ne pas l'utiliser
+SFSL_DISCARD_DRAWER	dossier .partial non supprimé ; ne pas l'utiliser
+SFSL_HDF_WRITE	Échec de l'écriture ou de la vérification du HDF de secours.
+SFSL_OTHER_VOLUME	Choisissez une destination sur un autre volume que la source.
+SFSL_HDF_PROGRESS	Écriture et vérification du HDF de secours
+SFSL_HDF_CONSENT	Récupérer les fichiers liés (%u) dans un nouveau HDF DOS/1 (FFS) ?\nLe contenu n'est pas vérifié. Les fichiers récupérés sont numérotés et portent l'extension .unverified.\nRecovery-manifest.txt liste les noms d'origine.\nLa source reste en lecture seule. Choisissez un nouveau fichier sur un autre volume.
+SFSL_HDF_SAVE	Enregistrer le nouveau HDF de secours SFS
+SFSL_NEW_NAME	Choisissez un nouveau nom ; les fichiers existants ne sont pas remplacés.
+SFSL_RECHECK	Nouvelle vérification des fichiers SFS sélectionnés
+SFSL_REOPEN	Impossible de rouvrir l'image source en lecture seule.
+SFSL_HDF_REFUSED	Récupération SFS refusée : source modifiée ou non vérifiable.
+SFSL_HDF_STAGE_FAIL	Impossible de terminer le HDF temporaire.
+SFSL_HDF_AUDIT	Contrôle du nouveau HDF de secours DOS/1
+SFSL_HDF_AUDIT_FAIL	Le HDF a échoué au contrôle du système de fichiers. Aucune image finale enregistrée.
+SFSL_HDF_TARGET_CHANGED	Destination modifiée ou nom d'image déjà utilisé.
+SFSL_HDF_CANCEL	Récupération SFS arrêtée. Aucune image finale enregistrée.
+SFSL_HDF_UNSAVED	HDF de secours non enregistré
+SFSL_HDF_SAVED	HDF de secours enregistré et vérifié ; source inchangée
+SFSL_HDF_FILES	Fichiers non vérifiés (%u) : %.64s
+SFSL_CONFIRM_DRAWER	impossible de confirmer le nouveau dossier cible
+SFSL_FINALIZE_DRAWER	impossible de finaliser le dossier temporaire
+SFSL_EXPORT_SAVED	Export SFS enregistré (.unverified)
+SFSL_EXPORT_CANCEL	Export SFS annulé
+SFSL_EXPORT_REFUSED	Export SFS refusé : source modifiée ou non vérifiable
+SFSL_EXPORT_FAIL	Échec de l'export SFS : erreur de destination
+SFSL_EXPORT_FILES	%u fichiers : %.78s
+SFSL_FILES	Fichiers...
+SFSL_LINKED	Lié
+SFSL_OLD	Ancien
+SFSL_PLAN_MISSING	Plan d'image de secours manquant.
+SFSL_PLAN_SELECTION	Sélectionnez au moins un fichier SFS lié.
+SFSL_PLAN_SCAN	La récupération vers HDF exige des fichiers liés d'un seul examen SFS.
+SFSL_PLAN_UNIQUE	Les entrées SFS sélectionnées ne sont pas uniques.
+SFSL_PLAN_LIMIT	La récupération vers HDF accepte au plus 8 MiB de données sélectionnées.
+SFSL_PLAN_MEMORY	Mémoire insuffisante pour préparer le HDF de secours.
+SFSL_PLAN_MANIFEST	La liste des noms récupérés ne tient pas.
+SFSL_PLAN_BITMAP	La carte d'allocation de secours dépasse la limite de disposition.
