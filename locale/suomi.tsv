@@ -781,3 +781,15 @@ VET7_THREAD_VERIFIED	HFS-luetteloviitteen korjaus varmennettu
 VET7_THREAD_INCOMPLETE	HFS-korjaus jäi kesken
 VET7_JOURNAL_KEPT	Ulkoinen HFS-palautustiedosto säilytettiin.
 VET7_THREAD_TITLE	Disk Vet - HFS-luetteloviite
+HFS_DIAG_GRAPH_INCOMPLETE	HFS-luettelon kaikkia viittauksia ei voitu tarkistaa.
+HFS_DIAG_GRAPH_BAD_RECORD	Virheellinen HFS-luettelotietue tai varattu CNID.
+HFS_DIAG_GRAPH_BAD_ROOT	HFS-juurihakemisto puuttuu tai on virheellinen.
+HFS_DIAG_GRAPH_DUPLICATE_ID	HFS-luettelossa on sama solmutunnus kahdesti.
+HFS_DIAG_GRAPH_BAD_PARENT	HFS-ylätietue puuttuu tai ei ole hakemisto.
+HFS_DIAG_GRAPH_CYCLE	HFS-hakemistohierarkiassa on silmukka.
+HFS_DIAG_GRAPH_BAD_THREAD	HFS-luetteloviite puuttuu, on orpo, kahdentunut tai ristiriitainen.
+HFS_DIAG_GRAPH_BAD_VALENCE	HFS-hakemiston kohdemäärä ei vastaa luettelon tietueita.
+HFS_DIAG_GRAPH_BAD_KEY_ORDER	HFS-luettelon avaimet ovat kahdentuneet tai väärässä järjestyksessä.
+HFS_DIAG_GRAPH_ORDER_INCOMPLETE	HFS-luettelon avainjärjestys jäi tarkistamatta: nimien lajittelua ei ole varmennettu.
+HFS_DIAG_EXT_INDEX_INVALID	HFS Extents Overflow -indeksi tai avainjärjestys on virheellinen.
+HFS_DIAG_EXT_INDEX_INCOMPLETE	HFS Extents Overflow -indeksin tarkistus jäi kesken.

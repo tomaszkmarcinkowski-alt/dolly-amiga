@@ -6708,7 +6708,7 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
             add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"HFS catalog relationships and supported key order verified.");
         else if(!v->stop_now) {
             const int issue=graph.audit_status==DOLLY_HFS_AUDIT_ISSUES;
-            const char *detail=why_graph?why_graph:"HFS catalog relationships could not be fully checked.";
+            const char *detail=why_graph?why_graph:DOLLY_TEXT(HFS_DIAG_GRAPH_INCOMPLETE);
             if(graph.bad_cnid)snprintf(line,sizeof(line),"CNID %lu: %s",(unsigned long)graph.bad_cnid,detail);
             else snprintf(line,sizeof(line),"%s",detail);
             add_line(v,issue?DOLLY_VET_ISSUE:DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,line);
@@ -6731,7 +6731,7 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
         else if(!v->stop_now) {
             const int issue=index.audit_status==DOLLY_HFS_AUDIT_ISSUES;
             add_line(v,issue?DOLLY_VET_ISSUE:DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,
-                why_index?why_index:"HFS Extents Overflow index check incomplete.");
+                why_index?why_index:DOLLY_TEXT(HFS_DIAG_EXT_INDEX_INCOMPLETE));
             if(issue || v->result_level!=DOLLY_VET_ISSUE) {
                 v->result=issue?"HFS Extents Overflow index issues found; no writes":
                                 "HFS Extents Overflow index check incomplete";

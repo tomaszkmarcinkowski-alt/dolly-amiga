@@ -781,3 +781,15 @@ VET7_THREAD_VERIFIED	Reparationen av HFS-katalogreferensen verifierades
 VET7_THREAD_INCOMPLETE	HFS-reparationen slutfördes inte
 VET7_JOURNAL_KEPT	Den externa HFS-återställningsfilen behölls.
 VET7_THREAD_TITLE	Disk Vet - HFS-katalogreferens
+HFS_DIAG_GRAPH_INCOMPLETE	Alla samband i HFS-katalogen kunde inte kontrolleras.
+HFS_DIAG_GRAPH_BAD_RECORD	Ogiltig HFS-katalogpost eller reserverat CNID.
+HFS_DIAG_GRAPH_BAD_ROOT	HFS-rotkatalogen saknas eller är ogiltig.
+HFS_DIAG_GRAPH_DUPLICATE_ID	Dubblett av nod-ID i HFS-katalogen.
+HFS_DIAG_GRAPH_BAD_PARENT	Överordnad HFS-post saknas eller är inte en katalog.
+HFS_DIAG_GRAPH_CYCLE	En cykel finns i HFS-kataloghierarkin.
+HFS_DIAG_GRAPH_BAD_THREAD	HFS-katalogreferensen saknas, är föräldralös, dubblerad eller inkonsekvent.
+HFS_DIAG_GRAPH_BAD_VALENCE	Antalet poster i HFS-katalogen stämmer inte med katalogposterna.
+HFS_DIAG_GRAPH_BAD_KEY_ORDER	HFS-katalogens nycklar är dubblerade eller i fel ordning.
+HFS_DIAG_GRAPH_ORDER_INCOMPLETE	HFS-katalogens nyckelordning kontrollerades inte helt: osäker namnsortering.
+HFS_DIAG_EXT_INDEX_INVALID	HFS Extents Overflow-indexet eller nyckelordningen är ogiltig.
+HFS_DIAG_EXT_INDEX_INCOMPLETE	Kontrollen av HFS Extents Overflow-indexet slutfördes inte.

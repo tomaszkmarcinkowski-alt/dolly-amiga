@@ -781,3 +781,15 @@ VET7_THREAD_VERIFIED	Reparatur des HFS-Katalogverweises verifiziert
 VET7_THREAD_INCOMPLETE	HFS-Reparatur nicht abgeschlossen
 VET7_JOURNAL_KEPT	Die externe HFS-Wiederherstellungsdatei wurde behalten.
 VET7_THREAD_TITLE	Disk Vet - HFS-Katalogverweis
+HFS_DIAG_GRAPH_INCOMPLETE	Die HFS-Katalogbeziehungen konnten nicht vollständig geprüft werden.
+HFS_DIAG_GRAPH_BAD_RECORD	Ungültiger HFS-Katalogeintrag oder reservierte CNID.
+HFS_DIAG_GRAPH_BAD_ROOT	Das HFS-Wurzelverzeichnis fehlt oder ist ungültig.
+HFS_DIAG_GRAPH_DUPLICATE_ID	Doppelte HFS-Katalogknoten-ID.
+HFS_DIAG_GRAPH_BAD_PARENT	Übergeordneter HFS-Eintrag fehlt oder ist kein Verzeichnis.
+HFS_DIAG_GRAPH_CYCLE	Zyklus in der HFS-Verzeichnishierarchie.
+HFS_DIAG_GRAPH_BAD_THREAD	HFS-Katalogverweis fehlt, ist verwaist, doppelt oder widersprüchlich.
+HFS_DIAG_GRAPH_BAD_VALENCE	Anzahl der HFS-Verzeichniseinträge stimmt nicht mit dem Katalog überein.
+HFS_DIAG_GRAPH_BAD_KEY_ORDER	HFS-Katalogschlüssel sind doppelt oder falsch sortiert.
+HFS_DIAG_GRAPH_ORDER_INCOMPLETE	HFS-Katalogreihenfolge nicht vollständig geprüft: Namenssortierung nicht verifiziert.
+HFS_DIAG_EXT_INDEX_INVALID	HFS-Extents-Overflow-Index oder Schlüsselreihenfolge ungültig.
+HFS_DIAG_EXT_INDEX_INCOMPLETE	Prüfung des HFS-Extents-Overflow-Index unvollständig.

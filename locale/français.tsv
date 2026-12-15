@@ -781,3 +781,15 @@ VET7_THREAD_VERIFIED	Réparation du lien de catalogue HFS vérifiée
 VET7_THREAD_INCOMPLETE	Réparation HFS non terminée
 VET7_JOURNAL_KEPT	Le fichier de restauration HFS externe a été conservé.
 VET7_THREAD_TITLE	Disk Vet - Lien de catalogue HFS
+HFS_DIAG_GRAPH_INCOMPLETE	Impossible de vérifier tous les liens du catalogue HFS.
+HFS_DIAG_GRAPH_BAD_RECORD	Entrée de catalogue HFS invalide ou CNID réservé.
+HFS_DIAG_GRAPH_BAD_ROOT	Répertoire racine HFS manquant ou invalide.
+HFS_DIAG_GRAPH_DUPLICATE_ID	Identifiant de noeud du catalogue HFS en double.
+HFS_DIAG_GRAPH_BAD_PARENT	L'entrée parente HFS manque ou n'est pas un répertoire.
+HFS_DIAG_GRAPH_CYCLE	Boucle dans la hiérarchie des répertoires HFS.
+HFS_DIAG_GRAPH_BAD_THREAD	Le lien du catalogue HFS manque, est orphelin, dupliqué ou incohérent.
+HFS_DIAG_GRAPH_BAD_VALENCE	Le nombre d'éléments du répertoire HFS ne correspond pas au catalogue.
+HFS_DIAG_GRAPH_BAD_KEY_ORDER	Les clés du catalogue HFS sont dupliquées ou mal ordonnées.
+HFS_DIAG_GRAPH_ORDER_INCOMPLETE	Ordre des clés HFS non vérifié intégralement : tri des noms non validé.
+HFS_DIAG_EXT_INDEX_INVALID	Index Extents Overflow HFS ou ordre de ses clés invalide.
+HFS_DIAG_EXT_INDEX_INCOMPLETE	Vérification de l'index Extents Overflow HFS incomplète.

@@ -781,3 +781,15 @@ VET7_THREAD_VERIFIED	Oprava vlákna katalogu HFS ověřena
 VET7_THREAD_INCOMPLETE	Oprava HFS nedokončena
 VET7_JOURNAL_KEPT	Externí soubor obnovy HFS byl zachován.
 VET7_THREAD_TITLE	Disk Vet - Vlákno katalogu HFS
+HFS_DIAG_GRAPH_INCOMPLETE	Nepodařilo se prověřit všechny vztahy v katalogu HFS.
+HFS_DIAG_GRAPH_BAD_RECORD	Neplatný záznam katalogu HFS nebo vyhrazený CNID.
+HFS_DIAG_GRAPH_BAD_ROOT	Kořenový adresář HFS chybí nebo je neplatný.
+HFS_DIAG_GRAPH_DUPLICATE_ID	Duplicitní identifikátor uzlu katalogu HFS.
+HFS_DIAG_GRAPH_BAD_PARENT	Nadřazený záznam HFS chybí nebo není adresář.
+HFS_DIAG_GRAPH_CYCLE	Ve struktuře adresářů HFS je cyklus.
+HFS_DIAG_GRAPH_BAD_THREAD	Vlákno katalogu HFS chybí, je osiřelé, duplicitní nebo nekonzistentní.
+HFS_DIAG_GRAPH_BAD_VALENCE	Počet položek adresáře HFS nesouhlasí se záznamy katalogu.
+HFS_DIAG_GRAPH_BAD_KEY_ORDER	Klíče katalogu HFS jsou duplicitní nebo mají chybné pořadí.
+HFS_DIAG_GRAPH_ORDER_INCOMPLETE	Pořadí klíčů HFS nelze plně ověřit: neověřená pravidla řazení názvů.
+HFS_DIAG_EXT_INDEX_INVALID	Neplatný index Extents Overflow HFS nebo pořadí jeho klíčů.
+HFS_DIAG_EXT_INDEX_INCOMPLETE	Kontrola indexu Extents Overflow HFS nedokončena.

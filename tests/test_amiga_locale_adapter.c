@@ -1,4 +1,5 @@
 #include "dolly_amiga_diagnostic_locale.h"
+#include "dolly_amiga_hfs_locale.h"
 #include "stub.h"
 #include <assert.h>
 #include <string.h>
@@ -38,6 +39,8 @@ STRPTR GetCatalogStr(struct Catalog *selected, LONG id, STRPTR fallback)
     ++lookups;
     if(id==DOLLY_MSG_DIAG_SHORT)return (STRPTR)"Niepelny odczyt";
     if(id==DOLLY_MSG_DIAG_DOLY_PART)return (STRPTR)"Unexpected %n.";
+    if(id==DOLLY_MSG_HFS_DIAG_GRAPH_ORDER_INCOMPLETE)return (STRPTR)"Niepelna kontrola kolejnosci kluczy.";
+    if(id==DOLLY_MSG_HFS_DIAG_EXT_INDEX_INVALID)return (STRPTR)"Nieprawidlowy indeks.";
     if(id==DOLLY_MSG_SETTINGS)return (STRPTR)"Ustawienia";
     if(id==DOLLY_MSG_STOP)return (STRPTR)"";
     if(id==DOLLY_MSG_MAIN_SCAN_COMPLETE)return (STRPTR)"Skan: %lu.";
@@ -59,8 +62,26 @@ int main(void)
 {
     process.pr_WindowPtr=&window;
     for(scenario=NO_LIB;scenario<=FOUND_CATALOG;++scenario) {
+        DollyHfsPluginResult hfs={.audit_status=DOLLY_HFS_AUDIT_INVALID_SPAN};
         dolly_amiga_locale_open();
         assert(process.pr_WindowPtr==&window);
+        assert(!dolly_amiga_hfs_audit_refusal(DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,&hfs));
+        hfs.detail.catalog_graph_status=DOLLY_HFS_GRAPH_ORDER_INCOMPLETE;
+        assert(!dolly_amiga_hfs_audit_refusal(DOLLY_HFS_OP_REPAIR_TREE_HEADER,&hfs));
+        assert(!strcmp(dolly_amiga_hfs_audit_refusal(DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,&hfs),
+            scenario==FOUND_CATALOG?"Niepelna kontrola kolejnosci kluczy.":
+                "HFS catalog key order not fully checked: name collation outside the verified subset."));
+        hfs.audit_status=DOLLY_HFS_AUDIT_ISSUES;
+        assert(!dolly_amiga_hfs_audit_refusal(DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,&hfs));
+        hfs.detail.catalog_graph_status=DOLLY_HFS_GRAPH_BAD_PARENT;
+        assert(!strcmp(dolly_amiga_hfs_audit_refusal(DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH,&hfs),
+                       "HFS catalog parent is missing or is not a directory."));
+        assert(!strcmp(dolly_amiga_hfs_audit_refusal(DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,&hfs),
+            scenario==FOUND_CATALOG?"Nieprawidlowy indeks.":"HFS Extents Overflow index or key order is invalid."));
+        hfs.detail.catalog_graph_status=255u;
+        assert(!dolly_amiga_hfs_audit_refusal(DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH,&hfs));
+        hfs.audit_status=DOLLY_HFS_AUDIT_INVALID_SPAN;
+        assert(!dolly_amiga_hfs_audit_refusal(DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,&hfs));
         if(scenario==FOUND_CATALOG) {
             assert(!strcmp(DOLLY_TEXT(SETTINGS),"Ustawienia"));
             assert(!strcmp(dolly_amiga_block_diagnostic(DOLLY_BLOCK_ESHORT),"Niepelny odczyt"));

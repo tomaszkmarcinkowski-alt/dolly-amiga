@@ -781,3 +781,15 @@ VET7_THREAD_VERIFIED	Potwierdzono naprawę powiązania w katalogu HFS
 VET7_THREAD_INCOMPLETE	Nie ukończono naprawy HFS
 VET7_JOURNAL_KEPT	Zachowano zewnętrzny plik przywracania HFS.
 VET7_THREAD_TITLE	Disk Vet - Powiązanie katalogu HFS
+HFS_DIAG_GRAPH_INCOMPLETE	Nie udało się sprawdzić wszystkich powiązań w katalogu HFS.
+HFS_DIAG_GRAPH_BAD_RECORD	Nieprawidłowy wpis katalogu HFS lub zastrzeżony CNID.
+HFS_DIAG_GRAPH_BAD_ROOT	Brak katalogu głównego HFS lub katalog jest nieprawidłowy.
+HFS_DIAG_GRAPH_DUPLICATE_ID	Powtórzony identyfikator węzła katalogu HFS.
+HFS_DIAG_GRAPH_BAD_PARENT	Wpis nadrzędny HFS nie istnieje lub nie jest katalogiem.
+HFS_DIAG_GRAPH_CYCLE	Wykryto pętlę w hierarchii katalogów HFS.
+HFS_DIAG_GRAPH_BAD_THREAD	Brak wpisu powiązania w katalogu HFS albo jest on osierocony, powielony lub niespójny.
+HFS_DIAG_GRAPH_BAD_VALENCE	Liczba pozycji w katalogu HFS nie zgadza się z wpisami.
+HFS_DIAG_GRAPH_BAD_KEY_ORDER	Klucze katalogu HFS są powielone lub w złej kolejności.
+HFS_DIAG_GRAPH_ORDER_INCOMPLETE	Nie sprawdzono całej kolejności kluczy HFS: niezweryfikowane reguły sortowania nazw.
+HFS_DIAG_EXT_INDEX_INVALID	Nieprawidłowy indeks Extents Overflow HFS lub kolejność jego kluczy.
+HFS_DIAG_EXT_INDEX_INCOMPLETE	Sprawdzanie indeksu Extents Overflow HFS nieukończone.

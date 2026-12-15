@@ -1,4 +1,4 @@
-#include "dolly_amiga_locale.h"
+#include "dolly_amiga_hfs_locale.h"
 #include "dolly_amiga_hfs.h"
 #include <proto/dos.h>
 #include <string.h>
@@ -17,7 +17,8 @@ static const char *call(DollyAmigaHfs *h,uint32_t action,DollyBlockSource *sourc
         if(!out->error[0])return DOLLY_TEXT(DIAG_HFS_REFUSED);
         memcpy(h->error,out->error,sizeof(h->error));
         h->error[sizeof(h->error)-1u]=0;
-        return h->error;
+        const char *localized=dolly_amiga_hfs_audit_refusal(action,out);
+        return localized?localized:h->error;
     }
     if(out->view)h->view=out->view;
     return NULL;
