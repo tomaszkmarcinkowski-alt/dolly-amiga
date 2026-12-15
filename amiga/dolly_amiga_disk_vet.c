@@ -1127,7 +1127,7 @@ static int pick_apple_rows(VetWindow *v,struct Window *parent,const DollyAppleMa
         usable+=!items[i].unavailable;
     }
     const int selected=usable?pick_vet_rows_alt(v,items,map->count,
-        "Dolly - Select Macintosh partition",action,0,0,NULL,1,parent):-3;
+        "Dolly - Select Macintosh partition (APM)",action,0,0,NULL,1,parent):-3;
     free(items);
     return selected;
 }

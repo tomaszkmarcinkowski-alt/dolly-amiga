@@ -1574,6 +1574,16 @@ with the partition number starting at 1. File selections show their
 basename. An operation without a destination displays `<not required>`
 in the destination field.
 
+In the Source/Destination partition picker, choose a partition from the
+list or enter its one-based number below it. The number field and recessed
+box divide that column 40/60, just like Unit and Query in the adjacent
+column. The wider box shows verified map type and selected partition capacity,
+for example `RDB | 32 KiB`; it does not claim a filesystem. Details
+appear in a shared read-only ListView headed Object Information: device identity, CHS and device
+capacity fit on one row when there is room, with the selected partition or
+scan status below. Non-512 media is still flagged as unsupported. APM uses
+its dedicated Macintosh chooser; protective GPT entries are refused.
+
 The operation description spans the width below the endpoint fields.
 The window retains horizontal resizing. The Cycle gadgets and the
 three buttons below Start share the same column edges and height.

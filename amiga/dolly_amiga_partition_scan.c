@@ -1,5 +1,6 @@
 #include "dolly_disk_vet.h"
 #include "dolly_amiga_partition_scan.h"
+#include "dolly_partition_readout.h"
 #include "dolly_amiga_physical_catalog.h"
 #include "dolly_amiga_destructive.h"
 #include "dolly_amiga_source.h"
@@ -245,12 +246,14 @@ static int scan_rdb(Reader *r,DollyNativePartitionMap *out,
         }
         dos_name(type,dos);
         strcpy(label_copy,p->label);
+        char amount[DOLLY_PARTITION_CAPACITY_BYTES];
+        dolly_partition_capacity(amount,length);
         /* DosType is RDB filesystem metadata, not a filesystem
          * signature verified from partition contents.
          */
-        sprintf(p->summary,
-                "%s %luMiB %s%s Cyl%lu-%lu Blk%lu SPB%lu",
-                label_copy,(unsigned long)(length/1048576u),type,
+        snprintf(p->summary,sizeof(p->summary),
+                "%s | %s | %s%s | Cyl%lu-%lu Blk%lu SPB%lu",
+                label_copy,amount,p->dos_type_present?type:"DosType n/a",
                 dos==0x444f5301ul?"(FFS)":
                 dos==0x444f5300ul?"(OFS)":"",
                 (unsigned long)low,(unsigned long)high,
@@ -345,10 +348,11 @@ static int scan_mbr(Reader *r,DollyNativePartitionMap *out,int inventory) {
         part->mbr_container=(UBYTE)container;
         if(container)primary_only=0;
         part->start_bytes=begin;part->length_bytes=length;
-        sprintf(part->summary,"%s | %lu MiB | Type %02lx | LBA %lu+%lu | %lu B",
-               label_copy,(unsigned long)(length/1048576u),
-               (unsigned long)p[4],(unsigned long)first,
-               (unsigned long)count,(unsigned long)BLK);
+        char amount[DOLLY_PARTITION_CAPACITY_BYTES];
+        dolly_partition_capacity(amount,length);
+        snprintf(part->summary,sizeof(part->summary),"%s | %s | Type %02lx | LBA %lu+%lu",
+                 label_copy,amount,(unsigned long)p[4],(unsigned long)first,
+                 (unsigned long)count);
     }
     for(i=0;i<out->count;++i)
         for(j=i+1u;j<out->count;++j) {

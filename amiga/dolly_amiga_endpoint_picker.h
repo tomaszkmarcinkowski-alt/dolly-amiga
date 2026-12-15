@@ -1,6 +1,7 @@
 #ifndef DOLLY_AMIGA_ENDPOINT_PICKER_H
 #define DOLLY_AMIGA_ENDPOINT_PICKER_H
 #include "dolly_endpoint.h"
+#include "dolly_partition_readout.h"
 #include "dolly_amiga_dos_devices.h"
 #include "dolly_amiga_physical_catalog.h"
 #include "dolly_amiga_partition_scan.h"
@@ -15,9 +16,11 @@ typedef struct DollyEndpointPicker {
     struct Gadget *gadgets;
     struct Gadget *unit_list,*partition_list;
     struct Gadget *choose_button,*file_text;
-    struct Gadget *file_info,*selection_text,*disk_info_text;
-    struct Gadget *partition_info_text;
-    struct Gadget *geometry_info_text,*unit_text,*partition_number;
+    struct Gadget *file_info,*selection_text,*details_view;
+    struct Gadget *unit_text,*partition_readout_text,*partition_number_text;
+    struct List details;
+    struct Node detail_nodes[3];
+    char detail_lines[3][160];
     struct List devices,units,logical_devices;
     /* Query builds an inactive bank and then swaps the LISTVIEW
      * pointer. Never modify the nodes/strings of its active bank.
@@ -54,6 +57,7 @@ typedef struct DollyEndpointPicker {
     char disk_size_display[40];
     char geometry_info_display[120];
     char partition_info_display[160];
+    char partition_readout[DOLLY_PARTITION_READOUT_BYTES];
     unsigned device,unit,partition,logical;
     DollyEndpointMode mode;
     unsigned has_device,has_unit,has_partition,has_logical;
