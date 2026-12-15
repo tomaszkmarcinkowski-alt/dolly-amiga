@@ -6384,12 +6384,19 @@ static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *vie
            dolly_block_read(view,mdb->offset,mdb->after,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
            memcmp(mdb->before,mdb->after,HFS_MDB_SECTOR) ||
            dolly_block_read(source,index->offset,index->before,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
-           dolly_block_read(view,index->offset,index->after,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
-           !(hfs_leaf_header_repair(issue)?
-             dolly_hfs_inline_leaf_header_edit(mdb->before,bytes/HFS_MDB_SECTOR,index,repair->repair_field):
-             issue==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR?
-             dolly_hfs_inline_extent_index_edit(mdb->before,bytes/HFS_MDB_SECTOR,index,repair->repair_field):
-             dolly_hfs_inline_index_edit(mdb->before,bytes/HFS_MDB_SECTOR,index,repair->repair_field)))return 0;
+           dolly_block_read(view,index->offset,index->after,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK)return 0;
+        if(hfs_leaf_header_repair(issue)) {
+            if(!dolly_hfs_inline_leaf_header_edit(mdb->before,bytes/HFS_MDB_SECTOR,index,field))return 0;
+        } else if(issue==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR) {
+            if(!dolly_hfs_inline_extent_index_edit(mdb->before,bytes/HFS_MDB_SECTOR,index,field))return 0;
+        } else if(!dolly_hfs_inline_index_edit_reviewed(mdb->before,bytes/HFS_MDB_SECTOR,index,field,
+                                                         repair->repair_key_length)) {
+            if(!repair->repair_aux_sector ||
+               dolly_block_read(source,(uint64_t)repair->repair_aux_sector*HFS_MDB_SECTOR,
+                                index->witness,HFS_MDB_SECTOR).status!=DOLLY_BLOCK_OK ||
+               !dolly_hfs_continued_catalog_index_edit(mdb->before,bytes/HFS_MDB_SECTOR,index,field,
+                         repair->repair_key_length,repair->repair_aux_sector,repair->repair_logical_sector))return 0;
+        }
         return 2u; /* MDB is an unchanged guard and only the tree sector is written. */
     }
     unsigned pending=0;
@@ -7010,6 +7017,12 @@ static int hfs_commit_safe(void *context,int restoring) {
     VetHfsCommit *c=context;
     const HfsPartitionRepair *plan=c->vet->hfs_partition_repair;
     const int recheck=restoring || hfs_reviewed_tree_edit(plan->audit.issues);
+    const HfsFileMdbEdit *edited=&plan->edits[1];
+    if(edited->witness_offset) {
+        unsigned char check[HFS_MDB_SECTOR];
+        if(!c->volume || dolly_block_read(c->volume,edited->witness_offset,check,sizeof(check)).status!=DOLLY_BLOCK_OK ||
+           memcmp(check,edited->witness,sizeof(check)))return 0;
+    }
     return (!recheck || (hfs_repair_partition_matches(c->vet,c->scan) &&
         (!plan->apm_entry || hfs_apm_write_map_safe(c->scan->source,plan)))) &&
         dolly_amiga_mounted_extents(&c->scan->device,c->writer->start,c->writer->length,1,c->scratch) &&
@@ -7028,7 +7041,7 @@ static int hfs_verify_edited_tree(DollyAmigaHfs *hfs,DollyBlockSource *source,ui
            result->audit_status==DOLLY_HFS_AUDIT_OK &&
            !dolly_amiga_hfs_call(hfs,DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,source,0,size,0,result) &&
            result->audit_status==DOLLY_HFS_AUDIT_OK &&
-           (!hfs_leaf_header_repair(issue) ||
+           ((!hfs_leaf_header_repair(issue) && issue!=DOLLY_HFS_INDEX_COPY_REPAIR) ||
             !dolly_amiga_hfs_call(hfs,DOLLY_HFS_OP_VERIFY_NODE_MAPS,source,0,size,0,result));
 }
 
@@ -7402,6 +7415,12 @@ static int hfs_file_mdb_write(BPTR file,const HfsFileMdbEdit *edit,const unsigne
            !memcmp(data,checked,sizeof(checked));
 }
 
+static int hfs_file_witness_matches(BPTR file,const HfsFileMdbEdit *edit) {
+    unsigned char checked[HFS_MDB_SECTOR];
+    return !edit->witness_offset || (hfs_file_mdb_read(file,edit->witness_offset,checked) &&
+                                    !memcmp(checked,edit->witness,sizeof(checked)));
+}
+
 static int hfs_file_mdb_matches(BPTR file,const HfsFileMdbEdit *edit) {
     unsigned char checked[HFS_MDB_SECTOR];
     return hfs_file_mdb_read(file,edit->offset,checked) &&
@@ -7545,14 +7564,17 @@ static int run_hfs_repair_in_place(VetWindow *v) {
     }
     /* The APM plan uses volume-relative offsets. Only add the verified
      * data-area base when addressing the exclusively held image. */
-    for(unsigned i=0;i<2;++i)edits[i].offset+=base;
+    for(unsigned i=0;i<2;++i) {
+        edits[i].offset+=base;
+        if(edits[i].witness_offset)edits[i].witness_offset+=base;
+    }
     dolly_amiga_hfs_close(&hfs);
     dolly_block_close(source);source=NULL;
     dolly_block_close(disk);disk=NULL;
     dolly_amiga_diagnostic_dispose(&reader);
     why="The locked HFS headers changed before repair. No bytes were written.";
     if(!pending || !hfs_file_mdb_matches(file,&edits[0]) ||
-       !hfs_file_mdb_matches(file,&edits[1]))goto done;
+       !hfs_file_mdb_matches(file,&edits[1]) || !hfs_file_witness_matches(file,&edits[1]))goto done;
     /* If both independent free counts need repair, alter backup first.
      * Always keep the successful operations bounded to the planned bytes. */
     for(unsigned i=2;i--;)if(pending&(1u<<i)) {
@@ -7584,7 +7606,8 @@ rollback:;
                                                         apm->length,apm->apm_partition_bytes) ||
                         !hfs_apm_write_map_safe(disk,apm)))restored=0;
     }
-    const int safe_to_restore=restored;
+    const int safe_to_restore=restored && hfs_file_witness_matches(file,&edits[1]);
+    restored=safe_to_restore;
     dolly_block_close(source);source=NULL;
     dolly_block_close(disk);disk=NULL;
     dolly_amiga_diagnostic_dispose(&reader);

@@ -75,7 +75,20 @@ if len(sys.argv)>1:
             src.write_bytes(damaged)
             subprocess.run([tool,"repair-hfs-mdb",str(src),str(dst)],check=True)
             assert dst.read_bytes() == full and src.read_bytes() == damaged
+            if len(sys.argv)>2:
+                subprocess.run([sys.argv[2],str(src),str(dst),"index-length"],check=True)
             dst.unlink()
+        fragmented = (root/"NativeFragmentedCatalogExpected.hfv").read_bytes()
+        index = 24 * 512  # The fixture relocates index node 3 to its first Catalog continuation.
+        separator = index + struct.unpack_from(">H", fragmented, index+508)[0]
+        damaged = bytearray(fragmented)
+        damaged[separator+12] ^= 1
+        src, dst = root / "bad-continued-index.hfv", root / "repaired-continued-index.hfv"
+        src.write_bytes(damaged)
+        subprocess.run([tool,"repair-hfs-mdb",str(src),str(dst)],check=True)
+        assert dst.read_bytes() == fragmented and src.read_bytes() == damaged
+        if len(sys.argv)>2:
+            subprocess.run([sys.argv[2],str(src),str(dst),"continued-index"],check=True)
         single = bytearray((root/"NativeThreadExpected.hfv").read_bytes())
         h = catalog(single)
         rows = read_leaf(single, h+512) + read_leaf(single, h+1024)

@@ -133,6 +133,7 @@ typedef struct HfsOverflow {
     unsigned char fork,used;
     unsigned char extents[12];
     uint64_t descriptor;
+    uint32_t witness_sector; /* Volume-relative Extents Overflow leaf location. */
 } HfsOverflow;
 
 typedef struct HfsOverflowList {
@@ -150,7 +151,8 @@ static int compare_overflow(const void *left,const void *right) {
 
 static TreeResult collect_overflow_record(HfsOverflowList *list,const HfsMdb *mdb,
                                          const unsigned char *key,const unsigned char *data,
-                                         unsigned length,uint64_t descriptor) {
+                                         unsigned length,uint64_t node_offset,
+                                         unsigned descriptor_offset) {
     if(key[0]!=7 || length!=12 || list->count>=list->capacity ||
        (key[1]!=HFS_DATA_FORK && key[1]!=HFS_RESOURCE_FORK))return TREE_BAD;
     uint32_t file=u32(key+2);
@@ -171,7 +173,10 @@ static TreeResult collect_overflow_record(HfsOverflowList *list,const HfsMdb *md
         }else if(hole || first>=mdb->total || count>mdb->total-first)return TREE_BAD;
     }
     HfsOverflow *entry=&list->entries[list->count++];
-    *entry=(HfsOverflow){.file_id=file,.logical_start=logical_start,.fork=key[1],.descriptor=descriptor};
+    *entry=(HfsOverflow){.file_id=file,.logical_start=logical_start,.fork=key[1],
+                         .descriptor=node_offset+descriptor_offset};
+    if(file==HFS_CATALOG_CNID && node_offset/SECTOR<=UINT32_MAX)
+        entry->witness_sector=(uint32_t)(node_offset/SECTOR);
     for(unsigned i=0;i<12u;++i)entry->extents[i]=data[i];
     return TREE_OK;
 }
@@ -480,6 +485,7 @@ static int record_leaf_link(TreeScan *t,uint64_t offset,unsigned field,
 typedef struct HfsSemanticKey {
     uint64_t sector;
     unsigned field,length,available;
+    uint32_t node;
     unsigned char bytes[36];
 } HfsSemanticKey;
 
@@ -534,6 +540,7 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
              * Leave upper index levels and record sizes untouched. */
             if(!p || p->sector || depth!=1u || !separator->sector)return TREE_BAD;
             p->sector=separator->sector;
+            p->logical_sector=separator->node;
             p->field=separator->field;
             p->length=first.length;
             memcpy(p->before,separator->bytes,p->length);
@@ -577,6 +584,7 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
             HfsSemanticKey child_key;
             const int prove=t->link || t->node_map || t->catalog_order || t->extent_order;
             if(prove && !semantic_key(t,i,&child_key))return TREE_BAD;
+            child_key.node=number;
             r=visit_node(t,child,depth-1u,prove?&child_key:NULL);
             if(r!=TREE_OK)return r;
         }else if(t->claims) {
@@ -600,7 +608,7 @@ static TreeResult visit_node(TreeScan *t,uint32_t number,unsigned depth,const Hf
             t->extent_key_seen=1;
         }else if(t->overflow) {
             r=collect_overflow_record(t->overflow,t->mdb,t->node+start,t->node+payload,end-payload,
-                                      t->node_at-t->volume+payload);
+                                      t->node_at-t->volume,payload);
             if(r!=TREE_OK)return r;
         }
     }
@@ -1185,6 +1193,7 @@ static DollyHfsCatalogGraphStatus catalog_graph(DollyBlockSource *source,
     if(mdb.tree_bytes[1]<SECTOR)return DOLLY_HFS_GRAPH_INCOMPLETE;
     HfsExtent *catalog=NULL;
     unsigned extent_count=0;
+    HfsOverflow continuation={0};
     if(catalog_needs_overflow(&mdb)) {
         uint32_t records=0;
         TreeScan ext={.source=source,.mdb=&mdb,.volume=start,.extents=mdb.inline_extents,.max_key=7u};
@@ -1192,6 +1201,12 @@ static DollyHfsCatalogGraphStatus catalog_graph(DollyBlockSource *source,
         TreeResult r=audit_tree(&ext,mdb.tree_bytes[0],&records);
         if(r==TREE_OK)r=load_overflow(source,start,&mdb,records,&overflow);
         if(r==TREE_OK)r=catalog_extents(&mdb,&overflow,&catalog,&extent_count);
+        if(r==TREE_OK && index_patch) {
+            uint32_t prefix=0;
+            for(unsigned k=3u;k<6u;++k)prefix+=mdb.inline_extents[k].count;
+            const HfsOverflow *first=find_overflow(&overflow,HFS_CATALOG_CNID,HFS_DATA_FORK,prefix);
+            if(first && first->used)continuation=*first;
+        }
         free(overflow.entries);
         if(r!=TREE_OK)return DOLLY_HFS_GRAPH_INCOMPLETE;
     }
@@ -1232,6 +1247,23 @@ static DollyHfsCatalogGraphStatus catalog_graph(DollyBlockSource *source,
             graph.bad_id=bad_order_id;
         }
     } else result=graph.issue;
+    if(result==DOLLY_HFS_GRAPH_OK && index_patch && index_patch->sector &&
+       continuation.witness_sector) {
+        const uint32_t stride=mdb.size/SECTOR;
+        uint32_t logical=continuation.logical_start;
+        for(unsigned k=0;k<3u;++k) {
+            const unsigned count=u16(continuation.extents+4u*k+2u);
+            const uint32_t first=u16(continuation.extents+4u*k);
+            if(index_patch->logical_sector>=logical*stride &&
+               index_patch->logical_sector-logical*stride<count*stride &&
+               index_patch->sector==start+(mdb.first+(uint64_t)first*stride+
+                   index_patch->logical_sector-logical*stride)*SECTOR) {
+                index_patch->witness_sector=continuation.witness_sector;
+                break;
+            }
+            logical+=count;
+        }
+    }
     if(bad_cnid)*bad_cnid=graph.bad_id;
     free(graph.entries);
     free(catalog);

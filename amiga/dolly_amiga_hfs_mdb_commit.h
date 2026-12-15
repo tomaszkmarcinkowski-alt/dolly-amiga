@@ -8,6 +8,8 @@ typedef struct HfsFileMdbEdit {
     uint64_t offset;
     unsigned first,limit;
     unsigned char before[HFS_MDB_SECTOR],after[HFS_MDB_SECTOR];
+    uint64_t witness_offset;
+    unsigned char witness[HFS_MDB_SECTOR];
 } HfsFileMdbEdit;
 
 /* The plugin proves semantics. Independently enforce a native write envelope:
@@ -16,23 +18,9 @@ static inline unsigned hfs_edit_read16(const unsigned char *p) {
     return (unsigned)p[0]*256u+p[1];
 }
 
-static inline int dolly_hfs_inline_index_edit(const unsigned char *mdb,uint64_t sectors,
-                                              HfsFileMdbEdit *edit,unsigned first) {
-    if(sectors<6u || memcmp(mdb,"BD",2u) || edit->offset%512u)return 0;
-    const uint64_t sector=edit->offset/512u;
-    const unsigned start=hfs_edit_read16(mdb+28),count=hfs_edit_read16(mdb+18);
-    const uint32_t block=(uint32_t)hfs_edit_read16(mdb+20)*65536u+hfs_edit_read16(mdb+22);
-    if(start<3u || sector<start || sector>=sectors-2u || !block || block%512u)return 0;
-    const uint64_t allocation=(sector-start)/(block/512u);
-    int inline_catalog=0;
-    for(unsigned i=0;i<3u;++i) {
-        const unsigned from=hfs_edit_read16(mdb+150u+4u*i);
-        const unsigned n=hfs_edit_read16(mdb+152u+4u*i);
-        if(n && from<count && n<=count-from && allocation>=from && allocation-from<n)
-            inline_catalog=1;
-    }
+static inline int dolly_hfs_index_edit_envelope(HfsFileMdbEdit *edit,unsigned first,unsigned expected_length) {
     const unsigned char *old=edit->before,*next=edit->after;
-    if(!inline_catalog || old[8]!=0u || old[9]!=2u || first<16u || first>512u-5u)return 0;
+    if(old[8]!=0u || old[9]!=2u || first<16u || first>512u-5u)return 0;
     const unsigned records=hfs_edit_read16(old+10);
     if(!records || records>(512u-14u-2u)/12u)return 0;
     const unsigned table=512u-2u*(records+1u);
@@ -46,7 +34,8 @@ static inline int dolly_hfs_inline_index_edit(const unsigned char *mdb,uint64_t 
             const unsigned key=old[record],len=old[record+6u],new_len=next[record+6u];
             if(key<6u || key>37u || new_len>31u || new_len>key-6u ||
                ((key+2u)&~1u)+4u!=end-record ||
-               (new_len!=len && (key!=37u || end-record!=42u)))return 0;
+               (new_len!=len && (key!=37u || end-record!=42u || expected_length!=new_len+1u)) ||
+               (new_len==len && expected_length))return 0;
             limit=first+5u+new_len;
         }
         record=end;
@@ -55,6 +44,95 @@ static inline int dolly_hfs_inline_index_edit(const unsigned char *mdb,uint64_t 
        memcmp(old+limit,next+limit,512u-limit))return 0;
     edit->first=first;
     edit->limit=limit;
+    return 1;
+}
+
+static inline int dolly_hfs_inline_index_edit_reviewed(const unsigned char *mdb,uint64_t sectors,
+                                              HfsFileMdbEdit *edit,unsigned first,unsigned expected_length) {
+    if(sectors<6u || memcmp(mdb,"BD",2u) || edit->offset%512u)return 0;
+    const uint64_t sector=edit->offset/512u;
+    const unsigned start=hfs_edit_read16(mdb+28),count=hfs_edit_read16(mdb+18);
+    const uint32_t block=(uint32_t)hfs_edit_read16(mdb+20)*65536u+hfs_edit_read16(mdb+22);
+    if(start<3u || sector<start || sector>=sectors-2u || !block || block%512u)return 0;
+    const uint64_t allocation=(sector-start)/(block/512u);
+    int inline_catalog=0;
+    for(unsigned i=0;i<3u;++i) {
+        const unsigned from=hfs_edit_read16(mdb+150u+4u*i);
+        const unsigned n=hfs_edit_read16(mdb+152u+4u*i);
+        if(n && from<count && n<=count-from && allocation>=from && allocation-from<n)
+            inline_catalog=1;
+    }
+    return inline_catalog && dolly_hfs_index_edit_envelope(edit,first,expected_length);
+}
+
+static inline int dolly_hfs_inline_index_edit(const unsigned char *mdb,uint64_t sectors,
+                                              HfsFileMdbEdit *edit,unsigned first) {
+    return dolly_hfs_inline_index_edit_reviewed(mdb,sectors,edit,first,0);
+}
+
+/* Native proof for the first continuation only. The projected repair
+ * independently proved the rooted Extents tree, Catalog order and ownership;
+ * here enforce a separate full preimage guard and volume-relative mapping. */
+static inline int dolly_hfs_continued_catalog_index_edit(const unsigned char *mdb,uint64_t sectors,
+        HfsFileMdbEdit *edit,unsigned first,unsigned expected_length,uint32_t witness_sector,uint32_t node) {
+    if(sectors<6u || memcmp(mdb,"BD",2u) || edit->offset%512u || !node ||
+       witness_sector>=sectors-2u || !witness_sector)return 0;
+    const unsigned data_start=hfs_edit_read16(mdb+28),used=hfs_edit_read16(mdb+18);
+    const uint32_t bytes=(uint32_t)hfs_edit_read16(mdb+20)*65536u+hfs_edit_read16(mdb+22);
+    const uint32_t ext_bytes=(uint32_t)hfs_edit_read16(mdb+130)*65536u+hfs_edit_read16(mdb+132);
+    const uint32_t cat_bytes=(uint32_t)hfs_edit_read16(mdb+146)*65536u+hfs_edit_read16(mdb+148);
+    const uint64_t target=edit->offset/512u;
+    if(data_start<3u || ext_bytes<1024u || ext_bytes%512u || cat_bytes%512u ||
+       node>=cat_bytes/512u || !bytes || bytes%512u || target<data_start ||
+       target>=sectors-2u || witness_sector<data_start)return 0;
+    const uint32_t stride=bytes/512u;
+    const uint64_t target_block=(target-data_start)/stride;
+    const uint64_t witness_block=(witness_sector-data_start)/stride;
+    unsigned catalog_blocks=0,extents_blocks=0,witnesses=0;
+    uint64_t witness_node=0;
+    for(unsigned i=0;i<6u;++i) {
+        const unsigned at=(i<3u?134u:150u)+4u*(i%3u);
+        const unsigned begin=hfs_edit_read16(mdb+at),count=hfs_edit_read16(mdb+at+2u);
+        if(count && (begin>=used || count>used-begin))return 0;
+        if(target_block>=begin && target_block-begin<count)return 0;
+        if(witness_block>=begin && witness_block-begin<count) {
+            if(i>=3u)return 0;
+            witness_node=(uint64_t)extents_blocks*stride+witness_sector-data_start-(uint64_t)begin*stride;
+            ++witnesses;
+        }
+        if(i<3u)extents_blocks+=count;
+        else catalog_blocks+=count;
+    }
+    const unsigned char *leaf=edit->witness;
+    if(witnesses!=1u || !witness_node || witness_node>=ext_bytes/512u ||
+       (uint64_t)extents_blocks*stride<ext_bytes/512u || !catalog_blocks ||
+       node<(uint64_t)catalog_blocks*stride || leaf[8]!=255u || leaf[9]!=1u ||
+       hfs_edit_read16(leaf+510)!=14u)return 0;
+    const unsigned records=hfs_edit_read16(leaf+10);
+    if(!records || records>(512u-16u)/22u)return 0;
+    unsigned matching_record=0;
+    int correct_scope=0;
+    for(unsigned r=0;r<records;++r) {
+        const unsigned at=14u+r*20u;
+        if(leaf[at]!=7u || hfs_edit_read16(leaf+508u-2u*r)!=at+20u)return 0;
+        if(leaf[at+1u] || hfs_edit_read16(leaf+at+2u) || hfs_edit_read16(leaf+at+4u)!=4u ||
+           hfs_edit_read16(leaf+at+6u)!=catalog_blocks)continue;
+        if(++matching_record!=1u)return 0;
+        uint64_t logical=(uint64_t)catalog_blocks*stride;
+        unsigned hole=0;
+        for(unsigned k=0;k<3u;++k) {
+            const unsigned begin=hfs_edit_read16(leaf+at+8u+k*4u);
+            const unsigned count=hfs_edit_read16(leaf+at+10u+k*4u);
+            if(!count) {if(begin)return 0;hole=1;continue;}
+            if(hole || begin>=used || count>used-begin)return 0;
+            const uint64_t span=(uint64_t)count*stride;
+            if(node>=logical && node-logical<span &&
+               target==data_start+(uint64_t)begin*stride+node-logical)correct_scope=1;
+            logical+=span;
+        }
+    }
+    if(!correct_scope || !dolly_hfs_index_edit_envelope(edit,first,expected_length))return 0;
+    edit->witness_offset=(uint64_t)witness_sector*512u;
     return 1;
 }
 
@@ -181,6 +259,8 @@ static inline unsigned dolly_hfs_copy_snapshot(DollyBlockSource *source,DollyBlo
 static inline int dolly_hfs_same_edits(const HfsFileMdbEdit a[2],const HfsFileMdbEdit b[2]) {
     for(unsigned i=0;i<2u;++i)
         if(a[i].offset!=b[i].offset || a[i].first!=b[i].first || a[i].limit!=b[i].limit ||
+           a[i].witness_offset!=b[i].witness_offset ||
+           (a[i].witness_offset && memcmp(a[i].witness,b[i].witness,HFS_MDB_SECTOR)) ||
            memcmp(a[i].before,b[i].before,HFS_MDB_SECTOR) ||
            memcmp(a[i].after,b[i].after,HFS_MDB_SECTOR))return 0;
     return 1;

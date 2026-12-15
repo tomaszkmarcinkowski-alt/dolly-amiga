@@ -517,6 +517,12 @@ static const char *open_mdb_repair(DollyBlockSource *source,int allow_mdb_recove
             plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
             plan->repair_sector=(uint32_t)(patch.sector/SECTOR);
             plan->repair_field=(uint16_t)patch.field;
+            if(!extent && patch.before[4u]!=patch.after[4u])
+                plan->repair_key_length=(unsigned)patch.after[4u]+1u;
+            if(!extent && patch.witness_sector) {
+                plan->repair_aux_sector=patch.witness_sector;
+                plan->repair_logical_sector=patch.logical_sector;
+            }
             return NULL;
         }
     }

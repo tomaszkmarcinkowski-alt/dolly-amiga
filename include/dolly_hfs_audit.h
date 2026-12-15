@@ -134,6 +134,7 @@ typedef struct DollyHfsIndexPatch {
     uint64_t sector;
     unsigned field,length;
     unsigned char before[36],after[36];
+    uint32_t logical_sector,witness_sector; /* Catalog index mapping, when externally corroborated. */
 } DollyHfsIndexPatch;
 /* One fixed-size index separator pointing directly to a verified leaf. */
 int dolly_hfs_find_index_separator(DollyBlockSource *,uint64_t,DollyHfsIndexPatch *);
@@ -154,7 +155,9 @@ typedef struct DollyHfsFreeCountRepair {
     uint16_t previous_alternate;
     uint32_t repair_sector; /* Non-MDB repair sector, volume-relative. */
     uint16_t repair_field; /* Byte offset of directory valence, index key or B-tree header field. */
-    uint32_t repair_aux_sector; /* Catalog header sector for directory thread insertion. */
+    uint32_t repair_aux_sector; /* Catalog thread header, or inline Extents witness. */
+    uint32_t repair_logical_sector; /* Catalog index node number; zero without witness. */
+    unsigned repair_key_length; /* Expected Pascal length + 1, only when repairing it. */
 } DollyHfsFreeCountRepair;
 /* Bounded repair routing inside hfs.plugin; never authorizes repair. */
 int dolly_hfs_mdb_recovery_candidate(DollyBlockSource *source);

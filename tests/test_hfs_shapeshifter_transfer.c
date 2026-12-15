@@ -607,6 +607,52 @@ int main(int argc,char **argv) {
         plugin_catalog_copy(argv[1],argv[2],!strcmp(argv[3],"file-thread-copy")?2:!strcmp(argv[3],"index-copy"));
         return 0;
     }
+    if(argc==4 && (!strcmp(argv[3],"continued-index") || !strcmp(argv[3],"index-length"))) {
+        const int continued=!strcmp(argv[3],"continued-index");
+        Bytes bytes=read_fixture(argv[1]),expected=read_fixture(argv[2]);
+        assert(bytes.length==expected.length);
+        DollyBlockSource *input=source(&bytes);
+        const DollyPluginHost common={.size=sizeof(common)};
+        const DollyOperationHost host={sizeof(host),&common,NULL};
+        DollyHfsPluginResult result;
+        DollyHfsPluginRequest req={sizeof(req),input,0,bytes.length,0,NULL,NULL,&result,NULL};
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_TREE_HEADER,&req));
+        assert(result.detail.repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR);
+        DollyHfsFreeCountRepair plan=result.detail.repair;
+        req.close_view=result.view;
+        assert(dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_CLOSE_VIEW,&req));
+        HfsFileMdbEdit reviewed[2]={0};
+        HfsFileMdbEdit *e=&reviewed[1];
+        e->offset=(uint64_t)plan.repair_sector*SECTOR;
+        memcpy(e->before,bytes.p+e->offset,SECTOR);
+        memcpy(e->after,expected.p+e->offset,SECTOR);
+        const unsigned char *mdb=bytes.p+2u*SECTOR;
+        const uint64_t span=bytes.length/SECTOR;
+        const unsigned k=plan.repair_field,n=plan.repair_key_length;
+        assert(!dolly_hfs_inline_index_edit(mdb,span,e,k));
+        if(continued) {
+            assert(plan.repair_aux_sector && plan.repair_logical_sector && !n);
+            const uint32_t witness=plan.repair_aux_sector,logical=plan.repair_logical_sector;
+            memcpy(e->witness,bytes.p+(size_t)witness*SECTOR,SECTOR);
+            assert(dolly_hfs_continued_catalog_index_edit(mdb,span,e,k,n,witness,logical));
+            assert(!dolly_hfs_continued_catalog_index_edit(mdb,span,e,k,n,witness,logical+1u));
+            assert(!dolly_hfs_continued_catalog_index_edit(mdb,span,e,k,n,plan.repair_sector,logical));
+            HfsFileMdbEdit fresh[2];
+            memcpy(fresh,reviewed,sizeof(fresh));
+            fresh[1].witness[220]^=1u;
+            assert(!dolly_hfs_same_edits(reviewed,fresh));
+            fresh[1]=*e;
+            fresh[1].witness[21]^=1u; /* Wrong logical continuation start. */
+            assert(!dolly_hfs_continued_catalog_index_edit(mdb,span,&fresh[1],k,n,witness,logical));
+        } else {
+            assert(n && !plan.repair_aux_sector);
+            assert(dolly_hfs_inline_index_edit_reviewed(mdb,span,e,k,n));
+            assert(!dolly_hfs_inline_index_edit_reviewed(mdb,span,e,k,n+1u));
+        }
+        dolly_block_close(input);
+        free(expected.p);free(bytes.p);
+        return 0;
+    }
     if(argc==4 && !strcmp(argv[3],"extent-index-copy")) {
         Bytes bytes=read_fixture(argv[1]),expected=read_fixture(argv[2]);
         assert(bytes.length==expected.length);

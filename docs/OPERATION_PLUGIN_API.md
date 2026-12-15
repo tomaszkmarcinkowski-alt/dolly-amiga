@@ -597,3 +597,12 @@ projections. HFS verifies the projected allocation, tree layouts and
 catalog order before offering a repair. In-place targets are restricted
 to the independently located first allocation block of the selected
 tree, and Dolly writes only the four verified bytes.
+
+A Classic Catalog index repair may include a nonzero auxiliary witness
+sector and logical node number. These describe the first Catalog
+continuation corroborated in the independently audited Extents Overflow
+tree. The host independently verifies its inline ownership and the exact
+continuation mapping, pins its unchanged sector with the MDB and target,
+and writes only the approved key. Later or ambiguous continuations remain
+copy-only. A nonzero expected Pascal-length field independently narrows
+a length correction to one fixed-size index slot.
