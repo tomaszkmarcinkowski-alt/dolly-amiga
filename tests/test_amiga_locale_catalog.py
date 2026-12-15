@@ -127,6 +127,15 @@ class CatalogTests(unittest.TestCase):
             self.assertIn(b"RAM:", entries[867])
             self.assertIn(b"RAM:", entries[868])
 
+        for name, entries in loaded.items():
+            with self.subTest(name=name, sfs_export=True):
+                for ident in (872, 873, 874, 876):
+                    self.assertLessEqual(len(entries[ident]), 64)
+                prompt = entries[875] % (4294967295,)
+                self.assertIn(b".unverified", prompt)
+                self.assertEqual(prompt.count(b"\n"), 2)
+                self.assertLessEqual(len(prompt) + 1, 371)
+
         # Emulate both large/high-capacity conditions with maximum path
         # fields and numbers. Transfer formats this into a 700-byte buffer
         # before Warning Review wraps it; check the encoded bytes, not Unicode.

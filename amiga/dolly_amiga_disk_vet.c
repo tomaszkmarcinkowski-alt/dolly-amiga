@@ -658,7 +658,7 @@ static int choose_target(VetWindow *v,const char *label) {
     /* V37 ASL exposes directory-only and save mode as legacy flags. */
     const int legacy_asl=AslBase->lib_Version<38;
     const int ok=AslRequestTags(f,ASLFR_Window,(ULONG)v->w,
-        ASLFR_TitleText,(ULONG)label,ASLFR_PositiveText,(ULONG)"Use",
+        ASLFR_TitleText,(ULONG)label,ASLFR_PositiveText,(ULONG)DOLLY_TEXT(USE),
         ASLFR_InitialDrawer,(ULONG)(v->target_lock?v->target_path:"RAM:"),
         legacy_asl?ASL_FuncFlags:TAG_IGNORE,(ULONG)FILF_SAVE,
         legacy_asl?ASL_ExtFlags1:TAG_IGNORE,(ULONG)FIL1F_NOFILES,
@@ -894,7 +894,7 @@ static void pump(VetWindow *v) {
                 if((!(v->history_layout.dos_type&1u) ||
                     dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET3_WARN_UNDELETE),
                         DOLLY_TEXT(VET3_FFS_UNVERIFIED),
-                        DOLLY_TEXT(DIALOG_CONTINUE),DOLLY_TEXT(VET_CANCEL),NULL)==1) && choose_target(v,"Select Undelete target directory"))v->export_requested=1;
+                        DOLLY_TEXT(DIALOG_CONTINUE),DOLLY_TEXT(VET_CANCEL),NULL)==1) && choose_target(v,DOLLY_TEXT(VET_UNDELETE_PICK_DEST)))v->export_requested=1;
             }
         }
         else if(!resize && id==VET_SCROLL && !v->detached) {
@@ -2332,8 +2332,8 @@ static void run_sfs_export(VetWindow *v) {
                  (unsigned long)item->container,label,size);
     }
     v->sfs_modal=1;v->stop_now=0;
-    const int picked=pick_vet_rows(v,items,count,"Select SFS files (click to toggle)",
-                                   to_hdf?"Recover...":DOLLY_TEXT(VET_EXPORT),1,0);
+    const int picked=pick_vet_rows(v,items,count,DOLLY_TEXT(VET_SFS_PICK_FILES),
+                                   to_hdf?DOLLY_TEXT(VET3_RECOVER_HDF):DOLLY_TEXT(VET_EXPORT),1,0);
     v->sfs_modal=0;
     free(items);
     if(picked<=0 || !v->w || v->close_now)return;
@@ -2346,15 +2346,17 @@ static void run_sfs_export(VetWindow *v) {
         return;
     }
     char prompt[371];
-    snprintf(prompt,sizeof(prompt),"Export %u selected file(s) as .unverified?\n"
+    const int prompt_size=snprintf(prompt,sizeof(prompt),DOLLY_FORMAT(VET_SFS_EXPORT_CONSENT,
+        "Export %u selected file(s) as .unverified?\n"
         "Metadata cannot prove the original bytes survived.\n"
-        "Choose a directory on a separate volume. The image stays read-only.",selected);
+        "Choose a directory on a separate volume. The image stays read-only."),selected);
+    if(prompt_size<0 || (size_t)prompt_size>=sizeof(prompt))return;
     if(dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET3_WARN_SFS_EXPORT),prompt,
                                DOLLY_TEXT(DIALOG_CONTINUE),DOLLY_TEXT(VET_CANCEL),NULL)!=1 ||
-       !choose_target(v,"Select SFS export destination"))return;
+       !choose_target(v,DOLLY_TEXT(VET_SFS_PICK_DEST)))return;
 
     v->running=1;v->repair_phase=1;v->stop_now=0;v->bytes=0;v->polls=0;
-    v->stage=DOLLY_VET_SOURCE;v->result="Rechecking SFS export";v->paint.valid=0;
+    v->stage=DOLLY_VET_SOURCE;v->result=DOLLY_TEXT(VET_SFS_RECHECK_EXPORT);v->paint.valid=0;
     if(!layout(v))close_view(v);
     draw(v,0);
     notify_parent(v,0);

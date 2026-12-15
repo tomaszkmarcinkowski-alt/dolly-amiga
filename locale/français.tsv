@@ -869,3 +869,8 @@ VET_LOG_OTHER_VOLUME	Choisissez un autre volume pour le journal, p. ex. RAM:.
 VET_LOG_TARGET_INVALID	Le fichier journal existe déjà ou le chemin est incorrect.
 VET_LOG_SAVED	Journal enregistré.
 VET_LOG_SAVE_FAILED	Impossible d'enregistrer le journal.
+VET_UNDELETE_PICK_DEST	Choisir le dossier des fichiers récupérés
+VET_SFS_PICK_DEST	Choisir le dossier d'export SFS
+VET_SFS_PICK_FILES	Cliquer pour sélectionner ou désélectionner les fichiers SFS
+VET_SFS_EXPORT_CONSENT	Exporter les fichiers sélectionnés (%u) avec le suffixe .unverified ?\nLes métadonnées ne confirment pas que le contenu d'origine a été conservé.\nChoisissez un dossier sur un autre volume. L'image reste en lecture seule.
+VET_SFS_RECHECK_EXPORT	Nouvelle vérification de l'export SFS

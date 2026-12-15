@@ -869,3 +869,8 @@ VET_LOG_OTHER_VOLUME	Scegli un altro volume per il registro, ad es. RAM:.
 VET_LOG_TARGET_INVALID	Il file di registro esiste già o il percorso non è valido.
 VET_LOG_SAVED	Registro salvato.
 VET_LOG_SAVE_FAILED	Impossibile salvare il registro.
+VET_UNDELETE_PICK_DEST	Scegli la cartella per i file recuperati
+VET_SFS_PICK_DEST	Scegli la cartella di esportazione SFS
+VET_SFS_PICK_FILES	Clicca per selezionare o deselezionare i file SFS
+VET_SFS_EXPORT_CONSENT	Esportare i file selezionati (%u) come .unverified?\nI metadati non confermano che il contenuto originale sia intatto.\nScegli una cartella su un altro volume. L'immagine resta in sola lettura.
+VET_SFS_RECHECK_EXPORT	Nuova verifica dell'esportazione SFS

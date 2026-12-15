@@ -869,3 +869,8 @@ VET_LOG_OTHER_VOLUME	Ein anderes Volume wählen, z. B. RAM:.
 VET_LOG_TARGET_INVALID	Die Protokolldatei existiert bereits oder der Pfad ist ungültig.
 VET_LOG_SAVED	Protokoll gespeichert.
 VET_LOG_SAVE_FAILED	Protokoll konnte nicht gespeichert werden.
+VET_UNDELETE_PICK_DEST	Ordner für gerettete Dateien wählen
+VET_SFS_PICK_DEST	Zielordner für SFS-Export wählen
+VET_SFS_PICK_FILES	SFS-Dateien per Klick aus- oder abwählen
+VET_SFS_EXPORT_CONSENT	%u ausgewählte Datei(en) als .unverified exportieren?\nDie Metadaten belegen nicht, dass die Originaldaten erhalten sind.\nEinen Ordner auf einem anderen Volume wählen. Das Abbild bleibt schreibgeschützt.
+VET_SFS_RECHECK_EXPORT	SFS-Export wird erneut geprüft

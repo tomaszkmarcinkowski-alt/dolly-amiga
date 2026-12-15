@@ -869,3 +869,8 @@ VET_LOG_OTHER_VOLUME	Valitse lokille toinen taltio, esimerkiksi RAM:.
 VET_LOG_TARGET_INVALID	Lokitiedosto on jo olemassa tai polku ei kelpaa.
 VET_LOG_SAVED	Loki tallennettu.
 VET_LOG_SAVE_FAILED	Lokia ei voitu tallentaa.
+VET_UNDELETE_PICK_DEST	Valitse palautettujen tiedostojen kansio
+VET_SFS_PICK_DEST	Valitse SFS-viennin kohdekansio
+VET_SFS_PICK_FILES	Valitse SFS-tiedostot napsauttamalla
+VET_SFS_EXPORT_CONSENT	Viedäänkö valitut tiedostot (%u) .unverified-tiedostoina?\nMetatiedot eivät vahvista, että alkuperäinen sisältö on säilynyt.\nValitse kansio toiselta taltiolta. Levykuva pysyy vain luku -tilassa.
+VET_SFS_RECHECK_EXPORT	Tarkistetaan SFS-vienti uudelleen

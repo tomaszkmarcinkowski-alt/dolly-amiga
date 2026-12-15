@@ -869,3 +869,8 @@ VET_LOG_OTHER_VOLUME	Pro protokol vyberte jiný svazek, např. RAM:.
 VET_LOG_TARGET_INVALID	Soubor protokolu již existuje nebo je cesta neplatná.
 VET_LOG_SAVED	Protokol uložen.
 VET_LOG_SAVE_FAILED	Protokol nelze uložit.
+VET_UNDELETE_PICK_DEST	Vyberte složku pro obnovené soubory
+VET_SFS_PICK_DEST	Vyberte složku pro export SFS
+VET_SFS_PICK_FILES	Vyberte soubory SFS (kliknutím změníte výběr)
+VET_SFS_EXPORT_CONSENT	Exportovat vybrané soubory (%u) jako .unverified?\nMetadata nepotvrzují zachování původního obsahu.\nVyberte složku na jiném svazku. Obraz zůstane jen pro čtení.
+VET_SFS_RECHECK_EXPORT	Opětovná kontrola exportu SFS
