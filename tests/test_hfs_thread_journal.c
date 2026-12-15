@@ -73,7 +73,7 @@ static void verify(const char *before,const char *after,const char *journal) {
             const char *why;
             assert(dolly_hfs_thread_journal_replay(source,&decoded,&io,undo,&why)==DOLLY_HFS_THREAD_DONE && !why);
             unsigned required=state^(undo?0u:3u);
-            assert(f.writes==((required&1u)!=0)+((required&2u)!=0));
+            assert(f.writes==(unsigned)((required&1u)!=0)+(unsigned)((required&2u)!=0));
             assert(!memcmp(f.data,undo?initial:expected,f.bytes) && f.load_calls==1u);
             if(f.writes==2u)assert(f.order[0]==(undo?h:l) && f.order[1]==(undo?l:h));
         }
