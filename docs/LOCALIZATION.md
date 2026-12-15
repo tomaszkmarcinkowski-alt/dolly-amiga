@@ -132,6 +132,29 @@ standard AmigaOS actions.
    Record the two catalog hashes and the selected Polish encoding. These are
    separate from the missing-library and language-preference tests.
 
+### AmigaOS 3.2 qualification of the column-width fix
+
+WinUAE, MC68000, 640×256: the ordinary build from `609c6f3` opened
+the English main window without catalogs. With only the German catalog
+installed and preferences ordered Dutch, Polish, German, the same build
+opened the German source-device picker and returned to the main window
+on Cancel. A separate trace build recorded catalog `deutsch` and
+`Einstellungen` before and after the first window opened: no font or
+English retry was needed.
+
+On separate cold boots, the trace build selected the application-local
+Polish catalog over the older system catalog. With only the older
+catalog present, it selected that catalog; with neither present it used
+the built-in English strings. The system-only catalog had a test marker
+in the Settings label to distinguish the two sources. Without access to
+`locale.library` and with IPrefs omitted in that disposable boot, Dolly
+reported no Locale library and opened the main window in English.
+
+These checks do not qualify diacritic rendering with the two Polish
+encodings, the installer, every localized window, or older AmigaOS
+versions. The Polish priority test confirms the catalog source, not a
+full check of Cancel/Abort or missing entries in the older catalog.
+
 Sources: [AmigaOS Translation Guidelines](https://wiki.amigaos.net/wiki/Translation_Guidelines),
 [NDK OpenCatalogA autodoc](https://d0.se/autodocs/locale.library/OpenCatalogA),
 [Classic locale.library autodoc: search paths and cache](https://www.theflatnet.de/pub/cbm/amiga/AmigaDevDocs/locale.html),
