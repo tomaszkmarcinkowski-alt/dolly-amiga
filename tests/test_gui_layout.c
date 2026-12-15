@@ -44,6 +44,16 @@ static void partition_readout(void){
     p.length_bytes=1048576u;
     dolly_partition_map_readout(text,DOLLY_NATIVE_PARTITION_MBR,&p);
     assert(!strcmp(text,"MBR | 1 MiB"));
+    {
+        char volume[160];
+        strcpy(p.label,"HFSTEST");
+        p.start_bytes=UINT64_C(0x100000200);
+        dolly_partition_volume_readout(volume,&p);
+        assert(!strcmp(volume,"Volume: HFSTEST | Size: 1 MiB | Position: sector 8388609"));
+        p.is_rdb=1;p.low_cyl=16;p.high_cyl=17;p.length_bytes=32768;
+        dolly_partition_volume_readout(volume,&p);
+        assert(!strcmp(volume,"Volume: HFSTEST | Size: 32 KiB | Position: 16-17 (1 cylinders)"));
+    }
     char amount[DOLLY_PARTITION_CAPACITY_BYTES];
     dolly_partition_capacity(amount,511u);
     assert(!strcmp(amount,"511 B"));

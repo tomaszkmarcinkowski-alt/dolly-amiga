@@ -36,6 +36,23 @@ static inline void dolly_partition_capacity(char text[DOLLY_PARTITION_CAPACITY_B
                       whole,'0'+(int)tenth,units[unit]);
     else snprintf(text,DOLLY_PARTITION_CAPACITY_BYTES,"%s %.3s",whole,units[unit]);
 }
+/* Keep the stored RDB cylinder endpoints visible. Their difference is
+ * the distance between displayed positions, not the partition capacity. */
+static inline void dolly_partition_volume_readout(char text[160],
+                                                   const DollyNativePartition *part) {
+    char amount[DOLLY_PARTITION_CAPACITY_BYTES],offset[21];
+    dolly_partition_capacity(amount,part->length_bytes);
+    if(part->is_rdb && part->high_cyl>=part->low_cyl) {
+        snprintf(text,160,"Volume: %.39s | Size: %s | Position: %lu-%lu (%lu cylinders)",
+                 part->label,amount,(unsigned long)part->low_cyl,
+                 (unsigned long)part->high_cyl,
+                 (unsigned long)(part->high_cyl-part->low_cyl));
+    } else {
+        dolly_format_decimal(offset,part->start_bytes/512u);
+        snprintf(text,160,"Volume: %.39s | Size: %s | Position: sector %s",
+                 part->label,amount,offset);
+    }
+}
 static inline void dolly_partition_map_readout(char text[DOLLY_PARTITION_READOUT_BYTES],
                                               DollyNativePartitionFormat format,
                                               const DollyNativePartition *selected) {
