@@ -30,6 +30,10 @@ typedef struct DollyGuiMinimum {
  */
 DollyGuiMinimum dolly_gui_measure_minimum(DollyGuiWindowKind kind,
                                          DollyGuiMinMetrics metrics);
+/* Fit three independently measured columns into a span excluding gaps.
+ * Preserve the equal-column boundaries wherever their minima allow. */
+int dolly_gui_fit_three_columns(uint32_t span,const uint32_t minimum[3],
+                               uint32_t widths[3]);
 /* Widths include their padding. Preserve at least half the space left
  * after reserving the mandatory percentage for the fill. */
 uint32_t dolly_gui_progress_caption_width(uint32_t fill_space,uint32_t full_width,

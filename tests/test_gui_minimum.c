@@ -55,6 +55,22 @@ int main(void) {
     assert(dolly_gui_progress_button_width(48)==76);
     assert(dolly_gui_progress_button_width(88)==100);
     assert(dolly_gui_progress_button_width(132)==144);
+    {
+        uint32_t minimum[3]={180,120,190},widths[3];
+        assert(dolly_gui_fit_three_columns(580,minimum,widths));
+        assert(widths[0]==193 && widths[1]==193 && widths[2]==194);
+        minimum[0]=210;minimum[2]=200;
+        assert(dolly_gui_fit_three_columns(580,minimum,widths));
+        assert(widths[0]==210 && widths[1]==170 && widths[2]==200);
+        assert(dolly_gui_fit_three_columns(530,minimum,widths));
+        assert(widths[0]==210 && widths[1]==120 && widths[2]==200);
+        assert(!dolly_gui_fit_three_columns(529,minimum,widths));
+        minimum[0]=UINT32_MAX;
+        assert(!dolly_gui_fit_three_columns(UINT32_MAX,minimum,widths));
+        minimum[1]=minimum[2]=0;
+        assert(dolly_gui_fit_three_columns(UINT32_MAX,minimum,widths));
+        assert(widths[0]==UINT32_MAX && widths[1]==0 && widths[2]==0);
+    }
     puts("GUI content-derived minimum: PASS");
     return 0;
 }

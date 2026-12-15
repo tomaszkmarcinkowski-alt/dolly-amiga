@@ -2,6 +2,29 @@
 #include <limits.h>
 static uint32_t max_u32(uint32_t a,uint32_t b){return a>b?a:b;}
 
+int dolly_gui_fit_three_columns(uint32_t span,const uint32_t minimum[3],
+                               uint32_t widths[3]) {
+    uint32_t free_space=span,remaining,previous=0;
+    unsigned i;
+    for(i=0;i<3u;++i) {
+        if(minimum[i]>free_space)return 0;
+        free_space-=minimum[i];
+    }
+    remaining=span-free_space;
+    for(i=0;i<2u;++i) {
+        const uint32_t lower=previous+minimum[i];
+        const uint32_t n=i+1u;
+        uint32_t end=(span/3u)*n+(span%3u)*n/3u;
+        remaining-=minimum[i];
+        if(end<lower)end=lower;
+        if(end>span-remaining)end=span-remaining;
+        widths[i]=end-previous;
+        previous=end;
+    }
+    widths[2]=span-previous;
+    return 1;
+}
+
 uint32_t dolly_gui_progress_caption_width(uint32_t fill_space,uint32_t full_width,
                                          uint32_t elapsed_width) {
     uint32_t budget=fill_space/2u;

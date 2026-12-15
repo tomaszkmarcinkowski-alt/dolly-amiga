@@ -354,36 +354,50 @@ static MAIN_UI_SIZE LONG place_main_rows(DemoLayout *d,const struct TextFont *fo
     d->main_status_bottom=d->main_status_y+row+1+2*margin_y+MAIN_GROUP_STROKE;
     return d->main_status_bottom+1-d->top;
 }
-static MAIN_UI_SIZE LONG main_selector_width(struct RastPort *rp) {
-    LONG width=0;
-    unsigned i;
-    const char *const extra_labels[]={
-        DOLLY_TEXT(NOT_REQUIRED),DOLLY_TEXT(DESTINATION_BUTTON),
-        DOLLY_TEXT(SECTOR_COPY),DOLLY_TEXT(CLONE_RESIZE),DOLLY_TEXT(NOT_COMPRESSED),
-        DOLLY_TEXT(CONVERT_TO_FLAT),DOLLY_TEXT(CONVERT_TO_DLY),DOLLY_TEXT(CONVERT_IMAGE)
-    };
-    for(i=0;i<sizeof(extra_labels)/sizeof(extra_labels[0]);++i) {
-        LONG label=TextLength(rp,(STRPTR)extra_labels[i],strlen(extra_labels[i]));
-        if(label>width)width=label;
+static MAIN_UI_SIZE LONG main_label_width(struct RastPort *rp,const char *label,LONG padding) {
+    return TextLength(rp,(STRPTR)label,strlen(label))+padding;
+}
+
+static MAIN_UI_SIZE void main_group_widths(struct RastPort *rp,uint32_t widths[3]) {
+    STRPTR *const operation_cycles[]={demo_operations,vet_modes,copy_modes,
+                                    image_types,compression_types};
+    const char *const conversion_labels[]={DOLLY_TEXT(CONVERT_TO_FLAT),
+        DOLLY_TEXT(CONVERT_TO_DLY),DOLLY_TEXT(CONVERT_IMAGE)};
+    const char *const source_buttons[]={DOLLY_TEXT(SOURCE_BUTTON),DOLLY_TEXT(START),
+        DOLLY_TEXT(PAUSE),DOLLY_TEXT(RESUME)};
+    const char *const target_labels[]={DOLLY_TEXT(DESTINATION_BUTTON),DOLLY_TEXT(STOP),
+        DOLLY_TEXT(NOT_REQUIRED)};
+    LONG operation_width=main_label_width(rp,DOLLY_TEXT(SETTINGS),12);
+    LONG source_width=0,target_width=0;
+    const LONG inset=2*dolly_amiga_group_inset_x(screen_info);
+    LONG details=2*main_label_width(rp,DOLLY_TEXT(DETAILS),12);
+    unsigned i,j;
+    for(i=0;i<sizeof(operation_cycles)/sizeof(operation_cycles[0]);++i)
+        for(j=0;operation_cycles[i][j];++j) {
+            LONG w=main_label_width(rp,(const char *)operation_cycles[i][j],30);
+            if(w>operation_width)operation_width=w;
+        }
+    for(i=0;i<sizeof(conversion_labels)/sizeof(conversion_labels[0]);++i) {
+        LONG w=main_label_width(rp,conversion_labels[i],30);
+        if(w>operation_width)operation_width=w;
     }
     for(i=0;i<4u;++i) {
-        LONG label=TextLength(rp,medium_names[i],strlen((const char *)medium_names[i]));
-        if(label>width)width=label;
+        LONG w=main_label_width(rp,(const char *)medium_names[i],30);
+        if(w>source_width)source_width=w;
     }
-    for(i=0;demo_operations[i];++i) {
-        LONG label=TextLength(rp,demo_operations[i],strlen((const char *)demo_operations[i]));
-        if(label>width)width=label;
+    target_width=source_width;
+    for(i=0;i<sizeof(source_buttons)/sizeof(source_buttons[0]);++i) {
+        LONG w=main_label_width(rp,source_buttons[i],12);
+        if(w>source_width)source_width=w;
     }
-    for(i=0;vet_modes[i];++i) {
-        LONG label=TextLength(rp,vet_modes[i],strlen((const char *)vet_modes[i]));
-        if(label>width)width=label;
+    for(i=0;i<sizeof(target_labels)/sizeof(target_labels[0]);++i) {
+        LONG w=main_label_width(rp,target_labels[i],12);
+        if(w>target_width)target_width=w;
     }
-    {
-        LONG details=2*(TextLength(rp,(STRPTR)DOLLY_TEXT(DETAILS),strlen(DOLLY_TEXT(DETAILS)))+12);
-        width+=30;
-        if(width<details)width=details;
-    }
-    return 3*(width+2*dolly_amiga_group_inset_x(screen_info))+2*MAIN_GROUP_GAP;
+    widths[0]=(uint32_t)(operation_width+inset);
+    widths[1]=(uint32_t)(source_width+inset);
+    widths[2]=(uint32_t)(target_width+inset);
+    if((uint32_t)details>widths[2])widths[2]=(uint32_t)details;
 }
 
 static void text_copy(char *dst,size_t cap,const char *src) {
@@ -1066,14 +1080,18 @@ static MAIN_UI_SIZE int calculate_layout(DollyDemoView *v,int main_window) {
         const LONG span=avail_w;
         const LONG usable=span-2*MAIN_GROUP_GAP;
         const LONG inset=dolly_amiga_group_inset_x(screen_info);
-        if(span<main_selector_width(w->RPort) ||
+        uint32_t minimum[3],widths[3];
+        LONG x=0;
+        main_group_widths(w->RPort,minimum);
+        if(usable<0 || !dolly_gui_fit_three_columns((uint32_t)usable,minimum,widths) ||
            avail_h<place_main_rows(&d,w->RPort->Font))return 0;
         for(column=0;column<3u;++column) {
-            const LONG x=(LONG)column*usable/3,end=(LONG)(column+1u)*usable/3;
+            const LONG width=(LONG)widths[column];
             d.group_left[column]=edge+x+(LONG)column*MAIN_GROUP_GAP;
-            d.group_right[column]=d.group_left[column]+end-x-1;
+            d.group_right[column]=d.group_left[column]+width-1;
             d.selector_x[column]=d.group_left[column]+inset;
-            d.selector_w[column]=end-x-2*inset;
+            d.selector_w[column]=width-2*inset;
+            x+=width;
         }
         d.details_w=(d.selector_w[2]+2*inset)/2;
         d.details_x=d.selector_x[2]+d.selector_w[2]-d.details_w;
@@ -1336,7 +1354,10 @@ static MAIN_UI_SIZE int set_content_minimum(DollyDemoView *v,int main_window) {
     m.line_height=(ULONG)rp->Font->tf_YSize;
     if(main_window) {
         DemoLayout d={0};
-        LONG width=main_selector_width(rp)+w->BorderLeft+w->BorderRight+2*m.padding_x;
+        uint32_t group[3];
+        main_group_widths(rp,group);
+        LONG width=(LONG)(group[0]+group[1]+group[2])+2*MAIN_GROUP_GAP+
+                   w->BorderLeft+w->BorderRight+2*m.padding_x;
         LONG height=place_main_rows(&d,rp->Font)+w->BorderTop+w->BorderBottom+
                     m.padding_y+dolly_amiga_group_window_gap_y(screen_info);
         if(width>w->Width || height>w->Height)return 0;
@@ -2394,8 +2415,13 @@ static MAIN_UI_SIZE int open_main_window(void) {
     ULONG height=(ULONG)(place_main_rows(&layout,font)+DEMO_WINDOW_PAD_Y+
                          dolly_amiga_group_window_gap_y(screen_info));
     ULONG width;
+    uint32_t group[3],widest;
     SetFont(&measure,font);
-    width=(ULONG)main_selector_width(&measure)+32u;
+    main_group_widths(&measure,group);
+    widest=group[0]>group[1]?group[0]:group[1];
+    if(group[2]>widest)widest=group[2];
+    /* Prefer equal columns when the screen fits them. */
+    width=3u*widest+2u*MAIN_GROUP_GAP+32u;
     if(width<600u)width=600u;
     if(width>(ULONG)public_screen->Width-12u)width=(ULONG)public_screen->Width-12u;
     if(!open_view(&main_view,1,DOLLY_WINDOW_TITLE,12,top,width,height))return 0;
