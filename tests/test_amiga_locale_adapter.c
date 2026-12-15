@@ -1,0 +1,78 @@
+#include "dolly_amiga_locale.h"
+#include "stub.h"
+#include <assert.h>
+#include <string.h>
+
+enum { NO_LIB, NO_CATALOG, FOUND_CATALOG };
+static unsigned scenario, libraries_closed, catalogs_closed, lookups;
+static struct Process process;
+static int window;
+static struct LocaleBase locale = {{38}};
+static struct Catalog catalog;
+
+struct Process *FindTask(void *task)
+{
+    assert(!task);
+    return &process;
+}
+struct Library *OpenLibrary(const char *name, unsigned version)
+{
+    assert(!strcmp(name,"locale.library") && version==38);
+    assert(process.pr_WindowPtr==(APTR)-1);
+    return scenario == NO_LIB ? NULL : &locale.library;
+}
+struct Catalog *OpenCatalogA(void *selected, STRPTR name, struct TagItem *tags)
+{
+    /* The library, not the application, chooses from the preference list. */
+    assert(!selected && !strcmp((const char *)name,"Dolly.catalog"));
+    assert(process.pr_WindowPtr==(APTR)-1);
+    assert(tags[0].ti_Tag==OC_BuiltInLanguage);
+    assert(!strcmp((const char *)tags[0].ti_Data,"english"));
+    assert(tags[1].ti_Tag==OC_Version && tags[1].ti_Data==1);
+    assert(tags[2].ti_Tag==TAG_DONE); /* No forced-language tag. */
+    return scenario==FOUND_CATALOG ? &catalog : NULL;
+}
+STRPTR GetCatalogStr(struct Catalog *selected, LONG id, STRPTR fallback)
+{
+    assert(selected==&catalog && process.pr_WindowPtr==&window);
+    ++lookups;
+    if(id==DOLLY_MSG_SETTINGS)return (STRPTR)"Ustawienia";
+    if(id==DOLLY_MSG_STOP)return (STRPTR)"";
+    return fallback;
+}
+void CloseCatalog(struct Catalog *selected)
+{
+    assert(selected==&catalog && libraries_closed==1);
+    ++catalogs_closed;
+}
+void CloseLibrary(struct Library *library)
+{
+    assert(library==&locale.library);
+    ++libraries_closed;
+}
+int main(void)
+{
+    process.pr_WindowPtr=&window;
+    for(scenario=NO_LIB;scenario<=FOUND_CATALOG;++scenario) {
+        dolly_amiga_locale_open();
+        assert(process.pr_WindowPtr==&window);
+        if(scenario==FOUND_CATALOG) {
+            assert(!strcmp(DOLLY_TEXT(SETTINGS),"Ustawienia"));
+            assert(lookups==DOLLY_MSG_COUNT-1);
+            assert(!strcmp(DOLLY_TEXT(STOP),"Stop"));
+            assert(!strcmp(DOLLY_TEXT(PAUSE),"Pause"));
+            assert(dolly_amiga_locale_use_english());
+        } else {
+            assert(lookups==0);
+            assert(!dolly_amiga_locale_use_english());
+        }
+        assert(!strcmp(DOLLY_TEXT(SETTINGS),"Settings"));
+        assert(!*dolly_amiga_text((DollyMessage)-1));
+        dolly_amiga_locale_close();
+        dolly_amiga_locale_close();
+        assert(libraries_closed==scenario);
+    }
+    assert(catalogs_closed==1);
+    assert(!strcmp(DOLLY_TEXT(SETTINGS),"Settings"));
+    return 0;
+}

@@ -1,0 +1,115 @@
+"""Check the catalog binary's IFF/STRS structure and AmigaPL characters."""
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOL = ROOT / "tools/make_amiga_catalog.py"
+SOURCE = ROOT / "locale/messages.def"
+U32 = struct.Struct(">I")
+
+
+def read_catalog(data):
+    assert data[:4] == b"FORM" and data[8:12] == b"CTLG"
+    assert U32.unpack_from(data, 4)[0] + 8 == len(data)
+    chunks = {}
+    at = 12
+    while at < len(data):
+        tag = data[at:at + 4]
+        size = U32.unpack_from(data, at + 4)[0]
+        at += 8
+        assert tag not in chunks and at + size <= len(data)
+        chunks[tag] = data[at:at + size]
+        at += size + (size & 1)
+    assert at == len(data)
+    entries = {}
+    at, strings = 0, chunks[b"STRS"]
+    while at < len(strings):
+        ident, size = struct.unpack_from(">II", strings, at)
+        at += 8
+        physical = (size + 3) & ~3
+        cell = strings[at:at + physical]
+        assert len(cell) == physical and size > 0 and b"\x00" in cell
+        text, padding = cell.split(b"\x00", 1)
+        assert not any(padding) and ident not in entries
+        entries[ident] = text
+        at += physical
+    return chunks, entries
+
+
+class CatalogTests(unittest.TestCase):
+    def run_compiler(self, source, out, *options):
+        return subprocess.run([sys.executable, TOOL, source, out, *options], capture_output=True, check=False)
+
+    def test_release_source(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "Catalogs/polski/Dolly.catalog"
+            run = self.run_compiler(SOURCE, path)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            original = path.read_bytes()
+            self.assertEqual(self.run_compiler(SOURCE, path).returncode, 0)
+            self.assertEqual(path.read_bytes(), original)
+        chunks, entries = read_catalog(original)
+        self.assertEqual(chunks[b"LANG"], b"polski\x00")
+        self.assertEqual(chunks[b"CSET"], bytes(32))
+        self.assertEqual(chunks[b"FVER"], b"$VER: Dolly.catalog 1.0 (15.12.2026)\x00")
+        self.assertEqual(entries[1], b"Ustawienia")
+        self.assertEqual(entries[25], b"\xdar\xf3d\xeeo")
+        self.assertEqual(entries[45], b"U\xfbyj")
+        self.assertNotIn(11, entries)  # Identical fallback: Disk Vet.
+        self.assertEqual(list(entries), sorted(entries))
+
+    def test_all_variants(self):
+        expected = {
+            "polski": (b"polski", 0), "polski-iso": (b"polski", 5),
+            "czech": (b"czech", 0), "čeština": (b"\xc3e\xd3tina", 0),
+            "français": (b"fran\xe7ais", 4), "deutsch": (b"deutsch", 4),
+            "suomi": (b"suomi", 4), "svenska": (b"svenska", 4), "italiano": (b"italiano", 4),
+        }
+        loaded = {}
+        with tempfile.TemporaryDirectory() as temp:
+            for name, (lang, codeset) in expected.items():
+                with self.subTest(name=name):
+                    out = Path(temp) / name / "Dolly.catalog"
+                    run = self.run_compiler(SOURCE, out, "--language", name)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    chunks, entries = read_catalog(out.read_bytes())
+                    self.assertEqual(chunks[b"LANG"], lang + b"\x00")
+                    self.assertEqual(chunks[b"CSET"], struct.pack(">I", codeset) + bytes(28))
+                    self.assertTrue(set(entries).issubset(range(1, 65)))
+                    self.assertGreater(len(entries), 45)
+                    loaded[name] = entries
+        self.assertEqual(loaded["polski-iso"][25], "Źródło".encode("iso8859_2"))
+        self.assertNotEqual(loaded["polski-iso"][25], loaded["polski"][25])
+        self.assertEqual(loaded["czech"], loaded["čeština"])
+        self.assertEqual(loaded["czech"][32], b"C\xc9l...")
+
+    def test_reject_duplicate_and_unencodable_strings(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            out = root / "invalid.catalog"
+            trans = root / "test.tsv"
+            for text in ["SETTINGS\tPróba\nSETTINGS\tDuplikat", "SETTINGS\tПример",
+                         "SETTINGS\tBad\x00", "UNKNOWN\tPróba"]:
+                trans.write_text(text, encoding="utf-8")
+                self.assertNotEqual(self.run_compiler(SOURCE, out, "--translation", trans).returncode, 0)
+                self.assertFalse(out.exists())
+
+    def test_catcomp_export(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            run = self.run_compiler(SOURCE, root / "Dolly.catalog", "--language", "polski-iso",
+                                    "--catcomp-dir", root / "catcomp")
+            self.assertEqual(run.returncode, 0, run.stderr)
+            descriptor = (root / "catcomp/Dolly.cd").read_text(encoding="ascii")
+            self.assertIn("SETTINGS (1//)\nSettings\n", descriptor)
+            ct = (root / "catcomp/Dolly.ct").read_text(encoding="iso8859_2")
+            self.assertIn("## language polski\n## codeset 5\n", ct)
+            self.assertIn("SOURCE\nŹródło\n", ct)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,64 @@
+SETTINGS	Einstellungen
+IO_OVERRIDE	I/O-Parameter...
+PROJECT	Projekt
+RESUME_OPERATION	Vorgang fortsetzen...
+ABOUT	Über Dolly...
+SURFACE_SCAN	Oberflächenprüfung
+INFORMATION	Information
+COPY	Kopieren
+RESTORE_IMAGE	Image zurückspielen
+CREATE_IMAGE	Image erstellen
+DISK_VET	Disk Vet
+RAW_IMAGE	RAW-Image
+NOT_COMPRESSED	Unkomprimiert
+FAST	Schnell
+COMPACT	Kompakt
+SECTOR_COPY	Sektor für Sektor
+SMART_COPY	Smart Copy
+CLONE_RESIZE	Klonen und anpassen
+FS_AUDIT	Dateisystem prüfen
+RDB_RECOVERY	RDB-Rettung
+UNDELETE	Dateien retten
+VALIDATE_FFS	OFS/FFS validieren
+UNFORMAT	Format rückgängig
+OPERATION	Vorgang
+SOURCE	Quelle
+DESTINATION	Ziel
+PHYSICAL_DEVICE	Physisches Gerät
+LOGICAL_DEVICE	Logisches Gerät
+PARTITION	Partition
+FILE	Datei
+SOURCE_BUTTON	Quelle...
+DESTINATION_BUTTON	Ziel...
+START	Start
+PAUSE	Pause
+RESUME	Fortsetzen
+STOP	Stopp
+DETAILS	Details
+OPERATION_CONTROL	Steuerung
+STATUS	Status
+PROGRESS	Fortschritt:
+NOT_REQUIRED	<nicht erforderlich>
+CONVERT_TO_FLAT	In RAW umwandeln
+CONVERT_TO_DLY	In IFF DOLY umwandeln
+CONVERT_IMAGE	Image umwandeln
+USE	Übernehmen
+CANCEL	Abbrechen
+QUERY	Abfragen
+DEVICE	Treiber
+UNIT	Einheit
+OBJECT_INFO	Objektinformationen
+BROWSE_FILE	Datei auswählen...
+PICK_SOURCE_DEVICE	Dolly - physisches Quellgerät auswählen
+PICK_SOURCE_LOGICAL	Dolly - logisches Quellgerät auswählen
+PICK_SOURCE_PART	Dolly - Quellpartition auswählen
+PICK_SOURCE_FILE	Dolly - Quelldatei auswählen
+PICK_TARGET_DEVICE	Dolly - physisches Zielgerät auswählen
+PICK_TARGET_LOGICAL	Dolly - logisches Zielgerät auswählen
+PICK_TARGET_PART	Dolly - Zielpartition auswählen
+PICK_TARGET_FILE	Dolly - Zieldatei auswählen
+SELECTED_FILE	Ausgewählte Datei
+SELECTED_DEVICE	Ausgewähltes Gerät
+FILE_INFO	Dateiinfo
+REGISTERED_DOS	Registrierte DOS-Geräte (nur Lesen)
+CHOOSE_DRIVER	Gerätetreiber auswählen

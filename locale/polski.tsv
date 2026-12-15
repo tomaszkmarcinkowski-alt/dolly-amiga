@@ -1,0 +1,64 @@
+SETTINGS	Ustawienia
+IO_OVERRIDE	Parametry I/O...
+PROJECT	Projekt
+RESUME_OPERATION	Wznów operację...
+ABOUT	O programie...
+SURFACE_SCAN	Skan powierzchni
+INFORMATION	Informacje
+COPY	Kopiuj
+RESTORE_IMAGE	Przywróć obraz
+CREATE_IMAGE	Utwórz obraz
+DISK_VET	Disk Vet
+RAW_IMAGE	Obraz RAW
+NOT_COMPRESSED	Bez kompresji
+FAST	Szybka
+COMPACT	Zwięzła
+SECTOR_COPY	Sektor po sektorze
+SMART_COPY	Smart Copy
+CLONE_RESIZE	Klonuj i skaluj
+FS_AUDIT	Kontrola systemu
+RDB_RECOVERY	Odzyskiwanie RDB
+UNDELETE	Odzyskaj pliki
+VALIDATE_FFS	Walidacja OFS/FFS
+UNFORMAT	Cofnij format
+OPERATION	Operacja
+SOURCE	Źródło
+DESTINATION	Cel
+PHYSICAL_DEVICE	Urządzenie fiz.
+LOGICAL_DEVICE	Urządzenie log.
+PARTITION	Partycja
+FILE	Plik
+SOURCE_BUTTON	Źródło...
+DESTINATION_BUTTON	Cel...
+START	Start
+PAUSE	Pauza
+RESUME	Wznów
+STOP	Stop
+DETAILS	Szczegóły
+OPERATION_CONTROL	Sterowanie operacją
+STATUS	Stan
+PROGRESS	Postęp:
+NOT_REQUIRED	<nie dotyczy>
+CONVERT_TO_FLAT	Konwertuj na RAW
+CONVERT_TO_DLY	Konwertuj na DOLY
+CONVERT_IMAGE	Konwertuj obraz
+USE	Użyj
+CANCEL	Anuluj
+QUERY	Odczytaj
+DEVICE	Sterownik
+UNIT	Jednostka
+OBJECT_INFO	Informacje o obiekcie
+BROWSE_FILE	Wybierz plik...
+PICK_SOURCE_DEVICE	Dolly - wybierz urządzenie źródłowe
+PICK_SOURCE_LOGICAL	Dolly - wybierz źródło logiczne
+PICK_SOURCE_PART	Dolly - wybierz partycję źródłową
+PICK_SOURCE_FILE	Dolly - wybierz plik źródłowy
+PICK_TARGET_DEVICE	Dolly - wybierz urządzenie docelowe
+PICK_TARGET_LOGICAL	Dolly - wybierz cel logiczny
+PICK_TARGET_PART	Dolly - wybierz partycję docelową
+PICK_TARGET_FILE	Dolly - wybierz plik docelowy
+SELECTED_FILE	Wybrany plik
+SELECTED_DEVICE	Wybrane urządzenie
+FILE_INFO	Dane pliku
+REGISTERED_DOS	Urządzenia DOS (tylko odczyt)
+CHOOSE_DRIVER	Wybierz sterownik

@@ -1,0 +1,64 @@
+SETTINGS	Nastavení
+IO_OVERRIDE	Parametry I/O...
+PROJECT	Projekt
+RESUME_OPERATION	Pokračovat v operaci...
+ABOUT	O programu...
+SURFACE_SCAN	Kontrola povrchu
+INFORMATION	Informace
+COPY	Kopírovat
+RESTORE_IMAGE	Obnovit z obrazu
+CREATE_IMAGE	Vytvořit obraz
+DISK_VET	Disk Vet
+RAW_IMAGE	Obraz RAW
+NOT_COMPRESSED	Bez komprese
+FAST	Rychlá
+COMPACT	Kompaktní
+SECTOR_COPY	Sektor po sektoru
+SMART_COPY	Smart Copy
+CLONE_RESIZE	Klonovat a upravit
+FS_AUDIT	Kontrola FS
+RDB_RECOVERY	Obnova RDB
+UNDELETE	Obnovit soubory
+VALIDATE_FFS	Ověřit OFS/FFS
+UNFORMAT	Vrátit formátování
+OPERATION	Operace
+SOURCE	Zdroj
+DESTINATION	Cíl
+PHYSICAL_DEVICE	Fyzické zařízení
+LOGICAL_DEVICE	Logické zařízení
+PARTITION	Oddíl
+FILE	Soubor
+SOURCE_BUTTON	Zdroj...
+DESTINATION_BUTTON	Cíl...
+START	Spustit
+PAUSE	Pozastavit
+RESUME	Pokračovat
+STOP	Zastavit
+DETAILS	Podrobnosti
+OPERATION_CONTROL	Ovládání operace
+STATUS	Stav
+PROGRESS	Průběh:
+NOT_REQUIRED	<není třeba>
+CONVERT_TO_FLAT	Převést na RAW
+CONVERT_TO_DLY	Převést na IFF DOLY
+CONVERT_IMAGE	Převést obraz
+USE	Použít
+CANCEL	Zrušit
+QUERY	Načíst
+DEVICE	Ovladač
+UNIT	Jednotka
+OBJECT_INFO	Informace o objektu
+BROWSE_FILE	Vybrat soubor...
+PICK_SOURCE_DEVICE	Dolly - výběr fyzického zdroje
+PICK_SOURCE_LOGICAL	Dolly - výběr logického zdroje
+PICK_SOURCE_PART	Dolly - výběr zdrojového oddílu
+PICK_SOURCE_FILE	Dolly - výběr zdrojového souboru
+PICK_TARGET_DEVICE	Dolly - výběr fyzického cíle
+PICK_TARGET_LOGICAL	Dolly - výběr logického cíle
+PICK_TARGET_PART	Dolly - výběr cílového oddílu
+PICK_TARGET_FILE	Dolly - výběr cílového souboru
+SELECTED_FILE	Vybraný soubor
+SELECTED_DEVICE	Vybrané zařízení
+FILE_INFO	Informace o souboru
+REGISTERED_DOS	Registrovaná zařízení DOS (jen čtení)
+CHOOSE_DRIVER	Vyberte ovladač zařízení

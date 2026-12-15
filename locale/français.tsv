@@ -1,0 +1,64 @@
+SETTINGS	Réglages
+IO_OVERRIDE	Paramètres E/S...
+PROJECT	Projet
+RESUME_OPERATION	Reprendre...
+ABOUT	À propos...
+SURFACE_SCAN	Test de surface
+INFORMATION	Informations
+COPY	Copier
+RESTORE_IMAGE	Restaurer l'image
+CREATE_IMAGE	Créer une image
+DISK_VET	Disk Vet
+RAW_IMAGE	Image RAW
+NOT_COMPRESSED	Sans compression
+FAST	Rapide
+COMPACT	Compacte
+SECTOR_COPY	Secteur par secteur
+SMART_COPY	Smart Copy
+CLONE_RESIZE	Cloner et ajuster
+FS_AUDIT	Vérif. du système
+RDB_RECOVERY	Récupération RDB
+UNDELETE	Récup. de fichiers
+VALIDATE_FFS	Valider OFS/FFS
+UNFORMAT	Annuler formatage
+OPERATION	Opération
+SOURCE	Source
+DESTINATION	Destination
+PHYSICAL_DEVICE	Périphérique phys.
+LOGICAL_DEVICE	Périphérique log.
+PARTITION	Partition
+FILE	Fichier
+SOURCE_BUTTON	Source...
+DESTINATION_BUTTON	Destination...
+START	Lancer
+PAUSE	Pause
+RESUME	Reprendre
+STOP	Arrêt
+DETAILS	Détails
+OPERATION_CONTROL	Commandes
+STATUS	État
+PROGRESS	Progression :
+NOT_REQUIRED	<non requis>
+CONVERT_TO_FLAT	Convertir en RAW
+CONVERT_TO_DLY	Convertir en DOLY
+CONVERT_IMAGE	Convertir l'image
+USE	Utiliser
+CANCEL	Annuler
+QUERY	Interroger
+DEVICE	Pilote
+UNIT	Unité
+OBJECT_INFO	Infos sur l'objet
+BROWSE_FILE	Choisir un fichier...
+PICK_SOURCE_DEVICE	Dolly - choisir le périphérique physique source
+PICK_SOURCE_LOGICAL	Dolly - choisir le périphérique logique source
+PICK_SOURCE_PART	Dolly - choisir la partition source
+PICK_SOURCE_FILE	Dolly - choisir le fichier source
+PICK_TARGET_DEVICE	Dolly - choisir le périphérique physique de destination
+PICK_TARGET_LOGICAL	Dolly - choisir le périphérique logique de destination
+PICK_TARGET_PART	Dolly - choisir la partition de destination
+PICK_TARGET_FILE	Dolly - choisir le fichier de destination
+SELECTED_FILE	Fichier sélectionné
+SELECTED_DEVICE	Périphérique choisi
+FILE_INFO	Infos sur le fichier
+REGISTERED_DOS	Périphériques DOS (lecture seule)
+CHOOSE_DRIVER	Choisir un pilote

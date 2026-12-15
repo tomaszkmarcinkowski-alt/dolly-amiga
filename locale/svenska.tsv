@@ -1,0 +1,64 @@
+SETTINGS	Inställningar
+IO_OVERRIDE	Åsidosätt I/O...
+PROJECT	Projekt
+RESUME_OPERATION	Återuppta åtgärd...
+ABOUT	Om Dolly...
+SURFACE_SCAN	Ytkontroll
+INFORMATION	Information
+COPY	Kopiera
+RESTORE_IMAGE	Återställ avbild
+CREATE_IMAGE	Skapa avbild
+DISK_VET	Disk Vet
+RAW_IMAGE	RAW-avbild
+NOT_COMPRESSED	Okomprimerad
+FAST	Snabb
+COMPACT	Kompakt
+SECTOR_COPY	Sektor för sektor
+SMART_COPY	Smart Copy
+CLONE_RESIZE	Klona och anpassa
+FS_AUDIT	Filsystemkontroll
+RDB_RECOVERY	Återställ RDB
+UNDELETE	Återställ filer
+VALIDATE_FFS	Validera OFS/FFS
+UNFORMAT	Ångra formatering
+OPERATION	Åtgärd
+SOURCE	Källa
+DESTINATION	Mål
+PHYSICAL_DEVICE	Fysisk enhet
+LOGICAL_DEVICE	Logisk enhet
+PARTITION	Partition
+FILE	Fil
+SOURCE_BUTTON	Källa...
+DESTINATION_BUTTON	Mål...
+START	Starta
+PAUSE	Pausa
+RESUME	Fortsätt
+STOP	Stoppa
+DETAILS	Detaljer
+OPERATION_CONTROL	Styrning
+STATUS	Status
+PROGRESS	Förlopp:
+NOT_REQUIRED	<behövs ej>
+CONVERT_TO_FLAT	Konvertera till RAW
+CONVERT_TO_DLY	Konv. till IFF DOLY
+CONVERT_IMAGE	Konvertera avbild
+USE	Använd
+CANCEL	Avbryt
+QUERY	Läs info
+DEVICE	Enhet
+UNIT	Enhetsnr
+OBJECT_INFO	Objektinformation
+BROWSE_FILE	Välj fil...
+PICK_SOURCE_DEVICE	Dolly - välj fysisk källenhet
+PICK_SOURCE_LOGICAL	Dolly - välj logisk källenhet
+PICK_SOURCE_PART	Dolly - välj källpartition
+PICK_SOURCE_FILE	Dolly - välj källfil
+PICK_TARGET_DEVICE	Dolly - välj fysisk målenhet
+PICK_TARGET_LOGICAL	Dolly - välj logisk målenhet
+PICK_TARGET_PART	Dolly - välj målpartition
+PICK_TARGET_FILE	Dolly - välj målfil
+SELECTED_FILE	Vald fil
+SELECTED_DEVICE	Vald enhet
+FILE_INFO	Filinformation
+REGISTERED_DOS	Registrerade DOS-enheter (skrivskyddade)
+CHOOSE_DRIVER	Välj drivrutin

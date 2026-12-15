@@ -6,6 +6,8 @@ Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga compu
 
 [Installation](docs/INSTALLATION.md#install-dolly-alpha-11) · [Revision history](docs/REVISION_HISTORY.md#alpha-11-prerelease) · [Qualification](docs/DISK_VET_ALPHA11.md)
 
+Development: [optional AmigaOS interface catalogs](docs/LOCALIZATION.md) are being integrated on the localization branch.
+
 ## What's new in Alpha 11
 
 - Disk Vet can selectively undo Quick Format in place without a pre-format image on eligible OFS/FFS (DOS/0–7), SFS/0, SFS/2 and PFS/3 partitions.

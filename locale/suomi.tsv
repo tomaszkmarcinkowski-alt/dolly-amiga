@@ -1,0 +1,64 @@
+SETTINGS	Asetukset
+IO_OVERRIDE	I/O-asetukset...
+PROJECT	Projekti
+RESUME_OPERATION	Jatka toimintoa...
+ABOUT	Tietoja...
+SURFACE_SCAN	Pintatarkistus
+INFORMATION	Tiedot
+COPY	Kopioi
+RESTORE_IMAGE	Palauta levykuva
+CREATE_IMAGE	Luo levykuva
+DISK_VET	Disk Vet
+RAW_IMAGE	RAW-levykuva
+NOT_COMPRESSED	Pakkaamaton
+FAST	Nopea
+COMPACT	Tiivis
+SECTOR_COPY	Sektori sektorilta
+SMART_COPY	Smart Copy
+CLONE_RESIZE	Kloonaa ja skaalaa
+FS_AUDIT	Tiedostojärj. tark.
+RDB_RECOVERY	Palauta RDB
+UNDELETE	Palauta tiedostot
+VALIDATE_FFS	Validoi OFS/FFS
+UNFORMAT	Kumoa alustus
+OPERATION	Toiminto
+SOURCE	Lähde
+DESTINATION	Kohde
+PHYSICAL_DEVICE	Fyysinen laite
+LOGICAL_DEVICE	Looginen laite
+PARTITION	Osio
+FILE	Tiedosto
+SOURCE_BUTTON	Lähde...
+DESTINATION_BUTTON	Kohde...
+START	Käynnistä
+PAUSE	Tauko
+RESUME	Jatka
+STOP	Pysäytä
+DETAILS	Lisätiedot
+OPERATION_CONTROL	Toiminnon ohjaus
+STATUS	Tila
+PROGRESS	Edistyminen:
+NOT_REQUIRED	<ei tarvita>
+CONVERT_TO_FLAT	Muunna RAW-kuvaksi
+CONVERT_TO_DLY	Muunna IFF DOLYksi
+CONVERT_IMAGE	Muunna levykuva
+USE	Käytä
+CANCEL	Peruuta
+QUERY	Lue tiedot
+DEVICE	Laite
+UNIT	Yksikkö
+OBJECT_INFO	Kohteen tiedot
+BROWSE_FILE	Valitse tiedosto...
+PICK_SOURCE_DEVICE	Dolly - valitse fyysinen lähdelaite
+PICK_SOURCE_LOGICAL	Dolly - valitse looginen lähdelaite
+PICK_SOURCE_PART	Dolly - valitse lähdeosio
+PICK_SOURCE_FILE	Dolly - valitse lähdetiedosto
+PICK_TARGET_DEVICE	Dolly - valitse fyysinen kohdelaite
+PICK_TARGET_LOGICAL	Dolly - valitse looginen kohdelaite
+PICK_TARGET_PART	Dolly - valitse kohdeosio
+PICK_TARGET_FILE	Dolly - valitse kohdetiedosto
+SELECTED_FILE	Valittu tiedosto
+SELECTED_DEVICE	Valittu laite
+FILE_INFO	Tiedoston tiedot
+REGISTERED_DOS	Rekisteröidyt DOS-laitteet (vain luku)
+CHOOSE_DRIVER	Valitse laiteajuri

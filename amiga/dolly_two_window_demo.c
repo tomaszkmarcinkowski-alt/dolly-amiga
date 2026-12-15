@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_operation_plugin.h"
 #include "dolly_amiga_frame.h"
 #include "dolly_amiga_group_frame.h"
@@ -147,11 +148,11 @@ static struct Menu *settings_menu;
 #define ABOUT_ITEM FULLMENUNUM(1,1,NOSUB)
 
 static struct NewMenu settings_items[]={
-    {NM_TITLE,(STRPTR)"Settings",NULL,0,0,NULL},
-    {NM_ITEM,(STRPTR)"I/O override...",NULL,0,0,NULL},
-    {NM_TITLE,(STRPTR)"Project",NULL,0,0,NULL},
-    {NM_ITEM,(STRPTR)"Resume operation...",NULL,0,0,NULL},
-    {NM_ITEM,(STRPTR)"About...",NULL,0,0,NULL},
+    {NM_TITLE,NULL,NULL,0,0,NULL},
+    {NM_ITEM,NULL,NULL,0,0,NULL},
+    {NM_TITLE,NULL,NULL,0,0,NULL},
+    {NM_ITEM,NULL,NULL,0,0,NULL},
+    {NM_ITEM,NULL,NULL,0,0,NULL},
     {NM_END,NULL,NULL,0,0,NULL}
 };
 static struct DrawInfo *screen_info;
@@ -186,14 +187,7 @@ static DollyEndpointPicker *endpoint_picker;
 static DollyEndpoint pending_endpoint;
 enum { PICKER_PENDING_NONE,PICKER_PENDING_SOURCE,PICKER_PENDING_DESTINATION };
 static unsigned pending_endpoint_role;
-static STRPTR demo_operations[]={
-    (STRPTR)"Surface Scan",
-    (STRPTR)"Information",
-    (STRPTR)"Copy",
-    (STRPTR)"Restore Image",
-    (STRPTR)"Create Image",
-    (STRPTR)"Disk Vet",NULL
-};
+static STRPTR demo_operations[7];
 static const char *demo_descriptions[]={
     "Read-only scan of source blocks.",
     "Inspect device and partition layout.",
@@ -203,16 +197,12 @@ static const char *demo_descriptions[]={
     "Disk Vet: audit OFS/FFS or supported SFS metadata.",
     "RDB Recovery: review surviving PART evidence without writing."
 };
-static STRPTR image_types[]={(STRPTR)"RAW image",(STRPTR)"IFF DOLY",NULL};
-static STRPTR raw_image_types[]={(STRPTR)"RAW image",NULL};
-static STRPTR compression_types[]={
-    (STRPTR)"Not compressed",(STRPTR)"Fast",(STRPTR)"Compact",NULL
-};
-static STRPTR copy_modes[]={
-    (STRPTR)"Sector-to-sector",(STRPTR)"Smart Copy",(STRPTR)"Clone and resize",NULL
-};
+static STRPTR image_types[3];
+static STRPTR raw_image_types[2];
+static STRPTR compression_types[4];
+static STRPTR copy_modes[4];
 enum { VET_AUDIT_MODE, VET_RDB_MODE, VET_HISTORY_MODE, VET_VALIDATE_MODE, VET_UNFORMAT_MODE, VET_MODE_COUNT };
-static STRPTR vet_modes[]={(STRPTR)"Filesystem audit",(STRPTR)"RDB Recovery",(STRPTR)"Undelete",(STRPTR)"Validate OFS/FFS",(STRPTR)"Unformat",NULL};
+static STRPTR vet_modes[6];
 static unsigned vet_mode;
 static const char *undelete_unavailable,*diagnostics_unavailable,*rdb_unavailable;
 static unsigned image_type,compression_type,copy_mode;
@@ -286,11 +276,43 @@ static int destination_button_available(void) {
 static DollyEndpointMode medium_modes[2]={DOLLY_MODE_PHYSICAL,DOLLY_MODE_PHYSICAL};
 static int main_cycle_rebuild;
 static STRPTR blank_cycle_labels[]={(STRPTR)"",NULL};
-static const char *const selector_titles[]={"Operation","Source","Destination"};
-static STRPTR medium_names[]={
-    (STRPTR)"Physical device",(STRPTR)"Logical device",
-    (STRPTR)"Partition",(STRPTR)"File"
-};
+static const char *selector_titles[3];
+static STRPTR medium_names[4];
+
+static void localize_main_controls(void) {
+    settings_items[0].nm_Label=(STRPTR)DOLLY_TEXT(SETTINGS);
+    settings_items[1].nm_Label=(STRPTR)DOLLY_TEXT(IO_OVERRIDE);
+    settings_items[2].nm_Label=(STRPTR)DOLLY_TEXT(PROJECT);
+    settings_items[3].nm_Label=(STRPTR)DOLLY_TEXT(RESUME_OPERATION);
+    settings_items[4].nm_Label=(STRPTR)DOLLY_TEXT(ABOUT);
+    demo_operations[0]=(STRPTR)DOLLY_TEXT(SURFACE_SCAN);
+    demo_operations[1]=(STRPTR)DOLLY_TEXT(INFORMATION);
+    demo_operations[2]=(STRPTR)DOLLY_TEXT(COPY);
+    demo_operations[3]=(STRPTR)DOLLY_TEXT(RESTORE_IMAGE);
+    demo_operations[4]=(STRPTR)DOLLY_TEXT(CREATE_IMAGE);
+    demo_operations[5]=(STRPTR)DOLLY_TEXT(DISK_VET);
+    image_types[0]=(STRPTR)DOLLY_TEXT(RAW_IMAGE);
+    image_types[1]=(STRPTR)"IFF DOLY";
+    raw_image_types[0]=(STRPTR)DOLLY_TEXT(RAW_IMAGE);
+    compression_types[0]=(STRPTR)DOLLY_TEXT(NOT_COMPRESSED);
+    compression_types[1]=(STRPTR)DOLLY_TEXT(FAST);
+    compression_types[2]=(STRPTR)DOLLY_TEXT(COMPACT);
+    copy_modes[0]=(STRPTR)DOLLY_TEXT(SECTOR_COPY);
+    copy_modes[1]=(STRPTR)DOLLY_TEXT(SMART_COPY);
+    copy_modes[2]=(STRPTR)DOLLY_TEXT(CLONE_RESIZE);
+    vet_modes[0]=(STRPTR)DOLLY_TEXT(FS_AUDIT);
+    vet_modes[1]=(STRPTR)DOLLY_TEXT(RDB_RECOVERY);
+    vet_modes[2]=(STRPTR)DOLLY_TEXT(UNDELETE);
+    vet_modes[3]=(STRPTR)DOLLY_TEXT(VALIDATE_FFS);
+    vet_modes[4]=(STRPTR)DOLLY_TEXT(UNFORMAT);
+    selector_titles[0]=DOLLY_TEXT(OPERATION);
+    selector_titles[1]=DOLLY_TEXT(SOURCE);
+    selector_titles[2]=DOLLY_TEXT(DESTINATION);
+    medium_names[0]=(STRPTR)DOLLY_TEXT(PHYSICAL_DEVICE);
+    medium_names[1]=(STRPTR)DOLLY_TEXT(LOGICAL_DEVICE);
+    medium_names[2]=(STRPTR)DOLLY_TEXT(PARTITION);
+    medium_names[3]=(STRPTR)DOLLY_TEXT(FILE);
+}
 
 static MAIN_UI_SIZE void prepare_medium_modes(DollyDemoView *v) {
     const unsigned masks[]={source_mode_mask(),destination_mode_mask()};
@@ -339,9 +361,10 @@ static MAIN_UI_SIZE LONG place_main_rows(DemoLayout *d,const struct TextFont *fo
 static MAIN_UI_SIZE LONG main_selector_width(struct RastPort *rp) {
     LONG width=0;
     unsigned i;
-    static const char *const extra_labels[]={
-        "<not required>","Destination...",
-        "Sector-to-sector","Clone and resize","Not compressed"
+    const char *const extra_labels[]={
+        DOLLY_TEXT(NOT_REQUIRED),DOLLY_TEXT(DESTINATION_BUTTON),
+        DOLLY_TEXT(SECTOR_COPY),DOLLY_TEXT(CLONE_RESIZE),DOLLY_TEXT(NOT_COMPRESSED),
+        DOLLY_TEXT(CONVERT_TO_FLAT),DOLLY_TEXT(CONVERT_TO_DLY),DOLLY_TEXT(CONVERT_IMAGE)
     };
     for(i=0;i<sizeof(extra_labels)/sizeof(extra_labels[0]);++i) {
         LONG label=TextLength(rp,(STRPTR)extra_labels[i],strlen(extra_labels[i]));
@@ -360,7 +383,7 @@ static MAIN_UI_SIZE LONG main_selector_width(struct RastPort *rp) {
         if(label>width)width=label;
     }
     {
-        LONG details=2*(TextLength(rp,(STRPTR)"Details",7)+12);
+        LONG details=2*(TextLength(rp,(STRPTR)DOLLY_TEXT(DETAILS),strlen(DOLLY_TEXT(DETAILS)))+12);
         width+=30;
         if(width<details)width=details;
     }
@@ -523,9 +546,12 @@ static unsigned operation_options(DollyOperationOption options[2]) {
         return 2;
     case DOLLY_DEMO_COPY:
         if(converting_files()) {
-            static STRPTR to_flat[]={(STRPTR)"Convert to flat",NULL};
-            static STRPTR to_dly[]={(STRPTR)"Convert to IFF DOLY",NULL};
-            static STRPTR not_valid[]={(STRPTR)"Convert image",NULL};
+            static STRPTR to_flat[2];
+            to_flat[0]=(STRPTR)DOLLY_TEXT(CONVERT_TO_FLAT);
+            static STRPTR to_dly[2];
+            to_dly[0]=(STRPTR)DOLLY_TEXT(CONVERT_TO_DLY);
+            static STRPTR not_valid[2];
+            not_valid[0]=(STRPTR)DOLLY_TEXT(CONVERT_IMAGE);
             options[0]=(DollyOperationOption){MAIN_COPY_MODE_ID,
                 !conversion_source_valid?not_valid:
                 convert_target_format()==DOLLY_IMAGE_RAW?to_flat:to_dly,0,1};
@@ -544,9 +570,9 @@ static unsigned operation_options(DollyOperationOption options[2]) {
 }
 
 static const char *action_label(int main_window) {
-    if(operation.state==DOLLY_OP_PAUSED)return "Resume";
-    if(operation.state==DOLLY_OP_RUNNING || !main_window)return "Pause";
-    return "Start";
+    if(operation.state==DOLLY_OP_PAUSED)return DOLLY_TEXT(RESUME);
+    if(operation.state==DOLLY_OP_RUNNING || !main_window)return DOLLY_TEXT(PAUSE);
+    return DOLLY_TEXT(START);
 }
 static int quit_blocked;
 static const char *image_source_name(void) {
@@ -850,7 +876,7 @@ static void update_main_status(void) {
                     &selected_source);
     if(need)
         format_endpoint(main_view.target_label,sizeof(main_view.target_label),&selected_target);
-    else text_copy(main_view.target_label,sizeof(main_view.target_label),"<not required>");
+    else text_copy(main_view.target_label,sizeof(main_view.target_label),DOLLY_TEXT(NOT_REQUIRED));
     if(main_view.window) {
         DemoLayout *d=&main_view.l;
         clip_main(main_view.source_label,d->selector_w[1]-8);
@@ -1057,7 +1083,7 @@ static MAIN_UI_SIZE int calculate_layout(DollyDemoView *v,int main_window) {
         d.details_x=d.selector_x[2]+d.selector_w[2]-d.details_w;
         d.main_status_left=d.left+inset;
         d.main_status_right=d.right-inset;
-        d.progress_x=d.main_status_left+TextLength(w->RPort,(STRPTR)"Progress:",9)+8;
+        d.progress_x=d.main_status_left+TextLength(w->RPort,(STRPTR)DOLLY_TEXT(PROGRESS),strlen(DOLLY_TEXT(PROGRESS)))+8;
     } else {
         if(avail_w<248 || avail_h<140)return 0;
         const DollyAmigaProgressFooter footer=
@@ -1192,11 +1218,11 @@ static MAIN_UI_SIZE int rebuild_gadgets(DollyDemoView *v,int main_window) {
         prepare_medium_modes(v);
         update_main_status();
         last=make_button(last,v,MAIN_SOURCE_ID,d->selector_x[1],d->endpoint_button_y,
-                         d->selector_w[1],"Source...");
+                         d->selector_w[1],DOLLY_TEXT(SOURCE_BUTTON));
         if(!last)return 0;
         v->device=last;
         last=make_button(last,v,MAIN_TARGET_ID,d->selector_x[2],d->endpoint_button_y,
-                         d->selector_w[2],"Destination...");
+                         d->selector_w[2],DOLLY_TEXT(DESTINATION_BUTTON));
         if(!last)return 0;
         v->target_button=last;
         last=make_selector(last,v,MAIN_OPERATION_ID,0,d->selector_y,
@@ -1220,7 +1246,7 @@ static MAIN_UI_SIZE int rebuild_gadgets(DollyDemoView *v,int main_window) {
             v->operation_options[i]=last;
         }
         last=make_button(last,v,MAIN_SETTINGS_ID,d->selector_x[0],d->controls_y,
-                         d->selector_w[0],"Settings");
+                         d->selector_w[0],DOLLY_TEXT(SETTINGS));
         if(!last)return 0;
         v->settings=last;
         last=make_button(last,v,MAIN_START_ID,d->selector_x[1],d->controls_y,
@@ -1231,11 +1257,11 @@ static MAIN_UI_SIZE int rebuild_gadgets(DollyDemoView *v,int main_window) {
         if(last->GadgetText)last->GadgetText->FrontPen=system_pen(SHINEPEN);
         v->start=last;
         last=make_button(last,v,MAIN_STOP_ID,d->selector_x[2],d->controls_y,
-                         d->selector_w[2],"Stop");
+                         d->selector_w[2],DOLLY_TEXT(STOP));
         if(!last)return 0;
         v->stop=last;
         last=make_button(last,v,MAIN_DETAILS_ID,d->details_x,d->main_progress_y,
-                         d->details_w,"Details");
+                         d->details_w,DOLLY_TEXT(DETAILS));
         if(!last)return 0;
         v->details=last;
         render_main_status(1);
@@ -1465,7 +1491,7 @@ static void draw_main_progress(int full) {
     if(full) {
         SetDrMd(rp,JAM1);
         fill(rp,system_pen(BACKGROUNDPEN),d->main_status_left,y,d->progress_x-1,y+h-1);
-        label(w,d->main_status_left,y+(h-rp->TxHeight)/2+rp->TxBaseline,"Progress:");
+        label(w,d->main_status_left,y+(h-rp->TxHeight)/2+rp->TxBaseline,DOLLY_TEXT(PROGRESS));
         if(disabled)ghost_area(rp,d->main_status_left,y,d->progress_x-1,y+h-1);
         main_view.bar_disabled=disabled;
     }
@@ -1507,12 +1533,12 @@ static void draw_main_static(void) {
                   d->main_status_right-d->main_status_left+1,d->selector_h+4,tags);
     const DollyAmigaGroupFrame controls={
         d->group_left[0],d->main_control_y,d->group_right[2],
-        d->main_control_bottom,"Operation Control"
+        d->main_control_bottom,DOLLY_TEXT(OPERATION_CONTROL)
     };
     dolly_amiga_group_frame(main_view.window->RPort,screen_info,&controls);
     const DollyAmigaGroupFrame status={
         d->group_left[0],d->main_status_title_y,d->group_right[2],
-        d->main_status_bottom,"Status"
+        d->main_status_bottom,DOLLY_TEXT(STATUS)
     };
     dolly_amiga_group_frame(main_view.window->RPort,screen_info,&status);
     draw_endpoint_frames();
@@ -2393,7 +2419,14 @@ static void close_main_window(void) {
 static MAIN_UI_SIZE int open_main_with_fallback(void) {
     if(open_main_window())return 1;
     close_main_window();
-    if(!dolly_amiga_fonts_use_topaz() || !open_main_window())return 0;
+    if(!dolly_amiga_fonts_use_topaz() || !open_main_window()) {
+        close_main_window();
+        /* An oversized third-party translation must not prevent launch.
+         * Keep its catalog alive until the last window has closed. */
+        if(!dolly_amiga_locale_use_english())return 0;
+        localize_main_controls();
+        return open_main_window();
+    }
     dolly_amiga_easy_request(main_view.window,"Dolly - Font",
         "The selected font does not fit this screen. Dolly will use Topaz 8.","OK",NULL,NULL);
     return 1;
@@ -2419,6 +2452,8 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
        (ULONG)public_screen->Height<256ul)goto cleanup;
     screen_info=GetScreenDrawInfo(public_screen);
     if(!screen_info)goto cleanup;
+    dolly_amiga_locale_open();
+    localize_main_controls();
     prefs_error=dolly_amiga_prefs_load(argc,argv);
     undelete_unavailable=dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE);
     if(!undelete_unavailable)
@@ -2666,6 +2701,7 @@ cleanup:
     hide_sheep();
     dolly_amiga_io_settings_clear();
     close_main_window();
+    dolly_amiga_locale_close();
     dolly_amiga_frame_dispose();
     dolly_amiga_fonts_close();
     if(screen_info && public_screen)

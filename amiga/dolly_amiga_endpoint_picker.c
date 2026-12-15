@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_frame.h"
 #include "dolly_amiga_group_frame.h"
 #include "dolly_amiga_dialog_style.h"
@@ -48,11 +49,11 @@ extern struct DosLibrary *DOSBase;
 #define PICK_QUERY 515u
 #define PICK_DEVICE_BROWSE 523u
 
-static const char *const fixed_picker_title[2][4]={
-    {"Dolly - select source physical device","Dolly - select source logical device",
-     "Dolly - select source partition","Dolly - select source file"},
-    {"Dolly - select destination physical device","Dolly - select destination logical device",
-     "Dolly - select destination partition","Dolly - select destination file"}
+static const DollyMessage fixed_picker_title[2][4]={
+    {DOLLY_MSG_PICK_SOURCE_DEVICE,DOLLY_MSG_PICK_SOURCE_LOGICAL,
+     DOLLY_MSG_PICK_SOURCE_PART,DOLLY_MSG_PICK_SOURCE_FILE},
+    {DOLLY_MSG_PICK_TARGET_DEVICE,DOLLY_MSG_PICK_TARGET_LOGICAL,
+     DOLLY_MSG_PICK_TARGET_PART,DOLLY_MSG_PICK_TARGET_FILE}
 };
 
 /* The driver/unit lists contain DOS startup tuples and Exec candidates.
@@ -150,7 +151,7 @@ static PickerGeometry picker_geometry(const DollyEndpointPicker *p) {
     g.partition_number_w=g.device_entry_w=0;
     if(!device) {
         const LONG label_width=picker_text_span(w->RPort,p->mode==DOLLY_MODE_FILE?
-                                               "Selected file":"Selected device",140);
+                                               DOLLY_TEXT(SELECTED_FILE):DOLLY_TEXT(SELECTED_DEVICE),140);
         g.value_x=(WORD)(left+label_width);
         g.value_w=(WORD)(right-g.value_x);
     } else {
@@ -327,7 +328,7 @@ static int browse_device(DollyEndpointPicker *p,char name[DOLLY_PHYS_DRIVER_LEN]
     if(!AslBase)return 0;
     fr=(struct FileRequester *)AllocAslRequestTags(
         ASL_FileRequest,ASLFR_Window,(ULONG)p->window,
-        ASLFR_TitleText,(ULONG)"Select device driver",
+        ASLFR_TitleText,(ULONG)DOLLY_TEXT(CHOOSE_DRIVER),
         ASLFR_InitialDrawer,(ULONG)"DEVS:",
         ASLFR_DoPatterns,TRUE,ASLFR_InitialPattern,(ULONG)"#?.device",TAG_DONE);
     if(!fr)return 0;
@@ -752,7 +753,7 @@ static void captions(DollyEndpointPicker *p,const PickerGeometry *g) {
     SetDrMd(rp,JAM1);
     SetAPen(rp,info?info->dri_Pens[TEXTPEN]:1u);
     if(p->mode==DOLLY_MODE_PHYSICAL || p->mode==DOLLY_MODE_PARTITION) {
-        const char *const names[]={"Device","Unit","Partition"};
+        const char *const names[]={DOLLY_TEXT(DEVICE),DOLLY_TEXT(UNIT),DOLLY_TEXT(PARTITION)};
         const unsigned columns=p->mode==DOLLY_MODE_PHYSICAL?2u:3u;
         for(unsigned i=0;i<columns;++i) {
             WORD x,w;
@@ -760,24 +761,24 @@ static void captions(DollyEndpointPicker *p,const PickerGeometry *g) {
             dolly_amiga_section_heading(rp,info,x,g->list_label_top,x+w-1,names[i]);
         }
         dolly_amiga_section_heading(rp,info,g->left,g->details_label_top,g->right-1,
-                                   "Object Information");
+                                   DOLLY_TEXT(OBJECT_INFO));
     } else if(p->mode==DOLLY_MODE_LOGICAL) {
         dolly_amiga_section_heading(rp,info,g->left,g->list_label_top,g->right-1,
-                                   "Registered DOS devices (read-only)");
+                                   DOLLY_TEXT(REGISTERED_DOS));
     }
     /* Labels and recessed fields share a row, not separate vertical
      * lines. The same placement works on the reference 640x256 screen.
      */
     if(p->mode==DOLLY_MODE_FILE) {
         Move(rp,g->left,(LONG)g->path_y+g->baseline);
-        Text(rp,(STRPTR)"Selected file",13);
+        Text(rp,(STRPTR)DOLLY_TEXT(SELECTED_FILE),strlen(DOLLY_TEXT(SELECTED_FILE)));
         if(!p->role) {
             Move(rp,g->left,(LONG)g->detail_y+g->baseline);
-            Text(rp,(STRPTR)"File info",9);
+            Text(rp,(STRPTR)DOLLY_TEXT(FILE_INFO),strlen(DOLLY_TEXT(FILE_INFO)));
         }
     } else if(!physical_mode(p)) {
         Move(rp,g->left,(LONG)g->preview_y+g->baseline);
-        Text(rp,(STRPTR)"Selected device",15);
+        Text(rp,(STRPTR)DOLLY_TEXT(SELECTED_DEVICE),strlen(DOLLY_TEXT(SELECTED_DEVICE)));
     }
     if(info)FreeScreenDrawInfo(p->screen,info);
 }
@@ -905,7 +906,7 @@ static int rebuild(DollyEndpointPicker *p) {
             p->unit_text=last;
             last=button(last,p,&g,PICK_QUERY,
                         g.query_x,g.preview_y,
-                        g.query_w,"Query",0);
+                        g.query_w,DOLLY_TEXT(QUERY),0);
             if(!last)return 0;
         }
     }
@@ -926,7 +927,7 @@ static int rebuild(DollyEndpointPicker *p) {
     if(p->mode==DOLLY_MODE_FILE) {
         if(AslBase) {
             last=button(last,p,&g,PICK_FILE,g.left,g.browse_y,
-                        g.full_width,"Browse file...",0);
+                        g.full_width,DOLLY_TEXT(BROWSE_FILE),0);
             if(!last)return 0;
         }
         last=file_text(last,p,&g);
@@ -939,12 +940,12 @@ static int rebuild(DollyEndpointPicker *p) {
         }
     }
     last=button(last,p,&g,PICK_SELECT,g.left,g.action_y,
-                (WORD)picker_text_span(p->window->RPort,"Use",172),"Use",1);
+                (WORD)picker_text_span(p->window->RPort,DOLLY_TEXT(USE),172),DOLLY_TEXT(USE),1);
     if(!last)return 0;
     p->choose_button=last;
-    cancel_width=(WORD)picker_text_span(p->window->RPort,"Cancel",176);
+    cancel_width=(WORD)picker_text_span(p->window->RPort,DOLLY_TEXT(CANCEL),176);
     last=button(last,p,&g,PICK_CANCEL,
-                (WORD)(g.right-cancel_width),g.action_y,cancel_width,"Cancel",0);
+                (WORD)(g.right-cancel_width),g.action_y,cancel_width,DOLLY_TEXT(CANCEL),0);
     if(!last)return 0;
     AddGList(p->window,p->gadgets,(ULONG)-1,-1,NULL);
     p->gadgets_detached=0;
@@ -1024,7 +1025,7 @@ static LONG picker_initial_width(const DollyEndpointPicker *p) {
     LONG fields;
     SetFont(&measure,dolly_amiga_font(0));
     fields=3*(picker_number_span(&measure,10,58)+
-              picker_text_span(&measure,"Query",0)+8);
+              picker_text_span(&measure,DOLLY_TEXT(QUERY),0)+8);
     fields+=64; /* Horizontal margins and Intuition resize border. */
     return fields>606?fields:606;
 }
@@ -1094,7 +1095,7 @@ int dolly_picker_open(DollyEndpointPicker *p,struct Screen *screen,
     if(width>screen->Width-12)width=screen->Width-12;
     p->window=OpenWindowTags(NULL,
           WA_PubScreen,(ULONG)screen,
-          WA_Title,(ULONG)fixed_picker_title[role][p->mode],
+          WA_Title,(ULONG)dolly_amiga_text(fixed_picker_title[role][p->mode]),
           WA_Left,12,WA_Top,(ULONG)top,
           WA_Width,(ULONG)width,WA_Height,(ULONG)minheight,
           WA_MinWidth,(ULONG)width,WA_MinHeight,(ULONG)minheight,

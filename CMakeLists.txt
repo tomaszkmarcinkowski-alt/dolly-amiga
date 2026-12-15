@@ -486,7 +486,7 @@ if(DOLLY_NATIVE_ONLY)
       APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:Release>:-Os>")
 
     # Two concurrent views share a single C99 OperationSession.
-    add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c amiga/dolly_amiga_about.c amiga/dolly_amiga_progress.c amiga/dolly_amiga_disk_vet.c
+    add_executable(dolly-two-window-demo amiga/dolly_two_window_demo.c amiga/dolly_amiga_locale.c amiga/dolly_amiga_about.c amiga/dolly_amiga_progress.c amiga/dolly_amiga_disk_vet.c
       amiga/dolly_amiga_diagnostic_file.c amiga/dolly_amiga_raw_output.c src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_unformat_ffs_selective.c src/dolly_unformat_selective_txn.c src/dolly_unformat_resume_iff.c src/dolly_sha256.c src/dolly_unformat_selection.c src/dolly_sfs_rescue_hdf.c src/dolly_unformat_sfs.c src/dolly_unformat_pfs.c amiga/dolly_amiga_vet_audit.c
       src/dolly_rdb_review.c src/dolly_rdb_rebuild.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c
@@ -522,6 +522,30 @@ if(DOLLY_NATIVE_ONLY)
       target_compile_definitions(dolly-two-window-demo PRIVATE DOLLY_QA_SHAPESHIFTER_RESIZE=1)
     endif()
     # Private disposable HDF controller exercise; not part of a default build.
+    # Cross builds can run the optional catalog compiler on the host. A
+    # minimal toolchain without Python still builds Dolly with built-in English.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+      function(dolly_make_catalog language source_name output)
+        add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${output}"
+          COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/make_amiga_catalog.py"
+                  "${PROJECT_SOURCE_DIR}/locale/messages.def"
+                  "${CMAKE_CURRENT_BINARY_DIR}/${output}" --language "${language}"
+          DEPENDS tools/make_amiga_catalog.py locale/messages.def "locale/${source_name}.tsv"
+          VERBATIM)
+        set(dolly_catalog_outputs ${dolly_catalog_outputs}
+            "${CMAKE_CURRENT_BINARY_DIR}/${output}" PARENT_SCOPE)
+      endfunction()
+      foreach(language polski czech deutsch suomi svenska français italiano)
+        dolly_make_catalog("${language}" "${language}" "Catalogs/${language}/Dolly.catalog")
+      endforeach()
+      dolly_make_catalog("čeština" czech "Catalogs/čeština/Dolly.catalog")
+      dolly_make_catalog(polski polski "CatalogVariants/polski/AmigaPL/Dolly.catalog")
+      dolly_make_catalog(polski-iso polski "CatalogVariants/polski/ISO-8859-2/Dolly.catalog")
+      configure_file(locale/InstallPolishCatalog InstallPolishCatalog COPYONLY)
+      add_custom_target(dolly-catalogs ALL DEPENDS ${dolly_catalog_outputs})
+      add_dependencies(dolly-two-window-demo dolly-catalogs)
+    endif()
     get_target_property(dolly_unformat_gui_sources dolly-two-window-demo SOURCES)
     add_executable(dolly-unformat-device-gui-qa EXCLUDE_FROM_ALL
       ${dolly_unformat_gui_sources} amiga/dolly_maintenance_stock_qa.c)
@@ -575,6 +599,15 @@ if(DOLLY_NATIVE_ONLY)
   add_test(NAME native_memory_smoke COMMAND dolly-native-smoke --selftest)
   return()
 endif()
+# Host contract test for the native adapter. This does not emulate locale.library.
+add_executable(test-amiga-locale-adapter tests/test_amiga_locale_adapter.c
+  amiga/dolly_amiga_locale.c)
+target_include_directories(test-amiga-locale-adapter PRIVATE amiga tests/locale_stub)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-amiga-locale-adapter PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME amiga_locale_optional_adapter COMMAND test-amiga-locale-adapter)
+
 add_library(dollyprobe STATIC src/dolly_probe.c)
 target_include_directories(dollyprobe PUBLIC ${PROJECT_SOURCE_DIR}/include)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -814,6 +847,8 @@ target_link_libraries(dolly-layout PRIVATE dollydosargs dollymap)
 # Optional Python integration test constructs synthetic files on demand.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+  add_test(NAME amiga_locale_catalog COMMAND "${Python3_EXECUTABLE}"
+    "${PROJECT_SOURCE_DIR}/tests/test_amiga_locale_catalog.py")
   add_test(NAME disk_vet_sfs_export_cli COMMAND ${Python3_EXECUTABLE}
     ${PROJECT_SOURCE_DIR}/tests/test_sfs_export_cli.py $<TARGET_FILE:dolly-vet> $<TARGET_FILE:test-disk-vet>)
   add_test(NAME disk_vet_history_cli COMMAND ${Python3_EXECUTABLE}
