@@ -621,3 +621,59 @@ XFER_DEST_MOUNTING	Dolly - montowanie celu
 XFER_NAME_REVIEW_UNAVAILABLE	Dolly - przegląd nazw niedostępny
 XFER_NAME_REVIEW_FAILED	Kopiowanie zakończone. Dolly nie mogła przygotować przeglądu nazw.
 XFER_TRANSFER_COMPLETE	Dolly - transfer zakończony
+VET3_EXISTING_DIR	Wybierz istniejący katalog na innym wolumenie.
+VET3_PATH_CONFLICT	Wybrany plik już używa tej ścieżki lub koliduje z jednym z jej katalogów.
+VET3_YES	Tak
+VET3_NO	Nie
+VET3_CLOSE_ANYWAY	Zamknij mimo to
+VET3_STAY_OPEN	Pozostaw otwarte
+VET3_VERIFY	Sprawdź wybór...
+VET3_BACK	Wstecz
+VET3_WARN_UNDELETE	Ostrzeżenie - Odzyskiwanie FFS
+VET3_FFS_UNVERIFIED	Bloki danych FFS nie wskazują właściciela ani sumy kontrolnej.\nWolne bloki mogą zawierać nadpisane dane.\nSpróbować mimo to odzyskać dane?
+VET3_WARN_PART	Dolly - Ostrzeżenie: Zachowany PART
+VET3_DRAFT_BLOCKED	Plan odzyskiwania zablokowany
+VET3_PLAN_CONFLICTS	Pełny plan zawiera konflikty lub brakuje dowodów. Sprawdź log skanowania.
+VET3_WARN_HDF_RECOVERY	Ostrzeżenie - Odzyskaj do HDF
+VET3_SFS_ACTION_PROMPT	Odzyskać niezweryfikowane dane plików czy otworzyć osobną operację naprawy?
+VET3_SFS_HDF_OR_DIRECTORY	Wyeksportuj niezweryfikowane pliki do katalogu\nlub odzyskaj powiązane pliki do nowego HDF DOS/1.
+VET3_RECOVER_HDF	Odzyskaj do HDF...
+VET3_LIST_NO_MEMORY	Brak pamięci na wyświetlenie listy plików.
+VET3_WARN_SFS_EXPORT	Ostrzeżenie - Eksport SFS
+VET3_RDB_EXPORT_OR_WRITE	Wyeksportuj odbudowany RDB lub otwórz opcje zapisu i odzyskiwania.
+VET3_RDB_SAVE	Zapisz RDB...
+VET3_RDB_ACTIONS_MORE	Działania RDB...
+VET3_RESTORE_COPY	Przywróć kopię...
+VET3_WRITE_RDB	Zapisz RDB...
+VET3_RDB_EXACT_CLONE	Zapisz lub przywróć RDB w przeskanowanym obrazie. Wybierz osobny dysk tylko wtedy, gdy jest dokładnym klonem i chcesz zastosować na nim odbudowę.
+VET3_SCANNED_IMAGE_MORE	Przeskanowany obraz...
+VET3_WRITE_CLONE	Zapisz na klon...
+VET3_TITLE_UNFORMAT	Disk Vet - Cofnij format OFS/FFS
+VET3_REVIEW_OR_WRITE	Przejrzyj pliki do odbudowy lub sprawdź, czy można zapisać zmiany na tym dysku.
+VET3_SELECT_REFERENCE	Wybierz obraz wzorcowy
+VET3_APPLY_NEW_MORE	Zastosuj do nowego HDF...
+VET3_TITLE_APPLY_NEW	Cofnij format - Zastosuj do nowego HDF
+VET3_TITLE_FINGERPRINT	Cofnij format - Zapisz odcisk zatwierdzenia
+VET3_SAVE_SHA_PROMPT	Plik przywracania zapisano i zweryfikowano.\nZapisać jego odcisk SHA-256 na osobnym wolumenie na potrzeby późniejszego wznowienia?\nPrzechowuj go niezależnie od pliku przywracania.
+VET3_SAVE_FINGERPRINT	Zapisz odcisk
+VET3_SKIP	Pomiń
+VET3_APPROVE_SELECTION	Cofnij format - Zatwierdź dokładny wybór
+VET3_APPLY_NEW	Zastosuj do nowego HDF
+VET3_WRITE_TEST_PART	Zapisz na partycji testowej
+VET3_TITLE_APPLY_IN_PLACE	Cofnij format - Zastosuj w miejscu
+VET3_NAME_TOO_LONG	Nazwa wybranego pliku lub folderu przekracza 106 bajtów.\nNie rozpoczęto cofania formatu w miejscu. Nie zapisano żadnych sektorów.
+VET3_APPLY_IN_PLACE	Zastosuj w miejscu
+VET3_RESUME_PART	Wznów na partycji
+VET3_SCAN_PART	Skanuj partycję
+VET3_ABRT_START_OVER	Partycja ma znacznik ABRT. Rozpoczęcie od nowa sprawdzi dysk bez zapisu.\nJeśli kontrola się nie powiedzie, użyj zatwierdzonego pliku przywracania.
+VET3_CHECK_RESTORE_PROMPT	Sprawdzić plik przywracania i obraz po przerwanej operacji, bez zapisu?\nPotrzebujesz zatwierdzonej kopii z osobnego wolumenu i oryginalnego obrazu partycji sprzed formatu.
+VET3_CHECK_RESTORE	Sprawdź plik przywracania
+VET3_RESUME_APPROVED	Wznowić zatwierdzoną odbudowę OFS/FFS na wybranej partycji?\nDolly przed zapisem ponownie sprawdzi dokładny stan po przerwaniu.
+VET3_RESTORE_MATCHES	Plik przywracania pasuje. Wznowić lub cofnąć operację w nowym HDF?\nObraz po przerwanej operacji pozostanie bez zmian.
+VET3_RESUME_NEW	Wznów do nowego HDF
+VET3_UNDO_NEW	Cofnij do nowego HDF
+VET3_WARN_UNFORMAT_NEW	Ostrzeżenie - Cofnij format do nowego HDF
+VET3_REBUILD_NEW_PROMPT	Odbudować wybrane ścieżki w nowym obrazie FFS na osobnym wolumenie?\nŹródło pozostaje tylko do odczytu. Nie ma gwarancji zgodności z dawną zawartością.\nNowy obraz zostanie zachowany tylko po ponownym sprawdzeniu wszystkich wybranych plików i pomyślnej kontroli obrazu.
+VET3_WARN_REFERENCE	Ostrzeżenie - Cofanie formatu z obrazem wzorcowym
+VET3_TRUSTED_REFERENCE	Użyj niezależnie zweryfikowanego HDF całego dysku sprzed szybkiego formatu.\nBieżący obraz musi nadal być pusty. Dolly odmówi przy zmienionych danych lub niezgodnym układzie.\nOba obrazy wejściowe pozostaną bez zmian.
+VET3_VERIFY_PROPOSAL	Cofnij format - Sprawdź propozycję

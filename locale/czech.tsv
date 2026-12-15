@@ -621,3 +621,59 @@ XFER_DEST_MOUNTING	Dolly - připojení cíle
 XFER_NAME_REVIEW_UNAVAILABLE	Dolly - přehled názvů není dostupný
 XFER_NAME_REVIEW_FAILED	Kopírování bylo dokončeno. Dolly nemohl připravit přehled názvů.
 XFER_TRANSFER_COMPLETE	Dolly - přenos dokončen
+VET3_EXISTING_DIR	Zvolte existující adresář na jiném svazku.
+VET3_PATH_CONFLICT	Vybraný soubor již používá tuto cestu nebo koliduje s některým z jejích adresářů.
+VET3_YES	Ano
+VET3_NO	Ne
+VET3_CLOSE_ANYWAY	Přesto zavřít
+VET3_STAY_OPEN	Nechat otevřené
+VET3_VERIFY	Ověřit výběr...
+VET3_BACK	Zpět
+VET3_WARN_UNDELETE	Upozornění - Obnova FFS
+VET3_FFS_UNVERIFIED	Datové bloky FFS nemají označení vlastníka ani kontrolní součet.\nVolné bloky mohou obsahovat přepsaná data.\nPřesto se pokusit o obnovu?
+VET3_WARN_PART	Dolly - Upozornění: Zachovaný PART
+VET3_DRAFT_BLOCKED	Návrh obnovy je zablokován
+VET3_PLAN_CONFLICTS	Celý plán má konflikty nebo chybějí podklady. Viz protokol hledání.
+VET3_WARN_HDF_RECOVERY	Upozornění - Obnova do HDF
+VET3_SFS_ACTION_PROMPT	Obnovit neověřená data souborů, nebo otevřít samostatnou opravu?
+VET3_SFS_HDF_OR_DIRECTORY	Vyexportujte neověřené soubory do adresáře\nnebo obnovte provázané soubory do nového HDF DOS/1.
+VET3_RECOVER_HDF	Obnovit do HDF...
+VET3_LIST_NO_MEMORY	Nedostatek paměti pro zobrazení seznamu souborů.
+VET3_WARN_SFS_EXPORT	Upozornění - Export SFS
+VET3_RDB_EXPORT_OR_WRITE	Vyexportujte obnovený RDB nebo otevřete možnosti zápisu a obnovy.
+VET3_RDB_SAVE	Uložit RDB...
+VET3_RDB_ACTIONS_MORE	Akce RDB...
+VET3_RESTORE_COPY	Obnovit kopii...
+VET3_WRITE_RDB	Zapsat RDB...
+VET3_RDB_EXACT_CLONE	Zapište nebo obnovte RDB v prohledaném obrazu. Jiný disk zvolte pouze v případě, že je přesným klonem a chcete na něj zapsat obnovu.
+VET3_SCANNED_IMAGE_MORE	Prohledaný obraz...
+VET3_WRITE_CLONE	Zapsat na klon...
+VET3_TITLE_UNFORMAT	Disk Vet - Vrátit formátování OFS/FFS
+VET3_REVIEW_OR_WRITE	Prohlédněte soubory k obnově nebo zkontrolujte, zda lze na tento disk zapisovat.
+VET3_SELECT_REFERENCE	Zvolit referenční obraz
+VET3_APPLY_NEW_MORE	Použít v novém HDF...
+VET3_TITLE_APPLY_NEW	Vrácení formátování - Použít v novém HDF
+VET3_TITLE_FINGERPRINT	Vrácení formátování - Uložit otisk schválení
+VET3_SAVE_SHA_PROMPT	Soubor obnovy byl uložen a ověřen.\nUložit jeho otisk SHA-256 na jiný svazek pro pozdější pokračování?\nUchovávejte ho odděleně od souboru obnovy.
+VET3_SAVE_FINGERPRINT	Uložit otisk
+VET3_SKIP	Přeskočit
+VET3_APPROVE_SELECTION	Vrácení formátování - Schválit přesný výběr
+VET3_APPLY_NEW	Použít v novém HDF
+VET3_WRITE_TEST_PART	Zapsat na zkušební oddíl
+VET3_TITLE_APPLY_IN_PLACE	Vrácení formátování - Použít na místě
+VET3_NAME_TOO_LONG	Název vybraného souboru či složky má více než 106 bajtů.\nVrácení formátování na místě nezačalo. Žádné sektory nebyly zapsány.
+VET3_APPLY_IN_PLACE	Použít na místě
+VET3_RESUME_PART	Pokračovat na oddílu
+VET3_SCAN_PART	Prohledat oddíl
+VET3_ABRT_START_OVER	Oddíl je označen ABRT. Začít znovu znamená zkontrolovat disk bez zápisu.\nPokud kontrola selže, použijte schválený soubor obnovy.
+VET3_CHECK_RESTORE_PROMPT	Zkontrolovat soubor obnovy a obraz po přerušení bez zápisu?\nPotřebujete schválenou kopii z jiného svazku a původní obraz oddílu před formátováním.
+VET3_CHECK_RESTORE	Zkontrolovat soubor obnovy
+VET3_RESUME_APPROVED	Pokračovat ve schválené obnově OFS/FFS na vybraném oddílu?\nDolly před zápisem znovu ověří přesný stav po přerušení.
+VET3_RESTORE_MATCHES	Soubor obnovy odpovídá. Pokračovat nebo vrátit operaci v novém HDF?\nObraz po přerušení se nezmění.
+VET3_RESUME_NEW	Pokračovat v novém HDF
+VET3_UNDO_NEW	Vrátit změny v novém HDF
+VET3_WARN_UNFORMAT_NEW	Upozornění - Vrátit formátování do nového HDF
+VET3_REBUILD_NEW_PROMPT	Obnovit vybrané cesty v novém obrazu FFS na jiném svazku?\nZdroj zůstane jen pro čtení. Dřívější obsah nelze zaručit.\nNový obraz se ponechá, pouze pokud všechny vybrané soubory projdou opětovnou kontrolou a obraz projde ověřením.
+VET3_WARN_REFERENCE	Upozornění - Vrácení formátování s referenčním obrazem
+VET3_TRUSTED_REFERENCE	Použijte nezávisle ověřený HDF celého disku z doby před rychlým formátováním.\nNynější obraz musí být stále prázdný. Dolly odmítne změněná data nebo neslučitelné rozložení.\nOba vstupní obrazy zůstanou beze změny.
+VET3_VERIFY_PROPOSAL	Vrácení formátování - Ověřit návrh

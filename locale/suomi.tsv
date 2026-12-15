@@ -621,3 +621,59 @@ XFER_DEST_MOUNTING	Dolly - kohteen liittäminen
 XFER_NAME_REVIEW_UNAVAILABLE	Dolly - nimien tarkistus ei käytettävissä
 XFER_NAME_REVIEW_FAILED	Kopiointi on valmis. Dolly ei voinut valmistella nimien tarkistusta.
 XFER_TRANSFER_COMPLETE	Dolly - siirto valmis
+VET3_EXISTING_DIR	Valitse olemassa oleva hakemisto toiselta taltiolta.
+VET3_PATH_CONFLICT	Valittu tiedosto käyttää jo tätä polkua tai on ristiriidassa jonkin sen hakemiston kanssa.
+VET3_YES	Kyllä
+VET3_NO	Ei
+VET3_CLOSE_ANYWAY	Sulje silti
+VET3_STAY_OPEN	Pidä auki
+VET3_VERIFY	Tarkista valinta...
+VET3_BACK	Takaisin
+VET3_WARN_UNDELETE	Varoitus - FFS-tiedostojen palautus
+VET3_FFS_UNVERIFIED	FFS-datalohkoilla ei ole omistajatietoa eikä tarkistussummaa.\nVapaat lohkot voivat sisältää ylikirjoitettua dataa.\nYritetäänkö silti palautusta?
+VET3_WARN_PART	Dolly - Varoitus: Säilynyt PART
+VET3_DRAFT_BLOCKED	Palautusehdotus estetty
+VET3_PLAN_CONFLICTS	Koko suunnitelmassa on ristiriitoja tai näyttöä puuttuu. Katso hakuloki.
+VET3_WARN_HDF_RECOVERY	Varoitus - Palauta HDF:ään
+VET3_SFS_ACTION_PROMPT	Palautetaanko varmentamattomat tiedostotiedot vai avataanko erillinen korjaustoiminto?
+VET3_SFS_HDF_OR_DIRECTORY	Vie varmentamattomat tiedostot hakemistoon\ntai palauta linkitetyt tiedostot uuteen DOS/1-HDF:ään.
+VET3_RECOVER_HDF	Palauta HDF:ään...
+VET3_LIST_NO_MEMORY	Muisti ei riitä tiedostoluettelon näyttämiseen.
+VET3_WARN_SFS_EXPORT	Varoitus - SFS-vienti
+VET3_RDB_EXPORT_OR_WRITE	Vie uudelleenrakennettu RDB tai avaa kirjoitus- ja palautustoiminnot.
+VET3_RDB_SAVE	Tallenna RDB...
+VET3_RDB_ACTIONS_MORE	RDB-toiminnot...
+VET3_RESTORE_COPY	Palauta kopio...
+VET3_WRITE_RDB	Kirjoita RDB...
+VET3_RDB_EXACT_CLONE	Kirjoita tai palauta RDB tutkittuun levykuvaan. Valitse erillinen levy vain, jos haluat tehdä uudelleenrakennuksen täsmälliseen klooniin.
+VET3_SCANNED_IMAGE_MORE	Tutkittu levykuva...
+VET3_WRITE_CLONE	Kirjoita klooniin...
+VET3_TITLE_UNFORMAT	Disk Vet - Kumoa OFS/FFS-alustus
+VET3_REVIEW_OR_WRITE	Tarkista uudelleenrakennettavat tiedostot tai selvitä, voiko tälle levylle kirjoittaa.
+VET3_SELECT_REFERENCE	Valitse vertailukuva
+VET3_APPLY_NEW_MORE	Käytä uudessa HDF:ssä...
+VET3_TITLE_APPLY_NEW	Alustuksen kumous - Käytä uudessa HDF:ssä
+VET3_TITLE_FINGERPRINT	Alustuksen kumous - Tallenna hyväksynnän tiiviste
+VET3_SAVE_SHA_PROMPT	Palautustiedosto tallennettu ja varmennettu.\nTallennetaanko SHA-256-tiiviste erilliselle taltiolle myöhempää jatkamista varten?\nSäilytä se palautustiedostosta erillään.
+VET3_SAVE_FINGERPRINT	Tallenna tiiviste
+VET3_SKIP	Ohita
+VET3_APPROVE_SELECTION	Alustuksen kumous - Hyväksy tarkka valinta
+VET3_APPLY_NEW	Käytä uudessa HDF:ssä
+VET3_WRITE_TEST_PART	Kirjoita testiosioon
+VET3_TITLE_APPLY_IN_PLACE	Alustuksen kumous - Käytä paikallaan
+VET3_NAME_TOO_LONG	Valitun tiedoston tai kansion nimi ylittää 106 tavua.\nPaikallaan tehtävää alustuksen kumousta ei aloitettu. Yhtään sektoria ei kirjoitettu.
+VET3_APPLY_IN_PLACE	Käytä paikallaan
+VET3_RESUME_PART	Jatka osiossa
+VET3_SCAN_PART	Tutki osio
+VET3_ABRT_START_OVER	Osio on merkitty ABRT:ksi. Uudelleen aloittaminen tarkistaa levyn kirjoittamatta.\nJos tarkistus ei onnistu, käytä hyväksyttyä palautustiedostoa.
+VET3_CHECK_RESTORE_PROMPT	Tarkistetaanko palautustiedosto ja keskeytynyt levykuva kirjoittamatta?\nTarvitaan hyväksytty kopio toiselta taltiolta sekä alkuperäinen osiokuva ajalta ennen alustusta.
+VET3_CHECK_RESTORE	Tarkista palautustiedosto
+VET3_RESUME_APPROVED	Jatketaanko hyväksyttyä OFS/FFS-uudelleenrakennusta valitussa osiossa?\nDolly tarkistaa tarkan keskeytystilan ennen kirjoittamista.
+VET3_RESTORE_MATCHES	Palautustiedosto vastaa tilannetta. Jatketaanko vai kumotaanko uudessa HDF:ssä?\nKeskeytynyt levykuva säilyy ennallaan.
+VET3_RESUME_NEW	Jatka uuteen HDF:ään
+VET3_UNDO_NEW	Kumoa uuteen HDF:ään
+VET3_WARN_UNFORMAT_NEW	Varoitus - Kumoa alustus uuteen HDF:ään
+VET3_REBUILD_NEW_PROMPT	Rakennetaanko valitut polut uudelleen erillisellä taltiolla uuteen FFS-levykuvaan?\nLähde pysyy vain luettavana. Aiemman sisällön säilymistä ei taata.\nUusi levykuva säilytetään vain, jos kaikki valitut tiedostot läpäisevät uusintatarkistuksen ja levykuva läpäisee tarkastuksen.
+VET3_WARN_REFERENCE	Varoitus - Alustuksen kumous vertailukuvalla
+VET3_TRUSTED_REFERENCE	Käytä riippumattomasti varmennettua koko levyn HDF-kuvaa ajalta ennen pika-alustusta.\nNykyisen kuvan on oltava edelleen tyhjä. Dolly hylkää muuttuneet tiedot tai yhteensopimattoman rakenteen.\nKumpaakaan syötekuvaa ei muuteta.
+VET3_VERIFY_PROPOSAL	Alustuksen kumous - Tarkista ehdotus

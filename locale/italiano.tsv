@@ -621,3 +621,59 @@ XFER_DEST_MOUNTING	Dolly - montaggio destinazione
 XFER_NAME_REVIEW_UNAVAILABLE	Dolly - revisione dei nomi non disponibile
 XFER_NAME_REVIEW_FAILED	Copia completata. Dolly non ha potuto preparare la revisione dei nomi.
 XFER_TRANSFER_COMPLETE	Dolly - trasferimento completato
+VET3_EXISTING_DIR	Scegli una cartella esistente su un altro volume.
+VET3_PATH_CONFLICT	Un file selezionato usa già questo percorso o è in conflitto con una delle sue cartelle.
+VET3_YES	Sì
+VET3_NO	No
+VET3_CLOSE_ANYWAY	Chiudi comunque
+VET3_STAY_OPEN	Lascia aperto
+VET3_VERIFY	Verifica selezione...
+VET3_BACK	Indietro
+VET3_WARN_UNDELETE	Avviso - Recupero FFS
+VET3_FFS_UNVERIFIED	I blocchi dati FFS non hanno indicazione del proprietario né checksum.\nI blocchi liberi possono contenere dati sovrascritti.\nTentare comunque il recupero?
+VET3_WARN_PART	Dolly - Avviso: PART conservato
+VET3_DRAFT_BLOCKED	Progetto di recupero bloccato
+VET3_PLAN_CONFLICTS	Il piano completo presenta conflitti o mancano riscontri. Consulta il registro della scansione.
+VET3_WARN_HDF_RECOVERY	Avviso - Recupera in HDF
+VET3_SFS_ACTION_PROMPT	Recuperare i dati dei file non verificati o aprire la funzione di riparazione separata?
+VET3_SFS_HDF_OR_DIRECTORY	Esporta i file non verificati in una cartella\no recupera i file collegati in un nuovo HDF DOS/1.
+VET3_RECOVER_HDF	Recupera in HDF...
+VET3_LIST_NO_MEMORY	Memoria insufficiente per visualizzare l'elenco dei file.
+VET3_WARN_SFS_EXPORT	Avviso - Esportazione SFS
+VET3_RDB_EXPORT_OR_WRITE	Esporta il RDB ricostruito o apri le opzioni di scrittura e recupero.
+VET3_RDB_SAVE	Salva RDB...
+VET3_RDB_ACTIONS_MORE	Azioni RDB...
+VET3_RESTORE_COPY	Ripristina copia...
+VET3_WRITE_RDB	Scrivi RDB...
+VET3_RDB_EXACT_CLONE	Scrivi o ripristina il RDB nell'immagine analizzata. Scegli un altro disco solo per applicare la ricostruzione a un clone esatto.
+VET3_SCANNED_IMAGE_MORE	Immagine analizzata...
+VET3_WRITE_CLONE	Scrivi sul clone...
+VET3_TITLE_UNFORMAT	Disk Vet - Annulla formattazione OFS/FFS
+VET3_REVIEW_OR_WRITE	Esamina i file da ricostruire o verifica se è possibile scrivere su questo disco.
+VET3_SELECT_REFERENCE	Scegli immagine di riferimento
+VET3_APPLY_NEW_MORE	Applica in un nuovo HDF...
+VET3_TITLE_APPLY_NEW	Annulla formattazione - Applica in un nuovo HDF
+VET3_TITLE_FINGERPRINT	Annulla formattazione - Salva impronta di approvazione
+VET3_SAVE_SHA_PROMPT	Il file di ripristino è stato salvato e verificato.\nSalvare l'impronta SHA-256 su un altro volume per riprendere in seguito?\nConservala separatamente dal file di ripristino.
+VET3_SAVE_FINGERPRINT	Salva impronta
+VET3_SKIP	Salta
+VET3_APPROVE_SELECTION	Annulla formattazione - Approva selezione esatta
+VET3_APPLY_NEW	Applica in un nuovo HDF
+VET3_WRITE_TEST_PART	Scrivi sulla partizione di prova
+VET3_TITLE_APPLY_IN_PLACE	Annulla formattazione - Applica sul posto
+VET3_NAME_TOO_LONG	Il nome di un file o di una cartella selezionati supera i 106 byte.\nIl ripristino sul posto non è iniziato. Nessun settore è stato scritto.
+VET3_APPLY_IN_PLACE	Applica sul posto
+VET3_RESUME_PART	Riprendi sulla partizione
+VET3_SCAN_PART	Analizza partizione
+VET3_ABRT_START_OVER	La partizione è contrassegnata ABRT. Ricominciare controlla il disco senza scrivere.\nSe il controllo non riesce, usa il file di ripristino approvato.
+VET3_CHECK_RESTORE_PROMPT	Controllare senza scrivere il file di ripristino e l'immagine dell'operazione interrotta?\nServono la copia approvata su un altro volume e l'immagine originale della partizione prima della formattazione.
+VET3_CHECK_RESTORE	Controlla file di ripristino
+VET3_RESUME_APPROVED	Riprendere la ricostruzione OFS/FFS approvata sulla partizione selezionata?\nDolly ricontrollerà lo stato esatto dopo l'interruzione prima di scrivere.
+VET3_RESTORE_MATCHES	Il file di ripristino corrisponde. Riprendere o annullare in un nuovo HDF?\nL'immagine dell'operazione interrotta resterà invariata.
+VET3_RESUME_NEW	Riprendi in un nuovo HDF
+VET3_UNDO_NEW	Annulla in un nuovo HDF
+VET3_WARN_UNFORMAT_NEW	Avviso - Annulla formattazione in un nuovo HDF
+VET3_REBUILD_NEW_PROMPT	Ricostruire i percorsi selezionati in una nuova immagine FFS su un altro volume?\nL'origine resta in sola lettura. Il contenuto precedente non è garantito.\nLa nuova immagine viene conservata solo se tutti i file selezionati superano il ricontrollo e l'immagine supera la verifica.
+VET3_WARN_REFERENCE	Avviso - Annulla formattazione con un'immagine di riferimento
+VET3_TRUSTED_REFERENCE	Usa un HDF dell'intero disco precedente alla formattazione rapida e verificato indipendentemente.\nL'immagine attuale deve essere ancora vuota. Dolly rifiuta i dati modificati o una struttura incompatibile.\nEntrambe le immagini di origine resteranno invariate.
+VET3_VERIFY_PROPOSAL	Annulla formattazione - Verifica la proposta

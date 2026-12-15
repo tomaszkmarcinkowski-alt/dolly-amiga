@@ -621,3 +621,59 @@ XFER_DEST_MOUNTING	Dolly - Ziel einhängen
 XFER_NAME_REVIEW_UNAVAILABLE	Dolly - Namensprüfung nicht verfügbar
 XFER_NAME_REVIEW_FAILED	Kopiervorgang abgeschlossen. Dolly konnte die Namensprüfung nicht vorbereiten.
 XFER_TRANSFER_COMPLETE	Dolly - Übertragung abgeschlossen
+VET3_EXISTING_DIR	Ein vorhandenes Verzeichnis auf einem anderen Volume wählen.
+VET3_PATH_CONFLICT	Eine ausgewählte Datei verwendet diesen Pfad bereits oder steht mit einem seiner Verzeichnisse in Konflikt.
+VET3_YES	Ja
+VET3_NO	Nein
+VET3_CLOSE_ANYWAY	Trotzdem schließen
+VET3_STAY_OPEN	Offen lassen
+VET3_VERIFY	Auswahl prüfen...
+VET3_BACK	Zurück
+VET3_WARN_UNDELETE	Warnung - FFS-Dateirettung
+VET3_FFS_UNVERIFIED	FFS-Datenblöcke haben weder Eigentümerkennung noch Prüfsumme.\nFreie Blöcke können überschriebene Daten enthalten.\nRettung trotzdem versuchen?
+VET3_WARN_PART	Dolly - Warnung: Erhaltener PART
+VET3_DRAFT_BLOCKED	Wiederherstellungsentwurf blockiert
+VET3_PLAN_CONFLICTS	Der vollständige Plan enthält Konflikte oder es fehlen Nachweise. Siehe Suchprotokoll.
+VET3_WARN_HDF_RECOVERY	Warnung - In HDF retten
+VET3_SFS_ACTION_PROMPT	Nicht verifizierte Dateidaten retten oder die separate Reparatur öffnen?
+VET3_SFS_HDF_OR_DIRECTORY	Nicht verifizierte Dateien in ein Verzeichnis exportieren\noder verknüpfte Dateien in ein neues DOS/1-HDF retten.
+VET3_RECOVER_HDF	In HDF retten...
+VET3_LIST_NO_MEMORY	Nicht genug Speicher für die Dateiliste.
+VET3_WARN_SFS_EXPORT	Warnung - SFS-Export
+VET3_RDB_EXPORT_OR_WRITE	Den rekonstruierten RDB exportieren oder Schreib- und Wiederherstellungsoptionen öffnen.
+VET3_RDB_SAVE	RDB speichern...
+VET3_RDB_ACTIONS_MORE	RDB-Aktionen...
+VET3_RESTORE_COPY	Kopie wiederherstellen...
+VET3_WRITE_RDB	RDB schreiben...
+VET3_RDB_EXACT_CLONE	Im gescannten Image schreiben oder wiederherstellen. Einen anderen Datenträger nur wählen, um die Rekonstruktion auf einen exakten Klon anzuwenden.
+VET3_SCANNED_IMAGE_MORE	Gescanntes Image...
+VET3_WRITE_CLONE	Auf Klon schreiben...
+VET3_TITLE_UNFORMAT	Disk Vet - OFS/FFS-Format rückgängig
+VET3_REVIEW_OR_WRITE	Die Dateien für die Rekonstruktion prüfen oder feststellen, ob auf diesen Datenträger geschrieben werden kann.
+VET3_SELECT_REFERENCE	Referenz wählen
+VET3_APPLY_NEW_MORE	In neuem HDF anwenden...
+VET3_TITLE_APPLY_NEW	Format rückgängig - In neuem HDF anwenden
+VET3_TITLE_FINGERPRINT	Format rückgängig - Freigabe-Prüfsumme speichern
+VET3_SAVE_SHA_PROMPT	Wiederherstellungsdatei gespeichert und verifiziert.\nIhren SHA-256-Fingerabdruck für eine spätere Fortsetzung auf einem separaten Volume speichern?\nGetrennt von der Wiederherstellungsdatei aufbewahren.
+VET3_SAVE_FINGERPRINT	Fingerabdruck speichern
+VET3_SKIP	Überspringen
+VET3_APPROVE_SELECTION	Format rückgängig - Genaue Auswahl bestätigen
+VET3_APPLY_NEW	In neuem HDF anwenden
+VET3_WRITE_TEST_PART	Testpartition beschreiben
+VET3_TITLE_APPLY_IN_PLACE	Format rückgängig - Direkt anwenden
+VET3_NAME_TOO_LONG	Der Name einer gewählten Datei oder eines Ordners ist länger als 106 Bytes.\nDie direkte Formatwiederherstellung wurde nicht gestartet. Keine Sektoren geschrieben.
+VET3_APPLY_IN_PLACE	Direkt anwenden
+VET3_RESUME_PART	Auf Partition fortsetzen
+VET3_SCAN_PART	Partition scannen
+VET3_ABRT_START_OVER	Die Partition ist mit ABRT markiert. Neu beginnen prüft den Datenträger ohne Schreibzugriff.\nFalls die Prüfung fehlschlägt, die freigegebene Wiederherstellungsdatei verwenden.
+VET3_CHECK_RESTORE_PROMPT	Die Wiederherstellungsdatei und das Image der unterbrochenen Operation ohne Schreibzugriff prüfen?\nDazu sind die freigegebene Kopie auf einem separaten Volume und das ursprüngliche Partitionsimage vor der Formatierung nötig.
+VET3_CHECK_RESTORE	Wiederherstellungsdatei prüfen
+VET3_RESUME_APPROVED	Die freigegebene OFS/FFS-Rekonstruktion auf der gewählten Partition fortsetzen?\nDolly prüft vor dem Schreiben erneut den genauen Zustand nach dem Abbruch.
+VET3_RESTORE_MATCHES	Die Wiederherstellungsdatei passt. In einem neuen HDF fortsetzen oder rückgängig machen?\nDas Image der unterbrochenen Operation bleibt unverändert.
+VET3_RESUME_NEW	In neuem HDF fortsetzen
+VET3_UNDO_NEW	In neuem HDF rückgängig
+VET3_WARN_UNFORMAT_NEW	Warnung - Format in neuem HDF wiederherstellen
+VET3_REBUILD_NEW_PROMPT	Die ausgewählten Pfade in einem neuen FFS-Image auf einem separaten Volume rekonstruieren?\nDie Quelle bleibt schreibgeschützt. Frühere Inhalte sind nicht garantiert.\nDas neue Image wird nur behalten, wenn alle gewählten Dateien erneut verifiziert sind und das Image die Prüfung besteht.
+VET3_WARN_REFERENCE	Warnung - Formatwiederherstellung mit Referenzimage
+VET3_TRUSTED_REFERENCE	Ein unabhängig verifiziertes HDF des gesamten Datenträgers vor der Schnellformatierung verwenden.\nDas aktuelle Image muss noch leer sein. Dolly verweigert geänderte Daten oder ein inkompatibles Layout.\nBeide Eingabe-Images bleiben unverändert.
+VET3_VERIFY_PROPOSAL	Format rückgängig - Vorschlag prüfen

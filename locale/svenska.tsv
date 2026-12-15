@@ -621,3 +621,59 @@ XFER_DEST_MOUNTING	Dolly - montering av mål
 XFER_NAME_REVIEW_UNAVAILABLE	Dolly - namngranskning inte tillgänglig
 XFER_NAME_REVIEW_FAILED	Kopieringen är klar. Dolly kunde inte förbereda namngranskningen.
 XFER_TRANSFER_COMPLETE	Dolly - överföring klar
+VET3_EXISTING_DIR	Välj en befintlig katalog på en annan volym.
+VET3_PATH_CONFLICT	En vald fil använder redan sökvägen eller krockar med någon av dess kataloger.
+VET3_YES	Ja
+VET3_NO	Nej
+VET3_CLOSE_ANYWAY	Stäng ändå
+VET3_STAY_OPEN	Låt vara öppet
+VET3_VERIFY	Kontrollera urvalet...
+VET3_BACK	Tillbaka
+VET3_WARN_UNDELETE	Varning - Filåterställning med FFS
+VET3_FFS_UNVERIFIED	FFS-datablock saknar ägaruppgift och kontrollsumma.\nLediga block kan innehålla överskrivna data.\nFörsöka återställa ändå?
+VET3_WARN_PART	Dolly - Varning: Bevarad PART
+VET3_DRAFT_BLOCKED	Återställningsutkast blockerat
+VET3_PLAN_CONFLICTS	Det finns konflikter eller saknas underlag för hela planen. Se sökloggen.
+VET3_WARN_HDF_RECOVERY	Varning - Återställ till HDF
+VET3_SFS_ACTION_PROMPT	Återställa ej verifierade fildata eller öppna den separata reparationsfunktionen?
+VET3_SFS_HDF_OR_DIRECTORY	Exportera ej verifierade filer till en katalog\neller återställ länkade filer till en ny DOS/1-HDF.
+VET3_RECOVER_HDF	Återställ till HDF...
+VET3_LIST_NO_MEMORY	Inte tillräckligt med minne för fillistan.
+VET3_WARN_SFS_EXPORT	Varning - SFS-export
+VET3_RDB_EXPORT_OR_WRITE	Exportera den rekonstruerade RDB:n eller öppna skriv- och återställningsfunktionerna.
+VET3_RDB_SAVE	Spara RDB...
+VET3_RDB_ACTIONS_MORE	RDB-åtgärder...
+VET3_RESTORE_COPY	Återställ kopia...
+VET3_WRITE_RDB	Skriv RDB...
+VET3_RDB_EXACT_CLONE	Skriv eller återställ i den genomsökta avbilden. Välj en separat disk endast om rekonstruktionen ska tillämpas på en exakt klon.
+VET3_SCANNED_IMAGE_MORE	Genomsökt avbild...
+VET3_WRITE_CLONE	Skriv till klon...
+VET3_TITLE_UNFORMAT	Disk Vet - Ångra OFS/FFS-formatering
+VET3_REVIEW_OR_WRITE	Granska filerna för rekonstruktion eller kontrollera om det går att skriva till den här disken.
+VET3_SELECT_REFERENCE	Välj referensavbild
+VET3_APPLY_NEW_MORE	Tillämpa på ny HDF...
+VET3_TITLE_APPLY_NEW	Ångra formatering - Tillämpa på ny HDF
+VET3_TITLE_FINGERPRINT	Ångra formatering - Spara godkännandets fingeravtryck
+VET3_SAVE_SHA_PROMPT	Återställningsfilen sparades och verifierades.\nSpara dess SHA-256-fingeravtryck på en annan volym så att arbetet kan återupptas senare?\nHåll det åtskilt från återställningsfilen.
+VET3_SAVE_FINGERPRINT	Spara fingeravtryck
+VET3_SKIP	Hoppa över
+VET3_APPROVE_SELECTION	Ångra formatering - Godkänn exakt urval
+VET3_APPLY_NEW	Tillämpa på ny HDF
+VET3_WRITE_TEST_PART	Skriv till testpartition
+VET3_TITLE_APPLY_IN_PLACE	Ångra formatering - Tillämpa på plats
+VET3_NAME_TOO_LONG	Namnet på en vald fil eller mapp överskrider 106 byte.\nÅngring av formatering på plats startades inte. Inga sektorer skrevs.
+VET3_APPLY_IN_PLACE	Tillämpa på plats
+VET3_RESUME_PART	Återuppta på partitionen
+VET3_SCAN_PART	Genomsök partitionen
+VET3_ABRT_START_OVER	Partitionen är märkt ABRT. Börja om kontrollerar disken utan att skriva.\nOm kontrollen misslyckas, använd den godkända återställningsfilen.
+VET3_CHECK_RESTORE_PROMPT	Kontrollera återställningsfilen och den avbrutna avbilden utan att skriva?\nDu behöver den godkända kopian på en annan volym och den ursprungliga partitionsavbilden från före formateringen.
+VET3_CHECK_RESTORE	Kontrollera återställningsfil
+VET3_RESUME_APPROVED	Återuppta den godkända OFS/FFS-rekonstruktionen på vald partition?\nDolly kontrollerar det exakta läget efter avbrottet innan något skrivs.
+VET3_RESTORE_MATCHES	Återställningsfilen stämmer. Återuppta eller ångra till en ny HDF?\nAvbilden där arbetet avbröts ändras inte.
+VET3_RESUME_NEW	Återuppta till ny HDF
+VET3_UNDO_NEW	Ångra till ny HDF
+VET3_WARN_UNFORMAT_NEW	Varning - Ångra formatering till ny HDF
+VET3_REBUILD_NEW_PROMPT	Rekonstruera de valda sökvägarna i en ny FFS-avbild på en annan volym?\nKällan förblir skrivskyddad. Det tidigare innehållet kan inte garanteras.\nDen nya avbilden behålls bara om alla valda filer klarar omkontrollen och avbilden godkänns i kontrollen.
+VET3_WARN_REFERENCE	Varning - Ångra formatering med referensavbild
+VET3_TRUSTED_REFERENCE	Använd en oberoende verifierad HDF av hela disken från före snabbformateringen.\nDen nuvarande avbilden måste fortfarande vara tom. Dolly avvisar ändrade data eller inkompatibel layout.\nBåda indataavbilderna lämnas oförändrade.
+VET3_VERIFY_PROPOSAL	Ångra formatering - Kontrollera förslaget

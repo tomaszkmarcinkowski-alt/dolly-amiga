@@ -675,7 +675,7 @@ static int choose_target(VetWindow *v,const char *label) {
         if(fib)FreeDosObject(DOS_FIB,fib);
         if(!valid) {
             dolly_amiga_easy_request(v->w,v->mode==VET_HISTORY?DOLLY_TEXT(VET_UNDELETE_TARGET):DOLLY_TEXT(VET_EXPORT_TARGET),
-                                     "Choose an existing directory on a different volume.",
+                                     DOLLY_TEXT(VET3_EXISTING_DIR),
                                      "OK",NULL,NULL);
             if(lock)UnLock(lock);
         } else {
@@ -758,7 +758,7 @@ static void pick_click(VetWindow *v,unsigned pane,unsigned index,ULONG sec,ULONG
         dolly_unformat_preview_choose(v->review_rows,v->file_count,(size_t)(row-v->files),!row->picked)
            !=DOLLY_UNFORMAT_SELECT_OK) {
         dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_SELECT_CONFLICT),
-            "A selected file already uses this path or conflicts with one of its directories.",
+            DOLLY_TEXT(VET3_PATH_CONFLICT),
             "OK",NULL,NULL);
         return;
     }
@@ -827,7 +827,7 @@ static void pump(VetWindow *v) {
             if(dolly_amiga_easy_request(v->w,reviewing_unformat(v)?DOLLY_TEXT(VET_ABORT_UNFORMAT):DOLLY_TEXT(VET_ABORT_UNDELETE),
                 reviewing_unformat(v)?DOLLY_TEXT(VET2_DISCARD_DRAFT):
                 DOLLY_TEXT(VET2_ABORT_UNDELETE_PROMPT),
-                "Yes","No",NULL)==1) {
+                DOLLY_TEXT(VET3_YES),DOLLY_TEXT(VET3_NO),NULL)==1) {
                 v->close_now=1;
                 break;
             }
@@ -835,7 +835,7 @@ static void pump(VetWindow *v) {
             if(v->running)close_view(v);
             else if(!v->vet_session || dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_DISCARD_UNDO),
                 DOLLY_TEXT(VET2_NO_JOURNAL_UNDO),
-                "Close anyway","Stay open",NULL)==1)v->close_now=1;
+                DOLLY_TEXT(VET3_CLOSE_ANYWAY),DOLLY_TEXT(VET3_STAY_OPEN),NULL)==1)v->close_now=1;
             break;
         } else if(cls==IDCMP_GADGETUP && id==VET_STOP && v->running) {
             if((v->mode==VET_RDB)){v->paused=!v->paused;resize=1;}
@@ -884,7 +884,7 @@ static void pump(VetWindow *v) {
                                 "\nNo write is available for this selection.",sizeof(preview)-strlen(preview)-1u);
                     const LONG choice=!can_export && can_verify?
                         dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_PREVIEW),preview,
-                            "Verify selection...","Back",NULL):
+                            DOLLY_TEXT(VET3_VERIFY),DOLLY_TEXT(VET3_BACK),NULL):
                         can_export?dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_PREVIEW),preview,
                             DOLLY_TEXT(VET_SAVE_NEW_HDF),can_verify?"Verify selection...":"Back",can_verify?"Back":NULL):
                         dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_PREVIEW),preview,"OK",NULL,NULL);
@@ -892,10 +892,9 @@ static void pump(VetWindow *v) {
                     else if(choice==(can_export?2:1) && can_verify)v->verify_selection_requested=1;
                 } else
                 if((!(v->history_layout.dos_type&1u) ||
-                    dolly_amiga_easy_request(v->w,"Warning - FFS Undelete",
-                        "FFS data blocks have no ownership or checksum.\n"
-                        "Free blocks can contain overwritten data.\nProceed with best-effort recovery?",
-                        "Continue",DOLLY_TEXT(VET_CANCEL),NULL)==1) && choose_target(v,"Select Undelete target directory"))v->export_requested=1;
+                    dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET3_WARN_UNDELETE),
+                        DOLLY_TEXT(VET3_FFS_UNVERIFIED),
+                        DOLLY_TEXT(DIALOG_CONTINUE),DOLLY_TEXT(VET_CANCEL),NULL)==1) && choose_target(v,"Select Undelete target directory"))v->export_requested=1;
             }
         }
         else if(!resize && id==VET_SCROLL && !v->detached) {
@@ -1594,8 +1593,8 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
     } else if(r.plan.flags || review.overflow) {
         v->result="Unresolved evidence; no recovery draft";
         if(r.part_matches || review.conflict[0])
-            dolly_warnings_note(v->w?v->w:v->parent,"Dolly - Warning: Surviving PART",
-                "Recovery draft blocked","The full plan has conflicts or missing evidence. See the scan log.",
+            dolly_warnings_note(v->w?v->w:v->parent,DOLLY_TEXT(VET3_WARN_PART),
+                DOLLY_TEXT(VET3_DRAFT_BLOCKED),DOLLY_TEXT(VET3_PLAN_CONFLICTS),
                 review.conflict,NULL,NULL);
     } else {
         v->result="Review surviving PART evidence";
@@ -2203,8 +2202,8 @@ static void run_sfs_hdf(VetWindow *v,const DollyVetSfsCandidate *const *items,un
         "Recovery-manifest.txt lists the original filenames.\n"
         "The source stays read-only. Choose a new file on a different volume.",count);
     BPTR drawer=0;
-    if(dolly_amiga_easy_request(v->w,"Warning - Recover to HDF",message,
-                               "Continue",DOLLY_TEXT(VET_CANCEL),NULL)==1)
+    if(dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET3_WARN_HDF_RECOVERY),message,
+                               DOLLY_TEXT(DIALOG_CONTINUE),DOLLY_TEXT(VET_CANCEL),NULL)==1)
         drawer=choose_image_copy(v,name,path,"Save new SFS rescue HDF","SFS-rescue.hdf");
     if(!drawer) {
         dolly_sfs_rescue_hdf_free(plan);
@@ -2294,7 +2293,7 @@ static void run_sfs_export(VetWindow *v) {
     const int linked=has_sfs_linked_files(v);
     if(v->repair_available) {
         int action=dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_SFS_ACTIONS),
-            "Recover unverified file bytes, or open the separate repair action?",
+            DOLLY_TEXT(VET3_SFS_ACTION_PROMPT),
             linked?"Files...":DOLLY_TEXT(VET_EXPORT),DOLLY_TEXT(VET_REPAIR),DOLLY_TEXT(VET_CANCEL));
         if(action==2){v->repair_requested=1;return;}
         if(action!=1)return;
@@ -2302,9 +2301,8 @@ static void run_sfs_export(VetWindow *v) {
     int to_hdf=0;
     if(linked) {
         const int action=dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_SFS_FILES),
-            "Export unverified files to a directory,\n"
-            "or recover linked files into a new DOS/1 HDF.",
-            DOLLY_TEXT(VET_EXPORT),"Recover to HDF...",DOLLY_TEXT(VET_CANCEL));
+            DOLLY_TEXT(VET3_SFS_HDF_OR_DIRECTORY),
+            DOLLY_TEXT(VET_EXPORT),DOLLY_TEXT(VET3_RECOVER_HDF),DOLLY_TEXT(VET_CANCEL));
         if(!action)return;
         to_hdf=action==2;
     }
@@ -2317,7 +2315,7 @@ static void run_sfs_export(VetWindow *v) {
     if(!count)return;
     VetPartitionRow *items=calloc(count,sizeof(*items));
     if(!items) {
-        dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_TITLE_SFS_EXPORT),"Not enough memory to list the files.",
+        dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_TITLE_SFS_EXPORT),DOLLY_TEXT(VET3_LIST_NO_MEMORY),
                                  "OK",NULL,NULL);
         return;
     }
@@ -2351,8 +2349,8 @@ static void run_sfs_export(VetWindow *v) {
     snprintf(prompt,sizeof(prompt),"Export %u selected file(s) as .unverified?\n"
         "Metadata cannot prove the original bytes survived.\n"
         "Choose a directory on a separate volume. The image stays read-only.",selected);
-    if(dolly_amiga_easy_request(v->w,"Warning - SFS export",prompt,
-                               "Continue",DOLLY_TEXT(VET_CANCEL),NULL)!=1 ||
+    if(dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET3_WARN_SFS_EXPORT),prompt,
+                               DOLLY_TEXT(DIALOG_CONTINUE),DOLLY_TEXT(VET_CANCEL),NULL)!=1 ||
        !choose_target(v,"Select SFS export destination"))return;
 
     v->running=1;v->repair_phase=1;v->stop_now=0;v->bytes=0;v->polls=0;
@@ -2582,12 +2580,12 @@ static void run_rdb_action(VetWindow *v) {
     if(!v->w || !(v->source_lock || v->recovery_file || v->recovery_disk) || !AslBase || !v->reached_end)return;
     const int choice=v->draft.count?
         dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_RDB_RECONSTRUCTED),
-            "Export the reconstructed RDB, or open write and recovery actions.",
-            "Save RDB...","RDB actions...",DOLLY_TEXT(VET_CANCEL)):
+            DOLLY_TEXT(VET3_RDB_EXPORT_OR_WRITE),
+            DOLLY_TEXT(VET3_RDB_SAVE),DOLLY_TEXT(VET3_RDB_ACTIONS_MORE),DOLLY_TEXT(VET_CANCEL)):
         dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_RDB_RECONSTRUCTED),
             v->recovery_disk?"Restore an RDB recovery copy to the scanned disk.":
                              "Restore an RDB recovery copy to the scanned image.",
-            "Restore copy...",DOLLY_TEXT(VET_CANCEL),NULL);
+            DOLLY_TEXT(VET3_RESTORE_COPY),DOLLY_TEXT(VET_CANCEL),NULL);
     if(!choice)return;
     char path[256];
     const char *message;
@@ -2607,19 +2605,19 @@ static void run_rdb_action(VetWindow *v) {
     } else if(v->recovery_disk) {
         const int action=dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_SCANNED_DISK),
             DOLLY_TEXT(VET2_ONLY_SCANNED_DEVICE),
-            "Write RDB...","Restore copy...",DOLLY_TEXT(VET_CANCEL));
+            DOLLY_TEXT(VET3_WRITE_RDB),DOLLY_TEXT(VET3_RESTORE_COPY),DOLLY_TEXT(VET_CANCEL));
         if(!action)return;
         message=change_scanned_rdb(v,action==2);
         if(!message)return;
     } else {
         const int action=dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_RDB_ACTIONS),
-            "Write or restore on the scanned image. Choose a separate disk only to apply the rebuild to an exact clone.",
-            "Scanned image...","Write to clone...",DOLLY_TEXT(VET_CANCEL));
+            DOLLY_TEXT(VET3_RDB_EXACT_CLONE),
+            DOLLY_TEXT(VET3_SCANNED_IMAGE_MORE),DOLLY_TEXT(VET3_WRITE_CLONE),DOLLY_TEXT(VET_CANCEL));
         if(!action)return;
         if(action==1) {
             const int update=dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_SCANNED_IMAGE),
                 DOLLY_TEXT(VET2_ONLY_SCANNED_IMAGE),
-                "Write RDB...","Restore copy...",DOLLY_TEXT(VET_CANCEL));
+                DOLLY_TEXT(VET3_WRITE_RDB),DOLLY_TEXT(VET3_RESTORE_COPY),DOLLY_TEXT(VET_CANCEL));
             if(update) {
                 message=change_scanned_rdb(v,update==2);
                 if(message)dolly_amiga_easy_request(v->w?v->w:v->parent,DOLLY_TEXT(VET_RDB_RECONSTRUCTED),message,"OK",NULL,NULL);
@@ -3781,8 +3779,8 @@ static void run_repair_native(VetWindow *v) {
     v->repair_requested=0;
     if(!v->repair_available || !v->w || !AslBase)return;
     if(v->mode==VET_UNFORMAT) {
-        const LONG pick=dolly_amiga_easy_request(v->w,"Disk Vet - Unformat OFS/FFS",
-            "Review the files for a rebuild, or check whether writing to this disk is available.",
+        const LONG pick=dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET3_TITLE_UNFORMAT),
+            DOLLY_TEXT(VET3_REVIEW_OR_WRITE),
             DOLLY_TEXT(VET_REVIEW_FILES),DOLLY_TEXT(VET_WRITE_TO_DISK),DOLLY_TEXT(VET_CANCEL));
         if(pick==1) {
             if(dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE)) {
@@ -4068,7 +4066,7 @@ static void run_unformat_verify_selection(VetWindow *v) {
         "Select a trusted pre-format RAW partition image to verify these files.":
         "Select a trusted RAW partition image from before Quick Format.\n"
         "Dolly will check these exact paths and their data without writing anything.",
-        "Select reference",DOLLY_TEXT(VET_CANCEL),NULL)!=1)return;
+        DOLLY_TEXT(VET3_SELECT_REFERENCE),DOLLY_TEXT(VET_CANCEL),NULL)!=1)return;
     char path[256];
     if(!local && !dolly_amiga_pick_named_backup_open(v->w,"Select pre-format partition image",
                                           "pre-format.hdf",path))return;
@@ -4195,11 +4193,11 @@ done:
     }
     if(v->w && !why && (restart || local)) {
         if(dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_VERIFY_SELECTION),summary,
-                                   v->restart_final?"Finish in place...":"Apply in place...","Back",NULL)==1)
+                                   v->restart_final?"Finish in place...":"Apply in place...",DOLLY_TEXT(VET3_BACK),NULL)==1)
             run_unformat_apply_native(v,reference,lock,selected,paths,count,plan,local_packet,local_bytes);
     } else if(v->w && !why) {
         const LONG action=dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_VERIFY_SELECTION),summary,
-                                                   "Apply to new HDF...",
+                                                   DOLLY_TEXT(VET3_APPLY_NEW_MORE),
                                                    v->unformat_scope?"Apply in place...":"Close",
                                                    v->unformat_scope?"Close":NULL);
         if(action==2 && v->unformat_scope) {
@@ -4208,7 +4206,7 @@ done:
             /* The reference lock, reader and selected headers must survive
              * approval, preparation and application of the exact proposal. */
             const char *result=run_unformat_apply_copy(v,reference,lock,selected,paths,count,plan);
-            if(result && v->w)dolly_amiga_easy_request(v->w,"Unformat - Apply to new HDF",
+            if(result && v->w)dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET3_TITLE_APPLY_NEW),
                                                        result,"OK",NULL,NULL);
         }
     } else if(v->w)dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_VERIFY_SELECTION),why,"OK",NULL,NULL);
@@ -4361,10 +4359,8 @@ static void export_unformat_restore_file(struct Window *parent,void *context) {
                  (!approved->drawer || SameLock(approved->drawer,drawer)==LOCK_DIFFERENT) &&
                  dolly_amiga_path_unused(path) && save_unformat_packet(&file);
     if(ok && export->view->native_audit && !approved->drawer &&
-       dolly_amiga_easy_request(parent,"Unformat - Save approval fingerprint",
-           "Restore file saved and verified.\n"
-           "Save its SHA-256 fingerprint on a separate volume for later Resume?\n"
-           "Keep it independent of the restore file.", "Save fingerprint","Skip",NULL)==1) {
+       dolly_amiga_easy_request(parent,DOLLY_TEXT(VET3_TITLE_FINGERPRINT),
+           DOLLY_TEXT(VET3_SAVE_SHA_PROMPT), DOLLY_TEXT(VET3_SAVE_FINGERPRINT),DOLLY_TEXT(VET3_SKIP),NULL)==1) {
         char proof_name[256],proof_path[256],proof[DOLLY_UNFORMAT_APPROVAL_BYTES];
         unsigned char verify[DOLLY_UNFORMAT_APPROVAL_BYTES];
         const BPTR where=choose_image_copy_window(parent,proof_name,proof_path,
@@ -4444,8 +4440,8 @@ static const char *run_unformat_apply_copy(VetWindow *v,DollyBlockSource *refere
         "Apply the verified selection (%u files) to a new working HDF?\n"
         "Working HDF: %.170s\nApproval record: %.170s\n"
         "The scanned disk will not be written.",count,path,apath);
-    if(dolly_amiga_easy_request(v->w,"Unformat - Approve exact selection",message,
-                               "Apply to new HDF",DOLLY_TEXT(VET_CANCEL),NULL)!=1){why=NULL;goto done;}
+    if(dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET3_APPROVE_SELECTION),message,
+                               DOLLY_TEXT(VET3_APPLY_NEW),DOLLY_TEXT(VET_CANCEL),NULL)!=1){why=NULL;goto done;}
     /* The ID binds this operation; it is not an authentication key, a
      * media serial number or evidence of exclusive raw device access. */
     struct DateStamp stamp={0};
@@ -4651,7 +4647,7 @@ static const char *restore_device_fixture(VetWindow *v,uint64_t capacity,
         "Resume Unformat on the selected WinUAE test partition?\n%.86s\n"
         "This overwrites filesystem metadata on that test partition.",
         ep->path);
-    if(dolly_amiga_easy_request(v->w,title,confirm,"Write test partition",DOLLY_TEXT(VET_CANCEL),NULL)!=1) {
+    if(dolly_amiga_easy_request(v->w,title,confirm,DOLLY_TEXT(VET3_WRITE_TEST_PART),DOLLY_TEXT(VET_CANCEL),NULL)!=1) {
         *cancelled=1;
         return NULL;
     }
@@ -5105,9 +5101,8 @@ static void run_unformat_apply_native(VetWindow *v,DollyBlockSource *reference,B
             for(const char *p=paths[i];*p;++p) {
                 if(*p=='/')component=0;
                 else if(++component>DOLLY_UNFORMAT_FFS_NATIVE_LONG_NAME_MAX) {
-                    dolly_amiga_easy_request(v->w,"Unformat - Apply in place",
-                        "A selected file or folder name exceeds 106 bytes.\n"
-                        "In-place Unformat was not started. No sectors were written.",
+                    dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET3_TITLE_APPLY_IN_PLACE),
+                        DOLLY_TEXT(VET3_NAME_TOO_LONG),
                         "OK",NULL,NULL);
                     return;
                 }
@@ -5761,7 +5756,7 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
         why="Unformat cancelled before writing.";
         if(v->stop_now || v->close_now || !v->w ||
            dolly_amiga_easy_request(v->w,pfs?"Warning - Apply PFS Unformat":"Warning - Apply SFS Unformat",message,
-                                    "Apply in place",DOLLY_TEXT(VET_CANCEL),NULL)!=1) {
+                                    DOLLY_TEXT(VET3_APPLY_IN_PLACE),DOLLY_TEXT(VET_CANCEL),NULL)!=1) {
             *cancelled=1;goto done;
         }
 #ifdef DOLLY_QA_GUI_UNFORMAT
@@ -5778,7 +5773,7 @@ static const char *run_native_reference(VetWindow *v,const RestoreImageFile *iff
                      "Dolly will recheck its surviving metadata and exact interrupted state before writing.":
                      "Resume on the selected partition?\n"
                      "Dolly will recheck the reference and the exact interrupted state before writing.",
-               "Resume on partition",DOLLY_TEXT(VET_CANCEL),NULL)!=1) {*cancelled=1;goto done;}
+               DOLLY_TEXT(VET3_RESUME_PART),DOLLY_TEXT(VET_CANCEL),NULL)!=1) {*cancelled=1;goto done;}
     }
     r->approved=apply?accepted:trusted;
     r->packet_bytes=bytes;
@@ -5830,7 +5825,7 @@ static void run_native_reference_apply(VetWindow *v,int restart) {
             "No pre-format image is needed for this scan.":
             "Scan the selected partition for surviving PFS metadata?\n"
             "No pre-format image is needed for this scan.",
-        "Scan partition",AslBase?"Use reference...":DOLLY_TEXT(VET_CANCEL),AslBase?DOLLY_TEXT(VET_CANCEL):NULL);
+        DOLLY_TEXT(VET3_SCAN_PART),AslBase?"Use reference...":DOLLY_TEXT(VET_CANCEL),AslBase?DOLLY_TEXT(VET_CANCEL):NULL);
     if(mode!=1 && !(AslBase && mode==2))return;
     const int local=mode==1;
     RestoreImageFile ref={0};
@@ -5863,8 +5858,7 @@ static void run_restore_image_check(VetWindow *v) {
     if(!v->w || !v->restore_image_offer || (!native && (!v->source_lock || !AslBase)))return;
     if(reference_assisted) {
         const LONG action=dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_UNFORMAT_INTERRUPTED),
-            "The partition is marked ABRT. Start over checks the disk\n"
-            "without writing. If the check fails, use the approved restore file.",
+            DOLLY_TEXT(VET3_ABRT_START_OVER),
             AslBase?"Check restore file":"Start over...",AslBase?"Start over...":DOLLY_TEXT(VET_CANCEL),
             AslBase?DOLLY_TEXT(VET_CANCEL):NULL);
         if(action==(AslBase?2:1)) {
@@ -5890,10 +5884,8 @@ static void run_restore_image_check(VetWindow *v) {
         if(!AslBase || action!=1)return;
     }
     if(!native && dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_CHECK_RESTORE_FILE),
-        "Check the restore file and the interrupted image without writing?\n"
-        "You will need the approved copy kept on a separate volume\n"
-        "and the original pre-format partition image.",
-        "Check restore file",DOLLY_TEXT(VET_CANCEL),NULL)!=1)return;
+        DOLLY_TEXT(VET3_CHECK_RESTORE_PROMPT),
+        DOLLY_TEXT(VET3_CHECK_RESTORE),DOLLY_TEXT(VET_CANCEL),NULL)!=1)return;
     RestoreImageFile img={0},iff={0},approved={0},reference={0};
     unsigned char *packet=NULL,*trusted=NULL;
     int cancelled=0,running=0,written=0,may_have_written=0;
@@ -5961,9 +5953,8 @@ static void run_restore_image_check(VetWindow *v) {
     if(native) {
         if(local_ofs) {
             if(dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_UNFORMAT_RESUME),
-                "Resume the approved OFS/FFS reconstruction on the selected partition?\n"
-                "Dolly will recheck the exact interrupted state before writing.",
-                "Resume on partition",DOLLY_TEXT(VET_CANCEL),NULL)!=1) {
+                DOLLY_TEXT(VET3_RESUME_APPROVED),
+                DOLLY_TEXT(VET3_RESUME_PART),DOLLY_TEXT(VET_CANCEL),NULL)!=1) {
                 cancelled=1;goto done;
             }
             status=run_native_resume(v,&iff,&approved,NULL,packet,trusted,(size_t)iff.size,
@@ -6011,7 +6002,7 @@ static void run_restore_image_check(VetWindow *v) {
                 "Resume in place? This rewrites filesystem metadata on that partition.",
                 v->vet_selected->path);
             if(dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_UNFORMAT_RESUME),confirm,
-                                      "Resume on partition",DOLLY_TEXT(VET_CANCEL),NULL)==1) {
+                                      DOLLY_TEXT(VET3_RESUME_PART),DOLLY_TEXT(VET_CANCEL),NULL)==1) {
                 status=run_native_resume(v,&iff,&approved,&reference,packet,trusted,
                                          (size_t)iff.size,&check,&may_have_written,NULL);
                 written=!status;
@@ -6025,8 +6016,8 @@ static void run_restore_image_check(VetWindow *v) {
         status=NULL;
         if(v->w) {
             const LONG action=dolly_amiga_easy_request(v->w,title,
-                "Restore file matches. Resume or undo on a new HDF?\nThe interrupted image will not be changed.",
-                "Resume to new HDF","Undo to new HDF","Close");
+                DOLLY_TEXT(VET3_RESTORE_MATCHES),
+                DOLLY_TEXT(VET3_RESUME_NEW),DOLLY_TEXT(VET3_UNDO_NEW),DOLLY_TEXT(DIALOG_CLOSE));
             if(action==1 || action==2) {
                 status=restore_image_make_copy(v,&img,&reference,&iff,&approved,packet,trusted,
                     action==1?DOLLY_UNFORMAT_SELECTIVE_RESUME:DOLLY_UNFORMAT_SELECTIVE_UNDO);
@@ -6066,11 +6057,9 @@ static void run_unformat_hdf(VetWindow *v) {
     v->export_requested=0;
     if(!v->w || !AslBase || !v->vet_disk_reader || !v->vet_disk || !v->review_rows ||
        !v->selected || selected_empty_files(v))return;
-    if(dolly_amiga_easy_request(v->w,"Warning - Unformat to new HDF",
-        "Rebuild the selected paths in a new FFS image on a separate volume?\n"
-        "The source stays read-only. Historical contents are not guaranteed.\n"
-        "The new image is kept only after all selected files pass recheck and the image passes audit.",
-        "Continue",DOLLY_TEXT(VET_CANCEL),NULL)!=1)return;
+    if(dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET3_WARN_UNFORMAT_NEW),
+        DOLLY_TEXT(VET3_REBUILD_NEW_PROMPT),
+        DOLLY_TEXT(DIALOG_CONTINUE),DOLLY_TEXT(VET_CANCEL),NULL)!=1)return;
     char name[256],path[256];
     BPTR drawer=choose_image_copy(v,name,path,"Save new Unformat HDF","Unformat.hdf");
     if(!drawer)return;
@@ -6198,11 +6187,9 @@ static BPTR open_shared_image(BPTR lock) {
 static void run_unformat_reference_hdf(VetWindow *v) {
     v->repair_requested=0;
     if(!v->w || !AslBase || !v->source_lock || !vet_special_type(v->repair_layout.dos_type))return;
-    if(dolly_amiga_easy_request(v->w,"Warning - Reference-assisted Unformat",
-        "Use an independently trusted whole-disk HDF from before Quick Format.\n"
-        "The current image must still be empty. Dolly refuses changed data or an incompatible layout.\n"
-        "Both input images remain unchanged.",
-        "Select reference",DOLLY_TEXT(VET_CANCEL),NULL)!=1)return;
+    if(dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET3_WARN_REFERENCE),
+        DOLLY_TEXT(VET3_TRUSTED_REFERENCE),
+        DOLLY_TEXT(VET3_SELECT_REFERENCE),DOLLY_TEXT(VET_CANCEL),NULL)!=1)return;
     char reference_path[256],name[256],path[256];
     if(!dolly_amiga_pick_named_backup_open(v->w,"Select trusted pre-format HDF","pre-format.hdf",reference_path))
         return;
@@ -6253,7 +6240,7 @@ static void run_unformat_reference_hdf(VetWindow *v) {
     char review[180];
     snprintf(review,sizeof(review),"The images differ in %u supported metadata sector(s).\n"
              "Save the audited result as a new HDF on another volume?",changes);
-    if(dolly_amiga_easy_request(v->w,"Unformat - Verify proposal",review,DOLLY_TEXT(VET_SAVE_NEW_HDF),DOLLY_TEXT(VET_CANCEL),NULL)!=1 ||
+    if(dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET3_VERIFY_PROPOSAL),review,DOLLY_TEXT(VET_SAVE_NEW_HDF),DOLLY_TEXT(VET_CANCEL),NULL)!=1 ||
        !(drawer=choose_image_copy(v,name,path,"Save reference-assisted Unformat HDF","Unformat.hdf")))goto done;
     why="Choose a new file on a different volume from both inputs.";
     if(SameLock(v->source_lock,drawer)!=LOCK_DIFFERENT || SameLock(old,drawer)!=LOCK_DIFFERENT ||
