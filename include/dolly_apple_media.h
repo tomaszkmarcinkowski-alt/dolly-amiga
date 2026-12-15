@@ -47,6 +47,13 @@ DollyBlockStatus dolly_apple_open_selected_filedisk(DollyBlockSource *,
  * map publishes no entries. Candidate offsets are relative to start. */
 DollyAppleMedia dolly_apple_map_candidates(DollyBlockSource *,uint64_t start,uint64_t bytes,
                                           DollyAppleMap *map);
+typedef struct DollyAppleWholeDisk {
+    uint32_t partition_entries, driver_entries, map_fingerprint;
+} DollyAppleWholeDisk;
+/* Whole-disk operations require a bounded, non-hybrid 512-byte APM.
+ * The fingerprint covers the complete map and driver descriptor, not
+ * the volume payload. UNKNOWN means the input has no Apple disk marker. */
+DollyAppleMedia dolly_apple_whole_disk(DollyBlockSource *,DollyAppleWholeDisk *);
 /* Revalidate an APM selection on the exact image being opened. Reject
  * extended filesystems, changed coordinates and overlaps with DDR drivers. */
 int dolly_apple_map_classic_target(DollyBlockSource *,uint64_t bytes,unsigned entry,

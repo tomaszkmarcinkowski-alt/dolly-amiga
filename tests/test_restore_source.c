@@ -269,6 +269,42 @@ static void check_apple_picker_columns(void) {
     assert(strstr(rows[2],"ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"));
 }
 
+static void check_whole_apple_disk(void) {
+    unsigned char disk[96u*512u]={0};
+    DollyAppleWholeDisk first,again;
+    DollyBlockSource *source=NULL;
+    assert(dolly_block_open_backend(sizeof(disk),read_memory,close_memory,disk,&source)==DOLLY_BLOCK_OK);
+    assert(dolly_apple_whole_disk(source,&first)==DOLLY_APPLE_UNKNOWN);
+    memcpy(disk,"ER",2);put16(disk+2,512);put32(disk+4,80);
+    put16(disk+16,1);put32(disk+18,20);put16(disk+22,4);
+    map_entry(disk+512,"Apple_partition_map",1,15);
+    map_entry(disk+1024,"Apple_Driver43",20,8);
+    map_entry(disk+1536,"Apple_HFS",32,48);
+    for(unsigned i=1;i<=3u;++i)put32(disk+i*512u+4u,3u);
+    assert(dolly_apple_whole_disk(source,&first)==DOLLY_APPLE_APM);
+    assert(first.partition_entries==3u && first.driver_entries==1u);
+    assert(dolly_apple_whole_disk(source,&again)==DOLLY_APPLE_APM &&
+           first.map_fingerprint==again.map_fingerprint);
+    disk[1024+16]='X';
+    assert(dolly_apple_whole_disk(source,&again)==DOLLY_APPLE_APM &&
+           first.map_fingerprint!=again.map_fingerprint);
+    put32(disk+18,33);
+    assert(dolly_apple_whole_disk(source,&again)==DOLLY_APPLE_INVALID);
+    put32(disk+18,20);
+    put32(disk+1536+12,49);
+    assert(dolly_apple_whole_disk(source,&again)==DOLLY_APPLE_INVALID);
+    put32(disk+1536+12,48);
+    disk[510]=0x55;disk[511]=0xaa;
+    assert(dolly_apple_whole_disk(source,&again)==DOLLY_APPLE_UNSUPPORTED);
+    disk[510]=disk[511]=0;
+    memcpy(disk+6u*512u,"RDSK",4);
+    assert(dolly_apple_whole_disk(source,&again)==DOLLY_APPLE_UNSUPPORTED);
+    memset(disk+6u*512u,0,4);
+    put16(disk+2,2048);
+    assert(dolly_apple_whole_disk(source,&again)==DOLLY_APPLE_UNSUPPORTED);
+    dolly_block_close(source);
+}
+
 static void check_disjoint_apm_mbr(void) {
     unsigned char sector[512]={0};
     unsigned char *p=sector+446;
@@ -544,6 +580,7 @@ int main(void) {
     check_apple_media();
     check_apple_diagnostics();
     check_apple_picker_columns();
+    check_whole_apple_disk();
     check_disjoint_apm_mbr();
     check_shapeshifter_limits();
     check_transfer();

@@ -176,6 +176,44 @@ DollyAppleMedia dolly_apple_map_candidates(DollyBlockSource *source,uint64_t sta
     return inspect_media(source,start,bytes,map,NULL,NULL,1);
 }
 
+DollyAppleMedia dolly_apple_whole_disk(DollyBlockSource *source,DollyAppleWholeDisk *out) {
+    unsigned char first[SECTOR], entry[SECTOR];
+    uint64_t bytes=dolly_block_size(source);
+    uint32_t fingerprint=UINT32_C(2166136261);
+    if(out)*out=(DollyAppleWholeDisk){0};
+    if(!source || bytes<2u*SECTOR)return DOLLY_APPLE_UNKNOWN;
+    if(!read_sector(source,0,first) || !read_sector(source,SECTOR,entry))
+        return DOLLY_APPLE_UNREADABLE;
+    const int ddr=be16(first)==DRIVER_DESCRIPTOR;
+    if(!ddr && be16(entry)!=PARTITION_MAP)return DOLLY_APPLE_UNKNOWN;
+    if(first[510]==0x55 && first[511]==0xaa)return DOLLY_APPLE_UNSUPPORTED;
+    const DollyAppleMedia media=dolly_apple_map_candidates(source,0,bytes,NULL);
+    if(media!=DOLLY_APPLE_APM)return media;
+    const unsigned entries=be32(entry+4),drivers=ddr?be16(first+16):0;
+    unsigned included[(SECTOR-18u)/8u]={0};
+    for(unsigned i=0;i<SECTOR;++i)fingerprint=(fingerprint^first[i])*UINT32_C(16777619);
+    for(unsigned i=1;i<=entries;++i) {
+        if(!read_sector(source,(uint64_t)i*SECTOR,entry))return DOLLY_APPLE_UNREADABLE;
+        if(be16(entry)!=PARTITION_MAP || be32(entry+4)!=entries)return DOLLY_APPLE_INVALID;
+        for(unsigned j=0;j<SECTOR;++j)fingerprint=(fingerprint^entry[j])*UINT32_C(16777619);
+        if(!memcmp(entry+48,"Apple_Driver",12u)) {
+            uint32_t start=be32(entry+8),count=be32(entry+12);
+            for(unsigned j=0;j<drivers;++j) {
+                uint32_t base=be32(first+18u+8u*j),len=be16(first+22u+8u*j);
+                if(base>=start && fits(base-start,len,count))++included[j];
+            }
+        }
+    }
+    for(unsigned i=0;i<drivers;++i)if(included[i]!=1u)return DOLLY_APPLE_INVALID;
+    for(unsigned i=entries+1u;i<16u && i<bytes/SECTOR;++i) {
+        if(!read_sector(source,(uint64_t)i*SECTOR,entry))return DOLLY_APPLE_UNREADABLE;
+        if(!memcmp(entry,"RDSK",4u))return DOLLY_APPLE_UNSUPPORTED;
+    }
+    if(!memcmp(first,"RDSK",4u))return DOLLY_APPLE_UNSUPPORTED;
+    if(out)*out=(DollyAppleWholeDisk){entries,drivers,fingerprint};
+    return DOLLY_APPLE_APM;
+}
+
 static int disjoint_apple_drivers(DollyBlockSource *source,uint64_t offset,uint64_t data_bytes) {
     unsigned char header[SECTOR];
     if(!read_sector(source,0,header))return 0;

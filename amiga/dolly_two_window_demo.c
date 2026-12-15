@@ -270,6 +270,9 @@ static unsigned destination_mode_mask(void) {
                                       1u,selected_source.kind,berserk_mode);
     if(selected_operation==DOLLY_DEMO_COPY && selected_source.kind==DOLLY_ENDPOINT_UNIT)
         modes|=DOLLY_MODE_BIT(DOLLY_MODE_PARTITION);
+    if(selected_operation==DOLLY_DEMO_COPY && selected_source.kind==DOLLY_ENDPOINT_PARTITION &&
+       selected_source.selected_rdb_dos_type==UINT32_C(0x48465300) && AslBase)
+        modes|=DOLLY_MODE_BIT(DOLLY_MODE_PHYSICAL);
     return modes;
 }
 
@@ -712,7 +715,8 @@ static void update_main_status(void) {
         else if(operation.state==DOLLY_OP_RUNNING && transfer_check_percent()<100u)
             snprintf(main_view.status_label,sizeof(main_view.status_label),
                      "%s: %u%%",t->job.resume_read?"Checking checkpoint":
-                               t->hfs_projection?"Validating HFS projection":"Validating IFF DOLY",transfer_check_percent());
+                               t->hfs_projection?"Validating HFS projection":
+                               t->whole_apple?"Validating Apple disk":"Validating IFF DOLY",transfer_check_percent());
         else if(operation.state==DOLLY_OP_RUNNING)
             snprintf(main_view.status_label,sizeof(main_view.status_label),
                      "%s: %.18s -> %.21s",
@@ -1588,7 +1592,8 @@ static void draw_sheep_static(void) {
     const unsigned completed=dolly_sheep_grid_rank(shown,total,count);
     const char *heading=conversion_result?"Converting image...":transfer_result?
                        (validating_restore()?(t->job.resume_read?"Checking checkpoint...":
-                                             t->hfs_projection?"Validating HFS projection...":"Validating IFF DOLY..."):
+                                             t->hfs_projection?"Validating HFS projection...":
+                                             t->whole_apple?"Validating Apple disk...":"Validating IFF DOLY..."):
                         t->hfs_projection?"Writing HFS Standard...":t->restoring?"Restoring image...":t->resizing?"Cloning partition...":"Copying sectors..."):
                        image_result?image_heading:counter_heading;
     if(!sheep_view.window)return;
@@ -1825,7 +1830,8 @@ static MAIN_UI_SIZE void format_operation_summary(char text[OPERATION_SUMMARY_SI
     char mode[48];
     if(conversion_result)name="Convert disk image";
     else if(transfer_result && t->sfs_export_path[0])name="Prepare SFS working image";
-    else if(transfer_result && t->image.apple_template)name="Import Macintosh FileDisk";
+    else if(transfer_result && t->image.apple_template)name="Build Macintosh disk";
+    else if(transfer_result && t->whole_apple)name="Copy complete Apple disk";
     else if(transfer_result && t->hfs_projection==DOLLY_HFS_PROJECTION_CONVERT)name="Convert HFS Plus to HFS Standard";
     else if(transfer_result && t->hfs_projection)name="Restore and resize HFS Standard";
     else if(selected_operation==DOLLY_DEMO_COPY) {
@@ -1866,7 +1872,7 @@ static MAIN_UI_SIZE void format_operation_summary(char text[OPERATION_SUMMARY_SI
             char checked[21];
             dolly_surface_log_decimal(checked,t->job.source_checked);
             snprintf(text+used,OPERATION_SUMMARY_SIZE-used,"\n%s bytes validated: %s.",
-                     t->hfs_projection?"HFS projection":"IFF DOLY",checked);
+                     t->hfs_projection?"HFS projection":t->whole_apple?"Apple disk":"IFF DOLY",checked);
         }
     }
     if((image_result || conversion_result) && strcmp(result,"Completed")==0) {
@@ -2523,7 +2529,8 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                 }
                 if(!transfer->failure && !transfer->sfs_export_path[0]) {
                     progress_view_update(old,0);
-                    if(transfer->image.apple_template || transfer->hfs_projection)show_operation_summary("Completed",NULL);
+                    if(transfer->image.apple_template || transfer->hfs_projection || transfer->whole_apple)
+                        show_operation_summary("Completed",NULL);
                     else {
                         char summary[OPERATION_SUMMARY_SIZE];
                         format_operation_summary(summary,"Completed");
