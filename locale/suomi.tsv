@@ -843,3 +843,21 @@ REST_PART_LOCATE	Etsi tiedosto...
 REST_PART_FIRST_DETAILS	Valittu osa %lu/%lu. Dolly tarvitsee osan 1: "%.240s".\n%s
 REST_PART_FIRST_FOUND	Täsmäävä ensimmäinen osa löytyi.
 REST_PART_OPEN_FIRST	Avaa ensimmäinen
+XFER_HFS_SCRIPT	Merkistö:
+XFER_HFS_LOSS_TAGS	Finder-tunnisteet
+XFER_HFS_LOSS_COMMENT	Finder-kommentti
+XFER_HFS_LOSS_ACL	Käyttöoikeuslista
+XFER_HFS_LOSS_DATES	Ylimääräiset aikaleimat
+XFER_HFS_LOSS_BSD	BSD-oikeudet
+XFER_HFS_LOSS_ROW	%s (ID %lu)
+XFER_HFS_LOSS_DETAIL	Kohde (luettelon ID %lu): %s\nMetatiedot: %s (%lu tavua).\nHFS Standard ei tue näitä metatietoja. Ne säilyvät lähteessä. %sValitse "%s" ohittaaksesi vain luetellut metatiedot tai "%s".
+XFER_HFS_LOSS_ACL_NOTE	ACL ei suojaa kohdetta.
+XFER_HFS_LOSS_DATES_NOTE	Mac OS 8.1 ei käytä näitä aikaleimoja. Klassiset aikaleimat säilyvät.
+XFER_HFS_LOSS_BSD_NOTE	Mac OS 8.1 ei käytä BSD-oikeuksia. Klassinen lukitus säilyy.
+XFER_HFS_CHECK_NAMES	Tarkistetaan Macintosh Roman- ja CE-nimet...
+XFER_HFS_CONVERT_FLAT	Muunnos vaatii tuetun HFS Plus -taltion ilman osiokarttaa.
+XFER_HFS_PREPARE_STANDARD	Valmistellaan ja tarkistetaan HFS Standard...
+XFER_HFS_APPROVE_CONVERT	Muunna HFS Plus -levytiedosto HFS Standardiin.\n%s%sKohde: %.135s alkaen LBA:sta %s. %s sektoria ylikirjoitetaan; RDB ei muutu.\nLukutarkistus vaaditaan. Jatkotiedostoa ei luoda. Käynnistymistä ei tarkisteta. Pysäytä ShapeShifter tai irrota vieraslevyt.
+XFER_HFS_OMITTED_COUNT	Kohteessa ohitetaan %u tarkistettua metatietokohdetta.\n
+XFER_HFS_FILENAME_CE	Tiedostonimien merkistö: Macintosh Central European.\n
+XFER_HFS_FILENAME_ROMAN	Tiedostonimien merkistö: Macintosh Roman.\n

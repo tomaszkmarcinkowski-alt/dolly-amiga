@@ -843,3 +843,21 @@ REST_PART_LOCATE	Najít soubor...
 REST_PART_FIRST_DETAILS	Vybrána část %lu/%lu. Dolly potřebuje část 1: "%.240s".\n%s
 REST_PART_FIRST_FOUND	Nalezena odpovídající první část.
 REST_PART_OPEN_FIRST	Otevřít první
+XFER_HFS_SCRIPT	Písmo:
+XFER_HFS_LOSS_TAGS	Štítky Finderu
+XFER_HFS_LOSS_COMMENT	Komentář Finderu
+XFER_HFS_LOSS_ACL	Seznam práv
+XFER_HFS_LOSS_DATES	Další časové značky
+XFER_HFS_LOSS_BSD	Práva BSD
+XFER_HFS_LOSS_ROW	%s (ID %lu)
+XFER_HFS_LOSS_DETAIL	Položka (ID v katalogu %lu): %s\nMetadata: %s (%lu B).\nHFS Standard tato metadata nepodporuje. Ve zdroji se zachovají. %sJen metadata ze seznamu vynecháte volbou "%s". Jinak zvolte "%s".
+XFER_HFS_LOSS_ACL_NOTE	ACL nebude chránit položku v cíli.
+XFER_HFS_LOSS_DATES_NOTE	Mac OS 8.1 tato data nepoužívá. Klasická data se zachovají.
+XFER_HFS_LOSS_BSD_NOTE	Mac OS 8.1 nepoužívá práva BSD. Klasický zámek se zachová.
+XFER_HFS_CHECK_NAMES	Kontrola jmen Macintosh Roman a CE...
+XFER_HFS_CONVERT_FLAT	Převod vyžaduje podporovaný svazek HFS Plus bez mapy disku.
+XFER_HFS_PREPARE_STANDARD	Příprava a kontrola HFS Standard...
+XFER_HFS_APPROVE_CONVERT	Převod souboru HFS Plus na HFS Standard.\n%s%sCíl: %.135s od LBA %s. Zápis přepíše %s sektorové pozice, RDB se nezmění.\nVyžaduje se kontrolní čtení. Soubor pro obnovení nevznikne. Start systému se neověřuje. Zastavte ShapeShifter nebo odpojte jeho disky.
+XFER_HFS_OMITTED_COUNT	Počet schválených metadat vynechaných v cíli: %u.\n
+XFER_HFS_FILENAME_CE	Kódování jmen: Macintosh Central European.\n
+XFER_HFS_FILENAME_ROMAN	Kódování jmen: Macintosh Roman.\n

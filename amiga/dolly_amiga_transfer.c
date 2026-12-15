@@ -1276,23 +1276,31 @@ static const char *open_hfs_conversion(DollyAmigaTransfer *t,DollyHfsPlusLossRev
 TRANSFER_UI_SIZE static int append_hfs_omissions(DollyWarnings *review,const DollyHfsPlusLossReview *losses) {
     for(unsigned i=0;i<losses->count;++i) {
         const DollyHfsPlusLoss *item=&losses->items[i];
-        const char *label=item->kind==DOLLY_HFS_PLUS_FINDER_TAGS?"Finder tags":
-            item->kind==DOLLY_HFS_PLUS_FINDER_COMMENT?"Finder comment":
-            item->kind==DOLLY_HFS_PLUS_ACL?"Access-control list":
-            item->kind==DOLLY_HFS_PLUS_EXTRA_DATES?"Extra timestamps":
-            item->kind==DOLLY_HFS_PLUS_BSD_PERMS?"BSD permissions":NULL;
+        const char *label=item->kind==DOLLY_HFS_PLUS_FINDER_TAGS?DOLLY_TEXT(XFER_HFS_LOSS_TAGS):
+            item->kind==DOLLY_HFS_PLUS_FINDER_COMMENT?DOLLY_TEXT(XFER_HFS_LOSS_COMMENT):
+            item->kind==DOLLY_HFS_PLUS_ACL?DOLLY_TEXT(XFER_HFS_LOSS_ACL):
+            item->kind==DOLLY_HFS_PLUS_EXTRA_DATES?DOLLY_TEXT(XFER_HFS_LOSS_DATES):
+            item->kind==DOLLY_HFS_PLUS_BSD_PERMS?DOLLY_TEXT(XFER_HFS_LOSS_BSD):NULL;
         if(!label)return 0;
-        char row[48],detail[662];
-        snprintf(row,sizeof(row),"%s (ID %lu)",label,(unsigned long)item->catalog_id);
-        snprintf(detail,sizeof(detail),"Item (catalog ID %lu): %s\nMetadata: %s (%lu bytes).\n"
+        const char *note=item->kind==DOLLY_HFS_PLUS_ACL?DOLLY_TEXT(XFER_HFS_LOSS_ACL_NOTE):
+            item->kind==DOLLY_HFS_PLUS_EXTRA_DATES?DOLLY_TEXT(XFER_HFS_LOSS_DATES_NOTE):
+            item->kind==DOLLY_HFS_PLUS_BSD_PERMS?DOLLY_TEXT(XFER_HFS_LOSS_BSD_NOTE):NULL;
+        char row[sizeof(((DollyWarning *)0)->row)-2],detail[768],note_text[128]="";
+        if(note) {
+            const int n=snprintf(note_text,sizeof(note_text),"%s ",note);
+            if(n<0 || (size_t)n>=sizeof(note_text))return 0;
+        }
+        const int row_len=snprintf(row,sizeof(row),DOLLY_FORMAT(XFER_HFS_LOSS_ROW,"%s (ID %lu)"),
+                                   label,(unsigned long)item->catalog_id);
+        const int detail_len=snprintf(detail,sizeof(detail),
+                 DOLLY_FORMAT(XFER_HFS_LOSS_DETAIL,"Item (catalog ID %lu): %s\nMetadata: %s (%lu bytes).\n"
                  "HFS Standard cannot represent this metadata. The source keeps it. "
-                 "%sChoose Omit listed items to drop only the metadata in this list, or Cancel.",
+                 "%sChoose %s to drop only the metadata in this list, or %s."),
                  (unsigned long)item->catalog_id,item->path,item->attribute,(unsigned long)item->value_bytes,
-                 item->kind==DOLLY_HFS_PLUS_ACL?"The ACL will not protect the destination item. ":
-                 item->kind==DOLLY_HFS_PLUS_EXTRA_DATES?
-                 "Mac OS 8.1 does not use these dates. The Classic dates are preserved. ":
-                 item->kind==DOLLY_HFS_PLUS_BSD_PERMS?
-                 "Mac OS 8.1 does not use BSD permissions. The Classic lock is preserved. ":"");
+                 note_text,DOLLY_TEXT(XFER_OMIT),DOLLY_TEXT(CANCEL));
+        /* Do not offer an omission if its description would be incomplete. */
+        if(row_len<0 || (size_t)row_len>=sizeof(row) ||
+           detail_len<0 || (size_t)detail_len>=sizeof(detail))return 0;
         if(!dolly_warning_add(review,row,detail,NULL))return 0;
     }
     return 1;
@@ -1839,7 +1847,9 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
             static const char *script_labels[]={"Roman","CE",NULL};
             unsigned script=0;
-            DollyWarningCycle script_cycle={"Script:",script_labels,0,0,&script};
+            /* Roman and CE are the script identifiers used by the conversion
+             * instructions; only the gadget label is translated. */
+            DollyWarningCycle script_cycle={DOLLY_TEXT(XFER_HFS_SCRIPT),script_labels,0,0,&script};
             hfs_choice=!resume && !t->image.is_dly &&
                 dolly_block_size(t->image.blocks)!=t->target.length &&
                 shapeshifter_target_fit(t)==DOLLY_SHAPE_DEVICE_LEGACY;
@@ -1857,7 +1867,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 if(try_conversion && (apple_format==DOLLY_APPLE_HFS_PLUS ||
                                       apple_format==DOLLY_APPLE_WRAPPED_HFS_PLUS)) {
                     script_options=&script_cycle;
-                    if(show_status)show_status("Checking Macintosh Roman and Central European names...");
+                    if(show_status)show_status(DOLLY_TEXT(XFER_HFS_CHECK_NAMES));
                     const char *why=open_hfs_conversion(t,NULL,HFS_CONVERT_MACROMAN);
                     if(!why)script_cycle.eligible|=1u;
                     else snprintf(roman_refusal,sizeof(roman_refusal),"%s",why);
@@ -1892,7 +1902,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                        (script_cycle.eligible==3u && script_hint==2u))script_cycle.initial=1u;
                 } else if(try_conversion && has_extended) {
                     script_options=&script_cycle;
-                    snprintf(roman_refusal,sizeof(roman_refusal),"Conversion requires a flat, supported HFS Plus volume.");
+                    snprintf(roman_refusal,sizeof(roman_refusal),"%s",DOLLY_TEXT(XFER_HFS_CONVERT_FLAT));
                     snprintf(ce_refusal,sizeof(ce_refusal),"%s",roman_refusal);
                 }
 #endif
@@ -1904,7 +1914,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             if(mac_action==2 && script<2u && (script_cycle.eligible&(1u<<script))) {
                 const int convert=script?HFS_CONVERT_MACCE:HFS_CONVERT_MACROMAN;
                 problem=lock_hfs_filedisk(t,source->path,disk->buffer);
-                if(!problem && show_status)show_status("Preparing and auditing HFS Standard...");
+                if(!problem && show_status)show_status(DOLLY_TEXT(XFER_HFS_PREPARE_STANDARD));
                 if(!problem)problem=open_hfs_conversion(t,hfs_losses,hfs_losses?HFS_CONVERT_ASCII:convert);
                 if(problem)goto fail;
                 hfs_omitted=hfs_losses?hfs_losses->count:0;
@@ -2342,14 +2352,17 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                      DOLLY_TEXT(XFER_SHAPE_CROSS),
                  source->path,destination->path,b,a);
     } else if(t->hfs_projection==DOLLY_HFS_PROJECTION_CONVERT) {
-        char omission[86]="";
-        if(hfs_omitted)snprintf(omission,sizeof(omission),"%u reviewed metadata entries will be omitted from the destination.\n",hfs_omitted);
-        snprintf(reason,sizeof(reason),"Convert the HFS Plus FileDisk to HFS Standard.\n%s%s"
+        char omission[128]="";
+        if(hfs_omitted)snprintf(omission,sizeof(omission),
+            DOLLY_FORMAT(XFER_HFS_OMITTED_COUNT,"%u reviewed metadata entries will be omitted from the destination.\n"),
+            hfs_omitted);
+        snprintf(reason,sizeof(reason),DOLLY_FORMAT(XFER_HFS_APPROVE_CONVERT,
+                 "Convert the HFS Plus FileDisk to HFS Standard.\n%s%s"
                  "Destination: %.135s, starting at LBA %s. Overwrite %s sectors; the RDB is not rewritten.\n"
                  "Read-back verification is required. No resume file will be available. "
-                 "Startup is not verified. ShapeShifter must be stopped or the guest disks detached.",
-                 hfs_name_mode==HFS_CONVERT_MACCE?"Filename encoding: Macintosh Central European.\n":
-                 hfs_name_mode==HFS_CONVERT_MACROMAN?"Filename encoding: Macintosh Roman.\n":"",
+                 "Startup is not verified. ShapeShifter must be stopped or the guest disks detached."),
+                 hfs_name_mode==HFS_CONVERT_MACCE?DOLLY_TEXT(XFER_HFS_FILENAME_CE):
+                 hfs_name_mode==HFS_CONVERT_MACROMAN?DOLLY_TEXT(XFER_HFS_FILENAME_ROMAN):"",
                  omission,destination->path,a,b);
     } else if(t->hfs_projection) {
         char original[21];

@@ -843,3 +843,21 @@ REST_PART_LOCATE	Leta upp fil...
 REST_PART_FIRST_DETAILS	Del %lu/%lu vald. Dolly behöver del 1: "%.240s".\n%s
 REST_PART_FIRST_FOUND	En matchande första del hittades.
 REST_PART_OPEN_FIRST	Öppna första
+XFER_HFS_SCRIPT	Skrift:
+XFER_HFS_LOSS_TAGS	Finder-taggar
+XFER_HFS_LOSS_COMMENT	Finder-kommentar
+XFER_HFS_LOSS_ACL	Åtkomstlista
+XFER_HFS_LOSS_DATES	Extra tidsstämplar
+XFER_HFS_LOSS_BSD	BSD-behörigheter
+XFER_HFS_LOSS_ROW	%s (ID %lu)
+XFER_HFS_LOSS_DETAIL	Objekt (katalog-ID %lu): %s\nMetadata: %s (%lu byte).\nHFS Standard stöder inte dessa metadata. De finns kvar i källan. %sVälj "%s" för att utelämna endast listans metadata, eller "%s".
+XFER_HFS_LOSS_ACL_NOTE	ACL skyddar inte objektet på målet.
+XFER_HFS_LOSS_DATES_NOTE	Mac OS 8.1 använder inte dessa datum. Klassiska datum bevaras.
+XFER_HFS_LOSS_BSD_NOTE	Mac OS 8.1 använder inte BSD-behörigheter. Det klassiska låset bevaras.
+XFER_HFS_CHECK_NAMES	Kontrollerar Macintosh Roman- och CE-namn...
+XFER_HFS_CONVERT_FLAT	Konvertering kräver en HFS Plus-volym som stöds, utan partitionskarta.
+XFER_HFS_PREPARE_STANDARD	Förbereder och granskar HFS Standard...
+XFER_HFS_APPROVE_CONVERT	Konvertera HFS Plus-filen till HFS Standard.\n%s%sMål: %.135s från LBA %s. %s sektorer skrivs över. RDB ändras inte.\nKontrolläsning krävs. Ingen återupptagningsfil. Starten verifieras inte. Stoppa ShapeShifter eller koppla bort dess diskar.
+XFER_HFS_OMITTED_COUNT	%u granskade metadataposter utelämnas på målet.\n
+XFER_HFS_FILENAME_CE	Filnamnskodning: Macintosh Central European.\n
+XFER_HFS_FILENAME_ROMAN	Filnamnskodning: Macintosh Roman.\n

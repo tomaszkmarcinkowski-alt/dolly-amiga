@@ -843,3 +843,21 @@ REST_PART_LOCATE	Znajdź plik...
 REST_PART_FIRST_DETAILS	Wybrano część %lu/%lu. Dolly potrzebuje części 1: "%.240s".\n%s
 REST_PART_FIRST_FOUND	Znaleziono właściwą pierwszą część.
 REST_PART_OPEN_FIRST	Otwórz pierwszą
+XFER_HFS_SCRIPT	Skrypt:
+XFER_HFS_LOSS_TAGS	Tagi Findera
+XFER_HFS_LOSS_COMMENT	Komentarz Findera
+XFER_HFS_LOSS_ACL	Lista dostępu
+XFER_HFS_LOSS_DATES	Dodatkowe daty
+XFER_HFS_LOSS_BSD	Uprawnienia BSD
+XFER_HFS_LOSS_ROW	%s (ID %lu)
+XFER_HFS_LOSS_DETAIL	Element (ID katalogowe %lu): %s\nMetadane: %s (%lu B).\nHFS Standard nie obsługuje tych metadanych. Pozostaną w źródle. %sWybierz "%s", aby pominąć tylko metadane z listy, albo "%s".
+XFER_HFS_LOSS_ACL_NOTE	Lista ACL nie będzie chronić elementu docelowego.
+XFER_HFS_LOSS_DATES_NOTE	Mac OS 8.1 nie używa tych dat. Klasyczne daty zostaną zachowane.
+XFER_HFS_LOSS_BSD_NOTE	Mac OS 8.1 nie używa uprawnień BSD. Klasyczna blokada zostanie zachowana.
+XFER_HFS_CHECK_NAMES	Sprawdzanie nazw Macintosh Roman i CE...
+XFER_HFS_CONVERT_FLAT	Konwersja wymaga obsługiwanego wolumenu HFS Plus bez mapy partycji.
+XFER_HFS_PREPARE_STANDARD	Przygotowywanie i sprawdzanie HFS Standard...
+XFER_HFS_APPROVE_CONVERT	Konwersja pliku HFS Plus na HFS Standard.\n%s%sCel: %.135s, od LBA %s. Nadpisanie %s sektorów bez zmiany RDB.\nWymagana jest weryfikacja odczytem. Plik wznowienia nie powstanie. Rozruch nie będzie sprawdzony. Zatrzymaj ShapeShiftera lub odłącz dyski gościa.
+XFER_HFS_OMITTED_COUNT	Na celu pominiemy %u pozycji metadanych z listy.\n
+XFER_HFS_FILENAME_CE	Kodowanie nazw: Macintosh Central European.\n
+XFER_HFS_FILENAME_ROMAN	Kodowanie nazw: Macintosh Roman.\n
