@@ -30,18 +30,35 @@ The frozen branch and the earlier integration checkpoint stay unchanged.
   inferred or passed to printf as a format. CLI, structured report keys,
   technical identifiers, on-disk metadata, and the plugin ABI are unchanged.
 
+## Candidate verification
+
+- Source revision: `cde6e92` (includes frozen APM/HFS `6d9cfe7` and
+  localization integration checkpoint `fbbd09a`).
+- Strict Release host checks with assertions: 92/92; clean MC68000 GUI
+  and six plugins built. All 12 catalog variants and 21 archive files were
+  extracted and compared with the staging set.
+- Archive SHA-256:
+  `e519c0ae4e5eadf336e5ac00981f8aa6e8d44f9d4c6ebf3e3c61a1b453e2b872`.
+- Exact candidate executable on visible WinUAE / AmigaOS 3.2 at 640×256:
+  main, Settings and physical Source picker in Polish with the included ISO
+  catalog and a matching Topaz/8 font, in French, and in built-in English with
+  no Dolly catalogs present. Polish Undelete opened both panes from a read-only
+  ADF. French RDB Warning Review opened from a read-only HDF and Cancel stopped
+  it. The fixture checksums were unchanged, and no disk write was approved.
+  The built-in-English test had locale.library present.
+
 ## Before publishing
 
-- [ ] Verify the candidate ancestry, source revision, and checksum manifest.
-- [ ] Rebuild and run the strict host suite and MC68000 GUI plus all plugins.
-- [ ] Validate all packed catalog variants, stable numeric IDs, Amiga filename
+- [x] Verify the candidate ancestry, source revision, and checksum manifest.
+- [x] Rebuild and run the strict host suite and MC68000 GUI plus all plugins.
+- [x] Validate all packed catalog variants, stable numeric IDs, Amiga filename
   bytes and maximum text/format bounds. Keep the Alpha 11 delta and full
   translations review with the package.
-- [ ] Open the exact package on disposable WinUAE AmigaOS 3.2 at 640×256.
+- [x] Open the exact package on disposable WinUAE AmigaOS 3.2 at 640×256.
   Check built-in English with no matching catalog, translated Settings and
   endpoint pickers, and a representative recovery/approval dialog without
   authorizing writes to a disk or source image.
-- [ ] Record the exact scope of native checks. Do not equate older per-language
+- [x] Record the exact scope of native checks. Do not equate older per-language
   or synthetic glyph diagnostics with certification of a system installation.
   No physical-hardware or AmigaOS 2.x test is part of this candidate pass.
 - [ ] Obtain publication direction before making any tag, push or GitHub
