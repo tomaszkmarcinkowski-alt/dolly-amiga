@@ -2342,8 +2342,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     /* Abbreviate paths only in the review, not in the operation. Reserve
      * room for the destructive suffix and fail closed if it cannot fit. */
     char source_display[91],destination_display[96],erase_display[49];
-    warning_display_path(source_display,sizeof(source_display),source->path);
-    warning_display_path(destination_display,sizeof(destination_display),destination->path);
+    const size_t source_room=whole_apple?81u:sizeof(source_display);
+    const size_t destination_room=whole_apple?81u:sizeof(destination_display);
+    warning_display_path(source_display,source_room,source->path);
+    warning_display_path(destination_display,destination_room,destination->path);
     warning_display_path(erase_display,sizeof(erase_display),destination->path);
     int reason_n;
     if(whole_apple) {
@@ -2437,8 +2439,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     }
     /* The summary may shorten paths to preserve the destructive suffix.
      * Keep an unambiguous full-identity row in the same review. */
-    if(strlen(source->path)>=sizeof(source_display) ||
-       strlen(destination->path)>=sizeof(destination_display) ||
+    if(strlen(source->path)>=source_room ||
+       strlen(destination->path)>=destination_room ||
        (!t->shapeshifter_320 && strlen(destination->path)>=sizeof(erase_display))) {
         char full_paths[640];
         const int paths_n=snprintf(full_paths,sizeof(full_paths),"%s: %s\n%s: %s",

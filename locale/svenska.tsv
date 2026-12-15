@@ -1116,3 +1116,15 @@ IMGRC_FD_SIZE	Dolly - FileDisk-storlek
 IMGRC_FD_SECTORS	Ny storlek i 512-bytessektorer. Dolly kontrollerar att data och metadata får plats och flyttar vid behov block i den nya avbilden. Stoppa ShapeShifter eller koppla loss disken först.
 IMGRC_RAW_DEST	Skapa en RAW-avbild på %s byte.\nMål: %s\nInga befintliga filer ersätts.
 XFER4_ENDPOINTS_TITLE	Fullständiga käll- och målsökvägar
+IMGRC_RETRY_WARNING_FAIL	Varningen för nytt försök kunde inte förberedas.
+IMGRC_DRAWER_OPEN_FAIL	Den valda mappen kan inte öppnas.
+IMGRC_RETRY_SOURCE_LOCK	Den valda mappen ligger på ett källfilsystem som reserverats för läsning.
+IMGRC_RETRY_CONFIRM_FAIL	Bekräftelsen för nytt försök kunde inte förberedas.
+IMGRC_RETRY_CANCELLED	Återställning av delen avbröts.
+IMGRC_RETRY_SOURCE_CHANGED	Källfilsystemet ändrades medan målet valdes.
+IMGRC_RETRY_STAGE_FAIL	En ny avbild kan inte förberedas i denna mapp. Kontrollera om en utdatafil redan finns.
+IMGRC_RETRY_REMOVE_FAIL	Den ofullständiga delen kan inte tas bort från det föregående målet.
+IMGRC_APM_CHOICES_FAIL	Exportvalen för Macintosh kunde inte förberedas.
+IMGRC_MAC_RAW_LIMIT	Ingen Macintosh-export ryms i en enda RAW-fil under 2 GiB.
+IMGRC_NEEDS_RAW	Välj RAW-avbild. ShapeShifter-export skapar en enda RAW-fil under 2 GiB.
+IMGRC_MAC_CONFIRM_FAIL	Varningarna om Macintosh-export kunde inte samlas in.

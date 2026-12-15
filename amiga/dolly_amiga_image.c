@@ -325,7 +325,7 @@ TRANSFER_UI_SIZE static int find_split_destination(DollyAmigaImage *image) {
         dolly_warnings_clear(&warnings);
         warnings.retained_window=window;
         if(!dolly_warning_add(&warnings,DOLLY_TEXT(XFER_PART_FAILED),message,DOLLY_TEXT(XFER_CHOOSE_DRAWER))) {
-            image->failure="Could not collect the image retry warning.";
+            image->failure=DOLLY_TEXT(IMGRC_RETRY_WARNING_FAIL);
             break;
         }
         if(!dolly_warnings_choose_and_keep(image->parent,&warnings,0) ||
@@ -333,11 +333,11 @@ TRANSFER_UI_SIZE static int find_split_destination(DollyAmigaImage *image) {
         warnings.select_one=0;
         drawer=Lock((STRPTR)path,ACCESS_READ);
         if(!drawer) {
-            image->failure="Cannot open the selected drawer.";
+            image->failure=DOLLY_TEXT(IMGRC_DRAWER_OPEN_FAIL);
             continue;
         }
         if(!dolly_amiga_read_guard_allows_lock(reader->mount_guard,drawer))
-            problem="The selected drawer uses a source filesystem reserved for reading.";
+            problem=DOLLY_TEXT(IMGRC_RETRY_SOURCE_LOCK);
         else
             problem=dolly_amiga_guard_file_transfer(&warnings,drawer,&reader->device,
                             reader->first_lba*reader->sector_bytes,reader->total*reader->sector_bytes);
@@ -353,24 +353,24 @@ TRANSFER_UI_SIZE static int find_split_destination(DollyAmigaImage *image) {
         if(answer<0 || (size_t)answer>=sizeof(retry) ||
            !dolly_warning_add(&warnings,DOLLY_TEXT(XFER_RETRY_PART),retry,DOLLY_TEXT(XFER_RETRY))) {
             UnLock(drawer);
-            image->failure="Could not collect the image retry confirmation.";
+            image->failure=DOLLY_TEXT(IMGRC_RETRY_CONFIRM_FAIL);
             break;
         }
         if(!dolly_warnings_review(image->parent,&warnings)) {
             UnLock(drawer);
-            image->failure="Part recovery cancelled.";
+            image->failure=DOLLY_TEXT(IMGRC_RETRY_CANCELLED);
             break;
         }
         if(!dolly_amiga_read_guard_check(reader->mount_guard)) {
             UnLock(drawer);
-            image->failure="Source filesystem changed while choosing a destination.";
+            image->failure=DOLLY_TEXT(IMGRC_RETRY_SOURCE_CHANGED);
             break;
         }
         {
             DollyImageDrawer *next=stage_split_drawer(image,drawer);
             if(!next) {
                 UnLock(drawer);
-                image->failure="Cannot stage a new image in this drawer. Check for an existing output.";
+                image->failure=DOLLY_TEXT(IMGRC_RETRY_STAGE_FAIL);
                 continue;
             }
             if(!discard_failed_part(image)) {
@@ -379,7 +379,7 @@ TRANSFER_UI_SIZE static int find_split_destination(DollyAmigaImage *image) {
                 CurrentDir(previous);
                 UnLock(drawer);
                 free(next);
-                image->failure="Cannot remove the incomplete part from the previous destination.";
+                image->failure=DOLLY_TEXT(IMGRC_RETRY_REMOVE_FAIL);
                 break;
             }
             use_split_drawer(image,next);
@@ -483,7 +483,7 @@ static int choose_apple_export(DollyAmigaImage *image,const DollyAppleMap *map,
     char amount[21],details[340];
     unsigned choices[DOLLY_APPLE_MAP_LIMIT+1u];
     int choice=0;
-    image->failure="Could not prepare Macintosh export choices.";
+    image->failure=DOLLY_TEXT(IMGRC_APM_CHOICES_FAIL);
     review->choice_capacity=map->count+1u;
     review->choices=calloc(review->choice_capacity,sizeof(*review->choices));
     if(!review->choices)return 0;
@@ -511,7 +511,7 @@ static int choose_apple_export(DollyAmigaImage *image,const DollyAppleMap *map,
         if(!dolly_warning_add(review,title,details,DOLLY_TEXT(XFER_SELECT)))goto done;
     }
     if(!review->count) {
-        image->failure="No Macintosh export fits a single RAW file smaller than 2 GiB.";
+        image->failure=DOLLY_TEXT(IMGRC_MAC_RAW_LIMIT);
         dolly_amiga_easy_request(image->parent,DOLLY_TEXT(XFER_CREATE_BLOCKED),image->failure,"OK",NULL,NULL);
         goto done;
     }
@@ -690,7 +690,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
     DollyAppleMedia apple_format=apple_image_format(&image->reader);
     image->shapeshifter=apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format);
     if(image->shapeshifter && target->image_format!=DOLLY_IMAGE_RAW) {
-        image->failure="Select RAW image. ShapeShifter export uses one RAW file smaller than 2 GiB.";
+        image->failure=DOLLY_TEXT(IMGRC_NEEDS_RAW);
         dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_CREATE_BLOCKED),image->failure,"OK",NULL,NULL);
         goto fail;
     }
@@ -794,7 +794,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
         dolly_surface_log_decimal(amount,bytes);
         const int n=snprintf(details,sizeof(details),DOLLY_FORMAT(IMGRC_RAW_DEST,"Create a RAW image of %s bytes.\n"
                  "Destination: %s\nNo existing file will be replaced."),amount,target->path);
-        image->failure="Could not collect Macintosh export warnings.";
+        image->failure=DOLLY_TEXT(IMGRC_MAC_CONFIRM_FAIL);
         if(n<0 || (size_t)n>=sizeof(details) ||
            !dolly_warning_add(&warnings,DOLLY_TEXT(XFER_CONFIRM_OUTPUT),details,DOLLY_TEXT(XFER_CREATE_IMAGE)) ||
            !dolly_warnings_prepend_kept(&warnings,&layout))goto fail;

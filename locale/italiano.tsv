@@ -1116,3 +1116,15 @@ IMGRC_FD_SIZE	Dolly - dimensione FileDisk
 IMGRC_FD_SECTORS	Nuova dimensione in settori da 512 byte. Dolly controlla che dati e metadati entrino e, se necessario, sposta i blocchi nella nuova immagine. Prima arresta ShapeShifter o scollega il disco.
 IMGRC_RAW_DEST	Crea un'immagine RAW di %s byte.\nDestinazione: %s\nNon verranno sostituiti file esistenti.
 XFER4_ENDPOINTS_TITLE	Percorsi completi di origine e destinazione
+IMGRC_RETRY_WARNING_FAIL	Impossibile preparare l'avviso per riprovare.
+IMGRC_DRAWER_OPEN_FAIL	Impossibile aprire il cassetto selezionato.
+IMGRC_RETRY_SOURCE_LOCK	Il cassetto selezionato si trova su un filesystem di origine riservato alla lettura.
+IMGRC_RETRY_CONFIRM_FAIL	Impossibile preparare la conferma per riprovare.
+IMGRC_RETRY_CANCELLED	Recupero della parte annullato.
+IMGRC_RETRY_SOURCE_CHANGED	Il filesystem di origine è cambiato durante la scelta della destinazione.
+IMGRC_RETRY_STAGE_FAIL	Impossibile preparare una nuova immagine in questo cassetto. Controlla se esiste già un file di output.
+IMGRC_RETRY_REMOVE_FAIL	Impossibile eliminare la parte incompleta dalla destinazione precedente.
+IMGRC_APM_CHOICES_FAIL	Impossibile preparare le opzioni di esportazione Macintosh.
+IMGRC_MAC_RAW_LIMIT	Nessuna esportazione Macintosh entra in un singolo file RAW sotto 2 GiB.
+IMGRC_NEEDS_RAW	Scegli un'immagine RAW. L'esportazione ShapeShifter usa un solo file RAW sotto 2 GiB.
+IMGRC_MAC_CONFIRM_FAIL	Impossibile raccogliere gli avvisi sull'esportazione Macintosh.

@@ -1116,3 +1116,15 @@ IMGRC_FD_SIZE	Dolly - FileDiskin koko
 IMGRC_FD_SECTORS	Uusi koko 512 tavun sektoreina. Dolly tarkistaa tietojen ja metatietojen mahtumisen ja siirtää tarvittaessa lohkoja uudessa levykuvassa. Pysäytä ensin ShapeShifter tai irrota tämä levy.
 IMGRC_RAW_DEST	Luo %s tavun RAW-levykuva.\nKohde: %s\nOlemassa olevia tiedostoja ei korvata.
 XFER4_ENDPOINTS_TITLE	Lähteen ja kohteen täydet polut
+IMGRC_RETRY_WARNING_FAIL	Uudelleenyrityksen varoitusta ei voitu valmistella.
+IMGRC_DRAWER_OPEN_FAIL	Valittua kansiota ei voi avata.
+IMGRC_RETRY_SOURCE_LOCK	Valittu kansio on lukemiseen varatussa lähdetiedostojärjestelmässä.
+IMGRC_RETRY_CONFIRM_FAIL	Uudelleenyrityksen vahvistusta ei voitu valmistella.
+IMGRC_RETRY_CANCELLED	Osan palautus peruutettiin.
+IMGRC_RETRY_SOURCE_CHANGED	Lähdetiedostojärjestelmä muuttui kohdetta valittaessa.
+IMGRC_RETRY_STAGE_FAIL	Uutta levykuvaa ei voi valmistella tähän kansioon. Tarkista, onko tuloste jo olemassa.
+IMGRC_RETRY_REMOVE_FAIL	Keskeneräistä osaa ei voi poistaa edellisestä kohteesta.
+IMGRC_APM_CHOICES_FAIL	Macintosh-vientivalintoja ei voitu valmistella.
+IMGRC_MAC_RAW_LIMIT	Mikään Macintosh-vienti ei mahdu yhteen alle 2 GiB:n RAW-tiedostoon.
+IMGRC_NEEDS_RAW	Valitse RAW-levykuva. ShapeShifter-vienti käyttää yhtä alle 2 GiB:n RAW-tiedostoa.
+IMGRC_MAC_CONFIRM_FAIL	Macintosh-viennin varoituksia ei voitu kerätä.

@@ -279,6 +279,43 @@ class CatalogTests(unittest.TestCase):
                     fmt("VETRC_PICK_PART_CAPACITY", u32, b"p"*31, b"OFS", 255, lba))
                 for row in rows_from_picker:
                     self.assertLessEqual(len(row)+1, 100)
+                # Final preflights reserve a separate full-identity row
+                # when the display summary shortens either endpoint.
+                src, dst, erase = b"s"*90, b"d"*95, b"d"*48
+                medium, amount, resize = b"p"*109, b"9"*39, b"r"*95
+                operation = max((text("RESTORE_IMAGE"), text("SECTOR_COPY")), key=len)
+                verify = max((text("XFER4_VERIFY_ON"), text("XFER4_VERIFY_OFF")), key=len)
+                suffix = fmt("XFER4_APPROVE_ERASE", max((text("XFER_PROCEED"),
+                             text("RESUME")), key=len), erase, text("XFER4_BACKUP"))
+                create = [
+                    ("APPLE", fmt("XFER4_APPROVE_APPLE", max((text("XFER4_BUILD_TITLE"),
+                        text("XFER4_COPY_APPLE")), key=len), src[:80], dst[:80], lba, text("XFER4_APPLE_TAIL"), medium)),
+                    ("HFS_RESIZE", fmt("XFER4_APPROVE_HFS_RESIZE", text("XFER4_RESIZE_FILEDISK"),
+                                       lba, lba, dst, lba)),
+                    ("HFS_CONVERT", fmt("XFER_HFS_APPROVE_CONVERT", text("XFER_HFS_FILENAME_CE"),
+                       fmt("XFER_HFS_OMITTED_COUNT", u32), dst, lba, lba)),
+                    ("RESUME", fmt("XFER4_APPROVE_RESUME", operation, src, dst, lba, lba, lba)),
+                    ("WHOLE", fmt("XFER4_APPROVE_WHOLE", operation, src, dst, medium, lba, verify)),
+                    ("RESIZE", fmt("XFER4_APPROVE_RESIZE", src, dst, amount, amount, resize, verify)),
+                    ("SMART", fmt("XFER4_APPROVE_SMART", src, dst, amount, lba, verify, amount,
+                         max((text("XFER4_SMART_PFS"), text("XFER4_SMART_SFS")), key=len))),
+                    ("RAW", fmt("XFER4_APPROVE_RAW", operation, src, dst, lba, lba, verify))]
+                for branch, reason in create:
+                    with self.subTest(name=name, overwrite=branch):
+                        self.assertLessEqual(len(reason+suffix)+1, 760)
+                self.assertLessEqual(len(fmt("XFER_SHAPE_APPROVAL", text("XFER_SHAPE_LARGE"),
+                    max((text("XFER_SHAPE_HIGH"), text("XFER_SHAPE_CROSS")), key=len),
+                    src, dst, lba, lba))+1, 760)
+                self.assertLessEqual(len(b"%s: %s\n%s: %s" % (
+                    text("SOURCE"), b"s"*255, text("DESTINATION"), b"d"*255))+1, 640)
+                self.assertLessEqual(len(fmt("IMGRC_SPLIT_DETAILS", 65535, b"0xFFFFFFFF",
+                    max((text("IMGRC_SIZE_ESTIMATE"), text("IMGRC_SIZE_EXACT")), key=len), lba,
+                    max((text("IMGRC_FILE_LIMIT"),text("IMGRC_CHUNK_LIMIT")),key=len),lba,
+                    text("IMGRC_UNCOMPRESSED")))+1,420)
+                self.assertLessEqual(len(fmt("IMGRC_SPACE_DETAILS", text("IMGRC_UP_TO"), lba, lba,
+                    lba, text("IMGRC_UP_TO"), lba, text("IMGRC_OVERHEAD")))+1,420)
+                self.assertLessEqual(len(fmt("IMGRC_RETRY_CONFIRM", b"p"*255))+1,340)
+                self.assertLessEqual(len(fmt("IMGRC_RAW_DEST", lba, b"p"*255))+1,420)
                 for row in rows+draft_rows:
                     self.assertLessEqual(len(b"[LIMIT] " + row) + 1, 116)
                 for optional in ((b"4294967295", b"4294967295", b"$FFFFFFFF"),
