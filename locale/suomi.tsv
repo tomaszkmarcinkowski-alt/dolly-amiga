@@ -1046,3 +1046,73 @@ SFSL_PLAN_LIMIT	HDF-palautus tukee enintään 8 MiB valittua tiedostodataa.
 SFSL_PLAN_MEMORY	Muisti ei riitä pelastus-HDF:n suunnitteluun.
 SFSL_PLAN_MANIFEST	Palautuksen nimiluettelo ei mahdu.
 SFSL_PLAN_BITMAP	Palautuksen bittikartta ylittää asettelurajan.
+XFER4_SFS_PICK	Valitse irrotettu SFS-työkuva
+XFER4_SFS_EXCLUSIVE	Työkuvaa ei voi avata yksinoikeudella. Irrota kuva ja sulje sitä käyttävät ohjelmat.
+XFER4_SFS_DISJOINT	Työkuvan taltion erillisyyttä valituista osioista ei voida vahvistaa.
+XFER4_BUILD_TITLE	Luo Macintosh-levy
+XFER4_BUILD_ACTION	Luo levy
+XFER4_BUILD_INFO	Lähde on litteä %s-FileDisk. Malli lisää Apple Partition Mapin ja Macintosh-ajurin.
+XFER4_RAW_TITLE	Palauta litteä taltio
+XFER4_RAW_ACTION	Palauta raakakuvana
+XFER4_RAW_INFO	Palauta litteä %s-FileDisk sektori kerrallaan ilman osiokarttaa tai kokomuutosta.
+XFER4_FLAT_RESIZE	Muuta litteän HFS-taltion kokoa
+XFER4_FLAT_FIT	Sovita koko
+XFER4_FLAT_INFO	Sovita HFS Standard RDB-osioon. Dolly siirtää tarvittaessa lohkoja kopiossa. Sulje ShapeShifter tai irrota molemmat vieraslevyt.
+XFER4_APPLE_MAP_REFUSED	Puhdasta 512 tavun Apple Partition Mapia ja ajurialueita ei voitu varmistaa. Sektoreita ei kirjoitettu.
+XFER4_APPLE_NO_FIT	Koko Apple-levy ei mahdu. Dolly ei lyhennä karttaa eikä osioita.
+XFER4_SFS_CHOOSE	Valitse irrotettu työkopio
+XFER4_SFS_PREPARE	Valmistele uusi työkopio
+XFER4_SFS_PREPARE_INFO	Tallenna pelkän lähdeosion työkopio. Dolly tarkistaa tiedoston ja säilyttää roskakorin. Liitä vain tämä kopio ja tyhjennä kori. Irrota kopio ennen koon muuttamista.
+XFER4_SFS_ANALYSIS	Näytä analyysi
+XFER4_SFS_ANALYSIS_INFO	Tarkista kokorajat kirjoittamatta kuvaa tai muuttamatta osioita.
+XFER4_SFS_OMIT	Jätä roskakorin tiedostot pois kohteesta
+XFER4_SFS_OMIT_INFO	Kloonaa suoraan tyhjällä kohderoskakorilla. Dolly on tarkistanut rakennetut metatiedot. Lähde ja sen roskakori säilyvät.
+XFER4_SFS_PLAN	Käytä suunnitelmaa
+XFER4_SAVE_AS	Tallenna nimellä...
+XFER4_SHOW	Näytä
+XFER4_APPROVE_APPLE	%s\nLähde: "%.115s"\nKohde: "%.115s"\nKirjoita ja tarkista %s sektoria LBA 0:sta, myös koko Apple-kartta ja ajurialue. %sKohdeasettelu: %s. Varmuuskopioi kohde ensin.
+XFER4_COPY_APPLE	Kopioi koko Apple-levy
+XFER4_APPLE_TAIL	Kopion jälkeisiin sektoreihin ei kosketa.\s
+XFER4_APPROVE_HFS_RESIZE	%s: HFS Standard, %s -> %s sektoria.\nKohde: %.135s alkaen LBA %s. RDB ei muutu.\nTakaisinluku vaaditaan. Jatkotiedostoa ei ole. Sulje ShapeShifter tai irrota vieraslevyt.
+XFER4_RESIZE_FILEDISK	Muuta FileDiskin kokoa
+XFER4_APPROVE_RESUME	%s tarkistuspisteestä\nLähde: %.135s\nKohde: %.135s\nKirjoita %s sektoria kohteen LBA %s:sta. Dolly tarkistaa valmiin alun ja lukee %s epävarmaa sektoria ennen kirjoitusta. Epävarma erä kirjoitetaan ja tarkistetaan kokonaan.
+XFER4_APPROVE_WHOLE	%s: koko levy\nLähde: "%.135s"\nKohde: "%.135s"\nYlikirjoitettava osiotaulu: %s.\nKirjoita %s sektoria LBA 0:sta. Tarkistus: %s.
+XFER4_APPROVE_RESIZE	Kloonaa ja muuta kokoa\nLähde: %.120s\nKohde: %.120s\n%s -> %s. %s\nKirjoittaa koko kohdeosion. Takaisinluku: %s. Osiotaulu säilyy.
+XFER4_APPROVE_SMART	Älykäs kopiointi\nLähde: %.125s\nKohde: %.125s\nKirjoita %s käytettyä tai varattua lohkoa %s alueelta. Tarkistus: %s.\nOhita %s vapaata lohkoa. Niiden nykyinen sisältö säilyy kohteessa.%s
+XFER4_SMART_PFS	\nVapaissa lohkoissa olevat poistetut tiedot ohitetaan.
+XFER4_SMART_SFS	\nMolemmat SFS-juuret päivitetään kohteen sijaintiin.
+XFER4_APPROVE_RAW	%s\nLähde: %.160s\nKohde: %.160s\nKirjoita %s sektoria LBA %s:sta. Tarkistus: %s.
+XFER4_APPROVE_ERASE	\n%s poistaa tiedot pysyvästi kohteesta %.120s.\nKohdetiedostojärjestelmät irrotetaan automaattisesti.%s
+XFER4_BACKUP	 Varmuuskopioi kohde ensin.
+XFER4_VERIFY_ON	päällä
+XFER4_VERIFY_OFF	pois
+XFER4_WARNING_LIMIT	Koko ylikirjoitusvaroitusta ei voi näyttää. Sektoreita ei kirjoitettu.
+IMGRC_PROTECTED	Kohteen tiedostojärjestelmä on kirjoitussuojattu.
+IMGRC_WARNINGS	Levykuvan kohteen varoituksia ei voitu kerätä.
+IMGRC_SIZE_ESTIMATE	Yksi levykuva voi olla jopa\s
+IMGRC_SIZE_EXACT	Yksi levykuva tarvitsee\s
+IMGRC_FILE_LIMIT	Yhden tiedoston raja on 2 GiB miinus 1 tavu.
+IMGRC_CHUNK_LIMIT	Yhden tiedoston IFF DOLY -lohkoraja ylittyisi.
+IMGRC_UNCOMPRESSED	Tuloste on pakkaamaton IFF DOLY.\s
+IMGRC_SPLIT_DETAILS	Kohde: AmigaDOS V%u, tiedostojärjestelmä %s. %s%s tavua. %s Levykuva on jaettava %s IFF DOLY -osaan tarkistussummineen. %sVahvista tai peruuta.
+IMGRC_CAPACITY_UNKNOWN	Kohteen tiedostojärjestelmä ei ilmoittanut kapasiteettia eikä vapaata tilaa. Voit jatkaa, mutta kirjoitus pysähtyy tilan loppuessa.
+IMGRC_UP_TO	enintään\s
+IMGRC_OVERHEAD	 IFF-lisätila mukaan lukien
+IMGRC_SPACE_DETAILS	Kohde: levykuva %s%s tavua. Taltion koko %s tavua. Vapaana %s tavua. Puuttuu %s%s tavua%s. Jatka, jos voit vapauttaa tilaa ennen kohteen täyttymistä, tai peruuta.
+IMGRC_RETRY_TITLE	Dolly - levykuvan kirjoitus epäonnistui
+IMGRC_RETRY_CHECK	Tarkistetaan uutta kohdetta...
+IMGRC_PART_RETRY	Osa %lu: %s Valitse uusi kohde, jotta osa voidaan aloittaa alusta.
+IMGRC_RETRY_DRAWER	Valitse levykuvan uusi kohde
+IMGRC_RETRY_CONFIRM	Kohde: %s\nYritä osaa uudelleen ensimmäisestä sektorista alkaen.
+IMGRC_FULL_RAW	Koko RAW-levyn vienti: %s tavua. Sisältää Apple Partition Mapin, Macintosh-ajurin ja kaikki taltiot.
+IMGRC_APPLE_VOLUME	Macintosh-taltio
+IMGRC_EXPORT_PART	Vie Apple-osio %lu RAW FileDisk -taltioksi.\n"%s" | %s | %s tavua.\nKopioi valitun taltion tietoalueen.
+IMGRC_HFS_TITLE	Dolly - vie HFS Standard
+IMGRC_HFS_KEEP	Vie ShapeShifter-osio yhdeksi RAW FileDiskiksi sen kokoa muuttamatta.
+IMGRC_HFS_RESIZE	Vie osio yhdeksi erikokoiseksi RAW FileDiskiksi. Pysäytä ensin ShapeShifter tai irrota tämä levy.
+IMGRC_KEEP_SIZE	Säilytä koko
+IMGRC_RESIZE	Muuta kokoa...
+IMGRC_FD_SIZE	Dolly - FileDiskin koko
+IMGRC_FD_SECTORS	Uusi koko 512 tavun sektoreina. Dolly tarkistaa tietojen ja metatietojen mahtumisen ja siirtää tarvittaessa lohkoja uudessa levykuvassa. Pysäytä ensin ShapeShifter tai irrota tämä levy.
+IMGRC_RAW_DEST	Luo %s tavun RAW-levykuva.\nKohde: %s\nOlemassa olevia tiedostoja ei korvata.
+XFER4_ENDPOINTS_TITLE	Lähteen ja kohteen täydet polut

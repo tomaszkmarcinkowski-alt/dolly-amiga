@@ -1046,3 +1046,73 @@ SFSL_PLAN_LIMIT	Obnova do HDF podporuje nejvýše 8 MiB dat vybraných souborů.
 SFSL_PLAN_MEMORY	Nedostatek paměti pro plán záchranného HDF.
 SFSL_PLAN_MANIFEST	Seznam názvů se nevejde.
 SFSL_PLAN_BITMAP	Záchranná bitová mapa překračuje limit rozložení.
+XFER4_SFS_PICK	Vyberte odpojený pracovní obraz SFS
+XFER4_SFS_EXCLUSIVE	Pracovní obraz nelze otevřít výhradně. Odpojte jej a zavřete ostatní programy.
+XFER4_SFS_DISJOINT	Nelze ověřit, že pracovní obraz leží na jiném svazku než oba vybrané oddíly.
+XFER4_BUILD_TITLE	Vytvořit disk Macintosh
+XFER4_BUILD_ACTION	Vytvořit disk
+XFER4_BUILD_INFO	Zdrojem je plochý FileDisk %s. Podle šablony se přidá Apple Partition Map a ovladač Macintosh.
+XFER4_RAW_TITLE	Obnovit plochý svazek
+XFER4_RAW_ACTION	Obnovit přímo
+XFER4_RAW_INFO	Obnoví plochý FileDisk %s sektor po sektoru bez mapy oddílu a bez změny velikosti systému souborů.
+XFER4_FLAT_RESIZE	Změnit velikost plochého HFS
+XFER4_FLAT_FIT	Přizpůsobit velikost
+XFER4_FLAT_INFO	Přizpůsobí HFS Standard vybranému oddílu RDB. Dolly podle potřeby přesune bloky v kopii. Před pokračováním zavřete ShapeShifter nebo odpojte oba disky hosta.
+XFER4_APPLE_MAP_REFUSED	Nelze ověřit čistou 512bajtovou Apple Partition Map a rozsahy ovladače. Žádný sektor nebyl zapsán.
+XFER4_APPLE_NO_FIT	Celý disk Apple se nevejde. Dolly nezkrátí mapu ani žádný oddíl.
+XFER4_SFS_CHOOSE	Vybrat odpojenou pracovní kopii
+XFER4_SFS_PREPARE	Připravit novou pracovní kopii
+XFER4_SFS_PREPARE_INFO	Uložte plochý obraz jen se zdrojovým oddílem. Dolly ověří soubor a zachová koš. Připojte jen kopii a vyprázdněte koš. Před změnou velikosti kopii odpojte.
+XFER4_SFS_ANALYSIS	Zobrazit analýzu
+XFER4_SFS_ANALYSIS_INFO	Zkontroluje meze velikosti bez zápisu obrazu a bez změny oddílu.
+XFER4_SFS_OMIT	Vynechat soubory koše v cíli
+XFER4_SFS_OMIT_INFO	Klonuje přímo s prázdným košem v cíli. Dolly ověřila obnovená metadata. Zdroj i jeho koš budou beze změny.
+XFER4_SFS_PLAN	Použít tento plán
+XFER4_SAVE_AS	Uložit jako...
+XFER4_SHOW	Zobrazit
+XFER4_APPROVE_APPLE	%s\nZdroj: "%.115s"\nCíl: "%.115s"\nZapíše a ověří %s sektor(y) od LBA 0 včetně celé mapy Apple a ovladače. %sRozložení cíle: %s. Nejdřív zálohujte cíl.
+XFER4_COPY_APPLE	Kopírovat celý disk Apple
+XFER4_APPLE_TAIL	Sektory za kopií se nemění.\s
+XFER4_APPROVE_HFS_RESIZE	%s HFS Standard z %s na %s sektor(y).\nCíl: %.135s od LBA %s. RDB se nepřepíše.\nOvěření čtením je povinné. Nebude soubor pro obnovu. Ukončete ShapeShifter nebo odpojte disky hosta.
+XFER4_RESIZE_FILEDISK	Změnit velikost FileDisk
+XFER4_APPROVE_RESUME	%s od bodu obnovení\nZdroj: %.135s\nCíl: %.135s\nZapíše %s sektor(y) od LBA %s cíle. Před zápisem Dolly ověří již zapsaný začátek a přečte %s nejistých sektor(y). Celou nejistou dávku přepíše a ověří.
+XFER4_APPROVE_WHOLE	%s: celý disk\nZdroj: "%.135s"\nCíl: "%.135s"\nPřepsaná tabulka oddílu: %s.\nZápis %s sektor(y) od LBA 0. Ověření: %s.
+XFER4_APPROVE_RESIZE	Klonování a změna velikosti\nZdroj: %.120s\nCíl: %.120s\n%s na %s. %s\nZapíše celý cílový oddíl. Ověření čtením: %s. Tabulka oddílu se zachová.
+XFER4_APPROVE_SMART	Chytrá kopie\nZdroj: %.125s\nCíl: %.125s\nZapíše %s obsazených nebo rezervovaných bloky v %s rozsazích. Ověření: %s.\nVynechá %s volných bloky. Jejich dosavadní obsah se zachová.%s
+XFER4_SMART_PFS	\nData smazaných souboru ve volných blocích se nekopírují.
+XFER4_SMART_SFS	\nOba kořeny SFS se upraví podle umístění cíle.
+XFER4_APPROVE_RAW	%s\nZdroj: %.160s\nCíl: %.160s\nZápis %s sektor(y) od LBA %s. Ověření: %s.
+XFER4_APPROVE_ERASE	\n%s nevratně smaže data z %.120s.\nCílové systémy souboru se automaticky odpojí.%s
+XFER4_BACKUP	 Nejdříve zálohujte cíl.
+XFER4_VERIFY_ON	ano
+XFER4_VERIFY_OFF	ne
+XFER4_WARNING_LIMIT	Nelze zobrazit celé varování před přepsáním. Žádný sektor nebyl zapsán.
+IMGRC_PROTECTED	Cílový souborový systém je chráněn proti zápisu.
+IMGRC_WARNINGS	Nelze shromáždit varování o cíli obrazu.
+IMGRC_SIZE_ESTIMATE	Jeden obraz může dosáhnout\s
+IMGRC_SIZE_EXACT	Jeden obraz vyžaduje\s
+IMGRC_FILE_LIMIT	Limit jednoho souboru je 2 GiB minus 1 bajt.
+IMGRC_CHUNK_LIMIT	Byl by překročen limit bloků IFF DOLY v jednom souboru.
+IMGRC_UNCOMPRESSED	Výstup použije IFF DOLY bez komprese.\s
+IMGRC_SPLIT_DETAILS	Cíl: AmigaDOS V%u, souborový systém %s. %s%s bajtů. %s Obraz je nutné rozdělit na %s částí IFF DOLY s kontrolními součty. %sPotvrďte nebo zrušte.
+IMGRC_CAPACITY_UNKNOWN	Cílový souborový systém neoznámil kapacitu a volné místo. Můžete pokračovat, ale při zaplnění cíle se zápis zastaví.
+IMGRC_UP_TO	až\s
+IMGRC_OVERHEAD	 včetně režie IFF
+IMGRC_SPACE_DETAILS	Cíl: obraz %s%s bajtů. Kapacita svazku %s bajtů. Volno %s bajtů. Chybí %s%s bajtů%s. Pokračujte, pokud můžete uvolnit místo před zaplněním cíle, nebo zrušte.
+IMGRC_RETRY_TITLE	Dolly - chyba zápisu obrazu
+IMGRC_RETRY_CHECK	Kontrola náhradního cíle...
+IMGRC_PART_RETRY	Část %lu: %s Zvolte nový cíl pro opakování této části od začátku.
+IMGRC_RETRY_DRAWER	Zvolte nový cíl obrazu
+IMGRC_RETRY_CONFIRM	Cíl: %s\nOpakovat zápis této části od prvního sektoru.
+IMGRC_FULL_RAW	Export celého disku RAW: %s bajtů. Zahrnuje Apple Partition Map, ovladač Macintosh a všechny svazky.
+IMGRC_APPLE_VOLUME	Svazek Macintosh
+IMGRC_EXPORT_PART	Export oddílu Apple %lu jako RAW FileDisk.\n"%s" | %s | %s bajtů.\nKopíruje datovou oblast zvoleného svazku.
+IMGRC_HFS_TITLE	Dolly - export HFS Standard
+IMGRC_HFS_KEEP	Export oddílu ShapeShifter jako jediného RAW FileDisk beze změny velikosti.
+IMGRC_HFS_RESIZE	Export oddílu jako jediného RAW FileDisk s jinou velikostí svazku. Nejprve zastavte ShapeShifter nebo odpojte tento disk.
+IMGRC_KEEP_SIZE	Zachovat velikost
+IMGRC_RESIZE	Změnit velikost...
+IMGRC_FD_SIZE	Dolly - velikost FileDisk
+IMGRC_FD_SECTORS	Nová velikost v 512bajtových sektorech. Dolly ověří, že se data i metadata vejdou, a v novém obrazu podle potřeby přesune bloky. Nejprve zastavte ShapeShifter nebo odpojte tento disk.
+IMGRC_RAW_DEST	Vytvořit obraz RAW o velikosti %s bajtů.\nCíl: %s\nExistující soubory nebudou přepsány.
+XFER4_ENDPOINTS_TITLE	Celé cesty zdroje a cíle

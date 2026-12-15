@@ -1046,3 +1046,73 @@ SFSL_PLAN_LIMIT	Odzysk do HDF obsługuje maksymalnie 8 MiB danych wybranych plik
 SFSL_PLAN_MEMORY	Za mało pamięci na przygotowanie ratunkowego HDF.
 SFSL_PLAN_MANIFEST	Lista nazw odzysku nie mieści się.
 SFSL_PLAN_BITMAP	Bitmapa odzysku przekracza limit układu.
+XFER4_SFS_PICK	Wybierz odłączony obraz roboczy SFS
+XFER4_SFS_EXCLUSIVE	Nie można otworzyć obrazu roboczego na wyłączność. Odłącz go i zamknij używające go programy.
+XFER4_SFS_DISJOINT	Nie można potwierdzić, że obraz roboczy jest na innym wolumenie niż obie wybrane partycje.
+XFER4_BUILD_TITLE	Utwórz dysk Macintosh
+XFER4_BUILD_ACTION	Utwórz dysk
+XFER4_BUILD_INFO	Źródło to płaski FileDisk %s. Tworzenie dysku dodaje z szablonu Apple Partition Map i sterownik Macintosh.
+XFER4_RAW_TITLE	Przywróć płaski wolumen
+XFER4_RAW_ACTION	Przywróć surowo
+XFER4_RAW_INFO	Przywróć płaski FileDisk %s sektor po sektorze, bez dodawania mapy partycji lub zmiany rozmiaru systemu plików.
+XFER4_FLAT_RESIZE	Zmień rozmiar płaskiego HFS
+XFER4_FLAT_FIT	Dopasuj rozmiar
+XFER4_FLAT_INFO	Dopasuj HFS Standard do wybranej partycji RDB. Dolly w razie potrzeby przeniesie bloki w kopii. Najpierw zamknij ShapeShifter lub odłącz oba dyski gościa.
+XFER4_APPLE_MAP_REFUSED	Nie można zweryfikować czystej 512-bajtowej Apple Partition Map i obszarów sterownika. Nie zapisano sektorów.
+XFER4_APPLE_NO_FIT	Cały dysk Apple się nie mieści. Dolly nie skróci mapy ani żadnej partycji.
+XFER4_SFS_CHOOSE	Wybierz odłączoną kopię roboczą
+XFER4_SFS_PREPARE	Przygotuj nową kopię roboczą
+XFER4_SFS_PREPARE_INFO	Zapisz płaski obraz tylko z partycją źródłową. Dolly zweryfikuje plik i zachowa kosz. Zamontuj wyłącznie tę kopię, by opróżnić kosz. Odłącz ją przed zmianą rozmiaru.
+XFER4_SFS_ANALYSIS	Pokaż analizę
+XFER4_SFS_ANALYSIS_INFO	Sprawdź ograniczenia rozmiaru bez zapisywania obrazu roboczego i zmiany partycji.
+XFER4_SFS_OMIT	Pomiń pliki kosza na celu
+XFER4_SFS_OMIT_INFO	Klonuj bezpośrednio z pustym koszem na celu. Dolly zweryfikowała odbudowane metadane. Źródło i jego kosz pozostaną bez zmian.
+XFER4_SFS_PLAN	Użyj tego planu
+XFER4_SAVE_AS	Zapisz jako...
+XFER4_SHOW	Pokaż
+XFER4_APPROVE_APPLE	%s\nŹródło: "%.115s"\nCel: "%.115s"\nZapis i weryfikacja %s sektorów od LBA 0 wraz z całą mapą Apple i obszarem sterownika. %sUkład celu: %s. Najpierw wykonaj kopię celu.
+XFER4_COPY_APPLE	Kopiuj cały dysk Apple
+XFER4_APPLE_TAIL	Sektory poza kopią pozostaną bez zmian.\s
+XFER4_APPROVE_HFS_RESIZE	%s HFS Standard z %s do %s sektorów.\nCel: %.135s od LBA %s. RDB nie będzie nadpisany.\nWeryfikacja przez odczyt jest wymagana. Brak pliku wznowienia. Zamknij ShapeShifter lub odłącz dyski gościa.
+XFER4_RESIZE_FILEDISK	Zmień rozmiar FileDisk
+XFER4_APPROVE_RESUME	%s od punktu wznowienia\nŹródło: %.135s\nCel: %.135s\nZapis %s sektorów od LBA %s celu. Przed zapisem Dolly sprawdzi zatwierdzony początek i odczyta %s niepewnych sektorów. Cała niepewna partia będzie nadpisana i sprawdzona.
+XFER4_APPROVE_WHOLE	%s: cały dysk\nŹródło: "%.135s"\nCel: "%.135s"\nTablica partycji do nadpisania: %s.\nZapis %s sektorów od LBA 0. Weryfikacja: %s.
+XFER4_APPROVE_RESIZE	Klonuj i zmień rozmiar\nŹródło: %.120s\nCel: %.120s\n%s do %s. %s\nZapis całej partycji docelowej. Weryfikacja odczytem: %s. Tablica partycji pozostanie.
+XFER4_APPROVE_SMART	Kopiowanie inteligentne\nŹródło: %.125s\nCel: %.125s\nZapis %s bloków zajętych lub zarezerwowanych w %s zakresach. Weryfikacja: %s.\nPomiń %s wolnych bloków, zachowując ich obecną zawartość na celu.%s
+XFER4_SMART_PFS	\nDane usuniętych plików w wolnych blokach są pomijane.
+XFER4_SMART_SFS	\nOba bloki główne SFS zostaną dopasowane do położenia celu.
+XFER4_APPROVE_RAW	%s\nŹródło: %.160s\nCel: %.160s\nZapis %s sektorów od LBA %s. Weryfikacja: %s.
+XFER4_APPROVE_ERASE	\n%s bezpowrotnie usunie dane z %.120s.\nDocelowe systemy plików zostaną automatycznie odłączone.%s
+XFER4_BACKUP	 Najpierw wykonaj kopię celu.
+XFER4_VERIFY_ON	tak
+XFER4_VERIFY_OFF	nie
+XFER4_WARNING_LIMIT	Nie można pokazać pełnego ostrzeżenia o nadpisaniu. Nie zapisano sektorów.
+IMGRC_PROTECTED	Docelowy system plików jest zabezpieczony przed zapisem.
+IMGRC_WARNINGS	Nie można zebrać ostrzeżeń o celu obrazu.
+IMGRC_SIZE_ESTIMATE	Jeden obraz może mieć do\s
+IMGRC_SIZE_EXACT	Jeden obraz wymaga\s
+IMGRC_FILE_LIMIT	Limit jednego pliku to 2 GiB minus 1 bajt.
+IMGRC_CHUNK_LIMIT	Przekroczono by limit bloków IFF DOLY w jednym pliku.
+IMGRC_UNCOMPRESSED	Wyjście użyje IFF DOLY bez kompresji.\s
+IMGRC_SPLIT_DETAILS	Cel: AmigaDOS V%u, system plików %s. %s%s bajtów. %s Obraz trzeba podzielić na %s części IFF DOLY z sumami kontrolnymi. %sPotwierdź lub poniechaj.
+IMGRC_CAPACITY_UNKNOWN	Docelowy system plików nie podał pojemności ani wolnego miejsca. Możesz kontynuować, ale zapis zatrzyma się, jeśli zabraknie miejsca.
+IMGRC_UP_TO	do\s
+IMGRC_OVERHEAD	 wraz z narzutem IFF
+IMGRC_SPACE_DETAILS	Cel: obraz %s%s bajtów. Pojemność woluminu: %s bajtów. Wolne: %s bajtów. Brakuje %s%s bajtów%s. Kontynuuj, jeśli możesz zwolnić miejsce przed zapełnieniem celu, albo poniechaj.
+IMGRC_RETRY_TITLE	Dolly - błąd zapisu obrazu
+IMGRC_RETRY_CHECK	Sprawdzanie nowego celu...
+IMGRC_PART_RETRY	Część %lu: %s Wybierz nowy cel, by zapisać tę część od początku.
+IMGRC_RETRY_DRAWER	Wybierz nowy cel obrazu
+IMGRC_RETRY_CONFIRM	Cel: %s\nPonów zapis tej części od pierwszego sektora.
+IMGRC_FULL_RAW	Eksport dysku do RAW: %s bajtów. Obejmuje Apple Partition Map, sterownik Macintosha i wszystkie woluminy.
+IMGRC_APPLE_VOLUME	Wolumin Macintosha
+IMGRC_EXPORT_PART	Eksport partycji Apple %lu do RAW FileDisk.\n"%s" | %s | %s bajtów.\nKopiuje obszar danych wybranego woluminu.
+IMGRC_HFS_TITLE	Dolly - eksport HFS Standard
+IMGRC_HFS_KEEP	Eksport partycji ShapeShifter jako jednego płaskiego RAW FileDisk bez zmiany rozmiaru.
+IMGRC_HFS_RESIZE	Eksport partycji jako jednego płaskiego RAW FileDisk o innym rozmiarze. Najpierw zatrzymaj ShapeShifter lub odłącz ten dysk.
+IMGRC_KEEP_SIZE	Zachowaj rozmiar
+IMGRC_RESIZE	Zmień rozmiar...
+IMGRC_FD_SIZE	Dolly - rozmiar FileDisk
+IMGRC_FD_SECTORS	Nowy rozmiar w sektorach 512-bajtowych. Dolly sprawdza, czy dane i metadane się mieszczą, i w razie potrzeby przesuwa bloki w nowym obrazie. Najpierw zatrzymaj ShapeShifter lub odłącz ten dysk.
+IMGRC_RAW_DEST	Utworzenie obrazu RAW o rozmiarze %s bajtów.\nCel: %s\nIstniejące pliki nie zostaną zastąpione.
+XFER4_ENDPOINTS_TITLE	Pełne ścieżki źródła i celu

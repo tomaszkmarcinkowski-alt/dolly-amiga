@@ -54,10 +54,10 @@ TRANSFER_UI_SIZE static int check_file_destination(DollyAmigaImage *image,BPTR d
     uint64_t total,free_bytes;
     DollyWarning *warning;
     if(known && info.id_DiskState==ID_WRITE_PROTECTED) {
-        image->failure="The destination filesystem is write protected.";
+        image->failure=DOLLY_TEXT(IMGRC_PROTECTED);
         return 0;
     }
-    image->failure="Could not collect image destination warnings.";
+    image->failure=DOLLY_TEXT(IMGRC_WARNINGS);
     if(split_parts) {
         char count[21];
         dolly_surface_log_decimal(required,single_bytes);
@@ -65,16 +65,17 @@ TRANSFER_UI_SIZE static int check_file_destination(DollyAmigaImage *image,BPTR d
         if(known)
             snprintf(filesystem,sizeof(filesystem),"0x%08lX",(unsigned long)(uint32_t)info.id_DiskType);
         else strcpy(filesystem,"unknown");
-        snprintf(message,sizeof(message),
-             "Destination: AmigaDOS V%u, filesystem %s. %s%s bytes. "
+        const int n=snprintf(message,sizeof(message),
+             DOLLY_FORMAT(IMGRC_SPLIT_DETAILS,"Destination: AmigaDOS V%u, filesystem %s. %s%s bytes. "
              "%s The image must be split into %s IFF DOLY parts with checksums. %s"
-             "Confirm to continue, or Cancel.",
+             "Confirm to continue, or Cancel."),
              (unsigned)DOSBase->dl_lib.lib_Version,filesystem,
-             image->codec?"A single image could reach ":"A single image would require ",required,
+             image->codec?DOLLY_TEXT(IMGRC_SIZE_ESTIMATE):DOLLY_TEXT(IMGRC_SIZE_EXACT),required,
              single_bytes>INT32_MAX?
-                 "The single-file limit is 2 GiB minus 1 byte.":
-                 "The single-file IFF DOLY chunk limit would be exceeded.",
-             count,image->format_dly?"":"The output will use uncompressed IFF DOLY. ");
+                 DOLLY_TEXT(IMGRC_FILE_LIMIT):
+                 DOLLY_TEXT(IMGRC_CHUNK_LIMIT),
+             count,image->format_dly?"":DOLLY_TEXT(IMGRC_UNCOMPRESSED));
+        if(n<0 || (size_t)n>=sizeof(message))return 0;
         warning=dolly_warning_add(warnings,DOLLY_TEXT(XFER_SPLIT),message,DOLLY_TEXT(XFER_CONFIRM_SPLIT));
         if(!warning)return 0;
         warning->action=select_split;
@@ -83,8 +84,7 @@ TRANSFER_UI_SIZE static int check_file_destination(DollyAmigaImage *image,BPTR d
     if(!known || info.id_BytesPerBlock<=0 || info.id_NumBlocks<=0 ||
        info.id_NumBlocksUsed<0 || info.id_NumBlocksUsed>info.id_NumBlocks)
         return dolly_warning_add(warnings,DOLLY_TEXT(XFER_SPACE_UNKNOWN),
-            "Destination: the filesystem did not report usable capacity and free space. "
-            "You can continue, but writing will stop if the destination runs out of space.",DOLLY_TEXT(XFER_CONTINUE))!=NULL;
+            DOLLY_TEXT(IMGRC_CAPACITY_UNKNOWN),DOLLY_TEXT(XFER_CONTINUE))!=NULL;
     total=(uint64_t)(uint32_t)info.id_NumBlocks*(uint32_t)info.id_BytesPerBlock;
     free_bytes=(uint64_t)(uint32_t)(info.id_NumBlocks-info.id_NumBlocksUsed)*(uint32_t)info.id_BytesPerBlock;
     if(free_bytes>=encoded)return 1;
@@ -92,12 +92,13 @@ TRANSFER_UI_SIZE static int check_file_destination(DollyAmigaImage *image,BPTR d
     dolly_surface_log_decimal(capacity,total);
     dolly_surface_log_decimal(available,free_bytes);
     dolly_surface_log_decimal(missing,encoded-free_bytes);
-    snprintf(message,sizeof(message),
-             "Destination: image size %s%s bytes. Volume capacity %s bytes. "
+    const int n=snprintf(message,sizeof(message),
+             DOLLY_FORMAT(IMGRC_SPACE_DETAILS,"Destination: image size %s%s bytes. Volume capacity %s bytes. "
              "Free space %s bytes. Short by %s%s bytes%s. "
-             "Continue if you can free space before the destination fills, or Cancel.",
-             image->codec?"up to ":"",required,capacity,available,
-             image->codec?"up to ":"",missing,(image->format_dly || split_parts)?" including IFF overhead":"");
+             "Continue if you can free space before the destination fills, or Cancel."),
+             image->codec?DOLLY_TEXT(IMGRC_UP_TO):"",required,capacity,available,
+             image->codec?DOLLY_TEXT(IMGRC_UP_TO):"",missing,(image->format_dly || split_parts)?DOLLY_TEXT(IMGRC_OVERHEAD):"");
+    if(n<0 || (size_t)n>=sizeof(message))return 0;
     return dolly_warning_add(warnings,DOLLY_TEXT(XFER_SPACE_INSUFFICIENT),message,DOLLY_TEXT(XFER_CONTINUE))!=NULL;
 }
 
@@ -303,11 +304,11 @@ static int discard_failed_part(DollyAmigaImage *image) {
 
 TRANSFER_UI_SIZE static int find_split_destination(DollyAmigaImage *image) {
     DollySurfaceScan *reader=&image->reader;
-    DollyWarnings warnings={.window_title="Dolly - Image write failed",
-                            .keep_text="Checking replacement destination..."};
+    DollyWarnings warnings={.window_title=DOLLY_TEXT(IMGRC_RETRY_TITLE),
+                            .keep_text=DOLLY_TEXT(IMGRC_RETRY_CHECK)};
     int opened=0;
     while(image->split && image->drawers && image->failure) {
-        char path[256],message[250];
+        char path[256],message[420];
         BPTR drawer;
         const char *problem;
         uint64_t sectors=image->part_end-image->part_start;
@@ -315,8 +316,9 @@ TRANSFER_UI_SIZE static int find_split_destination(DollyAmigaImage *image) {
         uint64_t chunks=(payload-1u)/reader->transfer_bytes+1u;
         uint64_t required=payload+dolly_dly_overhead(chunks,1,image->codec!=DOLLY_DLY_RAW)+
                           DOLLY_DLY_NUMBERED_MSET_BYTES;
-        snprintf(message,sizeof(message),"Part %lu: %s Choose a new destination to retry it from the beginning.",
+        const int n=snprintf(message,sizeof(message),DOLLY_FORMAT(IMGRC_PART_RETRY,"Part %lu: %s Choose a new destination to retry it from the beginning."),
                  (unsigned long)(image->parts+(image->part_opened?0u:1u)),image->failure);
+        if(n<0 || (size_t)n>=sizeof(message))break;
         /* A rejected destination invalidates its approvals, not the window. */
         struct Window *window=warnings.retained_window;
         warnings.retained_window=NULL;
@@ -327,7 +329,7 @@ TRANSFER_UI_SIZE static int find_split_destination(DollyAmigaImage *image) {
             break;
         }
         if(!dolly_warnings_choose_and_keep(image->parent,&warnings,0) ||
-           !dolly_amiga_pick_titled_drawer(warnings.retained_window,path,"Select new image destination"))break;
+           !dolly_amiga_pick_titled_drawer(warnings.retained_window,path,DOLLY_TEXT(IMGRC_RETRY_DRAWER)))break;
         warnings.select_one=0;
         drawer=Lock((STRPTR)path,ACCESS_READ);
         if(!drawer) {
@@ -347,8 +349,9 @@ TRANSFER_UI_SIZE static int find_split_destination(DollyAmigaImage *image) {
             continue;
         }
         char retry[340];
-        snprintf(retry,sizeof(retry),"Destination: %s\nRetry this part from its first sector.",path);
-        if(!dolly_warning_add(&warnings,DOLLY_TEXT(XFER_RETRY_PART),retry,DOLLY_TEXT(XFER_RETRY))) {
+        const int answer=snprintf(retry,sizeof(retry),DOLLY_FORMAT(IMGRC_RETRY_CONFIRM,"Destination: %s\nRetry this part from its first sector."),path);
+        if(answer<0 || (size_t)answer>=sizeof(retry) ||
+           !dolly_warning_add(&warnings,DOLLY_TEXT(XFER_RETRY_PART),retry,DOLLY_TEXT(XFER_RETRY))) {
             UnLock(drawer);
             image->failure="Could not collect the image retry confirmation.";
             break;
@@ -477,7 +480,7 @@ int dolly_image_source_requires_raw(const DollyEndpoint *source,struct Window *p
 /* Fill and review choices without creating output or replacing the source extent. */
 static int choose_apple_export(DollyAmigaImage *image,const DollyAppleMap *map,
                                uint64_t bytes,DollyAppleVolume *selected,DollyWarnings *review) {
-    char amount[21],details[240];
+    char amount[21],details[340];
     unsigned choices[DOLLY_APPLE_MAP_LIMIT+1u];
     int choice=0;
     image->failure="Could not prepare Macintosh export choices.";
@@ -486,9 +489,10 @@ static int choose_apple_export(DollyAmigaImage *image,const DollyAppleMap *map,
     if(!review->choices)return 0;
     if(dolly_shapeshifter_file_fits(bytes)) {
         dolly_surface_log_decimal(amount,bytes);
-        snprintf(details,sizeof(details),
-                 "Export %s bytes as an entire RAW disk. Includes the Apple Partition Map, "
-                 "Macintosh driver and all volumes.",amount);
+        const int n=snprintf(details,sizeof(details),
+                 DOLLY_FORMAT(IMGRC_FULL_RAW,"Export %s bytes as an entire RAW disk. Includes the Apple Partition Map, "
+                 "Macintosh driver and all volumes."),amount);
+        if(n<0 || (size_t)n>=sizeof(details))goto done;
         choices[review->count]=0;
         if(!dolly_warning_add(review,DOLLY_TEXT(XFER_ENTIRE_DISK),details,DOLLY_TEXT(XFER_SELECT)))goto done;
     }
@@ -498,10 +502,11 @@ static int choose_apple_export(DollyAmigaImage *image,const DollyAppleMap *map,
         if(!dolly_shapeshifter_file_fits(volume->partition_bytes))continue;
         dolly_surface_log_decimal(amount,volume->bytes);
         snprintf(title,sizeof(title),"%lu: %s",(unsigned long)volume->entry,
-                 volume->name[0]?volume->name:"Macintosh volume");
-        snprintf(details,sizeof(details),"Export Apple partition %lu as a FileDisk RAW volume.\n"
-                 "\"%s\" | %s | %s bytes.\nCopies the selected volume data area.",
+                 volume->name[0]?volume->name:DOLLY_TEXT(IMGRC_APPLE_VOLUME));
+        const int n=snprintf(details,sizeof(details),DOLLY_FORMAT(IMGRC_EXPORT_PART,"Export Apple partition %lu as a FileDisk RAW volume.\n"
+                 "\"%s\" | %s | %s bytes.\nCopies the selected volume data area."),
                  (unsigned long)volume->entry,volume->name,dolly_apple_media_name(volume->media),amount);
+        if(n<0 || (size_t)n>=sizeof(details))goto done;
         choices[review->count]=i+1u;
         if(!dolly_warning_add(review,title,details,DOLLY_TEXT(XFER_SELECT)))goto done;
     }
@@ -696,23 +701,21 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
        dolly_shapeshifter_partition_fits(partition_start,partition_bytes) &&
        dolly_shapeshifter_file_fits(partition_bytes)) {
         unsigned long sectors=(unsigned long)(partition_bytes/512u);
-        layout.window_title="Dolly - Export HFS Standard";
+        layout.window_title=DOLLY_TEXT(IMGRC_HFS_TITLE);
         image->failure="Could not prepare HFS export choices.";
         if(!dolly_warning_add(&layout,DOLLY_TEXT(XFER_KEEP_VOLUME_SIZE),
-                "Export the ShapeShifter partition as one flat RAW FileDisk without resizing.",
-                "Keep size") ||
+                DOLLY_TEXT(IMGRC_HFS_KEEP),
+                DOLLY_TEXT(IMGRC_KEEP_SIZE)) ||
            !dolly_warning_add(&layout,DOLLY_TEXT(XFER_RESIZE_HFS),
-                "Export the partition as one flat RAW FileDisk with a different volume size. "
-                "Stop ShapeShifter or detach this disk first.","Resize..."))goto fail;
+                DOLLY_TEXT(IMGRC_HFS_RESIZE),DOLLY_TEXT(IMGRC_RESIZE)))goto fail;
         int choice=dolly_warnings_choose_and_keep(parent,&layout,0);
         if(!choice) {
             image->failure="Operation cancelled.";
             goto fail;
         }
         if(choice==2) {
-            if(!dolly_amiga_number_request(layout.retained_window,"Dolly - FileDisk size",
-                "New size in 512-byte sectors. Dolly checks that data and metadata fit, moving blocks in the new image if needed. "
-                "Stop ShapeShifter or detach this disk first.",&sectors)) {
+            if(!dolly_amiga_number_request(layout.retained_window,DOLLY_TEXT(IMGRC_FD_SIZE),
+                DOLLY_TEXT(IMGRC_FD_SECTORS),&sectors)) {
                 image->failure="Operation cancelled.";
                 goto fail;
             }
@@ -789,10 +792,11 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
     if(layout.retained_window) {
         char details[420],amount[21];
         dolly_surface_log_decimal(amount,bytes);
-        snprintf(details,sizeof(details),"Create a RAW image of %s bytes.\n"
-                 "Destination: %s\nNo existing file will be replaced.",amount,target->path);
+        const int n=snprintf(details,sizeof(details),DOLLY_FORMAT(IMGRC_RAW_DEST,"Create a RAW image of %s bytes.\n"
+                 "Destination: %s\nNo existing file will be replaced."),amount,target->path);
         image->failure="Could not collect Macintosh export warnings.";
-        if(!dolly_warning_add(&warnings,DOLLY_TEXT(XFER_CONFIRM_OUTPUT),details,DOLLY_TEXT(XFER_CREATE_IMAGE)) ||
+        if(n<0 || (size_t)n>=sizeof(details) ||
+           !dolly_warning_add(&warnings,DOLLY_TEXT(XFER_CONFIRM_OUTPUT),details,DOLLY_TEXT(XFER_CREATE_IMAGE)) ||
            !dolly_warnings_prepend_kept(&warnings,&layout))goto fail;
         warnings.window_title=layout.window_title;
         free(layout.choices);

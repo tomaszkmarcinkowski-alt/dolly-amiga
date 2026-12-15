@@ -1046,3 +1046,73 @@ SFSL_PLAN_LIMIT	La récupération vers HDF accepte au plus 8 MiB de données sé
 SFSL_PLAN_MEMORY	Mémoire insuffisante pour préparer le HDF de secours.
 SFSL_PLAN_MANIFEST	La liste des noms récupérés ne tient pas.
 SFSL_PLAN_BITMAP	La carte d'allocation de secours dépasse la limite de disposition.
+XFER4_SFS_PICK	Choisir une image de travail SFS hors ligne
+XFER4_SFS_EXCLUSIVE	Ouverture exclusive de l'image impossible. Mettez-la hors ligne et fermez les programmes qui l'utilisent.
+XFER4_SFS_DISJOINT	Impossible de vérifier que le volume de travail est distinct des deux partitions choisies.
+XFER4_BUILD_TITLE	Créer un disque Macintosh
+XFER4_BUILD_ACTION	Créer le disque
+XFER4_BUILD_INFO	La source est un FileDisk %s plat. Le modèle ajoute une Apple Partition Map et un pilote Macintosh.
+XFER4_RAW_TITLE	Restaurer le volume plat
+XFER4_RAW_ACTION	Restaurer en brut
+XFER4_RAW_INFO	Restaure le FileDisk %s plat secteur par secteur, sans ajouter de table ni redimensionner le système de fichiers.
+XFER4_FLAT_RESIZE	Redimensionner le volume HFS plat
+XFER4_FLAT_FIT	Ajuster la taille
+XFER4_FLAT_INFO	Ajuste HFS Standard à la partition RDB. Dolly déplace au besoin des blocs dans la copie. Fermez ShapeShifter ou détachez les deux disques invités.
+XFER4_APPLE_MAP_REFUSED	Impossible de vérifier une Apple Partition Map pure de 512 octets et les zones de pilote. Aucun secteur écrit.
+XFER4_APPLE_NO_FIT	Le disque Apple complet ne tient pas. Dolly ne tronque ni la table ni les partitions.
+XFER4_SFS_CHOOSE	Choisir une copie de travail hors ligne
+XFER4_SFS_PREPARE	Préparer une nouvelle copie de travail
+XFER4_SFS_PREPARE_INFO	Enregistre une image plate de la seule partition source. Dolly vérifie le fichier et conserve la corbeille. Montez uniquement cette copie pour vider la corbeille. Démontez-la avant de redimensionner.
+XFER4_SFS_ANALYSIS	Afficher l'analyse
+XFER4_SFS_ANALYSIS_INFO	Voir les limites sans écrire d'image ni modifier les partitions.
+XFER4_SFS_OMIT	Omettre la corbeille à destination
+XFER4_SFS_OMIT_INFO	Clone direct avec une corbeille vide à destination. Dolly a vérifié les métadonnées reconstruites. La source et sa corbeille restent intactes.
+XFER4_SFS_PLAN	Utiliser ce plan
+XFER4_SAVE_AS	Enregistrer sous...
+XFER4_SHOW	Afficher
+XFER4_APPROVE_APPLE	%s\nSource : "%.115s"\nDestination : "%.115s"\nÉcrit et vérifie %s secteurs depuis LBA 0, avec toute la table Apple et la zone de pilote. %sStructure cible : %s. Sauvegardez la destination avant de continuer.
+XFER4_COPY_APPLE	Copier tout le disque Apple
+XFER4_APPLE_TAIL	Les secteurs après la copie restent intacts.\s
+XFER4_APPROVE_HFS_RESIZE	%s : HFS Standard de %s à %s secteurs.\nDestination : %.135s depuis LBA %s. Le RDB ne sera pas réécrit.\nVérification par relecture obligatoire. Aucun fichier de reprise. Fermez ShapeShifter ou détachez les disques invités.
+XFER4_RESIZE_FILEDISK	Redimensionner le FileDisk
+XFER4_APPROVE_RESUME	%s depuis le point de reprise\nSource : %.135s\nDestination : %.135s\nÉcrit %s secteurs depuis le LBA %s cible. Dolly vérifie le début déjà validé et lit les %s secteurs incertains avant écriture. Tout le lot incertain est réécrit et vérifié.
+XFER4_APPROVE_WHOLE	%s : disque entier\nSource : "%.135s"\nDestination : "%.135s"\nTable de partitions écrasée : %s.\nÉcrit %s secteurs depuis LBA 0. Vérification : %s.
+XFER4_APPROVE_RESIZE	Cloner et redimensionner\nSource : %.120s\nDestination : %.120s\n%s vers %s. %s\nÉcrit toute la partition cible. Relecture : %s. La table de partitions est conservée.
+XFER4_APPROVE_SMART	Copie intelligente\nSource : %.125s\nDestination : %.125s\nÉcrit %s blocs occupés ou réservés dans %s plages. Vérification : %s.\nIgnore %s blocs libres. Leur contenu actuel à destination est conservé.%s
+XFER4_SMART_PFS	\nLes données des fichiers supprimés dans les blocs libres sont exclues.
+XFER4_SMART_SFS	\nLes deux racines SFS seront adaptées à la position de destination.
+XFER4_APPROVE_RAW	%s\nSource : %.160s\nDestination : %.160s\nÉcrit %s secteurs depuis LBA %s. Vérification : %s.
+XFER4_APPROVE_ERASE	\n%s efface définitivement les données de %.120s.\nLes systèmes de fichiers cibles seront démontés automatiquement.%s
+XFER4_BACKUP	 Sauvegardez d'abord la destination.
+XFER4_VERIFY_ON	oui
+XFER4_VERIFY_OFF	non
+XFER4_WARNING_LIMIT	Impossible d'afficher l'avertissement complet d'écrasement. Aucun secteur écrit.
+IMGRC_PROTECTED	Le système de fichiers de destination est protégé en écriture.
+IMGRC_WARNINGS	Impossible de recueillir les avertissements concernant la destination de l'image.
+IMGRC_SIZE_ESTIMATE	Une image unique pourrait atteindre\s
+IMGRC_SIZE_EXACT	Une image unique nécessiterait\s
+IMGRC_FILE_LIMIT	La limite par fichier est de 2 Gio moins 1 octet.
+IMGRC_CHUNK_LIMIT	La limite de blocs IFF DOLY par fichier serait dépassée.
+IMGRC_UNCOMPRESSED	L'image sera en IFF DOLY non compressé.\s
+IMGRC_SPLIT_DETAILS	Destination : AmigaDOS V%u, système de fichiers %s. %s%s octets. %s L'image doit être divisée en %s parties IFF DOLY avec sommes de contrôle. %sConfirmez ou annulez.
+IMGRC_CAPACITY_UNKNOWN	Le système de fichiers de destination n'a pas indiqué sa capacité ni son espace libre. Vous pouvez continuer, mais l'écriture s'arrêtera si la destination est pleine.
+IMGRC_UP_TO	jusqu'à\s
+IMGRC_OVERHEAD	 avec la surcharge IFF
+IMGRC_SPACE_DETAILS	Destination : image de %s%s octets. Capacité : %s octets. Libre : %s octets. Il manque %s%s octets%s. Continuez si vous pouvez libérer de l'espace avant saturation, sinon annulez.
+IMGRC_RETRY_TITLE	Dolly - échec d'écriture de l'image
+IMGRC_RETRY_CHECK	Vérification de la nouvelle destination...
+IMGRC_PART_RETRY	Partie %lu : %s Choisissez une nouvelle destination pour reprendre cette partie au début.
+IMGRC_RETRY_DRAWER	Choisir la nouvelle destination de l'image
+IMGRC_RETRY_CONFIRM	Destination : %s\nReprendre cette partie à partir du premier secteur.
+IMGRC_FULL_RAW	Exporter le disque RAW complet : %s octets. Inclut Apple Partition Map, le pilote Macintosh et tous les volumes.
+IMGRC_APPLE_VOLUME	Volume Macintosh
+IMGRC_EXPORT_PART	Exporter la partition Apple %lu en volume RAW FileDisk.\n"%s" | %s | %s octets.\nCopie la zone de données du volume sélectionné.
+IMGRC_HFS_TITLE	Dolly - exporter HFS Standard
+IMGRC_HFS_KEEP	Exporter la partition ShapeShifter en un seul RAW FileDisk sans redimensionnement.
+IMGRC_HFS_RESIZE	Exporter la partition en un seul RAW FileDisk d'une autre taille. Arrêtez d'abord ShapeShifter ou détachez ce disque.
+IMGRC_KEEP_SIZE	Garder la taille
+IMGRC_RESIZE	Redimensionner...
+IMGRC_FD_SIZE	Dolly - taille de FileDisk
+IMGRC_FD_SECTORS	Nouvelle taille en secteurs de 512 octets. Dolly vérifie que les données et métadonnées tiennent et déplace des blocs dans la nouvelle image au besoin. Arrêtez d'abord ShapeShifter ou détachez ce disque.
+IMGRC_RAW_DEST	Créer une image RAW de %s octets.\nDestination : %s\nAucun fichier existant ne sera remplacé.
+XFER4_ENDPOINTS_TITLE	Chemins complets de source et de destination

@@ -1046,3 +1046,73 @@ SFSL_PLAN_LIMIT	HDF-räddning stöder högst 8 MiB valda fildata.
 SFSL_PLAN_MEMORY	Inte tillräckligt med minne för att planera räddnings-HDF.
 SFSL_PLAN_MANIFEST	Räddningens namnlista får inte plats.
 SFSL_PLAN_BITMAP	Räddningens bitkarta överskrider layoutgränsen.
+XFER4_SFS_PICK	Välj frånkopplad SFS-arbetsavbild
+XFER4_SFS_EXCLUSIVE	Arbetsavbilden kan inte öppnas exklusivt. Koppla bort den och stäng program som använder den.
+XFER4_SFS_DISJOINT	Det går inte att verifiera att arbetsavbildens volym är skild från båda partitionerna.
+XFER4_BUILD_TITLE	Skapa Macintosh-skiva
+XFER4_BUILD_ACTION	Skapa skiva
+XFER4_BUILD_INFO	Källan är en platt %s-FileDisk. En mall lägger till Apple Partition Map och Macintosh-drivrutin.
+XFER4_RAW_TITLE	Återställ platt volym
+XFER4_RAW_ACTION	Återställ rått
+XFER4_RAW_INFO	Återställ platt %s-FileDisk sektorvis utan partitionskarta eller storleksändring.
+XFER4_FLAT_RESIZE	Ändra storlek på platt HFS
+XFER4_FLAT_FIT	Anpassa storleken
+XFER4_FLAT_INFO	Anpassa HFS Standard till RDB-partitionen. Dolly flyttar vid behov block i kopian. Stäng ShapeShifter eller koppla bort båda gästskivorna.
+XFER4_APPLE_MAP_REFUSED	Det gick inte att verifiera en ren 512-byte Apple Partition Map och drivrutinens områden. Inga sektorer skrevs.
+XFER4_APPLE_NO_FIT	Hela Apple-skivan får inte plats. Dolly kapar varken kartan eller någon partition.
+XFER4_SFS_CHOOSE	Välj frånkopplad arbetskopia
+XFER4_SFS_PREPARE	Förbered ny arbetskopia
+XFER4_SFS_PREPARE_INFO	Spara en platt arbetsavbild med enbart källpartitionen. Dolly verifierar filen och bevarar papperskorgen. Montera bara kopian för att tömma korgen. Koppla bort kopian före storleksändring.
+XFER4_SFS_ANALYSIS	Visa analys
+XFER4_SFS_ANALYSIS_INFO	Granska storleksgränser utan att skriva en arbetsavbild eller ändra partitioner.
+XFER4_SFS_OMIT	Utelämna papperskorgens filer på målet
+XFER4_SFS_OMIT_INFO	Klona direkt med tom papperskorg på målet. Dolly har verifierat metadata. Källan och dess papperskorg lämnas orörda.
+XFER4_SFS_PLAN	Använd planen
+XFER4_SAVE_AS	Spara som...
+XFER4_SHOW	Visa
+XFER4_APPROVE_APPLE	%s\nKälla: "%.115s"\nMål: "%.115s"\nSkriv och verifiera %s sektorer från LBA 0 med hela Apple-kartan och drivrutinsområdet. %sMålets layout: %s. Säkerhetskopiera målet först.
+XFER4_COPY_APPLE	Kopiera hela Apple-skivan
+XFER4_APPLE_TAIL	Sektorer efter kopian lämnas orörda.\s
+XFER4_APPROVE_HFS_RESIZE	%s: HFS Standard, %s till %s sektorer.\nMål: %.135s från LBA %s. RDB skrivs inte om.\nÅterläsning krävs. Ingen återupptagningsfil. Stäng ShapeShifter eller koppla bort gästskivorna.
+XFER4_RESIZE_FILEDISK	Ändra FileDisk-storlek
+XFER4_APPROVE_RESUME	%s från kontrollpunkt\nKälla: %.135s\nMål: %.135s\nSkriv %s sektorer från målets LBA %s. Dolly verifierar den sparade inledningen och läser %s osäkra sektorer före skrivning. Hela det osäkra området skrivs om och verifieras.
+XFER4_APPROVE_WHOLE	%s: hela skivan\nKälla: "%.135s"\nMål: "%.135s"\nPartitionstabell som skrivs över: %s.\nSkriv %s sektorer från LBA 0. Verifiering: %s.
+XFER4_APPROVE_RESIZE	Klona och ändra storlek\nKälla: %.120s\nMål: %.120s\n%s till %s. %s\nHela målpartitionen skrivs. Återläsning: %s. Partitionstabellen bevaras.
+XFER4_APPROVE_SMART	Smart kopiering\nKälla: %.125s\nMål: %.125s\nSkriv %s upptagna eller reserverade block i %s områden. Verifiering: %s.\nHoppa över %s lediga block. Deras tidigare innehåll på målet kvarstår.%s
+XFER4_SMART_PFS	\nData från borttagna filer i lediga block utelämnas.
+XFER4_SMART_SFS	\nBåda SFS-rötterna anpassas till målets position.
+XFER4_APPROVE_RAW	%s\nKälla: %.160s\nMål: %.160s\nSkriv %s sektorer från LBA %s. Verifiering: %s.
+XFER4_APPROVE_ERASE	\n%s raderar data på %.120s permanent.\nMålets filsystem kopplas bort automatiskt.%s
+XFER4_BACKUP	 Säkerhetskopiera målet först.
+XFER4_VERIFY_ON	på
+XFER4_VERIFY_OFF	av
+XFER4_WARNING_LIMIT	Hela varningen för överskrivning kan inte visas. Inga sektorer skrevs.
+IMGRC_PROTECTED	Målets filsystem är skrivskyddat.
+IMGRC_WARNINGS	Det gick inte att samla in varningar om avbildens mål.
+IMGRC_SIZE_ESTIMATE	En enda avbild kan bli upp till\s
+IMGRC_SIZE_EXACT	En enda avbild kräver\s
+IMGRC_FILE_LIMIT	Gränsen per fil är 2 GiB minus 1 byte.
+IMGRC_CHUNK_LIMIT	Gränsen för IFF DOLY-block per fil skulle överskridas.
+IMGRC_UNCOMPRESSED	Resultatet blir okomprimerad IFF DOLY.\s
+IMGRC_SPLIT_DETAILS	Mål: AmigaDOS V%u, filsystem %s. %s%s byte. %s Avbilden måste delas i %s IFF DOLY-delar med kontrollsummor. %sBekräfta eller avbryt.
+IMGRC_CAPACITY_UNKNOWN	Målets filsystem rapporterade ingen användbar kapacitet eller ledigt utrymme. Du kan fortsätta, men skrivningen stoppas om målet blir fullt.
+IMGRC_UP_TO	upp till\s
+IMGRC_OVERHEAD	 inklusive IFF-overhead
+IMGRC_SPACE_DETAILS	Mål: avbildsstorlek %s%s byte. Kapacitet %s byte. Ledigt %s byte. Saknas %s%s byte%s. Fortsätt om du kan frigöra utrymme innan målet blir fullt, annars avbryt.
+IMGRC_RETRY_TITLE	Dolly - skrivning av avbild misslyckades
+IMGRC_RETRY_CHECK	Kontrollerar nytt mål...
+IMGRC_PART_RETRY	Del %lu: %s Välj nytt mål för att börja om med delen från början.
+IMGRC_RETRY_DRAWER	Välj nytt mål för avbilden
+IMGRC_RETRY_CONFIRM	Mål: %s\nSkriv om denna del från första sektorn.
+IMGRC_FULL_RAW	Exportera hela RAW-disken: %s byte. Innehåller Apple Partition Map, Macintosh-drivrutinen och alla volymer.
+IMGRC_APPLE_VOLUME	Macintosh-volym
+IMGRC_EXPORT_PART	Exportera Apple-partition %lu som RAW FileDisk.\n"%s" | %s | %s byte.\nKopierar datadelen av den valda volymen.
+IMGRC_HFS_TITLE	Dolly - exportera HFS Standard
+IMGRC_HFS_KEEP	Exportera ShapeShifter-partitionen som en enda platt RAW FileDisk utan storleksändring.
+IMGRC_HFS_RESIZE	Exportera partitionen som en enda platt RAW FileDisk med annan volymstorlek. Stoppa ShapeShifter eller koppla loss disken först.
+IMGRC_KEEP_SIZE	Behåll storlek
+IMGRC_RESIZE	Ändra storlek...
+IMGRC_FD_SIZE	Dolly - FileDisk-storlek
+IMGRC_FD_SECTORS	Ny storlek i 512-bytessektorer. Dolly kontrollerar att data och metadata får plats och flyttar vid behov block i den nya avbilden. Stoppa ShapeShifter eller koppla loss disken först.
+IMGRC_RAW_DEST	Skapa en RAW-avbild på %s byte.\nMål: %s\nInga befintliga filer ersätts.
+XFER4_ENDPOINTS_TITLE	Fullständiga käll- och målsökvägar
