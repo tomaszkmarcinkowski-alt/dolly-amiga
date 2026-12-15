@@ -385,3 +385,15 @@ checks all packed variants, the longest count in the SFS consent text,
 and bounded save and survey feedback. Formatted RDB evidence/details
 and some lower-level RDB, Disk Vet and Undelete status lines are still
 in English; the change is not full localization of those operations.
+
+The original 447394d preview failed to open Disk Vet at 640×256 in a
+Polish ISO profile because that window gave three footer buttons the
+widest shared caption's width. At 8437554 the native window measures
+each control group, and moves the counter to its own line when needed.
+The exact 8437554 preview opened Disk Vet at 636×220 on WinUAE AmigaOS
+3.2 at 640×256 with a Polish ISO catalog and ISO Topaz/8. The actual
+Save Log requester opened with its Polish title, Cancel created no
+file, a request to save on the read-only source volume was refused,
+and saving to a separate disposable volume produced a valid report.
+The ADF's hash did not change. This does not qualify every language
+or every Disk Vet/SFS/RDB action on the final preview.
