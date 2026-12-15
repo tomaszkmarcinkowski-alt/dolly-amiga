@@ -319,16 +319,16 @@ static void reset_log(VetWindow *v) {
 static const char *view_line(const VetWindow *v,unsigned row,char buf[LOG_COLS]) {
     const unsigned lines=tree_lines(v);
     if(row>=lines)return log_row(v,row-lines)->text;
-    if(!row)return "Undelete results (inferred paths; nothing written)";
-    if(row==lines-1u)return "--- Scan log ---";
+    if(!row)return DOLLY_TEXT(UNDL_TREE);
+    if(row==lines-1u)return DOLLY_TEXT(UNDL_SCAN_LOG);
     const DollyVetUndeleteRow *r=dolly_vet_undelete_tree_row(v->tree,row-1u);
     if(r->kind==DOLLY_VET_UNDELETE_FILE) {
-        snprintf(buf,LOG_COLS,"%*s%s (%lu bytes; block %lu)",(int)(2u*r->depth),"",
+        snprintf(buf,LOG_COLS,DOLLY_FORMAT(UNDL_TREE_FILE,"%*s%s (%lu bytes; block %lu)"),(int)(2u*r->depth),"",
                  r->name,(unsigned long)r->size,(unsigned long)r->block);
     }
     else
         snprintf(buf,LOG_COLS,"%*s%s/%s",(int)(2u*r->depth),"",r->name,
-                 r->kind==DOLLY_VET_UNDELETE_UNKNOWN?" [unknown]":"");
+                 r->kind==DOLLY_VET_UNDELETE_UNKNOWN?DOLLY_TEXT(UNDL_TREE_UNKNOWN):"");
     return buf;
 }
 
@@ -1733,13 +1733,13 @@ static void history_candidate(void *ctx,const DollyVetHistoryCandidate *c) {
     /* Keep candidate rows together and reserve room for the final summary. */
     if(v->count>LOG_LINES-5u)return;
     ++v->history_logged;
-    snprintf(line,sizeof(line),"File lead: \"%.80s\" (%lu bytes)",c->name,(unsigned long)c->size);
+    snprintf(line,sizeof(line),DOLLY_FORMAT(UNDL_FILE_LEAD,"File lead: \"%.45s\" (%lu bytes)"),c->name,(unsigned long)c->size);
     add_line(v,DOLLY_VET_INFO,c->header,line);
-    snprintf(line,sizeof(line),"  Current: %lu metadata, %lu live data, %lu other allocated",
+    snprintf(line,sizeof(line),DOLLY_FORMAT(UNDL_CURRENT,"  Current: %lu metadata, %lu live data, %lu other allocated"),
              (unsigned long)c->current_metadata,(unsigned long)c->current_data,
              (unsigned long)c->allocated_unattributed);
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
-    snprintf(line,sizeof(line),"  Free: %lu OFS match, %lu unverified",
+    snprintf(line,sizeof(line),DOLLY_FORMAT(UNDL_FREE,"  Free: %lu OFS match, %lu unverified"),
              (unsigned long)c->ofs_verified,(unsigned long)(c->free_blocks-c->ofs_verified));
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
 }
@@ -1878,40 +1878,40 @@ static const char *run_undelete_module(uint32_t action,const void *request) {
     if(why)return why;
     const int ok=dolly_amiga_operation_call(segment,offset,action,request,&dolly_vet_undelete_audit_services);
     UnLoadSeg(segment);
-    return ok?NULL:"Could not run the Undelete plugin.";
+    return ok?NULL:DOLLY_TEXT(UNDL_PLUGIN_FAIL);
 }
 
 static void run_history(VetWindow *v,DollyBlockSource *source) {
     const DollyVetHooks hooks={v,tick,add_line};
     v->tree=dolly_vet_undelete_tree_open();
-    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Read-only: unlinked file headers, not proof of a quick format.");
-    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"OFS matches confirm structure only; original contents are not verified.");
+    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(UNDL_NO_QUICK_FORMAT_PROOF));
+    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(UNDL_OFS_MATCH_STRUCTURE));
     DollyVetHistoryReport r={0};
     const DollyUndeleteScan scan={source,&hooks,v->mode==VET_UNFORMAT?select_repair_partition:pick_partition,
                                  v,history_candidate,v,&r};
     const char *why=run_undelete_module(v->mode==VET_UNFORMAT?DOLLY_UNFORMAT_SCAN:DOLLY_UNDELETE_SCAN,&scan);
     if(why)add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,why);
     v->reached_end=r.complete;v->history_layout=r.layout;
-    const char *outcome=r.stopped?"Stopped":r.complete?"Complete":"Incomplete";
+    const char *outcome=r.stopped?DOLLY_TEXT(MAIN_STOPPED):r.complete?DOLLY_TEXT(UNDL_COMPLETE):DOLLY_TEXT(UNDL_INCOMPLETE);
     const int sealed=dolly_vet_undelete_tree_seal(v->tree);
     const int limited=!sealed || v->tree_missing || r.omitted;
     snprintf(v->history_result,sizeof(v->history_result),
-             "%s: %lu file leads%s",outcome,(unsigned long)r.candidates,limited?"; tree limited":"");
+             DOLLY_FORMAT(UNDL_HISTORY_SUMMARY,"%s: %lu file leads%s"),outcome,(unsigned long)r.candidates,limited?DOLLY_TEXT(UNDL_TREE_LIMITED):"");
     v->result=v->history_result;
     v->result_level=!r.stopped && (!r.complete || limited)?DOLLY_VET_LIMIT:DOLLY_VET_INFO;
     if(!sealed)
-        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,"Not enough memory to display the result tree.");
+        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(UNDL_TREE_OOM));
     else {
         v->tree_visible=1;
         v->top=0;
         v->paint.valid=0;
         if(r.complete && (!init_pick_rows(v) ||
            (v->mode==VET_UNFORMAT && !prepare_unformat_review(v,source))))
-            add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,"Not enough memory to display the selection lists.");
+            add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(UNDL_LIST_OOM));
     }
     if(r.candidates>v->history_logged) {
         char line[LOG_COLS];
-        snprintf(line,sizeof(line),"Details omitted for %lu file leads.",
+        snprintf(line,sizeof(line),DOLLY_FORMAT(UNDL_DETAILS_OMITTED,"Details omitted for %lu file leads."),
                  (unsigned long)(r.candidates-v->history_logged));
         add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,line);
     }
@@ -2035,7 +2035,7 @@ static void export_finish(void *ctx,unsigned i,DollyVetUndeleteResult result) {
                 ok=Rename(e->part,dest)!=0;
         }
         if(!ok && !DeleteFile(e->part))
-            add_line(v,DOLLY_VET_ISSUE,r->block,"Could not remove the incomplete temporary file.");
+            add_line(v,DOLLY_VET_ISSUE,r->block,DOLLY_TEXT(UNDL_TEMP_REMOVE_FAIL));
         e->part[0]=0;
     }
     if(result==DOLLY_VET_UNDELETE_INTERRUPTED)return;
@@ -2076,9 +2076,9 @@ static void run_undelete_export(VetWindow *v) {
     reset_log(v);
     v->processed=v->recovered=0;
     v->stage=DOLLY_VET_SOURCE;v->bytes=0;v->paint.valid=0;
-    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Rechecking selected files; source stays read-only.");
+    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(UNDL_RECHECK));
     if(v->history_layout.dos_type&1u)
-        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"FFS is best-effort; historical contents are unverified.");
+        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(UNDL_FFS_UNVERIFIED));
     if(v->w && !layout(v))close_view(v);
     notify_parent(v,0);
     draw(v,0);
@@ -2095,20 +2095,20 @@ static void run_undelete_export(VetWindow *v) {
         const char *why=run_undelete_module(DOLLY_UNDELETE_READ,&read_request);
         if(why)add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,why);
         dolly_block_close(source);
-    } else add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,"Could not reopen the source read-only.");
+    } else add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(UNDL_REOPEN_FAIL));
     dolly_amiga_diagnostic_dispose(&reader);
     if(f)Close(f);
     if(e.root_lock)UnLock(e.root_lock);
     while(e.dirs){ExportDir *next=e.dirs->next;free(e.dirs);e.dirs=next;}
     v->reached_end=v->processed==n;
-    snprintf(v->history_result,sizeof(v->history_result),"%s: recovered %u of %u",
-             v->stop_now?"Stopped":result.outcome==DOLLY_VET_CHECKED && v->processed==n?
-             "Finished":"Incomplete",v->recovered,n);
+    snprintf(v->history_result,sizeof(v->history_result),DOLLY_FORMAT(UNDL_EXPORT_SUMMARY,"%s: recovered %u of %u"),
+             v->stop_now?DOLLY_TEXT(MAIN_STOPPED):result.outcome==DOLLY_VET_CHECKED && v->processed==n?
+             DOLLY_TEXT(UNDL_FINISHED):DOLLY_TEXT(UNDL_INCOMPLETE),v->recovered,n);
     v->result=v->history_result;
     finish_diagnostic_view(v,v->stop_now?DOLLY_VET_INFO:v->recovered!=n?DOLLY_VET_ISSUE:DOLLY_VET_INFO);
     char summary[320];
-    snprintf(summary,sizeof(summary),"Skipped: %u. Not processed: %u.%s%.250s",
-        v->processed-v->recovered,n-v->processed,e.root_lock?"\nTarget: ":"",
+    snprintf(summary,sizeof(summary),DOLLY_FORMAT(UNDL_EXPORT_COUNTS,"Skipped: %u. Not processed: %u.%s%.250s"),
+        v->processed-v->recovered,n-v->processed,e.root_lock?DOLLY_TEXT(UNDL_EXPORT_TARGET):"",
         e.root_lock?e.root:"");
     vet_result_review(v->w?v->w:v->parent,DOLLY_TEXT(VET_UNDELETE_RESULT),v->result,summary,NULL);
 }

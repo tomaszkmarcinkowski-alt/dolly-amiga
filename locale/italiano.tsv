@@ -934,3 +934,28 @@ VETRC_PICK_NEEDS	#%u %.22s [richiede %s]
 VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s sett.
 VETRC_UNFORMAT_SFS	Dolly - annulla formattazione SFS
 VETRC_UNFORMAT_PFS	Dolly - annulla formattazione PFS
+UNDL_TREE	Risultati di recupero (percorsi dedotti; nessuna scrittura)
+UNDL_SCAN_LOG	--- Registro di scansione ---
+UNDL_TREE_FILE	%*s%s (%lu byte; blocco %lu)
+UNDL_TREE_UNKNOWN	 [sconosciuto]
+UNDL_FILE_LEAD	Traccia di file: "%.45s" (%lu byte)
+UNDL_CURRENT	  Ora: %lu metadati, %lu dati attivi, %lu altri occupati
+UNDL_FREE	  Liberi: %lu corrispondenze OFS, %lu non verificati
+UNDL_PLUGIN_FAIL	Impossibile avviare il modulo di recupero dei file.
+UNDL_NO_QUICK_FORMAT_PROOF	Sola lettura: le intestazioni orfane non provano una formattazione rapida.
+UNDL_OFS_MATCH_STRUCTURE	Le corrispondenze OFS confermano la struttura, non il contenuto originale.
+UNDL_COMPLETE	Completato
+UNDL_INCOMPLETE	Incompleto
+UNDL_HISTORY_SUMMARY	%s: %lu tracce di file%s
+UNDL_TREE_LIMITED	; albero limitato
+UNDL_TREE_OOM	Memoria insufficiente per mostrare l'albero dei risultati.
+UNDL_LIST_OOM	Memoria insufficiente per mostrare gli elenchi di selezione.
+UNDL_DETAILS_OMITTED	Dettagli omessi per %lu tracce di file.
+UNDL_TEMP_REMOVE_FAIL	Impossibile eliminare il file temporaneo incompleto.
+UNDL_RECHECK	Nuova verifica dei file selezionati; origine in sola lettura.
+UNDL_FFS_UNVERIFIED	FFS: tentativo di recupero; contenuto precedente non verificato.
+UNDL_REOPEN_FAIL	Impossibile riaprire l'origine in sola lettura.
+UNDL_EXPORT_SUMMARY	%s: recuperati %u di %u
+UNDL_FINISHED	Terminato
+UNDL_EXPORT_COUNTS	Ignorati: %u. Non elaborati: %u.%s%.250s
+UNDL_EXPORT_TARGET	\nDestinazione:\s

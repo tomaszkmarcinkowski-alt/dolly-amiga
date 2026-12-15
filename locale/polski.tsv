@@ -934,3 +934,28 @@ VETRC_PICK_NEEDS	#%u %.22s [wymaga %s]
 VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s sekt.
 VETRC_UNFORMAT_SFS	Dolly - cofnij format SFS
 VETRC_UNFORMAT_PFS	Dolly - cofnij format PFS
+UNDL_TREE	Wyniki odzyskiwania (ścieżki ustalone; bez zapisu)
+UNDL_SCAN_LOG	--- Dziennik skanowania ---
+UNDL_TREE_FILE	%*s%s (%lu B; blok %lu)
+UNDL_TREE_UNKNOWN	 [nieznane]
+UNDL_FILE_LEAD	Ślad pliku: "%.45s" (%lu B)
+UNDL_CURRENT	  Teraz: %lu metadanych, %lu danych aktywnych, %lu innych zajętych
+UNDL_FREE	  Wolne: %lu zgodnych z OFS, %lu bez weryfikacji
+UNDL_PLUGIN_FAIL	Nie można uruchomić wtyczki odzyskiwania.
+UNDL_NO_QUICK_FORMAT_PROOF	Tylko odczyt: nagłówki bez powiązań nie dowodzą szybkiego formatu.
+UNDL_OFS_MATCH_STRUCTURE	Zgodność OFS potwierdza tylko strukturę, nie oryginalną zawartość.
+UNDL_COMPLETE	Zakończono
+UNDL_INCOMPLETE	Nie ukończono
+UNDL_HISTORY_SUMMARY	%s: ślady plików: %lu%s
+UNDL_TREE_LIMITED	; niepełne drzewo
+UNDL_TREE_OOM	Za mało pamięci, by pokazać drzewo wyników.
+UNDL_LIST_OOM	Za mało pamięci, by pokazać listy wyboru.
+UNDL_DETAILS_OMITTED	Ślady plików bez szczegółów: %lu.
+UNDL_TEMP_REMOVE_FAIL	Nie można usunąć niepełnego pliku tymczasowego.
+UNDL_RECHECK	Sprawdzanie plików; źródło pozostaje tylko do odczytu.
+UNDL_FFS_UNVERIFIED	FFS: próba odzyskania; wcześniejsza zawartość niepotwierdzona.
+UNDL_REOPEN_FAIL	Nie można ponownie otworzyć źródła tylko do odczytu.
+UNDL_EXPORT_SUMMARY	%s: odzyskano %u z %u
+UNDL_FINISHED	Zakończono
+UNDL_EXPORT_COUNTS	Pominięto: %u. Nie przetworzono: %u.%s%.250s
+UNDL_EXPORT_TARGET	\nCel:\s

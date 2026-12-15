@@ -934,3 +934,28 @@ VETRC_PICK_NEEDS	#%u %.22s [benötigt %s]
 VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s Sekt.
 VETRC_UNFORMAT_SFS	Dolly - SFS-Formatierung rückgängig
 VETRC_UNFORMAT_PFS	Dolly - PFS-Formatierung rückgängig
+UNDL_TREE	Wiederherstellung (ermittelte Pfade; nichts geschrieben)
+UNDL_SCAN_LOG	--- Scanprotokoll ---
+UNDL_TREE_FILE	%*s%s (%lu Bytes; Block %lu)
+UNDL_TREE_UNKNOWN	 [unbekannt]
+UNDL_FILE_LEAD	Dateispur: "%.45s" (%lu Bytes)
+UNDL_CURRENT	  Aktuell: %lu Metadaten, %lu aktive Daten, %lu sonst belegt
+UNDL_FREE	  Frei: %lu OFS-Treffer, %lu ungeprüft
+UNDL_PLUGIN_FAIL	Das Plugin zur Dateiwiederherstellung konnte nicht gestartet werden.
+UNDL_NO_QUICK_FORMAT_PROOF	Nur Lesen: Verwaiste Dateiköpfe belegen keine Schnellformatierung.
+UNDL_OFS_MATCH_STRUCTURE	OFS-Treffer belegen nur die Struktur, nicht den ursprünglichen Inhalt.
+UNDL_COMPLETE	Abgeschlossen
+UNDL_INCOMPLETE	Unvollständig
+UNDL_HISTORY_SUMMARY	%s: %lu Dateispuren%s
+UNDL_TREE_LIMITED	; Baum begrenzt
+UNDL_TREE_OOM	Zu wenig Speicher zur Anzeige des Ergebnisbaums.
+UNDL_LIST_OOM	Zu wenig Speicher zur Anzeige der Auswahllisten.
+UNDL_DETAILS_OMITTED	Details für %lu Dateispuren ausgelassen.
+UNDL_TEMP_REMOVE_FAIL	Die unvollständige temporäre Datei ließ sich nicht löschen.
+UNDL_RECHECK	Ausgewählte Dateien erneut prüfen; Quelle bleibt schreibgeschützt.
+UNDL_FFS_UNVERIFIED	FFS: Wiederherstellungsversuch; frühere Inhalte sind ungeprüft.
+UNDL_REOPEN_FAIL	Quelle ließ sich nicht erneut schreibgeschützt öffnen.
+UNDL_EXPORT_SUMMARY	%s: %u von %u wiederhergestellt
+UNDL_FINISHED	Abgeschlossen
+UNDL_EXPORT_COUNTS	Übersprungen: %u. Nicht bearbeitet: %u.%s%.250s
+UNDL_EXPORT_TARGET	\nZiel:\s

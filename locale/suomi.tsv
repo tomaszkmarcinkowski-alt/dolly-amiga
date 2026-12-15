@@ -934,3 +934,28 @@ VETRC_PICK_NEEDS	#%u %.22s [vaatii: %s]
 VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s sekt.
 VETRC_UNFORMAT_SFS	Dolly - palauta alustettu SFS
 VETRC_UNFORMAT_PFS	Dolly - palauta alustettu PFS
+UNDL_TREE	Palautustulokset (päätellyt polut; ei kirjoitettu)
+UNDL_SCAN_LOG	--- Tarkistusloki ---
+UNDL_TREE_FILE	%*s%s (%lu tavua; lohko %lu)
+UNDL_TREE_UNKNOWN	 [tuntematon]
+UNDL_FILE_LEAD	Tiedostojälki: "%.45s" (%lu tavua)
+UNDL_CURRENT	  Nyt: %lu metatietoa, %lu käytössä, %lu muut varatut
+UNDL_FREE	  Vapaat: %lu OFS-osumaa, %lu tarkistamatta
+UNDL_PLUGIN_FAIL	Tiedostojen palautuslisäosaa ei voitu käynnistää.
+UNDL_NO_QUICK_FORMAT_PROOF	Vain luku: irralliset tiedosto-otsakkeet eivät todista pika-alustusta.
+UNDL_OFS_MATCH_STRUCTURE	OFS-osumat vahvistavat vain rakenteen, eivät alkuperäistä sisältöä.
+UNDL_COMPLETE	Valmis
+UNDL_INCOMPLETE	Kesken
+UNDL_HISTORY_SUMMARY	%s: %lu tiedostojälkeä%s
+UNDL_TREE_LIMITED	; rajattu puu
+UNDL_TREE_OOM	Muisti ei riitä tulospuun näyttämiseen.
+UNDL_LIST_OOM	Muisti ei riitä valintalistojen näyttämiseen.
+UNDL_DETAILS_OMITTED	Yksityiskohdat puuttuvat %lu tiedostojäljestä.
+UNDL_TEMP_REMOVE_FAIL	Keskeneräistä väliaikaistiedostoa ei voitu poistaa.
+UNDL_RECHECK	Valitut tiedostot tarkistetaan; lähde on edelleen vain luku.
+UNDL_FFS_UNVERIFIED	FFS: palautusyritys; aiempaa sisältöä ei ole tarkistettu.
+UNDL_REOPEN_FAIL	Lähdettä ei voitu avata uudelleen vain luku -tilassa.
+UNDL_EXPORT_SUMMARY	%s: palautettu %u/%u
+UNDL_FINISHED	Valmis
+UNDL_EXPORT_COUNTS	Ohitettu: %u. Käsittelemättä: %u.%s%.250s
+UNDL_EXPORT_TARGET	\nKohde:\s

@@ -934,3 +934,28 @@ VETRC_PICK_NEEDS	#%u %.22s [kräver %s]
 VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s sekt.
 VETRC_UNFORMAT_SFS	Dolly - återställ formaterad SFS
 VETRC_UNFORMAT_PFS	Dolly - återställ formaterad PFS
+UNDL_TREE	Återställningsresultat (tolkade sökvägar; inget skrivet)
+UNDL_SCAN_LOG	--- Skanningslogg ---
+UNDL_TREE_FILE	%*s%s (%lu byte; block %lu)
+UNDL_TREE_UNKNOWN	 [okänd]
+UNDL_FILE_LEAD	Filspår: "%.45s" (%lu byte)
+UNDL_CURRENT	  Nu: %lu metadata, %lu aktiva data, %lu övriga upptagna
+UNDL_FREE	  Lediga: %lu OFS-träffar, %lu ej verifierade
+UNDL_PLUGIN_FAIL	Kunde inte starta tillägget för filåterställning.
+UNDL_NO_QUICK_FORMAT_PROOF	Skrivskyddat: frikopplade filhuvuden bevisar inte snabbformatering.
+UNDL_OFS_MATCH_STRUCTURE	OFS-träffar bekräftar bara strukturen, inte ursprungligt innehåll.
+UNDL_COMPLETE	Slutfört
+UNDL_INCOMPLETE	Ofullständigt
+UNDL_HISTORY_SUMMARY	%s: %lu filspår%s
+UNDL_TREE_LIMITED	; begränsat träd
+UNDL_TREE_OOM	För lite minne för att visa resultatträdet.
+UNDL_LIST_OOM	För lite minne för att visa urvalslistorna.
+UNDL_DETAILS_OMITTED	Detaljer utelämnade för %lu filspår.
+UNDL_TEMP_REMOVE_FAIL	Kunde inte ta bort den ofullständiga tillfälliga filen.
+UNDL_RECHECK	Kontrollerar valda filer igen; källan förblir skrivskyddad.
+UNDL_FFS_UNVERIFIED	FFS: återställningsförsök; tidigare innehåll är ej verifierat.
+UNDL_REOPEN_FAIL	Kunde inte öppna källan igen i skrivskyddat läge.
+UNDL_EXPORT_SUMMARY	%s: återställde %u av %u
+UNDL_FINISHED	Slutfört
+UNDL_EXPORT_COUNTS	Överhoppade: %u. Ej behandlade: %u.%s%.250s
+UNDL_EXPORT_TARGET	\nMål:\s

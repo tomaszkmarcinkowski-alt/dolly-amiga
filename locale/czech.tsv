@@ -934,3 +934,28 @@ VETRC_PICK_NEEDS	#%u %.22s [vyžaduje %s]
 VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s sekt.
 VETRC_UNFORMAT_SFS	Dolly - obnova po formátu SFS
 VETRC_UNFORMAT_PFS	Dolly - obnova po formátu PFS
+UNDL_TREE	Výsledky obnovy (odvozené cesty; bez zápisu)
+UNDL_SCAN_LOG	--- Záznam kontroly ---
+UNDL_TREE_FILE	%*s%s (%lu B; blok %lu)
+UNDL_TREE_UNKNOWN	 [neznámé]
+UNDL_FILE_LEAD	Stopa souboru: "%.45s" (%lu B)
+UNDL_CURRENT	  Nyní: %lu metadat, %lu živá data, %lu jinak obsazeno
+UNDL_FREE	  Volné: %lu shod OFS, %lu neověřeno
+UNDL_PLUGIN_FAIL	Nelze spustit modul obnovy souboru.
+UNDL_NO_QUICK_FORMAT_PROOF	Jen čtení: nepřipojené hlavičky nedokazují rychlý formát.
+UNDL_OFS_MATCH_STRUCTURE	Shody OFS potvrzují jen strukturu, ne dřívější obsah.
+UNDL_COMPLETE	Dokončeno
+UNDL_INCOMPLETE	Nedokončeno
+UNDL_HISTORY_SUMMARY	%s: stopy souboru: %lu%s
+UNDL_TREE_LIMITED	; omezený strom
+UNDL_TREE_OOM	Nedostatek paměti pro zobrazení stromu výsledku.
+UNDL_LIST_OOM	Nedostatek paměti pro zobrazení seznamu pro výběr.
+UNDL_DETAILS_OMITTED	Stopy souboru bez podrobností: %lu.
+UNDL_TEMP_REMOVE_FAIL	Nedokončený dočasný soubor nelze odstranit.
+UNDL_RECHECK	Kontrola vybraných souboru; zdroj je nadále jen pro čtení.
+UNDL_FFS_UNVERIFIED	FFS: pokus o obnovu; dřívější obsah není ověřen.
+UNDL_REOPEN_FAIL	Zdroj nelze znovu otevřít jen pro čtení.
+UNDL_EXPORT_SUMMARY	%s: obnoveno %u z %u
+UNDL_FINISHED	Dokončeno
+UNDL_EXPORT_COUNTS	Přeskočeno: %u. Nezpracováno: %u.%s%.250s
+UNDL_EXPORT_TARGET	\nCíl:\s
