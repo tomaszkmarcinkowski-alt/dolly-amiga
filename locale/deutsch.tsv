@@ -706,3 +706,25 @@ DIAG_DMA_MASK	Der DMA-Puffer liegt außerhalb des zulässigen Adressbereichs. Ge
 DIAG_DMA_ALIGNMENT	Die Ausrichtung des DMA-Puffers ist mit dem Controller inkompatibel. Gerätezugriff gestoppt. Benötigte Ausrichtung prüfen.
 DIAG_DMA_OVERFLOW	Der DMA-Pufferbereich ist ungültig oder läuft über. Gerätezugriff gestoppt. Controllerprofil prüfen.
 DIAG_DMA_NO_RAM	Kein Speicher für die DMA-Anforderungen des Controllers verfügbar. Gerätezugriff gestoppt. Freien kompatiblen RAM und Controllereinstellungen prüfen.
+VET4_AUDIT_INCOMPLETE	HFS-Standard-Prüfung unvollständig
+VET4_AUDIT_OK	HFS-Belegung in Ordnung
+VET4_NO_REPAIR	HFS-Fehler gefunden; keine unterstützte Reparatur
+VET4_PART_ISSUES	HFS-Fehler auf der gewählten Partition
+VET4_PART_NO_WRITE	HFS-Fehler auf der gewählten Partition; nichts geschrieben
+VET4_COPY_ONLY	Geprüfte HFS-Reparatur nur in einer Kopie möglich
+VET4_SCAN	HFS Standard: Prüfe Verzeichnisblöcke, Bitmap und Blockzuordnung beider Forks.
+VET4_READER	HFS-Lesezugriff für den gewählten Bereich nicht möglich.
+VET4_BAD_MDB	Kein gültiger HFS-Standard-MDB konnte bestätigt werden.
+VET4_READ_ERROR	HFS-Metadaten konnten nicht gelesen werden.
+VET4_BAD_EXTENT	Der gewählte HFS-Bereich konnte nicht geprüft werden.
+VET4_BITMAP_FMT	HFS-Bitmap: %lu belegte Blöcke sind fälschlich als frei markiert.
+VET4_FREE_BOTH_FMT	Freie HFS-Blöcke: Haupt-MDB %lu, Ersatz-MDB %lu, geprüfte Bitmap %lu.
+VET4_FREE_ONE_FMT	Freie HFS-Blöcke: erhaltener MDB %lu, geprüfte Bitmap %lu.
+VET4_FREE_FLAGS_FMT	Freie HFS-Blöcke: Haupt-MDB %lu, Bitmap %lu; Prüfflags 0x%08lX.
+VET4_PARTIAL_FINDINGS	Fehler gefunden; Prüfung nicht abgeschlossen
+VET4_OPEN_SOURCE	Quellabbild kann nicht zum Lesen geöffnet werden.
+VET4_SIZE_ACCESS	Abbildgröße nicht prüfbar: kein 64-Bit-Dateizugriff.
+VET4_READER_MEMORY	Nicht genug Speicher zum Öffnen des Abbildlesers.
+VET4_SOURCE_INFO	Informationen zur Quelldatei konnten nicht gelesen werden.
+VET4_RDB_INCOMPLETE	RDB-Wiederherstellungssuche unvollständig
+VET4_UNDELETE_INCOMPLETE	Wiederherstellung gelöschter Dateien unvollständig

@@ -2676,7 +2676,7 @@ static void audit_result(VetWindow *v,DollyVetReport r) {
                     r.outcome==DOLLY_VET_INCOMPLETE?DOLLY_VET_LIMIT:DOLLY_VET_INFO;
     switch(r.outcome) {
     case DOLLY_VET_CHECKED:v->result=DOLLY_TEXT(VET_NO_ISSUES);break;
-    case DOLLY_VET_FINDINGS:v->result=r.reached_end?DOLLY_TEXT(VET_ISSUES_FOUND):"Issues found; checks not completed";break;
+    case DOLLY_VET_FINDINGS:v->result=r.reached_end?DOLLY_TEXT(VET_ISSUES_FOUND):DOLLY_TEXT(VET4_PARTIAL_FINDINGS);break;
     case DOLLY_VET_INCOMPLETE:v->result=DOLLY_TEXT(VET_AUDIT_INCOMPLETE);break;
     case DOLLY_VET_STOPPED:v->result=DOLLY_TEXT(VET_STOPPED_LOG);break;
     }
@@ -6530,12 +6530,12 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
     char line[160];
     free(v->hfs_flat_index_edits);
     v->hfs_flat_index_edits=NULL;
-    v->result="HFS Standard audit incomplete";
+    v->result=DOLLY_TEXT(VET4_AUDIT_INCOMPLETE);
     v->result_level=DOLLY_VET_LIMIT;
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,
-             "HFS Standard: checking the directory blocks, bitmap and ownership of both forks.");
+             DOLLY_TEXT(VET4_SCAN));
     if(dolly_block_open_backend(bytes,read_hfs_vet,audit_device_no_close,&reads,&guarded)!=DOLLY_BLOCK_OK) {
-        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,"Cannot open the bounded HFS audit reader.");
+        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(VET4_READER));
         return;
     }
     /* Large sources remain eligible for the read-only audit. */
@@ -6575,8 +6575,8 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
                         erased?"Erased primary HFS MDB; repaired copy available":
                         signature?"Damaged primary HFS signature; repaired copy available":
                                    "Incorrect HFS free-block count; repaired copy available"):
-            status==DOLLY_HFS_AUDIT_OK?"HFS allocation audit passed":file_repair?
-            "HFS issues found; no supported repair":"HFS issues found on the selected partition";
+            status==DOLLY_HFS_AUDIT_OK?DOLLY_TEXT(VET4_AUDIT_OK):file_repair?
+            DOLLY_TEXT(VET4_NO_REPAIR):DOLLY_TEXT(VET4_PART_ISSUES);
         if(view && erased) {
             add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,alternate_erased?
                 "The alternate HFS MDB is erased.":"The primary HFS MDB is erased.");
@@ -6592,7 +6592,7 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
                 "Only the alternate MDB signature needs repair. Catalog and allocation checks passed.":
                 "The alternate MDB matches the primary except for its signature. Allocation checks passed.");
         if(bitmap) {
-            snprintf(line,sizeof(line),"HFS bitmap: %lu verified used blocks are incorrectly marked free.",
+            snprintf(line,sizeof(line),DOLLY_FORMAT(VET4_BITMAP_FMT,"HFS bitmap: %lu verified used blocks are incorrectly marked free."),
                      (unsigned long)audit->claimed_free_blocks);
             add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,line);
         }
@@ -6631,14 +6631,14 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
         if(audit->bitmap_scanned && !bitmap && !backlink && !forward && !node_map && !valence &&
            !thread_copy && !index_copy && !extent_copy && !leaf_header) {
             if(view && !signature && !erased)
-                snprintf(line,sizeof(line),"HFS free blocks: primary MDB %lu, alternate MDB %lu, verified bitmap %lu.",
+                snprintf(line,sizeof(line),DOLLY_FORMAT(VET4_FREE_BOTH_FMT,"HFS free blocks: primary MDB %lu, alternate MDB %lu, verified bitmap %lu."),
                          (unsigned long)audit->recorded_free_blocks,
                          (unsigned long)result.detail.repair.previous_alternate,(unsigned long)audit->free_blocks);
             else if(view && erased)
-                snprintf(line,sizeof(line),"HFS free blocks: surviving MDB %lu, verified bitmap %lu.",
+                snprintf(line,sizeof(line),DOLLY_FORMAT(VET4_FREE_ONE_FMT,"HFS free blocks: surviving MDB %lu, verified bitmap %lu."),
                          (unsigned long)audit->recorded_free_blocks,(unsigned long)audit->free_blocks);
             else
-                snprintf(line,sizeof(line),"HFS free blocks: primary MDB %lu, bitmap %lu; audit flags 0x%08lX.",
+                snprintf(line,sizeof(line),DOLLY_FORMAT(VET4_FREE_FLAGS_FMT,"HFS free blocks: primary MDB %lu, bitmap %lu; audit flags 0x%08lX."),
                          (unsigned long)audit->recorded_free_blocks,(unsigned long)audit->free_blocks,
                          (unsigned long)audit->issues);
             const int count_mismatch=audit->recorded_free_blocks!=audit->free_blocks ||
@@ -6680,9 +6680,9 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
             partition->audit=*audit;
             partition->projected_copy_only=1;
             v->hfs_repair_available=v->repair_available=1;
-            v->result="Verified HFS repair available as a copy only";
+            v->result=DOLLY_TEXT(VET4_COPY_ONLY);
         } else if(view && !file_repair)
-            v->result="HFS issues found on the selected partition; no writes";
+            v->result=DOLLY_TEXT(VET4_PART_NO_WRITE);
         else if(view && !v->repair_available)
             v->result=erased?"Erased HFS MDB; repair unavailable":
                 signature?"Damaged HFS signature; repair unavailable":
@@ -6694,9 +6694,9 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
         v->result_level=DOLLY_VET_INFO;
     } else {
         const char *failure=why?why:status==DOLLY_HFS_AUDIT_NOT_STANDARD?
-            "No valid HFS Standard MDB could be verified.":
+            DOLLY_TEXT(VET4_BAD_MDB):
             status==DOLLY_HFS_AUDIT_READ_ERROR?
-            "Could not read the HFS metadata.":"The HFS audit could not verify the selected extent.";
+            DOLLY_TEXT(VET4_READ_ERROR):DOLLY_TEXT(VET4_BAD_EXTENT);
         add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,failure);
         v->result_level=DOLLY_VET_ISSUE;
     }
@@ -8457,15 +8457,15 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
         }
         dolly_block_close(source);
     } else {
-        const char *why=!f?"Cannot open the source image for reading.":
-            status==DOLLY_BLOCK_EUNSUPPORTED?"File handler cannot verify this image size (64-bit file access unavailable).":
-            status==DOLLY_BLOCK_ENOMEM?"Not enough memory to open the image reader.":
-            "Cannot read the source file information.";
+        const char *why=!f?DOLLY_TEXT(VET4_OPEN_SOURCE):
+            status==DOLLY_BLOCK_EUNSUPPORTED?DOLLY_TEXT(VET4_SIZE_ACCESS):
+            status==DOLLY_BLOCK_ENOMEM?DOLLY_TEXT(VET4_READER_MEMORY):
+            DOLLY_TEXT(VET4_SOURCE_INFO);
         if(mode==VET_UNFORMAT && !v->close_now)show_unformat_refusal(v,why);
         else add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,why);
         v->result_level=DOLLY_VET_ISSUE;
-        v->result=(v->mode==VET_RDB)?"Recovery survey incomplete":
-                  mode==VET_HISTORY?"Undelete incomplete":DOLLY_TEXT(VET_AUDIT_INCOMPLETE);
+        v->result=(v->mode==VET_RDB)?DOLLY_TEXT(VET4_RDB_INCOMPLETE):
+                  mode==VET_HISTORY?DOLLY_TEXT(VET4_UNDELETE_INCOMPLETE):DOLLY_TEXT(VET_AUDIT_INCOMPLETE);
     }
     /* Outputs are plain host-allocated bytes. No module is needed by
      * post-survey ASL, recheck, backup, undo or physical/image writers. */

@@ -88,6 +88,24 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(loaded["czech"], loaded["čeština"])
         self.assertEqual(loaded["czech"][32], b"C\xc9l...")
 
+        # Disk Vet stores the report text, including its severity prefix, in
+        # a 116-byte row. Check the packed catalogs with full ULONG values.
+        bounded = {"VET4_SCAN", "VET4_READER", "VET4_BAD_MDB", "VET4_READ_ERROR",
+                   "VET4_BAD_EXTENT", "VET4_BITMAP_FMT", "VET4_FREE_BOTH_FMT",
+                   "VET4_FREE_ONE_FMT", "VET4_FREE_FLAGS_FMT", "VET4_OPEN_SOURCE",
+                   "VET4_SIZE_ACCESS", "VET4_READER_MEMORY", "VET4_SOURCE_INFO"}
+        for line in SOURCE.read_text(encoding="utf-8").splitlines():
+            match = re.fullmatch(r'DOLLY_MESSAGE\((\d+), (VET4_\w+), "([^"]+)"\)', line)
+            if not match or match[2] not in bounded:
+                continue
+            ident, key, fallback = int(match[1]), match[2], match[3].encode("ascii")
+            for name, entries in {"builtin": {}, **loaded}.items():
+                with self.subTest(name=name, key=key):
+                    shown = entries.get(ident, fallback)
+                    self.assertEqual(re.findall(rb"%\w+", shown), re.findall(rb"%\w+", fallback))
+                    shown = shown.replace(b"%lu", b"4294967295").replace(b"%08lX", b"FFFFFFFF")
+                    self.assertLessEqual(len(b"[ERR!] " + shown) + 1, 116)
+
     def test_reject_duplicate_and_unencodable_strings(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

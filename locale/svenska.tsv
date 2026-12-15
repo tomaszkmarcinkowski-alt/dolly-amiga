@@ -706,3 +706,25 @@ DIAG_DMA_MASK	DMA-bufferten ligger utanför det tillåtna adressområdet. Enhets
 DIAG_DMA_ALIGNMENT	DMA-buffertens justering är inte kompatibel med styrenheten. Enhetsåtkomsten stoppades. Kontrollera kravet på justering.
 DIAG_DMA_OVERFLOW	DMA-buffertens adressområde är ogiltigt eller har spill. Enhetsåtkomsten stoppades. Kontrollera styrenhetens profil.
 DIAG_DMA_NO_RAM	Det finns inget minne som uppfyller styrenhetens DMA-krav. Enhetsåtkomsten stoppades. Kontrollera tillgängligt kompatibelt minne och styrenhetens inställningar.
+VET4_AUDIT_INCOMPLETE	Kontrollen av HFS Standard slutfördes inte
+VET4_AUDIT_OK	HFS-allokeringen är korrekt
+VET4_NO_REPAIR	HFS-fel hittades; reparation stöds inte
+VET4_PART_ISSUES	HFS-fel på vald partition
+VET4_PART_NO_WRITE	HFS-fel på vald partition; inget skrevs
+VET4_COPY_ONLY	Verifierad HFS-reparation endast till en kopia
+VET4_SCAN	HFS Standard: kontrollerar katalogblock, bitkarta och block för filernas båda delar.
+VET4_READER	HFS-läsaren kan inte öppnas för valt område.
+VET4_BAD_MDB	Ingen giltig HFS Standard-MDB kunde verifieras.
+VET4_READ_ERROR	HFS-metadata kunde inte läsas.
+VET4_BAD_EXTENT	Valt HFS-område kunde inte verifieras.
+VET4_BITMAP_FMT	HFS-bitkarta: %lu använda block är felaktigt markerade som lediga.
+VET4_FREE_BOTH_FMT	Lediga HFS-block: primär MDB %lu, reserv-MDB %lu, verifierad bitkarta %lu.
+VET4_FREE_ONE_FMT	Lediga HFS-block: bevarad MDB %lu, verifierad bitkarta %lu.
+VET4_FREE_FLAGS_FMT	Lediga HFS-block: primär MDB %lu, bitkarta %lu; kontrollflaggor 0x%08lX.
+VET4_PARTIAL_FINDINGS	Fel hittades; kontrollen slutfördes inte
+VET4_OPEN_SOURCE	Källavbilden kan inte öppnas för läsning.
+VET4_SIZE_ACCESS	Avbildens storlek kan inte verifieras: 64-bitars filåtkomst saknas.
+VET4_READER_MEMORY	För lite minne för att öppna avbildsläsaren.
+VET4_SOURCE_INFO	Informationen om källfilen kan inte läsas.
+VET4_RDB_INCOMPLETE	Sökningen för RDB-återställning slutfördes inte
+VET4_UNDELETE_INCOMPLETE	Återställning av raderade filer slutfördes inte

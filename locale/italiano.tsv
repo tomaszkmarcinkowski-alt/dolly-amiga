@@ -706,3 +706,25 @@ DIAG_DMA_MASK	Buffer DMA fuori dall'intervallo di indirizzi consentito. Accesso 
 DIAG_DMA_ALIGNMENT	Allineamento del buffer DMA incompatibile con il controller. Accesso interrotto. Verificare l'allineamento richiesto.
 DIAG_DMA_OVERFLOW	Intervallo di indirizzi DMA non valido o fuori limite. Accesso interrotto. Verificare il profilo del controller.
 DIAG_DMA_NO_RAM	Impossibile allocare memoria adatta al DMA del controller. Accesso interrotto. Verificare la RAM compatibile libera e le impostazioni del controller.
+VET4_AUDIT_INCOMPLETE	Verifica HFS Standard incompleta
+VET4_AUDIT_OK	Allocazione HFS corretta
+VET4_NO_REPAIR	Rilevati errori HFS; riparazione non supportata
+VET4_PART_ISSUES	Errori HFS nella partizione selezionata
+VET4_PART_NO_WRITE	Errori HFS nella partizione selezionata; nessuna scrittura
+VET4_COPY_ONLY	Riparazione HFS verificata possibile solo in una copia
+VET4_SCAN	HFS Standard: verifica dei blocchi delle cartelle, della bitmap e dei blocchi di entrambi i fork.
+VET4_READER	Impossibile aprire il lettore HFS per l'area selezionata.
+VET4_BAD_MDB	Impossibile verificare un MDB HFS Standard valido.
+VET4_READ_ERROR	Impossibile leggere i metadati HFS.
+VET4_BAD_EXTENT	Impossibile verificare l'area HFS selezionata.
+VET4_BITMAP_FMT	Bitmap HFS: %lu blocchi occupati sono erroneamente segnati liberi.
+VET4_FREE_BOTH_FMT	Blocchi HFS liberi: MDB primario %lu, MDB di riserva %lu, bitmap verificata %lu.
+VET4_FREE_ONE_FMT	Blocchi HFS liberi: MDB rimasto %lu, bitmap verificata %lu.
+VET4_FREE_FLAGS_FMT	Blocchi HFS liberi: MDB primario %lu, bitmap %lu; indicatori 0x%08lX.
+VET4_PARTIAL_FINDINGS	Rilevati errori; verifica incompleta
+VET4_OPEN_SOURCE	Impossibile aprire l'immagine sorgente in lettura.
+VET4_SIZE_ACCESS	Dimensione non verificabile: accesso ai file a 64 bit non disponibile.
+VET4_READER_MEMORY	Memoria insufficiente per aprire il lettore di immagini.
+VET4_SOURCE_INFO	Impossibile leggere le informazioni sul file sorgente.
+VET4_RDB_INCOMPLETE	Ricerca per il recupero RDB incompleta
+VET4_UNDELETE_INCOMPLETE	Recupero dei file eliminati incompleto

@@ -706,3 +706,25 @@ DIAG_DMA_MASK	Le tampon DMA est hors de la plage d'adresses autorisée. Accès a
 DIAG_DMA_ALIGNMENT	L'alignement du tampon DMA est incompatible avec le contrôleur. Accès arrêté. Vérifiez l'alignement requis.
 DIAG_DMA_OVERFLOW	La plage d'adresses DMA est invalide ou déborde. Accès arrêté. Vérifiez le profil du contrôleur.
 DIAG_DMA_NO_RAM	Impossible d'allouer la mémoire requise pour le DMA. Accès arrêté. Vérifiez la mémoire compatible libre et les réglages du contrôleur.
+VET4_AUDIT_INCOMPLETE	Vérification HFS Standard incomplète
+VET4_AUDIT_OK	Allocation HFS correcte
+VET4_NO_REPAIR	Erreurs HFS détectées ; réparation non prise en charge
+VET4_PART_ISSUES	Erreurs HFS sur la partition sélectionnée
+VET4_PART_NO_WRITE	Erreurs HFS sur la partition sélectionnée ; aucune écriture
+VET4_COPY_ONLY	Réparation HFS vérifiée possible uniquement dans une copie
+VET4_SCAN	HFS Standard : vérification des blocs de répertoires, de la bitmap et des deux branches des fichiers.
+VET4_READER	Impossible d'ouvrir le lecteur HFS pour la zone sélectionnée.
+VET4_BAD_MDB	Aucun MDB HFS Standard valide n'a pu être vérifié.
+VET4_READ_ERROR	Impossible de lire les métadonnées HFS.
+VET4_BAD_EXTENT	Impossible de vérifier la zone HFS sélectionnée.
+VET4_BITMAP_FMT	Bitmap HFS : %lu blocs utilisés sont marqués libres à tort.
+VET4_FREE_BOTH_FMT	Blocs HFS libres : MDB principal %lu, MDB de secours %lu, bitmap vérifiée %lu.
+VET4_FREE_ONE_FMT	Blocs HFS libres : MDB restant %lu, bitmap vérifiée %lu.
+VET4_FREE_FLAGS_FMT	Blocs HFS libres : MDB principal %lu, bitmap %lu ; indicateurs 0x%08lX.
+VET4_PARTIAL_FINDINGS	Erreurs détectées ; vérification incomplète
+VET4_OPEN_SOURCE	Impossible d'ouvrir l'image source en lecture.
+VET4_SIZE_ACCESS	Taille de l'image invérifiable : accès aux fichiers 64 bits indisponible.
+VET4_READER_MEMORY	Mémoire insuffisante pour ouvrir le lecteur d'image.
+VET4_SOURCE_INFO	Impossible de lire les informations du fichier source.
+VET4_RDB_INCOMPLETE	Recherche de récupération RDB incomplète
+VET4_UNDELETE_INCOMPLETE	Récupération des fichiers effacés incomplète

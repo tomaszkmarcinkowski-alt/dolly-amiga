@@ -706,3 +706,25 @@ DIAG_DMA_MASK	Vyrovnávací paměť DMA je mimo povolený rozsah řadiče. Pří
 DIAG_DMA_ALIGNMENT	Zarovnání paměti DMA nevyhovuje řadiči. Přístup byl zastaven. Ověřte požadované zarovnání.
 DIAG_DMA_OVERFLOW	Rozsah adres paměti DMA je neplatný nebo přetéká. Přístup byl zastaven. Ověřte profil řadiče.
 DIAG_DMA_NO_RAM	Nelze přidělit paměť vhodnou pro DMA řadiče. Přístup byl zastaven. Ověřte volnou kompatibilní paměť a nastavení řadiče.
+VET4_AUDIT_INCOMPLETE	Kontrola HFS Standard nedokončena
+VET4_AUDIT_OK	Alokace HFS je v pořádku
+VET4_NO_REPAIR	Nalezeny chyby HFS; oprava není podporována
+VET4_PART_ISSUES	Na vybraném oddílu byly nalezeny chyby HFS
+VET4_PART_NO_WRITE	Na vybraném oddílu jsou chyby HFS; nic nebylo zapsáno
+VET4_COPY_ONLY	Ověřená oprava HFS je možná pouze do kopie
+VET4_SCAN	HFS Standard: kontrola bloků adresářů, bitové mapy a přiřazení bloků obou částí souborů.
+VET4_READER	Nelze otevřít čtečku HFS pro vybranou oblast.
+VET4_BAD_MDB	Nepodařilo se ověřit platný MDB HFS Standard.
+VET4_READ_ERROR	Nepodařilo se přečíst metadata HFS.
+VET4_BAD_EXTENT	Vybranou oblast HFS se nepodařilo ověřit.
+VET4_BITMAP_FMT	Mapa HFS: %lu obsazených bloků je chybně označeno jako volné.
+VET4_FREE_BOTH_FMT	Volné bloky HFS: hlavní MDB %lu, záložní MDB %lu, ověřená mapa %lu.
+VET4_FREE_ONE_FMT	Volné bloky HFS: zachovaný MDB %lu, ověřená mapa %lu.
+VET4_FREE_FLAGS_FMT	Volné bloky HFS: hlavní MDB %lu, mapa %lu; příznaky kontroly 0x%08lX.
+VET4_PARTIAL_FINDINGS	Nalezeny chyby; kontrola nebyla dokončena
+VET4_OPEN_SOURCE	Zdrojový obraz nelze otevřít pro čtení.
+VET4_SIZE_ACCESS	Velikost obrazu nelze ověřit: 64bitový přístup k souborům není dostupný.
+VET4_READER_MEMORY	Nedostatek paměti k otevření čtečky obrazu.
+VET4_SOURCE_INFO	Informace o zdrojovém souboru nelze přečíst.
+VET4_RDB_INCOMPLETE	Hledání pro obnovu RDB nedokončeno
+VET4_UNDELETE_INCOMPLETE	Obnova smazaných souborů nedokončena

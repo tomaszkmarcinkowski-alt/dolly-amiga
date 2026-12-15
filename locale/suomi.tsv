@@ -706,3 +706,25 @@ DIAG_DMA_MASK	DMA-puskuri on sallitun osoitealueen ulkopuolella. Laitteen käytt
 DIAG_DMA_ALIGNMENT	DMA-puskurin kohdistus ei sovi ohjaimelle. Laitteen käyttö keskeytettiin. Tarkista vaadittu kohdistus.
 DIAG_DMA_OVERFLOW	DMA-puskurin osoitealue on virheellinen tai ylivuotaa. Laitteen käyttö keskeytettiin. Tarkista ohjainprofiili.
 DIAG_DMA_NO_RAM	Ohjaimen DMA-vaatimuksiin sopivaa muistia ei voi varata. Laitteen käyttö keskeytettiin. Tarkista vapaa yhteensopiva muisti ja ohjaimen asetukset.
+VET4_AUDIT_INCOMPLETE	HFS Standard -tarkistus jäi kesken
+VET4_AUDIT_OK	HFS-varaus on kunnossa
+VET4_NO_REPAIR	HFS-virheitä löytyi; korjausta ei tueta
+VET4_PART_ISSUES	Valitulla osiolla on HFS-virheitä
+VET4_PART_NO_WRITE	Valitulla osiolla on HFS-virheitä; mitään ei kirjoitettu
+VET4_COPY_ONLY	Varmennettu HFS-korjaus vain kopioon
+VET4_SCAN	HFS Standard: tarkistetaan hakemistolohkot, bittikartta ja tiedostojen molempien haarojen varaukset.
+VET4_READER	HFS-lukijaa ei voi avata valitulle alueelle.
+VET4_BAD_MDB	Kelvollista HFS Standard -MDB:tä ei voitu varmentaa.
+VET4_READ_ERROR	HFS-metatietoja ei voitu lukea.
+VET4_BAD_EXTENT	Valittua HFS-aluetta ei voitu varmentaa.
+VET4_BITMAP_FMT	HFS-bittikartta: %lu varattua lohkoa on merkitty virheellisesti vapaiksi.
+VET4_FREE_BOTH_FMT	Vapaat HFS-lohkot: ensisijainen MDB %lu, vara-MDB %lu, tarkistettu bittikartta %lu.
+VET4_FREE_ONE_FMT	Vapaat HFS-lohkot: säilynyt MDB %lu, tarkistettu bittikartta %lu.
+VET4_FREE_FLAGS_FMT	Vapaat HFS-lohkot: ensisijainen MDB %lu, bittikartta %lu; tarkistusliput 0x%08lX.
+VET4_PARTIAL_FINDINGS	Virheitä löytyi; tarkistus jäi kesken
+VET4_OPEN_SOURCE	Lähdekuvaa ei voi avata lukemista varten.
+VET4_SIZE_ACCESS	Kuvan kokoa ei voi tarkistaa: 64-bittinen tiedostokäsittely ei ole käytössä.
+VET4_READER_MEMORY	Muisti ei riitä kuvanlukijan avaamiseen.
+VET4_SOURCE_INFO	Lähdetiedoston tietoja ei voi lukea.
+VET4_RDB_INCOMPLETE	RDB-palautushaku jäi kesken
+VET4_UNDELETE_INCOMPLETE	Poistettujen tiedostojen palautus jäi kesken
