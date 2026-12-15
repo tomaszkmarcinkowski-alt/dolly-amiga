@@ -1,4 +1,5 @@
 """Check the catalog binary's IFF/STRS structure and AmigaPL characters."""
+import json
 from pathlib import Path
 import re
 import struct
@@ -111,6 +112,27 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(loaded["czech-e2"][32], b"C\xc9l...")
         self.assertEqual(loaded["czech"][52].decode("iso8859_2"), "Dolly - výběr fyzického zdroje")
         self.assertNotEqual(loaded["czech"][52], loaded["czech-e2"][52])
+
+        # Emulate both large/high-capacity conditions with maximum path
+        # fields and numbers. Transfer formats this into a 700-byte buffer
+        # before Warning Review wraps it; check the encoded bytes, not Unicode.
+        english = {}
+        for line in SOURCE.read_text(encoding="utf-8").splitlines():
+            match = re.fullmatch(r'DOLLY_MESSAGE\((20[2-5]), \w+, "((?:[^"\\]|\\.)*)"\)', line)
+            if match:
+                english[int(match[1])] = json.loads('"' + match[2] + '"').encode("ascii")
+        longest_uint = b"18446744073709551615"
+        for name, entries in {"builtin": {}, **loaded}.items():
+            text = {ident: entries.get(ident, fallback) for ident, fallback in english.items()}
+            for boundary in (203, 204):
+                with self.subTest(name=name, warning=boundary):
+                    warning = text[205] % (text[202], text[boundary], b"s" * 91,
+                                           b"d" * 111, longest_uint, longest_uint)
+                    self.assertLessEqual(len(warning) + 1, 700)
+                    self.assertIn(b"s" * 90 + b"\n", warning)
+                    self.assertIn(b"d" * 110 + b"\n", warning)
+                    self.assertIn(longest_uint, warning)
+                    self.assertIn(b"ShapeShifter", warning)
 
         # Disk Vet stores the report text, including its severity prefix, in
         # a 116-byte row. Check the packed catalogs with full ULONG values.

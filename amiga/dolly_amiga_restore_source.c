@@ -300,7 +300,7 @@ static int locate_set_member(DollyWarning *warning,struct Window *parent) {
  * review could not be built. Validated handles stay open for transfer. */
 static int resolve_set_problems(ImageSet *set,const char *stem,struct Window *parent,
                                 DollyWarnings *pending) {
-    DollyWarnings review={.window_title=pending?"Dolly - Review warnings":"Dolly - Check image parts",
+    DollyWarnings review={.window_title=pending?NULL:"Dolly - Check image parts",
                           .resolve_rows=1,
                           .information_only=!stem};
     SetReview context={set,stem};
@@ -373,7 +373,7 @@ static int choose_first_part(DollyWarning *warning,struct Window *parent) {
 
 static int review_first_part(const DollyDlySetInfo *set,const DollyEndpoint *image,const char *stem,
                              ImageSetPart *candidate,struct Window *parent,DollyWarnings *pending) {
-    DollyWarnings review={.window_title=pending?"Dolly - Review warnings":"Dolly - Check image parts",
+    DollyWarnings review={.window_title=pending?NULL:"Dolly - Check image parts",
                           .resolve_rows=1,.keep_window=pending!=NULL,
                           .keep_text="Checking remaining image parts..."};
     const char *filename=(const char *)FilePart((STRPTR)image->path);

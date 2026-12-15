@@ -1174,8 +1174,7 @@ TRANSFER_UI_SIZE static int review_macintosh_warnings(struct Window *parent,Doll
                                       DollyMacSystem version,int extended,int raw_only,
                                       const DollyWarningCycle *cycle,unsigned hint,DollyHfsPlusLossReview *losses,
                                       const char *roman_refusal,const char *ce_refusal) {
-    DollyWarnings standalone={.window_title="Dolly - Review warnings",
-                          .action_all=extended?DOLLY_TEXT(XFER_KEEP_HFS):DOLLY_TEXT(XFER_CONTINUE),
+    DollyWarnings standalone={.action_all=extended?DOLLY_TEXT(XFER_KEEP_HFS):DOLLY_TEXT(XFER_CONTINUE),
                           .alternate_all=cycle?DOLLY_TEXT(XFER_CONVERT):NULL,.alternate_cycle=cycle,
                           .keep_window=continuing!=NULL};
     DollyWarnings *review=continuing?continuing:&standalone;

@@ -257,7 +257,26 @@ opened with a localized title and Cancel returned to the main window.
 | Italian | 594×170 | 610×214 |
 
 This checks window bounds and navigation, not every translated caption
-for clipping, every language's font mapping, or long Warning Review text.
+for clipping or every language's font mapping.
+
+### Long Warning Review messages
+
+A private MC68000 diagnostic exercised the normal Warning Review
+renderer on WinUAE AmigaOS 3.2 at 640×256 in Czech, French, Italian,
+and Polish. The 548×179 review paginated a synthetic ShapeShifter
+3.20+ DeviceDisk warning into 18–23 lines. Measurements were taken
+from the actual paint routine: every line stayed inside the details
+panel, the two full-length paths and both 64-bit numbers were reachable
+via More, and Proceed was disabled during the countdown. A second
+fixture used the same window and control layout as the HFS+ conversion
+review and exercised the Roman/CE selector and Cancel. No disks were
+written; this was not a new HFS transfer or physical-hardware test.
+
+The host catalog test checks the formatted DeviceDisk warning against
+the native 700-byte buffer for both the high and crossing cases, in
+English and every shipped catalog variant. The Macintosh review and
+both shared restore-source reviews now use the localized default window
+title rather than an English override.
 
 Sources: [AmigaOS Translation Guidelines](https://wiki.amigaos.net/wiki/Translation_Guidelines),
 [NDK OpenCatalogA autodoc](https://d0.se/autodocs/locale.library/OpenCatalogA),
