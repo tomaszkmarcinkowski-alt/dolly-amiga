@@ -366,3 +366,15 @@ visible paths and the remaining dynamic repair or recovery messages,
 rather than translating every string flagged by the broader heuristic.
 Keep diagnostic report formats, filesystem identifiers and filenames
 unchanged unless explicitly reviewed.
+
+The next private candidate, `b2c5d83`, adds 23 messages in all seven
+translations: eight for Disk Vet's Save Log flow (including Undelete
+and RDB Recovery), five for the Undelete/SFS export destination flow,
+and ten for the read-only RDB survey and PART review controls. The ASL
+destination validation, report filenames, and RDB write policy are
+unchanged. A corrupt or unexpectedly long SFS consent string cannot
+permit a truncated warning to request approval. The catalog regression
+checks all packed variants, the longest count in the SFS consent text,
+and bounded save and survey feedback. Formatted RDB evidence/details
+and some lower-level RDB, Disk Vet and Undelete status lines are still
+in English; the change is not full localization of those operations.
