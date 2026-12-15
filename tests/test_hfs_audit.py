@@ -500,7 +500,8 @@ def run_owner_cases(tool, folder):
     # every unedited field before restoring one damaged structural count.
     for tree in (cat, ext_header):
         for field in (36, 40):
-            for bad in (0xFFFFFFFF, 0x1234):
+            recorded = struct.unpack_from(">I", extent_expected, tree+field)[0]
+            for bad in (0xFFFFFFFF, 0x1234, 0 if recorded else 1):
                 damaged = extent_expected[:]
                 struct.pack_into(">I", damaged, tree+field, bad)
                 assert b"Verified HFS B-tree structural header repair" in run_mdb_repair(damaged, True)

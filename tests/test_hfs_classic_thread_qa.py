@@ -8,7 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from build_hfs_classic_thread_probe import decode
-from prepare_hfs_classic_thread_qa import prepare
+from prepare_hfs_classic_thread_qa import catalog, prepare, read_leaf, write_leaf
 
 
 def result(volume=0, vref=-3, dr=0, fr=0, fid=0, dir_id=20, dir_parent=2,
@@ -65,6 +65,37 @@ if len(sys.argv)>1:
             subprocess.run([tool,"repair-hfs-mdb",str(original),str(repaired)],check=True)
             assert repaired.read_bytes()==expected.read_bytes()
             assert original.read_bytes()==before
+        single = bytearray((root/"NativeThreadExpected.hfv").read_bytes())
+        h = catalog(single)
+        rows = read_leaf(single, h+512) + read_leaf(single, h+1024)
+        write_leaf(single, h+512, rows)
+        struct.pack_into(">II", single, h+512, 0, 0)
+        struct.pack_into(">HI", single, h+14, 1, 1)
+        struct.pack_into(">II", single, h+24, 1, 1)
+        struct.pack_into(">I", single, h+40, 2)
+        single[h+248] = 0xc0
+        single[h+1024:h+2048] = bytes(1024)
+        (root/"NativeSingleLeaf.hfv").write_bytes(single)
+        for name, field in (("SingleLeaf", 16), ("ChainMapExpected", 40),
+                            ("FragmentedCatalogExpected", 36), ("FragmentedCatalogExpected", 40)):
+            original = (root / f"Native{name}.hfv").read_bytes()
+            block = struct.unpack_from(">I", original, 1024 + 20)[0]
+            start = struct.unpack_from(">H", original, 1024 + 28)[0] * 512
+            catalog = start + block * struct.unpack_from(">H", original, 1024 + 150)[0]
+            damaged = bytearray(original)
+            struct.pack_into(">I", damaged, catalog + field, 0xFFFFFFFF)
+            src, dst = root / "bad-structural.hfv", root / "repaired-structural.hfv"
+            src.write_bytes(damaged)
+            subprocess.run([tool,"repair-hfs-mdb",str(src),str(dst)],check=True)
+            assert dst.read_bytes() == original and src.read_bytes() == damaged
+            dst.unlink()
+            if field == 16:
+                # A second broken anchor is not evidence for a new root.
+                struct.pack_into(">I", damaged, catalog + 24, 0)
+                src.write_bytes(damaged)
+                assert subprocess.run([tool,"repair-hfs-mdb",str(src),str(dst)],
+                                      capture_output=True).returncode != 0
+                assert not dst.exists() and src.read_bytes() == damaged
         for label in ("FileThreadOptional","CatalogTwoLinksBad","ChainMapTwoSectorsBad",
                       "FragmentedCatalogTwoTreesBad",
                       "FragmentedCatalogFreeBlockBad","FragmentedCatalogFileBlockBad",

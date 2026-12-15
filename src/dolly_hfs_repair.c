@@ -326,14 +326,20 @@ static const char *open_mdb_repair(DollyBlockSource *source,int allow_mdb_recove
         plan->audit.claimed_free_blocks=original.claimed_free_blocks;
         return NULL;
     }
-    if(allow_mdb_recovery && status==DOLLY_HFS_AUDIT_ISSUES &&
-       (plan->audit.issues&(DOLLY_HFS_BAD_EXTENTS_TREE|DOLLY_HFS_BAD_CATALOG_TREE))) {
+    const int bad_tree=status==DOLLY_HFS_AUDIT_ISSUES &&
+       (plan->audit.issues&(DOLLY_HFS_BAD_EXTENTS_TREE|DOLLY_HFS_BAD_CATALOG_TREE));
+    DollyHfsLeafHeaderPatch structural={0};
+    /* Some wrong free-node counts remain plausible until we prove the
+     * used-node map; a successful ownership audit alone is not enough. */
+    const int derived=allow_mdb_recovery && (bad_tree || status==DOLLY_HFS_AUDIT_OK) &&
+        !memcmp(primary,alternate,MDB_BYTES) && !(get16(primary+10)&0x8080u) &&
+        dolly_hfs_find_leaf_header_patch(source,length,2,&structural);
+    if(allow_mdb_recovery && (bad_tree || derived)) {
         why="Cannot repair this HFS B-tree: no single leaf link or header field could be corroborated.";
         if(memcmp(primary,alternate,MDB_BYTES) || (get16(primary+10)&0x8080u))goto fail;
-        DollyHfsLeafHeaderPatch count;
-        if(dolly_hfs_find_leaf_header_patch(source,length,0,&count) ||
-           dolly_hfs_find_leaf_header_patch(source,length,1,&count) ||
-           dolly_hfs_find_leaf_header_patch(source,length,2,&count)) {
+        DollyHfsLeafHeaderPatch count=structural;
+        if(derived || dolly_hfs_find_leaf_header_patch(source,length,0,&count) ||
+           dolly_hfs_find_leaf_header_patch(source,length,1,&count)) {
             const unsigned field=count.field;
             if(field!=16u && field!=20u && field!=24u && field!=28u && field!=36u && field!=40u)goto fail;
             why="Cannot construct the verified HFS B-tree header repair.";

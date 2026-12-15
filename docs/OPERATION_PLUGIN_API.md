@@ -588,3 +588,12 @@ the existing repair cases, and can project reconstruction of a single
 missing Classic HFS file thread when the file record already declares it.
 The new repair changes the Catalog leaf and its header and is copy-only.
 Previous actions refuse this new projection.
+
+HFS operation revision 29 adds `REPAIR_TREE_HEADER` for one provable
+Classic HFS structural B-tree header field: root (single verified leaf
+only), total nodes (exact fork size), or free nodes (exact visited-node
+and linked-map agreement). Older repair actions will not return these
+projections. HFS verifies the projected allocation, tree layouts and
+catalog order before offering a repair. In-place targets are restricted
+to the independently located first allocation block of the selected
+tree, and Dolly writes only the four verified bytes.
