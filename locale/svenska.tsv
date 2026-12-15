@@ -809,3 +809,21 @@ HFTX_RESELECT	Välj FileDisken igen.
 HFTX_REVIEW_CHANGED	HFS-reparationsplanen har ändrats. Kör Disk Vet igen innan du skriver.
 HFTX_SELECT	Välj HFS-återställningsfil
 HFTX_SAVE	Spara HFS-återställningsfil
+HFTXP_PREP_BUF	HFS-journalens buffert saknas.
+HFTXP_PREP_MISSING	Ingen saknad HFS-katalogreferens kunde verifieras.
+HFTXP_ENCODE	Den verifierade HFS-journalen kunde inte kodas.
+HFTXP_DECODE	Ogiltig återställningsfil för HFS-katalogreferensen.
+HFTXP_SIZE	Ogiltig HFS-journal eller avvikande volymstorlek.
+HFTXP_SECTOR_VERSION	En HFS-sektor matchar inte längre någon av de två sparade versionerna.
+HFTXP_VOLUME_DRIFT	Resten av den valda HFS-volymen matchar inte journalen.
+HFTXP_PROJECTION	Reparationsvyerna från HFS-journalen kunde inte återskapas.
+HFTXP_PLAN	HFS-journalen återskapar inte samma verifierade reparation.
+HFTXP_VALIDATION_DRIFT	En journalförd HFS-sektor ändrades under kontrollen.
+HFTXP_ISOLATE	En isolerad HFS-volym och en beständigt sparad extern journal krävs.
+HFTXP_JOURNAL_READ	Den externa HFS-journalen kunde inte öppnas igen och verifieras.
+HFTXP_LEASE_LOST	Exklusiv skrivåtkomst till HFS förlorades. Behåll den externa journalen.
+HFTXP_REPLAY_DRIFT	Journalförda HFS-sektorer ändrades oväntat. Inga fler skrivförsök gjordes.
+HFTXP_WRITE_UNVERIFIED	HFS-återupptagningen stoppades efter en overifierad skrivning. Behåll den externa journalen.
+HFTXP_READBACK	Kontrolläsningen av HFS matchade inte förväntat läge. Behåll den externa journalen.
+HFTXP_LEASE_FINAL	Exklusiv HFS-skrivåtkomst förlorades före slutkontrollen. Behåll den externa journalen.
+HFTXP_FINAL_STATE	HFS slutade i ett oväntat läge. Behåll den externa journalen.

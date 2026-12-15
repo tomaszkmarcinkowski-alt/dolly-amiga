@@ -809,3 +809,21 @@ HFTX_RESELECT	Wybierz FileDisk ponownie.
 HFTX_REVIEW_CHANGED	Plan naprawy HFS zmienił się. Przed zapisem ponownie uruchom Disk Vet.
 HFTX_SELECT	Wybierz plik przywracania HFS
 HFTX_SAVE	Zapisz plik przywracania HFS
+HFTXP_PREP_BUF	Brak bufora dziennika HFS.
+HFTXP_PREP_MISSING	Nie potwierdzono brakującego powiązania w katalogu HFS.
+HFTXP_ENCODE	Nie udało się zakodować zweryfikowanego dziennika HFS.
+HFTXP_DECODE	Nieprawidłowy plik przywracania powiązania HFS.
+HFTXP_SIZE	Nieprawidłowy dziennik HFS lub niezgodny rozmiar wolumenu.
+HFTXP_SECTOR_VERSION	Sektor HFS nie odpowiada już żadnej z dwóch wersji zapisanych w dzienniku.
+HFTXP_VOLUME_DRIFT	Pozostała część wybranego wolumenu HFS nie zgadza się z dziennikiem.
+HFTXP_PROJECTION	Nie udało się odtworzyć podglądów naprawy z dziennika HFS.
+HFTXP_PLAN	Naprawa odtworzona z dziennika HFS różni się od zweryfikowanego planu.
+HFTXP_VALIDATION_DRIFT	Sektor HFS objęty dziennikiem zmienił się podczas weryfikacji.
+HFTXP_ISOLATE	Wymagany jest odizolowany wolumen HFS i trwale zapisany zewnętrzny dziennik.
+HFTXP_JOURNAL_READ	Nie udało się ponownie otworzyć i sprawdzić zewnętrznego dziennika HFS.
+HFTXP_LEASE_LOST	Utracono wyłączny dostęp do zapisu HFS. Zachowaj zewnętrzny dziennik.
+HFTXP_REPLAY_DRIFT	Sektory HFS objęte dziennikiem zmieniły się niespodziewanie. Nie podjęto dalszych prób zapisu.
+HFTXP_WRITE_UNVERIFIED	Wznowienie naprawy HFS zatrzymano po niepotwierdzonym zapisie. Zachowaj zewnętrzny dziennik.
+HFTXP_READBACK	Odczyt kontrolny HFS nie zgadza się z oczekiwanym stanem. Zachowaj zewnętrzny dziennik.
+HFTXP_LEASE_FINAL	Utracono wyłączny zapis HFS przed końcową kontrolą. Zachowaj zewnętrzny dziennik.
+HFTXP_FINAL_STATE	Końcowy stan HFS jest inny niż oczekiwany. Zachowaj zewnętrzny dziennik.

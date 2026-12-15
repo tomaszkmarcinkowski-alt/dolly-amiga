@@ -809,3 +809,21 @@ HFTX_RESELECT	FileDisk erneut auswählen.
 HFTX_REVIEW_CHANGED	HFS-Reparaturplan geändert. Disk Vet vor dem Schreiben erneut ausführen.
 HFTX_SELECT	HFS-Wiederherstellungsdatei wählen
 HFTX_SAVE	HFS-Wiederherstellungsdatei speichern
+HFTXP_PREP_BUF	Puffer für das HFS-Journal fehlt.
+HFTXP_PREP_MISSING	Kein fehlender HFS-Katalogverweis bestätigt.
+HFTXP_ENCODE	Geprüftes HFS-Journal lässt sich nicht kodieren.
+HFTXP_DECODE	Ungültige Wiederherstellungsdatei für den HFS-Katalogverweis.
+HFTXP_SIZE	Ungültiges HFS-Journal oder abweichende Volumegröße.
+HFTXP_SECTOR_VERSION	Ein HFS-Sektor passt zu keiner der beiden gespeicherten Versionen.
+HFTXP_VOLUME_DRIFT	Der Rest des gewählten HFS-Volumes stimmt nicht mit dem Journal überein.
+HFTXP_PROJECTION	Reparaturvorschauen aus dem HFS-Journal ließen sich nicht rekonstruieren.
+HFTXP_PLAN	Das HFS-Journal ergibt nicht dieselbe geprüfte Reparatur.
+HFTXP_VALIDATION_DRIFT	Ein protokollierter HFS-Sektor wurde während der Prüfung geändert.
+HFTXP_ISOLATE	Isoliertes HFS-Volume und dauerhaft gespeichertes externes Journal erforderlich.
+HFTXP_JOURNAL_READ	Externes HFS-Journal nicht erneut geöffnet und verifiziert.
+HFTXP_LEASE_LOST	Exklusiver HFS-Schreibzugriff verloren. Externes Journal behalten.
+HFTXP_REPLAY_DRIFT	Protokollierte HFS-Sektoren haben sich geändert. Keine weiteren Schreibversuche.
+HFTXP_WRITE_UNVERIFIED	HFS-Wiederaufnahme nach ungeprüftem Schreibzugriff gestoppt. Externes Journal behalten.
+HFTXP_READBACK	HFS-Kontrolllesen ergab einen anderen Zustand. Externes Journal behalten.
+HFTXP_LEASE_FINAL	Exklusiver HFS-Schreibzugriff vor der Endprüfung verloren. Externes Journal behalten.
+HFTXP_FINAL_STATE	Unerwarteter HFS-Endzustand. Externes Journal behalten.

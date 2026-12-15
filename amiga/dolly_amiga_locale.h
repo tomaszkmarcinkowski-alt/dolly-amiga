@@ -12,6 +12,9 @@ void dolly_amiga_locale_open(void);
 void dolly_amiga_locale_close(void);
 int dolly_amiga_locale_use_english(void);
 const char *dolly_amiga_text(DollyMessage message);
+/* For legacy modules that return only text, match the entire immutable
+ * English diagnostic. Return NULL if it is not that exact message. */
+const char *dolly_amiga_text_if_english(DollyMessage message, const char *original);
 
 /* Keep the literal argument so GCC/Clang still check the printf call.
  * The selected catalog is not trusted as a variadic format string. */

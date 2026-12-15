@@ -43,4 +43,39 @@ static inline const char *dolly_amiga_hfs_audit_refusal(uint32_t action,
     }
 }
 
+/* The v1 journal request has a replay status but not a reason code.
+ * Match exact, action-scoped literals, not prefixes or translated text.
+ * Older/newer plugin errors absent from this list pass through unchanged. */
+static inline const char *dolly_amiga_hfs_thread_diagnostic(uint32_t action,const char *original)
+{
+    static const DollyMessage prepare[] = {DOLLY_MSG_HFTXP_PREP_BUF,DOLLY_MSG_HFTXP_PREP_MISSING};
+    static const DollyMessage admit[] = {DOLLY_MSG_HFTXP_SIZE,DOLLY_MSG_HFTXP_SECTOR_VERSION,
+        DOLLY_MSG_HFTXP_VOLUME_DRIFT,DOLLY_MSG_HFTXP_PROJECTION,DOLLY_MSG_HFTXP_PLAN,
+        DOLLY_MSG_HFTXP_VALIDATION_DRIFT};
+    static const DollyMessage replay[] = {DOLLY_MSG_HFTXP_ISOLATE,DOLLY_MSG_HFTXP_JOURNAL_READ,
+        DOLLY_MSG_HFTXP_LEASE_LOST,DOLLY_MSG_HFTXP_REPLAY_DRIFT,DOLLY_MSG_HFTXP_WRITE_UNVERIFIED,
+        DOLLY_MSG_HFTXP_READBACK,DOLLY_MSG_HFTXP_LEASE_FINAL,DOLLY_MSG_HFTXP_FINAL_STATE};
+    const DollyMessage *set=NULL;
+    unsigned count=0;
+    switch(action) {
+    case DOLLY_HFS_OP_THREAD_PREPARE: set=prepare;count=sizeof(prepare)/sizeof(*prepare);break;
+    case DOLLY_HFS_OP_THREAD_ENCODE: return dolly_amiga_text_if_english(DOLLY_MSG_HFTXP_ENCODE,original);
+    case DOLLY_HFS_OP_THREAD_DECODE: return dolly_amiga_text_if_english(DOLLY_MSG_HFTXP_DECODE,original);
+    case DOLLY_HFS_OP_THREAD_REPLAY:
+        for(unsigned i=0;i<sizeof(replay)/sizeof(*replay);++i) {
+            const char *localized=dolly_amiga_text_if_english(replay[i],original);
+            if(localized)return localized;
+        }
+        /* Replay can fail its admission check before or after a write. */
+        /* fall through */
+    case DOLLY_HFS_OP_THREAD_ADMIT: set=admit;count=sizeof(admit)/sizeof(*admit);break;
+    default: return NULL;
+    }
+    for(unsigned i=0;i<count;++i) {
+        const char *localized=dolly_amiga_text_if_english(set[i],original);
+        if(localized)return localized;
+    }
+    return NULL;
+}
+
 #endif

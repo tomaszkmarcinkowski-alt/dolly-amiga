@@ -52,6 +52,14 @@ const char *dolly_amiga_text(DollyMessage message)
     return value && *value ? value : english[id];
 }
 
+const char *dolly_amiga_text_if_english(DollyMessage message, const char *original)
+{
+    const unsigned id = (unsigned)message;
+    if(!original || id>=DOLLY_MSG_COUNT || !english[id] || strcmp(english[id],original))
+        return NULL;
+    return dolly_amiga_text(message);
+}
+
 /* Deliberately keep ordering, widths and the complete directive byte for
  * byte. This also covers '*' arguments and literal '%%'. Reject %n,
  * positional arguments and any unknown directive, even in a third-party

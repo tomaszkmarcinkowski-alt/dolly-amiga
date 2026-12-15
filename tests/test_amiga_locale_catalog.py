@@ -118,7 +118,7 @@ class CatalogTests(unittest.TestCase):
                 self.assertNotEqual(entries[739], entries[740])
 
         for line in SOURCE.read_text(encoding="utf-8").splitlines():
-            match = re.fullmatch(r'DOLLY_MESSAGE\((\d+), ((?:VET7_|HFS_DIAG_|HFTX_)\w+), "([^"]+)"\)', line)
+            match = re.fullmatch(r'DOLLY_MESSAGE\((\d+), ((?:VET7_|HFS_DIAG_|HFTX_|HFTXP_)\w+), "([^"]+)"\)', line)
             if not match or match[2].endswith("_TITLE") or match[2] in {"HFTX_SELECT", "HFTX_SAVE"}:
                 continue
             ident, key, fallback = int(match[1]), match[2], match[3].encode("ascii")
@@ -127,9 +127,22 @@ class CatalogTests(unittest.TestCase):
                 with self.subTest(name=name, key=key):
                     shown = entries.get(ident, fallback)
                     self.assertLessEqual(len(prefix + shown) + 1, 116)
-                    if key.startswith("HFTX_"):
+                    if key.startswith(("HFTX_", "HFTXP_")):
                         suffix = entries.get(808, b"Reselect the FileDisk.")
                         self.assertLessEqual(len(shown) + 1 + len(suffix) + 1, 192)
+
+    def test_hftx_legacy_text_coverage(self):
+        catalog = dict(re.findall(r'DOLLY_MESSAGE\(\d+, (HFTXP_\w+), "([^"]+)"\)',
+                                  SOURCE.read_text(encoding="utf-8")))
+        portable = (ROOT / "src/dolly_hfs_thread_journal.c").read_text(encoding="utf-8")
+        runtime = (ROOT / "amiga/dolly_hfs_plugin_runtime.c").read_text(encoding="utf-8")
+        literals = set(re.findall(r'(?:return |error=)"([^"]+)";', portable))
+        literals.update(re.findall(r'why="((?:Cannot encode the verified|Invalid HFS thread restore)[^"]+)";',
+                                   runtime))
+        self.assertTrue(literals)
+        self.assertEqual(set(catalog.values()), literals)
+        mapping = (ROOT / "amiga/dolly_amiga_hfs_locale.h").read_text(encoding="utf-8")
+        self.assertEqual(set(re.findall(r'DOLLY_MSG_(HFTXP_\w+)', mapping)), set(catalog))
 
     def test_reject_duplicate_and_unencodable_strings(self):
         with tempfile.TemporaryDirectory() as temp:

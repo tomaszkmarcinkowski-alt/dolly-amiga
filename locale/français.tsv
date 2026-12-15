@@ -809,3 +809,21 @@ HFTX_RESELECT	Sélectionnez de nouveau le FileDisk.
 HFTX_REVIEW_CHANGED	Le plan de réparation HFS a changé. Relancez Disk Vet avant toute écriture.
 HFTX_SELECT	Sélectionner le fichier de restauration HFS
 HFTX_SAVE	Enregistrer le fichier de restauration HFS
+HFTXP_PREP_BUF	Tampon du journal HFS manquant.
+HFTXP_PREP_MISSING	Aucun lien de catalogue HFS manquant n'a pu être confirmé.
+HFTXP_ENCODE	Impossible d'encoder le journal HFS vérifié.
+HFTXP_DECODE	Fichier de restauration du lien de catalogue HFS invalide.
+HFTXP_SIZE	Journal HFS invalide ou taille du volume différente.
+HFTXP_SECTOR_VERSION	Un secteur HFS ne correspond plus à aucune des deux versions enregistrées.
+HFTXP_VOLUME_DRIFT	Le reste du volume HFS sélectionné ne correspond pas au journal.
+HFTXP_PROJECTION	Impossible de reconstruire les aperçus de réparation à partir du journal HFS.
+HFTXP_PLAN	Le journal HFS ne reproduit pas la même réparation vérifiée.
+HFTXP_VALIDATION_DRIFT	Un secteur HFS du journal a changé pendant la vérification.
+HFTXP_ISOLATE	Un volume HFS isolé et un journal externe enregistré durablement sont nécessaires.
+HFTXP_JOURNAL_READ	Impossible de rouvrir et vérifier le journal HFS externe.
+HFTXP_LEASE_LOST	Accès exclusif en écriture perdu. Conservez le journal HFS externe.
+HFTXP_REPLAY_DRIFT	Les secteurs HFS du journal ont changé. Aucune autre tentative d'écriture.
+HFTXP_WRITE_UNVERIFIED	Reprise HFS arrêtée après une écriture non vérifiée. Conservez le journal externe.
+HFTXP_READBACK	Relecture HFS différente de l'état attendu. Conservez le journal externe.
+HFTXP_LEASE_FINAL	Accès en écriture HFS perdu avant le contrôle final. Conservez le journal externe.
+HFTXP_FINAL_STATE	État final HFS différent de l'état attendu. Conservez le journal externe.

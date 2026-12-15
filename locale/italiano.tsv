@@ -809,3 +809,21 @@ HFTX_RESELECT	Seleziona di nuovo il FileDisk.
 HFTX_REVIEW_CHANGED	Il piano di riparazione HFS è cambiato. Esegui di nuovo Disk Vet prima di scrivere.
 HFTX_SELECT	Seleziona file di ripristino HFS
 HFTX_SAVE	Salva file di ripristino HFS
+HFTXP_PREP_BUF	Buffer del registro HFS mancante.
+HFTXP_PREP_MISSING	Nessun riferimento mancante del catalogo HFS è stato confermato.
+HFTXP_ENCODE	Impossibile codificare il registro HFS verificato.
+HFTXP_DECODE	File di ripristino del riferimento di catalogo HFS non valido.
+HFTXP_SIZE	Registro HFS non valido o dimensione del volume diversa.
+HFTXP_SECTOR_VERSION	Un settore HFS non corrisponde più a nessuna delle due versioni salvate.
+HFTXP_VOLUME_DRIFT	Il resto del volume HFS selezionato non corrisponde al registro.
+HFTXP_PROJECTION	Impossibile ricostruire le anteprime della riparazione dal registro HFS.
+HFTXP_PLAN	Il registro HFS non riproduce la stessa riparazione verificata.
+HFTXP_VALIDATION_DRIFT	Un settore HFS registrato è cambiato durante la verifica.
+HFTXP_ISOLATE	Servono un volume HFS isolato e un registro esterno salvato in modo permanente.
+HFTXP_JOURNAL_READ	Impossibile riaprire e verificare il registro HFS esterno.
+HFTXP_LEASE_LOST	Accesso esclusivo in scrittura HFS perso. Conserva il registro esterno.
+HFTXP_REPLAY_DRIFT	I settori HFS registrati sono cambiati. Non sono state tentate altre scritture.
+HFTXP_WRITE_UNVERIFIED	Ripresa HFS interrotta dopo una scrittura non verificata. Conserva il registro esterno.
+HFTXP_READBACK	La rilettura HFS non corrisponde allo stato previsto. Conserva il registro esterno.
+HFTXP_LEASE_FINAL	Accesso in scrittura HFS perso prima della verifica finale. Conserva il registro esterno.
+HFTXP_FINAL_STATE	Stato finale HFS diverso da quello previsto. Conserva il registro esterno.

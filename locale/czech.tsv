@@ -809,3 +809,21 @@ HFTX_RESELECT	Vyberte FileDisk znovu.
 HFTX_REVIEW_CHANGED	Plán opravy HFS se změnil. Před zápisem spusťte Disk Vet znovu.
 HFTX_SELECT	Vyberte soubor obnovy HFS
 HFTX_SAVE	Uložit soubor obnovy HFS
+HFTXP_PREP_BUF	Chybí vyrovnávací paměť žurnálu HFS.
+HFTXP_PREP_MISSING	Chybějící vlákno katalogu HFS se nepodařilo potvrdit.
+HFTXP_ENCODE	Ověřený žurnál HFS nelze zakódovat.
+HFTXP_DECODE	Neplatný soubor obnovy vlákna katalogu HFS.
+HFTXP_SIZE	Neplatný žurnál HFS nebo odlišná velikost svazku.
+HFTXP_SECTOR_VERSION	Sektor HFS už přesně neodpovídá ani jedné z uložených verzí.
+HFTXP_VOLUME_DRIFT	Zbytek vybraného svazku HFS neodpovídá žurnálu.
+HFTXP_PROJECTION	Náhledy opravy ze žurnálu HFS nešlo obnovit.
+HFTXP_PLAN	Oprava ze žurnálu HFS se liší od ověřené opravy.
+HFTXP_VALIDATION_DRIFT	Sektor HFS ze žurnálu se během ověřování změnil.
+HFTXP_ISOLATE	Je nutný izolovaný svazek HFS a trvale uložený externí žurnál.
+HFTXP_JOURNAL_READ	Externí žurnál HFS nešlo znovu otevřít a ověřit.
+HFTXP_LEASE_LOST	Výhradní přístup k zápisu HFS byl ztracen. Zachovejte externí žurnál.
+HFTXP_REPLAY_DRIFT	Sektory HFS ze žurnálu se nečekaně změnily. Další zápisy nebyly zkoušeny.
+HFTXP_WRITE_UNVERIFIED	Obnova HFS se zastavila po neověřeném zápisu. Zachovejte externí žurnál.
+HFTXP_READBACK	Kontrolní čtení HFS neodpovídá očekávanému stavu. Zachovejte externí žurnál.
+HFTXP_LEASE_FINAL	Výhradní zápis HFS byl ztracen před závěrečným ověřením. Zachovejte externí žurnál.
+HFTXP_FINAL_STATE	Konečný stav HFS je jiný, než se očekávalo. Zachovejte externí žurnál.

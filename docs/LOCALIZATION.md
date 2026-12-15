@@ -57,10 +57,13 @@ names, filesystem signatures and AmigaDOS command tokens are not translated.
 The native GUI translates block status values, Surface Scan DMA failures,
 Copy/Restore validation failures (including the failed IFF DOLY part), plugin
 availability/version labels and its own HFS plugin fallback messages.
-Technical details returned as free text by a plugin still appear as supplied;
-catalog lookup does not depend on matching that text. The portable status APIs,
-plugin ABI and structured reports are unchanged. Add new diagnostics at the
-presentation boundary, using typed statuses and checked format arguments.
+Technical details returned as free text by a plugin normally appear as supplied.
+The legacy HFS restore-file requests are the exception: the GUI translates a
+closed list of exact English diagnostics, matched within the requesting action.
+Unknown details stay as supplied. A host test checks the list against the
+portable journal implementation. The portable status APIs, plugin ABI and
+structured reports are unchanged. Prefer typed statuses for new diagnostics
+and checked format arguments at the presentation boundary.
 
 See the [shared glossary and sources](LOCALIZATION_TERMS.md) before translating
 standard AmigaOS actions.

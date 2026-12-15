@@ -809,3 +809,21 @@ HFTX_RESELECT	Valitse FileDisk uudelleen.
 HFTX_REVIEW_CHANGED	HFS-korjaussuunnitelma muuttui. Aja Disk Vet uudelleen ennen kirjoitusta.
 HFTX_SELECT	Valitse HFS-palautustiedosto
 HFTX_SAVE	Tallenna HFS-palautustiedosto
+HFTXP_PREP_BUF	HFS-lokipuskuri puuttuu.
+HFTXP_PREP_MISSING	Puuttuvaa HFS-luetteloviitettä ei voitu varmentaa.
+HFTXP_ENCODE	Varmennettua HFS-lokia ei voitu koodata.
+HFTXP_DECODE	Virheellinen HFS-luetteloviitteen palautustiedosto.
+HFTXP_SIZE	HFS-loki on virheellinen tai taltion koko ei täsmää.
+HFTXP_SECTOR_VERSION	HFS-sektori ei vastaa enää kumpaakaan tallennettua versiota.
+HFTXP_VOLUME_DRIFT	Valitun HFS-taltion muu sisältö ei vastaa lokia.
+HFTXP_PROJECTION	HFS-lokin korjausnäkymiä ei voitu muodostaa uudelleen.
+HFTXP_PLAN	HFS-loki ei tuota samaa varmennettua korjausta.
+HFTXP_VALIDATION_DRIFT	Lokissa oleva HFS-sektori muuttui varmennuksen aikana.
+HFTXP_ISOLATE	Tarvitaan eristetty HFS-taltio ja pysyvästi tallennettu ulkoinen loki.
+HFTXP_JOURNAL_READ	Ulkoista HFS-lokia ei voitu avata uudelleen ja varmentaa.
+HFTXP_LEASE_LOST	HFS:n yksinomainen kirjoitusoikeus katosi. Säilytä ulkoinen loki.
+HFTXP_REPLAY_DRIFT	Lokiin kirjatut HFS-sektorit muuttuivat odottamatta. Uusia kirjoituksia ei yritetty.
+HFTXP_WRITE_UNVERIFIED	HFS-korjaus pysähtyi varmentamattoman kirjoituksen jälkeen. Säilytä ulkoinen loki.
+HFTXP_READBACK	HFS:n tarkistusluku ei vastannut odotettua tilaa. Säilytä ulkoinen loki.
+HFTXP_LEASE_FINAL	HFS:n kirjoitusoikeus katosi ennen lopputarkistusta. Säilytä ulkoinen loki.
+HFTXP_FINAL_STATE	HFS:n lopputila poikkesi odotetusta. Säilytä ulkoinen loki.

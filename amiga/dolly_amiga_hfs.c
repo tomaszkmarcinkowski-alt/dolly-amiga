@@ -65,5 +65,8 @@ const char *dolly_amiga_hfs_thread(DollyAmigaHfs *h,uint32_t action,DollyHfsPlug
     r->size=sizeof(*r);
     r->error[0]=0;
     if(dolly_amiga_operation_call(h->segment,h->entry,action,r,NULL))return NULL;
-    return r->error[0]?r->error:DOLLY_TEXT(DIAG_HFS_JOURNAL);
+    r->error[sizeof(r->error)-1u]=0;
+    if(!r->error[0])return DOLLY_TEXT(DIAG_HFS_JOURNAL);
+    const char *localized=dolly_amiga_hfs_thread_diagnostic(action,r->error);
+    return localized?localized:r->error;
 }

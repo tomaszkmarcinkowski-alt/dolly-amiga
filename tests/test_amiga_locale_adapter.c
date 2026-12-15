@@ -41,6 +41,7 @@ STRPTR GetCatalogStr(struct Catalog *selected, LONG id, STRPTR fallback)
     if(id==DOLLY_MSG_DIAG_DOLY_PART)return (STRPTR)"Unexpected %n.";
     if(id==DOLLY_MSG_HFS_DIAG_GRAPH_ORDER_INCOMPLETE)return (STRPTR)"Niepelna kontrola kolejnosci kluczy.";
     if(id==DOLLY_MSG_HFS_DIAG_EXT_INDEX_INVALID)return (STRPTR)"Nieprawidlowy indeks.";
+    if(id==DOLLY_MSG_HFTXP_VOLUME_DRIFT)return (STRPTR)"Wolumen nie odpowiada dziennikowi.";
     if(id==DOLLY_MSG_SETTINGS)return (STRPTR)"Ustawienia";
     if(id==DOLLY_MSG_STOP)return (STRPTR)"";
     if(id==DOLLY_MSG_MAIN_SCAN_COMPLETE)return (STRPTR)"Skan: %lu.";
@@ -82,6 +83,13 @@ int main(void)
         assert(!dolly_amiga_hfs_audit_refusal(DOLLY_HFS_OP_AUDIT_CATALOG_GRAPH,&hfs));
         hfs.audit_status=DOLLY_HFS_AUDIT_INVALID_SPAN;
         assert(!dolly_amiga_hfs_audit_refusal(DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,&hfs));
+        const char *legacy="The rest of the selected HFS volume does not match the journal.";
+        const char *expected=scenario==FOUND_CATALOG?"Wolumen nie odpowiada dziennikowi.":legacy;
+        assert(!strcmp(dolly_amiga_hfs_thread_diagnostic(DOLLY_HFS_OP_THREAD_ADMIT,legacy),expected));
+        assert(!strcmp(dolly_amiga_hfs_thread_diagnostic(DOLLY_HFS_OP_THREAD_REPLAY,legacy),expected));
+        assert(!dolly_amiga_hfs_thread_diagnostic(DOLLY_HFS_OP_THREAD_DECODE,legacy));
+        assert(!dolly_amiga_hfs_thread_diagnostic(DOLLY_HFS_OP_THREAD_ADMIT,
+                    "The rest of the selected HFS volume does not match the journal. Keep the image."));
         if(scenario==FOUND_CATALOG) {
             assert(!strcmp(DOLLY_TEXT(SETTINGS),"Ustawienia"));
             assert(!strcmp(dolly_amiga_block_diagnostic(DOLLY_BLOCK_ESHORT),"Niepelny odczyt"));
