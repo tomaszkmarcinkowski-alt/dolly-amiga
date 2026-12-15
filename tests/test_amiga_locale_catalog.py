@@ -209,6 +209,46 @@ class CatalogTests(unittest.TestCase):
                     shown = shown.replace(b"%lu", b"4294967295").replace(b"%08lX", b"FFFFFFFF")
                     self.assertLessEqual(len(b"[ERR!] " + shown) + 1, 116)
 
+        # Amiga LONG/ULONG and LBA maxima for the real RDB review. Include
+        # the optional fields note and both absent/present settings paths.
+        definitions = {key: (int(ident), json.loads(english).encode("ascii"))
+                       for ident, key, english in re.findall(
+                           r'^DOLLY_MESSAGE\((\d+), (\w+), ("(?:[^"\\]|\\.)*")\)$',
+                           SOURCE.read_text(encoding="utf-8"), re.M)}
+        for name, entries in {"builtin": {}, **loaded}.items():
+            def text(key):
+                ident, fallback = definitions[key]
+                return entries.get(ident, fallback)
+
+            def fmt(key, *args):
+                pattern = rb"%(?:\.[0-9]+|0[0-9]+)?l?[sudX]"
+                self.assertEqual(re.findall(pattern, text(key)),
+                                 re.findall(pattern, definitions[key][1]))
+                return re.sub(rb"%(0[0-9]+)?l([udX])", rb"%\1\2", text(key)) % args
+
+            with self.subTest(name=name, warning="RDB PART"):
+                u32, lba = 4294967295, b"18446744073709551615"
+                rows = (fmt("VET_RDB_SCAN_RANGE", 255, lba, lba, lba),
+                        fmt("VET_RDB_SURVIVING_LOG", u32, b"x" * 31, u32),
+                        fmt("VET_RDB_SETTINGS_CONFLICT", u32, u32, lba),
+                        fmt("VET_RDB_GEOMETRY_CONFLICT", u32, lba),
+                        *(fmt("VET_RDB_RELATION", text(key), lba) for key in
+                          ("VET_RDB_NESTED", "VET_RDB_INSIDE", "VET_RDB_OVERLAP")))
+                for row in rows:
+                    self.assertLessEqual(len(b"[LIMIT] " + row) + 1, 116)
+                for optional in ((b"4294967295", b"4294967295", b"$FFFFFFFF"),
+                                 (text("VET_RDB_NOT_RECORDED"),) * 3):
+                    body = fmt("VET_RDB_PART_DETAILS", u32, b"x" * 31, 255,
+                               lba, lba, u32, u32, u32, u32,
+                               text("VET3_YES"), text("VET3_NO"), -2147483648,
+                               *([u32] * 8), *optional, text("VET_RDB_EXTRA_FIELDS"))
+                    self.assertLessEqual(len(body) + 1, 672)
+                    self.assertIn(b"DOS/255", body)
+                    for label in (b"MaxTransfer", b"Mask", b"BootPri", b"BufMemType",
+                                  b"Interleave", b"HostID", b"DevFlags", b"BootBlocks"):
+                        self.assertIn(label, body)
+                    self.assertTrue(body.endswith(text("VET_RDB_EXTRA_FIELDS")))
+
         for name, entries in loaded.items():
             with self.subTest(name=name, warning="HFS restore"):
                 sectors = entries[738]

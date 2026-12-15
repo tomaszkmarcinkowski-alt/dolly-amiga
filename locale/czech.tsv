@@ -884,3 +884,21 @@ VET_RDB_SCAN_PLUGIN_FAILED	Nelze spustit modul obnovy RDB
 VET_RDB_NO_DRAFT_STOPPED	Zastaveno. Bez návrhu obnovy
 VET_RDB_PART_REVIEW_TITLE	Dolly - Varování: dochované bloky PART
 VET_RDB_PART_USE_IN_DRAFT	Použít v návrhu
+VET_RDB_UNNAMED	(bez názvu)
+VET_RDB_NOT_RECORDED	nezaznamenáno
+VET_RDB_SCAN_RANGE	DOS/%u: od LBA %s, konec LBA %s..%s
+VET_RDB_NESTED	Vnořeno v kandidátu
+VET_RDB_INSIDE	Začátek uvnitř kandidáta
+VET_RDB_OVERLAP	Možný překryv s kandidátem
+VET_RDB_RELATION	%s na LBA %s.
+VET_RDB_SURVIVING_LOG	Zachovaný PART: LBA %lu, %.31s, %lu sekt..
+VET_RDB_SETTINGS_CONFLICT	PART LBA %lu je v rozporu s nastavením LBA %lu; svazek LBA %s.
+VET_RDB_GEOMETRY_CONFLICT	PART LBA %lu nesouhlasí s geometrií nebo DosType; svazek LBA %s.
+VET_RDB_PART_DETAILS	Návrh jen pro čtení. Disk ani obraz se nezmění.\nZachovaný PART na LBA %lu: %.31s (DOS/%u)\nOddíl LBA %s až %s; cylindry %lu až %lu\nGeometrie: %lu hlav x %lu blok/stopa\nZaváděcí: %s   Automount: %s   BootPri: %ld\nMaxTransfer: $%08lX   Mask: $%08lX\nBuffers: %lu   BufMemType: $%08lX   Interleave: %lu\nFlags: $%08lX   HostID: %lu   DevFlags: $%08lX\nBootBlocks: %s   Baud: %s   Control: %s%s
+VET_RDB_EXTRA_FIELDS	\nDalší pole a příznaky se nevyhodnocují.
+VET_RDB_PART_CURRENT	Prohlédněte zachované bloky PART
+VET_RDB_PART_DECLINED	PART nepoužit; návrh nevznikl
+VET_RDB_PART_UNAVAILABLE	Kontrola PART není dostupná
+VET_RDB_PART_UNRESOLVED	Nevyřešené rozpory; návrh obnovy nevznikl
+VET_RDB_PART_MEMORY	Nedostatek paměti pro kontrolu PART
+VET_RDB_PART_NO_DRAFT	Návrh nevznikl; data PART nebylo možné uchovat.

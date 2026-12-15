@@ -1487,32 +1487,35 @@ static void log_recovery_candidate(void *context,const DollyRdbCandidate *c) {
     dolly_surface_log_decimal(start,c->start_lba);
     dolly_surface_log_decimal(minimum,c->start_lba+c->min_blocks-1u);
     dolly_surface_log_decimal(maximum,c->start_lba+c->max_blocks-1u);
-    snprintf(line,sizeof(line),"DOS/%u start LBA %s, last LBA %s..%s",
+    snprintf(line,sizeof(line),DOLLY_FORMAT(VET_RDB_SCAN_RANGE,"DOS/%u start LBA %s, last LBA %s..%s"),
              (unsigned)(c->dos_type&255u),start,minimum,maximum);
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
     if(c->relation==DOLLY_CANDIDATE_CONTAINED ||
        c->relation==DOLLY_CANDIDATE_START_INSIDE ||
        c->relation==DOLLY_CANDIDATE_POSSIBLE_OVERLAP) {
         dolly_surface_log_decimal(parent,c->enclosing_lba);
-        snprintf(line,sizeof(line),"%s at LBA %s.",
-                 c->relation==DOLLY_CANDIDATE_CONTAINED?"Nested in candidate":
-                 c->relation==DOLLY_CANDIDATE_START_INSIDE?"Start inside candidate":
-                 "Possible overlap with candidate",parent);
+        snprintf(line,sizeof(line),DOLLY_FORMAT(VET_RDB_RELATION,"%s at LBA %s."),
+                 c->relation==DOLLY_CANDIDATE_CONTAINED?DOLLY_TEXT(VET_RDB_NESTED):
+                 c->relation==DOLLY_CANDIDATE_START_INSIDE?DOLLY_TEXT(VET_RDB_INSIDE):
+                 DOLLY_TEXT(VET_RDB_OVERLAP),parent);
         add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,line);
     }
     const DollyRdbPartEvidence *e=&c->part;
     if(e->status==DOLLY_PART_CORROBORATES) {
-        snprintf(line,sizeof(line),"Surviving PART LBA %lu: %.31s, %lu sectors.",
-                 (unsigned long)e->descriptor_lba,e->device[0]?e->device:"(unnamed)",
+        snprintf(line,sizeof(line),DOLLY_FORMAT(VET_RDB_SURVIVING_LOG,
+                                 "Surviving PART LBA %lu: %.31s, %lu sectors."),
+                 (unsigned long)e->descriptor_lba,e->device[0]?e->device:DOLLY_TEXT(VET_RDB_UNNAMED),
                  (unsigned long)e->blocks);
         add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
     }
     if(e->settings_conflict || e->status==DOLLY_PART_CONFLICT) {
         if(e->settings_conflict)snprintf(review->conflict,sizeof(review->conflict),
-            "Surviving PART at LBA %lu conflicts with settings at LBA %lu for volume LBA %s.",
+            DOLLY_FORMAT(VET_RDB_SETTINGS_CONFLICT,
+                         "PART LBA %lu conflicts with settings at LBA %lu; volume LBA %s."),
             (unsigned long)e->descriptor_lba,(unsigned long)e->conflicting_settings_lba,start);
         else snprintf(review->conflict,sizeof(review->conflict),
-            "Surviving PART at LBA %lu conflicts with the geometry or DosType for volume LBA %s.",
+            DOLLY_FORMAT(VET_RDB_GEOMETRY_CONFLICT,
+                         "PART LBA %lu conflicts with geometry or DosType; volume LBA %s."),
             (unsigned long)e->descriptor_lba,start);
         add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,review->conflict);
     }
@@ -1528,16 +1531,14 @@ static const char *describe_part(const DollyWarning *warning,void *context) {
     const DollyRdbCandidate *c=warning->context;
     const DollyRdbPartEvidence *e=&c->part;
     const DollyRdbPartSettings *s=&e->settings;
-    char start[21],end[21],boot[24],baud[24],control[24];
+    char start[21],end[21],boot[11],baud[11],control[10];
+    const char *absent=DOLLY_TEXT(VET_RDB_NOT_RECORDED);
     dolly_surface_log_decimal(start,c->start_lba);
     dolly_surface_log_decimal(end,c->start_lba+e->blocks-1u);
     if(s->env_last>=19u)snprintf(boot,sizeof(boot),"%lu",(unsigned long)s->boot_blocks);
-    else strcpy(boot,"not recorded");
     if(s->env_last>=17u)snprintf(baud,sizeof(baud),"%lu",(unsigned long)s->baud);
-    else strcpy(baud,"not recorded");
     if(s->env_last>=18u)snprintf(control,sizeof(control),"$%08lX",(unsigned long)s->control);
-    else strcpy(control,"not recorded");
-    int n=snprintf(details->text,sizeof(details->text),
+    int n=snprintf(details->text,sizeof(details->text),DOLLY_FORMAT(VET_RDB_PART_DETAILS,
         "Read-only draft. No disk or image will be changed.\n"
         "Surviving PART at LBA %lu: %.31s (DOS/%u)\n"
         "Partition LBA %s to %s; cylinders %lu to %lu\n"
@@ -1546,15 +1547,17 @@ static const char *describe_part(const DollyWarning *warning,void *context) {
         "MaxTransfer: $%08lX   Mask: $%08lX\n"
         "Buffers: %lu   BufMemType: $%08lX   Interleave: %lu\n"
         "Flags: $%08lX   HostID: %lu   DevFlags: $%08lX\n"
-        "BootBlocks: %s   Baud: %s   Control: %s%s",
-        (unsigned long)e->descriptor_lba,e->device[0]?e->device:"(unnamed)",
+        "BootBlocks: %s   Baud: %s   Control: %s%s"),
+        (unsigned long)e->descriptor_lba,e->device[0]?e->device:DOLLY_TEXT(VET_RDB_UNNAMED),
         (unsigned)(c->dos_type&255u),start,end,(unsigned long)e->low_cylinder,
         (unsigned long)e->high_cylinder,(unsigned long)e->heads,(unsigned long)e->blocks_per_track,
-        (s->part_flags&1u)?"yes":"no",(s->part_flags&2u)?"no":"yes",(long)s->boot_priority,
+        (s->part_flags&1u)?DOLLY_TEXT(VET3_YES):DOLLY_TEXT(VET3_NO),
+        (s->part_flags&2u)?DOLLY_TEXT(VET3_NO):DOLLY_TEXT(VET3_YES),(long)s->boot_priority,
         (unsigned long)s->max_transfer,(unsigned long)s->mask,(unsigned long)s->buffers,
         (unsigned long)s->buffer_memory,(unsigned long)s->interleave,(unsigned long)s->part_flags,
-        (unsigned long)s->host_id,(unsigned long)s->device_flags,boot,baud,control,
-        (s->env_last>19u || (s->part_flags&~UINT32_C(3)))?"\nAdditional fields/flags are not interpreted.":"");
+        (unsigned long)s->host_id,(unsigned long)s->device_flags,
+        s->env_last>=19u?boot:absent,s->env_last>=17u?baud:absent,s->env_last>=18u?control:absent,
+        (s->env_last>19u || (s->part_flags&~UINT32_C(3)))?DOLLY_TEXT(VET_RDB_EXTRA_FIELDS):"");
     return n>=0 && (size_t)n<sizeof(details->text)?details->text:NULL;
 }
 
@@ -1574,7 +1577,7 @@ static DollyRdbReviewResult review_recovery_parts(VetWindow *v,const DollyRdbSur
         char label[46];
         const DollyRdbPartEvidence *e=&rows[i].part;
         snprintf(label,sizeof(label),"LBA %lu: %.24s",(unsigned long)e->descriptor_lba,
-                 e->device[0]?e->device:"(unnamed)");
+                 e->device[0]?e->device:DOLLY_TEXT(VET_RDB_UNNAMED));
         DollyWarning *row=dolly_warning_add(&warnings,label,"",DOLLY_TEXT(VET_RDB_PART_USE_IN_DRAFT));
         if(!row)goto done;
         row->context=&rows[i];
@@ -1645,16 +1648,16 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
     } else if(r.status!=DOLLY_SURVEY_COMPLETE || !r.relationships_checked) {
         v->result=DOLLY_TEXT(VET_RDB_NO_DRAFT_INCOMPLETE);
     } else if(review.no_memory) {
-        v->result="Not enough memory to review PART evidence";
-        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"No recovery draft; PART evidence could not be retained.");
+        v->result=DOLLY_TEXT(VET_RDB_PART_MEMORY);
+        add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(VET_RDB_PART_NO_DRAFT));
     } else if(r.plan.flags || review.overflow) {
-        v->result="Unresolved evidence; no recovery draft";
+        v->result=DOLLY_TEXT(VET_RDB_PART_UNRESOLVED);
         if(r.part_matches || review.conflict[0])
             dolly_warnings_note(v->w?v->w:v->parent,DOLLY_TEXT(VET3_WARN_PART),
                 DOLLY_TEXT(VET3_DRAFT_BLOCKED),DOLLY_TEXT(VET3_PLAN_CONFLICTS),
                 review.conflict,NULL,NULL);
     } else {
-        v->result="Review surviving PART evidence";
+        v->result=DOLLY_TEXT(VET_RDB_PART_CURRENT);
         const DollyRdbReviewResult used=review_recovery_parts(v,&r,review.rows,review.count);
         if(used==DOLLY_RDB_REVIEW_APPROVED) {
             v->result=r.plan.placement.flags?"Draft accepted; placement blocked":
@@ -1699,9 +1702,9 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
                 }
             }
         } else if(used==DOLLY_RDB_REVIEW_DECLINED) {
-            v->result="PART not used; no draft";
+            v->result=DOLLY_TEXT(VET_RDB_PART_DECLINED);
             v->result_level=DOLLY_VET_INFO;
-        } else v->result="PART review unavailable";
+        } else v->result=DOLLY_TEXT(VET_RDB_PART_UNAVAILABLE);
     }
     free(snapshot);free(review.rows);
 }

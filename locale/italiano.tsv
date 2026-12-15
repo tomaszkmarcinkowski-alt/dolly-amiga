@@ -884,3 +884,21 @@ VET_RDB_SCAN_PLUGIN_FAILED	Impossibile avviare il modulo di recupero RDB
 VET_RDB_NO_DRAFT_STOPPED	Interrotto. Nessun piano di recupero
 VET_RDB_PART_REVIEW_TITLE	Dolly - Avviso: blocchi PART rimasti
 VET_RDB_PART_USE_IN_DRAFT	Usa nel piano
+VET_RDB_UNNAMED	(senza nome)
+VET_RDB_NOT_RECORDED	non registrato
+VET_RDB_SCAN_RANGE	DOS/%u: inizio LBA %s, fine LBA %s..%s
+VET_RDB_NESTED	Incluso nel candidato
+VET_RDB_INSIDE	Inizio dentro il candidato
+VET_RDB_OVERLAP	Possibile sovrapposizione con il candidato
+VET_RDB_RELATION	%s a LBA %s.
+VET_RDB_SURVIVING_LOG	PART rimasto: LBA %lu, %.31s, %lu settori.
+VET_RDB_SETTINGS_CONFLICT	PART LBA %lu in conflitto con dati a LBA %lu; volume LBA %s.
+VET_RDB_GEOMETRY_CONFLICT	PART LBA %lu in conflitto con geometria o DosType; volume LBA %s.
+VET_RDB_PART_DETAILS	Bozza in sola lettura. Il disco e l'immagine non verranno modificati.\nPART rimasto a LBA %lu: %.31s (DOS/%u)\nPartizione da LBA %s a %s; cilindri da %lu a %lu\nGeometria: %lu testine x %lu blocchi per traccia\nAvviabile: %s   Automount: %s   BootPri: %ld\nMaxTransfer: $%08lX   Mask: $%08lX\nBuffers: %lu   BufMemType: $%08lX   Interleave: %lu\nFlags: $%08lX   HostID: %lu   DevFlags: $%08lX\nBootBlocks: %s   Baud: %s   Control: %s%s
+VET_RDB_EXTRA_FIELDS	\nI campi e i flag aggiuntivi non vengono interpretati.
+VET_RDB_PART_CURRENT	Esamina i blocchi PART rimasti
+VET_RDB_PART_DECLINED	PART non usato; nessuna bozza
+VET_RDB_PART_UNAVAILABLE	Verifica PART non disponibile
+VET_RDB_PART_UNRESOLVED	Dati in conflitto; nessuna bozza di recupero
+VET_RDB_PART_MEMORY	Memoria insufficiente per verificare i PART
+VET_RDB_PART_NO_DRAFT	Nessuna bozza; impossibile conservare i dati PART.

@@ -884,3 +884,21 @@ VET_RDB_SCAN_PLUGIN_FAILED	Kan inte starta tillägget för RDB-återställning
 VET_RDB_NO_DRAFT_STOPPED	Stoppad; inget återställningsutkast
 VET_RDB_PART_REVIEW_TITLE	Dolly - Varning: bevarade PART-block
 VET_RDB_PART_USE_IN_DRAFT	Använd i utkastet
+VET_RDB_UNNAMED	(utan namn)
+VET_RDB_NOT_RECORDED	ej registrerat
+VET_RDB_SCAN_RANGE	DOS/%u: start-LBA %s, slut-LBA %s..%s
+VET_RDB_NESTED	Inuti kandidat
+VET_RDB_INSIDE	Start inuti kandidat
+VET_RDB_OVERLAP	Kan överlappa kandidat
+VET_RDB_RELATION	%s vid LBA %s.
+VET_RDB_SURVIVING_LOG	Bevarat PART: LBA %lu, %.31s, %lu sektorer.
+VET_RDB_SETTINGS_CONFLICT	PART LBA %lu strider mot inställningar på LBA %lu; volym LBA %s.
+VET_RDB_GEOMETRY_CONFLICT	PART LBA %lu strider mot geometri eller DosType; volym LBA %s.
+VET_RDB_PART_DETAILS	Skrivskyddat utkast. Ingen disk eller avbild ändras.\nBevarat PART vid LBA %lu: %.31s (DOS/%u)\nPartition LBA %s till %s; cylindrar %lu till %lu\nGeometri: %lu huvuden x %lu block per spår\nStartbar: %s   Automount: %s   BootPri: %ld\nMaxTransfer: $%08lX   Mask: $%08lX\nBuffers: %lu   BufMemType: $%08lX   Interleave: %lu\nFlags: $%08lX   HostID: %lu   DevFlags: $%08lX\nBootBlocks: %s   Baud: %s   Control: %s%s
+VET_RDB_EXTRA_FIELDS	\nÖvriga fält och flaggor tolkas inte.
+VET_RDB_PART_CURRENT	Granska bevarade PART-block
+VET_RDB_PART_DECLINED	PART används inte; inget utkast
+VET_RDB_PART_UNAVAILABLE	PART-granskning inte tillgänglig
+VET_RDB_PART_UNRESOLVED	Motstridiga fynd; inget återställningsutkast
+VET_RDB_PART_MEMORY	Inte tillräckligt med minne för PART-granskning
+VET_RDB_PART_NO_DRAFT	Inget utkast; PART-uppgifterna kunde inte sparas.
