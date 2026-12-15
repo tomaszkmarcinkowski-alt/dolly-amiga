@@ -227,7 +227,7 @@ static void populate_units(DollyEndpointPicker *p,int probe) {
     for(i=0;i<p->probed_count;++i)insert_unit(p,p->probed_units[i]);
     if(p->has_manual_unit)insert_unit(p,p->manual_unit);
     for(i=0;i<p->unit_count;++i) {
-        sprintf(p->unit_names[i],"Unit %lu",(unsigned long)p->physical_units[i]);
+        sprintf(p->unit_names[i],DOLLY_FORMAT(VIEW_UNIT_ROW, "Unit %lu"),(unsigned long)p->physical_units[i]);
         memset(&p->unit_nodes[i],0,sizeof(p->unit_nodes[i]));
         p->unit_nodes[i].ln_Name=p->unit_names[i];
         AddTail(&p->units,&p->unit_nodes[i]);
@@ -485,14 +485,14 @@ static void refresh_selection_preview(DollyEndpointPicker *p) {
 /* A listed unit is only a candidate. Explicit Query verifies geometry. */
 static void update_disk_info(DollyEndpointPicker *p) {
     if(!physical_choice(p)) {
-        strcpy(p->disk_info_display,"Select unit...");
+        strcpy(p->disk_info_display,DOLLY_TEXT(VIEW_PICK_UNIT));
         p->geometry_info_display[0]=0;
         return;
     }
     if(!p->query_attempted) {
         strcpy(p->disk_info_display,p->mode==DOLLY_MODE_PARTITION?
-               "Press Query to read device info and partition map...":
-               "Press Query to read device info");
+               DOLLY_TEXT(VIEW_QUERY_MAP):
+               DOLLY_TEXT(VIEW_QUERY_DEVICE));
         p->geometry_info_display[0]=0;
         return;
     }
@@ -500,22 +500,24 @@ static void update_disk_info(DollyEndpointPicker *p) {
     if(!geometry->capacity_valid) {
         /* Do not mistake a successful INQUIRY for proof of media. */
         if(!p->queried)
-            strcpy(p->disk_info_display,"Query failed / no media");
-        strcpy(p->geometry_info_display,"Unavailable");
+            strcpy(p->disk_info_display,DOLLY_TEXT(VIEW_QUERY_NO_MEDIA));
+        strcpy(p->geometry_info_display,DOLLY_TEXT(VIEW_UNAVAILABLE));
         return;
     }
-    char chs[64]="Unavailable",capacity[DOLLY_PARTITION_CAPACITY_BYTES]="Unknown";
+    char chs[64],capacity[DOLLY_PARTITION_CAPACITY_BYTES];
+    snprintf(chs,sizeof(chs),"%s",DOLLY_TEXT(VIEW_UNAVAILABLE));
+    snprintf(capacity,sizeof(capacity),"%s",DOLLY_TEXT(VIEW_UNKNOWN));
     if(geometry->block_bytes &&
        geometry->block_count<=UINT64_MAX/geometry->block_bytes)
         dolly_partition_capacity(capacity,
             geometry->block_count*geometry->block_bytes);
     if(geometry->cylinders && geometry->heads && geometry->sectors_per_track)
-        snprintf(chs,sizeof(chs),"%lu cylinders, %lu heads, %lu sectors",
+        snprintf(chs,sizeof(chs),DOLLY_FORMAT(VIEW_CHS, "%lu cylinders, %lu heads, %lu sectors"),
                  (unsigned long)geometry->cylinders,(unsigned long)geometry->heads,
                  (unsigned long)geometry->sectors_per_track);
     snprintf(p->geometry_info_display,sizeof(p->geometry_info_display),
-             "Geometry: %s | Capacity: %s%s",chs,capacity,
-             dolly_media_supports_512(geometry)?"":" | Unsupported sector format");
+             DOLLY_FORMAT(VIEW_GEOMETRY, "Geometry: %s | Capacity: %s%s"),chs,capacity,
+             dolly_media_supports_512(geometry)?"":DOLLY_TEXT(VIEW_SECTOR_UNSUPPORTED));
     /* Successful Query results remain in view-owned buffers through
      * resize; changing the selection invalidates them.
      */
@@ -540,7 +542,7 @@ static void update_partition_details(DollyEndpointPicker *p,LONG full_width) {
     if(p->has_partition && p->partition<p->partition_count) {
         if(p->partition_map.parts[p->partition].outside_media) {
             partition_gap(p,sectors,size);
-            snprintf(warning,sizeof(warning),"Outside driver reported sector count by %s sectors (%s)",
+            snprintf(warning,sizeof(warning),DOLLY_FORMAT(VIEW_PART_OUTSIDE, "Outside driver reported sector count by %s sectors (%s)"),
                      sectors,size);
             text=warning;
         } else {
@@ -554,7 +556,7 @@ static void update_partition_details(DollyEndpointPicker *p,LONG full_width) {
     else if(p->query_attempted && !p->partition_scanned)
         text=p->partition_map.status;
     else if(p->partition_scanned)
-        text="Select partition...";
+        text=DOLLY_TEXT(VIEW_PICK_PART);
     else text="";
     strncpy(p->partition_info_display,text,
             sizeof(p->partition_info_display)-1u);
@@ -563,7 +565,7 @@ static void update_partition_details(DollyEndpointPicker *p,LONG full_width) {
     if(text==warning) {
         if(TextLength(p->window->RPort,(STRPTR)warning,strlen(warning))>
            full_width-18) {
-            snprintf(warning,sizeof(warning),"%s sectors past driver limit (%s)",sectors,size);
+            snprintf(warning,sizeof(warning),DOLLY_FORMAT(VIEW_PAST_LIMIT, "%s sectors past driver limit (%s)"),sectors,size);
             strcpy(p->partition_info_display,warning);
         }
     }
@@ -665,10 +667,10 @@ static int describe_dly_header(const unsigned char *header,size_t bytes,uint64_t
        !memcmp(header,DOLLY_DLY_SET_MAGIC,sizeof(DOLLY_DLY_SET_MAGIC)-1u)) {
         if(bytes!=file_bytes ||
            dolly_dly_set_parse((const char *)header,bytes,&set)!=DOLLY_BLOCK_OK)
-            snprintf(out,capacity,"Invalid IFF DOLY manifest.");
+            snprintf(out,capacity,"%s",DOLLY_TEXT(VIEW_MANIFEST_INVALID));
         else {
             dolly_surface_log_decimal(total,set.sectors*set.sector_bytes);
-            snprintf(out,capacity,"IFF DOLY: %lu parts, %s bytes decoded.",
+            snprintf(out,capacity,DOLLY_FORMAT(VIEW_MANIFEST_SIZE, "IFF DOLY: %lu parts, %s bytes decoded."),
                      (unsigned long)set.parts,total);
         }
         return 1;
@@ -680,35 +682,35 @@ static int describe_dly_header(const unsigned char *header,size_t bytes,uint64_t
              !memcmp(header+DOLLY_DLY_GEOM_END,"MSET",4);
     if((uint64_t)form_length+8u!=file_bytes || bytes<DOLLY_DLY_GEOM_END ||
        (embedded && dolly_dly_set_unpack(header,bytes,&set)!=DOLLY_BLOCK_OK)) {
-        snprintf(out,capacity,"Invalid IFF DOLY header.");
+        snprintf(out,capacity,"%s",DOLLY_TEXT(VIEW_HEADER_INVALID));
         return 1;
     }
     if(!embedded) {
-        snprintf(out,capacity,"IFF DOLY: %lu file bytes.",(unsigned long)file_bytes);
+        snprintf(out,capacity,DOLLY_FORMAT(VIEW_IFF_SIZE, "IFF DOLY: %lu file bytes."),(unsigned long)file_bytes);
         return 1;
     }
     dolly_surface_log_decimal(total,set.sectors*set.sector_bytes);
-    snprintf(out,capacity,"IFF DOLY part %lu/%lu: %s bytes decoded.",
+    snprintf(out,capacity,DOLLY_FORMAT(VIEW_IFF_PART, "IFF DOLY part %lu/%lu: %s bytes decoded."),
              (unsigned long)(set.part?set.part:1u),(unsigned long)set.parts,total);
     return 1;
 }
 
 void dolly_amiga_describe_file(const DollyEndpoint *file,char *out,size_t capacity) {
-    const char *hint="unknown";
+    const char *hint=DOLLY_TEXT(VIEW_FILE_UNKNOWN);
     unsigned char header[256];
     BPTR handle;
     uint64_t size;
     if(file->kind!=DOLLY_ENDPOINT_FILE) {
-        snprintf(out,capacity,"No source file selected.");
+        snprintf(out,capacity,"%s",DOLLY_TEXT(VIEW_NO_SOURCE_FILE));
         return;
     }
-    if(suffix_is(file->path,".adf"))hint="ADF (extension)";
-    else if(suffix_is(file->path,".hdf"))hint="HDF (extension)";
+    if(suffix_is(file->path,".adf"))hint=DOLLY_TEXT(VIEW_EXT_ADF);
+    else if(suffix_is(file->path,".hdf"))hint=DOLLY_TEXT(VIEW_EXT_HDF);
     else if(suffix_is(file->path,".raw") || suffix_is(file->path,".img"))
-        hint="RAW (extension)";
+        hint=DOLLY_TEXT(VIEW_EXT_RAW);
     else if(suffix_is(file->path,".dly") || suffix_is(file->path,".doly") || suffix_is(file->path,".iff"))
-        hint="IFF? (extension)";
-    snprintf(out,capacity,"Type: %s | Size: unavailable",hint);
+        hint=DOLLY_TEXT(VIEW_EXT_IFF);
+    snprintf(out,capacity,DOLLY_FORMAT(VIEW_TYPE_UNKNOWN_SIZE, "Type: %s | Size: unavailable"),hint);
     if(!DOSBase)return;
     handle=Open((STRPTR)file->path,MODE_OLDFILE);
     if(!handle)return;
@@ -720,7 +722,7 @@ void dolly_amiga_describe_file(const DollyEndpoint *file,char *out,size_t capaci
                 DollyAppleMedia media=dolly_amiga_probe_apple_file(handle,size);
                 if(media!=DOLLY_APPLE_UNKNOWN)hint=dolly_apple_media_name(media);
             }
-            snprintf(out,capacity,"Type: %s | Size: %lu bytes",hint,(unsigned long)size);
+            snprintf(out,capacity,DOLLY_FORMAT(VIEW_TYPE_SIZE, "Type: %s | Size: %lu bytes"),hint,(unsigned long)size);
         }
     }
     Close(handle);
@@ -996,7 +998,7 @@ int dolly_amiga_pick_titled_file(struct Window *parent,DollyEndpoint *result,con
 }
 int dolly_amiga_pick_named_file(struct Window *parent,DollyEndpoint *result,const char *name) {
     char title[312];
-    snprintf(title,sizeof(title),"Locate image part: %s",name);
+    snprintf(title,sizeof(title),DOLLY_FORMAT(VIEW_FIND_PART, "Locate image part: %s"),name);
     return pick_file(parent,result,0,title,name);
 }
 int dolly_amiga_pick_titled_drawer(struct Window *parent,char path[256],const char *title) {
@@ -1175,11 +1177,7 @@ static int commit_picker(DollyEndpointPicker *p) {
             dolly_surface_log_decimal(part_last,(part->start_bytes+part->length_bytes)/
                                       p->media_geometry.block_bytes-1u);
             snprintf(reason,sizeof(reason),
-                "Partition %s extends beyond the driver-reported range.\n"
-                "Last driver LBA: %s. Last RDB partition LBA: %s.\n"
-                "Outside reported range: %s sectors (%s).\n"
-                "Fill gap with 0s substitutes zeros for the missing data.\n"
-                "Use as-is attempts a read and may fail or return incorrect data.",
+                DOLLY_FORMAT(VIEW_PART_RANGE_WARNING, "Partition %s extends beyond the driver-reported range.\nLast driver LBA: %s. Last RDB partition LBA: %s.\nOutside reported range: %s sectors (%s).\nFill gap with 0s substitutes zeros for the missing data.\nUse as-is attempts a read and may fail or return incorrect data."),
                 part->label,driver_last,part_last,sectors,size);
             policy=(DollyOutsideRange)dolly_amiga_confirm_outside_range(p->window,reason);
             if(policy==DOLLY_RANGE_STRICT)return 0;
@@ -1279,12 +1277,12 @@ static void query_picker_unit(DollyEndpointPicker *p) {
             p->partition_count=p->partition_map.count;
     } else {
         strcpy(p->partition_map.status,
-               "Capacity unavailable; no partition scan");
+               DOLLY_TEXT(VIEW_NO_SCAN_CAPACITY));
     }
     if(!populate_partitions(p)) {
         p->partition_count=0;
         p->partition_scanned=0;
-        strcpy(p->partition_map.status,"Too many partitions");
+        strcpy(p->partition_map.status,DOLLY_TEXT(VIEW_TOO_MANY_PARTS));
         (void)populate_partitions(p);
     }
 }

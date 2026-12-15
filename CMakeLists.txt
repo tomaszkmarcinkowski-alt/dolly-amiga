@@ -411,7 +411,7 @@ if(DOLLY_NATIVE_ONLY)
     foreach(hftx_qa dolly-hftx-native-qa dolly-hftx-race-qa)
       add_executable(${hftx_qa} EXCLUDE_FROM_ALL tests/test_amiga_hfs_thread_native.c
         amiga/dolly_amiga_hfs.c amiga/dolly_amiga_hfs_thread.c amiga/dolly_amiga_diagnostic_file.c
-        amiga/dolly_amiga_restore_source.c amiga/dolly_amiga_plugin_catalog.c
+        amiga/dolly_amiga_restore_source.c amiga/dolly_amiga_plugin_catalog.c amiga/dolly_amiga_locale.c
         src/dolly_plugin_catalog.c src/dolly_block_source.c)
       target_include_directories(${hftx_qa} PRIVATE ${PROJECT_SOURCE_DIR}/amiga)
       target_compile_options(${hftx_qa} PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror
@@ -558,7 +558,7 @@ if(DOLLY_NATIVE_ONLY)
       dollyoperation dollyguimin dollyendpoint dollyamigawrite dollyrestoresource dollychecksum dollypaths amiga)
     # Private smoke using the identical native Unformat refusal presenter.
     add_executable(dolly-unformat-notice-qa EXCLUDE_FROM_ALL
-      amiga/dolly_unformat_notice_qa.c amiga/dolly_amiga_requester.c
+      amiga/dolly_unformat_notice_qa.c amiga/dolly_amiga_requester.c amiga/dolly_amiga_locale.c
       amiga/dolly_amiga_frame.c amiga/dolly_amiga_fonts.c amiga/dolly_amiga_group_frame.c
       amiga/dolly_amiga_io_settings.c src/dolly_maintenance_ata_rdb.c)
     target_compile_options(dolly-unformat-notice-qa PRIVATE
@@ -736,7 +736,7 @@ endif()
 add_test(NAME amiga_raw_output_64bit_guards COMMAND test-amiga-raw-output)
 
 add_executable(test-amiga-read-guard tests/test_amiga_read_guard.c
-  amiga/dolly_amiga_transfer_guard.c)
+  amiga/dolly_amiga_transfer_guard.c tests/locale_stub/english.c)
 target_include_directories(test-amiga-read-guard PRIVATE
   ${PROJECT_SOURCE_DIR}/tests/amiga_read_guard_mock ${PROJECT_SOURCE_DIR}/amiga)
 target_link_libraries(test-amiga-read-guard PRIVATE dollyendpoint)
@@ -849,6 +849,10 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
   add_test(NAME amiga_locale_catalog COMMAND "${Python3_EXECUTABLE}"
     "${PROJECT_SOURCE_DIR}/tests/test_amiga_locale_catalog.py")
+  add_test(NAME amiga_locale_release_inventory COMMAND "${Python3_EXECUTABLE}"
+    "${PROJECT_SOURCE_DIR}/tools/locale_release_diff.py")
+  set_tests_properties(amiga_locale_release_inventory PROPERTIES
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
   add_test(NAME disk_vet_sfs_export_cli COMMAND ${Python3_EXECUTABLE}
     ${PROJECT_SOURCE_DIR}/tests/test_sfs_export_cli.py $<TARGET_FILE:dolly-vet> $<TARGET_FILE:test-disk-vet>)
   add_test(NAME disk_vet_history_cli COMMAND ${Python3_EXECUTABLE}

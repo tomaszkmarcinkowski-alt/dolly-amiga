@@ -1,5 +1,6 @@
 """Check the catalog binary's IFF/STRS structure and AmigaPL characters."""
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -79,7 +80,7 @@ class CatalogTests(unittest.TestCase):
                     chunks, entries = read_catalog(out.read_bytes())
                     self.assertEqual(chunks[b"LANG"], lang + b"\x00")
                     self.assertEqual(chunks[b"CSET"], struct.pack(">I", codeset) + bytes(28))
-                    self.assertTrue(set(entries).issubset(range(1, 65)))
+                    self.assertTrue(set(entries).issubset(range(1, 1 + len(re.findall(r"^DOLLY_MESSAGE", SOURCE.read_text(), re.M)))))
                     self.assertGreater(len(entries), 45)
                     loaded[name] = entries
         self.assertEqual(loaded["polski-iso"][25], "Źródło".encode("iso8859_2"))

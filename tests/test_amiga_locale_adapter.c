@@ -38,6 +38,9 @@ STRPTR GetCatalogStr(struct Catalog *selected, LONG id, STRPTR fallback)
     ++lookups;
     if(id==DOLLY_MSG_SETTINGS)return (STRPTR)"Ustawienia";
     if(id==DOLLY_MSG_STOP)return (STRPTR)"";
+    if(id==DOLLY_MSG_MAIN_SCAN_COMPLETE)return (STRPTR)"Skan: %lu.";
+    if(id==DOLLY_MSG_MAIN_SCAN_STOPPED)return (STRPTR)"Unexpected %n.";
+    if(id==DOLLY_MSG_MAIN_AVERAGE)return (STRPTR)"Invalid %s %s.";
     return fallback;
 }
 void CloseCatalog(struct Catalog *selected)
@@ -61,6 +64,12 @@ int main(void)
             assert(lookups==DOLLY_MSG_COUNT-1);
             assert(!strcmp(DOLLY_TEXT(STOP),"Stop"));
             assert(!strcmp(DOLLY_TEXT(PAUSE),"Pause"));
+            assert(!strcmp(DOLLY_FORMAT(MAIN_SCAN_COMPLETE,"Scan complete: %lu unreadable sectors."),"Skan: %lu."));
+            assert(!strcmp(DOLLY_FORMAT(MAIN_SCAN_STOPPED,"Scan stopped: %lu unreadable sectors."),
+                           "Scan stopped: %lu unreadable sectors."));
+            assert(!strcmp(DOLLY_FORMAT(MAIN_AVERAGE,"\nAverage payload rate: %s."),
+                           "\nAverage payload rate: %s."));
+            assert(!strcmp(DOLLY_FORMAT(MAIN_SCAN_COMPLETE,"Wrong ID: %lu"),"Wrong ID: %lu"));
             assert(dolly_amiga_locale_use_english());
         } else {
             assert(lookups==0);

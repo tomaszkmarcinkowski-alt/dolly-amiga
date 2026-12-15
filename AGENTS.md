@@ -30,6 +30,7 @@ Dolly is a classic Amiga disk imaging, cloning, recovery and diagnostics project
 7. Flag limitations of the native partition reader (currently 512-byte sectors, bounded blocks, partial hybrid/NSD/TD64 support), and do not assume reported metadata equals active filesystem/controller settings.
 8. Preserve Dolly personality: sheep-themed `Sheep Counter`, system theme pens rather than hardcoded colors, professional diagnostics. The device and image inspection operation is `Information`.
 9. Update `docs/PLUGIN_API.md` and the installation ABI number when changing the filesystem plugin ABI. Keep the header and documentation in the same commit.
+10. Before each release, generate the localization delta against the previous released tag, check every changed label and its translations, rebuild all catalogs (including both Polish encodings), and verify the review list against the packaged build. See `docs/LOCALIZATION.md`.
 
 ## Existing developer workflow (user machine)
 WSL repo: `/home/alt/projekty/dolly-amiga-memory`

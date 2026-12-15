@@ -42,7 +42,7 @@ def labels(text):
         key, sep, value = line.partition("\t")
         if not sep or key in rows or "\t" in value:
             raise ValueError(f"line {line_no}: expected a unique key and a tab")
-        rows[key] = value
+        rows[key] = re.sub(r'\\([nts\\])', lambda m: {"n":"\n","t":"\t","s":" ","\\":"\\"}[m[1]], value)
     return rows
 
 
@@ -73,7 +73,7 @@ def compile_catalog(rows, translations, language, encoding, codeset):
         raise ValueError(f"unknown message IDs: {', '.join(sorted(unknown))}")
     for ident, symbol, fallback in rows:
         translation = translations.get(symbol, "")
-        if any(ord(ch) < 32 or ord(ch) == 127 for ch in fallback + translation):
+        if any((ord(ch) < 32 and ch not in "\n\t") or ord(ch) == 127 for ch in fallback + translation):
             raise ValueError(f"{symbol}: invalid plain label")
         if not translation or translation == fallback:
             continue  # locale.library will use built-in English for this ID.
@@ -96,7 +96,7 @@ def compile_catalog(rows, translations, language, encoding, codeset):
 
 def export_catcomp(directory, rows, translations, language, encoding, codeset):
     directory.mkdir(parents=True, exist_ok=True)
-    escape = lambda value: value.replace("\\", "\\\\")
+    escape = lambda value: value.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t")
     descriptor = "".join(f"{key} ({ident}//)\n{escape(value)}\n" for ident, key, value in rows)
     ct = [f"## version {VERSION}", f"## language {language}", f"## codeset {codeset}"]
     for _, key, _ in rows:

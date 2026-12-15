@@ -13,6 +13,14 @@ void dolly_amiga_locale_close(void);
 int dolly_amiga_locale_use_english(void);
 const char *dolly_amiga_text(DollyMessage message);
 
+/* Keep the literal argument so GCC/Clang still check the printf call.
+ * The selected catalog is not trusted as a variadic format string. */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format_arg(2)))
+#endif
+const char *dolly_amiga_format(DollyMessage message, const char *english);
+
 #define DOLLY_TEXT(key) dolly_amiga_text(DOLLY_MSG_##key)
+#define DOLLY_FORMAT(key, english) dolly_amiga_format(DOLLY_MSG_##key, (english))
 
 #endif

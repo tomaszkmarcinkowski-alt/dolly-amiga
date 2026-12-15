@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_fonts.h"
 #include "dolly_amiga_io_settings.h"
 #include <proto/dos.h>
@@ -111,17 +112,17 @@ const char *dolly_amiga_prefs_load(int argc,char **argv) {
     DollyFontChoice gui={0},log={0};
     uint32_t bytes,flags;
     BPTR f;
-    const char *error="Dolly could not read the preferences. Defaults will be used.";
+    const char *error=DOLLY_TEXT(DIALOG_PREFS_READ);
     if(!select_path(argc,argv)) {
         set_path(PREFS_DEFAULT);
-        return "The PREFS path is invalid. Defaults will be used.";
+        return DOLLY_TEXT(DIALOG_PREFS_PATH);
     }
     f=Open(prefs_path,MODE_OLDFILE);
     if(!f)return IoErr()==ERROR_OBJECT_NOT_FOUND?NULL:error;
     if(Read(f,header,26)!=26 || memcmp(header,"FORM",4) ||
        memcmp(header+8,"PREFPRHD",8) || get32(header+16)!=6)goto finish;
     if(header[20]!=PREFS_VERSION) {
-        error="The preferences file version is incompatible.\nDefaults will be used.";
+        error=DOLLY_TEXT(DIALOG_PREFS_VERSION);
         goto finish;
     }
     if(Read(f,header+26,16)!=16 || memcmp(header+26,"DOIO",4) ||

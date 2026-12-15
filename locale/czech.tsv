@@ -62,3 +62,562 @@ SELECTED_DEVICE	Vybrané zařízení
 FILE_INFO	Informace o souboru
 REGISTERED_DOS	Registrovaná zařízení DOS (jen čtení)
 CHOOSE_DRIVER	Vyberte ovladač zařízení
+DIALOG_RISK	Pokračujete na vlastní riziko.\nChybné použití může způsobit ztrátu dat. Nejprve zálohujte cíl.
+DIALOG_CHOICES_DELAY	Volby za %u s
+DIALOG_PROCEED_DELAY	Pokračování za %u s
+DIALOG_CONTINUE	Pokračovat
+DIALOG_UNFORMAT_NO_WRITE	Zápis po vrácení formátování je na tomto disku zakázán. Dolly zatím nemůže ověřit bezpečný zápis obnoveného souborového systému před obnovou DosType.
+DIALOG_NO_SECTORS	%s\n\nNebyl zapsán žádný sektor.
+DIALOG_UNFORMAT_BLOCK	Vrácení formátování - nelze pokračovat
+DIALOG_MOUNT	Připojit cílové svazky
+DIALOG_SAVE_RESTORE	Uložit soubor obnovy
+DIALOG_SELECT_FILE	Vybrat soubor...
+DIALOG_PROCEED	Pokračovat
+DIALOG_MORE	Více
+DIALOG_KEEP	Ponechat
+DIALOG_CLOSE	Zavřít
+DIALOG_DEST_WIDTH	+ Cíl
+DIALOG_REVIEW	Dolly - přehled varování
+DIALOG_TRANSFER_PREP	Příprava přenosu...
+DIALOG_DETAILS_LINE	\n\nPodrobnosti:\n
+DIALOG_BLOCKED	Operace zablokována
+DIALOG_BYPASS_4G	Obejít limit 4 GiB scsi.device
+DIALOG_VERIFY_WRITES	Ověřit zápis čtením sektorů
+DIALOG_HIDE_SPEED	Skrýt varování o rychlosti
+DIALOG_ALLOW_RANGE	Povolit oddíly mimo rozsah
+DIALOG_MOUNT_DEFAULT	Připojovat cílové svazky automaticky
+DIALOG_SAVE	Uložit
+DIALOG_RESET_AUTO	Obnovit Auto
+DIALOG_HELP_MASK	Mask: omezuje adresy DMA zařízení.
+DIALOG_HELP_BUF	BufMemType: typ paměti pro vyrovnávací paměť.
+DIALOG_HELP_MAX	MaxTransfer: limit jednoho požadavku.
+DIALOG_HELP_64	Použít READ64, pokud jej starý ovladač nabízí.
+DIALOG_HELP_VERIFY	Porovnávat zapsané sektory s původními daty.
+DIALOG_HELP_SPEED	Skrýt upozornění pro tutéž jednotku.
+DIALOG_HELP_RANGE	Číst zdrojové oddíly mimo limit ovladače.
+DIALOG_HELP_MOUNT	Předvolit připojení při potvrzení zápisu.
+DIALOG_HELP_SAVE	Uložit změny do souboru předvoleb.
+DIALOG_HELP_RESET	Zrušit přepsání pro jednotku. Potom uložte.
+DIALOG_HELP_CLOSE	Zavřít nastavení bez uložení změn.
+DIALOG_HELP_CENTER	Vycentrovat systémová okna nad nadřazeným oknem.
+DIALOG_PAGE_IO	Vstup/výstup
+DIALOG_OPTIONS	Možnosti
+DIALOG_CENTER	Vycentrovat okna Intuition
+DIALOG_SCREEN_FONT	<písmo obrazovky>
+DIALOG_SYSTEM_FONT	<systémové písmo>
+DIALOG_INTERFACE_FONT	Písmo rozhraní...
+DIALOG_LOG_FONT	Písmo protokolu...
+DIALOG_FONT_DEFAULT	Výchozí
+DIALOG_HELP_DEFAULT	Najeďte na prvek a zobrazí se jeho popis.
+DIALOG_SETTINGS_UNIT	Nastavení Dolly - %s / jednotka %lu
+DIALOG_SETTINGS_TITLE	Nastavení Dolly
+DIALOG_LEGEND_AUTO	Prázdné = Auto. Desítkově nebo 0x hex.
+DIALOG_LEGEND_SOURCE	Vyberte zdroj pro změnu parametrů I/O.
+DIALOG_SAVE_PREFS_ERR	Předvolby nelze uložit.
+DIALOG_IO_ERR	Neplatné nebo nedostupné nastavení I/O.
+DIALOG_PREFS_READ	Dolly nemůže načíst předvolby. Použije výchozí hodnoty.
+DIALOG_PREFS_PATH	Cesta PREFS je neplatná. Použijí se výchozí hodnoty.
+DIALOG_PREFS_VERSION	Verze souboru předvoleb není kompatibilní.\nPoužijí se výchozí hodnoty.
+DIALOG_LOG_FONT_TITLE	Dolly - písmo protokolu (pevná šířka)
+DIALOG_GUI_FONT_TITLE	Dolly - vyberte písmo rozhraní
+DIALOG_FONT_TITLE	Dolly - písmo
+DIALOG_NEED_FIXED	Vyberte dostupné písmo s pevnou šířkou.
+DIALOG_ABOUT_TITLE	Dolly - o programu
+DIALOG_ABOUT_SYSTEM	Dolly a systém
+DIALOG_ABOUT_DETAILS	%s\nVerze sestavení: %s\nDatum sestavení: %s\nABI modulů: %lu\nProcesor podle Exec: %s\nVolná paměť: celkem %lu KiB\nChip: %lu KiB. Fast: %lu KiB.
+DIALOG_MODULE_DETAILS	%.127s\nRevize modulu: %lu\nStav: %s
+DIALOG_LOADED	Načteno
+DIALOG_NOT_LOADED	Nenačteno
+DIALOG_FS_MODULES	Moduly souborových systémů
+DIALOG_NO_MODULES	Při spuštění nebyly nalezeny kompatibilní moduly.
+DIALOG_GUI	GUI
+MAIN_COUNTER_SCAN	Kontrola povrchu - Sheep Counter
+MAIN_COUNTER_IMAGE	Vytvořit obraz - Sheep Counter
+MAIN_GRID_LEGEND	1 blok =\s
+MAIN_SHOW_LOG	Zobrazit protokol
+MAIN_HIDE	Skrýt
+MAIN_CLOSE	Zavřít
+MAIN_ABORT	Přerušit
+MAIN_SAVE_LOG	Uložit protokol...
+MAIN_NOT_SELECTED	<nevybráno>
+MAIN_UNKNOWN	<nezjištěno>
+MAIN_PLUGIN_UNAVAILABLE	Dolly - Modul není dostupný
+MAIN_TRANSFER_BLOCKED	Dolly - Přenos zablokován
+MAIN_BUSY_QUIT	Operace probíhá. Nelze ukončit.
+MAIN_PAUSED	Operace pozastavena.
+MAIN_CONVERTED	Převod obrazu dokončen.
+MAIN_CONVERT_CANCELLED	Převod zrušen.
+MAIN_CONVERT_VERIFY	Převod a kontrola obrazu...
+MAIN_REMOUNT	 Pro připojení restartujte.
+MAIN_CHECKPOINT	Kontrola bodu obnovení
+MAIN_VERIFY_HFS	Kontrola změn HFS
+MAIN_VERIFY_APPLE	Kontrola disku Apple
+MAIN_VERIFY_DOLY	Kontrola IFF DOLY
+MAIN_SAVE_SFS	Ukládání kopie SFS
+MAIN_WRITE_HFS	Zápis HFS
+MAIN_WRITE_IMAGE	Zápis obrazu
+MAIN_CLONING	Klonování oddílu
+MAIN_COPY_SECTORS	Kopírování sektorů
+MAIN_IMAGE_CANCELLED	Vytváření obrazu zrušeno.
+MAIN_BUSY	Operace probíhá.
+MAIN_PICK_SOURCE	Vyberte zdroj.
+MAIN_PICK_TARGET	Vyberte cíl.
+MAIN_SOURCE_INCOMPATIBLE	Nekompatibilní zdroj. Vyberte jiný.
+MAIN_TARGET_INCOMPATIBLE	Nekompatibilní cíl. Vyberte jiný.
+MAIN_READY	Připraveno. Bez diskových operací.
+MAIN_ERRORS	Chyby:
+MAIN_BLOCKS	Bloky:
+MAIN_COUNTER_HEADING	Sheep Counter
+MAIN_COUNTER_TITLE	Dolly - Sheep Counter
+MAIN_SUMMARY	Dolly - Souhrn operace
+MAIN_RESULT_FAILED	Operace se nezdařila
+MAIN_RESULT_STOPPED	Operace zastavena
+MAIN_RESULT_BODY	Výsledek operace
+MAIN_CLEANUP	Dokončení
+MAIN_BUSY_TITLE	Dolly - Probíhá operace
+MAIN_CHECKPOINT_PROGRESS	Kontrola bodu obnovení...
+MAIN_RESUME_BLOCKED	Dolly - Obnovení zablokováno
+MAIN_CONVERT_BLOCKED	Dolly - Převod zablokován
+MAIN_CHECK_ENDPOINTS	Kontrola zdroje a cíle...
+MAIN_FONT_TITLE	Dolly - Písmo
+MAIN_FONT_FALLBACK	Zvolené písmo se na obrazovku nevejde. Dolly použije Topaz 8.
+MAIN_PREF_TITLE	Dolly - Nastavení
+MAIN_DONE	Dokončeno
+MAIN_FAILED	Selhalo
+MAIN_STOPPED	Zastaveno
+MAIN_READ_ERRORS	Dokončeno s chybami čtení
+MAIN_SCAN_COMPLETE	Kontrola dokončena: %lu nečitelných sektorů.
+MAIN_SCAN_STOPPED	Kontrola zastavena: %lu nečitelných sektorů.
+MAIN_OUTPUT_BYTES	\nBajty ve výstupním souboru: %s.
+MAIN_ELAPSED	\nUplynulo: %s. Aktivní čas: %s.
+MAIN_AVERAGE	\nPrůměrná rychlost přenosu: %s.
+MAIN_NO_SECTORS	Nebyly zapsány žádné sektory.
+MAIN_PARTLY_OVERWRITTEN	Cíl mohl být částečně přepsán.
+XFER_SHAPE_REQUIRED	Vyžaduje ShapeShifter 3.20+
+XFER_CLONE_PLAN	Plán klonování a změny velikosti
+XFER_SMART_PLAN	Plán Smart Copy
+XFER_RESUME_PLAN	Plán pokračování zápisu
+XFER_OVERWRITE	Přepsat cíl
+XFER_PROCEED	Pokračovat
+XFER_SHAPE_LARGE	Cílový oddíl má alespoň 2 GiB.\n
+XFER_SHAPE_HIGH	Cílový oddíl leží za prvními 4 GiB disku.\n
+XFER_SHAPE_CROSS	Cílový oddíl překračuje hranici 4 GiB disku.\n
+XFER_SHAPE_APPROVAL	%s%sTato konfigurace DeviceDisk funguje jen s programem ShapeShifter 3.20 nebo novějším od Lainea Jonese. Verze 3.11 může způsobit ztrátu dat.\nZdroj: %.90s\nCíl: %.110s\nPokračování přepíše %s sektorů od LBA %s a ověří zápis. Nejprve cíl zálohujte a odpojte v programu ShapeShifter.
+XFER_SPLIT	Obraz je nutné rozdělit
+XFER_CONFIRM_SPLIT	Potvrdit rozdělení
+XFER_SPACE_UNKNOWN	Volné místo nezjištěno
+XFER_SPACE_INSUFFICIENT	Nedostatek volného místa
+XFER_CONTINUE	Pokračovat
+XFER_PART_FAILED	Zápis části obrazu selhal
+XFER_RETRY_PART	Opakovat zápis části
+XFER_RETRY	Opakovat
+XFER_CHOOSE_DRAWER	Vybrat adresář...
+XFER_ENTIRE_DISK	Celý disk (RAW)
+XFER_SELECT	Vybrat
+XFER_KEEP_VOLUME_SIZE	Zachovat velikost svazku
+XFER_RESIZE_HFS	Změnit velikost HFS Standard
+XFER_CONFIRM_OUTPUT	Potvrdit zápis obrazu
+XFER_CREATE_IMAGE	Vytvořit obraz
+XFER_CHECKPOINT	Ověřený bod obnovení
+XFER_FIRST_PART	První část obrazu
+XFER_SAME_UNIT	Stejná jednotka
+XFER_UNKNOWN_VOLUME	Neznámý svazek obrazu
+XFER_CREATE_BLOCKED	Dolly - obraz nelze vytvořit
+XFER_HFS_EXPORT_BLOCKED	Dolly - vývoz HFS zablokován
+XFER_SOURCE_ISOLATION	Dolly - zdroj není izolován
+XFER_FILESYSTEM_INHIBITED	Dolly - souborový systém blokován
+XFER_RESTORE_COMPAT	Kompatibilita obnovení
+XFER_CANCEL_TRANSFER	Přenos se ruší. Obnovuje se přístup ke zdroji...
+XFER_CONV_TOO_LARGE	Rozbalený obraz překračuje limit souboru AmigaDOS (méně než 2 GiB).
+XFER_CONV_READ_MEM	Nedostatek paměti pro kontrolu nebo čtení zdrojového obrazu.
+XFER_CONV_UNSUPPORTED_DOLY	Nepodporovaná geometrie nebo kódování IFF DOLY.
+XFER_CONV_DOS_LIMIT	Zdroj nelze otevřít v rámci limitu souboru AmigaDOS daného 32bitovým číslem se znaménkem.
+XFER_CONV_BAD_DOLY	Neplatný nebo zkrácený obraz nebo seznam IFF DOLY.
+XFER_CONV_NONEMPTY	Vyberte neprázdný obraz s celými sektory o velikosti 512 bajtů.
+XFER_CONV_READ_SOURCE	Nelze přečíst zdrojový obraz nebo jeho sadu.
+XFER_CONV_CHOOSE_SOURCE_DEST	Vyberte zdrojový obraz a nový cílový obraz.
+XFER_CONV_DIFFERENT	Zdroj a cíl musí být různé soubory.
+XFER_CONV_OUTPUT_TYPE	Vyberte prostý RAW nebo nekomprimovaný IFF DOLY.
+XFER_CONV_ENCODING_DIFF	Vyberte jiné kódování obrazu. RAW, HDF a ADF jsou prosté obrazy.
+XFER_CONV_MEM	Nedostatek paměti pro převod obrazu.
+XFER_CONV_INPUT_CHANGED	Kódování vstupu se po výběru změnilo.
+XFER_CONV_FITS	Převedený obraz včetně hlaviček se musí vejít do souboru menšího než 2 GiB.
+XFER_CONV_BUFFER	Nedostatek paměti pro vyrovnávací paměť převodu.
+XFER_CONV_INVALID_DEST	Neplatný název cílového souboru nebo adresáře.
+XFER_CONV_HEADER	Nelze zapsat nebo ověřit hlavičku IFF DOLY.
+XFER_CONV_DECODE_PART	Nelze dekódovat nebo ověřit část IFF DOLY %lu/%lu. Konečný soubor nebyl vytvořen.
+XFER_CONV_PAYLOAD	Nelze dekódovat nebo ověřit data IFF DOLY. Konečný soubor nebyl vytvořen.
+XFER_CONV_FLAT_INCOMPLETE	Prostý zdroj se nepodařilo celý přečíst. Konečný soubor nebyl vytvořen.
+XFER_CONV_STAGED_WRITE	Nelze zapsat nebo ověřit dočasný výstup. Konečný soubor nebyl vytvořen.
+XFER_CONV_STAGED_INCOMPLETE	Převod není dokončen. Konečný soubor nebyl vytvořen.
+XFER_WRITE_REJECTED	Zápis byl odmítnut před odesláním.
+XFER_WRITE_FLUSH_FAILED	Vyprázdnění mezipaměti cíle selhalo.
+XFER_WRITE_VERIFY_FAILED	Kontrolní čtení cíle selhalo.
+XFER_WRITE_MISMATCH	Přečtená data se liší od zapsaných.
+XFER_WRITE_FAILED	Zápis do cíle selhal nebo nebyl dokončen.
+XFER_HFS_FINAL_AUDIT_FAILED	Zapsaný svazek HFS neprošel závěrečnou kontrolou.
+XFER_PARTS_UNRESOLVED	Nebyly nalezeny všechny části obrazu. Nebyly zapsány žádné sektory.
+XFER_TRANSFER_BLOCKED	Přenos zablokován.
+XFER_TRANSFER_CANCELLED	Přenos zrušen.
+VET_CANCEL	Zrušit
+VET_ABORT	Přerušit
+VET_REVIEW	Prohlédnout...
+VET_UNDELETE	Obnovit soubory
+VET_ACTIONS	Akce...
+VET_EXPORT	Exportovat...
+VET_UNDO_REPAIR	Vrátit opravu...
+VET_RESTORE	Obnovit...
+VET_REPAIR	Opravit...
+VET_RESUME	Pokračovat
+VET_PAUSE	Pozastavit
+VET_STOP	Zastavit
+VET_SAVE_LOG	Uložit protokol...
+VET_TITLE_VET	Dolly - Disk Vet
+VET_TITLE_RDB	Dolly - Obnova RDB
+VET_TITLE_UNDELETE	Dolly - Obnova souborů
+VET_TITLE_VALIDATE	Dolly - Ověření OFS/FFS
+VET_TITLE_UNFORMAT_OFS	Dolly - Vrátit formátování OFS/FFS
+VET_TITLE_UNFORMAT_SFS_PFS	Dolly - Vrátit formátování SFS/PFS
+VET_PAUSED	Pozastaveno
+VET_RECOVERING_FILES	Obnova souborů
+VET_RECHECK_SOURCE	Opětovná kontrola zdroje
+VET_ITEMS_FOUND	Nalezené položky
+VET_SELECTED_REBUILD	Vybráno k obnově struktury
+VET_SELECTED_RECOVERY	Vybráno k obnovení
+VET_STAGE_PREFIX	Fáze:\s
+VET_RESULT_PREFIX	Výsledek:\s
+VET_SECTORS_COPIED	Zkopírované sektory
+VET_SECTORS_SCANNED	Prohledané sektory
+VET_SECTORS_READ	Přečtené sektory
+VET_OP_RESULT	Výsledek operace
+VET_SAVED_FILE	Uložený soubor
+VET_TITLE_SFS_EXPORT	Dolly - Export SFS
+VET_TITLE_SFS_RECOVERY	Dolly - Obnova SFS
+VET_TITLE_DISK_REPAIR	Dolly - Oprava disku
+VET_TITLE_REPAIR	Disk Vet - Oprava
+VET_TITLE_REPAIR_COPY	Dolly - Oprava do kopie
+VET_TITLE_HFS_COPY	Disk Vet - Oprava HFS do kopie
+VET_TITLE_HFS_IN_PLACE	Disk Vet - Oprava HFS na místě
+VET_AUDIT_INCOMPLETE	Kontrola nedokončena
+VET_ISSUES_FOUND	Nalezeny problémy
+VET_NO_ISSUES	Provedené kontroly nezjistily problémy
+VET_STOPPED_LOG	Zastaveno; částečný protokol
+VET_SOURCE_FMT	Zdroj: %s
+VET_FILES_PROGRESS_FMT	Soubory: %u/%u
+VET_SELECTED_COUNT_FMT	Vybrané soubory: %u (%s.%u %s)
+VET_PREVIEW	Vrácení formátování - Náhled obnovy
+VET_SELECT_CONFLICT	Vrácení formátování - Konflikt výběru
+VET_VERIFY_SELECTION	Vrácení formátování - Ověřit výběr
+VET_SAVE_RESTORE_FILE	Vrácení formátování - Uložit soubor obnovy
+VET_CHECK_RESTORE_FILE	Vrácení formátování - Zkontrolovat soubor obnovy
+VET_ABORT_UNFORMAT	Dolly - Ukončit kontrolu obnovy
+VET_ABORT_UNDELETE	Dolly - Přerušit obnovu souborů
+VET_DISCARD_UNDO	Upozornění - Zahodit data pro vrácení
+VET_UNDELETE_RESULT	Dolly - Výsledek obnovy souborů
+VET_UNDELETE_TARGET	Dolly - Cíl obnovy souborů
+VET_EXPORT_TARGET	Dolly - Cíl exportu
+VET_RDB_ACTIONS	Akce RDB
+VET_RDB_RECONSTRUCTED	Rekonstruovaný RDB
+VET_SCANNED_DISK	Zkontrolovaný disk
+VET_SCANNED_IMAGE	Zkontrolovaný obraz
+VET_SFS_ACTIONS	Dolly - Akce SFS
+VET_SFS_FILES	Dolly - Soubory SFS
+VET_UNFORMAT_WARN_STOP	Upozornění - Vrácení formátování zastaveno
+VET_UNFORMAT_INTERRUPTED	Vrácení formátování - Přerušeno na oddílu
+VET_UNFORMAT_APPLY	Upozornění - Vrátit formátování
+VET_UNFORMAT_RESUME	Upozornění - Pokračovat ve vracení formátování
+VET_VERIFY_DISK	Ověřování zkontrolovaného disku
+VET_VERIFY_IMAGE	Ověřování zkontrolovaného obrazu
+VET_RECHECK_REPAIR_PLAN	Opětovná kontrola plánu opravy
+VET_AUDIT_REPAIRED_DISK	Kontrola opraveného disku
+VET_UNFORMAT_APPLYING	Vrácení formátování
+VET_UNFORMAT_RESUMING	Pokračování ve vracení formátování
+VET_VERIFY_PARTITION	Ověřování vybraného oddílu
+VET_SELECTION_VERIFIED	Výběr ověřen; disk nezměněn
+VET_SELECTION_UNVERIFIED	Výběr nebyl ověřen
+VET_RECOVERED	Obnoveno
+VET_SKIPPED_TARGET	Přeskočeno (chyba cíle)
+VET_SKIPPED_SOURCE	Přeskočeno (zdroj změněn nebo neověřen)
+VET_DBCLICK_MOVE_LISTS	Dvojklik přesune soubory mezi seznamy.
+VET_DBCLICK_PREVIEW	Dvojklik zobrazí náhled. [-] Nelze obnovit.
+VET_DBCLICK_MOVE	Dvojklik přesune soubory. [-] Nelze obnovit.
+VET_REPAIR_IN_PLACE	Opravit na místě
+VET_REPAIR_TO_IMAGE	Opravit do obrazu
+VET_RESTORE_JOURNAL	Načíst protokol opravy
+VET_RESTORE_BACKUP	Obnovit zálohu sektoru
+VET_SELECT_FILE	Vybrat soubor...
+VET_SELECT	Vybrat
+VET_REPAIR_PLAIN	Opravit
+VET_WRITE_COPY	Zapsat kopii
+VET_REVIEW_FILES	Prohlédnout soubory
+VET_WRITE_TO_DISK	Zapsat na disk...
+VET_SAVE_NEW_HDF	Uložit nový HDF...
+VET_CHECKING_PLAN	Kontrola plánu opravy...
+VET_CHECKING_HFS	Kontrola opravy HFS...
+VET_TITLE_HFS_REPAIR	Disk Vet - Oprava HFS
+VET_VERIFIED_HFS_REPAIR	Ověřená oprava HFS
+VET_VERIFIED_RESTORE_FILE	Ověřený soubor obnovy
+VET_VERIFIED_THREAD	Ověřený odkaz katalogu
+VET_WHOLE_BACKING_DISK	Celý podkladový disk
+VET_VERIFY_DISK_ACTION	Ověřte navrženou opravu odpojeného disku. Dolly před zápisem požádá o potvrzení.
+VET_NEW_IMAGE_ONLY	Zapište nový obraz a původní disk ponechte beze změny.
+VET_OPEN_DVM	Načtěte uložený protokol .dvm a před obnovou ověřte, že odpovídá tomuto disku.
+VET_OPEN_DVB	Načtěte uloženou zálohu .dvb a před obnovou ověřte původní sektor.
+VET_HFS_ASL_REQUIRED	Oprava na místě není dostupná a chybí dialog ASL pro výběr souboru.
+VET_HFS_COPY_FALLBACK	Oprava na místě nebyla dostupná. Žádné bajty se nezměnily. Opravit do nového obrazu?
+VET_RESTORE_FILE_VERIFIED	Soubor obnovy uložen a ověřen.
+VIEW_FIRST_SECTOR	První sektor
+VIEW_LAST_SECTOR	Poslední sektor
+VIEW_RETRIES	Opakování
+VIEW_SCAN_HINT	LBA nebo C/H/S (S od 1). Opakování: 0-255.
+VIEW_SCAN_PARAMS	Kontrola povrchu - Parametry
+VIEW_SCAN_BAD_INPUT	Zkontrolujte rozsah, pořadí sektorů a počet opakování.
+VIEW_LOG_SAVED	Protokol kontroly uložen
+VIEW_LOG_UNAVAILABLE	Cíl existuje nebo není přístupný
+VIEW_LOG_STAGE_FAIL	Dočasný soubor protokolu nelze vytvořit
+VIEW_LOG_STAGE_REMAINS	Uložení selhalo. Soubor .part zůstal
+VIEW_LOG_SAVE_FAIL	Protokol kontroly nelze uložit
+VIEW_LOG_SAVE_TITLE	Uložit protokol kontroly
+VIEW_LOG_SAVE_REQUEST_FAIL	Dialog pro uložení nelze otevřít
+VIEW_LOG_BAD_FILENAME	Neplatný název nebo adresář protokolu
+VIEW_LOG_EMPTY	Nebyly zachovány žádné záznamy.
+VIEW_LOG_NO_ERRORS	Bez opakování a chyb čtení.
+VIEW_LOG_PAGE	Strana %lu  |  %s
+VIEW_LOG_INCOMPLETE	Zkrácený protokol (nedostatek paměti)
+VIEW_LOG_PREVIOUS	Předchozí
+VIEW_LOG_NEXT	Další
+VIEW_LOG_SAVE	Uložit protokol
+VIEW_CLOSE	Zavřít
+VIEW_LOG_TITLE	Dolly - Protokol kontroly
+VIEW_COPIED	Zkopírováno do schránky
+VIEW_COPY_FAILED	Kopírování do schránky selhalo
+VIEW_UNIT_ROW	Jednotka %lu
+VIEW_PICK_UNIT	Vyberte jednotku...
+VIEW_QUERY_MAP	Načtěte data zařízení a mapu oddílů...
+VIEW_QUERY_DEVICE	Načtěte data zařízení
+VIEW_QUERY_NO_MEDIA	Dotaz selhal / bez média
+VIEW_UNAVAILABLE	Nedostupné
+VIEW_UNKNOWN	Neznámá
+VIEW_CHS	%lu cylindrů, %lu hlav, %lu sektorů
+VIEW_GEOMETRY	Geometrie: %s | Kapacita: %s%s
+VIEW_SECTOR_UNSUPPORTED	 | Nepodporovaný formát sektorů
+VIEW_PART_OUTSIDE	Mimo rozsah ovladače o %s sektorů (%s)
+VIEW_PICK_PART	Vyberte oddíl...
+VIEW_PAST_LIMIT	%s sektorů za limitem (%s)
+VIEW_MANIFEST_INVALID	Neplatný manifest IFF DOLY.
+VIEW_MANIFEST_SIZE	IFF DOLY: %lu částí, %s dekódovaných bajtů.
+VIEW_HEADER_INVALID	Neplatná hlavička IFF DOLY.
+VIEW_IFF_SIZE	IFF DOLY: %lu bajtů v souboru.
+VIEW_IFF_PART	IFF DOLY, část %lu/%lu: %s dekódovaných bajtů.
+VIEW_FILE_UNKNOWN	neznámý
+VIEW_NO_SOURCE_FILE	Nebyl vybrán zdrojový soubor.
+VIEW_EXT_ADF	ADF (přípona)
+VIEW_EXT_HDF	HDF (přípona)
+VIEW_EXT_RAW	RAW (přípona)
+VIEW_EXT_IFF	IFF? (přípona)
+VIEW_TYPE_UNKNOWN_SIZE	Typ: %s | Velikost: nedostupná
+VIEW_TYPE_SIZE	Typ: %s | Velikost: %lu bajtů
+VIEW_FIND_PART	Vyhledejte část obrazu: %s
+VIEW_PART_RANGE_WARNING	Oddíl %s přesahuje rozsah hlášený ovladačem.\nPoslední LBA ovladače: %s. Poslední LBA oddílu RDB: %s.\nMimo rozsah: %s sektorů (%s).\nVyplnění nulami nahradí chybějící data.\nPokus o čtení beze změn může selhat či vrátit nesprávná data.
+VIEW_NO_SCAN_CAPACITY	Kapacita nedostupná; bez kontroly oddílů
+VIEW_TOO_MANY_PARTS	Příliš mnoho oddílů
+VIEW_CURRENT	(Aktuální)\s
+VIEW_INFO_TITLE	Dolly - Informace
+VIEW_BLESS	Nastavit start
+VIEW_VOLUME_DETAILS	Informace o svazku
+VIEW_SYSTEM_FOLDERS	Systémové složky
+VIEW_NO_SYSTEM_FOLDERS	Žádné ověřené systémové složky.
+VIEW_MAC_SELECT_TITLE	Dolly - Vyberte oddíl Macintosh
+VIEW_MAC_VOLUME	Svazek Macintosh
+VIEW_MAC_SELECT_DETAILS	%s, %s bajtů. Prohlédněte svazek a jeho systémové složky.
+VIEW_SELECT	Vybrat
+VIEW_VOL_UNVERIFIED	Svazek: neověřen
+VIEW_FS_TYPE	Souborový systém: %s
+VIEW_VOL_CAPACITY	Kapacita: %s bajtů
+VIEW_VOL_FREE_UNVERIFIED	Volné místo: neověřeno
+VIEW_LIST_SYS_NOMEM	Nedostatek paměti pro výpis systémových složek.
+VIEW_VOL_LABEL	Svazek: %s
+VIEW_VOL_FREE	Volné místo: %s bajtů
+VIEW_HFS_HEADER_FAIL	Hlavičku vybraného svazku HFS nelze ověřit.
+VIEW_SHOW_SYS_NOMEM	Nedostatek paměti pro zobrazení systémových složek.
+VIEW_BLESS_IN_PLACE	Změna startu upraví vybraný svazek přímo.
+VIEW_BLESS_CLASSIC_ONLY	Změní se jen metadata Classic. Na 68k nelze spustit.
+VIEW_NOT_HFS_IMAGE	Nepodporovaný obraz HFS
+VIEW_BLESS_QUESTION	Nastavit start ze složky %.86s (Mac OS %u.%u.%u)?\n%s%s
+VIEW_BLESS_ORIGINAL	Změní se původní obraz, ne kopie.
+VIEW_BLESS_DISK	Vybraný disk se změní přímo. Nejprve zastavte ShapeShifter.
+VIEW_BLESS_NOT_68K	\nZ HFS Plus/HFSX nelze na 68k spustit systém.
+VIEW_CHANGE_SYS_FOLDER	Změnit systémovou složku
+VIEW_BLESS_OPEN_LOCK	Obraz HFS nelze uzamknout pro výhradní zápis.
+VIEW_BLESS_REOPEN_IMAGE	Tentýž obraz HFS nelze znovu otevřít.
+VIEW_BLESS_REOPEN_DISK	Vybraný disk nelze znovu otevřít pro zápis v daném rozsahu.
+VIEW_BLESS_VERIFY_ACCESS	Přístup k vybranému oddílu HFS nelze ověřit.
+VIEW_INHIBIT_HANDLER_FAIL	Obsluhu DOS připojeného svazku nelze zablokovat.
+VIEW_INHIBIT_STILL_ONLINE	Svazek po Inhibit zůstal připojený.
+VIEW_BLESS_PART_CHANGED	Oddíl HFS se změnil. Znovu otevřete Informace.
+VIEW_BLESS_VERIFY_NOMEM	Nedostatek paměti k ověření vybrané systémové složky.
+VIEW_BLESS_VERIFY_LIST	Seznam systémových složek nelze ověřit.
+VIEW_BLESS_LIST_CHANGED	Systémové složky se změnily. Před změnou startu znovu otevřete Informace.
+VIEW_BLESS_HEADER_CHANGED	Hlavička HFS se před zápisem změnila. Nic nebylo uloženo.
+VIEW_BLESS_VERIFY_RESTORED	Nové nastavení startu nelze ověřit. Původní volba byla obnovena.
+VIEW_BLESS_RESTORE_FAIL	Nastavení startu nelze zapsat ani obnovit. Před použitím zkontrolujte obraz.
+VIEW_UPDATE_REJECTED	Ovladač odmítl CMD_UPDATE. Žádný sektor nebyl zapsán.
+VIEW_BLESS_VERIFY_SECTOR_RESTORED	Nové nastavení startu nelze ověřit. Původní sektor byl obnoven.
+VIEW_BLESS_VERIFY_SECTOR_FAIL	Hlavičku HFS nelze ověřit ani obnovit. Před použitím zkontrolujte oddíl.
+VIEW_BLESS_INHIBIT_LATCHED	Startovní složka nastavena, ale blokaci Inhibit nelze zrušit.
+VIEW_INHIBIT_RELEASE_FAIL	Blokaci Inhibit vybraného oddílu nelze zrušit.
+VIEW_BLESS_CLOSE_FAIL	Nastavení startu bylo ověřeno čtením, ale FileDisk nelze zavřít. Před použitím jej ověřte.
+VIEW_BLESS_DONE	Startovní složka nastavena na vybraném svazku.
+VIEW_PART_COUNT	%lu oddílů %s
+VIEW_PART_DETAILS	Detaily oddílu
+VIEW_PART_PROMPT	Vyberte oddíl
+VIEW_NO_PARTS	Žádné oddíly k zobrazení
+VIEW_RESTORE_RDB	Obnovit RDB
+VIEW_BACKUP_MBR	Záloha MBR
+VIEW_BACKUP_RDB	Záloha RDB
+VIEW_SUMMARY_TITLE	Dolly - Souhrn operace
+VIEW_RECOVERY_SAVED_AS	Záchranná kopie uložena jako "%s".
+VIEW_RECOVERY_COPY	Záchranná kopie
+VIEW_SAVE_MBR_TITLE	Uložit zálohu MBR
+VIEW_SAVE_RDB_TITLE	Uložit zálohu RDB
+VIEW_BACKUP_BAD_NAME	Neplatný název nebo adresář zálohy
+VIEW_TEMP_BACKUP_FAIL	Dočasný soubor zálohy není dostupný
+VIEW_BACKUP_LOCK_FAIL	Adresář zálohy nelze uzamknout
+VIEW_BACKUP_CANCELLED	Záloha tabulky oddílů byla zrušena
+VIEW_BACKUP_CREATE_FAIL	Soubor zálohy nelze vytvořit
+VIEW_BACKUP_MBR_DONE	Záloha MBR uložena
+VIEW_BACKUP_RDB_DONE	Záloha RDB uložena
+VIEW_BACKUP_PUBLISH_REMOVED	Zálohu nelze dokončit. Dočasný soubor byl odstraněn.
+VIEW_BACKUP_FAILED	Záloha tabulky oddílů selhala
+VIEW_BACKUP_PUBLISH_LEFT	Zálohu nelze dokončit. Dočasný soubor .part zůstal.
+VIEW_BACKUP_PART_REMAINS	Záloha selhala. Soubor .part zůstal
+VIEW_BACKUP_SUMMARY	%s - %s\nZdroj: "%s / jednotka %lu"\nCíl: "%s"\n%s: %lu z %lu.\n%s: %s.
+VIEW_DONE	Dokončeno
+VIEW_FAILED	Selhalo
+VIEW_EXPORTED_SECTORS	Exportované sektory
+VIEW_STAGED_SECTORS	Celé sektory v dočasném souboru
+VIEW_OUTPUT_BYTES	Bajty ve výstupním souboru
+VIEW_STAGED_BYTES	Bajty v celých dočasných sektorech
+VIEW_EDIT	Editace
+VIEW_NOT_QUERIED	Nenačteno
+VIEW_PART_SCAN_UNAVAILABLE	Kontrola oddílů nedostupná
+VIEW_QUERY_CAPACITY_UNVERIFIED	Dotaz selhal: kapacita média neověřena
+VIEW_NO_SOURCE	Bez zdroje
+VIEW_SOURCE_INFO_UNSUPPORTED	Informace pro tento typ zdroje zatím nejsou podporovány
+VIEW_CLICK_TO_COPY	Kliknutím na záhlaví či řádek jej zkopírujete
+MAIN_HINT_SCAN	Kontrola bloků zdroje bez zápisu.
+MAIN_HINT_INFO	Prohlédněte zařízení a rozložení oddílů.
+MAIN_HINT_COPY	Zkopírujte bloky ze zdroje do cíle.
+MAIN_HINT_RESTORE	Obnovte obraz ze souboru do cíle.
+MAIN_HINT_IMAGE	Vytvořte soubor obrazu z vybraného zdroje.
+MAIN_HINT_VET	Disk Vet: zkontrolujte metadata OFS/FFS nebo podporovaného SFS.
+MAIN_HINT_RDB	Obnova RDB: prohlédněte zachované bloky PART bez zápisu.
+MAIN_ALLOC_BITMAP	Čtení alokační mapy...
+MAIN_READY_INFO	Připraveno k zobrazení informací.
+MAIN_READY_AUDIT	Připraveno ke kontrole systému souborů bez zápisu.
+MAIN_READY_SCAN	Připraveno ke kontrole povrchu bez zápisu.
+MAIN_READY_IMAGE	Připraveno k vytvoření obrazu.
+MAIN_READY_CONVERT	Připraveno k převodu obrazu disku.
+MAIN_OTHER_TARGET	Vyberte jiný cílový soubor.
+MAIN_READY_RDB	Připraveno k obnově RDB bez zápisu.
+MAIN_SELECT_SOURCE_IMAGE	Vyberte zdrojový soubor obrazu.
+MAIN_SELECT_TARGET_IMAGE	Vyberte soubor obrazu pro zápis.
+MAIN_NO_TARGET	Tato operace nevyžaduje cíl.
+MAIN_CANT_INFO	Nelze otevřít Informace.
+MAIN_CANT_VET	Nelze otevřít Disk Vet.
+MAIN_CANT_RDB	Nelze otevřít obnovu RDB.
+MAIN_CANT_COUNTER	Nelze otevřít Sheep Counter.
+MAIN_CANT_ABOUT	Nelze otevřít O programu.
+MAIN_CANT_LOG	Nelze otevřít protokol kontroly povrchu.
+MAIN_CHECK_NAMES	Kopírování dokončeno. Kontrola názvů v cíli...
+MAIN_RELEASE_SOURCE	Dokončení přenosu. Obnovení přístupu ke zdroji...
+MAIN_CHECKPOINT_SAVED	Zachovaný obraz a bod obnovení jsou k dispozici.
+VIEW_RESTORE_TITLE	Dolly - Obnovit RDB
+VIEW_RESTORE_WARNING	Obnovit RDB na %s / jednotka %lu.
+VIEW_RESTORE_WARNING_GENERIC	Obnovit RDB na vybraném zařízení.
+VIEW_ASL_UNAVAILABLE	Dialog ASL pro výběr souboru není dostupný.
+VIEW_RESTORE_TARGET_UNVERIFIED	Cílové zařízení a geometrii nelze ověřit.
+VIEW_RESTORE_MBR_TARGET	Cíl obsahuje MBR. Obnovení RDB vyžaduje stávající RDB.
+VIEW_RESTORE_NO_RDB	Na cíli nebyl nalezen kompatibilní RDB.
+VIEW_RESTORE_ROM_ONLY	Obnovení RDB vyžaduje scsi.device z ROM.
+VIEW_RESTORE_RESERVED_RANGE	Vyhrazená oblast RDB cíle je mimo podporovaný rozsah.
+VIEW_RESTORE_OPEN_FAILED	Zálohu RDB nelze otevřít.
+VIEW_RESTORE_PATHS_UNVERIFIED	Umístění zálohy a záchranné kopie nelze ověřit.
+VIEW_RESTORE_REOPEN_INFO	RDB ověřen. Pro aktualizaci znovu otevřete Informace.
+VIEW_CANCELLED	Zrušeno
+VIEW_BACKUP_IDENTICAL	Již odpovídá záloze
+VIEW_RESTORE_SUMMARY	Obnovení RDB - %s\nZdroj: "%s"\nCíl: "%s / jednotka %lu"\nPorovnáno sektorů: %lu z %lu.\nJiž shodné sektory: %lu.\nZapsané a ověřené sektory: %lu (%lu bajtů).
+VIEW_RESTORE_REREAD	\nShodné sektory při závěrečném čtení: %lu z %lu.
+XFER_KEEP_HFS	Ponechat HFS+
+XFER_CONVERT	Převést
+XFER_OMIT	Vynechat uvedené položky
+XFER_HFS_FOUND	Nalezen HFS+/X
+XFER_HFS_INTRO	Zdroj používá Mac OS Extended (HFS+ nebo HFSX). Macintosh 68k z něj nelze spustit.
+XFER_HFS_RAW_HINT	Vyberte Ponechat HFS+ a pokračujte bez převodu.
+XFER_HFS_CAN_CONVERT	%s Dolly jej může převést na HFS Standard.
+XFER_HFS_NO_CONVERT_OP	%s Tato operace neumožňuje převod na HFS Standard. %s
+XFER_HFS_NO_NAME_ENCODING	%s Převod na HFS Standard není možný. Názvy souborů obsahují znaky mimo sady Roman i CE. %s
+XFER_HFS_NO_CONVERT_ONE	%s Převod na HFS Standard není možný. %s %s
+XFER_HFS_NO_CONVERT_BOTH	%s Převod na HFS Standard není možný.\nRoman: %s\nCE: %s\n%s
+XFER_HFS_OS_FOUND	Nalezen MacOS %s
+XFER_HFS_NEW_OS	Zdroj obsahuje Mac OS %s. ShapeShifter podporuje nejvýše Mac OS 8.1, takže tento systém nespustí. Lze jej však zkopírovat.
+XFER_HFS_ONLY_ROMAN	Všechny názvy zachová jen Roman.
+XFER_HFS_ONLY_CE	Všechny názvy zachová jen CE.
+XFER_HFS_HINT_ROMAN	Zdroj naznačuje Roman.
+XFER_HFS_HINT_CE	Zdroj naznačuje CE.
+XFER_HFS_HINT_DEFAULT	Zdroj kódování neurčuje. Výchozí je Roman.
+XFER_HFS_ENCODING_HINT	Roman znamená Macintosh Roman, CE znamená Macintosh Central European. %s Vyberte kódování cílového Macu.%s
+XFER_HFS_OMISSION_HINT	 Po výběru převodu se zobrazí seznam volitelných metadat k vynechání.
+XFER_HFS_NAME_ENCODING	Kódování názvů
+XFER_HFS_ROMAN_BLOCKED	Roman nedostupný
+XFER_HFS_CE_BLOCKED	CE nedostupné
+VET2_DISCARD_DRAFT	Zahodit návrh na vrácení formátování? Žádné sektory nebyly zapsány.
+VET2_ABORT_UNDELETE_PROMPT	Přerušit obnovu a zahodit výsledky hledání?\nŽádné soubory se neobnoví.
+VET2_NO_JOURNAL_UNDO	Protokol opravy nebyl uložen. Zavřením Disk Vet ztratíte možnost vrátit opravu z paměti.
+VET2_HISTORICAL_NOT_VERIFIED	Dřívější obsah nebyl ověřen. Žádné sektory se nezapíšou.
+VET2_NO_SECTORS_CANCELLED	Zrušeno. Žádné sektory nebyly zapsány.
+VET2_NO_SECTORS_SELECTION	Výběr byl zrušen. Žádné sektory nebyly zapsány.
+VET2_DISK_BUSY_RDB	Prohledaný zdroj se změnil nebo je disk nyní připojen. Žádné sektory nebyly zapsány.
+VET2_ONLY_SCANNED_DEVICE	Změní se pouze prohledané zařízení a jednotka. Kopie pro obnovu je v samostatném souboru.
+VET2_ONLY_SCANNED_IMAGE	Změní se pouze prohledaný obraz. Kopie pro obnovu je v samostatném souboru.
+VET2_VERIFY_BACKUP_PREWRITE	Nejprve se uloží ověřená záloha. Zapíše se jediný sektor. Disk zůstane odpojený.
+VET2_NO_BACKUP_LOSES_UNDO	Záložní soubor se neuloží. Zavřením Disk Vet nebo restartem ztratíte možnost opravu vrátit.
+VET2_AUDIT_FAILED_KEEP_BACKUP	Sektor se zapsal, ale závěrečná kontrola neprošla. Disk nepřipojujte a zálohu si ponechte.
+VET2_AUDIT_FAILED_KEEP_OPEN	Sektor se zapsal, ale závěrečná kontrola neprošla. Nechte Disk Vet otevřený a disk odpojený.
+VET2_JOURNAL_MISMATCH	Protokol neodpovídá odpojenému disku nebo vybranému oddílu. Žádné sektory nebyly zapsány.
+VET2_NEW_JOURNAL_VOLUME	Zvolte nový protokol na jiném trvalém svazku. Žádné sektory nebyly zapsány.
+VET2_JOURNAL_UNDO_DAMAGE	Disk musí odpovídat protokolu. Disk nepřipojujte: operace obnoví původní poškození.
+VET2_SESSION_UNDO_LOSS	Zavřením Disk Vet nebo restartem Amigy ztratíte možnost opravu vrátit. Žádný soubor se neuloží.
+VET2_JOURNAL_BEFORE_REPAIR	Nejprve se uloží ověřený protokol pro vrácení oprav. Disk nepřipojujte během opravy ani po jejím přerušení.
+VET2_JOURNAL_DURABILITY_FAILED	Protokol se nepodařilo uložit, vyprázdnit vyrovnávací paměť a ověřit na záložním svazku. Žádné sektory nebyly zapsány.
+VET2_WRITE_INTERRUPTED_SESSION	Zápis byl přerušen nebo nebyl ověřen. Nechte Disk Vet otevřený a disk odpojený. Zkuste vrátit opravu.
+VET2_WRITE_INTERRUPTED_JOURNAL	Zápis byl přerušen nebo nebyl ověřen. Protokol si ponechte. Disk nepřipojujte, načtěte protokol opravy.
+VET2_NO_PRE_FORMAT_IMAGE	Obraz před formátováním není potřeba. Data souborů se neobnoví.
+VET2_KEEP_RESTORE_SEPARATE	Soubor obnovy, potvrzení a referenční obraz uchovávejte mimo vybraný oddíl.
+MAIN_SUMMARY_BASE	%s - %s\nZdroj: "%s"\nCíl: "%s"\nZpracované sektory: %s z %s (%lu B/sektor).\n%s: %s.
+MAIN_SUMMARY_SCAN	\nPožadovaný rozsah LBA: %s až %s.\nChyby čtení: %lu. Opakování: %lu.
+MAIN_SUMMARY_STOP	%s\nZdroj: "%s"\nCíl: "%s"
+MAIN_COMMITTED	\nDříve potvrzené bajty: %s.
+MAIN_READBACK	\nBajty ověřené zpětným čtením: %s.
+MAIN_OMITTED	\nVynechané volné sektory: %s.
+MAIN_CHECKED	\n%s, ověřené bajty: %s.
+MAIN_TRANSFER_NO_MEM	Nedostatek paměti pro přípravu kopírování nebo obnovy. Nebyly zapsány žádné sektory.
+MAIN_PICKER_NO_MEM	Nedostatek paměti pro otevření výběru zařízení.
+MAIN_RESTORE_FILE	Dolly - Soubor pro obnovení operace
+XFER_FS_STILL_DISMOUNTED	Dolly - souborový systém zůstává odpojen
+XFER_DRIVER_NOT_ROM_SCSI	Vybraný ovladač neodpovídá požadovanému scsi.device v ROM.
+XFER_RECOVERY_DISTINCT_UNIT	Kopii pro obnovu je nutné uložit na jinou jednotku.
+XFER_RDB_TARGET_PLAN	Dolly - plán cílového RDB
+XFER_FS_ANALYSIS_BLOCKED	Analýza souborového systému zablokována
+XFER_EQUAL_PART_SIZE	Dolly - stejně velké oddíly
+XFER_RENAME_INCOMPLETE	Dolly - přejmenování nedokončeno
+XFER_RENAME_UNSAFE	Kopírování bylo dokončeno. Název cíle nebylo možné bezpečně změnit.
+XFER_RENAME_WRITE_UNVERIFIED	Kopírování bylo dokončeno. Ověření zápisu metadat cíle selhalo. Před připojením cíl zkontrolujte.
+XFER_RENAME_TARGET_CHANGED	Kopírování bylo dokončeno. Dolly přerušil přejmenování, protože se změnil cíl nebo názvy DOS.
+XFER_DEST_VOLUMES	Dolly - cílové svazky
+XFER_NO_MOUNTABLE_VOLUME	Nebyl nalezen celý podporovaný svazek k připojení.
+XFER_MOUNT_REVALIDATION_FAILED	Nelze znovu ověřit cíl nebo otevřít prostředky k připojení.
+XFER_DEST_MOUNTING	Dolly - připojení cíle
+XFER_NAME_REVIEW_UNAVAILABLE	Dolly - přehled názvů není dostupný
+XFER_NAME_REVIEW_FAILED	Kopírování bylo dokončeno. Dolly nemohl připravit přehled názvů.
+XFER_TRANSFER_COMPLETE	Dolly - přenos dokončen

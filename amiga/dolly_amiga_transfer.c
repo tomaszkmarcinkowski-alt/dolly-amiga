@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
 #include "dolly_shapeshifter_resize.h"
 #endif
@@ -391,7 +392,7 @@ static void release_inhibited_mounts(DollyAmigaTransfer *t,DollyMountList *list)
         if(mount->suspended && !dolly_amiga_inhibit_mount(mount,0)) {
             char message[120];
             snprintf(message,sizeof(message),"Could not re-enable \"%s\".",mount->device);
-            dolly_amiga_easy_request(t->parent,"Dolly - Filesystem still dismounted",
+            dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_FS_STILL_DISMOUNTED),
                                     message,"OK",NULL,NULL);
         }
     }
@@ -404,8 +405,8 @@ int dolly_amiga_prepare_rdb_unmount(struct Window *parent,const char *driver,ULO
     unsigned i;
     int ok=0;
     if(!dolly_amiga_probe_rom_scsi(unit)) {
-        dolly_amiga_easy_request(parent,"Dolly - Restore RDB",
-            "The selected driver does not match the required ROM scsi.device.","OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(VIEW_RESTORE_TITLE),
+            DOLLY_TEXT(XFER_DRIVER_NOT_ROM_SCSI),"OK",NULL,NULL);
         return 0;
     }
     t=calloc(1,sizeof(*t));
@@ -417,19 +418,19 @@ int dolly_amiga_prepare_rdb_unmount(struct Window *parent,const char *driver,ULO
     t->device.unit=unit;
     t->target.length=capacity;
     if(!snapshot_destination_mounts(t)) {
-        dolly_amiga_easy_request(parent,"Dolly - Restore RDB",
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(VIEW_RESTORE_TITLE),
              t->failure?t->failure:"Cannot inspect destination mounts.","OK",NULL,NULL);
         goto out;
     }
     for(i=0;i<t->target_mounts.count;++i) {
         if(dolly_amiga_lock_uses_mount(recovery_drawer,&t->target_mounts.entries[i])) {
-            dolly_amiga_easy_request(parent,"Dolly - Restore RDB",
-                "The recovery copy must be saved on a different unit.","OK",NULL,NULL);
+            dolly_amiga_easy_request(parent,DOLLY_TEXT(VIEW_RESTORE_TITLE),
+                DOLLY_TEXT(XFER_RECOVERY_DISTINCT_UNIT),"OK",NULL,NULL);
             goto out;
         }
     }
     ok=unmount_transfer_destination(t);
-    if(!ok)dolly_amiga_easy_request(parent,"Dolly - Restore RDB",
+    if(!ok)dolly_amiga_easy_request(parent,DOLLY_TEXT(VIEW_RESTORE_TITLE),
              t->failure?t->failure:"Cannot verify that the destination is offline.","OK",NULL,NULL);
 out:
     dolly_warnings_clear(&warnings);
@@ -617,7 +618,7 @@ static ULONG minimum_mount_handler_version(ULONG type) {
 
 TRANSFER_UI_SIZE static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfaceScan *source,
                                           DollySurfaceScan *target,int supported_copy,int *outcome) {
-    DollyWarnings review={.window_title="Dolly - Destination RDB plan",.information_only=1};
+    DollyWarnings review={.window_title=DOLLY_TEXT(XFER_RDB_TARGET_PLAN),.information_only=1};
     DollyNativePartitionMap *map=malloc(sizeof(*map));
     DollyNativeRdbEdit edit={0};
     DollyRdbCopyPlan *plan=&edit.plan;
@@ -721,7 +722,7 @@ TRANSFER_UI_SIZE static const char *review_rdb_copy_layout(struct Window *parent
                   "Preview only. Applying requires a supported copy mode, a separate ROM scsi.device unit, "
                   "a supported RDB and a suitable handler.");
     if(!can_apply) {
-        dolly_amiga_easy_request(parent,"Dolly - Destination RDB plan",details,"OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_RDB_TARGET_PLAN),details,"OK",NULL,NULL);
         error=NULL;
         goto done;
     }
@@ -747,7 +748,7 @@ TRANSFER_UI_SIZE static const char *review_rdb_copy_layout(struct Window *parent
     if(result.recovery_saved) {
         snprintf(details,sizeof(details),"%s\nRecovery copy: %.255s",
                  error?error:"The PART change was verified. Select the destination again before copying.",recovery);
-        dolly_amiga_easy_request(parent,"Dolly - Destination RDB plan",details,"OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_RDB_TARGET_PLAN),details,"OK",NULL,NULL);
         error=NULL;
     }
 done:
@@ -957,7 +958,7 @@ done:
     }
     if(problem) {
         dolly_warnings_clear(&results);
-        dolly_amiga_easy_request(parent,"Filesystem analysis blocked",problem,"OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_FS_ANALYSIS_BLOCKED),problem,"OK",NULL,NULL);
     }
     dolly_amiga_plugin_close(&module);
     if(results.count)(void)dolly_warnings_review(parent,&results);
@@ -1064,7 +1065,7 @@ TRANSFER_UI_SIZE static int add_volume_overwrite_warning(DollyWarnings *warnings
              "%s\nA recognized filesystem and its contents will be permanently overwritten "
              "or lost in the destination range. Back up the destination before continuing.",
              details);
-    DollyWarning *warning=dolly_warning_add(warnings,title,message,"Proceed");
+    DollyWarning *warning=dolly_warning_add(warnings,title,message,DOLLY_TEXT(XFER_PROCEED));
     if(!warning)return 0;
     warning->delay_seconds=10u;
     return 1;
@@ -1154,7 +1155,7 @@ static int continue_macintosh_review(DollyWarnings *review,int action,void *cont
     const DollyHfsPlusLossReview *losses=context;
     if(action!=2 || !losses || !losses->count)return action;
     if(!append_hfs_omissions(review,losses))return -1;
-    review->action_all="Omit listed items";
+    review->action_all=DOLLY_TEXT(XFER_OMIT);
     review->alternate_all=NULL;
     review->alternate_cycle=NULL;
     return 0;
@@ -1173,8 +1174,8 @@ TRANSFER_UI_SIZE static int review_macintosh_warnings(struct Window *parent,Doll
                                       const DollyWarningCycle *cycle,unsigned hint,DollyHfsPlusLossReview *losses,
                                       const char *roman_refusal,const char *ce_refusal) {
     DollyWarnings standalone={.window_title="Dolly - Review warnings",
-                          .action_all=extended?"Keep HFS+":"Continue",
-                          .alternate_all=cycle?"Convert":NULL,.alternate_cycle=cycle,
+                          .action_all=extended?DOLLY_TEXT(XFER_KEEP_HFS):DOLLY_TEXT(XFER_CONTINUE),
+                          .alternate_all=cycle?DOLLY_TEXT(XFER_CONVERT):NULL,.alternate_cycle=cycle,
                           .keep_window=continuing!=NULL};
     DollyWarnings *review=continuing?continuing:&standalone;
     if(continuing)*continuing=standalone;
@@ -1188,59 +1189,58 @@ TRANSFER_UI_SIZE static int review_macintosh_warnings(struct Window *parent,Doll
 #endif
     int answer=0;
     if(extended) {
-        const char *intro="Mac OS Extended (HFS+ or HFSX) was found in the source. "
-                          "This filesystem is not bootable on 68k Macintosh.";
-        const char *raw="Choose Keep HFS+ to continue without conversion.";
+        const char *intro=DOLLY_TEXT(XFER_HFS_INTRO);
+        const char *raw=DOLLY_TEXT(XFER_HFS_RAW_HINT);
         char message[620];
         if(convert)
-            snprintf(message,sizeof(message),"%s Dolly can convert it to HFS Standard.",intro);
+            snprintf(message,sizeof(message),DOLLY_FORMAT(XFER_HFS_CAN_CONVERT,"%s Dolly can convert it to HFS Standard."),intro);
         else if(!cycle)
-            snprintf(message,sizeof(message),"%s Cannot convert to HFS Standard in this operation. %s",
+            snprintf(message,sizeof(message),DOLLY_FORMAT(XFER_HFS_NO_CONVERT_OP,"%s Cannot convert to HFS Standard in this operation. %s"),
                      intro,raw);
         else if(!strcmp(roman_refusal,DOLLY_HFS_ROMAN_NAME_REFUSAL) &&
                 !strcmp(ce_refusal,DOLLY_HFS_CE_NAME_REFUSAL))
-            snprintf(message,sizeof(message),"%s Cannot convert to HFS Standard. "
-                     "The filenames use characters outside of Roman and CE scripts. %s",intro,raw);
+            snprintf(message,sizeof(message),DOLLY_FORMAT(XFER_HFS_NO_NAME_ENCODING,"%s Cannot convert to HFS Standard. "
+                     "The filenames use characters outside of Roman and CE scripts. %s"),intro,raw);
         else if(!strcmp(roman_refusal,ce_refusal))
-            snprintf(message,sizeof(message),"%s Cannot convert to HFS Standard. %s %s",
+            snprintf(message,sizeof(message),DOLLY_FORMAT(XFER_HFS_NO_CONVERT_ONE,"%s Cannot convert to HFS Standard. %s %s"),
                      intro,roman_refusal,raw);
         else
-            snprintf(message,sizeof(message),"%s Cannot convert to HFS Standard.\nRoman: %s\nCE: %s\n%s",
+            snprintf(message,sizeof(message),DOLLY_FORMAT(XFER_HFS_NO_CONVERT_BOTH,"%s Cannot convert to HFS Standard.\nRoman: %s\nCE: %s\n%s"),
                      intro,roman_refusal,ce_refusal,raw);
-        if(!dolly_warning_add(raw_only?pending:review,"HFS+/X Found",message,
-                              raw_only?"Keep HFS+":NULL))goto done;
+        if(!dolly_warning_add(raw_only?pending:review,DOLLY_TEXT(XFER_HFS_FOUND),message,
+                              raw_only?DOLLY_TEXT(XFER_KEEP_HFS):NULL))goto done;
     }
     if(dolly_mac_system_newer_than_81(version)) {
-        char number[22],row[36],message[220];
+        char number[22],row[64],message[240];
         if(version.patch)snprintf(number,sizeof(number),"%u.%u.%u",version.major,version.minor,version.patch);
         else snprintf(number,sizeof(number),"%u.%u",version.major,version.minor);
-        snprintf(message,sizeof(message),"Mac OS %s was found on the source. "
+        snprintf(message,sizeof(message),DOLLY_FORMAT(XFER_HFS_NEW_OS,"Mac OS %s was found on the source. "
                  "This system will not boot in ShapeShifter, which supports up to Mac OS 8.1. "
-                 "You can still copy it.",number);
-        snprintf(row,sizeof(row),"MacOS %s found",number);
+                 "You can still copy it."),number);
+        snprintf(row,sizeof(row),DOLLY_FORMAT(XFER_HFS_OS_FOUND,"MacOS %s found"),number);
         /* A version warning does not choose an input or change the plan.
          * If no format decision is needed, show it with the I/O and
          * overwrite review at the final preflight. */
         const int choose_format=extended && !raw_only;
         if(!dolly_warning_add(choose_format?review:pending,row,message,
-                              choose_format?NULL:"Continue"))goto done;
+                              choose_format?NULL:DOLLY_TEXT(XFER_CONTINUE)))goto done;
     }
     if(cycle && convert) {
-        const char *selection=cycle->eligible==1u?"Only Roman preserves all names.":
-                              cycle->eligible==2u?"Only CE preserves all names.":
-                              hint==1u?"The source suggests Roman.":hint==2u?"The source suggests CE.":
-                              "No clear source preference. Roman is the default.";
-        char message[300];
+        const char *selection=cycle->eligible==1u?DOLLY_TEXT(XFER_HFS_ONLY_ROMAN):
+                              cycle->eligible==2u?DOLLY_TEXT(XFER_HFS_ONLY_CE):
+                              hint==1u?DOLLY_TEXT(XFER_HFS_HINT_ROMAN):hint==2u?DOLLY_TEXT(XFER_HFS_HINT_CE):
+                              DOLLY_TEXT(XFER_HFS_HINT_DEFAULT);
+        char message[360];
         snprintf(message,sizeof(message),
-                 "Roman is Macintosh Roman; CE is Macintosh Central European. "
-                 "%s Choose the encoding used by the destination Mac.%s",
-                 selection,omissions?" Optional metadata omissions will be listed here if you choose Convert.":"");
-        if(!dolly_warning_add(review,"Name encoding",message,NULL))goto done;
+                 DOLLY_FORMAT(XFER_HFS_ENCODING_HINT,"Roman is Macintosh Roman; CE is Macintosh Central European. "
+                 "%s Choose the encoding used by the destination Mac.%s"),
+                 selection,omissions?DOLLY_TEXT(XFER_HFS_OMISSION_HINT):"");
+        if(!dolly_warning_add(review,DOLLY_TEXT(XFER_HFS_NAME_ENCODING),message,NULL))goto done;
     }
     if(convert && !(cycle->eligible&1u) && roman_refusal &&
-       !dolly_warning_add(review,"Roman blocked",roman_refusal,NULL))goto done;
+       !dolly_warning_add(review,DOLLY_TEXT(XFER_HFS_ROMAN_BLOCKED),roman_refusal,NULL))goto done;
     if(convert && !(cycle->eligible&2u) && ce_refusal &&
-       !dolly_warning_add(review,"CE blocked",ce_refusal,NULL))goto done;
+       !dolly_warning_add(review,DOLLY_TEXT(XFER_HFS_CE_BLOCKED),ce_refusal,NULL))goto done;
     answer=review->count?dolly_warnings_review(parent,review):1;
 done:
     if(answer<=0 || !review->retained_window)dolly_warnings_clear(review);
@@ -1732,11 +1732,11 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 problem=dolly_amiga_plugin_missing(type);
                 goto fail;
             }
-            t->switch_to_smart_copy=dolly_amiga_easy_request(parent,"Dolly - Equal partition sizes",
+            t->switch_to_smart_copy=dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_EQUAL_PART_SIZE),
                 preview?"The partitions are the same size. Switch to Smart Copy for a read-only preview? Press Start to review the allocation plan."
                        :"The partitions are the same size. Switch to Smart Copy to copy allocated blocks? Press Start to review the plan.",
-                "Smart Copy","Cancel",NULL)==1;
-            t->failure=t->switch_to_smart_copy?"Smart Copy selected. Press Start to review.":"Transfer cancelled.";
+                DOLLY_TEXT(SMART_COPY),DOLLY_TEXT(CANCEL),NULL)==1;
+            t->failure=t->switch_to_smart_copy?"Smart Copy selected. Press Start to review.":DOLLY_TEXT(XFER_TRANSFER_CANCELLED);
             goto cancel;
         }
         const int sfs2_resize=sfs2_geometry &&
@@ -1776,7 +1776,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         DollyBlockStatus status=dolly_amiga_restore_source_open(&t->image,source,disk->sector_bytes,parent,&parts_review);
         if(status!=DOLLY_BLOCK_OK) {
             if(t->image.part_review_handled) {
-                t->failure="Image parts were not resolved. No sectors were written.";
+                t->failure=DOLLY_TEXT(XFER_PARTS_UNRESOLVED);
                 goto cancel;
             }
             snprintf(reason,sizeof(reason),"Cannot open the image or split manifest. Check sector size and required parts: %s.",
@@ -1997,7 +1997,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         }
         if(approval.decision==DOLLY_RESTORE_MISMATCH) {
             snprintf(reason,sizeof(reason),"%s\nProceed at your own risk.",approval.reason);
-            if(!dolly_warning_add(&warnings,"Restore compatibility",reason,"Proceed")) {
+            if(!dolly_warning_add(&warnings,DOLLY_TEXT(XFER_RESTORE_COMPAT),reason,DOLLY_TEXT(XFER_PROCEED))) {
                 problem="Cannot collect Restore compatibility warning.";
                 goto fail;
             }
@@ -2218,7 +2218,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     if(!dolly_amiga_pick_file(choice_review.retained_window,&working,1))goto cancel;
                     snprintf(reason,sizeof(reason),"Save a verified copy to %.200s. The source and "
                              "the selected destination partition will not be modified.",working.path);
-                    if(!dolly_warning_add(&warnings,"Create working image",reason,"Create image") ||
+                    if(!dolly_warning_add(&warnings,"Create working image",reason,DOLLY_TEXT(XFER_CREATE_IMAGE)) ||
                        !dolly_warnings_prepend_kept(&warnings,&choice_review)) {
                         problem="Cannot collect the SFS working image warnings.";
                         goto fail;
@@ -2330,16 +2330,16 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     } else if(t->shapeshifter_320) {
         const int large=!dolly_shapeshifter_file_fits(t->target.length);
         const int high=shapeshifter_target_fit(t)==DOLLY_SHAPE_DEVICE_320_IO64;
-        snprintf(reason,sizeof(reason),"%s%s"
+        snprintf(reason,sizeof(reason),DOLLY_FORMAT(XFER_SHAPE_APPROVAL,"%s%s"
                  "This DeviceDisk configuration works only with ShapeShifter 3.20 or newer "
                  "by Laine Jones. Using it with ShapeShifter 3.11 may cause data loss.\n"
                  "Source: %.90s\nDestination: %.110s\n"
                  "Proceed overwrites %s sectors at LBA %s and verifies them after writing. "
-                 "Back up the destination and detach it from ShapeShifter first.",
-                 large?"The destination partition is 2 GiB or larger.\n":"",
+                 "Back up the destination and detach it from ShapeShifter first."),
+                 large?DOLLY_TEXT(XFER_SHAPE_LARGE):"",
                  !high?"":t->target.start>=UINT64_C(0x100000000)?
-                     "The destination partition lies beyond the first 4 GiB of the disk.\n":
-                     "The destination partition crosses the 4 GiB boundary of the disk.\n",
+                     DOLLY_TEXT(XFER_SHAPE_HIGH):
+                     DOLLY_TEXT(XFER_SHAPE_CROSS),
                  source->path,destination->path,b,a);
     } else if(t->hfs_projection==DOLLY_HFS_PROJECTION_CONVERT) {
         char omission[86]="";
@@ -2410,13 +2410,13 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         snprintf(reason+used,sizeof(reason)-used,
                  "\nClicking on %s will irreversibly wipe data from %.120s."
                  "\nDestination filesystems will be taken offline automatically.%s",
-                 resume?"Resume":"Proceed",destination->path,
+                 resume?"Resume":DOLLY_TEXT(XFER_PROCEED),destination->path,
                  existing_volume || t->image.apple_template?"":" Back up the destination first.");
     }
-    write_warning=dolly_warning_add(&warnings,t->shapeshifter_320?"ShapeShifter 3.20+ required":
-                                    resize?"Clone and resize plan":
-                                    smart?"Smart Copy plan":resume?"Resume write plan":"Overwrite destination",
-                                    reason,"Proceed");
+    write_warning=dolly_warning_add(&warnings,t->shapeshifter_320?DOLLY_TEXT(XFER_SHAPE_REQUIRED):
+                                    resize?DOLLY_TEXT(XFER_CLONE_PLAN):
+                                    smart?DOLLY_TEXT(XFER_SMART_PLAN):resume?DOLLY_TEXT(XFER_RESUME_PLAN):DOLLY_TEXT(XFER_OVERWRITE),
+                                    reason,DOLLY_TEXT(XFER_PROCEED));
     if(!write_warning) {
         problem="Cannot collect destination overwrite warning.";
         goto fail;
@@ -2704,17 +2704,17 @@ cancel:
     dolly_warnings_clear(&parts_review);
     free(hfs_losses);
     if(!preview_only && !problem && !t->failure && show_status)
-        show_status("Cancelling transfer. Restoring source access...");
+        show_status(DOLLY_TEXT(XFER_CANCEL_TRANSFER));
     if(!resize_preview_ready)dolly_warnings_clear(&warnings);
     dolly_block_close(locked_reader);
-    if(!t->failure)t->failure=problem?"Transfer blocked.":"Transfer cancelled.";
+    if(!t->failure)t->failure=problem?DOLLY_TEXT(XFER_TRANSFER_BLOCKED):DOLLY_TEXT(XFER_TRANSFER_CANCELLED);
     if(disk) {
         dolly_surface_close(disk);
         free(disk);
     }
     dolly_amiga_transfer_close(t);
     if(problem) {
-        if(resume)dolly_warnings_blocked(parent,"Dolly - Resume blocked",problem);
+        if(resume)dolly_warnings_blocked(parent,DOLLY_TEXT(MAIN_RESUME_BLOCKED),problem);
         else dolly_amiga_easy_request(parent,restore?"Dolly - Restore blocked":"Dolly - Copy blocked",
                                       problem,"OK",NULL,NULL);
     }
@@ -2783,7 +2783,7 @@ void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
            dolly_block_open_backend(t->target.length,read_hfs_target,keep_reader,t,&target)!=DOLLY_BLOCK_OK ||
            dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_AUDIT,target,0,t->target.length,0,&result) ||
            result.audit_status!=DOLLY_HFS_AUDIT_OK || !result.detail.audit.ownership_scanned) {
-            t->failure="The written HFS volume failed its final audit.";
+            t->failure=DOLLY_TEXT(XFER_HFS_FINAL_AUDIT_FAILED);
             t->job.state=DOLLY_RESTORE_WRITE_FAILED;
         }
         dolly_block_close(target);
@@ -2835,11 +2835,11 @@ void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
     }
     else if(state==DOLLY_RESTORE_WRITE_FAILED && !t->failure) {
         switch(t->job.write_status) {
-        case DOLLY_WRITE_REJECTED:t->failure="Write rejected before submission.";break;
-        case DOLLY_WRITE_FLUSH_FAILED:t->failure="Destination flush failed.";break;
-        case DOLLY_WRITE_VERIFY_FAILED:t->failure="Destination readback failed.";break;
-        case DOLLY_WRITE_MISMATCH:t->failure="Destination readback differs.";break;
-        default:t->failure="Destination write failed or was short.";break;
+        case DOLLY_WRITE_REJECTED:t->failure=DOLLY_TEXT(XFER_WRITE_REJECTED);break;
+        case DOLLY_WRITE_FLUSH_FAILED:t->failure=DOLLY_TEXT(XFER_WRITE_FLUSH_FAILED);break;
+        case DOLLY_WRITE_VERIFY_FAILED:t->failure=DOLLY_TEXT(XFER_WRITE_VERIFY_FAILED);break;
+        case DOLLY_WRITE_MISMATCH:t->failure=DOLLY_TEXT(XFER_WRITE_MISMATCH);break;
+        default:t->failure=DOLLY_TEXT(XFER_WRITE_FAILED);break;
         }
     }
 }
@@ -3085,8 +3085,8 @@ static int apply_clone_name_group(DollyAmigaTransfer *t,CloneName *entries,unsig
            clone_fingerprint(t->buffer,entry->bytes)!=entry->fingerprint)
             goto changed;
         if(!update_clone_name(t,kind,entry)) {
-            dolly_amiga_easy_request(t->parent,"Dolly - Rename incomplete",
-                "The copy completed. The destination name could not be updated safely.",
+            dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_RENAME_INCOMPLETE),
+                DOLLY_TEXT(XFER_RENAME_UNSAFE),
                 "OK",NULL,NULL);
             return 0;
         }
@@ -3095,16 +3095,16 @@ static int apply_clone_name_group(DollyAmigaTransfer *t,CloneName *entries,unsig
                                    "Writing and verifying RDB device name...");
         if(dolly_amiga_write_batch(&t->target,entry->offset-t->target.start,
                                   t->buffer,entry->bytes,1)!=DOLLY_WRITE_VERIFIED) {
-            dolly_amiga_easy_request(t->parent,"Dolly - Rename incomplete",
-                "The copy completed. A destination metadata write failed verification. Inspect the destination before mounting it.",
+            dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_RENAME_INCOMPLETE),
+                DOLLY_TEXT(XFER_RENAME_WRITE_UNVERIFIED),
                 "OK",NULL,NULL);
             return 0;
         }
     }
     return 1;
 changed:
-    dolly_amiga_easy_request(t->parent,"Dolly - Rename incomplete",
-        "The copy completed. Dolly stopped renaming because the destination or DOS names changed.",
+    dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_RENAME_INCOMPLETE),
+        DOLLY_TEXT(XFER_RENAME_TARGET_CHANGED),
         "OK",NULL,NULL);
     return 0;
 }
@@ -3298,8 +3298,8 @@ static void mount_clone_destinations(DollyAmigaTransfer *t,DollyNativePartitionM
     size_t written=0,buffer_bytes=512u;
     if(!count) {
         t->mount_skipped=1;
-        dolly_amiga_easy_request(t->parent,"Dolly - Destination volumes",
-            "No complete supported volume was available for mounting.","OK",NULL,NULL);
+        dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_DEST_VOLUMES),
+            DOLLY_TEXT(XFER_NO_MOUNTABLE_VOLUME),"OK",NULL,NULL);
         return;
     }
     /* Revalidation reads metadata only. Leave the transfer buffers' RAM
@@ -3330,8 +3330,8 @@ static void mount_clone_destinations(DollyAmigaTransfer *t,DollyNativePartitionM
        dolly_amiga_open_device(&opts,&source)!=DOLLY_BLOCK_OK ||
        !(ExpansionBase=(struct ExpansionBase *)OpenLibrary("expansion.library",36))) {
         t->mount_skipped=count;
-        dolly_amiga_easy_request(t->parent,"Dolly - Destination volumes",
-            "Could not revalidate the destination or open the mounting resources.","OK",NULL,NULL);
+        dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_DEST_VOLUMES),
+            DOLLY_TEXT(XFER_MOUNT_REVALIDATION_FAILED),"OK",NULL,NULL);
         goto done;
     }
     details[0]=0;
@@ -3351,7 +3351,7 @@ static void mount_clone_destinations(DollyAmigaTransfer *t,DollyNativePartitionM
         written=strlen(details);
     }
     if(t->mount_skipped)
-        dolly_amiga_easy_request(t->parent,"Dolly - Destination mounting",details,"OK",NULL,NULL);
+        dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_DEST_MOUNTING),details,"OK",NULL,NULL);
 done:
     if(ExpansionBase)CloseLibrary((struct Library *)ExpansionBase);
     ExpansionBase=NULL;
@@ -3467,9 +3467,9 @@ review:
     }
     goto done;
 report:
-    dolly_amiga_easy_request(t->parent,"Dolly - Name review unavailable",
-        "The copy completed. Dolly could not prepare the name review.", "OK",NULL,NULL);
-    if(!reviewed)dolly_amiga_easy_request(t->parent,"Dolly - Transfer complete",summary,"OK",NULL,NULL);
+    dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_NAME_REVIEW_UNAVAILABLE),
+        DOLLY_TEXT(XFER_NAME_REVIEW_FAILED), "OK",NULL,NULL);
+    if(!reviewed)dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_TRANSFER_COMPLETE),summary,"OK",NULL,NULL);
 done:
     dolly_warnings_clear(&warnings);
     free(candidates);

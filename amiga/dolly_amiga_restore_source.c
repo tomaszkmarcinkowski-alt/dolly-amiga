@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_restore_source.h"
 #include "dolly_dly_reader.h"
 #include "dolly_amiga_endpoint_picker.h"
@@ -389,7 +390,7 @@ static int review_first_part(const DollyDlySetInfo *set,const DollyEndpoint *ima
     FirstPartReview context={set,candidate,name};
     DollyWarning preview={.text=details};
     describe_first_part(&preview,&context);
-    DollyWarning *warning=dolly_warning_add_reserved(&review,"First image part",details,
+    DollyWarning *warning=dolly_warning_add_reserved(&review,DOLLY_TEXT(XFER_FIRST_PART),details,
                                    candidate->problem?"Locate file...":"Open first",sizeof(details));
     if(warning) {
         warning->context=&context;

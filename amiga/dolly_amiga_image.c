@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_image.h"
 #include "dolly_apple_media.h"
 #include "dolly_amiga_requester.h"
@@ -74,16 +75,16 @@ TRANSFER_UI_SIZE static int check_file_destination(DollyAmigaImage *image,BPTR d
                  "The single-file limit is 2 GiB minus 1 byte.":
                  "The single-file IFF DOLY chunk limit would be exceeded.",
              count,image->format_dly?"":"The output will use uncompressed IFF DOLY. ");
-        warning=dolly_warning_add(warnings,"Image must be split",message,"Confirm split");
+        warning=dolly_warning_add(warnings,DOLLY_TEXT(XFER_SPLIT),message,DOLLY_TEXT(XFER_CONFIRM_SPLIT));
         if(!warning)return 0;
         warning->action=select_split;
         warning->context=image;
     }
     if(!known || info.id_BytesPerBlock<=0 || info.id_NumBlocks<=0 ||
        info.id_NumBlocksUsed<0 || info.id_NumBlocksUsed>info.id_NumBlocks)
-        return dolly_warning_add(warnings,"Free space unknown",
+        return dolly_warning_add(warnings,DOLLY_TEXT(XFER_SPACE_UNKNOWN),
             "Destination: the filesystem did not report usable capacity and free space. "
-            "You can continue, but writing will stop if the destination runs out of space.","Continue")!=NULL;
+            "You can continue, but writing will stop if the destination runs out of space.",DOLLY_TEXT(XFER_CONTINUE))!=NULL;
     total=(uint64_t)(uint32_t)info.id_NumBlocks*(uint32_t)info.id_BytesPerBlock;
     free_bytes=(uint64_t)(uint32_t)(info.id_NumBlocks-info.id_NumBlocksUsed)*(uint32_t)info.id_BytesPerBlock;
     if(free_bytes>=encoded)return 1;
@@ -97,7 +98,7 @@ TRANSFER_UI_SIZE static int check_file_destination(DollyAmigaImage *image,BPTR d
              "Continue if you can free space before the destination fills, or Cancel.",
              image->codec?"up to ":"",required,capacity,available,
              image->codec?"up to ":"",missing,(image->format_dly || split_parts)?" including IFF overhead":"");
-    return dolly_warning_add(warnings,"Insufficient free space",message,"Continue")!=NULL;
+    return dolly_warning_add(warnings,DOLLY_TEXT(XFER_SPACE_INSUFFICIENT),message,DOLLY_TEXT(XFER_CONTINUE))!=NULL;
 }
 
 static int unused_name(const char *name) {
@@ -321,7 +322,7 @@ TRANSFER_UI_SIZE static int find_split_destination(DollyAmigaImage *image) {
         warnings.retained_window=NULL;
         dolly_warnings_clear(&warnings);
         warnings.retained_window=window;
-        if(!dolly_warning_add(&warnings,"Image part write failed",message,"Choose drawer...")) {
+        if(!dolly_warning_add(&warnings,DOLLY_TEXT(XFER_PART_FAILED),message,DOLLY_TEXT(XFER_CHOOSE_DRAWER))) {
             image->failure="Could not collect the image retry warning.";
             break;
         }
@@ -347,7 +348,7 @@ TRANSFER_UI_SIZE static int find_split_destination(DollyAmigaImage *image) {
         }
         char retry[340];
         snprintf(retry,sizeof(retry),"Destination: %s\nRetry this part from its first sector.",path);
-        if(!dolly_warning_add(&warnings,"Retry image part",retry,"Retry")) {
+        if(!dolly_warning_add(&warnings,DOLLY_TEXT(XFER_RETRY_PART),retry,DOLLY_TEXT(XFER_RETRY))) {
             UnLock(drawer);
             image->failure="Could not collect the image retry confirmation.";
             break;
@@ -489,7 +490,7 @@ static int choose_apple_export(DollyAmigaImage *image,const DollyAppleMap *map,
                  "Export %s bytes as an entire RAW disk. Includes the Apple Partition Map, "
                  "Macintosh driver and all volumes.",amount);
         choices[review->count]=0;
-        if(!dolly_warning_add(review,"Entire disk (RAW)",details,"Select"))goto done;
+        if(!dolly_warning_add(review,DOLLY_TEXT(XFER_ENTIRE_DISK),details,DOLLY_TEXT(XFER_SELECT)))goto done;
     }
     for(unsigned i=0;i<map->count;++i) {
         const DollyAppleVolume *volume=&map->volumes[i];
@@ -502,11 +503,11 @@ static int choose_apple_export(DollyAmigaImage *image,const DollyAppleMap *map,
                  "\"%s\" | %s | %s bytes.\nCopies the selected volume data area.",
                  (unsigned long)volume->entry,volume->name,dolly_apple_media_name(volume->media),amount);
         choices[review->count]=i+1u;
-        if(!dolly_warning_add(review,title,details,"Select"))goto done;
+        if(!dolly_warning_add(review,title,details,DOLLY_TEXT(XFER_SELECT)))goto done;
     }
     if(!review->count) {
         image->failure="No Macintosh export fits a single RAW file smaller than 2 GiB.";
-        dolly_amiga_easy_request(image->parent,"Dolly - Create Image blocked",image->failure,"OK",NULL,NULL);
+        dolly_amiga_easy_request(image->parent,DOLLY_TEXT(XFER_CREATE_BLOCKED),image->failure,"OK",NULL,NULL);
         goto done;
     }
     choice=dolly_warnings_choose_and_keep(image->parent,review,0);
@@ -685,7 +686,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
     image->shapeshifter=apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format);
     if(image->shapeshifter && target->image_format!=DOLLY_IMAGE_RAW) {
         image->failure="Select RAW image. ShapeShifter export uses one RAW file smaller than 2 GiB.";
-        dolly_amiga_easy_request(parent,"Dolly - Create Image blocked",image->failure,"OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_CREATE_BLOCKED),image->failure,"OK",NULL,NULL);
         goto fail;
     }
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
@@ -697,10 +698,10 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
         unsigned long sectors=(unsigned long)(partition_bytes/512u);
         layout.window_title="Dolly - Export HFS Standard";
         image->failure="Could not prepare HFS export choices.";
-        if(!dolly_warning_add(&layout,"Keep volume size",
+        if(!dolly_warning_add(&layout,DOLLY_TEXT(XFER_KEEP_VOLUME_SIZE),
                 "Export the ShapeShifter partition as one flat RAW FileDisk without resizing.",
                 "Keep size") ||
-           !dolly_warning_add(&layout,"Resize HFS Standard",
+           !dolly_warning_add(&layout,DOLLY_TEXT(XFER_RESIZE_HFS),
                 "Export the partition as one flat RAW FileDisk with a different volume size. "
                 "Stop ShapeShifter or detach this disk first.","Resize..."))goto fail;
         int choice=dolly_warnings_choose_and_keep(parent,&layout,0);
@@ -718,7 +719,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
             bytes=(uint64_t)sectors*512u;
             if(!dolly_shapeshifter_file_fits(bytes)) {
                 image->failure="Enter a positive sector count for one RAW file smaller than 2 GiB.";
-                dolly_amiga_easy_request(parent,"Dolly - Create Image blocked",image->failure,"OK",NULL,NULL);
+                dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_CREATE_BLOCKED),image->failure,"OK",NULL,NULL);
                 goto fail;
             }
             image->hfs_sectors=sectors;
@@ -746,7 +747,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
     if(dolly_apple_media_is_volume(apple_format) &&
        !dolly_shapeshifter_file_fits(bytes)) {
         image->failure="ShapeShifter export exceeds the single RAW file limit of 2 GiB minus one sector.";
-        dolly_amiga_easy_request(parent,"Dolly - Create Image blocked",image->failure,"OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_CREATE_BLOCKED),image->failure,"OK",NULL,NULL);
         goto fail;
     }
     image->format_dly=target->image_format!=DOLLY_IMAGE_RAW &&
@@ -774,14 +775,14 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
         encoded=overhead>UINT64_MAX-bytes?UINT64_MAX:bytes+overhead;
     }
     if(!check_file_destination(image,image->drawer,&warnings,bytes,encoded,single_bytes,split_parts)) {
-        dolly_amiga_easy_request(parent,"Dolly - Create Image blocked",
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_CREATE_BLOCKED),
                                  image->failure,"OK",NULL,NULL);
         goto fail;
     }
     image->failure=dolly_amiga_guard_file_transfer(&warnings,image->drawer,
                    &image->reader.device,partition_start,partition_bytes);
     if(image->failure) {
-        dolly_amiga_easy_request(parent,"Dolly - Create Image blocked",
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_CREATE_BLOCKED),
                                  image->failure,"OK",NULL,NULL);
         goto fail;
     }
@@ -791,7 +792,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
         snprintf(details,sizeof(details),"Create a RAW image of %s bytes.\n"
                  "Destination: %s\nNo existing file will be replaced.",amount,target->path);
         image->failure="Could not collect Macintosh export warnings.";
-        if(!dolly_warning_add(&warnings,"Confirm image output",details,"Create image") ||
+        if(!dolly_warning_add(&warnings,DOLLY_TEXT(XFER_CONFIRM_OUTPUT),details,DOLLY_TEXT(XFER_CREATE_IMAGE)) ||
            !dolly_warnings_prepend_kept(&warnings,&layout))goto fail;
         warnings.window_title=layout.window_title;
         free(layout.choices);
@@ -814,7 +815,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
     if(image->hfs_sectors) {
         if(prepare_hfs_export(image,source,partition_start,partition_bytes,name))return 1;
-        dolly_amiga_easy_request(parent,"Dolly - HFS export blocked",image->failure,"OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_HFS_EXPORT_BLOCKED),image->failure,"OK",NULL,NULL);
         goto fail;
     }
 #endif
@@ -1096,7 +1097,7 @@ TRANSFER_UI_SIZE int dolly_image_resume_confirm(DollyAmigaImage *image,const Dol
              "Create Image (%s)\nSource: %s\nDestination: %s\nVerified sectors: %s. Next LBA: %s.",
              format,image->reader.source_path,
              target->path,verified,next);
-    if(!dolly_warning_add(review,"Verified checkpoint",message,"Resume")) {
+    if(!dolly_warning_add(review,DOLLY_TEXT(XFER_CHECKPOINT),message,"Resume")) {
         image->failure="Could not open the checkpoint review.";
         return 0;
     }

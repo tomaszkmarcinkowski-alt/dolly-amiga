@@ -62,3 +62,562 @@ SELECTED_DEVICE	Wybrane urządzenie
 FILE_INFO	Dane pliku
 REGISTERED_DOS	Urządzenia DOS (tylko odczyt)
 CHOOSE_DRIVER	Wybierz sterownik
+DIALOG_RISK	Kontynuujesz na własne ryzyko.\nNieprawidłowe użycie grozi utratą danych. Najpierw wykonaj kopię celu.
+DIALOG_CHOICES_DELAY	Wybór za %u s
+DIALOG_PROCEED_DELAY	Kontynuacja za %u s
+DIALOG_CONTINUE	Kontynuuj
+DIALOG_UNFORMAT_NO_WRITE	Zapis po cofnięciu formatu jest wyłączony dla tego dysku. Dolly nie może jeszcze potwierdzić bezpiecznego zapisu odbudowanego systemu plików przed przywróceniem DosType.
+DIALOG_NO_SECTORS	%s\n\nNie zapisano żadnego sektora.
+DIALOG_UNFORMAT_BLOCK	Cofnij format - nie można kontynuować
+DIALOG_MOUNT	Zamontuj wolumeny docelowe
+DIALOG_SAVE_RESTORE	Zapisz plik wznowienia
+DIALOG_SELECT_FILE	Wybierz plik...
+DIALOG_PROCEED	Kontynuuj
+DIALOG_MORE	Więcej
+DIALOG_KEEP	Zachowaj
+DIALOG_CLOSE	Zamknij
+DIALOG_DEST_WIDTH	+ Cel
+DIALOG_REVIEW	Dolly - przegląd ostrzeżeń
+DIALOG_TRANSFER_PREP	Przygotowywanie transferu...
+DIALOG_DETAILS_LINE	\n\nSzczegóły:\n
+DIALOG_BLOCKED	Operacja zablokowana
+DIALOG_BYPASS_4G	Pomiń limit 4 GiB w scsi.device
+DIALOG_VERIFY_WRITES	Sprawdź zapis, odczytując sektory
+DIALOG_HIDE_SPEED	Ukryj ostrzeżenie o szybkości
+DIALOG_ALLOW_RANGE	Zezwól na partycje poza zakresem
+DIALOG_MOUNT_DEFAULT	Domyślnie montuj wolumeny docelowe
+DIALOG_SAVE	Zapisz
+DIALOG_RESET_AUTO	Przywróć Auto
+DIALOG_HELP_MASK	Mask: ogranicza adresy DMA urządzenia.
+DIALOG_HELP_BUF	BufMemType: wybiera pamięć buforów I/O.
+DIALOG_HELP_MAX	MaxTransfer: limit pojedynczego żądania I/O.
+DIALOG_HELP_64	Używaj READ64, jeśli starszy sterownik je zgłasza.
+DIALOG_HELP_VERIFY	Porównuj zapisane sektory z danymi źródłowymi.
+DIALOG_HELP_SPEED	Ukrywa ostrzeżenie dla tej samej jednostki.
+DIALOG_HELP_RANGE	Zezwól czytać partycje poza limitem sterownika.
+DIALOG_HELP_MOUNT	Zaznacza montowanie w oknie potwierdzenia zapisu.
+DIALOG_HELP_SAVE	Zapisuje zmiany w pliku ustawień.
+DIALOG_HELP_RESET	Usuwa ustawienia tej jednostki. Zapisz zmiany.
+DIALOG_HELP_CLOSE	Zamyka ustawienia bez zapisywania zmian.
+DIALOG_HELP_CENTER	Wyśrodkowuje okna systemowe nad oknem nadrzędnym.
+DIALOG_PAGE_IO	I/O urządzeń
+DIALOG_OPTIONS	Opcje
+DIALOG_CENTER	Wyśrodkuj okna Intuition
+DIALOG_SCREEN_FONT	<czcionka ekranu>
+DIALOG_SYSTEM_FONT	<czcionka systemu>
+DIALOG_INTERFACE_FONT	Czcionka programu...
+DIALOG_LOG_FONT	Czcionka dziennika...
+DIALOG_FONT_DEFAULT	Ustaw domyślną
+DIALOG_HELP_DEFAULT	Wskaż element, aby zobaczyć opis.
+DIALOG_SETTINGS_UNIT	Ustawienia Dolly - %s / jednostka %lu
+DIALOG_SETTINGS_TITLE	Ustawienia Dolly
+DIALOG_LEGEND_AUTO	Puste = Auto. Dziesiętnie lub 0x hex.
+DIALOG_LEGEND_SOURCE	Wybierz źródło, aby zmienić parametry I/O.
+DIALOG_SAVE_PREFS_ERR	Nie można zapisać ustawień.
+DIALOG_IO_ERR	Nieprawidłowe lub niedostępne ustawienia I/O.
+DIALOG_PREFS_READ	Dolly nie może odczytać ustawień. Użyje domyślnych.
+DIALOG_PREFS_PATH	Ścieżka PREFS jest nieprawidłowa. Dolly użyje ustawień domyślnych.
+DIALOG_PREFS_VERSION	Wersja pliku ustawień jest niezgodna.\nDolly użyje ustawień domyślnych.
+DIALOG_LOG_FONT_TITLE	Dolly - czcionka dziennika (stała szerokość)
+DIALOG_GUI_FONT_TITLE	Dolly - wybierz czcionkę programu
+DIALOG_FONT_TITLE	Dolly - czcionka
+DIALOG_NEED_FIXED	Wybierz dostępną czcionkę o stałej szerokości.
+DIALOG_ABOUT_TITLE	Dolly - o programie
+DIALOG_ABOUT_SYSTEM	Dolly i system
+DIALOG_ABOUT_DETAILS	%s\nWersja kompilacji: %s\nData kompilacji: %s\nABI wtyczek: %lu\nProcesor według Exec: %s\nWolna pamięć: %lu KiB łącznie\nChip: %lu KiB. Fast: %lu KiB.
+DIALOG_MODULE_DETAILS	%.127s\nRewizja modułu: %lu\nStan: %s
+DIALOG_LOADED	Załadowany
+DIALOG_NOT_LOADED	Niezaładowany
+DIALOG_FS_MODULES	Moduły systemów plików
+DIALOG_NO_MODULES	Nie znaleziono zgodnych modułów systemów plików przy starcie.
+DIALOG_GUI	GUI
+MAIN_COUNTER_SCAN	Skan powierzchni - Sheep Counter
+MAIN_COUNTER_IMAGE	Tworzenie obrazu - Sheep Counter
+MAIN_GRID_LEGEND	1 blok =\s
+MAIN_SHOW_LOG	Pokaż dziennik
+MAIN_HIDE	Ukryj
+MAIN_CLOSE	Zamknij
+MAIN_ABORT	Przerwij
+MAIN_SAVE_LOG	Zapisz dziennik...
+MAIN_NOT_SELECTED	<nie wybrano>
+MAIN_UNKNOWN	<nieustalone>
+MAIN_PLUGIN_UNAVAILABLE	Dolly - Brak wtyczki
+MAIN_TRANSFER_BLOCKED	Dolly - Zapis zablokowany
+MAIN_BUSY_QUIT	Operacja trwa. Nie można zakończyć programu.
+MAIN_PAUSED	Operacja wstrzymana.
+MAIN_CONVERTED	Konwersja obrazu zakończona.
+MAIN_CONVERT_CANCELLED	Konwersja anulowana.
+MAIN_CONVERT_VERIFY	Konwersja i weryfikacja obrazu...
+MAIN_REMOUNT	 Uruchom ponownie, by zamontować.
+MAIN_CHECKPOINT	Sprawdzanie punktu wznowienia
+MAIN_VERIFY_HFS	Sprawdzanie planu HFS
+MAIN_VERIFY_APPLE	Sprawdzanie dysku Apple
+MAIN_VERIFY_DOLY	Sprawdzanie IFF DOLY
+MAIN_SAVE_SFS	Zapis kopii SFS
+MAIN_WRITE_HFS	Zapis HFS
+MAIN_WRITE_IMAGE	Zapis obrazu
+MAIN_CLONING	Klonowanie partycji
+MAIN_COPY_SECTORS	Kopiowanie sektorów
+MAIN_IMAGE_CANCELLED	Tworzenie obrazu anulowane.
+MAIN_BUSY	Operacja trwa.
+MAIN_PICK_SOURCE	Wybierz źródło.
+MAIN_PICK_TARGET	Wybierz cel.
+MAIN_SOURCE_INCOMPATIBLE	Nieobsługiwane źródło. Wybierz inne.
+MAIN_TARGET_INCOMPATIBLE	Nieobsługiwany cel. Wybierz inny.
+MAIN_READY	Gotowe. Brak operacji dyskowych.
+MAIN_ERRORS	Błędy:
+MAIN_BLOCKS	Bloki:
+MAIN_COUNTER_HEADING	Sheep Counter
+MAIN_COUNTER_TITLE	Dolly - Sheep Counter
+MAIN_SUMMARY	Dolly - Podsumowanie operacji
+MAIN_RESULT_FAILED	Operacja nie powiodła się
+MAIN_RESULT_STOPPED	Operacja przerwana
+MAIN_RESULT_BODY	Wynik operacji
+MAIN_CLEANUP	Porządkowanie
+MAIN_BUSY_TITLE	Dolly - Operacja w toku
+MAIN_CHECKPOINT_PROGRESS	Sprawdzanie punktu wznowienia...
+MAIN_RESUME_BLOCKED	Dolly - Wznowienie zablokowane
+MAIN_CONVERT_BLOCKED	Dolly - Konwersja zablokowana
+MAIN_CHECK_ENDPOINTS	Sprawdzanie źródła i celu...
+MAIN_FONT_TITLE	Dolly - Czcionka
+MAIN_FONT_FALLBACK	Wybrana czcionka nie mieści się na ekranie. Dolly użyje Topaz 8.
+MAIN_PREF_TITLE	Dolly - Preferencje
+MAIN_DONE	Zakończono
+MAIN_FAILED	Niepowodzenie
+MAIN_STOPPED	Przerwano
+MAIN_READ_ERRORS	Zakończono z błędami odczytu
+MAIN_SCAN_COMPLETE	Skan zakończony: %lu nieczytelnych sektorów.
+MAIN_SCAN_STOPPED	Skan przerwany: %lu nieczytelnych sektorów.
+MAIN_OUTPUT_BYTES	\nBajty w pliku wynikowym: %s.
+MAIN_ELAPSED	\nCzas: %s. Aktywnie: %s.
+MAIN_AVERAGE	\nŚrednia prędkość przesyłu: %s.
+MAIN_NO_SECTORS	Nie zapisano żadnych sektorów.
+MAIN_PARTLY_OVERWRITTEN	Cel mógł zostać częściowo nadpisany.
+XFER_SHAPE_REQUIRED	Wymagany ShapeShifter 3.20+
+XFER_CLONE_PLAN	Plan klonowania i skalowania
+XFER_SMART_PLAN	Plan Smart Copy
+XFER_RESUME_PLAN	Plan wznowienia zapisu
+XFER_OVERWRITE	Nadpisz cel
+XFER_PROCEED	Kontynuuj
+XFER_SHAPE_LARGE	Partycja docelowa ma co najmniej 2 GiB.\n
+XFER_SHAPE_HIGH	Partycja docelowa leży poza pierwszymi 4 GiB dysku.\n
+XFER_SHAPE_CROSS	Partycja docelowa przekracza granicę 4 GiB dysku.\n
+XFER_SHAPE_APPROVAL	%s%sTa konfiguracja DeviceDisk działa tylko z ShapeShifterem 3.20 lub nowszym autorstwa Laine'a Jonesa. Użycie wersji 3.11 grozi utratą danych.\nŹródło: %.90s\nCel: %.110s\nKontynuacja nadpisze %s sektorów od LBA %s i zweryfikuje zapis. Najpierw wykonaj kopię celu i odłącz go w ShapeShifterze.
+XFER_SPLIT	Obraz wymaga podziału
+XFER_CONFIRM_SPLIT	Potwierdź podział
+XFER_SPACE_UNKNOWN	Nieznane wolne miejsce
+XFER_SPACE_INSUFFICIENT	Za mało wolnego miejsca
+XFER_CONTINUE	Kontynuuj
+XFER_PART_FAILED	Błąd zapisu części obrazu
+XFER_RETRY_PART	Ponów zapis części
+XFER_RETRY	Ponów
+XFER_CHOOSE_DRAWER	Wybierz katalog...
+XFER_ENTIRE_DISK	Cały dysk (RAW)
+XFER_SELECT	Wybierz
+XFER_KEEP_VOLUME_SIZE	Zachowaj rozmiar woluminu
+XFER_RESIZE_HFS	Zmień rozmiar HFS Standard
+XFER_CONFIRM_OUTPUT	Potwierdź zapis obrazu
+XFER_CREATE_IMAGE	Utwórz obraz
+XFER_CHECKPOINT	Zweryfikowany punkt wznowienia
+XFER_FIRST_PART	Pierwsza część obrazu
+XFER_SAME_UNIT	Ta sama jednostka
+XFER_UNKNOWN_VOLUME	Nieznany wolumin obrazu
+XFER_CREATE_BLOCKED	Dolly - nie można utworzyć obrazu
+XFER_HFS_EXPORT_BLOCKED	Dolly - eksport HFS zablokowany
+XFER_SOURCE_ISOLATION	Dolly - źródło nieodizolowane
+XFER_FILESYSTEM_INHIBITED	Dolly - system plików zablokowany
+XFER_RESTORE_COMPAT	Zgodność przywracania
+XFER_CANCEL_TRANSFER	Anulowanie transferu. Przywracanie dostępu do źródła...
+XFER_CONV_TOO_LARGE	Rozpakowany obraz przekracza limit pliku AmigaDOS (poniżej 2 GiB).
+XFER_CONV_READ_MEM	Brak pamięci na sprawdzenie lub odczyt obrazu źródłowego.
+XFER_CONV_UNSUPPORTED_DOLY	Nieobsługiwana geometria lub kodowanie IFF DOLY.
+XFER_CONV_DOS_LIMIT	Nie można otworzyć źródła w granicach 32-bitowego limitu pliku AmigaDOS ze znakiem.
+XFER_CONV_BAD_DOLY	Nieprawidłowy lub ucięty obraz albo wykaz IFF DOLY.
+XFER_CONV_NONEMPTY	Wybierz niepusty obraz z pełnymi sektorami 512-bajtowymi.
+XFER_CONV_READ_SOURCE	Nie można odczytać obrazu źródłowego lub zestawu jego części.
+XFER_CONV_CHOOSE_SOURCE_DEST	Wybierz obraz źródłowy i nowy obraz docelowy.
+XFER_CONV_DIFFERENT	Źródło i cel muszą być różnymi plikami.
+XFER_CONV_OUTPUT_TYPE	Wybierz wyjście RAW lub nieskompresowany IFF DOLY.
+XFER_CONV_ENCODING_DIFF	Wybierz inne kodowanie obrazu. RAW, HDF i ADF to obrazy surowe.
+XFER_CONV_MEM	Brak pamięci na konwersję obrazu.
+XFER_CONV_INPUT_CHANGED	Kodowanie obrazu źródłowego zmieniło się po wyborze.
+XFER_CONV_FITS	Przekonwertowany obraz wraz z nagłówkami musi mieścić się w jednym pliku poniżej 2 GiB.
+XFER_CONV_BUFFER	Brak pamięci na bufor konwersji.
+XFER_CONV_INVALID_DEST	Nieprawidłowa nazwa pliku lub katalogu docelowego.
+XFER_CONV_HEADER	Nie można zapisać lub zweryfikować nagłówka IFF DOLY.
+XFER_CONV_DECODE_PART	Nie można zdekodować lub zweryfikować części IFF DOLY %lu/%lu. Nie zapisano pliku końcowego.
+XFER_CONV_PAYLOAD	Nie można zdekodować lub zweryfikować danych IFF DOLY. Nie zapisano pliku końcowego.
+XFER_CONV_FLAT_INCOMPLETE	Nie można odczytać całego obrazu surowego. Nie zapisano pliku końcowego.
+XFER_CONV_STAGED_WRITE	Nie można zapisać lub zweryfikować pliku tymczasowego. Nie zapisano pliku końcowego.
+XFER_CONV_STAGED_INCOMPLETE	Konwersja nie została ukończona. Nie zapisano pliku końcowego.
+XFER_WRITE_REJECTED	Zapis odrzucono przed wysłaniem.
+XFER_WRITE_FLUSH_FAILED	Nie udało się opróżnić bufora celu.
+XFER_WRITE_VERIFY_FAILED	Nie udało się odczytać danych z celu po zapisie.
+XFER_WRITE_MISMATCH	Odczytane dane różnią się od zapisanych.
+XFER_WRITE_FAILED	Zapis do celu nie powiódł się lub był niepełny.
+XFER_HFS_FINAL_AUDIT_FAILED	Zapisany wolumin HFS nie przeszedł końcowej kontroli.
+XFER_PARTS_UNRESOLVED	Nie odnaleziono wszystkich części obrazu. Nie zapisano żadnych sektorów.
+XFER_TRANSFER_BLOCKED	Transfer zablokowany.
+XFER_TRANSFER_CANCELLED	Transfer anulowany.
+VET_CANCEL	Anuluj
+VET_ABORT	Przerwij
+VET_REVIEW	Przejrzyj...
+VET_UNDELETE	Odzyskaj pliki
+VET_ACTIONS	Działania...
+VET_EXPORT	Eksportuj...
+VET_UNDO_REPAIR	Cofnij naprawę...
+VET_RESTORE	Przywróć...
+VET_REPAIR	Napraw...
+VET_RESUME	Wznów
+VET_PAUSE	Pauza
+VET_STOP	Stop
+VET_SAVE_LOG	Zapisz log...
+VET_TITLE_VET	Dolly - Disk Vet
+VET_TITLE_RDB	Dolly - Odzyskiwanie RDB
+VET_TITLE_UNDELETE	Dolly - Odzyskiwanie plików
+VET_TITLE_VALIDATE	Dolly - Walidacja OFS/FFS
+VET_TITLE_UNFORMAT_OFS	Dolly - Cofnij format OFS/FFS
+VET_TITLE_UNFORMAT_SFS_PFS	Dolly - Cofnij format SFS/PFS
+VET_PAUSED	Wstrzymano
+VET_RECOVERING_FILES	Odzyskiwanie plików
+VET_RECHECK_SOURCE	Ponowna kontrola źródła
+VET_ITEMS_FOUND	Znalezione elementy
+VET_SELECTED_REBUILD	Wybrane do odbudowy
+VET_SELECTED_RECOVERY	Wybrane do odzyskania
+VET_STAGE_PREFIX	Etap:\s
+VET_RESULT_PREFIX	Wynik:\s
+VET_SECTORS_COPIED	Skopiowane sektory
+VET_SECTORS_SCANNED	Przeskanowane sektory
+VET_SECTORS_READ	Odczytane sektory
+VET_OP_RESULT	Wynik operacji
+VET_SAVED_FILE	Zapisany plik
+VET_TITLE_SFS_EXPORT	Dolly - Eksport SFS
+VET_TITLE_SFS_RECOVERY	Dolly - Odzyskiwanie SFS
+VET_TITLE_DISK_REPAIR	Dolly - Naprawa dysku
+VET_TITLE_REPAIR	Disk Vet - Naprawa
+VET_TITLE_REPAIR_COPY	Dolly - Naprawa do kopii
+VET_TITLE_HFS_COPY	Disk Vet - Naprawa HFS do kopii
+VET_TITLE_HFS_IN_PLACE	Disk Vet - Naprawa HFS w miejscu
+VET_AUDIT_INCOMPLETE	Kontrola nieukończona
+VET_ISSUES_FOUND	Wykryto problemy
+VET_NO_ISSUES	Wykonane kontrole nie wykryły problemów
+VET_STOPPED_LOG	Zatrzymano; log częściowy
+VET_SOURCE_FMT	Źródło: %s
+VET_FILES_PROGRESS_FMT	Pliki: %u/%u
+VET_SELECTED_COUNT_FMT	Wybrane pliki: %u (%s.%u %s)
+VET_PREVIEW	Cofnij format - Podgląd odbudowy
+VET_SELECT_CONFLICT	Cofnij format - Konflikt wyboru
+VET_VERIFY_SELECTION	Cofnij format - Sprawdź wybór
+VET_SAVE_RESTORE_FILE	Cofnij format - Zapisz plik przywracania
+VET_CHECK_RESTORE_FILE	Cofnij format - Sprawdź plik przywracania
+VET_ABORT_UNFORMAT	Dolly - Przerwij przegląd Cofnij format
+VET_ABORT_UNDELETE	Dolly - Przerwij odzyskiwanie
+VET_DISCARD_UNDO	Ostrzeżenie - Odrzuć dane cofania
+VET_UNDELETE_RESULT	Dolly - Wynik odzyskiwania plików
+VET_UNDELETE_TARGET	Dolly - Cel odzyskiwania plików
+VET_EXPORT_TARGET	Dolly - Cel eksportu
+VET_RDB_ACTIONS	Działania RDB
+VET_RDB_RECONSTRUCTED	Odbudowany RDB
+VET_SCANNED_DISK	Przeskanowany dysk
+VET_SCANNED_IMAGE	Przeskanowany obraz
+VET_SFS_ACTIONS	Dolly - Operacje SFS
+VET_SFS_FILES	Dolly - Pliki SFS
+VET_UNFORMAT_WARN_STOP	Ostrzeżenie - Cofanie formatu zatrzymane
+VET_UNFORMAT_INTERRUPTED	Cofnij format - Przerwana operacja na partycji
+VET_UNFORMAT_APPLY	Ostrzeżenie - Cofnij format
+VET_UNFORMAT_RESUME	Ostrzeżenie - Wznów cofanie formatu
+VET_VERIFY_DISK	Weryfikacja przeskanowanego dysku
+VET_VERIFY_IMAGE	Weryfikacja przeskanowanego obrazu
+VET_RECHECK_REPAIR_PLAN	Ponowna kontrola planu naprawy
+VET_AUDIT_REPAIRED_DISK	Kontrola naprawionego dysku
+VET_UNFORMAT_APPLYING	Cofanie formatu
+VET_UNFORMAT_RESUMING	Wznawianie cofania formatu
+VET_VERIFY_PARTITION	Weryfikacja wybranej partycji
+VET_SELECTION_VERIFIED	Wybór zweryfikowany; dysk bez zmian
+VET_SELECTION_UNVERIFIED	Nie zweryfikowano wyboru
+VET_RECOVERED	Odzyskano
+VET_SKIPPED_TARGET	Pominięto (błąd celu)
+VET_SKIPPED_SOURCE	Pominięto (źródło zmienione lub niezweryfikowane)
+VET_DBCLICK_MOVE_LISTS	Dwuklik przenosi pliki między listami.
+VET_DBCLICK_PREVIEW	Dwuklik otwiera podgląd. [-] Nie do odzyskania.
+VET_DBCLICK_MOVE	Dwuklik przenosi pliki. [-] Nie do odzyskania.
+VET_REPAIR_IN_PLACE	Napraw w miejscu
+VET_REPAIR_TO_IMAGE	Napraw do obrazu
+VET_RESTORE_JOURNAL	Wczytaj dziennik naprawy
+VET_RESTORE_BACKUP	Przywróć kopię sektora
+VET_SELECT_FILE	Wybierz plik...
+VET_SELECT	Wybierz
+VET_REPAIR_PLAIN	Napraw
+VET_WRITE_COPY	Zapisz kopię
+VET_REVIEW_FILES	Przejrzyj pliki
+VET_WRITE_TO_DISK	Zapisz na dysk...
+VET_SAVE_NEW_HDF	Zapisz nowy HDF...
+VET_CHECKING_PLAN	Sprawdzanie planu naprawy...
+VET_CHECKING_HFS	Sprawdzanie naprawy HFS...
+VET_TITLE_HFS_REPAIR	Disk Vet - Naprawa HFS
+VET_VERIFIED_HFS_REPAIR	Zweryfikowana naprawa HFS
+VET_VERIFIED_RESTORE_FILE	Zweryfikowany plik przywracania
+VET_VERIFIED_THREAD	Zweryfikowane odwołanie katalogu
+VET_WHOLE_BACKING_DISK	Cały dysk źródłowy
+VET_VERIFY_DISK_ACTION	Sprawdź proponowaną naprawę odłączonego dysku. Dolly poprosi o potwierdzenie przed zapisem.
+VET_NEW_IMAGE_ONLY	Zapisz nowy obraz bez zmieniania oryginalnego dysku.
+VET_OPEN_DVM	Otwórz zapisany dziennik .dvm i sprawdź, czy pasuje do tego dysku, zanim przywrócisz dane.
+VET_OPEN_DVB	Otwórz zapisaną kopię .dvb i zweryfikuj oryginalny sektor przed przywróceniem.
+VET_HFS_ASL_REQUIRED	Naprawa w miejscu jest niedostępna i brakuje okna wyboru pliku ASL.
+VET_HFS_COPY_FALLBACK	Naprawa w miejscu była niedostępna. Nie zmieniono żadnego bajtu. Naprawić do nowego obrazu?
+VET_RESTORE_FILE_VERIFIED	Plik przywracania zapisany i zweryfikowany.
+VIEW_FIRST_SECTOR	Pierwszy sektor
+VIEW_LAST_SECTOR	Ostatni sektor
+VIEW_RETRIES	Ponowienia
+VIEW_SCAN_HINT	LBA lub C/H/S (S od 1). Ponowienia: 0-255.
+VIEW_SCAN_PARAMS	Skan powierzchni - Parametry
+VIEW_SCAN_BAD_INPUT	Sprawdź zakres, kolejność sektorów i liczbę ponowień.
+VIEW_LOG_SAVED	Zapisano dziennik skanu
+VIEW_LOG_UNAVAILABLE	Cel już istnieje lub jest niedostępny
+VIEW_LOG_STAGE_FAIL	Nie można utworzyć pliku tymczasowego dziennika
+VIEW_LOG_STAGE_REMAINS	Zapis nieudany. Plik .part pozostał
+VIEW_LOG_SAVE_FAIL	Nie można zapisać dziennika skanu
+VIEW_LOG_SAVE_TITLE	Zapisz dziennik skanu
+VIEW_LOG_SAVE_REQUEST_FAIL	Nie można otworzyć okna zapisu
+VIEW_LOG_BAD_FILENAME	Nieprawidłowa nazwa lub katalog dziennika
+VIEW_LOG_EMPTY	Nie zachowano wpisów.
+VIEW_LOG_NO_ERRORS	Brak ponowień i błędów odczytu.
+VIEW_LOG_PAGE	Strona %lu  |  %s
+VIEW_LOG_INCOMPLETE	Niepełny dziennik (brak pamięci)
+VIEW_LOG_PREVIOUS	Wstecz
+VIEW_LOG_NEXT	Dalej
+VIEW_LOG_SAVE	Zapisz dziennik
+VIEW_CLOSE	Zamknij
+VIEW_LOG_TITLE	Dolly - Dziennik skanu
+VIEW_COPIED	Skopiowano do schowka
+VIEW_COPY_FAILED	Nie można skopiować do schowka
+VIEW_UNIT_ROW	Jednostka %lu
+VIEW_PICK_UNIT	Wybierz jednostkę...
+VIEW_QUERY_MAP	Odczytaj dane urządzenia i mapę partycji...
+VIEW_QUERY_DEVICE	Odczytaj dane urządzenia
+VIEW_QUERY_NO_MEDIA	Błąd odczytu / brak nośnika
+VIEW_UNAVAILABLE	Niedostępne
+VIEW_UNKNOWN	Nieznana
+VIEW_CHS	%lu cylindrów, %lu głowic, %lu sektorów
+VIEW_GEOMETRY	Geometria: %s | Pojemność: %s%s
+VIEW_SECTOR_UNSUPPORTED	 | Nieobsługiwany format sektorów
+VIEW_PART_OUTSIDE	Poza zakresem sterownika o %s sektorów (%s)
+VIEW_PICK_PART	Wybierz partycję...
+VIEW_PAST_LIMIT	%s sektorów poza limitem (%s)
+VIEW_MANIFEST_INVALID	Nieprawidłowy manifest IFF DOLY.
+VIEW_MANIFEST_SIZE	IFF DOLY: %lu części, %s bajtów po dekodowaniu.
+VIEW_HEADER_INVALID	Nieprawidłowy nagłówek IFF DOLY.
+VIEW_IFF_SIZE	IFF DOLY: %lu bajtów w pliku.
+VIEW_IFF_PART	IFF DOLY, część %lu/%lu: %s bajtów po dekodowaniu.
+VIEW_FILE_UNKNOWN	nieznany
+VIEW_NO_SOURCE_FILE	Nie wybrano pliku źródłowego.
+VIEW_EXT_ADF	ADF (rozszerz.)
+VIEW_EXT_HDF	HDF (rozszerz.)
+VIEW_EXT_RAW	RAW (rozszerz.)
+VIEW_EXT_IFF	IFF? (rozszerz.)
+VIEW_TYPE_UNKNOWN_SIZE	Typ: %s | Rozmiar: niedostępny
+VIEW_TYPE_SIZE	Typ: %s | Rozmiar: %lu bajtów
+VIEW_FIND_PART	Znajdź część obrazu: %s
+VIEW_PART_RANGE_WARNING	Partycja %s wykracza poza zakres sterownika.\nOstatni LBA sterownika: %s. Ostatni LBA partycji RDB: %s.\nPoza zakresem: %s sektorów (%s).\nWypełnienie zerami zastępuje brakujące dane.\nOdczyt bez zmian może się nie udać lub zwrócić błędne dane.
+VIEW_NO_SCAN_CAPACITY	Brak pojemności; nie skanowano partycji
+VIEW_TOO_MANY_PARTS	Za dużo partycji
+VIEW_CURRENT	(Bieżący)\s
+VIEW_INFO_TITLE	Dolly - Informacje
+VIEW_BLESS	Ustaw rozruch
+VIEW_VOLUME_DETAILS	Dane wolumenu
+VIEW_SYSTEM_FOLDERS	Foldery systemowe
+VIEW_NO_SYSTEM_FOLDERS	Brak zweryfikowanych folderów systemowych.
+VIEW_MAC_SELECT_TITLE	Dolly - Wybierz partycję Macintosh
+VIEW_MAC_VOLUME	Wolumen Macintosh
+VIEW_MAC_SELECT_DETAILS	%s, %s bajtów. Sprawdź wolumen i jego foldery systemowe.
+VIEW_SELECT	Wybierz
+VIEW_VOL_UNVERIFIED	Wolumen: niezweryfikowany
+VIEW_FS_TYPE	System plików: %s
+VIEW_VOL_CAPACITY	Pojemność: %s bajtów
+VIEW_VOL_FREE_UNVERIFIED	Wolne miejsce: niesprawdzone
+VIEW_LIST_SYS_NOMEM	Brak pamięci na listę folderów systemowych.
+VIEW_VOL_LABEL	Wolumen: %s
+VIEW_VOL_FREE	Wolne miejsce: %s bajtów
+VIEW_HFS_HEADER_FAIL	Nie można zweryfikować nagłówka wolumenu HFS.
+VIEW_SHOW_SYS_NOMEM	Brak pamięci na wyświetlenie folderów systemowych.
+VIEW_BLESS_IN_PLACE	Zmiana rozruchu zapisywana bezpośrednio na wolumenie.
+VIEW_BLESS_CLASSIC_ONLY	Zmiana dotyczy tylko metadanych Classic. Brak rozruchu na 68k.
+VIEW_NOT_HFS_IMAGE	To nieobsługiwany obraz HFS
+VIEW_BLESS_QUESTION	Ustawić rozruch z %.86s (Mac OS %u.%u.%u)?\n%s%s
+VIEW_BLESS_ORIGINAL	Zmieni się oryginalny obraz, nie kopia.
+VIEW_BLESS_DISK	Wybrany dysk zmieni się bezpośrednio. Najpierw zatrzymaj ShapeShifter.
+VIEW_BLESS_NOT_68K	\nHFS Plus/HFSX nie uruchomi się na 68k.
+VIEW_CHANGE_SYS_FOLDER	Zmień folder systemowy
+VIEW_BLESS_OPEN_LOCK	Nie można zablokować obrazu HFS do wyłącznego zapisu.
+VIEW_BLESS_REOPEN_IMAGE	Nie można ponownie otworzyć tego samego obrazu HFS.
+VIEW_BLESS_REOPEN_DISK	Nie można ponownie otworzyć dysku do zapisu w wyznaczonym zakresie.
+VIEW_BLESS_VERIFY_ACCESS	Nie można potwierdzić dostępu do wybranej partycji HFS.
+VIEW_INHIBIT_HANDLER_FAIL	Nie można zablokować obsługi DOS zamontowanego wolumenu.
+VIEW_INHIBIT_STILL_ONLINE	Wolumen pozostał zamontowany po Inhibit.
+VIEW_BLESS_PART_CHANGED	Partycja HFS się zmieniła. Otwórz ponownie Informacje.
+VIEW_BLESS_VERIFY_NOMEM	Brak pamięci na sprawdzenie wybranego folderu systemowego.
+VIEW_BLESS_VERIFY_LIST	Nie można zweryfikować listy folderów systemowych.
+VIEW_BLESS_LIST_CHANGED	Foldery systemowe się zmieniły. Otwórz ponownie Informacje przed zmianą rozruchu.
+VIEW_BLESS_HEADER_CHANGED	Nagłówek HFS zmienił się przed zapisem. Nic nie zapisano.
+VIEW_BLESS_VERIFY_RESTORED	Nie można zweryfikować nowego rozruchu. Przywrócono poprzedni wybór.
+VIEW_BLESS_RESTORE_FAIL	Nie można zapisać ani przywrócić ustawień rozruchu. Sprawdź obraz przed użyciem.
+VIEW_UPDATE_REJECTED	Sterownik odrzucił CMD_UPDATE. Nie zapisano sektorów.
+VIEW_BLESS_VERIFY_SECTOR_RESTORED	Nie można zweryfikować zmiany rozruchu. Przywrócono pierwotny sektor.
+VIEW_BLESS_VERIFY_SECTOR_FAIL	Nie można sprawdzić ani przywrócić nagłówka HFS. Sprawdź partycję przed użyciem.
+VIEW_BLESS_INHIBIT_LATCHED	Ustawiono folder rozruchowy, lecz nie można zwolnić blokady Inhibit.
+VIEW_INHIBIT_RELEASE_FAIL	Nie można zwolnić Inhibit na wybranej partycji.
+VIEW_BLESS_CLOSE_FAIL	Odczytano zmianę rozruchu, ale zamknięcie FileDisk nie powiodło się. Sprawdź przed użyciem.
+VIEW_BLESS_DONE	Ustawiono folder rozruchowy na wybranym wolumenie.
+VIEW_PART_COUNT	%lu partycji %s
+VIEW_PART_DETAILS	Dane partycji
+VIEW_PART_PROMPT	Wybierz partycję
+VIEW_NO_PARTS	Brak partycji do wyświetlenia
+VIEW_RESTORE_RDB	Przywróć RDB
+VIEW_BACKUP_MBR	Zapisz MBR
+VIEW_BACKUP_RDB	Zapisz RDB
+VIEW_SUMMARY_TITLE	Dolly - Podsumowanie operacji
+VIEW_RECOVERY_SAVED_AS	Kopię ratunkową zapisano jako "%s".
+VIEW_RECOVERY_COPY	Kopia ratunkowa
+VIEW_SAVE_MBR_TITLE	Zapisz kopię MBR
+VIEW_SAVE_RDB_TITLE	Zapisz kopię RDB
+VIEW_BACKUP_BAD_NAME	Nieprawidłowa nazwa lub katalog kopii
+VIEW_TEMP_BACKUP_FAIL	Plik tymczasowy kopii jest niedostępny
+VIEW_BACKUP_LOCK_FAIL	Nie można zablokować katalogu kopii
+VIEW_BACKUP_CANCELLED	Anulowano zapis tablicy partycji
+VIEW_BACKUP_CREATE_FAIL	Nie można utworzyć pliku kopii
+VIEW_BACKUP_MBR_DONE	Zapisano kopię MBR
+VIEW_BACKUP_RDB_DONE	Zapisano kopię RDB
+VIEW_BACKUP_PUBLISH_REMOVED	Nie można zapisać kopii docelowej. Usunięto plik tymczasowy.
+VIEW_BACKUP_FAILED	Zapis tablicy partycji nie powiódł się
+VIEW_BACKUP_PUBLISH_LEFT	Nie można zapisać kopii docelowej. Plik tymczasowy .part pozostał.
+VIEW_BACKUP_PART_REMAINS	Zapis kopii nieudany. Plik .part pozostał
+VIEW_BACKUP_SUMMARY	%s - %s\nŹródło: "%s / jednostka %lu"\nCel: "%s"\n%s: %lu z %lu.\n%s: %s.
+VIEW_DONE	Zakończono
+VIEW_FAILED	Niepowodzenie
+VIEW_EXPORTED_SECTORS	Wyeksportowane sektory
+VIEW_STAGED_SECTORS	Pełne sektory w pliku tymczasowym
+VIEW_OUTPUT_BYTES	Bajty pliku wynikowego
+VIEW_STAGED_BYTES	Bajty pełnych sektorów tymczasowych
+VIEW_EDIT	Edycja
+VIEW_NOT_QUERIED	Nie odczytano
+VIEW_PART_SCAN_UNAVAILABLE	Skan partycji niedostępny
+VIEW_QUERY_CAPACITY_UNVERIFIED	Odczyt nieudany: nie potwierdzono pojemności nośnika
+VIEW_NO_SOURCE	Brak źródła
+VIEW_SOURCE_INFO_UNSUPPORTED	Informacje dla tego typu źródła nie są jeszcze obsługiwane
+VIEW_CLICK_TO_COPY	Kliknij nagłówek lub wiersz, aby go skopiować
+MAIN_HINT_SCAN	Skan bloków źródła w trybie odczytu.
+MAIN_HINT_INFO	Sprawdź urządzenie i układ partycji.
+MAIN_HINT_COPY	Kopiuj bloki ze źródła do celu.
+MAIN_HINT_RESTORE	Przywróć obraz pliku na docelowy nośnik.
+MAIN_HINT_IMAGE	Zapisz obraz wybranego źródła do pliku.
+MAIN_HINT_VET	Disk Vet: sprawdź metadane OFS/FFS lub zgodnego SFS.
+MAIN_HINT_RDB	Odzyskiwanie RDB: sprawdź zachowane bloki PART bez zapisu.
+MAIN_ALLOC_BITMAP	Odczyt mapy zajętości...
+MAIN_READY_INFO	Gotowe do wyświetlenia informacji.
+MAIN_READY_AUDIT	Gotowe do kontroli systemu plików bez zapisu.
+MAIN_READY_SCAN	Gotowe do skanu powierzchni bez zapisu.
+MAIN_READY_IMAGE	Gotowe do utworzenia obrazu.
+MAIN_READY_CONVERT	Gotowe do konwersji obrazu.
+MAIN_OTHER_TARGET	Wybierz inny plik docelowy.
+MAIN_READY_RDB	Gotowe do odzyskiwania RDB bez zapisu.
+MAIN_SELECT_SOURCE_IMAGE	Wybierz źródłowy plik obrazu.
+MAIN_SELECT_TARGET_IMAGE	Wybierz plik obrazu do zapisu.
+MAIN_NO_TARGET	Ta operacja nie wymaga celu.
+MAIN_CANT_INFO	Nie można otworzyć okna Informacje.
+MAIN_CANT_VET	Nie można otworzyć Disk Vet.
+MAIN_CANT_RDB	Nie można otworzyć odzyskiwania RDB.
+MAIN_CANT_COUNTER	Nie można otworzyć Sheep Counter.
+MAIN_CANT_ABOUT	Nie można otworzyć okna O programie.
+MAIN_CANT_LOG	Nie można otworzyć dziennika skanu powierzchni.
+MAIN_CHECK_NAMES	Kopiowanie zakończone. Sprawdzanie nazw docelowych...
+MAIN_RELEASE_SOURCE	Kończenie operacji. Przywracanie dostępu do źródła...
+MAIN_CHECKPOINT_SAVED	Zachowany obraz i punkt wznowienia są dostępne.
+VIEW_RESTORE_TITLE	Dolly - Przywróć RDB
+VIEW_RESTORE_WARNING	Przywróć RDB na %s / jednostka %lu.
+VIEW_RESTORE_WARNING_GENERIC	Przywróć RDB na wybranym urządzeniu.
+VIEW_ASL_UNAVAILABLE	Okno wyboru pliku ASL jest niedostępne.
+VIEW_RESTORE_TARGET_UNVERIFIED	Nie można zweryfikować urządzenia docelowego i geometrii.
+VIEW_RESTORE_MBR_TARGET	Cel zawiera MBR. Przywracanie wymaga istniejącego RDB.
+VIEW_RESTORE_NO_RDB	Na celu nie znaleziono zgodnego RDB.
+VIEW_RESTORE_ROM_ONLY	Przywracanie RDB wymaga scsi.device z ROM-u.
+VIEW_RESTORE_RESERVED_RANGE	Zarezerwowany obszar RDB celu wykracza poza obsługiwany zakres.
+VIEW_RESTORE_OPEN_FAILED	Nie można otworzyć kopii RDB.
+VIEW_RESTORE_PATHS_UNVERIFIED	Nie można sprawdzić lokalizacji obu kopii.
+VIEW_RESTORE_REOPEN_INFO	Sprawdzono RDB. Otwórz ponownie Informacje, aby odświeżyć dane urządzenia.
+VIEW_CANCELLED	Anulowano
+VIEW_BACKUP_IDENTICAL	Już zgodne z kopią
+VIEW_RESTORE_SUMMARY	Przywracanie RDB - %s\nŹródło: "%s"\nCel: "%s / jednostka %lu"\nPorównano sektorów: %lu z %lu.\nJuż identyczne sektory: %lu.\nZapisane i zweryfikowane sektory: %lu (%lu bajtów).
+VIEW_RESTORE_REREAD	\nZgodne sektory w końcowym odczycie: %lu z %lu.
+XFER_KEEP_HFS	Zachowaj HFS+
+XFER_CONVERT	Konwertuj
+XFER_OMIT	Pomiń pozycje z listy
+XFER_HFS_FOUND	Wykryto HFS+/X
+XFER_HFS_INTRO	Źródło używa Mac OS Extended (HFS+ lub HFSX). Nie można z niego uruchomić Macintosha 68k.
+XFER_HFS_RAW_HINT	Wybierz Zachowaj HFS+, aby kontynuować bez konwersji.
+XFER_HFS_CAN_CONVERT	%s Dolly może przekonwertować go na HFS Standard.
+XFER_HFS_NO_CONVERT_OP	%s Ta operacja nie umożliwia konwersji na HFS Standard. %s
+XFER_HFS_NO_NAME_ENCODING	%s Konwersja na HFS Standard jest niemożliwa. Nazwy plików zawierają znaki spoza zestawów Roman i CE. %s
+XFER_HFS_NO_CONVERT_ONE	%s Konwersja na HFS Standard jest niemożliwa. %s %s
+XFER_HFS_NO_CONVERT_BOTH	%s Konwersja na HFS Standard jest niemożliwa.\nRoman: %s\nCE: %s\n%s
+XFER_HFS_OS_FOUND	Wykryto MacOS %s
+XFER_HFS_NEW_OS	Źródło zawiera Mac OS %s. ShapeShifter obsługuje maksymalnie Mac OS 8.1, więc ten system się nie uruchomi. Nadal można go skopiować.
+XFER_HFS_ONLY_ROMAN	Tylko Roman zachowuje wszystkie nazwy.
+XFER_HFS_ONLY_CE	Tylko CE zachowuje wszystkie nazwy.
+XFER_HFS_HINT_ROMAN	Źródło wskazuje na Roman.
+XFER_HFS_HINT_CE	Źródło wskazuje na CE.
+XFER_HFS_HINT_DEFAULT	Źródło nie wskazuje kodowania. Domyślne: Roman.
+XFER_HFS_ENCODING_HINT	Roman oznacza Macintosh Roman, a CE Macintosh Central European. %s Wybierz kodowanie używane w docelowym Macu.%s
+XFER_HFS_OMISSION_HINT	 Po wybraniu konwersji pojawi się lista opcjonalnych metadanych do pominięcia.
+XFER_HFS_NAME_ENCODING	Kodowanie nazw
+XFER_HFS_ROMAN_BLOCKED	Roman niedostępny
+XFER_HFS_CE_BLOCKED	CE niedostępne
+VET2_DISCARD_DRAFT	Odrzucić plan cofnięcia formatu? Nie zapisano żadnych sektorów.
+VET2_ABORT_UNDELETE_PROMPT	Przerwać odzyskiwanie i odrzucić wyniki skanowania?\nŻadne pliki nie zostaną odzyskane.
+VET2_NO_JOURNAL_UNDO	Nie zapisano dziennika naprawy. Zamknięcie Disk Vet usunie dane cofania z pamięci.
+VET2_HISTORICAL_NOT_VERIFIED	Dawnej zawartości nie zweryfikowano. Żadne sektory nie zostaną zapisane.
+VET2_NO_SECTORS_CANCELLED	Anulowano. Nie zapisano żadnych sektorów.
+VET2_NO_SECTORS_SELECTION	Anulowano wybór. Nie zapisano żadnych sektorów.
+VET2_DISK_BUSY_RDB	Przeskanowane źródło zmieniło się lub dysk nie jest już odmontowany. Nie zapisano żadnych sektorów.
+VET2_ONLY_SCANNED_DEVICE	Zmieni się tylko przeskanowane urządzenie i jednostka. Kopia odzyskiwania to osobny plik.
+VET2_ONLY_SCANNED_IMAGE	Zmieni się tylko przeskanowany obraz. Kopia odzyskiwania to osobny plik.
+VET2_VERIFY_BACKUP_PREWRITE	Najpierw zapisywana jest zweryfikowana kopia. Zapis dotyczy jednego sektora. Dysk pozostaje odmontowany.
+VET2_NO_BACKUP_LOSES_UNDO	Plik kopii zapasowej nie zostanie zapisany. Zamknięcie Disk Vet lub restart uniemożliwi cofnięcie.
+VET2_AUDIT_FAILED_KEEP_BACKUP	Sektor zapisano, ale kontrola końcowa nie powiodła się. Nie montuj dysku i zachowaj kopię zapasową.
+VET2_AUDIT_FAILED_KEEP_OPEN	Sektor zapisano, ale kontrola końcowa nie powiodła się. Nie zamykaj Disk Vet i nie montuj dysku.
+VET2_JOURNAL_MISMATCH	Dziennik nie pasuje do odmontowanego dysku lub wybranej partycji. Nie zapisano żadnych sektorów.
+VET2_NEW_JOURNAL_VOLUME	Wybierz nowy dziennik na osobnym, trwałym wolumenie. Nie zapisano żadnych sektorów.
+VET2_JOURNAL_UNDO_DAMAGE	Dysk musi odpowiadać dziennikowi. Nie montuj go: ta operacja przywróci pierwotne uszkodzenia.
+VET2_SESSION_UNDO_LOSS	Zamknięcie Disk Vet lub restart Amigi uniemożliwi cofnięcie. Nie zapisze się żaden plik.
+VET2_JOURNAL_BEFORE_REPAIR	Najpierw zapisywany jest zweryfikowany dziennik cofania. Nie montuj dysku w trakcie naprawy ani po jej przerwaniu.
+VET2_JOURNAL_DURABILITY_FAILED	Nie udało się trwale zapisać i zweryfikować dziennika na wolumenie kopii. Nie zapisano żadnych sektorów.
+VET2_WRITE_INTERRUPTED_SESSION	Zapis przerwano lub nie zweryfikowano. Nie zamykaj Disk Vet ani nie montuj dysku. Spróbuj cofnąć naprawę.
+VET2_WRITE_INTERRUPTED_JOURNAL	Zapis przerwano lub nie zweryfikowano. Zachowaj dziennik. Nie montuj dysku: wczytaj dziennik naprawy.
+VET2_NO_PRE_FORMAT_IMAGE	Obraz sprzed formatowania nie jest potrzebny. Żadne dane plików nie zostaną odzyskane.
+VET2_KEEP_RESTORE_SEPARATE	Przechowuj plik przywracania, potwierdzenie i obraz referencyjny poza wybraną partycją.
+MAIN_SUMMARY_BASE	%s - %s\nŹródło: "%s"\nCel: "%s"\nPrzetworzone sektory: %s z %s (%lu B/sektor).\n%s: %s.
+MAIN_SUMMARY_SCAN	\nŻądany zakres LBA: od %s do %s.\nBłędy odczytu: %lu. Ponowienia: %lu.
+MAIN_SUMMARY_STOP	%s\nŹródło: "%s"\nCel: "%s"
+MAIN_COMMITTED	\nBajty zapisane wcześniej: %s.
+MAIN_READBACK	\nBajty zweryfikowane odczytem: %s.
+MAIN_OMITTED	\nPominięte wolne sektory: %s.
+MAIN_CHECKED	\n%s, zweryfikowane bajty: %s.
+MAIN_TRANSFER_NO_MEM	Za mało pamięci na przygotowanie kopiowania lub przywracania. Nie zapisano żadnych sektorów.
+MAIN_PICKER_NO_MEM	Za mało pamięci, by otworzyć wybór urządzenia.
+MAIN_RESTORE_FILE	Dolly - Plik wznowienia operacji
+XFER_FS_STILL_DISMOUNTED	Dolly - system plików nadal odmontowany
+XFER_DRIVER_NOT_ROM_SCSI	Wybrany sterownik nie jest wymaganym scsi.device z ROM-u.
+XFER_RECOVERY_DISTINCT_UNIT	Kopię do odzyskiwania trzeba zapisać na innej jednostce.
+XFER_RDB_TARGET_PLAN	Dolly - plan RDB celu
+XFER_FS_ANALYSIS_BLOCKED	Analiza systemu plików zablokowana
+XFER_EQUAL_PART_SIZE	Dolly - partycje o tym samym rozmiarze
+XFER_RENAME_INCOMPLETE	Dolly - zmiana nazwy niedokończona
+XFER_RENAME_UNSAFE	Kopiowanie zakończone. Nie można było bezpiecznie zmienić nazwy celu.
+XFER_RENAME_WRITE_UNVERIFIED	Kopiowanie zakończone. Weryfikacja zapisu metadanych celu nie powiodła się. Sprawdź cel przed zamontowaniem.
+XFER_RENAME_TARGET_CHANGED	Kopiowanie zakończone. Dolly przerwała zmianę nazw, ponieważ zmienił się cel lub nazwy DOS.
+XFER_DEST_VOLUMES	Dolly - wolumeny docelowe
+XFER_NO_MOUNTABLE_VOLUME	Nie ma kompletnego obsługiwanego wolumenu do zamontowania.
+XFER_MOUNT_REVALIDATION_FAILED	Nie można ponownie zweryfikować celu lub otworzyć zasobów potrzebnych do montowania.
+XFER_DEST_MOUNTING	Dolly - montowanie celu
+XFER_NAME_REVIEW_UNAVAILABLE	Dolly - przegląd nazw niedostępny
+XFER_NAME_REVIEW_FAILED	Kopiowanie zakończone. Dolly nie mogła przygotować przeglądu nazw.
+XFER_TRANSFER_COMPLETE	Dolly - transfer zakończony

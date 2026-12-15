@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_frame.h"
 #include "dolly_amiga_group_frame.h"
 #include "dolly_amiga_fonts.h"
@@ -308,17 +309,17 @@ static void paint(DollyNativeInventoryView *v,struct Screen *screen) {
     if(!info)return;
     caption=partition_caption_top(w);
     left=(LONG)w->BorderLeft+INV_MARGIN;
-    sprintf(line,"%lu %sPartitions",(unsigned long)v->count,
+    sprintf(line,DOLLY_FORMAT(VIEW_PART_COUNT, "%lu %sPartitions"),(unsigned long)v->count,
             v->map.format==DOLLY_NATIVE_PARTITION_MBR?"MBR ":
             v->map.format==DOLLY_NATIVE_PARTITION_RDB?"RDB ":"");
     const LONG right=w->Width-w->BorderRight-INV_MARGIN;
     dolly_amiga_section_heading(w->RPort,info,left,caption,v->count?details_x(v)-1:right-1,line);
     if(v->count)
         dolly_amiga_section_heading(w->RPort,info,details_x(v),caption,right-1,
-                                   v->detail_count?"Partition details":"Select a partition");
+                                   v->detail_count?DOLLY_TEXT(VIEW_PART_DETAILS):DOLLY_TEXT(VIEW_PART_PROMPT));
     if(!v->count)
         draw_text(w,info,left+4,partition_list_top(w)+w->RPort->TxBaseline,w->Width-w->BorderRight-INV_MARGIN,
-                  "No partitions to display");
+                  DOLLY_TEXT(VIEW_NO_PARTS));
     paint_status(v,info);
     FreeScreenDrawInfo(screen,info);
 }
@@ -342,7 +343,7 @@ static void set_status(DollyNativeInventoryView *v,const char *message) {
 static void copy_selected_row(DollyNativeInventoryView *v) {
     if(v->clipboard_row)
         set_status(v,dolly_amiga_copy_text(v->clipboard_row)?
-                   "Copied to Clipboard":"Clipboard copy failed");
+                   DOLLY_TEXT(VIEW_COPIED):DOLLY_TEXT(VIEW_COPY_FAILED));
 }
 static int backup_available(const DollyNativeInventoryView *v) {
     return AslBase && (v->map.mbr_backup_available ||
@@ -365,8 +366,9 @@ static int rebuild_gadgets(DollyNativeInventoryView *v,int details_changed) {
     LONG list_top=partition_list_top(w);
     LONG list_height=status_top(w)-5-list_top;
     LONG button_top=bottom-footer_height(w,18);
-    LONG button_width=TextLength(w->RPort,(STRPTR)"Restore RDB",11)+16;
-    LONG backup_width=TextLength(w->RPort,(STRPTR)"Backup MBR",10)+16;
+    LONG button_width=TextLength(w->RPort,(STRPTR)DOLLY_TEXT(VIEW_RESTORE_RDB),strlen(DOLLY_TEXT(VIEW_RESTORE_RDB)))+16;
+    const char *backup_label=(v->map.format==DOLLY_NATIVE_PARTITION_MBR?DOLLY_TEXT(VIEW_BACKUP_MBR):DOLLY_TEXT(VIEW_BACKUP_RDB));
+    LONG backup_width=TextLength(w->RPort,(STRPTR)backup_label,strlen(backup_label))+16;
     if(list_height<w->RPort->TxHeight+6)return 0;
     if(button_width<backup_width)button_width=backup_width;
     if(button_width<INV_BUTTON_WIDTH)button_width=INV_BUTTON_WIDTH;
@@ -403,16 +405,16 @@ static int rebuild_gadgets(DollyNativeInventoryView *v,int details_changed) {
     {
         int mbr=v->map.format==DOLLY_NATIVE_PARTITION_MBR;
         last=create_button(last,v,left,button_top,button_width,
-                           INV_BACKUP_ID,(STRPTR)(mbr?"Backup MBR":"Backup RDB"),
+                           INV_BACKUP_ID,(STRPTR)(mbr?DOLLY_TEXT(VIEW_BACKUP_MBR):DOLLY_TEXT(VIEW_BACKUP_RDB)),
                            (ULONG)!backup_available(v));
         if(!last)return 0;
         last=create_button(last,v,(left+right-button_width)/2,
                            button_top,button_width,INV_RESTORE_ID,
-                           (STRPTR)"Restore RDB",FALSE);
+                           (STRPTR)DOLLY_TEXT(VIEW_RESTORE_RDB),FALSE);
         if(!last)return 0;
     }
     last=create_button(last,v,right-button_width,button_top,button_width,
-                       INV_CLOSE_ID,(STRPTR)"Close",FALSE);
+                       INV_CLOSE_ID,(STRPTR)DOLLY_TEXT(VIEW_CLOSE),FALSE);
     if(!last)return 0;
     info=GetScreenDrawInfo(screen);
     if(info) {
@@ -436,14 +438,14 @@ static void show_metadata_summary(DollyNativeInventoryView *v,const char *title,
         dolly_amiga_easy_request(v->window,title,text,"OK",NULL,NULL);
         return;
     }
-    DollyWarnings summary={.window_title="Dolly - Operation summary"};
+    DollyWarnings summary={.window_title=DOLLY_TEXT(VIEW_SUMMARY_TITLE)};
     if(dolly_warning_add(&summary,title,text,"OK")) {
         if(recovery) {
             char path[290];
-            snprintf(path,sizeof(path),"Recovery copy saved as \"%s\".",recovery);
-            (void)dolly_warning_add(&summary,"Recovery copy",path,"OK");
+            snprintf(path,sizeof(path),DOLLY_FORMAT(VIEW_RECOVERY_SAVED_AS, "Recovery copy saved as \"%s\"."),recovery);
+            (void)dolly_warning_add(&summary,DOLLY_TEXT(VIEW_RECOVERY_COPY),path,"OK");
         }
-        if(detail)(void)dolly_warning_add(&summary,"Details",detail,"OK");
+        if(detail)(void)dolly_warning_add(&summary,DOLLY_TEXT(DETAILS),detail,"OK");
         (void)dolly_warnings_review(v->window,&summary);
     }
     dolly_warnings_clear(&summary);
@@ -468,10 +470,10 @@ static void backup_partition_table(DollyNativeInventoryView *v) {
     fr=(struct FileRequester *)AllocAslRequestTags(
         ASL_FileRequest,ASL_FuncFlags,(ULONG)FILF_SAVE,
         ASLFR_Window,(ULONG)v->window,
-        ASLFR_TitleText,(ULONG)(mbr?"Save MBR backup":"Save RDB backup"),
+        ASLFR_TitleText,(ULONG)(mbr?DOLLY_TEXT(VIEW_SAVE_MBR_TITLE):DOLLY_TEXT(VIEW_SAVE_RDB_TITLE)),
         ASLFR_InitialFile,(ULONG)(mbr?"dolly-mbr.bin":"dolly-rdb.bin"),TAG_DONE);
     if(!fr) {
-        set_status(v,"Could not open save requester");
+        set_status(v,DOLLY_TEXT(VIEW_LOG_SAVE_REQUEST_FAIL));
         return;
     }
     if(!AslRequest(fr,NULL)) {
@@ -485,17 +487,17 @@ static void backup_partition_table(DollyNativeInventoryView *v) {
        !strpbrk(file,":/") && AddPart((STRPTR)path,(STRPTR)file,sizeof(path));
     FreeAslRequest(fr);
     if(!ok) {
-        set_status(v,"Invalid backup filename or drawer");
+        set_status(v,DOLLY_TEXT(VIEW_BACKUP_BAD_NAME));
         return;
     }
     if(!path_is_unused((STRPTR)path)) {
-        set_status(v,"Destination exists or inaccessible");
+        set_status(v,DOLLY_TEXT(VIEW_LOG_UNAVAILABLE));
         return;
     }
     strcpy(partial,path);
     strcat(partial,".part");
     if(!path_is_unused((STRPTR)partial)) {
-        set_status(v,"Temporary backup file unavailable");
+        set_status(v,DOLLY_TEXT(VIEW_TEMP_BACKUP_FAIL));
         return;
     }
     prefix=(size_t)((const char *)FilePart((STRPTR)path)-path);
@@ -503,7 +505,7 @@ static void backup_partition_table(DollyNativeInventoryView *v) {
     output_drawer[prefix]=0;
     drawer_lock=Lock((STRPTR)output_drawer,ACCESS_READ);
     if(!drawer_lock) {
-        set_status(v,"Could not lock the backup drawer");
+        set_status(v,DOLLY_TEXT(VIEW_BACKUP_LOCK_FAIL));
         return;
     }
     strcpy(device.driver,v->driver);
@@ -516,13 +518,13 @@ static void backup_partition_table(DollyNativeInventoryView *v) {
     UnLock(drawer_lock);
     if(!ok) {
         dolly_amiga_read_guard_close(&guard);
-        set_status(v,"Partition table backup cancelled");
+        set_status(v,DOLLY_TEXT(VIEW_BACKUP_CANCELLED));
         return;
     }
     handle=Open((STRPTR)partial,MODE_NEWFILE);
     if(!handle) {
         dolly_amiga_read_guard_close(&guard);
-        set_status(v,"Could not create backup file");
+        set_status(v,DOLLY_TEXT(VIEW_BACKUP_CREATE_FAIL));
         return;
     }
     ok=dolly_amiga_partition_backup(v->driver,v->unit,&v->geometry,
@@ -531,24 +533,23 @@ static void backup_partition_table(DollyNativeInventoryView *v) {
     if(!Close(handle))ok=0;
     published=ok && path_is_unused((STRPTR)path) && Rename((STRPTR)partial,(STRPTR)path);
     if(published) {
-        set_status(v,mbr?"MBR backup saved":"RDB backup saved");
+        set_status(v,mbr?DOLLY_TEXT(VIEW_BACKUP_MBR_DONE):DOLLY_TEXT(VIEW_BACKUP_RDB_DONE));
     } else if(DeleteFile((STRPTR)partial)) {
-        detail="The backup could not be published. The temporary file was removed.";
-        set_status(v,"Partition table backup failed");
+        detail=DOLLY_TEXT(VIEW_BACKUP_PUBLISH_REMOVED);
+        set_status(v,DOLLY_TEXT(VIEW_BACKUP_FAILED));
     } else {
-        detail="The backup could not be published. The temporary .part file remains.";
-        set_status(v,"Backup failed. .part file remains");
+        detail=DOLLY_TEXT(VIEW_BACKUP_PUBLISH_LEFT);
+        set_status(v,DOLLY_TEXT(VIEW_BACKUP_PART_REMAINS));
     }
     {
         char text[500],bytes[21];
-        const char *operation=mbr?"Backup MBR":"Backup RDB";
+        const char *operation=mbr?DOLLY_TEXT(VIEW_BACKUP_MBR):DOLLY_TEXT(VIEW_BACKUP_RDB);
         dolly_surface_log_decimal(bytes,(uint64_t)exported*512u);
         snprintf(text,sizeof(text),
-                 "%s - %s\nSource: \"%s / Unit %lu\"\nDestination: \"%s\"\n"
-                 "%s: %lu of %lu.\n%s: %s.",
-                 operation,published?"Completed":"Failed",v->driver,(unsigned long)v->unit,path,
-                 published?"Sectors exported":"Complete sectors staged",(unsigned long)exported,
-                 (unsigned long)blocks,published?"Output file bytes":"Bytes in complete staged sectors",bytes);
+                 DOLLY_FORMAT(VIEW_BACKUP_SUMMARY, "%s - %s\nSource: \"%s / Unit %lu\"\nDestination: \"%s\"\n%s: %lu of %lu.\n%s: %s."),
+                 operation,published?DOLLY_TEXT(VIEW_DONE):DOLLY_TEXT(VIEW_FAILED),v->driver,(unsigned long)v->unit,path,
+                 published?DOLLY_TEXT(VIEW_EXPORTED_SECTORS):DOLLY_TEXT(VIEW_STAGED_SECTORS),(unsigned long)exported,
+                 (unsigned long)blocks,published?DOLLY_TEXT(VIEW_OUTPUT_BYTES):DOLLY_TEXT(VIEW_STAGED_BYTES),bytes);
         show_metadata_summary(v,operation,text,detail,NULL);
     }
 }
@@ -562,7 +563,7 @@ static void set_restore_failure_status(DollyNativeInventoryView *v,const char *r
 }
 static void show_restore_failure(DollyNativeInventoryView *v,const char *reason) {
     set_restore_failure_status(v,reason);
-    dolly_amiga_easy_request(v->window,"Dolly - Restore RDB",reason,"OK",NULL,NULL);
+    dolly_amiga_easy_request(v->window,DOLLY_TEXT(VIEW_RESTORE_TITLE),reason,"OK",NULL,NULL);
 }
 static void restore_partition_table(DollyNativeInventoryView *v) {
     char input[256],recovery[256],warning[128];
@@ -570,20 +571,20 @@ static void restore_partition_table(DollyNativeInventoryView *v) {
     const char *reason;
     DollyRdbRestoreResult result;
     if(v->driver[0])
-        snprintf(warning,sizeof(warning),"Restore RDB on %s / Unit %lu.",
+        snprintf(warning,sizeof(warning),DOLLY_FORMAT(VIEW_RESTORE_WARNING, "Restore RDB on %s / Unit %lu."),
                  v->driver,(unsigned long)v->unit);
-    else snprintf(warning,sizeof(warning),"Restore RDB on the selected device.");
+    else snprintf(warning,sizeof(warning),"%s",DOLLY_TEXT(VIEW_RESTORE_WARNING_GENERIC));
     if(!dolly_amiga_confirm_destructive(v->window,warning))return;
     if(!restore_available(v)) {
-        reason=!AslBase?"The ASL file requester is unavailable.":
-               !v->verified?"Cannot verify the target device and geometry.":
+        reason=!AslBase?DOLLY_TEXT(VIEW_ASL_UNAVAILABLE):
+               !v->verified?DOLLY_TEXT(VIEW_RESTORE_TARGET_UNVERIFIED):
                v->map.format==DOLLY_NATIVE_PARTITION_MBR?
-                   "The target contains MBR. Restore RDB requires an existing RDB.":
+                   DOLLY_TEXT(VIEW_RESTORE_MBR_TARGET):
                v->map.format!=DOLLY_NATIVE_PARTITION_RDB?
-                   "No compatible RDB was found on the target.":
+                   DOLLY_TEXT(VIEW_RESTORE_NO_RDB):
                strcmp(v->driver,"scsi.device")!=0?
-                   "Restore RDB requires ROM scsi.device.":
-                   "The target's reserved RDB area is outside the supported range.";
+                   DOLLY_TEXT(VIEW_RESTORE_ROM_ONLY):
+                   DOLLY_TEXT(VIEW_RESTORE_RESERVED_RANGE);
         show_restore_failure(v,reason);
         return;
     }
@@ -591,7 +592,7 @@ static void restore_partition_table(DollyNativeInventoryView *v) {
        !dolly_amiga_pick_rdb_file(v->window,1,recovery))return;
     file=Open((STRPTR)input,MODE_OLDFILE);
     if(!file) {
-        show_restore_failure(v,"Could not open the RDB backup.");
+        show_restore_failure(v,DOLLY_TEXT(VIEW_RESTORE_OPEN_FAILED));
         return;
     }
     image_lock=DupLockFromFH(file);
@@ -600,7 +601,7 @@ static void restore_partition_table(DollyNativeInventoryView *v) {
         if(image_lock)UnLock(image_lock);
         if(recovery_lock)UnLock(recovery_lock);
         Close(file);
-        show_restore_failure(v,"Cannot verify the backup and recovery locations.");
+        show_restore_failure(v,DOLLY_TEXT(VIEW_RESTORE_PATHS_UNVERIFIED));
         return;
     }
     DollyRdbRecoveryFile output={recovery_lock,recovery};
@@ -611,26 +612,24 @@ static void restore_partition_table(DollyNativeInventoryView *v) {
     UnLock(recovery_lock);
     Close(file);
     if(reason)set_restore_failure_status(v,reason);
-    else set_status(v,"RDB checked. Reopen Information to refresh the device snapshot.");
+    else set_status(v,DOLLY_TEXT(VIEW_RESTORE_REOPEN_INFO));
     {
         char text[624];
         const char *outcome=reason?
-            (!strcmp(reason,"Restore RDB cancelled.")?"Cancelled":"Failed"):
-            (result.written_verified?"Completed":"Already matches the backup");
+            (!strcmp(reason,"Restore RDB cancelled.")?DOLLY_TEXT(VIEW_CANCELLED):DOLLY_TEXT(VIEW_FAILED)):
+            (result.written_verified?DOLLY_TEXT(VIEW_DONE):DOLLY_TEXT(VIEW_BACKUP_IDENTICAL));
         snprintf(text,sizeof(text),
-                 "Restore RDB - %s\nSource: \"%s\"\nDestination: \"%s / Unit %lu\"\n"
-                 "Sectors compared: %lu of %lu.\nSectors already identical: %lu.\n"
-                 "Sectors written and verified: %lu (%lu bytes).",
+                 DOLLY_FORMAT(VIEW_RESTORE_SUMMARY, "Restore RDB - %s\nSource: \"%s\"\nDestination: \"%s / Unit %lu\"\nSectors compared: %lu of %lu.\nSectors already identical: %lu.\nSectors written and verified: %lu (%lu bytes)."),
                  outcome,input,v->driver,(unsigned long)v->unit,
                  (unsigned long)result.compared,(unsigned long)v->map.rdb_backup_blocks,
                  (unsigned long)result.identical,(unsigned long)result.written_verified,
                  (unsigned long)result.written_verified*512u);
         if(result.final_check_started) {
             size_t used=strlen(text);
-            snprintf(text+used,sizeof(text)-used,"\nSectors matching on final reread: %lu of %lu.",
+            snprintf(text+used,sizeof(text)-used,DOLLY_FORMAT(VIEW_RESTORE_REREAD, "\nSectors matching on final reread: %lu of %lu."),
                      (unsigned long)result.final_verified,(unsigned long)v->map.rdb_backup_blocks);
         }
-        show_metadata_summary(v,"Restore RDB",text,reason,result.recovery_saved?recovery:NULL);
+        show_metadata_summary(v,DOLLY_TEXT(VIEW_RESTORE_RDB),text,reason,result.recovery_saved?recovery:NULL);
     }
 }
 
@@ -694,7 +693,7 @@ static void format_system_row(DollyNativeInventoryView *v,unsigned i,LONG width)
     const DollyMacSystemFolder *row=&v->system_rows[i].folder;
     DollyMacSystem version=row->version;
     const int current=row->cnid==v->hfs_snapshot.current_cnid;
-    const char *mark=current && GadToolsBase->lib_Version<39?"(Current) ":"";
+    const char *mark=current && GadToolsBase->lib_Version<39?DOLLY_TEXT(VIEW_CURRENT):"";
     v->system_rows[i].node.ln_Pri=(BYTE)current;
     if(current && GadToolsBase->lib_Version>=39)width-=3;
     char suffix[36];
@@ -738,11 +737,11 @@ static HfsInventoryLayout hfs_inventory_geometry(const struct Window *w) {
 static void hfs_inventory_minimum(DollyNativeInventoryView *v,LONG *width,LONG *height) {
     struct Window *w=v->window;
     HfsInventoryLayout l=hfs_inventory_geometry(w);
-    LONG text=measure_system_text(w->RPort,"Dolly - Information");
+    LONG text=measure_system_text(w->RPort,DOLLY_TEXT(VIEW_INFO_TITLE));
     for(unsigned i=0;i<4u;++i)
         text=larger(text,measure_system_text(w->RPort,v->hfs_metadata[i])+2*l.pad);
     text=larger(text,measure_system_text(w->RPort,"* ... (Mac OS 99.9.9)")+4*l.pad+16);
-    LONG button=larger(measure_system_text(w->RPort,"Bless"),measure_system_text(w->RPort,"Close"));
+    LONG button=larger(measure_system_text(w->RPort,DOLLY_TEXT(VIEW_BLESS)),measure_system_text(w->RPort,DOLLY_TEXT(VIEW_CLOSE)));
     text=larger(text,2*button+5*l.pad);
     *width=text+2*l.pad+w->BorderLeft+w->BorderRight;
     /* Two captions, at least two rows per list, the status and controls. */
@@ -755,15 +754,15 @@ static void paint_hfs_inventory(DollyNativeInventoryView *v) {
     struct DrawInfo *info=GetScreenDrawInfo(w->WScreen);
     if(!info)return;
     const struct TagItem frame[]={{GT_VisualInfo,(ULONG)v->visual},{GTBB_Recessed,TRUE},{TAG_DONE,0}};
-    dolly_amiga_section_heading(w->RPort,info,l.x,l.top,l.right-1,"Volume Details");
-    dolly_amiga_section_heading(w->RPort,info,l.x,l.list_caption,l.right-1,"System Folders");
+    dolly_amiga_section_heading(w->RPort,info,l.x,l.top,l.right-1,DOLLY_TEXT(VIEW_VOLUME_DETAILS));
+    dolly_amiga_section_heading(w->RPort,info,l.x,l.list_caption,l.right-1,DOLLY_TEXT(VIEW_SYSTEM_FOLDERS));
     SetDrMd(w->RPort,JAM1);
     SetAPen(w->RPort,info->dri_Pens[BACKGROUNDPEN]);
     RectFill(w->RPort,l.x+2,l.status_y+2,l.right-3,l.status_y+l.control_h-3);
     DrawBevelBoxA(w->RPort,l.x,l.status_y,l.right-l.x,l.control_h,frame);
     draw_text(w,info,l.x+l.pad,l.status_y+l.gap+w->RPort->TxBaseline,l.right-l.pad,v->status);
     if(!v->hfs_snapshot.count)
-        draw_text(w,info,l.x,l.list_y+w->RPort->TxBaseline,l.right,"No verified System Folders to display.");
+        draw_text(w,info,l.x,l.list_y+w->RPort->TxBaseline,l.right,DOLLY_TEXT(VIEW_NO_SYSTEM_FOLDERS));
     FreeScreenDrawInfo(w->WScreen,info);
 }
 
@@ -813,11 +812,11 @@ static int rebuild_hfs_inventory(DollyNativeInventoryView *v) {
     LONG bw=(l.right-l.x-l.pad)/2;
     ng.ng_LeftEdge=(WORD)l.x;ng.ng_TopEdge=(WORD)l.button_y;
     ng.ng_Width=(WORD)bw;ng.ng_Height=(WORD)l.control_h;
-    ng.ng_GadgetText=(STRPTR)"Bless";ng.ng_GadgetID=INV_BLESS_ID;
+    ng.ng_GadgetText=(STRPTR)DOLLY_TEXT(VIEW_BLESS);ng.ng_GadgetID=INV_BLESS_ID;
     v->hfs_bless=last=CreateGadget(BUTTON_KIND,last,&ng,GA_Disabled,(ULONG)!hfs_bless_enabled(v),TAG_DONE);
     if(!last)return 0;
     ng.ng_LeftEdge=(WORD)(l.right-bw);
-    ng.ng_GadgetText=(STRPTR)"Close";ng.ng_GadgetID=INV_CLOSE_ID;
+    ng.ng_GadgetText=(STRPTR)DOLLY_TEXT(VIEW_CLOSE);ng.ng_GadgetID=INV_CLOSE_ID;
     if(!CreateGadget(BUTTON_KIND,last,&ng,TAG_DONE))return 0;
     struct DrawInfo *info=GetScreenDrawInfo(w->WScreen);
     if(info) {
@@ -851,7 +850,7 @@ static int choose_hfs_volume(struct Window *parent,DollyBlockSource *source,
         for(unsigned i=0;i<map->count;++i)
             if(map->volumes[i].entry==entry)selected=(int)i+1;
     } else if(parent) {
-        DollyWarnings review={.window_title="Dolly - Select Macintosh partition",.choice_capacity=map->count};
+        DollyWarnings review={.window_title=DOLLY_TEXT(VIEW_MAC_SELECT_TITLE),.choice_capacity=map->count};
         review.choices=calloc(map->count,sizeof(*review.choices));
         if(!review.choices)goto done;
         for(unsigned i=0;i<map->count;++i) {
@@ -859,10 +858,10 @@ static int choose_hfs_volume(struct Window *parent,DollyBlockSource *source,
             char label[48],details[120],amount[21];
             dolly_format_decimal(amount,part->bytes);
             snprintf(label,sizeof(label),"%lu: %s",(unsigned long)part->entry,
-                     part->name[0]?part->name:"Macintosh volume");
-            snprintf(details,sizeof(details),"%s, %s bytes. Inspect this volume and its System Folders.",
+                     part->name[0]?part->name:DOLLY_TEXT(VIEW_MAC_VOLUME));
+            snprintf(details,sizeof(details),DOLLY_FORMAT(VIEW_MAC_SELECT_DETAILS, "%s, %s bytes. Inspect this volume and its System Folders."),
                      dolly_apple_media_name(part->media),amount);
-            if(!dolly_warning_add(&review,label,details,"Select"))break;
+            if(!dolly_warning_add(&review,label,details,DOLLY_TEXT(VIEW_SELECT)))break;
         }
         if(review.count==map->count)selected=dolly_warnings_review(parent,&review);
         dolly_warnings_clear(&review);
@@ -894,25 +893,25 @@ static void inventory_hfs_volume(DollyNativeInventoryView *v,struct Window *pare
         AddTail(&v->hfs_header,&v->hfs_header_nodes[i]);
     }
     char number[21];
-    strcpy(v->hfs_metadata[0],"Volume: not verified");
-    snprintf(v->hfs_metadata[1],sizeof(v->hfs_metadata[1]),"Filesystem: %s",dolly_apple_media_name(volume.media));
+    strcpy(v->hfs_metadata[0],DOLLY_TEXT(VIEW_VOL_UNVERIFIED));
+    snprintf(v->hfs_metadata[1],sizeof(v->hfs_metadata[1]),DOLLY_FORMAT(VIEW_FS_TYPE, "Filesystem: %s"),dolly_apple_media_name(volume.media));
     dolly_format_decimal(number,volume.bytes);
-    snprintf(v->hfs_metadata[2],sizeof(v->hfs_metadata[2]),"Capacity: %s bytes",number);
-    strcpy(v->hfs_metadata[3],"Free space: not verified");
+    snprintf(v->hfs_metadata[2],sizeof(v->hfs_metadata[2]),DOLLY_FORMAT(VIEW_VOL_CAPACITY, "Capacity: %s bytes"),number);
+    strcpy(v->hfs_metadata[3],DOLLY_TEXT(VIEW_VOL_FREE_UNVERIFIED));
     /* Returned immediately to Exec so a closed scan does not leave a
      * fixed-size block reserved in the application's malloc arena. */
     DollyMacSystemFolders *found=AllocVec(sizeof(*found),MEMF_PUBLIC);
     const char *why=found?dolly_amiga_hfs_inventory(&hfs,source,volume.offset,volume.bytes,found):
-                          "Not enough memory to list System Folders.";
+                          DOLLY_TEXT(VIEW_LIST_SYS_NOMEM);
     if(why) {
         copy_text(v->status,sizeof(v->status),why);
         goto done;
     }
     if(found->volume_name[0])
-        snprintf(v->hfs_metadata[0],sizeof(v->hfs_metadata[0]),"Volume: %s",found->volume_name);
+        snprintf(v->hfs_metadata[0],sizeof(v->hfs_metadata[0]),DOLLY_FORMAT(VIEW_VOL_LABEL, "Volume: %s"),found->volume_name);
     if(found->free_verified) {
         dolly_format_decimal(number,found->free_bytes);
-        snprintf(v->hfs_metadata[3],sizeof(v->hfs_metadata[3]),"Free space: %s bytes",number);
+        snprintf(v->hfs_metadata[3],sizeof(v->hfs_metadata[3]),DOLLY_FORMAT(VIEW_VOL_FREE, "Free space: %s bytes"),number);
     }
     if(found->scan_error[0]) {
         copy_text(v->status,sizeof(v->status),found->scan_error);
@@ -921,11 +920,11 @@ static void inventory_hfs_volume(DollyNativeInventoryView *v,struct Window *pare
     if(found->count>DOLLY_MAC_SYSTEM_FOLDER_LIMIT ||
        dolly_block_read(source,found->header_offset,v->hfs_volume_header,
                         sizeof(v->hfs_volume_header)).status!=DOLLY_BLOCK_OK) {
-        copy_text(v->status,sizeof(v->status),"Could not verify the selected HFS volume header.");
+        copy_text(v->status,sizeof(v->status),DOLLY_TEXT(VIEW_HFS_HEADER_FAIL));
         goto done;
     }
     if(found->count && !(v->system_rows=AllocVec(found->count*sizeof(*v->system_rows),MEMF_PUBLIC|MEMF_CLEAR))) {
-        copy_text(v->status,sizeof(v->status),"Not enough memory to display System Folders.");
+        copy_text(v->status,sizeof(v->status),DOLLY_TEXT(VIEW_SHOW_SYS_NOMEM));
         goto done;
     }
     v->hfs_snapshot.volume_start=found->volume_start;
@@ -944,7 +943,7 @@ static void inventory_hfs_volume(DollyNativeInventoryView *v,struct Window *pare
     }
     v->hfs_top_item=v->hfs_selected<found->count?v->hfs_selected:0u;
     copy_text(v->status,sizeof(v->status),volume.media==DOLLY_APPLE_HFS?
-        "Bless changes the selected volume in place.":"Bless changes Classic metadata only; not bootable on 68k.");
+        DOLLY_TEXT(VIEW_BLESS_IN_PLACE):DOLLY_TEXT(VIEW_BLESS_CLASSIC_ONLY));
 done:
     if(found)FreeVec(found);
     dolly_amiga_hfs_close(&hfs);
@@ -955,7 +954,7 @@ static void inventory_hfs_file(DollyNativeInventoryView *v,struct Window *parent
     DollyAmigaDiagnosticFile reader={0};
     uint64_t size=0;
     BPTR file=Open((STRPTR)v->hfs_endpoint.path,MODE_OLDFILE);
-    snprintf(v->status,sizeof(v->status),"Not a supported HFS image");
+    snprintf(v->status,sizeof(v->status),"%s",DOLLY_TEXT(VIEW_NOT_HFS_IMAGE));
     if(file && dolly_amiga_diagnostic_open(&reader,file,&source,&size)==DOLLY_BLOCK_OK &&
        dolly_shapeshifter_file_fits(size))
         inventory_hfs_volume(v,parent,source,0,size);
@@ -994,22 +993,22 @@ static void change_system_folder(DollyNativeInventoryView *v) {
     if(!hfs_bless_enabled(v))return;
     const DollyMacSystemFolder *chosen=&v->system_rows[v->hfs_selected].folder;
     char question[256];
-    snprintf(question,sizeof(question),"Bless %.86s (Mac OS %u.%u.%u)?\n%s%s",
+    snprintf(question,sizeof(question),DOLLY_FORMAT(VIEW_BLESS_QUESTION, "Bless %.86s (Mac OS %u.%u.%u)?\n%s%s"),
              chosen->path,chosen->version.major,chosen->version.minor,chosen->version.patch,
-             is_file?"This changes the original image, not a copy.":
-                     "This changes the selected disk in place. Stop ShapeShifter first.",
-             v->hfs_volume.media==DOLLY_APPLE_HFS?"":"\nHFS Plus/HFSX will not boot on 68k.");
-    if(dolly_amiga_easy_request(v->window,"Change System Folder",question,"Bless","Cancel",NULL)!=1)return;
+             is_file?DOLLY_TEXT(VIEW_BLESS_ORIGINAL):
+                     DOLLY_TEXT(VIEW_BLESS_DISK),
+             v->hfs_volume.media==DOLLY_APPLE_HFS?"":DOLLY_TEXT(VIEW_BLESS_NOT_68K));
+    if(dolly_amiga_easy_request(v->window,DOLLY_TEXT(VIEW_CHANGE_SYS_FOLDER),question,DOLLY_TEXT(VIEW_BLESS),DOLLY_TEXT(CANCEL),NULL)!=1)return;
     if(is_file) {
-        why="Could not lock the existing HFS image for exclusive writing.";
+        why=DOLLY_TEXT(VIEW_BLESS_OPEN_LOCK);
         lock=Lock((STRPTR)v->hfs_endpoint.path,ACCESS_WRITE);
         if(!lock || !(file=OpenFromLock(lock)))goto done;
         lock=0; /* The file handle now owns the exclusive lock. */
-        why="Could not reopen the same HFS image.";
+        why=DOLLY_TEXT(VIEW_BLESS_REOPEN_IMAGE);
         if(dolly_amiga_diagnostic_open(&reader,file,&source,&bytes)!=DOLLY_BLOCK_OK ||
            bytes!=v->hfs_media_bytes)goto done;
     } else {
-        why="Could not reopen the selected disk for a bounded write.";
+        why=DOLLY_TEXT(VIEW_BLESS_REOPEN_DISK);
         if(!dolly_surface_open_hfs_io(&scan,&v->hfs_endpoint,v->window,&warnings,&writer))goto done;
         if(!dolly_warnings_review(v->window,&warnings))goto done;
         source=scan.source;
@@ -1018,7 +1017,7 @@ static void change_system_folder(DollyNativeInventoryView *v) {
         writer.start=v->hfs_volume.offset;
         writer.length=v->hfs_volume.bytes;
         mounts=calloc(1,sizeof(*mounts));scratch=malloc(sizeof(*scratch));
-        why="Could not verify access to the selected HFS partition.";
+        why=DOLLY_TEXT(VIEW_BLESS_VERIFY_ACCESS);
         if(!mounts || !scratch || !dolly_amiga_mounted_extents(&scan.device,writer.start,writer.length,1,mounts) ||
            mounts->count>1)goto done;
         int locked;
@@ -1027,27 +1026,27 @@ static void change_system_folder(DollyNativeInventoryView *v) {
         if(locked)mounts->entries[0].suspended=1;
         if(state!=DOLLY_HFS_MOUNT_READY) {
             if(state==DOLLY_HFS_MOUNT_INHIBIT_REFUSED)
-                why="Cannot inhibit the DOS handler of the mounted volume.";
+                why=DOLLY_TEXT(VIEW_INHIBIT_HANDLER_FAIL);
             else if(state==DOLLY_HFS_MOUNT_STILL_VISIBLE)
-                why="The volume did not go offline after Inhibit.";
+                why=DOLLY_TEXT(VIEW_INHIBIT_STILL_ONLINE);
             goto done;
         }
     }
     DollyAppleVolume volume;
-    why="The HFS partition changed. Reopen Information.";
+    why=DOLLY_TEXT(VIEW_BLESS_PART_CHANGED);
     if(!choose_hfs_volume(NULL,source,start,bytes,v->hfs_volume.entry,
                           v->hfs_endpoint.kind==DOLLY_ENDPOINT_UNIT,&volume) ||
        volume.media!=v->hfs_volume.media || volume.entry!=v->hfs_volume.entry ||
        volume.offset!=v->hfs_volume.offset || volume.bytes!=v->hfs_volume.bytes ||
        volume.partition_bytes!=v->hfs_volume.partition_bytes)goto done;
     start=volume.offset;bytes=volume.bytes;
-    why="Not enough memory to verify the selected System Folder.";
+    why=DOLLY_TEXT(VIEW_BLESS_VERIFY_NOMEM);
     rows=AllocVec(sizeof(*rows),MEMF_PUBLIC);
     if(!rows)goto done;
     why=dolly_amiga_hfs_inventory(&hfs,source,start,bytes,rows);
     if(why)goto done;
     if(rows->count>DOLLY_MAC_SYSTEM_FOLDER_LIMIT) {
-        why="The System Folder list cannot be verified.";
+        why=DOLLY_TEXT(VIEW_BLESS_VERIFY_LIST);
         goto done;
     }
     const DollyMacSystemFolder *row=NULL;
@@ -1059,13 +1058,13 @@ static void change_system_folder(DollyNativeInventoryView *v) {
        rows->current_cnid!=v->hfs_snapshot.current_cnid ||
        strcmp(row->path,chosen->path) || row->version.major!=chosen->version.major ||
        row->version.minor!=chosen->version.minor || row->version.patch!=chosen->version.patch) {
-        why="System Folders have changed. Reopen Information before blessing.";goto done;
+        why=DOLLY_TEXT(VIEW_BLESS_LIST_CHANGED);goto done;
     }
     why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_PLAN_BLESSING,source,start,bytes,row->cnid,&result);
     if(why)goto done;
     DollyHfsBlessPatch patch=result.detail.bless;
     unsigned char actual[512];
-    why="The verified HFS header changed before writing; nothing was saved.";
+    why=DOLLY_TEXT(VIEW_BLESS_HEADER_CHANGED);
     if(!patch.length || patch.length>sizeof(patch.before) ||
        patch.offset<rows->header_offset || patch.offset-rows->header_offset>sizeof(actual)-patch.length)goto done;
     size_t patch_pos=(size_t)(patch.offset-rows->header_offset);
@@ -1077,8 +1076,8 @@ static void change_system_folder(DollyNativeInventoryView *v) {
         why=NULL;
         if(!write_file_blessing(file,patch.offset,patch.after,patch.length)) {
             why=write_file_blessing(file,patch.offset,patch.before,patch.length)?
-                "Could not verify the new blessing. The old selection was restored.":
-                "Could not write or restore the blessing. Check this image before use.";
+                DOLLY_TEXT(VIEW_BLESS_VERIFY_RESTORED):
+                DOLLY_TEXT(VIEW_BLESS_RESTORE_FAIL);
             goto done;
         }
     } else {
@@ -1095,7 +1094,7 @@ static void change_system_folder(DollyNativeInventoryView *v) {
         memcpy(after,before,sizeof(after));
         memcpy(after+in_sector,patch.after,patch.length);
         if(!dolly_amiga_write_target_update(&writer)) {
-            why="The driver rejected CMD_UPDATE. No sectors were written.";
+            why=DOLLY_TEXT(VIEW_UPDATE_REJECTED);
             goto done;
         }
         DollyBlockWriteStatus written=dolly_amiga_write_batch(&writer,sector-writer.start,after,sizeof(after),1);
@@ -1103,8 +1102,8 @@ static void change_system_folder(DollyNativeInventoryView *v) {
         if(written!=DOLLY_WRITE_VERIFIED) {
             why=dolly_amiga_write_batch(&writer,sector-writer.start,before,sizeof(before),1)==DOLLY_WRITE_VERIFIED &&
                 dolly_amiga_write_target_update(&writer)?
-                "Could not verify the new blessing. The original sector was restored.":
-                "Could not verify or restore the HFS header. Check this partition before use.";
+                DOLLY_TEXT(VIEW_BLESS_VERIFY_SECTOR_RESTORED):
+                DOLLY_TEXT(VIEW_BLESS_VERIFY_SECTOR_FAIL);
             goto done;
         }
     }
@@ -1116,25 +1115,25 @@ done:
     else dolly_surface_close(&scan);
     if(mounts && mounts->count && mounts->entries[0].suspended &&
        !dolly_amiga_inhibit_mount(&mounts->entries[0],0)) {
-        why=changed?"System Folder blessed, but Inhibit could not be released.":
-                    "Inhibit could not be released on the selected partition.";
+        why=changed?DOLLY_TEXT(VIEW_BLESS_INHIBIT_LATCHED):
+                    DOLLY_TEXT(VIEW_INHIBIT_RELEASE_FAIL);
         changed=0;
     }
     free(mounts);free(scratch);
     dolly_warnings_clear(&warnings);
     dolly_amiga_diagnostic_dispose(&reader);
     if(file && !Close(file) && changed) {
-        why="The blessing was read back, but closing the FileDisk failed. Recheck before use.";
+        why=DOLLY_TEXT(VIEW_BLESS_CLOSE_FAIL);
         changed=0;
     }
     if(lock)UnLock(lock);
     if(changed) {
         v->hfs_snapshot.current_cnid=chosen->cnid;
-        set_status(v,"System Folder blessed in the selected volume.");
+        set_status(v,DOLLY_TEXT(VIEW_BLESS_DONE));
         GT_SetGadgetAttrs(v->hfs_bless,v->window,NULL,GA_Disabled,TRUE,TAG_DONE);
     } else if(why) {
         set_status(v,why);
-        dolly_amiga_easy_request(v->window,"Change System Folder",why,"OK",NULL,NULL);
+        dolly_amiga_easy_request(v->window,DOLLY_TEXT(VIEW_CHANGE_SYS_FOLDER),why,"OK",NULL,NULL);
     }
     if(rows)FreeVec(rows);
 }
@@ -1161,9 +1160,9 @@ static int inventory_open(DollyNativeInventoryView *v,
     LONG top;
     LONG width,height;
     unsigned i;
-    static struct NewMenu menu_items[]={
-        {NM_TITLE,(STRPTR)"Edit",NULL,0,0,NULL},
-        {NM_ITEM,(STRPTR)"Copy",(STRPTR)"C",NM_ITEMDISABLED,0,NULL},
+    struct NewMenu menu_items[]={
+        {NM_TITLE,(STRPTR)DOLLY_TEXT(VIEW_EDIT),NULL,0,0,NULL},
+        {NM_ITEM,(STRPTR)DOLLY_TEXT(COPY),(STRPTR)"C",NM_ITEMDISABLED,0,NULL},
         {NM_END,NULL,NULL,0,0,NULL}
     };
     top=(LONG)screen->BarHeight+1;
@@ -1177,9 +1176,9 @@ static int inventory_open(DollyNativeInventoryView *v,
     }
     if(dolly_amiga_diagnostics_acquire(&v->module,&v->module_entry))return 0;
     init_list(&v->rows);
-    strcpy(v->ata_identify,"Not queried");
+    strcpy(v->ata_identify,DOLLY_TEXT(VIEW_NOT_QUERIED));
     v->selected_partition=~0u;
-    copy_text(v->device_info,sizeof(v->device_info),"Unavailable");
+    copy_text(v->device_info,sizeof(v->device_info),DOLLY_TEXT(VIEW_UNAVAILABLE));
     char size[40]="";
     v->hfs_endpoint=*source;
     if(source->kind==DOLLY_ENDPOINT_UNIT || source->kind==DOLLY_ENDPOINT_PARTITION ||
@@ -1227,20 +1226,20 @@ static int inventory_open(DollyNativeInventoryView *v,
                     copy_text(v->status,sizeof(v->status),v->map.status);
                 else
                     copy_text(v->status,sizeof(v->status),
-                              "Partition scan unavailable");
+                              DOLLY_TEXT(VIEW_PART_SCAN_UNAVAILABLE));
             }
         } else {
             copy_text(v->status,sizeof(v->status),
-                      "Query failed: media capacity not verified");
+                      DOLLY_TEXT(VIEW_QUERY_CAPACITY_UNVERIFIED));
         }
     } else if(source->kind==DOLLY_ENDPOINT_FILE) {
         inventory_hfs_file(v,parent);
         copy_text(v->device_info,sizeof(v->device_info),source->path);
     } else {
         copy_text(v->device_info,sizeof(v->device_info),
-                  source->path[0]?source->path:"No source");
+                  source->path[0]?source->path:DOLLY_TEXT(VIEW_NO_SOURCE));
         copy_text(v->status,sizeof(v->status),
-                  "Information for this source type is not yet supported");
+                  DOLLY_TEXT(VIEW_SOURCE_INFO_UNSUPPORTED));
     }
     if(v->hfs_file) {
         LONG preferred=20*dolly_amiga_font(0)->tf_YSize+52;
@@ -1262,12 +1261,12 @@ static int inventory_open(DollyNativeInventoryView *v,
         return 0;
     }
     if(!v->status[0])
-        copy_text(v->status,sizeof(v->status),"Click a header or detail row to copy it");
+        copy_text(v->status,sizeof(v->status),DOLLY_TEXT(VIEW_CLICK_TO_COPY));
     v->visual=GetVisualInfo(screen,TAG_DONE);
     if(!v->visual){inventory_close(v);return 0;}
     v->window=OpenWindowTags(NULL,
                   WA_PubScreen,(ULONG)screen,
-                  WA_Title,(ULONG)"Dolly - Information",
+                  WA_Title,(ULONG)DOLLY_TEXT(VIEW_INFO_TITLE),
                   WA_Left,(ULONG)((screen->Width-width)/2),WA_Top,(ULONG)top,
                   WA_Width,(ULONG)width,WA_Height,(ULONG)height,
                   WA_MinWidth,v->hfs_file?220:INV_MIN_WIDTH,WA_MinHeight,v->hfs_file?100:INV_MIN_HEIGHT,

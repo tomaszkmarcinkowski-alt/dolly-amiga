@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_frame.h"
 #include "dolly_amiga_fonts.h"
 #include "dolly_amiga_log_view.h"
@@ -158,11 +159,11 @@ static int write_log(BPTR file,void *context) {
 static void save_log_file(const char *path) {
     const DollyDiagnosticReportResult result=dolly_amiga_save_diagnostic_report(path,write_log,NULL);
     switch(result) {
-    case DOLLY_REPORT_SAVED:status("Surface Scan log saved");break;
-    case DOLLY_REPORT_TARGET_UNAVAILABLE:status("Destination exists or inaccessible");break;
-    case DOLLY_REPORT_STAGE_UNAVAILABLE:status("Could not create temporary log file");break;
-    case DOLLY_REPORT_STAGE_REMAINS:status("Save failed. .part file remains");break;
-    default:status("Could not save Surface Scan log");break;
+    case DOLLY_REPORT_SAVED:status(DOLLY_TEXT(VIEW_LOG_SAVED));break;
+    case DOLLY_REPORT_TARGET_UNAVAILABLE:status(DOLLY_TEXT(VIEW_LOG_UNAVAILABLE));break;
+    case DOLLY_REPORT_STAGE_UNAVAILABLE:status(DOLLY_TEXT(VIEW_LOG_STAGE_FAIL));break;
+    case DOLLY_REPORT_STAGE_REMAINS:status(DOLLY_TEXT(VIEW_LOG_STAGE_REMAINS));break;
+    default:status(DOLLY_TEXT(VIEW_LOG_SAVE_FAIL));break;
     }
 }
 static void save_log(void) {
@@ -172,10 +173,10 @@ static void save_log(void) {
     int ok;
     request=(struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
         ASL_FuncFlags,(ULONG)FILF_SAVE,ASLFR_Window,(ULONG)view.window,
-        ASLFR_TitleText,(ULONG)"Save Surface Scan log",
+        ASLFR_TitleText,(ULONG)DOLLY_TEXT(VIEW_LOG_SAVE_TITLE),
         ASLFR_InitialFile,(ULONG)"dolly-surface-scan.txt",TAG_DONE);
     if(!request) {
-        status("Could not open save requester");
+        status(DOLLY_TEXT(VIEW_LOG_SAVE_REQUEST_FAIL));
         return;
     }
     if(!AslRequest(request,NULL)) {
@@ -191,7 +192,7 @@ static void save_log(void) {
     }
     FreeAslRequest(request);
     if(!ok) {
-        status("Invalid log filename or drawer");
+        status(DOLLY_TEXT(VIEW_LOG_BAD_FILENAME));
         return;
     }
     save_log_file(path);
@@ -204,11 +205,11 @@ static void load_page(void) {
             dolly_surface_log_line(view.lines[i],&view.page->entries[i],&view.scan->geometry);
     } else {
         snprintf(view.lines[0],sizeof(view.lines[0]),"%s",view.scan->log.omitted?
-                 "No entries retained." : "No retry or read error events.");
+                 DOLLY_TEXT(VIEW_LOG_EMPTY) : DOLLY_TEXT(VIEW_LOG_NO_ERRORS));
         view.line_count=1;
     }
-    snprintf(view.status_text,sizeof(view.status_text),"Page %lu  |  %s",
-             view.page_number,view.scan->log.omitted?"Incomplete log (out of memory)":view.outcome);
+    snprintf(view.status_text,sizeof(view.status_text),DOLLY_FORMAT(VIEW_LOG_PAGE, "Page %lu  |  %s"),
+             view.page_number,view.scan->log.omitted?DOLLY_TEXT(VIEW_LOG_INCOMPLETE):view.outcome);
 }
 static void show_page(void) {
     load_page();
@@ -280,15 +281,15 @@ static int layout(void) {
     ng.ng_TopEdge=top+height-row;
     ng.ng_Height=row;
     ng.ng_Width=button_width;
-    last=button(last,&ng,left,LOG_PREVIOUS,"Previous",!view.page || !view.page->previous);
+    last=button(last,&ng,left,LOG_PREVIOUS,DOLLY_TEXT(VIEW_LOG_PREVIOUS),!view.page || !view.page->previous);
     if(!last)return 0;
     view.previous=last;
-    last=button(last,&ng,left+button_width+6,LOG_NEXT,"Next",!view.page || !view.page->next);
+    last=button(last,&ng,left+button_width+6,LOG_NEXT,DOLLY_TEXT(VIEW_LOG_NEXT),!view.page || !view.page->next);
     if(!last)return 0;
     view.next=last;
-    last=button(last,&ng,left+2*(button_width+6),LOG_SAVE,"Save Log",!AslBase);
+    last=button(last,&ng,left+2*(button_width+6),LOG_SAVE,DOLLY_TEXT(VIEW_LOG_SAVE),!AslBase);
     if(!last)return 0;
-    last=button(last,&ng,left+width-button_width,LOG_CLOSE,"Close",0);
+    last=button(last,&ng,left+width-button_width,LOG_CLOSE,DOLLY_TEXT(VIEW_CLOSE),0);
     if(!last)return 0;
     /* Intuition can retain pixels from the old client in a shrunken border. */
     RefreshWindowFrame(w);
@@ -303,7 +304,7 @@ static int layout(void) {
 }
 int dolly_amiga_log_view_open(struct Screen *screen,const DollySurfaceScan *scan,
                               const char *outcome) {
-    static const char *const labels[]={"Previous","Next","Save Log","Close"};
+    const char *const labels[]={DOLLY_TEXT(VIEW_LOG_PREVIOUS),DOLLY_TEXT(VIEW_LOG_NEXT),DOLLY_TEXT(VIEW_LOG_SAVE),DOLLY_TEXT(VIEW_CLOSE)};
     WORD min_w,min_h;
     const WORD max_h=screen->Height-screen->BarHeight-2;
     if(view.window) {
@@ -319,7 +320,7 @@ int dolly_amiga_log_view_open(struct Screen *screen,const DollySurfaceScan *scan
     view.visual=GetVisualInfo(screen,TAG_DONE);
     if(!view.visual)goto fail;
     view.window=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
-        WA_Title,(ULONG)"Dolly - Surface Scan Log",
+        WA_Title,(ULONG)DOLLY_TEXT(VIEW_LOG_TITLE),
         WA_Width,600UL,WA_Height,190UL,
         WA_MinWidth,100UL,WA_MinHeight,80UL,
         WA_MaxWidth,(ULONG)screen->Width,WA_MaxHeight,(ULONG)max_h,
@@ -401,7 +402,7 @@ void dolly_amiga_log_view_pump(void) {
         } else if(cls==IDCMP_MOUSEBUTTONS && code==SELECTDOWN) {
             const int row=clicked_row(x,y);
             if(row>=0)status(dolly_amiga_copy_text(view.lines[row])?
-                             "Copied to Clipboard":"Clipboard copy failed");
+                             DOLLY_TEXT(VIEW_COPIED):DOLLY_TEXT(VIEW_COPY_FAILED));
         }
     }
 }

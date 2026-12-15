@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_image_convert.h"
 #include "dolly_amiga_image.h"
 #include "dolly_amiga_restore_source.h"
@@ -21,18 +22,18 @@ typedef struct DollyAmigaImageConvertJob {
 static const char *input_failure(DollyBlockStatus status,int dly) {
     switch(status) {
     case DOLLY_BLOCK_ERANGE:
-        return "The expanded image exceeds the single-file AmigaDOS limit (less than 2 GiB).";
+        return DOLLY_TEXT(XFER_CONV_TOO_LARGE);
     case DOLLY_BLOCK_ENOMEM:
-        return "Not enough memory to inspect or read the source image.";
+        return DOLLY_TEXT(XFER_CONV_READ_MEM);
     case DOLLY_BLOCK_EUNSUPPORTED:
-        return dly?"Unsupported IFF DOLY geometry or encoding.":
-                    "The source cannot be opened within the signed 32-bit AmigaDOS file limit.";
+        return dly?DOLLY_TEXT(XFER_CONV_UNSUPPORTED_DOLY):
+                    DOLLY_TEXT(XFER_CONV_DOS_LIMIT);
     case DOLLY_BLOCK_EINVAL:
     case DOLLY_BLOCK_ESHORT:
-        return dly?"Invalid or truncated IFF DOLY image or manifest.":
-                    "Choose a non-empty image with complete 512-byte sectors.";
+        return dly?DOLLY_TEXT(XFER_CONV_BAD_DOLY):
+                    DOLLY_TEXT(XFER_CONV_NONEMPTY);
     default:
-        return "Cannot read the source image or its image set.";
+        return DOLLY_TEXT(XFER_CONV_READ_SOURCE);
     }
 }
 
@@ -79,28 +80,28 @@ int dolly_amiga_convert_open(DollyAmigaImageConvert *conversion,
         return 0;
     }
     memset(conversion,0,sizeof(*conversion));
-    conversion->failure="Choose a source image and a new destination image.";
+    conversion->failure=DOLLY_TEXT(XFER_CONV_CHOOSE_SOURCE_DEST);
     if(!source || !target || source->kind!=DOLLY_ENDPOINT_FILE ||
        target->kind!=DOLLY_ENDPOINT_FILE || !source->path[0] || !target->path[0])return 0;
     if(!strcasecmp(source->path,target->path)) {
-        conversion->failure="The source and destination must be different files.";
+        conversion->failure=DOLLY_TEXT(XFER_CONV_DIFFERENT);
         return 0;
     }
     const int output_dly=target->image_format==DOLLY_IMAGE_IFF_DOLY;
     if(!output_dly && target->image_format!=DOLLY_IMAGE_RAW &&
        target->image_format!=DOLLY_IMAGE_HDF && target->image_format!=DOLLY_IMAGE_ADF) {
-        conversion->failure="Choose flat RAW or uncompressed IFF DOLY output.";
+        conversion->failure=DOLLY_TEXT(XFER_CONV_OUTPUT_TYPE);
         return 0;
     }
     DollyImageFormat actual;
     if(!dolly_amiga_convert_probe(source,&actual,&conversion->failure))return 0;
     if(output_dly==(actual==DOLLY_IMAGE_IFF_DOLY)) {
-        conversion->failure="Choose a different image encoding. RAW, HDF and ADF are all flat images.";
+        conversion->failure=DOLLY_TEXT(XFER_CONV_ENCODING_DIFF);
         return 0;
     }
 
     DollyAmigaImageConvertJob *job=calloc(1,sizeof(*job));
-    conversion->failure="Not enough memory for image conversion.";
+    conversion->failure=DOLLY_TEXT(XFER_CONV_MEM);
     if(!job)return 0;
     conversion->internal=job;
     job->output_dly=output_dly;
@@ -110,7 +111,7 @@ int dolly_amiga_convert_open(DollyAmigaImageConvert *conversion,
         goto fail;
     }
     if(output_dly==job->source.is_dly) {
-        conversion->failure="The input encoding changed after it was selected.";
+        conversion->failure=DOLLY_TEXT(XFER_CONV_INPUT_CHANGED);
         goto fail;
     }
     const uint64_t bytes=dolly_block_size(job->source.blocks);
@@ -120,19 +121,19 @@ int dolly_amiga_convert_open(DollyAmigaImageConvert *conversion,
        (output_dly && (!dolly_dly_init(&job->writer,0,conversion->total,512u,
                                      DOLLY_IMAGE_CONVERT_BATCH) ||
                       job->writer.file_bytes!=job->expected))) {
-        conversion->failure="The converted image, including its headers, must fit in one file smaller than 2 GiB.";
+        conversion->failure=DOLLY_TEXT(XFER_CONV_FITS);
         goto fail;
     }
     job->batch=malloc(DOLLY_IMAGE_CONVERT_BATCH);
     if(!job->batch) {
-        conversion->failure="Not enough memory for the conversion buffer.";
+        conversion->failure=DOLLY_TEXT(XFER_CONV_BUFFER);
         goto fail;
     }
 
     const char *name=NULL;
     BPTR drawer=dolly_amiga_lock_image_drawer(target->path,&name);
     if(!drawer) {
-        conversion->failure="Invalid destination filename or drawer.";
+        conversion->failure=DOLLY_TEXT(XFER_CONV_INVALID_DEST);
         goto fail;
     }
     conversion->failure=dolly_amiga_raw_output_open(&job->output,drawer,name,
@@ -140,7 +141,7 @@ int dolly_amiga_convert_open(DollyAmigaImageConvert *conversion,
     UnLock(drawer);
     if(conversion->failure)goto fail;
     if(output_dly && !dolly_dly_begin(&job->writer,sink,job)) {
-        conversion->failure="Cannot write or verify the IFF DOLY header.";
+        conversion->failure=DOLLY_TEXT(XFER_CONV_HEADER);
         goto fail;
     }
     return 1;
@@ -161,24 +162,24 @@ int dolly_amiga_convert_step(DollyAmigaImageConvert *conversion) {
         const uint32_t part=dolly_amiga_restore_failed_part(&job->source,&parts);
         if(part) {
             snprintf(conversion->failure_detail,sizeof(conversion->failure_detail),
-                     "Cannot decode or verify IFF DOLY part %lu/%lu. No final file was published.",
+                     DOLLY_FORMAT(XFER_CONV_DECODE_PART,"Cannot decode or verify IFF DOLY part %lu/%lu. No final file was published."),
                      (unsigned long)part,(unsigned long)parts);
             conversion->failure=conversion->failure_detail;
         } else {
-            conversion->failure=job->source.is_dly?"Cannot decode or verify the IFF DOLY payload; no final file was published.":
-                                 "The flat source could not be fully read; no final file was published.";
+            conversion->failure=job->source.is_dly?DOLLY_TEXT(XFER_CONV_PAYLOAD):
+                                 DOLLY_TEXT(XFER_CONV_FLAT_INCOMPLETE);
         }
         goto fail;
     }
     if(!(job->output_dly?dolly_dly_append(&job->writer,job->batch,count):
                          sink(job,job->batch,count))) {
-        conversion->failure="Cannot write or verify the staged output; no final file was published.";
+        conversion->failure=DOLLY_TEXT(XFER_CONV_STAGED_WRITE);
         goto fail;
     }
     conversion->processed+=count/conversion->sector_bytes;
     if(conversion->processed<conversion->total)return 1;
     if((job->output_dly && !dolly_dly_finish(&job->writer)) || job->written!=job->expected) {
-        conversion->failure="The staged conversion is incomplete; no final file was published.";
+        conversion->failure=DOLLY_TEXT(XFER_CONV_STAGED_INCOMPLETE);
         goto fail;
     }
     const uint64_t complete=job->written;

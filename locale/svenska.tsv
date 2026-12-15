@@ -62,3 +62,562 @@ SELECTED_DEVICE	Vald enhet
 FILE_INFO	Filinformation
 REGISTERED_DOS	Registrerade DOS-enheter (skrivskyddade)
 CHOOSE_DRIVER	Välj drivrutin
+DIALOG_RISK	Du fortsätter på egen risk.\nFelaktig användning kan orsaka dataförlust. Säkerhetskopiera målet först.
+DIALOG_CHOICES_DELAY	Val om %u s
+DIALOG_PROCEED_DELAY	Fortsätt om %u s
+DIALOG_CONTINUE	Fortsätt
+DIALOG_UNFORMAT_NO_WRITE	Skrivning efter ångrad formatering är avstängd för disken. Dolly kan ännu inte verifiera att filsystemet skrivs säkert innan DosType återställs.
+DIALOG_NO_SECTORS	%s\n\nInga sektorer skrevs.
+DIALOG_UNFORMAT_BLOCK	Ångra formatering - kan inte fortsätta
+DIALOG_MOUNT	Montera målvolymer
+DIALOG_SAVE_RESTORE	Spara återställningsfil
+DIALOG_SELECT_FILE	Välj fil...
+DIALOG_PROCEED	Fortsätt
+DIALOG_MORE	Mer
+DIALOG_KEEP	Behåll
+DIALOG_CLOSE	Stäng
+DIALOG_DEST_WIDTH	+ Mål
+DIALOG_REVIEW	Dolly - granska varningar
+DIALOG_TRANSFER_PREP	Förbereder överföring...
+DIALOG_DETAILS_LINE	\n\nDetaljer:\n
+DIALOG_BLOCKED	Åtgärden blockerad
+DIALOG_BYPASS_4G	Kringgå 4 GiB-gränsen i scsi.device
+DIALOG_VERIFY_WRITES	Verifiera skrivning genom återläsning
+DIALOG_HIDE_SPEED	Dölj fartvarning för samma enhet
+DIALOG_ALLOW_RANGE	Tillåt partitioner utanför intervallet
+DIALOG_MOUNT_DEFAULT	Montera målvolymer som standard
+DIALOG_SAVE	Spara
+DIALOG_RESET_AUTO	Återställ Auto
+DIALOG_HELP_MASK	Mask begränsar enhetens DMA-adresser.
+DIALOG_HELP_BUF	BufMemType väljer minne för I/O-buffertar.
+DIALOG_HELP_MAX	MaxTransfer begränsar ett enskilt I/O-anrop.
+DIALOG_HELP_64	Använd READ64 om den äldre drivrutinen stöder det.
+DIALOG_HELP_VERIFY	Jämför skrivna sektorer med originaldata.
+DIALOG_HELP_SPEED	Dölj fartvarning för samma enhet.
+DIALOG_HELP_RANGE	Läs källpartitioner bortom drivrutinens gräns.
+DIALOG_HELP_MOUNT	Förvälj montering vid skrivbekräftelsen.
+DIALOG_HELP_SAVE	Spara ändringar i inställningsfilen.
+DIALOG_HELP_RESET	Rensa egna värden för enheten och spara.
+DIALOG_HELP_CLOSE	Stäng inställningarna utan att spara.
+DIALOG_HELP_CENTER	Centrera systemdialoger över ursprungsfönstret.
+DIALOG_PAGE_IO	Enhets-I/O
+DIALOG_OPTIONS	Alternativ
+DIALOG_CENTER	Centrera Intuition-dialoger
+DIALOG_SCREEN_FONT	<skärmtypsnitt>
+DIALOG_SYSTEM_FONT	<systemtypsnitt>
+DIALOG_INTERFACE_FONT	Gränssnittstypsnitt...
+DIALOG_LOG_FONT	Loggtypsnitt...
+DIALOG_FONT_DEFAULT	Ange standard
+DIALOG_HELP_DEFAULT	Peka på en kontroll för att se vad den gör.
+DIALOG_SETTINGS_UNIT	Dolly-inställningar - %s / enhet %lu
+DIALOG_SETTINGS_TITLE	Dolly-inställningar
+DIALOG_LEGEND_AUTO	Tomt = Auto. Decimalt eller 0x hex.
+DIALOG_LEGEND_SOURCE	Välj källa för att ändra dess I/O-värden.
+DIALOG_SAVE_PREFS_ERR	Det gick inte att spara inställningarna.
+DIALOG_IO_ERR	Ogiltiga eller otillgängliga I/O-inställningar.
+DIALOG_PREFS_READ	Dolly kunde inte läsa inställningarna. Standardvärden används.
+DIALOG_PREFS_PATH	PREFS-sökvägen är ogiltig. Standardvärden används.
+DIALOG_PREFS_VERSION	Inställningsfilens version är inte kompatibel.\nStandardvärden används.
+DIALOG_LOG_FONT_TITLE	Dolly - loggtypsnitt (fast bredd)
+DIALOG_GUI_FONT_TITLE	Dolly - välj gränssnittstypsnitt
+DIALOG_FONT_TITLE	Dolly - typsnitt
+DIALOG_NEED_FIXED	Välj ett tillgängligt typsnitt med fast bredd för loggen.
+DIALOG_ABOUT_TITLE	Dolly - om programmet
+DIALOG_ABOUT_SYSTEM	Dolly och systemet
+DIALOG_ABOUT_DETAILS	%s\nByggversion: %s\nByggdatum: %s\nModul-ABI: %lu\nProcessor enligt Exec: %s\nLedigt minne: %lu KiB totalt\nChip: %lu KiB. Fast: %lu KiB.
+DIALOG_MODULE_DETAILS	%.127s\nModulrevision: %lu\nStatus: %s
+DIALOG_LOADED	Inläst
+DIALOG_NOT_LOADED	Inte inläst
+DIALOG_FS_MODULES	Filsystemmoduler
+DIALOG_NO_MODULES	Inga kompatibla filsystemmoduler hittades vid start.
+DIALOG_GUI	Gränssnitt
+MAIN_COUNTER_SCAN	Ytkontroll - Sheep Counter
+MAIN_COUNTER_IMAGE	Skapa avbild - Sheep Counter
+MAIN_GRID_LEGEND	1 block =\s
+MAIN_SHOW_LOG	Visa logg
+MAIN_HIDE	Dölj
+MAIN_CLOSE	Stäng
+MAIN_ABORT	Avbryt
+MAIN_SAVE_LOG	Spara logg...
+MAIN_NOT_SELECTED	<ej valt>
+MAIN_UNKNOWN	<okänd>
+MAIN_PLUGIN_UNAVAILABLE	Dolly - Insticksmodul saknas
+MAIN_TRANSFER_BLOCKED	Dolly - Överföring spärrad
+MAIN_BUSY_QUIT	Åtgärd pågår. Det går inte att avsluta.
+MAIN_PAUSED	Åtgärd pausad.
+MAIN_CONVERTED	Avbilden konverterad.
+MAIN_CONVERT_CANCELLED	Konverteringen avbruten.
+MAIN_CONVERT_VERIFY	Konverterar och verifierar avbilden...
+MAIN_REMOUNT	 Starta om för att montera.
+MAIN_CHECKPOINT	Kontrollerar återupptagningspunkt
+MAIN_VERIFY_HFS	Kontrollerar HFS-ändringar
+MAIN_VERIFY_APPLE	Kontrollerar Apple-disken
+MAIN_VERIFY_DOLY	Kontrollerar IFF DOLY
+MAIN_SAVE_SFS	Sparar SFS-kopia
+MAIN_WRITE_HFS	Skriver HFS
+MAIN_WRITE_IMAGE	Skriver avbild
+MAIN_CLONING	Klonar partition
+MAIN_COPY_SECTORS	Kopierar sektorer
+MAIN_IMAGE_CANCELLED	Skapandet avbröts.
+MAIN_BUSY	Åtgärd pågår.
+MAIN_PICK_SOURCE	Välj källa.
+MAIN_PICK_TARGET	Välj mål.
+MAIN_SOURCE_INCOMPATIBLE	Källan är olämplig. Välj en annan.
+MAIN_TARGET_INCOMPATIBLE	Målet är olämpligt. Välj ett annat.
+MAIN_READY	Klar. Ingen diskåtkomst.
+MAIN_ERRORS	Fel:
+MAIN_BLOCKS	Block:
+MAIN_COUNTER_HEADING	Sheep Counter
+MAIN_COUNTER_TITLE	Dolly - Sheep Counter
+MAIN_SUMMARY	Dolly - Sammanfattning
+MAIN_RESULT_FAILED	Åtgärden misslyckades
+MAIN_RESULT_STOPPED	Åtgärden stoppad
+MAIN_RESULT_BODY	Åtgärdens resultat
+MAIN_CLEANUP	Upprensning
+MAIN_BUSY_TITLE	Dolly - Åtgärd pågår
+MAIN_CHECKPOINT_PROGRESS	Kontrollerar återupptagningspunkten...
+MAIN_RESUME_BLOCKED	Dolly - Återupptagning spärrad
+MAIN_CONVERT_BLOCKED	Dolly - Konvertering spärrad
+MAIN_CHECK_ENDPOINTS	Kontrollerar källa och mål...
+MAIN_FONT_TITLE	Dolly - Typsnitt
+MAIN_FONT_FALLBACK	Valt typsnitt ryms inte. Dolly använder Topaz 8.
+MAIN_PREF_TITLE	Dolly - Inställningar
+MAIN_DONE	Slutförd
+MAIN_FAILED	Misslyckad
+MAIN_STOPPED	Stoppad
+MAIN_READ_ERRORS	Slutförd med läsfel
+MAIN_SCAN_COMPLETE	Kontroll klar: %lu oläsbara sektorer.
+MAIN_SCAN_STOPPED	Kontroll stoppad: %lu oläsbara sektorer.
+MAIN_OUTPUT_BYTES	\nByte i utdatafilen: %s.
+MAIN_ELAPSED	\nFörfluten tid: %s. Aktiv tid: %s.
+MAIN_AVERAGE	\nGenomsnittlig överföringshastighet: %s.
+MAIN_NO_SECTORS	Inga sektorer skrevs.
+MAIN_PARTLY_OVERWRITTEN	Målet kan ha skrivits över delvis.
+XFER_SHAPE_REQUIRED	ShapeShifter 3.20+ krävs
+XFER_CLONE_PLAN	Plan för kloning och storleksändring
+XFER_SMART_PLAN	Smart Copy-plan
+XFER_RESUME_PLAN	Plan för fortsatt skrivning
+XFER_OVERWRITE	Skriv över målet
+XFER_PROCEED	Fortsätt
+XFER_SHAPE_LARGE	Målpartitionen är minst 2 GiB.\n
+XFER_SHAPE_HIGH	Målpartitionen ligger efter diskens första 4 GiB.\n
+XFER_SHAPE_CROSS	Målpartitionen korsar diskens 4 GiB-gräns.\n
+XFER_SHAPE_APPROVAL	%s%sDenna DeviceDisk-konfiguration fungerar endast med Laine Jones ShapeShifter 3.20 eller senare. Version 3.11 kan orsaka dataförlust.\nKälla: %.90s\nMål: %.110s\nFortsätt skriver över %s sektorer från LBA %s och verifierar dem. Säkerhetskopiera målet och koppla bort det från ShapeShifter först.
+XFER_SPLIT	Avbilden måste delas
+XFER_CONFIRM_SPLIT	Bekräfta delning
+XFER_SPACE_UNKNOWN	Okänt ledigt utrymme
+XFER_SPACE_INSUFFICIENT	Otillräckligt utrymme
+XFER_CONTINUE	Fortsätt
+XFER_PART_FAILED	Kunde inte skriva avbildsdelen
+XFER_RETRY_PART	Skriv delen igen
+XFER_RETRY	Försök igen
+XFER_CHOOSE_DRAWER	Välj mapp...
+XFER_ENTIRE_DISK	Hela disken (RAW)
+XFER_SELECT	Välj
+XFER_KEEP_VOLUME_SIZE	Behåll volymstorlek
+XFER_RESIZE_HFS	Ändra storlek på HFS Standard
+XFER_CONFIRM_OUTPUT	Bekräfta avbilden
+XFER_CREATE_IMAGE	Skapa avbild
+XFER_CHECKPOINT	Verifierad återställningspunkt
+XFER_FIRST_PART	Första avbildsdelen
+XFER_SAME_UNIT	Samma enhet
+XFER_UNKNOWN_VOLUME	Okänd avbildsvolym
+XFER_CREATE_BLOCKED	Dolly - kan inte skapa avbild
+XFER_HFS_EXPORT_BLOCKED	Dolly - HFS-export blockerad
+XFER_SOURCE_ISOLATION	Dolly - källan är inte isolerad
+XFER_FILESYSTEM_INHIBITED	Dolly - filsystem spärrat
+XFER_RESTORE_COMPAT	Återställningskompatibilitet
+XFER_CANCEL_TRANSFER	Avbryter överföringen. Återställer källåtkomst...
+XFER_CONV_TOO_LARGE	Den uppackade avbilden överskrider AmigaDOS filgräns (under 2 GiB).
+XFER_CONV_READ_MEM	Otillräckligt minne för att granska eller läsa källavbilden.
+XFER_CONV_UNSUPPORTED_DOLY	IFF DOLY-geometrin eller kodningen stöds inte.
+XFER_CONV_DOS_LIMIT	Källan kan inte öppnas inom AmigaDOS filgräns för 32 bitar med tecken.
+XFER_CONV_BAD_DOLY	Ogiltig eller avkortad IFF DOLY-avbild eller manifest.
+XFER_CONV_NONEMPTY	Välj en icke-tom avbild med hela sektorer på 512 byte.
+XFER_CONV_READ_SOURCE	Kan inte läsa källavbilden eller dess avbildsuppsättning.
+XFER_CONV_CHOOSE_SOURCE_DEST	Välj en källavbild och en ny målavbild.
+XFER_CONV_DIFFERENT	Källa och mål måste vara olika filer.
+XFER_CONV_OUTPUT_TYPE	Välj RAW eller okomprimerad IFF DOLY.
+XFER_CONV_ENCODING_DIFF	Välj en annan avbildskodning. RAW, HDF och ADF är alla råavbilder.
+XFER_CONV_MEM	Otillräckligt minne för konvertering av avbilden.
+XFER_CONV_INPUT_CHANGED	Indatans kodning har ändrats efter valet.
+XFER_CONV_FITS	Den konverterade avbilden med huvuden måste rymmas i en fil under 2 GiB.
+XFER_CONV_BUFFER	Otillräckligt minne för konverteringsbufferten.
+XFER_CONV_INVALID_DEST	Ogiltigt namn på målfilen eller mappen.
+XFER_CONV_HEADER	Kan inte skriva eller verifiera IFF DOLY-huvudet.
+XFER_CONV_DECODE_PART	Kan inte avkoda eller verifiera IFF DOLY-del %lu/%lu. Ingen slutfil skapades.
+XFER_CONV_PAYLOAD	Kan inte avkoda eller verifiera IFF DOLY-data. Ingen slutfil skapades.
+XFER_CONV_FLAT_INCOMPLETE	Råkällan kunde inte läsas i sin helhet. Ingen slutfil skapades.
+XFER_CONV_STAGED_WRITE	Kan inte skriva eller verifiera den tillfälliga filen. Ingen slutfil skapades.
+XFER_CONV_STAGED_INCOMPLETE	Konverteringen är inte klar. Ingen slutfil skapades.
+XFER_WRITE_REJECTED	Skrivningen avvisades före start.
+XFER_WRITE_FLUSH_FAILED	Tömning av målets cache misslyckades.
+XFER_WRITE_VERIFY_FAILED	Kontrolläsning av målet misslyckades.
+XFER_WRITE_MISMATCH	Lästa data skiljer sig från skrivna data.
+XFER_WRITE_FAILED	Skrivning till målet misslyckades eller blev ofullständig.
+XFER_HFS_FINAL_AUDIT_FAILED	Den skrivna HFS-volymen klarade inte slutkontrollen.
+XFER_PARTS_UNRESOLVED	Alla avbildsdelar hittades inte. Inga sektorer skrevs.
+XFER_TRANSFER_BLOCKED	Överföringen blockerades.
+XFER_TRANSFER_CANCELLED	Överföringen avbröts.
+VET_CANCEL	Avbryt
+VET_ABORT	Avbryt
+VET_REVIEW	Granska...
+VET_UNDELETE	Återställ filer
+VET_ACTIONS	Åtgärder...
+VET_EXPORT	Exportera...
+VET_UNDO_REPAIR	Ångra reparation...
+VET_RESTORE	Återställ...
+VET_REPAIR	Reparera...
+VET_RESUME	Fortsätt
+VET_PAUSE	Pausa
+VET_STOP	Stoppa
+VET_SAVE_LOG	Spara logg...
+VET_TITLE_VET	Dolly - Disk Vet
+VET_TITLE_RDB	Dolly - RDB-återställning
+VET_TITLE_UNDELETE	Dolly - Filåterställning
+VET_TITLE_VALIDATE	Dolly - Validera OFS/FFS
+VET_TITLE_UNFORMAT_OFS	Dolly - Ångra OFS/FFS-formatering
+VET_TITLE_UNFORMAT_SFS_PFS	Dolly - Ångra SFS/PFS-formatering
+VET_PAUSED	Pausad
+VET_RECOVERING_FILES	Återställer filer
+VET_RECHECK_SOURCE	Kontrollerar källan igen
+VET_ITEMS_FOUND	Hittade objekt
+VET_SELECTED_REBUILD	Valda för återuppbyggnad
+VET_SELECTED_RECOVERY	Valda för återställning
+VET_STAGE_PREFIX	Steg:\s
+VET_RESULT_PREFIX	Resultat:\s
+VET_SECTORS_COPIED	Kopierade sektorer
+VET_SECTORS_SCANNED	Genomsökta sektorer
+VET_SECTORS_READ	Lästa sektorer
+VET_OP_RESULT	Åtgärdens resultat
+VET_SAVED_FILE	Sparad fil
+VET_TITLE_SFS_EXPORT	Dolly - SFS-export
+VET_TITLE_SFS_RECOVERY	Dolly - SFS-återställning
+VET_TITLE_DISK_REPAIR	Dolly - Diskreparation
+VET_TITLE_REPAIR	Disk Vet - Reparation
+VET_TITLE_REPAIR_COPY	Dolly - Reparera till kopia
+VET_TITLE_HFS_COPY	Disk Vet - Reparera HFS-kopian
+VET_TITLE_HFS_IN_PLACE	Disk Vet - Reparera HFS på plats
+VET_AUDIT_INCOMPLETE	Ofullständig kontroll
+VET_ISSUES_FOUND	Problem upptäckta
+VET_NO_ISSUES	Inga problem i utförda kontroller
+VET_STOPPED_LOG	Stoppad; ofullständig logg
+VET_SOURCE_FMT	Källa: %s
+VET_FILES_PROGRESS_FMT	Filer: %u/%u
+VET_SELECTED_COUNT_FMT	Valda filer: %u (%s.%u %s)
+VET_PREVIEW	Ångra formatering - Förhandsvisning
+VET_SELECT_CONFLICT	Ångra formatering - Konflikt i urvalet
+VET_VERIFY_SELECTION	Ångra formatering - Kontrollera urvalet
+VET_SAVE_RESTORE_FILE	Ångra formatering - Spara återställningsfil
+VET_CHECK_RESTORE_FILE	Ångra formatering - Kontrollera återställningsfil
+VET_ABORT_UNFORMAT	Dolly - Avbryt granskning av formatering
+VET_ABORT_UNDELETE	Dolly - Avbryt filåterställning
+VET_DISCARD_UNDO	Varning - Kassera ångringsdata
+VET_UNDELETE_RESULT	Dolly - Resultat av filåterställning
+VET_UNDELETE_TARGET	Dolly - Mål för filåterställning
+VET_EXPORT_TARGET	Dolly - Exportmål
+VET_RDB_ACTIONS	RDB-åtgärder
+VET_RDB_RECONSTRUCTED	Rekonstruerad RDB
+VET_SCANNED_DISK	Genomsökt disk
+VET_SCANNED_IMAGE	Genomsökt avbild
+VET_SFS_ACTIONS	Dolly - SFS-åtgärder
+VET_SFS_FILES	Dolly - SFS-filer
+VET_UNFORMAT_WARN_STOP	Varning - Ångring av formatering stoppad
+VET_UNFORMAT_INTERRUPTED	Ångra formatering - Avbrott på partitionen
+VET_UNFORMAT_APPLY	Varning - Ångra formatering
+VET_UNFORMAT_RESUME	Varning - Fortsätt ångra formateringen
+VET_VERIFY_DISK	Verifierar den genomsökta disken
+VET_VERIFY_IMAGE	Verifierar den genomsökta avbilden
+VET_RECHECK_REPAIR_PLAN	Kontrollerar reparationsplanen igen
+VET_AUDIT_REPAIRED_DISK	Kontrollerar den reparerade disken
+VET_UNFORMAT_APPLYING	Ångrar formateringen
+VET_UNFORMAT_RESUMING	Återupptar ångring av formateringen
+VET_VERIFY_PARTITION	Verifierar vald partition
+VET_SELECTION_VERIFIED	Urval verifierat; disken oförändrad
+VET_SELECTION_UNVERIFIED	Urvalet verifierades inte
+VET_RECOVERED	Återställd
+VET_SKIPPED_TARGET	Överhoppad (målfel)
+VET_SKIPPED_SOURCE	Överhoppad (källan ändrad eller ej verifierad)
+VET_DBCLICK_MOVE_LISTS	Dubbelklicka för att flytta filer mellan listorna.
+VET_DBCLICK_PREVIEW	Dubbelklicka för förhandsvisning. [-] Kan inte återställas.
+VET_DBCLICK_MOVE	Dubbelklicka för att flytta filer. [-] Kan inte återställas.
+VET_REPAIR_IN_PLACE	Reparera på plats
+VET_REPAIR_TO_IMAGE	Reparera till avbild
+VET_RESTORE_JOURNAL	Läs in reparationsjournal
+VET_RESTORE_BACKUP	Återställ sektorkopia
+VET_SELECT_FILE	Välj fil...
+VET_SELECT	Välj
+VET_REPAIR_PLAIN	Reparera
+VET_WRITE_COPY	Skriv kopia
+VET_REVIEW_FILES	Granska filer
+VET_WRITE_TO_DISK	Skriv till disk...
+VET_SAVE_NEW_HDF	Spara ny HDF...
+VET_CHECKING_PLAN	Kontrollerar reparationsplanen...
+VET_CHECKING_HFS	Kontrollerar HFS-reparationen...
+VET_TITLE_HFS_REPAIR	Disk Vet - Reparera HFS
+VET_VERIFIED_HFS_REPAIR	Verifierad HFS-reparation
+VET_VERIFIED_RESTORE_FILE	Verifierad återställningsfil
+VET_VERIFIED_THREAD	Verifierad katalogreferens
+VET_WHOLE_BACKING_DISK	Hela den underliggande disken
+VET_VERIFY_DISK_ACTION	Kontrollera den föreslagna reparationen för den frånkopplade disken. Dolly frågar igen före skrivning.
+VET_NEW_IMAGE_ONLY	Skriv en ny avbild och lämna originaldisken oförändrad.
+VET_OPEN_DVM	Öppna en sparad .dvm-journal och kontrollera att den matchar disken före återställningen.
+VET_OPEN_DVB	Öppna en sparad .dvb-kopia och verifiera originalsektorn före återställning.
+VET_HFS_ASL_REQUIRED	Reparation på plats är inte tillgänglig och ASL-filväljaren saknas.
+VET_HFS_COPY_FALLBACK	Reparation på plats var inte tillgänglig. Inga byte ändrades. Reparera till en ny avbild i stället?
+VET_RESTORE_FILE_VERIFIED	Återställningsfilen sparades och verifierades.
+VIEW_FIRST_SECTOR	Första sektorn
+VIEW_LAST_SECTOR	Sista sektorn
+VIEW_RETRIES	Omförsök
+VIEW_SCAN_HINT	LBA eller C/H/S (S börjar på 1). Omförsök: 0-255.
+VIEW_SCAN_PARAMS	Ytkontroll - Parametrar
+VIEW_SCAN_BAD_INPUT	Kontrollera intervall, sektorordning och antal omförsök.
+VIEW_LOG_SAVED	Ytkontrollens logg sparad
+VIEW_LOG_UNAVAILABLE	Målet finns redan eller är otillgängligt
+VIEW_LOG_STAGE_FAIL	Kunde inte skapa tillfällig loggfil
+VIEW_LOG_STAGE_REMAINS	Kunde inte spara. .part-filen finns kvar
+VIEW_LOG_SAVE_FAIL	Kunde inte spara ytkontrollens logg
+VIEW_LOG_SAVE_TITLE	Spara ytkontrollens logg
+VIEW_LOG_SAVE_REQUEST_FAIL	Kunde inte öppna dialogen för att spara
+VIEW_LOG_BAD_FILENAME	Ogiltigt filnamn eller mappnamn för loggen
+VIEW_LOG_EMPTY	Inga poster sparades.
+VIEW_LOG_NO_ERRORS	Inga omförsök eller läsfel.
+VIEW_LOG_PAGE	Sida %lu  |  %s
+VIEW_LOG_INCOMPLETE	Ofullständig logg (minnet tog slut)
+VIEW_LOG_PREVIOUS	Föregående
+VIEW_LOG_NEXT	Nästa
+VIEW_LOG_SAVE	Spara logg
+VIEW_CLOSE	Stäng
+VIEW_LOG_TITLE	Dolly - Ytkontrollens logg
+VIEW_COPIED	Kopierat till urklipp
+VIEW_COPY_FAILED	Kunde inte kopiera till urklipp
+VIEW_UNIT_ROW	Enhet %lu
+VIEW_PICK_UNIT	Välj enhet...
+VIEW_QUERY_MAP	Läs enhetsdata och partitionskarta...
+VIEW_QUERY_DEVICE	Läs enhetsdata
+VIEW_QUERY_NO_MEDIA	Avläsning misslyckades / inget medium
+VIEW_UNAVAILABLE	Otillgängligt
+VIEW_UNKNOWN	Okänd
+VIEW_CHS	%lu cylindrar, %lu huvuden, %lu sektorer
+VIEW_GEOMETRY	Geometri: %s | Kapacitet: %s%s
+VIEW_SECTOR_UNSUPPORTED	 | Sektorformatet stöds inte
+VIEW_PART_OUTSIDE	%s sektorer utanför drivrutinens gräns (%s)
+VIEW_PICK_PART	Välj partition...
+VIEW_PAST_LIMIT	%s sektorer över gränsen (%s)
+VIEW_MANIFEST_INVALID	Ogiltigt IFF DOLY-manifest.
+VIEW_MANIFEST_SIZE	IFF DOLY: %lu delar, %s avkodade byte.
+VIEW_HEADER_INVALID	Ogiltigt IFF DOLY-huvud.
+VIEW_IFF_SIZE	IFF DOLY: %lu byte i filen.
+VIEW_IFF_PART	IFF DOLY, del %lu/%lu: %s avkodade byte.
+VIEW_FILE_UNKNOWN	okänd
+VIEW_NO_SOURCE_FILE	Ingen källfil vald.
+VIEW_EXT_ADF	ADF (filändelse)
+VIEW_EXT_HDF	HDF (filändelse)
+VIEW_EXT_RAW	RAW (filändelse)
+VIEW_EXT_IFF	IFF? (filändelse)
+VIEW_TYPE_UNKNOWN_SIZE	Typ: %s | Storlek: otillgänglig
+VIEW_TYPE_SIZE	Typ: %s | Storlek: %lu byte
+VIEW_FIND_PART	Hitta avbildens del: %s
+VIEW_PART_RANGE_WARNING	Partition %s sträcker sig utanför drivrutinens rapporterade intervall.\nSista drivrutins-LBA: %s. Sista LBA i RDB-partitionen: %s.\nUtanför intervallet: %s sektorer (%s).\nNollutfyllnad ersätter saknade data med nollor.\nLäsning utan ändring kan misslyckas eller ge fel data.
+VIEW_NO_SCAN_CAPACITY	Kapacitet okänd; ingen partitionssökning
+VIEW_TOO_MANY_PARTS	För många partitioner
+VIEW_CURRENT	(Aktuell)\s
+VIEW_INFO_TITLE	Dolly - Information
+VIEW_BLESS	Välj startmapp
+VIEW_VOLUME_DETAILS	Volyminformation
+VIEW_SYSTEM_FOLDERS	Systemmappar
+VIEW_NO_SYSTEM_FOLDERS	Inga verifierade systemmappar.
+VIEW_MAC_SELECT_TITLE	Dolly - Välj Macintosh-partition
+VIEW_MAC_VOLUME	Macintosh-volym
+VIEW_MAC_SELECT_DETAILS	%s, %s byte. Granska volymen och dess systemmappar.
+VIEW_SELECT	Välj
+VIEW_VOL_UNVERIFIED	Volym: ej verifierad
+VIEW_FS_TYPE	Filsystem: %s
+VIEW_VOL_CAPACITY	Kapacitet: %s byte
+VIEW_VOL_FREE_UNVERIFIED	Ledigt utrymme: ej verifierat
+VIEW_LIST_SYS_NOMEM	Minnet räcker inte för att lista systemmappar.
+VIEW_VOL_LABEL	Volym: %s
+VIEW_VOL_FREE	Ledigt utrymme: %s byte
+VIEW_HFS_HEADER_FAIL	Kunde inte verifiera huvudet på vald HFS-volym.
+VIEW_SHOW_SYS_NOMEM	Minnet räcker inte för att visa systemmappar.
+VIEW_BLESS_IN_PLACE	Startmappen ändras direkt på vald volym.
+VIEW_BLESS_CLASSIC_ONLY	Endast Classic-metadata ändras. Startar inte på 68k.
+VIEW_NOT_HFS_IMAGE	HFS-avbilden stöds inte
+VIEW_BLESS_QUESTION	Använd %.86s (Mac OS %u.%u.%u) som startmapp?\n%s%s
+VIEW_BLESS_ORIGINAL	Det ursprungliga diskavbilden ändras, inte en kopia.
+VIEW_BLESS_DISK	Vald disk ändras direkt. Avsluta ShapeShifter först.
+VIEW_BLESS_NOT_68K	\n68k kan inte starta från HFS Plus/HFSX.
+VIEW_CHANGE_SYS_FOLDER	Byt systemmapp
+VIEW_BLESS_OPEN_LOCK	Kunde inte låsa HFS-avbilden för exklusiv skrivning.
+VIEW_BLESS_REOPEN_IMAGE	Kunde inte öppna samma HFS-avbild igen.
+VIEW_BLESS_REOPEN_DISK	Kunde inte öppna vald disk igen för skrivning inom angivet intervall.
+VIEW_BLESS_VERIFY_ACCESS	Kunde inte verifiera åtkomsten till vald HFS-partition.
+VIEW_INHIBIT_HANDLER_FAIL	Kunde inte spärra DOS-hanteraren för den monterade volymen.
+VIEW_INHIBIT_STILL_ONLINE	Volymen förblev monterad efter Inhibit.
+VIEW_BLESS_PART_CHANGED	HFS-partitionen ändrades. Öppna Information igen.
+VIEW_BLESS_VERIFY_NOMEM	Minnet räcker inte för att verifiera vald systemmapp.
+VIEW_BLESS_VERIFY_LIST	Listan över systemmappar kan inte verifieras.
+VIEW_BLESS_LIST_CHANGED	Systemmapparna ändrades. Öppna Information igen innan du väljer startmapp.
+VIEW_BLESS_HEADER_CHANGED	HFS-huvudet ändrades före skrivning. Inget sparades.
+VIEW_BLESS_VERIFY_RESTORED	Kunde inte verifiera ny startmapp. Det tidigare valet återställdes.
+VIEW_BLESS_RESTORE_FAIL	Kunde inte skriva eller återställa startvalet. Kontrollera avbilden före användning.
+VIEW_UPDATE_REJECTED	Drivrutinen avvisade CMD_UPDATE. Inga sektorer skrevs.
+VIEW_BLESS_VERIFY_SECTOR_RESTORED	Kunde inte verifiera ny startmapp. Den ursprungliga sektorn återställdes.
+VIEW_BLESS_VERIFY_SECTOR_FAIL	Kunde inte verifiera eller återställa HFS-huvudet. Kontrollera partitionen före användning.
+VIEW_BLESS_INHIBIT_LATCHED	Startmapp vald, men Inhibit kunde inte hävas.
+VIEW_INHIBIT_RELEASE_FAIL	Kunde inte häva Inhibit på vald partition.
+VIEW_BLESS_CLOSE_FAIL	Startvalet lästes tillbaka, men FileDisk kunde inte stängas. Kontrollera före användning.
+VIEW_BLESS_DONE	Startmapp vald på angiven volym.
+VIEW_PART_COUNT	%lu %spartitioner
+VIEW_PART_DETAILS	Partitionsinformation
+VIEW_PART_PROMPT	Välj partition
+VIEW_NO_PARTS	Inga partitioner att visa
+VIEW_RESTORE_RDB	Återställ RDB
+VIEW_BACKUP_MBR	Säkerhetskopiera MBR
+VIEW_BACKUP_RDB	Säkerhetskopiera RDB
+VIEW_SUMMARY_TITLE	Dolly - Sammanfattning
+VIEW_RECOVERY_SAVED_AS	Återställningskopian sparades som "%s".
+VIEW_RECOVERY_COPY	Återställningskopia
+VIEW_SAVE_MBR_TITLE	Spara MBR-kopia
+VIEW_SAVE_RDB_TITLE	Spara RDB-kopia
+VIEW_BACKUP_BAD_NAME	Ogiltigt namn eller mapp för säkerhetskopian
+VIEW_TEMP_BACKUP_FAIL	Tillfällig säkerhetskopia otillgänglig
+VIEW_BACKUP_LOCK_FAIL	Kunde inte låsa säkerhetskopians mapp
+VIEW_BACKUP_CANCELLED	Kopiering av partitionstabellen avbröts
+VIEW_BACKUP_CREATE_FAIL	Kunde inte skapa säkerhetskopian
+VIEW_BACKUP_MBR_DONE	MBR-kopia sparad
+VIEW_BACKUP_RDB_DONE	RDB-kopia sparad
+VIEW_BACKUP_PUBLISH_REMOVED	Kopian kunde inte färdigställas. Den tillfälliga filen togs bort.
+VIEW_BACKUP_FAILED	Kopiering av partitionstabellen misslyckades
+VIEW_BACKUP_PUBLISH_LEFT	Kopian kunde inte färdigställas. Den tillfälliga .part-filen finns kvar.
+VIEW_BACKUP_PART_REMAINS	Säkerhetskopiering misslyckades. .part finns kvar
+VIEW_BACKUP_SUMMARY	%s - %s\nKälla: "%s / enhet %lu"\nMål: "%s"\n%s: %lu av %lu.\n%s: %s.
+VIEW_DONE	Slutfört
+VIEW_FAILED	Misslyckades
+VIEW_EXPORTED_SECTORS	Exporterade sektorer
+VIEW_STAGED_SECTORS	Hela sektorer i tillfällig fil
+VIEW_OUTPUT_BYTES	Byte i utfilen
+VIEW_STAGED_BYTES	Byte i kompletta tillfälliga sektorer
+VIEW_EDIT	Redigera
+VIEW_NOT_QUERIED	Inte avläst
+VIEW_PART_SCAN_UNAVAILABLE	Partitionssökning otillgänglig
+VIEW_QUERY_CAPACITY_UNVERIFIED	Avläsning misslyckades: kapaciteten ej verifierad
+VIEW_NO_SOURCE	Ingen källa
+VIEW_SOURCE_INFO_UNSUPPORTED	Information för den här källtypen stöds inte ännu
+VIEW_CLICK_TO_COPY	Klicka på en rubrik eller detaljrad för att kopiera
+MAIN_HINT_SCAN	Kontrollera källblock utan att skriva.
+MAIN_HINT_INFO	Visa enhetens partitionslayout.
+MAIN_HINT_COPY	Kopiera block från källa till mål.
+MAIN_HINT_RESTORE	Återställ en avbildsfil till målet.
+MAIN_HINT_IMAGE	Skapa en avbildsfil av vald källa.
+MAIN_HINT_VET	Disk Vet: kontrollera OFS/FFS- eller SFS-metadata.
+MAIN_HINT_RDB	RDB-återställning: granska kvarvarande PART-block utan att skriva.
+MAIN_ALLOC_BITMAP	Läser allokeringskartan...
+MAIN_READY_INFO	Klar att visa information.
+MAIN_READY_AUDIT	Klar för filsystemskontroll utan skrivning.
+MAIN_READY_SCAN	Klar för ytkontroll utan skrivning.
+MAIN_READY_IMAGE	Klar att skapa avbild.
+MAIN_READY_CONVERT	Klar att konvertera avbilden.
+MAIN_OTHER_TARGET	Välj en annan målfil.
+MAIN_READY_RDB	Klar för RDB-återställning utan skrivning.
+MAIN_SELECT_SOURCE_IMAGE	Välj källavbilden.
+MAIN_SELECT_TARGET_IMAGE	Välj en avbildsfil att skriva.
+MAIN_NO_TARGET	Åtgärden kräver inget mål.
+MAIN_CANT_INFO	Information kunde inte öppnas.
+MAIN_CANT_VET	Disk Vet kunde inte öppnas.
+MAIN_CANT_RDB	RDB-återställning kunde inte öppnas.
+MAIN_CANT_COUNTER	Sheep Counter kunde inte öppnas.
+MAIN_CANT_ABOUT	Om kunde inte öppnas.
+MAIN_CANT_LOG	Ytkontrollens logg kunde inte öppnas.
+MAIN_CHECK_NAMES	Kopiering klar. Kontrollerar namn i målet...
+MAIN_RELEASE_SOURCE	Slutför överföringen. Återställer åtkomst till källan...
+MAIN_CHECKPOINT_SAVED	Den sparade avbilden och återupptagningspunkten finns kvar.
+VIEW_RESTORE_TITLE	Dolly - Återställ RDB
+VIEW_RESTORE_WARNING	Återställ RDB på %s / enhet %lu.
+VIEW_RESTORE_WARNING_GENERIC	Återställ RDB på vald enhet.
+VIEW_ASL_UNAVAILABLE	ASL-fildialogen är inte tillgänglig.
+VIEW_RESTORE_TARGET_UNVERIFIED	Kunde inte verifiera målenheten och geometrin.
+VIEW_RESTORE_MBR_TARGET	Målet har MBR. RDB-återställning kräver en befintlig RDB.
+VIEW_RESTORE_NO_RDB	Ingen kompatibel RDB hittades på målet.
+VIEW_RESTORE_ROM_ONLY	RDB-återställning kräver scsi.device från ROM.
+VIEW_RESTORE_RESERVED_RANGE	Målets reserverade RDB-område ligger utanför det stödda intervallet.
+VIEW_RESTORE_OPEN_FAILED	Kunde inte öppna RDB-kopian.
+VIEW_RESTORE_PATHS_UNVERIFIED	Kunde inte verifiera platserna för säkerhets- och återställningskopian.
+VIEW_RESTORE_REOPEN_INFO	RDB kontrollerad. Öppna Information igen för att uppdatera enhetsdata.
+VIEW_CANCELLED	Avbrutet
+VIEW_BACKUP_IDENTICAL	Stämmer redan med kopian
+VIEW_RESTORE_SUMMARY	RDB-återställning - %s\nKälla: "%s"\nMål: "%s / enhet %lu"\nJämförda sektorer: %lu av %lu.\nRedan identiska sektorer: %lu.\nSkrivna och verifierade sektorer: %lu (%lu byte).
+VIEW_RESTORE_REREAD	\nMatchande sektorer vid slutavläsning: %lu av %lu.
+XFER_KEEP_HFS	Behåll HFS+
+XFER_CONVERT	Konvertera
+XFER_OMIT	Utelämna listade poster
+XFER_HFS_FOUND	HFS+/X hittades
+XFER_HFS_INTRO	Källan använder Mac OS Extended (HFS+ eller HFSX). En 68k-Macintosh kan inte starta från det.
+XFER_HFS_RAW_HINT	Välj Behåll HFS+ för att fortsätta utan konvertering.
+XFER_HFS_CAN_CONVERT	%s Dolly kan konvertera det till HFS Standard.
+XFER_HFS_NO_CONVERT_OP	%s Åtgärden kan inte konvertera till HFS Standard. %s
+XFER_HFS_NO_NAME_ENCODING	%s Konvertering till HFS Standard är inte möjlig. Filnamnen innehåller tecken utanför Roman och CE. %s
+XFER_HFS_NO_CONVERT_ONE	%s Konvertering till HFS Standard är inte möjlig. %s %s
+XFER_HFS_NO_CONVERT_BOTH	%s Konvertering till HFS Standard är inte möjlig.\nRoman: %s\nCE: %s\n%s
+XFER_HFS_OS_FOUND	MacOS %s hittades
+XFER_HFS_NEW_OS	Källan innehåller Mac OS %s. ShapeShifter stöder högst Mac OS 8.1 och kan inte starta detta system. Det kan ändå kopieras.
+XFER_HFS_ONLY_ROMAN	Endast Roman bevarar alla namn.
+XFER_HFS_ONLY_CE	Endast CE bevarar alla namn.
+XFER_HFS_HINT_ROMAN	Källan tyder på Roman.
+XFER_HFS_HINT_CE	Källan tyder på CE.
+XFER_HFS_HINT_DEFAULT	Källan ger ingen tydlig ledtråd. Roman används som standard.
+XFER_HFS_ENCODING_HINT	Roman är Macintosh Roman och CE är Macintosh Central European. %s Välj kodningen för mål-Macen.%s
+XFER_HFS_OMISSION_HINT	 Konvertera visar en lista över valfria metadata som kan utelämnas.
+XFER_HFS_NAME_ENCODING	Namnkodning
+XFER_HFS_ROMAN_BLOCKED	Roman ej tillgängligt
+XFER_HFS_CE_BLOCKED	CE ej tillgängligt
+VET2_DISCARD_DRAFT	Förkasta utkastet för att ångra formateringen? Inga sektorer har skrivits.
+VET2_ABORT_UNDELETE_PROMPT	Avbryta filåterställningen och förkasta sökresultaten?\nInga filer återställs.
+VET2_NO_JOURNAL_UNDO	Ingen reparationsjournal sparades. Om Disk Vet stängs försvinner ångringsuppgifterna ur minnet.
+VET2_HISTORICAL_NOT_VERIFIED	Det tidigare innehållet har inte verifierats. Inga sektorer skrivs.
+VET2_NO_SECTORS_CANCELLED	Avbrutet. Inga sektorer skrevs.
+VET2_NO_SECTORS_SELECTION	Valet avbröts. Inga sektorer skrevs.
+VET2_DISK_BUSY_RDB	Den genomsökta källan ändrades eller så är disken inte längre frånkopplad. Inga sektorer skrevs.
+VET2_ONLY_SCANNED_DEVICE	Endast den genomsökta enheten och dess enhetsnummer ändras. Återställningskopian är en separat fil.
+VET2_ONLY_SCANNED_IMAGE	Endast den genomsökta avbilden ändras. Återställningskopian är en separat fil.
+VET2_VERIFY_BACKUP_PREWRITE	Först sparas en verifierad säkerhetskopia. En enda sektor skrivs. Disken förblir frånkopplad.
+VET2_NO_BACKUP_LOSES_UNDO	Ingen säkerhetskopia sparas. Ändringen kan inte ångras efter att Disk Vet har stängts eller datorn startats om.
+VET2_AUDIT_FAILED_KEEP_BACKUP	Sektorn skrevs, men slutkontrollen misslyckades. Låt disken vara frånkopplad och behåll säkerhetskopian.
+VET2_AUDIT_FAILED_KEEP_OPEN	Sektorn skrevs, men slutkontrollen misslyckades. Låt Disk Vet vara öppet och disken frånkopplad.
+VET2_JOURNAL_MISMATCH	Journalen matchar inte den frånkopplade disken eller den valda partitionen. Inga sektorer skrevs.
+VET2_NEW_JOURNAL_VOLUME	Välj en ny journal på en separat beständig volym. Inga sektorer skrevs.
+VET2_JOURNAL_UNDO_DAMAGE	Disken måste matcha journalen. Låt den vara frånkopplad: åtgärden återställer de ursprungliga skadorna.
+VET2_SESSION_UNDO_LOSS	Ändringen kan inte ångras efter att Disk Vet har stängts eller Amigan startats om. Ingen fil sparas.
+VET2_JOURNAL_BEFORE_REPAIR	Först sparas en verifierad återställningsjournal. Montera inte disken under reparationen eller efter ett avbrott.
+VET2_JOURNAL_DURABILITY_FAILED	Det gick inte att spara, tömma skrivbufferten och verifiera journalen på säkerhetsvolymen. Inga sektorer skrevs.
+VET2_WRITE_INTERRUPTED_SESSION	Skrivningen avbröts eller verifierades inte. Låt Disk Vet vara öppet och disken frånkopplad. Försök ångra reparationen.
+VET2_WRITE_INTERRUPTED_JOURNAL	Skrivningen avbröts eller verifierades inte. Behåll journalen. Montera inte disken, utan läs in reparationsjournalen.
+VET2_NO_PRE_FORMAT_IMAGE	Ingen avbild från före formateringen behövs. Inget filinnehåll återställs.
+VET2_KEEP_RESTORE_SEPARATE	Förvara återställningsfilen, godkännandet och referensen utanför den valda partitionen.
+MAIN_SUMMARY_BASE	%s - %s\nKälla: "%s"\nMål: "%s"\nBearbetade sektorer: %s av %s (%lu B/sektor).\n%s: %s.
+MAIN_SUMMARY_SCAN	\nBegärt LBA-intervall: %s till %s.\nLäsfel: %lu. Omförsök: %lu.
+MAIN_SUMMARY_STOP	%s\nKälla: "%s"\nMål: "%s"
+MAIN_COMMITTED	\nTidigare sparade byte: %s.
+MAIN_READBACK	\nByte verifierade genom återläsning: %s.
+MAIN_OMITTED	\nÖverhoppade lediga sektorer: %s.
+MAIN_CHECKED	\n%s, kontrollerade byte: %s.
+MAIN_TRANSFER_NO_MEM	För lite minne för att förbereda kopiering eller återställning. Inga sektorer skrevs.
+MAIN_PICKER_NO_MEM	För lite minne för att öppna enhetsväljaren.
+MAIN_RESTORE_FILE	Dolly - Återupptagningsfil
+XFER_FS_STILL_DISMOUNTED	Dolly - filsystemet fortfarande avmonterat
+XFER_DRIVER_NOT_ROM_SCSI	Den valda drivrutinen motsvarar inte det nödvändiga scsi.device i ROM.
+XFER_RECOVERY_DISTINCT_UNIT	Återställningskopian måste sparas på en annan enhet.
+XFER_RDB_TARGET_PLAN	Dolly - RDB-plan för målet
+XFER_FS_ANALYSIS_BLOCKED	Filsystemanalysen blockerad
+XFER_EQUAL_PART_SIZE	Dolly - lika stora partitioner
+XFER_RENAME_INCOMPLETE	Dolly - namnbytet är inte klart
+XFER_RENAME_UNSAFE	Kopieringen är klar. Målets namn kunde inte ändras säkert.
+XFER_RENAME_WRITE_UNVERIFIED	Kopieringen är klar. Skrivning av metadata på målet kunde inte verifieras. Kontrollera målet innan det monteras.
+XFER_RENAME_TARGET_CHANGED	Kopieringen är klar. Dolly avbröt namnbytet eftersom målet eller DOS-namnen ändrades.
+XFER_DEST_VOLUMES	Dolly - målvolymer
+XFER_NO_MOUNTABLE_VOLUME	Ingen fullständig volym med stöd fanns att montera.
+XFER_MOUNT_REVALIDATION_FAILED	Målet kunde inte verifieras igen eller monteringsresurserna öppnas.
+XFER_DEST_MOUNTING	Dolly - montering av mål
+XFER_NAME_REVIEW_UNAVAILABLE	Dolly - namngranskning inte tillgänglig
+XFER_NAME_REVIEW_FAILED	Kopieringen är klar. Dolly kunde inte förbereda namngranskningen.
+XFER_TRANSFER_COMPLETE	Dolly - överföring klar

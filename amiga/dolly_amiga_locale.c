@@ -4,6 +4,7 @@
 #include <proto/exec.h>
 #include <proto/locale.h>
 #include <utility/tagitem.h>
+#include <string.h>
 
 struct LocaleBase *LocaleBase;
 static struct Catalog *dolly_catalog;
@@ -49,6 +50,53 @@ const char *dolly_amiga_text(DollyMessage message)
     if (id >= DOLLY_MSG_COUNT || !english[id]) return "";
     const char *value = translated[id];
     return value && *value ? value : english[id];
+}
+
+/* Deliberately keep ordering, widths and the complete directive byte for
+ * byte. This also covers '*' arguments and literal '%%'. Reject %n,
+ * positional arguments and any unknown directive, even in a third-party
+ * catalog that bypassed the Python validation. */
+static const char *directive_end(const char *p)
+{
+    if (*++p == '%') return p + 1;
+    while (*p && strchr("-+ #0", (unsigned char)*p)) ++p;
+    if (*p == '*') ++p;
+    else while (*p >= '0' && *p <= '9') ++p;
+    if (*p == '.') {
+        ++p;
+        if (*p == '*') ++p;
+        else while (*p >= '0' && *p <= '9') ++p;
+    }
+    if (*p == 'h' || *p == 'l') {
+        const char length = *p++;
+        if (*p == length) ++p;
+    } else if (*p && strchr("jztL", (unsigned char)*p)) ++p;
+    return *p && strchr("diouxXfFeEgGaAcsp", (unsigned char)*p) ? p + 1 : NULL;
+}
+
+static int same_directives(const char *original, const char *translated_format)
+{
+    for (;;) {
+        const char *a = strchr(original, '%');
+        const char *b = strchr(translated_format, '%');
+        if (!a || !b) return a == b;
+        const char *end_a = directive_end(a);
+        const char *end_b = directive_end(b);
+        if (!end_a || !end_b || end_a-a != end_b-b ||
+            memcmp(a, b, (size_t)(end_a-a))) return 0;
+        original = end_a;
+        translated_format = end_b;
+    }
+}
+
+const char *dolly_amiga_format(DollyMessage message, const char *fallback)
+{
+    const unsigned id = (unsigned)message;
+    if (id >= DOLLY_MSG_COUNT || !english[id] || strcmp(english[id], fallback))
+        return fallback;
+    const char *candidate = translated[id];
+    if (!candidate || !*candidate || candidate == english[id]) return fallback;
+    return same_directives(fallback, candidate) ? candidate : fallback;
 }
 
 int dolly_amiga_locale_use_english(void)

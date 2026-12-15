@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_operation_pointer.h"
 #include "dolly_amiga_requester.h"
 #include "dolly_dlrp.h"
@@ -27,7 +28,7 @@ static int checksum_sink(void *ctx,const void *data,size_t size) {
     return sink(&out->file,data,size) && dolly_checksum_update(&out->checksum,data,size)==0;
 }
 static void notice(struct Window *parent,const char *message) {
-    dolly_amiga_easy_request(parent,"Dolly - Operation Restore File",message,"OK",NULL,NULL);
+    dolly_amiga_easy_request(parent,DOLLY_TEXT(MAIN_RESTORE_FILE),message,"OK",NULL,NULL);
 }
 static int choose_path(struct Window *parent,char path[256],int save) {
     struct FileRequester *request;
@@ -111,7 +112,7 @@ int dolly_operation_pointer_pick(struct Window *parent,DollyDlrpImageResume *ima
     const char *error=picked>0?check_pointer(&out,path):"Could not select an Operation Restore File.";
     if(!error)return out.kind;
 
-    DollyWarnings review={.window_title="Dolly - Operation Restore File",.resolve_rows=1};
+    DollyWarnings review={.window_title=DOLLY_TEXT(MAIN_RESTORE_FILE),.resolve_rows=1};
     pointer_open_details(details,picked>0?path:NULL,error);
     DollyWarning *warning=dolly_warning_add_reserved(&review,"Restore file rejected",
                                                    details,"Select file...",sizeof(details));

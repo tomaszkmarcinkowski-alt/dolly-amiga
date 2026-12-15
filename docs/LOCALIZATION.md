@@ -44,14 +44,18 @@ Czech uses the classic X-ATO-E2 encoding and needs a matching font; the other
 five translations use Latin-1. UTF-8 is used for source files, not for rendering
 these catalogs on classic Intuition.
 
-## Scope of the first localization pass
+## Scope of the current localization pass
 
-The main GUI menus, primary selectors/buttons/group headings and the
-Source/Destination selector labels are cataloged. The operation engines and
-plugin ABI are not altered. Detailed statuses, Warning Review, Disk Vet detail
-windows, report formats and the CLI are not fully translated in this pass.
-Do not translate driver names, device/volume names, filesystem signatures,
-technical report keys or AmigaDOS command tokens.
+The catalog covers the main GUI, endpoint selection, Settings, About,
+Information, Surface Scan, log controls, Warning Review, and common Disk Vet
+and transfer/repair dialogs. The operation engines and plugin ABI are not
+altered. Some longer engine/plugin diagnostics and low-frequency messages
+still use English; use `tools/audit_locale_ui.py` for direct-literal gaps, not
+as proof of coverage. CLI/report protocol tokens, driver names, device/volume
+names, filesystem signatures and AmigaDOS command tokens are not translated.
+
+See the [shared glossary and sources](LOCALIZATION_TERMS.md) before translating
+standard AmigaOS actions.
 
 ## Maintaining translations
 
@@ -68,9 +72,25 @@ technical report keys or AmigaDOS command tokens.
   compiles the GUI with built-in English.
 - `tools/make_amiga_catalog.py locale/messages.def Dolly.catalog --language polski-iso --catcomp-dir catcomp`
   also exports a CatComp-compatible `.cd`/`.ct` pair for classic tools.
-  Future localized format strings need explicit validation of argument types
-  and ordering. The first pass uses plain labels, not catalog-provided
-  `printf` templates.
+  Localized formats use `DOLLY_FORMAT`: the compiler checks the English
+  fallback, and runtime validation requires identical printf directives in
+  the same order before a catalog template is used.
+
+## Release checklist
+
+1. Run `python3 tools/locale_release_diff.py --base <previous-release-tag> --head HEAD`
+   and retain its output with the release review. It reports additions,
+   edits and deletions by stable ID, plus languages whose text changed.
+2. Review every added or changed English label in all seven languages.
+   Review the context and width even when a translation can remain
+   unchanged. Record the decision with the release review.
+3. Rebuild all catalogs, including Polish AmigaPL and ISO-8859-2, from the
+   release commit. Verify the archive contains those exact files, with
+   classic filename bytes for directories such as `français`.
+4. Produce the comparison sheet from the release commit for changes that
+   affect labels. Run host checks and qualify the affected views in WinUAE
+   before publication, including optional Locale fallback and unchanged
+   technical outputs where relevant.
 
 ## Verification to run in WinUAE
 
