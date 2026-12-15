@@ -120,7 +120,7 @@ DIALOG_PREFS_PATH	Cesta PREFS je neplatná. Použijí se výchozí hodnoty.
 DIALOG_PREFS_VERSION	Verze souboru předvoleb není kompatibilní.\nPoužijí se výchozí hodnoty.
 DIALOG_LOG_FONT_TITLE	Dolly - písmo protokolu (pevná šířka)
 DIALOG_GUI_FONT_TITLE	Dolly - vyberte písmo rozhraní
-DIALOG_FONT_TITLE	Dolly - písmo
+DIALOG_FONT_TITLE	Dolly - Písmo
 DIALOG_NEED_FIXED	Vyberte dostupné písmo s pevnou šířkou.
 DIALOG_ABOUT_TITLE	Dolly - o programu
 DIALOG_ABOUT_SYSTEM	Dolly a systém

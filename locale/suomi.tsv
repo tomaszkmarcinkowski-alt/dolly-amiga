@@ -120,7 +120,7 @@ DIALOG_PREFS_PATH	PREFS-polku on virheellinen. Käytetään oletuksia.
 DIALOG_PREFS_VERSION	Asetustiedoston versio ei ole yhteensopiva.\nKäytetään oletuksia.
 DIALOG_LOG_FONT_TITLE	Dolly - lokin tasalevyinen fontti
 DIALOG_GUI_FONT_TITLE	Dolly - valitse käyttöliittymän fontti
-DIALOG_FONT_TITLE	Dolly - fontti
+DIALOG_FONT_TITLE	Dolly - Fontti
 DIALOG_NEED_FIXED	Valitse lokiin saatavilla oleva tasalevyinen fontti.
 DIALOG_ABOUT_TITLE	Dolly - tietoja
 DIALOG_ABOUT_SYSTEM	Dolly ja järjestelmä

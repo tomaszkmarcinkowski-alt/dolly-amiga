@@ -120,7 +120,7 @@ DIALOG_PREFS_PATH	Ścieżka PREFS jest nieprawidłowa. Dolly użyje ustawień do
 DIALOG_PREFS_VERSION	Wersja pliku ustawień jest niezgodna.\nDolly użyje ustawień domyślnych.
 DIALOG_LOG_FONT_TITLE	Dolly - czcionka dziennika (stała szerokość)
 DIALOG_GUI_FONT_TITLE	Dolly - wybierz czcionkę programu
-DIALOG_FONT_TITLE	Dolly - czcionka
+DIALOG_FONT_TITLE	Dolly - Czcionka
 DIALOG_NEED_FIXED	Wybierz dostępną czcionkę o stałej szerokości.
 DIALOG_ABOUT_TITLE	Dolly - o programie
 DIALOG_ABOUT_SYSTEM	Dolly i system
@@ -271,7 +271,7 @@ VET_REPAIR	Napraw...
 VET_RESUME	Wznów
 VET_PAUSE	Pauza
 VET_STOP	Stop
-VET_SAVE_LOG	Zapisz log...
+VET_SAVE_LOG	Zapisz dziennik...
 VET_TITLE_VET	Dolly - Disk Vet
 VET_TITLE_RDB	Dolly - Odzyskiwanie RDB
 VET_TITLE_UNDELETE	Dolly - Odzyskiwanie plików

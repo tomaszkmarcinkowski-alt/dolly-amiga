@@ -120,7 +120,7 @@ DIALOG_PREFS_PATH	PREFS-sökvägen är ogiltig. Standardvärden används.
 DIALOG_PREFS_VERSION	Inställningsfilens version är inte kompatibel.\nStandardvärden används.
 DIALOG_LOG_FONT_TITLE	Dolly - loggtypsnitt (fast bredd)
 DIALOG_GUI_FONT_TITLE	Dolly - välj gränssnittstypsnitt
-DIALOG_FONT_TITLE	Dolly - typsnitt
+DIALOG_FONT_TITLE	Dolly - Typsnitt
 DIALOG_NEED_FIXED	Välj ett tillgängligt typsnitt med fast bredd för loggen.
 DIALOG_ABOUT_TITLE	Dolly - om programmet
 DIALOG_ABOUT_SYSTEM	Dolly och systemet
@@ -182,8 +182,8 @@ MAIN_CHECK_ENDPOINTS	Kontrollerar källa och mål...
 MAIN_FONT_TITLE	Dolly - Typsnitt
 MAIN_FONT_FALLBACK	Valt typsnitt ryms inte. Dolly använder Topaz 8.
 MAIN_PREF_TITLE	Dolly - Inställningar
-MAIN_DONE	Slutförd
-MAIN_FAILED	Misslyckad
+MAIN_DONE	Slutfört
+MAIN_FAILED	Misslyckades
 MAIN_STOPPED	Stoppad
 MAIN_READ_ERRORS	Slutförd med läsfel
 MAIN_SCAN_COMPLETE	Kontroll klar: %lu oläsbara sektorer.

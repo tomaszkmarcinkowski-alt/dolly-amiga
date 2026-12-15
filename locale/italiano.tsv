@@ -71,7 +71,7 @@ DIALOG_NO_SECTORS	%s\n\nNon è stato scritto alcun settore.
 DIALOG_UNFORMAT_BLOCK	Annulla formattazione - impossibile continuare
 DIALOG_MOUNT	Monta i volumi di destinazione
 DIALOG_SAVE_RESTORE	Salva file di ripristino
-DIALOG_SELECT_FILE	Scegli file...
+DIALOG_SELECT_FILE	Seleziona file...
 DIALOG_PROCEED	Procedi
 DIALOG_MORE	Altro
 DIALOG_KEEP	Mantieni
@@ -120,7 +120,7 @@ DIALOG_PREFS_PATH	Il percorso PREFS non è valido. Verranno usati i valori prede
 DIALOG_PREFS_VERSION	La versione del file delle preferenze non è compatibile.\nVerranno usati i valori predefiniti.
 DIALOG_LOG_FONT_TITLE	Dolly - font del registro (larghezza fissa)
 DIALOG_GUI_FONT_TITLE	Dolly - scegli il font dell'interfaccia
-DIALOG_FONT_TITLE	Dolly - font
+DIALOG_FONT_TITLE	Dolly - Carattere
 DIALOG_NEED_FIXED	Scegli un font disponibile a larghezza fissa per il registro.
 DIALOG_ABOUT_TITLE	Dolly - informazioni
 DIALOG_ABOUT_SYSTEM	Dolly e sistema
@@ -182,8 +182,8 @@ MAIN_CHECK_ENDPOINTS	Verifica di origine e destinazione...
 MAIN_FONT_TITLE	Dolly - Carattere
 MAIN_FONT_FALLBACK	Il carattere non entra nello schermo. Dolly userà Topaz 8.
 MAIN_PREF_TITLE	Dolly - Preferenze
-MAIN_DONE	Completata
-MAIN_FAILED	Non riuscita
+MAIN_DONE	Completato
+MAIN_FAILED	Non riuscito
 MAIN_STOPPED	Interrotta
 MAIN_READ_ERRORS	Completata con errori di lettura
 MAIN_SCAN_COMPLETE	Esame completato: %lu settori illeggibili.
@@ -430,7 +430,7 @@ VIEW_NO_SYSTEM_FOLDERS	Nessuna cartella di sistema verificata.
 VIEW_MAC_SELECT_TITLE	Dolly - Scegli partizione Macintosh
 VIEW_MAC_VOLUME	Volume Macintosh
 VIEW_MAC_SELECT_DETAILS	%s, %s byte. Esamina il volume e le sue cartelle di sistema.
-VIEW_SELECT	Scegli
+VIEW_SELECT	Seleziona
 VIEW_VOL_UNVERIFIED	Volume: non verificato
 VIEW_FS_TYPE	Filesystem: %s
 VIEW_VOL_CAPACITY	Capacità: %s byte

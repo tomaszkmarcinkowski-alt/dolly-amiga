@@ -71,7 +71,7 @@ DIALOG_NO_SECTORS	%s\n\nEs wurden keine Sektoren geschrieben.
 DIALOG_UNFORMAT_BLOCK	Formatierung rückgängig - Abbruch
 DIALOG_MOUNT	Zielvolumes einbinden
 DIALOG_SAVE_RESTORE	Wiederherstellungsdatei speichern
-DIALOG_SELECT_FILE	Datei wählen...
+DIALOG_SELECT_FILE	Datei auswählen...
 DIALOG_PROCEED	Fortfahren
 DIALOG_MORE	Mehr
 DIALOG_KEEP	Behalten
@@ -172,7 +172,7 @@ MAIN_COUNTER_TITLE	Dolly - Sheep Counter
 MAIN_SUMMARY	Dolly - Zusammenfassung
 MAIN_RESULT_FAILED	Vorgang fehlgeschlagen
 MAIN_RESULT_STOPPED	Vorgang gestoppt
-MAIN_RESULT_BODY	Ergebnis
+MAIN_RESULT_BODY	Vorgangsergebnis
 MAIN_CLEANUP	Aufräumen
 MAIN_BUSY_TITLE	Dolly - Vorgang läuft
 MAIN_CHECKPOINT_PROGRESS	Fortsetzungsdaten werden geprüft...
@@ -271,7 +271,7 @@ VET_REPAIR	Reparieren...
 VET_RESUME	Fortsetzen
 VET_PAUSE	Pause
 VET_STOP	Stopp
-VET_SAVE_LOG	Protokoll sichern...
+VET_SAVE_LOG	Protokoll speichern...
 VET_TITLE_VET	Dolly - Disk Vet
 VET_TITLE_RDB	Dolly - RDB-Rettung
 VET_TITLE_UNDELETE	Dolly - Dateirettung

@@ -33,7 +33,7 @@ DESTINATION_BUTTON	Destination...
 START	Lancer
 PAUSE	Pause
 RESUME	Reprendre
-STOP	Arrêt
+STOP	Arrêter
 DETAILS	Détails
 OPERATION_CONTROL	Commandes
 STATUS	État
@@ -213,7 +213,7 @@ XFER_RETRY_PART	Réessayer le fragment
 XFER_RETRY	Réessayer
 XFER_CHOOSE_DRAWER	Choisir un dossier...
 XFER_ENTIRE_DISK	Disque entier (RAW)
-XFER_SELECT	Sélectionner
+XFER_SELECT	Choisir
 XFER_KEEP_VOLUME_SIZE	Conserver la taille du volume
 XFER_RESIZE_HFS	Redimensionner HFS Standard
 XFER_CONFIRM_OUTPUT	Confirmer la sortie d'image
@@ -475,7 +475,7 @@ VIEW_NO_PARTS	Aucune partition à afficher
 VIEW_RESTORE_RDB	Restaurer RDB
 VIEW_BACKUP_MBR	Sauver MBR
 VIEW_BACKUP_RDB	Sauver RDB
-VIEW_SUMMARY_TITLE	Dolly - Bilan de l'opération
+VIEW_SUMMARY_TITLE	Dolly - Résumé de l'opération
 VIEW_RECOVERY_SAVED_AS	Copie de secours enregistrée sous "%s".
 VIEW_RECOVERY_COPY	Copie de secours
 VIEW_SAVE_MBR_TITLE	Enregistrer la copie MBR
