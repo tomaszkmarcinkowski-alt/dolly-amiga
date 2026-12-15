@@ -1054,7 +1054,7 @@ XFER4_BUILD_ACTION	Vytvořit disk
 XFER4_BUILD_INFO	Zdrojem je plochý FileDisk %s. Podle šablony se přidá Apple Partition Map a ovladač Macintosh.
 XFER4_RAW_TITLE	Obnovit plochý svazek
 XFER4_RAW_ACTION	Obnovit přímo
-XFER4_RAW_INFO	Obnoví plochý FileDisk %s sektor po sektoru bez mapy oddílu a bez změny velikosti systému souborů.
+XFER4_RAW_INFO	Obnoví plochý FileDisk %s sektor po sektoru bez přidání mapy oddílů a bez změny velikosti systému souborů.
 XFER4_FLAT_RESIZE	Změnit velikost plochého HFS
 XFER4_FLAT_FIT	Přizpůsobit velikost
 XFER4_FLAT_INFO	Přizpůsobí HFS Standard vybranému oddílu RDB. Dolly podle potřeby přesune bloky v kopii. Před pokračováním zavřete ShapeShifter nebo odpojte oba disky hosta.
@@ -1064,25 +1064,25 @@ XFER4_SFS_CHOOSE	Vybrat odpojenou pracovní kopii
 XFER4_SFS_PREPARE	Připravit novou pracovní kopii
 XFER4_SFS_PREPARE_INFO	Uložte plochý obraz jen se zdrojovým oddílem. Dolly ověří soubor a zachová koš. Připojte jen kopii a vyprázdněte koš. Před změnou velikosti kopii odpojte.
 XFER4_SFS_ANALYSIS	Zobrazit analýzu
-XFER4_SFS_ANALYSIS_INFO	Zkontroluje meze velikosti bez zápisu obrazu a bez změny oddílu.
+XFER4_SFS_ANALYSIS_INFO	Zkontroluje meze velikosti bez zápisu obrazu a beze změny oddílů.
 XFER4_SFS_OMIT	Vynechat soubory koše v cíli
 XFER4_SFS_OMIT_INFO	Klonuje přímo s prázdným košem v cíli. Dolly ověřila obnovená metadata. Zdroj i jeho koš budou beze změny.
 XFER4_SFS_PLAN	Použít tento plán
 XFER4_SAVE_AS	Uložit jako...
 XFER4_SHOW	Zobrazit
-XFER4_APPROVE_APPLE	%s\nZdroj: "%.115s"\nCíl: "%.115s"\nZapíše a ověří %s sektor(y) od LBA 0 včetně celé mapy Apple a ovladače. %sRozložení cíle: %s. Nejdřív zálohujte cíl.
+XFER4_APPROVE_APPLE	%s\nZdroj: "%.115s"\nCíl: "%.115s"\nZapíše a ověří %s sektorů od LBA 0 včetně celé mapy Apple a ovladače. %sRozložení cíle: %s. Nejdřív zálohujte cíl.
 XFER4_COPY_APPLE	Kopírovat celý disk Apple
 XFER4_APPLE_TAIL	Sektory za kopií se nemění.\s
-XFER4_APPROVE_HFS_RESIZE	%s HFS Standard z %s na %s sektor(y).\nCíl: %.135s od LBA %s. RDB se nepřepíše.\nOvěření čtením je povinné. Nebude soubor pro obnovu. Ukončete ShapeShifter nebo odpojte disky hosta.
+XFER4_APPROVE_HFS_RESIZE	%s HFS Standard z %s na %s sektorů.\nCíl: %.135s od LBA %s. RDB se nepřepíše.\nOvěření čtením je povinné. Nebude soubor pro obnovu. Ukončete ShapeShifter nebo odpojte disky hosta.
 XFER4_RESIZE_FILEDISK	Změnit velikost FileDisk
-XFER4_APPROVE_RESUME	%s od bodu obnovení\nZdroj: %.135s\nCíl: %.135s\nZapíše %s sektor(y) od LBA %s cíle. Před zápisem Dolly ověří již zapsaný začátek a přečte %s nejistých sektor(y). Celou nejistou dávku přepíše a ověří.
-XFER4_APPROVE_WHOLE	%s: celý disk\nZdroj: "%.135s"\nCíl: "%.135s"\nPřepsaná tabulka oddílu: %s.\nZápis %s sektor(y) od LBA 0. Ověření: %s.
-XFER4_APPROVE_RESIZE	Klonování a změna velikosti\nZdroj: %.120s\nCíl: %.120s\n%s na %s. %s\nZapíše celý cílový oddíl. Ověření čtením: %s. Tabulka oddílu se zachová.
-XFER4_APPROVE_SMART	Chytrá kopie\nZdroj: %.125s\nCíl: %.125s\nZapíše %s obsazených nebo rezervovaných bloky v %s rozsazích. Ověření: %s.\nVynechá %s volných bloky. Jejich dosavadní obsah se zachová.%s
-XFER4_SMART_PFS	\nData smazaných souboru ve volných blocích se nekopírují.
+XFER4_APPROVE_RESUME	%s od bodu obnovení\nZdroj: %.135s\nCíl: %.135s\nZapíše %s sektorů od LBA %s cíle. Před zápisem Dolly ověří již zapsaný začátek a přečte %s nejistých sektorů. Celou nejistou dávku přepíše a ověří.
+XFER4_APPROVE_WHOLE	%s: celý disk\nZdroj: "%.135s"\nCíl: "%.135s"\nPřepsaná tabulka oddílů: %s.\nZápis %s sektorů od LBA 0. Ověření: %s.
+XFER4_APPROVE_RESIZE	Klonování a změna velikosti\nZdroj: %.120s\nCíl: %.120s\n%s na %s. %s\nZapíše celý cílový oddíl. Ověření čtením: %s. Tabulka oddílů se zachová.
+XFER4_APPROVE_SMART	Chytrá kopie\nZdroj: %.125s\nCíl: %.125s\nZapíše %s obsazených nebo rezervovaných bloků v %s rozsazích. Ověření: %s.\nVynechá %s volných bloků. Jejich dosavadní obsah se zachová.%s
+XFER4_SMART_PFS	\nData smazaných souborů ve volných blocích se nekopírují.
 XFER4_SMART_SFS	\nOba kořeny SFS se upraví podle umístění cíle.
-XFER4_APPROVE_RAW	%s\nZdroj: %.160s\nCíl: %.160s\nZápis %s sektor(y) od LBA %s. Ověření: %s.
-XFER4_APPROVE_ERASE	\n%s nevratně smaže data z %.120s.\nCílové systémy souboru se automaticky odpojí.%s
+XFER4_APPROVE_RAW	%s\nZdroj: %.160s\nCíl: %.160s\nZápis %s sektorů od LBA %s. Ověření: %s.
+XFER4_APPROVE_ERASE	\n%s nevratně smaže data z %.120s.\nCílové systémy souborů se automaticky odpojí.%s
 XFER4_BACKUP	 Nejdříve zálohujte cíl.
 XFER4_VERIFY_ON	ano
 XFER4_VERIFY_OFF	ne
