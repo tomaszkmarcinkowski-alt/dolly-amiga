@@ -70,14 +70,19 @@ static const char *resolve_wrapper(DollyBlockSource *source,uint64_t *start,uint
         }
     }
     unsigned prev=0;
-    for(unsigned i=first;i<first+count;i++) {
+    for(unsigned i=first,end=first+count;i<end;) {
         unsigned sector=bits+i/4096u;
         if(sector!=prev) {
             if(dolly_block_read(source,begin+(uint64_t)sector*SECTOR,alt,SECTOR).status!=DOLLY_BLOCK_OK)
                 return "Cannot read the HFS wrapper allocation bitmap.";
             prev=sector;
         }
-        if(!(alt[(i%4096u)/8u]&(0x80u>>(i%8u))))return invalid;
+        unsigned offset=i%8u;
+        unsigned step=8u-offset;
+        if(step>end-i)step=end-i;
+        const unsigned mask=((1u<<step)-1u)<<(8u-offset-step);
+        if((alt[(i%4096u)/8u]&mask)!=mask)return invalid;
+        i+=step;
     }
     uint64_t inner=begin+area+(uint64_t)first*unit,span=(uint64_t)count*unit;
     if(span<6u*SECTOR ||
@@ -112,7 +117,8 @@ const char *dolly_hfs_plus_read_conversion_headers(DollyBlockSource *source,
     if(!(attrs&0x100u) || (attrs&0x800u))return "HFS Plus was not cleanly unmounted.";
     if(bs<SECTOR || (bs&(bs-1u)) || !count || (uint64_t)bs*count!=bytes || free_blocks>count)
         return "HFS Plus geometry does not match the selected source range.";
-    if(dolly_block_read(source,start+bytes-2u*SECTOR,alt,SECTOR).status!=DOLLY_BLOCK_OK)
+    if(start!=selected_start &&
+       dolly_block_read(source,start+bytes-2u*SECTOR,alt,SECTOR).status!=DOLLY_BLOCK_OK)
         return "Cannot read the alternate HFS Plus header.";
 
     /* This first conversion subset refuses conflicting copies rather than
