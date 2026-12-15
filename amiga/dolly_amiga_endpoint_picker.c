@@ -489,7 +489,9 @@ static void update_disk_info(DollyEndpointPicker *p) {
         strcpy(p->disk_info_display,"Select unit...");
         strcpy(p->disk_size_display,"Unknown");
     } else if(!p->query_attempted) {
-        strcpy(p->disk_info_display,"Press Query to read device info");
+        strcpy(p->disk_info_display,p->mode==DOLLY_MODE_PARTITION?
+               "Press Query to read device info and partition map...":
+               "Press Query to read device info");
         strcpy(p->disk_size_display,"Not verified");
     } else if(!p->media_geometry.capacity_valid) {
         /* Do not mistake a successful INQUIRY for proof of media. */
@@ -556,7 +558,7 @@ static void update_partition_details(DollyEndpointPicker *p,LONG full_width) {
         text=p->partition_map.status;
     else if(p->partition_scanned)
         text="Select partition...";
-    else text="Press Query to read the partition map...";
+    else text="";
     strncpy(p->partition_info_display,text,
             sizeof(p->partition_info_display)-1u);
     p->partition_info_display[sizeof(p->partition_info_display)-1u]='\0';
@@ -1415,17 +1417,19 @@ void dolly_picker_pump(DollyEndpointPicker *p) {
          * point. Detach BEFORE changing list nodes and label buffers.
          */
         if(deferred==RUN_QUERY) {
-            if(p->partition_list)
-                GT_SetGadgetAttrs(p->partition_list,p->window,NULL,
-                                  GTLV_Labels,(ULONG)~0ul,TAG_DONE);
-            query_picker_unit(p);
-            if(p->partition_list)
-                GT_SetGadgetAttrs(p->partition_list,p->window,NULL,
-                                  GTLV_Labels,(ULONG)&p->partition_lists[p->partition_bank],
-                                  GTLV_Selected,(ULONG)~0ul,TAG_DONE);
-            refresh_selection_preview(p);
-            refresh_picker_details(p);
-            change_enabled(p);
+            if(p->mode==DOLLY_MODE_PARTITION) {
+                /* Recreate the newly enabled list. GadTools V39 can
+                 * retain the old selected slot when replacing labels
+                 * in place, suppressing the first click on that slot. */
+                release_picker_gadgets(p);
+                query_picker_unit(p);
+                if(!rebuild(p))dolly_picker_close(p);
+            } else {
+                query_picker_unit(p);
+                refresh_selection_preview(p);
+                refresh_picker_details(p);
+                change_enabled(p);
+            }
             return;
         }
         release_picker_gadgets(p);

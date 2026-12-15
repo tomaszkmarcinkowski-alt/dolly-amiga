@@ -2631,6 +2631,16 @@ linked for MC68000. GUI behavior in the emulator remains unverified.
   conversion on Amiga hardware. A flat HFS+ header pair now takes two
   backend reads instead of three.
 
+- Shared native pickers, WinUAE AmigaOS 3.1, PAL 640×256, Topaz/8:
+  the `?` button selected a test `.device` from DEVS: through ASL,
+  loaded it through the same probe as a typed name and showed units 1
+  and 3. The physical picker showed device identity and a separate
+  geometry/capacity line; the partition picker showed three complete
+  lines, one prompt before Query, and accepted the first RDB entry
+  directly after Query. The read-only RDB fixture displayed 32 KiB and
+  position 16–17; the second entry displayed 128 KiB. No writes to the
+  fixture, and no change to the AmigaOS 3.2 profile.
+
 ### ShapeShifter export prototype
 
 `dolly-image export-apple` extracted a 4 MiB HFS Standard FileDisk
