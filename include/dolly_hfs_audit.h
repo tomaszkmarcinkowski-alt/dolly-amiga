@@ -45,6 +45,8 @@ enum {
     DOLLY_HFS_FILE_THREAD_COPY_REPAIR = 1u << 30
 };
 
+#define DOLLY_HFS_TREE_HEADER_REPAIR UINT32_C(0x80000000)
+
 typedef struct DollyHfsAudit {
     unsigned issues;
     uint32_t allocation_block_bytes, bitmap_sector, allocation_start_sector;

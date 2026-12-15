@@ -108,7 +108,7 @@ static inline int dolly_hfs_inline_extent_index_edit(const unsigned char *mdb,ui
  * inline metadata fork. Never accept a similarly formatted data sector. */
 static inline int dolly_hfs_inline_leaf_header_edit(const unsigned char *mdb,uint64_t sectors,
                                                    HfsFileMdbEdit *edit,unsigned first) {
-    if(sectors<6u || memcmp(mdb,"BD",2u) || edit->offset%512u || (first!=20u && first!=24u && first!=28u))return 0;
+    if(sectors<6u || memcmp(mdb,"BD",2u) || edit->offset%512u || (first!=16u && first!=20u && first!=24u && first!=28u && first!=36u && first!=40u))return 0;
     const unsigned start=hfs_edit_read16(mdb+28),count=hfs_edit_read16(mdb+18);
     const uint32_t block=(uint32_t)hfs_edit_read16(mdb+20)*65536u+hfs_edit_read16(mdb+22);
     const uint64_t sector=edit->offset/512u;
@@ -131,7 +131,7 @@ static inline int dolly_hfs_inline_leaf_header_edit(const unsigned char *mdb,uin
         if(hfs_edit_read16(mdb+base+2u) && allocation==hfs_edit_read16(mdb+base)) {
             const unsigned at=tree?146u:130u;
             const uint32_t bytes=(uint32_t)hfs_edit_read16(mdb+at)*65536u+hfs_edit_read16(mdb+at+2u);
-            if(key || bytes<1024u || bytes%512u || blocks*stride<bytes/512u)return 0;
+            if(key || bytes<512u || bytes%512u || (!tree && blocks*stride<bytes/512u))return 0;
             total=bytes/512u;
             key=tree?37u:7u;
         }
@@ -141,13 +141,17 @@ static inline int dolly_hfs_inline_leaf_header_edit(const unsigned char *mdb,uin
        old[4] || old[5] || old[6] || old[7] ||
        hfs_edit_read16(old+510u)!=14u || hfs_edit_read16(old+508u)!=120u ||
        hfs_edit_read16(old+506u)!=248u || hfs_edit_read16(old+504u)!=504u ||
-       !hfs_edit_read16(old+14u) || hfs_edit_read16(old+32u)!=512u ||
+       (!hfs_edit_read16(old+14u) && first<36u) || hfs_edit_read16(old+32u)!=512u ||
        hfs_edit_read16(old+34u)!=key ||
-       (uint32_t)hfs_edit_read16(old+36u)*65536u+hfs_edit_read16(old+38u)!=total ||
+       (first!=36u && (uint32_t)hfs_edit_read16(old+36u)*65536u+hfs_edit_read16(old+38u)!=total) ||
        memcmp(old,next,first) || !memcmp(old+first,next+first,4u) ||
        memcmp(old+first+4u,next+first+4u,512u-first-4u))return 0;
     const uint32_t value=(uint32_t)hfs_edit_read16(next+first)*65536u+hfs_edit_read16(next+first+2u);
-    if(!value || (first!=20u && value>=total))return 0;
+    if(first==36u ? value!=total : first==40u ? value>=total :
+       (!value || (first!=20u && value>=total)))return 0;
+    if(first==16u &&
+       (hfs_edit_read16(old+14u)!=1u || memcmp(next+16u,old+24u,4u) ||
+        memcmp(next+16u,old+28u,4u)))return 0;
     edit->first=first;
     edit->limit=first+4u;
     return 1;

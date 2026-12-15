@@ -683,7 +683,9 @@ int main(int argc,char **argv) {
         free(expected.p);free(bytes.p);
         return 0;
     }
-    if(argc==4 && (!strcmp(argv[3],"leaf-count-copy") || !strcmp(argv[3],"leaf-anchor-copy"))) {
+    if(argc==4 && (!strcmp(argv[3],"leaf-count-copy") || !strcmp(argv[3],"leaf-anchor-copy") ||
+                   !strcmp(argv[3],"tree-header-copy"))) {
+        const int structural=!strcmp(argv[3],"tree-header-copy");
         const int anchor=!strcmp(argv[3],"leaf-anchor-copy");
         Bytes bytes=read_fixture(argv[1]),expected=read_fixture(argv[2]);
         assert(bytes.length==expected.length);
@@ -702,12 +704,16 @@ int main(int argc,char **argv) {
             assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_LEAF_COUNT,&req));
             assert(!result.view && !dolly_plugin_host);
         }
-        assert(dolly_hfs_plugin_entry(&host,anchor?DOLLY_HFS_OP_REPAIR_LEAF_HEADER:
+        if(structural) {
+            assert(!dolly_hfs_plugin_entry(&host,DOLLY_HFS_OP_REPAIR_CATALOG_THREAD,&req));
+            assert(!result.view && !dolly_plugin_host);
+        }
+        assert(dolly_hfs_plugin_entry(&host,structural?DOLLY_HFS_OP_REPAIR_TREE_HEADER:anchor?DOLLY_HFS_OP_REPAIR_LEAF_HEADER:
                                                      DOLLY_HFS_OP_REPAIR_LEAF_COUNT,&req));
-        assert(result.detail.repair.audit.issues==(anchor?DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR:
+        assert(result.detail.repair.audit.issues==(structural?DOLLY_HFS_TREE_HEADER_REPAIR:anchor?DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR:
                                                           DOLLY_HFS_LEAF_COUNT_COPY_REPAIR) && result.view);
         const unsigned field=result.detail.repair.repair_field;
-        assert((anchor?(field==24u || field==28u):field==20u) && !result.detail.repair.repair_aux_sector);
+        assert((structural?(field==16u || field==36u || field==40u):anchor?(field==24u || field==28u):field==20u) && !result.detail.repair.repair_aux_sector);
         DollyBlockSource *view=result.view;
         const size_t at=(size_t)result.detail.repair.repair_sector*SECTOR;
         HfsFileMdbEdit edits[2];

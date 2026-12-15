@@ -1135,7 +1135,10 @@ static int repair_hfs_file(const char *input,const char *destination,int allow_m
                          repair.audit.issues))
         goto done;
     ok=1;
-    if(repair.audit.issues==DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR)
+    if(repair.audit.issues==DOLLY_HFS_TREE_HEADER_REPAIR)
+        printf("Verified HFS B-tree structural header repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR)
         printf("Verified HFS B-tree leaf anchor repair at sector %" PRIu32 ". Original image unchanged.\n",
                repair.repair_sector);
     else if(repair.audit.issues==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR)

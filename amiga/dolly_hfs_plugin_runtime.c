@@ -122,13 +122,15 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
     case DOLLY_HFS_OP_REPAIR_LEAF_COUNT:
     case DOLLY_HFS_OP_REPAIR_LEAF_HEADER:
     case DOLLY_HFS_OP_REPAIR_CATALOG_THREAD:
+    case DOLLY_HFS_OP_REPAIR_TREE_HEADER:
         if(r->start || r->bytes!=capacity)why="HFS repair requires a whole flat source.";
         else {
             why=dolly_hfs_open_mdb_repair(r->source,1,&out->detail.repair,&out->view);
             out->audit_status=out->detail.repair.audit_status;
             /* Older hosts can only review the projection types they know. */
             const unsigned issue=out->detail.repair.audit.issues;
-            const int thread=action==DOLLY_HFS_OP_REPAIR_CATALOG_THREAD;
+            const int tree_header=action==DOLLY_HFS_OP_REPAIR_TREE_HEADER;
+            const int thread=tree_header || action==DOLLY_HFS_OP_REPAIR_CATALOG_THREAD;
             const int header=thread || action==DOLLY_HFS_OP_REPAIR_LEAF_HEADER;
             const int count=header || action==DOLLY_HFS_OP_REPAIR_LEAF_COUNT;
             if(!why &&
@@ -138,7 +140,8 @@ int dolly_hfs_plugin_entry(const DollyOperationHost *host,uint32_t action,
                  issue==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR) ||
                 (!count && issue==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR) ||
                 (!header && issue==DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR) ||
-                (!thread && issue==DOLLY_HFS_FILE_THREAD_COPY_REPAIR))) {
+                (!thread && issue==DOLLY_HFS_FILE_THREAD_COPY_REPAIR) ||
+                (!tree_header && issue==DOLLY_HFS_TREE_HEADER_REPAIR))) {
                 dolly_block_close(out->view);
                 out->view=NULL;
                 why="This repair requires a newer Dolly.";

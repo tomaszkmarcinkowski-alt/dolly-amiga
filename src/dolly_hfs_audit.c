@@ -430,7 +430,7 @@ typedef struct TreeScan {
     int catalog_order,extent_order,extent_key_seen;
     HfsOverflow previous_extent_key;
     DollyHfsIndexPatch *index_patch;
-    DollyHfsLeafHeaderPatch *leaf_count, *leaf_anchor;
+    DollyHfsLeafHeaderPatch *leaf_count, *leaf_anchor, *tree_header;
     uint32_t observed_first_leaf;
     DollyHfsNodeMapPatch *node_map;
     unsigned char node[SECTOR];
@@ -602,6 +602,12 @@ static int map_used(const TreeScan *t,uint32_t node) {
     return (t->visited[node/8u]&(1u<<(node%8u)))!=0;
 }
 
+static int record_tree_header(TreeScan *t,uint64_t at,unsigned field,uint32_t old,uint32_t expected) {
+    if(!t->tree_header || t->tree_header->header || !at || old==expected)return 0;
+    *t->tree_header=(DollyHfsLeafHeaderPatch){at,old,expected,field};
+    return 1;
+}
+
 static TreeResult prove_tree_map(TreeScan *t) {
     TreeResult r=read_node(t,0);
     if(r!=TREE_OK)return r;
@@ -611,7 +617,8 @@ static TreeResult prove_tree_map(TreeScan *t) {
        !record_table_valid(t->node,3) || record_offset(t->node,1)!=120u ||
        record_offset(t->node,2)!=DOLLY_HFS_NODE_MAP_START ||
        record_offset(t->node,3)!=DOLLY_HFS_NODE_MAP_START+DOLLY_HFS_NODE_MAP_BYTES ||
-       u32(t->node+NODE_DESCRIPTOR+22)!=t->total)return TREE_BAD;
+       (u32(t->node+NODE_DESCRIPTOR+22)!=t->total && !t->tree_header))return TREE_BAD;
+    const uint64_t header_at=t->node_at;
     const uint32_t recorded_free=u32(t->node+NODE_DESCRIPTOR+26);
     uint32_t coverage=DOLLY_HFS_NODE_MAP_BYTES*8u;
     enum { MAX_MAP_NODES=1+MAX_TREE_NODES/((DOLLY_HFS_MAP_NODE_PADDED_END-DOLLY_HFS_MAP_NODE_START)*8u) };
@@ -657,7 +664,7 @@ static TreeResult prove_tree_map(TreeScan *t) {
                 ++used;
                 if(t->node[at]&mask)continue;
                 if(!captured) {
-                    if(t->node_map->offset || !t->node_at)return TREE_BAD;
+                    if(!t->node_map || t->node_map->offset || !t->node_at)return TREE_BAD;
                     t->node_map->offset=t->node_at;
                     memcpy(t->node_map->before,t->node,SECTOR);
                     memcpy(t->node_map->after,t->node,SECTOR);
@@ -668,7 +675,8 @@ static TreeResult prove_tree_map(TreeScan *t) {
         }
         base+=(uint32_t)lengths[i]*8u;
     }
-    return recorded_free==t->total-used?TREE_OK:TREE_BAD;
+    return recorded_free==t->total-used ||
+        record_tree_header(t,header_at,40u,recorded_free,t->total-used)?TREE_OK:TREE_BAD;
 }
 
 static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_records) {
@@ -687,11 +695,16 @@ static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_reco
     t->first_leaf=u32(h+10);
     t->last_leaf=u32(h+14);
     if(u16(h+18)!=SECTOR || u16(h+20)!=t->max_key ||
-       u32(h+22)!=t->total || u32(h+26)>=t->total ||
+       (u32(h+22)!=t->total &&
+        !record_tree_header(t,header_at,36u,u32(h+22),t->total)) ||
+       (u32(h+26)>=t->total && !t->tree_header) ||
        depth>MAX_TREE_DEPTH)return TREE_BAD;
+    if(depth==1u && t->first_leaf && t->first_leaf==t->last_leaf &&
+       t->first_leaf<t->total && root!=t->first_leaf &&
+       record_tree_header(t,header_at,16u,root,t->first_leaf))root=t->first_leaf;
     if(!depth) {
         if(root || t->leaf_records || t->first_leaf || t->last_leaf)return TREE_BAD;
-        if(!t->node_map)return TREE_OK;
+        if(!t->node_map && !t->tree_header)return TREE_OK;
     } else if(!root || root>=t->total || (!t->leaf_count && !t->leaf_records) ||
               (!t->leaf_anchor && (!t->first_leaf || t->first_leaf>=t->total ||
                                    !t->last_leaf || t->last_leaf>=t->total)))
@@ -723,7 +736,7 @@ static TreeResult audit_tree(TreeScan *t,uint32_t file_bytes,uint32_t *leaf_reco
                     head?t->observed_first_leaf:t->previous_leaf,head?24u:28u};
         }
     }
-    if(r==TREE_OK && t->node_map)r=prove_tree_map(t);
+    if(r==TREE_OK && (t->node_map || t->tree_header))r=prove_tree_map(t);
     free(t->visited);
     if(r!=TREE_OK)return r;
     *leaf_records=t->observed_records;
@@ -928,8 +941,9 @@ int dolly_hfs_find_leaf_header_patch(DollyBlockSource *source,uint64_t bytes,int
         TreeScan scan={.source=source,.mdb=&mdb,
                        .extents=catalog?catalog:mdb.inline_extents+3u*i,.extent_count=extent_count,
                        .max_key=i?37u:7u,.catalog_order=i!=0u,.extent_order=i==0u,
-                       .leaf_count=allow_candidate && !anchor?&found:NULL,
-                       .leaf_anchor=allow_candidate && anchor?&found:NULL};
+                       .leaf_count=allow_candidate && anchor==0?&found:NULL,
+                       .leaf_anchor=allow_candidate && anchor==1?&found:NULL,
+                       .tree_header=allow_candidate && anchor==2?&found:NULL};
         uint32_t records=0;
         if(r==TREE_OK)r=audit_tree(&scan,mdb.tree_bytes[i],&records);
         free(catalog);

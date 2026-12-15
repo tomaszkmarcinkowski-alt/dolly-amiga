@@ -6360,7 +6360,8 @@ static int hfs_thread_copy_repair(unsigned issue) {
 }
 
 static int hfs_leaf_header_repair(unsigned issue) {
-    return issue==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR || issue==DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR;
+    return issue==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR || issue==DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR ||
+           issue==DOLLY_HFS_TREE_HEADER_REPAIR;
 }
 
 static int hfs_reviewed_tree_edit(unsigned issue) {
@@ -6374,7 +6375,8 @@ static unsigned hfs_collect_edits(DollyBlockSource *source,DollyBlockSource *vie
     if(hfs_reviewed_tree_edit(issue)) {
         const unsigned field=repair->repair_field;
         if((issue==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR && field!=20u) ||
-           (issue==DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR && field!=24u && field!=28u))return 0;
+           (issue==DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR && field!=24u && field!=28u) ||
+           (issue==DOLLY_HFS_TREE_HEADER_REPAIR && field!=16u && field!=36u && field!=40u))return 0;
         HfsFileMdbEdit *mdb=&edits[0],*index=&edits[1];
         mdb->offset=2u*HFS_MDB_SECTOR; mdb->first=mdb->limit=0;
         index->offset=(uint64_t)repair->repair_sector*HFS_MDB_SECTOR;
@@ -6540,7 +6542,7 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
     }
     /* Large sources remain eligible for the read-only audit. */
     const int audit_only=bytes>INT32_MAX;
-    const char *why=dolly_amiga_hfs_call(&hfs,audit_only?DOLLY_HFS_OP_AUDIT:DOLLY_HFS_OP_REPAIR_CATALOG_THREAD,
+    const char *why=dolly_amiga_hfs_call(&hfs,audit_only?DOLLY_HFS_OP_AUDIT:DOLLY_HFS_OP_REPAIR_TREE_HEADER,
                                         guarded,0,bytes,0,&result);
     const DollyHfsAuditStatus status=result.audit_status;
     view=hfs.view;
@@ -6621,6 +6623,10 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
             add_line(v,DOLLY_VET_ISSUE,result.detail.repair.repair_sector,
                      audit->issues==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR?
                      "One HFS B-tree header count disagrees with the verified leaf chain.":
+                     audit->issues==DOLLY_HFS_TREE_HEADER_REPAIR?
+                     (result.detail.repair.repair_field==16u?"HFS B-tree root disagrees with the verified single leaf.":
+                      result.detail.repair.repair_field==36u?"HFS B-tree total nodes disagree with the verified fork size.":
+                      "HFS B-tree free nodes disagree with the verified node map."):
                      result.detail.repair.repair_field==24u?
                      "The HFS B-tree header names the wrong first leaf. Both leaf links were verified.":
                      "The HFS B-tree header names the wrong last leaf. Both leaf links were verified.");
@@ -7100,7 +7106,7 @@ static int run_hfs_partition_repair(VetWindow *v,DollyWarnings *review) {
     if(!hfs_commit_safe(&commit,0) ||
        dolly_block_open_backend(plan->length,read_hfs_partition,audit_device_no_close,&range,&volume)
             !=DOLLY_BLOCK_OK)goto done;
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_CATALOG_THREAD,volume,0,plan->length,0,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_TREE_HEADER,volume,0,plan->length,0,&result);
     if(why)goto done;
     why="The verified HFS repair or partition changed. Run Disk Vet again.";
     if(!(pending=hfs_recheck_edits(plan,volume,&result,edits)) ||
@@ -7213,7 +7219,7 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
     why="Could not open the guarded HFS reader.";
     if(dolly_block_open_backend(size,read_hfs_vet,audit_device_no_close,&reads,&guarded)!=DOLLY_BLOCK_OK)
         goto done;
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_CATALOG_THREAD,guarded,0,size,0,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_TREE_HEADER,guarded,0,size,0,&result);
     if(why)goto done;
     view=result.view;
     if(snapshot) {
@@ -7222,7 +7228,7 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
         if(!edits || !hfs_recheck_copy(snapshot,guarded,&result,edits))goto done;
     }
     repair=result.detail.repair;
-    const unsigned pinned=DOLLY_HFS_DIR_THREAD_COPY_REPAIR|DOLLY_HFS_FILE_THREAD_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR;
+    const unsigned pinned=DOLLY_HFS_DIR_THREAD_COPY_REPAIR|DOLLY_HFS_FILE_THREAD_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR|DOLLY_HFS_TREE_HEADER_REPAIR;
     if((v->hfs_repair_issue|repair.audit.issues)&pinned) {
         why="The reviewed HFS B-tree repair changed. No file was written.";
         if(v->hfs_repair_issue!=repair.audit.issues)goto done;
@@ -7325,10 +7331,10 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
        result.detail.audit.free_blocks!=repair.audit.free_blocks ||
        result.detail.audit.allocated_blocks!=repair.audit.allocated_blocks || v->stop_now)goto done;
     if((repair.audit.issues&(DOLLY_HFS_DIR_THREAD_COPY_REPAIR|DOLLY_HFS_FILE_THREAD_COPY_REPAIR|DOLLY_HFS_INDEX_COPY_REPAIR|
-                             DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR)) &&
+                             DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR|DOLLY_HFS_TREE_HEADER_REPAIR)) &&
        (dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT_CATALOG_ORDER,staged,0,size,0,&result) ||
         result.audit_status!=DOLLY_HFS_AUDIT_OK || v->stop_now))goto done;
-    if((hfs_thread_copy_repair(repair.audit.issues) || (repair.audit.issues&(DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR))) &&
+    if((hfs_thread_copy_repair(repair.audit.issues) || (repair.audit.issues&(DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR|DOLLY_HFS_TREE_HEADER_REPAIR))) &&
        (dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_AUDIT_EXTENT_INDEX,staged,0,size,0,&result) ||
         result.audit_status!=DOLLY_HFS_AUDIT_OK || v->stop_now))goto done;
     if((hfs_leaf_header_repair(repair.audit.issues) || hfs_thread_copy_repair(repair.audit.issues)) &&
@@ -7521,7 +7527,7 @@ static int run_hfs_repair_in_place(VetWindow *v) {
            dolly_block_read(source,bytes-2u*HFS_MDB_SECTOR,checked,sizeof(checked)).status!=DOLLY_BLOCK_OK ||
            memcmp(checked,edits[1].before,sizeof(checked)))goto done;
     }
-    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_CATALOG_THREAD,source,0,bytes,0,&result);
+    why=dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_REPAIR_TREE_HEADER,source,0,bytes,0,&result);
     if(why)goto done;
     planned=result.detail.repair.audit;
     why="The HFS repair has changed. Run Disk Vet again before writing.";

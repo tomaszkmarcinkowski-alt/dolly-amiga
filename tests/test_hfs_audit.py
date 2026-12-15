@@ -496,6 +496,27 @@ def run_owner_cases(tool, folder):
         mixed[offset] ^= flip
         run_mdb_repair(mixed)
         assert not repaired.exists()
+    # Independent fork size and exact allocated-node map must agree with
+    # every unedited field before restoring one damaged structural count.
+    for tree in (cat, ext_header):
+        for field in (36, 40):
+            for bad in (0xFFFFFFFF, 0x1234):
+                damaged = extent_expected[:]
+                struct.pack_into(">I", damaged, tree+field, bad)
+                assert b"Verified HFS B-tree structural header repair" in run_mdb_repair(damaged, True)
+                assert repaired.read_bytes() == extent_expected
+                if len(sys.argv)>2:
+                    subprocess.run([sys.argv[2],str(input_file),str(repaired),"tree-header-copy"],check=True)
+                repaired.unlink()
+                mixed = damaged[:]
+                mixed[tree+map_record] ^= 0x20
+                run_mdb_repair(mixed)
+                assert not repaired.exists()
+    mixed = extent_expected[:]
+    struct.pack_into(">I", mixed, cat+36, 0xFFFFFFFF)
+    struct.pack_into(">I", mixed, ext_header+40, 0xFFFFFFFF)
+    run_mdb_repair(mixed)
+    assert not repaired.exists()
     # Count only records reached by independently agreeing index and
     # leaf chains; exhausted, lost or ambiguous trees are not reconstructed.
     for tree,old in ((cat, 0), (cat, 0xffffffff), (ext_header, 1)):

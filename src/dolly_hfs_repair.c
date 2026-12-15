@@ -332,9 +332,10 @@ static const char *open_mdb_repair(DollyBlockSource *source,int allow_mdb_recove
         if(memcmp(primary,alternate,MDB_BYTES) || (get16(primary+10)&0x8080u))goto fail;
         DollyHfsLeafHeaderPatch count;
         if(dolly_hfs_find_leaf_header_patch(source,length,0,&count) ||
-           dolly_hfs_find_leaf_header_patch(source,length,1,&count)) {
+           dolly_hfs_find_leaf_header_patch(source,length,1,&count) ||
+           dolly_hfs_find_leaf_header_patch(source,length,2,&count)) {
             const unsigned field=count.field;
-            if(field!=20u && field!=24u && field!=28u)goto fail;
+            if(field!=16u && field!=20u && field!=24u && field!=28u && field!=36u && field!=40u)goto fail;
             why="Cannot construct the verified HFS B-tree header repair.";
             if(dolly_block_read(source,count.header,v->extra_before,SECTOR).status!=DOLLY_BLOCK_OK)
                 goto fail;
@@ -357,7 +358,8 @@ static const char *open_mdb_repair(DollyBlockSource *source,int allow_mdb_recove
                 return "The projected HFS B-tree header repair failed verification.";
             }
             plan->audit=after;
-            plan->audit.issues=field==20u?DOLLY_HFS_LEAF_COUNT_COPY_REPAIR:DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR;
+            plan->audit.issues=field==20u?DOLLY_HFS_LEAF_COUNT_COPY_REPAIR:
+                field==24u || field==28u?DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR:DOLLY_HFS_TREE_HEADER_REPAIR;
             plan->audit_status=DOLLY_HFS_AUDIT_ISSUES;
             plan->repair_sector=(uint32_t)(count.header/SECTOR);
             plan->repair_field=(uint16_t)field;
