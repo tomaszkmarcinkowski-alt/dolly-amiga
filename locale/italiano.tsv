@@ -760,3 +760,24 @@ VET6_COPY_LEAF	La riparazione verificata del campo dell'intestazione delle fogli
 VET6_COPY_EXT	La riparazione verificata dell'indice Extents Overflow verrà salvata in un nuovo FileDisk. L'originale resta invariato.
 VET6_COPY_INDEX	La riparazione verificata dell'indice verrà salvata in un nuovo FileDisk. L'originale resta invariato.
 VET6_COPY_THREAD	Dolly riparerà il riferimento di catalogo mancante e l'intestazione del suo albero in un nuovo FileDisk. L'originale resta invariato.
+VET7_BLOCKED	Il volume selezionato non è più isolato. Nessun settore è stato scritto.
+VET7_REJECTED	Il driver ha rifiutato la scrittura. Nessun settore è stato scritto.
+VET7_PART_ROLLBACK	Riparazione non verificata. I settori originali dei metadati HFS sono stati ripristinati.
+VET7_PART_RECHECK	Metadati HFS non verificati né ripristinati. Controlla la partizione prima di usarla.
+VET7_CANCEL	Riparazione annullata. Nessun settore è stato scritto.
+VET7_INHIBIT_RECHECK	Impossibile rimuovere Inhibit. Controlla il risultato di Disk Vet prima di usare la partizione.
+VET7_INHIBIT_VERIFIED	Riparazione verificata, ma non è stato possibile rimuovere Inhibit dalla partizione selezionata.
+VET7_PART_INCOMPLETE	Riparazione della partizione HFS non completata
+VET7_PART_VERIFIED	Riparazione sul posto della partizione HFS verificata
+VET7_COPY_UNSAVED	Copia HFS riparata non salvata
+VET7_COPY_VERIFIED	Copia HFS riparata e verificata; sorgente invariata
+VET7_IMAGE_ROLLBACK	Riparazione non verificata. I byte originali dei metadati HFS sono stati ripristinati.
+VET7_IMAGE_RECHECK	Metadati HFS non verificati né ripristinati. Controlla l'immagine prima di riutilizzarla.
+VET7_IMAGE_CLOSE	Metadati riparati verificati, ma la chiusura del file è fallita. Controllalo di nuovo.
+VET7_IMAGE_INCOMPLETE	Riparazione HFS sul posto non completata
+VET7_IMAGE_VERIFIED	Riparazione HFS sul posto verificata
+VET7_THREAD_UNDONE	Settori originali del catalogo HFS ripristinati
+VET7_THREAD_VERIFIED	Riparazione del riferimento di catalogo HFS verificata
+VET7_THREAD_INCOMPLETE	Riparazione HFS non completata
+VET7_JOURNAL_KEPT	Il file di ripristino HFS esterno è stato conservato.
+VET7_THREAD_TITLE	Disk Vet - Riferimento di catalogo HFS

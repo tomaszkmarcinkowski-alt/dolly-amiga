@@ -760,3 +760,24 @@ VET6_COPY_LEAF	Ověřená oprava pole hlavičky listů B-stromu se uloží do no
 VET6_COPY_EXT	Ověřená oprava indexu Extents Overflow se uloží do nového FileDisku. Originál se nezmění.
 VET6_COPY_INDEX	Ověřená oprava indexu se uloží do nového FileDisku. Originál se nezmění.
 VET6_COPY_THREAD	Dolly opraví chybějící vlákno katalogu a hlavičku jeho stromu v novém FileDisku. Originál se nezmění.
+VET7_BLOCKED	Vybraný svazek již není izolován. Žádné sektory nebyly zapsány.
+VET7_REJECTED	Ovladač odmítl zápis. Žádné sektory nebyly zapsány.
+VET7_PART_ROLLBACK	Opravu nešlo ověřit. Původní sektory metadat HFS byly obnoveny.
+VET7_PART_RECHECK	Metadata HFS nešlo ověřit ani obnovit. Před použitím zkontrolujte oddíl.
+VET7_CANCEL	Oprava zrušena; žádné sektory nebyly zapsány.
+VET7_INHIBIT_RECHECK	Blokaci Inhibit nešlo uvolnit. Před použitím oddílu zkontrolujte výsledky Disk Vet.
+VET7_INHIBIT_VERIFIED	Oprava ověřena, ale blokaci Inhibit vybraného oddílu nešlo uvolnit.
+VET7_PART_INCOMPLETE	Oprava oddílu HFS nedokončena
+VET7_PART_VERIFIED	Oprava oddílu HFS na místě ověřena
+VET7_COPY_UNSAVED	Opravená kopie HFS nebyla uložena
+VET7_COPY_VERIFIED	Opravená kopie HFS ověřena; zdroj beze změny
+VET7_IMAGE_ROLLBACK	Opravu nešlo ověřit. Původní bajty metadat HFS byly obnoveny.
+VET7_IMAGE_RECHECK	Metadata HFS nešlo ověřit ani obnovit. Před dalším použitím zkontrolujte obraz.
+VET7_IMAGE_CLOSE	Opravená metadata byla ověřena, ale soubor se neuzavřel správně. Zkontrolujte ho znovu.
+VET7_IMAGE_INCOMPLETE	Oprava HFS na místě nedokončena
+VET7_IMAGE_VERIFIED	Oprava HFS na místě ověřena
+VET7_THREAD_UNDONE	Původní sektory katalogu HFS obnoveny
+VET7_THREAD_VERIFIED	Oprava vlákna katalogu HFS ověřena
+VET7_THREAD_INCOMPLETE	Oprava HFS nedokončena
+VET7_JOURNAL_KEPT	Externí soubor obnovy HFS byl zachován.
+VET7_THREAD_TITLE	Disk Vet - Vlákno katalogu HFS

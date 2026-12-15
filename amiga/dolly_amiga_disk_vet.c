@@ -7135,23 +7135,23 @@ static int run_hfs_partition_repair(VetWindow *v,DollyWarnings *review) {
     const DollyHfsMdbIo io={&commit,hfs_commit_safe,hfs_commit_write,hfs_commit_audit};
     switch(dolly_hfs_commit_mdb(&io,edits,pending)) {
     case DOLLY_HFS_MDB_BLOCKED:
-        why="The selected volume is no longer isolated. No sectors were written.";break;
+        why=DOLLY_TEXT(VET7_BLOCKED);break;
     case DOLLY_HFS_MDB_WRITE_REJECTED:
-        why="The driver rejected the write. No sectors were written.";offer_copy=1;break;
+        why=DOLLY_TEXT(VET7_REJECTED);offer_copy=1;break;
     case DOLLY_HFS_MDB_VERIFIED: why=NULL;attempted=1;break;
     case DOLLY_HFS_MDB_ROLLED_BACK:
-        why="Could not verify the repair. The original HFS metadata sectors were restored.";attempted=1;break;
+        why=DOLLY_TEXT(VET7_PART_ROLLBACK);attempted=1;break;
     case DOLLY_HFS_MDB_RECOVERY_REQUIRED:
-        why="Could not verify or restore the HFS metadata. Check the partition before use.";attempted=1;break;
+        why=DOLLY_TEXT(VET7_PART_RECHECK);attempted=1;break;
     }
     goto done;
 cancelled:
-    why="Repair cancelled; no sectors were written.";
+    why=DOLLY_TEXT(VET7_CANCEL);
 done:
     dolly_warnings_clear(review);
     if(locked && !dolly_amiga_inhibit_mount(&mounts->entries[0],0)) {
-        why=why?"Could not release Inhibit. Check the Disk Vet results before using this partition.":
-                "Repair verified, but could not release Inhibit on the selected partition.";
+        why=why?DOLLY_TEXT(VET7_INHIBIT_RECHECK):
+                DOLLY_TEXT(VET7_INHIBIT_VERIFIED);
         offer_copy=0;
     }
     if(why)snprintf(message,sizeof(message),"%s",why);
@@ -7165,7 +7165,7 @@ done:
         v->hfs_repair_available=v->repair_available=0;
         (void)layout(v);
     }
-    v->result=why?"HFS partition repair not completed":"HFS partition repair in place verified";
+    v->result=why?DOLLY_TEXT(VET7_PART_INCOMPLETE):DOLLY_TEXT(VET7_PART_VERIFIED);
     v->result_level=why?DOLLY_VET_ISSUE:DOLLY_VET_INFO;
     add_line(v,v->result_level,DOLLY_VET_NO_BLOCK,why?message:v->result);
     draw(v,0);
@@ -7377,7 +7377,7 @@ done:;
     free(edits);free(buffer);
     v->repair_phase=0;
     if(!why)v->reached_end=1;
-    v->result=why?"Repaired HFS copy not saved":"Repaired HFS copy verified; source unchanged";
+    v->result=why?DOLLY_TEXT(VET7_COPY_UNSAVED):DOLLY_TEXT(VET7_COPY_VERIFIED);
     add_line(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,why?why:v->result);
     finish_diagnostic_view(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO);
     if(v->w && !v->close_now)
@@ -7610,8 +7610,8 @@ rollback:;
     dolly_amiga_diagnostic_dispose(&reader);
     for(unsigned i=0;safe_to_restore && i<2;++i)
         if((attempted&(1u<<i)) && !hfs_file_mdb_write(file,&edits[i],edits[i].before))restored=0;
-    why=restored?"Could not verify the repair. The original HFS metadata bytes were restored.":
-                 "Could not verify or restore the HFS metadata. Check the image before using it again.";
+    why=restored?DOLLY_TEXT(VET7_IMAGE_ROLLBACK):
+                 DOLLY_TEXT(VET7_IMAGE_RECHECK);
 done:;
     char result_message[192];
     if(why)snprintf(result_message,sizeof(result_message),"%s",why);
@@ -7620,8 +7620,8 @@ done:;
     dolly_block_close(disk);
     dolly_amiga_diagnostic_dispose(&reader);
     if(file && !Close(file) && !why) {
-        snprintf(result_message,sizeof(result_message),
-                 "The repaired metadata was verified, but the file did not close cleanly. Recheck it.");
+        snprintf(result_message,sizeof(result_message),"%s",
+                 DOLLY_TEXT(VET7_IMAGE_CLOSE));
         why=result_message;
     }
     if(consumed)v->source_lock=Lock((STRPTR)path,ACCESS_READ);
@@ -7633,7 +7633,7 @@ done:;
         v->hfs_repair_available=v->repair_available=0;
         (void)layout(v);
     }
-    v->result=why?"HFS repair in place not completed":"HFS repair in place verified";
+    v->result=why?DOLLY_TEXT(VET7_IMAGE_INCOMPLETE):DOLLY_TEXT(VET7_IMAGE_VERIFIED);
     v->result_level=why?DOLLY_VET_ISSUE:DOLLY_VET_INFO;
     add_line(v,why?DOLLY_VET_ISSUE:DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,why?result_message:v->result);
     draw(v,0);
@@ -7722,17 +7722,17 @@ cleanup:
         v->repair_available=v->hfs_thread_restore_available;
         (void)layout(v);
     }
-    v->result=done?(undo?"Original HFS catalog sectors restored":"HFS catalog thread repair verified"):
-                     "HFS repair not completed";
+    v->result=done?(undo?DOLLY_TEXT(VET7_THREAD_UNDONE):DOLLY_TEXT(VET7_THREAD_VERIFIED)):
+                     DOLLY_TEXT(VET7_THREAD_INCOMPLETE);
     v->result_level=done && !outcome.error[0]?DOLLY_VET_INFO:DOLLY_VET_ISSUE;
     add_line(v,v->result_level,DOLLY_VET_NO_BLOCK,v->result);
     if(outcome.error[0])add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,outcome.error);
     if(outcome.journal_published)
-        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"The external HFS restore file was retained.");
+        add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(VET7_JOURNAL_KEPT));
     draw(v,0);
-    if(v->w && !v->close_now)vet_result_review(v->w,"Disk Vet - HFS catalog thread",
+    if(v->w && !v->close_now)vet_result_review(v->w,DOLLY_TEXT(VET7_THREAD_TITLE),
         v->result,outcome.error[0]?outcome.error:NULL,
-        outcome.journal_published?"The external HFS restore file was retained.":NULL);
+        outcome.journal_published?DOLLY_TEXT(VET7_JOURNAL_KEPT):NULL);
 }
 
 static void choose_hfs_repair_method(VetWindow *v) {

@@ -760,3 +760,24 @@ VET6_COPY_LEAF	Den verifierade lagningen av B-trädets lövhuvud sparas i en ny 
 VET6_COPY_EXT	Den verifierade reparationen av Extents Overflow-indexet sparas i en ny FileDisk. Originalet ändras inte.
 VET6_COPY_INDEX	Den verifierade indexreparationen sparas i en ny FileDisk. Originalet ändras inte.
 VET6_COPY_THREAD	Den saknade katalogreferensen och trädhuvudet repareras i en ny FileDisk. Originalet ändras inte.
+VET7_BLOCKED	Vald volym är inte längre isolerad. Inga sektorer skrevs.
+VET7_REJECTED	Drivrutinen avvisade skrivningen. Inga sektorer skrevs.
+VET7_PART_ROLLBACK	Reparationen kunde inte verifieras. De ursprungliga HFS-metadatasektorerna återställdes.
+VET7_PART_RECHECK	HFS-metadata kunde varken verifieras eller återställas. Kontrollera partitionen före användning.
+VET7_CANCEL	Reparationen avbröts. Inga sektorer skrevs.
+VET7_INHIBIT_RECHECK	Inhibit kunde inte hävas. Kontrollera resultatet i Disk Vet före användning av partitionen.
+VET7_INHIBIT_VERIFIED	Reparationen verifierades, men Inhibit kunde inte hävas på vald partition.
+VET7_PART_INCOMPLETE	HFS-partitionen reparerades inte klart
+VET7_PART_VERIFIED	Reparationen på plats av HFS-partitionen verifierades
+VET7_COPY_UNSAVED	Den reparerade HFS-kopian sparades inte
+VET7_COPY_VERIFIED	Den reparerade HFS-kopian verifierades. Källan är oförändrad
+VET7_IMAGE_ROLLBACK	Reparationen kunde inte verifieras. De ursprungliga HFS-metadatabyten återställdes.
+VET7_IMAGE_RECHECK	HFS-metadata kunde varken verifieras eller återställas. Kontrollera avbilden före användning.
+VET7_IMAGE_CLOSE	Reparerade metadata verifierades, men filen stängdes inte korrekt. Kontrollera den igen.
+VET7_IMAGE_INCOMPLETE	HFS-reparationen på plats slutfördes inte
+VET7_IMAGE_VERIFIED	HFS-reparationen på plats verifierades
+VET7_THREAD_UNDONE	Ursprungliga HFS-katalogsektorer återställdes
+VET7_THREAD_VERIFIED	Reparationen av HFS-katalogreferensen verifierades
+VET7_THREAD_INCOMPLETE	HFS-reparationen slutfördes inte
+VET7_JOURNAL_KEPT	Den externa HFS-återställningsfilen behölls.
+VET7_THREAD_TITLE	Disk Vet - HFS-katalogreferens

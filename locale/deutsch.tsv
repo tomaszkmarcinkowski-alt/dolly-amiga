@@ -760,3 +760,24 @@ VET6_COPY_LEAF	Geprüfte Reparatur des B-Baum-Blattkopffelds in einem neuen File
 VET6_COPY_EXT	Geprüfte Reparatur des Extents-Overflow-Index in einem neuen FileDisk speichern. Das Original bleibt unverändert.
 VET6_COPY_INDEX	Geprüfte Indexreparatur in einem neuen FileDisk speichern. Das Original bleibt unverändert.
 VET6_COPY_THREAD	Fehlenden Katalogverweis und Baumkopf in einem neuen FileDisk reparieren. Das Original bleibt unverändert.
+VET7_BLOCKED	Das gewählte Volume ist nicht mehr isoliert. Es wurden keine Sektoren geschrieben.
+VET7_REJECTED	Der Treiber hat den Schreibzugriff abgelehnt. Keine Sektoren geschrieben.
+VET7_PART_ROLLBACK	Reparatur nicht verifiziert. Die ursprünglichen HFS-Metadatensektoren wurden wiederhergestellt.
+VET7_PART_RECHECK	HFS-Metadaten nicht geprüft oder wiederhergestellt. Partition vor Gebrauch prüfen.
+VET7_CANCEL	Reparatur abgebrochen. Keine Sektoren geschrieben.
+VET7_INHIBIT_RECHECK	Inhibit konnte nicht aufgehoben werden. Vor Partitionsnutzung die Disk-Vet-Ergebnisse prüfen.
+VET7_INHIBIT_VERIFIED	Reparatur verifiziert, aber Inhibit der gewählten Partition konnte nicht aufgehoben werden.
+VET7_PART_INCOMPLETE	HFS-Partitionsreparatur nicht abgeschlossen
+VET7_PART_VERIFIED	HFS-Partitionsreparatur am Original verifiziert
+VET7_COPY_UNSAVED	Reparierte HFS-Kopie nicht gespeichert
+VET7_COPY_VERIFIED	Reparierte HFS-Kopie geprüft; Quelle unverändert
+VET7_IMAGE_ROLLBACK	Reparatur nicht verifiziert. Die ursprünglichen HFS-Metadatenbytes wurden wiederhergestellt.
+VET7_IMAGE_RECHECK	HFS-Metadaten nicht geprüft oder wiederhergestellt. Abbild vor erneutem Gebrauch prüfen.
+VET7_IMAGE_CLOSE	Reparierte Metadaten geprüft, aber Fehler beim Schließen der Datei. Datei erneut prüfen.
+VET7_IMAGE_INCOMPLETE	HFS-Reparatur am Original nicht abgeschlossen
+VET7_IMAGE_VERIFIED	HFS-Reparatur am Original verifiziert
+VET7_THREAD_UNDONE	Ursprüngliche HFS-Katalogsektoren wiederhergestellt
+VET7_THREAD_VERIFIED	Reparatur des HFS-Katalogverweises verifiziert
+VET7_THREAD_INCOMPLETE	HFS-Reparatur nicht abgeschlossen
+VET7_JOURNAL_KEPT	Die externe HFS-Wiederherstellungsdatei wurde behalten.
+VET7_THREAD_TITLE	Disk Vet - HFS-Katalogverweis

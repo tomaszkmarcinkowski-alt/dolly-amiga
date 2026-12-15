@@ -117,6 +117,16 @@ class CatalogTests(unittest.TestCase):
                     self.assertLessEqual(len(b" ".join((sectors, entries[state], entries[737]))) + 1, 240)
                 self.assertNotEqual(entries[739], entries[740])
 
+        for line in SOURCE.read_text(encoding="utf-8").splitlines():
+            match = re.fullmatch(r'DOLLY_MESSAGE\((\d+), (VET7_\w+), "([^"]+)"\)', line)
+            if not match or match[2].endswith("_TITLE"):
+                continue
+            ident, key, fallback = int(match[1]), match[2], match[3].encode("ascii")
+            for name, entries in {"builtin": {}, **loaded}.items():
+                with self.subTest(name=name, key=key):
+                    shown = entries.get(ident, fallback)
+                    self.assertLessEqual(len(b"[ERR!] " + shown) + 1, 116)
+
     def test_reject_duplicate_and_unencodable_strings(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

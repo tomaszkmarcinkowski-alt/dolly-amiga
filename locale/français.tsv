@@ -760,3 +760,24 @@ VET6_COPY_LEAF	La réparation vérifiée du champ d'en-tête des feuilles de l'a
 VET6_COPY_EXT	La réparation vérifiée de l'index Extents Overflow sera enregistrée dans un nouveau FileDisk. L'original reste intact.
 VET6_COPY_INDEX	La réparation vérifiée de l'index sera enregistrée dans un nouveau FileDisk. L'original reste intact.
 VET6_COPY_THREAD	Dolly réparera le lien de catalogue manquant et l'en-tête de son arbre dans un nouveau FileDisk. L'original reste intact.
+VET7_BLOCKED	Le volume sélectionné n'est plus isolé. Aucun secteur n'a été écrit.
+VET7_REJECTED	Le pilote a refusé l'écriture. Aucun secteur n'a été écrit.
+VET7_PART_ROLLBACK	Réparation non vérifiée. Les secteurs de métadonnées HFS d'origine ont été restaurés.
+VET7_PART_RECHECK	Métadonnées HFS non vérifiées ni restaurées. Vérifiez la partition avant de l'utiliser.
+VET7_CANCEL	Réparation annulée. Aucun secteur n'a été écrit.
+VET7_INHIBIT_RECHECK	Impossible de lever Inhibit. Consultez le résultat de Disk Vet avant d'utiliser la partition.
+VET7_INHIBIT_VERIFIED	Réparation vérifiée, mais Inhibit n'a pas pu être levé sur la partition sélectionnée.
+VET7_PART_INCOMPLETE	Réparation de la partition HFS non terminée
+VET7_PART_VERIFIED	Réparation sur place de la partition HFS vérifiée
+VET7_COPY_UNSAVED	Copie HFS réparée non enregistrée
+VET7_COPY_VERIFIED	Copie HFS réparée et vérifiée ; source intacte
+VET7_IMAGE_ROLLBACK	Réparation non vérifiée. Les octets de métadonnées HFS d'origine ont été restaurés.
+VET7_IMAGE_RECHECK	Métadonnées HFS non vérifiées ni restaurées. Vérifiez l'image avant de la réutiliser.
+VET7_IMAGE_CLOSE	Métadonnées réparées vérifiées, mais fermeture du fichier en erreur. Vérifiez-le à nouveau.
+VET7_IMAGE_INCOMPLETE	Réparation HFS sur place non terminée
+VET7_IMAGE_VERIFIED	Réparation HFS sur place vérifiée
+VET7_THREAD_UNDONE	Secteurs d'origine du catalogue HFS restaurés
+VET7_THREAD_VERIFIED	Réparation du lien de catalogue HFS vérifiée
+VET7_THREAD_INCOMPLETE	Réparation HFS non terminée
+VET7_JOURNAL_KEPT	Le fichier de restauration HFS externe a été conservé.
+VET7_THREAD_TITLE	Disk Vet - Lien de catalogue HFS

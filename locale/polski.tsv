@@ -760,3 +760,24 @@ VET6_COPY_LEAF	Naprawa zweryfikowanego pola nagłówka liści drzewa B zostanie 
 VET6_COPY_EXT	Naprawa indeksu Extents Overflow zostanie zapisana do nowego FileDisku. Oryginał pozostanie bez zmian.
 VET6_COPY_INDEX	Zweryfikowana naprawa indeksu zostanie zapisana do nowego FileDisku. Oryginał pozostanie bez zmian.
 VET6_COPY_THREAD	Dolly odbuduje brakujący wpis powiązania w katalogu i poprawi nagłówek drzewa w nowym FileDisku. Oryginał pozostanie bez zmian.
+VET7_BLOCKED	Blokada wybranego wolumenu już nie działa. Nie zapisano żadnych sektorów.
+VET7_REJECTED	Sterownik odrzucił zapis. Nie zapisano żadnych sektorów.
+VET7_PART_ROLLBACK	Weryfikacja naprawy nie powiodła się. Przywrócono oryginalne sektory metadanych HFS.
+VET7_PART_RECHECK	Nie udało się potwierdzić ani przywrócić metadanych HFS. Sprawdź partycję przed użyciem.
+VET7_CANCEL	Naprawę anulowano. Nie zapisano żadnych sektorów.
+VET7_INHIBIT_RECHECK	Nie udało się zdjąć blokady Inhibit. Sprawdź wynik Disk Vet przed użyciem partycji.
+VET7_INHIBIT_VERIFIED	Potwierdzono naprawę, ale nie udało się zdjąć blokady Inhibit z wybranej partycji.
+VET7_PART_INCOMPLETE	Nie ukończono naprawy partycji HFS
+VET7_PART_VERIFIED	Potwierdzono naprawę partycji HFS w miejscu
+VET7_COPY_UNSAVED	Nie zapisano naprawionej kopii HFS
+VET7_COPY_VERIFIED	Potwierdzono naprawioną kopię HFS. Źródło bez zmian
+VET7_IMAGE_ROLLBACK	Weryfikacja naprawy nie powiodła się. Przywrócono oryginalne bajty metadanych HFS.
+VET7_IMAGE_RECHECK	Nie udało się potwierdzić ani przywrócić metadanych HFS. Sprawdź obraz przed ponownym użyciem.
+VET7_IMAGE_CLOSE	Potwierdzono naprawę metadanych, ale plik nie zamknął się poprawnie. Sprawdź go ponownie.
+VET7_IMAGE_INCOMPLETE	Nie ukończono naprawy HFS w miejscu
+VET7_IMAGE_VERIFIED	Potwierdzono naprawę HFS w miejscu
+VET7_THREAD_UNDONE	Przywrócono oryginalne sektory katalogu HFS
+VET7_THREAD_VERIFIED	Potwierdzono naprawę powiązania w katalogu HFS
+VET7_THREAD_INCOMPLETE	Nie ukończono naprawy HFS
+VET7_JOURNAL_KEPT	Zachowano zewnętrzny plik przywracania HFS.
+VET7_THREAD_TITLE	Disk Vet - Powiązanie katalogu HFS

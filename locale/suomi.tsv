@@ -760,3 +760,24 @@ VET6_COPY_LEAF	B-puun lehtiotsakkeen kentän varmennettu korjaus tallennetaan uu
 VET6_COPY_EXT	Extents Overflow -indeksin varmennettu korjaus tallennetaan uuteen FileDiskiin. Alkuperäinen ei muutu.
 VET6_COPY_INDEX	Indeksin varmennettu korjaus tallennetaan uuteen FileDiskiin. Alkuperäinen ei muutu.
 VET6_COPY_THREAD	Puuttuva luetteloviite ja puun otsake korjataan uudessa FileDiskissä. Alkuperäinen ei muutu.
+VET7_BLOCKED	Valittu taltio ei ole enää eristetty. Sektoreita ei kirjoitettu.
+VET7_REJECTED	Ajuri hylkäsi kirjoituksen. Sektoreita ei kirjoitettu.
+VET7_PART_ROLLBACK	Korjausta ei voitu varmentaa. Alkuperäiset HFS-metatietosektorit palautettiin.
+VET7_PART_RECHECK	HFS-metatietoja ei voitu varmentaa tai palauttaa. Tarkista osio ennen käyttöä.
+VET7_CANCEL	Korjaus peruttiin. Sektoreita ei kirjoitettu.
+VET7_INHIBIT_RECHECK	Inhibit-lukitusta ei voitu poistaa. Tarkista Disk Vetin tulokset ennen osion käyttöä.
+VET7_INHIBIT_VERIFIED	Korjaus varmennettu, mutta valitun osion Inhibit-lukitusta ei voitu poistaa.
+VET7_PART_INCOMPLETE	HFS-osion korjaus jäi kesken
+VET7_PART_VERIFIED	HFS-osion korjaus paikallaan varmennettu
+VET7_COPY_UNSAVED	Korjattua HFS-kopiota ei tallennettu
+VET7_COPY_VERIFIED	Korjattu HFS-kopio varmennettu. Lähde ei muuttunut
+VET7_IMAGE_ROLLBACK	Korjausta ei voitu varmentaa. Alkuperäiset HFS-metatietojen tavut palautettiin.
+VET7_IMAGE_RECHECK	HFS-metatietoja ei voitu varmentaa tai palauttaa. Tarkista kuva ennen uutta käyttöä.
+VET7_IMAGE_CLOSE	Korjatut metatiedot varmennettiin, mutta tiedosto ei sulkeutunut oikein. Tarkista se uudelleen.
+VET7_IMAGE_INCOMPLETE	HFS-korjaus paikallaan jäi kesken
+VET7_IMAGE_VERIFIED	HFS-korjaus paikallaan varmennettu
+VET7_THREAD_UNDONE	HFS-luettelon alkuperäiset sektorit palautettiin
+VET7_THREAD_VERIFIED	HFS-luetteloviitteen korjaus varmennettu
+VET7_THREAD_INCOMPLETE	HFS-korjaus jäi kesken
+VET7_JOURNAL_KEPT	Ulkoinen HFS-palautustiedosto säilytettiin.
+VET7_THREAD_TITLE	Disk Vet - HFS-luetteloviite
