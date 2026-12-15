@@ -66,7 +66,8 @@ class CatalogTests(unittest.TestCase):
     def test_all_variants(self):
         expected = {
             "polski": (b"polski", 0), "polski-iso": (b"polski", 5),
-            "czech": (b"czech", 0), "čeština": (b"\xc3e\xd3tina", 0),
+            "czech": (b"czech", 5), "čeština": (b"\xe8e\xb9tina", 5),
+            "czech-e2": (b"czech", 0), "čeština-e2": (b"\xc3e\xd3tina", 0),
             "français": (b"fran\xe7ais", 4), "deutsch": (b"deutsch", 4),
             "suomi": (b"suomi", 4), "svenska": (b"svenska", 4), "italiano": (b"italiano", 4),
         }
@@ -86,7 +87,11 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(loaded["polski-iso"][25], "Źródło".encode("iso8859_2"))
         self.assertNotEqual(loaded["polski-iso"][25], loaded["polski"][25])
         self.assertEqual(loaded["czech"], loaded["čeština"])
-        self.assertEqual(loaded["czech"][32], b"C\xc9l...")
+        self.assertEqual(loaded["czech"][32], b"C\xedl...")
+        self.assertEqual(loaded["czech-e2"], loaded["čeština-e2"])
+        self.assertEqual(loaded["czech-e2"][32], b"C\xc9l...")
+        self.assertEqual(loaded["czech"][52].decode("iso8859_2"), "Dolly - výběr fyzického zdroje")
+        self.assertNotEqual(loaded["czech"][52], loaded["czech-e2"][52])
 
         # Disk Vet stores the report text, including its severity prefix, in
         # a 116-byte row. Check the packed catalogs with full ULONG values.

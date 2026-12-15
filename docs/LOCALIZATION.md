@@ -40,9 +40,18 @@ Execute InstallPolishCatalog ISO-8859-2
 Alternatively, copy `Dolly.catalog` from the desired subdrawer in
 `CatalogVariants/polski/` over `Catalogs/polski/Dolly.catalog` by hand. Restart
 Dolly. The ISO variant is Latin-2 (CSET 5); AmigaPL uses the legacy CSET 0.
-Czech uses the classic X-ATO-E2 encoding and needs a matching font; the other
-five translations use Latin-1. UTF-8 is used for source files, not for rendering
-these catalogs on classic Intuition.
+Czech defaults to ISO-8859-2 (CSET 5), matching the
+[AmigaOS 3.2.2 Czech localization](https://www.amigaportal.cz/node/161507).
+Use a Latin-2 font. The classic installation directory and embedded language
+name for `čeština` use the bytes `E8 65 B9 74 69 6E 61`. For an older
+X-ATO-E2 system, the optional builds under
+`CatalogVariants/czech/X-ATO-E2/` use CSET 0. Manually copy the variant
+matching the system language driver: ASCII `czech` or the legacy encoded name
+`C3 65 D3 74 69 6E 61`. The two localized drawer names look the same in
+Unicode but their bytes are different. Do not mix the encoded aliases in an
+archive or overwrite a system catalog with the variant for a different font.
+The other five translations use Latin-1. UTF-8 is used for source files, not
+for rendering these catalogs on classic Intuition.
 
 ## Scope of the current localization pass
 
@@ -182,7 +191,8 @@ without a font or English retry. The physical source picker opened with a
 translated title, and Cancel returned to the main window in every case.
 Both the French directory name with cedilla and the classic-encoded
 Czech catalog alias loaded successfully. The Czech run also passed with
-the ASCII `czech` catalog path.
+the ASCII `czech` catalog path. Those two Czech runs used the original
+X-ATO-E2 test package, before switching the default to ISO-8859-2.
 
 French, Italian, and Swedish used their system language files; the
 Finnish and Czech tests set the synthetic Workbench preference strings
@@ -194,6 +204,25 @@ With the German and Italian catalogs available concurrently, reversing
 their order in Locale preferences reversed the language used. With
 English first and German second, Dolly used its built-in English strings
 even though the German catalog was installed.
+
+### Czech glyphs with ISO-8859-2
+
+In WinUAE AmigaOS 3.2 at 640×256, the `czech` and Latin-2
+`čeština` catalogs produced identical main-window pixels with the
+official `Topaz_iso-8859-2.font` at 8 pixels. The translated source
+picker opened and Cancel returned to the main window with both names.
+A no-label-override raster probe confirmed the real captions, including
+“Cíl”, “Nastavení”, and “Fyzické zařízení”. A separate font atlas drew
+all 30 uppercase/lowercase Czech accented glyphs. As a negative
+control the legacy E2 catalog on that same Latin-2 font displayed
+“CÉl” instead of “Cíl”.
+
+These tests configured the Czech preference string in an isolated
+Workbench copy. They do not qualify the installation of the official
+Czech system locale or E2 rendering with a legacy font. At release
+packaging, verify that the ISO `čeština` drawer uses the Latin-2
+filename bytes, and that any separately packaged E2 drawer uses the
+legacy filename bytes documented above.
 
 Sources: [AmigaOS Translation Guidelines](https://wiki.amigaos.net/wiki/Translation_Guidelines),
 [NDK OpenCatalogA autodoc](https://d0.se/autodocs/locale.library/OpenCatalogA),

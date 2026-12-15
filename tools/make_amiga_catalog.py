@@ -13,14 +13,17 @@ LINE = re.compile(r'^DOLLY_MESSAGE\((\d+), ([A-Z][A-Z_0-9]*), ("(?:[^"\\]|\\.)*"
 # Classic language tables. AmigaPL follows libcodesets' AmigaPL table.
 PL = dict(zip("ąćęłńóśźżĄĆĘŁŃÓŚŹŻ",
               bytes.fromhex("e2 ea eb ee ef f3 f4 fa fb c2 ca cb ce cf d3 d4 da db")))
-# Czech byte pairs corroborated against the original ShapeShifter Czech .ct.
+# Legacy Czech X-ATO-E2 byte pairs corroborated against the original
+# ShapeShifter Czech .ct. AmigaOS 3.2.2 Czech uses ISO-8859-2 instead.
 CZ = dict(zip("áčďěíňóřšťůéýžÁČĎĚÍŇÓŘŠŤŮÉÝŽ",
               bytes.fromhex("c1 c3 c4 c5 c9 ce cf d2 d3 d4 ca d7 d9 da e1 e3 e4 e5 e9 ee ef f2 f3 f4 ea f7 f9 fa")))
 LANGUAGE = {
     "polski": ("polski", "polski", PL, 0),
     "polski-iso": ("polski", "polski", "iso8859_2", 5),
-    "czech": ("czech", "czech", CZ, 0),
-    "čeština": ("czech", "čeština", CZ, 0),
+    "czech": ("czech", "czech", "iso8859_2", 5),
+    "čeština": ("czech", "čeština", "iso8859_2", 5),
+    "czech-e2": ("czech", "czech", CZ, 0),
+    "čeština-e2": ("czech", "čeština", CZ, 0),
     **{lang: (lang, lang, "iso8859_1", 4)
        for lang in ("deutsch", "suomi", "svenska", "français", "italiano")},
 }
