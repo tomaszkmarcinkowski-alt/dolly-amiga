@@ -71,6 +71,13 @@ int main(void) {
         assert(dolly_gui_fit_three_columns(UINT32_MAX,minimum,widths));
         assert(widths[0]==UINT32_MAX && widths[1]==0 && widths[2]==0);
     }
+    assert(dolly_gui_vet_counter_separate(624,386,184,4)==0);
+    assert(dolly_gui_vet_counter_separate(624,496,188,4)==1);
+    assert(dolly_gui_vet_counter_separate(624,625,188,4)==-1);
+    assert(dolly_gui_vet_counter_separate(624,496,625,4)==-1);
+    assert(dolly_gui_vet_counter_separate(624,496,124,4)==0);
+    assert(dolly_gui_vet_counter_separate(623,496,124,4)==1);
+    assert(dolly_gui_vet_counter_separate(UINT32_MAX,UINT32_MAX,1u,UINT32_MAX)==1);
     puts("GUI content-derived minimum: PASS");
     return 0;
 }

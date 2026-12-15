@@ -27,6 +27,7 @@
 #include "dolly_amiga_disk_vet.h"
 #include "dolly_amiga_fonts.h"
 #include "dolly_amiga_progress.h"
+#include "dolly_gui_minimum.h"
 #include "dolly_amiga_diagnostic_file.h"
 #include "dolly_amiga_surface_scan.h"
 #include "dolly_amiga_write.h"
@@ -205,18 +206,65 @@ static int audit_partition_hfs(VetWindow *,DollyBlockSource *,uint64_t,uint64_t,
 #define VET_UI_SIZE
 #endif
 static VET_UI_SIZE int setup(VetWindow *,struct Screen *);
+static void selected_label(char *,size_t,unsigned,uint64_t);
+
 static LONG footer_counter_width(const VetWindow *v,struct RastPort *rp,int selecting) {
     LONG digit_width=0;
     for(char d='0';d<='9';++d) {
         const LONG measured=TextLength(rp,&d,1);
         if(measured>digit_width)digit_width=measured;
     }
-    const char *label=selecting?"Selected files: 128 (999.9 MiB)":v->export_mode?"Files: ":
-                      (v->mode==VET_RDB)?"Sectors scanned: ":"Sectors read: ";
-    LONG digits=selecting?0:v->export_mode?7:(v->mode==VET_RDB)?7:9;
-    if((v->mode==VET_RDB))
+    char formatted[112];
+    if(selecting) {
+        selected_label(formatted,sizeof(formatted),128u,UINT64_C(1048471142));
+        return TextLength(rp,formatted,(ULONG)strlen(formatted));
+    }
+    if(v->export_mode) {
+        snprintf(formatted,sizeof(formatted),DOLLY_FORMAT(VET_FILES_PROGRESS_FMT,
+                 "Files: %u/%u"),128u,128u);
+        return TextLength(rp,formatted,(ULONG)strlen(formatted));
+    }
+    const char *label=v->repair_phase==2?DOLLY_TEXT(VET_SECTORS_COPIED):
+                      v->mode==VET_RDB?DOLLY_TEXT(VET_SECTORS_SCANNED):DOLLY_TEXT(VET_SECTORS_READ);
+    LONG digits=v->mode==VET_RDB?7:9;
+    if(v->mode==VET_RDB)
         for(uint64_t n=v->total_sectors;n>=UINT64_C(10000000);n/=10)++digits;
-    return TextLength(rp,(STRPTR)label,(ULONG)strlen(label))+digits*digit_width;
+    return TextLength(rp,(STRPTR)label,(ULONG)strlen(label))+TextLength(rp,": ",2u)+digits*digit_width;
+}
+
+/* Measure only captions that can occupy each Disk Vet control. Shared
+ * progress layouts were reserving the widest caption three times,
+ * refusing otherwise usable 640-pixel localized screens. */
+typedef struct VetFooter {
+    LONG action,log,dismiss,group,controls_h;
+} VetFooter;
+
+static LONG vet_button_width(struct RastPort *rp,const char *const *labels) {
+    LONG widest=0;
+    for(;*labels;++labels) {
+        const LONG width=TextLength(rp,(STRPTR)*labels,(ULONG)strlen(*labels));
+        if(width>widest)widest=width;
+    }
+    return (LONG)dolly_gui_progress_button_width((uint32_t)widest);
+}
+
+static VetFooter vet_footer(const VetWindow *v,struct RastPort *rp,int selecting) {
+    VetFooter f={0};
+    const char *const scan[]={DOLLY_TEXT(VET_STOP),DOLLY_TEXT(VET_EXPORT),
+        DOLLY_TEXT(VET_ACTIONS),DOLLY_TEXT(VET_REPAIR),DOLLY_TEXT(VET_UNDO_REPAIR),
+        DOLLY_TEXT(VET_RESTORE),NULL};
+    const char *const rdb[]={DOLLY_TEXT(VET_PAUSE),DOLLY_TEXT(VET_RESUME),"RDB...",NULL};
+    const char *const pick[]={DOLLY_TEXT(VET_REVIEW),DOLLY_TEXT(VET_UNDELETE),NULL};
+    const char *const abort[]={DOLLY_TEXT(VET_ABORT),NULL};
+    const char *const log[]={DOLLY_TEXT(VET_SAVE_LOG),NULL};
+    const char *const dismiss[]={DOLLY_TEXT(MAIN_HIDE),DOLLY_TEXT(MAIN_CLOSE),NULL};
+    f.action=selecting?0:vet_button_width(rp,v->mode==VET_RDB?rdb:scan);
+    f.log=vet_button_width(rp,selecting?abort:log);
+    f.dismiss=vet_button_width(rp,selecting?pick:dismiss);
+    f.group=f.action+f.log+f.dismiss+(selecting?6:12);
+    f.controls_h=rp->TxHeight+4;
+    if(f.controls_h<15)f.controls_h=15;
+    return f;
 }
 
 static VET_UI_SIZE int layout(VetWindow *);
@@ -1207,18 +1255,27 @@ static VET_UI_SIZE int layout(VetWindow *v) {
     v->y=v->w->BorderTop+v->pad;
     v->log_y=v->y+v->h*2+v->pad;
     v->bar_h=v->h+2*v->pad+2;
-    const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(v->w->RPort,
-        v->right,v->w->Height-v->w->BorderBottom-3,v->bar_h,0);
-    v->controls=footer.controls_y;v->bar=footer.bar_y;
+    struct RastPort *rp=v->w->RPort;
+    const VetFooter footer=vet_footer(v,rp,selecting);
+    const LONG count_width=footer_counter_width(v,rp,selecting);
+    const LONG recover_x=v->right-footer.dismiss+1;
+    const LONG log_x=recover_x-footer.log-6;
+    const LONG left_button=selecting?log_x:log_x-footer.action-6;
+    const LONG inner_width=v->right-v->x+1;
+    const LONG footer_width=footer.group;
+    const int own_row=dolly_gui_vet_counter_separate((uint32_t)inner_width,
+        (uint32_t)footer_width,(uint32_t)count_width,(uint32_t)v->pad);
+    if(own_row<0)return 0;
+    const LONG count_row=own_row?v->h+v->pad:0;
+    v->controls=v->w->Height-v->w->BorderBottom-2-footer.controls_h;
+    v->bar=v->controls-8-v->bar_h-count_row;
     if(selecting) {
         v->bar=v->w->Height-v->w->BorderBottom-2-v->bar_h;
         v->controls=v->bar-8-footer.controls_h;
     }
-    v->count_y=v->controls+(footer.controls_h-v->h)/2;
-    const LONG recover_x=footer.hide_x;
-    const LONG left_button=selecting?footer.log_x:footer.action_x;
-    v->count_right=left_button-v->pad;
-    v->log_bottom=(selecting?v->controls:v->bar)-v->pad-1;
+    v->count_y=own_row?v->controls-count_row:v->controls+(footer.controls_h-v->h)/2;
+    v->count_right=own_row?v->right:left_button-v->pad;
+    v->log_bottom=(selecting?v->controls-count_row:v->bar)-v->pad-1;
     v->log_right=v->right-VET_LIST_RAIL_WIDTH-1;
     v->visible=(v->log_bottom-v->log_y-2*v->pad)/v->log_row;
     if(v->visible<2)return 0;
@@ -1226,9 +1283,7 @@ static VET_UI_SIZE int layout(VetWindow *v) {
     struct Screen *s=v->w->WScreen;
     const LONG min_height=v->w->Height-(v->log_bottom-v->log_y)+
                           (selecting?3*v->h+5:2*v->log_row+2*v->pad);
-    struct RastPort *rp=v->w->RPort;
-    const LONG counter=footer_counter_width(v,rp,selecting);
-    LONG min_width=v->w->Width-left_button+v->x+counter+v->pad;
+    LONG min_width=v->w->Width-inner_width+(footer_width>count_width?footer_width:count_width);
     if(selecting) {
         const char *title=DOLLY_TEXT(VET_SELECTED_RECOVERY);
         const LONG list_min=2*(TextLength(rp,(STRPTR)title,strlen(title))+2*v->pad)+
@@ -1277,10 +1332,10 @@ static VET_UI_SIZE int layout(VetWindow *v) {
             v->pick_list[i]=last;
         }
         ng.ng_Flags=0;
-        last=button(last,&ng,left_button,v->controls,footer.button_w,footer.controls_h,
+        last=button(last,&ng,left_button,v->controls,footer.log,footer.controls_h,
                     VET_ABORT,DOLLY_TEXT(VET_ABORT),0);
         if(!last)return 0;
-        last=button(last,&ng,recover_x,v->controls,footer.button_w,footer.controls_h,
+        last=button(last,&ng,recover_x,v->controls,footer.dismiss,footer.controls_h,
                     VET_UNDELETE,reviewing_unformat(v)?DOLLY_TEXT(VET_REVIEW):DOLLY_TEXT(VET_UNDELETE),
                     !v->selected || (!reviewing_unformat(v) && (!AslBase || !v->source_lock)));
         if(!last)return 0;
@@ -1292,7 +1347,7 @@ static VET_UI_SIZE int layout(VetWindow *v) {
              dolly_amiga_unformat_reference_selected(v->vet_selected)))));
         const int sfs_export=v->mode==VET_AUDIT && !v->running && AslBase &&
             v->source_lock && v->sfs_catalog && v->sfs_catalog->count;
-        last=button(last,&ng,footer.action_x,v->controls,footer.button_w,footer.controls_h,
+        last=button(last,&ng,left_button,v->controls,footer.action,footer.controls_h,
                     sfs_export?VET_SFS_EXPORT:repair?VET_REPAIR:VET_STOP,
                     sfs_export?((repair || has_sfs_linked_files(v))?DOLLY_TEXT(VET_ACTIONS):DOLLY_TEXT(VET_EXPORT)):repair?(v->mode==VET_UNFORMAT?DOLLY_TEXT(VET_ACTIONS):(v->vet_undo || v->vet_session)?DOLLY_TEXT(VET_UNDO_REPAIR):v->vet_restore_offer?DOLLY_TEXT(VET_RESTORE):DOLLY_TEXT(VET_REPAIR)):
                     (v->mode==VET_RDB)?(!v->running && v->reached_end && (v->source_lock || v->recovery_file || v->recovery_disk)?"RDB...":
@@ -1300,10 +1355,10 @@ static VET_UI_SIZE int layout(VetWindow *v) {
                     !sfs_export && !repair && !v->running && (v->mode!=VET_RDB || !v->reached_end ||
                           !(v->source_lock || v->recovery_file || v->recovery_disk) || !AslBase));
         if(!last)return 0;
-        last=button(last,&ng,footer.log_x,v->controls,footer.button_w,footer.controls_h,VET_SAVE,DOLLY_TEXT(VET_SAVE_LOG),
+        last=button(last,&ng,log_x,v->controls,footer.log,footer.controls_h,VET_SAVE,DOLLY_TEXT(VET_SAVE_LOG),
                      v->running || !AslBase || (!v->source_lock && !v->native_audit));
         if(!last)return 0;
-        last=button(last,&ng,footer.hide_x,v->controls,footer.button_w,footer.controls_h,VET_HIDE,
+        last=button(last,&ng,recover_x,v->controls,footer.dismiss,footer.controls_h,VET_HIDE,
                     dolly_amiga_progress_dismiss_label(v->running),0);
         if(!last)return 0;
         ng.ng_LeftEdge=(WORD)(v->log_right+2);
@@ -1345,13 +1400,15 @@ static VET_UI_SIZE int setup(VetWindow *v,struct Screen *screen) {
     struct RastPort metrics;
     InitRastPort(&metrics);
     SetFont(&metrics,dolly_amiga_font(0));
-    const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(&metrics,0,0,0,0);
     const int selecting=selecting_files(v);
+    const VetFooter footer=vet_footer(v,&metrics,selecting);
     const LONG pad_x=4;
     const LONG pad=metrics.TxHeight>5?(metrics.TxHeight+1)/2:3;
-    const LONG min_width=screen->WBorLeft+screen->WBorRight+2*pad_x+pad+
-        footer_counter_width(v,&metrics,selecting)+
-        (selecting?2*footer.button_w+6:3*footer.button_w+12);
+    const LONG borders=screen->WBorLeft+screen->WBorRight+2*pad_x;
+    const LONG counter=footer_counter_width(v,&metrics,selecting);
+    const LONG single_line=borders+footer.group+pad+counter;
+    const LONG min_width=borders+(footer.group>counter?footer.group:counter);
+    if(single_line<=screen->Width && width<single_line)width=single_line;
     if(width<min_width)width=min_width;
     if(width>screen->Width)width=screen->Width;
     if(height>usable)height=usable;

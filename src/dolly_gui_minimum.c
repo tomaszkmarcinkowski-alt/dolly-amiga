@@ -102,3 +102,10 @@ DollyGuiMinimum dolly_gui_measure_minimum(DollyGuiWindowKind kind,
 uint32_t dolly_gui_progress_button_width(uint32_t widest_label) {
     return widest_label>UINT32_MAX-12u?UINT32_MAX:max_u32(76u,widest_label+12u);
 }
+
+int dolly_gui_vet_counter_separate(uint32_t span,uint32_t buttons,
+                                  uint32_t counter,uint32_t gap) {
+    if (buttons>span || counter>span) return -1;
+    const uint32_t free_span=span-buttons;
+    return !(gap<=free_span && counter<=free_span-gap);
+}

@@ -40,6 +40,10 @@ uint32_t dolly_gui_progress_caption_width(uint32_t fill_space,uint32_t full_widt
                                          uint32_t elapsed_width);
 /* Shared button width for a measured widest label, including padding. */
 uint32_t dolly_gui_progress_button_width(uint32_t widest_label);
+/* 0 if all fit on one row, 1 if counter needs its own row, -1 if
+ * even separate rows cannot fit their mandatory contents. */
+int dolly_gui_vet_counter_separate(uint32_t span,uint32_t buttons,
+                                  uint32_t counter,uint32_t gap);
 /* Centred offset in a pixel span; 0 when the caption cannot fit. */
 uint32_t dolly_gui_progress_text_offset(uint32_t span,uint32_t text_width);
 #endif
