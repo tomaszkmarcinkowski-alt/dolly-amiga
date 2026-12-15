@@ -113,6 +113,20 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(loaded["czech"][52].decode("iso8859_2"), "Dolly - výběr fyzického zdroje")
         self.assertNotEqual(loaded["czech"][52], loaded["czech-e2"][52])
 
+        # Save Log titles are native ASL text. Feedback fits in the same
+        # on-screen and saved log row even with the longest severity prefix.
+        for name, entries in loaded.items():
+            for ident in range(864, 872):
+                with self.subTest(name=name, save_log_message=ident):
+                    self.assertIn(ident, entries)
+                    self.assertNotIn(b"\n", entries[ident])
+                    if ident <= 866:
+                        self.assertLessEqual(len(entries[ident]), 64)
+                    else:
+                        self.assertLessEqual(len(b"[ERR!] " + entries[ident]) + 1, 116)
+            self.assertIn(b"RAM:", entries[867])
+            self.assertIn(b"RAM:", entries[868])
+
         # Emulate both large/high-capacity conditions with maximum path
         # fields and numbers. Transfer formats this into a 700-byte buffer
         # before Warning Review wraps it; check the encoded bytes, not Unicode.

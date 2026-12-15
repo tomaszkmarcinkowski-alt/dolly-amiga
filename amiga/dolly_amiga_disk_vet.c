@@ -573,8 +573,8 @@ static VET_UI_SIZE void save_log(VetWindow *v) {
     if(!AslBase || (!v->source_lock && !v->native_audit))return;
     f=(struct FileRequester *)AllocAslRequestTags(ASL_FileRequest,
         ASL_FuncFlags,(ULONG)FILF_SAVE,ASLFR_Window,(ULONG)v->w,
-        ASLFR_TitleText,(ULONG)((v->mode==VET_RDB)?"Save RDB Recovery log":
-                        v->mode==VET_HISTORY?"Save Undelete log":"Save Disk Vet log"),
+        ASLFR_TitleText,(ULONG)((v->mode==VET_RDB)?DOLLY_TEXT(VET_LOG_RDB_TITLE):
+                        v->mode==VET_HISTORY?DOLLY_TEXT(VET_LOG_UNDELETE_TITLE):DOLLY_TEXT(VET_LOG_AUDIT_TITLE)),
         ASLFR_InitialDrawer,(ULONG)(v->native_audit?"RAM:":""),
         ASLFR_InitialFile,(ULONG)((v->mode==VET_RDB)?"dolly-rdb-recovery.txt":
                           v->mode==VET_HISTORY?"dolly-undelete.txt":
@@ -589,21 +589,21 @@ static VET_UI_SIZE void save_log(VetWindow *v) {
         dolly_physical_from_lock(dest,&log_device,&start,&length)!=2:
         SameLock(v->source_lock,dest)!=LOCK_DIFFERENT)) {
         add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,v->native_audit?
-                 "For a device audit, save the log in RAM:.":
-                 "Choose another volume for the log (e.g. RAM:).");
+                 DOLLY_TEXT(VET_LOG_RAM_ONLY):
+                 DOLLY_TEXT(VET_LOG_OTHER_VOLUME));
         goto out;
     }
     if(!NameFromLock(dest,(STRPTR)path,sizeof(path)) ||
        !AddPart((STRPTR)path,f->fr_File,sizeof(path))) {
-        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,"Log target exists or its path is invalid.");
+        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(VET_LOG_TARGET_INVALID));
         goto out;
     }
     const DollyDiagnosticReportResult result=dolly_amiga_save_diagnostic_report(path,write_vet_report,v);
     if(result==DOLLY_REPORT_TARGET_UNAVAILABLE)
-        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,"Log target exists or its path is invalid.");
+        add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(VET_LOG_TARGET_INVALID));
     else if(result!=DOLLY_REPORT_STAGE_UNAVAILABLE)
         add_line(v,result==DOLLY_REPORT_SAVED?DOLLY_VET_INFO:DOLLY_VET_ISSUE,
-                 DOLLY_VET_NO_BLOCK,result==DOLLY_REPORT_SAVED?"Log saved.":"Could not save the log.");
+                 DOLLY_VET_NO_BLOCK,result==DOLLY_REPORT_SAVED?DOLLY_TEXT(VET_LOG_SAVED):DOLLY_TEXT(VET_LOG_SAVE_FAILED));
 out:
     if(dest)UnLock(dest);
     FreeAslRequest(f);

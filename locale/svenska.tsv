@@ -861,3 +861,11 @@ XFER_HFS_APPROVE_CONVERT	Konvertera HFS Plus-filen till HFS Standard.\n%s%sMål:
 XFER_HFS_OMITTED_COUNT	%u granskade metadataposter utelämnas på målet.\n
 XFER_HFS_FILENAME_CE	Filnamnskodning: Macintosh Central European.\n
 XFER_HFS_FILENAME_ROMAN	Filnamnskodning: Macintosh Roman.\n
+VET_LOG_RDB_TITLE	Spara logg för RDB-återställning
+VET_LOG_UNDELETE_TITLE	Spara logg för filåterställning
+VET_LOG_AUDIT_TITLE	Spara Disk Vet-logg
+VET_LOG_RAM_ONLY	Spara loggen i RAM: vid enhetskontroll.
+VET_LOG_OTHER_VOLUME	Välj en annan volym för loggen, t.ex. RAM:.
+VET_LOG_TARGET_INVALID	Loggfilen finns redan eller sökvägen är ogiltig.
+VET_LOG_SAVED	Loggen sparades.
+VET_LOG_SAVE_FAILED	Det gick inte att spara loggen.

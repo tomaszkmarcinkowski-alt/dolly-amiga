@@ -861,3 +861,11 @@ XFER_HFS_APPROVE_CONVERT	Convertir le FileDisk HFS Plus en HFS Standard.\n%s%sDe
 XFER_HFS_OMITTED_COUNT	%u entrées de métadonnées validées seront omises de la destination.\n
 XFER_HFS_FILENAME_CE	Encodage des noms : Macintosh Central European.\n
 XFER_HFS_FILENAME_ROMAN	Encodage des noms : Macintosh Roman.\n
+VET_LOG_RDB_TITLE	Enregistrer le journal de récupération RDB
+VET_LOG_UNDELETE_TITLE	Enregistrer le journal de récupération des fichiers
+VET_LOG_AUDIT_TITLE	Enregistrer le journal de Disk Vet
+VET_LOG_RAM_ONLY	Pour le contrôle d'un périphérique, enregistrez le journal dans RAM:.
+VET_LOG_OTHER_VOLUME	Choisissez un autre volume pour le journal, p. ex. RAM:.
+VET_LOG_TARGET_INVALID	Le fichier journal existe déjà ou le chemin est incorrect.
+VET_LOG_SAVED	Journal enregistré.
+VET_LOG_SAVE_FAILED	Impossible d'enregistrer le journal.

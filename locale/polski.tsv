@@ -861,3 +861,11 @@ XFER_HFS_APPROVE_CONVERT	Konwersja pliku HFS Plus na HFS Standard.\n%s%sCel: %.1
 XFER_HFS_OMITTED_COUNT	Na celu pominiemy %u pozycji metadanych z listy.\n
 XFER_HFS_FILENAME_CE	Kodowanie nazw: Macintosh Central European.\n
 XFER_HFS_FILENAME_ROMAN	Kodowanie nazw: Macintosh Roman.\n
+VET_LOG_RDB_TITLE	Zapisz dziennik odzyskiwania RDB
+VET_LOG_UNDELETE_TITLE	Zapisz dziennik odzyskiwania plików
+VET_LOG_AUDIT_TITLE	Zapisz dziennik Disk Vet
+VET_LOG_RAM_ONLY	Przy kontroli urządzenia wybierz RAM: jako miejsce zapisu.
+VET_LOG_OTHER_VOLUME	Zapisz dziennik na innym wolumenie, np. w RAM:.
+VET_LOG_TARGET_INVALID	Plik dziennika już istnieje lub ścieżka jest nieprawidłowa.
+VET_LOG_SAVED	Zapisano dziennik.
+VET_LOG_SAVE_FAILED	Nie można zapisać dziennika.

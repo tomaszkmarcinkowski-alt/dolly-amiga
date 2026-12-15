@@ -861,3 +861,11 @@ XFER_HFS_APPROVE_CONVERT	HFS-Plus-Datei in HFS Standard konvertieren.\n%s%sZiel:
 XFER_HFS_OMITTED_COUNT	%u geprüfte Metadateneinträge werden am Ziel ausgelassen.\n
 XFER_HFS_FILENAME_CE	Dateinamencodierung: Macintosh Central European.\n
 XFER_HFS_FILENAME_ROMAN	Dateinamencodierung: Macintosh Roman.\n
+VET_LOG_RDB_TITLE	RDB-Rettungsprotokoll speichern
+VET_LOG_UNDELETE_TITLE	Protokoll der Dateirettung speichern
+VET_LOG_AUDIT_TITLE	Disk-Vet-Protokoll speichern
+VET_LOG_RAM_ONLY	Bei einer Geräteprüfung das Protokoll in RAM: speichern.
+VET_LOG_OTHER_VOLUME	Ein anderes Volume wählen, z. B. RAM:.
+VET_LOG_TARGET_INVALID	Die Protokolldatei existiert bereits oder der Pfad ist ungültig.
+VET_LOG_SAVED	Protokoll gespeichert.
+VET_LOG_SAVE_FAILED	Protokoll konnte nicht gespeichert werden.

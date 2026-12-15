@@ -861,3 +861,11 @@ XFER_HFS_APPROVE_CONVERT	Converti il FileDisk HFS Plus in HFS Standard.\n%s%sDes
 XFER_HFS_OMITTED_COUNT	%u voci di metadati esaminate saranno omesse nella destinazione.\n
 XFER_HFS_FILENAME_CE	Codifica dei nomi: Macintosh Central European.\n
 XFER_HFS_FILENAME_ROMAN	Codifica dei nomi: Macintosh Roman.\n
+VET_LOG_RDB_TITLE	Salva registro del recupero RDB
+VET_LOG_UNDELETE_TITLE	Salva registro del recupero file
+VET_LOG_AUDIT_TITLE	Salva registro di Disk Vet
+VET_LOG_RAM_ONLY	Per il controllo di un dispositivo salva il registro in RAM:.
+VET_LOG_OTHER_VOLUME	Scegli un altro volume per il registro, ad es. RAM:.
+VET_LOG_TARGET_INVALID	Il file di registro esiste già o il percorso non è valido.
+VET_LOG_SAVED	Registro salvato.
+VET_LOG_SAVE_FAILED	Impossibile salvare il registro.

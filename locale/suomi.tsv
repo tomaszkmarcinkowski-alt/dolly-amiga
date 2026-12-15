@@ -861,3 +861,11 @@ XFER_HFS_APPROVE_CONVERT	Muunna HFS Plus -levytiedosto HFS Standardiin.\n%s%sKoh
 XFER_HFS_OMITTED_COUNT	Kohteessa ohitetaan %u tarkistettua metatietokohdetta.\n
 XFER_HFS_FILENAME_CE	Tiedostonimien merkistö: Macintosh Central European.\n
 XFER_HFS_FILENAME_ROMAN	Tiedostonimien merkistö: Macintosh Roman.\n
+VET_LOG_RDB_TITLE	Tallenna RDB-palautuksen loki
+VET_LOG_UNDELETE_TITLE	Tallenna tiedostojen palautusloki
+VET_LOG_AUDIT_TITLE	Tallenna Disk Vetin loki
+VET_LOG_RAM_ONLY	Tallenna laitteen tarkistusloki RAM:-asemaan.
+VET_LOG_OTHER_VOLUME	Valitse lokille toinen taltio, esimerkiksi RAM:.
+VET_LOG_TARGET_INVALID	Lokitiedosto on jo olemassa tai polku ei kelpaa.
+VET_LOG_SAVED	Loki tallennettu.
+VET_LOG_SAVE_FAILED	Lokia ei voitu tallentaa.

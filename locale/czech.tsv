@@ -861,3 +861,11 @@ XFER_HFS_APPROVE_CONVERT	Převod souboru HFS Plus na HFS Standard.\n%s%sCíl: %.
 XFER_HFS_OMITTED_COUNT	Počet schválených metadat vynechaných v cíli: %u.\n
 XFER_HFS_FILENAME_CE	Kódování jmen: Macintosh Central European.\n
 XFER_HFS_FILENAME_ROMAN	Kódování jmen: Macintosh Roman.\n
+VET_LOG_RDB_TITLE	Uložit protokol obnovy RDB
+VET_LOG_UNDELETE_TITLE	Uložit protokol obnovy souborů
+VET_LOG_AUDIT_TITLE	Uložit protokol Disk Vet
+VET_LOG_RAM_ONLY	Při kontrole zařízení uložte protokol do RAM:.
+VET_LOG_OTHER_VOLUME	Pro protokol vyberte jiný svazek, např. RAM:.
+VET_LOG_TARGET_INVALID	Soubor protokolu již existuje nebo je cesta neplatná.
+VET_LOG_SAVED	Protokol uložen.
+VET_LOG_SAVE_FAILED	Protokol nelze uložit.
