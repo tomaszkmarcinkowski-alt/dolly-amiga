@@ -2155,14 +2155,6 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             problem="Dolly could not qualify NSD READ64/WRITE64 for this destination. No sectors were written.";
             goto fail;
         }
-        if(!dolly_warning_add(&warnings,"ShapeShifter 3.20+ DeviceDisk",
-            needs_io64?
-            "Use ShapeShifter 3.20 or newer from Laine Jones, not an older build. This DeviceDisk crosses or lies beyond the first 4 GiB. ShapeShifter needs NSD or TD64; Dolly requires qualified NSD READ64/WRITE64 for the destination. Use Mac OS 8.1 for guest writes beyond 4 GiB. Close ShapeShifter or detach the disks before continuing.":
-            "Use ShapeShifter 3.20 or newer from Laine Jones, not an older build. This DeviceDisk is 2 GiB or larger. Close ShapeShifter or detach the disks before continuing.",
-            "Use 3.20+ DeviceDisk")) {
-            problem="Cannot collect the mandatory ShapeShifter 3.20+ confirmation.";
-            goto fail;
-        }
         t->shapeshifter_320=1;
         verify=1;
     }
@@ -2335,6 +2327,20 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                  source->path,destination->path,b,transfer_bytes<t->target.length?
                  "Sectors beyond the clone remain untouched. ":"",
                  apple_whole_target_type==DOLLY_APPLE_APM?"Apple Partition Map":table);
+    } else if(t->shapeshifter_320) {
+        const int large=!dolly_shapeshifter_file_fits(t->target.length);
+        const int high=shapeshifter_target_fit(t)==DOLLY_SHAPE_DEVICE_320_IO64;
+        snprintf(reason,sizeof(reason),"%s%s"
+                 "This DeviceDisk configuration works only with ShapeShifter 3.20 or newer "
+                 "by Laine Jones. Using it with ShapeShifter 3.11 may cause data loss.\n"
+                 "Source: %.90s\nDestination: %.110s\n"
+                 "Proceed overwrites %s sectors at LBA %s and verifies them after writing. "
+                 "Back up the destination and detach it from ShapeShifter first.",
+                 large?"The destination partition is 2 GiB or larger.\n":"",
+                 !high?"":t->target.start>=UINT64_C(0x100000000)?
+                     "The destination partition lies beyond the first 4 GiB of the disk.\n":
+                     "The destination partition crosses the 4 GiB boundary of the disk.\n",
+                 source->path,destination->path,b,a);
     } else if(t->hfs_projection==DOLLY_HFS_PROJECTION_CONVERT) {
         char omission[86]="";
         if(hfs_omitted)snprintf(omission,sizeof(omission),"%u reviewed metadata entries will be omitted from the destination.\n",hfs_omitted);
@@ -2399,7 +2405,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         problem=t->failure?t->failure:"Cannot collect warnings about mounted filesystems.";
         goto fail;
     }
-    {
+    if(!t->shapeshifter_320) {
         size_t used=strlen(reason);
         snprintf(reason+used,sizeof(reason)-used,
                  "\nClicking on %s will irreversibly wipe data from %.120s."
@@ -2407,7 +2413,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                  resume?"Resume":"Proceed",destination->path,
                  existing_volume || t->image.apple_template?"":" Back up the destination first.");
     }
-    write_warning=dolly_warning_add(&warnings,resize?"Clone and resize plan":
+    write_warning=dolly_warning_add(&warnings,t->shapeshifter_320?"ShapeShifter 3.20+ required":
+                                    resize?"Clone and resize plan":
                                     smart?"Smart Copy plan":resume?"Resume write plan":"Overwrite destination",
                                     reason,"Proceed");
     if(!write_warning) {

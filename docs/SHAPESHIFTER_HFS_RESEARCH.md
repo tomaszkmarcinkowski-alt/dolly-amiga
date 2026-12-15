@@ -33,12 +33,13 @@ They have not been tested with a large disk in a Macintosh guest.
   fit before Dolly writes any sectors.
 - For a recognized flat Macintosh volume and a verified 512-byte
   ShapeShifter RDB destination, raw Copy and Restore can use a larger
-  DeviceDisk or one that reaches past 4 GiB. In Warning Review, first
-  choose **Use 3.20+ DeviceDisk**, then confirm the actual destination
-  write. This is per transfer, not a saved emulator setting. Dolly does
-  not detect the installed emulator, and the compatibility choice does
-  not disable device, partition or overlap checks. Read-back is
-  required and no DLRP resume file is offered.
+  DeviceDisk or one that reaches past 4 GiB. The **ShapeShifter 3.20+
+  required** row in Warning Review explains which limit applies, warns
+  that ShapeShifter 3.11 can cause data loss, and shows the write range.
+  Wait 10 seconds for **Proceed**, or choose **Cancel**. This confirmation
+  covers the destination write as well and is not saved. Dolly does not
+  detect the installed emulator or disable device, partition or overlap
+  checks. Read-back is required and no DLRP resume file is offered.
 - [ShapeShifter 3.20 by Laine Jones](https://github.com/lainejones/ShapeShifter/tree/v3.20)
   uses NSD or TD64 for guest I/O beyond the first 4 GiB of the drive.
   Dolly still requires its independently qualified NSD READ64/WRITE64
