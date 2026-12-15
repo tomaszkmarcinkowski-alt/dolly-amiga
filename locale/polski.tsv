@@ -728,3 +728,17 @@ VET4_READER_MEMORY	Za mało pamięci, aby otworzyć czytnik obrazu.
 VET4_SOURCE_INFO	Nie można odczytać informacji o pliku źródłowym.
 VET4_RDB_INCOMPLETE	Skan odzyskiwania RDB nieukończony
 VET4_UNDELETE_INCOMPLETE	Odzyskiwanie usuniętych plików nieukończone
+VET5_JOURNAL_NEW	Odłącz ten FileDisk od ShapeShiftera. Przed naprawą wpisu katalogu i nagłówka drzewa Dolly wymaga pliku przywracania na innym wolumenie.
+VET5_JOURNAL_LOAD	Odłącz FileDisk od ShapeShiftera. Wybierz zapisany plik przywracania HFS, aby dokończyć lub cofnąć tę konkretną naprawę.
+VET5_JOURNAL_BOTH	Oba sektory są już naprawione.
+VET5_JOURNAL_ONE	Jeden sektor jest już naprawiony.
+VET5_JOURNAL_NONE	Żaden sektor nie jest jeszcze naprawiony.
+VET5_JOURNAL_MUST_VERIFY	Przed pierwszym zapisem trzeba zweryfikować zewnętrzny plik przywracania.
+VET5_JOURNAL_UNDO_DAMAGE	Cofnięcie przywraca uszkodzone metadane. Nie jest naprawą.
+VET5_JOURNAL_SECTORS_FMT	Sektor nagłówka katalogu: %lu, sektor liścia: %lu.
+VET5_JOURNAL_FINISH	Dokończ naprawę
+VET5_JOURNAL_UNDO	Cofnij naprawę
+VET5_COPY_NO_MAP	Naprawa w miejscu wymaga zweryfikowanej mapy bez nakładających się partycji. Tylko naprawiony wolumen HFS trafi do nowego FileDisku. Oryginał pozostanie bez zmian.
+VET5_COPY_NO_APM	Tylko wybrany wolumen trafi do nowego FileDisku, bez mapy APM. Oryginał pozostanie bez zmian.
+VET5_COPY_VERIFIED	Zweryfikowana, naprawiona kopia trafi do nowego FileDisku. Oryginał pozostanie bez zmian.
+VET5_COPY_READONLY	Oryginał jest chroniony przed zapisem. Zweryfikowana, naprawiona kopia trafi do nowego FileDisku.

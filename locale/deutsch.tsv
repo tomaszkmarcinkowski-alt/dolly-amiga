@@ -728,3 +728,17 @@ VET4_READER_MEMORY	Nicht genug Speicher zum Öffnen des Abbildlesers.
 VET4_SOURCE_INFO	Informationen zur Quelldatei konnten nicht gelesen werden.
 VET4_RDB_INCOMPLETE	RDB-Wiederherstellungssuche unvollständig
 VET4_UNDELETE_INCOMPLETE	Wiederherstellung gelöschter Dateien unvollständig
+VET5_JOURNAL_NEW	Dieses FileDisk in ShapeShifter aushängen. Vor der Reparatur des Katalogverweises und des Baumkopfs benötigt Dolly eine Wiederherstellungsdatei auf einem anderen Volume.
+VET5_JOURNAL_LOAD	FileDisk zuerst in ShapeShifter aushängen. Gespeicherte HFS-Wiederherstellungsdatei wählen, um genau diese Reparatur abzuschließen oder rückgängig zu machen.
+VET5_JOURNAL_BOTH	Beide reparierten Sektoren sind vorhanden.
+VET5_JOURNAL_ONE	Ein reparierter Sektor ist vorhanden.
+VET5_JOURNAL_NONE	Keiner der reparierten Sektoren ist vorhanden.
+VET5_JOURNAL_MUST_VERIFY	Vor dem ersten Schreibzugriff muss die externe Wiederherstellungsdatei geprüft werden.
+VET5_JOURNAL_UNDO_DAMAGE	Rückgängig stellt die beschädigten Metadaten wieder her. Das ist keine Reparatur.
+VET5_JOURNAL_SECTORS_FMT	Sektor des Katalogkopfs: %lu, Blattsektor: %lu.
+VET5_JOURNAL_FINISH	Reparatur abschließen
+VET5_JOURNAL_UNDO	Reparatur rückgängig
+VET5_COPY_NO_MAP	Reparatur am Original erfordert eine geprüfte Karte ohne überlappende Partitionen. Nur das reparierte HFS-Volume kommt in ein neues FileDisk. Das Original bleibt unverändert.
+VET5_COPY_NO_APM	Nur das gewählte Volume ohne APM in ein neues FileDisk schreiben. Das Original bleibt unverändert.
+VET5_COPY_VERIFIED	Geprüfte reparierte Kopie in ein neues FileDisk schreiben. Das Original bleibt unverändert.
+VET5_COPY_READONLY	Das Original ist schreibgeschützt. Geprüfte reparierte Kopie in ein neues FileDisk schreiben.

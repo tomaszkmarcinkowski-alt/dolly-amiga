@@ -728,3 +728,17 @@ VET4_READER_MEMORY	Memoria insufficiente per aprire il lettore di immagini.
 VET4_SOURCE_INFO	Impossibile leggere le informazioni sul file sorgente.
 VET4_RDB_INCOMPLETE	Ricerca per il recupero RDB incompleta
 VET4_UNDELETE_INCOMPLETE	Recupero dei file eliminati incompleto
+VET5_JOURNAL_NEW	Scollega questo FileDisk da ShapeShifter. Dolly richiede un file di ripristino su un altro volume prima di riparare il riferimento del catalogo e l'intestazione dell'albero.
+VET5_JOURNAL_LOAD	Scollega prima il FileDisk da ShapeShifter. Seleziona un file di ripristino HFS salvato per completare o annullare quella specifica riparazione.
+VET5_JOURNAL_BOTH	Entrambi i settori riparati sono presenti.
+VET5_JOURNAL_ONE	Un solo settore riparato è presente.
+VET5_JOURNAL_NONE	Nessun settore riparato è presente.
+VET5_JOURNAL_MUST_VERIFY	Il file di ripristino esterno va verificato prima della prima scrittura.
+VET5_JOURNAL_UNDO_DAMAGE	Annullare ripristina i metadati danneggiati. Non è una riparazione.
+VET5_JOURNAL_SECTORS_FMT	Settore intestazione catalogo: %lu, settore foglia: %lu.
+VET5_JOURNAL_FINISH	Completa riparazione
+VET5_JOURNAL_UNDO	Annulla riparazione
+VET5_COPY_NO_MAP	La riparazione sul posto richiede una mappa verificata senza partizioni sovrapposte. Solo il volume HFS riparato va in un nuovo FileDisk. L'originale resta invariato.
+VET5_COPY_NO_APM	Solo il volume selezionato verrà scritto in un nuovo FileDisk, senza APM. L'originale resta invariato.
+VET5_COPY_VERIFIED	Una copia riparata e verificata verrà salvata in un nuovo FileDisk. L'originale resta invariato.
+VET5_COPY_READONLY	L'originale è protetto da scrittura. Una copia riparata e verificata verrà salvata in un nuovo FileDisk.

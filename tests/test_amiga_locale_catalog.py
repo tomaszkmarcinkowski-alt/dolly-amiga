@@ -106,6 +106,17 @@ class CatalogTests(unittest.TestCase):
                     shown = shown.replace(b"%lu", b"4294967295").replace(b"%08lX", b"FFFFFFFF")
                     self.assertLessEqual(len(b"[ERR!] " + shown) + 1, 116)
 
+        for name, entries in loaded.items():
+            with self.subTest(name=name, warning="HFS restore"):
+                sectors = entries[738]
+                self.assertEqual(re.findall(rb"%\w+", sectors), [b"%lu", b"%lu"])
+                sectors = sectors.replace(b"%lu", b"4294967295")
+                self.assertLessEqual(len(sectors) + 1, 112)
+                self.assertLessEqual(len(b" ".join((sectors, entries[736]))) + 1, 240)
+                for state in (733, 734, 735):
+                    self.assertLessEqual(len(b" ".join((sectors, entries[state], entries[737]))) + 1, 240)
+                self.assertNotEqual(entries[739], entries[740])
+
     def test_reject_duplicate_and_unencodable_strings(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

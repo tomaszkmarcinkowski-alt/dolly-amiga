@@ -728,3 +728,17 @@ VET4_READER_MEMORY	Muisti ei riitä kuvanlukijan avaamiseen.
 VET4_SOURCE_INFO	Lähdetiedoston tietoja ei voi lukea.
 VET4_RDB_INCOMPLETE	RDB-palautushaku jäi kesken
 VET4_UNDELETE_INCOMPLETE	Poistettujen tiedostojen palautus jäi kesken
+VET5_JOURNAL_NEW	Irrota FileDisk ShapeShifterista. Dolly tarvitsee palautustiedoston toiselle taltiolle ennen luetteloviitteen ja puun otsakkeen korjausta.
+VET5_JOURNAL_LOAD	Irrota FileDisk ensin ShapeShifterista. Valitse tallennettu HFS-palautustiedosto, jos haluat viimeistellä tai kumota juuri tämän korjauksen.
+VET5_JOURNAL_BOTH	Molemmat korjatut sektorit ovat paikallaan.
+VET5_JOURNAL_ONE	Yksi korjattu sektori on paikallaan.
+VET5_JOURNAL_NONE	Kumpaakaan korjattua sektoria ei ole.
+VET5_JOURNAL_MUST_VERIFY	Ulkoinen palautustiedosto on varmennettava ennen ensimmäistä kirjoitusta.
+VET5_JOURNAL_UNDO_DAMAGE	Kumoaminen palauttaa vaurioituneet metatiedot. Se ei ole korjaus.
+VET5_JOURNAL_SECTORS_FMT	Luettelon otsakesektori: %lu, lehtisektori: %lu.
+VET5_JOURNAL_FINISH	Viimeistele korjaus
+VET5_JOURNAL_UNDO	Kumoa korjaus
+VET5_COPY_NO_MAP	Korjaus paikallaan vaatii varmennetun osiokartan ilman päällekkäisyyksiä. Vain korjattu HFS-taltio tallennetaan uuteen FileDiskiin. Alkuperäinen ei muutu.
+VET5_COPY_NO_APM	Vain valittu taltio kirjoitetaan uuteen FileDiskiin ilman APM:ää. Alkuperäinen ei muutu.
+VET5_COPY_VERIFIED	Varmennettu korjattu kopio kirjoitetaan uuteen FileDiskiin. Alkuperäinen ei muutu.
+VET5_COPY_READONLY	Alkuperäinen on kirjoitussuojattu. Varmennettu korjattu kopio kirjoitetaan uuteen FileDiskiin.

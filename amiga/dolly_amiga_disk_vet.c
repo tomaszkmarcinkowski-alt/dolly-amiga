@@ -7688,18 +7688,22 @@ static void run_hftx(VetWindow *v,DollyWarnings *review,int restore) {
         report=1;
         goto cleanup;
     }
-    const char *state=outcome.applied==3u?"Both repaired sectors are present.":
-        outcome.applied?"One repaired sector is present.":"Neither repaired sector is present.";
-    char detail[240];
-    snprintf(detail,sizeof(detail),"Catalog header sector %lu, leaf sector %lu. %s%s",
-         (unsigned long)j->header_sector,(unsigned long)j->leaf_sector,
-         restore?state:"The external restore file must verify before the first write.",
-         restore?" Undo restores the original damaged metadata; it is not a repair.":"");
+    const char *state=outcome.applied==3u?DOLLY_TEXT(VET5_JOURNAL_BOTH):
+        outcome.applied?DOLLY_TEXT(VET5_JOURNAL_ONE):DOLLY_TEXT(VET5_JOURNAL_NONE);
+    char sectors[112], detail[240];
+    snprintf(sectors,sizeof(sectors),DOLLY_FORMAT(VET5_JOURNAL_SECTORS_FMT,
+         "Catalog header sector %lu, leaf sector %lu."),
+         (unsigned long)j->header_sector,(unsigned long)j->leaf_sector);
+    if(restore)
+        snprintf(detail,sizeof(detail),"%s %s %s",sectors,state,
+                 DOLLY_TEXT(VET5_JOURNAL_UNDO_DAMAGE));
+    else
+        snprintf(detail,sizeof(detail),"%s %s",sectors,DOLLY_TEXT(VET5_JOURNAL_MUST_VERIFY));
     DollyWarning *item=dolly_warning_add(review,restore?DOLLY_TEXT(VET_VERIFIED_RESTORE_FILE):DOLLY_TEXT(VET_VERIFIED_THREAD),
                                         detail,NULL);
     if(!item)goto cleanup;
-    review->action_all=restore?"Finish repair":DOLLY_TEXT(VET_REPAIR_PLAIN);
-    review->alternate_all=restore?"Undo repair":NULL;
+    review->action_all=restore?DOLLY_TEXT(VET5_JOURNAL_FINISH):DOLLY_TEXT(VET_REPAIR_PLAIN);
+    review->alternate_all=restore?DOLLY_TEXT(VET5_JOURNAL_UNDO):NULL;
     review->action_all_summary=item;
     review->action_all_delay=2;
     int selected=dolly_warnings_review(v->w,review);
@@ -7764,13 +7768,13 @@ static void choose_hfs_repair_method(VetWindow *v) {
     int built=1;
     if(journal_fresh) {
         built=dolly_warning_add(&review,DOLLY_TEXT(VET_REPAIR_IN_PLACE),
-            "Detach this FileDisk from ShapeShifter. Dolly requires an external restore file on a different volume before it can repair the catalog thread and its tree header.",
+            DOLLY_TEXT(VET5_JOURNAL_NEW),
             DOLLY_TEXT(VET_SELECT_FILE))!=NULL;
         jnew=review.count;
     }
     if(built && journal_restore) {
         built=dolly_warning_add(&review,DOLLY_TEXT(VET_RESTORE_JOURNAL),
-            "Select a previously saved HFS restore file to finish or undo its exact repair. Detach the FileDisk from ShapeShifter first.",
+            DOLLY_TEXT(VET5_JOURNAL_LOAD),
             DOLLY_TEXT(VET_SELECT_FILE))!=NULL;
         jload=review.count;
     }
@@ -7816,12 +7820,10 @@ static void choose_hfs_repair_method(VetWindow *v) {
             index_copy?"Save the verified index repair to a new FileDisk. The original stays unchanged.":
             thread_copy?"Repair the missing catalog thread and its tree header in a new FileDisk. "
             "The original stays unchanged.":
-            copy_only?"In-place repair needs a verified, non-overlapping partition map. "
-            "Save only the repaired HFS volume to a new FileDisk. The original stays unchanged.":
-            (apm || raw_apm)?"Write only the selected volume to a new FileDisk, without the APM. "
-            "The original stays unchanged.":
-            writable?"Write a verified repaired copy to a new FileDisk. The original stays unchanged.":
-            "The original is write-protected. Write a verified repaired copy to a new FileDisk.",
+            copy_only?DOLLY_TEXT(VET5_COPY_NO_MAP):
+            (apm || raw_apm)?DOLLY_TEXT(VET5_COPY_NO_APM):
+            writable?DOLLY_TEXT(VET5_COPY_VERIFIED):
+            DOLLY_TEXT(VET5_COPY_READONLY),
             DOLLY_TEXT(VET_SELECT_FILE)));
     if(built && can_copy)copy=review.count;
     const unsigned selected=built?(unsigned)dolly_warnings_choose_and_keep(v->w,&review,0):0u;

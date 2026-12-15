@@ -728,3 +728,17 @@ VET4_READER_MEMORY	Nedostatek paměti k otevření čtečky obrazu.
 VET4_SOURCE_INFO	Informace o zdrojovém souboru nelze přečíst.
 VET4_RDB_INCOMPLETE	Hledání pro obnovu RDB nedokončeno
 VET4_UNDELETE_INCOMPLETE	Obnova smazaných souborů nedokončena
+VET5_JOURNAL_NEW	Odpojte tento FileDisk od ShapeShifteru. Před opravou vlákna katalogu a hlavičky stromu Dolly vyžaduje soubor obnovy na jiném svazku.
+VET5_JOURNAL_LOAD	Nejprve odpojte FileDisk od ShapeShifteru. Vyberte uložený soubor obnovy HFS k dokončení nebo vrácení dané opravy.
+VET5_JOURNAL_BOTH	Oba opravené sektory jsou přítomny.
+VET5_JOURNAL_ONE	Jeden opravený sektor je přítomen.
+VET5_JOURNAL_NONE	Žádný opravený sektor není přítomen.
+VET5_JOURNAL_MUST_VERIFY	Před prvním zápisem je nutné ověřit externí soubor obnovy.
+VET5_JOURNAL_UNDO_DAMAGE	Vrácení obnoví původní poškozená metadata. Nejde o opravu.
+VET5_JOURNAL_SECTORS_FMT	Sektor hlavičky katalogu: %lu, sektor listu: %lu.
+VET5_JOURNAL_FINISH	Dokončit opravu
+VET5_JOURNAL_UNDO	Vrátit opravu
+VET5_COPY_NO_MAP	Oprava na místě vyžaduje ověřenou mapu bez překryvu oddílů. Do nového FileDisku se uloží jen opravený svazek HFS. Originál se nezmění.
+VET5_COPY_NO_APM	Do nového FileDisku se zapíše jen vybraný svazek, bez APM. Originál se nezmění.
+VET5_COPY_VERIFIED	Ověřená opravená kopie se zapíše do nového FileDisku. Originál se nezmění.
+VET5_COPY_READONLY	Originál je chráněn proti zápisu. Ověřená opravená kopie se zapíše do nového FileDisku.

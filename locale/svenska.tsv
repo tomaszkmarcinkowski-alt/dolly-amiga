@@ -728,3 +728,17 @@ VET4_READER_MEMORY	För lite minne för att öppna avbildsläsaren.
 VET4_SOURCE_INFO	Informationen om källfilen kan inte läsas.
 VET4_RDB_INCOMPLETE	Sökningen för RDB-återställning slutfördes inte
 VET4_UNDELETE_INCOMPLETE	Återställning av raderade filer slutfördes inte
+VET5_JOURNAL_NEW	Koppla loss denna FileDisk från ShapeShifter. Dolly kräver en återställningsfil på en annan volym innan katalogreferensen och trädhuvudet repareras.
+VET5_JOURNAL_LOAD	Koppla först loss FileDisk från ShapeShifter. Välj en sparad HFS-återställningsfil för att slutföra eller ångra just den reparationen.
+VET5_JOURNAL_BOTH	Båda reparerade sektorerna finns.
+VET5_JOURNAL_ONE	En reparerad sektor finns.
+VET5_JOURNAL_NONE	Ingen reparerad sektor finns.
+VET5_JOURNAL_MUST_VERIFY	Den externa återställningsfilen måste verifieras före första skrivningen.
+VET5_JOURNAL_UNDO_DAMAGE	Ångra återställer skadade metadata. Det är ingen reparation.
+VET5_JOURNAL_SECTORS_FMT	Kataloghuvudets sektor: %lu, lövsektor: %lu.
+VET5_JOURNAL_FINISH	Slutför reparation
+VET5_JOURNAL_UNDO	Ångra reparation
+VET5_COPY_NO_MAP	Reparation på plats kräver en verifierad karta utan överlappande partitioner. Bara den reparerade HFS-volymen sparas i en ny FileDisk. Originalet ändras inte.
+VET5_COPY_NO_APM	Bara den valda volymen skrivs till en ny FileDisk, utan APM. Originalet ändras inte.
+VET5_COPY_VERIFIED	En verifierad, reparerad kopia skrivs till en ny FileDisk. Originalet ändras inte.
+VET5_COPY_READONLY	Originalet är skrivskyddat. En verifierad, reparerad kopia skrivs till en ny FileDisk.
