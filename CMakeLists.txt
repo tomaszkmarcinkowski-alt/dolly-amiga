@@ -11,7 +11,7 @@ option(DOLLY_NATIVE_M68000 "Pass -m68000 for classic Motorola 68000" OFF)
 # This does not yet create a working GadTools event loop or plugin loader.
 option(DOLLY_NATIVE_GUI_WATCH "Compile AmigaDOS screen/font notify adapter (NDK required)" OFF)
 option(DOLLY_IMAGE_ONLY "Build only the desktop image command-line tool" OFF)
-option(DOLLY_QA_SHAPESHIFTER_RESIZE "Enable experimental ShapeShifter HFS resize in native imaging and restore" OFF)
+option(DOLLY_QA_SHAPESHIFTER_RESIZE "Include qualified native ShapeShifter HFS resize, conversion and repair" ON)
 add_library(dollydosargs STATIC src/dolly_dos_args.c)
 target_include_directories(dollydosargs PUBLIC ${PROJECT_SOURCE_DIR}/include)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")

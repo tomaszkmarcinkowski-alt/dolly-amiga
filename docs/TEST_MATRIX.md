@@ -2580,8 +2580,11 @@ linked for MC68000. GUI behavior in the emulator remains unverified.
 - The reconstructed Classic HFS shrink adapter reproduced the complete
   prior WinUAE reference hardfile exactly by shrinking a 5,024-sector
   source to 256 sectors. Both forks and the Catalog and Extents trees
-  moved inside the new geometry. The reconstructed adapter was run on
-  the host; it has not yet been rerun through the native resize UI.
+  moved inside the new geometry. Both the reconstructed host adapter and
+  Dolly's native `017aab6` Clone and resize GUI (WinUAE, AmigaOS 3.1,
+  MC68000) matched the whole-disk reference. The GUI re-read all 131,072
+  target bytes and audited the new HFS volume. Source, target RDB and all
+  bytes outside the selected partition were unchanged.
 - Independent Apple `fsck.hfs` detected damage in five full Classic HFS
   test images and accepted the repaired copies: linked-map free-node
   count, fragmented Catalog node count, first-continuation index key,
@@ -2603,8 +2606,16 @@ linked for MC68000. GUI behavior in the emulator remains unverified.
   reference byte for byte. An Apple-formatted populated wrapper and its
   extracted inner volume both reached alias validation and correctly
   refused an alias referring to a separate volume. No output was
-  published for either negative case. This does not yet qualify a
-  directly installed Polish HFS+ disk for conversion and cold boot.
+  published for either negative case.
+- A separate copy of the Apple-formatted wrapped volume had its one
+  external alias regenerated locally in the Polish 8.1 Finder. The
+  rebuilt converter produced a 35,417-sector HFS Standard FileDisk with
+  both MDBs blessed to folder ID 18. An independent comparison checked
+  81 catalog items, 131 exact forks and only the expected local-alias
+  normalization in the remaining fork. ShapeShifter 3.12 cold-booted
+  that sole FileDisk to the Polish Mac OS 8.1 Finder without any other
+  Mac medium or manual blessing. This qualifies the copied Basic System
+  Folder, not direct installation to HFS+ or a full optional install.
 
 ### ShapeShifter export prototype
 

@@ -255,10 +255,13 @@ FileDisk to an eligible RDB DeviceDisk; implement DeviceDisk to FileDisk
 through staged Create Image separately. Qualify on disposable emulated
 images before treating the native feature as ready.
 
-## Native QA candidate: FileDisk to DeviceDisk
+## Historical native QA candidate: FileDisk to DeviceDisk
 
-The MC68000 QA build enables this path with
-`-DDOLLY_QA_SHAPESHIFTER_RESIZE=ON`; ordinary builds keep it disabled.
+At this checkpoint the MC68000 QA build enabled this path with
+`-DDOLLY_QA_SHAPESHIFTER_RESIZE=ON`. Qualified native builds now include
+the HFS paths by default. See the [current ShapeShifter workflow](SHAPESHIFTER_HFS_RESEARCH.md)
+and [test matrix](TEST_MATRIX.md#apm-and-classic-hfs-follow-up-2026-12-15); the
+following describes the earlier pilot, not the current whole-disk import.
 In Restore Image, selecting a flat HFS Standard FileDisk and a validated
 512-byte RDB partition of a different size offers **Resize to fit**
 directly in **Warning Review**, alongside **Build disk** and **Restore
