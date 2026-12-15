@@ -259,6 +259,23 @@ opened with a localized title and Cancel returned to the main window.
 This checks window bounds and navigation, not every translated caption
 for clipping or every language's font mapping.
 
+### Older native environments
+
+The exact 09d8f94 private package opened on WinUAE AmigaOS 3.1
+(MC68000, PAL 640×256). Without a configured locale it used built-in
+English: the main window, physical source picker, Cancel and Settings
+were exercised. In a separate profile with stock 3.1 German language
+files and German first in Locale preferences, the physical source
+picker used the German catalog.
+
+On an isolated Kickstart 2.04 / Workbench 2.1 system without
+`locale.library`, the native shell listed that same uninstrumented
+Dolly process still running six seconds after launch. A separate
+instrumented 7b9398b build on the same guest verified that the 628×165
+main window opened on the 640×256 screen with `locale.library`
+unavailable and the built-in English Settings label. No full set of
+older-system dialogs or physical hardware was tested.
+
 ### Long Warning Review messages
 
 A private MC68000 diagnostic exercised the normal Warning Review
