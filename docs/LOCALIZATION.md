@@ -219,10 +219,23 @@ control the legacy E2 catalog on that same Latin-2 font displayed
 
 These tests configured the Czech preference string in an isolated
 Workbench copy. They do not qualify the installation of the official
-Czech system locale or E2 rendering with a legacy font. At release
-packaging, verify that the ISO `čeština` drawer uses the Latin-2
-filename bytes, and that any separately packaged E2 drawer uses the
-legacy filename bytes documented above.
+Czech system locale or E2 rendering with a legacy font.
+
+### Private localization test archive
+
+After building Dolly, its plugins and `dolly-catalogs` for MC68000,
+run on a POSIX host with LHa:
+
+```sh
+python3 tools/package_locale_preview.py build-m68k Dolly-locale-preview.lha --lha lha
+```
+
+The preview packager checks each built catalog against the source, sets
+classic single-byte archive names, and verifies all paths and contents
+by extracting the resulting LHA. The default `čeština` drawer uses
+Latin-2 bytes; its X-ATO-E2 counterpart uses legacy bytes and stays
+under `CatalogVariants`. The French drawer uses Latin-1, and both
+Polish encodings remain separately available. No installer is included.
 
 Sources: [AmigaOS Translation Guidelines](https://wiki.amigaos.net/wiki/Translation_Guidelines),
 [NDK OpenCatalogA autodoc](https://d0.se/autodocs/locale.library/OpenCatalogA),

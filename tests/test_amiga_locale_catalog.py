@@ -45,6 +45,25 @@ class CatalogTests(unittest.TestCase):
     def run_compiler(self, source, out, *options):
         return subprocess.run([sys.executable, TOOL, source, out, *options], capture_output=True, check=False)
 
+    def test_preview_catalog_drawers(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        try:
+            from package_locale_preview import catalog_paths
+        finally:
+            sys.path.pop(0)
+        by_host = {host: guest for _, host, guest in catalog_paths()}
+        self.assertEqual(len(by_host), 12)
+        self.assertEqual(len(set(by_host.values())), 12)
+        self.assertEqual(by_host["Catalogs/čeština/Dolly.catalog"],
+                         b"Catalogs/\xe8e\xb9tina/Dolly.catalog")
+        self.assertEqual(by_host["CatalogVariants/czech/X-ATO-E2/čeština/Dolly.catalog"],
+                         b"CatalogVariants/czech/X-ATO-E2/\xc3e\xd3tina/Dolly.catalog")
+        self.assertEqual(by_host["Catalogs/français/Dolly.catalog"],
+                         b"Catalogs/fran\xe7ais/Dolly.catalog")
+        for dialect in ("AmigaPL", "ISO-8859-2"):
+            path = f"CatalogVariants/polski/{dialect}/Dolly.catalog"
+            self.assertEqual(by_host[path], path.encode("ascii"))
+
     def test_release_source(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "Catalogs/polski/Dolly.catalog"
