@@ -3,6 +3,25 @@
 Use the [filesystem qualification plan](FILESYSTEM_TEST_PLAN.md) for the
 combined OFS/FFS, PFS and SFS test batch.
 
+## Frozen APM/HFS candidate: final GUI size pass
+
+- Same MC68000 Release configuration: 1,096,440 bytes at `d4463a5`
+  and 1,094,564 bytes after the pass (1,876 bytes saved). The picker
+  avoids measurements for controls absent from the current view, does
+  not retain a redundant capacity string or unused message buffer, and
+  formats the existing readout from verified geometry. The layout and
+  selection rules are unchanged. Size optimization additionally covers
+  one-shot Stop/Resume and window open/close helpers, not the live loop.
+- The six plugin binaries and the compiled transfer, surface scan,
+  driver query, HFS journal adapter, live progress, SHA-256 and DOLY
+  codec objects match the preceding candidate byte for byte.
+- WinUAE qualification is pending for this exact executable: Source and
+  Destination pickers (Physical, Partition, Logical and File as
+  applicable), the timed ShapeShifter DeviceDisk warning and late write,
+  and Disk Vet repair, Undo and Finish after restart. Earlier runtime
+  results do not qualify this executable; no physical-hardware result
+  is claimed.
+
 ## Post-Alpha 11 GUI optimization (development, not release qualification)
 
 - The ordinary MC68000 Release executable at `88fe941` is 1,007,860 bytes

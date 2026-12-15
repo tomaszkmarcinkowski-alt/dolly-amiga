@@ -1654,7 +1654,7 @@ static void draw_full(DollyDemoView *v,int main_window) {
     GT_RefreshWindow(v->window,NULL);
     if(main_window)draw_main_progress(1);
 }
-static int show_sheep(void) {
+static MAIN_UI_SIZE int show_sheep(void) {
     ULONG top=(ULONG)public_screen->BarHeight+1ul;
     if(!counter_available())return 0;
     if(sheep_view.window)return 1;
@@ -1669,7 +1669,7 @@ static int show_sheep(void) {
     update_numbers(&sheep_view);
     return 1;
 }
-static void hide_sheep(void) {
+static MAIN_UI_SIZE void hide_sheep(void) {
     destroy_view(&sheep_view);
     dolly_operation_hide_sheep_counter(&operation);
 }
@@ -1921,7 +1921,7 @@ static void show_operation_summary(const char *result,const char *detail) {
     show_operation_review(result,detail,NULL);
 }
 
-static void ask_stop(void) {
+static MAIN_UI_SIZE void ask_stop(void) {
     char reason[580];
     snprintf(reason,sizeof(reason),"%s\nSource: \"%s\"\nDestination: \"%s\"",
              conversion_result?"Convert disk image":scan_result?"Surface Scan":image_result?"Create Image":
@@ -1963,7 +1963,7 @@ static void ask_stop(void) {
     }
 }
 
-static void begin_checkpoint_resume(void) {
+static MAIN_UI_SIZE void begin_checkpoint_resume(void) {
     DollyDlrpImageResume imaging;
     DollyDlrpTransferResume writing;
     struct Window *parent=main_view.window;
@@ -2054,7 +2054,7 @@ static void close_main_endpoint_picker(void) {
     endpoint_picker=NULL;
 }
 
-static void open_main_endpoint_picker(struct Window *parent,unsigned role,
+static MAIN_UI_SIZE void open_main_endpoint_picker(struct Window *parent,unsigned role,
                                       const DollyEndpoint *initial,unsigned mask) {
     if(endpoint_picker)return;
     endpoint_picker=calloc(1,sizeof(*endpoint_picker));

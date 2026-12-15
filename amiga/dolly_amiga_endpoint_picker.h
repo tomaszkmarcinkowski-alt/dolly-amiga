@@ -54,8 +54,7 @@ typedef struct DollyEndpointPicker {
     char selection_display[DOLLY_PHYS_DRIVER_LEN];
     char unit_display[11];
     char disk_info_display[160];
-    char disk_size_display[40];
-    char geometry_info_display[120];
+    char geometry_info_display[160];
     char partition_info_display[160];
     char partition_readout[DOLLY_PARTITION_READOUT_BYTES];
     unsigned device,unit,partition,logical;
@@ -65,7 +64,6 @@ typedef struct DollyEndpointPicker {
     unsigned role;
     unsigned char changed;
     unsigned char gadgets_detached;
-    char message[64];
 } DollyEndpointPicker;
 /* role: 0 source, 1 target. Medium is picked in the parent window. */
 int dolly_picker_open(DollyEndpointPicker *picker,struct Screen *screen,

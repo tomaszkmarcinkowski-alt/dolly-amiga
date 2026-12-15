@@ -102,7 +102,6 @@ static void picker_column(LONG left,LONG total,unsigned count,unsigned index,WOR
 static PickerGeometry picker_geometry(const DollyEndpointPicker *p) {
     PickerGeometry g;
     const struct Window *w=p->window;
-    LONG label_width;
     LONG left=20;
     LONG right=(LONG)w->Width-(LONG)w->BorderRight-20;
     /* Classic non-square-pixel Workbench modes (e.g. 640x256)
@@ -135,27 +134,26 @@ static PickerGeometry picker_geometry(const DollyEndpointPicker *p) {
     g.left=(WORD)left;
     g.right=(WORD)right;
     g.full_width=(WORD)(right-left);
-    g.query_w=(WORD)picker_text_span(w->RPort,"Query",80);
     g.list_y=(WORD)list_top;
     g.list_label_top=(WORD)(list_top-4-w->RPort->TxHeight);
     g.list_h=(WORD)height;
     g.action_y=(WORD)action;
-    g.preview_y=(WORD)(p->mode==DOLLY_MODE_PHYSICAL ||
-                            p->mode==DOLLY_MODE_PARTITION ?
-                            first:preview);
+    g.preview_y=(WORD)(device?first:preview);
     g.details_label_top=(WORD)(first+step+2);
     g.details_y=(WORD)(first+step+details_heading);
     g.details_h=(WORD)details_h;
     g.browse_y=(WORD)list_top;
     g.path_y=(WORD)(list_top+(AslBase?row+16:0));
     g.detail_y=(WORD)(g.path_y+row+11);
-    label_width=picker_text_span(w->RPort,p->mode==DOLLY_MODE_FILE?
-                                "Selected file":"Selected device",140);
-    g.value_x=(WORD)(left+label_width);
-    g.value_w=(WORD)(right-g.value_x);
+    g.value_x=g.value_w=g.query_w=0;
     g.device_x=g.device_w=g.unit_x=g.unit_w=g.query_x=g.partition_x=g.partition_w=0;
     g.partition_number_w=g.device_entry_w=0;
-    if(p->mode==DOLLY_MODE_PHYSICAL || p->mode==DOLLY_MODE_PARTITION) {
+    if(!device) {
+        const LONG label_width=picker_text_span(w->RPort,p->mode==DOLLY_MODE_FILE?
+                                               "Selected file":"Selected device",140);
+        g.value_x=(WORD)(left+label_width);
+        g.value_w=(WORD)(right-g.value_x);
+    } else {
         const unsigned columns=p->mode==DOLLY_MODE_PARTITION?3u:2u;
         WORD box;
         picker_column(left,right-left,columns,0,&g.device_x,&g.device_w);
@@ -487,38 +485,36 @@ static void refresh_selection_preview(DollyEndpointPicker *p) {
 static void update_disk_info(DollyEndpointPicker *p) {
     if(!physical_choice(p)) {
         strcpy(p->disk_info_display,"Select unit...");
-        strcpy(p->disk_size_display,"Unknown");
-    } else if(!p->query_attempted) {
+        p->geometry_info_display[0]=0;
+        return;
+    }
+    if(!p->query_attempted) {
         strcpy(p->disk_info_display,p->mode==DOLLY_MODE_PARTITION?
                "Press Query to read device info and partition map...":
                "Press Query to read device info");
-        strcpy(p->disk_size_display,"Not verified");
-    } else if(!p->media_geometry.capacity_valid) {
+        p->geometry_info_display[0]=0;
+        return;
+    }
+    const DollyMediaGeometry *geometry=&p->media_geometry;
+    if(!geometry->capacity_valid) {
         /* Do not mistake a successful INQUIRY for proof of media. */
-        strcpy(p->disk_size_display,"Unknown");
         if(!p->queried)
             strcpy(p->disk_info_display,"Query failed / no media");
+        strcpy(p->geometry_info_display,"Unavailable");
+        return;
     }
-    if(!physical_choice(p))
-        p->geometry_info_display[0]=0;
-    else if(!p->query_attempted)
-        p->geometry_info_display[0]=0;
-    else if(p->media_geometry.capacity_valid) {
-        const DollyMediaGeometry *geometry=&p->media_geometry;
-        char chs[64]="Unavailable";
-        if(geometry->block_bytes &&
-           geometry->block_count<=UINT64_MAX/geometry->block_bytes)
-            dolly_partition_capacity(p->disk_size_display,
-                geometry->block_count*geometry->block_bytes);
-        else strcpy(p->disk_size_display,"Unknown");
-        if(geometry->cylinders && geometry->heads && geometry->sectors_per_track)
-            snprintf(chs,sizeof(chs),"%lu cylinders, %lu heads, %lu sectors",
-                     (unsigned long)geometry->cylinders,(unsigned long)geometry->heads,
-                     (unsigned long)geometry->sectors_per_track);
-        snprintf(p->geometry_info_display,sizeof(p->geometry_info_display),
-                 "Geometry: %s | Capacity: %s%s",chs,p->disk_size_display,
-                 dolly_media_supports_512(geometry)?"":" | Unsupported sector format");
-    } else strcpy(p->geometry_info_display,"Unavailable");
+    char chs[64]="Unavailable",capacity[DOLLY_PARTITION_CAPACITY_BYTES]="Unknown";
+    if(geometry->block_bytes &&
+       geometry->block_count<=UINT64_MAX/geometry->block_bytes)
+        dolly_partition_capacity(capacity,
+            geometry->block_count*geometry->block_bytes);
+    if(geometry->cylinders && geometry->heads && geometry->sectors_per_track)
+        snprintf(chs,sizeof(chs),"%lu cylinders, %lu heads, %lu sectors",
+                 (unsigned long)geometry->cylinders,(unsigned long)geometry->heads,
+                 (unsigned long)geometry->sectors_per_track);
+    snprintf(p->geometry_info_display,sizeof(p->geometry_info_display),
+             "Geometry: %s | Capacity: %s%s",chs,capacity,
+             dolly_media_supports_512(geometry)?"":" | Unsupported sector format");
     /* Successful Query results remain in view-owned buffers through
      * resize; changing the selection invalidates them.
      */
@@ -1259,12 +1255,13 @@ static void release_picker_gadgets(DollyEndpointPicker *p) {
     p->gadgets_detached=1;
 }
 static void query_picker_unit(DollyEndpointPicker *p) {
+    char legacy_capacity[1]; /* The picker formats capacity from verified geometry. */
     p->query_attempted=1;
     p->queried=(unsigned char)dolly_amiga_device_query(
           p->physical_names[p->device],
           p->physical_units[p->unit],
           p->disk_info_display,sizeof(p->disk_info_display),
-          p->disk_size_display,sizeof(p->disk_size_display),
+          legacy_capacity,sizeof(legacy_capacity),
           &p->media_geometry,1,NULL,0);
     if(p->mode!=DOLLY_MODE_PARTITION)return;
     p->has_partition=0;
