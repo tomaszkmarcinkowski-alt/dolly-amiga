@@ -2616,6 +2616,14 @@ linked for MC68000. GUI behavior in the emulator remains unverified.
   that sole FileDisk to the Polish Mac OS 8.1 Finder without any other
   Mac medium or manual blessing. This qualifies the copied Basic System
   Folder, not direct installation to HFS+ or a full optional install.
+- The default MC68000 build now includes the qualified native HFS paths.
+  The wrapper allocation scan checks groups of bits without permitting
+  any hole; sparse tests cover both ends and bitmap sector crossings.
+  A GCC `-O2` host microbenchmark of a 49,129-block wrapper measured
+  2.8–3.2× faster header validation over three paired runs with an
+  in-memory backend. The test is not a measurement of complete HFS
+  conversion on Amiga hardware. A flat HFS+ header pair now takes two
+  backend reads instead of three.
 
 ### ShapeShifter export prototype
 

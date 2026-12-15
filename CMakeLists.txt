@@ -653,8 +653,12 @@ add_executable(test-hfs-shapeshifter tests/test_hfs_shapeshifter_transfer.c amig
   src/dolly_hfs_plus_catalog.c src/dolly_hfs_standard_layout.c src/dolly_hfs_standard_writer.c)
 target_link_libraries(test-hfs-shapeshifter PRIVATE dollyshape dollyrdb dollyblocktarget dollysha256 dollyhfsthread)
 add_test(NAME hfs_shapeshifter_bounded_roundtrip COMMAND test-hfs-shapeshifter)
+add_executable(test-hfs-wrapper-bitmap tests/test_hfs_wrapper_bitmap.c src/dolly_hfs_plus.c)
+target_link_libraries(test-hfs-wrapper-bitmap PRIVATE dollyblock)
+add_test(NAME hfs_wrapper_bitmap_boundaries COMMAND test-hfs-wrapper-bitmap)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-hfs-shapeshifter PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
+  target_compile_options(test-hfs-wrapper-bitmap PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
 endif()
 
 add_executable(test-dlrp tests/test_dlrp.c src/dolly_dlrp.c src/dolly_checksum.c)
