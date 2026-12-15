@@ -902,3 +902,19 @@ VET_RDB_PART_UNAVAILABLE	Kontrola PART není dostupná
 VET_RDB_PART_UNRESOLVED	Nevyřešené rozpory; návrh obnovy nevznikl
 VET_RDB_PART_MEMORY	Nedostatek paměti pro kontrolu PART
 VET_RDB_PART_NO_DRAFT	Návrh nevznikl; data PART nebylo možné uchovat.
+VET_RDB_DRAFT_PLACEMENT_BLOCKED	Návrh přijat; umístění blokováno
+VET_RDB_DRAFT_ACCEPTED	Návrh obnovy přijat (jen pro čtení)
+VET_RDB_DRAFT_PART_LOG	Návrh: PART LBA %lu, %.31s, MaxTransfer $%08lX, Mask $%08lX.
+VET_RDB_DRAFT_PLACEMENT_NONE	Návrh nemá schválené umístění metadat.
+VET_RDB_DRAFT_PROPOSED	Navržený sektor %s: LBA %u (bez zápisu).
+VET_RDB_DRAFT_CAPTURE	Metadata zdroje pro export nelze získat.
+VET_RDB_DRAFT_PLUGIN	Nainstalovaný modul nemohl připravit návrh RDB.
+VET_RDB_DRAFT_VERIFY	Nezávislé opětovné čtení odmítlo obnovený RDB.
+VET_RDB_DRAFT_ACTION_HINT	RDB... nabízí export do souboru nebo výslovný zápis na disk.
+VET_RDB_DRAFT_NEEDS_PLAN	Obnova vyžaduje celý plán s prázdnými místy pro metadata.
+VET_RDB_DRAFT_SOURCE_CHANGED	Metadata zdroje se během kontroly změnila.
+VET_RDB_DRAFT_NAME_COLLISION	Názvy zařízení v obnovených blocích PART nejsou jedinečné.
+VET_RDB_DRAFT_ALLOC	Nedostatek paměti pro rekonstrukci RDB.
+VET_RDB_EXPORT_ASL	Uložit obnovený RDB
+VET_RDB_EXPORT_OK	Obnovený RDB uložen a ověřen. Zdroj beze změny.
+VET_RDB_EXPORT_FAILED	Obnovený RDB nelze uložit. Zvolte jiný název souboru.

@@ -234,7 +234,19 @@ class CatalogTests(unittest.TestCase):
                         fmt("VET_RDB_GEOMETRY_CONFLICT", u32, lba),
                         *(fmt("VET_RDB_RELATION", text(key), lba) for key in
                           ("VET_RDB_NESTED", "VET_RDB_INSIDE", "VET_RDB_OVERLAP")))
-                for row in rows:
+                draft_rows = (
+                    fmt("VET_RDB_DRAFT_PART_LOG", u32, b"x" * 31, u32, u32),
+                    fmt("VET_RDB_DRAFT_PROPOSED", b"RDSK", u32),
+                    *(text(key) for key in ("VET_RDB_DRAFT_PLACEMENT_NONE",
+                        "VET_RDB_DRAFT_CAPTURE", "VET_RDB_DRAFT_PLUGIN",
+                        "VET_RDB_DRAFT_VERIFY", "VET_RDB_DRAFT_ACTION_HINT",
+                        "VET_RDB_DRAFT_NEEDS_PLAN", "VET_RDB_DRAFT_SOURCE_CHANGED",
+                        "VET_RDB_DRAFT_NAME_COLLISION", "VET_RDB_DRAFT_ALLOC",
+                        "VET_RDB_EXPORT_OK", "VET_RDB_EXPORT_FAILED")))
+                self.assertIn(b"MaxTransfer $FFFFFFFF", draft_rows[0])
+                self.assertIn(b"Mask $FFFFFFFF", draft_rows[0])
+                self.assertIn(b"RDSK", draft_rows[1])
+                for row in rows+draft_rows:
                     self.assertLessEqual(len(b"[LIMIT] " + row) + 1, 116)
                 for optional in ((b"4294967295", b"4294967295", b"$FFFFFFFF"),
                                  (text("VET_RDB_NOT_RECORDED"),) * 3):
@@ -273,6 +285,19 @@ class CatalogTests(unittest.TestCase):
                     if key.startswith(("HFTX_", "HFTXP_")):
                         suffix = entries.get(808, b"Reselect the FileDisk.")
                         self.assertLessEqual(len(shown) + 1 + len(suffix) + 1, 192)
+
+    def test_rdb_draft_legacy_text_coverage(self):
+        plan = (ROOT / "src/dolly_rdb_rebuild_plan.c").read_text(encoding="utf-8")
+        native = (ROOT / "amiga/dolly_amiga_disk_vet.c").read_text(encoding="utf-8")
+        exact = set(re.findall(r'(?:why=|return )"([^"]+)";', plan))
+        start = native.index("static const char *rdb_draft_diagnostic(")
+        end = native.index("static void run_recovery(", start)
+        ids = set(re.findall(r'DOLLY_MSG_(VET_RDB_DRAFT_\w+)', native[start:end]))
+        by_id = dict(re.findall(r'DOLLY_MESSAGE\(\d+, (VET_RDB_DRAFT_\w+), "([^"]+)"\)',
+                                SOURCE.read_text(encoding="utf-8")))
+        self.assertTrue(exact)
+        self.assertEqual({by_id[key] for key in ids}, exact)
+        self.assertIn("return original;", native[start:end])
 
     def test_hftx_legacy_text_coverage(self):
         catalog = dict(re.findall(r'DOLLY_MESSAGE\(\d+, (HFTXP_\w+), "([^"]+)"\)',

@@ -902,3 +902,19 @@ VET_RDB_PART_UNAVAILABLE	Vérification PART indisponible
 VET_RDB_PART_UNRESOLVED	Résultats contradictoires ; aucun brouillon
 VET_RDB_PART_MEMORY	Mémoire insuffisante pour vérifier les PART
 VET_RDB_PART_NO_DRAFT	Aucun brouillon ; les données PART n'ont pas pu être conservées.
+VET_RDB_DRAFT_PLACEMENT_BLOCKED	Brouillon accepté ; placement bloqué
+VET_RDB_DRAFT_ACCEPTED	Brouillon accepté (lecture seule)
+VET_RDB_DRAFT_PART_LOG	Brouillon : PART LBA %lu, %.31s, MaxTransfer $%08lX, Mask $%08lX.
+VET_RDB_DRAFT_PLACEMENT_NONE	Aucun emplacement de métadonnées validé.
+VET_RDB_DRAFT_PROPOSED	Secteur %s proposé : LBA %u (non écrit).
+VET_RDB_DRAFT_CAPTURE	Métadonnées de la source impossibles à lire pour l'export.
+VET_RDB_DRAFT_PLUGIN	Le module installé n'a pas pu préparer le RDB.
+VET_RDB_DRAFT_VERIFY	La relecture indépendante a rejeté le RDB reconstruit.
+VET_RDB_DRAFT_ACTION_HINT	RDB... permet l'export dans un fichier ou l'écriture sur disque après confirmation.
+VET_RDB_DRAFT_NEEDS_PLAN	La récupération exige un plan complet et des emplacements de métadonnées vides.
+VET_RDB_DRAFT_SOURCE_CHANGED	Les métadonnées de la source ont changé pendant la vérification.
+VET_RDB_DRAFT_NAME_COLLISION	Les noms de périphériques des PART reconstruits ne sont pas uniques.
+VET_RDB_DRAFT_ALLOC	Mémoire insuffisante pour reconstruire le RDB.
+VET_RDB_EXPORT_ASL	Enregistrer le RDB reconstruit
+VET_RDB_EXPORT_OK	RDB reconstruit enregistré et vérifié. Source inchangée.
+VET_RDB_EXPORT_FAILED	Échec de l'enregistrement du RDB reconstruit. Choisissez un autre nom.

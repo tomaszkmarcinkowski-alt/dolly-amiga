@@ -1596,6 +1596,19 @@ done:
     return result;
 }
 
+/* Keep the plugin diagnostics and the native operation ABI untouched. */
+static const char *rdb_draft_diagnostic(const char *original) {
+    static const DollyMessage known[]={
+        DOLLY_MSG_VET_RDB_DRAFT_NEEDS_PLAN,DOLLY_MSG_VET_RDB_DRAFT_SOURCE_CHANGED,
+        DOLLY_MSG_VET_RDB_DRAFT_NAME_COLLISION,DOLLY_MSG_VET_RDB_DRAFT_ALLOC
+    };
+    for(unsigned i=0;i<sizeof(known)/sizeof(known[0]);++i) {
+        const char *localized=dolly_amiga_text_if_english(known[i],original);
+        if(localized)return localized;
+    }
+    return original;
+}
+
 static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
     v->result_level=DOLLY_VET_LIMIT;
     unsigned char head[12];
@@ -1660,36 +1673,39 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
         v->result=DOLLY_TEXT(VET_RDB_PART_CURRENT);
         const DollyRdbReviewResult used=review_recovery_parts(v,&r,review.rows,review.count);
         if(used==DOLLY_RDB_REVIEW_APPROVED) {
-            v->result=r.plan.placement.flags?"Draft accepted; placement blocked":
-                                             "Recovery draft accepted (read-only)";
+            v->result=r.plan.placement.flags?DOLLY_TEXT(VET_RDB_DRAFT_PLACEMENT_BLOCKED):
+                                             DOLLY_TEXT(VET_RDB_DRAFT_ACCEPTED);
             for(unsigned i=0;i<review.count;++i) {
                 const DollyRdbPartEvidence *e=&review.rows[i].part;
                 char line[LOG_COLS];
-                snprintf(line,sizeof(line),"Draft uses PART LBA %lu: %.31s, MaxTransfer $%08lX, Mask $%08lX.",
+                snprintf(line,sizeof(line),DOLLY_FORMAT(VET_RDB_DRAFT_PART_LOG,
+                         "Draft uses PART LBA %lu: %.31s, MaxTransfer $%08lX, Mask $%08lX."),
                          (unsigned long)e->descriptor_lba,e->device,
                          (unsigned long)e->settings.max_transfer,(unsigned long)e->settings.mask);
                 add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
             }
             if(!r.plan.placement.flags)v->result_level=DOLLY_VET_INFO;
             if(r.plan.placement.flags)
-                add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,"Draft has no approved metadata placement.");
+                add_line(v,DOLLY_VET_LIMIT,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(VET_RDB_DRAFT_PLACEMENT_NONE));
             else {
                 char line[LOG_COLS];
                 for(unsigned i=0;i<r.plan.placement.count;++i) {
-                    snprintf(line,sizeof(line),"Proposed %s sector LBA %u (not written).",
-                             i?"new PART":"RDSK",r.plan.placement.sector[i]);
+                    snprintf(line,sizeof(line),DOLLY_FORMAT(VET_RDB_DRAFT_PROPOSED,
+                             "Proposed %s sector LBA %u (not written)."),
+                             i?"PART":"RDSK",r.plan.placement.sector[i]);
                     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,line);
                 }
-                const char *why="Cannot capture source metadata for export.";
+                const char *why=DOLLY_TEXT(VET_RDB_DRAFT_CAPTURE);
                 if(snapshot) {
                     const DollyRdbDraftRequest request={source,snapshot,captured,&r,review.rows,
                                                         review.count,&v->draft,&why};
                     if(!dolly_amiga_operation_call(v->operation_segment,v->operation_offset,
                                                    DOLLY_RDB_OP_DRAFT,&request,NULL))
-                        why="Cannot plan the RDB with the installed plugin.";
-                    else if(!why && !dolly_rdb_rebuild_validate(&v->draft,source,snapshot,captured,
-                                                               &r,review.rows,review.count))
-                        why="Independent reread rejected the reconstructed RDB.";
+                        why=DOLLY_TEXT(VET_RDB_DRAFT_PLUGIN);
+                    else if(why)why=rdb_draft_diagnostic(why);
+                    else if(!dolly_rdb_rebuild_validate(&v->draft,source,snapshot,captured,
+                                                         &r,review.rows,review.count))
+                        why=DOLLY_TEXT(VET_RDB_DRAFT_VERIFY);
                 }
                 if(why) {
                     dolly_rdb_rebuild_free(&v->draft);
@@ -1698,7 +1714,7 @@ static void run_recovery(VetWindow *v,DollyBlockSource *source,uint64_t size) {
                 }
                 else {
                     v->recovery_fingerprint=dolly_checksum_final(&review.checksum);
-                    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"RDB... offers file export or explicit disk write.");
+                    add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(VET_RDB_DRAFT_ACTION_HINT));
                 }
             }
         } else if(used==DOLLY_RDB_REVIEW_DECLINED) {
@@ -2655,14 +2671,14 @@ static void run_rdb_action(VetWindow *v) {
         message=change_scanned_rdb(v,1);
         if(!message)return;
     } else if(choice==1) {
-        if(!dolly_amiga_pick_named_rdb_save(v->w,"Save reconstructed RDB","dolly-rebuilt-rdb.bin",path))return;
+        if(!dolly_amiga_pick_named_rdb_save(v->w,DOLLY_TEXT(VET_RDB_EXPORT_ASL),"dolly-rebuilt-rdb.bin",path))return;
         BPTR drawer=dolly_amiga_lock_rdb_drawer(path);
         const DollyRdbRecoveryFile output={drawer,path};
         int ok=drawer && dolly_amiga_save_rdb_recovery((void *)&output,v->draft.replacement,
                                     v->draft.sectors*DOLLY_RDB_REBUILD_SECTOR);
         if(drawer)UnLock(drawer);
-        message=ok?"Reconstructed RDB saved and verified. Source unchanged.":
-                    "Could not save the reconstructed RDB. Choose a new filename.";
+        message=ok?DOLLY_TEXT(VET_RDB_EXPORT_OK):
+                    DOLLY_TEXT(VET_RDB_EXPORT_FAILED);
         add_line(v,ok?DOLLY_VET_INFO:DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,message);
     } else if(v->recovery_disk) {
         const int action=dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_SCANNED_DISK),

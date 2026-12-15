@@ -902,3 +902,19 @@ VET_RDB_PART_UNAVAILABLE	Verifica PART non disponibile
 VET_RDB_PART_UNRESOLVED	Dati in conflitto; nessuna bozza di recupero
 VET_RDB_PART_MEMORY	Memoria insufficiente per verificare i PART
 VET_RDB_PART_NO_DRAFT	Nessuna bozza; impossibile conservare i dati PART.
+VET_RDB_DRAFT_PLACEMENT_BLOCKED	Bozza accettata; collocazione bloccata
+VET_RDB_DRAFT_ACCEPTED	Bozza di recupero accettata (sola lettura)
+VET_RDB_DRAFT_PART_LOG	Bozza: PART LBA %lu, %.31s, MaxTransfer $%08lX, Mask $%08lX.
+VET_RDB_DRAFT_PLACEMENT_NONE	Nessuna collocazione approvata per i metadati.
+VET_RDB_DRAFT_PROPOSED	Settore %s proposto: LBA %u (non scritto).
+VET_RDB_DRAFT_CAPTURE	Impossibile acquisire i metadati di origine per l'esportazione.
+VET_RDB_DRAFT_PLUGIN	Il plugin installato non ha potuto pianificare il RDB.
+VET_RDB_DRAFT_VERIFY	La rilettura indipendente ha rifiutato il RDB ricostruito.
+VET_RDB_DRAFT_ACTION_HINT	RDB... consente l'esportazione su file o la scrittura su disco con conferma.
+VET_RDB_DRAFT_NEEDS_PLAN	Il recupero richiede un piano completo con spazi vuoti per i metadati.
+VET_RDB_DRAFT_SOURCE_CHANGED	I metadati di origine sono cambiati durante la verifica.
+VET_RDB_DRAFT_NAME_COLLISION	I nomi dei dispositivi nei PART ricostruiti non sono univoci.
+VET_RDB_DRAFT_ALLOC	Memoria insufficiente per ricostruire il RDB.
+VET_RDB_EXPORT_ASL	Salva il RDB ricostruito
+VET_RDB_EXPORT_OK	RDB ricostruito salvato e verificato. Origine invariata.
+VET_RDB_EXPORT_FAILED	Impossibile salvare il RDB ricostruito. Scegli un altro nome.

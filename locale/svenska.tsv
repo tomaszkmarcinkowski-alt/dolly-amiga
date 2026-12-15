@@ -902,3 +902,19 @@ VET_RDB_PART_UNAVAILABLE	PART-granskning inte tillgänglig
 VET_RDB_PART_UNRESOLVED	Motstridiga fynd; inget återställningsutkast
 VET_RDB_PART_MEMORY	Inte tillräckligt med minne för PART-granskning
 VET_RDB_PART_NO_DRAFT	Inget utkast; PART-uppgifterna kunde inte sparas.
+VET_RDB_DRAFT_PLACEMENT_BLOCKED	Utkast godkänt; placering spärrad
+VET_RDB_DRAFT_ACCEPTED	Återställningsutkast godkänt (skrivskyddat)
+VET_RDB_DRAFT_PART_LOG	Utkast: PART LBA %lu, %.31s, MaxTransfer $%08lX, Mask $%08lX.
+VET_RDB_DRAFT_PLACEMENT_NONE	Ingen godkänd plats för metadata i utkastet.
+VET_RDB_DRAFT_PROPOSED	Föreslagen %s-sektor: LBA %u (inte skriven).
+VET_RDB_DRAFT_CAPTURE	Kunde inte läsa källans metadata för export.
+VET_RDB_DRAFT_PLUGIN	Installerat tillägg kunde inte planera RDB.
+VET_RDB_DRAFT_VERIFY	Oberoende kontrolläsning underkände rekonstruerad RDB.
+VET_RDB_DRAFT_ACTION_HINT	RDB... erbjuder filexport eller uttryckligen godkänd diskskrivning.
+VET_RDB_DRAFT_NEEDS_PLAN	Återställning kräver en fullständig plan med tomma platser för metadata.
+VET_RDB_DRAFT_SOURCE_CHANGED	Källans metadata ändrades under granskningen.
+VET_RDB_DRAFT_NAME_COLLISION	Enhetsnamnen i rekonstruerade PART-block är inte unika.
+VET_RDB_DRAFT_ALLOC	Inte tillräckligt med minne för att bygga RDB.
+VET_RDB_EXPORT_ASL	Spara rekonstruerad RDB
+VET_RDB_EXPORT_OK	Rekonstruerad RDB sparad och verifierad. Källan är oförändrad.
+VET_RDB_EXPORT_FAILED	Kunde inte spara rekonstruerad RDB. Välj ett nytt filnamn.

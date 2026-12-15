@@ -902,3 +902,19 @@ VET_RDB_PART_UNAVAILABLE	PART-Prüfung nicht verfügbar
 VET_RDB_PART_UNRESOLVED	Ungeklärte Befunde; kein Wiederherstellungsentwurf
 VET_RDB_PART_MEMORY	Zu wenig Speicher zur PART-Prüfung
 VET_RDB_PART_NO_DRAFT	Kein Entwurf; erhaltene PART-Daten konnten nicht gesichert werden.
+VET_RDB_DRAFT_PLACEMENT_BLOCKED	Entwurf akzeptiert; Platzierung blockiert
+VET_RDB_DRAFT_ACCEPTED	Wiederherstellungsentwurf akzeptiert (nur Lesen)
+VET_RDB_DRAFT_PART_LOG	Entwurf: PART LBA %lu, %.31s, MaxTransfer $%08lX, Mask $%08lX.
+VET_RDB_DRAFT_PLACEMENT_NONE	Kein genehmigter Platz für Metadaten.
+VET_RDB_DRAFT_PROPOSED	Vorgeschlagener %s-Sektor: LBA %u (nicht geschrieben).
+VET_RDB_DRAFT_CAPTURE	Quellmetadaten für den Export konnten nicht erfasst werden.
+VET_RDB_DRAFT_PLUGIN	RDB-Planung mit installiertem Plugin nicht möglich.
+VET_RDB_DRAFT_VERIFY	Unabhängiges Nachlesen lehnte den rekonstruierten RDB ab.
+VET_RDB_DRAFT_ACTION_HINT	RDB... erlaubt Dateiexport oder ausdrücklich bestätigten Schreibzugriff.
+VET_RDB_DRAFT_NEEDS_PLAN	Wiederherstellung braucht einen vollständigen Plan mit freien Metadatenplätzen.
+VET_RDB_DRAFT_SOURCE_CHANGED	Quellmetadaten haben sich während der Prüfung geändert.
+VET_RDB_DRAFT_NAME_COLLISION	Gerätenamen rekonstruierter PART-Blöcke sind nicht eindeutig.
+VET_RDB_DRAFT_ALLOC	Zu wenig Speicher zum Erstellen des RDB.
+VET_RDB_EXPORT_ASL	Rekonstruierten RDB speichern
+VET_RDB_EXPORT_OK	Rekonstruierter RDB gespeichert und geprüft. Quelle unverändert.
+VET_RDB_EXPORT_FAILED	Rekonstruierter RDB konnte nicht gespeichert werden. Anderen Dateinamen wählen.

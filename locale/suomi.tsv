@@ -902,3 +902,19 @@ VET_RDB_PART_UNAVAILABLE	PART-tarkistus ei ole käytettävissä
 VET_RDB_PART_UNRESOLVED	Ristiriitaiset löydöt; ei palautusluonnosta
 VET_RDB_PART_MEMORY	Ei tarpeeksi muistia PART-tarkistukseen
 VET_RDB_PART_NO_DRAFT	Ei luonnosta; PART-tietoja ei voitu säilyttää.
+VET_RDB_DRAFT_PLACEMENT_BLOCKED	Luonnos hyväksytty; sijoitus estetty
+VET_RDB_DRAFT_ACCEPTED	Palautusluonnos hyväksytty (vain luku)
+VET_RDB_DRAFT_PART_LOG	Luonnos: PART LBA %lu, %.31s, MaxTransfer $%08lX, Mask $%08lX.
+VET_RDB_DRAFT_PLACEMENT_NONE	Metatiedoille ei ole hyväksyttyä paikkaa.
+VET_RDB_DRAFT_PROPOSED	Ehdotettu %s-sektori: LBA %u (ei kirjoitettu).
+VET_RDB_DRAFT_CAPTURE	Lähteen metatietoja ei voitu kerätä vientiin.
+VET_RDB_DRAFT_PLUGIN	Asennettu lisäosa ei voinut suunnitella RDB:tä.
+VET_RDB_DRAFT_VERIFY	Riippumaton uudelleenluku hylkäsi rakennetun RDB:n.
+VET_RDB_DRAFT_ACTION_HINT	RDB... tarjoaa tiedostoviennin tai erikseen hyväksytyn levykirjoituksen.
+VET_RDB_DRAFT_NEEDS_PLAN	Palautus vaatii kattavan suunnitelman ja tyhjät paikat metatiedoille.
+VET_RDB_DRAFT_SOURCE_CHANGED	Lähteen metatiedot muuttuivat tarkistuksen aikana.
+VET_RDB_DRAFT_NAME_COLLISION	Rakennettujen PART-lohkojen laitenimet eivät ole yksilöllisiä.
+VET_RDB_DRAFT_ALLOC	Ei tarpeeksi muistia RDB:n rakentamiseen.
+VET_RDB_EXPORT_ASL	Tallenna rakennettu RDB
+VET_RDB_EXPORT_OK	Rakennettu RDB tallennettu ja tarkistettu. Lähde ennallaan.
+VET_RDB_EXPORT_FAILED	Rakennettua RDB:tä ei voitu tallentaa. Valitse uusi tiedostonimi.
