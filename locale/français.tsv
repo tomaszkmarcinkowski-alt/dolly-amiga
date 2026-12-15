@@ -918,3 +918,19 @@ VET_RDB_DRAFT_ALLOC	Mémoire insuffisante pour reconstruire le RDB.
 VET_RDB_EXPORT_ASL	Enregistrer le RDB reconstruit
 VET_RDB_EXPORT_OK	RDB reconstruit enregistré et vérifié. Source inchangée.
 VET_RDB_EXPORT_FAILED	Échec de l'enregistrement du RDB reconstruit. Choisissez un autre nom.
+VETRC_DRAFT_PREVIEW	Brouillon : fichiers %u, dossiers %u.\nLes versions retenues sont à droite.\n%s
+VETRC_DRAFT_INCONSISTENT	Les fichiers choisis ne forment pas un brouillon cohérent. Aucun secteur écrit.
+VETRC_DRAFT_EMPTY_SEPARATE	Vérifiez les fichiers FFS vides à part. Aucun secteur écrit.
+VETRC_DRAFT_EMPTY_IN_PLACE	Les fichiers vides ne sont vérifiables que lors d'une restauration sur place d'une partition prise en charge.
+VETRC_DRAFT_ABRT	\nLa partition reste marquée ABRT jusqu'à l'application du nouveau choix.
+VETRC_DRAFT_REFERENCE	\nLa restauration sur place exige l'image antérieure au formatage.
+VETRC_DRAFT_NO_WRITE	\nL'écriture n'est pas disponible pour ce choix.
+VETRC_PICK_APM	Dolly - choisir la partition Macintosh (APM)
+VETRC_PICK_FS	Choisir la partition à analyser
+VETRC_PICK_OFS	Choisir la partition OFS/FFS
+VETRC_PICK_SCAN	Analyser
+VETRC_PICK_FAILED	Impossible d'ouvrir la sélection de partition.
+VETRC_PICK_NEEDS	#%u %.22s [exige %s]
+VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s sect.
+VETRC_UNFORMAT_SFS	Dolly - restaurer après formatage SFS
+VETRC_UNFORMAT_PFS	Dolly - restaurer après formatage PFS

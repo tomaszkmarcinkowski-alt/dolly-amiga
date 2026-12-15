@@ -918,3 +918,19 @@ VET_RDB_DRAFT_ALLOC	Inte tillräckligt med minne för att bygga RDB.
 VET_RDB_EXPORT_ASL	Spara rekonstruerad RDB
 VET_RDB_EXPORT_OK	Rekonstruerad RDB sparad och verifierad. Källan är oförändrad.
 VET_RDB_EXPORT_FAILED	Kunde inte spara rekonstruerad RDB. Välj ett nytt filnamn.
+VETRC_DRAFT_PREVIEW	Utkast: filer %u, mappar %u.\nValda versioner visas till höger.\n%s
+VETRC_DRAFT_INCONSISTENT	De valda filerna bildar inget sammanhängande utkast. Inga sektorer skrevs.
+VETRC_DRAFT_EMPTY_SEPARATE	Kontrollera tomma FFS-filer separat från filer med data. Inga sektorer skrevs.
+VETRC_DRAFT_EMPTY_IN_PLACE	Tomma filer kan bara kontrolleras när Unformat körs direkt på en partition som stöds.
+VETRC_DRAFT_ABRT	\nPartitionen förblir märkt ABRT tills det nya valet används.
+VETRC_DRAFT_REFERENCE	\nEn plan för återställning på plats kräver avbilden före formateringen.
+VETRC_DRAFT_NO_WRITE	\nDet går inte att skriva för det här valet.
+VETRC_PICK_APM	Dolly - välj Macintosh-partition (APM)
+VETRC_PICK_FS	Välj filsystemspartition
+VETRC_PICK_OFS	Välj OFS/FFS-partition
+VETRC_PICK_SCAN	Sök
+VETRC_PICK_FAILED	Det gick inte att öppna partitionsväljaren.
+VETRC_PICK_NEEDS	#%u %.22s [kräver %s]
+VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s sekt.
+VETRC_UNFORMAT_SFS	Dolly - återställ formaterad SFS
+VETRC_UNFORMAT_PFS	Dolly - återställ formaterad PFS

@@ -246,6 +246,15 @@ class CatalogTests(unittest.TestCase):
                 self.assertIn(b"MaxTransfer $FFFFFFFF", draft_rows[0])
                 self.assertIn(b"Mask $FFFFFFFF", draft_rows[0])
                 self.assertIn(b"RDSK", draft_rows[1])
+                preview = fmt("VETRC_DRAFT_PREVIEW", u32, u32,
+                              text("VET2_HISTORICAL_NOT_VERIFIED"))
+                for note in ("VETRC_DRAFT_ABRT", "VETRC_DRAFT_REFERENCE", "VETRC_DRAFT_NO_WRITE"):
+                    self.assertLessEqual(len(preview+text(note))+1, 310)
+                rows_from_picker = (
+                    fmt("VETRC_PICK_NEEDS", u32, b"p"*31, b"rdb_recovery.plugin"),
+                    fmt("VETRC_PICK_PART_CAPACITY", u32, b"p"*31, b"OFS", 255, lba))
+                for row in rows_from_picker:
+                    self.assertLessEqual(len(row)+1, 100)
                 for row in rows+draft_rows:
                     self.assertLessEqual(len(b"[LIMIT] " + row) + 1, 116)
                 for optional in ((b"4294967295", b"4294967295", b"$FFFFFFFF"),

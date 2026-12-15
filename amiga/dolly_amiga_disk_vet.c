@@ -907,11 +907,12 @@ static void pump(VetWindow *v) {
                     if(dolly_unformat_draft(v->review_rows,v->file_count,count_unformat_node,&count) &&
                        count.files==v->selected)
                         snprintf(preview,sizeof(preview),
-                            "Draft: %u file%s, %u folder%s.\nThe right-hand list shows the selected versions.\n%s",
-                            count.files,count.files==1u?"":"s",count.dirs,count.dirs==1u?"":"s",
+                            DOLLY_FORMAT(VETRC_DRAFT_PREVIEW,"Draft: files %u, folders %u.\n"
+                                         "The right-hand list shows the selected versions.\n%s"),
+                            count.files,count.dirs,
                             DOLLY_TEXT(VET2_HISTORICAL_NOT_VERIFIED));
                     else
-                        strcpy(preview,"The selected files do not form a consistent draft. No sectors were written.");
+                        snprintf(preview,sizeof(preview),"%s",DOLLY_TEXT(VETRC_DRAFT_INCONSISTENT));
                     const unsigned empty=selected_empty_files(v);
                     const int can_export=!empty && !v->restart_preview && v->vet_disk_reader && AslBase &&
                         count.files==v->selected;
@@ -922,19 +923,19 @@ static void pump(VetWindow *v) {
                         v->selected<=DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES;
                     if(empty && !can_local) {
                         if((v->history_layout.dos_type&1u) && empty!=v->selected)
-                            strcpy(preview,"Verify empty FFS files separately from files with data. No sectors were written.");
+                            snprintf(preview,sizeof(preview),"%s",DOLLY_TEXT(VETRC_DRAFT_EMPTY_SEPARATE));
                         else
-                            strcpy(preview,"Empty files can only be verified for in-place Unformat on a supported partition.");
+                            snprintf(preview,sizeof(preview),"%s",DOLLY_TEXT(VETRC_DRAFT_EMPTY_IN_PLACE));
                     }
                     else if(v->restart_preview)
-                        strncat(preview,can_local?"\nThe partition stays marked ABRT until the new selection is applied.":
-                                can_verify?"\nAn in-place plan requires the pre-format reference.":
-                                "\nNo write is available for this selection.",sizeof(preview)-strlen(preview)-1u);
+                        strncat(preview,can_local?DOLLY_TEXT(VETRC_DRAFT_ABRT):
+                                can_verify?DOLLY_TEXT(VETRC_DRAFT_REFERENCE):
+                                DOLLY_TEXT(VETRC_DRAFT_NO_WRITE),sizeof(preview)-strlen(preview)-1u);
                     const LONG choice=!can_export && can_verify?
                         dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_PREVIEW),preview,
                             DOLLY_TEXT(VET3_VERIFY),DOLLY_TEXT(VET3_BACK),NULL):
                         can_export?dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_PREVIEW),preview,
-                            DOLLY_TEXT(VET_SAVE_NEW_HDF),can_verify?"Verify selection...":"Back",can_verify?"Back":NULL):
+                            DOLLY_TEXT(VET_SAVE_NEW_HDF),can_verify?DOLLY_TEXT(VET3_VERIFY):DOLLY_TEXT(VET3_BACK),can_verify?DOLLY_TEXT(VET3_BACK):NULL):
                         dolly_amiga_easy_request(v->w,DOLLY_TEXT(VET_PREVIEW),preview,"OK",NULL,NULL);
                     if(choice==1 && can_export)v->export_requested=1;
                     else if(choice==(can_export?2:1) && can_verify)v->verify_selection_requested=1;
@@ -1176,13 +1177,13 @@ static int pick_apple_rows(VetWindow *v,struct Window *parent,const DollyAppleMa
         usable+=!items[i].unavailable;
     }
     const int selected=usable?pick_vet_rows_alt(v,items,map->count,
-        "Dolly - Select Macintosh partition (APM)",action,0,0,NULL,1,parent):-3;
+        DOLLY_TEXT(VETRC_PICK_APM),action,0,0,NULL,1,parent):-3;
     free(items);
     return selected;
 }
 
 int dolly_amiga_pick_apple_volume(struct Window *parent,const DollyAppleMap *map,uint64_t limit) {
-    return pick_apple_rows(NULL,parent,map,"Use",limit);
+    return pick_apple_rows(NULL,parent,map,DOLLY_TEXT(USE),limit);
 }
 
 static int pick_vet_rows(VetWindow *v,VetPartitionRow *items,unsigned count,
@@ -1208,19 +1209,19 @@ static int pick_partition(void *ctx,const DollyVetPartition *choices,unsigned co
         items[i].unavailable=(unavailable&(sfs?2u:pfs?4u:1u))!=0;
         if(items[i].unavailable) {
             const uint32_t module=dolly_amiga_vet_plugin_id(choices[i].layout.dos_type);
-            snprintf(items[i].text,sizeof(items[i].text),"#%u %.22s [requires %s]",
+            snprintf(items[i].text,sizeof(items[i].text),DOLLY_FORMAT(VETRC_PICK_NEEDS,"#%u %.22s [requires %s]"),
                      choices[i].number,choices[i].name,dolly_amiga_operation_filename(module));
             continue;
         }
-        snprintf(items[i].text,sizeof(items[i].text),"#%u %s  %s/%u  %s sect.",
-                 choices[i].number,choices[i].name[0]?choices[i].name:"(unnamed)",
+        snprintf(items[i].text,sizeof(items[i].text),DOLLY_FORMAT(VETRC_PICK_PART_CAPACITY,"#%u %s  %s/%u  %s sect."),
+                 choices[i].number,choices[i].name[0]?choices[i].name:DOLLY_TEXT(VET_RDB_UNNAMED),
                  sfs?"SFS":pfs?"PFS":"DOS",(unsigned)(choices[i].layout.dos_type&255u),sectors);
     }
     const int result=pick_vet_rows(v,items,count,
-        has_other_fs?"Select filesystem partition":"Select OFS/FFS partition","Scan",0,0);
+        has_other_fs?DOLLY_TEXT(VETRC_PICK_FS):DOLLY_TEXT(VETRC_PICK_OFS),DOLLY_TEXT(VETRC_PICK_SCAN),0,0);
     free(items);
     if(result==-1)v->stop_now=1;
-    if(result==-2)add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,"Cannot open the partition picker.");
+    if(result==-2)add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,DOLLY_TEXT(VETRC_PICK_FAILED));
     return result;
 }
 
@@ -1423,7 +1424,7 @@ static VET_UI_SIZE int setup(VetWindow *v,struct Screen *screen) {
     const char *unformat_title=v->native_audit?DOLLY_TEXT(VET_TITLE_UNFORMAT_OFS):DOLLY_TEXT(VET_TITLE_UNFORMAT_SFS_PFS);
     if(v->native_audit && dolly_amiga_unformat_reference_selected(v->vet_selected))
         unformat_title=v->vet_selected->selected_rdb_dos_type==UINT32_C(0x50465303)?
-            "Dolly - Unformat PFS":"Dolly - Unformat SFS";
+            DOLLY_TEXT(VETRC_UNFORMAT_PFS):DOLLY_TEXT(VETRC_UNFORMAT_SFS);
     v->w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
         WA_Title,(ULONG)(v->rebuild_choices?v->rebuild_title:
                         (v->mode==VET_RDB)?DOLLY_TEXT(VET_TITLE_RDB):
@@ -4977,7 +4978,7 @@ static int native_resume_write(void *context,uint64_t offset,const void *data,si
             Delay(1);
         }
         if(r->reference_journal && v->w)SetWindowTitles(v->w,
-            (STRPTR)(pfs?"Dolly - Unformat PFS":"Dolly - Unformat SFS"),(STRPTR)-1);
+            (STRPTR)(pfs?DOLLY_TEXT(VETRC_UNFORMAT_PFS):DOLLY_TEXT(VETRC_UNFORMAT_SFS)),(STRPTR)-1);
     }
 #endif
     return verified;

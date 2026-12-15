@@ -918,3 +918,19 @@ VET_RDB_DRAFT_ALLOC	Memoria insufficiente per ricostruire il RDB.
 VET_RDB_EXPORT_ASL	Salva il RDB ricostruito
 VET_RDB_EXPORT_OK	RDB ricostruito salvato e verificato. Origine invariata.
 VET_RDB_EXPORT_FAILED	Impossibile salvare il RDB ricostruito. Scegli un altro nome.
+VETRC_DRAFT_PREVIEW	Bozza: file %u, cartelle %u.\nA destra sono mostrate le versioni scelte.\n%s
+VETRC_DRAFT_INCONSISTENT	I file selezionati non formano una bozza coerente. Nessun settore scritto.
+VETRC_DRAFT_EMPTY_SEPARATE	Verifica i file FFS vuoti separatamente da quelli con dati. Nessun settore scritto.
+VETRC_DRAFT_EMPTY_IN_PLACE	I file vuoti si possono verificare solo con Unformat sulla partizione di origine, se supportata.
+VETRC_DRAFT_ABRT	\nLa partizione resta marcata ABRT finché non viene applicata la nuova selezione.
+VETRC_DRAFT_REFERENCE	\nIl ripristino sul posto richiede l'immagine precedente alla formattazione.
+VETRC_DRAFT_NO_WRITE	\nLa scrittura non è disponibile per questa selezione.
+VETRC_PICK_APM	Dolly - scegli la partizione Macintosh (APM)
+VETRC_PICK_FS	Scegli la partizione del filesystem
+VETRC_PICK_OFS	Scegli la partizione OFS/FFS
+VETRC_PICK_SCAN	Analizza
+VETRC_PICK_FAILED	Impossibile aprire la selezione delle partizioni.
+VETRC_PICK_NEEDS	#%u %.22s [richiede %s]
+VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s sett.
+VETRC_UNFORMAT_SFS	Dolly - annulla formattazione SFS
+VETRC_UNFORMAT_PFS	Dolly - annulla formattazione PFS

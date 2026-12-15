@@ -918,3 +918,19 @@ VET_RDB_DRAFT_ALLOC	Zu wenig Speicher zum Erstellen des RDB.
 VET_RDB_EXPORT_ASL	Rekonstruierten RDB speichern
 VET_RDB_EXPORT_OK	Rekonstruierter RDB gespeichert und geprüft. Quelle unverändert.
 VET_RDB_EXPORT_FAILED	Rekonstruierter RDB konnte nicht gespeichert werden. Anderen Dateinamen wählen.
+VETRC_DRAFT_PREVIEW	Entwurf: Dateien %u, Ordner %u.\nRechts stehen die ausgewählten Versionen.\n%s
+VETRC_DRAFT_INCONSISTENT	Die gewählten Dateien ergeben keinen konsistenten Entwurf. Keine Sektoren geschrieben.
+VETRC_DRAFT_EMPTY_SEPARATE	Leere FFS-Dateien getrennt von Dateien mit Daten prüfen. Keine Sektoren geschrieben.
+VETRC_DRAFT_EMPTY_IN_PLACE	Leere Dateien lassen sich nur bei Unformat auf einer unterstützten Zielpartition prüfen.
+VETRC_DRAFT_ABRT	\nDie Partition bleibt bis zur Übernahme der neuen Auswahl als ABRT markiert.
+VETRC_DRAFT_REFERENCE	\nEin Plan für die Reparatur auf der Quelle erfordert das Image von vor der Formatierung.
+VETRC_DRAFT_NO_WRITE	\nFür diese Auswahl ist kein Schreibvorgang möglich.
+VETRC_PICK_APM	Dolly - Macintosh-Partition wählen (APM)
+VETRC_PICK_FS	Dateisystempartition wählen
+VETRC_PICK_OFS	OFS-/FFS-Partition wählen
+VETRC_PICK_SCAN	Prüfen
+VETRC_PICK_FAILED	Partitionsauswahl kann nicht geöffnet werden.
+VETRC_PICK_NEEDS	#%u %.22s [benötigt %s]
+VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s Sekt.
+VETRC_UNFORMAT_SFS	Dolly - SFS-Formatierung rückgängig
+VETRC_UNFORMAT_PFS	Dolly - PFS-Formatierung rückgängig

@@ -918,3 +918,19 @@ VET_RDB_DRAFT_ALLOC	Za mało pamięci na odbudowę RDB.
 VET_RDB_EXPORT_ASL	Zapisz odbudowany RDB
 VET_RDB_EXPORT_OK	Zapisano i sprawdzono odbudowany RDB. Źródło bez zmian.
 VET_RDB_EXPORT_FAILED	Nie można zapisać odbudowanego RDB. Wybierz inną nazwę pliku.
+VETRC_DRAFT_PREVIEW	Projekt: pliki %u, katalogi %u.\nPo prawej są wybrane wersje.\n%s
+VETRC_DRAFT_INCONSISTENT	Wybrane pliki nie tworzą spójnego projektu. Nie zapisano sektorów.
+VETRC_DRAFT_EMPTY_SEPARATE	Sprawdź puste pliki FFS niezależnie od plików z danymi. Nie zapisano sektorów.
+VETRC_DRAFT_EMPTY_IN_PLACE	Puste pliki można sprawdzić tylko przy cofnięciu formatu w miejscu na obsługiwanej partycji.
+VETRC_DRAFT_ABRT	\nPartycja zachowa znacznik ABRT do zastosowania nowego wyboru.
+VETRC_DRAFT_REFERENCE	\nNaprawa w miejscu wymaga obrazu sprzed formatu.
+VETRC_DRAFT_NO_WRITE	\nZapis dla tego wyboru jest niedostępny.
+VETRC_PICK_APM	Dolly - wybierz partycję Macintosha (APM)
+VETRC_PICK_FS	Wybierz partycję z systemem plików
+VETRC_PICK_OFS	Wybierz partycję OFS/FFS
+VETRC_PICK_SCAN	Skanuj
+VETRC_PICK_FAILED	Nie można otworzyć wyboru partycji.
+VETRC_PICK_NEEDS	#%u %.22s [wymaga %s]
+VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s sekt.
+VETRC_UNFORMAT_SFS	Dolly - cofnij format SFS
+VETRC_UNFORMAT_PFS	Dolly - cofnij format PFS

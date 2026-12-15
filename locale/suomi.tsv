@@ -918,3 +918,19 @@ VET_RDB_DRAFT_ALLOC	Ei tarpeeksi muistia RDB:n rakentamiseen.
 VET_RDB_EXPORT_ASL	Tallenna rakennettu RDB
 VET_RDB_EXPORT_OK	Rakennettu RDB tallennettu ja tarkistettu. Lähde ennallaan.
 VET_RDB_EXPORT_FAILED	Rakennettua RDB:tä ei voitu tallentaa. Valitse uusi tiedostonimi.
+VETRC_DRAFT_PREVIEW	Luonnos: tiedostoja %u, kansioita %u.\nValitut versiot näkyvät oikealla.\n%s
+VETRC_DRAFT_INCONSISTENT	Valituista tiedostoista ei synny yhtenäistä luonnosta. Sektoreita ei kirjoitettu.
+VETRC_DRAFT_EMPTY_SEPARATE	Tarkista tyhjät FFS-tiedostot erillään dataa sisältävistä. Sektoreita ei kirjoitettu.
+VETRC_DRAFT_EMPTY_IN_PLACE	Tyhjät tiedostot voi tarkistaa vain tuetun osion paikallisessa Unformat-palautuksessa.
+VETRC_DRAFT_ABRT	\nOsion merkintä ABRT säilyy, kunnes uusi valinta otetaan käyttöön.
+VETRC_DRAFT_REFERENCE	\nPalautus samalle osiolle vaatii alustusta edeltävän levykuvan.
+VETRC_DRAFT_NO_WRITE	\nTälle valinnalle ei voi kirjoittaa.
+VETRC_PICK_APM	Dolly - valitse Macintosh-osio (APM)
+VETRC_PICK_FS	Valitse tiedostojärjestelmäosio
+VETRC_PICK_OFS	Valitse OFS/FFS-osio
+VETRC_PICK_SCAN	Tarkista
+VETRC_PICK_FAILED	Osion valintaa ei voi avata.
+VETRC_PICK_NEEDS	#%u %.22s [vaatii: %s]
+VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s sekt.
+VETRC_UNFORMAT_SFS	Dolly - palauta alustettu SFS
+VETRC_UNFORMAT_PFS	Dolly - palauta alustettu PFS

@@ -918,3 +918,19 @@ VET_RDB_DRAFT_ALLOC	Nedostatek paměti pro rekonstrukci RDB.
 VET_RDB_EXPORT_ASL	Uložit obnovený RDB
 VET_RDB_EXPORT_OK	Obnovený RDB uložen a ověřen. Zdroj beze změny.
 VET_RDB_EXPORT_FAILED	Obnovený RDB nelze uložit. Zvolte jiný název souboru.
+VETRC_DRAFT_PREVIEW	Návrh: soubory %u, složky %u.\nVpravo jsou vybrané verze.\n%s
+VETRC_DRAFT_INCONSISTENT	Vybrané soubory netvoří konzistentní návrh. Žádné sektory nebyly zapsány.
+VETRC_DRAFT_EMPTY_SEPARATE	Prázdné soubory FFS ověřte odděleně od datových. Žádné sektory nebyly zapsány.
+VETRC_DRAFT_EMPTY_IN_PLACE	Prázdné soubory lze ověřit jen při obnově na podporovaném oddílu.
+VETRC_DRAFT_ABRT	\nOddíl zůstane označen ABRT do použití nového výběru.
+VETRC_DRAFT_REFERENCE	\nPlán obnovy přímo na oddílu vyžaduje obraz před formátováním.
+VETRC_DRAFT_NO_WRITE	\nPro tento výběr není zápis dostupný.
+VETRC_PICK_APM	Dolly - výběr oddílu Macintosh (APM)
+VETRC_PICK_FS	Výběr oddílu se souborovým systémem
+VETRC_PICK_OFS	Výběr oddílu OFS/FFS
+VETRC_PICK_SCAN	Prohledat
+VETRC_PICK_FAILED	Nelze otevřít výběr oddílu.
+VETRC_PICK_NEEDS	#%u %.22s [vyžaduje %s]
+VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s sekt.
+VETRC_UNFORMAT_SFS	Dolly - obnova po formátu SFS
+VETRC_UNFORMAT_PFS	Dolly - obnova po formátu PFS
