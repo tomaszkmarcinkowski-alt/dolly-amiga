@@ -115,7 +115,8 @@ standard AmigaOS actions.
 3. Exercise all seven languages on the 640×256 Topaz/8 layout (with fonts
    matching PL and CZ where required), including repeated open, resize and
    close of the pickers. Verify Polish diacritics separately with AmigaPL and
-   Latin-2 on the same strings and verify the manual installer in each mode.
+   Latin-2 on the same strings. Installer qualification is deferred until
+   the complete Dolly package installer is worked on.
    Confirm that the built-in English fallback still starts the application.
 4. Check special path spelling from AmigaDOS for French and the Czech alias.
    If a GUI label is too long in a real font, shorten the translation without
@@ -150,10 +151,26 @@ in the Settings label to distinguish the two sources. Without access to
 `locale.library` and with IPrefs omitted in that disposable boot, Dolly
 reported no Locale library and opened the main window in English.
 
-These checks do not qualify diacritic rendering with the two Polish
-encodings, the installer, every localized window, or older AmigaOS
-versions. The Polish priority test confirms the catalog source, not a
-full check of Cancel/Abort or missing entries in the older catalog.
+### Polish glyphs with matching fonts
+
+Two more clean WinUAE AmigaOS 3.2 boots (640×256) used the packaged
+catalogs manually staged with matching 8-pixel fonts. The ISO-8859-2
+test used `Topaz_iso-8859-2.font` from the AmigaOS 3.2 Polish locale
+disk. The AmigaPL test used `ISO-topazPL.font` from the
+[ISO-AmigaPL font archive](https://se.aminet.net/text/bfont/). These were
+test fonts, not Dolly package additions.
+
+A diagnostic build captured pixels from the real main window and drew a
+separate atlas using the same active font. Both runs displayed the Polish
+main-window captions correctly, including “Źródło” and “Wybierz
+źródło.”, and rendered all 18 uppercase/lowercase Polish diacritics.
+The eight-pixel height and 640×256 screen were confirmed at runtime.
+The physical source picker opened and Cancel returned to the main
+window in both configurations.
+
+This does not qualify every localized window, older AmigaOS versions,
+or the installer. The Polish priority test above confirms the catalog
+source, not a full check of Cancel/Abort or missing older entries.
 
 Sources: [AmigaOS Translation Guidelines](https://wiki.amigaos.net/wiki/Translation_Guidelines),
 [NDK OpenCatalogA autodoc](https://d0.se/autodocs/locale.library/OpenCatalogA),
