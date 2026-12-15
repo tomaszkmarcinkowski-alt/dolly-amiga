@@ -7645,8 +7645,8 @@ done:;
 
 static BPTR choose_hftx_existing(struct Window *parent,char name[256]) {
     struct FileRequester *f=AllocAslRequestTags(ASL_FileRequest,
-        ASLFR_Window,(ULONG)parent,ASLFR_TitleText,(ULONG)"Select HFS restore file",
-        ASLFR_PositiveText,(ULONG)"Use",TAG_DONE);
+        ASLFR_Window,(ULONG)parent,ASLFR_TitleText,(ULONG)DOLLY_TEXT(HFTX_SELECT),
+        ASLFR_PositiveText,(ULONG)DOLLY_TEXT(USE),TAG_DONE);
     if(!f)return 0;
     BPTR drawer=0;
     if(AslRequest(f,NULL) && f->fr_Drawer && *f->fr_Drawer && f->fr_File && *f->fr_File &&
@@ -7676,7 +7676,7 @@ static void run_hftx(VetWindow *v,DollyWarnings *review,int restore) {
     if(!j || !v->source_lock || !v->w || v->hfs_partition_repair || v->hfs_apm_repair)goto cleanup;
     struct Window *parent=review->retained_window?review->retained_window:v->w;
     if(restore)drawer=choose_hftx_existing(parent,name);
-    else drawer=choose_image_copy_window(parent,name,path,"Save HFS restore file","HFS-restore.iff");
+    else drawer=choose_image_copy_window(parent,name,path,DOLLY_TEXT(HFTX_SAVE),"HFS-restore.iff");
     if(!drawer)goto cleanup;
     if(!dolly_amiga_hfs_thread_preview(v->source_lock,drawer,name,j,restore,&outcome)) {
         report=1;
@@ -7684,7 +7684,7 @@ static void run_hftx(VetWindow *v,DollyWarnings *review,int restore) {
     }
     if(!restore && !hfs_thread_snapshot_matches(v,j)) {
         snprintf(outcome.error,sizeof(outcome.error),
-                 "The reviewed HFS repair has changed. Run Disk Vet again before writing.");
+                 "%s",DOLLY_TEXT(HFTX_REVIEW_CHANGED));
         report=1;
         goto cleanup;
     }

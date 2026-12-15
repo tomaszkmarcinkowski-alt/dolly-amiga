@@ -793,3 +793,19 @@ HFS_DIAG_GRAPH_BAD_KEY_ORDER	Les clés du catalogue HFS sont dupliquées ou mal 
 HFS_DIAG_GRAPH_ORDER_INCOMPLETE	Ordre des clés HFS non vérifié intégralement : tri des noms non validé.
 HFS_DIAG_EXT_INDEX_INVALID	Index Extents Overflow HFS ou ordre de ses clés invalide.
 HFS_DIAG_EXT_INDEX_INCOMPLETE	Vérification de l'index Extents Overflow HFS incomplète.
+HFTX_OPEN	Impossible d'ouvrir le FileDisk HFS Standard détaché.
+HFTX_VALID_FILE	Sélectionnez un fichier de restauration HFS valide sur un autre volume, hors RAM:.
+HFTX_NEW_FILE	Choisissez un nouveau fichier de restauration sur un autre volume, hors RAM:.
+HFTX_IDENTITY	Impossible d'identifier le FileDisk d'origine détaché.
+HFTX_LOCK	Impossible de verrouiller le FileDisk en accès exclusif. Aucun octet modifié.
+HFTX_REOPEN	Impossible de rouvrir et vérifier le FileDisk verrouillé en accès exclusif.
+HFTX_CHANGED	Le FileDisk a changé après la vérification. Pas de fichier de restauration pour cet état.
+HFTX_MEMORY	Mémoire insuffisante pour le tampon du journal HFS.
+HFTX_PUBLISH	Impossible d'enregistrer durablement le fichier de restauration. Aucun octet écrit dans le FileDisk.
+HFTX_FLUSH	Impossible de vider le cache du volume de restauration. Aucun octet écrit dans le FileDisk.
+HFTX_CLOSE	Erreur à la fermeture du FileDisk. Conservez le fichier de restauration externe.
+HFTX_RESELECT_VERIFIED	FileDisk vérifié. Sélectionnez-le de nouveau avant de poursuivre.
+HFTX_RESELECT	Sélectionnez de nouveau le FileDisk.
+HFTX_REVIEW_CHANGED	Le plan de réparation HFS a changé. Relancez Disk Vet avant toute écriture.
+HFTX_SELECT	Sélectionner le fichier de restauration HFS
+HFTX_SAVE	Enregistrer le fichier de restauration HFS

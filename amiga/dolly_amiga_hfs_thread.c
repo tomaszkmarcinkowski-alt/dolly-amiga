@@ -1,4 +1,5 @@
 #include "dolly_amiga_hfs_thread.h"
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_diagnostic_file.h"
 #include <dos/dos.h>
 #include <dos/dosextens.h>
@@ -187,13 +188,13 @@ int dolly_amiga_hfs_thread_preview(BPTR target,BPTR drawer,const char *name,
     BPTR file=consume(&lock);
     unsigned char *encoded=NULL;
     int ok=0;
-    const char *why="Could not open the detached Classic HFS FileDisk.";
+    const char *why=DOLLY_TEXT(HFTX_OPEN);
     if(!reviewed || !file || dolly_amiga_diagnostic_open(&reader,file,&source,&length)!=DOLLY_BLOCK_OK)
         goto done;
     if(restore) {
         NativeThreadIo io={.drawer=drawer,.journal_handler=task(drawer),.name=name};
         encoded=malloc(HFTX_BYTES);
-        why="Select a valid HFS restore file on a separate non-RAM volume.";
+        why=DOLLY_TEXT(HFTX_VALID_FILE);
         if(!encoded || !separate(target,drawer) || !load_journal(&io,encoded,HFTX_BYTES))goto done;
         DollyHfsPluginThreadRequest req={.journal=reviewed,.encoded=encoded,.encoded_bytes=HFTX_BYTES};
         why=dolly_amiga_hfs_thread(&hfs,DOLLY_HFS_OP_THREAD_DECODE,&req);
@@ -231,15 +232,15 @@ int dolly_amiga_hfs_thread_apply(BPTR *slot,BPTR drawer,const char *name,
     uint64_t bytes=0;
     int exclusive=0;
     DollyHfsPluginThreadRequest req={0};
-    const char *why="Choose a new restore file on a separate non-RAM volume.";
+    const char *why=DOLLY_TEXT(HFTX_NEW_FILE);
     if(!slot || !*slot || !reviewed || !component(name) || (!restore && undo) || !separate(*slot,drawer))goto done;
     handler=task(*slot);
-    why="Could not record the original detached FileDisk identity.";
+    why=DOLLY_TEXT(HFTX_IDENTITY);
     parent=ParentDir(*slot);
     fib=AllocDosObject(DOS_FIB,NULL);
     if(!parent || task(parent)!=handler || !inspect(*slot,fib,1) ||
        (uint64_t)fib->fib_Size!=reviewed->bytes)goto done;
-    why="Could not obtain an exclusive FileDisk lock. No bytes were changed.";
+    why=DOLLY_TEXT(HFTX_LOCK);
     if(ChangeMode(CHANGE_LOCK,*slot,EXCLUSIVE_LOCK))exclusive=1;
     else {
         LONG error=IoErr();
@@ -253,7 +254,7 @@ int dolly_amiga_hfs_thread_apply(BPTR *slot,BPTR drawer,const char *name,
         exclusive=1;
     }
     file=consume(slot);
-    why="Could not reopen and verify the exclusively locked FileDisk.";
+    why=DOLLY_TEXT(HFTX_REOPEN);
     if(!file || handle_task(file)!=handler || !dos_sync(handler) ||
        dolly_amiga_diagnostic_open(&reader,file,&source,&bytes)!=DOLLY_BLOCK_OK || bytes!=reviewed->bytes)goto done;
     DollyHfsThreadJournal *j=(DollyHfsThreadJournal *)reviewed; /* plugin only reads it for these actions */
@@ -263,18 +264,18 @@ int dolly_amiga_hfs_thread_apply(BPTR *slot,BPTR drawer,const char *name,
     NativeThreadIo io={.reader=&reader,.file=file,.drawer=drawer,.target_handler=handler,
         .journal_handler=task(drawer),.name=name,.bytes=bytes,.lease_live=1,.result=out};
     if(!restore) {
-        why="The FileDisk changed after review; do not create a restore file for this state.";
+        why=DOLLY_TEXT(HFTX_CHANGED);
         if(req.mask)goto done;
-        why="Could not allocate an HFS journal buffer.";
+        why=DOLLY_TEXT(HFTX_MEMORY);
         encoded=malloc(HFTX_BYTES);
         if(!encoded)goto done;
         req.encoded=encoded;req.encoded_bytes=HFTX_BYTES;
         why=dolly_amiga_hfs_thread(&hfs,DOLLY_HFS_OP_THREAD_ENCODE,&req);
         if(why)goto done;
-        why="Could not publish and flush a new restore file. No FileDisk bytes were written.";
+        why=DOLLY_TEXT(HFTX_PUBLISH);
         if(!publish_journal(&io,encoded))goto done;
     } else if(!dos_sync(io.journal_handler)) {
-        why="The restore file volume could not be flushed. No FileDisk bytes were written.";
+        why=DOLLY_TEXT(HFTX_FLUSH);
         goto done;
     }
     const DollyHfsThreadIo callbacks={&io,lease_alive,load_journal,write_sector};
@@ -289,7 +290,7 @@ done:
     dolly_amiga_diagnostic_dispose(&reader);
     if(file && !Close(file) && !why) {
         out->replay=DOLLY_HFS_THREAD_UNVERIFIED;
-        message(out,"The FileDisk did not close cleanly. Keep the external restore file.");
+        message(out,DOLLY_TEXT(HFTX_CLOSE));
     }
     if(exclusive && slot && *slot) {UnLock(*slot);*slot=0;}
     if(slot && !*slot && parent && fib) {
@@ -300,10 +301,10 @@ done:
          * consumed handle still binds parent, handler, name, key and size. */
         *slot=anchored_reopen(parent,fib,handler,ACCESS_READ,!file);
         if(!*slot) {
-            if(!out->error[0])message(out,"The FileDisk was verified; reselect it before further work.");
+            if(!out->error[0])message(out,DOLLY_TEXT(HFTX_RESELECT_VERIFIED));
             else {
                 size_t used=strlen(out->error);
-                snprintf(out->error+used,sizeof(out->error)-used," Reselect the FileDisk.");
+                snprintf(out->error+used,sizeof(out->error)-used," %s",DOLLY_TEXT(HFTX_RESELECT));
             }
         }
     }

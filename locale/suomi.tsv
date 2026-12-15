@@ -793,3 +793,19 @@ HFS_DIAG_GRAPH_BAD_KEY_ORDER	HFS-luettelon avaimet ovat kahdentuneet tai väär�
 HFS_DIAG_GRAPH_ORDER_INCOMPLETE	HFS-luettelon avainjärjestys jäi tarkistamatta: nimien lajittelua ei ole varmennettu.
 HFS_DIAG_EXT_INDEX_INVALID	HFS Extents Overflow -indeksi tai avainjärjestys on virheellinen.
 HFS_DIAG_EXT_INDEX_INCOMPLETE	HFS Extents Overflow -indeksin tarkistus jäi kesken.
+HFTX_OPEN	Irrotettua HFS Standard -FileDiskiä ei voitu avata.
+HFTX_VALID_FILE	Valitse kelvollinen HFS-palautustiedosto toiselta taltiolta, ei RAM:-taltiolta.
+HFTX_NEW_FILE	Valitse uusi palautustiedosto toiselta taltiolta, ei RAM:-taltiolta.
+HFTX_IDENTITY	Irrotettua FileDiskiä ei voitu tunnistaa.
+HFTX_LOCK	FileDiskiä ei voitu lukita yksinomaiseen käyttöön. Tavuja ei muutettu.
+HFTX_REOPEN	Yksinomaisesti lukittua FileDiskiä ei voitu avata uudelleen ja varmentaa.
+HFTX_CHANGED	FileDisk muuttui tarkistuksen jälkeen. Tähän tilaan ei voi luoda palautustiedostoa.
+HFTX_MEMORY	Muisti ei riitä HFS-lokipuskuriin.
+HFTX_PUBLISH	Palautustiedostoa ei voitu tallentaa pysyvästi. FileDiskiin ei kirjoitettu tavuja.
+HFTX_FLUSH	Palautustiedoston taltion puskuria ei voitu tyhjentää. FileDiskiin ei kirjoitettu tavuja.
+HFTX_CLOSE	FileDisk ei sulkeutunut oikein. Säilytä ulkoinen palautustiedosto.
+HFTX_RESELECT_VERIFIED	FileDisk varmennettiin. Valitse se uudelleen ennen seuraavaa toimintoa.
+HFTX_RESELECT	Valitse FileDisk uudelleen.
+HFTX_REVIEW_CHANGED	HFS-korjaussuunnitelma muuttui. Aja Disk Vet uudelleen ennen kirjoitusta.
+HFTX_SELECT	Valitse HFS-palautustiedosto
+HFTX_SAVE	Tallenna HFS-palautustiedosto

@@ -793,3 +793,19 @@ HFS_DIAG_GRAPH_BAD_KEY_ORDER	Klíče katalogu HFS jsou duplicitní nebo mají ch
 HFS_DIAG_GRAPH_ORDER_INCOMPLETE	Pořadí klíčů HFS nelze plně ověřit: neověřená pravidla řazení názvů.
 HFS_DIAG_EXT_INDEX_INVALID	Neplatný index Extents Overflow HFS nebo pořadí jeho klíčů.
 HFS_DIAG_EXT_INDEX_INCOMPLETE	Kontrola indexu Extents Overflow HFS nedokončena.
+HFTX_OPEN	Odpojený FileDisk HFS Standard se nepodařilo otevřít.
+HFTX_VALID_FILE	Vyberte platný soubor obnovy HFS z jiného svazku, nikoli z RAM:.
+HFTX_NEW_FILE	Zvolte nový soubor obnovy na jiném svazku, nikoli v RAM:.
+HFTX_IDENTITY	Nepodařilo se zjistit totožnost odpojeného FileDisku.
+HFTX_LOCK	Výhradní zámek FileDisku se nepodařilo získat. Žádné bajty se nezměnily.
+HFTX_REOPEN	FileDisk s výhradním zámkem nešlo znovu otevřít a ověřit.
+HFTX_CHANGED	FileDisk se od kontroly změnil. Pro tento stav nelze vytvořit soubor obnovy.
+HFTX_MEMORY	Nedostatek paměti pro vyrovnávací paměť žurnálu HFS.
+HFTX_PUBLISH	Soubor obnovy nešlo uložit a potvrdit na disku. Do FileDisku se nezapsal žádný bajt.
+HFTX_FLUSH	Vyrovnávací paměť svazku souboru obnovy nešlo vyprázdnit. Do FileDisku se nic nezapsalo.
+HFTX_CLOSE	FileDisk se neuzavřel správně. Zachovejte externí soubor obnovy.
+HFTX_RESELECT_VERIFIED	FileDisk byl ověřen. Před další prací jej znovu vyberte.
+HFTX_RESELECT	Vyberte FileDisk znovu.
+HFTX_REVIEW_CHANGED	Plán opravy HFS se změnil. Před zápisem spusťte Disk Vet znovu.
+HFTX_SELECT	Vyberte soubor obnovy HFS
+HFTX_SAVE	Uložit soubor obnovy HFS

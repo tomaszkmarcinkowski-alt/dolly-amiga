@@ -793,3 +793,19 @@ HFS_DIAG_GRAPH_BAD_KEY_ORDER	HFS-Katalogschlüssel sind doppelt oder falsch sort
 HFS_DIAG_GRAPH_ORDER_INCOMPLETE	HFS-Katalogreihenfolge nicht vollständig geprüft: Namenssortierung nicht verifiziert.
 HFS_DIAG_EXT_INDEX_INVALID	HFS-Extents-Overflow-Index oder Schlüsselreihenfolge ungültig.
 HFS_DIAG_EXT_INDEX_INCOMPLETE	Prüfung des HFS-Extents-Overflow-Index unvollständig.
+HFTX_OPEN	Das ausgehängte HFS-Standard-FileDisk ließ sich nicht öffnen.
+HFTX_VALID_FILE	Gültige HFS-Wiederherstellungsdatei auf einem anderen Volume wählen, nicht in RAM:.
+HFTX_NEW_FILE	Neue Wiederherstellungsdatei auf einem anderen Volume wählen, nicht in RAM:.
+HFTX_IDENTITY	Identität des ausgehängten FileDisk konnte nicht erfasst werden.
+HFTX_LOCK	FileDisk konnte nicht exklusiv gesperrt werden. Keine Bytes geändert.
+HFTX_REOPEN	Exklusiv gesperrtes FileDisk nicht erneut geöffnet und verifiziert.
+HFTX_CHANGED	FileDisk wurde nach der Prüfung geändert. Keine Wiederherstellungsdatei für diesen Zustand.
+HFTX_MEMORY	Nicht genug Speicher für den HFS-Journalpuffer.
+HFTX_PUBLISH	Wiederherstellungsdatei nicht dauerhaft gespeichert. Keine FileDisk-Bytes geschrieben.
+HFTX_FLUSH	Schreibpuffer des Wiederherstellungsvolumes nicht geleert. Keine FileDisk-Bytes geschrieben.
+HFTX_CLOSE	Fehler beim Schließen des FileDisk. Externe Wiederherstellungsdatei behalten.
+HFTX_RESELECT_VERIFIED	FileDisk verifiziert. Vor der weiteren Arbeit erneut auswählen.
+HFTX_RESELECT	FileDisk erneut auswählen.
+HFTX_REVIEW_CHANGED	HFS-Reparaturplan geändert. Disk Vet vor dem Schreiben erneut ausführen.
+HFTX_SELECT	HFS-Wiederherstellungsdatei wählen
+HFTX_SAVE	HFS-Wiederherstellungsdatei speichern

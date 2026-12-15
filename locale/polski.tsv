@@ -793,3 +793,19 @@ HFS_DIAG_GRAPH_BAD_KEY_ORDER	Klucze katalogu HFS są powielone lub w złej kolej
 HFS_DIAG_GRAPH_ORDER_INCOMPLETE	Nie sprawdzono całej kolejności kluczy HFS: niezweryfikowane reguły sortowania nazw.
 HFS_DIAG_EXT_INDEX_INVALID	Nieprawidłowy indeks Extents Overflow HFS lub kolejność jego kluczy.
 HFS_DIAG_EXT_INDEX_INCOMPLETE	Sprawdzanie indeksu Extents Overflow HFS nieukończone.
+HFTX_OPEN	Nie udało się otworzyć odłączonego FileDisku HFS Standard.
+HFTX_VALID_FILE	Wybierz poprawny plik przywracania HFS z innego wolumenu, nie z RAM:.
+HFTX_NEW_FILE	Wybierz nowy plik przywracania na innym wolumenie, nie w RAM:.
+HFTX_IDENTITY	Nie udało się ustalić tożsamości odłączonego FileDisku.
+HFTX_LOCK	Nie udało się uzyskać wyłącznej blokady FileDisku. Nie zmieniono żadnych bajtów.
+HFTX_REOPEN	Nie udało się ponownie otworzyć i sprawdzić FileDisku z wyłączną blokadą.
+HFTX_CHANGED	FileDisk zmienił się po weryfikacji. Nie można utworzyć pliku przywracania dla tego stanu.
+HFTX_MEMORY	Za mało pamięci na bufor dziennika HFS.
+HFTX_PUBLISH	Nie udało się zapisać i utrwalić pliku przywracania. Nie zapisano żadnych bajtów w FileDisku.
+HFTX_FLUSH	Nie udało się opróżnić bufora zapisu wolumenu pliku przywracania. Nic nie zapisano w FileDisku.
+HFTX_CLOSE	FileDisk nie zamknął się poprawnie. Zachowaj zewnętrzny plik przywracania.
+HFTX_RESELECT_VERIFIED	FileDisk zweryfikowano. Wybierz go ponownie przed kolejną operacją.
+HFTX_RESELECT	Wybierz FileDisk ponownie.
+HFTX_REVIEW_CHANGED	Plan naprawy HFS zmienił się. Przed zapisem ponownie uruchom Disk Vet.
+HFTX_SELECT	Wybierz plik przywracania HFS
+HFTX_SAVE	Zapisz plik przywracania HFS

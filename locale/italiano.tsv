@@ -793,3 +793,19 @@ HFS_DIAG_GRAPH_BAD_KEY_ORDER	Le chiavi del catalogo HFS sono duplicate o fuori o
 HFS_DIAG_GRAPH_ORDER_INCOMPLETE	Ordine delle chiavi HFS non verificato per intero: ordinamento dei nomi non convalidato.
 HFS_DIAG_EXT_INDEX_INVALID	Indice Extents Overflow HFS o ordine delle chiavi non valido.
 HFS_DIAG_EXT_INDEX_INCOMPLETE	Verifica dell'indice Extents Overflow HFS incompleta.
+HFTX_OPEN	Impossibile aprire il FileDisk HFS Standard scollegato.
+HFTX_VALID_FILE	Seleziona un file di ripristino HFS valido su un altro volume, non su RAM:.
+HFTX_NEW_FILE	Scegli un nuovo file di ripristino su un altro volume, non su RAM:.
+HFTX_IDENTITY	Impossibile identificare il FileDisk originale scollegato.
+HFTX_LOCK	Impossibile bloccare il FileDisk in esclusiva. Nessun byte modificato.
+HFTX_REOPEN	Impossibile riaprire e verificare il FileDisk bloccato in esclusiva.
+HFTX_CHANGED	Il FileDisk è cambiato dopo la verifica. Nessun file di ripristino per questo stato.
+HFTX_MEMORY	Memoria insufficiente per il buffer del registro HFS.
+HFTX_PUBLISH	Impossibile salvare il file di ripristino in modo permanente. Nessun byte scritto nel FileDisk.
+HFTX_FLUSH	Impossibile svuotare il buffer del volume di ripristino. Nessun byte scritto nel FileDisk.
+HFTX_CLOSE	Errore alla chiusura del FileDisk. Conserva il file di ripristino esterno.
+HFTX_RESELECT_VERIFIED	FileDisk verificato. Selezionalo di nuovo prima di proseguire.
+HFTX_RESELECT	Seleziona di nuovo il FileDisk.
+HFTX_REVIEW_CHANGED	Il piano di riparazione HFS è cambiato. Esegui di nuovo Disk Vet prima di scrivere.
+HFTX_SELECT	Seleziona file di ripristino HFS
+HFTX_SAVE	Salva file di ripristino HFS

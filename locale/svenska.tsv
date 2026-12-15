@@ -793,3 +793,19 @@ HFS_DIAG_GRAPH_BAD_KEY_ORDER	HFS-katalogens nycklar är dubblerade eller i fel o
 HFS_DIAG_GRAPH_ORDER_INCOMPLETE	HFS-katalogens nyckelordning kontrollerades inte helt: osäker namnsortering.
 HFS_DIAG_EXT_INDEX_INVALID	HFS Extents Overflow-indexet eller nyckelordningen är ogiltig.
 HFS_DIAG_EXT_INDEX_INCOMPLETE	Kontrollen av HFS Extents Overflow-indexet slutfördes inte.
+HFTX_OPEN	Den frånkopplade HFS Standard-FileDisken kunde inte öppnas.
+HFTX_VALID_FILE	Välj en giltig HFS-återställningsfil på en annan volym, inte på RAM:.
+HFTX_NEW_FILE	Välj en ny återställningsfil på en annan volym, inte på RAM:.
+HFTX_IDENTITY	Den frånkopplade FileDiskens identitet kunde inte registreras.
+HFTX_LOCK	FileDisken kunde inte låsas exklusivt. Inga byte ändrades.
+HFTX_REOPEN	Den exklusivt låsta FileDisken kunde inte öppnas igen och verifieras.
+HFTX_CHANGED	FileDisken ändrades efter granskningen. Ingen återställningsfil kan skapas för detta tillstånd.
+HFTX_MEMORY	För lite minne för HFS-journalens buffert.
+HFTX_PUBLISH	Återställningsfilen kunde inte sparas beständigt. Inga byte skrevs till FileDisk.
+HFTX_FLUSH	Volymens skrivbuffert kunde inte tömmas. Inga byte skrevs till FileDisk.
+HFTX_CLOSE	FileDisken stängdes inte korrekt. Behåll den externa återställningsfilen.
+HFTX_RESELECT_VERIFIED	FileDisken verifierades. Välj den igen innan du fortsätter.
+HFTX_RESELECT	Välj FileDisken igen.
+HFTX_REVIEW_CHANGED	HFS-reparationsplanen har ändrats. Kör Disk Vet igen innan du skriver.
+HFTX_SELECT	Välj HFS-återställningsfil
+HFTX_SAVE	Spara HFS-återställningsfil

@@ -118,8 +118,8 @@ class CatalogTests(unittest.TestCase):
                 self.assertNotEqual(entries[739], entries[740])
 
         for line in SOURCE.read_text(encoding="utf-8").splitlines():
-            match = re.fullmatch(r'DOLLY_MESSAGE\((\d+), ((?:VET7_|HFS_DIAG_)\w+), "([^"]+)"\)', line)
-            if not match or match[2].endswith("_TITLE"):
+            match = re.fullmatch(r'DOLLY_MESSAGE\((\d+), ((?:VET7_|HFS_DIAG_|HFTX_)\w+), "([^"]+)"\)', line)
+            if not match or match[2].endswith("_TITLE") or match[2] in {"HFTX_SELECT", "HFTX_SAVE"}:
                 continue
             ident, key, fallback = int(match[1]), match[2], match[3].encode("ascii")
             prefix = b"[LIMIT] CNID 4294967295: " if key.startswith("HFS_DIAG_GRAPH_") else b"[ERR!] "
@@ -127,6 +127,9 @@ class CatalogTests(unittest.TestCase):
                 with self.subTest(name=name, key=key):
                     shown = entries.get(ident, fallback)
                     self.assertLessEqual(len(prefix + shown) + 1, 116)
+                    if key.startswith("HFTX_"):
+                        suffix = entries.get(808, b"Reselect the FileDisk.")
+                        self.assertLessEqual(len(shown) + 1 + len(suffix) + 1, 192)
 
     def test_reject_duplicate_and_unencodable_strings(self):
         with tempfile.TemporaryDirectory() as temp:
