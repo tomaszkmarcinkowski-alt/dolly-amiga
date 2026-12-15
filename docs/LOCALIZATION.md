@@ -98,9 +98,10 @@ standard AmigaOS actions.
 
 ## Release checklist
 
-1. Run `python3 tools/locale_release_diff.py --base <previous-release-tag> --head HEAD`
-   and retain its output with the release review. It reports additions,
-   edits and deletions by stable ID, plus languages whose text changed.
+1. Run `python3 tools/locale_release_diff.py --base <previous-release-tag> --head HEAD --review-tsv Dolly-label-review.tsv`.
+   Keep the UTF-8 spreadsheet-ready export and command output with the
+   release review. The export includes every label and all seven translations;
+   the command output lists additions, edits and deletions by stable ID.
 2. Review every added or changed English label in all seven languages.
    Review the context and width even when a translation can remain
    unchanged. Record the decision with the release review.
