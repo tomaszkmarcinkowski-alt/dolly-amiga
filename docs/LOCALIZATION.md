@@ -25,6 +25,13 @@ Use the variant that matches your Polish system font. Stock classic
 shared `polski` language name. Dolly therefore does not auto-detect it or
 change system fonts or preferences.
 
+A visible symptom of a mismatched pair is `otworzyę` in the
+Disk Vet window-open error. The AmigaPL catalog correctly stores the
+final **ć** as `EA`, but an ISO-8859-2 font draws that byte as **ę**.
+For an ISO-8859-2 font, use the ISO variant, which stores **ć** as
+`E6`. Copy the matching catalog only into Dolly's own `Catalogs/polski`
+directory and restart Dolly; no system-wide change is needed.
+
 From Dolly's installation drawer in an Amiga Shell:
 
 ```text

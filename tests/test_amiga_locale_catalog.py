@@ -106,6 +106,13 @@ class CatalogTests(unittest.TestCase):
                     loaded[name] = entries
         self.assertEqual(loaded["polski-iso"][25], "Źródło".encode("iso8859_2"))
         self.assertNotEqual(loaded["polski-iso"][25], loaded["polski"][25])
+        # A plain Disk Vet failure exposed a mixed AmigaPL/ISO display.
+        # Both catalogs are correct in isolation; a Latin-2 font cannot
+        # render the AmigaPL byte for the final Polish ć.
+        self.assertEqual(loaded["polski"][527], b"Nie mo\xfbna otworzy\xea Disk Vet.")
+        self.assertEqual(loaded["polski-iso"][527].decode("iso8859_2"),
+                         "Nie można otworzyć Disk Vet.")
+        self.assertIn("otworzyę", loaded["polski"][527].decode("iso8859_2"))
         self.assertEqual(loaded["czech"], loaded["čeština"])
         self.assertEqual(loaded["czech"][32], b"C\xedl...")
         self.assertEqual(loaded["czech-e2"], loaded["čeština-e2"])
