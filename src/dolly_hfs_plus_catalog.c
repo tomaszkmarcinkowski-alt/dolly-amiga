@@ -23,7 +23,9 @@ typedef struct PlusIndex {
     DollyHfsPlusLossReview *losses;
     MacCatalogRecordFn visit;
     void *visit_ctx;
-    uint32_t bad_id;
+    uint32_t bad_id,wrapped_legacy;
+    unsigned legacy_systems,legacy_finders;
+    MacFork legacy_system,legacy_finder;
     MacNameMode names;
     const char *why;
 } PlusIndex;
@@ -283,6 +285,15 @@ static int inventory_record(void *context,uint32_t parent,const unsigned char *n
     if(data.logical>0x7fffffffu || resource.logical>0x7fffffffu)
         return inventory_refuse(c,id,"A file fork exceeds the initial Classic HFS size limit.");
     if(!claim_fork(c,id,&data) || !claim_fork(c,id,&resource))return 0;
+    if(c->wrapped_legacy && parent==c->wrapped_legacy) {
+        if(!memcmp(r+48,"zsys",4)) {
+            if(++c->legacy_systems==1u && !memcmp(r+52,"MACS",4) &&
+               !strcmp(item->name,"System"))c->legacy_system=resource;
+        }else if(!memcmp(r+48,"FNDR",4)) {
+            if(++c->legacy_finders==1u && !memcmp(r+52,"MACS",4) &&
+               !strcmp(item->name,"Finder"))c->legacy_finder=data.logical?data:resource;
+        }
+    }
     report->files++;
     if(resource.logical)report->files_with_resources++;
     report->data_bytes+=data.logical;
@@ -444,23 +455,33 @@ static int loss_record(void *context,const unsigned char *record,unsigned length
     return 1;
 }
 
-/* finderInfo[0] may also name the OS X startup directory. Only use
- * this legacy candidate if both HFS Plus headers agree and the existing
- * Classic probe corroborates the folder and a unique typed System file
- * with a parseable vers resource. Never infer blessing from its name. */
+/* finderInfo[0] can also refer to an OS X directory. Do not infer
+ * blessing from a name. Preserve the original mirrored legacy case.
+ * Apple TN1150 allows an alternate HFS Plus header to omit mutable
+ * Finder state: a verified Classic wrapper with a zero alternate hint
+ * additionally needs unique local 8.1 System and Finder payloads. */
 static void recover_legacy_blessing(PlusIndex *c,const unsigned char *h,const MacFork *catalog) {
     const uint32_t candidate=u32(h+80);
     if(c->report->classic_folder || !candidate || candidate==u32(h+100))return;
     const PlusItem *folder=inventory_find(c,candidate);
     if(!folder || folder->kind!=1)return;
-    unsigned char alt[SECTOR];
+    unsigned char alt[SECTOR],edge;
     const MacSpan *v=c->span;
     if(!dolly_mac_span_read(v,v->bytes-2u*SECTOR,alt,sizeof(alt)) ||
-       u16(alt)!=0x482b || u16(alt+2)!=4 || u32(alt+80)!=candidate ||
-       u32(alt+92) || u32(alt+100)==candidate)
-        return;
-    if(dolly_mac_catalog_system(v,catalog,1,candidate).status
-       !=DOLLY_MAC_SYSTEM_VERSION_FOUND)return;
+       u16(alt)!=0x482b || u16(alt+2)!=4 ||
+       u32(alt+92) || u32(alt+100)==candidate)return;
+    const uint32_t alternate_hint=u32(alt+80);
+    if(alternate_hint==candidate) {
+        if(dolly_mac_catalog_system(v,catalog,1,candidate).status
+           !=DOLLY_MAC_SYSTEM_VERSION_FOUND)return;
+    }else {
+        if(alternate_hint || c->wrapped_legacy!=candidate || !c->report->ownership_verified ||
+           u32(h+100) || u32(alt+100) || c->legacy_systems!=1u || c->legacy_finders!=1u ||
+           !c->legacy_system.logical || !c->legacy_finder.logical ||
+           !dolly_mac_read_system_boot(v,&c->legacy_system,NULL) ||
+           !dolly_mac_read_fork(v,&c->legacy_finder,0,&edge,1) ||
+           !dolly_mac_read_fork(v,&c->legacy_finder,c->legacy_finder.logical-1u,&edge,1))return;
+    }
     c->report->classic_folder=candidate;
     strcpy(c->report->classic_name,folder->name);
 }
@@ -527,7 +548,8 @@ const char *dolly_hfs_plus_read_inventory(DollyBlockSource *source,uint64_t star
     const uint64_t items=(uint64_t)u32(h+32)+u32(h+36)+1u;
     if(items>DOLLY_HFS_PLUS_CATALOG_LIMIT)return "Catalog exceeds the initial conversion item limit.";
     PlusIndex c={.capacity=(unsigned)items,.span=&volume,.report=&report,.losses=loss_review,
-                 .visit=visit,.visit_ctx=visit_ctx,.names=names};
+                 .visit=visit,.visit_ctx=visit_ctx,.names=names,
+                 .wrapped_legacy=headers.volume_start!=start && !u32(h+92)?u32(h+80):0};
     c.items=calloc(c.capacity,sizeof(*c.items));
     c.threads=calloc(c.capacity,sizeof(*c.threads));
     const char *why=NULL;

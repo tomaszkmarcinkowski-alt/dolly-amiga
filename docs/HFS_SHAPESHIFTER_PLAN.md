@@ -1283,7 +1283,14 @@ extraction during HFS+ conversion, validation against the projected
 Classic names, and a cold boot of a fully converted source. No
 generation or bootability promise was added to Dolly in this step.
 
-The HFS Standard writer now uses that candidate for flat HFS+ conversion.
+A verified Classic wrapper from Polish Mac OS 8.1 may carry the legacy
+startup CNID only in the primary embedded FinderInfo[0] field. In that
+case Dolly accepts the hint only after ownership verification and finding
+a unique readable typed System/Finder pair in that directory, including the
+qualified 8.1 boot resource. Conflicting nonzero hints and OS X startup
+fields do not qualify. The source's outer startup shim remains unused.
+
+The HFS Standard writer now uses that candidate for HFS+ conversion.
 It needs exactly one typed Mac OS 8.1 System file and a typed Finder
 with representable matching names in the projected blessed folder.
 The fork reader locates unique bounded resources and requires a

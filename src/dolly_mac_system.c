@@ -133,7 +133,7 @@ int dolly_mac_read_system_boot(const MacSpan *v,const MacFork *f,unsigned char *
        entry<122u || entry>sizeof(boot)-2u || (entry&1u) ||
        boot[10]!=6 || memcmp(boot+11,"System",6) ||
        boot[26]!=6 || memcmp(boot+27,"Finder",6))return 0;
-    memcpy(out,boot,sizeof(boot));
+    if(out)memcpy(out,boot,sizeof(boot));
     return 1;
 }
 

@@ -646,6 +646,44 @@ def main(tool, dispatch=None):
             blob[data+16:data+16+len(startup)] = startup
             return blob
 
+        # Polish Mac OS 8.1's native HFS wrapper preserved FinderInfo[0]
+        # only in the active inner header. Exact typed, readable payloads
+        # corroborate it; the outer Classic shell is not the witness.
+        for variant in ('native8.1', 'flat', 'conflict', 'osx', 'wrong-finder',
+                        'wrong-creator', 'no-finder', 'duplicate-system', 'bad-boot'):
+            others = ('DuplicateSystem',) if variant == 'duplicate-system' else ()
+            finder = None if variant == 'no-finder' else 'Finder'
+            sample = build_ownership(file='System', sibling=finder, additional=others)
+            primary, alternate = 2*SECTOR, len(sample)-2*SECTOR
+            write(sample, primary+80, 'I', 80)
+            write(sample, alternate+80, 'I', 2 if variant == 'conflict' else 0)
+            write(sample, primary+92, 'I', 0)
+            write(sample, alternate+92, 'I', 0)
+            if variant == 'osx':
+                write(sample, primary+100, 'I', 99)
+            sysrec = fork_record_offset(sample, 'System')
+            sample[sysrec+48:sysrec+56] = b'zsysMACS'
+            if finder:
+                findrec = fork_record_offset(sample, finder)
+                sample[findrec+48:findrec+56] = {
+                    'wrong-finder': b'APPLMACS',
+                    'wrong-creator': b'FNDRTEST',
+                }.get(variant, b'FNDRMACS')
+            if others:
+                rec = fork_record_offset(sample, others[0])
+                sample[rec+48:rec+56] = b'zsysMACS'
+            system_boot_resource = boot_resource(boot_id=2 if variant == 'bad-boot' else 1)
+            write(sample, sysrec+168, 'Q', len(system_boot_resource))
+            sample[9*BLOCK:9*BLOCK+len(system_boot_resource)] = system_boot_resource
+            blob = sample if variant == 'flat' else hfs_wrapper(sample)
+            convert(blob, b'Verified new HFS Standard image', True)
+            target = destination.read_bytes()
+            blessed = variant == 'native8.1'
+            assert target[:1024] == (startup if blessed else bytes(1024)), variant
+            for header in (2*SECTOR, len(target)-2*SECTOR):
+                assert struct.unpack_from('>I', target, header+92)[0] == (80 if blessed else 0), variant
+            destination.unlink()
+
         for variant in ('valid', 'split', 'version', 'wrong-id', 'duplicate',
                         'wrong-finder-type', 'wrong-system-name', 'invalid-jump',
                         'no-blessing', 'wrong-size', 'truncated-map', 'different-finder-name'):
