@@ -1,4 +1,5 @@
 #include "dolly_ffs_analyze.h"
+#include "dolly_ffs_relocate.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -871,7 +872,7 @@ typedef struct FfsResizeSector {
 } FfsResizeSector;
 
 typedef struct FfsResizeSource {
-    DollyBlockSource *source;
+    DollyBlockSource *source,*owned_projection;
     FfsResizeSector *sectors;
     uint64_t start,length;
     size_t count,capacity;
@@ -939,8 +940,41 @@ static DollyBlockReadResult read_resize_source(void *context,uint64_t offset,
 
 static void close_resize_source(void *context) {
     FfsResizeSource *resize=context;
+    dolly_block_close(resize->owned_projection);
     free(resize->sectors);
     free(resize);
+}
+
+static int needs_payload(const DollyFfsReport *r) {
+    return r->shrink_bitmap_pages &&
+        ((!r->shrink_root_reuses_bitmap && r->shrink_root_placement==DOLLY_FFS_ROOT_OCCUPIED) ||
+         r->used_outside_target>(uint64_t)r->shrink_discarded_outside+
+        (unsigned)r->shrink_root_outside+r->shrink_required_pages_outside+
+        r->shrink_required_extensions_outside);
+}
+
+const char *dolly_ffs_plan_resize(DollyBlockSource *source,uint64_t start,uint64_t length,
+                                  uint32_t bytes,uint32_t reserved,uint32_t dos,uint64_t target,
+                                  DollyFfsReport *report,DollyFfsProgress progress) {
+    const char *error=dolly_ffs_analyze_with_progress(source,start,length,bytes,reserved,
+                                                       dos,target,report,progress);
+    if(error || !needs_payload(report))return error;
+    DollyBlockSource *view=NULL;
+    uint32_t count=0,lists=0,headers=0,dirs=0,aux=0,fingerprint=0;
+    error=dolly_ffs_relocate_payload(source,start,report,&view,&count,&lists,&headers,&dirs,&aux,&fingerprint);
+    if(!error) {
+        error=dolly_ffs_analyze(view,0,length,bytes,reserved,dos,target,report);
+        dolly_block_close(view);
+    }
+    if(!error) {
+        report->shrink_payload_blocks=count;
+        report->shrink_file_list_blocks=lists;
+        report->shrink_file_headers=headers;
+        report->shrink_directory_headers=dirs;
+        report->shrink_auxiliary_blocks=aux;
+        report->shrink_payload_fingerprint=fingerprint;
+    }
+    return error;
 }
 
 const char *dolly_ffs_open_resized_source(DollyBlockSource *source,uint64_t start,uint64_t length,
@@ -958,9 +992,24 @@ const char *dolly_ffs_open_resized_source(DollyBlockSource *source,uint64_t star
     resize->source=source;
     resize->start=start;
     resize->length=length;
+    uint32_t count=0,lists=0,headers=0,dirs=0,aux=0,fingerprint=0;
+    const char *error=NULL;
+    if(allow_bitmap_relocation && target<length) {
+        DollyFfsReport original;
+        error=dolly_ffs_analyze(source,start,length,block_bytes,reserved,0,target,&original);
+        if(!error && needs_payload(&original)) {
+            error=dolly_ffs_relocate_payload(source,start,&original,&resize->owned_projection,
+                                                       &count,&lists,&headers,&dirs,&aux,&fingerprint);
+            if(!error) {
+                resize->source=resize->owned_projection;
+                resize->start=0;
+            }
+        }
+        if(error) {close_resize_source(resize);return error;}
+    }
     const ResizeOutput output={stage_resize_sector,resize,allow_bitmap_relocation};
-    const char *error=analyze(source,start,length,block_bytes,reserved,0,target,
-                              report,NULL,NULL,NULL,&output);
+    error=analyze(resize->source,resize->start,length,block_bytes,reserved,0,target,
+                  report,NULL,NULL,NULL,&output);
     if(!error) {
         qsort(resize->sectors,resize->count,sizeof(*resize->sectors),compare_resize_sector);
         for(size_t i=1u;i<resize->count;++i)
@@ -973,6 +1022,19 @@ const char *dolly_ffs_open_resized_source(DollyBlockSource *source,uint64_t star
                                           resize,resized)!=DOLLY_BLOCK_OK)
         error="Cannot open the resized partition view.";
     if(error)close_resize_source(resize);
+    else if((count || lists || headers || dirs || aux) && !dolly_ffs_relocation_clean(*resized,0,target,block_bytes,reserved,report->dos_type)) {
+        dolly_block_close(*resized);
+        *resized=NULL;
+        error="The shortened OFS/FFS volume did not pass complete ownership verification.";
+    }
+    if(!error) {
+        report->shrink_payload_blocks=count;
+        report->shrink_file_list_blocks=lists;
+        report->shrink_file_headers=headers;
+        report->shrink_directory_headers=dirs;
+        report->shrink_auxiliary_blocks=aux;
+        report->shrink_payload_fingerprint=fingerprint;
+    }
     return error;
 }
 

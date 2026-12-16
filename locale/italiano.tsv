@@ -1128,3 +1128,26 @@ IMGRC_APM_CHOICES_FAIL	Impossibile preparare le opzioni di esportazione Macintos
 IMGRC_MAC_RAW_LIMIT	Nessuna esportazione Macintosh entra in un singolo file RAW sotto 2 GiB.
 IMGRC_NEEDS_RAW	Scegli un'immagine RAW. L'esportazione ShapeShifter usa un solo file RAW sotto 2 GiB.
 IMGRC_MAC_CONFIRM_FAIL	Impossibile raccogliere gli avvisi sull'esportazione Macintosh.
+RELOC_FFS_DATA	Spostamento dati OFS/FFS
+RELOC_FFS_BITMAP	Spostamento mappa di allocazione FFS
+RELOC_PFS_DATA	Spostamento blocchi PFS/3
+RELOC_PFS_VERIFY	Le aree contigue dei file vengono spostate per intero. La rilettura della destinazione è obbligatoria.
+RELOC_SFS_DATA	Spostamento blocchi SFS
+WIN_GEOMETRY_WIDTH	larghezza insufficiente
+WIN_GEOMETRY_HEIGHT	altezza insufficiente
+WIN_GEOMETRY_BOTH	larghezza e altezza insufficienti
+WIN_OPEN_FAILED	%s: impossibile aprire la finestra.
+WIN_GEOMETRY_FAILED	%s: %s.\nRichiesto: %ld x %ld. Disponibile: %ld x %ld.
+WIN_TOPAZ_TRIED	Il tentativo con Topaz/8 non è riuscito.
+VET_SNAPSHOT_TITLE	Backup dei metadati Unformat
+VET_SNAPSHOT_SAVE	Salva backup dei metadati
+VET_SNAPSHOT_SAVE_DESC	Salva metadati e checksum senza il contenuto dei file. La sorgente non cambia.
+VET_SNAPSHOT_LOAD	Ripristina da backup dei metadati
+VET_SNAPSHOT_LOAD_DESC	Confronta il backup con l'immagine corrente. Il ripristino scrive solo in un nuovo file.
+VET_SNAPSHOT_DATED	Data del backup: %s %s. Ripristinare queste directory in un nuovo file? La sorgente e il backup non cambiano.
+VET_SNAPSHOT_REFUSED	Impossibile verificare o salvare il risultato. La sorgente e i file esistenti non sono stati modificati.
+VET_SNAPSHOT_SAVED	Backup dei metadati Unformat salvato e verificato.
+VET_SNAPSHOT_UNCERTAIN	Un nuovo file è stato salvato, ma non è stato possibile verificarlo alla riapertura. Non usarlo come backup verificato.
+VET_SNAPSHOT_COPY_VERIFIED	Copia ripristinata e verificata. La sorgente e il backup non sono stati modificati.
+XFER_PFS_RESIZE_CHECK	Verifica dell'allocazione e dei dati PFS/3...
+XFER_PFS_RESIZE_RECHECK	Nuova verifica dei dati PFS/3 prima della scrittura...

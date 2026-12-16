@@ -1128,3 +1128,26 @@ IMGRC_APM_CHOICES_FAIL	Exportvalen för Macintosh kunde inte förberedas.
 IMGRC_MAC_RAW_LIMIT	Ingen Macintosh-export ryms i en enda RAW-fil under 2 GiB.
 IMGRC_NEEDS_RAW	Välj RAW-avbild. ShapeShifter-export skapar en enda RAW-fil under 2 GiB.
 IMGRC_MAC_CONFIRM_FAIL	Varningarna om Macintosh-export kunde inte samlas in.
+RELOC_FFS_DATA	Flytt av OFS/FFS-data
+RELOC_FFS_BITMAP	Flytt av FFS-bitkarta
+RELOC_PFS_DATA	Flytt av PFS/3-block
+RELOC_PFS_VERIFY	Sammanhängande filområden flyttas i sin helhet. Kontrolläsning av målet är obligatorisk.
+RELOC_SFS_DATA	Flytt av SFS-block
+WIN_GEOMETRY_WIDTH	för smalt
+WIN_GEOMETRY_HEIGHT	för lågt
+WIN_GEOMETRY_BOTH	för smalt och för lågt
+WIN_OPEN_FAILED	%s: fönstret gick inte att öppna.
+WIN_GEOMETRY_FAILED	%s: %s.\nKrävs: %ld x %ld. Tillgängligt: %ld x %ld.
+WIN_TOPAZ_TRIED	Ett nytt försök med Topaz/8 hjälpte inte.
+VET_SNAPSHOT_TITLE	Metadatakopia för Unformat
+VET_SNAPSHOT_SAVE	Spara metadatakopia
+VET_SNAPSHOT_SAVE_DESC	Spara metadata och kontrollsummor utan filinnehåll. Källan ändras inte.
+VET_SNAPSHOT_LOAD	Återställ från metadatakopia
+VET_SNAPSHOT_LOAD_DESC	Jämför kopian med den aktuella avbilden. Återställningen skriver bara till en ny fil.
+VET_SNAPSHOT_DATED	Kopians datum: %s %s. Återställa detta katalogträd till en ny fil? Källan och kopian ändras inte.
+VET_SNAPSHOT_REFUSED	Resultatet kunde inte verifieras eller sparas. Källan och befintliga filer ändrades inte.
+VET_SNAPSHOT_SAVED	Metadatakopian för Unformat sparades och verifierades.
+VET_SNAPSHOT_UNCERTAIN	En ny fil sparades men kunde inte verifieras efter att den öppnades igen. Använd den inte som verifierad säkerhetskopia.
+VET_SNAPSHOT_COPY_VERIFIED	Den återställda kopian verifierades. Källan och säkerhetskopian är oförändrade.
+XFER_PFS_RESIZE_CHECK	Kontrollerar blockallokering och data för PFS/3...
+XFER_PFS_RESIZE_RECHECK	Kontrollerar PFS/3-data igen före skrivning...

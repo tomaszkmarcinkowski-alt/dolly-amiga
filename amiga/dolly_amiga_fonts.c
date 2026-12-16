@@ -11,6 +11,7 @@
 #include <proto/graphics.h>
 #include <proto/intuition.h>
 #include <string.h>
+#include <stdio.h>
 
 extern struct GfxBase *GfxBase;
 extern struct Library *AslBase;
@@ -20,7 +21,7 @@ DollyFontChoice dolly_amiga_log_font_choice;
 static DollyFontChoice applied_choice,applied_log_choice;
 static struct TextFont *topaz,*screen_font,*gui_font,*log_font,*opened,*previous;
 static struct TextFont *opened_log,*previous_log;
-static struct TextAttr gui_attr,log_attr;
+static struct TextAttr gui_attr,log_attr,topaz_attr;
 
 static struct TextAttr font_attr(struct TextFont *font) {
     struct TextAttr attr;
@@ -56,6 +57,7 @@ static void choose_log_default(void) {
 int dolly_amiga_fonts_init(struct Screen *screen) {
     struct TextAttr fallback={(STRPTR)"topaz.font",8,FS_NORMAL,FPF_ROMFONT};
     topaz=validate_choice(OpenFont(&fallback),fallback.ta_YSize,1);
+    if(topaz)topaz_attr=font_attr(topaz);
     screen_font=screen->RastPort.Font?screen->RastPort.Font:topaz;
     if(!screen_font)return 0;
     DiskfontBase=OpenLibrary("diskfont.library",36);
@@ -83,6 +85,8 @@ void dolly_amiga_fonts_apply(void) {
     applied_log_choice=dolly_amiga_log_font_choice;
     choose_log_default();
 }
+struct TextFont *dolly_amiga_topaz(void) {return topaz;}
+struct TextAttr *dolly_amiga_topaz_attr(void) {return topaz?&topaz_attr:NULL;}
 int dolly_amiga_fonts_use_topaz(void) {
     if(!topaz || gui_font==topaz)return 0;
     gui_font=topaz;
@@ -158,4 +162,28 @@ int dolly_amiga_choose_font(struct Window *parent,DollyFontChoice *choice,int lo
     }
     FreeAslRequest(request);
     return ok;
+}
+
+
+void dolly_amiga_window_error(struct Window *parent,const char *name,
+                             const DollyWindowFit *fit,int retry) {
+    char body[448];
+    const char *why=fit->reason==1?DOLLY_TEXT(WIN_GEOMETRY_WIDTH):
+                    fit->reason==2?DOLLY_TEXT(WIN_GEOMETRY_HEIGHT):
+                    DOLLY_TEXT(WIN_GEOMETRY_BOTH);
+    if(!fit->reason)
+        snprintf(body,sizeof(body),DOLLY_FORMAT(WIN_OPEN_FAILED,"%s: the window could not be opened."),name);
+    else
+        snprintf(body,sizeof(body),DOLLY_FORMAT(WIN_GEOMETRY_FAILED,
+            "%s: %s.\nRequired: %ld x %ld. Available: %ld x %ld."),name,why,
+                 (long)fit->required_width,(long)fit->required_height,
+                 (long)fit->available_width,(long)fit->available_height);
+    if(retry) {
+        size_t used=strlen(body);
+        snprintf(body+used,sizeof(body)-used,"\n%s",DOLLY_TEXT(WIN_TOPAZ_TRIED));
+    }
+    /* Use the system requester, independent of Dolly's window measurements. */
+    struct EasyStruct msg={sizeof(msg),0,(STRPTR)"Dolly",(STRPTR)"%s",(STRPTR)"OK"};
+    ULONG args[]={(ULONG)body};
+    if(!EasyRequestArgs(parent,&msg,NULL,args))puts(body);
 }

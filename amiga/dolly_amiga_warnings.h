@@ -67,6 +67,7 @@ typedef struct DollyWarnings {
     const char *keep_text;
     int keep_window;
     struct Window *retained_window;
+    long retained_split; /* Divider position in thousandths of available width. */
     /* Optional presentation-only formatter for the selected row. Its
      * scratch output must live until the current rebuild returns. */
     const char *(*row_details)(const DollyWarning *,void *);

@@ -602,7 +602,19 @@ static int extent_anchors(DollyBlockSource *blocks,uint64_t start,uint64_t lengt
 }
 
 static int add_plugin_finding(void *context,const char *title,const char *details) {
-    return dolly_warning_add(context,title,details,"OK")!=NULL;
+    static const DollyMessage relocation_titles[]={
+        DOLLY_MSG_RELOC_FFS_DATA,DOLLY_MSG_RELOC_FFS_BITMAP,
+        DOLLY_MSG_RELOC_PFS_DATA,DOLLY_MSG_RELOC_SFS_DATA
+    };
+    const char *text=dolly_amiga_text_if_english(DOLLY_MSG_RELOC_PFS_VERIFY,details);
+    for(unsigned i=0;i<sizeof(relocation_titles)/sizeof(relocation_titles[0]);i++) {
+        const char *translated=dolly_amiga_text_if_english(relocation_titles[i],title);
+        if(translated) {
+            title=translated;
+            break;
+        }
+    }
+    return dolly_warning_add(context,title,text?text:details,"OK")!=NULL;
 }
 
 static DollyPluginRdbGeometry plugin_rdb_geometry(const DollySurfaceScan *disk) {
@@ -1026,7 +1038,11 @@ static DollyPluginRequest plugin_resize_request(const DollyAmigaTransfer *t,
         .target_disk_start=t->target.start,.source_sector_bytes=t->reader.sector_bytes,
         .target_sector_bytes=disk->sector_bytes,.source_rdb=plugin_rdb_geometry(&t->reader),
         .target_rdb=plugin_rdb_geometry(disk),.reserved=t->reader.rdb_reserved_blocks,
-        .dos_type=t->reader.rdb_dos_type};
+        .dos_type=t->reader.rdb_dos_type,
+        .recovery_choice=(!strcasecmp(t->reader.device.driver,t->device.driver) &&
+                          t->reader.device.unit!=t->device.unit &&
+                          t->target.length<dolly_block_size(input))
+                             ?DOLLY_PLUGIN_RELOCATION_TARGET_LOCKS:0u};
 }
 
 static int match_smart_range(void *context,uint64_t offset,uint64_t length) {
@@ -1669,7 +1685,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         disk->rdb_dos_type!=UINT32_C(0x48465300) || t->reader.rdb_dos_type!=UINT32_C(0x48465300) ||
         disk->sector_bytes!=512u || t->reader.sector_bytes!=512u ||
         !apple_rdb_target_safe(disk) || !apple_rdb_target_safe(&t->reader) ||
-        !dolly_shapeshifter_partition_fits(t->target.start,t->target.length) ||
+        shapeshifter_target_fit(t)==DOLLY_SHAPE_DEVICE_INVALID ||
         !dolly_shapeshifter_partition_fits(start_of(&t->reader),length_of(&t->reader)) ||
         !dolly_shapeshifter_file_fits(length_of(&t->reader)) ||
         !dolly_shapeshifter_file_fits(t->target.length))) {
@@ -2092,8 +2108,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             problem="The source filesystem could not be isolated.";
             goto fail;
         }
+        const int sfs_shrink=resize && t->target.length<length_of(&t->reader) && smart_block==512u &&
+                             dolly_allocation_family(t->reader.rdb_dos_type)==DOLLY_ALLOCATION_SFS;
         if(dolly_block_open_backend(length_of(&t->reader),
-                                    hfs_clone?read_hfs_clone_source:read_extent,keep_reader,
+                                    (hfs_clone || sfs_shrink)?read_hfs_clone_source:read_extent,keep_reader,
                                     t,&t->copy_extent)!=DOLLY_BLOCK_OK) {
             problem="Cannot allocate the copy source.";
             goto fail;
@@ -2153,6 +2171,10 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             t->resized_extent=result.view;
             t->hfs_projection=DOLLY_HFS_PROJECTION_RESIZE;
             input=t->resized_extent;
+            /* Route resized DeviceDisks through the same address-range
+             * approval, NSD checks and post-confirmation Apple validation
+             * as a raw copy. The plugin's volume-size bounds still apply. */
+            apple_format=DOLLY_APPLE_HFS;
             verify=1;
         } else if(!smart && !resize && disk->is_rdb_partition && disk->sector_bytes==512u) {
             problem=check_shapeshifter_write(t,input,&apple_format,0,0,&has_extended);
@@ -2203,8 +2225,12 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     if(smart || resize) {
         DollyPluginResult plugin_plan={0};
         if(resize && t->fs_plugin.segment) {
-            if(show_status)show_status("Checking the filesystem resize plan...");
             DollyPluginRequest request=plugin_resize_request(t,disk,input,(uint32_t)smart_block,DOLLY_PLUGIN_PLAN);
+            const int pfs_relocation=request.dos_type==UINT32_C(0x50465303) &&
+                request.recovery_choice==DOLLY_PLUGIN_RELOCATION_TARGET_LOCKS;
+            if(pfs_relocation && smart_progress)smart_progress(0u);
+            if(show_status)show_status(pfs_relocation?DOLLY_TEXT(XFER_PFS_RESIZE_CHECK):
+                                       "Checking the filesystem resize plan...");
             request.progress=smart_progress;
             request.finding=add_plugin_finding;
             request.context=&warnings;
@@ -2284,6 +2310,14 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         if(resize) {
             plugin_requirements=plugin_plan.write_requirements;
             if(plugin_requirements&DOLLY_PLUGIN_REQUIRE_READBACK)verify=1;
+            const DollyAllocationFamily family=dolly_allocation_family(t->reader.rdb_dos_type);
+            if((plugin_requirements&DOLLY_PLUGIN_REQUIRE_SOURCE_PRECHECK) &&
+               (family==DOLLY_ALLOCATION_SFS || family==DOLLY_ALLOCATION_PFS) &&
+               (strcasecmp(t->reader.device.driver,t->device.driver) ||
+                t->reader.device.unit==t->device.unit)) {
+                problem="PFS/3 and SFS relocation require separately selected units on the same driver.";
+                goto fail;
+            }
             snprintf(resize_details,sizeof(resize_details),"%.95s",plugin_plan.plan_details);
             if(!plugin_plan.write_ready) {
                 if(!dolly_amiga_read_guard_check(t->reader.mount_guard)) {
@@ -2659,9 +2693,14 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         goto fail;
     }
     if(resize) {
-        if(show_status)show_status("Preparing resized filesystem metadata...");
         DollyPluginRequest request=plugin_resize_request(t,disk,input,(uint32_t)smart_block,
                                                          DOLLY_PLUGIN_STAGE);
+        const int pfs_relocation=request.dos_type==UINT32_C(0x50465303) &&
+            (plugin_requirements&DOLLY_PLUGIN_REQUIRE_SOURCE_PRECHECK);
+        if(pfs_relocation && smart_progress)smart_progress(0u);
+        if(show_status)show_status(pfs_relocation?DOLLY_TEXT(XFER_PFS_RESIZE_RECHECK):
+                                   "Preparing resized filesystem metadata...");
+        if(pfs_relocation)request.progress=smart_progress;
         DollyPluginResult result;
         if(t->sfs_working && !sfs_working_file_disjoint(t,t->sfs_working_parent)) {
             problem="The SFS working image volume changed during confirmation.";
@@ -2734,7 +2773,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             if(type==UINT32_C(0x50465303) || type==UINT32_C(0x53465300) || type==UINT32_C(0x53465302))
                 t->allocation_family=dolly_allocation_family(type);
         }
-        if(t->image.is_dly || t->hfs_projection || t->apple_selection.entry || whole_apple)
+        if(t->image.is_dly || t->hfs_projection || t->apple_selection.entry || whole_apple ||
+           (plugin_requirements&DOLLY_PLUGIN_REQUIRE_SOURCE_PRECHECK))
             t->job.source_check_bytes=dolly_block_size(input);
         if(resume) {
             if(t->job.bytes!=resume->bytes ||
@@ -2824,6 +2864,17 @@ static DollyBlockReadResult read_hfs_target(void *context,uint64_t offset,void *
     return (DollyBlockReadResult){DOLLY_BLOCK_OK,done};
 }
 
+/* A filesystem audit can stream the full target. Keep the same guarded
+ * endpoint through every final read instead of only checking at audit start. */
+static DollyBlockReadResult read_guarded_resize_target(void *context,uint64_t offset,
+                                                      void *buffer,size_t bytes) {
+    DollyAmigaTransfer *t=context;
+    if(!target_idle(t))return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+    DollyBlockReadResult r=read_target(context,offset,buffer,bytes);
+    if(!target_idle(t))return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+    return r;
+}
+
 void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
     DollyRestoreTransferState state=dolly_restore_transfer_step(&t->job,t->buffer,t->target.bounce_bytes);
     if(state==DOLLY_RESTORE_FINISHED && t->sfs_export) {
@@ -2848,7 +2899,9 @@ void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
         DollyBlockSource *target=NULL;
         const char *error=NULL;
         const int readable=target_idle(t) &&
-            dolly_block_open_backend(t->target.capacity,read_target,keep_reader,t,&target)==DOLLY_BLOCK_OK;
+            dolly_block_open_backend(t->target.capacity,
+                t->resizing && t->job.source_check_bytes?read_guarded_resize_target:read_target,
+                keep_reader,t,&target)==DOLLY_BLOCK_OK;
         if(t->fs_plugin.segment) {
             const DollyPluginRequest request={.phase=DOLLY_PLUGIN_VERIFY,
                 .source=target,.start=t->target.start,.length=t->target.length,
@@ -2878,6 +2931,12 @@ void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
             t->failure=DOLLY_TEXT(DIAG_APPLE_CHECK);
         else if(t->job.source_checked<t->job.source_check_bytes && t->hfs_projection)
             t->failure=DOLLY_TEXT(DIAG_HFS_CHECK);
+        else if(t->job.source_checked<t->job.source_check_bytes && !t->image.is_dly) {
+            snprintf(t->validation_failure,sizeof(t->validation_failure),
+                     DOLLY_FORMAT(DIALOG_NO_SECTORS,"%s\n\nNo sectors were written."),
+                     dolly_amiga_block_diagnostic(t->job.read_status));
+            t->failure=t->validation_failure;
+        }
         else if(t->job.source_checked<t->job.source_check_bytes) {
             uint32_t parts,part=dolly_amiga_restore_failed_part(&t->image,&parts);
             if(part) {

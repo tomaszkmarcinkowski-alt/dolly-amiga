@@ -337,10 +337,13 @@ typedef struct PfsAuditHistory {
     int unsupported;
 } PfsAuditHistory;
 
+typedef struct PfsRelocationExtent { uint32_t first,count,sector,offset; } PfsRelocationExtent;
+typedef struct PfsRelocationCensus { PfsRelocationExtent *extents; size_t count,capacity; } PfsRelocationCensus;
+
 static int pfs_audit_tree(const AllocationProbe *,const PfsReservedMap *,
     const unsigned char *root,const uint32_t *super_indexes,const unsigned char *free_data,
     const PfsAuditHistory *,unsigned char *directory,unsigned char *work,int *,unsigned char **,
-    uint32_t *,DollyPfsAuditNotify,void *,DollyPfsUnformatReview *);
+    uint32_t *,DollyPfsAuditNotify,void *,DollyPfsUnformatReview *,PfsRelocationCensus *);
 static void pfs_audit_stored_geometry(const unsigned char *,const unsigned char *,
                                       uint32_t,DollyPfs3ResizeReport *);
 
@@ -349,6 +352,7 @@ static void pfs_audit_stored_geometry(const unsigned char *,const unsigned char 
 typedef struct PfsUnformatWitness {
     uint32_t first,end,width,cluster,entries,data_used,options;
     DollyPfsUnformatReview *review;
+    PfsRelocationCensus *census;
 } PfsUnformatWitness;
 static int pfs_audit_run(DollyBlockSource *,uint64_t,uint64_t,DollyPfsAuditNotify,void *,
     DollyPfsCounterEvidence *,DollyPfsBitmapEvidence *,DollyPfsIndexSequenceEvidence *,int,
@@ -731,7 +735,8 @@ static int pfs_audit_run(DollyBlockSource *source,uint64_t start,uint64_t length
                                      index,bitmap,notify,context))
             complete=pfs_audit_tree(&probe,&map,root,super?super_indexes:NULL,free_data_bits,
                                     &history,bitmap,index,&data_complete,repair?&live_data_bits:NULL,
-                                    witness?&entry_count:NULL,notify,context,witness?witness->review:NULL);
+                                    witness?&entry_count:NULL,notify,context,witness?witness->review:NULL,
+                                    witness?witness->census:NULL);
     }
     if(survey && missing_mi==1u && reported==1u && extension_ok && !pending &&
        stored_geometry_ok && reserved_free==word(root+60) && (options&PFS_HARDDISK)) {
@@ -827,7 +832,7 @@ static int pfs_audit_run(DollyBlockSource *source,uint64_t start,uint64_t length
         if(!(options&PFS_STORED_GEOMETRY) ||
            (cylinder && start/512u%cylinder==0 && start/512u/cylinder==stored.stored_low_cyl))
             *witness=(PfsUnformatWitness){map.first,map.end,map.width,map.cluster,
-                                         entry_count,probe.result.occupied,options,witness->review};
+                                         entry_count,probe.result.occupied,options,witness->review,witness->census};
     }
     /* Report evidence only; Disk Vet separately binds it to the image
      * partition and checks a clean overlay before creating a copy plan. */
@@ -1150,7 +1155,8 @@ typedef struct PfsTreeAudit {
     const unsigned char *root,*free_data;
     const uint32_t *super_indexes;
     unsigned char *work,*seen_data;
-    uint32_t loaded_seq,*anodes,anodes_used;
+    uint32_t loaded_seq,loaded_physical,*anodes,anodes_used;
+    PfsRelocationCensus *census;
     DollyPfsAuditNotify notify;
     void *context;
     int allow_bad_free_bits;
@@ -1182,7 +1188,7 @@ static const unsigned char *pfs_tree_anode(PfsTreeAudit *t,uint32_t nr,uint32_t 
         return NULL;
     }
     *t->probe->read_status=DOLLY_BLOCK_OK;
-    anode=pfs_get_anode(t->probe,t->map,t->root,t->super_indexes,t->work,&t->loaded_seq,nr,NULL);
+    anode=pfs_get_anode(t->probe,t->map,t->root,t->super_indexes,t->work,&t->loaded_seq,nr,&t->loaded_physical);
     if(!anode) {
         if(*t->probe->read_status!=DOLLY_BLOCK_OK) {
             (void)pfs_tree_note(t,DOLLY_PFS_AUDIT_LIMIT,where,"Cannot read linked PFS anode metadata.");
@@ -1241,6 +1247,11 @@ static int pfs_tree_file(PfsTreeAudit *t,const unsigned char *entry,uint32_t whe
         if(count>remaining || first<t->map->end || first>=blocks || count>blocks-first)
             goto invalid;
         if(!pfs_tree_claim(t,first,count))return 0;
+        if(t->census) {
+            if(t->census->count==t->census->capacity)return 0;
+            t->census->extents[t->census->count++]=(PfsRelocationExtent){
+                first,count,t->loaded_physical,(uint32_t)(anode-t->work)+4u};
+        }
         remaining-=count;
         if(!next && !remaining)return 1;
         nr=next;
@@ -1569,12 +1580,13 @@ static int pfs_audit_tree(const AllocationProbe *probe,const PfsReservedMap *map
     const unsigned char *root,const uint32_t *super_indexes,const unsigned char *free_data,
     const PfsAuditHistory *history,unsigned char *directory,unsigned char *work,
     int *data_complete,unsigned char **take_live,uint32_t *entries,
-    DollyPfsAuditNotify notify,void *context,DollyPfsUnformatReview *review) {
+    DollyPfsAuditNotify notify,void *context,DollyPfsUnformatReview *review,
+    PfsRelocationCensus *census) {
     const uint32_t slots=(map->end-map->first)/map->stride;
     const uint32_t limit=slots<PFS_AUDIT_DIRS?slots:PFS_AUDIT_DIRS;
     PfsTreeAudit t={.probe=probe,.map=map,.root=root,.super_indexes=super_indexes,
                     .free_data=free_data,.work=work,.loaded_seq=UINT32_MAX,
-                    .notify=notify,.context=context,.allow_bad_free_bits=take_live!=NULL};
+                    .notify=notify,.context=context,.allow_bad_free_bits=take_live!=NULL,.census=census};
     PfsDirectoryRef *queue=malloc(limit*sizeof(*queue));
     t.anodes=calloc(2u*PFS_AUDIT_ANODES,sizeof(*t.anodes));
     t.seen_data=calloc(pages_for(probe->result.blocks-map->end,8u),1u);
@@ -2227,7 +2239,7 @@ static int pfs_survey_bitmap_matches(const AllocationProbe *probe,const PfsReser
     ok=pfs_walk_reserved_indexes(probe,&candidate,old_root,NULL,io,page,
                                   pfs_unformat_notice,&test) &&
        pfs_audit_tree(probe,&candidate,old_root,NULL,free_data,&history,page,io+2u*map->width,
-                      &ownership,NULL,entries,pfs_unformat_notice,&test,NULL) &&
+                      &ownership,NULL,entries,pfs_unformat_notice,&test,NULL,NULL) &&
        ownership==1 && *entries && !test.findings && !test.stopped;
     if(test.stopped)guard->stopped=1;
     if(ok && view)ok=pfs_unformat_stage_candidate(probe,map,&candidate,old_root,free_data,
@@ -4951,3 +4963,230 @@ fail:
     if(result)close_sfs_purge_resize(result);
     return error;
 }
+
+#if defined(DOLLY_PFS_RELOCATION_HOST_PROOF) || defined(DOLLY_QA_PFS_RELOCATION_PREVIEW) || defined(DOLLY_PFS_RELOCATION_WRITER)
+#include "dolly_relocation_view.h"
+
+/* Private opt-in preview. The input must remain isolated and open. */
+enum { PFS_PROOF_EXTENTS=256, PFS_PROOF_PATCHES=128 };
+typedef struct PfsRelocationProjection {
+    DollyBlockSource *input,*slice,*payload,*overlay,*shrunk;
+    uint64_t start;
+    PfsResizeView metadata;
+    DollyRelocationMove *moves;
+    size_t moved;
+} PfsRelocationProjection;
+
+static DollyBlockReadResult pfs_relocation_slice(void *ctx,uint64_t off,void *out,size_t bytes) {
+    PfsRelocationProjection *p=ctx;
+    unsigned char *dst=out,sector[512];
+    DollyBlockReadResult total={DOLLY_BLOCK_OK,0};
+    /* Core metadata probes can request only four bytes. Device readers
+     * need sector-aligned reads entirely within the selected partition. */
+    while(total.bytes_read<bytes) {
+        const size_t remain=bytes-total.bytes_read;
+        const size_t within=(size_t)(off&511u);
+        if(!within && remain>=512u) {
+            const size_t n=remain&~(size_t)511u;
+            DollyBlockReadResult r=dolly_block_read(p->input,p->start+off,dst+total.bytes_read,n);
+            total.bytes_read+=r.bytes_read;
+            if(r.status!=DOLLY_BLOCK_OK){total.status=r.status;return total;}
+            off+=n;
+        } else {
+            DollyBlockReadResult r=dolly_block_read(p->input,p->start+off-within,sector,sizeof(sector));
+            if(r.status!=DOLLY_BLOCK_OK){total.status=r.status;return total;}
+            size_t n=512u-within;
+            if(n>remain)n=remain;
+            memcpy(dst+total.bytes_read,sector+within,n);
+            total.bytes_read+=n;
+            off+=n;
+        }
+    }
+    return total;
+}
+static void pfs_relocation_borrow(void *ctx) {(void)ctx;}
+#ifdef DOLLY_PFS_RELOCATION_WRITER
+int dolly_pfs_relocation_audit_target(DollyBlockSource *target,uint64_t start,uint64_t length,
+                                     DollyPfsAuditNotify notify,void *context) {
+    DollyBlockSource *slice=NULL;
+    PfsRelocationProjection p={.input=target,.start=start};
+    if(start%512u || length%512u || start>dolly_block_size(target) ||
+       length>dolly_block_size(target)-start ||
+       dolly_block_open_backend(length,pfs_relocation_slice,pfs_relocation_borrow,&p,&slice)!=DOLLY_BLOCK_OK)
+        return 0;
+    int passed=dolly_pfs3_audit(slice,0,length,notify,context);
+    dolly_block_close(slice);
+    return passed;
+}
+#endif
+static DollyBlockReadResult pfs_relocation_overlay(void *ctx,uint64_t off,void *out,size_t bytes) {
+    PfsRelocationProjection *p=ctx;
+    DollyBlockReadResult status=dolly_block_read(p->payload,off,out,bytes);
+    if(status.status!=DOLLY_BLOCK_OK)return status;
+    const uint64_t end=off+bytes;
+    for(size_t i=0;i<p->moved;++i) {
+        const uint64_t at=p->moves[i].source*512u;
+        if(at>=end)break;
+        const uint64_t stop=at+p->moves[i].count*512u;
+        const uint64_t lo=at>off?at:off,hi=stop<end?stop:end;
+        if(lo<hi)memset((unsigned char *)out+(size_t)(lo-off),0,(size_t)(hi-lo));
+    }
+    for(uint32_t i=0;i<p->metadata.patch_count;++i) {
+        const PfsResizePatch *q=&p->metadata.patches[i];
+        if(q->offset>=end)break;
+        overlay_bytes(out,off,bytes,q->data,q->offset,q->bytes);
+    }
+    return status;
+}
+static DollyBlockReadResult pfs_relocation_preview(void *ctx,uint64_t off,void *out,size_t bytes) {
+    PfsRelocationProjection *p=ctx;
+    return dolly_block_read(p->shrunk,off,out,bytes);
+}
+static void pfs_relocation_close(void *ctx) {
+    PfsRelocationProjection *p=ctx;
+    dolly_block_close(p->shrunk);
+    dolly_block_close(p->overlay);
+    dolly_block_close(p->payload);
+    dolly_block_close(p->slice);
+    for(uint32_t i=0;i<p->metadata.patch_count;++i)free(p->metadata.patches[i].data);
+    free(p->metadata.patches);
+    free(p->moves);
+    free(p);
+}
+static unsigned char *pfs_relocation_patch(PfsRelocationProjection *p,uint32_t sector,uint32_t width) {
+    for(uint32_t i=0;i<p->metadata.patch_count;++i)
+        if(p->metadata.patches[i].offset==(uint64_t)sector*512u)
+            return p->metadata.patches[i].bytes==width?p->metadata.patches[i].data:NULL;
+    if(p->metadata.patch_count==PFS_PROOF_PATCHES)return NULL;
+    unsigned char *patch=pfs_patch(&p->metadata,sector,width);
+    return patch && dolly_block_read(p->slice,(uint64_t)sector*512u,patch,width).status==DOLLY_BLOCK_OK?patch:NULL;
+}
+static int pfs_relocation_order(const void *p,const void *q) {
+    const PfsRelocationExtent *a=p,*b=q;
+    return a->first<b->first?-1:a->first!=b->first;
+}
+typedef struct PfsRelocationBitmapCursor { uint32_t page; unsigned char *bytes; } PfsRelocationBitmapCursor;
+
+static unsigned char *pfs_relocation_bit(PfsRelocationProjection *p,const unsigned char *root,
+                                         uint32_t start,uint32_t width,uint32_t block,unsigned *mask,
+                                         PfsRelocationBitmapCursor *cursor) {
+    const uint32_t coverage=(width-BITMAP_HEADER)*8u,per=coverage/32u;
+    const uint32_t page=(block-start)/coverage,bit=(block-start)%coverage;
+    if(!cursor->bytes || cursor->page!=page) {
+        const uint32_t index=word(root+PFS_BITMAP_INDEX_OFFSET+4u*(page/per));
+        unsigned char ptr[4];
+        if(!index || dolly_block_read(p->slice,(uint64_t)index*512u+BITMAP_HEADER+4u*(page%per),
+                                     ptr,sizeof(ptr)).status!=DOLLY_BLOCK_OK)return NULL;
+        const uint32_t bmap=word(ptr);
+        cursor->bytes=bmap?pfs_relocation_patch(p,bmap,width):NULL;
+        cursor->page=page;
+    }
+    *mask=128u>>(bit%8u);
+    return cursor->bytes?cursor->bytes+BITMAP_HEADER+bit/8u:NULL;
+}
+
+/* Compact and super-index PFS/1; no deleted history or stored geometry.
+ * Both layouts share the rooted MI -> BM lookup; the live ownership walk
+ * independently resolves the super-index anode provenance. */
+int dolly_pfs_relocation_open_preview(DollyBlockSource *input,uint64_t start,uint32_t blocks,
+                                         uint32_t target,DollyBlockSource **result,
+                                         uint32_t *extents_moved,uint32_t *blocks_moved) {
+    DollyRelocationRange *holes=NULL;
+    DollyRelocationRun *runs=NULL;
+    PfsRelocationExtent *extents=NULL;
+    unsigned char root[512];
+    const uint64_t size=(uint64_t)blocks*512u;
+    size_t needed=0;
+    int passed=0;
+    uint32_t moved_blocks=0;
+    if(!result || !input || blocks>DOLLY_PFS_RELOCATION_MAX_BLOCKS || !target || target>=blocks || start%512u ||
+       start>dolly_block_size(input) || size>dolly_block_size(input)-start)return 0;
+    PfsRelocationProjection *p=calloc(1,sizeof(*p));
+    if(!p)return 0;
+    p->input=input;p->start=start;
+    extents=calloc(PFS_PROOF_EXTENTS,sizeof(*extents));
+    if(!extents ||
+       dolly_block_open_backend(size,pfs_relocation_slice,pfs_relocation_borrow,p,&p->slice)!=DOLLY_BLOCK_OK ||
+       dolly_block_read(p->slice,1024u,root,sizeof(root)).status!=DOLLY_BLOCK_OK)goto done;
+    PfsRelocationCensus census={extents,0,PFS_PROOF_EXTENTS};
+    PfsUnformatWitness witness={.census=&census};
+    PfsUnformatNotify guard={0};
+    if(!pfs_audit_run(p->slice,0,size,pfs_unformat_notice,&guard,
+                      NULL,NULL,NULL,0,&witness) || guard.findings ||
+       !witness.end || witness.end>=target ||
+       (witness.options&(PFS_DELDIR|PFS_EXTENDED_DELDIR|PFS_STORED_GEOMETRY)))goto done;
+    qsort(extents,census.count,sizeof(*extents),pfs_relocation_order);
+    runs=calloc(census.count+1u,sizeof(*runs));
+    holes=calloc(census.count+1u,sizeof(*holes));
+    p->moves=calloc(census.count+1u,sizeof(*p->moves));
+    if(!runs || !holes || !p->moves)goto done;
+    runs[0]=(DollyRelocationRun){{0,witness.end},DOLLY_RELOCATION_FIXED,0,0};
+    uint32_t pos=witness.end;
+    size_t h=0;
+    for(size_t i=0;i<census.count;++i) {
+        const PfsRelocationExtent *e=&extents[i];
+        if(pos<=target && pos<e->first) {
+            uint32_t end=e->first<target?e->first:target;
+            if(end>pos)holes[h++]=(DollyRelocationRange){pos,end-pos};
+        }
+        pos=e->first+e->count;
+        runs[i+1u]=(DollyRelocationRun){{e->first,e->count},DOLLY_RELOCATION_EVACUATE,0,i};
+    }
+    if(pos<target)holes[h++]=(DollyRelocationRange){pos,target-pos};
+    /* Complete audit proves that the complement of live extents in the
+     * data area is free, but independently check all chosen bitmap bits. */
+    if(dolly_relocation_plan(blocks,target,runs,census.count+1u,holes,h,p->moves,
+                             census.count+1u,&needed)!=DOLLY_RELOCATION_OK)goto done;
+    PfsRelocationBitmapCursor source_map={0},destination_map={0};
+    for(size_t i=0;i<needed;++i) {
+        const DollyRelocationMove *m=&p->moves[i];
+        const PfsRelocationExtent *e=&extents[m->owner];
+        if(e->first!=m->source || e->count!=m->count)goto done;
+        moved_blocks+=e->count; /* Disjoint source runs within the bounded source. */
+        unsigned char *anode=pfs_relocation_patch(p,e->sector,witness.width);
+        if(!anode || word(anode+e->offset)!=m->source)goto done;
+        pfs_put_word(anode+e->offset,(uint32_t)m->destination);
+        /* Process an entire bitmap byte at a time; last-page padding is not touched. */
+        for(uint32_t j=0;j<e->count;) {
+            unsigned sm,dm;
+            unsigned char *src=pfs_relocation_bit(p,root,witness.end,witness.width,e->first+j,&sm,&source_map);
+            unsigned char *dst=pfs_relocation_bit(p,root,witness.end,witness.width,(uint32_t)m->destination+j,&dm,&destination_map);
+            if(!src || !dst)goto done;
+            do {
+                if((*src&sm) || !(*dst&dm))goto done;
+                *src|=(unsigned char)sm;
+                *dst&=(unsigned char)~dm;
+                sm>>=1;dm>>=1;++j;
+            } while(j<e->count && sm && dm);
+        }
+    }
+    p->moved=needed;
+    if(p->metadata.patch_count>1u)
+        qsort(p->metadata.patches,p->metadata.patch_count,sizeof(*p->metadata.patches),pfs_patch_order);
+    guard=(PfsUnformatNotify){0};
+    DollyPfs3ResizeReport report={0};
+    if(dolly_relocation_view_open(p->slice,512u,blocks,p->moves,needed,&p->payload)!=DOLLY_BLOCK_OK ||
+       dolly_block_open_backend(size,pfs_relocation_overlay,pfs_relocation_borrow,p,&p->overlay)!=DOLLY_BLOCK_OK ||
+       !dolly_pfs3_audit(p->overlay,0,size,pfs_unformat_notice,&guard) || guard.findings ||
+       dolly_pfs3_open_resized_source(p->overlay,0,size,(uint64_t)target*512u,
+                                     &report,&p->shrunk,NULL))goto done;
+    guard=(PfsUnformatNotify){0};
+    if(!dolly_pfs3_audit(p->shrunk,0,(uint64_t)target*512u,pfs_unformat_notice,&guard) || guard.findings ||
+       dolly_block_open_backend((uint64_t)target*512u,pfs_relocation_preview,pfs_relocation_close,p,result)
+           !=DOLLY_BLOCK_OK)goto done;
+    if(extents_moved)*extents_moved=(uint32_t)needed;
+    if(blocks_moved)*blocks_moved=moved_blocks;
+    passed=1;
+done:
+    if(!passed)pfs_relocation_close(p);
+    free(holes);free(runs);free(extents);
+    return passed;
+}
+
+#ifdef DOLLY_PFS_RELOCATION_HOST_PROOF
+int dolly_pfs_relocation_open_host_preview(DollyBlockSource *input,uint64_t start,uint32_t blocks,
+                                         uint32_t target,DollyBlockSource **result) {
+    return dolly_pfs_relocation_open_preview(input,start,blocks,target,result,NULL,NULL);
+}
+#endif
+#endif

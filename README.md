@@ -2,9 +2,19 @@
 
 Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga computers. The native interface uses Intuition and GadTools and targets MC68000 and AmigaOS 2.04 or later.
 
-[Dolly Alpha 12 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.12) · [Download MC68000 LHA](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.12/Dolly-Alpha12-m68k.lha) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.12/Dolly-Alpha12-m68k.lha.sha256) · [Changes since Alpha 11](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.11...v0.1.0-alpha.12)
+[Dolly Alpha 13 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.13) · [Download MC68000 LHA](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.13/Dolly-Alpha13-m68k.lha) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.13/Dolly-Alpha13-m68k.lha.sha256) · [Changes since Alpha 12](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.12...v0.1.0-alpha.13)
 
-[Installation](docs/INSTALLATION.md#install-dolly-alpha-12) · [Release notes / Lista zmian](docs/RELEASE_ALPHA12.md) · [Revision history](docs/REVISION_HISTORY.md#alpha-12-prerelease)
+[Installation](docs/INSTALLATION.md#install-dolly-alpha-13) · [Release notes / Lista zmian](docs/RELEASE_ALPHA13.md) · [Revision history](docs/REVISION_HISTORY.md#alpha-13-prerelease)
+
+## What's new in Alpha 13
+
+- **Clone and Resize:** Moves verified data and metadata when shrinking supported OFS/FFS, PFS/3 and SFS/0 or SFS/2 layouts. Added guarded high-address Classic HFS cloning for ShapeShifter and offline flat SFS shrink in the desktop tool.
+- **Disk Vet:** Rechecks reviewed Classic HFS metadata before repair. Optional Unformat metadata backup supports verified recovery to a new image from eligible flat DOS/0–3 images. Unformat does not require the backup.
+- **Interface:** Draggable divider and scrolling details in Warning Review. Improved window fit, a Topaz/8 fallback, and clearer messages for windows that are too large. Shorter German labels keep the main controls aligned.
+
+The new native SFS relocation path requires 512-byte filesystem blocks.
+No physical-Amiga or AmigaOS 2.x runtime qualification is claimed for Alpha 13.
+Work on copies. See [supported configurations and limits](docs/RELEASE_ALPHA13.md).
 
 ## What's new in Alpha 12
 
@@ -76,7 +86,7 @@ report only a 512-byte logical sector size remain usable.
 | Disk Vet | Audit supported images, disks, partitions and logical volumes; repair selected OFS/FFS, SFS, PFS/3 and Classic HFS metadata. Detached Classic HFS FileDisks can use an external [repair journal](docs/HFS_THREAD_JOURNAL.md) for a proven two-sector catalog repair. See the [repair coverage matrix](docs/DISK_VET_REPAIR_COVERAGE.md). |
 | Sector-to-sector Copy | Copy equally sized whole devices or in-range RDB partitions, with optional read-back verification. A verified non-hybrid Macintosh APM disk can also be cloned to a larger target without changing the tail. |
 | Smart Copy | Copy allocated blocks between compatible RDB partitions with OFS/FFS, supported PFS/3, SFS/0 or SFS/2 layouts. SFS requires a clean transaction marker and equal-sized partitions. SFS/0 version 3 and SFS/2 version 4 support 512-, 1024-, 2048- and 4096-byte filesystem blocks. Partition and Logical device selections can be mixed. |
-| Clone and resize | Prototype for OFS/FFS (DOS/0 through DOS/7), PFS/3 with compact or super-index bitmaps, and supported SmartFilesystem layouts. SFS/0 version 3 and SFS/2 version 4 can grow or shrink with 512-, 1024-, 2048- and 4096-byte filesystem blocks. Dolly can omit verified SFS recycle-bin files on the clone during shrink. Experimental PFS/3 cleanup can omit verified deleted entries from the clone when they block shrink, after timed confirmation. Equal-size compatible partitions offer a switch to Smart Copy. |
+| Clone and resize | Supported OFS/FFS (DOS/0 through DOS/7), PFS/3 and SFS layouts may relocate live data when shrinking. The new native SFS relocation path requires 512-byte filesystem blocks; other SFS resize and Smart Copy modes have separate limits. See the [Alpha 13 release notes](docs/RELEASE_ALPHA13.md) for verified layouts and refusals. Equal-size compatible partitions offer a switch to Smart Copy. |
 | ShapeShifter | Copy between Macintosh RAW FileDisks, dedicated DeviceDisk partitions and complete APM disks. Use a user-supplied driver template when building a whole Macintosh disk. Qualified HFS Standard volumes can be resized; qualified HFS+ can convert to HFS Standard with Roman or Central European names and Classic startup metadata for Mac OS 8.1. [ShapeShifter guide](docs/SHAPESHIFTER_HFS_RESEARCH.md). |
 | Sheep Counter | Open the resizable Details window during an operation for the sector grid, block and error counts, and the log when available. Its progress bar shows the elapsed time and live transfer rate when space permits. |
 
@@ -104,9 +114,9 @@ destination and mounting the renamed volume after reboot with RDB mode enabled.
 
 ## Getting started
 
-Download the MC68000 ZIP, extract it to a new drawer on your Amiga,
-and launch Dolly from Workbench or Shell. Keep Dolly.info beside the
-executable and the optional filesystem modules in the Plugins drawer.
+Download the MC68000 LHA, extract it to a new drawer on your Amiga,
+and launch Dolly from Workbench or Shell. Keep the matching filesystem
+modules in the Plugins drawer and optional translations in Catalogs.
 Use the operation, source and destination selectors in the main window.
 Settings holds font, I/O and destination mounting options. See [installation](docs/INSTALLATION.md)
 and [AmigaOS I/O](docs/AMIGA_IO.md) for runtime details.

@@ -1,6 +1,7 @@
 #include "dolly_plugin_runtime.h"
 #include "dolly_pfs3_resize.h"
 #include "dolly_format.h"
+#include "dolly_sha256.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +13,14 @@ struct DollyPluginPlan {
     DollyPfs3RdbGeometry copy_target_rdb;
     uint32_t copy_fingerprint,copy_target_fingerprint;
     int staged;
+#ifdef DOLLY_PFS_RELOCATION_WRITER
+    unsigned char source_digest[DOLLY_SHA256_BYTES], target_digest[DOLLY_SHA256_BYTES];
+    DollyPfs3RdbGeometry relocated_from,relocated_to;
+    uint64_t relocated_length,relocated_target_length;
+#endif
+#if defined(DOLLY_QA_PFS_RELOCATION_PREVIEW) || defined(DOLLY_PFS_RELOCATION_WRITER)
+    uint32_t relocated_extents,relocated_blocks;
+#endif
 };
 
 static DollyPfs3RdbGeometry geometry(const DollyPluginRdbGeometry *rdb,uint64_t start) {
@@ -130,6 +139,128 @@ static int writable_layout(const DollyPluginRequest *request) {
            request->source_sector_bytes==512u && request->target_sector_bytes==512u;
 }
 
+#if defined(DOLLY_QA_PFS_RELOCATION_PREVIEW) || defined(DOLLY_PFS_RELOCATION_WRITER)
+extern int dolly_pfs_relocation_open_preview(DollyBlockSource *,uint64_t,uint32_t,uint32_t,
+                                               DollyBlockSource **,uint32_t *,uint32_t *);
+
+static int exact_selected_extent(const DollyPfs3RdbGeometry *g,uint64_t length) {
+    if(!g->heads || !g->blocks_per_track || !g->low_cyl || g->high_cyl<g->low_cyl ||
+       g->start_bytes%512u || length%512u)return 0;
+    const uint64_t cylinder=(uint64_t)g->heads*g->blocks_per_track;
+    return cylinder && (g->start_bytes/512u)%cylinder==0 &&
+           (g->start_bytes/512u)/cylinder==g->low_cyl && (length/512u)%cylinder==0 &&
+           (length/512u)/cylinder==(uint64_t)g->high_cyl-g->low_cyl+1u;
+}
+
+#ifdef DOLLY_QA_PFS_RELOCATION_PREVIEW
+static void qa_relocation_preview(const DollyPfs3ResizeInput *input,const DollyPfs3ResizeReport *report,
+                                  uint32_t *extents,uint32_t *blocks) {
+    if(report->issues!=DOLLY_PFS3_RESIZE_OCCUPIED_TAIL ||
+       input->length/512u>DOLLY_PFS_RELOCATION_MAX_BLOCKS || input->target_length>=input->length ||
+       !exact_selected_extent(&input->from,input->length) ||
+       !exact_selected_extent(&input->to,input->target_length))return;
+    DollyBlockSource *preview=NULL;
+    (void)dolly_pfs_relocation_open_preview(input->source,input->start,(uint32_t)(input->length/512u),
+        (uint32_t)(input->target_length/512u),&preview,extents,blocks);
+    dolly_block_close(preview);
+}
+
+static int qa_render_relocation(const DollyPluginRequest *r,uint32_t extents,uint32_t blocks) {
+    if(!r->finding || !extents)return 1;
+    char details[210];
+    snprintf(details,sizeof(details),
+             "Verified relocation preview: %lu whole extents, %lu blocks. "
+             "No writes are enabled. The source and destination remain unchanged.",
+             (unsigned long)extents,(unsigned long)blocks);
+    return r->finding(r->context,"PFS/3 relocation (QA preview only)",details);
+}
+#endif
+
+#endif
+
+#ifdef DOLLY_PFS_RELOCATION_WRITER
+static int geometry_matches(DollyPfs3RdbGeometry a,DollyPfs3RdbGeometry b) {
+    return a.start_bytes==b.start_bytes && a.heads==b.heads &&
+           a.blocks_per_track==b.blocks_per_track && a.low_cyl==b.low_cyl && a.high_cyl==b.high_cyl;
+}
+
+typedef struct PfsResizeProgress {
+    DollyPluginProgress notify;
+    uint64_t done,total;
+    unsigned base,last;
+    int reported;
+} PfsResizeProgress;
+
+/* The bitmap callback has no context in ABI 11. The call is synchronous;
+ * save and restore the active tracker so callbacks remain reentrant. */
+static PfsResizeProgress *bitmap_tracker;
+
+static void resize_progress(PfsResizeProgress *p,unsigned percent) {
+    if(p && p->notify && (!p->reported || percent>p->last)) {
+        p->reported=1;p->last=percent;
+        p->notify(percent);
+    }
+}
+
+static void resize_bitmap_progress(unsigned percent) {
+    if(bitmap_tracker)resize_progress(bitmap_tracker,
+        (percent<100u?percent:100u)*bitmap_tracker->base/100u);
+}
+
+static int read_digest(DollyBlockSource *source,uint64_t start,uint64_t length,
+                       unsigned char digest[DOLLY_SHA256_BYTES],PfsResizeProgress *progress) {
+    if(!source || start>dolly_block_size(source) ||
+       length>dolly_block_size(source)-start || length%512u)return 0;
+    unsigned char *buf=malloc(4096);
+    if(!buf)return 0;
+    DollySha256 sha;
+    dolly_sha256_init(&sha);
+    while(length) {
+        size_t chunk=length<4096u?(size_t)length:4096u;
+        if(dolly_block_read(source,start,buf,chunk).status!=DOLLY_BLOCK_OK) {
+            free(buf);
+            return 0;
+        }
+        dolly_sha256_update(&sha,buf,chunk);
+        start+=chunk;
+        length-=chunk;
+        if(progress && progress->notify) {
+            progress->done+=chunk;
+            /* Both extents are bounded to the relocation writer's maximum.
+             * Reserve 100 for successful checks, not just completed reads. */
+            resize_progress(progress,progress->base+
+                (unsigned)(progress->done*(99u-progress->base)/progress->total));
+        }
+    }
+    free(buf);
+    dolly_sha256_final(&sha,digest);
+    return 1;
+}
+
+static int digest_matches(const unsigned char *a,const unsigned char *b) {
+    for(unsigned i=0;i<DOLLY_SHA256_BYTES;i++)if(a[i]!=b[i])return 0;
+    return 1;
+}
+
+static int open_relocation(const DollyPfs3ResizeInput *input,DollyBlockSource **view,uint32_t *extents,
+                           uint32_t *blocks) {
+    return !input->start && input->length==dolly_block_size(input->source) &&
+           input->length/512u<=DOLLY_PFS_RELOCATION_MAX_BLOCKS && input->target_length<input->length &&
+           exact_selected_extent(&input->from,input->length) &&
+           exact_selected_extent(&input->to,input->target_length) &&
+           dolly_pfs_relocation_open_preview(input->source,input->start,(uint32_t)(input->length/512u),
+                           (uint32_t)(input->target_length/512u),view,extents,blocks) && *extents;
+}
+extern int dolly_pfs_relocation_audit_target(DollyBlockSource *,uint64_t,uint64_t,DollyPfsAuditNotify,void *);
+
+static int clean_audit(void *ctx,DollyPfsAuditLevel level,uint32_t block,const char *msg) {
+    (void)ctx;
+    (void)block;
+    (void)msg;
+    return level!=DOLLY_PFS_AUDIT_ISSUE && level!=DOLLY_PFS_AUDIT_LIMIT;
+}
+#endif
+
 static const char *preview(const DollyPluginRequest *request,DollyPluginResult *result) {
     if(request->phase!=DOLLY_PLUGIN_PREVIEW || !request->source || !result)
         return "Invalid PFS/3 preview request.";
@@ -176,11 +307,32 @@ static const char *resize(const DollyPluginRequest *request,DollyPluginResult *r
         if(request->phase==DOLLY_PLUGIN_PREVIEW) {
             DollyPfs3ResizeReport report;
             const char *problem=dolly_pfs3_inspect_resize(&input,&report,request->progress);
+#ifdef DOLLY_QA_PFS_RELOCATION_PREVIEW
+            uint32_t extents=0,blocks=0;
+            if(problem && request->operation==DOLLY_PLUGIN_SHRINK_SLOT)
+                qa_relocation_preview(&input,&report,&extents,&blocks);
+            if(!qa_render_relocation(request,extents,blocks))return "Cannot collect PFS/3 relocation preview.";
+#endif
             return review_limits(request,&report,problem)?NULL:"Cannot collect the PFS/3 resize preview.";
         }
         plan=calloc(1,sizeof(*plan));
         if(!plan)return "Not enough memory for the PFS/3 resize plan.";
-        plan->problem=dolly_pfs3_plan_resize(&input,&plan->resize,request->progress);
+#ifdef DOLLY_PFS_RELOCATION_WRITER
+        PfsResizeProgress progress={0};
+        const int report_relocation=request->progress && !input.start &&
+            request->operation==DOLLY_PLUGIN_SHRINK_SLOT &&
+            request->recovery_choice==DOLLY_PLUGIN_RELOCATION_TARGET_LOCKS &&
+            input.length/512u<=DOLLY_PFS_RELOCATION_MAX_BLOCKS && input.target_length<input.length;
+        if(report_relocation) {
+            progress=(PfsResizeProgress){.notify=request->progress,.total=input.length+input.target_length,.base=15u};
+            PfsResizeProgress *previous=bitmap_tracker;
+            resize_progress(&progress,0u);
+            bitmap_tracker=&progress;
+            plan->problem=dolly_pfs3_plan_resize(&input,&plan->resize,resize_bitmap_progress);
+            bitmap_tracker=previous;
+        } else
+#endif
+            plan->problem=dolly_pfs3_plan_resize(&input,&plan->resize,request->progress);
         if(plan->resize.write_ready) {
             const char *error=review_write_plan(request,&input,result,&plan->resize);
             if(error) {
@@ -188,15 +340,84 @@ static const char *resize(const DollyPluginRequest *request,DollyPluginResult *r
                 return error;
             }
         }
+#ifdef DOLLY_QA_PFS_RELOCATION_PREVIEW
+        if(!plan->resize.write_ready && request->operation==DOLLY_PLUGIN_SHRINK_SLOT)
+            qa_relocation_preview(&input,&plan->resize.report,&plan->relocated_extents,&plan->relocated_blocks);
+#endif
         result->write_ready=plan->resize.write_ready;
+#ifdef DOLLY_PFS_RELOCATION_WRITER
+        if(!result->write_ready && request->operation==DOLLY_PLUGIN_SHRINK_SLOT &&
+           request->recovery_choice==DOLLY_PLUGIN_RELOCATION_TARGET_LOCKS &&
+           plan->resize.report.issues==DOLLY_PFS3_RESIZE_OCCUPIED_TAIL) {
+            DollyBlockSource *view=NULL;
+            uint32_t extents=0,blocks=0;
+            if(open_relocation(&input,&view,&extents,&blocks) &&
+               read_digest(input.source,input.start,input.length,plan->source_digest,&progress) &&
+               read_digest(view,0,input.target_length,plan->target_digest,&progress)) {
+                plan->relocated_extents=extents;
+                plan->relocated_blocks=blocks;
+                plan->relocated_from=input.from;
+                plan->relocated_to=input.to;
+                plan->relocated_length=input.length;
+                plan->relocated_target_length=input.target_length;
+                if(request->finding && !request->finding(request->context,"PFS/3 block relocation",
+                   "Whole live file extents will be moved. Destination readback is mandatory.")) {
+                    dolly_block_close(view);
+                    free(plan);
+                    return "Cannot collect PFS/3 relocation review.";
+                }
+                snprintf(result->plan_details,sizeof(result->plan_details),
+                         "PFS/3: moving %lu whole extents (%lu blocks).",
+                         (unsigned long)extents,(unsigned long)blocks);
+                result->write_ready=1;
+                result->write_requirements=DOLLY_PLUGIN_REQUIRE_SOURCE_PRECHECK | DOLLY_PLUGIN_REQUIRE_READBACK;
+            }
+            dolly_block_close(view);
+        }
+#endif
+#ifdef DOLLY_PFS_RELOCATION_WRITER
+        if(result->write_ready)resize_progress(&progress,100u);
+#endif
         result->plan=plan;
         return NULL;
     case DOLLY_PLUGIN_RENDER_PREVIEW:
+#ifdef DOLLY_QA_PFS_RELOCATION_PREVIEW
+        if(plan && !plan->staged && !qa_render_relocation(request,plan->relocated_extents,plan->relocated_blocks))
+            return "Cannot collect PFS/3 relocation preview.";
+#endif
         if(plan && !plan->staged)
             return review_limits(request,&plan->resize.report,plan->problem)?NULL:
                 "Cannot collect the PFS/3 resize preview.";
         break;
     case DOLLY_PLUGIN_STAGE:
+#ifdef DOLLY_QA_PFS_RELOCATION_PREVIEW
+        if(plan && plan->relocated_extents)return "PFS/3 relocation is preview only.";
+#endif
+#ifdef DOLLY_PFS_RELOCATION_WRITER
+        if(plan && plan->relocated_extents) {
+            unsigned char hash[DOLLY_SHA256_BYTES];
+            uint32_t extents=0,blocks=0;
+            DollyBlockSource *view=NULL;
+            if(!result || !request->source || plan->staged ||
+               request->recovery_choice!=DOLLY_PLUGIN_RELOCATION_TARGET_LOCKS ||
+               plan->relocated_length!=input.length || plan->relocated_target_length!=input.target_length ||
+               !geometry_matches(plan->relocated_from,input.from) || !geometry_matches(plan->relocated_to,input.to))
+                return "PFS/3 relocation source or selected destination changed after review.";
+            PfsResizeProgress progress={.notify=request->progress,.total=input.length+input.target_length};
+            resize_progress(&progress,0u);
+            if(!read_digest(input.source,input.start,input.length,hash,&progress) || !digest_matches(hash,plan->source_digest) ||
+               !open_relocation(&input,&view,&extents,&blocks) ||
+               extents!=plan->relocated_extents || blocks!=plan->relocated_blocks ||
+               !read_digest(view,0,input.target_length,hash,&progress) || !digest_matches(hash,plan->target_digest)) {
+                dolly_block_close(view);
+                return "PFS/3 relocation source or selected destination changed after review.";
+            }
+            result->view=view;
+            plan->staged=1;
+            resize_progress(&progress,100u);
+            return NULL;
+        }
+#endif
         if(plan && !plan->staged && request->source && result) {
             const char *error=dolly_pfs3_restage_resize(&input,&plan->resize,&result->view);
             if(!error)plan->staged=1;
@@ -204,6 +425,17 @@ static const char *resize(const DollyPluginRequest *request,DollyPluginResult *r
         }
         break;
     case DOLLY_PLUGIN_VERIFY:
+#ifdef DOLLY_PFS_RELOCATION_WRITER
+        if(plan && plan->relocated_extents) {
+            unsigned char hash[DOLLY_SHA256_BYTES];
+            return plan->staged && request->start==input.to.start_bytes &&
+                geometry_matches(plan->relocated_to,input.to) &&
+                plan->relocated_target_length==request->length &&
+                read_digest(input.source,input.start,input.length,hash,NULL) && digest_matches(hash,plan->target_digest) &&
+                dolly_pfs_relocation_audit_target(input.source,input.start,input.length,clean_audit,NULL) ?
+                NULL : "Cannot verify the relocated PFS/3 destination.";
+        }
+#endif
         if(plan && plan->staged && request->source)
             return dolly_pfs3_verify_staged_resize(request->source,request->start,request->length,&plan->resize)?
                 NULL:"Cannot verify resized PFS/3 metadata on the destination.";

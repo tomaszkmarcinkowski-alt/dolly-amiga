@@ -89,6 +89,13 @@ static LONG picker_number_span(struct RastPort *rp,LONG digits,LONG minimum) {
     return width>minimum?width:minimum;
 }
 
+static struct TextFont *picker_font(const DollyEndpointPicker *p) {
+    return p->use_topaz?dolly_amiga_topaz():dolly_amiga_font(0);
+}
+static struct TextAttr *picker_attr(const DollyEndpointPicker *p) {
+    return p->use_topaz?dolly_amiga_topaz_attr():dolly_amiga_text_attr(0);
+}
+
 static LONG picker_row_height(const struct TextFont *font) {
     LONG height=(LONG)font->tf_YSize+6;
     return height>16?height:16;
@@ -379,7 +386,7 @@ static struct Gadget *list(struct Gadget *last,DollyEndpointPicker *p,const Pick
     if(id==PICK_LOGICAL && p->has_logical)selected=(ULONG)p->logical;
     memset(&ng,0,sizeof(ng));
     ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    ng.ng_TextAttr=picker_attr(p);
     ng.ng_LeftEdge=x;ng.ng_TopEdge=y;
     ng.ng_Width=w;
     ng.ng_Height=g->list_h;
@@ -425,7 +432,7 @@ static struct Gadget *selection_text(struct Gadget *last,DollyEndpointPicker *p,
                                      int unit) {
     struct NewGadget ng={0};
     ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    ng.ng_TextAttr=picker_attr(p);
     ng.ng_LeftEdge=unit?g->unit_x:physical_mode(p)?g->device_x:g->value_x;
     ng.ng_TopEdge=g->preview_y;
     ng.ng_Width=unit?g->unit_w:physical_mode(p)?g->device_entry_w:g->value_w;
@@ -454,7 +461,7 @@ static struct Gadget *partition_readout_gadget(struct Gadget *last,DollyEndpoint
                                              const PickerGeometry *g) {
     struct NewGadget ng={g->partition_x+g->partition_number_w,g->preview_y,
                          g->partition_w-g->partition_number_w,g->row_h,
-                         (STRPTR)"",dolly_amiga_text_attr(0),PICK_PARTITION_READOUT,0,
+                         (STRPTR)"",picker_attr(p),PICK_PARTITION_READOUT,0,
                          p->visual,NULL};
     return CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)p->partition_readout,
                         GTTX_Border,TRUE,GTTX_Clipped,TRUE,TAG_DONE);
@@ -462,7 +469,7 @@ static struct Gadget *partition_readout_gadget(struct Gadget *last,DollyEndpoint
 static struct Gadget *partition_number_gadget(struct Gadget *last,DollyEndpointPicker *p,
                                               const PickerGeometry *g) {
     struct NewGadget ng={g->partition_x,g->preview_y,g->partition_number_w,g->row_h,
-                         (STRPTR)"",dolly_amiga_text_attr(0),PICK_PARTITION_NUMBER,0,
+                         (STRPTR)"",picker_attr(p),PICK_PARTITION_NUMBER,0,
                          p->visual,NULL};
     return CreateGadget(INTEGER_KIND,last,&ng,
                         GTIN_Number,p->has_partition?(ULONG)p->partition+1:0UL,
@@ -525,7 +532,7 @@ static void update_disk_info(DollyEndpointPicker *p) {
 static struct Gadget *file_readout(struct Gadget *last,DollyEndpointPicker *p,
                                   const PickerGeometry *g) {
     struct NewGadget ng={g->value_x,g->detail_y,g->value_w,g->row_h,
-                         (STRPTR)"",dolly_amiga_text_attr(0),PICK_FILE_INFO,0,p->visual,NULL};
+                         (STRPTR)"",picker_attr(p),PICK_FILE_INFO,0,p->visual,NULL};
     return CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)p->file_details,GTTX_Border,TRUE,TAG_DONE);
 }
 static void partition_gap(const DollyEndpointPicker *p,char sectors[21],char size[32]) {
@@ -612,7 +619,7 @@ static void populate_details(DollyEndpointPicker *p,const PickerGeometry *g) {
 static struct Gadget *details_list(struct Gadget *last,DollyEndpointPicker *p,
                                   const PickerGeometry *g) {
     struct NewGadget ng={g->left,g->details_y,g->full_width,g->details_h,
-                         (STRPTR)"",dolly_amiga_text_attr(0),PICK_DETAILS,0,p->visual,NULL};
+                         (STRPTR)"",picker_attr(p),PICK_DETAILS,0,p->visual,NULL};
     populate_details(p,g);
     return CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&p->details,
                         GTLV_ReadOnly,TRUE,GTLV_ScrollWidth,16UL,TAG_DONE);
@@ -635,7 +642,7 @@ static struct Gadget *file_text(struct Gadget *last,DollyEndpointPicker *p,const
     struct NewGadget ng;
     memset(&ng,0,sizeof(ng));
     ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    ng.ng_TextAttr=picker_attr(p);
     ng.ng_LeftEdge=g->value_x;
     ng.ng_TopEdge=g->path_y;
     ng.ng_Width=g->value_w;ng.ng_Height=g->row_h;
@@ -1025,7 +1032,7 @@ int dolly_amiga_pick_titled_drawer(struct Window *parent,char path[256],const ch
 static LONG picker_initial_width(const DollyEndpointPicker *p) {
     struct RastPort measure=p->screen->RastPort;
     LONG fields;
-    SetFont(&measure,dolly_amiga_font(0));
+    SetFont(&measure,picker_font(p));
     fields=3*(picker_number_span(&measure,10,58)+
               picker_text_span(&measure,DOLLY_TEXT(QUERY),0)+8);
     fields+=64; /* Horizontal margins and Intuition resize border. */
@@ -1037,6 +1044,8 @@ int dolly_picker_open(DollyEndpointPicker *p,struct Screen *screen,
                       DollyEndpointMode preferred_mode,
                       unsigned allowed_mask) {
     LONG top,minheight,available,width;
+    DollyWindowFit fit;
+    const char *title;
     if(!p || !screen || role>1u ||
        (unsigned)preferred_mode>DOLLY_MODE_FILE ||
        !dolly_mode_allowed(allowed_mask,preferred_mode))return 0;
@@ -1084,20 +1093,28 @@ int dolly_picker_open(DollyEndpointPicker *p,struct Screen *screen,
                     break;
                 }
     }
-    p->visual=GetVisualInfo(screen,TAG_DONE);
-    if(!p->visual)return 0;
+    title=dolly_amiga_text(fixed_picker_title[role][p->mode]);
     top=(LONG)screen->BarHeight+1;
-    /* Reserve room for taller fields, then fit inside the public screen. */
-    minheight=(ULONG)screen->Width>2ul*(ULONG)screen->Height?
-              214:231;
     available=(LONG)screen->Height-top;
-    minheight+=6*(picker_row_height(dolly_amiga_font(0))-16);
-    if(minheight>available)minheight=available;
-    width=picker_initial_width(p);
-    if(width>screen->Width-12)width=screen->Width-12;
+    for(;;) {
+        const int compact=(ULONG)screen->Width>2ul*(ULONG)screen->Height;
+        const LONG preferred=(compact?214:231)+6*(picker_row_height(picker_font(p))-16);
+        /* Reserve only a three-row device list as the minimum; the
+         * preferred size keeps the roomier list used on ordinary screens. */
+        const LONG minimum=preferred-2L*picker_font(p)->tf_YSize;
+        width=picker_initial_width(p);
+        if(dolly_amiga_window_fits(&fit,width,minimum,(LONG)screen->Width-12,available)) {
+            minheight=preferred<=available?preferred:available;
+            break;
+        }
+        if(p->use_topaz || !dolly_amiga_topaz() || picker_font(p)==dolly_amiga_topaz())goto fail;
+        p->use_topaz=1;
+    }
+    p->visual=GetVisualInfo(screen,TAG_DONE);
+    if(!p->visual)goto fail;
     p->window=OpenWindowTags(NULL,
           WA_PubScreen,(ULONG)screen,
-          WA_Title,(ULONG)dolly_amiga_text(fixed_picker_title[role][p->mode]),
+          WA_Title,(ULONG)title,
           WA_Left,12,WA_Top,(ULONG)top,
           WA_Width,(ULONG)width,WA_Height,(ULONG)minheight,
           WA_MinWidth,(ULONG)width,WA_MinHeight,(ULONG)minheight,
@@ -1110,13 +1127,17 @@ int dolly_picker_open(DollyEndpointPicker *p,struct Screen *screen,
                    IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
                    IDCMP_NEWSIZE|IDCMP_SIZEVERIFY,
           TAG_DONE);
-    if(!p->window)return 0;
-    dolly_amiga_window_font(p->window,0);
-    return rebuild(p);
+    if(!p->window)goto fail;
+    SetFont(p->window->RPort,picker_font(p));
+    if(rebuild(p))return 1;
+fail:
+    dolly_picker_close(p);
+    dolly_amiga_window_error(NULL,title,&fit,p->use_topaz);
+    return 0;
 }
 void dolly_picker_refresh_font(DollyEndpointPicker *p) {
     if(!p->window)return;
-    dolly_amiga_window_font(p->window,0);
+    SetFont(p->window->RPort,picker_font(p));
     if(!rebuild(p))dolly_picker_close(p);
 }
 

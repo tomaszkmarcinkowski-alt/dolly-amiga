@@ -3,17 +3,30 @@
 #include <stdio.h>
 
 int dolly_ffs_review_relocation(const DollyFfsReport *plan,DollyFfsFinding emit,void *context) {
-    if(!plan->shrink_relocation_bitmap_ready)return 1;
     char details[480];
+    if(plan->shrink_payload_blocks || plan->shrink_file_list_blocks || plan->shrink_file_headers || plan->shrink_directory_headers || plan->shrink_auxiliary_blocks) {
+        snprintf(details,sizeof(details),
+                 "Dolly must move %lu file data blocks, %lu file-list extensions, %lu file headers, %lu directories and %lu cache/comment blocks to fit the target. "
+                 "The source stays unchanged; file contents, pointers and ownership are verified on the clone.",
+                 (unsigned long)plan->shrink_payload_blocks,
+                 (unsigned long)plan->shrink_file_list_blocks,
+                 (unsigned long)plan->shrink_file_headers,
+                 (unsigned long)plan->shrink_directory_headers,
+                 (unsigned long)plan->shrink_auxiliary_blocks);
+        if(!emit(context,"OFS/FFS data relocation",details))return 0;
+    }
+    if(!plan->shrink_relocation_bitmap_ready)return 1;
     snprintf(details,sizeof(details),
              "Metadata beyond the destination boundary must move.\n"
              "Bitmap pages: %lu. Extension blocks: %lu.\n"
              "Planned destination blocks: %lu to %lu (first and last).\n"
-             "File data keeps its partition-relative block positions.",
+             "%s",
              (unsigned long)plan->shrink_required_pages_outside,
              (unsigned long)plan->shrink_required_extensions_outside,
              (unsigned long)plan->shrink_first_relocation_slot,
-             (unsigned long)plan->shrink_last_relocation_slot);
+             (unsigned long)plan->shrink_last_relocation_slot,
+             (plan->shrink_payload_blocks || plan->shrink_file_list_blocks || plan->shrink_file_headers || plan->shrink_directory_headers || plan->shrink_auxiliary_blocks) ? "File block moves are listed separately." :
+                                           "File data keeps its partition-relative block positions.");
     return emit(context,"FFS bitmap move",details);
 }
 

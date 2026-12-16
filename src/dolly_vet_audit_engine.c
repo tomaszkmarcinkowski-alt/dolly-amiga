@@ -1,5 +1,8 @@
 #include "dolly_vet_audit_engine.h"
 #include "dolly_checksum.h"
+#if (!defined(DOLLY_AUDIT_SFS_ONLY) || defined(DOLLY_SFS_RELOCATION_ENGINE)) && !defined(DOLLY_AUDIT_PFS_ONLY)
+#include "dolly_sfs_live_census.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -151,7 +154,7 @@ static void sfs_survey_block(Vet *v,const unsigned char *p,uint32_t block,SfsSur
 typedef struct SfsSurveyEntry {
     uint32_t id,owner,parent,next,file_key,file_blocks;
     unsigned hash;
-    uint16_t name_at,name_len;
+    uint16_t name_at,name_len,record_offset;
     unsigned char indexed,hashed,regular,directory,path_ambiguous,conflict;
 } SfsSurveyEntry;
 
@@ -595,6 +598,7 @@ static const char *sfs_survey_read_dirs(Vet *v,SfsSurveyGraph *g,unsigned char *
                 SfsSurveyEntry *entry=&g->entries[g->count++];
                 entry->id=id;
                 entry->owner=block;
+                entry->record_offset=(uint16_t)at;
                 entry->parent=d->id;
                 if(!g->live_audit)sfs_survey_keep_name(g,entry,record+name);
                 ++d->entries;
@@ -2114,6 +2118,183 @@ done:
     free(sim.patches);
     return completed && !v->stopped;
 }
+
+#if (!defined(DOLLY_AUDIT_SFS_ONLY) || defined(DOLLY_SFS_RELOCATION_ENGINE)) && !defined(DOLLY_AUDIT_PFS_ONLY)
+void dolly_sfs_live_census_free(DollySfsLiveCensus *c) {
+    if(c){free(c->fixed);free(c->extents);memset(c,0,sizeof(*c));}
+}
+
+static int sfs_fixed_compare(const void *p,const void *q) {
+    const DollySfsCensusRange *a=p,*b=q;
+    return a->first<b->first?-1:a->first>b->first;
+}
+
+/* Freeze the original leaf capacities and order. The shared audited
+ * traversal independently corroborates allocation, bounds, unique
+ * references and key membership. Do not flatten or release any nodes. */
+static const char *sfs_census_tree_shape(Vet *v,SfsSurveyGraph *g,uint32_t block,
+        unsigned char *scratch,DollySfsLiveCensus *out,unsigned depth,uint32_t pivot) {
+    if(depth>=SFS_SURVEY_LEVELS)return "SFS BNDC exceeds the bounded depth.";
+    unsigned char *page=scratch+512u*depth;
+    unsigned count,stride;
+    if(!sfs_survey_load(v,g,page,block,SURVEY_BNDC) ||
+       !sfs_survey_extent_page(page,g->sfs2,&count,&stride))
+        return "Invalid SFS BNDC page.";
+    if(page[14]) {
+        if((!count && depth) || out->leaf_count==DOLLY_SFS_CENSUS_LEAVES)
+            return "SFS BNDC exceeds the bounded leaf count or contains an empty child.";
+        if(pivot && word(page+16u,0)!=pivot)return "Unsupported SFS BNDC leaf pivot.";
+        out->leaves[out->leaf_count++]=(DollySfsCensusLeaf){block,pivot,count};
+        return NULL;
+    }
+    if(!count || count>DOLLY_SFS_CENSUS_LEAVES ||
+       out->branched==DOLLY_SFS_CENSUS_BRANCHES ||
+       count>DOLLY_SFS_CENSUS_EDGES-out->edge_count)
+        return "SFS BNDC exceeds the bounded leaf count or branch budget.";
+    const unsigned edge=out->edge_count;
+    out->edge_count+=count;
+    out->branches[out->branched++]=(DollySfsCensusBranch){block,edge,count};
+    uint32_t previous=0;
+    for(unsigned i=0;i<count;++i) {
+        const unsigned char *record=page+16u+i*stride;
+        const uint32_t key=word(record,0),child=word(record,1);
+        if((!i && key!=pivot) || (i && key<=previous))
+            return "Unsupported SFS BNDC branch pivot.";
+        out->edges[edge+i]=(DollySfsCensusEdge){child,key,out->leaf_count};
+        const char *why=sfs_census_tree_shape(v,g,child,scratch,out,depth+1u,key);
+        if(why)return why;
+        previous=key;
+    }
+    return NULL;
+}
+
+static const char *sfs_census_finish(Vet *v,SfsSurveyGraph *g,SfsExtentSurvey *es,
+                const DollySfsRootAudit *r,unsigned files,unsigned char *scratch,DollySfsLiveCensus *out) {
+    /* Internal allocations of every ADMC region remain fixed, including
+     * free admin slots which are not free in the volume bitmap. Do not
+     * accept an occupied slot for which the graph did not find metadata. */
+    for(unsigned a=0;a<g->admin->used;++a)
+        for(unsigned b=0;b<SFS_SURVEY_ADMIN_SLOTS;++b)
+            if((g->admin->region[a].used&(UINT32_C(0x80000000)>>b)) &&
+               !sfs_survey_claimed(g,g->admin->region[a].base+b))
+                return "An allocated SFS administrative slot has no confirmed owner.";
+    for(unsigned i=0;i<es->used;++i)
+        if(es->items[i].first<v->layout.reserved)
+            return "An SFS file extent overlaps the reserved prefix.";
+    unsigned total=0;
+    for(unsigned i=0;i<out->leaf_count;++i)total+=out->leaves[i].count;
+    if(total!=es->used || total>DOLLY_SFS_CENSUS_EXTENTS ||
+       es->nodes!=out->leaf_count+out->branched)
+        return "SFS BNDC extent count does not match the fixed leaf shape or exceeds the census limit.";
+    const unsigned max=g->used+g->admin->used+2u;
+    out->fixed=calloc(max,sizeof(*out->fixed));
+    out->extents=es->used?calloc(es->used,sizeof(*out->extents)):NULL;
+    if(!out->fixed || (es->used && !out->extents))return "No memory to retain the SFS census.";
+    DollySfsCensusRange *fixed=out->fixed;
+    unsigned n=0;
+    fixed[n++]=(DollySfsCensusRange){0,v->layout.reserved};
+    fixed[n++]=(DollySfsCensusRange){g->map,g->pages};
+    for(unsigned i=0;i<g->used;++i)fixed[n++]=(DollySfsCensusRange){g->refs[i],1u};
+    for(unsigned i=0;i<g->admin->used;++i)
+        fixed[n++]=(DollySfsCensusRange){g->admin->region[i].base,SFS_SURVEY_ADMIN_SLOTS};
+    qsort(fixed,n,sizeof(*fixed),sfs_fixed_compare);
+    unsigned used=0;
+    for(unsigned i=0;i<n;++i) {
+        const uint32_t end=fixed[i].first+fixed[i].blocks;
+        if(used && fixed[i].first<=fixed[used-1u].first+fixed[used-1u].blocks) {
+            DollySfsCensusRange *prev=&fixed[used-1u];
+            if(end>prev->first+prev->blocks)prev->blocks=end-prev->first;
+        } else fixed[used++]=fixed[i];
+    }
+    const unsigned stride=g->sfs2?16u:14u;
+    unsigned pos=0;
+    for(unsigned i=0;i<out->leaf_count;++i) {
+        const DollySfsCensusLeaf *leaf=&out->leaves[i];
+        if(!sfs_survey_load(v,g,scratch,leaf->block,SURVEY_BNDC) ||
+           !scratch[14] || (unsigned)scratch[12]*256u+scratch[13]!=leaf->count)
+            return "SFS BNDC leaf changed during ownership proof.";
+        for(unsigned j=0;j<leaf->count;++j,++pos) {
+            const SfsSurveyExtent *e=&es->items[pos];
+            const unsigned off=16u+j*stride;
+            const unsigned char *raw=scratch+off;
+            const uint32_t blocks=g->sfs2?word(raw,3):(uint32_t)raw[12]*256u+raw[13];
+            const SfsSurveyEntry *owner=sfs_survey_entry(g,e->owner);
+            if(!owner || word(raw,0)!=e->first || word(raw,1)!=e->next ||
+               word(raw,2)!=e->previous || blocks!=e->blocks)
+                return "SFS extent provenance changed during ownership proof.";
+            out->extents[pos]=(DollySfsCensusExtent){e->first,e->blocks,e->next,e->previous,
+                  e->owner,owner->owner,owner->file_key,leaf->block,owner->record_offset,(uint16_t)off};
+        }
+    }
+    out->blocks=g->last+1u;out->bitmap=g->map;out->bitmap_pages=g->pages;
+    out->extent_tree=r->extent;out->root_object=r->object;
+    out->extent_count=es->used;out->fixed_count=used;out->files=files;
+    return NULL;
+}
+
+const char *dolly_sfs_live_census(DollyBlockSource *source,const DollyVetLayout *layout,
+                uint64_t volume_start,const DollyVetHooks *hooks,DollySfsLiveCensus *out) {
+    if(!source || !layout || !out || out->fixed || out->extents ||
+       layout->block_bytes!=512u || !layout->reserved || layout->reserved>=layout->length/512u ||
+       (layout->dos_type!=UINT32_C(0x53465300) && layout->dos_type!=UINT32_C(0x53465302)))
+        return "Invalid or unsupported SFS live census source.";
+    memset(out,0,sizeof(*out));
+    Vet v={.source=source,.hooks=hooks,.layout=*layout,.sfs_verify_only=1,.stage=DOLLY_VET_ROOT};
+    DollyBlockSource *counted=NULL;
+    DollySfsRootAudit r;
+    if(dolly_block_open_backend(dolly_block_size(source),counted_read,leave_open,&v,&counted)
+          !=DOLLY_BLOCK_OK)return "No memory for the SFS census reader.";
+    const char *why=dolly_sfs_audit_roots(counted,layout->start,layout->length,volume_start,
+                                         layout->dos_type,512u,&r);
+    dolly_block_close(counted);
+    if(v.stopped)return "SFS census stopped.";
+    if(why)return why;
+    if(!r.allocation_checked || !r.anchors_agree || r.first!=DOLLY_SFS_ROOT_CANDIDATE ||
+       r.last!=DOLLY_SFS_ROOT_CANDIDATE)
+        return r.allocation_problem?r.allocation_problem:"SFS census needs two matching clean roots.";
+    v.report.blocks=(uint32_t)(layout->length/512u);
+    const size_t base=sizeof(SfsSurveyGraph)+sizeof(SfsExtentSurvey)+sizeof(SfsSurveyAdmin)
+                       +512u*SFS_SURVEY_LEVELS;
+    SfsLiveWorkspace ws={base,NULL};
+    SfsSurveyGraph *g=calloc(1,sizeof(*g));
+    SfsExtentSurvey *es=sfs_extent_new();
+    unsigned char *scratch=malloc(512u*SFS_SURVEY_LEVELS);
+    SfsBitmapSimulation sim={0};
+    SfsSurvey linked={.root_object=r.object,.bitmap_first=r.bitmap,.adm_head=r.admin,.adm_heads=1};
+    linked.anchors[0].block=r.index;
+    why="No memory for the SFS census.";
+    if(g)sfs_survey_init(g);
+    if(!g || !es || !scratch || base>DOLLY_SFS_LIVE_BUDGET)goto done;
+    g->live_audit=1;g->ws=&ws;
+    v.stage=DOLLY_VET_ENTRIES;
+    why="SFS census requires an empty recycle directory and clean counters.";
+    if(!read_block(&v,r.object,scratch) || word(scratch,119u) || word(scratch,120u))goto done;
+    why=sfs_survey_graph(&v,&linked,scratch,g);
+    if(why)goto done;
+    for(unsigned i=1;i<g->dirs;++i)if(g->directory[i].id==2u && g->directory[i].entries) {
+        why="The SFS recycle directory is not empty.";goto done;
+    }
+    why=sfs_census_tree_shape(&v,g,r.extent,scratch,out,0u,0u);
+    if(why)goto done;
+    why=sfs_survey_extent_tree(&v,g,NULL,es,scratch,r.extent,0,0,g->last);
+    if(!why)why=sfs_survey_extent_bounds(&v,g,es,scratch);
+    unsigned files=0;
+    if(!why)why=sfs_live_extent_owners(g,es,&files);
+    if(why)goto done;
+    v.stage=DOLLY_VET_BITMAP;
+    if(!sfs_live_bitmap(&v,g,es,scratch,files,&sim) || v.incomplete || v.report.issues) {
+        why="SFS census could not reconcile all bitmap allocations.";goto done;
+    }
+    why=sfs_census_finish(&v,g,es,&r,files,scratch,out);
+done:
+    if(v.stopped || !poll(&v))why="SFS census stopped.";
+    if(ws.failure && !v.stopped)why=ws.failure;
+    if(why)dolly_sfs_live_census_free(out);
+    if(g)sfs_survey_free(g);
+    sfs_extent_free(es);free(scratch);free(sim.patches);
+    return why;
+}
+#endif
 
 static void audit_sfs(Vet *v) {
     DollyBlockSource *counted=NULL;

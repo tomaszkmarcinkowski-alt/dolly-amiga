@@ -1,5 +1,18 @@
 # Installation and directory conventions — Dolly
 
+## Install Dolly Alpha 13
+
+1. Download the [MC68000 LHA](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.13/Dolly-Alpha13-m68k.lha)
+   and [SHA-256 file](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.13/Dolly-Alpha13-m68k.lha.sha256).
+   Verify with `sha256sum -c Dolly-Alpha13-m68k.lha.sha256`, then extract
+   to a **fresh** Amiga drawer.
+2. Keep the six matching modules in `Plugins/` beside `Dolly`. Keep
+   `Catalogs/` for optional translations. See [localization](LOCALIZATION.md)
+   for Amiga drawer names and Polish catalog encodings. No installer is included.
+3. Use disposable copies for repair and relocation. The new native SFS
+   relocation path requires 512-byte filesystem blocks. See the
+   [release notes](RELEASE_ALPHA13.md) for the scope of validation.
+
 ## Install Dolly Alpha 12
 
 1. Download the [MC68000 LHA](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.12/Dolly-Alpha12-m68k.lha)

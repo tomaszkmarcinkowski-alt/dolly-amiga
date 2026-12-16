@@ -38,6 +38,12 @@ void dolly_amiga_locale_open(void)
         LocaleBase = NULL;
         return;
     }
+    dolly_amiga_locale_use_catalog();
+}
+
+void dolly_amiga_locale_use_catalog(void)
+{
+    if (!dolly_catalog) return;
     for (unsigned id = 1; id < DOLLY_MSG_COUNT; ++id) {
         if (english[id])
             translated[id] = (const char *)GetCatalogStr(dolly_catalog, (LONG)id, (STRPTR)english[id]);

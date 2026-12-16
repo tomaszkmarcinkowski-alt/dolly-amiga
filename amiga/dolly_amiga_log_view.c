@@ -28,6 +28,7 @@ enum { LOG_RAIL_WIDTH=16, LOG_ARROW_HEIGHT=8 };
 
 static struct {
     struct Window *window;
+    int use_topaz;
     struct Gadget *gadgets,*scroll,*previous,*next;
     struct DrawInfo *draw_info;
     APTR visual;
@@ -41,6 +42,10 @@ static struct {
     WORD left,top,width,log_width,log_height,status_y;
     WORD row_height,log_row_height,button_width;
 } view;
+
+static struct TextFont *log_window_font(int log_text) {
+    return view.use_topaz?dolly_amiga_topaz():dolly_amiga_font(log_text);
+}
 
 /* Keep the top row in Dolly, rather than asking a ListView for it via
  * GT_GetGadgetAttrs(), which only exists starting with GadTools V39. */
@@ -79,17 +84,17 @@ static void paint_line(WORD x,WORD y,WORD w,const char *line) {
 }
 static void paint_rows(int full) {
     if(full)paint_frame(view.left,view.top,view.log_width,view.log_height);
-    dolly_amiga_window_font(view.window,1);
+    SetFont(view.window->RPort,log_window_font(1));
     for(ULONG i=0;i<view.visible;++i) {
         const ULONG row=view.list_top+i;
         paint_line(view.left+3,view.top+3+i*view.log_row_height,view.log_width-6,
                    row<view.line_count?view.lines[row]:"");
     }
-    dolly_amiga_window_font(view.window,0);
+    SetFont(view.window->RPort,log_window_font(0));
 }
 static void paint_status(int full) {
     if(full)paint_frame(view.left,view.status_y,view.width,view.row_height);
-    dolly_amiga_window_font(view.window,0);
+    SetFont(view.window->RPort,log_window_font(0));
     paint_line(view.left+3,view.status_y+3,view.width-6,view.status_text);
 }
 static int clicked_row(WORD x,WORD y) {
@@ -266,8 +271,8 @@ static int layout(void) {
     last=CreateContext(&view.gadgets);
     if(!last)return 0;
     ng.ng_VisualInfo=view.visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    dolly_amiga_window_font(w,0);
+    ng.ng_TextAttr=(view.use_topaz?dolly_amiga_topaz_attr():dolly_amiga_text_attr(0));
+    SetFont(w->RPort,log_window_font(0));
     ng.ng_LeftEdge=left+width-LOG_RAIL_WIDTH;
     ng.ng_TopEdge=top;
     ng.ng_Width=LOG_RAIL_WIDTH;
@@ -306,13 +311,18 @@ int dolly_amiga_log_view_open(struct Screen *screen,const DollySurfaceScan *scan
                               const char *outcome) {
     const char *const labels[]={DOLLY_TEXT(VIEW_LOG_PREVIOUS),DOLLY_TEXT(VIEW_LOG_NEXT),DOLLY_TEXT(VIEW_LOG_SAVE),DOLLY_TEXT(VIEW_CLOSE)};
     WORD min_w,min_h;
+    DollyWindowFit fit={0};
+    int use_room=0,use_topaz=0;
+    const char *title=DOLLY_TEXT(VIEW_LOG_TITLE);
     const WORD max_h=screen->Height-screen->BarHeight-2;
     if(view.window) {
         dolly_amiga_frame_front(view.window);
         return 1;
     }
+retry_log_window:
+    view.use_topaz=use_topaz;
     view.lines=malloc(DOLLY_LOG_PAGE_SIZE*sizeof(*view.lines));
-    if(!view.lines)return 0;
+    if(!view.lines)goto fail;
     view.scan=scan;
     view.outcome=outcome;
     view.page=scan->log.first;
@@ -320,8 +330,10 @@ int dolly_amiga_log_view_open(struct Screen *screen,const DollySurfaceScan *scan
     view.visual=GetVisualInfo(screen,TAG_DONE);
     if(!view.visual)goto fail;
     view.window=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
-        WA_Title,(ULONG)DOLLY_TEXT(VIEW_LOG_TITLE),
-        WA_Width,600UL,WA_Height,190UL,
+        WA_Title,(ULONG)title,
+        WA_Top,(ULONG)screen->BarHeight+2,
+        WA_Width,(ULONG)(!use_room && screen->Width>600?600:screen->Width),
+        WA_Height,(ULONG)(!use_room && max_h>190?190:max_h),
         WA_MinWidth,100UL,WA_MinHeight,80UL,
         WA_MaxWidth,(ULONG)screen->Width,WA_MaxHeight,(ULONG)max_h,
         WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_CloseGadget,TRUE,
@@ -332,10 +344,10 @@ int dolly_amiga_log_view_open(struct Screen *screen,const DollySurfaceScan *scan
     if(!view.window)goto fail;
     view.draw_info=GetScreenDrawInfo(view.window->WScreen);
     if(!view.draw_info)goto fail;
-    view.log_row_height=dolly_amiga_font(1)->tf_YSize;
+    view.log_row_height=log_window_font(1)->tf_YSize;
     if(!view.log_row_height)goto fail;
-    dolly_amiga_window_font(view.window,0);
-    view.row_height=(WORD)(dolly_amiga_font(0)->tf_YSize+6);
+    SetFont(view.window->RPort,log_window_font(0));
+    view.row_height=(WORD)(log_window_font(0)->tf_YSize+6);
     view.button_width=76;
     for(unsigned i=0;i<sizeof(labels)/sizeof(labels[0]);++i) {
         const WORD width=TextLength(view.window->RPort,(STRPTR)labels[i],strlen(labels[i]))+20;
@@ -344,13 +356,27 @@ int dolly_amiga_log_view_open(struct Screen *screen,const DollySurfaceScan *scan
     min_w=view.window->BorderLeft+view.window->BorderRight+26+4*view.button_width;
     min_h=view.window->BorderTop+view.window->BorderBottom+
           16+2*view.row_height+minimum_list_height();
-    if(min_w>view.window->Width || min_h>view.window->Height ||
-       !WindowLimits(view.window,min_w,min_h,screen->Width,max_h))goto fail;
+    if(!dolly_amiga_window_fits(&fit,min_w,min_h,view.window->Width,view.window->Height)) {
+        const int room=dolly_amiga_window_fits(&fit,min_w,min_h,screen->Width,max_h);
+        if(room && !use_room) {
+            use_room=1;
+            dolly_amiga_log_view_close();
+            goto retry_log_window;
+        }
+        if(!room && !use_topaz && dolly_amiga_topaz()) {
+            use_topaz=use_room=1;
+            dolly_amiga_log_view_close();
+            goto retry_log_window;
+        }
+        goto fail;
+    }
+    if(!WindowLimits(view.window,min_w,min_h,screen->Width,max_h))goto fail;
     load_page();
     if(!layout())goto fail;
     return 1;
 fail:
     dolly_amiga_log_view_close();
+    dolly_amiga_window_error(NULL,title,&fit,use_topaz);
     return 0;
 }
 ULONG dolly_amiga_log_view_signal(void) {

@@ -12,7 +12,7 @@ COMMANDS = {
     "join": ("JOIN", "FROM TO"),
     "export-apple": ("EXPORTAPPLE", "FROM TO ENTRY"),
     "import-apple": ("IMPORTAPPLE", "FROM DRIVER TO"),
-    "resize-ffs": ("RESIZEFFS", "FROM TO START SOURCESECTORS TARGETSECTORS RESERVED"),
+    "resize-ffs": ("RESIZEFFS", "FROM TO START SOURCESECTORS TARGETSECTORS RESERVED BLOCKBYTES"),
     "resize-pfs-flat": ("RESIZEPFS", "FROM TO TARGETSECTORS"),
     "prepare-sfs-purge": ("PREPARESFS", "FROM TO START SOURCESECTORS TARGETSECTORS"),
     "check-sfs-purge": ("CHECKSFS", "FROM WORKING START SOURCESECTORS TARGETSECTORS"),
@@ -290,7 +290,217 @@ def test_ffs_resize(tool, folder):
     source.write_bytes(content)
     rejected = folder / "unsupported-boot.raw"
     run(tool, "resize-ffs", source, rejected, 0, sectors, 150, success=False)
+    run(tool, "resize-ffs", source, rejected, 0, sectors, 150, 2, 513, success=False)
     assert not rejected.exists()
+
+
+def make_relocation_fixture(dos, extension=36, root_data=False, file=35, predecessor=False):
+    sectors, root, bitmap = 1760, 880, 881
+    target = 704
+    far = {0, 1, 71, 72, 73, 99}
+    refs = [1000 + i if i in far and not root_data else 100 + i for i in range(100)]
+    if root_data:
+        refs[0] = (target + 1) // 2
+    body = 512 if dos & 1 else 488
+    raw = bytes((i * 13 + i // 127) % 256 for i in range(99 * body + 137))
+    content = bytearray(sectors * 512)
+
+    def store(loc, words, check, payload=b"", name=b""):
+        b = bytearray(struct.pack(">128I", *words))
+        if payload:
+            b[24:24 + len(payload)] = payload
+        if name:
+            b[432] = len(name)
+            b[433:433 + len(name)] = name
+        struct.pack_into(">I", b, check * 4, 0)
+        struct.pack_into(">I", b, check * 4, -sum(struct.unpack(">128I", b)) & 0xFFFFFFFF)
+        content[loc * 512:(loc + 1) * 512] = b
+
+    name = b"payload.bin"
+    def hash_name(value):
+        h = len(value)
+        for c in value.upper():
+            h = (h * 13 + c) & 0x7ff
+        return h % 72
+    h = hash_name(name)
+    sibling = 1745 if predecessor==2 else 37
+    if predecessor:
+        sibling_name = next(f"sibling{i}".encode() for i in range(1000)
+                            if hash_name(f"sibling{i}".encode()) == h)
+        w = [0] * 128
+        w[0], w[1], w[124], w[125], w[127] = 2, sibling, file, root, 0xfffffffd
+        store(sibling, w, 5, name=sibling_name)
+    struct.pack_into(">3I", content, 0, 0x444f5300 | dos, 0, root)
+    w = [0] * 128
+    w[0], w[3], w[6 + h], w[78], w[79], w[127] = 2, 72, sibling if predecessor else file, 0xffffffff, bitmap, 1
+    store(root, w, 5, name=b"ShrinkQA")
+    w = [0] * 128
+    w[0], w[1], w[2], w[4], w[81], w[125], w[126], w[127] = (
+        2, file, 72, refs[0], len(raw), root, extension, 0xfffffffd)
+    for j in range(72):
+        w[77 - j] = refs[j]
+    store(file, w, 5, name=name)
+    w = [0] * 128
+    w[0], w[1], w[2], w[125], w[127] = 16, extension, 28, file, 0xfffffffd
+    for j in range(28):
+        w[77 - j] = refs[72 + j]
+    store(extension, w, 5)
+    for i, b in enumerate(refs):
+        data = raw[i * body:(i + 1) * body]
+        if dos & 1:
+            content[b * 512:b * 512 + len(data)] = data
+        else:
+            w = [0] * 128
+            w[:5] = [8, file, i + 1, len(data), refs[i + 1] if i + 1 < len(refs) else 0]
+            store(b, w, 5, payload=data)
+    w = [0] * 128
+    used = {root, bitmap, file, extension, *refs}
+    if predecessor:
+        used.add(sibling)
+    for b in range(2, sectors):
+        if b not in used:
+            bit = b - 2
+            w[1 + bit // 32] |= 1 << (bit % 32)
+    store(bitmap, w, 0)
+    return bytes(content), raw, refs, target
+
+
+def test_ffs_relocation(tool, folder):
+    for case in range(8):
+        dos, extension = case % 4, (1740 if case>=4 else 36)
+        content, raw, original_refs, target = make_relocation_fixture(dos, extension)
+        # Selected volume embedded at a nonzero offset in a larger source.
+        prefix, suffix = b"L" * 2048, b"R" * 1536
+        source = folder / f"reloc-source-{case}.raw"
+        destination = folder / f"reloc-destination-{case}.hdf"
+        source.write_bytes(prefix + content + suffix)
+        ok = run(tool, "resize-ffs", source, destination, 4, 1760, target)
+        assert b"Relocated 6 verified file data blocks" in ok.stdout
+        assert (b"Relocated 1 verified file-list extensions" in ok.stdout) == (extension>target)
+        assert source.read_bytes() == prefix + content + suffix
+        image = destination.read_bytes()
+        assert len(image) == target * 512
+
+        def words(loc):
+            return struct.unpack_from(">128I", image, loc * 512)
+
+        f = words(35)
+        assert 2 <= f[126] < target
+        e = words(f[126])
+        new_refs = [f[77 - i] for i in range(72)] + [e[77 - i] for i in range(28)]
+        assert all(2 <= b < target for b in new_refs) and len(set(new_refs)) == 100
+        assert all(a == b for a, b in zip(original_refs, new_refs) if a < target)
+        assert f[4] == new_refs[0] and e[1] == f[126] and e[125] == 35
+        assert sum(f) % 2**32 == sum(e) % 2**32 == 0
+        actual = bytearray()
+        for i, b in enumerate(new_refs):
+            if dos & 1:
+                actual.extend(image[b * 512:(b + 1) * 512])
+            else:
+                block = words(b)
+                assert block[:3] == (8, 35, i + 1)
+                assert block[4] == (new_refs[i + 1] if i + 1 < 100 else 0)
+                assert sum(block) % 2**32 == 0
+                actual.extend(image[b * 512 + 24:b * 512 + 24 + block[3]])
+        assert actual[:len(raw)] == raw
+        run(tool, "resize-ffs", source, destination, 4, 1760, target, success=False)
+        assert destination.read_bytes() == image
+        # Corrupt extension pointer metadata, then also try a target too small.
+        bad = bytearray(content)
+        bad[extension * 512 + 77 * 4] ^= 0x01
+        source.write_bytes(prefix + bad + suffix)
+        refused = folder / f"reloc-refused-{case}.hdf"
+        run(tool, "resize-ffs", source, refused, 4, 1760, target, success=False)
+        assert not refused.exists() and source.read_bytes() == prefix + bad + suffix
+        duplicate = bytearray(content)
+        extension_words = list(struct.unpack_from(">128I", duplicate, extension * 512))
+        extension_words[77] = extension_words[76]
+        extension_words[5] = 0
+        extension_words[5] = -sum(extension_words) & 0xFFFFFFFF
+        struct.pack_into(">128I", duplicate, extension * 512, *extension_words)
+        source.write_bytes(prefix + duplicate + suffix)
+        run(tool, "resize-ffs", source, refused, 4, 1760, target, success=False)
+        assert not refused.exists() and source.read_bytes() == prefix + duplicate + suffix
+        misplaced=bytearray(content)
+        root=list(struct.unpack_from(">128I", misplaced,880*512))
+        bucket=next(i for i in range(6,78) if root[i])
+        next_bucket=6+((bucket-5)%72)
+        root[next_bucket],root[bucket]=root[bucket],0
+        root[5]=0
+        root[5]=-sum(root)&0xffffffff
+        struct.pack_into(">128I",misplaced,880*512,*root)
+        source.write_bytes(prefix+misplaced+suffix)
+        run(tool,"resize-ffs",source,refused,4,1760,target,success=False)
+        assert not refused.exists() and source.read_bytes()==prefix+misplaced+suffix
+        source.write_bytes(prefix + content + suffix)
+        run(tool, "resize-ffs", source, refused, 4, 1760, 82, success=False)
+        assert not refused.exists() and source.read_bytes() == prefix + content + suffix
+
+
+def test_ffs_relocation_root_collision(tool, folder):
+    for dos in range(4):
+        for kind in ("data", "list"):
+            # The input keeps all payload below the boundary. The
+            # 704-sector clone proposes root 352 for the data case;
+            # 702 sectors proposes root 351 for the list case.
+            ext = 36 if kind == "data" else 351
+            data, raw, _, target = make_relocation_fixture(dos, ext, root_data=True)
+            if kind == "list":
+                target -= 2
+            src = folder / f"root-collision-{dos}-{kind}.hdf"
+            dest = folder / f"root-clone-{dos}-{kind}.hdf"
+            src.write_bytes(data)
+            result = run(tool, "resize-ffs", src, dest, 0, 1760, target)
+            if kind == "data":
+                assert b"Relocated 1 verified file data blocks" in result.stdout
+            else:
+                assert b"Relocated 1 verified file-list extensions" in result.stdout
+            image=dest.read_bytes()
+            f=struct.unpack_from(">128I", image,35*512)
+            e=struct.unpack_from(">128I", image,f[126]*512)
+            actual=bytearray()
+            for b in [f[77-i] for i in range(72)]+[e[77-i] for i in range(28)]:
+                if dos&1:
+                    actual.extend(image[b*512:(b+1)*512])
+                else:
+                    n,=struct.unpack_from(">I",image,b*512+12)
+                    actual.extend(image[b*512+24:b*512+24+n])
+            assert actual[:len(raw)] == raw and src.read_bytes() == data
+
+
+def test_ffs_relocation_file_header(tool, folder):
+    for dos in range(4):
+        for predecessor in (0, 1, 2):
+            data, raw, _, target = make_relocation_fixture(dos, 1740, file=1750,
+                                                            predecessor=predecessor)
+            source = folder / f"header-{dos}-{int(predecessor)}.hdf"
+            dest = folder / f"header-clone-{dos}-{int(predecessor)}.hdf"
+            source.write_bytes(data)
+            result = run(tool, "resize-ffs", source, dest, 0, 1760, target)
+            hdrs = 2 if predecessor==2 else 1
+            assert f"Relocated {hdrs} verified file headers".encode() in result.stdout
+            written = dest.read_bytes()
+
+            def get(block):
+                return struct.unpack_from(">128I", written, block*512)
+
+            root = (target+1)//2
+            incoming = next(b for b in get(root)[6:78] if b)
+            assert (incoming == 37) == (predecessor==1)
+            new_header = get(incoming)[124] if predecessor else incoming
+            f = get(new_header)
+            assert f[1] == new_header and f[125] == root
+            ext = get(f[126])
+            assert ext[125] == new_header and ext[1] == f[126]
+            actual = bytearray()
+            for b in [f[77-i] for i in range(72)]+[ext[77-i] for i in range(28)]:
+                if dos&1:
+                    actual.extend(written[b*512:(b+1)*512])
+                else:
+                    block=get(b)
+                    assert sum(block) % 2**32 == 0 and block[1] == new_header
+                    actual.extend(written[b*512+24:b*512+24+block[3]])
+            assert actual[:len(raw)] == raw and source.read_bytes() == data
 
 
 def test_apple_export(tool, folder):
@@ -454,6 +664,9 @@ def main(tool):
     with tempfile.TemporaryDirectory() as temp:
         root = pathlib.Path(temp)
         test_ffs_resize(tool, root)
+        test_ffs_relocation(tool, root)
+        test_ffs_relocation_root_collision(tool, root)
+        test_ffs_relocation_file_header(tool, root)
         test_flat_pfs_resize(tool, root)
         test_prepare_sfs_purge(tool, root)
         test_apple_export(tool, root)

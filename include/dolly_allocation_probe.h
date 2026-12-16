@@ -181,6 +181,9 @@ const char *dolly_sfs_open_relocated_source(DollyBlockSource *source,uint64_t of
 
 /* PFS-only audit ceiling (8 GiB at 512 bytes). The two per-sector
  * bitsets together require at most 4 MiB; other bounded maps are extra. */
+/* Keep relocation planning bounded on classic machines. The ownership
+ * bitsets each need at most 2 KiB at this 512-byte-sector qualification limit. */
+#define DOLLY_PFS_RELOCATION_MAX_BLOCKS UINT32_C(16384)
 #define DOLLY_PFS_AUDIT_MAX_BLOCKS UINT32_C(16777216)
 
 /* Read-only check of PFS/1 allocation and its reachable regular file tree.

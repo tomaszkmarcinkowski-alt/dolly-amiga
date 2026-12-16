@@ -46,4 +46,15 @@ int dolly_gui_vet_counter_separate(uint32_t span,uint32_t buttons,
                                   uint32_t counter,uint32_t gap);
 /* Centred offset in a pixel span; 0 when the caption cannot fit. */
 uint32_t dolly_gui_progress_text_offset(uint32_t span,uint32_t text_width);
+typedef struct DollyWindowFit {
+    int32_t required_width,required_height,available_width,available_height;
+    unsigned reason; /* Bit 0: width; bit 1: height. */
+} DollyWindowFit;
+static inline int dolly_amiga_window_fits(DollyWindowFit *fit,
+        int32_t rw,int32_t rh,int32_t aw,int32_t ah) {
+    fit->required_width=rw;fit->required_height=rh;
+    fit->available_width=aw>0?aw:0;fit->available_height=ah>0?ah:0;
+    fit->reason=(rw>aw?1u:0u)|(rh>ah?2u:0u);
+    return !fit->reason;
+}
 #endif

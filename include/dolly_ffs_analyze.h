@@ -39,6 +39,7 @@ typedef struct DollyFfsReport {
     uint64_t shrink_preview_free;
     int shrink_root_outside,shrink_root_reuses_bitmap,shrink_bitmap_preview_ready;
     uint32_t block_bytes,reserved_blocks,dos_type,lnfs_used_blocks;
+    uint32_t shrink_payload_blocks,shrink_file_list_blocks,shrink_file_headers,shrink_directory_headers,shrink_auxiliary_blocks,shrink_payload_fingerprint;
 } DollyFfsReport;
 
 /* The caller supplies a stable, verified FFS partition extent. Positions in
@@ -70,6 +71,11 @@ const char *dolly_ffs_open_resized_source(DollyBlockSource *source,uint64_t star
                                         uint32_t block_bytes,uint32_t reserved,uint64_t target,
                                         int allow_bitmap_relocation,DollyFfsReport *report,
                                         DollyBlockSource **resized);
+/* Preview evaluates the checked payload plan where a bitmap-only shrink
+ * cannot work. It never writes to the input or publishes a view. */
+const char *dolly_ffs_plan_resize(DollyBlockSource *,uint64_t,uint64_t,
+                                  uint32_t,uint32_t,uint32_t,uint64_t,
+                                  DollyFfsReport *,DollyFfsProgress);
 int dolly_ffs_writable_block_size(uint32_t block_bytes);
 /* Map an additional bitmap page or extension to its block in the added
  * range. Blocks are assigned in order, bitmap pages first. Returns 0 if

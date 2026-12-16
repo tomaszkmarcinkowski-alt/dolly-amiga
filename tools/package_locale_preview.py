@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a private Amiga localization LHA; do not install or publish it."""
+"""Build and verify an Amiga LHA from an exact native build."""
 
 import argparse
 import os
@@ -55,7 +55,7 @@ def snapshot(directory):
             for p in directory.rglob("*") if p.is_file()}
 
 
-def package(native, output, lha):
+def package(native, output, lha, readme=None):
     if output.exists():
         raise FileExistsError(output)
     rows = messages((ROOT / "locale/messages.def").read_text(encoding="utf-8"))
@@ -77,7 +77,7 @@ def package(native, output, lha):
             raise ValueError(f"{host}: expected an Amiga Hunk executable")
         data[guest.encode("ascii")] = payload
     data[b"COPYING"] = (ROOT / "LICENSE").read_bytes()
-    data[b"ReadMe"] = README.encode("ascii")
+    data[b"ReadMe"] = (readme.read_text(encoding="ascii") if readme else README).encode("ascii")
     with tempfile.TemporaryDirectory(prefix=".dolly-preview-", dir=output.parent) as tmp:
         work = Path(tmp)
         stage, extracted = work / "stage", work / "extracted"
@@ -110,12 +110,14 @@ def main():
     parser.add_argument("native_build", type=Path)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--lha", default="lha", help="LHa CLI (override path)")
+    parser.add_argument("--readme", type=Path, help="override the default private preview ReadMe")
     args = parser.parse_args()
     lha = shutil.which(args.lha)
     if os.name != "posix" or not lha:
         parser.error("requires a POSIX host and LHa with Latin-1 filename options")
     try:
-        package(args.native_build.resolve(), args.archive.resolve(), os.path.abspath(lha))
+        package(args.native_build.resolve(), args.archive.resolve(),
+                os.path.abspath(lha), args.readme)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
 

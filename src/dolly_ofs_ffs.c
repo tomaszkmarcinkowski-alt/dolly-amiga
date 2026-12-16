@@ -1,4 +1,5 @@
 #include "dolly_ofs_ffs.h"
+#include "dolly_ffs_relocate.h"
 
 int dolly_ofs_ffs_resize_ready(const DollyFfsReport *plan) {
     return (plan->grow_preview_bitmap_pages || plan->shrink_bitmap_preview_ready ||
@@ -20,6 +21,12 @@ const char *dolly_ofs_ffs_stage_resize(DollyBlockSource *input,uint64_t start,ui
        plan.shrink_relocation_bitmap_ready!=reviewed->shrink_relocation_bitmap_ready ||
        plan.shrink_relocation_slots!=reviewed->shrink_relocation_slots ||
        plan.shrink_relocation_fingerprint!=reviewed->shrink_relocation_fingerprint ||
+       plan.shrink_payload_blocks!=reviewed->shrink_payload_blocks ||
+       plan.shrink_file_list_blocks!=reviewed->shrink_file_list_blocks ||
+       plan.shrink_file_headers!=reviewed->shrink_file_headers ||
+       plan.shrink_directory_headers!=reviewed->shrink_directory_headers ||
+       plan.shrink_auxiliary_blocks!=reviewed->shrink_auxiliary_blocks ||
+       plan.shrink_payload_fingerprint!=reviewed->shrink_payload_fingerprint ||
        plan.dos_type!=reviewed->dos_type)
         error="The FFS resize plan changed during confirmation.";
     if(!error)
@@ -33,6 +40,13 @@ const char *dolly_ofs_ffs_stage_resize(DollyBlockSource *input,uint64_t start,ui
             verified->lnfs_used_blocks!=verified->used-verified->reserved_blocks))
             error="The resized FFS allocation does not match the plan.";
     }
+    if(!error) {
+        verified->shrink_payload_blocks=plan.shrink_payload_blocks;
+        verified->shrink_file_list_blocks=plan.shrink_file_list_blocks;
+        verified->shrink_file_headers=plan.shrink_file_headers;
+        verified->shrink_directory_headers=plan.shrink_directory_headers;
+        verified->shrink_auxiliary_blocks=plan.shrink_auxiliary_blocks;
+    }
     if(error) {
         dolly_block_close(*view);
         *view=NULL;
@@ -43,7 +57,9 @@ const char *dolly_ofs_ffs_stage_resize(DollyBlockSource *input,uint64_t start,ui
 int dolly_ofs_ffs_verify_resize(DollyBlockSource *target,uint64_t start,uint64_t length,
     const DollyFfsReport *expected) {
     DollyFfsReport verified;
-    return !dolly_ffs_analyze(target,start,length,expected->block_bytes,expected->reserved_blocks,
+    return ((!expected->shrink_payload_blocks && !expected->shrink_file_list_blocks && !expected->shrink_file_headers && !expected->shrink_directory_headers && !expected->shrink_auxiliary_blocks) || dolly_ffs_relocation_clean(target,start,length,
+                            expected->block_bytes,expected->reserved_blocks,expected->dos_type)) &&
+           !dolly_ffs_analyze(target,start,length,expected->block_bytes,expected->reserved_blocks,
                             expected->dos_type,length,&verified) &&
            verified.blocks==expected->blocks && verified.root_block==expected->root_block &&
            verified.used==expected->used &&

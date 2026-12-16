@@ -6,7 +6,7 @@ ABOUT	Über Dolly...
 SURFACE_SCAN	Oberflächenprüfung
 INFORMATION	Information
 COPY	Kopieren
-RESTORE_IMAGE	Image zurückspielen
+RESTORE_IMAGE	Image einspielen
 CREATE_IMAGE	Image erstellen
 DISK_VET	Disk Vet
 RAW_IMAGE	RAW-Image
@@ -15,7 +15,7 @@ FAST	Schnell
 COMPACT	Kompakt
 SECTOR_COPY	Sektor für Sektor
 SMART_COPY	Smart Copy
-CLONE_RESIZE	Klonen und anpassen
+CLONE_RESIZE	Klonen & anpassen
 FS_AUDIT	Dateisystem prüfen
 RDB_RECOVERY	RDB-Rettung
 UNDELETE	Dateien retten
@@ -39,8 +39,8 @@ OPERATION_CONTROL	Steuerung
 STATUS	Status
 PROGRESS	Fortschritt:
 NOT_REQUIRED	<nicht erforderlich>
-CONVERT_TO_FLAT	In RAW umwandeln
-CONVERT_TO_DLY	In IFF DOLY umwandeln
+CONVERT_TO_FLAT	Nach RAW
+CONVERT_TO_DLY	Nach IFF DOLY
 CONVERT_IMAGE	Image umwandeln
 USE	Benutzen
 CANCEL	Abbrechen
@@ -1128,3 +1128,26 @@ IMGRC_APM_CHOICES_FAIL	Macintosh-Exportoptionen konnten nicht vorbereitet werden
 IMGRC_MAC_RAW_LIMIT	Kein Macintosh-Export passt in eine einzelne RAW-Datei unter 2 GiB.
 IMGRC_NEEDS_RAW	RAW-Image wählen. Der ShapeShifter-Export verwendet eine einzelne RAW-Datei unter 2 GiB.
 IMGRC_MAC_CONFIRM_FAIL	Die Warnungen zum Macintosh-Export konnten nicht ermittelt werden.
+RELOC_FFS_DATA	OFS/FFS-Daten verschieben
+RELOC_FFS_BITMAP	FFS-Bitmap verschieben
+RELOC_PFS_DATA	PFS/3-Blöcke verschieben
+RELOC_PFS_VERIFY	Zusammenhängende Dateibereiche werden vollständig verschoben. Das Ziel muss zur Kontrolle gelesen werden.
+RELOC_SFS_DATA	SFS-Blöcke verschieben
+WIN_GEOMETRY_WIDTH	zu schmal
+WIN_GEOMETRY_HEIGHT	zu niedrig
+WIN_GEOMETRY_BOTH	zu schmal und zu niedrig
+WIN_OPEN_FAILED	%s: Das Fenster konnte nicht geöffnet werden.
+WIN_GEOMETRY_FAILED	%s: %s.\nBenötigt: %ld x %ld. Verfügbar: %ld x %ld.
+WIN_TOPAZ_TRIED	Der Versuch mit Topaz/8 schlug fehl.
+VET_SNAPSHOT_TITLE	Metadatensicherung für Unformat
+VET_SNAPSHOT_SAVE	Metadatensicherung speichern
+VET_SNAPSHOT_SAVE_DESC	Metadaten und Prüfsummen ohne Dateiinhalte speichern. Die Quelle bleibt unverändert.
+VET_SNAPSHOT_LOAD	Aus Metadatensicherung wiederherstellen
+VET_SNAPSHOT_LOAD_DESC	Die Sicherung mit dem aktuellen Abbild vergleichen. Die Wiederherstellung schreibt nur in eine neue Datei.
+VET_SNAPSHOT_DATED	Sicherungsdatum: %s %s. Diesen Verzeichnisstand in einer neuen Datei wiederherstellen? Quelle und Sicherung bleiben unverändert.
+VET_SNAPSHOT_REFUSED	Das Ergebnis konnte nicht geprüft oder gespeichert werden. Quelle und vorhandene Dateien wurden nicht geändert.
+VET_SNAPSHOT_SAVED	Metadatensicherung für Unformat gespeichert und geprüft.
+VET_SNAPSHOT_UNCERTAIN	Eine neue Datei wurde gespeichert, konnte aber nach dem Öffnen nicht geprüft werden. Nicht als geprüfte Sicherung verwenden.
+VET_SNAPSHOT_COPY_VERIFIED	Wiederhergestellte Kopie geprüft. Quelle und Sicherung blieben unverändert.
+XFER_PFS_RESIZE_CHECK	Blockbelegung und Daten von PFS/3 werden geprüft...
+XFER_PFS_RESIZE_RECHECK	PFS/3-Daten werden vor dem Schreiben erneut geprüft...

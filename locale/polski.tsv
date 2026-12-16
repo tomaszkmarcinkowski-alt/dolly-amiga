@@ -1128,3 +1128,26 @@ IMGRC_APM_CHOICES_FAIL	Nie można przygotować wariantów eksportu Macintosha.
 IMGRC_MAC_RAW_LIMIT	Żaden eksport Macintosha nie mieści się w jednym pliku RAW mniejszym niż 2 GiB.
 IMGRC_NEEDS_RAW	Wybierz obraz RAW. Eksport ShapeShifter zapisuje jeden plik RAW mniejszy niż 2 GiB.
 IMGRC_MAC_CONFIRM_FAIL	Nie można zebrać ostrzeżeń o eksporcie Macintosha.
+RELOC_FFS_DATA	Przenoszenie danych OFS/FFS
+RELOC_FFS_BITMAP	Przenoszenie mapy zajętości FFS
+RELOC_PFS_DATA	Przenoszenie bloków PFS/3
+RELOC_PFS_VERIFY	Całe ciągłe obszary danych plików zostaną przeniesione. Odczyt kontrolny celu jest obowiązkowy.
+RELOC_SFS_DATA	Przenoszenie bloków SFS
+WIN_GEOMETRY_WIDTH	za mała szerokość
+WIN_GEOMETRY_HEIGHT	za mała wysokość
+WIN_GEOMETRY_BOTH	za mała szerokość i wysokość
+WIN_OPEN_FAILED	%s: nie można otworzyć okna.
+WIN_GEOMETRY_FAILED	%s: %s.\nWymagane: %ld x %ld. Dostępne: %ld x %ld.
+WIN_TOPAZ_TRIED	Próba z Topaz/8 nie pomogła.
+VET_SNAPSHOT_TITLE	Kopia metadanych Unformat
+VET_SNAPSHOT_SAVE	Zapisz kopię metadanych
+VET_SNAPSHOT_SAVE_DESC	Zapisz metadane i sumy kontrolne plików bez ich zawartości. Źródło pozostanie bez zmian.
+VET_SNAPSHOT_LOAD	Odzyskaj z kopii metadanych
+VET_SNAPSHOT_LOAD_DESC	Porównaj kopię z bieżącym obrazem. Wynik można zapisać tylko w nowym pliku.
+VET_SNAPSHOT_DATED	Data kopii: %s %s. Odzyskać stan katalogów z tej daty do nowego pliku? Źródło i kopia pozostaną bez zmian.
+VET_SNAPSHOT_REFUSED	Nie udało się zweryfikować lub zapisać wyniku. Nie zmieniono źródła ani istniejących plików.
+VET_SNAPSHOT_SAVED	Kopia metadanych Unformat zapisana i zweryfikowana.
+VET_SNAPSHOT_UNCERTAIN	Zapisano nowy plik, ale po ponownym otwarciu nie udało się go zweryfikować. Nie używaj go jako sprawdzonej kopii.
+VET_SNAPSHOT_COPY_VERIFIED	Zweryfikowano odzyskaną kopię. Źródło i kopia metadanych pozostały bez zmian.
+XFER_PFS_RESIZE_CHECK	Sprawdzanie przydziału bloków i danych PFS/3...
+XFER_PFS_RESIZE_RECHECK	Ponowne sprawdzanie danych PFS/3 przed zapisem...

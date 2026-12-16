@@ -1,0 +1,83 @@
+# Warning Review divider (DOL-089)
+
+Drag the three dots between the warning list and details. The six-pixel
+hit area has no border.
+The full gap is draggable without covering the list scrollbar. It starts at
+50:50, constrained by the minimum width of the current font and action
+labels. Only a guide line moves during the drag. Release to apply; resizing
+the whole window preserves the ratio where the minimum sizes permit it.
+The divider and details box match the rendered ListView's height, including
+when GadTools rounds the list down to a whole number of font rows.
+
+Selection, warning order, approvals and countdown state are unchanged.
+The details view anchors the first visible text after reflow; on GadTools
+V39+ the list retains its first visible entry. Older GadTools does not
+expose that position through its public API. The list still retains the
+selection and scrolls to it on these systems.
+
+Native regression checklist (use disposable images):
+- With 640×256 Topaz/8, open a multi-row Warning Review and move the divider
+  both ways. Verify both limits, no redraw of gadgets during motion, and
+  working selection, both scrollbars and Cancel after release.
+- Scroll the warning list without changing the selection and go to a later
+  page of details. Move the divider and resize the window; verify the visible
+  row and text anchor on GadTools V39+.
+- Hold the divider through the 10-second countdown, release it and verify
+  that authority/buttons did not change except due to elapsed time. Esc and
+  Close must still cancel. Verify no file changes on Cancel.
+- Repeat with long translated labels, and ensure the interface still opens
+  and cancels using OS2.04 without a V39 library call.
+
+## Observed on WinUAE
+
+In one visible AmigaOS 3.2 instance at 640×256 with Topaz/8, the
+`cac3136` production Warning Review implementation was exercised by
+a data-only fixture with 32 rows. Dragging changed the left panel from
+261 to 187 pixels without changing the 548×179 window. The selected
+entry and the first visible list row stayed put, while the details
+rewrapped at the same text anchor. A click without movement did not
+change the split. During a separate one-row 10-second warning, holding
+and moving the divider did not approve the warning; Proceed enabled
+only after time elapsed, and Cancel returned without approval.
+
+The stock `cac3136` executable showed the same divider in actual
+Clone and Resize on a disposable DOS/7 source with 2048-byte blocks.
+It presented the relocation warnings, allowed a divider drag and
+returned “Transfer cancelled.” Complete before/after hashes of both
+hardfiles matched. This run establishes cancellation, not write
+qualification. AmigaOS 2.04 and physical hardware were not tested.
+
+Final interface check: the stock `6543d29` executable opened the actual
+DOS/7 2048-byte-block Clone and Resize Warning Review at 640×256 Topaz/8.
+Only three two-pixel-high dots were painted in the entire six-pixel gutter.
+Dragging from the leftmost hit pixel changed the ListView width from
+261 to 187 pixels; its 124-pixel height and the 548×179 window held steady.
+Cancel left the complete source and target hardfiles byte-identical.
+
+## Details scrollbar and captions
+
+The right panel paints the same styled text as the paged review, with a
+native 16-pixel GadTools scrollbar outside the text frame, flush to its
+right edge at the full height of the warning list. The scrollbar
+replaces **More**. It scrolls by text line and is disabled when the whole
+message fits. Approval, alternate action, option cycle and optional
+checkbox/file controls occupy a fixed footer. **Cancel**/**Close** stays
+below the review. Captions start at the normal GadTools inset without
+status markers or extra spaces. The scrollbar never sends an approval event, and mouse
+movement on its thumb redraws the text body without repainting controls.
+Dragging the divider still reflows the text and seeks the previous first
+visible text before clamping to the last available line range.
+
+In the 640×256 Topaz/8 browse QA case (548×179 review with a 124-pixel
+aligned list), the right scrollbar is 16 pixels wide, the body holds
+seven styled lines with an action footer, six with an additional
+checkbox row, or eight in an information-only review. These are geometry
+estimates from the measured 124-pixel baseline. At that resolution, a
+test-only WinUAE fixture verified arrow/rail/thumb, a disabled range on
+short text, retained scroll position after divider movement, fixed
+controls, timed approval and Cancel. The flush-rail fixture aligned
+both ListView rails at 124 pixels high; dragging the divider changed
+the list width from 261 to 194 pixels without moving the rail or
+Close. Pending, confirmed and kept captions had the same five-pixel
+native inset. A real operation with the combined release executable
+on disposable images remains a separate release check.

@@ -488,3 +488,14 @@ The host suite also passed 55/55, including simulated interrupted writes;
 a separate host run against this two-partition fixture verified clean
 apply, fresh journal decode and exact rollback. No physical hardware
 or AmigaOS 2.x was tested, and no release was published.
+
+## Classic HFS: binding repair to the selected FileDisk review
+
+Disk Vet now records the exact preimage, proposed bytes, sector positions
+and unchanged guards for each available FileDisk repair. Before starting
+either an in-place write or an export, it re-derives and compares the
+repair. A second fault of the same kind at another sector or with
+different bytes now requires a fresh Disk Vet scan. If the projection
+cannot be captured, the repair is not offered. A projected copy is
+tracked separately from a native write plan; the two-sector HFTX thread
+repair retains its existing durable-journal flow.

@@ -53,12 +53,18 @@ typedef struct DollyPluginRdbGeometry {
 enum {
     DOLLY_PLUGIN_REQUIRE_READBACK=1u,
     DOLLY_PLUGIN_DELAY_WRITE_APPROVAL=2u,
-    DOLLY_PLUGIN_DELAY_IF_UNCONFIRMED=4u
+    DOLLY_PLUGIN_DELAY_IF_UNCONFIRMED=4u,
+    /* Read the complete locked projection before submitting any writes. */
+    DOLLY_PLUGIN_REQUIRE_SOURCE_PRECHECK=8u
 };
 
 enum {
     DOLLY_PLUGIN_RECYCLE_DIRECT=1u,
-    DOLLY_PLUGIN_RECYCLE_WORKING_IMAGE=2u
+    DOLLY_PLUGIN_RECYCLE_WORKING_IMAGE=2u,
+    /* Relocation SHRINK PLAN/STAGE only: caller has checked separately selected
+     * units and will retain its source guard, destination guard and handle.
+     * Older ABI-11 callers leave this bit clear and keep ordinary resize. */
+    DOLLY_PLUGIN_RELOCATION_TARGET_LOCKS=4u
 };
 
 typedef struct DollyPluginRequest {

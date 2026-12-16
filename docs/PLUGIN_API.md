@@ -226,7 +226,7 @@ and handles supported stored geometry and qualified deleted-file cleanup. It rec
 and verifies the destination metadata after writing. Dolly retains its
 native volume naming and mounting paths.
 
-`sfs.plugin` revision 6 implements Smart Copy for SFS/0 and SFS/2 with
+`sfs.plugin` implements Smart Copy for SFS/0 and SFS/2 with
 512-, 1024-, 2048- or 4096-byte filesystem blocks. Both require equal
 partition sizes and 512-byte device sectors. The module validates clean
 transaction metadata, relocates both root blocks when the physical
@@ -240,6 +240,20 @@ the target. For a shrink blocked by verified recycled file data, the
 module qualifies direct omission and validates the optional offline
 purged working image. Dolly presents the recovery choices and opens the
 working file.
+
+For bounded Alpha 13 OFS/FFS, PFS/3 and SFS shrink with relocation, the native caller passes
+`DOLLY_PLUGIN_RELOCATION_TARGET_LOCKS` in `recovery_choice` on SHRINK PLAN
+and STAGE only. It guarantees separately selected units on one driver and
+retained source and destination protection around the transfer. This is
+not a recycle recovery choice; the ABI-11 layout is unchanged and old
+callers cannot enable the new mode. Different-driver aliases and same-unit
+partition relocation are outside this approval, even if the partition
+coordinates look disjoint. Ordinary non-relocating resize is unchanged. A relocation plan sets both
+`DOLLY_PLUGIN_REQUIRE_SOURCE_PRECHECK` and `DOLLY_PLUGIN_REQUIRE_READBACK`.
+PFS/3 and SFS bind review and staging via an exact source/projection
+stamp and verify the complete target payload digest. OFS/FFS revalidates
+its selected plan and destination metadata and uses common exact byte readback.
+See [SFS relocation QA](ALPHA13_SFS_RELOCATION_NATIVE.md).
 
 Dolly retains basic read-only PFS and SFS allocation analysis. OFS/FFS,
 PFS/3 and SFS Smart Copy and writable resize require their matching
@@ -257,3 +271,22 @@ The native linker drops unused PFS/3 and SFS planner sections from Dolly's
 executable. The plugin and host test builds retain the shared algorithms.
 Endpoint safety and shared RDB compatibility checks remain in Dolly.
 Disk Vet and filesystem-specific repair actions have no entries in ABI 11.
+
+The normal `ffs_bitmap_analysis` test exercises the actual OFS/FFS plugin
+entry with a generated fixture. For an optional file-based repeat, build against the
+same host BlockSource used by the normal tests (assertions must be enabled):
+
+```sh
+cc -std=c99 -O2 -Wall -Wextra -Wpedantic -Werror -Iinclude -Iamiga \
+  tests/test_ffs_relocation_grant_host.c amiga/dolly_ffs_plugin_runtime.c \
+  src/dolly_ffs_relocate.c src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c \
+  src/dolly_ffs_findings.c src/dolly_format.c src/dolly_relocation.c \
+  src/dolly_relocation_view.c src/dolly_vet_ffs_engine.c \
+  YOUR_HOST_BUILD/libdollyblock.a -o ffs-relocation-grant-host
+./ffs-relocation-grant-host DOS3-source.hdf
+```
+
+The host PFS/3 test documented in [the writer notes](ALPHA13_PFS_RELOCATION_WRITER.md)
+covers the same old-host and lost-grant refusal; both tests also stage an
+ordinary growth operation without a grant. The native OFS/FFS probe checks
+refusal at PLAN and STAGE as well as approved projection/readback.

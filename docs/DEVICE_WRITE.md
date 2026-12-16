@@ -285,12 +285,16 @@ filesystem block relative to the start of the partition.
 
 `dolly-image resize-ffs` creates a standalone raw partition image from
 an extent of a raw disk or partition image. Offsets and lengths are
-decimal 512-byte sectors. The optional final argument supplies the
-filesystem's reserved block count and defaults to 2.
+decimal 512-byte sectors. The first optional argument is the filesystem's
+reserved block count (default 2); the second is the filesystem block size
+in bytes (default 512). Supported values are 512, 1024, 2048 and 4096.
+Supply the actual size from the source volume; both lengths must be whole
+filesystem blocks. The named syntax accepts `BLOCKBYTES` without `RESERVED`.
 
 ```sh
 dolly-image resize-ffs disk.hdf smaller.raw 504 204120 194560
 dolly-image resize-ffs disk.hdf larger.raw 504 204120 819200
+dolly-image resize-ffs disk.hdf smaller-2k.raw 504 204120 194560 2 2048
 ```
 
 ### Resize a flat PFS/3 image on a desktop host

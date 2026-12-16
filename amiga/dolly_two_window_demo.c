@@ -111,6 +111,7 @@ typedef struct DemoLayout {
     LONG number_w, error_x, error_w, log_x, footer_button_w, hide_x, pause_x;
 } DemoLayout;
 typedef struct DollyDemoView {
+    int use_topaz;
     struct Window *window;
     struct Gadget *gadgets;
     struct Gadget *details, *settings, *stop;
@@ -606,6 +607,14 @@ static int allocate_transfer_state(struct Window *parent) {
                            DOLLY_TEXT(MAIN_TRANSFER_NO_MEM));
     return 0;
 }
+static const char *source_check_heading(const DollyAmigaTransfer *t) {
+    if(t->job.resume_read)return DOLLY_TEXT(MAIN_CHECKPOINT);
+    if(t->hfs_projection)return DOLLY_TEXT(MAIN_VERIFY_HFS);
+    if(t->whole_apple)return DOLLY_TEXT(MAIN_VERIFY_APPLE);
+    if(t->image.is_dly)return DOLLY_TEXT(MAIN_VERIFY_DOLY);
+    return DOLLY_TEXT(VET_RECHECK_SOURCE);
+}
+
 static int validating_restore(void) {
     return transfer && transfer->opened && transfer->job.source_checked<transfer->job.source_check_bytes;
 }
@@ -757,9 +766,7 @@ static void update_main_status(void) {
                                                 "Stopped. No sectors were written.");
         else if(operation.state==DOLLY_OP_RUNNING && transfer_check_percent()<100u)
             snprintf(main_view.status_label,sizeof(main_view.status_label),
-                     "%s: %u%%",t->job.resume_read?DOLLY_TEXT(MAIN_CHECKPOINT):
-                               t->hfs_projection?DOLLY_TEXT(MAIN_VERIFY_HFS):
-                               t->whole_apple?DOLLY_TEXT(MAIN_VERIFY_APPLE):DOLLY_TEXT(MAIN_VERIFY_DOLY),transfer_check_percent());
+                     "%s: %u%%",source_check_heading(t),transfer_check_percent());
         else if(operation.state==DOLLY_OP_RUNNING)
             snprintf(main_view.status_label,sizeof(main_view.status_label),
                      "%s: %.18s -> %.21s",
@@ -1126,7 +1133,7 @@ static MAIN_UI_SIZE struct Gadget *make_button(struct Gadget *last,DollyDemoView
     struct NewGadget ng;
     memset(&ng,0,sizeof(ng));
     ng.ng_VisualInfo=v->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    ng.ng_TextAttr=v->use_topaz?dolly_amiga_topaz_attr():dolly_amiga_text_attr(0);
     ng.ng_LeftEdge=(WORD)x;
     ng.ng_TopEdge=(WORD)y;
     ng.ng_Width=(WORD)width;
@@ -1150,7 +1157,7 @@ static MAIN_UI_SIZE struct Gadget *make_number(struct Gadget *last,DollyDemoView
     struct NewGadget ng;
     memset(&ng,0,sizeof(ng));
     ng.ng_VisualInfo=v->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    ng.ng_TextAttr=v->use_topaz?dolly_amiga_topaz_attr():dolly_amiga_text_attr(0);
     ng.ng_LeftEdge=(WORD)x;
     ng.ng_TopEdge=(WORD)y;
     ng.ng_Width=(WORD)width;
@@ -1166,7 +1173,7 @@ static MAIN_UI_SIZE struct Gadget *make_text(struct Gadget *last,DollyDemoView *
     struct NewGadget ng;
     memset(&ng,0,sizeof(ng));
     ng.ng_VisualInfo=v->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    ng.ng_TextAttr=v->use_topaz?dolly_amiga_topaz_attr():dolly_amiga_text_attr(0);
     ng.ng_LeftEdge=(WORD)x;
     ng.ng_TopEdge=(WORD)y;
     ng.ng_Width=(WORD)width;
@@ -1187,7 +1194,7 @@ static MAIN_UI_SIZE struct Gadget *make_selector(struct Gadget *last,DollyDemoVi
                                diagnostic_view==DOLLY_DIAGNOSTIC_VIEW_CLOSED);
     LONG x=v->l.selector_x[column];
     ng.ng_VisualInfo=v->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    ng.ng_TextAttr=v->use_topaz?dolly_amiga_topaz_attr():dolly_amiga_text_attr(0);
     ng.ng_LeftEdge=(WORD)x;
     ng.ng_TopEdge=(WORD)y;
     ng.ng_Width=(WORD)v->l.selector_w[column];
@@ -1338,6 +1345,8 @@ static MAIN_UI_SIZE void destroy_view(DollyDemoView *v) {
  * the smallest outer rectangle that fits the required GadTools controls.
  * Optional explanatory prose is not a sizing constraint.
  */
+static DollyWindowFit main_window_fit,sheep_window_fit;
+
 static MAIN_UI_SIZE int set_content_minimum(DollyDemoView *v,int main_window) {
     DollyGuiMinMetrics m;
     DollyGuiMinimum minimum;
@@ -1360,7 +1369,7 @@ static MAIN_UI_SIZE int set_content_minimum(DollyDemoView *v,int main_window) {
                    w->BorderLeft+w->BorderRight+2*m.padding_x;
         LONG height=place_main_rows(&d,rp->Font)+w->BorderTop+w->BorderBottom+
                     m.padding_y+dolly_amiga_group_window_gap_y(screen_info);
-        if(width>w->Width || height>w->Height)return 0;
+        if(!dolly_amiga_window_fits(&main_window_fit,width,height,w->Width,w->Height))return 0;
         return WindowLimits(w,width,w->Height,0,w->Height)!=FALSE;
     }
     {
@@ -1380,8 +1389,8 @@ static MAIN_UI_SIZE int set_content_minimum(DollyDemoView *v,int main_window) {
     }
     minimum=dolly_gui_measure_minimum(DOLLY_GUI_WINDOW_SHEEP,m);
     if(!minimum.valid)return 0;
-    if(minimum.outer_width>(ULONG)w->Width ||
-       minimum.outer_height>(ULONG)w->Height)return 0;
+    if(!dolly_amiga_window_fits(&sheep_window_fit,(LONG)minimum.outer_width,
+        (LONG)minimum.outer_height,w->Width,w->Height))return 0;
     return WindowLimits(w,(LONG)minimum.outer_width,
                         (LONG)minimum.outer_height,0,0)!=FALSE;
 }
@@ -1407,7 +1416,7 @@ static MAIN_UI_SIZE int open_view(DollyDemoView *v,int main_window,const char *t
                  (main_window?(IDCMP_MENUPICK|IDCMP_MOUSEMOVE|IDCMP_ACTIVEWINDOW|IDCMP_INACTIVEWINDOW):0),
         TAG_DONE);
     if(!v->window)return 0;
-    dolly_amiga_window_font(v->window,0);
+    SetFont(v->window->RPort,v->use_topaz?dolly_amiga_topaz():dolly_amiga_font(0));
     if(!set_content_minimum(v,main_window))return 0;
     return rebuild_gadgets(v,main_window);
 }
@@ -1641,9 +1650,7 @@ static void draw_sheep_static(void) {
     const unsigned count=dolly_sheep_grid_count(d->grid,total);
     const unsigned completed=dolly_sheep_grid_rank(shown,total,count);
     const char *heading=conversion_result?"Converting image...":transfer_result?
-                       (validating_restore()?(t->job.resume_read?"Checking checkpoint...":
-                                             t->hfs_projection?"Validating HFS projection...":
-                                             t->whole_apple?"Validating Apple disk...":"Validating IFF DOLY..."):
+                       (validating_restore()?source_check_heading(t):
                         t->hfs_projection?"Writing HFS Standard...":t->restoring?"Restoring image...":t->resizing?"Cloning partition...":"Copying sectors..."):
                        image_result?DOLLY_TEXT(MAIN_COUNTER_IMAGE):DOLLY_TEXT(MAIN_COUNTER_SCAN);
     if(!sheep_view.window)return;
@@ -1701,11 +1708,19 @@ static MAIN_UI_SIZE int show_sheep(void) {
     ULONG top=(ULONG)public_screen->BarHeight+1ul;
     if(!counter_available())return 0;
     if(sheep_view.window)return 1;
-    if(!open_view(&sheep_view,0,DOLLY_TEXT(MAIN_COUNTER_TITLE),
-                  0,top,(ULONG)public_screen->Width,
-                  (ULONG)public_screen->Height-top)) {
+    const char *title=DOLLY_TEXT(MAIN_COUNTER_TITLE);
+    sheep_view.use_topaz=0;
+    for(;;) {
+        memset(&sheep_window_fit,0,sizeof(sheep_window_fit));
+        if(open_view(&sheep_view,0,title,0,top,(ULONG)public_screen->Width,
+                     (ULONG)public_screen->Height-top))break;
         destroy_view(&sheep_view);
-        return 0;
+        if(!sheep_window_fit.reason || sheep_view.use_topaz || !dolly_amiga_topaz() ||
+           dolly_amiga_topaz()==dolly_amiga_font(0)) {
+            dolly_amiga_window_error(main_view.window,title,&sheep_window_fit,sheep_view.use_topaz);
+            return 0;
+        }
+        sheep_view.use_topaz=1;
     }
     dolly_operation_show_sheep_counter(&operation);
     draw_full(&sheep_view,0);
@@ -2424,6 +2439,13 @@ static MAIN_UI_SIZE int open_main_window(void) {
     width=3u*widest+2u*MAIN_GROUP_GAP+32u;
     if(width<600u)width=600u;
     if(width>(ULONG)public_screen->Width-12u)width=(ULONG)public_screen->Width-12u;
+    const LONG border_height=public_screen->WBorTop+public_screen->WBorBottom+
+        (public_screen->Font?public_screen->Font->ta_YSize:8)+1;
+    const LONG min_width=group[0]+group[1]+group[2]+2*MAIN_GROUP_GAP+
+        public_screen->WBorLeft+public_screen->WBorRight+
+        2*dolly_amiga_group_window_gap_x(screen_info);
+    if(!dolly_amiga_window_fits(&main_window_fit,min_width,height+border_height,
+        public_screen->Width-12,(LONG)public_screen->Height-top))return 0;
     if(!open_view(&main_view,1,DOLLY_WINDOW_TITLE,12,top,width,height))return 0;
     settings_menu=CreateMenus(settings_items,TAG_DONE);
     if(settings_menu &&
@@ -2447,13 +2469,26 @@ static void close_main_window(void) {
 static MAIN_UI_SIZE int open_main_with_fallback(void) {
     if(open_main_window())return 1;
     close_main_window();
-    if(!dolly_amiga_fonts_use_topaz() || !open_main_window()) {
+    if(!main_window_fit.reason) {
+        dolly_amiga_window_error(NULL,DOLLY_WINDOW_TITLE,&main_window_fit,0);
+        return 0;
+    }
+    const int tried=dolly_amiga_fonts_use_topaz();
+    if(!(tried && open_main_window())) {
         close_main_window();
-        /* An oversized third-party translation must not prevent launch.
-         * Keep its catalog alive until the last window has closed. */
-        if(!dolly_amiga_locale_use_english())return 0;
-        localize_main_controls();
-        return open_main_window();
+        /* The last-resort English launch must not replace the language
+         * or measured geometry of the failure the user is about to see. */
+        const DollyWindowFit selected_fit=main_window_fit;
+        if(selected_fit.reason && dolly_amiga_locale_use_english()) {
+            localize_main_controls();
+            if(open_main_window())return 1;
+            close_main_window();
+            dolly_amiga_locale_use_catalog();
+            localize_main_controls();
+            main_window_fit=selected_fit;
+        }
+        dolly_amiga_window_error(NULL,DOLLY_WINDOW_TITLE,&main_window_fit,tried);
+        return 0;
     }
     dolly_amiga_easy_request(main_view.window,DOLLY_TEXT(MAIN_FONT_TITLE),
         DOLLY_TEXT(MAIN_FONT_FALLBACK),"OK",NULL,NULL);
@@ -2476,8 +2511,6 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
     if(!GfxBase || !GadToolsBase)goto cleanup;
     public_screen=LockPubScreen(NULL);
     if(!public_screen)goto cleanup;
-    if((ULONG)public_screen->Width<640ul ||
-       (ULONG)public_screen->Height<256ul)goto cleanup;
     screen_info=GetScreenDrawInfo(public_screen);
     if(!screen_info)goto cleanup;
     dolly_amiga_locale_open();

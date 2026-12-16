@@ -11,6 +11,7 @@ typedef enum DollyMessage {
 void dolly_amiga_locale_open(void);
 void dolly_amiga_locale_close(void);
 int dolly_amiga_locale_use_english(void);
+void dolly_amiga_locale_use_catalog(void);
 const char *dolly_amiga_text(DollyMessage message);
 /* For legacy modules that return only text, match the entire immutable
  * English diagnostic. Return NULL if it is not that exact message. */

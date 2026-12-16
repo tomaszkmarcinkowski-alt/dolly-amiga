@@ -11,6 +11,7 @@
 #include <exec/lists.h>
 typedef struct DollyEndpointPicker {
     struct Screen *screen;
+    int use_topaz;
     struct Window *window;
     APTR visual;
     struct Gadget *gadgets;

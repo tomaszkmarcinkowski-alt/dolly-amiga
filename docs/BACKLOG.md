@@ -12,13 +12,15 @@
 oddzielny cel. Otwarte pozostają między innymi walidacja rzeczywistych
 kontrolerów, ADF, weryfikacja obrazu po zapisie i operacje przywracania.
 
-## Odłożone: opcjonalny backup metadanych dla Unformat
+## Opcjonalny backup metadanych dla Unformat
 
-Dolly ma umieć utworzyć osobny, wersjonowany plik z metadanymi
-partycji, jej identyfikacją i sumami kontrolnymi danych plików;
-kompresja tam, gdzie zmniejsza rozmiar. Plik opisuje stan z chwili
-zapisu i może później wspomóc Unformat, ale nie jest jego warunkiem.
-To nie jest plik IFF służący do wznowienia przerwanej operacji.
+Kandydat Alpha 13 obsługuje wersjonowany plik z metadanymi i
+sumami kontrolnymi danych plików dla płaskich obrazów DOS/0–3. Po
+weryfikacji może odzyskać historyczną zawartość do nowego obrazu.
+Próby GUI pozostają warunkiem wydania. Rozszerzenie na kolejne układy
+oraz ewentualna kompresja są dalszymi zadaniami. Backup opisuje stan
+z chwili zapisu, nie jest warunkiem Unformat i nie służy do wznawiania
+przerwanej operacji.
 Szczegóły: [Disk Vet po Alpha 10](DISK_VET_ALPHA11.md#optional-metadata-backup-not-a-prerequisite).
 
 ## Epic: Architecture
@@ -1159,10 +1161,14 @@ i podanie źródła zastosowanego obejścia w logu.
 
 ### DOL-086 — Clone and resize: klonowanie na mniejszy obiekt z realokacją danych
 
-**Status:** wspólny plan relokacji i widok danych są gotowe oraz
-przetestowane na hoście. Do wdrożenia pozostają adaptery metadanych i
-wpięcie w Clone and resize. Zakres: wszystkie systemy plików obsługiwane
-przez Clone and resize, z osobną weryfikacją każdego wariantu.
+**Status:** adaptery relokacji są w Clone and resize dla obsługiwanych
+układów OFS/FFS, PFS/3, SFS/0, SFS/2 i HFS Standard. Kandydat Alpha 13
+poszerza zakres o większe bloki OFS/FFS, większe wolumeny PFS/3,
+wielopoziomowe drzewa SFS oraz ścieżkę HFS Standard poza 4 GiB.
+Narzędzia hostowe obsługują także dopasowane płaskie obrazy. Nowe
+warianty muszą przejść oddzielne testy właściwych ścieżek przed wydaniem.
+Geometrie, dla których nie można niezależnie potwierdzić własności
+bloków lub bezpiecznego zapisu, pozostają zablokowane.
 Zobacz [mechanizm relokacji](BLOCK_RELOCATION.md). To nie jest
 konwersja między systemami plików ani kasowanie plików, by zwolnić miejsce.
 
@@ -1231,6 +1237,9 @@ osobno potwierdzić zimny start z wybranego folderu w ShapeShifterze.
 
 ### DOL-089 — Warning Review: przeciągana belka między panelami
 
+**Status:** zaimplementowane w kandydacie Alpha 13; obowiązuje
+[matryca testów natywnych](WARNING_REVIEW_SPLITTER.md).
+
 **Zakres:** Warning Review jako pierwszy widok. Przeciągnięcie pionowej
 belki zmienia szerokość listy ostrzeżeń i panelu treści bez zmiany
 rozmiaru okna. Pozostałe okna poza zakresem pierwszego wdrożenia.
@@ -1244,6 +1253,9 @@ zatwierdzenia i liczniki czasu pozostają bez zmian. Sprawdzić
 rozmiaru okna. Zachować ścieżkę zgodną z AmigaOS 2.04.
 
 ### DOL-090 — Okna: zapas miejsca, diagnostyka i Topaz/8
+
+**Status:** zaimplementowane w kandydacie Alpha 13; obowiązuje
+[matryca testów natywnych](DOL090_WINDOW_QA.md).
 
 **Zakres:** przejrzeć wszystkie okna Dolly. Wyliczać minimum i wygodny
 rozmiar startowy osobno, na podstawie rzeczywistej czcionki, przetłumaczonych
@@ -1264,3 +1276,11 @@ alokacji lub otwierania z innej przyczyny.
 niestandardowej geometrii i z dłuższymi tłumaczeniami. Zweryfikować przypadek
 udanego ponowienia z Topaz/8 i przypadki niemożliwego otwarcia w obu
 wymiarach. Wszystkie istotne kontrolki muszą pozostać dostępne.
+
+**Stan prac nad DOL-090 (Alpha 13):** okno główne, wybór źródła/celu,
+Settings, Information, Sheep Counter, dziennik, opcje Surface Scan oraz
+Disk Vet i jego okno wyboru, Warning Review oraz krótkie i przewijane
+komunikaty rozróżniają błędy wymiarów i otwierania. W razie braku
+miejsca próbują z Topaz/8 bez nadpisywania preferencji. Do zamknięcia
+pozostają [testy zintegrowanego GUI](DOL090_WINDOW_QA.md), w tym próby
+nietypowych ekranów w WinUAE.

@@ -1,8 +1,11 @@
 #include "dolly_ofs_ffs.h"
 #include "dolly_ffs_findings.h"
 #include "dolly_clone_names.h"
+#include "dolly_restore_transfer.h"
 #include <assert.h>
+#include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 static int record_relocation(void *context,const char *title,const char *details) {
     unsigned *count=context;
@@ -483,6 +486,194 @@ static void test_resize_variants_and_block_sizes(void) {
     }
 }
 
+typedef struct FlowMedium {
+    unsigned char *data;
+    uint64_t bytes;
+    unsigned writes;
+    int bad_readback;
+    uint64_t unreadable;
+} FlowMedium;
+typedef struct FlowWriter {
+    DollyBlockTarget target;
+    unsigned char readback[2048];
+} FlowWriter;
+static DollyBlockReadResult flow_read(void *ctx,uint64_t off,void *buf,size_t n) {
+    FlowMedium *m=ctx;
+    assert(off<=m->bytes && n<=m->bytes-off);
+    if(off%512u || n%512u)return (DollyBlockReadResult){DOLLY_BLOCK_EUNSUPPORTED,0};
+    if(m->unreadable && m->unreadable>=off && m->unreadable-off<n)
+        return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+    memcpy(buf,m->data+off,n);
+    if(m->bad_readback && n)((unsigned char *)buf)[0]^=1u;
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,n};
+}
+static void flow_close(void *ctx) {(void)ctx;}
+static DollyBlockStatus flow_write(void *ctx,uint64_t off,const void *buf,size_t n,size_t *written) {
+    FlowMedium *m=ctx;
+    assert(off<=m->bytes && n<=m->bytes-off);
+    memcpy(m->data+off,buf,n);
+    ++m->writes;
+    *written=n;
+    return DOLLY_BLOCK_OK;
+}
+static DollyBlockStatus flow_flush(void *ctx) {(void)ctx;return DOLLY_BLOCK_OK;}
+static DollyBlockWriteStatus flow_batch(void *ctx,uint64_t off,const void *buf,size_t n,int verify) {
+    FlowWriter *w=ctx;
+    assert(verify);
+    return dolly_block_write(&w->target,off,buf,n,verify,w->readback,sizeof(w->readback));
+}
+static uint32_t flow_get(const unsigned char *b,unsigned slot) {
+    b+=slot*4u;
+    return (uint32_t)b[0]<<24 | (uint32_t)b[1]<<16 | (uint32_t)b[2]<<8 | b[3];
+}
+extern void test_ffs_relocation_host_grant(DollyBlockSource *,uint64_t,uint64_t,uint64_t,
+                                            uint32_t,uint32_t,uint64_t);
+static void test_relocated_transfer_envelope(unsigned bytes,unsigned dos) {
+    enum { NS=400,NT=200,PRE=11,POST=7,ROOT=200,BITMAP=201,AUX=350,PAY=370 };
+    const unsigned words=bytes/4u,body=bytes-((dos&1u)?0u:24u);
+    const int cached=dos==4u || dos==5u,long_names=dos>=6u;
+    const unsigned file=dos>=4u?340u:20u;
+    const unsigned bucket=6u+((13u+65u)%(words-56u));
+    const uint32_t type=0x444f5300u+dos;
+    const uint64_t si=(uint64_t)PRE*bytes, sl=(uint64_t)NS*bytes;
+    const uint64_t ti=(uint64_t)PRE*bytes, tl=(uint64_t)NT*bytes;
+    FlowMedium origin={calloc(NS+PRE+POST,bytes),(NS+PRE+POST)*bytes,0,0,0};
+    FlowMedium dest={malloc((NT+PRE+POST)*bytes),(NT+PRE+POST)*bytes,0,0,0};
+    assert(origin.data && dest.data);
+    memset(origin.data,0x33,(size_t)si);memset(origin.data+si+sl,0x44,POST*bytes);
+    memset(dest.data,0xd3,(size_t)dest.bytes);
+    unsigned char *fs=origin.data+si;
+    put(fs,0,type);put(fs,2,ROOT);
+    unsigned char *b=fs+ROOT*bytes;
+    put(b,0,2);put(b,3,words-56u);put(b,bucket,file);put(b,words-50u,UINT32_MAX);
+    put(b,words-49u,BITMAP);put(b,words-1u,1);
+    if(cached)put(b,words-2u,AUX);
+    if(long_names) {put(b,words-4u,type);put(b,words-11u,5u);}
+    seal_block(b,words,5);
+    b=fs+BITMAP*bytes;
+    for(unsigned i=2;i<NS;++i) {
+        if(i!=ROOT && i!=BITMAP && i!=file && i!=PAY && (dos<4u || i!=AUX)) {
+            unsigned bit=i-2u,word_slot=1u+bit/32u;
+            put(b,word_slot,flow_get(b,word_slot)|(UINT32_C(1)<<(bit%32u)));
+        }
+    }
+    seal_block(b,words,0);
+    b=fs+file*bytes;
+    put(b,0,2);put(b,1,file);put(b,2,1);put(b,4,PAY);put(b,words-51u,PAY);
+    const unsigned name=(words-(long_names?46u:20u))*4u;
+    b[name]=1; b[name+1u]=65;
+    if(long_names)put(b,words-18u,AUX);
+    put(b,words-47u,body);put(b,words-3u,ROOT);put(b,words-1u,UINT32_MAX-2u);seal_block(b,words,5);
+    if(dos>=4u) {
+        b=fs+AUX*bytes;
+        put(b,0,cached?33u:64u);put(b,1,AUX);put(b,2,cached?ROOT:file);
+        if(cached) {
+            put(b,3,1u);put(b,6,file);put(b,7,body);
+            b[46]=253u;b[47]=1u;b[48]=65u;
+        } else {
+            b[24]=3u;memcpy(b+25,"tag",3u);
+        }
+        seal_block(b,words,5);
+    }
+    b=fs+PAY*bytes;
+    for(unsigned i=0;i<body;++i)b[i+((dos&1u)?0u:24u)]=(unsigned char)(13u*i+i/17u);
+    if(!(dos&1u)) {
+        put(b,0,8u);put(b,1,file);put(b,2,1);put(b,3,body);
+        seal_block(b,words,5);
+    }
+    unsigned char *snapshot=malloc((size_t)origin.bytes);
+    assert(snapshot);memcpy(snapshot,origin.data,(size_t)origin.bytes);
+    DollyBlockSource *input=NULL,*target=NULL,*view=NULL;
+    assert(dolly_block_open_backend(origin.bytes,flow_read,flow_close,&origin,&input)==DOLLY_BLOCK_OK);
+    DollyFfsReport reviewed,verified;
+    const char *why=dolly_ffs_plan_resize(input,si,sl,bytes,2,type,tl,&reviewed,NULL);
+    if(why)fprintf(stderr,"DOS/%u block size %u: %s\n",dos,bytes,why);
+    assert(!why);
+    assert(reviewed.shrink_payload_blocks==1 && dolly_ofs_ffs_resize_ready(&reviewed));
+    test_ffs_relocation_host_grant(input,si,sl,tl,bytes,type,sl-2u*bytes);
+    if(dos>=4u) {
+        /* A checksum-valid out-of-family owner cannot be passed through
+         * either the cache or the external comment relocation path. */
+        b=fs+AUX*bytes;
+        put(b,cached?6u:2u,file+1u);seal_block(b,words,5);
+        DollyFfsReport damaged;
+        const char *rejected=dolly_ffs_plan_resize(input,si,sl,bytes,2,type,tl,&damaged,NULL);
+        assert(rejected || !dolly_ofs_ffs_resize_ready(&damaged));
+        assert(dolly_ofs_ffs_stage_resize(input,si,sl,tl,&reviewed,&verified,&view));
+        assert(!dest.writes && !view);
+        memcpy(origin.data,snapshot,(size_t)origin.bytes);
+    }
+    /* Preserve valid checksums, type, owners, file length and allocation
+     * count, but move the same source payload after the review. The
+     * re-derived relocation identity must refuse before exposing a view. */
+    memcpy(fs+(PAY+1u)*bytes,fs+PAY*bytes,bytes);
+    memset(fs+PAY*bytes,0,bytes);
+    b=fs+file*bytes;
+    put(b,4,PAY+1u);put(b,words-51u,PAY+1u);put(b,5,0);
+    seal_block(b,words,5);
+    b=fs+BITMAP*bytes;
+    const unsigned old_bit=PAY-2u,new_bit=PAY-1u;
+    unsigned slot=1+old_bit/32u;
+    put(b,slot,flow_get(b,slot)|(UINT32_C(1)<<(old_bit%32u)));
+    slot=1+new_bit/32u;
+    put(b,slot,flow_get(b,slot)&~(UINT32_C(1)<<(new_bit%32u)));
+    put(b,0,0);seal_block(b,words,0);
+    DollyFfsReport changed;
+    assert(!dolly_ffs_plan_resize(input,si,sl,bytes,2,type,tl,&changed,NULL));
+    assert(changed.shrink_payload_fingerprint!=reviewed.shrink_payload_fingerprint);
+    assert(dolly_ofs_ffs_stage_resize(input,si,sl,tl,&reviewed,&verified,&view));
+    assert(!view && !dest.writes);
+    memcpy(origin.data,snapshot,(size_t)origin.bytes);
+    assert(!dolly_ofs_ffs_stage_resize(input,si,sl,tl,&reviewed,&verified,&view));
+    FlowWriter writer={{dest.bytes,ti,tl,512,2048,&dest,flow_write,flow_flush,flow_read,0},{0}};
+    DollyRestoreTransfer x;
+    unsigned char buf[2048];
+    assert(dolly_restore_transfer_init(&x,view,tl,512,sizeof(buf),&writer,flow_batch,1));
+    x.source_check_bytes=tl;
+    origin.unreadable=si+(uint64_t)PAY*bytes;
+    do {} while(dolly_restore_transfer_step(&x,buf,sizeof(buf))==DOLLY_RESTORE_TRANSFERRING);
+    assert(x.state==DOLLY_RESTORE_READ_FAILED && x.read_status==DOLLY_BLOCK_EIO);
+    assert(!x.processed && !dest.writes);
+    for(uint64_t i=0;i<dest.bytes;++i)assert(dest.data[i]==0xd3u);
+    origin.unreadable=0;
+    assert(dolly_restore_transfer_init(&x,view,tl,512,sizeof(buf),&writer,flow_batch,1));
+    x.source_check_bytes=tl;
+    while(x.source_checked<x.source_check_bytes) {
+        assert(dolly_restore_transfer_step(&x,buf,sizeof(buf))==DOLLY_RESTORE_TRANSFERRING);
+        assert(!dest.writes && !x.processed);
+    }
+    do {} while(dolly_restore_transfer_step(&x,buf,sizeof(buf))==DOLLY_RESTORE_TRANSFERRING);
+    assert(x.state==DOLLY_RESTORE_FINISHED && dest.writes==tl/sizeof(buf));
+    assert(dolly_block_open_backend(dest.bytes,flow_read,flow_close,&dest,&target)==DOLLY_BLOCK_OK);
+    assert(dolly_ofs_ffs_verify_resize(target,ti,tl,&verified));
+    const unsigned char *root=dest.data+ti+(uint64_t)verified.root_block*bytes;
+    const uint32_t new_file=flow_get(root,bucket);
+    assert(new_file>=2u && new_file<NT);
+    const unsigned char *new_entry=dest.data+ti+(uint64_t)new_file*bytes;
+    if(dos>=4u) {
+        const uint32_t new_aux=flow_get(cached?root:new_entry,words-(cached?2u:18u));
+        assert(new_aux>=2u && new_aux<NT);
+        const unsigned char *aux=dest.data+ti+(uint64_t)new_aux*bytes;
+        assert(flow_get(aux,1)==new_aux);
+        if(cached)assert(flow_get(aux,6)==new_file);
+        else assert(flow_get(aux,2)==new_file && aux[24]==3u && !memcmp(aux+25,"tag",3u));
+    }
+    uint32_t copied=flow_get(new_entry,words-51u);
+    assert(copied<NT && copied>=2u);
+    const unsigned skip=(dos&1u)?0u:24u;
+    assert(!memcmp(dest.data+ti+copied*bytes+skip,fs+PAY*bytes+skip,body));
+    if(skip)assert(flow_get(dest.data+ti+copied*bytes,1)==new_file);
+    for(unsigned i=0;i<PRE*bytes;++i)assert(dest.data[i]==0xd3u);
+    for(unsigned i=0;i<POST*bytes;++i)assert(dest.data[ti+tl+i]==0xd3u);
+    assert(!memcmp(origin.data,snapshot,(size_t)origin.bytes));
+    dest.bad_readback=1;
+    assert(dolly_restore_transfer_init(&x,view,tl,512,sizeof(buf),&writer,flow_batch,1));
+    assert(dolly_restore_transfer_step(&x,buf,sizeof(buf))==DOLLY_RESTORE_WRITE_FAILED);
+    assert(x.write_status==DOLLY_WRITE_MISMATCH && x.processed==0 && dest.writes==tl/sizeof(buf)+1u);
+    dolly_block_close(target);dolly_block_close(view);dolly_block_close(input);
+    free(snapshot);free(dest.data);free(origin.data);
+}
+
 int main(void) {
     DollyBlockSource *source=NULL;
     DollyFfsReport r;
@@ -692,6 +883,8 @@ int main(void) {
     test_newer_resize_variants(source,length);
     test_resize_variants_and_block_sizes();
     test_boot_growth();
+    for(unsigned bytes=512u;bytes<=4096u;bytes*=2u)
+        for(unsigned dos=0;dos<8u;++dos)test_relocated_transfer_envelope(bytes,dos);
     dolly_block_close(source);
     return 0;
 }

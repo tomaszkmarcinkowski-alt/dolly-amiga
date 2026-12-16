@@ -363,7 +363,7 @@ if(DOLLY_NATIVE_ONLY)
       -ffunction-sections -fdata-sections)
     target_link_options(dolly-hfs-plugin PRIVATE -Wl,--gc-sections)
 
-    dolly_native_plugin(ffs src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c src/dolly_ffs_findings.c src/dolly_format.c)
+    dolly_native_plugin(ffs src/dolly_ffs_relocate.c src/dolly_relocation.c src/dolly_relocation_view.c src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c src/dolly_ffs_findings.c src/dolly_format.c)
     target_sources(dolly-ffs-plugin PRIVATE amiga/dolly_ffs_vet_plugin_runtime.c src/dolly_vet_ffs_engine.c
       amiga/dolly_undelete_plugin_runtime.c src/dolly_undelete_engine.c)
     set_property(SOURCE src/dolly_undelete_engine.c APPEND PROPERTY COMPILE_OPTIONS -Os)
@@ -371,12 +371,20 @@ if(DOLLY_NATIVE_ONLY)
     target_compile_options(dolly-ffs-plugin PRIVATE -ffunction-sections -fdata-sections)
     target_link_options(dolly-ffs-plugin PRIVATE -Wl,--gc-sections)
     dolly_native_plugin(pfs src/dolly_allocation_probe.c src/dolly_pfs3_resize.c src/dolly_format.c)
-    dolly_native_plugin(sfs src/dolly_allocation_probe.c src/dolly_format.c)
+    option(DOLLY_QA_PFS_RELOCATION_PREVIEW "Enable read-only PFS relocation preview in the Amiga QA plugin" OFF)
+    if(DOLLY_QA_PFS_RELOCATION_PREVIEW)
+      target_compile_definitions(dolly-pfs-plugin PRIVATE DOLLY_QA_PFS_RELOCATION_PREVIEW)
+    else()
+      target_compile_definitions(dolly-pfs-plugin PRIVATE DOLLY_PFS_RELOCATION_WRITER)
+    endif()
+    target_sources(dolly-pfs-plugin PRIVATE src/dolly_relocation.c src/dolly_relocation_view.c src/dolly_sha256.c)
+    dolly_native_plugin(sfs src/dolly_allocation_probe.c src/dolly_format.c
+      src/dolly_sfs_shrink_proof.c src/dolly_relocation.c src/dolly_relocation_view.c src/dolly_sha256.c)
     foreach(fs sfs pfs)
       target_sources(dolly-${fs}-plugin PRIVATE amiga/dolly_disk_vet_plugin_runtime.c
         src/dolly_vet_audit_engine.c src/dolly_checksum.c)
     endforeach()
-    target_compile_definitions(dolly-sfs-plugin PRIVATE DOLLY_AUDIT_SFS_ONLY)
+    target_compile_definitions(dolly-sfs-plugin PRIVATE DOLLY_AUDIT_SFS_ONLY DOLLY_SFS_RELOCATION_ENGINE)
     target_compile_definitions(dolly-pfs-plugin PRIVATE DOLLY_AUDIT_PFS_ONLY)
     set_property(SOURCE src/dolly_rdb_rebuild_plan.c APPEND PROPERTY COMPILE_OPTIONS -Os)
     dolly_native_plugin(rdb_recovery src/dolly_rdb_survey.c src/dolly_rdb_rebuild_plan.c)
@@ -392,12 +400,35 @@ if(DOLLY_NATIVE_ONLY)
       target_link_options(${target} PRIVATE -Wl,--gc-sections)
     endforeach()
 
+    # Private ABI-11 PREVIEW-only demo. Not in the GUI or release package.
+    add_executable(dolly-sfs-shrink-preview-qa EXCLUDE_FROM_ALL
+      amiga/dolly_sfs_shrink_preview_qa.c
+      src/dolly_sfs_relocation_preview.c src/dolly_sfs_shrink_proof.c
+      src/dolly_vet_audit_engine.c src/dolly_allocation_probe.c src/dolly_checksum.c
+      src/dolly_sha256.c src/dolly_relocation.c src/dolly_relocation_view.c
+      src/dolly_block_source.c src/dolly_rdb.c)
+    target_include_directories(dolly-sfs-shrink-preview-qa PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    target_compile_definitions(dolly-sfs-shrink-preview-qa PRIVATE DOLLY_AUDIT_SFS_ONLY DOLLY_SFS_RELOCATION_ENGINE)
+    target_compile_options(dolly-sfs-shrink-preview-qa PRIVATE
+      -m68000 -Wall -Wextra -Wpedantic -Werror -Os -ffunction-sections -fdata-sections)
+    target_link_options(dolly-sfs-shrink-preview-qa PRIVATE -m68000 -Wl,--gc-sections)
+    target_link_libraries(dolly-sfs-shrink-preview-qa PRIVATE dollydosargs amiga)
+
     add_executable(dolly-plugin-probe EXCLUDE_FROM_ALL amiga/dolly_amiga_locale.c amiga/dolly_plugin_probe.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c src/dolly_block_source.c)
     target_compile_options(dolly-plugin-probe PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_options(dolly-plugin-probe PRIVATE -m68000)
     target_link_libraries(dolly-plugin-probe PRIVATE dollydosargs dollypaths amiga)
     add_dependencies(dolly-plugin-probe dolly-hfs-plugin dolly-ffs-plugin dolly-pfs-plugin dolly-sfs-plugin dolly-diagnostics-plugin dolly-rdb_recovery-plugin)
+
+    add_executable(dolly-ffs-relocation-qa EXCLUDE_FROM_ALL tests/test_amiga_ffs_relocation_probe.c
+      amiga/dolly_amiga_locale.c amiga/dolly_amiga_plugin_catalog.c
+      src/dolly_plugin_catalog.c src/dolly_block_source.c)
+    target_include_directories(dolly-ffs-relocation-qa PRIVATE ${PROJECT_SOURCE_DIR}/amiga)
+    target_compile_options(dolly-ffs-relocation-qa PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
+    target_link_options(dolly-ffs-relocation-qa PRIVATE -m68000)
+    target_link_libraries(dolly-ffs-relocation-qa PRIVATE dollydosargs dollypaths amiga)
+    add_dependencies(dolly-ffs-relocation-qa dolly-ffs-plugin)
 
     add_executable(dolly-hfs-module-gate-qa EXCLUDE_FROM_ALL amiga/dolly_amiga_locale.c tests/test_amiga_hfs_module_gate.c
       amiga/dolly_amiga_plugin_catalog.c src/dolly_plugin_catalog.c)
@@ -517,7 +548,8 @@ if(DOLLY_NATIVE_ONLY)
     target_link_libraries(dolly-two-window-demo PRIVATE
       dollyoperation dollyguimin dollyendpoint dollyamigawrite dollyrestoresource dollychecksum dollypaths amiga)
     target_sources(dolly-two-window-demo PRIVATE
-      src/dolly_unformat_reference_txn.c src/dolly_unformat_pfs_patch.c)
+      src/dolly_unformat_reference_txn.c src/dolly_unformat_pfs_patch.c
+      src/dolly_unformat_snapshot.c src/dolly_vet_ffs_engine.c)
     if(DOLLY_QA_SHAPESHIFTER_RESIZE)
       target_compile_definitions(dolly-two-window-demo PRIVATE DOLLY_QA_SHAPESHIFTER_RESIZE=1)
     endif()
@@ -786,8 +818,31 @@ endif()
 add_executable(test-disk-vet tests/test_disk_vet.c src/dolly_disk_vet.c src/dolly_unformat_ffs.c src/dolly_vet_ffs_engine.c src/dolly_allocation_probe.c
   src/dolly_vet_audit_host.c src/dolly_vet_audit_engine.c
   src/dolly_undelete_engine.c src/dolly_undelete_host.c)
-target_link_libraries(test-disk-vet PRIVATE dollyrdb dollyblock dollychecksum)
+target_sources(test-disk-vet PRIVATE src/dolly_sfs_shrink_proof.c src/dolly_sfs_relocation_preview.c)
+target_sources(test-disk-vet PRIVATE amiga/dolly_sfs_plugin_runtime.c src/dolly_format.c)
+target_link_libraries(test-disk-vet PRIVATE dollyrdb dollyblock dollychecksum dollyrelocation dollysha256)
+target_compile_definitions(test-disk-vet PRIVATE DOLLY_PFS_RELOCATION_HOST_PROOF)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_sources(test-disk-vet PRIVATE tests/dolly_pfs_relocation_host_binding.c)
+  target_compile_definitions(test-disk-vet PRIVATE DOLLY_PFS_RELOCATION_HOST_BINDING)
+endif()
 add_test(NAME disk_vet_readonly_metadata COMMAND test-disk-vet)
+
+add_executable(test-pfs-relocation-plugin tests/test_pfs_relocation_plugin_host.c
+  amiga/dolly_pfs_plugin_runtime.c src/dolly_allocation_probe.c src/dolly_pfs3_resize.c src/dolly_format.c)
+target_include_directories(test-pfs-relocation-plugin PRIVATE ${PROJECT_SOURCE_DIR}/amiga)
+target_compile_definitions(test-pfs-relocation-plugin PRIVATE DOLLY_PFS_RELOCATION_WRITER DOLLY_AUDIT_PFS_ONLY)
+target_link_libraries(test-pfs-relocation-plugin PRIVATE dollyblock dollyrelocation dollysha256)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-pfs-relocation-plugin PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+elseif(MSVC)
+  target_compile_options(test-pfs-relocation-plugin PRIVATE /UNDEBUG)
+endif()
+if(Python3_Interpreter_FOUND)
+  add_test(NAME pfs_relocation_plugin_progress
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_pfs_relocation_progress.py"
+      $<TARGET_FILE:test-disk-vet> $<TARGET_FILE:test-pfs-relocation-plugin>)
+endif()
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-disk-vet PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
 endif()
@@ -817,7 +872,12 @@ endif()
 add_test(NAME sfs_rescue_hdf COMMAND test-sfs-rescue-hdf)
 
 add_executable(test-ffs-analyze tests/test_ffs_analyze.c src/dolly_ffs_analyze.c src/dolly_ofs_ffs.c src/dolly_ffs_findings.c src/dolly_format.c src/dolly_clone_names.c)
-target_link_libraries(test-ffs-analyze PRIVATE dollyblock)
+target_sources(test-ffs-analyze PRIVATE src/dolly_ffs_relocate.c src/dolly_vet_ffs_engine.c
+  src/dolly_relocation.c src/dolly_relocation_view.c
+  amiga/dolly_ffs_plugin_runtime.c tests/test_ffs_relocation_grant_host.c)
+target_include_directories(test-ffs-analyze PRIVATE ${PROJECT_SOURCE_DIR}/amiga)
+target_compile_definitions(test-ffs-analyze PRIVATE DOLLY_TEST_EMBED_FFS_PLUGIN_GRANT)
+target_link_libraries(test-ffs-analyze PRIVATE dollyblock dollyblocktarget dollyrestoresource)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(test-ffs-analyze PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
 endif()

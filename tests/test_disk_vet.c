@@ -1,4 +1,8 @@
 #include "dolly_disk_vet.h"
+#include "dolly_rdb.h"
+#include "dolly_sha256.h"
+#include "../src/dolly_sfs_live_census.h"
+#include "../src/dolly_sfs_relocation_preview.h"
 #include "dolly_allocation_probe.h"
 #include "dolly_undelete_engine.h"
 #include <assert.h>
@@ -1376,6 +1380,401 @@ static void sfs_live_fixture(uint32_t type) {
     sfs_seal(map,0x42544d50u,MAP,type);
 }
 
+
+static const char *proof_plan_and_stage(DollyBlockSource *source,const DollyVetLayout *l,
+    uint64_t from,uint64_t to,uint64_t bytes,const DollyVetHooks *hooks,DollyBlockSource **view,
+    DollySfsResizeReport *report,unsigned *moves) {
+    DollySfsShrinkStamp stamp;
+    *view=NULL;
+    const char *why=dolly_sfs_plan_census_shrink(source,l,from,to,bytes,hooks,&stamp,report,moves);
+    return why?why:dolly_sfs_stage_census_shrink(source,l,from,to,bytes,hooks,&stamp,view,report,moves);
+}
+
+/* Run the stock SFS module entry point on the very same fixtures used for
+ * the independent projection tests, including a changed source and readback. */
+const DollyPluginHost *dolly_plugin_host;
+int dolly_plugin_host_compatible(const DollyPluginHost *services) {
+    return services && services->size==sizeof(*services);
+}
+const char *dolly_sfs_plugin_entry(const DollyPluginHost *,const DollyPluginRequest *,DollyPluginResult *);
+
+typedef struct SfsPluginImage { unsigned char *data; size_t length; } SfsPluginImage;
+static DollyBlockReadResult sfs_plugin_read(void *context,uint64_t offset,void *dst,size_t bytes) {
+    SfsPluginImage *image=context;
+    assert(offset<=image->length && bytes<=image->length-offset);
+    memcpy(dst,image->data+(size_t)offset,bytes);
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,bytes};
+}
+static int sfs_plugin_finding(void *context,const char *label,const char *message) {
+    unsigned *moves=context;
+    assert(*message);
+    if(!strcmp(label,"SFS block relocation"))++*moves;
+    return 1;
+}
+static void verify_sfs_relocation_plugin(uint32_t type) {
+    const DollyPluginHost host={.size=sizeof(host)};
+    const uint64_t target_bytes=121u*BS,from=SECOND*BS,to=4096u;
+    SfsPluginImage flat={fs(SECOND,0),NB*BS};
+    static unsigned char written[(121u+10u)*BS];
+    SfsPluginImage target={written,sizeof(written)};
+    DollyBlockSource *input=NULL,*readback=NULL;
+    assert(dolly_block_open_backend(flat.length,sfs_plugin_read,close_noop,&flat,&input)==DOLLY_BLOCK_OK);
+    assert(dolly_block_open_backend(target.length,sfs_plugin_read,close_noop,&target,&readback)==DOLLY_BLOCK_OK);
+    memset(written,0xcd,sizeof(written));
+    unsigned seen=0;
+    DollyPluginRequest r={.operation=DOLLY_PLUGIN_SHRINK_SLOT,.phase=DOLLY_PLUGIN_PLAN,
+        .source=input,.length=flat.length,.target_length=target_bytes,.source_disk_start=from,
+        .target_disk_start=to,.source_sector_bytes=BS,.target_sector_bytes=BS,
+        .source_rdb={.heads=1u},.target_rdb={.heads=1u},.block_bytes=BS,.reserved=2u,
+        .dos_type=type,.finding=sfs_plugin_finding,.context=&seen};
+    DollyPluginResult plan,stage;
+    assert(!dolly_sfs_plugin_entry(&host,&r,&plan) && plan.plan && !plan.write_ready && !plan.view);
+    r.plan=plan.plan;
+    r.phase=DOLLY_PLUGIN_RELEASE;
+    assert(!dolly_sfs_plugin_entry(&host,&r,NULL));
+    r.plan=NULL;
+    r.phase=DOLLY_PLUGIN_PLAN;
+    r.recovery_choice=DOLLY_PLUGIN_RELOCATION_TARGET_LOCKS;
+    assert(!dolly_sfs_plugin_entry(&host,&r,&plan) && plan.plan && plan.write_ready &&
+           plan.write_requirements==(DOLLY_PLUGIN_REQUIRE_READBACK|DOLLY_PLUGIN_REQUIRE_SOURCE_PRECHECK) &&
+           !plan.view && seen==1u);
+    r.plan=plan.plan;
+    r.phase=DOLLY_PLUGIN_STAGE;
+    r.recovery_choice=0;
+    assert(dolly_sfs_plugin_entry(&host,&r,&stage) && !stage.view);
+    r.recovery_choice=DOLLY_PLUGIN_RELOCATION_TARGET_LOCKS;
+    fs(SECOND,120)[400]^=1u;
+    assert(dolly_sfs_plugin_entry(&host,&r,&stage) && !stage.view);
+    fs(SECOND,120)[400]^=1u;
+    ++r.target_disk_start;
+    assert(dolly_sfs_plugin_entry(&host,&r,&stage) && !stage.view);
+    --r.target_disk_start;
+    assert(!dolly_sfs_plugin_entry(&host,&r,&stage) && stage.view);
+    assert(dolly_block_read(stage.view,0,written+to,target_bytes).bytes_read==target_bytes);
+    assert(!memcmp(written+to+35u*BS,fs(SECOND,120),BS));
+    assert(!memcmp(written+to+40u*BS,fs(SECOND,40),BS));
+    assert(written[to-1u]==0xcdu && written[to+target_bytes]==0xcdu);
+    r.phase=DOLLY_PLUGIN_VERIFY;
+    r.source=readback;
+    r.start=to;
+    r.length=target_bytes;
+    assert(!dolly_sfs_plugin_entry(&host,&r,NULL));
+    written[to+35u*BS+400u]^=1u;
+    assert(dolly_sfs_plugin_entry(&host,&r,NULL));
+    written[to+35u*BS+400u]^=1u;
+    dolly_block_close(stage.view);
+    r.phase=DOLLY_PLUGIN_RELEASE;
+    assert(!dolly_sfs_plugin_entry(&host,&r,NULL));
+    dolly_block_close(input);
+    dolly_block_close(readback);
+}
+
+static void verify_sfs_census(Fixture clean,uint32_t type) {
+    enum { MAP=34, DIR_BLOCK=9, TREE=17 };
+    DollySfsLiveCensus c={0};
+    const DollyVetLayout l={SECOND*BS,NB*BS,BS,2u,type};
+    const int sfs2=type==0x53465302u;
+    unsigned char *map=fs(SECOND,MAP),*dir=fs(SECOND,DIR_BLOCK);
+    unsigned char *tree=fs(SECOND,TREE),*root_obj=fs(SECOND,3),*admin=fs(SECOND,2);
+    DollyBlockSource *source=NULL;
+    Fixture f=clean;
+    const DollyVetHooks hooks={&f,poll,line};
+    assert(dolly_block_open_backend(f.bytes,get,close_noop,&f,&source)==DOLLY_BLOCK_OK);
+    /* Two pieces in a chain: one has room below the hypothetical cutoff;
+     * its successor is outside the cutoff and must be represented exactly. */
+    tree[13]=2;
+    sfs_test_extent(tree+16u,40u,1u,120u,0,sfs2);
+    sfs_test_extent(tree+(sfs2?32u:30u),120u,1u,0,40u,sfs2);
+    sfs_seal(tree,0x424e4443u,TREE,type);
+    map[12u+41u/8u]|=128u>>(41u%8u);
+    map[12u+120u/8u]&=(unsigned char)~(128u>>(120u%8u));
+    sfs_seal(map,0x42544d50u,MAP,type);
+    memcpy(original,data,sizeof(data));
+    assert(!dolly_sfs_live_census(source,&l,l.start,&hooks,&c));
+    assert(c.extent_count==2u && c.files==1u && c.fixed_count==2u &&
+           c.fixed[0].first==0u && c.fixed[0].blocks==35u &&
+           c.fixed[1].first==NB-1u && c.fixed[1].blocks==1u &&
+           c.root_object==3u && c.extent_tree==TREE && c.bitmap==MAP && c.bitmap_pages==1u);
+    assert(c.extents[0].first==40u && c.extents[0].blocks==1u && c.extents[0].next==120u &&
+           c.extents[0].previous==0u);
+    assert(c.extents[1].first==120u && c.extents[1].previous==40u &&
+           c.extents[1].owner==2u && c.extents[1].object_block==DIR_BLOCK &&
+           c.extents[1].object_offset==24u && c.extents[1].head==40u &&
+           c.extents[1].extent_offset==(sfs2?32u:30u));
+    assert(!memcmp(original,data,sizeof(data)) && !f.forbidden_reads);
+    dolly_sfs_live_census_free(&c);
+    /* Existing first extent remains; the only fitting target placement
+     * is in the known free prefix before it. Recheck payload bytes and
+     * both chain directions on a staged view with a different geometry. */
+    memset(fs(SECOND,40),0xa4,BS);
+    memset(fs(SECOND,120),0xce,BS);
+    memcpy(original,data,sizeof(data));
+    verify_sfs_relocation_plugin(type);
+    assert(!memcmp(original,data,sizeof(data)));
+    DollyBlockSource *smaller=NULL;
+    DollySfsResizeReport report={0};
+    unsigned moved=99;
+    const uint64_t target=121u*BS,dest_geometry=4096u;
+    const char *why=proof_plan_and_stage(source,&l,l.start,dest_geometry,target,
+                                         &hooks,&smaller,&report,&moved);
+    if(why)fprintf(stderr,"SFS host proof failed: %s\n",why);
+    assert(!why);
+    assert(smaller && moved==1u && dolly_block_size(smaller)==target &&
+           report.destination_bitmap_block==MAP);
+    DollyVetLayout small={0,target,BS,2u,type};
+    assert(!dolly_sfs_live_census(smaller,&small,dest_geometry,NULL,&c));
+    assert(c.extent_count==2u && c.extents[0].first==35u && c.extents[0].previous==40u &&
+           c.extents[1].first==40u && c.extents[1].next==35u && c.extents[1].head==40u);
+    unsigned char payload[BS];
+    assert(dolly_block_read(smaller,35u*BS,payload,BS).status==DOLLY_BLOCK_OK &&
+           !memcmp(payload,fs(SECOND,120),BS));
+    assert(dolly_block_read(smaller,40u*BS,payload,BS).status==DOLLY_BLOCK_OK &&
+           !memcmp(payload,fs(SECOND,40),BS));
+    dolly_sfs_live_census_free(&c);
+    dolly_block_close(smaller);smaller=NULL;
+    assert(!memcmp(original,data,sizeof(data)));
+    DollySfsShrinkStamp plan_id;
+    assert(!dolly_sfs_plan_census_shrink(source,&l,l.start,dest_geometry,target,
+                                         &hooks,&plan_id,&report,&moved));
+    /* Mutate data, not the audited metadata. A graph-only fingerprint
+     * would silently accept a changed confirmed source. */
+    fs(SECOND,120)[400]^=1u;
+    why=dolly_sfs_stage_census_shrink(source,&l,l.start,dest_geometry,target,
+                                      &hooks,&plan_id,&smaller,&report,&moved);
+    assert(why && strstr(why,"plan changed") && !smaller && !moved);
+    fs(SECOND,120)[400]^=1u;
+    why=dolly_sfs_stage_census_shrink(source,&l,l.start,dest_geometry+BS,target,
+                                      &hooks,&plan_id,&smaller,&report,&moved);
+    assert(why && strstr(why,"plan changed") && !smaller && !moved);
+    assert(!memcmp(original,data,sizeof(data)));
+    assert(strstr(proof_plan_and_stage(source,&l,l.start,dest_geometry,35u*BS,
+                            &hooks,&smaller,&report,&moved),"Fixed SFS") && !smaller && !moved);
+    assert(strstr(proof_plan_and_stage(source,&l,l.start,dest_geometry,36u*BS,
+                            &hooks,&smaller,&report,&moved),"free space") && !smaller && !moved);
+    assert(!proof_plan_and_stage(source,&l,l.start,dest_geometry,125u*BS,
+                              &hooks,&smaller,&report,&moved) && smaller && !moved);
+    dolly_block_close(smaller);smaller=NULL;
+    assert(!memcmp(original,data,sizeof(data)));
+
+    /* Now the tail extent heads the file, with an explicit owner marker.
+     * The relocated staged view must rewrite the OBJC record itself. */
+    put(dir+24u,3,120u);sfs_seal(dir,0x4f424a43u,DIR_BLOCK,type);
+    sfs_test_extent(tree+16u,40u,1u,0,120u,sfs2);
+    sfs_test_extent(tree+(sfs2?32u:30u),120u,1u,40u,UINT32_C(0x80000002),sfs2);
+    sfs_seal(tree,0x424e4443u,TREE,type);
+    assert(!proof_plan_and_stage(source,&l,l.start,dest_geometry,target,
+                                        &hooks,&smaller,&report,&moved) && moved==1u);
+    assert(!dolly_sfs_live_census(smaller,&small,dest_geometry,NULL,&c));
+    assert(c.extents[0].first==35u && c.extents[0].head==35u && c.extents[0].next==40u &&
+           c.extents[0].previous==UINT32_C(0x80000002) && c.extents[1].previous==35u);
+    dolly_sfs_live_census_free(&c);
+    dolly_block_close(smaller);
+    memcpy(data,original,sizeof(data));
+    /* Two separate one-block holes exist, but the moved extent has
+     * length two and the conservative adapter never splits it. */
+    sfs_test_extent(tree+16u,36u,1u,120u,0,sfs2);
+    sfs_test_extent(tree+(sfs2?32u:30u),120u,2u,0,36u,sfs2);
+    sfs_seal(tree,0x424e4443u,TREE,type);
+    put(dir+24u,3,36u);
+    if(sfs2)dir[44]=6u;else put(dir+24u,4,1536u);
+    sfs_seal(dir,0x4f424a43u,DIR_BLOCK,type);
+    map[12u+40u/8u]|=128u>>(40u%8u);
+    map[12u+36u/8u]&=(unsigned char)~(128u>>(36u%8u));
+    map[12u+121u/8u]&=(unsigned char)~(128u>>(121u%8u));
+    sfs_seal(map,0x42544d50u,MAP,type);
+    put(root_obj,121,NB-39u);sfs_seal(root_obj,0x4f424a43u,3u,type);
+    smaller=NULL;
+    why=proof_plan_and_stage(source,&l,l.start,dest_geometry,39u*BS,
+                                     &hooks,&smaller,&report,&moved);
+    assert(why && strstr(why,"No contiguous") && !smaller && !moved);
+    memcpy(data,original,sizeof(data));
+    f=clean;f.stop_in_sfs_live=1;
+    assert(dolly_sfs_live_census(source,&l,l.start,&hooks,&c) && !c.fixed && !c.extents);
+    f=clean;
+    /* Incomplete allocation, with unchanged free counter: one live bit
+     * is advertised free while another allocation has no known owner. */
+    map[12u+120u/8u]|=128u>>(120u%8u);
+    map[12u+80u/8u]&=(unsigned char)~(128u>>(80u%8u));
+    sfs_seal(map,0x42544d50u,MAP,type);
+    assert(dolly_sfs_live_census(source,&l,l.start,&hooks,&c) && !c.fixed && !c.extents);
+    memcpy(data,original,sizeof(data));
+    /* Even an allocation inside a legitimately reserved ADMC region
+     * cannot invent an owner for an unknown active slot. */
+    put(admin,7,word(admin,7)|1u);sfs_seal(admin,0x41444d43u,2u,type);
+    assert(strstr(dolly_sfs_live_census(source,&l,l.start,&hooks,&c),"slot"));
+    memcpy(data,original,sizeof(data));
+    put(root_obj,120,1u);sfs_seal(root_obj,0x4f424a43u,3u,type);
+    assert(strstr(dolly_sfs_live_census(source,&l,l.start,&hooks,&c),"recycle"));
+    memcpy(data,original,sizeof(data));
+    tree[14]=0;tree[15]=8;sfs_seal(tree,0x424e4443u,TREE,type);
+    assert(strstr(dolly_sfs_live_census(source,&l,l.start,&hooks,&c),"BNDC"));
+    memcpy(data,original,sizeof(data));
+    put(dir+24u,3,121u);sfs_seal(dir,0x4f424a43u,DIR_BLOCK,type);
+    assert(dolly_sfs_live_census(source,&l,l.start,&hooks,&c) && !c.fixed && !c.extents);
+    memcpy(data,original,sizeof(data));
+    /* Leave this helper's caller with its original single-extent fixture. */
+    tree[13]=1;
+    sfs_test_extent(tree+16u,40u,2u,0,0,sfs2);
+    memset(tree+(sfs2?32u:30u),0,sfs2?16u:14u);
+    sfs_seal(tree,0x424e4443u,TREE,type);
+    map[12u+41u/8u]&=(unsigned char)~(128u>>(41u%8u));
+    map[12u+120u/8u]|=128u>>(120u%8u);
+    sfs_seal(map,0x42544d50u,MAP,type);
+    dolly_block_close(source);
+}
+
+static int preview_finding(void *context,const char *label,const char *text) {
+    unsigned *count=context;
+    ++*count;
+    assert(strstr(label,"read-only preview") && strstr(text,"1 whole extents to move") &&
+           strstr(text,"No write"));
+    return 1;
+}
+static int preview_reject(void *context,const char *label,const char *text) {
+    (void)context;(void)label;(void)text;return 0;
+}
+static void verify_sfs_preview_request(DollyBlockSource *source,const DollyVetLayout *l) {
+    unsigned count=0;
+    DollyPluginRequest q={.operation=DOLLY_PLUGIN_PREVIEW_SLOT,.phase=DOLLY_PLUGIN_PREVIEW,
+        .source=source,.start=l->start,.length=l->length,.target_length=121u*BS,
+        .source_disk_start=l->start,.target_disk_start=0u,
+        .source_sector_bytes=512,.target_sector_bytes=512,.block_bytes=512,
+        .reserved=l->reserved,.dos_type=l->dos_type,.context=&count,.finding=preview_finding};
+    DollyPluginResult p={0};
+    assert(!dolly_sfs_relocation_preview_request(&q,&p) && count==1u && p.blocks==121u &&
+           p.ranges==1u && p.allocated && p.block_bytes==512u && !p.write_ready &&
+           !p.write_requirements && !p.fingerprint && !p.view && !p.plan);
+    for(unsigned phase=0;phase<=DOLLY_PLUGIN_PLAN_RECOVERY;++phase) {
+        if(phase==DOLLY_PLUGIN_PREVIEW)continue;
+        q.phase=phase;p.write_ready=1;
+        assert(dolly_sfs_relocation_preview_request(&q,&p) && !p.write_ready &&
+               !p.view && !p.plan && count==1u);
+    }
+    q.phase=DOLLY_PLUGIN_PREVIEW;
+    q.operation=DOLLY_PLUGIN_SHRINK_SLOT;
+    assert(dolly_sfs_relocation_preview_request(&q,&p) && count==1u);
+    q.operation=DOLLY_PLUGIN_PREVIEW_SLOT;q.source_rdb.preallocated_blocks=1u;
+    assert(dolly_sfs_relocation_preview_request(&q,&p) && count==1u);
+    q.source_rdb.preallocated_blocks=0;
+    q.finding=preview_reject;
+    assert(dolly_sfs_relocation_preview_request(&q,&p) && !p.blocks &&
+           !p.write_ready && !p.view && !p.plan);
+}
+
+static void verify_sfs_branched_shrink(Fixture clean,uint32_t type,int deeper) {
+    enum { MAP=34, DIR_BLOCK=9, TREE=17, LEFT=18, RIGHT=19, LEFT_BRANCH=20, RIGHT_BRANCH=21 };
+    const int sfs2=type==0x53465302u;
+    unsigned char *map=fs(SECOND,MAP),*dir=fs(SECOND,DIR_BLOCK);
+    unsigned char *tree=fs(SECOND,TREE),*left=fs(SECOND,LEFT),*right=fs(SECOND,RIGHT);
+    unsigned char *admin=fs(SECOND,2);
+    memcpy(original,data,sizeof(data));
+    put(admin,7,word(admin,7)|(UINT32_C(0x80000000)>>(LEFT-2u))|
+                             (UINT32_C(0x80000000)>>(RIGHT-2u)));
+    sfs_seal(admin,0x41444d43u,2u,type);
+    memset(tree+12,0,BS-12u);
+    tree[13]=2;tree[15]=8;
+    put(tree+16u,1,LEFT);put(tree+24u,0,120u);put(tree+24u,1,RIGHT);
+    sfs_seal(tree,0x424e4443u,TREE,type);
+    left[12]=right[12]=0;left[13]=right[13]=1;
+    left[14]=right[14]=1;left[15]=right[15]=sfs2?16u:14u;
+    sfs_test_extent(left+16u,40u,1u,0,120u,sfs2);
+    sfs_test_extent(right+16u,120u,1u,40u,UINT32_C(0x80000002),sfs2);
+    sfs_seal(left,0x424e4443u,LEFT,type);sfs_seal(right,0x424e4443u,RIGHT,type);
+    if(deeper) {
+        put(admin,7,word(admin,7)|(UINT32_C(0x80000000)>>(LEFT_BRANCH-2u))|
+                                (UINT32_C(0x80000000)>>(RIGHT_BRANCH-2u)));
+        sfs_seal(admin,0x41444d43u,2u,type);
+        for(unsigned j=0;j<2u;++j) {
+            const unsigned block=j?RIGHT_BRANCH:LEFT_BRANCH;
+            unsigned char *branch=fs(SECOND,block);
+            memset(branch,0,BS);
+            branch[13]=1;branch[15]=8;
+            put(branch+16u,0,j?120u:0u);
+            put(branch+16u,1,j?RIGHT:LEFT);
+            sfs_seal(branch,0x424e4443u,block,type);
+            put(tree+16u+8u*j,1,block);
+        }
+        sfs_seal(tree,0x424e4443u,TREE,type);
+    }
+    put(dir+24u,3,120u);sfs_seal(dir,0x4f424a43u,DIR_BLOCK,type);
+    map[12u+41u/8u]|=128u>>(41u%8u);
+    map[12u+120u/8u]&=(unsigned char)~(128u>>(120u%8u));
+    sfs_seal(map,0x42544d50u,MAP,type);
+    memset(fs(SECOND,40),0xa4,BS);memset(fs(SECOND,120),0xce,BS);
+    unsigned char *snapshot=malloc(sizeof(data));assert(snapshot);
+    memcpy(snapshot,data,sizeof(data));
+    DollyBlockSource *source=NULL,*smaller=NULL;
+    Fixture f=clean;
+    const DollyVetHooks hooks={&f,poll,line};
+    assert(dolly_block_open_backend(f.bytes,get,close_noop,&f,&source)==DOLLY_BLOCK_OK);
+    const DollyVetLayout l={SECOND*BS,NB*BS,BS,2u,type},small={0,121u*BS,BS,2u,type};
+    DollySfsLiveCensus c={0};
+    assert(!dolly_sfs_live_census(source,&l,l.start,&hooks,&c));
+    assert(c.branched==(deeper?3u:1u) && c.leaf_count==2u && c.leaves[0].block==LEFT && c.leaves[1].block==RIGHT &&
+           c.leaves[1].pivot==120u && c.extent_count==2u && c.extents[0].extent_block==LEFT &&
+           c.extents[1].extent_block==RIGHT);
+    dolly_sfs_live_census_free(&c);
+    DollySfsResizeReport report={0};
+    unsigned moved=99;
+    const char *why=proof_plan_and_stage(source,&l,l.start,0,small.length,&hooks,&smaller,&report,&moved);
+    if(why)fprintf(stderr,"SFS branch proof failed: %s\n",why);
+    assert(!why && smaller && moved==1u && !f.forbidden_reads);
+    assert(!dolly_sfs_live_census(smaller,&small,0,NULL,&c));
+    assert(c.branched==(deeper?3u:1u) && c.leaf_count==2u && c.leaves[0].count==1u && c.leaves[1].count==1u &&
+           c.leaves[0].block==LEFT && c.leaves[1].block==RIGHT &&
+           c.leaves[0].pivot==0u && c.leaves[1].pivot==40u);
+    /* Translation swaps the leaves which hold each logical segment. */
+    assert(c.extents[0].first==35u && c.extents[0].extent_block==LEFT && c.extents[0].head==35u &&
+           c.extents[0].previous==UINT32_C(0x80000002) && c.extents[0].next==40u &&
+           c.extents[1].first==40u && c.extents[1].extent_block==RIGHT &&
+           c.extents[1].previous==35u && c.extents[1].head==35u);
+    unsigned char sector[BS];
+    assert(dolly_block_read(smaller,35u*BS,sector,BS).status==DOLLY_BLOCK_OK &&
+           !memcmp(sector,fs(SECOND,120),BS));
+    assert(dolly_block_read(smaller,40u*BS,sector,BS).status==DOLLY_BLOCK_OK &&
+           !memcmp(sector,fs(SECOND,40),BS));
+    dolly_sfs_live_census_free(&c);dolly_block_close(smaller);smaller=NULL;
+    assert(!memcmp(data,snapshot,sizeof(data)));
+    if(deeper)verify_sfs_relocation_plugin(type);
+    verify_sfs_preview_request(source,&l);
+    assert(!memcmp(data,snapshot,sizeof(data)));
+    /* Checksum-correct but noncanonical pivot. The reviewed shape must
+     * not guess whether this denotes stale metadata. */
+    put(tree+24u,0,119u);sfs_seal(tree,0x424e4443u,TREE,type);
+    why=proof_plan_and_stage(source,&l,l.start,0,small.length,&hooks,&smaller,&report,&moved);
+    assert(why && strstr(why,"pivot") && !smaller && !moved);
+    memcpy(data,snapshot,sizeof(data));
+    if(deeper) {
+        /* Self-reference with a valid checksum and otherwise canonical key. */
+        unsigned char *branch=fs(SECOND,LEFT_BRANCH);
+        put(branch+16u,1,LEFT_BRANCH);
+        sfs_seal(branch,0x424e4443u,LEFT_BRANCH,type);
+        assert(proof_plan_and_stage(source,&l,l.start,0,small.length,&hooks,&smaller,&report,&moved) &&
+               !smaller && !moved);
+        memcpy(data,original,sizeof(data));
+        free(snapshot);dolly_block_close(source);
+        return;
+    }
+    /* Bounded leaf-count exhaustion refuses before touching children. */
+    tree[13]=DOLLY_SFS_CENSUS_LEAVES+1u;
+    sfs_seal(tree,0x424e4443u,TREE,type);
+    why=proof_plan_and_stage(source,&l,l.start,0,small.length,&hooks,&smaller,&report,&moved);
+    assert(why && strstr(why,"bounded leaf count") && !smaller && !moved);
+    memcpy(data,snapshot,sizeof(data));
+    /* Unverified deeper tree. No compaction or freeing index pages. */
+    left[14]=0;left[15]=8;sfs_seal(left,0x424e4443u,LEFT,type);
+    why=proof_plan_and_stage(source,&l,l.start,0,small.length,&hooks,&smaller,&report,&moved);
+    assert(why && strstr(why,"BNDC") && !smaller && !moved);
+    memcpy(data,snapshot,sizeof(data));
+    /* Two branches name the same leaf. Left-hand root pivot remains 0,
+     * but the duplicate right pointer has no corroborating first key. */
+    put(tree+24u,1,LEFT);sfs_seal(tree,0x424e4443u,TREE,type);
+    assert(proof_plan_and_stage(source,&l,l.start,0,small.length,&hooks,&smaller,&report,&moved) &&
+           !smaller && !moved);
+    memcpy(data,original,sizeof(data));
+    free(snapshot);dolly_block_close(source);
+}
+
 static void verify_sfs_live_branch_encoding(Fixture clean,uint32_t type) {
     enum { INDEX=6, LEAF=12, ALTERNATE=8*LEAF };
     unsigned char *root=fs(SECOND,INDEX),*leaf=fs(SECOND,LEAF),*other=fs(SECOND,ALTERNATE);
@@ -1682,6 +2081,9 @@ static void verify_sfs_rdb_audit(void) {
         assert(run_device_volume(&device,&direct,1u).outcome==DOLLY_VET_STOPPED);
 
         verify_sfs_double_checksum(clean,type);
+        verify_sfs_census(clean,type);
+        verify_sfs_branched_shrink(clean,type,0);
+        verify_sfs_branched_shrink(clean,type,1);
         verify_sfs_live_ownership(clean,type);
         verify_sfs_live_branch_encoding(clean,type);
 
@@ -4944,7 +5346,320 @@ static void verify_independent_ffs_validate(void) {
            !selected.length && strstr(f.last_limit,"No supported OFS/FFS"));
 }
 
+#ifdef DOLLY_PFS_RELOCATION_HOST_PROOF
+extern int dolly_pfs_relocation_open_host_preview(DollyBlockSource *,uint64_t,uint32_t,uint32_t,DollyBlockSource **);
+typedef struct PfsRelocationFixture { unsigned char *image; unsigned payload_reads; } PfsRelocationFixture;
+static DollyBlockReadResult pfs_relocation_fixture_read(void *ctx,uint64_t off,void *dst,size_t bytes) {
+    PfsRelocationFixture *f=ctx;
+    /* Model native device I/O; no sub-sector or outside-partition reads. */
+    assert(off>=START*BS && !(off%BS) && !(bytes%BS));
+    if(off+bytes>(START+16u)*BS)++f->payload_reads;
+    memcpy(dst,f->image+(size_t)off,bytes);
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,bytes};
+}
+static void verify_pfs_relocation_host_proof(void) {
+    for(unsigned mode=0;mode<6u;++mode) {
+        const int positive=mode<2u || mode==5u;
+        const uint32_t target=mode==1?4032u:mode==2?18u:mode==5?4017u:4000u;
+        uint32_t tail=4016u;
+        pfs_audit_fixture(0);
+        if(mode==1) {
+            tail=4050;
+            pfs_live_anode(fs(START,9),9,1,tail,0);
+            fs(START,7)[12]|=0x80u;
+            fs(START,7)[12+(tail-4016u)/8u]&=(unsigned char)~(128u>>((tail-4016u)%8u));
+        }
+        if(mode==3) {fs(START,6)[12]&=~0x20u;put(fs(START,2),17,4076);}
+        if(mode==4) put(fs(START,5),4,0);
+        if(mode==5) {
+            pfs_live_anode(fs(START,9),9,2,4016,0);
+            fs(START,7)[12]&=~0x40u;
+            put(fs(START,2),17,4076);
+            put(fs(START,10)+26,0,1536u);
+        }
+        memset(fs(START,16),0x6d,BS);
+        memset(fs(START,17),0x5c,BS);
+        const size_t size=(START+4096u)*BS;
+        unsigned char *image=calloc(1,size),*original=malloc(size),*output=NULL;
+        assert(image && original);
+        memcpy(image,data,sizeof(data));
+        memset(image+(START+tail)*BS,0xa7,BS);
+        if(mode==5)memset(image+(START+tail+1u)*BS,0xb8,BS);
+        memcpy(original,image,size);
+        PfsRelocationFixture fixture={image,0};
+        DollyBlockSource *input=NULL,*preview=NULL;
+        assert(dolly_block_open_backend(size,pfs_relocation_fixture_read,close_noop,&fixture,&input)==DOLLY_BLOCK_OK);
+        assert(dolly_pfs_relocation_open_host_preview(input,START*BS,4096u,target,&preview)==positive);
+        assert(!fixture.payload_reads); /* Audits/plan never read payload. */
+        if(positive) {
+            assert(preview && dolly_block_size(preview)==target*BS);
+            output=malloc(target*BS);
+            assert(output);
+            const size_t split=17u*BS+211u; /* Cross sector and relocation boundary. */
+            assert(dolly_block_read(preview,split,output+split,target*BS-split).status==DOLLY_BLOCK_OK);
+            assert(dolly_block_read(preview,0,output,split).status==DOLLY_BLOCK_OK);
+            assert(fixture.payload_reads && word(output+2u*BS,21)==target);
+            assert(word(output+9u*BS+16u+12u*9u,1)==18u);
+            assert(word(output+9u*BS+16u+12u*6u,2)==9u);
+            assert(!memcmp(output+18u*BS,image+(START+tail)*BS,BS));
+            assert(!memcmp(output+16u*BS,fs(START,16),BS));
+            assert(!memcmp(output+17u*BS,fs(START,17),BS));
+            assert(!memcmp(output+10u*BS,fs(START,10),2u*BS));
+            if(mode==5) {
+                unsigned char zero[BS]={0};
+                assert(!memcmp(output+19u*BS,image+(START+tail+1u)*BS,BS));
+                assert(!memcmp(output+4016u*BS,zero,BS));
+                assert(word(output+9u*BS+16u+12u*9u,0)==2u);
+            }
+        } else assert(!preview);
+        dolly_block_close(preview);
+        unsigned char boot[4];
+        unsigned char sector[BS];
+        assert(dolly_block_read(input,START*BS,sector,sizeof(sector)).status==DOLLY_BLOCK_OK);
+        memcpy(boot,sector,sizeof(boot));
+        assert(word(boot,0)==PFS1);
+        assert(!memcmp(original,image,size));
+        free(output);free(original);dolly_block_close(input);free(image);
+    }
+}
+
+static void verify_pfs_super_relocation_host_proof(void) {
+    for(unsigned mode=0;mode<3u;++mode) {
+        pfs_audit_fixture(1);
+        pfs_live_anode(fs(START,14),6,1,126u,0);
+        fs(START,8)[12]|=0x80u; /* Old block 20 is free. */
+        fs(START,8)[12u+(126u-20u)/8u]&=(unsigned char)~(128u>>((126u-20u)%8u));
+        memset(fs(START,126),0x6a,BS);
+        if(mode==1)put(fs(START,10),3,0); /* Missing super-index IB pointer. */
+        if(mode==2) { /* Valid super index cannot license inconsistent stored geometry. */
+            put(fs(START,2),1,word(fs(START,2),1)|4096u);
+        }
+        const size_t size=(START+NB)*BS;
+        unsigned char *original=malloc(size);
+        assert(original);
+        memcpy(original,data,size);
+        DollyBlockSource *input=NULL,*preview=NULL;
+        PfsRelocationFixture f={data,0};
+        assert(dolly_block_open_backend(size,pfs_relocation_fixture_read,close_noop,&f,&input)==DOLLY_BLOCK_OK);
+        assert(dolly_pfs_relocation_open_host_preview(input,START*BS,NB,96u,&preview)==(mode==0));
+        if(!mode) {
+            unsigned char payload[BS],metadata[1024];
+            assert(dolly_block_size(preview)==96u*BS);
+            assert(dolly_block_read(preview,20u*BS,payload,sizeof(payload)).status==DOLLY_BLOCK_OK);
+            assert(!memcmp(payload,fs(START,126),sizeof(payload)));
+            assert(dolly_block_read(preview,14u*BS,metadata,sizeof(metadata)).status==DOLLY_BLOCK_OK);
+            assert(word(metadata+16u+12u*6u,1)==20u);
+            assert(!memcmp(metadata+BS,fs(START,15),BS));
+        } else assert(!preview);
+        assert(!memcmp(original,data,size));
+        free(original);dolly_block_close(preview);dolly_block_close(input);
+    }
+}
+
+#ifdef DOLLY_PFS_RELOCATION_HOST_BINDING
+#include "dolly_pfs_relocation_host_binding.h"
+#include <fcntl.h>
+#include <unistd.h>
+
+static void verify_pfs_relocation_host_binding(void) {
+    char input[]="/tmp/dolly-pfs-bind-source-XXXXXX";
+    char output[]="/tmp/dolly-pfs-bind-target-XXXXXX";
+    char other[]="/tmp/dolly-pfs-bind-other-XXXXXX";
+    int src=mkstemp(input),dst=mkstemp(output),replacement=mkstemp(other);
+    assert(src>=0 && dst>=0 && replacement>=0);
+    const uint32_t target=4000u;
+    pfs_audit_fixture(0);
+    assert(write(src,data,sizeof(data))==(ssize_t)sizeof(data));
+    assert(ftruncate(src,(START+4096u)*BS)==0);
+    assert(ftruncate(dst,target*BS)==0 && ftruncate(replacement,target*BS)==0);
+    unsigned char mark=0xa7;
+    assert(pwrite(src,&mark,1,(START+4016u)*BS)==1);
+    DollyPfsRelocationBinding approved={0},replay={0};
+    DollyBlockSource *view=NULL;
+    char alias[sizeof(input)+sizeof("-alias")];
+    snprintf(alias,sizeof(alias),"%s-alias",input);
+    assert(link(input,alias)==0);
+    assert(!dolly_pfs_relocation_host_plan(input,alias,START*BS,4096u,target,&approved));
+    assert(!approved.valid && unlink(alias)==0);
+    assert(symlink(output,alias)==0);
+    assert(!dolly_pfs_relocation_host_plan(input,alias,START*BS,4096u,target,&approved));
+    assert(!approved.valid && unlink(alias)==0);
+    assert(dolly_pfs_relocation_host_plan(input,output,START*BS,4096u,target,&approved));
+    assert(!dolly_pfs_relocation_host_restage(input,other,&approved,&view) && !view);
+    replay=approved;replay.projection[0]^=1u;
+    assert(!dolly_pfs_relocation_host_restage(input,output,&replay,&view) && !view);
+    assert(dolly_pfs_relocation_host_restage(input,output,&approved,&view));
+    unsigned char seen=0;
+    assert(dolly_block_read(view,18u*BS,&seen,1).status==DOLLY_BLOCK_OK && seen==mark);
+    assert(pwrite(dst,&mark,1,69)==1);
+    assert(dolly_block_read(view,18u*BS,&seen,1).status==DOLLY_BLOCK_EIO);
+    dolly_block_close(view);view=NULL;
+    assert(!dolly_pfs_relocation_host_restage(input,output,&approved,&view));
+    assert(dolly_pfs_relocation_host_plan(input,output,START*BS,4096u,target,&approved));
+    assert(pwrite(src,&mark,1,(START+16u)*BS)==1);
+    assert(!dolly_pfs_relocation_host_restage(input,output,&approved,&view));
+    assert(pread(dst,&seen,1,69)==1 && seen==mark);
+    assert(close(src)==0 && close(dst)==0 && close(replacement)==0);
+    assert(unlink(input)==0 && unlink(output)==0 && unlink(other)==0);
+}
+#endif
+
+static int pfs_relocation_parse_u32(const char *text,uint32_t *value) {
+    uint32_t v=0;
+    if(!*text)return 0;
+    for(;*text;++text) {
+        if(*text<'0' || *text>'9')return 0;
+        const uint32_t digit=(uint32_t)(*text-'0');
+        if(v>(UINT32_MAX-digit)/10u)return 0;
+        v=v*10u+digit;
+    }
+    *value=v;
+    return 1;
+}
+
+static int preview_pfs_relocation(int argc,char **argv) {
+    uint32_t start,source_blocks,target;
+    if(argc!=6 || !pfs_relocation_parse_u32(argv[3],&start) ||
+       !pfs_relocation_parse_u32(argv[4],&source_blocks) ||
+       !pfs_relocation_parse_u32(argv[5],&target)) {
+        fprintf(stderr,"Usage: %s --preview-pfs-relocation IMAGE START_LBA SOURCE_BLOCKS TARGET_BLOCKS\n",argv[0]);
+        return 2;
+    }
+    DollyBlockSource *input=NULL,*preview=NULL;
+    const int ok=dolly_block_open_file(argv[2],&input)==DOLLY_BLOCK_OK &&
+        dolly_pfs_relocation_open_host_preview(input,(uint64_t)start*BS,source_blocks,target,&preview);
+    if(ok)printf("Verified PFS/3 relocation preview: %lu -> %lu sectors; no writes.\n",
+                  (unsigned long)source_blocks,(unsigned long)(dolly_block_size(preview)/BS));
+    else fputs("PFS/3 relocation preview unavailable; no writes.\n",stderr);
+    dolly_block_close(preview);dolly_block_close(input);
+    return ok?0:1;
+}
+
+#endif
+
+static const DollySfsCensusExtent *proof_find(const DollySfsLiveCensus *c,uint32_t key) {
+    for(unsigned i=0;i<c->extent_count;++i)if(c->extents[i].first==key)return &c->extents[i];
+    return NULL;
+}
+static int proof_compare_payload(DollyBlockSource *input,uint64_t start,const DollySfsLiveCensus *before,
+                          DollyBlockSource *view,const DollySfsLiveCensus *after) {
+    unsigned char src[BS],dest[BS];
+    unsigned compared=0;
+    for(unsigned i=0;i<before->extent_count;++i) {
+        const DollySfsCensusExtent *a=&before->extents[i];
+        if(a->first!=a->head)continue;
+        const DollySfsCensusExtent *b=NULL;
+        for(unsigned j=0;j<after->extent_count;++j) {
+            if(after->extents[j].first==after->extents[j].head && after->extents[j].owner==a->owner) {
+                if(b)return 0;
+                b=&after->extents[j];
+            }
+        }
+        while(a && b) {
+            if(a->owner!=b->owner || a->blocks!=b->blocks || ++compared>before->extent_count)return 0;
+            for(uint32_t n=0;n<a->blocks;++n)
+                if(dolly_block_read(input,start+(uint64_t)(a->first+n)*BS,src,BS).status!=DOLLY_BLOCK_OK ||
+                   dolly_block_read(view,(uint64_t)(b->first+n)*BS,dest,BS).status!=DOLLY_BLOCK_OK ||
+                   memcmp(src,dest,BS))return 0;
+            if(a->first!=b->first)printf("Object %lu: payload at %lu -> %lu (%lu blocks) matches.\n",
+                  (unsigned long)a->owner,(unsigned long)a->first,(unsigned long)b->first,
+                  (unsigned long)a->blocks);
+            a=a->next?proof_find(before,a->next):NULL;
+            b=b->next?proof_find(after,b->next):NULL;
+        }
+        if(a || b)return 0;
+    }
+    return compared==before->extent_count && compared==after->extent_count;
+}
+
+/* Private runner for rechecking offline native fixtures. Never writes
+ * and leaves unrelated partitions out of the selected extent. */
+static int sfs_shrink_proof_cli(const char *file,const char *target) {
+    DollyBlockSource *source=NULL,*projected=NULL;
+    DollyRdb *rdb=calloc(1,sizeof(*rdb));
+    DollySfsLiveCensus c={0},after={0};
+    const char *why="Could not open a single SFS partition.";
+    int rc=1;
+    if(!rdb || dolly_block_open_file(file,&source)!=DOLLY_BLOCK_OK ||
+       dolly_rdb_scan(source,0,512,16,rdb)!=DOLLY_RDB_OK)goto done;
+    DollyVetLayout l={0};
+    for(unsigned i=0;i<rdb->partition_count;++i) {
+        const DollyPartition *p=&rdb->partitions[i];
+        if(p->dos_type!=UINT32_C(0x53465300) && p->dos_type!=UINT32_C(0x53465302))continue;
+        if(l.length || p->block_size_longwords!=128u || p->sectors_per_block!=1u ||
+           p->preallocated_blocks)goto done;
+        l=(DollyVetLayout){p->start_bytes,p->length_bytes,512u,p->reserved_blocks,p->dos_type};
+    }
+    if(!l.length)goto done;
+    why=dolly_sfs_live_census(source,&l,l.start,NULL,&c);
+    if(why)goto done;
+    printf("SFS/%u live census: blocks=%lu, files=%u, extents=%u, fixed ranges=%u, leaves=%u.\n",
+           (unsigned)(l.dos_type&255u),(unsigned long)c.blocks,c.files,c.extent_count,c.fixed_count,c.leaf_count);
+    if(strcmp(target,"census")) {
+        char *end=NULL;
+        uint64_t blocks=strtoul(target,&end,10);
+        why="Specify a smaller target block count or census.";
+        if(!end || *end || !blocks || blocks>=l.length/512u)goto done;
+        DollySfsResizeReport report;
+        unsigned moved;
+        why=proof_plan_and_stage(source,&l,l.start,l.start,blocks*512u,NULL,
+                                          &projected,&report,&moved);
+        if(why)goto done;
+        const DollyVetLayout staged={0,blocks*BS,BS,l.reserved,l.dos_type};
+        why=dolly_sfs_live_census(projected,&staged,l.start,NULL,&after);
+        if(why)goto done;
+        if(!proof_compare_payload(source,l.start,&c,projected,&after)) {
+            why="Not all logical file payloads matched the source.";goto done;
+        }
+        DollySha256 sha;
+        unsigned char digest[DOLLY_SHA256_BYTES],buffer[4096];
+        dolly_sha256_init(&sha);
+        for(uint64_t at=0;at<staged.length;) {
+            const size_t count=staged.length-at<sizeof(buffer)?(size_t)(staged.length-at):sizeof(buffer);
+            if(dolly_block_read(projected,at,buffer,count).status!=DOLLY_BLOCK_OK) {
+                why="Cannot read the complete projected SFS volume.";goto done;
+            }
+            dolly_sha256_update(&sha,buffer,count);
+            at+=count;
+        }
+        dolly_sha256_final(&sha,digest);
+        printf("Projected partition SHA-256: ");
+        for(unsigned i=0;i<sizeof(digest);++i)printf("%02x",(unsigned)digest[i]);
+        printf("\nFinal staged audit and payload comparison passed: %u moved extents, %lu blocks. Nothing written.\n",
+               moved,(unsigned long)(dolly_block_size(projected)/512u));
+    }
+    rc=0;
+done:
+    if(why)fprintf(stderr,"%s\n",why);
+    dolly_sfs_live_census_free(&c);dolly_sfs_live_census_free(&after);
+    dolly_block_close(projected);dolly_block_close(source);free(rdb);
+    return rc;
+}
+
 int main(int argc,char **argv) {
+#ifdef DOLLY_PFS_RELOCATION_HOST_PROOF
+    if(argc>1 && !strcmp(argv[1],"--preview-pfs-relocation"))return preview_pfs_relocation(argc,argv);
+    if(argc==3 && !strcmp(argv[1],"--write-pfs-relocation-fixture")) {
+        pfs_audit_fixture(0);
+        memset(fs(START,16),0x6d,BS);
+        memset(fs(START,17),0x5c,BS);
+        /* Host plugin sees a dense slice after a synthetic disk prefix. */
+        const unsigned char zero[BS]={0};
+        unsigned char tail[BS];
+        memset(tail,0xa7,sizeof(tail));
+        FILE *out=fopen(argv[2],"wb");
+        assert(out);
+        for(unsigned i=0;i<32u;++i)assert(fwrite(zero,1,BS,out)==BS);
+        for(unsigned i=0;i<4096u;++i) {
+            const unsigned char *p=i==4016u?tail:
+                i<BOTH-START?fs(START,i):zero;
+            assert(fwrite(p,1,BS,out)==BS);
+        }
+        assert(fclose(out)==0);
+        return 0;
+    }
+#endif
+    if(argc==4 && !strcmp(argv[1],"--sfs-shrink-proof"))return sfs_shrink_proof_cli(argv[2],argv[3]);
 #ifdef DOLLY_VET_NATIVE_QA
     const int no_auditors=argc==2 && !strcmp(argv[1],"missing");
     const int no_sfs_pfs=argc==2 && !strcmp(argv[1],"no-sfs-pfs");
@@ -5058,6 +5773,13 @@ int main(int argc,char **argv) {
     verify_pfs_hard_links();
     verify_pfs_reserved_ownership();
     verify_pfs_data_ownership();
+#ifdef DOLLY_PFS_RELOCATION_HOST_PROOF
+    verify_pfs_relocation_host_proof();
+    verify_pfs_super_relocation_host_proof();
+#ifdef DOLLY_PFS_RELOCATION_HOST_BINDING
+    verify_pfs_relocation_host_binding();
+#endif
+#endif
     verify_pfs_counter_preview();
     verify_pfs_counter_copy();
     verify_pfs_counter_multi();

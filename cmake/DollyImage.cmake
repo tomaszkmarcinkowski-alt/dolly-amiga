@@ -9,6 +9,11 @@ add_executable(dolly-image
   "${PROJECT_SOURCE_DIR}/src/dolly_hfs_standard_writer.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_sha256.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_allocation_probe.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_vet_audit_engine.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_sfs_shrink_proof.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_ffs_relocate.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_vet_ffs_engine.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_unformat_snapshot.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_ffs_analyze.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_dly_writer.c")
 target_include_directories(dolly-image PRIVATE "${PROJECT_SOURCE_DIR}/include")
@@ -53,6 +58,20 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 add_test(NAME hfs_standard_target_geometry COMMAND test-hfs-standard-layout)
 
+add_executable(test-snapshot-exact-copy
+  "${PROJECT_SOURCE_DIR}/tests/test_snapshot_exact_copy.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_unformat_snapshot.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_vet_ffs_engine.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_sha256.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_block_source.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_file_source.c")
+target_include_directories(test-snapshot-exact-copy PRIVATE "${PROJECT_SOURCE_DIR}/include")
+if(MSVC)
+  target_compile_options(test-snapshot-exact-copy PRIVATE /UNDEBUG)
+elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-snapshot-exact-copy PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
+endif()
+
 install(TARGETS dolly-image RUNTIME DESTINATION bin)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
@@ -74,6 +93,9 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME hfs_classic_thread_filedisk_qa
     COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/test_hfs_classic_thread_qa.py"
       $<TARGET_FILE:dolly-image> ${hfs_plugin_dispatch_test})
+  add_test(NAME image_tool_unformat_snapshot
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_unformat_snapshot.py"
+      $<TARGET_FILE:dolly-image> $<TARGET_FILE:test-snapshot-exact-copy>)
   add_test(NAME image_tool_round_trip
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_image_tool.py"
       $<TARGET_FILE:dolly-image>)

@@ -11,7 +11,10 @@
 #include "dolly_hfs_standard_writer.h"
 #include "dolly_mac_system.h"
 #include "dolly_ffs_analyze.h"
+#include "dolly_unformat_snapshot.h"
+#include <time.h>
 #include "dolly_allocation_probe.h"
+#include "dolly_sfs_live_census.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -325,7 +328,8 @@ done:
 }
 
 static int resize_partition(const char *input,const char *destination,uint64_t start,
-                            uint64_t length,uint64_t target,uint32_t reserved) {
+                            uint64_t length,uint64_t target,uint32_t reserved,
+                            uint32_t block_bytes) {
     DollyBlockSource *source=NULL,*resized=NULL,*result=NULL;
     FILE *output=NULL;
     unsigned char buffer[BATCH],zero[BATCH]={0};
@@ -337,8 +341,17 @@ static int resize_partition(const char *input,const char *destination,uint64_t s
         error="The source partition extent exceeds the file.";
         goto done;
     }
-    error=dolly_ffs_open_resized_source(source,start,length,SECTOR,reserved,target,1,&plan,&resized);
+    error=dolly_ffs_open_resized_source(source,start,length,block_bytes,reserved,target,1,&plan,&resized);
     if(error)goto done;
+    if(plan.shrink_payload_blocks || plan.shrink_file_list_blocks || plan.shrink_file_headers ||
+       plan.shrink_directory_headers || plan.shrink_auxiliary_blocks) {
+        error="Cannot read the complete relocated OFS/FFS source projection.";
+        for(uint64_t off=0;off<target;) {
+            size_t n=target-off<BATCH?(size_t)(target-off):BATCH;
+            if(dolly_block_read(resized,off,buffer,n).status!=DOLLY_BLOCK_OK)goto done;
+            off+=n;
+        }
+    }
     error="Cannot create a new destination. Existing files are protected.";
     output=new_file(destination);
     if(!output)goto done;
@@ -361,12 +374,32 @@ static int resize_partition(const char *input,const char *destination,uint64_t s
     error="Cannot reopen or validate the resized image.";
     if(dolly_block_open_file(destination,&result)!=DOLLY_BLOCK_OK ||
        dolly_block_size(result)!=target)goto done;
-    error=dolly_ffs_analyze(result,0,target,SECTOR,reserved,plan.dos_type,target,&verified);
+    error=dolly_ffs_analyze(result,0,target,block_bytes,reserved,plan.dos_type,target,&verified);
     if(error)goto done;
     error="The resized image does not match the planned root or allocation.";
     uint64_t expected_root=plan.grow_added_blocks?plan.grow_root_block:plan.shrink_root_block;
     uint64_t expected_free=plan.grow_added_blocks?plan.grow_preview_free:plan.shrink_preview_free;
     if(verified.root_block!=expected_root || verified.blocks-verified.used!=expected_free)goto done;
+    if(plan.shrink_payload_blocks || plan.shrink_file_list_blocks || plan.shrink_file_headers || plan.shrink_directory_headers || plan.shrink_auxiliary_blocks) {
+        error="Relocated image readback differs from the planned projection.";
+        for(uint64_t off=0;off<target;) {
+            size_t n=target-off<BATCH?(size_t)(target-off):BATCH;
+            if(dolly_block_read(resized,off,buffer,n).status!=DOLLY_BLOCK_OK ||
+               dolly_block_read(result,off,zero,n).status!=DOLLY_BLOCK_OK ||
+               memcmp(buffer,zero,n))goto done;
+            off+=n;
+        }
+        if(plan.shrink_payload_blocks)
+            printf("Relocated %" PRIu32 " verified file data blocks.\n",plan.shrink_payload_blocks);
+        if(plan.shrink_file_list_blocks)
+            printf("Relocated %" PRIu32 " verified file-list extensions.\n",plan.shrink_file_list_blocks);
+        if(plan.shrink_file_headers)
+            printf("Relocated %" PRIu32 " verified file headers.\n",plan.shrink_file_headers);
+        if(plan.shrink_directory_headers)
+            printf("Relocated %" PRIu32 " verified directory headers.\n",plan.shrink_directory_headers);
+        if(plan.shrink_auxiliary_blocks)
+            printf("Relocated %" PRIu32 " verified cache/comment blocks.\n",plan.shrink_auxiliary_blocks);
+    }
     printf("Verified resized FFS partition: %" PRIu64 " blocks, root %" PRIu64
            ", %" PRIu64 " free blocks.\n",verified.blocks,verified.root_block,expected_free);
     ok=1;
@@ -995,6 +1028,192 @@ static int publish_hfs_file(DollyBlockSource *view,const char *destination,
     return ok;
 }
 
+static int same_snapshot(DollyBlockSource *source,uint64_t created,
+                         const unsigned char *expected,size_t size) {
+    unsigned char *readback=NULL;
+    size_t read_size=0;
+    const int ok=dolly_unformat_snapshot_make(source,created,&readback,&read_size) &&
+                 read_size==size && !memcmp(readback,expected,size);
+    free(readback);
+    return ok;
+}
+static int snapshot_path(const char *destination,char folder[PATH_CAP],char path[PATH_CAP]) {
+    uint64_t id;
+    if(!*name_start(destination) || !new_set_id(&id))return 0;
+    const int n=snprintf(folder,PATH_CAP,"%s.dolly-%016" PRIx64,destination,id);
+    if(n<0 || n>=PATH_CAP)return 0;
+    const int m=snprintf(path,PATH_CAP,"%s/staged",folder);
+    if(m<0 || m>=PATH_CAP)return 0;
+#ifdef _WIN32
+    return make_directory(folder);
+#else
+    return mkdir(folder,0700)==0;
+#endif
+}
+static int snapshot_publish(const char *stage,const char *destination) {
+#ifdef _WIN32
+    return MoveFileExA(stage,destination,MOVEFILE_WRITE_THROUGH)!=0;
+#else
+    return link(stage,destination)==0;
+#endif
+}
+static int snapshot_load(const char *path,unsigned char **bytes,size_t *size) {
+    DollyBlockSource *input=NULL;
+    *bytes=NULL;*size=0;
+    if(dolly_block_open_file(path,&input)!=DOLLY_BLOCK_OK)return 0;
+    const uint64_t n=dolly_block_size(input);
+    int ok=0;
+    if(n && n<=1024u*1024u) {
+        *bytes=malloc((size_t)n);
+        if(*bytes && dolly_block_read(input,0,*bytes,(size_t)n).status==DOLLY_BLOCK_OK) {
+            *size=(size_t)n;ok=1;
+        }
+    }
+    dolly_block_close(input);
+    if(!ok){free(*bytes);*bytes=NULL;}
+    return ok;
+}
+static int create_unformat_snapshot(const char *input,const char *destination) {
+    DollyBlockSource *source=NULL;
+    unsigned char *bytes=NULL,*readback=NULL;
+    size_t size=0,read_size=0;
+    const time_t now=time(NULL);
+    char folder[PATH_CAP],stage[PATH_CAP];
+    int staged=0,ok=0;
+    if(now<0 || dolly_block_open_file(input,&source)!=DOLLY_BLOCK_OK ||
+       !dolly_unformat_snapshot_make(source,(uint64_t)now,&bytes,&size) ||
+       !(staged=snapshot_path(destination,folder,stage)))goto done;
+    FILE *output=new_file(stage);
+    if(!output)goto done;
+    int written=fwrite(bytes,1,size,output)==size && fflush(output)==0;
+    if(written) {
+#ifdef _WIN32
+        written=_commit(_fileno(output))==0;
+#else
+        written=fsync(fileno(output))==0;
+#endif
+    }
+    if(fclose(output)!=0)written=0;
+    if(written && snapshot_load(stage,&readback,&read_size) && read_size==size &&
+       !memcmp(bytes,readback,size) && same_snapshot(source,(uint64_t)now,readback,read_size))
+        ok=snapshot_publish(stage,destination);
+done:
+    if(staged){remove(stage);remove_directory(folder);}
+    free(readback);free(bytes);dolly_block_close(source);
+    if(ok)printf("Saved and verified %zu bytes of Unformat metadata (Unix time %" PRIu64 ").\n",
+                 size,(uint64_t)now);
+    else fputs("Could not verify or save Unformat snapshot. Existing files are unchanged.\n",stderr);
+    return !ok;
+}
+static int unformat_with_snapshot(const char *input,const char *backup,const char *destination) {
+    DollyBlockSource *source=NULL,*view=NULL,*check=NULL,*again=NULL;
+    unsigned char *bytes=NULL;
+    size_t size=0;
+    uint64_t created=0;
+    char folder[PATH_CAP],stage[PATH_CAP];
+    int staged=0,ok=0;
+    if(!snapshot_load(backup,&bytes,&size) ||
+       dolly_block_open_file(input,&source)!=DOLLY_BLOCK_OK ||
+       !dolly_unformat_snapshot_preview(source,bytes,size,&view,&created))goto done;
+    if(destination) {
+        const uint64_t length=dolly_block_size(view);
+        if(!(staged=snapshot_path(destination,folder,stage)) ||
+           !write_raw_range(view,0,length,stage,1) ||
+           dolly_block_open_file(stage,&check)!=DOLLY_BLOCK_OK ||
+           !same_snapshot(check,created,bytes,size) ||
+           !dolly_unformat_snapshot_preview(source,bytes,size,&again,NULL) ||
+           !dolly_unformat_snapshot_exact_copy(again,check,NULL))goto done;
+        dolly_block_close(check);check=NULL;
+        if(!snapshot_publish(stage,destination))goto done;
+    }
+    printf("Snapshot matched preserved data (Unix time %" PRIu64 "). %s\n",created,
+           destination?"Verified copy published.":"Preview only. No file was written.");
+    ok=1;
+done:
+    dolly_block_close(again);dolly_block_close(check);dolly_block_close(view);dolly_block_close(source);
+    free(bytes);
+    if(staged){remove(stage);remove_directory(folder);}
+    if(!ok)fputs("Snapshot, current scaffold, and surviving data do not authorize a new copy.\n",stderr);
+    return !ok;
+}
+/* Flat images use guest geometry starting at zero. Never modify a source
+ * or expose the scratch output as the destination before verification. */
+static int shrink_flat_sfs(const char *input,const char *destination,uint64_t sectors,
+                           unsigned reserved) {
+    DollyBlockSource *source=NULL,*view=NULL,*file=NULL;
+    DollySfsShrinkStamp stamp;
+    DollySfsResizeReport report;
+    unsigned moves;
+    uint64_t id;
+    uint32_t type,width;
+    const char *why="Cannot open the offline flat SFS image.";
+    char folder[PATH_CAP],path[PATH_CAP],diagnostic[128];
+    int ok=0,staged=0,created=0;
+    struct stat status;
+    if(stat(input,&status)!=0)goto done;
+#ifdef _WIN32
+    if((status.st_mode&_S_IFMT)!=_S_IFREG)goto done;
+#else
+    if(!S_ISREG(status.st_mode))goto done;
+#endif
+    if(dolly_block_open_file(input,&source)!=DOLLY_BLOCK_OK)goto done;
+    const uint64_t length=dolly_block_size(source);
+    why="Expected a zero-origin flat SFS/0 or SFS/2 volume with 512-byte blocks.";
+    if(!read_sfs_geometry(source,0,&type,&width) || width!=512u)goto done;
+    const DollyVetLayout layout={0,length,width,reserved,type};
+    why=dolly_sfs_plan_census_shrink(source,&layout,0,0,sectors,NULL,&stamp,&report,&moves);
+    if(why)goto done;
+    why=dolly_sfs_stage_census_shrink(source,&layout,0,0,sectors,NULL,&stamp,&view,&report,&moves);
+    if(why)goto done;
+    why="Cannot create a private scratch directory for the SFS clone.";
+    if(!*name_start(destination) || !new_set_id(&id))goto done;
+    int n=snprintf(folder,sizeof(folder),"%s.dolly-%016" PRIx64,destination,id);
+    if(n<0 || (size_t)n>=sizeof(folder))goto done;
+    n=snprintf(path,sizeof(path),"%s/volume.raw",folder);
+    if(n<0 || (size_t)n>=sizeof(path))goto done;
+#ifdef _WIN32
+    if(!make_directory(folder))goto done;
+#else
+    if(mkdir(folder,0700)!=0)goto done;
+#endif
+    created=1;
+    why="Could not stage and verify the smaller SFS image.";
+    if(!write_raw_range(view,0,sectors,path,1))goto done;
+    staged=1;
+    dolly_block_close(view);view=NULL;
+    /* Rebind the full source hash and recompute the approved view after
+     * scratch output. A changed source cannot publish a mixed snapshot. */
+    why=dolly_sfs_stage_census_shrink(source,&layout,0,0,sectors,NULL,&stamp,&view,&report,&moves);
+    if(why)goto done;
+    why="Cannot reopen the staged SFS image.";
+    if(dolly_block_open_file(path,&file)!=DOLLY_BLOCK_OK || dolly_block_size(file)!=sectors)goto done;
+    why=compare_image_range(view,file,0,sectors,diagnostic);
+    if(!why)why=dolly_sfs_verify_resize(file,0,sectors,type,&report);
+    if(why)goto done;
+    dolly_block_close(file);file=NULL;
+    why="Cannot publish the SFS clone. Existing files are protected.";
+#ifdef _WIN32
+    ok=MoveFileExA(path,destination,MOVEFILE_WRITE_THROUGH)!=0;
+    if(ok)staged=0;
+#else
+    ok=link(path,destination)==0;
+#endif
+    if(ok) {
+        why=NULL;
+        printf("Verified SFS clone: %" PRIu64 " -> %" PRIu64
+               " sectors; %u whole extents relocated. Source unchanged.\n",
+               length/SECTOR,sectors/SECTOR,moves);
+    }
+done:
+    if(why)fprintf(stderr,"%s\n",why);
+    dolly_block_close(file);
+    dolly_block_close(view);
+    dolly_block_close(source);
+    if(staged && remove(path)!=0)fprintf(stderr,"Could not remove scratch SFS image.\n");
+    if(created)remove_directory(folder);
+    return ok;
+}
+
 static int resize_hfs_file(const char *input,const char *destination,uint64_t target,
                            uint64_t start,uint64_t bytes) {
     DollyBlockSource *source=NULL,*view=NULL;
@@ -1279,6 +1498,10 @@ static int image_legacy(int argc,char **argv) {
         }
         return bless_hfs_file(argv[2],(uint32_t)(n/512u));
     }
+    if(argc==4 && !strcmp(argv[1],"backup-unformat"))
+        return create_unformat_snapshot(argv[2],argv[3]);
+    if((argc==4 || argc==5) && !strcmp(argv[1],"unformat-from-snapshot"))
+        return unformat_with_snapshot(argv[2],argv[3],argc==5?argv[4]:NULL);
     if(argc==4 && !strcmp(argv[1],"repair-hfs-free-count"))
         return repair_hfs_file(argv[2],argv[3],0)?0:1;
     if(argc==4 && !strcmp(argv[1],"repair-hfs-mdb"))
@@ -1343,16 +1566,20 @@ static int image_legacy(int argc,char **argv) {
         }
         return export_apple(argv[2],argv[3],whole,(uint32_t)entry)?0:1;
     }
-    if((argc==7 || argc==8) && !strcmp(argv[1],"resize-ffs")) {
-        uint64_t start,length,target,reserved=2u*SECTOR;
+    if(argc>=7 && argc<=9 && !strcmp(argv[1],"resize-ffs")) {
+        uint64_t start,length,target,reserved=2u,block_bytes=SECTOR;
         if(!parse_sectors(argv[4],&start) || !parse_sectors(argv[5],&length) ||
            !parse_sectors(argv[6],&target) ||
-           (argc==8 && !parse_sectors(argv[7],&reserved)) ||
-           !length || !target || reserved/SECTOR<2u || reserved/SECTOR>UINT32_MAX) {
-            fprintf(stderr,"Provide decimal sector counts and at least two reserved blocks.\n");
+           (argc>=8 && !parse_decimal(argv[7],UINT32_MAX,&reserved)) ||
+           (argc==9 && !parse_decimal(argv[8],4096u,&block_bytes)) ||
+           !length || !target || reserved<2u ||
+           !dolly_ffs_writable_block_size((uint32_t)block_bytes) ||
+           length%block_bytes || target%block_bytes) {
+            fprintf(stderr,"Provide decimal sector counts, at least two reserved blocks, "
+                           "and an aligned filesystem block size of 512, 1024, 2048 or 4096 bytes.\n");
             return 2;
         }
-        return resize_partition(argv[2],argv[3],start,length,target,(uint32_t)(reserved/SECTOR))?0:1;
+        return resize_partition(argv[2],argv[3],start,length,target,(uint32_t)reserved,(uint32_t)block_bytes)?0:1;
     }
     if(argc==5 && !strcmp(argv[1],"resize-pfs-flat")) {
         uint64_t target;
@@ -1362,6 +1589,15 @@ static int image_legacy(int argc,char **argv) {
         }
         const char *destination=strcmp(argv[3],"--preview")?argv[3]:NULL;
         return resize_flat_pfs(argv[2],destination,target)?0:1;
+    }
+    if((argc==5 || argc==6) && !strcmp(argv[1],"shrink-sfs-flat")) {
+        uint64_t target,reserved=2u;
+        if(!parse_sectors(argv[4],&target) || !target ||
+           (argc==6 && (!parse_decimal(argv[5],UINT32_MAX,&reserved) || reserved<2u))) {
+            fputs("Provide nonzero target sectors and optionally reserved blocks (default 2).\n",stderr);
+            return 2;
+        }
+        return shrink_flat_sfs(argv[2],argv[3],target,(unsigned)reserved)?0:1;
     }
     const int prepare_purge=argc>=2 && !strcmp(argv[1],"prepare-sfs-purge");
     if((argc==7 && (prepare_purge || !strcmp(argv[1],"check-sfs-purge"))) ||
@@ -1431,14 +1667,17 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image review-hfs-plus-omissions INPUT.raw [START SECTORS]\n"
                    "  dolly-image inspect-mac-system INPUT.raw [START SECTORS]\n"
                    "  dolly-image plan-hfs-resize INPUT.raw TARGET_SECTORS [START SOURCE_SECTORS]\n"
+                   "  dolly-image backup-unformat CLEAN.raw NEW_BACKUP\n"
+                   "  dolly-image unformat-from-snapshot QUICK.raw BACKUP [NEW_COPY.raw]\n"
                    "  dolly-image repair-hfs-free-count INPUT.raw NEW_FILE.hfv\n"
                    "  dolly-image repair-hfs-mdb INPUT.raw NEW_FILE.hfv\n"
                    "  dolly-image list-hfs-system-folders INPUT.hfv\n"
                    "  dolly-image bless-hfs-system-folder INPUT.hfv CNID\n"
                    "  dolly-image resize-hfs INPUT.raw NEW_FILE.hfv TARGET_SECTORS [START SOURCE_SECTORS]\n"
                    "  dolly-image import-apple FILEDISK.hfv DRIVER_TEMPLATE.hda NEW_DISK.hda\n"
-                   "  dolly-image resize-ffs INPUT.raw NEW_PARTITION.raw START SOURCE_SECTORS TARGET_SECTORS [RESERVED]\n"
+                   "  dolly-image resize-ffs INPUT.raw NEW_PARTITION.raw START SOURCE_SECTORS TARGET_SECTORS [RESERVED [BLOCK_BYTES]]\n"
                    "  dolly-image resize-pfs-flat INPUT.raw NEW_PARTITION.raw|--preview TARGET_SECTORS\n"
+                   "  dolly-image shrink-sfs-flat SOURCE.raw NEW_VOLUME.raw TARGET_SECTORS [RESERVED]\n"
                    "  dolly-image prepare-sfs-purge SOURCE.raw NEW_WORKING.raw START SOURCE_SECTORS TARGET_SECTORS [--flat]\n"
                    "  dolly-image check-sfs-purge SOURCE.raw WORKING.raw START SOURCE_SECTORS TARGET_SECTORS\n"
                    "  dolly-image finish-sfs-purge SOURCE.raw WORKING.raw NEW_VOLUME.raw START SOURCE_SECTORS TARGET_SECTORS DESTINATION_LBA\n");
@@ -1452,6 +1691,7 @@ static const DollyDosArg split_args[]={AR("FROM"),AR("TO"),OPT("PARTSECTORS"),SW
 static const DollyDosArg verify_args[]={AR("FROM")};
 static const DollyDosArg join_args[]={AR("FROM"),AR("TO"),SW("SPARSE")};
 static const DollyDosArg export_args[]={AR("FROM"),AR("TO"),OPT("ENTRY"),SW("WHOLE")};
+static const DollyDosArg unformat_snapshot_args[]={AR("FROM"),AR("BACKUP"),OPT("TO")};
 static const DollyDosArg hfs_repair_args[]={AR("FROM"),AR("TO")};
 static const DollyDosArg hfs_write_args[]={AR("FROM"),AR("TO"),AR("TARGETSECTORS"),
     OPT("START"),OPT("SOURCESECTORS")};
@@ -1465,8 +1705,9 @@ static const DollyDosArg hfs_bless_args[]={AR("FROM"),AR("CNID")};
 static const DollyDosArg hfs_args[]={AR("FROM"),OPT("START"),OPT("SECTORS")};
 static const DollyDosArg import_args[]={AR("FROM"),AR("DRIVER"),AR("TO")};
 static const DollyDosArg resize_ffs_args[]={AR("FROM"),AR("TO"),AR("START"),
-    AR("SOURCESECTORS"),AR("TARGETSECTORS"),OPT("RESERVED")};
+    AR("SOURCESECTORS"),AR("TARGETSECTORS"),OPT("RESERVED"),OPT("BLOCKBYTES")};
 static const DollyDosArg resize_pfs_args[]={AR("FROM"),OPT("TO"),AR("TARGETSECTORS"),SW("PREVIEW")};
+static const DollyDosArg shrink_sfs_args[]={AR("FROM"),AR("TO"),AR("TARGETSECTORS"),OPT("RESERVED")};
 static const DollyDosArg prepare_args[]={AR("FROM"),AR("TO"),AR("START"),
     AR("SOURCESECTORS"),AR("TARGETSECTORS"),SW("FLAT")};
 static const DollyDosArg check_args[]={AR("FROM"),AR("WORKING"),AR("START"),
@@ -1508,6 +1749,8 @@ static const ImageArgs commands[]={
     CMD("PLANHFSSTANDARD","plan-hfs-standard","FROM/A,TARGETSECTORS/N",hfs_standard_args,NULL),
     CMD("PLANHFSRESIZE","plan-hfs-resize","FROM/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
         hfs_resize_args,NULL),
+    CMD("BACKUPUNFORMAT","backup-unformat","FROM/A,TO/A",hfs_repair_args,NULL),
+    CMD("UNFORMATSNAPSHOT","unformat-from-snapshot","FROM/A,BACKUP/A,TO",unformat_snapshot_args,NULL),
     CMD("REPAIRHFSFREECOUNT","repair-hfs-free-count","FROM/A,TO/A",hfs_repair_args,NULL),
     CMD("REPAIRHFSMDB","repair-hfs-mdb","FROM/A,TO/A",hfs_repair_args,NULL),
     CMD("LISTHFSSYSTEMFOLDERS","list-hfs-system-folders","FROM/A",hfs_list_folders_args,NULL),
@@ -1515,9 +1758,10 @@ static const ImageArgs commands[]={
     CMD("RESIZEHFS","resize-hfs","FROM/A,TO/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
         hfs_write_args,NULL),
     CMD("IMPORTAPPLE","import-apple","FROM/A,DRIVER/A,TO/A",import_args,NULL),
-    CMD("RESIZEFFS","resize-ffs","FROM/A,TO/A,START/A,SOURCESECTORS/A,TARGETSECTORS/A,RESERVED/N",
+    CMD("RESIZEFFS","resize-ffs","FROM/A,TO/A,START/A,SOURCESECTORS/A,TARGETSECTORS/A,RESERVED/N,BLOCKBYTES/N",
         resize_ffs_args,NULL),
     CMD("RESIZEPFS","resize-pfs-flat","FROM/A,TO,TARGETSECTORS/A,PREVIEW/S",resize_pfs_args,NULL),
+    CMD("SHRINKSFS","shrink-sfs-flat","FROM/A,TO/A,TARGETSECTORS/A,RESERVED/N",shrink_sfs_args,NULL),
     CMD("PREPARESFS","prepare-sfs-purge","FROM/A,TO/A,START/A,SOURCESECTORS/A,TARGETSECTORS/A,FLAT/S",
         prepare_args,"--flat"),
     CMD("CHECKSFS","check-sfs-purge","FROM/A,WORKING/A,START/A,SOURCESECTORS/A,TARGETSECTORS/A",
@@ -1568,6 +1812,8 @@ int main(int argc,char **argv) {
         old[used++]=v[3]?"--preview":(char *)v[1];
         old[used++]=(char *)v[2];
     }else{
+        /* A named block size may omit the optional reserved block count. */
+        if(cmd->spec==resize_ffs_args && v[6] && !v[5])v[5]="2";
         /* Normalize into the unchanged operation dispatcher. It only
          * reads the strings and retains all preflight and write guards. */
         for(size_t i=0;i<cmd->size;++i)if(v[i])

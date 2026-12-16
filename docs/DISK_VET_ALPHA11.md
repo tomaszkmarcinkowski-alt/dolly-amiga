@@ -1693,3 +1693,59 @@ Its only differences were disk LBAs 512, 514–516, 518–522 and 546.
 Both complete images matched independent expected images; both
 cold readbacks excluded the unselected files. SFS/0 Start over was
 qualified on the host, not in this emulator pass. No hardware test.
+
+### Host-only OFS/FFS snapshot proof
+
+`dolly-image backup-unformat CLEAN.raw NEW_BACKUP` builds and reopens a
+versioned DUMB v1 snapshot for stable, standalone 512-byte DOS/0–3
+volumes with two reserved blocks, inline bitmap pages and at most 8,192
+regular files/directories. It stores the old root and bitmap sectors,
+geometry, timestamp, a boot identity digest and a manifest with entry
+names/parents, header digests and SHA-256 evidence for each file's
+logical contents and extent order. It does not store file payloads.
+A second rooted audit must reproduce the published bytes. The file is
+uncompressed; neither original source nor an existing output is replaced.
+
+`dolly-image unformat-from-snapshot QUICK.raw BACKUP [NEW_COPY.raw]`
+requires a clean, empty current scaffold with identical geometry,
+boot identity and root/bitmap positions. It overlays only the old root
+and bitmaps; entries and file payloads come from the current input and
+must reproduce the complete old manifest. Missing metadata, a changed
+file, a nonempty destination scaffold, special entries or an unsupported
+layout cause refusal. Omitting the output path previews only. Providing
+it explicitly selects this whole historical snapshot for a **new copy**,
+never for in-place writes. The copy is staged, verified and reaudited,
+and the current input is rechecked before publication. A checksum is
+not authentication of the historical source or a guarantee of
+pre-format recency.
+
+On Amiga, open a checked flat DOS/0–3 image in **Disk Vet → Actions**.
+**Save metadata backup** creates the same optional metadata file;
+**Recover from metadata backup** verifies an empty quick-formatted
+image against the chosen file, shows its date in Warning Review, and
+publishes only a new verified RAW image. Before publication the reopened
+working file must match every byte of the final recovery projection,
+including free blocks and padding. It recovers the complete
+selected historical snapshot rather than applying per-entry selection.
+The native path limits the snapshot to 384 files and directories and
+60 KiB of serialized data; it does not operate on a live disk or
+selected RDB partition. In-place recovery and other filesystem
+versions are outside this snapshot path. Existing Dolly Unformat
+modes are unchanged and do not require a backup. WinUAE and physical
+qualification are tracked separately.
+
+## Native snapshot recovery check
+
+A visible MC68000 WinUAE run with the stock `bf9fd84` GUI and its
+matching plugins used detached disposable flat DOS/1 images. Actions
+saved and independently read back a 1,368-byte metadata packet. The
+Save requester Cancel left no backup. Recovery refused an existing
+output name, left the sentinel file unchanged, showed the captured
+date in Warning Review, and left no image after Cancel. With an
+explicit new path, the restored image matched the original full
+image byte for byte (SHA-256
+`59a4b7246e7ac85339d8b5ec417bf2adcff573116f98896abbfb5fa436269176`).
+Changing the preserved file data caused refusal with no final or
+staged output. All original fixtures and package files retained
+their hashes. The native run qualifies detached DOS/1 on this
+profile, not physical media, selected partitions or all DOS variants.

@@ -186,9 +186,11 @@ static int check_cache_record(Vet *v,const unsigned char *r,uint32_t name_len,
     return 1;
 }
 
-static int check_cache(Vet *v,uint32_t dir,uint32_t b,unsigned first) {
+static int check_cache(Vet *v,uint32_t dir,uint32_t b,unsigned first,
+                       const DollyFfsDataVisitor *visitor) {
     const uint32_t bytes=v->layout.block_bytes;
     unsigned char *cache=v->dircache;
+    uint32_t previous=0;
     while(b) {
         if(!mark_metadata(v,b,dir) || !expect_used(v,b) || !read_block(v,b,cache))return 0;
         const uint32_t n=word(cache,3), next=word(cache,4);
@@ -214,6 +216,9 @@ invalid_record:
             emit(v,DOLLY_VET_ISSUE,b,"Directory cache record exceeds its block or has an invalid name length.");
             return 0;
         }
+        if(visitor && visitor->cache &&
+           !visitor->cache(visitor->context,dir,previous,b))return 0;
+        previous=b;
         b=next;
     }
     for(unsigned i=first;i<v->pending;++i) {
@@ -230,16 +235,22 @@ static unsigned cache_upper(unsigned c) {
     return ((c>='a' && c<='z') || (c>=224u && c<=254u && c!=247u))?c-32u:c;
 }
 
-static int intl_hash_matches(const unsigned char *name,unsigned max_len,uint32_t bucket) {
+static int name_hash_matches(const unsigned char *name,unsigned max_len,uint32_t bucket,
+                             uint32_t slots,int intl) {
     const unsigned n=name[0];
-    if(!n || n>max_len)return 0;
+    if(!n || n>max_len || !slots)return 0;
     unsigned h=n;
     for(unsigned i=1;i<=n;++i) {
         const unsigned c=name[i];
         if(!c || c==':' || c=='/')return 0;
-        h=(h*13u+cache_upper(c))&0x7ffu;
+        const unsigned upper=intl?cache_upper(c):((c>='a' && c<='z')?c-32u:c);
+        h=(h*13u+upper)&0x7ffu;
     }
-    return h%72u==bucket;
+    return h%slots==bucket;
+}
+
+static int intl_hash_matches(const unsigned char *name,unsigned max_len,uint32_t bucket) {
+    return name_hash_matches(name,max_len,bucket,72u,1);
 }
 
 static int cache_name_repeated(const DollyVetCachePlan *p,unsigned pages,
@@ -312,7 +323,7 @@ static int regenerate_cache(Vet *v,uint32_t dir,uint32_t b,unsigned first) {
     return 1;
 }
 
-static int cached_directory(Vet *v,uint32_t dir) {
+static int cached_directory(Vet *v,uint32_t dir,const DollyFfsDataVisitor *visitor) {
     const uint32_t cache=word(v->buf,v->words-2u);
     const unsigned first=v->pending;
     memcpy(v->dircache,v->buf,v->layout.block_bytes);
@@ -326,6 +337,11 @@ static int cached_directory(Vet *v,uint32_t dir) {
                 emit(v,DOLLY_VET_ISSUE,entry,"Directory entry does not match its international hash bucket.");
                 return 0;
             }
+            if(visitor && !name_hash_matches(v->buf+4u*(v->words-20u),30u,i-6u,
+                                             v->words-56u,1)) {
+                emit(v,DOLLY_VET_ISSUE,entry,"Directory entry does not match its hash bucket.");
+                return 0;
+            }
             entry=word(v->buf,v->words-4u);
         }
     }
@@ -336,7 +352,7 @@ static int cached_directory(Vet *v,uint32_t dir) {
         emit(v,DOLLY_VET_LIMIT,dir,"Directory cache could not be rebuilt safely in its existing blocks.");
         return 0;
     }
-    if(check_cache(v,dir,cache,first))return 1;
+    if(check_cache(v,dir,cache,first,visitor))return 1;
     if(v->bad_cache_owner)*v->bad_cache_owner=dir;
     return 0;
 }
@@ -344,22 +360,23 @@ static int cached_directory(Vet *v,uint32_t dir) {
 /* For DOS/2 and DOS/6 plans, remember the bucket without growing the directory
  * queue: only the low 21 bits can be used by a valid parent block. */
 enum { VET_PARENT_BITS=21u, VET_PARENT_MASK=(1u<<VET_PARENT_BITS)-1u };
-static int verify_queued_hash(const Vet *v) {
-    return (v->bitmap_plan_mode && v->report.dos_type==DOS0+2u) ||
+static int verify_queued_hash(const Vet *v,const DollyFfsDataVisitor *visitor) {
+    return (visitor && !v->dircache) || (v->bitmap_plan_mode && v->report.dos_type==DOS0+2u) ||
            ((v->bitmap_plan_mode || v->comment_patch) && v->report.dos_type==DOS0+6u);
 }
 
-static int push_hash_root(Vet *v,uint32_t entry,uint32_t parent,uint32_t bucket) {
+static int push_hash_root(Vet *v,uint32_t entry,uint32_t parent,uint32_t bucket,
+                          const DollyFfsDataVisitor *visitor) {
     if(!push(v,entry,parent))return 0;
-    if(entry && verify_queued_hash(v))
+    if(entry && verify_queued_hash(v,visitor))
         v->queue[v->pending-1u].parent=parent|(bucket<<VET_PARENT_BITS);
     return 1;
 }
 
-static int directory(Vet *v,uint32_t dir) {
-    if(v->dircache)return cached_directory(v,dir);
+static int directory(Vet *v,uint32_t dir,const DollyFfsDataVisitor *visitor) {
+    if(v->dircache)return cached_directory(v,dir,visitor);
     for(uint32_t i=6u;i<v->words-50u;++i)
-        if(!push_hash_root(v,word(v->buf,i),dir,i-6u))return 0;
+        if(!push_hash_root(v,word(v->buf,i),dir,i-6u,visitor))return 0;
     return 1;
 }
 
@@ -409,15 +426,20 @@ static int long_entry(Vet *v,uint32_t header) {
     return 1;
 }
 
-static int file_blocks(Vet *v,uint32_t header) {
+static int file_blocks(Vet *v,uint32_t header,const DollyFfsDataVisitor *visitor) {
     const uint32_t entries=v->words-56u;
     const uint32_t payload=v->layout.block_bytes-((v->report.dos_type&1u)?0u:24u);
     const uint32_t size=word(v->buf,v->words-47u);
     const uint32_t count=size/payload+(size%payload!=0u);
     uint32_t current=header,seen=0;
     const int verify_ofs=!(v->report.dos_type&1u) &&
-        (v->bitmap_plan_mode || v->cache_rebuild || v->comment_patch);
-    uint32_t chain=verify_ofs?word(v->buf,4u):0u;
+        (v->bitmap_plan_mode || v->cache_rebuild || v->comment_patch || visitor);
+    uint32_t chain=verify_ofs?word(v->buf,4u):0u, previous=0;
+    if(visitor && count && (verify_ofs || word(v->buf,4u)) &&
+       word(v->buf,4u)!=word(v->buf,v->words-51u)) {
+        emit(v,DOLLY_VET_ISSUE,header,"First data pointer does not match the file list.");
+        return 0;
+    }
     for(;;) {
         const uint32_t n=word(v->buf,2u);
         const uint32_t next=word(v->buf,v->words-2u);
@@ -441,6 +463,9 @@ static int file_blocks(Vet *v,uint32_t header) {
                 chain=word(v->bitmap,4u);
                 v->cached_page=UINT32_MAX; /* OFS scratch buffer was overwritten */
             }
+            if(visitor && !visitor->block(visitor->context,header,current,v->words-51u-i,previous,b))
+                return 0;
+            previous=b;
         }
         seen+=n;
         if(!next) {
@@ -449,6 +474,7 @@ static int file_blocks(Vet *v,uint32_t header) {
             return 0;
         }
         if(!mark_metadata(v,next,current) || !expect_used(v,next) || !read_block(v,next,v->buf))return 0;
+        const uint32_t predecessor=current;
         current=next;
         if(word(v->buf,0)!=16u || word(v->buf,v->words-1u)!=UINT32_MAX-2u ||
            word(v->buf,1u)!=current || word(v->buf,v->words-3u)!=header ||
@@ -456,10 +482,12 @@ static int file_blocks(Vet *v,uint32_t header) {
             emit(v,DOLLY_VET_ISSUE,current,"Invalid file extension header, checksum, or parent link.");
             return 0;
         }
+        if(visitor && visitor->extension &&
+           !visitor->extension(visitor->context,header,predecessor,next))return 0;
     }
 }
 
-static void audit(Vet *v) {
+static void audit(Vet *v,const DollyFfsDataVisitor *visitor) {
     const uint64_t cap=dolly_block_size(v->source);
     const DollyVetLayout *l=&v->layout;
     unsigned char boot[4];
@@ -578,25 +606,29 @@ static void audit(Vet *v) {
         }
         emit(v,DOLLY_VET_INFO,root,"Checking directory links, directory cache, and file block references.");
     } else emit(v,DOLLY_VET_INFO,root,"Checking directory links and file block references.");
-    if(!read_block(v,root,v->buf) || !directory(v,root))return;
+    if(!read_block(v,root,v->buf) || !directory(v,root,visitor))return;
     while(v->pending) {
         const VetEntry e=v->queue[--v->pending];
-        const int check_hash=verify_queued_hash(v);
+        const int check_hash=verify_queued_hash(v,visitor);
         const uint32_t parent=check_hash?e.parent&VET_PARENT_MASK:e.parent;
         if(!expect_used(v,e.block) || !read_entry(v,e.block,parent))return;
         const uint32_t bucket=e.parent>>VET_PARENT_BITS;
-        if(check_hash && !intl_hash_matches(v->buf+(long_names?328u:432u),
-                                               long_names?107u:30u,bucket)) {
-            emit(v,DOLLY_VET_ISSUE,e.block,"Entry name does not match its international hash bucket.");
+        if(check_hash && !name_hash_matches(v->buf+4u*(v->words-(long_names?46u:20u)),
+                                            long_names?107u:30u,bucket,v->words-56u,
+                                            v->report.dos_type>=DOS0+2u)) {
+            emit(v,DOLLY_VET_ISSUE,e.block,"Entry name does not match its hash bucket.");
             return;
         }
         const uint32_t kind=word(v->buf,v->words-1u);
-        if(!v->dircache && !push_hash_root(v,word(v->buf,v->words-4u),parent,bucket))return;
+        if(!v->dircache && !push_hash_root(v,word(v->buf,v->words-4u),parent,bucket,visitor))return;
         if(long_names && (kind==2u || kind==UINT32_MAX-2u) && !long_entry(v,e.block))return;
+        if((kind==2u || kind==UINT32_MAX-2u) && visitor && visitor->entry &&
+           !visitor->entry(visitor->context,e.block,parent,v->report.dos_type,
+                           long_names?word(v->buf,v->words-18u):0u,kind==2u))return;
         if(kind==2u) {
-            if(!directory(v,e.block))return;
+            if(!directory(v,e.block,visitor))return;
         } else if(kind==UINT32_MAX-2u) {
-            if(!file_blocks(v,e.block))return;
+            if(!file_blocks(v,e.block,visitor))return;
         } else {
             emit(v,DOLLY_VET_LIMIT,e.block,"Hard links, soft links and other special entries are not followed.");
         }
@@ -613,8 +645,17 @@ int dolly_vet_ffs_engine(DollyVetFfsState *v) {
     if(!v || (v->version!=DOLLY_VET_FFS_REQUEST_VERSION &&
        v->version!=DOLLY_VET_FFS_VALIDATE_VERSION) || v->size!=sizeof(*v) ||
        !v->source)return 0;
-    audit(v);
+    audit(v,NULL);
     free(v->queue);v->queue=NULL;
     free(v->dircache);v->dircache=NULL;
     return 1;
+}
+
+int dolly_vet_ffs_relocation_audit(DollyVetFfsState *v,const DollyFfsDataVisitor *visitor) {
+    if(!v || !v->source || v->version!=DOLLY_VET_FFS_VALIDATE_VERSION ||
+       v->size!=sizeof(*v) || !visitor || !visitor->block)return 0;
+    audit(v,visitor);
+    free(v->queue);v->queue=NULL;
+    free(v->dircache);v->dircache=NULL;
+    return v->report.reached_end && !v->report.issues && !v->incomplete && !v->stopped;
 }

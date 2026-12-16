@@ -1128,3 +1128,26 @@ IMGRC_APM_CHOICES_FAIL	Macintosh-vientivalintoja ei voitu valmistella.
 IMGRC_MAC_RAW_LIMIT	Mikään Macintosh-vienti ei mahdu yhteen alle 2 GiB:n RAW-tiedostoon.
 IMGRC_NEEDS_RAW	Valitse RAW-levykuva. ShapeShifter-vienti käyttää yhtä alle 2 GiB:n RAW-tiedostoa.
 IMGRC_MAC_CONFIRM_FAIL	Macintosh-viennin varoituksia ei voitu kerätä.
+RELOC_FFS_DATA	OFS/FFS-tietojen siirto
+RELOC_FFS_BITMAP	FFS-bittikartan siirto
+RELOC_PFS_DATA	PFS/3-lohkojen siirto
+RELOC_PFS_VERIFY	Tiedostojen yhtenäiset alueet siirretään kokonaisina. Kohteen tarkistuslukeminen on pakollista.
+RELOC_SFS_DATA	SFS-lohkojen siirto
+WIN_GEOMETRY_WIDTH	liian kapea
+WIN_GEOMETRY_HEIGHT	liian matala
+WIN_GEOMETRY_BOTH	liian kapea ja matala
+WIN_OPEN_FAILED	%s: ikkunaa ei voitu avata.
+WIN_GEOMETRY_FAILED	%s: %s.\nTarvitaan: %ld x %ld. Käytettävissä: %ld x %ld.
+WIN_TOPAZ_TRIED	Uusi yritys Topaz/8-fontilla ei auttanut.
+VET_SNAPSHOT_TITLE	Unformat-metatietovarmuuskopio
+VET_SNAPSHOT_SAVE	Tallenna metatietovarmuuskopio
+VET_SNAPSHOT_SAVE_DESC	Tallenna metatiedot ja tiedostojen tarkistussummat ilman sisältöä. Lähde ei muutu.
+VET_SNAPSHOT_LOAD	Palauta metatietovarmuuskopiosta
+VET_SNAPSHOT_LOAD_DESC	Vertaa varmuuskopiota nykyiseen levykuvaan. Palautus kirjoittaa vain uuteen tiedostoon.
+VET_SNAPSHOT_DATED	Varmuuskopion päiväys: %s %s. Palautetaanko tämä hakemistotila uuteen tiedostoon? Lähde ja varmuuskopio eivät muutu.
+VET_SNAPSHOT_REFUSED	Tulosta ei voitu tarkistaa tai tallentaa. Lähde ja olemassa olevat tiedostot eivät muuttuneet.
+VET_SNAPSHOT_SAVED	Unformat-metatietovarmuuskopio tallennettu ja tarkistettu.
+VET_SNAPSHOT_UNCERTAIN	Uusi tiedosto tallennettiin, mutta sitä ei voitu tarkistaa uudelleen avaamisen jälkeen. Älä käytä sitä tarkistettuna varmuuskopiona.
+VET_SNAPSHOT_COPY_VERIFIED	Palautettu kopio tarkistettu. Lähde ja varmuuskopio eivät muuttuneet.
+XFER_PFS_RESIZE_CHECK	Tarkistetaan PFS/3:n lohkojen varausta ja tietoja...
+XFER_PFS_RESIZE_RECHECK	Tarkistetaan PFS/3-tiedot uudelleen ennen kirjoitusta...

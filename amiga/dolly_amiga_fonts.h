@@ -1,9 +1,12 @@
 #ifndef DOLLY_AMIGA_FONTS_H
 #define DOLLY_AMIGA_FONTS_H
 #include <graphics/text.h>
+#include "dolly_gui_minimum.h"
 
 struct Screen;
 struct Window;
+
+void dolly_amiga_window_error(struct Window *,const char *,const DollyWindowFit *,int);
 
 #define DOLLY_FONT_NAME_BYTES 64
 typedef struct DollyFontChoice {
@@ -18,6 +21,8 @@ int dolly_amiga_fonts_init(struct Screen *screen);
 int dolly_amiga_fonts_changed(void);
 void dolly_amiga_fonts_apply(void);
 int dolly_amiga_fonts_use_topaz(void);
+struct TextFont *dolly_amiga_topaz(void);
+struct TextAttr *dolly_amiga_topaz_attr(void);
 void dolly_amiga_fonts_release_previous(void);
 void dolly_amiga_fonts_close(void);
 struct TextFont *dolly_amiga_font(int log_view);

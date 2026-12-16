@@ -9,6 +9,7 @@
 #include "dolly_apm_mbr_guard.h"
 #endif
 #include "dolly_unformat_ffs.h"
+#include "dolly_unformat_snapshot.h"
 #include "dolly_unformat_ffs_selective.h"
 #include "dolly_unformat_selective_txn.h"
 #include "dolly_unformat_resume_iff.h"
@@ -117,6 +118,9 @@ typedef struct VetLogRow {
 typedef char VetLogPageCount[(LOG_LINES%VET_LOG_PAGE_ROWS)==0?1:-1];
 
 typedef struct VetWindow {
+    DollyWindowFit window_fit;
+    int use_topaz;
+
     struct Window *w,*parent;
     struct Gadget *gadgets,*scroll,*recover,*pick_list[2];
     unsigned details_id,stop_id;
@@ -158,7 +162,8 @@ typedef struct VetWindow {
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
     int hfs_repair_available,hfs_thread_restore_available;
     unsigned hfs_repair_issue;
-    HfsFileMdbEdit *hfs_flat_index_edits;
+    HfsFileMdbEdit *hfs_flat_edits;
+    int hfs_flat_copy_only;
     HfsPartitionRepair *hfs_partition_repair,*hfs_apm_repair;
 #endif
 #ifdef DOLLY_VET_MEMORY_QA
@@ -182,6 +187,7 @@ typedef struct VetWindow {
     DollyVetStage stage;
     DollyRdbRebuild draft;
     uint32_t recovery_fingerprint;
+    int snapshot_offer;
     int rdb_action,native_audit,repair_available,repair_requested,repair_phase,restore_image_offer,restart_preview,restart_final,restart_local;
     int running,paused,stop_now,close_now,changed,reached_end;
     const char *path,*result;
@@ -412,7 +418,7 @@ static void paint_log(VetWindow *v,struct RastPort *rp,const UWORD *pen,int full
     if(!full && p->top==v->top && p->count==count)return;
     const LONG x=v->x+v->pad,width=v->log_right-v->x-2*v->pad;
     const LONG y=v->log_y+v->pad;
-    dolly_amiga_window_font(v->w,1);
+    SetFont(v->w->RPort,v->use_topaz?dolly_amiga_topaz():dolly_amiga_font(1));
     /* The main log is custom drawn even on GadTools V37. Keep severity
      * independent of the text so clipping/export never affects styling. */
     const unsigned tree=tree_lines(v);
@@ -433,7 +439,7 @@ static void paint_log(VetWindow *v,struct RastPort *rp,const UWORD *pen,int full
         }
     }
     SetSoftStyle(rp,old_style,FSF_BOLD);
-    dolly_amiga_window_font(v->w,0);
+    SetFont(v->w->RPort,v->use_topaz?dolly_amiga_topaz():dolly_amiga_font(0));
     p->top=v->top;p->count=count;
 }
 
@@ -1015,8 +1021,9 @@ static VET_UI_SIZE int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,uns
                          const char *title,const char *action,int multiple,int review,const char *alt,int fixed_columns,struct Window *parent) {
     struct Window *w=NULL;
     struct Gadget *gadgets=NULL,*last,*scan,*listview;
-    struct TextFont *fallback=NULL;
-    struct TextAttr fallback_attr={(STRPTR)"topaz.font",8,FS_NORMAL,FPF_ROMFONT};
+    struct TextFont *font=dolly_amiga_font(0);
+    DollyWindowFit fit={0};
+    int use_topaz=0,displayed=0;
     APTR visual=NULL;
     struct NewGadget ng={0};
     struct List rows;
@@ -1037,41 +1044,42 @@ static VET_UI_SIZE int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,uns
     }
     struct Screen *screen=parent->WScreen;
     struct RastPort measure=screen->RastPort;
-    SetFont(&measure,dolly_amiga_font(0));
+measure_picker:
+    SetFont(&measure,font);
     const LONG row=measure.TxHeight+6L,cancel_w=dolly_amiga_dialog_button_width(&measure,DOLLY_TEXT(VET_CANCEL));
     const LONG action_w=dolly_amiga_dialog_button_width(&measure,action);
     const LONG button_w=cancel_w>action_w?cancel_w:action_w;
     const LONG max_width=screen->Width-24L;
     LONG width=max_width<520?max_width:520;
-    struct TextAttr *list_font=dolly_amiga_text_attr(0);
+    struct TextAttr *button_font=use_topaz?dolly_amiga_topaz_attr():dolly_amiga_text_attr(0);
+    struct TextAttr *list_font=button_font;
     const LONG height=156L+4L*(row-14);
     const LONG alt_w=alt?dolly_amiga_dialog_button_width(&measure,alt):0;
+    LONG required_w=2*button_w+28+screen->WBorLeft+screen->WBorRight;
+    if(alt)required_w+=alt_w+14L;
     if(fixed_columns) {
-        struct TextFont *font=dolly_amiga_font(1);
-        list_font=dolly_amiga_text_attr(1);
-        /* Width needed for text, frame, margins and the scrollbar.
-         * Measure the actual rows, not just the longest name. */
-        const LONG chrome=screen->WBorLeft+screen->WBorRight+50;
-        LONG needed;
-        for(;;) {
-            if(!font)goto out;
-            SetFont(&measure,font);
-            LONG widest=0;
-            for(unsigned i=0;i<count;++i) {
-                const LONG pixels=TextLength(&measure,items[i].text,(ULONG)strlen(items[i].text));
-                if(pixels>widest)widest=pixels;
-            }
-            needed=widest+chrome;
-            if(needed<=max_width || fallback)break;
-            fallback=OpenFont(&fallback_attr);
-            font=fallback;
-            list_font=&fallback_attr;
+        struct TextFont *fixed=use_topaz?dolly_amiga_topaz():dolly_amiga_font(1);
+        list_font=use_topaz?dolly_amiga_topaz_attr():dolly_amiga_text_attr(1);
+        if(!fixed)goto out;
+        SetFont(&measure,fixed);
+        LONG widest=0;
+        for(unsigned i=0;i<count;++i) {
+            const LONG pixels=TextLength(&measure,items[i].text,(ULONG)strlen(items[i].text));
+            if(pixels>widest)widest=pixels;
         }
-        if(needed>width)width=needed<max_width?needed:max_width;
+        const LONG needed=widest+screen->WBorLeft+screen->WBorRight+50;
+        if(required_w<needed)required_w=needed;
     }
-    if(width<2*button_w+28 || height+screen->BarHeight+4>screen->Height)goto out;
-    /* On a narrow screen keep ordinary review usable. */
-    if(alt && width<2*button_w+alt_w+42L+screen->WBorLeft+screen->WBorRight)alt=NULL;
+    if(!dolly_amiga_window_fits(&fit,required_w,height,max_width,
+                               (LONG)screen->Height-screen->BarHeight-3)) {
+        if(!use_topaz && dolly_amiga_topaz()) {
+            font=dolly_amiga_topaz();
+            use_topaz=1;
+            goto measure_picker;
+        }
+        goto out;
+    }
+    if(width<required_w)width=required_w;
     /* The log can be hidden while this modal picker remains open. */
     visual=GetVisualInfo(screen,TAG_DONE);
     if(!visual)goto out;
@@ -1081,7 +1089,7 @@ static VET_UI_SIZE int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,uns
         WA_CloseGadget,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_SmartRefresh,TRUE,WA_Activate,TRUE,
         WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW,TAG_DONE);
     if(!w)goto out;
-    dolly_amiga_window_font(w,0);
+    SetFont(w->RPort,font);
     last=CreateContext(&gadgets);
     if(!last)goto out;
     ng.ng_VisualInfo=visual;ng.ng_TextAttr=list_font;
@@ -1094,15 +1102,25 @@ static VET_UI_SIZE int pick_vet_rows_alt(VetWindow *v,VetPartitionRow *items,uns
         GTLV_ReadOnly,(ULONG)review,GTLV_ShowSelected,(ULONG)NULL,GTLV_Selected,(ULONG)~0UL,TAG_DONE);
     if(!last)goto out;
     listview=last;
-    last=dolly_amiga_dialog_button(last,visual,right-2*button_w-6,footer,button_w,row,VET_SCAN,action,!review);
+    ng.ng_TextAttr=button_font;
+    ng.ng_LeftEdge=(WORD)(right-2*button_w-6);
+    ng.ng_TopEdge=(WORD)footer;
+    ng.ng_Width=(WORD)button_w;
+    ng.ng_Height=(WORD)row;
+    ng.ng_GadgetID=VET_SCAN;ng.ng_GadgetText=(STRPTR)action;
+    scan=last=CreateGadget(BUTTON_KIND,last,&ng,GA_Disabled,(ULONG)!review,TAG_DONE);
     if(!last)goto out;
-    scan=last;
-    last=dolly_amiga_dialog_button(last,visual,right-button_w,footer,button_w,row,VET_CANCEL,DOLLY_TEXT(VET_CANCEL),0);
+    ng.ng_LeftEdge=(WORD)(right-button_w);
+    ng.ng_GadgetID=VET_CANCEL;ng.ng_GadgetText=(STRPTR)DOLLY_TEXT(VET_CANCEL);
+    last=CreateGadget(BUTTON_KIND,last,&ng,TAG_DONE);
     if(!last)goto out;
     if(alt) {
-        last=dolly_amiga_dialog_button(last,visual,left,footer,alt_w,row,VET_REPAIR,alt,0);
+        ng.ng_LeftEdge=(WORD)left;ng.ng_Width=(WORD)alt_w;
+        ng.ng_GadgetID=VET_REPAIR;ng.ng_GadgetText=(STRPTR)alt;
+        last=CreateGadget(BUTTON_KIND,last,&ng,TAG_DONE);
         if(!last)goto out;
     }
+    displayed=1;
     dolly_amiga_dialog_panel(w,visual,left-4,footer-3,right-left+8,row+6);
     AddGList(w,gadgets,(ULONG)-1,-1,NULL);
     RefreshGList(gadgets,w,NULL,-1);
@@ -1149,7 +1167,7 @@ out:
     if(w)dolly_amiga_frame_close(w);
     if(gadgets)FreeGadgets(gadgets);
     if(visual)FreeVisualInfo(visual);
-    if(fallback)CloseFont(fallback);
+    if(result==-2 && !displayed && parent)dolly_amiga_window_error(parent,title,&fit,use_topaz);
 
     return result;
 }
@@ -1244,10 +1262,10 @@ static VET_UI_SIZE int layout(VetWindow *v) {
     struct Gadget *last;
     const int following=v->top==last_top(v);
     const int selecting=selecting_files(v);
-    dolly_amiga_window_font(v->w,0);
+    SetFont(v->w->RPort,v->use_topaz?dolly_amiga_topaz():dolly_amiga_font(0));
     v->h=v->w->RPort->TxHeight;
-    v->log_row=selecting?v->h:dolly_amiga_font(1)->tf_YSize;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    v->log_row=(selecting || v->use_topaz)?v->h:dolly_amiga_font(1)->tf_YSize;
+    ng.ng_TextAttr=v->use_topaz?dolly_amiga_topaz_attr():dolly_amiga_text_attr(0);
     v->pad=(v->h+1)/2;
     if(v->pad<3)v->pad=3;
     const LONG pad_x=v->di->dri_Resolution.X==v->di->dri_Resolution.Y?2:4;
@@ -1279,7 +1297,7 @@ static VET_UI_SIZE int layout(VetWindow *v) {
     v->log_bottom=(selecting?v->controls-count_row:v->bar)-v->pad-1;
     v->log_right=v->right-VET_LIST_RAIL_WIDTH-1;
     v->visible=(v->log_bottom-v->log_y-2*v->pad)/v->log_row;
-    if(v->visible<2)return 0;
+
 
     struct Screen *s=v->w->WScreen;
     const LONG min_height=v->w->Height-(v->log_bottom-v->log_y)+
@@ -1292,7 +1310,8 @@ static VET_UI_SIZE int layout(VetWindow *v) {
         if(min_width<list_min)min_width=list_min;
     }
     const LONG max_h=(LONG)s->Height-((LONG)s->BarHeight+2);
-    if(min_height>max_h || min_width>s->Width ||
+    if(!dolly_amiga_window_fits(&v->window_fit,min_width>440?min_width:440,
+        min_height>165?min_height:165,v->w->Width,v->w->Height) || v->visible<2 ||
        !WindowLimits(v->w,min_width>440?min_width:440,
                      min_height>165?min_height:165,s->Width,max_h))
         return 0;
@@ -1350,7 +1369,7 @@ static VET_UI_SIZE int layout(VetWindow *v) {
             v->source_lock && v->sfs_catalog && v->sfs_catalog->count;
         last=button(last,&ng,left_button,v->controls,footer.action,footer.controls_h,
                     sfs_export?VET_SFS_EXPORT:repair?VET_REPAIR:VET_STOP,
-                    sfs_export?((repair || has_sfs_linked_files(v))?DOLLY_TEXT(VET_ACTIONS):DOLLY_TEXT(VET_EXPORT)):repair?(v->mode==VET_UNFORMAT?DOLLY_TEXT(VET_ACTIONS):(v->vet_undo || v->vet_session)?DOLLY_TEXT(VET_UNDO_REPAIR):v->vet_restore_offer?DOLLY_TEXT(VET_RESTORE):DOLLY_TEXT(VET_REPAIR)):
+                    sfs_export?((repair || has_sfs_linked_files(v))?DOLLY_TEXT(VET_ACTIONS):DOLLY_TEXT(VET_EXPORT)):repair?((v->mode==VET_UNFORMAT || v->snapshot_offer)?DOLLY_TEXT(VET_ACTIONS):(v->vet_undo || v->vet_session)?DOLLY_TEXT(VET_UNDO_REPAIR):v->vet_restore_offer?DOLLY_TEXT(VET_RESTORE):DOLLY_TEXT(VET_REPAIR)):
                     (v->mode==VET_RDB)?(!v->running && v->reached_end && (v->source_lock || v->recovery_file || v->recovery_disk)?"RDB...":
                         (v->paused?DOLLY_TEXT(VET_RESUME):DOLLY_TEXT(VET_PAUSE))):DOLLY_TEXT(VET_STOP),
                     !sfs_export && !repair && !v->running && (v->mode!=VET_RDB || !v->reached_end ||
@@ -1391,7 +1410,7 @@ static VET_UI_SIZE int layout(VetWindow *v) {
     return 1;
 }
 
-static VET_UI_SIZE int setup(VetWindow *v,struct Screen *screen) {
+static VET_UI_SIZE int setup_once(VetWindow *v,struct Screen *screen,const char **title,int use_room) {
     const LONG top=(LONG)screen->BarHeight+2;
     const LONG usable=(LONG)screen->Height-top;
     LONG width=v->saved_width?v->saved_width:600;
@@ -1400,7 +1419,7 @@ static VET_UI_SIZE int setup(VetWindow *v,struct Screen *screen) {
     LONG y=v->saved_height?v->saved_y:top;
     struct RastPort metrics;
     InitRastPort(&metrics);
-    SetFont(&metrics,dolly_amiga_font(0));
+    SetFont(&metrics,v->use_topaz?dolly_amiga_topaz():dolly_amiga_font(0));
     const int selecting=selecting_files(v);
     const VetFooter footer=vet_footer(v,&metrics,selecting);
     const LONG pad_x=4;
@@ -1409,10 +1428,13 @@ static VET_UI_SIZE int setup(VetWindow *v,struct Screen *screen) {
     const LONG counter=footer_counter_width(v,&metrics,selecting);
     const LONG single_line=borders+footer.group+pad+counter;
     const LONG min_width=borders+(footer.group>counter?footer.group:counter);
+    const LONG width_min=min_width>440?min_width:440;
+    if(!dolly_amiga_window_fits(&v->window_fit,width_min,165,screen->Width,usable))return 0;
     if(single_line<=screen->Width && width<single_line)width=single_line;
     if(width<min_width)width=min_width;
     if(width>screen->Width)width=screen->Width;
     if(height>usable)height=usable;
+    if(use_room){width=screen->Width;height=usable;left=0;y=top;}
     if(left<0 || left+width>screen->Width)left=screen->Width-width;
     if(y<top || y+height>screen->Height)y=top;
     if(width<440 || height<165)return 0;
@@ -1425,12 +1447,13 @@ static VET_UI_SIZE int setup(VetWindow *v,struct Screen *screen) {
     if(v->native_audit && dolly_amiga_unformat_reference_selected(v->vet_selected))
         unformat_title=v->vet_selected->selected_rdb_dos_type==UINT32_C(0x50465303)?
             DOLLY_TEXT(VETRC_UNFORMAT_PFS):DOLLY_TEXT(VETRC_UNFORMAT_SFS);
-    v->w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
-        WA_Title,(ULONG)(v->rebuild_choices?v->rebuild_title:
+    *title=v->rebuild_choices?v->rebuild_title:
                         (v->mode==VET_RDB)?DOLLY_TEXT(VET_TITLE_RDB):
                         v->mode==VET_HISTORY?DOLLY_TEXT(VET_TITLE_UNDELETE):
                         v->mode==VET_VALIDATE?DOLLY_TEXT(VET_TITLE_VALIDATE):
-                        v->mode==VET_UNFORMAT?unformat_title:DOLLY_TEXT(VET_TITLE_VET)),
+                        v->mode==VET_UNFORMAT?unformat_title:DOLLY_TEXT(VET_TITLE_VET);
+    v->w=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
+        WA_Title,(ULONG)*title,
         WA_Width,(ULONG)width,WA_Height,(ULONG)height,WA_Left,(ULONG)left,WA_Top,(ULONG)y,
         WA_CloseGadget,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,
         WA_SizeGadget,TRUE,WA_SizeBBottom,TRUE,
@@ -1438,6 +1461,26 @@ static VET_UI_SIZE int setup(VetWindow *v,struct Screen *screen) {
         WA_MaxWidth,(ULONG)screen->Width,WA_MaxHeight,(ULONG)usable,
         WA_SmartRefresh,TRUE,WA_Activate,TRUE,WA_IDCMP,idcmp,TAG_DONE);
     return v->w && layout(v);
+}
+
+static VET_UI_SIZE int setup(VetWindow *v,struct Screen *screen) {
+    const char *title=DOLLY_TEXT(VET_TITLE_VET);
+    if(setup_once(v,screen,&title,0))return 1;
+    const int room=v->window_fit.reason && v->w &&
+        v->window_fit.required_width<=screen->Width &&
+        v->window_fit.required_height<=screen->Height-screen->BarHeight-2;
+    close_view(v);
+    if(room) {
+        if(setup_once(v,screen,&title,1))return 1;
+        close_view(v);
+    }
+    if(v->window_fit.reason && !v->use_topaz && dolly_amiga_topaz()) {
+        v->use_topaz=1;
+        if(setup_once(v,screen,&title,1))return 1;
+        close_view(v);
+    }
+    dolly_amiga_window_error(v->parent,title,&v->window_fit,v->use_topaz);
+    return 0;
 }
 
 typedef struct RecoveryReview {
@@ -4395,7 +4438,7 @@ typedef struct UnformatApproval {
     const void *packet;
     size_t bytes;
     unsigned char *readback;
-    int saved;
+    int saved,published;
 } UnformatApproval;
 
 /* Reuse the new-file-only staging path. Verify the exact bytes both after
@@ -4409,6 +4452,9 @@ static int save_unformat_packet(UnformatApproval *a) {
            !memcmp(a->packet,a->readback,a->bytes) && dolly_amiga_path_unused(a->path);
     const char *result=dolly_amiga_raw_output_close(&raw,ok);
     if(!ok || result)return 0;
+    /* A failed reopen cannot undo a successful Rename. Never delete at
+     * the final path: a different object may now be bound to that name. */
+    a->published=1;
     RestoreImageFile written={0};
     const BPTR published=Lock((STRPTR)a->path,ACCESS_READ);
     ok=published && restore_image_open(&written,published) && written.size==a->bytes &&
@@ -4417,6 +4463,151 @@ static int save_unformat_packet(UnformatApproval *a) {
     restore_image_close(&written);
     if(published)UnLock(published);
     return ok;
+}
+
+static int same_snapshot_gui(VetWindow *v,DollyBlockSource *source,uint64_t created,
+                             const unsigned char *expected,size_t size) {
+    unsigned char *fresh=NULL;
+    size_t n=0;
+    const DollyVetHooks hooks={v,tick,NULL};
+    const int ok=dolly_unformat_snapshot_make_with_hooks(source,created,&fresh,&n,
+        DOLLY_SNAPSHOT_CONSTRAINED_ENTRIES,&hooks) && n==size && !memcmp(fresh,expected,n);
+    free(fresh);
+    return ok;
+}
+
+static void run_snapshot_gui(VetWindow *v) {
+    v->repair_requested=0;
+    if(!AslBase || !v->w || !v->source_lock)return;
+    DollyWarnings choice={.window_title=DOLLY_TEXT(VET_SNAPSHOT_TITLE)};
+    if(!dolly_warning_add(&choice,DOLLY_TEXT(VET_SNAPSHOT_SAVE),
+                          DOLLY_TEXT(VET_SNAPSHOT_SAVE_DESC),DOLLY_TEXT(VET_SELECT_FILE)) ||
+       !dolly_warning_add(&choice,DOLLY_TEXT(VET_SNAPSHOT_LOAD),
+                          DOLLY_TEXT(VET_SNAPSHOT_LOAD_DESC),DOLLY_TEXT(VET_SELECT_FILE))) {
+        dolly_warnings_clear(&choice);
+        return;
+    }
+    const int selected=dolly_warnings_choose_and_keep(v->w,&choice,0);
+    struct Window *parent=choice.retained_window?choice.retained_window:v->w;
+    RestoreImageFile input={0},snapshot={0};
+    BPTR drawer=0;
+    unsigned char *packet=NULL,*buf=NULL;
+    size_t size=0;
+    DollyBlockSource *view=NULL,*staged=NULL,*again=NULL;
+    DollyRawOutput *raw=NULL;
+    uint64_t created=0;
+    char name[256],path[256],details[256];
+    const DollyVetHooks hooks={v,tick,NULL};
+    const char *why=NULL,*previous_result=v->result;
+    const DollyVetLevel previous_level=v->result_level;
+    int ok=0;
+    if(selected!=1 && selected!=2)goto done;
+    why=DOLLY_TEXT(VET_SNAPSHOT_REFUSED);
+    if(!restore_image_open(&input,v->source_lock))goto done;
+    if(selected==2) {
+        int cancelled=0;
+        if(!restore_image_pick(&snapshot,parent,DOLLY_TEXT(VET_SNAPSHOT_LOAD),"Unformat-metadata.dumb",&cancelled)){
+            if(cancelled)why=NULL;
+            goto done;
+        }
+        if(SameLock(input.lock,snapshot.lock)==LOCK_SAME ||
+           !snapshot.size || snapshot.size>DOLLY_SNAPSHOT_CONSTRAINED_BYTES)goto done;
+        size=(size_t)snapshot.size;
+        packet=malloc(size);
+        if(!packet || dolly_block_read(snapshot.source,0,packet,size).status!=DOLLY_BLOCK_OK)goto done;
+    }
+    drawer=choose_image_copy_window(parent,name,path,
+             selected==1?DOLLY_TEXT(VET_SNAPSHOT_SAVE):DOLLY_TEXT(VET_REPAIR_TO_IMAGE),
+             selected==1?"Unformat-metadata.dumb":"Recovered.raw");
+    if(!drawer){why=NULL;goto done;}
+    /* New destination only, including case-equivalent names and aliases.
+     * RawOutput reserves a temporary file before atomically publishing. */
+    if(!dolly_amiga_path_unused(path))goto done;
+    dolly_warnings_clear(&choice);
+    v->stop_now=0;v->running=1;v->repair_phase=1;
+    v->repair_bytes=0;v->repair_size=input.size;
+    v->result=DOLLY_TEXT(VET_CHECKING_PLAN);
+    if(!layout(v))goto done;
+    if(selected==1) {
+        struct DateStamp stamp={0};
+        DateStamp(&stamp);
+        if(stamp.ds_Days<0 || stamp.ds_Minute<0 || stamp.ds_Tick<0)goto done;
+        created=((uint64_t)(ULONG)stamp.ds_Days+2922u)*86400u+
+                (uint64_t)(ULONG)stamp.ds_Minute*60u+(ULONG)stamp.ds_Tick/50u;
+        if(!dolly_unformat_snapshot_make_with_hooks(input.source,created,&packet,&size,
+             DOLLY_SNAPSHOT_CONSTRAINED_ENTRIES,&hooks) || size>DOLLY_SNAPSHOT_CONSTRAINED_BYTES ||
+           !same_snapshot_gui(v,input.source,created,packet,size))goto done;
+        buf=malloc(size);
+        if(!buf || v->stop_now || !dolly_amiga_path_unused(path))goto done;
+        UnformatApproval save={drawer,name,path,packet,size,buf,0,0};
+        if(!save_unformat_packet(&save)) {
+            if(save.published)why=DOLLY_TEXT(VET_SNAPSHOT_UNCERTAIN);
+            goto done;
+        }
+    } else {
+        if(!dolly_unformat_snapshot_preview_with_hooks(input.source,packet,size,&view,&created,
+             DOLLY_SNAPSHOT_CONSTRAINED_ENTRIES,&hooks) || v->stop_now)goto done;
+        /* Put the capture date in the final, explicitly non-destructive
+         * review; consent applies to the whole historically saved tree. */
+        const uint64_t epoch_days=created/86400u;
+        if(epoch_days<2922u || epoch_days-2922u>INT32_MAX)goto done;
+        const unsigned long days=(unsigned long)(epoch_days-2922u);
+        struct DateTime when={0};
+        UBYTE day[32],date[64],clock[32];
+        when.dat_Stamp.ds_Days=(LONG)days;
+        when.dat_Stamp.ds_Minute=(LONG)((created%86400u)/60u);
+        when.dat_Stamp.ds_Tick=(LONG)((created%60u)*50u);
+        when.dat_Format=FORMAT_DOS;when.dat_StrDay=day;when.dat_StrDate=date;when.dat_StrTime=clock;
+        if(!DateToStr(&when))goto done;
+        snprintf(details,sizeof(details),DOLLY_FORMAT(VET_SNAPSHOT_DATED,
+            "Backup date: %s %s. Recover this historical tree to a new file? The source and backup stay unchanged."),
+            (const char *)date,(const char *)clock);
+        DollyWarnings approval={.window_title=DOLLY_TEXT(VET_SNAPSHOT_TITLE)};
+        const int proceed=dolly_warning_add(&approval,DOLLY_TEXT(VET_REPAIR_TO_IMAGE),
+             details,DOLLY_TEXT(VET_WRITE_COPY)) && dolly_warnings_review(v->w,&approval);
+        dolly_warnings_clear(&approval);
+        if(!proceed){why=NULL;goto done;}
+        buf=malloc(REPAIR_COPY_BATCH);
+        if(!buf || !dolly_amiga_path_unused(path) ||
+           dolly_amiga_raw_output_open(&raw,drawer,name,input.size,REPAIR_COPY_BATCH))goto done;
+        for(uint64_t at=0;at<input.size;) {
+            const size_t n=input.size-at>REPAIR_COPY_BATCH?REPAIR_COPY_BATCH:(size_t)(input.size-at);
+            if(!tick(v,DOLLY_VET_HISTORY,at) ||
+               dolly_block_read(view,at,buf,n).status!=DOLLY_BLOCK_OK ||
+               dolly_amiga_raw_output_write(raw,at,buf,n,1)!=DOLLY_WRITE_VERIFIED)goto done;
+            at+=n;
+            v->repair_bytes=at;
+        }
+        if(!dolly_amiga_raw_output_reopen_readonly(raw) ||
+           dolly_block_open_backend(input.size,dolly_amiga_raw_output_read,audit_device_no_close,
+                                    raw,&staged)!=DOLLY_BLOCK_OK ||
+           !same_snapshot_gui(v,staged,created,packet,size) ||
+           !dolly_unformat_snapshot_preview_with_hooks(input.source,packet,size,&again,NULL,
+                 DOLLY_SNAPSHOT_CONSTRAINED_ENTRIES,&hooks) ||
+           !dolly_unformat_snapshot_exact_copy(again,staged,&hooks) ||
+           v->stop_now || !dolly_amiga_path_unused(path))goto done;
+        for(size_t at=0;at<size;) {
+            const size_t n=size-at>REPAIR_COPY_BATCH?REPAIR_COPY_BATCH:size-at;
+            if(dolly_block_read(snapshot.source,at,buf,n).status!=DOLLY_BLOCK_OK ||
+               memcmp(packet+at,buf,n))goto done;
+            at+=n;
+        }
+        dolly_block_close(staged);staged=NULL;
+        if(dolly_amiga_raw_output_close(&raw,1))goto done;
+    }
+    ok=1;
+    why=selected==1?DOLLY_TEXT(VET_SNAPSHOT_SAVED):DOLLY_TEXT(VET_SNAPSHOT_COPY_VERIFIED);
+done:;
+    dolly_block_close(again);dolly_block_close(staged);dolly_block_close(view);
+    dolly_amiga_raw_output_close(&raw,0);
+    restore_image_close(&snapshot);restore_image_close(&input);
+    if(drawer)UnLock(drawer);
+    free(buf);free(packet);
+    dolly_warnings_clear(&choice);
+    v->repair_phase=0;
+    if(why)add_line(v,ok?DOLLY_VET_INFO:DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,why);
+    v->result=why?why:previous_result;
+    finish_diagnostic_view(v,why?(ok?DOLLY_VET_INFO:DOLLY_VET_ISSUE):previous_level);
 }
 
 static int persist_unformat_approval(void *context,DollyUnformatSelectiveDurability action,
@@ -4455,7 +4646,7 @@ static void export_unformat_restore_file(struct Window *parent,void *context) {
     char name[256],path[256];
     const BPTR drawer=choose_image_copy_window(parent,name,path,"Save Unformat restore file","Unformat-restore.iff");
     if(!drawer)return;
-    UnformatApproval file={drawer,name,path,approved->packet,approved->bytes,approved->readback,0};
+    UnformatApproval file={drawer,name,path,approved->packet,approved->bytes,approved->readback,0,0};
     const int ok=native_copy_separate(export->view,drawer) &&
                  (!approved->drawer || SameLock(approved->drawer,drawer)==LOCK_DIFFERENT) &&
                  dolly_amiga_path_unused(path) && save_unformat_packet(&file);
@@ -4467,7 +4658,7 @@ static void export_unformat_restore_file(struct Window *parent,void *context) {
         const BPTR where=choose_image_copy_window(parent,proof_name,proof_path,
              "Save Unformat approval fingerprint","Unformat-approved.sha256");
         if(where) {
-            UnformatApproval fp={where,proof_name,proof_path,proof,sizeof(proof),verify,0};
+            UnformatApproval fp={where,proof_name,proof_path,proof,sizeof(proof),verify,0,0};
             const int saved=SameLock(drawer,where)==LOCK_DIFFERENT &&
                 native_copy_separate(export->view,where) &&
                 dolly_amiga_path_unused(proof_path) && dolly_unformat_resume_approval_encode(
@@ -4475,6 +4666,7 @@ static void export_unformat_restore_file(struct Window *parent,void *context) {
             UnLock(where);
             dolly_amiga_easy_request(parent,DOLLY_TEXT(VET_SAVE_RESTORE_FILE),
                 saved?"Restore file and separate fingerprint saved and verified.":
+                    fp.published?DOLLY_TEXT(VET_SNAPSHOT_UNCERTAIN):
                     "The restore file was saved, but not the fingerprint.\n"
                     "Use a new file on a different volume, or keep a separate approved IFF copy.",
                 "OK",NULL,NULL);
@@ -4484,6 +4676,7 @@ static void export_unformat_restore_file(struct Window *parent,void *context) {
     }
     UnLock(drawer);
     dolly_amiga_easy_request(parent,DOLLY_TEXT(VET_SAVE_RESTORE_FILE),ok?DOLLY_TEXT(VET_RESTORE_FILE_VERIFIED):
+        file.published?DOLLY_TEXT(VET_SNAPSHOT_UNCERTAIN):
         "Restore file was not saved and verified. Choose a new file outside the approval volume.",
         "OK",NULL,NULL);
 }
@@ -4574,7 +4767,7 @@ static const char *run_unformat_apply_copy(VetWindow *v,DollyBlockSource *refere
     buf=malloc(REPAIR_COPY_BATCH);readback=malloc(packet_bytes);
     why="Not enough memory to stage and verify the working HDF.";
     if(!buf || !readback)goto done;
-    approval=(UnformatApproval){receipt,aname,apath,packet,packet_bytes,readback,0};
+    approval=(UnformatApproval){receipt,aname,apath,packet,packet_bytes,readback,0,0};
     why=dolly_amiga_raw_output_open(&raw,drawer,name,bytes,REPAIR_COPY_BATCH);
     if(why)goto done;
     v->result="Staging a private copy of the scanned disk";
@@ -4596,6 +4789,7 @@ static const char *run_unformat_apply_copy(VetWindow *v,DollyBlockSource *refere
     const DollyVetSectorResult applied=dolly_unformat_selective_apply_staged_image(&stage,bytes,id,reference,
            &target,packet,packet_bytes,persist_unformat_approval,&approval,&check,&offer);
     why=approval.saved?"Could not safely finish the private HDF.":
+        approval.published?DOLLY_TEXT(VET_SNAPSHOT_UNCERTAIN):
                         "Could not save and verify the approval record. No HDF sectors were patched.";
     if(applied!=DOLLY_VET_SECTOR_VERIFIED && !(offer && approval.saved))goto done;
     stopped=offer!=0;
@@ -6629,8 +6823,9 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
     DollyAmigaHfs hfs={0};
     DollyHfsPluginResult result;
     char line[160];
-    free(v->hfs_flat_index_edits);
-    v->hfs_flat_index_edits=NULL;
+    free(v->hfs_flat_edits);
+    v->hfs_flat_edits=NULL;
+    v->hfs_flat_copy_only=0;
     v->result=DOLLY_TEXT(VET4_AUDIT_INCOMPLETE);
     v->result_level=DOLLY_VET_LIMIT;
     add_line(v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,
@@ -6750,19 +6945,21 @@ static void audit_flat_hfs(VetWindow *v,DollyBlockSource *source,uint64_t bytes,
             add_line(v,DOLLY_VET_ISSUE,DOLLY_VET_NO_BLOCK,why);
         v->hfs_repair_available=v->repair_available=file_repair && view && v->source_lock;
         v->hfs_repair_issue=view?audit->issues:0;
-        if((index_copy || extent_copy || leaf_header || thread_copy) && file_repair && !partition && v->source_lock && !v->stop_now) {
+        if(view && file_repair && !partition && v->source_lock && !v->stop_now) {
             HfsFileMdbEdit *snapshot=calloc(2,sizeof(*snapshot));
             if(snapshot && hfs_collect_edits(source,view,bytes,&result.detail.repair,snapshot)) {
-                v->hfs_flat_index_edits=snapshot;
-                v->result=leaf_header?"Verified HFS B-tree leaf header repair available":
-                          extent_copy?"Verified HFS Extents Overflow index repair available":
-                                      "Verified HFS catalog index repair available";
-            } else if((extent_copy || leaf_header || thread_copy) && snapshot &&
-                      hfs_snapshot_projected_copy(source,view,bytes,&result.detail.repair,snapshot))
-                v->hfs_flat_index_edits=snapshot;
-            else {
+                v->hfs_flat_edits=snapshot;
+                if(leaf_header || extent_copy || index_copy)
+                    v->result=leaf_header?"Verified HFS B-tree leaf header repair available":
+                              extent_copy?"Verified HFS Extents Overflow index repair available":
+                                          "Verified HFS catalog index repair available";
+            } else if(snapshot &&
+                      hfs_snapshot_projected_copy(source,view,bytes,&result.detail.repair,snapshot)) {
+                v->hfs_flat_edits=snapshot;
+                v->hfs_flat_copy_only=1;
+            } else {
                 free(snapshot);
-                if(extent_copy || leaf_header || thread_copy)v->hfs_repair_available=v->repair_available=0;
+                v->hfs_repair_available=v->repair_available=0;
             }
         }
         if(view && partition && !v->stop_now &&
@@ -7339,18 +7536,14 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
         if(!edits || !hfs_recheck_copy(snapshot,guarded,&result,edits))goto done;
     }
     repair=result.detail.repair;
-    const unsigned pinned=DOLLY_HFS_DIR_THREAD_COPY_REPAIR|DOLLY_HFS_FILE_THREAD_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR|DOLLY_HFS_TREE_HEADER_REPAIR;
-    if((v->hfs_repair_issue|repair.audit.issues)&pinned) {
-        why="The reviewed HFS B-tree repair changed. No file was written.";
-        if(v->hfs_repair_issue!=repair.audit.issues)goto done;
-        if(!snapshot) {
-            edits=calloc(2,sizeof(*edits));
-            if(!edits || !v->hfs_flat_index_edits ||
-               !(v->hfs_flat_index_edits[1].limit?
-                 hfs_collect_edits(guarded,view,size,&repair,edits):
-                 hfs_snapshot_projected_copy(guarded,view,size,&repair,edits)) ||
-               !dolly_hfs_same_edits(edits,v->hfs_flat_index_edits))goto done;
-        }
+    if(!snapshot) {
+        why="The reviewed HFS repair changed. No file was written.";
+        edits=calloc(2,sizeof(*edits));
+        if(!edits || !v->hfs_flat_edits || v->hfs_repair_issue!=repair.audit.issues ||
+           !(v->hfs_flat_copy_only?
+             hfs_snapshot_projected_copy(guarded,view,size,&repair,edits):
+             hfs_collect_edits(guarded,view,size,&repair,edits)) ||
+           !dolly_hfs_same_edits(edits,v->hfs_flat_edits))goto done;
     }
     why="HFS repair cancelled; no file was written.";
     if(v->stop_now || !v->w ||
@@ -7451,6 +7644,22 @@ static void run_hfs_repair_copy(VetWindow *v,DollyWarnings *review) {
     if((hfs_leaf_header_repair(repair.audit.issues) || hfs_thread_copy_repair(repair.audit.issues)) &&
        (dolly_amiga_hfs_call(&hfs,DOLLY_HFS_OP_VERIFY_NODE_MAPS,staged,0,size,0,&result) ||
         v->stop_now))goto done;
+    /* Read back the exact reviewed edit and guard sectors as well as the
+     * semantic audit above. A clean but different result is not approved. */
+    unsigned char checked[HFS_MDB_SECTOR];
+    for(unsigned i=0;i<2;++i) {
+        const HfsFileMdbEdit *e=&edits[i];
+        if(!e->offset)continue; /* A single-sector projection uses only slot zero. */
+        if(dolly_block_read(staged,e->offset,checked,sizeof(checked)).status!=DOLLY_BLOCK_OK ||
+           memcmp(checked,e->after,sizeof(checked)) ||
+           dolly_block_read(guarded,e->offset,checked,sizeof(checked)).status!=DOLLY_BLOCK_OK ||
+           memcmp(checked,e->before,sizeof(checked)))goto done;
+        if(e->witness_offset &&
+           (dolly_block_read(staged,e->witness_offset,checked,sizeof(checked)).status!=DOLLY_BLOCK_OK ||
+            memcmp(checked,e->witness,sizeof(checked)) ||
+            dolly_block_read(guarded,e->witness_offset,checked,sizeof(checked)).status!=DOLLY_BLOCK_OK ||
+            memcmp(checked,e->witness,sizeof(checked))))goto done;
+    }
     dolly_block_close(staged);staged=NULL;
     if(partition && (!dolly_amiga_read_guard_check(scan.mount_guard) ||
        !hfs_repair_partition_matches(v,&scan))) {
@@ -7653,12 +7862,10 @@ static int run_hfs_repair_in_place(VetWindow *v) {
     pending=apm?hfs_recheck_edits(apm,source,&result,edits):
                 hfs_collect_edits(source,result.view,bytes,&result.detail.repair,edits);
     if(!pending)goto done;
-    if(hfs_reviewed_tree_edit(planned.issues)) {
-        why="The HFS B-tree metadata differs from the reviewed repair. No bytes were changed.";
-        /* APM already matched its reviewed edits above; flat FileDisk
-         * needs the independent scan snapshot, not only an issue code. */
-        if(pending!=2u || (!apm && (!v->hfs_flat_index_edits ||
-           !dolly_hfs_same_edits(edits,v->hfs_flat_index_edits))))goto done;
+    if(!apm && (!v->hfs_flat_edits || v->hfs_flat_copy_only ||
+                !dolly_hfs_same_edits(edits,v->hfs_flat_edits))) {
+        why="The HFS metadata differs from the reviewed repair. No bytes were changed.";
+        goto done;
     }
     /* The APM plan uses volume-relative offsets. Only add the verified
      * data-area base when addressing the exclusively held image. */
@@ -7760,7 +7967,7 @@ static BPTR choose_hftx_existing(struct Window *parent,char name[256]) {
 }
 
 static int hfs_thread_snapshot_matches(const VetWindow *v,const DollyHfsThreadJournal *j) {
-    const HfsFileMdbEdit *edits=v->hfs_flat_index_edits;
+    const HfsFileMdbEdit *edits=v->hfs_flat_edits;
     return edits && j->kind==v->hfs_repair_issue &&
         edits[0].offset==(uint64_t)j->leaf_sector*512u &&
         edits[1].offset==(uint64_t)j->header_sector*512u &&
@@ -7844,13 +8051,11 @@ static void choose_hfs_repair_method(VetWindow *v) {
     const int thread_copy=hfs_thread_copy_repair(v->hfs_repair_issue);
     const int index_copy=v->hfs_repair_issue==DOLLY_HFS_INDEX_COPY_REPAIR;
     const int extent_copy=v->hfs_repair_issue==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR;
-    const int flat_index_write=v->hfs_flat_index_edits && v->hfs_flat_index_edits[1].limit;
     const int leaf_header=hfs_leaf_header_repair(v->hfs_repair_issue);
-    const int journal_fresh=AslBase && thread_copy && v->hfs_repair_available && v->hfs_flat_index_edits &&
+    const int journal_fresh=AslBase && thread_copy && v->hfs_repair_available && v->hfs_flat_edits &&
         v->hfs_thread_restore_available && hfs_file_can_write(v);
     const int journal_restore=AslBase && v->hfs_thread_restore_available && hfs_file_can_write(v);
-    const int copy_only=thread_copy || (hfs_reviewed_tree_edit(v->hfs_repair_issue) &&
-                        !partition && !apm && !flat_index_write) ||
+    const int copy_only=thread_copy || (!partition && !apm && v->hfs_flat_copy_only) ||
                         (partition && v->hfs_partition_repair->projected_copy_only) ||
                         (raw_apm && v->hfs_partition_repair->apm_copy_only) ||
                         (apm && (apm->apm_copy_only || apm->projected_copy_only));
@@ -8509,6 +8714,15 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
 #endif
         audit_result(v,r);
         const uint32_t family=v->repair_layout.dos_type>>8;
+        if(mode==VET_AUDIT && AslBase && v->source_lock && !v->stop_now &&
+           r.outcome==DOLLY_VET_CHECKED && r.reached_end && !r.issues &&
+           !v->repair_layout.start && v->repair_layout.length==size &&
+           v->repair_layout.block_bytes==512u && v->repair_layout.reserved==2u &&
+           v->repair_layout.dos_type>=UINT32_C(0x444f5300) &&
+           v->repair_layout.dos_type<=UINT32_C(0x444f5303)) {
+            v->snapshot_offer=1;
+            v->repair_available=1;
+        }
         const int try_pfs_index=pfs_index_repair_candidate(v->repair_layout.dos_type,r.outcome);
         if((r.outcome==DOLLY_VET_FINDINGS || try_pfs_index) && AslBase && v->source_lock &&
            size && !(size%512u) &&
@@ -8583,7 +8797,8 @@ static int disk_metadata_window(struct Window *parent,const char *path,VetMode m
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
             if(v->hfs_repair_available || v->hfs_thread_restore_available){choose_hfs_repair_method(v);continue;}
 #endif
-            if(v->restore_image_offer)run_restore_image_check(v);
+            if(v->snapshot_offer)run_snapshot_gui(v);
+            else if(v->restore_image_offer)run_restore_image_check(v);
             else if(v->mode==VET_UNFORMAT && v->native_audit &&
                     dolly_amiga_unformat_reference_selected(v->vet_selected))run_native_reference_apply(v,0);
             else if(v->mode==VET_UNFORMAT && !v->native_audit)run_unformat_reference_hdf(v);
@@ -8602,7 +8817,7 @@ done:
 #ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
     free(v->hfs_partition_repair);
     free(v->hfs_apm_repair);
-    free(v->hfs_flat_index_edits);
+    free(v->hfs_flat_edits);
 #endif
     free(v->vet_undo);free(v->vet_session);free(v->sfs_catalog);
     close_unformat_scope(v);

@@ -46,10 +46,17 @@ static int review_resize(const DollyPluginRequest *request,const DollyFfsReport 
            dolly_ffs_review_preview(report,request->finding,request->context);
 }
 
+/* Root/bitmap reconstruction alone is the pre-existing resize path.
+ * This grant is only required for the new occupied-block moves. */
+static int moves_occupied_blocks(const DollyFfsReport *r) {
+    return r->shrink_payload_blocks || r->shrink_file_list_blocks || r->shrink_file_headers ||
+           r->shrink_directory_headers || r->shrink_auxiliary_blocks;
+}
+
 static const char *analyze_resize(const DollyPluginRequest *request,DollyPluginResult *result) {
     if(!result || !request->source)return "Incomplete OFS/FFS resize request.";
     DollyFfsReport report;
-    const char *error=dolly_ffs_analyze_with_progress(request->source,request->start,request->length,
+    const char *error=dolly_ffs_plan_resize(request->source,request->start,request->length,
         request->block_bytes,request->reserved,request->dos_type,request->target_length,&report,request->progress);
     if(error)return error;
     const int geometry_writable=writable_geometry(request);
@@ -58,7 +65,9 @@ static const char *analyze_resize(const DollyPluginRequest *request,DollyPluginR
             return "Cannot collect the FFS analysis results.";
         return NULL;
     }
-    const int ready=geometry_writable && dolly_ofs_ffs_resize_ready(&report);
+    const int relocation=moves_occupied_blocks(&report);
+    const int ready=geometry_writable && dolly_ofs_ffs_resize_ready(&report) &&
+                    (!relocation || request->recovery_choice==DOLLY_PLUGIN_RELOCATION_TARGET_LOCKS);
     if(ready && request->finding &&
        !dolly_ffs_review_relocation(&report,request->finding,request->context))
         return "Cannot collect the FFS bitmap relocation finding.";
@@ -69,6 +78,8 @@ static const char *analyze_resize(const DollyPluginRequest *request,DollyPluginR
     plan->write_ready=ready;
     result->plan=plan;
     result->write_ready=ready;
+    if(ready && relocation)
+        result->write_requirements|=DOLLY_PLUGIN_REQUIRE_READBACK | DOLLY_PLUGIN_REQUIRE_SOURCE_PRECHECK;
     if(ready) {
         char root[21];
         dolly_format_decimal(root,report.grow_added_blocks?report.grow_root_block:report.shrink_root_block);
@@ -101,6 +112,7 @@ static const char *resize(const DollyPluginRequest *request,DollyPluginResult *r
     case DOLLY_PLUGIN_STAGE:
         if(plan && plan->write_ready && !plan->staged && result && request->source &&
            plan->report.dos_type==request->dos_type && plan->report.block_bytes==request->block_bytes &&
+           (!moves_occupied_blocks(&plan->report) || request->recovery_choice==DOLLY_PLUGIN_RELOCATION_TARGET_LOCKS) &&
            request->length==plan->report.blocks*request->block_bytes &&
            request->target_length==plan->report.target_blocks*request->block_bytes &&
            writable_geometry(request)) {

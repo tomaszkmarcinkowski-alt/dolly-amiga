@@ -1128,3 +1128,26 @@ IMGRC_APM_CHOICES_FAIL	Impossible de préparer les options d'exportation Macinto
 IMGRC_MAC_RAW_LIMIT	Aucun export Macintosh ne tient dans un seul fichier RAW de moins de 2 Gio.
 IMGRC_NEEDS_RAW	Choisissez une image RAW. L'export ShapeShifter crée un seul fichier RAW de moins de 2 Gio.
 IMGRC_MAC_CONFIRM_FAIL	Impossible de recueillir les avertissements concernant l'export Macintosh.
+RELOC_FFS_DATA	Déplacement des données OFS/FFS
+RELOC_FFS_BITMAP	Déplacement de la bitmap FFS
+RELOC_PFS_DATA	Déplacement des blocs PFS/3
+RELOC_PFS_VERIFY	Les zones de données contiguës sont déplacées en entier. La relecture de la destination est obligatoire.
+RELOC_SFS_DATA	Déplacement des blocs SFS
+WIN_GEOMETRY_WIDTH	largeur insuffisante
+WIN_GEOMETRY_HEIGHT	hauteur insuffisante
+WIN_GEOMETRY_BOTH	largeur et hauteur insuffisantes
+WIN_OPEN_FAILED	%s : impossible d'ouvrir la fenêtre.
+WIN_GEOMETRY_FAILED	%s : %s.\nRequis : %ld x %ld. Disponible : %ld x %ld.
+WIN_TOPAZ_TRIED	Le nouvel essai avec Topaz/8 a échoué.
+VET_SNAPSHOT_TITLE	Sauvegarde des métadonnées Unformat
+VET_SNAPSHOT_SAVE	Enregistrer les métadonnées
+VET_SNAPSHOT_SAVE_DESC	Enregistrer les métadonnées et les sommes de contrôle sans le contenu des fichiers. La source ne change pas.
+VET_SNAPSHOT_LOAD	Restaurer depuis les métadonnées
+VET_SNAPSHOT_LOAD_DESC	Comparer la sauvegarde à l'image actuelle. La restauration écrit uniquement dans un nouveau fichier.
+VET_SNAPSHOT_DATED	Date de la sauvegarde : %s %s. Restaurer cette arborescence dans un nouveau fichier ? La source et la sauvegarde ne changent pas.
+VET_SNAPSHOT_REFUSED	Impossible de vérifier ou d'enregistrer le résultat. La source et les fichiers existants restent inchangés.
+VET_SNAPSHOT_SAVED	Sauvegarde des métadonnées Unformat enregistrée et vérifiée.
+VET_SNAPSHOT_UNCERTAIN	Un nouveau fichier a été enregistré, mais sa vérification après réouverture a échoué. Ne pas l'utiliser comme sauvegarde vérifiée.
+VET_SNAPSHOT_COPY_VERIFIED	Copie restaurée et vérifiée. La source et la sauvegarde restent inchangées.
+XFER_PFS_RESIZE_CHECK	Vérification de l'allocation et des données PFS/3...
+XFER_PFS_RESIZE_RECHECK	Nouvelle vérification des données PFS/3 avant écriture...

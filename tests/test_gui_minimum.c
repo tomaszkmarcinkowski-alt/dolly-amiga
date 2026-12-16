@@ -78,6 +78,16 @@ int main(void) {
     assert(dolly_gui_vet_counter_separate(624,496,124,4)==0);
     assert(dolly_gui_vet_counter_separate(623,496,124,4)==1);
     assert(dolly_gui_vet_counter_separate(UINT32_MAX,UINT32_MAX,1u,UINT32_MAX)==1);
+    {
+        DollyWindowFit fit;
+        assert(dolly_amiga_window_fits(&fit,628,238,628,238));
+        assert(!dolly_amiga_window_fits(&fit,650,210,628,238) && fit.reason==1);
+        assert(!dolly_amiga_window_fits(&fit,612,251,628,238) && fit.reason==2);
+        assert(!dolly_amiga_window_fits(&fit,650,251,628,238) && fit.reason==3);
+        assert(fit.required_width==650 && fit.required_height==251);
+        assert(fit.available_width==628 && fit.available_height==238);
+        assert(!dolly_amiga_window_fits(&fit,620,180,630,-2) && fit.available_height==0);
+    }
     puts("GUI content-derived minimum: PASS");
     return 0;
 }

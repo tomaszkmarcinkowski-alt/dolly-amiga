@@ -52,6 +52,7 @@ typedef struct InventorySystemRow {
 } InventorySystemRow;
 
 typedef struct DollyNativeInventoryView {
+    int use_topaz;
     struct Window *window;
     APTR visual;
     BPTR module;
@@ -214,7 +215,7 @@ static struct Gadget *create_button(struct Gadget *previous,
     struct NewGadget ng;
     memset(&ng,0,sizeof(ng));
     ng.ng_VisualInfo=v->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    ng.ng_TextAttr=(v->use_topaz?dolly_amiga_topaz_attr():dolly_amiga_text_attr(0));
     ng.ng_LeftEdge=(WORD)x;ng.ng_TopEdge=(WORD)y;
     ng.ng_Width=(WORD)width;ng.ng_Height=(WORD)footer_height(v->window,16);
     ng.ng_GadgetID=id;
@@ -229,7 +230,7 @@ static struct Gadget *create_list(struct Gadget *previous,
     struct NewGadget ng;
     memset(&ng,0,sizeof(ng));
     ng.ng_VisualInfo=v->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    ng.ng_TextAttr=(v->use_topaz?dolly_amiga_topaz_attr():dolly_amiga_text_attr(0));
     ng.ng_LeftEdge=(WORD)x;ng.ng_TopEdge=(WORD)y;
     ng.ng_Width=(WORD)w;ng.ng_Height=(WORD)h;
     ng.ng_GadgetID=id;
@@ -789,7 +790,7 @@ static int rebuild_hfs_inventory(DollyNativeInventoryView *v) {
     struct Gadget *last=CreateContext(&v->gadgets);
     if(!last || l.list_h<2*l.font_h || l.details_h<2*l.font_h || l.right-l.x<5*l.pad)return 0;
     struct NewGadget ng={0};
-    ng.ng_VisualInfo=v->visual;ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    ng.ng_VisualInfo=v->visual;ng.ng_TextAttr=(v->use_topaz?dolly_amiga_topaz_attr():dolly_amiga_text_attr(0));
     ng.ng_LeftEdge=(WORD)l.x;ng.ng_TopEdge=(WORD)l.details_y;
     ng.ng_Width=(WORD)(l.right-l.x);ng.ng_Height=(WORD)l.details_h;
     ng.ng_GadgetID=INV_MAC_HEADER_ID;
@@ -1262,11 +1263,18 @@ static int inventory_open(DollyNativeInventoryView *v,
     }
     if(!v->status[0])
         copy_text(v->status,sizeof(v->status),DOLLY_TEXT(VIEW_CLICK_TO_COPY));
+    DollyWindowFit fit={0};
+    const char *title=DOLLY_TEXT(VIEW_INFO_TITLE);
+    const LONG available=(LONG)screen->Height-top;
+    int use_room=0;
     v->visual=GetVisualInfo(screen,TAG_DONE);
-    if(!v->visual){inventory_close(v);return 0;}
+    if(!v->visual)goto layout_error;
+retry_inventory_window:
+    if(use_room){height=available;width=screen->Width;}
+    if(!dolly_amiga_window_fits(&fit,v->hfs_file?220:INV_MIN_WIDTH,v->hfs_file?100:INV_MIN_HEIGHT,screen->Width,available))goto layout_error;
     v->window=OpenWindowTags(NULL,
                   WA_PubScreen,(ULONG)screen,
-                  WA_Title,(ULONG)DOLLY_TEXT(VIEW_INFO_TITLE),
+                  WA_Title,(ULONG)title,
                   WA_Left,(ULONG)((screen->Width-width)/2),WA_Top,(ULONG)top,
                   WA_Width,(ULONG)width,WA_Height,(ULONG)height,
                   WA_MinWidth,v->hfs_file?220:INV_MIN_WIDTH,WA_MinHeight,v->hfs_file?100:INV_MIN_HEIGHT,
@@ -1279,18 +1287,27 @@ static int inventory_open(DollyNativeInventoryView *v,
                            IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|IDCMP_NEWSIZE|
                            IDCMP_MENUPICK,
                   TAG_DONE);
-    if(!v->window){inventory_close(v);return 0;}
-    dolly_amiga_window_font(v->window,0);
+    if(!v->window)goto layout_error;
+    SetFont(v->window->RPort,v->use_topaz?dolly_amiga_topaz():dolly_amiga_font(0));
     {
         struct Window *w=v->window;
-        LONG available=(LONG)screen->Height-top;
         LONG minimum=minimum_height(w), min_width=INV_MIN_WIDTH;
         if(v->hfs_file)hfs_inventory_minimum(v,&min_width,&minimum);
-        if(minimum>w->Height || min_width>w->Width ||
-           !WindowLimits(w,min_width,minimum,screen->Width,available)) {
-            inventory_close(v);
-            return 0;
+        if(!dolly_amiga_window_fits(&fit,min_width,minimum,w->Width,w->Height)) {
+            dolly_amiga_frame_close(w);
+            v->window=NULL;
+            if(!use_room && min_width<=screen->Width && minimum<=available) {
+                use_room=1;
+                goto retry_inventory_window;
+            }
+            if(!v->use_topaz && dolly_amiga_topaz() && dolly_amiga_topaz()!=dolly_amiga_font(0)) {
+                v->use_topaz=use_room=1;
+                goto retry_inventory_window;
+            }
+            (void)dolly_amiga_window_fits(&fit,min_width,minimum,screen->Width,available);
+            goto layout_error;
         }
+        if(!WindowLimits(w,min_width,minimum,screen->Width,available))goto layout_error;
     }
     if(v->hfs_file) {
         if(rebuild_hfs_inventory(v))return 1;
@@ -1304,6 +1321,10 @@ static int inventory_open(DollyNativeInventoryView *v,
         return 0;
     }
     return 1;
+layout_error:
+    dolly_amiga_window_error(parent,title,&fit,v->use_topaz);
+    inventory_close(v);
+    return 0;
 }
 static void inventory_pump(DollyNativeInventoryView *v) {
     struct IntuiMessage *msg;
@@ -1368,7 +1389,7 @@ static void inventory_refresh_font(DollyNativeInventoryView *v) {
     struct Window *w=v->window;
     LONG minimum,available;
     if(!w)return;
-    dolly_amiga_window_font(w,0);
+    SetFont(w->RPort,v->use_topaz?dolly_amiga_topaz():dolly_amiga_font(0));
     minimum=minimum_height(w);
     available=(LONG)w->WScreen->Height-w->TopEdge;
     LONG min_width=INV_MIN_WIDTH;

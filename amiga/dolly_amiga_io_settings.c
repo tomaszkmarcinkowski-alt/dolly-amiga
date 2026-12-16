@@ -155,16 +155,16 @@ typedef struct SettingsHelpArea {
     WORD left,top,right,bottom;
 } SettingsHelpArea;
 
-static LONG text_width(struct Screen *screen,const char *text) {
+static LONG text_width(struct Screen *screen,struct TextFont *font,const char *text) {
     struct RastPort rp=screen->RastPort;
-    SetFont(&rp,dolly_amiga_font(0));
+    SetFont(&rp,font);
     return TextLength(&rp,(STRPTR)text,(ULONG)strlen(text));
 }
-static LONG widest(struct Screen *screen,const char *const *items,unsigned count) {
+static LONG widest(struct Screen *screen,struct TextFont *font,const char *const *items,unsigned count) {
     unsigned i;
     LONG width=0;
     for(i=0;i<count;++i) {
-        LONG value=text_width(screen,items[i]);
+        LONG value=text_width(screen,font,items[i]);
         if(value>width)width=value;
     }
     return width;
@@ -254,8 +254,6 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
     for(i=0;i<sizeof(help_labels)/sizeof(help_labels[0]);++i)help_labels[i]=dolly_amiga_text(help_text[i]);
     for(i=0;i<SETTINGS_PAGE_COUNT;++i)page_labels[i]=dolly_amiga_text(settings_pages[i]);
     page_labels[SETTINGS_PAGE_COUNT]=NULL;
-    const LONG font_button_width=widest(screen,font_buttons,2)+18;
-    const LONG reset_font_width=text_width(screen,reset_font_label)+18;
     uint32_t values[3];
     int done=0,has_device=0,legacy=legacy_override,page_attached=0;
     int verify=verify_writes,suppress_warning=suppress_same_unit_warning;
@@ -275,31 +273,37 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
                  (unsigned long)device.unit);
     else strcpy(title,DOLLY_TEXT(DIALOG_SETTINGS_TITLE));
     legend=has_device?DOLLY_TEXT(DIALOG_LEGEND_AUTO):DOLLY_TEXT(DIALOG_LEGEND_SOURCE);
-    label_width=widest(screen,field_labels,3);
-    field_width=text_width(screen,"0x00000000")+14;
-    button_width=widest(screen,button_text,3)+18;
-    check_width=28+widest(screen,check_text,sizeof(check_labels)/sizeof(check_labels[0]));
-    const LONG center_width=28+text_width(screen,center_label);
-    const LONG font_row_width=font_button_width+reset_font_width+22+widest(screen,(const char *const[]){dolly_amiga_text(default_font_labels[0]),dolly_amiga_text(default_font_labels[1])},2);
-    const LONG cycle_width=widest(screen,page_labels,SETTINGS_PAGE_COUNT)+38;
+    struct TextFont *font=dolly_amiga_font(0);
+    DollyWindowFit fit={0};
+    int use_topaz=0,report_error=0;
+    pens=GetScreenDrawInfo(screen);
+    if(!pens){report_error=1;goto cleanup;}
+measure_settings:
+    ;
+    const LONG font_button_width=widest(screen,font,font_buttons,2)+18;
+    const LONG reset_font_width=text_width(screen,font,reset_font_label)+18;
+    label_width=widest(screen,font,field_labels,3);
+    field_width=text_width(screen,font,"0x00000000")+14;
+    button_width=widest(screen,font,button_text,3)+18;
+    check_width=28+widest(screen,font,check_text,sizeof(check_labels)/sizeof(check_labels[0]));
+    const LONG center_width=28+text_width(screen,font,center_label);
+    const LONG font_row_width=font_button_width+reset_font_width+22+widest(screen,font,(const char *const[]){dolly_amiga_text(default_font_labels[0]),dolly_amiga_text(default_font_labels[1])},2);
+    const LONG cycle_width=widest(screen,font,page_labels,SETTINGS_PAGE_COUNT)+38;
     LONG minimum_content_width=font_row_width;
     if(minimum_content_width<label_width+12+field_width)minimum_content_width=label_width+12+field_width;
     if(minimum_content_width<center_width)minimum_content_width=center_width;
     if(minimum_content_width<check_width)minimum_content_width=check_width;
     if(minimum_content_width<3*button_width+2*BUTTON_GAP)
         minimum_content_width=3*button_width+2*BUTTON_GAP;
-    content_width=widest(screen,help_labels,sizeof(help_text)/sizeof(help_text[0]))+12;
-    if(content_width<text_width(screen,legend))content_width=text_width(screen,legend);
+    content_width=widest(screen,font,help_labels,sizeof(help_text)/sizeof(help_text[0]))+12;
+    if(content_width<text_width(screen,font,legend))content_width=text_width(screen,font,legend);
     if(content_width<minimum_content_width)content_width=minimum_content_width;
     for(i=0;i<2;++i)format_font(font_label[i],sizeof(font_label[i]),&fonts[i],i);
 
-    const struct TextFont *font=dolly_amiga_font(0);
     const LONG font_height=font->tf_YSize;
     const LONG window_y=(LONG)screen->BarHeight+1;
     const LONG title_font=screen->Font?screen->Font->ta_YSize:font_height;
     const LONG available=(LONG)screen->Height-window_y-screen->WBorTop-title_font-1-screen->WBorBottom;
-    pens=GetScreenDrawInfo(screen);
-    if(!pens)goto cleanup;
     const LONG margin_y=dolly_amiga_group_margin_y(pens);
     const LONG heading=font_height+margin_y;
     const LONG group_tail=2*margin_y+2;
@@ -319,25 +323,34 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
     const LONG horizontal_padding=2*(side_gap+inset);
     const LONG max_content_width=(LONG)screen->Width-screen->WBorLeft-screen->WBorRight-horizontal_padding;
     if(minimum_content_width<cycle_width-2*inset)minimum_content_width=cycle_width-2*inset;
-    if(max_content_width<minimum_content_width)goto cleanup;
     if(content_width<minimum_content_width)content_width=minimum_content_width;
     if(content_width>max_content_width)content_width=max_content_width;
     client_width=content_width+horizontal_padding;
     client_height=TOP_GAP+row_height+ROW_GAP+heading+page_height+group_tail+
                   group_gap+heading+status_height+group_tail+bottom_gap;
-    if(client_height>available)goto cleanup;
+    const LONG borders=screen->WBorLeft+screen->WBorRight+horizontal_padding;
+    const LONG vertical=screen->Height-window_y-available;
+    if(!dolly_amiga_window_fits(&fit,minimum_content_width+borders,client_height+vertical,
+                              screen->Width,screen->Height-window_y)) {
+        if(!use_topaz && dolly_amiga_topaz() && font!=dolly_amiga_topaz()) {
+            font=dolly_amiga_topaz();
+            use_topaz=1;
+            goto measure_settings;
+        }
+        report_error=1;goto cleanup;
+    }
     visual=GetVisualInfo(screen,TAG_DONE);
-    if(!visual)goto cleanup;
+    if(!visual){report_error=1;goto cleanup;}
     window=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,WA_Title,(ULONG)title,
         WA_Top,(ULONG)window_y,WA_InnerWidth,(ULONG)client_width,WA_InnerHeight,(ULONG)client_height,WA_Activate,TRUE,WA_CloseGadget,TRUE,
         WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_SmartRefresh,TRUE,WA_ReportMouse,TRUE,
         WA_IDCMP,IDCMP_GADGETUP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|IDCMP_MOUSEMOVE,TAG_DONE);
-    if(!window)goto cleanup;
+    if(!window){report_error=1;goto cleanup;}
     last=CreateContext(&gadgets);
     if(!last)goto cleanup;
     ng.ng_VisualInfo=visual;
-    dolly_amiga_window_font(window,0);
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
+    SetFont(window->RPort,font);
+    ng.ng_TextAttr=use_topaz?dolly_amiga_topaz_attr():dolly_amiga_text_attr(0);
     left=window->BorderLeft+side_gap+inset;
     y=window->BorderTop+TOP_GAP;
     const LONG frame_left=left-inset,frame_right=left+content_width+inset-1;
@@ -390,7 +403,7 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
             ng.ng_GadgetText=(STRPTR)check_text[i];ng.ng_Flags=PLACETEXT_RIGHT;
             last=CreateGadget(CHECKBOX_KIND,last,&ng,GTCB_Checked,(ULONG)checked[i],TAG_DONE);
             if(!last)goto cleanup;
-            areas[3+i]=(SettingsHelpArea){left,y,left+28+text_width(screen,check_text[i]),y+checkbox_height};
+            areas[3+i]=(SettingsHelpArea){left,y,left+28+text_width(screen,font,check_text[i]),y+checkbox_height};
             y+=checkbox_step;
         }
     }
@@ -584,4 +597,5 @@ cleanup:
     if(gadgets)FreeGadgets(gadgets);
     if(visual)FreeVisualInfo(visual);
     if(pens)FreeScreenDrawInfo(screen,pens);
+    if(report_error)dolly_amiga_window_error(NULL,title,&fit,use_topaz);
 }

@@ -1128,3 +1128,26 @@ IMGRC_APM_CHOICES_FAIL	Nelze připravit možnosti exportu Macintosh.
 IMGRC_MAC_RAW_LIMIT	Žádný export Macintosh se nevejde do jediného souboru RAW menšího než 2 GiB.
 IMGRC_NEEDS_RAW	Zvolte obraz RAW. Export ShapeShifter používá jediný soubor RAW menší než 2 GiB.
 IMGRC_MAC_CONFIRM_FAIL	Nelze shromáždit varování o exportu Macintosh.
+RELOC_FFS_DATA	Přesun dat OFS/FFS
+RELOC_FFS_BITMAP	Přesun bitové mapy FFS
+RELOC_PFS_DATA	Přesun bloků PFS/3
+RELOC_PFS_VERIFY	Dolly přesune celé souvislé bloky souborů. Kontrolní čtení cíle je povinné.
+RELOC_SFS_DATA	Přesun bloků SFS
+WIN_GEOMETRY_WIDTH	nedostatečná šířka
+WIN_GEOMETRY_HEIGHT	nedostatečná výška
+WIN_GEOMETRY_BOTH	nedostatečná šířka a výška
+WIN_OPEN_FAILED	%s: Okno nelze otevřít.
+WIN_GEOMETRY_FAILED	%s: %s.\nNutné: %ld x %ld. Dostupné: %ld x %ld.
+WIN_TOPAZ_TRIED	Pokus s Topaz/8 nepomohl.
+VET_SNAPSHOT_TITLE	Záloha metadat pro Unformat
+VET_SNAPSHOT_SAVE	Uložit zálohu metadat
+VET_SNAPSHOT_SAVE_DESC	Uložit metadata a kontrolní součty bez obsahu souborů. Zdroj zůstane beze změny.
+VET_SNAPSHOT_LOAD	Obnovit ze zálohy metadat
+VET_SNAPSHOT_LOAD_DESC	Porovnat zálohu s aktuálním obrazem. Obnova zapisuje pouze do nového souboru.
+VET_SNAPSHOT_DATED	Datum zálohy: %s %s. Obnovit tento stav adresářů do nového souboru? Zdroj i záloha zůstanou beze změny.
+VET_SNAPSHOT_REFUSED	Výsledek se nepodařilo ověřit nebo uložit. Zdroj ani existující soubory se nezměnily.
+VET_SNAPSHOT_SAVED	Záloha metadat pro Unformat byla uložena a ověřena.
+VET_SNAPSHOT_UNCERTAIN	Byl uložen nový soubor, ale po opětovném otevření se jej nepodařilo ověřit. Nepoužívejte jej jako ověřenou zálohu.
+VET_SNAPSHOT_COPY_VERIFIED	Obnovená kopie byla ověřena. Zdroj i záloha zůstaly beze změny.
+XFER_PFS_RESIZE_CHECK	Kontrola alokace bloků a dat PFS/3...
+XFER_PFS_RESIZE_RECHECK	Opětovná kontrola dat PFS/3 před zápisem...
