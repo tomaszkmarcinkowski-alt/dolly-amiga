@@ -91,3 +91,21 @@ the main actions stayed aligned with Cancel. Both compact and
 resized views retained the five-pixel window insets. The combined
 release preflight includes real operations
 on disposable images; see [Alpha 13 qualification](RELEASE_ALPHA13.md).
+
+## Smallest useful size
+
+The two panes now reserve space for a readable truncated caption and a
+32-digit-wide details column (measured in the actual dialog font).
+Optional footer rows count against the window's minimum but only consume
+space when the selected row uses them. The right pane does not repeat a
+truncated caption when the message already begins with that caption.
+
+With 640×256 Topaz/8 under AmigaOS 3.2 in WinUAE, the actual Clone and
+Resize Review stopped at 428×140 instead of 342×114. At that size the
+two rails are both 84 pixels high and the two action buttons are aligned.
+This was a layout test; the clone was not approved.
+
+Interactive resize detaches the old GadTools controls at SIZEVERIFY and
+refreshes the window frame before attaching the new layout. This keeps
+old rail graphics off the bottom border. Two shrinks to 428×140 in
+WinUAE 3.2 at 640×256 Topaz/8 left a clean border.

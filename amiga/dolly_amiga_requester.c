@@ -850,10 +850,11 @@ typedef struct WarningView {
     struct List labels;
     APTR visual;
     LONG x,y,width,height,list_slot_height,row,button_y,list_min,detail_min,body_bottom,footer_min;
-    unsigned footer_extras;
+    unsigned footer_extras,footer_extras_max;
     unsigned selected,first_line,visible_lines,linked_warnings;
     LONG split_per_mille,drag_x,drag_offset;
-    int dragging,guide,retain_top,retain_detail,scroll_held;
+    int dragging,guide,retain_top,retain_detail,scroll_held,detached,detached_has_top;
+    ULONG detached_top;
     unsigned remaining,alternate_option;
     char timed_label[128];
     int mount_checked,restore_checked;
@@ -939,15 +940,20 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
                           warning_cycle_label_width(v->window->RPort,cycle)+6:0;
     const char *close_label=information?DOLLY_TEXT(DIALOG_CLOSE):DOLLY_TEXT(CANCEL);
     LONG cancel_width=TextLength(v->window->RPort,(STRPTR)close_label,strlen(close_label))+20;
-    ULONG list_top=0;
-    int use_top=v->retain_top && v->list && GadToolsBase->lib_Version>=39 &&
-        GT_GetGadgetAttrs(v->list,v->window,NULL,GTLV_Top,(ULONG)&list_top,TAG_DONE)==1;
+    ULONG list_top=v->detached?v->detached_top:0;
+    int use_top=v->retain_top && (v->detached?v->detached_has_top:
+        v->list && GadToolsBase->lib_Version>=39 &&
+        GT_GetGadgetAttrs(v->list,v->window,NULL,GTLV_Top,(ULONG)&list_top,TAG_DONE)==1);
     v->retain_top=0;
     v->list=NULL;
     if(v->gadgets) {
-        RemoveGList(v->window,v->gadgets,-1);
+        if(!v->detached)RemoveGList(v->window,v->gadgets,-1);
         FreeGadgets(v->gadgets);
         v->gadgets=NULL;
+    }
+    if(v->detached) {
+        RefreshWindowFrame(v->window);
+        v->detached=v->detached_has_top=0;
     }
     /* GadTools must release the old list before nodes are appended. */
     while(v->linked_warnings<warnings->count) {
@@ -963,6 +969,12 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
     ng.ng_LeftEdge=(WORD)left;
     ng.ng_TopEdge=(WORD)v->y;
     ng.ng_Width=(WORD)(v->x-left-WARN_SPLIT_BAND);
+    /* Optional footer rows belong only to the selected warning. Recover
+     * their space for the text when the row has no extra controls. */
+    v->footer_extras=(unsigned)(warnings->mount_destination && warning==warnings->mount_summary)+
+                     (unsigned)(warnings->select_restore_file && warning==warnings->restore_summary);
+    v->list_slot_height=v->button_y-v->y-WARN_REVIEW_PAD-
+                  (LONG)v->footer_extras*(v->row+WARN_FOOTER_ROW_GAP);
     ng.ng_Height=(WORD)v->list_slot_height;
     ng.ng_GadgetID=WARN_LIST;
     ng.ng_VisualInfo=v->visual;
@@ -1167,21 +1179,25 @@ static void measure_warning_view(WarningView *v,struct RastPort *rp,
     DollyWarning *const *items=warnings->choices?warnings->choices:warnings->items;
     v->row=rp->TxHeight+5;
     /* Warning captions ellipsize and expose their full text in the detail
-     * pane. Reserve four readable glyphs and the omission marker, not a
+     * pane. Reserve eight readable glyphs and the omission marker, not a
      * full translated destination caption, plus the native list rail. */
-    v->list_min=warning_label_width(rp,"WWWW...")+
+    v->list_min=warning_label_width(rp,"WWWWWWWW...")+
                 WARN_LIST_SCROLL_WIDTH+WARN_LIST_TEXT_INSET+4;
     const LONG cancel_width=warning_label_width(rp,warnings->information_only?
                             DOLLY_TEXT(DIALOG_CLOSE):DOLLY_TEXT(CANCEL))+20;
-    v->detail_min=230;
+    /* Keep a useful reading column at the minimum width. The list and
+     * detail each have a native scroll rail; it is not text space. */
+    v->detail_min=warning_label_width(rp,"00000000000000000000000000000000")+
+                  WARN_SCROLL_WIDTH+12;
+    if(v->detail_min<230)v->detail_min=230;
     v->footer_min=cancel_width+8;
-    v->footer_extras=0;
+    v->footer_extras_max=0;
     for(i=0;i<warnings->count;++i) {
         const DollyWarning *warning=items[i];
         const int mounts=warnings->mount_destination && warning==warnings->mount_summary;
         const int restores=warnings->select_restore_file && warning==warnings->restore_summary;
         const unsigned extras=(unsigned)mounts+(unsigned)restores;
-        if(extras>v->footer_extras)v->footer_extras=extras;
+        if(extras>v->footer_extras_max)v->footer_extras_max=extras;
         if(warnings->information_only)continue;
         const char *button=warnings->action_all?warnings->action_all:
                            warning->button?warning->button:DOLLY_TEXT(DIALOG_PROCEED);
@@ -1218,7 +1234,7 @@ static void warning_view_minimum(const WarningView *v,LONG *width,LONG *height) 
     *width=v->list_min+v->detail_min+18;
     const LONG footer_width=v->footer_min+18-WARN_SPLIT_BAND;
     if(*width<footer_width)*width=footer_width;
-    *height=5*v->row+28+(LONG)v->footer_extras*(v->row+WARN_FOOTER_ROW_GAP);
+    *height=7*v->row+28+(LONG)v->footer_extras_max*(v->row+WARN_FOOTER_ROW_GAP);
 }
 
 /* Only the rubber-band line is drawn during pointer movement. The real
@@ -1252,9 +1268,9 @@ static int layout_warning_view(WarningView *v) {
     v->width=width-list_width;
     v->y=w->BorderTop+WARN_REVIEW_PAD;
     v->button_y=w->Height-w->BorderBottom-v->row-WARN_REVIEW_PAD;
-    v->list_slot_height=v->height=v->button_y-v->y-WARN_REVIEW_PAD-
-                  (LONG)v->footer_extras*(v->row+WARN_FOOTER_ROW_GAP);
-    if(v->height<3*v->row+9)return 0;
+    /* Worst case for the current review, independent of the selected row. */
+    if(v->button_y-v->y-WARN_REVIEW_PAD-
+       (LONG)v->footer_extras_max*(v->row+WARN_FOOTER_ROW_GAP)<5*v->row+9)return 0;
     return 1;
 }
 
@@ -1273,6 +1289,7 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
     unsigned count=0,pending=0,line_capacity=0;
     int timer_open=0,ticking=0;
     int result=(warnings->action_all || warnings->resolve_rows)?-1:0,done=0,rebuild=1;
+    int sizing=0;
     char *marked=NULL;
     size_t marked_capacity=0;
     WarningSpan *lines=NULL;
@@ -1377,7 +1394,7 @@ measure_review:
         WA_MaxHeight,(ULONG)max_height,WA_SizeGadget,TRUE,WA_SizeBBottom,TRUE,
         WA_Activate,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_CloseGadget,TRUE,WA_SmartRefresh,TRUE,
         WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|CYCLEIDCMP|SCROLLERIDCMP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
-                 IDCMP_RAWKEY|IDCMP_NEWSIZE|IDCMP_MOUSEMOVE|IDCMP_MOUSEBUTTONS|IDCMP_INACTIVEWINDOW,TAG_DONE);
+                 IDCMP_RAWKEY|IDCMP_SIZEVERIFY|IDCMP_NEWSIZE|IDCMP_MOUSEMOVE|IDCMP_MOUSEBUTTONS|IDCMP_INACTIVEWINDOW,TAG_DONE);
         if(!v.window){window_failure=1;goto out;}
         position_open_message(parent,v.window);
         SetFont(v.window->RPort,font);
@@ -1407,13 +1424,21 @@ measure_review:
         }
         if(!timed && !ticking)v.remaining=0;
         unsigned remaining=timed?v.remaining:0;
-        if(rebuild && !v.dragging && !v.scroll_held) {
+        if(rebuild && !sizing && !v.dragging && !v.scroll_held) {
             const int can_act=can_select && !remaining;
             if(!warning_controls(&v,warnings,warning,remaining,can_act))break;
             const char *body=warnings->row_details?
                 warnings->row_details(warning,warnings->row_details_context):warning->text;
             const char *full_caption=warning_caption(v.window->RPort,warning,
                 warning_caption_width(&v),NULL)?warning->title:NULL;
+            if(full_caption && body) {
+                const size_t n=strlen(full_caption);
+                /* A summary often already starts with its caption, either
+                 * as a heading or as the first words of the explanation. */
+                if(strncmp(body,full_caption,n)==0 &&
+                   strchr(" \t\n\r:.,;!?",body[n])!=NULL)
+                    full_caption=NULL;
+            }
             size_t anchor=0;
             if(v.retain_detail && v.first_line<count && lines[v.first_line].offset>body_prefix)
                 anchor=lines[v.first_line].offset-body_prefix;
@@ -1449,16 +1474,33 @@ measure_review:
                 const UWORD gadget_id=((struct Gadget *)msg->IAddress)->GadgetID;
                 if(cls==IDCMP_GADGETUP || gadget_id==WARN_SCROLL)id=gadget_id;
             } else if(cls==IDCMP_MOUSEMOVE && msg->IAddress==v.scroll)id=WARN_SCROLL;
+            if(cls==IDCMP_SIZEVERIFY) {
+                /* Detach before replying. Intuition's shrink redraw would
+                 * otherwise paint the old list/rail into the size border. */
+                if(v.guide)warning_split_guide(&v);
+                if(v.dragging)ReportMouse(FALSE,v.window);
+                v.dragging=v.scroll_held=0;
+                if(v.gadgets && !v.detached) {
+                    v.detached_has_top=v.list && GadToolsBase->lib_Version>=39 &&
+                        GT_GetGadgetAttrs(v.list,v.window,NULL,GTLV_Top,
+                                          (ULONG)&v.detached_top,TAG_DONE)==1;
+                    RemoveGList(v.window,v.gadgets,-1);
+                    v.detached=1;
+                }
+                sizing=1;
+            }
             if(cls==IDCMP_REFRESHWINDOW) {
                 GT_BeginRefresh(v.window);
                 GT_EndRefresh(v.window,TRUE);
             }
             GT_ReplyIMsg(msg);
-            if(cls==IDCMP_CLOSEWINDOW || (cls==IDCMP_RAWKEY && code==0x45) || id==WARN_CANCEL) {
+            if(cls==IDCMP_CLOSEWINDOW || (cls==IDCMP_RAWKEY && code==0x45) ||
+               (!sizing && !v.detached && !rebuild && id==WARN_CANCEL)) {
                 if(warnings->information_only)result=1;
                 done=1;
                 break;
             }
+            if(sizing && cls!=IDCMP_NEWSIZE)continue;
             if(v.dragging) {
                 if(cls==IDCMP_MOUSEMOVE || (cls==IDCMP_MOUSEBUTTONS && code==SELECTUP)) {
                     const LONG origin=v.window->BorderLeft+12;
@@ -1501,6 +1543,7 @@ measure_review:
                 continue;
             }
             if(cls==IDCMP_NEWSIZE) {
+                sizing=0;
                 v.scroll_held=0;
                 if(!layout_warning_view(&v))done=1;
                 v.retain_top=v.retain_detail=1;
@@ -1508,6 +1551,9 @@ measure_review:
                 continue;
             }
             if(cls==IDCMP_INACTIVEWINDOW)v.scroll_held=0;
+            /* Ignore input queued by the old scrollbar during resize.
+             * Its wrapped lines and the newly sized viewport disagree. */
+            if(rebuild && id==WARN_SCROLL)continue;
             if(id==WARN_SCROLL) {
                 if(cls==IDCMP_GADGETDOWN)v.scroll_held=1;
                 if(cls==IDCMP_GADGETUP)v.scroll_held=0;
