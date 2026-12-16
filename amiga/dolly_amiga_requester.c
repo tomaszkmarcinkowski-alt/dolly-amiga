@@ -837,7 +837,7 @@ DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
 
 enum { WARN_LIST=1,WARN_ACTION,WARN_SETTINGS,WARN_SCROLL,WARN_CANCEL,WARN_KEEP,WARN_MOUNT, WARN_SAVE_RESTORE,WARN_SELECT_RESTORE,WARN_ALTERNATE_ALL,WARN_ALTERNATE_CYCLE };
 enum { WARN_MOUNT_WIDTH=26, WARN_LIST_TEXT_INSET=10, WARN_LIST_SCROLL_WIDTH=16,
-       WARN_MARKED_BODY=768, WARN_SPLIT_BAND=6, WARN_SPLIT_AXIS=4, WARN_SCROLL_WIDTH=16,
+       WARN_MARKED_BODY=768, WARN_SPLIT_BAND=6, WARN_SPLIT_AXIS=4, WARN_SCROLL_WIDTH=16, WARN_REVIEW_PAD=5, WARN_FOOTER_ROW_GAP=4,
        WARN_SCROLL_ARROW_HEIGHT=8 };
 #define mount_label DOLLY_TEXT(DIALOG_MOUNT)
 #define restore_label DOLLY_TEXT(DIALOG_SAVE_RESTORE)
@@ -849,12 +849,13 @@ typedef struct WarningView {
     struct Gadget *gadgets,*action,*settings,*scroll,*list;
     struct List labels;
     APTR visual;
-    LONG x,y,width,height,list_slot_height,row,button_y,list_min,detail_min,body_bottom;
+    LONG x,y,width,height,list_slot_height,row,button_y,list_min,detail_min,body_bottom,footer_min;
+    unsigned footer_extras;
     unsigned selected,first_line,visible_lines,linked_warnings;
     LONG split_per_mille,drag_x,drag_offset;
     int dragging,guide,retain_top,retain_detail,scroll_held;
     unsigned remaining,alternate_option;
-    char timed_label[40];
+    char timed_label[128];
     int mount_checked,restore_checked;
 } WarningView;
 
@@ -916,14 +917,12 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
     LONG left=v->window->BorderLeft+6;
     const int information=warnings->information_only;
     const DollyWarningCycle *cycle=!information?warnings->alternate_cycle:NULL;
-    const LONG cycle_extra=cycle?warning_cycle_width(v->window->RPort,cycle)+
-                          warning_cycle_label_width(v->window->RPort,cycle)+6:0;
     const char *button=warnings->action_all?warnings->action_all:
                        warning->button?warning->button:DOLLY_TEXT(DIALOG_PROCEED);
     LONG action_width=information?0:TextLength(v->window->RPort,(STRPTR)button,strlen(button))+14;
     if(!information && (warnings->action_all?warnings->action_all_delay:warning->delay_seconds)) {
         if(remaining) {
-            snprintf(v->timed_label,sizeof(v->timed_label),"%.24s (%u)",button,remaining);
+            snprintf(v->timed_label,sizeof(v->timed_label),"%s (%u)",button,remaining);
             button=v->timed_label;
         }
         char delay[16];
@@ -936,6 +935,8 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
         !warnings->action_all && warning->can_keep?DOLLY_TEXT(DIALOG_KEEP):warning->settings?DOLLY_TEXT(SETTINGS):NULL;
     LONG alternate_width=alternate && !warning->confirmed?
                          TextLength(v->window->RPort,(STRPTR)alternate,strlen(alternate))+14:0;
+    const LONG cycle_extra=cycle && alternate_width?warning_cycle_width(v->window->RPort,cycle)+
+                          warning_cycle_label_width(v->window->RPort,cycle)+6:0;
     const char *close_label=information?DOLLY_TEXT(DIALOG_CLOSE):DOLLY_TEXT(CANCEL);
     LONG cancel_width=TextLength(v->window->RPort,(STRPTR)close_label,strlen(close_label))+20;
     ULONG list_top=0;
@@ -956,8 +957,9 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
     for(i=0;i<warnings->count;++i)
         (void)warning_caption(v->window->RPort,items[i],warning_caption_width(v),items[i]->row);
     last=CreateContext(&v->gadgets);
-    if(!last || action_width+alternate_width+cycle_extra+20>
-                v->width-WARN_SCROLL_WIDTH)return 0;
+    const LONG cancel_x=v->x+v->width-cancel_width;
+    if(!last || left+action_width+alternate_width+cycle_extra+
+        (alternate_width?6:0)+8>cancel_x)return 0;
     ng.ng_LeftEdge=(WORD)left;
     ng.ng_TopEdge=(WORD)v->y;
     ng.ng_Width=(WORD)(v->x-left-WARN_SPLIT_BAND);
@@ -979,22 +981,22 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
         if(bottom>drawn_height && bottom<=v->list_slot_height)drawn_height=bottom;
     }
     v->height=drawn_height?drawn_height:v->list_slot_height;
-    v->button_y=v->y+v->height-v->row-4;
+    const LONG extra_y=v->button_y-(LONG)v->footer_extras*(v->row+WARN_FOOTER_ROW_GAP);
     v->action=NULL;
     v->settings=NULL;
     if(!information) {
-        v->action=last=warning_button(v,last,WARN_ACTION,v->x+4,v->button_y,action_width,button,!can_act);
+        v->action=last=warning_button(v,last,WARN_ACTION,left,v->button_y,action_width,button,!can_act);
         if(!last)return 0;
     }
     if(alternate_width) {
         v->settings=last=warning_button(v,last,whole_alternate?WARN_ALTERNATE_ALL:
                                        !warnings->action_all && warning->can_keep?WARN_KEEP:WARN_SETTINGS,
-                                       v->x+10+action_width,v->button_y,alternate_width,alternate,
+                                       left+6+action_width,v->button_y,alternate_width,alternate,
                                        !can_act || (cycle && !(cycle->eligible&(1u<<v->alternate_option))));
         if(!last)return 0;
     }
     if(cycle && alternate_width) {
-        ng.ng_LeftEdge=(WORD)(v->x+16+action_width+alternate_width+
+        ng.ng_LeftEdge=(WORD)(left+12+action_width+alternate_width+
                                warning_cycle_label_width(v->window->RPort,cycle));
         ng.ng_TopEdge=(WORD)v->button_y;
         ng.ng_Width=(WORD)warning_cycle_width(v->window->RPort,cycle);
@@ -1007,12 +1009,12 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
                           GA_Disabled,(ULONG)(!can_act || cycle->eligible!=3u),TAG_DONE);
         if(!last)return 0;
     }
-    last=warning_button(v,last,WARN_CANCEL,v->x+v->width-cancel_width,
-                         v->y+v->height+5,cancel_width,close_label,0);
+    last=warning_button(v,last,WARN_CANCEL,cancel_x,
+                         v->button_y,cancel_width,close_label,0);
     if(!last)return 0;
     if(warnings->mount_destination && warning==warnings->mount_summary) {
-        ng.ng_LeftEdge=(WORD)(v->x+6);
-        ng.ng_TopEdge=(WORD)(v->button_y-v->row-4);
+        ng.ng_LeftEdge=(WORD)(left+2);
+        ng.ng_TopEdge=(WORD)extra_y;
         ng.ng_Width=WARN_MOUNT_WIDTH;
         ng.ng_Height=(WORD)v->row;
         ng.ng_GadgetID=WARN_MOUNT;
@@ -1022,8 +1024,9 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
         if(!last)return 0;
     }
     if(warnings->select_restore_file && warning==warnings->restore_summary) {
-        const LONG row=v->button_y-v->row-4;
-        ng.ng_LeftEdge=(WORD)(v->x+6);
+        const LONG row=extra_y+((warnings->mount_destination && warning==warnings->mount_summary)?
+                                 v->row+WARN_FOOTER_ROW_GAP:0);
+        ng.ng_LeftEdge=(WORD)(left+2);
         ng.ng_TopEdge=(WORD)row;
         ng.ng_Width=WARN_MOUNT_WIDTH;
         ng.ng_Height=(WORD)v->row;
@@ -1035,18 +1038,15 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
         if(v->restore_checked) {
             const LONG width=TextLength(v->window->RPort,(STRPTR)restore_pick,strlen(restore_pick))+14;
             last=warning_button(v,last,WARN_SELECT_RESTORE,
-                                v->x+v->width-WARN_SCROLL_WIDTH-width-6,row,width,restore_pick,0);
+                                v->x+v->width-width,row,width,restore_pick,0);
             if(!last)return 0;
         }
     }
-    v->body_bottom=information?v->y+v->height-3:v->button_y-3;
-    if((warnings->mount_destination && warning==warnings->mount_summary) ||
-       (warnings->select_restore_file && warning==warnings->restore_summary))
-        v->body_bottom=v->button_y-v->row-6;
+    v->body_bottom=v->y+v->height-3;
     if(v->body_bottom-v->y-6<v->row)return 0;
     v->visible_lines=(unsigned)((v->body_bottom-v->y-6)/v->row);
     /* Join a native rail to the outside of the detail frame, like LISTVIEW.
-     * The action footer is part of the frame but not of the scrolling body. */
+     * The fixed action footer is outside the scrolling frame. */
     ng.ng_LeftEdge=(WORD)(v->x+v->width-WARN_SCROLL_WIDTH);
     ng.ng_TopEdge=(WORD)v->y;
     ng.ng_Width=WARN_SCROLL_WIDTH;
@@ -1166,42 +1166,59 @@ static void measure_warning_view(WarningView *v,struct RastPort *rp,
     unsigned i;
     DollyWarning *const *items=warnings->choices?warnings->choices:warnings->items;
     v->row=rp->TxHeight+5;
-    v->list_min=warning_label_width(rp,DOLLY_TEXT(DIALOG_DEST_WIDTH))+24;
-    v->detail_min=warning_label_width(rp,DOLLY_TEXT(DIALOG_PROCEED))+14;
-    for(i=0;!warnings->information_only && i<warnings->count;++i) {
+    /* Warning captions ellipsize and expose their full text in the detail
+     * pane. Reserve four readable glyphs and the omission marker, not a
+     * full translated destination caption, plus the native list rail. */
+    v->list_min=warning_label_width(rp,"WWWW...")+
+                WARN_LIST_SCROLL_WIDTH+WARN_LIST_TEXT_INSET+4;
+    const LONG cancel_width=warning_label_width(rp,warnings->information_only?
+                            DOLLY_TEXT(DIALOG_CLOSE):DOLLY_TEXT(CANCEL))+20;
+    v->detail_min=230;
+    v->footer_min=cancel_width+8;
+    v->footer_extras=0;
+    for(i=0;i<warnings->count;++i) {
         const DollyWarning *warning=items[i];
-        LONG width=warning_label_width(rp,warnings->action_all?
-                                       warnings->action_all:warning->button?warning->button:DOLLY_TEXT(DIALOG_PROCEED))+14;
+        const int mounts=warnings->mount_destination && warning==warnings->mount_summary;
+        const int restores=warnings->select_restore_file && warning==warnings->restore_summary;
+        const unsigned extras=(unsigned)mounts+(unsigned)restores;
+        if(extras>v->footer_extras)v->footer_extras=extras;
+        if(warnings->information_only)continue;
+        const char *button=warnings->action_all?warnings->action_all:
+                           warning->button?warning->button:DOLLY_TEXT(DIALOG_PROCEED);
+        const char *alternate=warnings->action_all && warnings->alternate_all?warnings->alternate_all:
+            !warnings->action_all && warning->can_keep?DOLLY_TEXT(DIALOG_KEEP):
+            warning->settings?DOLLY_TEXT(SETTINGS):NULL;
+        LONG width=warning_label_width(rp,button)+14+cancel_width+8;
         unsigned delay=warnings->action_all?warnings->action_all_delay:warning->delay_seconds;
         if(delay) {
             char label[16];
             snprintf(label,sizeof(label)," (%u)",delay);
             width+=warning_label_width(rp,label);
         }
-        if(warnings->action_all) {
-            if(warnings->alternate_all)width+=warning_label_width(rp,warnings->alternate_all)+14;
-            else if(warning->settings)width+=warning_label_width(rp,DOLLY_TEXT(SETTINGS))+14;
+        if(alternate) {
+            width+=warning_label_width(rp,alternate)+20;
             if(warnings->alternate_cycle)width+=warning_cycle_width(rp,warnings->alternate_cycle)+
                                                 warning_cycle_label_width(rp,warnings->alternate_cycle)+6;
-            if(width>v->detail_min)v->detail_min=width;
-            continue;
         }
-        if(warning->can_keep)width+=warning_label_width(rp,DOLLY_TEXT(DIALOG_KEEP))+14;
-        else if(warning->settings)width+=warning_label_width(rp,DOLLY_TEXT(SETTINGS))+14;
-        if(width>v->detail_min)v->detail_min=width;
+        if(width>v->footer_min)v->footer_min=width;
     }
-    v->detail_min+=20;
     if(warnings->mount_destination) {
-        LONG width=warning_label_width(rp,mount_label)+WARN_MOUNT_WIDTH+18;
-        if(width>v->detail_min)v->detail_min=width;
+        const LONG width=warning_label_width(rp,mount_label)+WARN_MOUNT_WIDTH+18;
+        if(width>v->footer_min)v->footer_min=width;
     }
     if(warnings->select_restore_file) {
         const LONG width=warning_label_width(rp,restore_label)+
                          warning_label_width(rp,restore_pick)+WARN_MOUNT_WIDTH+48;
-        if(width>v->detail_min)v->detail_min=width;
+        if(width>v->footer_min)v->footer_min=width;
     }
-    v->detail_min+=WARN_SCROLL_WIDTH;
-    if(v->detail_min<230)v->detail_min=230;
+}
+
+/* Keep the same constraints for the initial requester and continuations. */
+static void warning_view_minimum(const WarningView *v,LONG *width,LONG *height) {
+    *width=v->list_min+v->detail_min+18;
+    const LONG footer_width=v->footer_min+18-WARN_SPLIT_BAND;
+    if(*width<footer_width)*width=footer_width;
+    *height=5*v->row+28+(LONG)v->footer_extras*(v->row+WARN_FOOTER_ROW_GAP);
 }
 
 /* Only the rubber-band line is drawn during pointer movement. The real
@@ -1230,18 +1247,19 @@ static int layout_warning_view(WarningView *v) {
     struct Window *w=v->window;
     LONG width=warning_split_width(v);
     LONG list_width=warning_split_clamp(v,width*v->split_per_mille/1000);
-    if(list_width<v->list_min)return 0;
+    if(list_width<v->list_min || width+WARN_SPLIT_BAND<v->footer_min)return 0;
     v->x=w->BorderLeft+12+list_width;
     v->width=width-list_width;
-    v->y=w->BorderTop+5;
-    v->list_slot_height=v->height=w->Height-w->BorderBottom-v->y-v->row-10;
-    v->button_y=v->y+v->height-v->row-4;
-    if(v->button_y-v->y<3*v->row+9)return 0;
+    v->y=w->BorderTop+WARN_REVIEW_PAD;
+    v->button_y=w->Height-w->BorderBottom-v->row-WARN_REVIEW_PAD;
+    v->list_slot_height=v->height=v->button_y-v->y-WARN_REVIEW_PAD-
+                  (LONG)v->footer_extras*(v->row+WARN_FOOTER_ROW_GAP);
+    if(v->height<3*v->row+9)return 0;
     return 1;
 }
 
 int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
-    WarningView v={.split_per_mille=500};
+    WarningView v={.split_per_mille=250};
     struct Screen *screen=parent->WScreen;
     const DollyEndpoint *settings=NULL;
     struct RastPort measure=screen->RastPort;
@@ -1319,8 +1337,7 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
 measure_review:
     SetFont(&measure,font);
     measure_warning_view(&v,&measure,warnings);
-    min_width=v.list_min+v.detail_min+18;
-    min_height=5*v.row+28;
+    warning_view_minimum(&v,&min_width,&min_height);
     max_width=screen->Width;
     max_height=screen->Height-screen->BarHeight-2;
     const LONG border_w=screen->WBorLeft+screen->WBorRight;
@@ -1549,7 +1566,10 @@ measure_review:
                         }
                         struct Window *w=v.window;
                         measure_warning_view(&v,&measure,warnings);
-                        if(!layout_warning_view(&v) && !v.use_topaz &&
+                        warning_view_minimum(&v,&min_width,&min_height);
+                        if((!dolly_amiga_window_fits(&fit,min_width+w->BorderLeft+w->BorderRight,
+                               min_height+w->BorderTop+w->BorderBottom,w->Width,w->Height) ||
+                            !layout_warning_view(&v)) && !v.use_topaz &&
                            dolly_amiga_topaz() && font!=dolly_amiga_topaz()) {
                             /* Rebuild these controls in-place; the selected
                              * warning and retained divider do not reset. */
@@ -1558,11 +1578,14 @@ measure_review:
                             SetFont(&measure,font);
                             SetFont(w->RPort,font);
                             measure_warning_view(&v,&measure,warnings);
+                            warning_view_minimum(&v,&min_width,&min_height);
                         }
                         if(!dolly_amiga_window_fits(&fit,
-                               v.list_min+v.detail_min+18+w->BorderLeft+w->BorderRight,
-                               5*v.row+28+w->BorderTop+w->BorderBottom,w->Width,w->Height) ||
-                           !layout_warning_view(&v)) {
+                               min_width+w->BorderLeft+w->BorderRight,
+                               min_height+w->BorderTop+w->BorderBottom,w->Width,w->Height) ||
+                           !layout_warning_view(&v) || !WindowLimits(w,
+                               min_width+w->BorderLeft+w->BorderRight,
+                               min_height+w->BorderTop+w->BorderBottom,max_width,max_height)) {
                             window_failure=1;done=1;result=0;continue;
                         }
                         if(warnings->count>before)v.selected=before;

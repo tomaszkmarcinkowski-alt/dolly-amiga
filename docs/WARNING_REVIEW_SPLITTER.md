@@ -3,8 +3,8 @@
 Drag the three dots between the warning list and details. The six-pixel
 hit area has no border.
 The full gap is draggable without covering the list scrollbar. It starts at
-50:50, constrained by the minimum width of the current font and action
-labels. Only a guide line moves during the drag. Release to apply; resizing
+25% list and 75% details, constrained by the minimum width of the current
+font and controls. Only a guide line moves during the drag. Release to apply; resizing
 the whole window preserves the ratio where the minimum sizes permit it.
 The divider and details box match the rendered ListView's height, including
 when GadTools rounds the list down to a whole number of font rows.
@@ -60,10 +60,14 @@ The right panel paints the same styled text as the paged review, with a
 native 16-pixel GadTools scrollbar outside the text frame, flush to its
 right edge at the full height of the warning list. The scrollbar
 replaces **More**. It scrolls by text line and is disabled when the whole
-message fits. Approval, alternate action, option cycle and optional
-checkbox/file controls occupy a fixed footer. **Cancel**/**Close** stays
-below the review. Captions start at the normal GadTools inset without
-status markers or extra spaces. The scrollbar never sends an approval event, and mouse
+message fits. Approval, alternate action and option cycle are on the
+left of the footer, with **Cancel**/**Close** on the right in the same
+row. An optional checkbox or file picker can occupy another fixed
+line above the actions. The footer has the same five-pixel inset from
+the inner window edge as the top of the panels. Captions start at the
+normal GadTools inset without status markers or extra spaces; the full
+title appears in the right pane if shortened in the list. The scrollbar
+never sends an approval event, and mouse
 movement on its thumb redraws the text body without repainting controls.
 Dragging the divider still reflows the text and seeks the previous first
 visible text before clamping to the last available line range.
@@ -79,5 +83,11 @@ controls, timed approval and Cancel. The flush-rail fixture aligned
 both ListView rails at 124 pixels high; dragging the divider changed
 the list width from 261 to 194 pixels without moving the rail or
 Close. Pending, confirmed and kept captions had the same five-pixel
-native inset. A real operation with the combined release executable
-on disposable images remains a separate release check.
+native inset. With the final default, a fresh 548×179 review measured
+130 px on the left and 392 px on the right, excluding the gap. A drag
+and resize to 574×211 kept the selected proportion. A dependent
+warning opened in the same window with a separate checkbox row;
+the main actions stayed aligned with Cancel. Both compact and
+resized views retained the five-pixel window insets. The combined
+release preflight includes real operations
+on disposable images; see [Alpha 13 qualification](RELEASE_ALPHA13.md).

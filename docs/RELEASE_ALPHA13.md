@@ -34,8 +34,8 @@ Native qualification uses disposable copies, not physical disks.
   committing. An optional metadata backup supports verified recovery to a
   new image for supported flat DOS/0–3 volumes. Unformat still works
   without a backup.
-- **Interface:** Warning Review has a draggable divider and independently
-  scrolling details. Action buttons stay in place; warning titles use
+- **Interface:** Warning Review has a draggable 25/75 divider, independently
+  scrolling details and a fixed action footer. Warning titles use
   the normal list inset. Windows calculate fit from the current font
   and labels; Dolly retries with Topaz/8 or explains why a window cannot fit.
 
@@ -46,8 +46,8 @@ Native qualification uses disposable copies, not physical disks.
 - **Disk Vet:** ponowne sprawdzenie danych przed naprawą HFS oraz opcjonalny
   backup metadanych i odzyskiwanie do nowego obrazu dla płaskich wolumenów
   DOS/0–3. Unformat nadal działa bez backupu.
-- **Interfejs:** przeciągana belka i przewijane szczegóły w Warning Review
-  bez przesuwania przycisków. Etykiety listy bez zbędnych wcięć, dobór
+- **Interfejs:** domyślny podział 25/75, przeciągana belka i przewijane
+  szczegóły w Warning Review ze stałym dolnym rzędem. Etykiety listy bez zbędnych wcięć, dobór
   rozmiaru okien do czcionki i awaryjne użycie Topaz/8.
 
 This is not defragmentation. Native relocation still requires qualified
@@ -130,7 +130,9 @@ The combined MC68000 executable completed 94 host tests and reproduced
 all six plugin and twelve catalog binaries from the earlier integrated build.
 In WinUAE 68000 at 640×256 Topaz/8, actual DOS/7 Clone and Resize showed
 three warning rows, scrolled the details, preserved selection through a
-divider drag, and left both whole disks unchanged on Cancel. A separate
+divider drag, and left both whole disks unchanged on Cancel. The final
+stock build confirmed the 25/75 default and the fixed bottom action row.
+A separate
 approved run with the same executable wrote the exact previously cold-read
 target image, including unchanged RDB/guard partitions and all bytes
 outside the destination, while leaving the source unchanged. The packaged
