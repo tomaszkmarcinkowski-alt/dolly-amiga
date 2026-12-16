@@ -42,6 +42,10 @@ static DollyBlockStatus flush_batch(void *opaque) {
     return submit(target->request,CMD_UPDATE,0,NULL,0);
 }
 
+int dolly_amiga_write_target_update(const DollyAmigaWriteTarget *target) {
+    return target && target->request && flush_batch((void *)target)==DOLLY_BLOCK_OK;
+}
+
 DollyBlockReadResult dolly_amiga_write_target_read(const DollyAmigaWriteTarget *target,
                                        uint64_t offset,void *data,size_t bytes) {
     DollyBlockReadResult result={DOLLY_BLOCK_EINVAL,0};

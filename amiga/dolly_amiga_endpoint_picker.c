@@ -1,17 +1,19 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_frame.h"
+#include "dolly_amiga_group_frame.h"
 #include "dolly_amiga_dialog_style.h"
 #include "dolly_amiga_restore_source.h"
 #include "dolly_dly_reader.h"
 #include "dolly_amiga_fonts.h"
-/* Native AmigaOS 2.04 endpoint picker, synthetic device tree.
- * Mode-first workflow: Physical device, Logical device, Partition, File.
- * No OpenDevice(), block reads or writes.
+/* Native endpoint picker: Physical device, Logical device, Partition, File.
+ * Device selection probes candidates; Query performs read-only inspection.
  */
 #include "dolly_amiga_endpoint_picker.h"
 #include "dolly_amiga_device_query.h"
 #include "dolly_amiga_io_settings.h"
 #include "dolly_amiga_destructive.h"
 #include "dolly_surface_log.h"
+#include "dolly_partition_readout.h"
 #include <exec/types.h>
 #include <exec/libraries.h>
 #include <libraries/asl.h>
@@ -30,7 +32,6 @@
 
 extern struct Library *AslBase;
 extern struct DosLibrary *DOSBase;
-#define PICK_MODE 500u
 #define PICK_DEVICE 501u
 #define PICK_UNIT 502u
 #define PICK_PARTITION 503u
@@ -42,45 +43,18 @@ extern struct DosLibrary *DOSBase;
 #define PICK_FILE_INFO 511u
 #define PICK_SELECTION_TEXT 512u
 #define PICK_UNIT_TEXT 520u
-#define PICK_PARTITION_NUMBER 521u
-#define PICK_DISK_INFO_TEXT 513u
-#define PICK_DISK_SIZE_TEXT 514u
+#define PICK_PARTITION_READOUT 521u
+#define PICK_PARTITION_NUMBER 522u
+#define PICK_DETAILS 513u
 #define PICK_QUERY 515u
-#define PICK_PARTITION_INFO_TEXT 516u
-#define PICK_GEOMETRY_INFO_TEXT 517u
-#define PICK_ATA_INFO_TEXT 518u
+#define PICK_DEVICE_BROWSE 523u
 
-static STRPTR mode_names[]={
-    (STRPTR)"Physical device",
-    (STRPTR)"Logical device",
-    (STRPTR)"Partition",
-    (STRPTR)"File",NULL
+static const DollyMessage fixed_picker_title[2][4]={
+    {DOLLY_MSG_PICK_SOURCE_DEVICE,DOLLY_MSG_PICK_SOURCE_LOGICAL,
+     DOLLY_MSG_PICK_SOURCE_PART,DOLLY_MSG_PICK_SOURCE_FILE},
+    {DOLLY_MSG_PICK_TARGET_DEVICE,DOLLY_MSG_PICK_TARGET_LOGICAL,
+     DOLLY_MSG_PICK_TARGET_PART,DOLLY_MSG_PICK_TARGET_FILE}
 };
-static int set_allowed_modes(DollyEndpointPicker *p,unsigned mask) {
-    unsigned i;
-    p->allowed_mask=mask;
-    p->mode_count=0;
-    p->mode_index=0;
-    for(i=0;i<4u;++i) {
-        if(dolly_mode_allowed(mask,(DollyEndpointMode)i)) {
-            p->allowed_mode_labels[p->mode_count]=mode_names[i];
-            p->allowed_mode_ids[p->mode_count]=(DollyEndpointMode)i;
-            ++p->mode_count;
-        }
-    }
-    p->allowed_mode_labels[p->mode_count]=NULL;
-    return p->mode_count!=0u;
-}
-static void sync_mode_index(DollyEndpointPicker *p) {
-    unsigned i;
-    for(i=0;i<p->mode_count;++i)
-        if(p->allowed_mode_ids[i]==p->mode) {
-            p->mode_index=i;
-            return;
-        }
-    p->mode_index=0;
-    p->mode=p->allowed_mode_ids[0];
-}
 
 /* The driver/unit lists contain DOS startup tuples and Exec candidates.
  * No guessed devices and no fabricated RDB/MBR partition labels.
@@ -93,13 +67,12 @@ static void sync_mode_index(DollyEndpointPicker *p) {
  */
 typedef struct PickerGeometry {
     WORD left,right,full_width;
-    WORD mode_x,mode_w,query_w,row_h,baseline;
-    WORD list_y,list_h,action_y,preview_y,disk_info_y,partition_info_y;
-    WORD geometry_info_y,size_y,ata_info_y;
+    WORD query_w,row_h,baseline;
+    WORD list_y,list_h,action_y,preview_y,details_y,details_h,details_label_top;
     WORD browse_y,path_y,detail_y;
-    WORD cycle_y,heading_y,list_label_y;
-    WORD value_x,value_w,unit_x,unit_w,unit_label_x,partition_w;
-    WORD name_w,geometry_w,size_label_x,size_x,size_w;
+    WORD list_label_top;
+    WORD value_x,value_w,device_x,device_w,unit_x,unit_w,query_x,partition_x,partition_w;
+    WORD partition_number_w,device_entry_w;
 } PickerGeometry;
 static LONG picker_text_span(struct RastPort *rp,const char *text,LONG minimum) {
     LONG width=TextLength(rp,(STRPTR)text,(ULONG)strlen(text))+10;
@@ -121,10 +94,15 @@ static LONG picker_row_height(const struct TextFont *font) {
     return height>16?height:16;
 }
 
+static void picker_column(LONG left,LONG total,unsigned count,unsigned index,WORD *x,WORD *w) {
+    LONG first=total*index/count;
+    *x=(WORD)(left+first);
+    *w=(WORD)(total*(index+1u)/count-first);
+}
+
 static PickerGeometry picker_geometry(const DollyEndpointPicker *p) {
     PickerGeometry g;
     const struct Window *w=p->window;
-    LONG label_width;
     LONG left=20;
     LONG right=(LONG)w->Width-(LONG)w->BorderRight-20;
     /* Classic non-square-pixel Workbench modes (e.g. 640x256)
@@ -136,66 +114,62 @@ static PickerGeometry picker_geometry(const DollyEndpointPicker *p) {
     LONG row=picker_row_height(w->RPort->Font);
     LONG step=row+3;
     LONG header=w->BorderTop+(compact?8:13);
-    LONG list_top=header+w->RPort->TxHeight+
-                  (p->mode==DOLLY_MODE_LOGICAL?4:row+13);
+    LONG list_top=header+w->RPort->TxHeight+4;
     LONG action=w->Height-w->BorderBottom-row-(compact?7:15);
     LONG preview=action-step;
-    LONG first=action-4*step;
-    LONG height=(p->mode==DOLLY_MODE_PHYSICAL ||
-                 p->mode==DOLLY_MODE_PARTITION ? first : preview)-list_top-3;
+    const int device=p->mode==DOLLY_MODE_PHYSICAL || p->mode==DOLLY_MODE_PARTITION;
+    LONG details_h=4+3L*w->RPort->TxHeight;
+    LONG details_heading=w->RPort->TxHeight+6L;
+    LONG first=action-step-details_h-details_heading-3;
+    LONG height=preview-list_top-3;
+    if(device) {
+        height=first-list_top;
+        /* GadTools uses two top and two bottom border pixels and full
+         * text rows. Place the gadget strip against the visible border. */
+        const LONG item=w->RPort->TxHeight;
+        if(height>4 && item>0)height=4+(height-4)/item*item;
+        first=list_top+height;
+    }
     g.row_h=(WORD)row;
     g.baseline=(WORD)((row-w->RPort->TxHeight)/2+w->RPort->TxBaseline);
     g.left=(WORD)left;
     g.right=(WORD)right;
     g.full_width=(WORD)(right-left);
-    /* Both role-specific captions are longer than the former
-     * "Select type:"; reserve space before the CYCLE gadget.
-     */
-    g.mode_x=(WORD)(left+picker_text_span(w->RPort,p->role?
-                  "Select Destination Medium":"Select Source Medium",230));
-    g.mode_w=(WORD)(right-g.mode_x);
-    g.query_w=(WORD)picker_text_span(w->RPort,"Query",80);
     g.list_y=(WORD)list_top;
-    g.cycle_y=(WORD)header;
-    g.heading_y=(WORD)(header+g.baseline);
-    g.list_label_y=(WORD)(list_top-4-w->RPort->TxHeight+w->RPort->TxBaseline);
+    g.list_label_top=(WORD)(list_top-4-w->RPort->TxHeight);
     g.list_h=(WORD)height;
     g.action_y=(WORD)action;
-    g.preview_y=(WORD)(p->mode==DOLLY_MODE_PHYSICAL ||
-                            p->mode==DOLLY_MODE_PARTITION ?
-                            first:preview);
-    g.disk_info_y=(WORD)((p->mode==DOLLY_MODE_PARTITION ||
-                            p->mode==DOLLY_MODE_PHYSICAL) ?
-                            first+step:preview);
-    g.ata_info_y=(WORD)(action-2*step);
-    g.geometry_info_y=(WORD)preview;
-    g.partition_info_y=(WORD)preview;
+    g.preview_y=(WORD)(device?first:preview);
+    g.details_label_top=(WORD)(first+step+2);
+    g.details_y=(WORD)(first+step+details_heading);
+    g.details_h=(WORD)details_h;
     g.browse_y=(WORD)list_top;
-    g.path_y=(WORD)(list_top+row+16);
+    g.path_y=(WORD)(list_top+(AslBase?row+16:0));
     g.detail_y=(WORD)(g.path_y+row+11);
-    /* A shared label column keeps the previews aligned in all
-     * modes. The Size field is right-anchored and stays separate.
-     */
-    if(p->mode==DOLLY_MODE_PHYSICAL || p->mode==DOLLY_MODE_PARTITION) {
-        label_width=picker_text_span(w->RPort,"Device",84);
-        label_width=picker_text_span(w->RPort,"SCSI name",label_width);
-        label_width=picker_text_span(w->RPort,"ATA IDENTIFY",label_width);
-        label_width=picker_text_span(w->RPort,p->mode==DOLLY_MODE_PHYSICAL?
-                                     "Geometry":"Partition",label_width);
-    } else label_width=picker_text_span(w->RPort,p->mode==DOLLY_MODE_FILE?
-                                           "Selected file":"Selected device",140);
-    g.value_x=(WORD)(left+label_width);
-    g.value_w=(WORD)(right-g.value_x);
-    g.unit_w=(WORD)picker_number_span(w->RPort,10,58);
-    g.partition_w=(WORD)picker_number_span(w->RPort,2,32);
-    g.unit_x=(WORD)(right-g.query_w-4-g.unit_w);
-    g.unit_label_x=(WORD)(g.unit_x-picker_text_span(w->RPort,"Unit",38));
-    g.size_w=(WORD)picker_text_span(w->RPort,"999999 MiB",102);
-    g.size_x=(WORD)(right-g.size_w);
-    g.size_label_x=(WORD)(g.size_x-picker_text_span(w->RPort,"Size",46));
-    g.geometry_w=(WORD)(g.size_label_x-8-g.value_x);
-    g.name_w=p->mode==DOLLY_MODE_PHYSICAL?g.value_w:g.geometry_w;
-    g.size_y=p->mode==DOLLY_MODE_PHYSICAL?g.geometry_info_y:g.disk_info_y;
+    g.value_x=g.value_w=g.query_w=0;
+    g.device_x=g.device_w=g.unit_x=g.unit_w=g.query_x=g.partition_x=g.partition_w=0;
+    g.partition_number_w=g.device_entry_w=0;
+    if(!device) {
+        const LONG label_width=picker_text_span(w->RPort,p->mode==DOLLY_MODE_FILE?
+                                               DOLLY_TEXT(SELECTED_FILE):DOLLY_TEXT(SELECTED_DEVICE),140);
+        g.value_x=(WORD)(left+label_width);
+        g.value_w=(WORD)(right-g.value_x);
+    } else {
+        const unsigned columns=p->mode==DOLLY_MODE_PARTITION?3u:2u;
+        WORD box;
+        picker_column(left,right-left,columns,0,&g.device_x,&g.device_w);
+        picker_column(left,right-left,columns,1,&g.unit_x,&box);
+        /* Give Query and the partition readout 80% of their columns.
+         * The device name, which can be long, takes 80% instead. */
+        g.device_entry_w=(WORD)((4*g.device_w)/5);
+        g.unit_w=(WORD)(box/5);
+        g.query_w=(WORD)(box-g.unit_w);
+        g.query_x=(WORD)(g.unit_x+g.unit_w);
+        if(columns==3u) {
+            picker_column(left,right-left,columns,2,&g.partition_x,&g.partition_w);
+            g.partition_number_w=(WORD)(g.partition_w/5);
+        }
+    }
     return g;
 }
 static void init_list(struct List *l) {
@@ -253,7 +227,7 @@ static void populate_units(DollyEndpointPicker *p,int probe) {
     for(i=0;i<p->probed_count;++i)insert_unit(p,p->probed_units[i]);
     if(p->has_manual_unit)insert_unit(p,p->manual_unit);
     for(i=0;i<p->unit_count;++i) {
-        sprintf(p->unit_names[i],"Unit %lu",(unsigned long)p->physical_units[i]);
+        sprintf(p->unit_names[i],DOLLY_FORMAT(VIEW_UNIT_ROW, "Unit %lu"),(unsigned long)p->physical_units[i]);
         memset(&p->unit_nodes[i],0,sizeof(p->unit_nodes[i]));
         p->unit_nodes[i].ln_Name=p->unit_names[i];
         AddTail(&p->units,&p->unit_nodes[i]);
@@ -309,17 +283,12 @@ static void invalidate_query(DollyEndpointPicker *p) {
     memset(&p->partition_map,0,sizeof(p->partition_map));
     p->partition_info_display[0]='\0';
     p->geometry_info_display[0]='\0';
-    strcpy(p->ata_identify,"Not queried");
     (void)populate_partitions(p);
 }
 static void make_logical_list(DollyEndpointPicker *p) {
     struct List *l=&p->logical_devices;
     unsigned i;
-    l->lh_Head=(struct Node *)&l->lh_Tail;
-    l->lh_Tail=NULL;
-    l->lh_TailPred=(struct Node *)&l->lh_Head;
-    l->lh_Type=NT_USER;
-    l->l_pad=0;
+    init_list(l);
     for(i=0;i<p->logical_count;++i) {
         struct Node *n=&p->logical_nodes[i];
         memset(n,0,sizeof(*n));
@@ -327,27 +296,58 @@ static void make_logical_list(DollyEndpointPicker *p) {
         AddTail(l,n);
     }
 }
-static struct Gadget *button(struct Gadget *last,DollyEndpointPicker *p,
+static struct Gadget *button(struct Gadget *last,DollyEndpointPicker *p,const PickerGeometry *g,
                              UWORD id,WORD x,WORD y,WORD w,
                              const char *name,int disabled) {
     return dolly_amiga_dialog_button(last,p->visual,x,y,w,
-                                    picker_geometry(p).row_h,id,name,disabled);
+                                    g->row_h,id,name,disabled);
+}
+static int valid_device_name(const char *name) {
+    size_t i,length;
+    if(!name)return 0;
+    length=strlen(name);
+    if(length<=7u || length>=DOLLY_PHYS_DRIVER_LEN ||
+       strcasecmp(name+length-7u,".device") || !strcasecmp(name,"trackdisk.device"))
+        return 0;
+    for(i=0;i<length;++i)
+        if((unsigned char)name[i]<=32u || (unsigned char)name[i]>126u ||
+           name[i]=='/' || name[i]==':')return 0;
+    return 1;
 }
 static const char *read_device_field(const DollyEndpointPicker *p) {
     const struct StringInfo *info;
     const char *name;
-    size_t i,length;
     if(!p->selection_text)return NULL;
     info=(const struct StringInfo *)p->selection_text->SpecialInfo;
     name=(const char *)info->Buffer;
-    length=strlen(name);
-    if(length<=7u || length>=DOLLY_PHYS_DRIVER_LEN ||
-       strcmp(name+length-7u,".device") || !strcasecmp(name,"trackdisk.device"))
-        return NULL;
-    for(i=0;i<length;++i)
-        if((unsigned char)name[i]<=32u || (unsigned char)name[i]>126u ||
-           name[i]=='/' || name[i]==':')return NULL;
-    return name;
+    return valid_device_name(name)?name:NULL;
+}
+static int browse_device(DollyEndpointPicker *p,char name[DOLLY_PHYS_DRIVER_LEN]) {
+    struct FileRequester *fr;
+    int accepted=0;
+    if(!AslBase)return 0;
+    fr=(struct FileRequester *)AllocAslRequestTags(
+        ASL_FileRequest,ASLFR_Window,(ULONG)p->window,
+        ASLFR_TitleText,(ULONG)DOLLY_TEXT(CHOOSE_DRIVER),
+        ASLFR_InitialDrawer,(ULONG)"DEVS:",
+        ASLFR_DoPatterns,TRUE,ASLFR_InitialPattern,(ULONG)"#?.device",TAG_DONE);
+    if(!fr)return 0;
+    if(AslRequest(fr,NULL)) {
+        const char *file=(const char *)fr->fr_File;
+        BPTR root=Lock((STRPTR)"DEVS:",ACCESS_READ);
+        BPTR drawer=fr->fr_Drawer?Lock(fr->fr_Drawer,ACCESS_READ):0;
+        /* OpenDevice resolves names in DEVS:. Do not silently use a
+         * different driver with the same name from another drawer. */
+        if(root && drawer && SameLock(root,drawer)==LOCK_SAME &&
+           valid_device_name(file)) {
+            strcpy(name,file);
+            accepted=1;
+        } else DisplayBeep(p->screen);
+        if(drawer)UnLock(drawer);
+        if(root)UnLock(root);
+    }
+    FreeAslRequest(fr);
+    return accepted;
 }
 static int read_unit_field(const DollyEndpointPicker *p,ULONG *unit) {
     const struct StringInfo *info;
@@ -367,7 +367,7 @@ static int read_unit_field(const DollyEndpointPicker *p,ULONG *unit) {
     return 1;
 }
 
-static struct Gadget *list(struct Gadget *last,DollyEndpointPicker *p,
+static struct Gadget *list(struct Gadget *last,DollyEndpointPicker *p,const PickerGeometry *g,
                            UWORD id,WORD x,WORD y,WORD w,
                            struct List *items,int disabled) {
     struct NewGadget ng;
@@ -382,7 +382,7 @@ static struct Gadget *list(struct Gadget *last,DollyEndpointPicker *p,
     ng.ng_TextAttr=dolly_amiga_text_attr(0);
     ng.ng_LeftEdge=x;ng.ng_TopEdge=y;
     ng.ng_Width=w;
-    ng.ng_Height=picker_geometry(p).list_h;
+    ng.ng_Height=g->list_h;
     ng.ng_GadgetID=id;ng.ng_GadgetText=(STRPTR)"";
     /* Without GTLV_ShowSelected, LISTVIEW_KIND only flashes the
      * active row while the mouse is down. Explicitly requesting a
@@ -421,17 +421,15 @@ static void update_selection_preview(DollyEndpointPicker *p) {
         snprintf(p->unit_display,sizeof(p->unit_display),"%lu",
                  (unsigned long)p->physical_units[p->unit]);
 }
-static struct Gadget *selection_text(struct Gadget *last,DollyEndpointPicker *p,
+static struct Gadget *selection_text(struct Gadget *last,DollyEndpointPicker *p,const PickerGeometry *g,
                                      int unit) {
     struct NewGadget ng={0};
-    PickerGeometry g=picker_geometry(p);
     ng.ng_VisualInfo=p->visual;
     ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=unit?g.unit_x:g.value_x;
-    ng.ng_TopEdge=g.preview_y;
-    ng.ng_Width=unit?g.unit_w:
-                physical_mode(p)?g.unit_label_x-g.value_x-6:g.value_w;
-    ng.ng_Height=g.row_h;
+    ng.ng_LeftEdge=unit?g->unit_x:physical_mode(p)?g->device_x:g->value_x;
+    ng.ng_TopEdge=g->preview_y;
+    ng.ng_Width=unit?g->unit_w:physical_mode(p)?g->device_entry_w:g->value_w;
+    ng.ng_Height=g->row_h;
     ng.ng_GadgetID=unit?PICK_UNIT_TEXT:PICK_SELECTION_TEXT;
     if(unit)
         return CreateGadget(STRING_KIND,last,&ng,
@@ -442,20 +440,33 @@ static struct Gadget *selection_text(struct Gadget *last,DollyEndpointPicker *p,
                         GTST_MaxChars,(ULONG)(physical_mode(p)?
                             DOLLY_PHYS_DRIVER_LEN-1u:DOLLY_DOS_NAME_BYTES-1u),TAG_DONE);
 }
-static struct Gadget *partition_number(struct Gadget *last,DollyEndpointPicker *p) {
-    struct NewGadget ng={0};
-    PickerGeometry g=picker_geometry(p);
-    ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=g.value_x;
-    ng.ng_TopEdge=g.partition_info_y;
-    ng.ng_Width=g.partition_w;
-    ng.ng_Height=g.row_h;
-    ng.ng_GadgetID=PICK_PARTITION_NUMBER;
+static void update_partition_readout(DollyEndpointPicker *p) {
+    const DollyNativePartition *part=NULL;
+    if(p->partition_scanned && p->has_partition && p->partition<p->partition_count)
+        part=&p->partition_map.parts[p->partition];
+    dolly_partition_map_readout(p->partition_readout,
+        p->partition_scanned?p->partition_map.format:DOLLY_NATIVE_PARTITION_NONE,part);
+    if(p->partition_readout_text)
+        GT_SetGadgetAttrs(p->partition_readout_text,p->window,NULL,
+                          GTTX_Text,(ULONG)p->partition_readout,TAG_DONE);
+}
+static struct Gadget *partition_readout_gadget(struct Gadget *last,DollyEndpointPicker *p,
+                                             const PickerGeometry *g) {
+    struct NewGadget ng={g->partition_x+g->partition_number_w,g->preview_y,
+                         g->partition_w-g->partition_number_w,g->row_h,
+                         (STRPTR)"",dolly_amiga_text_attr(0),PICK_PARTITION_READOUT,0,
+                         p->visual,NULL};
+    return CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)p->partition_readout,
+                        GTTX_Border,TRUE,GTTX_Clipped,TRUE,TAG_DONE);
+}
+static struct Gadget *partition_number_gadget(struct Gadget *last,DollyEndpointPicker *p,
+                                              const PickerGeometry *g) {
+    struct NewGadget ng={g->partition_x,g->preview_y,g->partition_number_w,g->row_h,
+                         (STRPTR)"",dolly_amiga_text_attr(0),PICK_PARTITION_NUMBER,0,
+                         p->visual,NULL};
     return CreateGadget(INTEGER_KIND,last,&ng,
                         GTIN_Number,p->has_partition?(ULONG)p->partition+1:0UL,
-                        GTIN_MaxChars,2UL,
-                        GA_Disabled,(ULONG)!p->partition_count,TAG_DONE);
+                        GTIN_MaxChars,2UL,GA_Disabled,(ULONG)!p->partition_count,TAG_DONE);
 }
 static void refresh_selection_preview(DollyEndpointPicker *p) {
     update_selection_preview(p);
@@ -466,220 +477,173 @@ static void refresh_selection_preview(DollyEndpointPicker *p) {
     if(p->unit_text)
         GT_SetGadgetAttrs(p->unit_text,p->window,NULL,
                           GTST_String,(ULONG)p->unit_display,TAG_DONE);
-    if(p->partition_number)
-        GT_SetGadgetAttrs(p->partition_number,p->window,NULL,
+    if(p->partition_number_text)
+        GT_SetGadgetAttrs(p->partition_number_text,p->window,NULL,
                           GTIN_Number,p->has_partition?(ULONG)p->partition+1:0UL,
                           GA_Disabled,(ULONG)!p->partition_count,TAG_DONE);
 }
 /* A listed unit is only a candidate. Explicit Query verifies geometry. */
 static void update_disk_info(DollyEndpointPicker *p) {
-    if(!p->query_attempted)strcpy(p->ata_identify,"Not queried");
     if(!physical_choice(p)) {
-        strcpy(p->disk_info_display,"Select unit...");
-        strcpy(p->disk_size_display,"Unknown");
-    } else if(!p->query_attempted) {
-        strcpy(p->disk_info_display,"Press Query to read device info");
-        strcpy(p->disk_size_display,"Not verified");
-    } else if(!p->media_geometry.capacity_valid) {
-        /* Do not mistake a successful INQUIRY for proof of media. */
-        strcpy(p->disk_size_display,"Unknown");
-        if(!p->queried)
-            strcpy(p->disk_info_display,"Query failed / no media");
+        strcpy(p->disk_info_display,DOLLY_TEXT(VIEW_PICK_UNIT));
+        p->geometry_info_display[0]=0;
+        return;
     }
-    if(!physical_choice(p))
-        strcpy(p->geometry_info_display,"Select unit...");
-    else if(!p->query_attempted)
-        strcpy(p->geometry_info_display,"Press Query");
-    else if(p->media_geometry.capacity_valid) {
-        const char *source=p->media_geometry.capacity_source==
-           DOLLY_GEOMETRY_TRACKDISK ? "TD_GETGEOMETRY" :
-           p->media_geometry.capacity_source==
-           DOLLY_GEOMETRY_SCSI_CAPACITY10 ? "SCSI READ CAPACITY(10)" :
-           "Unknown source";
-        if(!dolly_media_supports_512(&p->media_geometry))
-            strcpy(p->geometry_info_display,"Unsupported: requires 512 B sectors");
-        else
-            sprintf(p->geometry_info_display,"%lu B/sector | %s",
-                    (unsigned long)p->media_geometry.block_bytes,source);
-    } else strcpy(p->geometry_info_display,"Unavailable");
+    if(!p->query_attempted) {
+        strcpy(p->disk_info_display,p->mode==DOLLY_MODE_PARTITION?
+               DOLLY_TEXT(VIEW_QUERY_MAP):
+               DOLLY_TEXT(VIEW_QUERY_DEVICE));
+        p->geometry_info_display[0]=0;
+        return;
+    }
+    const DollyMediaGeometry *geometry=&p->media_geometry;
+    if(!geometry->capacity_valid) {
+        /* Do not mistake a successful INQUIRY for proof of media. */
+        if(!p->queried)
+            strcpy(p->disk_info_display,DOLLY_TEXT(VIEW_QUERY_NO_MEDIA));
+        strcpy(p->geometry_info_display,DOLLY_TEXT(VIEW_UNAVAILABLE));
+        return;
+    }
+    char chs[64],capacity[DOLLY_PARTITION_CAPACITY_BYTES];
+    snprintf(chs,sizeof(chs),"%s",DOLLY_TEXT(VIEW_UNAVAILABLE));
+    snprintf(capacity,sizeof(capacity),"%s",DOLLY_TEXT(VIEW_UNKNOWN));
+    if(geometry->block_bytes &&
+       geometry->block_count<=UINT64_MAX/geometry->block_bytes)
+        dolly_partition_capacity(capacity,
+            geometry->block_count*geometry->block_bytes);
+    if(geometry->cylinders && geometry->heads && geometry->sectors_per_track)
+        snprintf(chs,sizeof(chs),DOLLY_FORMAT(VIEW_CHS, "%lu cylinders, %lu heads, %lu sectors"),
+                 (unsigned long)geometry->cylinders,(unsigned long)geometry->heads,
+                 (unsigned long)geometry->sectors_per_track);
+    snprintf(p->geometry_info_display,sizeof(p->geometry_info_display),
+             DOLLY_FORMAT(VIEW_GEOMETRY, "Geometry: %s | Capacity: %s%s"),chs,capacity,
+             dolly_media_supports_512(geometry)?"":DOLLY_TEXT(VIEW_SECTOR_UNSUPPORTED));
     /* Successful Query results remain in view-owned buffers through
      * resize; changing the selection invalidates them.
      */
 }
-static struct Gadget *disk_info_text(struct Gadget *last,
-                                     DollyEndpointPicker *p) {
-    struct NewGadget ng;
-    PickerGeometry g=picker_geometry(p);
-    memset(&ng,0,sizeof(ng));
-    ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=g.value_x;ng.ng_TopEdge=g.disk_info_y;
-    ng.ng_Width=g.name_w;ng.ng_Height=g.row_h;
-    ng.ng_GadgetID=PICK_DISK_INFO_TEXT;
-    ng.ng_GadgetText=(STRPTR)"";
-    return CreateGadget(TEXT_KIND,last,&ng,
-                        GTTX_Text,(ULONG)p->disk_info_display,
-                        GTTX_Border,TRUE,GTTX_Clipped,TRUE,TAG_DONE);
-}
-static struct Gadget *disk_size_text(struct Gadget *last,
-                                     DollyEndpointPicker *p) {
-    struct NewGadget ng;
-    PickerGeometry g=picker_geometry(p);
-    memset(&ng,0,sizeof(ng));
-    ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=g.size_x;ng.ng_TopEdge=g.size_y;
-    ng.ng_Width=g.size_w;ng.ng_Height=g.row_h;
-    ng.ng_GadgetID=PICK_DISK_SIZE_TEXT;
-    ng.ng_GadgetText=(STRPTR)"";
-    return CreateGadget(TEXT_KIND,last,&ng,
-                        GTTX_Text,(ULONG)p->disk_size_display,
-                        GTTX_Border,TRUE,TAG_DONE);
-}
-static struct Gadget *geometry_info_text(struct Gadget *last,
-                                         DollyEndpointPicker *p,int ata) {
-    struct NewGadget ng;
-    PickerGeometry g=picker_geometry(p);
-    memset(&ng,0,sizeof(ng));
-    ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=g.value_x;ng.ng_TopEdge=ata?g.ata_info_y:g.geometry_info_y;
-    ng.ng_Width=ata?g.value_w:g.geometry_w;ng.ng_Height=g.row_h;
-    ng.ng_GadgetID=ata?PICK_ATA_INFO_TEXT:PICK_GEOMETRY_INFO_TEXT;
-    ng.ng_GadgetText=(STRPTR)"";
-    return CreateGadget(TEXT_KIND,last,&ng,
-                        GTTX_Text,(ULONG)(ata?p->ata_identify:p->geometry_info_display),
-                        GTTX_Border,TRUE,GTTX_Clipped,TRUE,TAG_DONE);
-}
-static void refresh_disk_info(DollyEndpointPicker *p) {
-    if(p->mode!=DOLLY_MODE_PHYSICAL &&
-       p->mode!=DOLLY_MODE_PARTITION)return;
-    update_disk_info(p);
-    if(p->disk_info_text && p->window)
-        GT_SetGadgetAttrs(p->disk_info_text,p->window,NULL,
-                          GTTX_Text,(ULONG)p->disk_info_display,TAG_DONE);
-    if(p->disk_size_text && p->window)
-        GT_SetGadgetAttrs(p->disk_size_text,p->window,NULL,
-                          GTTX_Text,(ULONG)p->disk_size_display,TAG_DONE);
-    if(p->ata_info_text && p->window)
-        GT_SetGadgetAttrs(p->ata_info_text,p->window,NULL,
-                          GTTX_Text,(ULONG)p->ata_identify,TAG_DONE);
-    if(p->geometry_info_text && p->window)
-        GT_SetGadgetAttrs(p->geometry_info_text,p->window,NULL,
-                          GTTX_Text,(ULONG)p->geometry_info_display,TAG_DONE);
+static struct Gadget *file_readout(struct Gadget *last,DollyEndpointPicker *p,
+                                  const PickerGeometry *g) {
+    struct NewGadget ng={g->value_x,g->detail_y,g->value_w,g->row_h,
+                         (STRPTR)"",dolly_amiga_text_attr(0),PICK_FILE_INFO,0,p->visual,NULL};
+    return CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)p->file_details,GTTX_Border,TRUE,TAG_DONE);
 }
 static void partition_gap(const DollyEndpointPicker *p,char sectors[21],char size[32]) {
     const DollyNativePartition *part=&p->partition_map.parts[p->partition];
-    static const char *const units[]={"KiB","MiB","GiB"};
     uint64_t bytes=part->start_bytes+part->length_bytes-
                    p->media_geometry.block_count*p->media_geometry.block_bytes;
-    uint64_t scale=1024u;
-    unsigned unit=0,fraction;
-    char whole[21];
     dolly_surface_log_decimal(sectors,bytes/p->media_geometry.block_bytes);
-    while(unit<2 && bytes>=scale*1024u) {scale*=1024u;++unit;}
-    dolly_surface_log_decimal(whole,bytes/scale);
-    fraction=(unsigned)((bytes%scale)*100u/scale);
-    if(!fraction)snprintf(size,32,"%s %s",whole,units[unit]);
-    else if(fraction%10u==0)
-        snprintf(size,32,"%s.%c %.3s",whole,'0'+(int)(fraction/10u),units[unit]);
-    else snprintf(size,32,"%s.%c%c %.3s",whole,
-                  '0'+(int)(fraction/10u),'0'+(int)(fraction%10u),units[unit]);
+    dolly_partition_capacity(size,bytes);
 }
-static void update_partition_details(DollyEndpointPicker *p) {
+static void update_partition_details(DollyEndpointPicker *p,LONG full_width) {
     const char *text;
-    char warning[128],sectors[21],size[32];
-    ULONG n;
+    char warning[128],sectors[21],size[32],volume[160];
     if(p->mode!=DOLLY_MODE_PARTITION)return;
     if(p->has_partition && p->partition<p->partition_count) {
         if(p->partition_map.parts[p->partition].outside_media) {
             partition_gap(p,sectors,size);
-            snprintf(warning,sizeof(warning),"Outside driver reported sector count by %s sectors (%s)",
+            snprintf(warning,sizeof(warning),DOLLY_FORMAT(VIEW_PART_OUTSIDE, "Outside driver reported sector count by %s sectors (%s)"),
                      sectors,size);
             text=warning;
-        } else text=p->partition_map.parts[p->partition].summary;
+        } else {
+            const DollyNativePartition *part=&p->partition_map.parts[p->partition];
+            dolly_partition_volume_readout(volume,part);
+            text=volume;
+        }
     }
     else if(p->partition_map.rdb_capacity_mismatch)
         text=p->partition_map.status;
     else if(p->query_attempted && !p->partition_scanned)
         text=p->partition_map.status;
     else if(p->partition_scanned)
-        text="Select a partition...";
-    else text="Press Query to read RDB/MBR...";
+        text=DOLLY_TEXT(VIEW_PICK_PART);
+    else text="";
     strncpy(p->partition_info_display,text,
             sizeof(p->partition_info_display)-1u);
     p->partition_info_display[sizeof(p->partition_info_display)-1u]='\0';
     if(!p->window)return;
     if(text==warning) {
-        PickerGeometry g=picker_geometry(p);
         if(TextLength(p->window->RPort,(STRPTR)warning,strlen(warning))>
-           g.value_w-g.partition_w-22) {
-            snprintf(warning,sizeof(warning),"Beyond driver limit: %s sectors (%s)",sectors,size);
+           full_width-18) {
+            snprintf(warning,sizeof(warning),DOLLY_FORMAT(VIEW_PAST_LIMIT, "%s sectors past driver limit (%s)"),sectors,size);
             strcpy(p->partition_info_display,warning);
         }
     }
-    n=(ULONG)strlen(p->partition_info_display);
-    while(n>3u &&
-          (LONG)TextLength(p->window->RPort,
-                           (STRPTR)p->partition_info_display,n)>
-          (LONG)picker_geometry(p).value_w-picker_geometry(p).partition_w-22)
-        p->partition_info_display[--n]='\0';
-    if(n<(ULONG)strlen(text) && n>=3u) {
-        p->partition_info_display[n-3u]='.';
-        p->partition_info_display[n-2u]='.';
-        p->partition_info_display[n-1u]='.';
+}
+static void append_detail(DollyEndpointPicker *p,unsigned index,const char *text,LONG width) {
+    char *row=p->detail_lines[index];
+    struct RastPort *rp=p->window->RPort;
+    ULONG n;
+    snprintf(row,sizeof(p->detail_lines[0]),"%.159s",text);
+    n=(ULONG)strlen(row);
+    if(TextLength(rp,(STRPTR)row,n)>width) {
+        struct TextExtent extent;
+        LONG avail=width-TextLength(rp,(STRPTR)"...",3);
+        if(avail<0)row[0]='\0';
+        else {
+            n=TextFit(rp,(STRPTR)row,n,&extent,NULL,1,(ULONG)avail,rp->TxHeight);
+            if(n>sizeof(p->detail_lines[0])-4u)
+                n=sizeof(p->detail_lines[0])-4u;
+            /* Check the composed string too, since the dot can kern
+             * differently after the last visible glyph. */
+            do {
+                memcpy(row+n,"...",4);
+                if(TextLength(rp,(STRPTR)row,n+3u)<=width || !n)break;
+                --n;
+            } while(1);
+        }
     }
+    memset(&p->detail_nodes[index],0,sizeof(p->detail_nodes[index]));
+    p->detail_nodes[index].ln_Name=row;
+    AddTail(&p->details,&p->detail_nodes[index]);
 }
-static struct Gadget *partition_info_text(struct Gadget *last,
-                                          DollyEndpointPicker *p) {
+/* Caller detaches any existing ListView references before changing rows. */
+static void populate_details(DollyEndpointPicker *p,const PickerGeometry *g) {
+    const LONG width=g->full_width-28;
+    unsigned row=0;
+    init_list(&p->details);
+    if(p->disk_info_display[0])
+        append_detail(p,row++,p->disk_info_display,width);
+    if(p->geometry_info_display[0])
+        append_detail(p,row++,p->geometry_info_display,width);
+    if(p->mode==DOLLY_MODE_PARTITION && p->partition_info_display[0])
+        append_detail(p,row,p->partition_info_display,width);
+}
+static struct Gadget *details_list(struct Gadget *last,DollyEndpointPicker *p,
+                                  const PickerGeometry *g) {
+    struct NewGadget ng={g->left,g->details_y,g->full_width,g->details_h,
+                         (STRPTR)"",dolly_amiga_text_attr(0),PICK_DETAILS,0,p->visual,NULL};
+    populate_details(p,g);
+    return CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&p->details,
+                        GTLV_ReadOnly,TRUE,GTLV_ScrollWidth,16UL,TAG_DONE);
+}
+static void refresh_picker_details(DollyEndpointPicker *p) {
+    PickerGeometry g;
+    if(!p->details_view || !p->window)return;
+    g=picker_geometry(p);
+    update_disk_info(p);
+    if(p->mode==DOLLY_MODE_PARTITION) {
+        update_partition_readout(p);
+        update_partition_details(p,g.full_width-10);
+    }
+    GT_SetGadgetAttrs(p->details_view,p->window,NULL,GTLV_Labels,(ULONG)~0UL,TAG_DONE);
+    populate_details(p,&g);
+    GT_SetGadgetAttrs(p->details_view,p->window,NULL,GTLV_Labels,(ULONG)&p->details,
+                      GTLV_Top,0UL,TAG_DONE);
+}
+static struct Gadget *file_text(struct Gadget *last,DollyEndpointPicker *p,const PickerGeometry *g) {
     struct NewGadget ng;
-    PickerGeometry g=picker_geometry(p);
     memset(&ng,0,sizeof(ng));
     ng.ng_VisualInfo=p->visual;
     ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=g.value_x+g.partition_w+6;
-    ng.ng_TopEdge=g.partition_info_y;
-    ng.ng_Width=g.value_w-g.partition_w-6;
-    ng.ng_Height=g.row_h;
-    ng.ng_GadgetID=PICK_PARTITION_INFO_TEXT;
-    ng.ng_GadgetText=(STRPTR)"";
-    return CreateGadget(TEXT_KIND,last,&ng,
-                        GTTX_Text,(ULONG)p->partition_info_display,
-                        GTTX_Border,TRUE,TAG_DONE);
-}
-static void refresh_partition_details(DollyEndpointPicker *p) {
-    update_partition_details(p);
-    if(p->partition_info_text && p->window)
-        GT_SetGadgetAttrs(p->partition_info_text,p->window,NULL,
-                          GTTX_Text,(ULONG)p->partition_info_display,
-                          TAG_DONE);
-}
-static struct Gadget *file_text(struct Gadget *last,DollyEndpointPicker *p) {
-    struct NewGadget ng;
-    memset(&ng,0,sizeof(ng));
-    ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=picker_geometry(p).value_x;
-    ng.ng_TopEdge=picker_geometry(p).path_y;
-    ng.ng_Width=picker_geometry(p).value_w;ng.ng_Height=picker_geometry(p).row_h;
+    ng.ng_LeftEdge=g->value_x;
+    ng.ng_TopEdge=g->path_y;
+    ng.ng_Width=g->value_w;ng.ng_Height=g->row_h;
     ng.ng_GadgetID=PICK_FILE_TEXT;
     ng.ng_GadgetText=(STRPTR)"";
     return CreateGadget(STRING_KIND,last,&ng,
                         GTST_String,(ULONG)p->pending_file.path,
                         GTST_MaxChars,(ULONG)(sizeof(p->pending_file.path)-1u),TAG_DONE);
-}
-static struct Gadget *details_text(struct Gadget *last,DollyEndpointPicker *p) {
-    struct NewGadget ng;
-    memset(&ng,0,sizeof(ng));
-    ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=picker_geometry(p).value_x;
-    ng.ng_TopEdge=picker_geometry(p).detail_y;
-    ng.ng_Width=picker_geometry(p).value_w;ng.ng_Height=picker_geometry(p).row_h;
-    ng.ng_GadgetID=PICK_FILE_INFO;ng.ng_GadgetText=(STRPTR)"";
-    return CreateGadget(TEXT_KIND,last,&ng,
-                        GTTX_Text,(ULONG)p->file_details,
-                        GTTX_Border,TRUE,TAG_DONE);
 }
 /* The extension is only a hint; never assert that bytes are valid. */
 static int suffix_is(const char *name,const char *ext) {
@@ -703,10 +667,10 @@ static int describe_dly_header(const unsigned char *header,size_t bytes,uint64_t
        !memcmp(header,DOLLY_DLY_SET_MAGIC,sizeof(DOLLY_DLY_SET_MAGIC)-1u)) {
         if(bytes!=file_bytes ||
            dolly_dly_set_parse((const char *)header,bytes,&set)!=DOLLY_BLOCK_OK)
-            snprintf(out,capacity,"Invalid IFF DOLY manifest.");
+            snprintf(out,capacity,"%s",DOLLY_TEXT(VIEW_MANIFEST_INVALID));
         else {
             dolly_surface_log_decimal(total,set.sectors*set.sector_bytes);
-            snprintf(out,capacity,"IFF DOLY: %lu parts, %s bytes decoded.",
+            snprintf(out,capacity,DOLLY_FORMAT(VIEW_MANIFEST_SIZE, "IFF DOLY: %lu parts, %s bytes decoded."),
                      (unsigned long)set.parts,total);
         }
         return 1;
@@ -718,35 +682,35 @@ static int describe_dly_header(const unsigned char *header,size_t bytes,uint64_t
              !memcmp(header+DOLLY_DLY_GEOM_END,"MSET",4);
     if((uint64_t)form_length+8u!=file_bytes || bytes<DOLLY_DLY_GEOM_END ||
        (embedded && dolly_dly_set_unpack(header,bytes,&set)!=DOLLY_BLOCK_OK)) {
-        snprintf(out,capacity,"Invalid IFF DOLY header.");
+        snprintf(out,capacity,"%s",DOLLY_TEXT(VIEW_HEADER_INVALID));
         return 1;
     }
     if(!embedded) {
-        snprintf(out,capacity,"IFF DOLY: %lu file bytes.",(unsigned long)file_bytes);
+        snprintf(out,capacity,DOLLY_FORMAT(VIEW_IFF_SIZE, "IFF DOLY: %lu file bytes."),(unsigned long)file_bytes);
         return 1;
     }
     dolly_surface_log_decimal(total,set.sectors*set.sector_bytes);
-    snprintf(out,capacity,"IFF DOLY part %lu/%lu: %s bytes decoded.",
+    snprintf(out,capacity,DOLLY_FORMAT(VIEW_IFF_PART, "IFF DOLY part %lu/%lu: %s bytes decoded."),
              (unsigned long)(set.part?set.part:1u),(unsigned long)set.parts,total);
     return 1;
 }
 
 void dolly_amiga_describe_file(const DollyEndpoint *file,char *out,size_t capacity) {
-    const char *hint="unknown";
+    const char *hint=DOLLY_TEXT(VIEW_FILE_UNKNOWN);
     unsigned char header[256];
     BPTR handle;
     uint64_t size;
     if(file->kind!=DOLLY_ENDPOINT_FILE) {
-        snprintf(out,capacity,"No source file selected.");
+        snprintf(out,capacity,"%s",DOLLY_TEXT(VIEW_NO_SOURCE_FILE));
         return;
     }
-    if(suffix_is(file->path,".adf"))hint="ADF (extension)";
-    else if(suffix_is(file->path,".hdf"))hint="HDF (extension)";
+    if(suffix_is(file->path,".adf"))hint=DOLLY_TEXT(VIEW_EXT_ADF);
+    else if(suffix_is(file->path,".hdf"))hint=DOLLY_TEXT(VIEW_EXT_HDF);
     else if(suffix_is(file->path,".raw") || suffix_is(file->path,".img"))
-        hint="RAW (extension)";
+        hint=DOLLY_TEXT(VIEW_EXT_RAW);
     else if(suffix_is(file->path,".dly") || suffix_is(file->path,".doly") || suffix_is(file->path,".iff"))
-        hint="IFF? (extension)";
-    snprintf(out,capacity,"Type: %s | Size: unavailable",hint);
+        hint=DOLLY_TEXT(VIEW_EXT_IFF);
+    snprintf(out,capacity,DOLLY_FORMAT(VIEW_TYPE_UNKNOWN_SIZE, "Type: %s | Size: unavailable"),hint);
     if(!DOSBase)return;
     handle=Open((STRPTR)file->path,MODE_OLDFILE);
     if(!handle)return;
@@ -758,19 +722,19 @@ void dolly_amiga_describe_file(const DollyEndpoint *file,char *out,size_t capaci
                 DollyAppleMedia media=dolly_amiga_probe_apple_file(handle,size);
                 if(media!=DOLLY_APPLE_UNKNOWN)hint=dolly_apple_media_name(media);
             }
-            snprintf(out,capacity,"Type: %s | Size: %lu bytes",hint,(unsigned long)size);
+            snprintf(out,capacity,DOLLY_FORMAT(VIEW_TYPE_SIZE, "Type: %s | Size: %lu bytes"),hint,(unsigned long)size);
         }
     }
     Close(handle);
 }
 
-static void file_details(DollyEndpointPicker *p) {
+static void file_details(DollyEndpointPicker *p,LONG value_width) {
     ULONG len;
     if(p->role)return;
     dolly_amiga_describe_file(&p->pending_file,p->file_details,sizeof(p->file_details));
     /* Clip only the display string, not the stored filename/path. */
     if(p->window) {
-        LONG available=(LONG)picker_geometry(p).value_w-16;
+        LONG available=value_width-16;
         len=(ULONG)strlen(p->file_details);
         while(len>3u &&
               (LONG)TextLength(p->window->RPort,
@@ -778,107 +742,45 @@ static void file_details(DollyEndpointPicker *p) {
             p->file_details[--len]='\0';
     }
 }
-static struct Gadget *cycle(struct Gadget *last,DollyEndpointPicker *p) {
-    struct NewGadget ng;
-    memset(&ng,0,sizeof(ng));
-    ng.ng_VisualInfo=p->visual;
-    ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    ng.ng_LeftEdge=picker_geometry(p).mode_x;
-    ng.ng_TopEdge=picker_geometry(p).cycle_y;
-    ng.ng_Width=picker_geometry(p).mode_w;ng.ng_Height=picker_geometry(p).row_h;
-    ng.ng_GadgetID=PICK_MODE;ng.ng_GadgetText=(STRPTR)"";
-    return CreateGadget(CYCLE_KIND,last,&ng,
-                        GTCY_Labels,(ULONG)p->allowed_mode_labels,
-                        GTCY_Active,(ULONG)p->mode_index,TAG_DONE);
-}
 /* LISTVIEW columns must occupy the whole client width, with the same
  * gutter independent of whether this mode has two or three columns.
  * Geometry follows actual Intuition borders, not absolute screen size.
  */
-static void column_geometry(DollyEndpointPicker *p,unsigned count,
-                            unsigned index,WORD *left,WORD *width) {
-    PickerGeometry g=picker_geometry(p);
-    LONG total=(LONG)g.full_width;
-    LONG x=(LONG)g.left+(total*(LONG)index)/(LONG)count;
-    LONG next=(LONG)g.left+(total*(LONG)(index+1u))/(LONG)count;
-    *left=(WORD)x;
-    *width=(WORD)(next-x);
-}
-static void captions(DollyEndpointPicker *p) {
+static void captions(DollyEndpointPicker *p,const PickerGeometry *g) {
     struct RastPort *rp;
     struct DrawInfo *info;
-    PickerGeometry g;
     if(!p->window)return;
     rp=p->window->RPort;
-    g=picker_geometry(p);
     info=GetScreenDrawInfo(p->screen);
     SetDrMd(rp,JAM1);
     SetAPen(rp,info?info->dri_Pens[TEXTPEN]:1u);
-    if(p->mode!=DOLLY_MODE_LOGICAL) {
-        Move(rp,20,g.heading_y);
-        if(p->role)
-            Text(rp,(STRPTR)"Select Destination Medium",25);
-        else
-            Text(rp,(STRPTR)"Select Source Medium",20);
-        if(p->mode_count==1u) {
-            STRPTR name=p->allowed_mode_labels[0];
-            Move(rp,g.mode_x,g.heading_y);
-            Text(rp,name,strlen((const char *)name));
-        }
-    }
     if(p->mode==DOLLY_MODE_PHYSICAL || p->mode==DOLLY_MODE_PARTITION) {
-        WORD x,w;
-        unsigned columns=p->mode==DOLLY_MODE_PHYSICAL?2u:3u;
-        column_geometry(p,columns,0u,&x,&w);
-        Move(rp,x,g.list_label_y);Text(rp,(STRPTR)"Device",6);
-        column_geometry(p,columns,1u,&x,&w);
-        Move(rp,x,g.list_label_y);Text(rp,(STRPTR)"Unit",4);
-        if(columns==3u) {
-            column_geometry(p,columns,2u,&x,&w);
-            Move(rp,x,g.list_label_y);
-            if(TextLength(rp,(STRPTR)"Partition (RDB/MBR)",19)<=w-4)
-                Text(rp,(STRPTR)"Partition (RDB/MBR)",19);
-            else Text(rp,(STRPTR)"Partition",9);
+        const char *const names[]={DOLLY_TEXT(DEVICE),DOLLY_TEXT(UNIT),DOLLY_TEXT(PARTITION)};
+        const unsigned columns=p->mode==DOLLY_MODE_PHYSICAL?2u:3u;
+        for(unsigned i=0;i<columns;++i) {
+            WORD x,w;
+            picker_column(g->left,g->full_width,columns,i,&x,&w);
+            dolly_amiga_section_heading(rp,info,x,g->list_label_top,x+w-1,names[i]);
         }
+        dolly_amiga_section_heading(rp,info,g->left,g->details_label_top,g->right-1,
+                                   DOLLY_TEXT(OBJECT_INFO));
     } else if(p->mode==DOLLY_MODE_LOGICAL) {
-        Move(rp,20,g.list_label_y);
-        Text(rp,(STRPTR)"Registered DOS devices (read-only)",34);
+        dolly_amiga_section_heading(rp,info,g->left,g->list_label_top,g->right-1,
+                                   DOLLY_TEXT(REGISTERED_DOS));
     }
     /* Labels and recessed fields share a row, not separate vertical
      * lines. The same placement works on the reference 640x256 screen.
      */
     if(p->mode==DOLLY_MODE_FILE) {
-        Move(rp,g.left,(LONG)g.path_y+g.baseline);
-        Text(rp,(STRPTR)"Selected file",13);
+        Move(rp,g->left,(LONG)g->path_y+g->baseline);
+        Text(rp,(STRPTR)DOLLY_TEXT(SELECTED_FILE),strlen(DOLLY_TEXT(SELECTED_FILE)));
         if(!p->role) {
-            Move(rp,g.left,(LONG)g.detail_y+g.baseline);
-            Text(rp,(STRPTR)"File info",9);
+            Move(rp,g->left,(LONG)g->detail_y+g->baseline);
+            Text(rp,(STRPTR)DOLLY_TEXT(FILE_INFO),strlen(DOLLY_TEXT(FILE_INFO)));
         }
-    } else {
-        Move(rp,g.left,(LONG)g.preview_y+g.baseline);
-        if(physical_mode(p))Text(rp,(STRPTR)"Device",6);
-        else Text(rp,(STRPTR)"Selected device",15);
-        if(physical_mode(p)) {
-            Move(rp,g.unit_label_x,(LONG)g.preview_y+g.baseline);
-            Text(rp,(STRPTR)"Unit",4);
-        }
-        if(p->mode==DOLLY_MODE_PHYSICAL ||
-           p->mode==DOLLY_MODE_PARTITION) {
-            Move(rp,g.left,(LONG)g.disk_info_y+g.baseline);
-            Text(rp,(STRPTR)"SCSI name",9);
-            Move(rp,g.size_label_x,(LONG)g.size_y+g.baseline);
-            Text(rp,(STRPTR)"Size",4);
-            Move(rp,g.left,(LONG)g.ata_info_y+g.baseline);
-            Text(rp,(STRPTR)"ATA IDENTIFY",12);
-        }
-        if(p->mode==DOLLY_MODE_PHYSICAL) {
-            Move(rp,g.left,(LONG)g.geometry_info_y+g.baseline);
-            Text(rp,(STRPTR)"Geometry",8);
-        }
-        if(p->mode==DOLLY_MODE_PARTITION) {
-            Move(rp,g.left,(LONG)g.partition_info_y+g.baseline);
-            Text(rp,(STRPTR)"Partition",9);
-        }
+    } else if(!physical_mode(p)) {
+        Move(rp,g->left,(LONG)g->preview_y+g->baseline);
+        Text(rp,(STRPTR)DOLLY_TEXT(SELECTED_DEVICE),strlen(DOLLY_TEXT(SELECTED_DEVICE)));
     }
     if(info)FreeScreenDrawInfo(p->screen,info);
 }
@@ -900,8 +802,9 @@ static void change_enabled(DollyEndpointPicker *p) {
                   (p->mode==DOLLY_MODE_PARTITION &&
                    physical_choice(p) && p->queried &&
                    dolly_media_supports_512(&p->media_geometry) &&
-                   p->partition_scanned && p->partition_count &&
-                   (!p->has_partition || !p->partition_map.parts[p->partition].outside_media ||
+                   p->partition_scanned && p->has_partition &&
+                   p->partition<p->partition_count &&
+                   (!p->partition_map.parts[p->partition].outside_media ||
                     (!p->role && dolly_amiga_allow_outside_range()))) ||
                   p->mode==DOLLY_MODE_FILE;
         GT_SetGadgetAttrs(p->choose_button,p->window,NULL,
@@ -934,19 +837,19 @@ static int rebuild(DollyEndpointPicker *p) {
     WORD cancel_width;
     if(!p->window)return 0;
     g=picker_geometry(p);
-    if(physical_mode(p) && (g.unit_label_x-g.value_x<44 || g.geometry_w<24))
+    if(physical_mode(p) && (g.device_w<44 || g.unit_w<26))
         return 0;
     if(p->mode!=DOLLY_MODE_FILE && g.list_h<p->window->RPort->TxHeight+3)
         return 0;
-    capture_file_text(p);
-    file_details(p);
-    if(p->mode==DOLLY_MODE_LOGICAL && p->gadgets && p->selection_text) {
+    if(p->mode==DOLLY_MODE_FILE) {
+        capture_file_text(p);
+        file_details(p,g.value_w);
+    } else if(p->mode==DOLLY_MODE_LOGICAL && p->gadgets && p->selection_text) {
         const struct StringInfo *info=p->selection_text->SpecialInfo;
         strcpy(p->selection_display,(const char *)info->Buffer);
-    } else if(p->mode!=DOLLY_MODE_FILE)update_selection_preview(p);
-    if(p->mode==DOLLY_MODE_PHYSICAL ||
-       p->mode==DOLLY_MODE_PARTITION)update_disk_info(p);
-    if(p->mode==DOLLY_MODE_PARTITION)update_partition_details(p);
+    } else update_selection_preview(p);
+    if(physical_mode(p))update_disk_info(p);
+    if(p->mode==DOLLY_MODE_PARTITION)update_partition_details(p,g.full_width-10);
     if(p->gadgets) {
         if(!p->gadgets_detached)
             RemoveGList(p->window,p->gadgets,-1);
@@ -957,118 +860,101 @@ static int rebuild(DollyEndpointPicker *p) {
      * explicitly cleared. Do this after removing all old gadgets.
      */
     clear_picker_client(p);
-    p->device_list=NULL;p->unit_list=NULL;
-    p->partition_list=NULL;p->logical_list=NULL;
-    p->choose_button=NULL;p->file_text=NULL;p->mode_cycle=NULL;
+    p->unit_list=NULL;p->partition_list=NULL;
+    p->choose_button=NULL;p->file_text=NULL;
     p->file_info=NULL;
-    p->selection_text=NULL;p->unit_text=NULL;p->partition_number=NULL;
-    p->disk_info_text=NULL;
-    p->disk_size_text=NULL;
-    p->partition_info_text=NULL;
-    p->geometry_info_text=NULL;p->ata_info_text=NULL;
+    p->selection_text=NULL;p->unit_text=NULL;p->partition_readout_text=NULL;
+    p->partition_number_text=NULL;
+    p->details_view=NULL;
     last=CreateContext(&p->gadgets);
     if(!last)return 0;
-    if(p->mode_count>1u && p->mode!=DOLLY_MODE_LOGICAL) {
-        last=cycle(last,p);
-        if(!last)return 0;
-        p->mode_cycle=last;
-    }
     if(p->mode==DOLLY_MODE_PHYSICAL || p->mode==DOLLY_MODE_PARTITION) {
         WORD x,w;
         unsigned columns=p->mode==DOLLY_MODE_PHYSICAL?2u:3u;
-        column_geometry(p,columns,0u,&x,&w);
-        last=list(last,p,PICK_DEVICE,x,g.list_y,w,&p->devices,
+        picker_column(g.left,g.full_width,columns,0u,&x,&w);
+        last=list(last,p,&g,PICK_DEVICE,x,g.list_y,w,&p->devices,
                   !p->device_count);
         if(!last)return 0;
-        p->device_list=last;
-        column_geometry(p,columns,1u,&x,&w);
-        last=list(last,p,PICK_UNIT,x,g.list_y,w,&p->units,
+        picker_column(g.left,g.full_width,columns,1u,&x,&w);
+        last=list(last,p,&g,PICK_UNIT,x,g.list_y,w,&p->units,
                   !p->has_device || !p->unit_count);
         if(!last)return 0;
         p->unit_list=last;
         if(columns==3u) {
-            column_geometry(p,columns,2u,&x,&w);
-            last=list(last,p,PICK_PARTITION,x,g.list_y,w,
+            picker_column(g.left,g.full_width,columns,2u,&x,&w);
+            last=list(last,p,&g,PICK_PARTITION,x,g.list_y,w,
                       &p->partition_lists[p->partition_bank],
                       !p->partition_count);
             if(!last)return 0;
             p->partition_list=last;
         }
     } else if(p->mode==DOLLY_MODE_LOGICAL) {
-        last=list(last,p,PICK_LOGICAL,g.left,g.list_y,
+        last=list(last,p,&g,PICK_LOGICAL,g.left,g.list_y,
                   g.full_width,&p->logical_devices,
                   !p->logical_count);
         if(!last)return 0;
-        p->logical_list=last;
     }
     if(p->mode!=DOLLY_MODE_FILE) {
-        last=selection_text(last,p,0);
+        last=selection_text(last,p,&g,0);
         if(!last)return 0;
         p->selection_text=last;
         if(physical_mode(p)) {
-            last=selection_text(last,p,1);
+            last=button(last,p,&g,PICK_DEVICE_BROWSE,
+                        g.device_x+g.device_entry_w,g.preview_y,
+                        g.device_w-g.device_entry_w,"?",!AslBase);
+            if(!last)return 0;
+            last=selection_text(last,p,&g,1);
             if(!last)return 0;
             p->unit_text=last;
-            last=button(last,p,PICK_QUERY,
-                        (WORD)(g.right-g.query_w),g.preview_y,
-                        g.query_w,"Query",0);
+            last=button(last,p,&g,PICK_QUERY,
+                        g.query_x,g.preview_y,
+                        g.query_w,DOLLY_TEXT(QUERY),0);
             if(!last)return 0;
         }
-        if(p->mode==DOLLY_MODE_PHYSICAL ||
-           p->mode==DOLLY_MODE_PARTITION) {
-            last=disk_info_text(last,p);
-            if(!last)return 0;
-            p->disk_info_text=last;
-            last=disk_size_text(last,p);
-            if(!last)return 0;
-            p->disk_size_text=last;
-            last=geometry_info_text(last,p,1);
-            if(!last)return 0;
-            p->ata_info_text=last;
-        }
-    }
-    if(p->mode==DOLLY_MODE_PHYSICAL) {
-        last=geometry_info_text(last,p,0);
-        if(!last)return 0;
-        p->geometry_info_text=last;
     }
     if(p->mode==DOLLY_MODE_PARTITION) {
-        last=partition_number(last,p);
+        last=partition_number_gadget(last,p,&g);
         if(!last)return 0;
-        p->partition_number=last;
-        last=partition_info_text(last,p);
+        p->partition_number_text=last;
+        update_partition_readout(p);
+        last=partition_readout_gadget(last,p,&g);
         if(!last)return 0;
-        p->partition_info_text=last;
+        p->partition_readout_text=last;
+    }
+    if(physical_mode(p)) {
+        last=details_list(last,p,&g);
+        if(!last)return 0;
+        p->details_view=last;
     }
     if(p->mode==DOLLY_MODE_FILE) {
-        /* Reuse the otherwise empty LISTVIEW area. Full client width. */
-        last=button(last,p,PICK_FILE,g.left,g.browse_y,
-                    g.full_width,"Browse file...",0);
-        if(!last)return 0;
-        last=file_text(last,p);
+        if(AslBase) {
+            last=button(last,p,&g,PICK_FILE,g.left,g.browse_y,
+                        g.full_width,DOLLY_TEXT(BROWSE_FILE),0);
+            if(!last)return 0;
+        }
+        last=file_text(last,p,&g);
         if(!last)return 0;
         p->file_text=last;
         if(!p->role) {
-            last=details_text(last,p);
+            last=file_readout(last,p,&g);
             if(!last)return 0;
             p->file_info=last;
         }
     }
-    /* File mode now commits exactly like every other mode. */
-    last=button(last,p,PICK_SELECT,g.left,g.action_y,
-                (WORD)picker_text_span(p->window->RPort,"Use selection",172),"Use selection",1);
+    last=button(last,p,&g,PICK_SELECT,g.left,g.action_y,
+                (WORD)picker_text_span(p->window->RPort,DOLLY_TEXT(USE),172),DOLLY_TEXT(USE),1);
     if(!last)return 0;
     p->choose_button=last;
-    cancel_width=(WORD)picker_text_span(p->window->RPort,"Cancel",176);
-    last=button(last,p,PICK_CANCEL,
-                (WORD)(g.right-cancel_width),g.action_y,cancel_width,"Cancel",0);
+    cancel_width=(WORD)picker_text_span(p->window->RPort,DOLLY_TEXT(CANCEL),176);
+    last=button(last,p,&g,PICK_CANCEL,
+                (WORD)(g.right-cancel_width),g.action_y,cancel_width,DOLLY_TEXT(CANCEL),0);
     if(!last)return 0;
     AddGList(p->window,p->gadgets,(ULONG)-1,-1,NULL);
     p->gadgets_detached=0;
     RefreshGList(p->gadgets,p->window,NULL,-1);
     GT_RefreshWindow(p->window,NULL);
     change_enabled(p);
-    captions(p);
+    captions(p,&g);
     return 1;
 }
 static int pick_file(struct Window *parent,DollyEndpoint *result,unsigned destination,
@@ -1112,7 +998,7 @@ int dolly_amiga_pick_titled_file(struct Window *parent,DollyEndpoint *result,con
 }
 int dolly_amiga_pick_named_file(struct Window *parent,DollyEndpoint *result,const char *name) {
     char title[312];
-    snprintf(title,sizeof(title),"Locate image part: %s",name);
+    snprintf(title,sizeof(title),DOLLY_FORMAT(VIEW_FIND_PART, "Locate image part: %s"),name);
     return pick_file(parent,result,0,title,name);
 }
 int dolly_amiga_pick_titled_drawer(struct Window *parent,char path[256],const char *title) {
@@ -1136,24 +1022,12 @@ int dolly_amiga_pick_titled_drawer(struct Window *parent,char path[256],const ch
     FreeAslRequest(fr);
     return ok;
 }
-int dolly_amiga_pick_drawer(struct Window *parent,char path[256]) {
-    return dolly_amiga_pick_titled_drawer(parent,path,"Select recovery destination drawer");
-}
-static LONG picker_initial_width(struct Screen *screen,unsigned role) {
-    struct RastPort measure=screen->RastPort;
-    LONG labels,fields,header;
+static LONG picker_initial_width(const DollyEndpointPicker *p) {
+    struct RastPort measure=p->screen->RastPort;
+    LONG fields;
     SetFont(&measure,dolly_amiga_font(0));
-    labels=picker_text_span(&measure,"ATA IDENTIFY",84);
-    labels=picker_text_span(&measure,"SCSI name",labels);
-    labels=picker_text_span(&measure,"Geometry",labels);
-    labels=picker_text_span(&measure,"Partition",labels);
-    fields=labels+44+picker_text_span(&measure,"Unit",38)+
-           picker_number_span(&measure,10,58)+4+
-           picker_text_span(&measure,"Query",80);
-    header=picker_text_span(&measure,role?"Select Destination Medium":
-                                         "Select Source Medium",230)+
-           picker_text_span(&measure,"Physical device",0)+30;
-    if(fields<header)fields=header;
+    fields=3*(picker_number_span(&measure,10,58)+
+              picker_text_span(&measure,DOLLY_TEXT(QUERY),0)+8);
     fields+=64; /* Horizontal margins and Intuition resize border. */
     return fields>606?fields:606;
 }
@@ -1164,59 +1038,51 @@ int dolly_picker_open(DollyEndpointPicker *p,struct Screen *screen,
                       unsigned allowed_mask) {
     LONG top,minheight,available,width;
     if(!p || !screen || role>1u ||
-       (unsigned)preferred_mode>3u)return 0;
+       (unsigned)preferred_mode>DOLLY_MODE_FILE ||
+       !dolly_mode_allowed(allowed_mask,preferred_mode))return 0;
     if(p->window)return 1;
     memset(p,0,sizeof(*p));
     p->screen=screen;
     p->role=role;
-    if(!set_allowed_modes(p,allowed_mask))return 0;
+    p->mode=preferred_mode;
     if(initial) {
         p->result=*initial;
         if(initial->kind==DOLLY_ENDPOINT_FILE) {
             p->pending_file=*initial;
         }
     }
-    p->mode=(initial && initial->kind!=DOLLY_ENDPOINT_NONE &&
-             dolly_mode_allowed(p->allowed_mask,
-                                dolly_endpoint_mode(initial))) ?
-            dolly_endpoint_mode(initial) : preferred_mode;
-    sync_mode_index(p);
-    dolly_physical_catalog_snapshot(&p->physical_catalog);
-    populate_devices(p);
-    populate_units(p,1);
-    (void)populate_partitions(p);
-    dolly_amiga_discover_dos_devices(&p->dos_devices);
-    p->logical_count=p->dos_devices.count;
-    make_logical_list(p);
-    if(initial && (initial->kind==DOLLY_ENDPOINT_UNIT ||
-                   initial->kind==DOLLY_ENDPOINT_PARTITION)) {
-        unsigned u;
-        ULONG actual;
+    if(physical_mode(p)) {
         char driver[DOLLY_PHYS_DRIVER_LEN];
-        if(physical_mode(p) &&
+        ULONG actual;
+        dolly_physical_catalog_snapshot(&p->physical_catalog);
+        populate_devices(p);
+        if(initial && (initial->kind==DOLLY_ENDPOINT_UNIT ||
+                       initial->kind==DOLLY_ENDPOINT_PARTITION) &&
            dolly_amiga_parse_unit(initial->path,driver,sizeof(driver),&actual)) {
             p->device=append_device(p,driver);
             p->has_device=1;
             p->manual_unit=actual;
             p->has_manual_unit=1;
-            populate_units(p,1);
-            for(u=0;u<p->unit_count;++u)
-                if(p->physical_units[u]==actual) {
+        }
+        populate_units(p,1);
+        if(p->has_manual_unit)
+            for(unsigned u=0;u<p->unit_count;++u)
+                if(p->physical_units[u]==p->manual_unit) {
                     p->unit=u;p->has_unit=1;
                     break;
                 }
-        }
-    }
-    if(initial && initial->kind==DOLLY_ENDPOINT_LOGICAL &&
-       initial->path[0]) {
-        unsigned i;
-        for(i=0;i<p->logical_count;++i) {
-            if(strcmp(initial->path,p->dos_devices.names[i])==0) {
-                p->logical=i;
-                p->has_logical=1;
-                break;
-            }
-        }
+        if(p->mode==DOLLY_MODE_PARTITION)(void)populate_partitions(p);
+    } else if(p->mode==DOLLY_MODE_LOGICAL) {
+        dolly_amiga_discover_dos_devices(&p->dos_devices);
+        p->logical_count=p->dos_devices.count;
+        make_logical_list(p);
+        if(initial && initial->kind==DOLLY_ENDPOINT_LOGICAL && initial->path[0])
+            for(unsigned i=0;i<p->logical_count;++i)
+                if(strcmp(initial->path,p->dos_devices.names[i])==0) {
+                    p->logical=i;
+                    p->has_logical=1;
+                    break;
+                }
     }
     p->visual=GetVisualInfo(screen,TAG_DONE);
     if(!p->visual)return 0;
@@ -1227,11 +1093,11 @@ int dolly_picker_open(DollyEndpointPicker *p,struct Screen *screen,
     available=(LONG)screen->Height-top;
     minheight+=6*(picker_row_height(dolly_amiga_font(0))-16);
     if(minheight>available)minheight=available;
-    width=picker_initial_width(screen,role);
+    width=picker_initial_width(p);
     if(width>screen->Width-12)width=screen->Width-12;
     p->window=OpenWindowTags(NULL,
           WA_PubScreen,(ULONG)screen,
-          WA_Title,(ULONG)(role?"Dolly - Destination":"Dolly - Source"),
+          WA_Title,(ULONG)dolly_amiga_text(fixed_picker_title[role][p->mode]),
           WA_Left,12,WA_Top,(ULONG)top,
           WA_Width,(ULONG)width,WA_Height,(ULONG)minheight,
           WA_MinWidth,(ULONG)width,WA_MinHeight,(ULONG)minheight,
@@ -1240,7 +1106,7 @@ int dolly_picker_open(DollyEndpointPicker *p,struct Screen *screen,
           WA_SizeGadget,TRUE,
           WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_CloseGadget,TRUE,
           WA_Activate,TRUE,WA_SmartRefresh,TRUE,
-          WA_IDCMP,LISTVIEWIDCMP|CYCLEIDCMP|BUTTONIDCMP|
+          WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|
                    IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
                    IDCMP_NEWSIZE|IDCMP_SIZEVERIFY,
           TAG_DONE);
@@ -1267,24 +1133,20 @@ void dolly_picker_close(DollyEndpointPicker *p) {
  */
 static int capture_partition_number(DollyEndpointPicker *p) {
     const struct StringInfo *info;
-    const char *digit;
-    unsigned number=0;
-    if(!p->partition_number || !p->partition_scanned || !p->partition_count)
-        return 0;
-    info=(const struct StringInfo *)p->partition_number->SpecialInfo;
-    digit=(const char *)info->Buffer;
-    for(;*digit>='0' && *digit<='9';++digit)
-        number=number*10u+(unsigned)(*digit-'0');
-    if(*digit || number==0 || number>p->partition_count) {
+    unsigned index;
+    if(!p->partition_scanned || !p->partition_number_text || !p->partition_count)return 0;
+    info=(const struct StringInfo *)p->partition_number_text->SpecialInfo;
+    if(!info || !dolly_partition_number_parse((const char *)info->Buffer,p->partition_count,&index)) {
         DisplayBeep(p->screen);
         return 0;
     }
-    p->partition=number-1u;
-    p->has_partition=1;
-    GT_SetGadgetAttrs(p->partition_list,p->window,NULL,
-                      GTLV_Selected,(ULONG)p->partition,
-                      GTLV_MakeVisible,(ULONG)p->partition,TAG_DONE);
-    refresh_partition_details(p);
+    if(!p->has_partition || p->partition!=index) {
+        p->partition=index;
+        p->has_partition=1;
+        GT_SetGadgetAttrs(p->partition_list,p->window,NULL,
+                          GTLV_Selected,(ULONG)index,GTLV_MakeVisible,(ULONG)index,TAG_DONE);
+        refresh_picker_details(p);
+    }
     return 1;
 }
 static int commit_picker(DollyEndpointPicker *p) {
@@ -1315,11 +1177,7 @@ static int commit_picker(DollyEndpointPicker *p) {
             dolly_surface_log_decimal(part_last,(part->start_bytes+part->length_bytes)/
                                       p->media_geometry.block_bytes-1u);
             snprintf(reason,sizeof(reason),
-                "Partition %s extends beyond the driver-reported range.\n"
-                "Last driver LBA: %s. Last RDB partition LBA: %s.\n"
-                "Outside reported range: %s sectors (%s).\n"
-                "Fill gap with 0s substitutes zeros for the missing data.\n"
-                "Use as-is attempts a read and may fail or return incorrect data.",
+                DOLLY_FORMAT(VIEW_PART_RANGE_WARNING, "Partition %s extends beyond the driver-reported range.\nLast driver LBA: %s. Last RDB partition LBA: %s.\nOutside reported range: %s sectors (%s).\nFill gap with 0s substitutes zeros for the missing data.\nUse as-is attempts a read and may fail or return incorrect data."),
                 part->label,driver_last,part_last,sectors,size);
             policy=(DollyOutsideRange)dolly_amiga_confirm_outside_range(p->window,reason);
             if(policy==DOLLY_RANGE_STRICT)return 0;
@@ -1396,13 +1254,14 @@ static void release_picker_gadgets(DollyEndpointPicker *p) {
     p->gadgets_detached=1;
 }
 static void query_picker_unit(DollyEndpointPicker *p) {
+    char legacy_capacity[1]; /* The picker formats capacity from verified geometry. */
     p->query_attempted=1;
     p->queried=(unsigned char)dolly_amiga_device_query(
           p->physical_names[p->device],
           p->physical_units[p->unit],
           p->disk_info_display,sizeof(p->disk_info_display),
-          p->disk_size_display,sizeof(p->disk_size_display),
-          &p->media_geometry,0,p->ata_identify,sizeof(p->ata_identify));
+          legacy_capacity,sizeof(legacy_capacity),
+          &p->media_geometry,1,NULL,0);
     if(p->mode!=DOLLY_MODE_PARTITION)return;
     p->has_partition=0;
     p->partition_scanned=0;
@@ -1418,12 +1277,12 @@ static void query_picker_unit(DollyEndpointPicker *p) {
             p->partition_count=p->partition_map.count;
     } else {
         strcpy(p->partition_map.status,
-               "Capacity unavailable; no partition scan");
+               DOLLY_TEXT(VIEW_NO_SCAN_CAPACITY));
     }
     if(!populate_partitions(p)) {
         p->partition_count=0;
         p->partition_scanned=0;
-        strcpy(p->partition_map.status,"Too many partitions");
+        strcpy(p->partition_map.status,DOLLY_TEXT(VIEW_TOO_MANY_PARTS));
         (void)populate_partitions(p);
     }
 }
@@ -1434,7 +1293,7 @@ static void query_picker_unit(DollyEndpointPicker *p) {
  */
 void dolly_picker_pump(DollyEndpointPicker *p) {
     struct IntuiMessage *msg;
-    enum {CHANGE_NONE,CHANGE_MODE,CHANGE_DEVICE,CHANGE_UNIT,RUN_QUERY,SELECT_SOURCE_FILE,
+    enum {CHANGE_NONE,CHANGE_DEVICE,CHANGE_UNIT,RUN_QUERY,
           MANUAL_UNIT,MANUAL_UNIT_QUERY,MANUAL_DEVICE,MANUAL_DEVICE_QUERY};
     unsigned deferred=CHANGE_NONE;
     char pending_driver[DOLLY_PHYS_DRIVER_LEN]={0};
@@ -1470,21 +1329,11 @@ void dolly_picker_pump(DollyEndpointPicker *p) {
             clear_picker_client(p);
             RefreshGList(p->gadgets,p->window,NULL,-1);
             GT_RefreshWindow(p->window,NULL);
-            captions(p);
+            const PickerGeometry g=picker_geometry(p);
+            captions(p,&g);
         }
         if(cls==IDCMP_CLOSEWINDOW || id==PICK_CANCEL)close=1;
-        else if(id==PICK_MODE && (unsigned)code<p->mode_count) {
-            if(!p->role && AslBase && p->allowed_mode_ids[code]==DOLLY_MODE_FILE) {
-                deferred=SELECT_SOURCE_FILE;
-                continue;
-            }
-            capture_file_text(p);
-            p->mode_index=code;
-            p->mode=p->allowed_mode_ids[code];
-            p->has_device=0;p->has_unit=0;p->has_manual_unit=0;
-            p->has_partition=0;p->has_logical=0;
-            deferred=CHANGE_MODE;
-        } else if(id==PICK_DEVICE && (unsigned)code<p->device_count) {
+        else if(id==PICK_DEVICE && (unsigned)code<p->device_count) {
             if(!p->has_device || p->device!=code)p->has_manual_unit=0;
             p->device=code;p->has_device=1;
             p->has_unit=0;p->has_partition=0;
@@ -1500,11 +1349,16 @@ void dolly_picker_pump(DollyEndpointPicker *p) {
             p->partition=code;p->has_partition=1;
             change_enabled(p);
             refresh_selection_preview(p);
-            refresh_partition_details(p);
+            refresh_picker_details(p);
         } else if(id==PICK_LOGICAL && (unsigned)code<p->logical_count) {
             p->logical=code;p->has_logical=1;
             change_enabled(p);
             refresh_selection_preview(p);
+        } else if(id==PICK_DEVICE_BROWSE && physical_mode(p)) {
+            if(browse_device(p,pending_driver)) {
+                p->has_manual_unit=0;
+                deferred=MANUAL_DEVICE;
+            }
         } else if((id==PICK_QUERY || id==PICK_UNIT_TEXT ||
                    id==PICK_SELECTION_TEXT) && physical_mode(p)) {
             const char *driver=read_device_field(p);
@@ -1524,7 +1378,7 @@ void dolly_picker_pump(DollyEndpointPicker *p) {
                     deferred=id==PICK_QUERY?MANUAL_UNIT_QUERY:MANUAL_UNIT;
                 } else if(id==PICK_QUERY)deferred=RUN_QUERY;
             }
-        } else if(id==PICK_PARTITION_NUMBER) {
+        } else if(id==PICK_PARTITION_NUMBER && p->mode==DOLLY_MODE_PARTITION) {
             (void)capture_partition_number(p);
             change_enabled(p);
         } else if(id==PICK_SELECT ||
@@ -1532,7 +1386,7 @@ void dolly_picker_pump(DollyEndpointPicker *p) {
             close=commit_picker(p);
         } else if(id==PICK_FILE_TEXT && p->mode==DOLLY_MODE_FILE) {
             capture_file_text(p);
-            file_details(p);
+            file_details(p,picker_geometry(p).value_w);
             if(p->file_info)
                 GT_SetGadgetAttrs(p->file_info,p->window,NULL,
                                   GTTX_Text,(ULONG)p->file_details,TAG_DONE);
@@ -1540,7 +1394,7 @@ void dolly_picker_pump(DollyEndpointPicker *p) {
             DollyEndpoint selected={0};
             if(dolly_amiga_pick_file(p->window,&selected,p->role)) {
                 p->pending_file=selected;
-                file_details(p);
+                file_details(p,picker_geometry(p).value_w);
                 if(p->file_info)
                     GT_SetGadgetAttrs(p->file_info,p->window,NULL,
                                       GTTX_Text,(ULONG)p->file_details,
@@ -1558,28 +1412,20 @@ void dolly_picker_pump(DollyEndpointPicker *p) {
         /* No IntuiMessage can refer to the old gadgets after this
          * point. Detach BEFORE changing list nodes and label buffers.
          */
-        if(deferred==SELECT_SOURCE_FILE) {
-            if(dolly_amiga_pick_file(p->window,&p->result,0)) {
-                p->changed=1;
-                dolly_picker_close(p);
-            } else if(p->mode_cycle)
-                GT_SetGadgetAttrs(p->mode_cycle,p->window,NULL,
-                                  GTCY_Active,(ULONG)p->mode_index,TAG_DONE);
-            return;
-        }
         if(deferred==RUN_QUERY) {
-            if(p->partition_list)
-                GT_SetGadgetAttrs(p->partition_list,p->window,NULL,
-                                  GTLV_Labels,(ULONG)~0ul,TAG_DONE);
-            query_picker_unit(p);
-            if(p->partition_list)
-                GT_SetGadgetAttrs(p->partition_list,p->window,NULL,
-                                  GTLV_Labels,(ULONG)&p->partition_lists[p->partition_bank],
-                                  GTLV_Selected,(ULONG)~0ul,TAG_DONE);
-            refresh_disk_info(p);
-            refresh_selection_preview(p);
-            refresh_partition_details(p);
-            change_enabled(p);
+            if(p->mode==DOLLY_MODE_PARTITION) {
+                /* Recreate the newly enabled list. GadTools V39 can
+                 * retain the old selected slot when replacing labels
+                 * in place, suppressing the first click on that slot. */
+                release_picker_gadgets(p);
+                query_picker_unit(p);
+                if(!rebuild(p))dolly_picker_close(p);
+            } else {
+                query_picker_unit(p);
+                refresh_selection_preview(p);
+                refresh_picker_details(p);
+                change_enabled(p);
+            }
             return;
         }
         release_picker_gadgets(p);
@@ -1588,7 +1434,7 @@ void dolly_picker_pump(DollyEndpointPicker *p) {
             p->has_device=1;
             p->has_unit=0;
         }
-        if(deferred==CHANGE_MODE || deferred==CHANGE_DEVICE || deferred==MANUAL_DEVICE) {
+        if(deferred==CHANGE_DEVICE || deferred==MANUAL_DEVICE) {
             invalidate_query(p);
             populate_units(p,1);
         } else if(deferred==CHANGE_UNIT) {

@@ -70,7 +70,7 @@ def main(layout, iff, inventory, inspect):
         assert 'ABOVE_REFERENCE' in result.stdout
         result = subprocess.run([inventory, str(disk)], capture_output=True, text=True)
         assert result.returncode == 0, (result.stdout, result.stderr)
-        assert 'Sheep Inventory' in result.stdout
+        assert 'Information' in result.stdout
         assert 'DH0' in result.stdout
         assert 'MaxTransfer' in result.stdout
         assert '0x444F5301' in result.stdout

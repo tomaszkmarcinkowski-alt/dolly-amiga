@@ -1,4 +1,5 @@
 #include "dolly_gui_layout.h"
+#include "dolly_partition_readout.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,12 +21,56 @@ static void fits(DollyGuiLayout l,DollyGuiScreen s){
     assert(l.inner_y+l.inner_height<=l.height);
     assert(l.columns>=28 && l.visible_rows>=3);
 }
+static void partition_readout(void){
+    DollyNativePartition p={0};
+    char text[DOLLY_PARTITION_READOUT_BYTES];
+    unsigned index=99u;
+    assert(dolly_partition_number_parse("1",16,&index) && index==0);
+    assert(dolly_partition_number_parse("16",16,&index) && index==15);
+    assert(!dolly_partition_number_parse("17",16,&index) && index==15);
+    assert(!dolly_partition_number_parse("2",1,&index));
+    assert(!dolly_partition_number_parse("0",16,&index));
+    assert(!dolly_partition_number_parse("",16,&index));
+    assert(!dolly_partition_number_parse("001",16,&index));
+    assert(!dolly_partition_number_parse("1x",16,&index));
+    assert(!dolly_partition_number_parse("-1",16,&index));
+    dolly_partition_map_readout(text,DOLLY_NATIVE_PARTITION_NONE,NULL);
+    assert(text[0]=='\0');
+    dolly_partition_map_readout(text,DOLLY_NATIVE_PARTITION_RDB,NULL);
+    assert(!strcmp(text,"RDB"));
+    p.length_bytes=32768u;
+    dolly_partition_map_readout(text,DOLLY_NATIVE_PARTITION_RDB,&p);
+    assert(!strcmp(text,"RDB | 32 KiB"));
+    p.length_bytes=1048576u;
+    dolly_partition_map_readout(text,DOLLY_NATIVE_PARTITION_MBR,&p);
+    assert(!strcmp(text,"MBR | 1 MiB"));
+    {
+        char volume[160];
+        strcpy(p.label,"HFSTEST");
+        p.start_bytes=UINT64_C(0x100000200);
+        dolly_partition_volume_readout(volume,&p);
+        assert(!strcmp(volume,"Volume: HFSTEST | Size: 1 MiB | Position: sector 8388609"));
+        p.is_rdb=1;p.low_cyl=16;p.high_cyl=17;p.length_bytes=32768;
+        dolly_partition_volume_readout(volume,&p);
+        assert(!strcmp(volume,"Volume: HFSTEST | Size: 32 KiB | Position: 16-17 (1 cylinders)"));
+    }
+    char amount[DOLLY_PARTITION_CAPACITY_BYTES];
+    dolly_partition_capacity(amount,511u);
+    assert(!strcmp(amount,"511 B"));
+    dolly_partition_capacity(amount,1536u);
+    assert(!strcmp(amount,"1.5 KiB"));
+    dolly_partition_capacity(amount,UINT64_C(1073741824));
+    assert(!strcmp(amount,"1 GiB"));
+    dolly_partition_capacity(amount,UINT64_MAX);
+    assert(!strcmp(amount,"15.9 EiB"));
+}
 int main(void){
     DollyGuiScreen screen=classic();
     DollyGuiFont topaz=f(8,8),screenfont=f(8,8),big=f(15,17);
     DollyGuiFontSettings settings={0};
     DollyGuiFontPlan result;
     unsigned i;
+    partition_readout();
     /* Every view must be reachable on a standard 640x256 display.
      * Some content is paged, but no window or button is clipped. */
     for(i=0;i<DOLLY_GUI_VIEW_COUNT;i++){

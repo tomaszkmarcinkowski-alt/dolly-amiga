@@ -29,10 +29,11 @@ typedef struct DollyUndeleteAuditServices {
 extern const DollyUndeleteAuditServices dolly_vet_undelete_audit_services;
 
 DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditServices *,
-    DollyBlockSource *,const DollyVetHooks *,DollyVetPick,void *,DollyVetHistoryFound,void *);
+    DollyBlockSource *,const DollyVetHooks *,DollyVetPick,void *,DollyVetHistoryFound,void *,
+    int historical_dirs_only);
 DollyVetReport dolly_undelete_read_engine(const DollyUndeleteAuditServices *,
     DollyBlockSource *,const DollyVetLayout *,const DollyVetHooks *,
-    const DollyVetUndeleteRequest *,unsigned,const DollyVetUndeleteSink *);
+    const DollyVetUndeleteRequest *,unsigned,const DollyVetUndeleteSink *,int historical_dirs_only);
 
 static inline int dolly_vet_history_exportable(const DollyVetHistoryCandidate *c) {
     return c->data_blocks && (c->ofs_verified==c->data_blocks ||

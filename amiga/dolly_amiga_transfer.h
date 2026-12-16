@@ -7,8 +7,11 @@
 #include "dolly_restore_transfer.h"
 #include "dolly_dlrp.h"
 #include "dolly_amiga_plugin_catalog.h"
+#include "dolly_amiga_hfs.h"
 struct MsgPort;
 struct DollyRawOutput;
+
+enum { DOLLY_HFS_PROJECTION_NONE, DOLLY_HFS_PROJECTION_RESIZE, DOLLY_HFS_PROJECTION_CONVERT };
 
 typedef struct DollyAmigaTransfer {
     DollySurfaceScan reader;
@@ -22,10 +25,13 @@ typedef struct DollyAmigaTransfer {
     struct MsgPort *port;
     struct IOStdReq *request;
     DollyBlockSource *copy_extent,*resized_extent,*sfs_working;
+    DollyAppleVolume apple_selection;
+    DollyBlockSource *apm_original,*apm_extent;
     BPTR sfs_working_parent;
     struct DollyRawOutput *sfs_export;
     char sfs_export_path[256];
     DollyAmigaPlugin fs_plugin;
+    DollyAmigaHfs hfs;
     DollyPluginRdbGeometry target_rdb;
     void *buffer;
     void *resume_scratch;
@@ -36,13 +42,13 @@ typedef struct DollyAmigaTransfer {
     DollyMountList target_mounts,observed_mounts;
     struct Window *parent;
     unsigned minimum_opens,expected_opens;
-    int check_target_mounts,may_have_written;
-    int opened,restoring,resizing,destination_reload_needed,mount_destination;
+    int check_target_mounts,may_have_written,whole_apple,shapeshifter_320;
+    int opened,restoring,resizing,hfs_projection,destination_reload_needed,mount_destination;
     int switch_to_smart_copy,destination_reselect;
     DollyAllocationFamily allocation_family;
     unsigned mounted_count,mount_skipped;
     const char *failure;
-    char validation_failure[112];
+    char validation_failure[160];
 } DollyAmigaTransfer;
 
 int dolly_amiga_transfer_open(DollyAmigaTransfer *transfer,struct Window *parent,

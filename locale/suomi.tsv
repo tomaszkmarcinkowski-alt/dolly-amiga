@@ -1,0 +1,1130 @@
+SETTINGS	Asetukset
+IO_OVERRIDE	I/O-asetukset...
+PROJECT	Projekti
+RESUME_OPERATION	Jatka toimintoa...
+ABOUT	Tietoja...
+SURFACE_SCAN	Pintatarkistus
+INFORMATION	Tiedot
+COPY	Kopioi
+RESTORE_IMAGE	Palauta levykuva
+CREATE_IMAGE	Luo levykuva
+DISK_VET	Disk Vet
+RAW_IMAGE	RAW-levykuva
+NOT_COMPRESSED	Pakkaamaton
+FAST	Nopea
+COMPACT	Tiivis
+SECTOR_COPY	Sektori sektorilta
+SMART_COPY	Smart Copy
+CLONE_RESIZE	Kloonaa ja skaalaa
+FS_AUDIT	Tiedostojärj. tark.
+RDB_RECOVERY	Palauta RDB
+UNDELETE	Palauta tiedostot
+VALIDATE_FFS	Validoi OFS/FFS
+UNFORMAT	Kumoa alustus
+OPERATION	Toiminto
+SOURCE	Lähde
+DESTINATION	Kohde
+PHYSICAL_DEVICE	Fyysinen laite
+LOGICAL_DEVICE	Looginen laite
+PARTITION	Osio
+FILE	Tiedosto
+SOURCE_BUTTON	Lähde...
+DESTINATION_BUTTON	Kohde...
+START	Käynnistä
+PAUSE	Tauko
+RESUME	Jatka
+STOP	Pysäytä
+DETAILS	Lisätiedot
+OPERATION_CONTROL	Toiminnon ohjaus
+STATUS	Tila
+PROGRESS	Edistyminen:
+NOT_REQUIRED	<ei tarvita>
+CONVERT_TO_FLAT	Muunna RAW-kuvaksi
+CONVERT_TO_DLY	Muunna IFF DOLYksi
+CONVERT_IMAGE	Muunna levykuva
+USE	Käytä
+CANCEL	Peruuta
+QUERY	Lue tiedot
+DEVICE	Laite
+UNIT	Yksikkö
+OBJECT_INFO	Kohteen tiedot
+BROWSE_FILE	Valitse tiedosto...
+PICK_SOURCE_DEVICE	Dolly - valitse fyysinen lähdelaite
+PICK_SOURCE_LOGICAL	Dolly - valitse looginen lähdelaite
+PICK_SOURCE_PART	Dolly - valitse lähdeosio
+PICK_SOURCE_FILE	Dolly - valitse lähdetiedosto
+PICK_TARGET_DEVICE	Dolly - valitse fyysinen kohdelaite
+PICK_TARGET_LOGICAL	Dolly - valitse looginen kohdelaite
+PICK_TARGET_PART	Dolly - valitse kohdeosio
+PICK_TARGET_FILE	Dolly - valitse kohdetiedosto
+SELECTED_FILE	Valittu tiedosto
+SELECTED_DEVICE	Valittu laite
+FILE_INFO	Tiedoston tiedot
+REGISTERED_DOS	Rekisteröidyt DOS-laitteet (vain luku)
+CHOOSE_DRIVER	Valitse laiteajuri
+DIALOG_RISK	Jatkat omalla vastuullasi.\nVirheellinen käyttö voi hävittää tietoja. Varmuuskopioi kohde ensin.
+DIALOG_CHOICES_DELAY	Valinnat %u s kuluttua
+DIALOG_PROCEED_DELAY	Jatkaminen %u s kuluttua
+DIALOG_CONTINUE	Jatka
+DIALOG_UNFORMAT_NO_WRITE	Alustuksen kumouksen kirjoitus on estetty tälle levylle. Dolly ei vielä voi varmistaa tiedostojärjestelmän turvallista kirjoitusta ennen DosType-arvon palautusta.
+DIALOG_NO_SECTORS	%s\n\nYhtään sektoria ei kirjoitettu.
+DIALOG_UNFORMAT_BLOCK	Kumoa alustus - ei voi jatkaa
+DIALOG_MOUNT	Liitä kohdetaltiot
+DIALOG_SAVE_RESTORE	Tallenna palautustiedosto
+DIALOG_SELECT_FILE	Valitse tiedosto...
+DIALOG_PROCEED	Jatka
+DIALOG_MORE	Lisää
+DIALOG_KEEP	Säilytä
+DIALOG_CLOSE	Sulje
+DIALOG_DEST_WIDTH	+ Kohde
+DIALOG_REVIEW	Dolly - tarkista varoitukset
+DIALOG_TRANSFER_PREP	Valmistellaan siirtoa...
+DIALOG_DETAILS_LINE	\n\nLisätiedot:\n
+DIALOG_BLOCKED	Toiminto estetty
+DIALOG_BYPASS_4G	Ohita scsi.device-ajurin 4 GiB:n raja
+DIALOG_VERIFY_WRITES	Varmista kirjoitus lukemalla sektorit
+DIALOG_HIDE_SPEED	Piilota saman laitteen nopeusvaroitus
+DIALOG_ALLOW_RANGE	Salli alueen ulkopuoliset osiot
+DIALOG_MOUNT_DEFAULT	Liitä kohdetaltiot oletuksena
+DIALOG_SAVE	Tallenna
+DIALOG_RESET_AUTO	Palauta Auto
+DIALOG_HELP_MASK	Mask rajaa laitteen DMA-osoitteita.
+DIALOG_HELP_BUF	BufMemType valitsee I/O-puskurien muistin.
+DIALOG_HELP_MAX	MaxTransfer rajoittaa yhtä laitepyyntöä.
+DIALOG_HELP_64	Käytä READ64:ää, jos vanha ajuri ilmoittaa tuen.
+DIALOG_HELP_VERIFY	Vertaa kirjoitettuja sektoreita lähdetietoihin.
+DIALOG_HELP_SPEED	Piilota saman yksikön nopeusvaroitus.
+DIALOG_HELP_RANGE	Salli lähdeosioiden luku ajurin rajan yli.
+DIALOG_HELP_MOUNT	Esivalitse liittäminen kirjoituksen vahvistuksessa.
+DIALOG_HELP_SAVE	Tallenna muutokset asetustiedostoon.
+DIALOG_HELP_RESET	Poista yksikön omat asetukset ja tallenna.
+DIALOG_HELP_CLOSE	Sulje asetukset tallentamatta.
+DIALOG_HELP_CENTER	Keskitä järjestelmän valintaikkunat.
+DIALOG_PAGE_IO	Laitteen I/O
+DIALOG_OPTIONS	Valinnat
+DIALOG_CENTER	Keskitä Intuition-ikkunat
+DIALOG_SCREEN_FONT	<näytön fontti>
+DIALOG_SYSTEM_FONT	<järjestelmän fontti>
+DIALOG_INTERFACE_FONT	Käyttöliittymän fontti...
+DIALOG_LOG_FONT	Lokin fontti...
+DIALOG_FONT_DEFAULT	Palauta oletus
+DIALOG_HELP_DEFAULT	Osoita säädintä nähdäksesi sen tehtävän.
+DIALOG_SETTINGS_UNIT	Dolly-asetukset - %s / yksikkö %lu
+DIALOG_SETTINGS_TITLE	Dolly-asetukset
+DIALOG_LEGEND_AUTO	Tyhjä = Auto. Desimaali tai 0x heksa.
+DIALOG_LEGEND_SOURCE	Valitse lähde I/O-asetusten muokkaamiseen.
+DIALOG_SAVE_PREFS_ERR	Asetuksia ei voitu tallentaa.
+DIALOG_IO_ERR	Virheelliset tai puuttuvat I/O-asetukset.
+DIALOG_PREFS_READ	Dolly ei voinut lukea asetuksia. Käytetään oletuksia.
+DIALOG_PREFS_PATH	PREFS-polku on virheellinen. Käytetään oletuksia.
+DIALOG_PREFS_VERSION	Asetustiedoston versio ei ole yhteensopiva.\nKäytetään oletuksia.
+DIALOG_LOG_FONT_TITLE	Dolly - lokin tasalevyinen fontti
+DIALOG_GUI_FONT_TITLE	Dolly - valitse käyttöliittymän fontti
+DIALOG_FONT_TITLE	Dolly - Fontti
+DIALOG_NEED_FIXED	Valitse lokiin saatavilla oleva tasalevyinen fontti.
+DIALOG_ABOUT_TITLE	Dolly - tietoja
+DIALOG_ABOUT_SYSTEM	Dolly ja järjestelmä
+DIALOG_ABOUT_DETAILS	%s\nKoontiversio: %s\nKoontipäivä: %s\nLiitännäisten ABI: %lu\nSuoritin (Exec): %s\nVapaa muisti: %lu KiB yhteensä\nChip: %lu KiB. Fast: %lu KiB.
+DIALOG_MODULE_DETAILS	%.127s\nModuulirevisio: %lu\nTila: %s
+DIALOG_LOADED	Ladattu
+DIALOG_NOT_LOADED	Ei ladattu
+DIALOG_FS_MODULES	Tiedostojärjestelmämoduulit
+DIALOG_NO_MODULES	Käynnistyksessä ei löytynyt yhteensopivia tiedostojärjestelmämoduuleja.
+DIALOG_GUI	Käyttöliittymä
+MAIN_COUNTER_SCAN	Pintatarkistus - Sheep Counter
+MAIN_COUNTER_IMAGE	Luo levykuva - Sheep Counter
+MAIN_GRID_LEGEND	1 lohko =\s
+MAIN_SHOW_LOG	Näytä loki
+MAIN_HIDE	Piilota
+MAIN_CLOSE	Sulje
+MAIN_ABORT	Keskeytä
+MAIN_SAVE_LOG	Tallenna loki...
+MAIN_NOT_SELECTED	<ei valittu>
+MAIN_UNKNOWN	<tuntematon>
+MAIN_PLUGIN_UNAVAILABLE	Dolly - Lisäosa puuttuu
+MAIN_TRANSFER_BLOCKED	Dolly - Siirto estetty
+MAIN_BUSY_QUIT	Toiminto käynnissä. Ei voi lopettaa.
+MAIN_PAUSED	Toiminto keskeytetty.
+MAIN_CONVERTED	Levykuva muunnettu.
+MAIN_CONVERT_CANCELLED	Muunnos peruttu.
+MAIN_CONVERT_VERIFY	Levykuvaa muunnetaan ja tarkistetaan...
+MAIN_REMOUNT	 Liitä uudelleenkäynnistyksellä.
+MAIN_CHECKPOINT	Tarkistetaan jatkopistettä
+MAIN_VERIFY_HFS	Tarkistetaan HFS-muutokset
+MAIN_VERIFY_APPLE	Tarkistetaan Apple-levyä
+MAIN_VERIFY_DOLY	Tarkistetaan IFF DOLY
+MAIN_SAVE_SFS	Tallennetaan SFS-kopiota
+MAIN_WRITE_HFS	Kirjoitetaan HFS:ää
+MAIN_WRITE_IMAGE	Kirjoitetaan levykuvaa
+MAIN_CLONING	Kloonataan osiota
+MAIN_COPY_SECTORS	Kopioidaan sektoreita
+MAIN_IMAGE_CANCELLED	Levykuvan luonti peruttu.
+MAIN_BUSY	Toiminto käynnissä.
+MAIN_PICK_SOURCE	Valitse lähde.
+MAIN_PICK_TARGET	Valitse kohde.
+MAIN_SOURCE_INCOMPATIBLE	Lähde ei sovellu. Valitse toinen.
+MAIN_TARGET_INCOMPATIBLE	Kohde ei sovellu. Valitse toinen.
+MAIN_READY	Valmis. Ei levyn käyttöä.
+MAIN_ERRORS	Virheet:
+MAIN_BLOCKS	Lohkot:
+MAIN_COUNTER_HEADING	Sheep Counter
+MAIN_COUNTER_TITLE	Dolly - Sheep Counter
+MAIN_SUMMARY	Dolly - Toiminnon yhteenveto
+MAIN_RESULT_FAILED	Toiminto epäonnistui
+MAIN_RESULT_STOPPED	Toiminto pysäytetty
+MAIN_RESULT_BODY	Toiminnon tulos
+MAIN_CLEANUP	Siivous
+MAIN_BUSY_TITLE	Dolly - Toiminto käynnissä
+MAIN_CHECKPOINT_PROGRESS	Tarkistetaan jatkopistettä...
+MAIN_RESUME_BLOCKED	Dolly - Jatkaminen estetty
+MAIN_CONVERT_BLOCKED	Dolly - Muunnos estetty
+MAIN_CHECK_ENDPOINTS	Tarkistetaan lähde ja kohde...
+MAIN_FONT_TITLE	Dolly - Fontti
+MAIN_FONT_FALLBACK	Valittu fontti ei mahdu näyttöön. Dolly käyttää Topaz 8:aa.
+MAIN_PREF_TITLE	Dolly - Asetukset
+MAIN_DONE	Valmis
+MAIN_FAILED	Epäonnistui
+MAIN_STOPPED	Pysäytetty
+MAIN_READ_ERRORS	Valmis, lukuvirheitä
+MAIN_SCAN_COMPLETE	Tarkistus valmis: %lu lukukelvotonta sektoria.
+MAIN_SCAN_STOPPED	Tarkistus pysäytetty: %lu lukukelvotonta sektoria.
+MAIN_OUTPUT_BYTES	\nTulostiedoston koko tavuina: %s.
+MAIN_ELAPSED	\nKulunut: %s. Aktiivinen: %s.
+MAIN_AVERAGE	\nKeskimääräinen siirtonopeus: %s.
+MAIN_NO_SECTORS	Sektoreita ei kirjoitettu.
+MAIN_PARTLY_OVERWRITTEN	Kohde on ehkä korvattu osittain.
+XFER_SHAPE_REQUIRED	ShapeShifter 3.20+ vaaditaan
+XFER_CLONE_PLAN	Kloonaus- ja kokosuunnitelma
+XFER_SMART_PLAN	Smart Copy -suunnitelma
+XFER_RESUME_PLAN	Kirjoituksen jatkosuunnitelma
+XFER_OVERWRITE	Korvaa kohde
+XFER_PROCEED	Jatka
+XFER_SHAPE_LARGE	Kohdeosio on vähintään 2 GiB.\n
+XFER_SHAPE_HIGH	Kohdeosio sijaitsee levyn ensimmäisten 4 GiB:n jälkeen.\n
+XFER_SHAPE_CROSS	Kohdeosio ylittää levyn 4 GiB:n rajan.\n
+XFER_SHAPE_APPROVAL	%s%sTämä DeviceDisk-kokoonpano toimii vain Laine Jonesin ShapeShifter-versiolla 3.20 tai uudemmalla. Versio 3.11 voi hävittää tietoja.\nLähde: %.90s\nKohde: %.110s\nJatkaminen ylikirjoittaa %s sektoria alkaen LBA:sta %s ja tarkistaa ne. Varmuuskopioi kohde ja irrota se ShapeShifteristä ensin.
+XFER_SPLIT	Levykuva on jaettava
+XFER_CONFIRM_SPLIT	Vahvista jako
+XFER_SPACE_UNKNOWN	Vapaa tila tuntematon
+XFER_SPACE_INSUFFICIENT	Ei tarpeeksi vapaata tilaa
+XFER_CONTINUE	Jatka
+XFER_PART_FAILED	Levykuvan osan kirjoitus epäonnistui
+XFER_RETRY_PART	Kirjoita osa uudelleen
+XFER_RETRY	Yritä uudelleen
+XFER_CHOOSE_DRAWER	Valitse kansio...
+XFER_ENTIRE_DISK	Koko levy (RAW)
+XFER_SELECT	Valitse
+XFER_KEEP_VOLUME_SIZE	Säilytä taltion koko
+XFER_RESIZE_HFS	Muuta HFS Standard -kokoa
+XFER_CONFIRM_OUTPUT	Vahvista levykuvan tallennus
+XFER_CREATE_IMAGE	Luo levykuva
+XFER_CHECKPOINT	Tarkistettu jatkokohta
+XFER_FIRST_PART	Levykuvan ensimmäinen osa
+XFER_SAME_UNIT	Sama yksikkö
+XFER_UNKNOWN_VOLUME	Tuntematon levykuvataltion nimi
+XFER_CREATE_BLOCKED	Dolly - levykuvan luonti estetty
+XFER_HFS_EXPORT_BLOCKED	Dolly - HFS-vienti estetty
+XFER_SOURCE_ISOLATION	Dolly - lähdettä ei ole eristetty
+XFER_FILESYSTEM_INHIBITED	Dolly - tiedostojärjestelmä estetty
+XFER_RESTORE_COMPAT	Palautuksen yhteensopivuus
+XFER_CANCEL_TRANSFER	Siirtoa perutaan. Palautetaan lähteen käyttö...
+XFER_CONV_TOO_LARGE	Purettu levykuva ylittää AmigaDOSin tiedostorajan (alle 2 GiB).
+XFER_CONV_READ_MEM	Muisti ei riitä lähdelevykuvan tutkimiseen tai lukemiseen.
+XFER_CONV_UNSUPPORTED_DOLY	IFF DOLY -geometriaa tai -koodausta ei tueta.
+XFER_CONV_DOS_LIMIT	Lähdettä ei voi avata AmigaDOSin etumerkillisen 32-bittisen tiedostorajan puitteissa.
+XFER_CONV_BAD_DOLY	Virheellinen tai katkennut IFF DOLY -levykuva tai -luettelo.
+XFER_CONV_NONEMPTY	Valitse ei-tyhjä levykuva, jossa on kokonaiset 512 tavun sektorit.
+XFER_CONV_READ_SOURCE	Lähdelevykuvaa tai sen osia ei voi lukea.
+XFER_CONV_CHOOSE_SOURCE_DEST	Valitse lähdelevykuva ja uusi kohdelevykuva.
+XFER_CONV_DIFFERENT	Lähteen ja kohteen on oltava eri tiedostoja.
+XFER_CONV_OUTPUT_TYPE	Valitse RAW tai pakkaamaton IFF DOLY.
+XFER_CONV_ENCODING_DIFF	Valitse toinen levykuvan koodaus. RAW, HDF ja ADF ovat kaikki raakakuvia.
+XFER_CONV_MEM	Muisti ei riitä levykuvan muuntoon.
+XFER_CONV_INPUT_CHANGED	Syötteen koodaus on muuttunut valinnan jälkeen.
+XFER_CONV_FITS	Muunnetun levykuvan ja otsakkeiden on mahduttava yhteen alle 2 GiB:n tiedostoon.
+XFER_CONV_BUFFER	Muisti ei riitä muuntopuskuriin.
+XFER_CONV_INVALID_DEST	Virheellinen kohdetiedoston tai kansion nimi.
+XFER_CONV_HEADER	IFF DOLY -otsaketta ei voi kirjoittaa tai tarkistaa.
+XFER_CONV_DECODE_PART	IFF DOLY -osan %lu/%lu purku tai tarkistus epäonnistui. Lopullista tiedostoa ei luotu.
+XFER_CONV_PAYLOAD	IFF DOLY -datan purku tai tarkistus epäonnistui. Lopullista tiedostoa ei luotu.
+XFER_CONV_FLAT_INCOMPLETE	Raakakuvaa ei voitu lukea kokonaan. Lopullista tiedostoa ei luotu.
+XFER_CONV_STAGED_WRITE	Väliaikaista tulostetta ei voi kirjoittaa tai tarkistaa. Lopullista tiedostoa ei luotu.
+XFER_CONV_STAGED_INCOMPLETE	Muunto jäi kesken. Lopullista tiedostoa ei luotu.
+XFER_WRITE_REJECTED	Kirjoitus hylättiin ennen lähetystä.
+XFER_WRITE_FLUSH_FAILED	Kohteen välimuistin tyhjennys epäonnistui.
+XFER_WRITE_VERIFY_FAILED	Kohteen tarkistusluku epäonnistui.
+XFER_WRITE_MISMATCH	Luetut tiedot poikkeavat kirjoitetuista.
+XFER_WRITE_FAILED	Kohteeseen kirjoitus epäonnistui tai jäi vajaaksi.
+XFER_HFS_FINAL_AUDIT_FAILED	Kirjoitetun HFS-taltion lopputarkistus epäonnistui.
+XFER_PARTS_UNRESOLVED	Kaikkia levykuvan osia ei löytynyt. Sektoreita ei kirjoitettu.
+XFER_TRANSFER_BLOCKED	Siirto estetty.
+XFER_TRANSFER_CANCELLED	Siirto peruttu.
+VET_CANCEL	Peruuta
+VET_ABORT	Keskeytä
+VET_REVIEW	Tarkista...
+VET_UNDELETE	Palauta tiedostot
+VET_ACTIONS	Toiminnot...
+VET_EXPORT	Vie...
+VET_UNDO_REPAIR	Kumoa korjaus...
+VET_RESTORE	Palauta...
+VET_REPAIR	Korjaa...
+VET_RESUME	Jatka
+VET_PAUSE	Tauko
+VET_STOP	Pysäytä
+VET_SAVE_LOG	Tallenna loki...
+VET_TITLE_VET	Dolly - Disk Vet
+VET_TITLE_RDB	Dolly - RDB:n palautus
+VET_TITLE_UNDELETE	Dolly - Tiedostojen palautus
+VET_TITLE_VALIDATE	Dolly - OFS/FFS:n tarkistus
+VET_TITLE_UNFORMAT_OFS	Dolly - Kumoa OFS/FFS-alustus
+VET_TITLE_UNFORMAT_SFS_PFS	Dolly - Kumoa SFS/PFS-alustus
+VET_PAUSED	Tauolla
+VET_RECOVERING_FILES	Palautetaan tiedostoja
+VET_RECHECK_SOURCE	Tarkistetaan lähde uudelleen
+VET_ITEMS_FOUND	Löydetyt kohteet
+VET_SELECTED_REBUILD	Valittu uudelleenrakennukseen
+VET_SELECTED_RECOVERY	Valittu palautettavaksi
+VET_STAGE_PREFIX	Vaihe:\s
+VET_RESULT_PREFIX	Tulos:\s
+VET_SECTORS_COPIED	Kopioidut sektorit
+VET_SECTORS_SCANNED	Tarkistetut sektorit
+VET_SECTORS_READ	Luetut sektorit
+VET_OP_RESULT	Toiminnon tulos
+VET_SAVED_FILE	Tallennettu tiedosto
+VET_TITLE_SFS_EXPORT	Dolly - SFS-vienti
+VET_TITLE_SFS_RECOVERY	Dolly - SFS:n palautus
+VET_TITLE_DISK_REPAIR	Dolly - Levyn korjaus
+VET_TITLE_REPAIR	Disk Vet - Korjaus
+VET_TITLE_REPAIR_COPY	Dolly - Korjaus kopioon
+VET_TITLE_HFS_COPY	Disk Vet - HFS-kopion korjaus
+VET_TITLE_HFS_IN_PLACE	Disk Vet - HFS:n korjaus paikallaan
+VET_AUDIT_INCOMPLETE	Tarkistus kesken
+VET_ISSUES_FOUND	Ongelmia löytyi
+VET_NO_ISSUES	Tehdyissä tarkistuksissa ei löytynyt ongelmia
+VET_STOPPED_LOG	Pysäytetty; osittainen loki
+VET_SOURCE_FMT	Lähde: %s
+VET_FILES_PROGRESS_FMT	Tiedostot: %u/%u
+VET_SELECTED_COUNT_FMT	Valitut tiedostot: %u (%s.%u %s)
+VET_PREVIEW	Alustuksen kumous - Esikatselu
+VET_SELECT_CONFLICT	Alustuksen kumous - Valintaristiriita
+VET_VERIFY_SELECTION	Alustuksen kumous - Tarkista valinta
+VET_SAVE_RESTORE_FILE	Alustuksen kumous - Tallenna palautustiedosto
+VET_CHECK_RESTORE_FILE	Alustuksen kumous - Tarkista palautustiedosto
+VET_ABORT_UNFORMAT	Dolly - Peruuta alustuksen kumouksen tarkistus
+VET_ABORT_UNDELETE	Dolly - Keskeytä tiedostojen palautus
+VET_DISCARD_UNDO	Varoitus - Hylkää kumoustiedot
+VET_UNDELETE_RESULT	Dolly - Tiedostojen palautuksen tulos
+VET_UNDELETE_TARGET	Dolly - Tiedostojen palautuskohde
+VET_EXPORT_TARGET	Dolly - Viennin kohde
+VET_RDB_ACTIONS	RDB-toiminnot
+VET_RDB_RECONSTRUCTED	Uudelleenrakennettu RDB
+VET_SCANNED_DISK	Tarkistettu levy
+VET_SCANNED_IMAGE	Tarkistettu levykuva
+VET_SFS_ACTIONS	Dolly - SFS-toiminnot
+VET_SFS_FILES	Dolly - SFS-tiedostot
+VET_UNFORMAT_WARN_STOP	Varoitus - Alustuksen kumous pysäytetty
+VET_UNFORMAT_INTERRUPTED	Alustuksen kumous - Keskeytys osiolla
+VET_UNFORMAT_APPLY	Varoitus - Kumoa alustus
+VET_UNFORMAT_RESUME	Varoitus - Jatka alustuksen kumousta
+VET_VERIFY_DISK	Varmennetaan tarkistettu levy
+VET_VERIFY_IMAGE	Varmennetaan tarkistettu levykuva
+VET_RECHECK_REPAIR_PLAN	Tarkistetaan korjaussuunnitelma uudelleen
+VET_AUDIT_REPAIRED_DISK	Tarkistetaan korjattu levy
+VET_UNFORMAT_APPLYING	Kumotaan alustusta
+VET_UNFORMAT_RESUMING	Jatketaan alustuksen kumousta
+VET_VERIFY_PARTITION	Varmennetaan valittu osio
+VET_SELECTION_VERIFIED	Valinta varmennettu; levy ennallaan
+VET_SELECTION_UNVERIFIED	Valintaa ei varmennettu
+VET_RECOVERED	Palautettu
+VET_SKIPPED_TARGET	Ohitettu (kohdevirhe)
+VET_SKIPPED_SOURCE	Ohitettu (lähde muuttunut tai varmentamatta)
+VET_DBCLICK_MOVE_LISTS	Siirrä tiedostoja luetteloiden välillä kaksoisnapsauttamalla.
+VET_DBCLICK_PREVIEW	Avaa esikatselu kaksoisnapsauttamalla. [-] Ei palautettavissa.
+VET_DBCLICK_MOVE	Siirrä tiedostoja kaksoisnapsauttamalla. [-] Ei palautettavissa.
+VET_REPAIR_IN_PLACE	Korjaa paikallaan
+VET_REPAIR_TO_IMAGE	Korjaa levykuvaan
+VET_RESTORE_JOURNAL	Lataa korjauspäiväkirja
+VET_RESTORE_BACKUP	Palauta sektorin varmuuskopio
+VET_SELECT_FILE	Valitse tiedosto...
+VET_SELECT	Valitse
+VET_REPAIR_PLAIN	Korjaa
+VET_WRITE_COPY	Kirjoita kopio
+VET_REVIEW_FILES	Tarkista tiedostot
+VET_WRITE_TO_DISK	Kirjoita levylle...
+VET_SAVE_NEW_HDF	Tallenna uusi HDF...
+VET_CHECKING_PLAN	Tarkistetaan korjaussuunnitelmaa...
+VET_CHECKING_HFS	Tarkistetaan HFS-korjausta...
+VET_TITLE_HFS_REPAIR	Disk Vet - Korjaa HFS
+VET_VERIFIED_HFS_REPAIR	Varmennettu HFS-korjaus
+VET_VERIFIED_RESTORE_FILE	Varmennettu palautustiedosto
+VET_VERIFIED_THREAD	Varmennettu luetteloviite
+VET_WHOLE_BACKING_DISK	Koko taustalevy
+VET_VERIFY_DISK_ACTION	Tarkista irrotetun levyn korjausehdotus. Dolly pyytää vahvistuksen ennen kirjoittamista.
+VET_NEW_IMAGE_ONLY	Kirjoita uusi levykuva ja jätä alkuperäinen levy ennalleen.
+VET_OPEN_DVM	Avaa tallennettu .dvm-päiväkirja ja tarkista ennen palautusta, että se vastaa tätä levyä.
+VET_OPEN_DVB	Avaa tallennettu .dvb-varmuuskopio ja varmista alkuperäinen sektori ennen palautusta.
+VET_HFS_ASL_REQUIRED	Paikallaan korjaaminen ei ole käytettävissä, eikä ASL-tiedostovalitsinta ole.
+VET_HFS_COPY_FALLBACK	Paikallaan korjaaminen ei ollut käytettävissä. Yhtään tavua ei muutettu. Korjataanko uuteen levykuvaan?
+VET_RESTORE_FILE_VERIFIED	Palautustiedosto tallennettu ja varmennettu.
+VIEW_FIRST_SECTOR	Ensimmäinen sektori
+VIEW_LAST_SECTOR	Viimeinen sektori
+VIEW_RETRIES	Uusinnat
+VIEW_SCAN_HINT	LBA tai C/H/S (S alkaa 1:stä). Uusinnat: 0-255.
+VIEW_SCAN_PARAMS	Pintatarkistus - Asetukset
+VIEW_SCAN_BAD_INPUT	Tarkista alue, sektorijärjestys ja uusintojen määrä.
+VIEW_LOG_SAVED	Pintatarkistuksen loki tallennettu
+VIEW_LOG_UNAVAILABLE	Kohde on jo olemassa tai ei käytettävissä
+VIEW_LOG_STAGE_FAIL	Väliaikaista lokitiedostoa ei voitu luoda
+VIEW_LOG_STAGE_REMAINS	Tallennus epäonnistui. .part-tiedosto jäi jäljelle
+VIEW_LOG_SAVE_FAIL	Pintatarkistuksen lokia ei voitu tallentaa
+VIEW_LOG_SAVE_TITLE	Tallenna tarkistusloki
+VIEW_LOG_SAVE_REQUEST_FAIL	Tallennusikkunaa ei voitu avata
+VIEW_LOG_BAD_FILENAME	Virheellinen lokitiedoston nimi tai kansio
+VIEW_LOG_EMPTY	Merkintöjä ei säilynyt.
+VIEW_LOG_NO_ERRORS	Ei uusintoja eikä lukuvirheitä.
+VIEW_LOG_PAGE	Sivu %lu  |  %s
+VIEW_LOG_INCOMPLETE	Loki vajaa (muisti loppui)
+VIEW_LOG_PREVIOUS	Edellinen
+VIEW_LOG_NEXT	Seuraava
+VIEW_LOG_SAVE	Tallenna loki
+VIEW_CLOSE	Sulje
+VIEW_LOG_TITLE	Dolly - Pintatarkistusloki
+VIEW_COPIED	Kopioitu leikepöydälle
+VIEW_COPY_FAILED	Kopiointi leikepöydälle epäonnistui
+VIEW_UNIT_ROW	Yksikkö %lu
+VIEW_PICK_UNIT	Valitse yksikkö...
+VIEW_QUERY_MAP	Lue laitteen tiedot ja osiokartta...
+VIEW_QUERY_DEVICE	Lue laitteen tiedot
+VIEW_QUERY_NO_MEDIA	Kysely epäonnistui / ei mediaa
+VIEW_UNAVAILABLE	Ei saatavilla
+VIEW_UNKNOWN	Tuntematon
+VIEW_CHS	%lu sylinteriä, %lu päätä, %lu sektoria
+VIEW_GEOMETRY	Geometria: %s | Kapasiteetti: %s%s
+VIEW_SECTOR_UNSUPPORTED	 | Sektorimuotoa ei tueta
+VIEW_PART_OUTSIDE	%s sektoria yli ajurin rajan (%s)
+VIEW_PICK_PART	Valitse osio...
+VIEW_PAST_LIMIT	%s sektoria yli rajan (%s)
+VIEW_MANIFEST_INVALID	Virheellinen IFF DOLY -manifesti.
+VIEW_MANIFEST_SIZE	IFF DOLY: %lu osaa, %s tavua purettuna.
+VIEW_HEADER_INVALID	Virheellinen IFF DOLY -otsake.
+VIEW_IFF_SIZE	IFF DOLY: %lu tavua tiedostossa.
+VIEW_IFF_PART	IFF DOLY, osa %lu/%lu: %s tavua purettuna.
+VIEW_FILE_UNKNOWN	tuntematon
+VIEW_NO_SOURCE_FILE	Lähdetiedostoa ei ole valittu.
+VIEW_EXT_ADF	ADF (pääte)
+VIEW_EXT_HDF	HDF (pääte)
+VIEW_EXT_RAW	RAW (pääte)
+VIEW_EXT_IFF	IFF? (pääte)
+VIEW_TYPE_UNKNOWN_SIZE	Tyyppi: %s | Koko: ei saatavilla
+VIEW_TYPE_SIZE	Tyyppi: %s | Koko: %lu tavua
+VIEW_FIND_PART	Etsi kuvan osa: %s
+VIEW_PART_RANGE_WARNING	Osio %s ulottuu ajurin ilmoittaman alueen yli.\nAjurin viimeinen LBA: %s. RDB-osion viimeinen LBA: %s.\nAlueen ulkopuolella: %s sektoria (%s).\nNollatäyttö korvaa puuttuvat tiedot nollilla.\nLuku sellaisenaan voi epäonnistua tai palauttaa virheellisiä tietoja.
+VIEW_NO_SCAN_CAPACITY	Kapasiteetti ei tiedossa; osioita ei tarkistettu
+VIEW_TOO_MANY_PARTS	Liikaa osioita
+VIEW_CURRENT	(Nykyinen)\s
+VIEW_INFO_TITLE	Dolly - Tiedot
+VIEW_BLESS	Aseta käynnistys
+VIEW_VOLUME_DETAILS	Taltion tiedot
+VIEW_SYSTEM_FOLDERS	Järjestelmäkansiot
+VIEW_NO_SYSTEM_FOLDERS	Ei varmennettuja järjestelmäkansioita.
+VIEW_MAC_SELECT_TITLE	Dolly - Valitse Macintosh-osio
+VIEW_MAC_VOLUME	Macintosh-taltio
+VIEW_MAC_SELECT_DETAILS	%s, %s tavua. Tarkista taltio ja sen järjestelmäkansiot.
+VIEW_SELECT	Valitse
+VIEW_VOL_UNVERIFIED	Taltio: ei varmennettu
+VIEW_FS_TYPE	Tiedostojärjestelmä: %s
+VIEW_VOL_CAPACITY	Kapasiteetti: %s tavua
+VIEW_VOL_FREE_UNVERIFIED	Vapaa tila: ei varmennettu
+VIEW_LIST_SYS_NOMEM	Muisti ei riitä järjestelmäkansioiden luettelointiin.
+VIEW_VOL_LABEL	Taltio: %s
+VIEW_VOL_FREE	Vapaa tila: %s tavua
+VIEW_HFS_HEADER_FAIL	Valitun HFS-taltion otsaketta ei voitu varmentaa.
+VIEW_SHOW_SYS_NOMEM	Muisti ei riitä järjestelmäkansioiden näyttämiseen.
+VIEW_BLESS_IN_PLACE	Käynnistyskansio vaihdetaan suoraan valitulla taltiolla.
+VIEW_BLESS_CLASSIC_ONLY	Vain Classic-metatiedot muuttuvat. Ei käynnisty 68k:lla.
+VIEW_NOT_HFS_IMAGE	HFS-kuvaa ei tueta
+VIEW_BLESS_QUESTION	Asetetaanko %.86s (Mac OS %u.%u.%u) käynnistyskansioksi?\n%s%s
+VIEW_BLESS_ORIGINAL	Muutos tehdään alkuperäiseen kuvaan, ei kopioon.
+VIEW_BLESS_DISK	Valittua levyä muutetaan suoraan. Sulje ensin ShapeShifter.
+VIEW_BLESS_NOT_68K	\nHFS Plus/HFSX ei käynnisty 68k:lla.
+VIEW_CHANGE_SYS_FOLDER	Vaihda järjestelmäkansio
+VIEW_BLESS_OPEN_LOCK	HFS-kuvaa ei voitu lukita yksinomaiseen kirjoitukseen.
+VIEW_BLESS_REOPEN_IMAGE	Samaa HFS-kuvaa ei voitu avata uudelleen.
+VIEW_BLESS_REOPEN_DISK	Valittua levyä ei voitu avata rajattua kirjoitusta varten.
+VIEW_BLESS_VERIFY_ACCESS	Pääsyä valittuun HFS-osioon ei voitu varmentaa.
+VIEW_INHIBIT_HANDLER_FAIL	Käytössä olevan taltion DOS-käsittelijää ei voi estää.
+VIEW_INHIBIT_STILL_ONLINE	Taltio jäi käyttöön Inhibit-toiminnon jälkeen.
+VIEW_BLESS_PART_CHANGED	HFS-osio muuttui. Avaa Tiedot uudelleen.
+VIEW_BLESS_VERIFY_NOMEM	Muisti ei riitä valitun järjestelmäkansion varmentamiseen.
+VIEW_BLESS_VERIFY_LIST	Järjestelmäkansioiden luetteloa ei voi varmentaa.
+VIEW_BLESS_LIST_CHANGED	Järjestelmäkansiot muuttuivat. Avaa Tiedot ennen käynnistysmäärittelyä.
+VIEW_BLESS_HEADER_CHANGED	HFS-otsake muuttui ennen kirjoitusta. Mitään ei tallennettu.
+VIEW_BLESS_VERIFY_RESTORED	Uutta käynnistysvalintaa ei voitu varmentaa. Edellinen valinta palautettiin.
+VIEW_BLESS_RESTORE_FAIL	Käynnistysvalintaa ei voitu kirjoittaa eikä palauttaa. Tarkista kuva ennen käyttöä.
+VIEW_UPDATE_REJECTED	Ajuri hylkäsi CMD_UPDATE-komennon. Sektoreita ei kirjoitettu.
+VIEW_BLESS_VERIFY_SECTOR_RESTORED	Uutta käynnistysvalintaa ei voitu varmentaa. Alkuperäinen sektori palautettiin.
+VIEW_BLESS_VERIFY_SECTOR_FAIL	HFS-otsaketta ei voitu varmentaa eikä palauttaa. Tarkista osio ennen käyttöä.
+VIEW_BLESS_INHIBIT_LATCHED	Käynnistyskansio asetettu, mutta Inhibit-estoa ei voitu poistaa.
+VIEW_INHIBIT_RELEASE_FAIL	Valitun osion Inhibit-estoa ei voitu poistaa.
+VIEW_BLESS_CLOSE_FAIL	Käynnistysvalinta luettiin, mutta FileDiskin sulkeminen epäonnistui. Tarkista ennen käyttöä.
+VIEW_BLESS_DONE	Käynnistyskansio asetettu valitulla taltiolla.
+VIEW_PART_COUNT	%lu %sosiota
+VIEW_PART_DETAILS	Osion tiedot
+VIEW_PART_PROMPT	Valitse osio
+VIEW_NO_PARTS	Ei näytettäviä osioita
+VIEW_RESTORE_RDB	Palauta RDB
+VIEW_BACKUP_MBR	Varmuuskopioi MBR
+VIEW_BACKUP_RDB	Varmuuskopioi RDB
+VIEW_SUMMARY_TITLE	Dolly - Toiminnon yhteenveto
+VIEW_RECOVERY_SAVED_AS	Palautuskopio tallennettu nimellä "%s".
+VIEW_RECOVERY_COPY	Palautuskopio
+VIEW_SAVE_MBR_TITLE	Tallenna MBR-varmuuskopio
+VIEW_SAVE_RDB_TITLE	Tallenna RDB-varmuuskopio
+VIEW_BACKUP_BAD_NAME	Virheellinen varmuuskopion nimi tai kansio
+VIEW_TEMP_BACKUP_FAIL	Väliaikaista varmuuskopiota ei voi käyttää
+VIEW_BACKUP_LOCK_FAIL	Varmuuskopiokansiota ei voitu lukita
+VIEW_BACKUP_CANCELLED	Osiotaulun varmuuskopiointi peruttu
+VIEW_BACKUP_CREATE_FAIL	Varmuuskopiotiedostoa ei voitu luoda
+VIEW_BACKUP_MBR_DONE	MBR-varmuuskopio tallennettu
+VIEW_BACKUP_RDB_DONE	RDB-varmuuskopio tallennettu
+VIEW_BACKUP_PUBLISH_REMOVED	Varmuuskopiota ei voitu viimeistellä. Väliaikaistiedosto poistettiin.
+VIEW_BACKUP_FAILED	Osiotaulun varmuuskopiointi epäonnistui
+VIEW_BACKUP_PUBLISH_LEFT	Varmuuskopiota ei voitu viimeistellä. Väliaikainen .part-tiedosto jäi jäljelle.
+VIEW_BACKUP_PART_REMAINS	Varmuuskopiointi epäonnistui. .part jäi jäljelle
+VIEW_BACKUP_SUMMARY	%s - %s\nLähde: "%s / yksikkö %lu"\nKohde: "%s"\n%s: %lu / %lu.\n%s: %s.
+VIEW_DONE	Valmis
+VIEW_FAILED	Epäonnistui
+VIEW_EXPORTED_SECTORS	Viedyt sektorit
+VIEW_STAGED_SECTORS	Kokonaiset sektorit väliaikaistiedostossa
+VIEW_OUTPUT_BYTES	Tulostiedoston tavut
+VIEW_STAGED_BYTES	Tavut väliaikaisissa kokonaisissa sektoreissa
+VIEW_EDIT	Muokkaa
+VIEW_NOT_QUERIED	Ei luettu
+VIEW_PART_SCAN_UNAVAILABLE	Osiohaku ei käytettävissä
+VIEW_QUERY_CAPACITY_UNVERIFIED	Kysely epäonnistui: kapasiteettia ei varmistettu
+VIEW_NO_SOURCE	Ei lähdettä
+VIEW_SOURCE_INFO_UNSUPPORTED	Tämän lähdetyypin tiedot eivät ole vielä tuettuja
+VIEW_CLICK_TO_COPY	Kopioi napsauttamalla otsikkoa tai tietoriviä
+MAIN_HINT_SCAN	Tarkista lähdelohkot kirjoittamatta.
+MAIN_HINT_INFO	Näytä laitteen ja osioiden tiedot.
+MAIN_HINT_COPY	Kopioi lohkot lähteestä kohteeseen.
+MAIN_HINT_RESTORE	Palauta levykuva kohteeseen.
+MAIN_HINT_IMAGE	Luo levykuvatiedosto valitusta lähteestä.
+MAIN_HINT_VET	Disk Vet: tarkista OFS/FFS- tai tuetut SFS-metatiedot.
+MAIN_HINT_RDB	RDB-palautus: tarkista säilyneet PART-lohkot kirjoittamatta.
+MAIN_ALLOC_BITMAP	Luetaan varaustaulukkoa...
+MAIN_READY_INFO	Valmis näyttämään tiedot.
+MAIN_READY_AUDIT	Valmis tarkistamaan tiedostojärjestelmän kirjoittamatta.
+MAIN_READY_SCAN	Valmis pintatarkistukseen kirjoittamatta.
+MAIN_READY_IMAGE	Valmis luomaan levykuvan.
+MAIN_READY_CONVERT	Valmis muuntamaan levykuvan.
+MAIN_OTHER_TARGET	Valitse toinen kohdetiedosto.
+MAIN_READY_RDB	Valmis RDB-palautukseen kirjoittamatta.
+MAIN_SELECT_SOURCE_IMAGE	Valitse levykuvan lähdetiedosto.
+MAIN_SELECT_TARGET_IMAGE	Valitse kirjoitettava levykuva.
+MAIN_NO_TARGET	Toiminto ei tarvitse kohdetta.
+MAIN_CANT_INFO	Tietoja ei voitu avata.
+MAIN_CANT_VET	Disk Vetiä ei voitu avata.
+MAIN_CANT_RDB	RDB-palautusta ei voitu avata.
+MAIN_CANT_COUNTER	Sheep Counteria ei voitu avata.
+MAIN_CANT_ABOUT	Tietoja ohjelmasta ei voitu avata.
+MAIN_CANT_LOG	Pintatarkistuksen lokia ei voitu avata.
+MAIN_CHECK_NAMES	Kopiointi valmis. Tarkistetaan kohteen nimiä...
+MAIN_RELEASE_SOURCE	Viimeistellään siirtoa. Palautetaan lähteen käyttö...
+MAIN_CHECKPOINT_SAVED	Säilytetty kuva ja jatkopiste ovat käytettävissä.
+VIEW_RESTORE_TITLE	Dolly - Palauta RDB
+VIEW_RESTORE_WARNING	Palauta RDB: %s / yksikkö %lu.
+VIEW_RESTORE_WARNING_GENERIC	Palauta RDB valitulle laitteelle.
+VIEW_ASL_UNAVAILABLE	ASL-tiedostovalinta ei ole käytettävissä.
+VIEW_RESTORE_TARGET_UNVERIFIED	Kohdelaitetta ja sen geometriaa ei voi varmentaa.
+VIEW_RESTORE_MBR_TARGET	Kohteessa on MBR. Palautus vaatii olemassa olevan RDB:n.
+VIEW_RESTORE_NO_RDB	Kohteesta ei löytynyt yhteensopivaa RDB:tä.
+VIEW_RESTORE_ROM_ONLY	RDB:n palautus vaatii ROMin scsi.device-ajurin.
+VIEW_RESTORE_RESERVED_RANGE	Kohteen varattu RDB-alue on tuetun alueen ulkopuolella.
+VIEW_RESTORE_OPEN_FAILED	RDB-varmuuskopiota ei voitu avata.
+VIEW_RESTORE_PATHS_UNVERIFIED	Varmuuskopioiden sijainteja ei voitu varmentaa.
+VIEW_RESTORE_REOPEN_INFO	RDB tarkistettu. Avaa Tiedot uudelleen päivittääksesi laitteen tiedot.
+VIEW_CANCELLED	Peruttu
+VIEW_BACKUP_IDENTICAL	Vastaa jo varmuuskopiota
+VIEW_RESTORE_SUMMARY	RDB:n palautus - %s\nLähde: "%s"\nKohde: "%s / yksikkö %lu"\nVerratut sektorit: %lu / %lu.\nValmiiksi samat sektorit: %lu.\nKirjoitetut ja varmennetut sektorit: %lu (%lu tavua).
+VIEW_RESTORE_REREAD	\nLopputarkistuksessa täsmäävät sektorit: %lu / %lu.
+XFER_KEEP_HFS	Säilytä HFS+
+XFER_CONVERT	Muunna
+XFER_OMIT	Ohita luetellut kohteet
+XFER_HFS_FOUND	HFS+/X löytyi
+XFER_HFS_INTRO	Lähde käyttää Mac OS Extended -tiedostojärjestelmää (HFS+ tai HFSX). 68k-Macintosh ei käynnisty siltä.
+XFER_HFS_RAW_HINT	Valitse Säilytä HFS+, jos haluat jatkaa ilman muunnosta.
+XFER_HFS_CAN_CONVERT	%s Dolly voi muuntaa sen HFS Standard -muotoon.
+XFER_HFS_NO_CONVERT_OP	%s Tämä toiminto ei voi muuntaa HFS Standard -muotoon. %s
+XFER_HFS_NO_NAME_ENCODING	%s Muunnos HFS Standard -muotoon ei onnistu. Tiedostonimissä on merkkejä, joita Roman ja CE eivät tue. %s
+XFER_HFS_NO_CONVERT_ONE	%s Muunnos HFS Standard -muotoon ei onnistu. %s %s
+XFER_HFS_NO_CONVERT_BOTH	%s Muunnos HFS Standard -muotoon ei onnistu.\nRoman: %s\nCE: %s\n%s
+XFER_HFS_OS_FOUND	MacOS %s löytyi
+XFER_HFS_NEW_OS	Lähteessä on Mac OS %s. ShapeShifter tukee enintään versiota 8.1, joten tämä järjestelmä ei käynnisty. Sen voi silti kopioida.
+XFER_HFS_ONLY_ROMAN	Vain Roman säilyttää kaikki nimet.
+XFER_HFS_ONLY_CE	Vain CE säilyttää kaikki nimet.
+XFER_HFS_HINT_ROMAN	Lähde viittaa Roman-koodaukseen.
+XFER_HFS_HINT_CE	Lähde viittaa CE-koodaukseen.
+XFER_HFS_HINT_DEFAULT	Lähde ei osoita koodausta. Oletus on Roman.
+XFER_HFS_ENCODING_HINT	Roman on Macintosh Roman ja CE on Macintosh Central European. %s Valitse kohde-Macin käyttämä koodaus.%s
+XFER_HFS_OMISSION_HINT	 Muunna näyttää luettelon pois jätettävistä valinnaisista metatiedoista.
+XFER_HFS_NAME_ENCODING	Nimien koodaus
+XFER_HFS_ROMAN_BLOCKED	Roman ei käytettävissä
+XFER_HFS_CE_BLOCKED	CE ei käytettävissä
+VET2_DISCARD_DRAFT	Hylätäänkö alustuksen kumousehdotus? Yhtään sektoria ei ole kirjoitettu.
+VET2_ABORT_UNDELETE_PROMPT	Keskeytetäänkö tiedostojen palautus ja hylätäänkö haun tulokset?\nTiedostoja ei palauteta.
+VET2_NO_JOURNAL_UNDO	Korjauspäiväkirjaa ei tallennettu. Disk Vetin sulkeminen hävittää muistissa olevat kumoustiedot.
+VET2_HISTORICAL_NOT_VERIFIED	Aiemman sisällön eheyttä ei ole varmennettu. Sektoreita ei kirjoiteta.
+VET2_NO_SECTORS_CANCELLED	Peruutettu. Yhtään sektoria ei kirjoitettu.
+VET2_NO_SECTORS_SELECTION	Valinta peruutettu. Yhtään sektoria ei kirjoitettu.
+VET2_DISK_BUSY_RDB	Tutkittu lähde on muuttunut tai levy on jälleen käytössä. Yhtään sektoria ei kirjoitettu.
+VET2_ONLY_SCANNED_DEVICE	Vain tutkittua laitetta ja yksikköä muutetaan. Palautuskopio on erillinen tiedosto.
+VET2_ONLY_SCANNED_IMAGE	Vain tutkittua levykuvaa muutetaan. Palautuskopio on erillinen tiedosto.
+VET2_VERIFY_BACKUP_PREWRITE	Ensin tallennetaan varmennettu varmuuskopio. Vain yksi sektori kirjoitetaan. Levy pysyy irti käytöstä.
+VET2_NO_BACKUP_LOSES_UNDO	Varmuuskopiotiedostoa ei tallenneta. Muutosta ei voi kumota Disk Vetin sulkemisen tai uudelleenkäynnistyksen jälkeen.
+VET2_AUDIT_FAILED_KEEP_BACKUP	Sektori kirjoitettiin, mutta lopputarkistus epäonnistui. Pidä levy irrotettuna ja säilytä varmuuskopio.
+VET2_AUDIT_FAILED_KEEP_OPEN	Sektori kirjoitettiin, mutta lopputarkistus epäonnistui. Pidä Disk Vet auki ja levy irrotettuna.
+VET2_JOURNAL_MISMATCH	Päiväkirja ei vastaa irrotettua levyä tai valittua osiota. Yhtään sektoria ei kirjoitettu.
+VET2_NEW_JOURNAL_VOLUME	Valitse uusi päiväkirja erilliseltä pysyvältä taltiolta. Yhtään sektoria ei kirjoitettu.
+VET2_JOURNAL_UNDO_DAMAGE	Levyn on vastattava päiväkirjaa. Pidä levy irti käytöstä: toiminto palauttaa alkuperäiset vauriot.
+VET2_SESSION_UNDO_LOSS	Muutosta ei voi kumota Disk Vetin sulkemisen tai Amigan uudelleenkäynnistyksen jälkeen. Tiedostoa ei tallenneta.
+VET2_JOURNAL_BEFORE_REPAIR	Ensin tallennetaan varmennettu peruutuspäiväkirja. Älä liitä levyä korjauksen aikana tai keskeytyksen jälkeen.
+VET2_JOURNAL_DURABILITY_FAILED	Päiväkirjaa ei voitu tallentaa, kirjoittaa puskurista ja varmentaa varmuustaltiolla. Yhtään sektoria ei kirjoitettu.
+VET2_WRITE_INTERRUPTED_SESSION	Kirjoitus keskeytyi tai sitä ei varmennettu. Pidä Disk Vet auki ja levy irrotettuna. Yritä kumota korjaus.
+VET2_WRITE_INTERRUPTED_JOURNAL	Kirjoitus keskeytyi tai sitä ei varmennettu. Säilytä päiväkirja. Älä liitä levyä, vaan lataa korjauspäiväkirja.
+VET2_NO_PRE_FORMAT_IMAGE	Alustusta edeltävää levykuvaa ei tarvita. Tiedostojen sisältöä ei palauteta.
+VET2_KEEP_RESTORE_SEPARATE	Pidä palautustiedosto, hyväksyntä ja vertailukuva muualla kuin valitulla osiolla.
+MAIN_SUMMARY_BASE	%s - %s\nLähde: "%s"\nKohde: "%s"\nKäsitellyt sektorit: %s / %s (%lu B/sektori).\n%s: %s.
+MAIN_SUMMARY_SCAN	\nPyydetty LBA-alue: %s-%s.\nLukuvirheet: %lu. Uusinnat: %lu.
+MAIN_SUMMARY_STOP	%s\nLähde: "%s"\nKohde: "%s"
+MAIN_COMMITTED	\nAiemmin tallennettuja tavuja: %s.
+MAIN_READBACK	\nTakaisin lukemalla tarkistettuja tavuja: %s.
+MAIN_OMITTED	\nOhitetut vapaat sektorit: %s.
+MAIN_CHECKED	\n%s, tarkistettuja tavuja: %s.
+MAIN_TRANSFER_NO_MEM	Muisti ei riitä kopioinnin tai palautuksen valmisteluun. Sektoreita ei kirjoitettu.
+MAIN_PICKER_NO_MEM	Muisti ei riitä laitteenvalinnan avaamiseen.
+MAIN_RESTORE_FILE	Dolly - Toiminnon jatkotiedosto
+XFER_FS_STILL_DISMOUNTED	Dolly - tiedostojärjestelmä yhä irrotettuna
+XFER_DRIVER_NOT_ROM_SCSI	Valittu ajuri ei vastaa vaadittua ROM-muistin scsi.device-ajuria.
+XFER_RECOVERY_DISTINCT_UNIT	Palautuskopio on tallennettava eri yksikköön.
+XFER_RDB_TARGET_PLAN	Dolly - kohteen RDB-suunnitelma
+XFER_FS_ANALYSIS_BLOCKED	Tiedostojärjestelmän analyysi estetty
+XFER_EQUAL_PART_SIZE	Dolly - samankokoiset osiot
+XFER_RENAME_INCOMPLETE	Dolly - nimenmuutos jäi kesken
+XFER_RENAME_UNSAFE	Kopiointi on valmis. Kohteen nimeä ei voitu muuttaa turvallisesti.
+XFER_RENAME_WRITE_UNVERIFIED	Kopiointi on valmis. Kohteen metatietojen kirjoituksen tarkistus epäonnistui. Tarkista kohde ennen liittämistä.
+XFER_RENAME_TARGET_CHANGED	Kopiointi on valmis. Dolly keskeytti nimenmuutokset, koska kohde tai DOS-nimet muuttuivat.
+XFER_DEST_VOLUMES	Dolly - kohdetaltiot
+XFER_NO_MOUNTABLE_VOLUME	Liitettäväksi ei löytynyt kokonaista tuettua taltiota.
+XFER_MOUNT_REVALIDATION_FAILED	Kohdetta ei voitu tarkistaa uudelleen tai liittämisen resursseja avata.
+XFER_DEST_MOUNTING	Dolly - kohteen liittäminen
+XFER_NAME_REVIEW_UNAVAILABLE	Dolly - nimien tarkistus ei käytettävissä
+XFER_NAME_REVIEW_FAILED	Kopiointi on valmis. Dolly ei voinut valmistella nimien tarkistusta.
+XFER_TRANSFER_COMPLETE	Dolly - siirto valmis
+VET3_EXISTING_DIR	Valitse olemassa oleva hakemisto toiselta taltiolta.
+VET3_PATH_CONFLICT	Valittu tiedosto käyttää jo tätä polkua tai on ristiriidassa jonkin sen hakemiston kanssa.
+VET3_YES	Kyllä
+VET3_NO	Ei
+VET3_CLOSE_ANYWAY	Sulje silti
+VET3_STAY_OPEN	Pidä auki
+VET3_VERIFY	Tarkista valinta...
+VET3_BACK	Takaisin
+VET3_WARN_UNDELETE	Varoitus - FFS-tiedostojen palautus
+VET3_FFS_UNVERIFIED	FFS-datalohkoilla ei ole omistajatietoa eikä tarkistussummaa.\nVapaat lohkot voivat sisältää ylikirjoitettua dataa.\nYritetäänkö silti palautusta?
+VET3_WARN_PART	Dolly - Varoitus: Säilynyt PART
+VET3_DRAFT_BLOCKED	Palautusehdotus estetty
+VET3_PLAN_CONFLICTS	Koko suunnitelmassa on ristiriitoja tai näyttöä puuttuu. Katso hakuloki.
+VET3_WARN_HDF_RECOVERY	Varoitus - Palauta HDF:ään
+VET3_SFS_ACTION_PROMPT	Palautetaanko varmentamattomat tiedostotiedot vai avataanko erillinen korjaustoiminto?
+VET3_SFS_HDF_OR_DIRECTORY	Vie varmentamattomat tiedostot hakemistoon\ntai palauta linkitetyt tiedostot uuteen DOS/1-HDF:ään.
+VET3_RECOVER_HDF	Palauta HDF:ään...
+VET3_LIST_NO_MEMORY	Muisti ei riitä tiedostoluettelon näyttämiseen.
+VET3_WARN_SFS_EXPORT	Varoitus - SFS-vienti
+VET3_RDB_EXPORT_OR_WRITE	Vie uudelleenrakennettu RDB tai avaa kirjoitus- ja palautustoiminnot.
+VET3_RDB_SAVE	Tallenna RDB...
+VET3_RDB_ACTIONS_MORE	RDB-toiminnot...
+VET3_RESTORE_COPY	Palauta kopio...
+VET3_WRITE_RDB	Kirjoita RDB...
+VET3_RDB_EXACT_CLONE	Kirjoita tai palauta RDB tutkittuun levykuvaan. Valitse erillinen levy vain, jos haluat tehdä uudelleenrakennuksen täsmälliseen klooniin.
+VET3_SCANNED_IMAGE_MORE	Tutkittu levykuva...
+VET3_WRITE_CLONE	Kirjoita klooniin...
+VET3_TITLE_UNFORMAT	Disk Vet - Kumoa OFS/FFS-alustus
+VET3_REVIEW_OR_WRITE	Tarkista uudelleenrakennettavat tiedostot tai selvitä, voiko tälle levylle kirjoittaa.
+VET3_SELECT_REFERENCE	Valitse vertailukuva
+VET3_APPLY_NEW_MORE	Käytä uudessa HDF:ssä...
+VET3_TITLE_APPLY_NEW	Alustuksen kumous - Käytä uudessa HDF:ssä
+VET3_TITLE_FINGERPRINT	Alustuksen kumous - Tallenna hyväksynnän tiiviste
+VET3_SAVE_SHA_PROMPT	Palautustiedosto tallennettu ja varmennettu.\nTallennetaanko SHA-256-tiiviste erilliselle taltiolle myöhempää jatkamista varten?\nSäilytä se palautustiedostosta erillään.
+VET3_SAVE_FINGERPRINT	Tallenna tiiviste
+VET3_SKIP	Ohita
+VET3_APPROVE_SELECTION	Alustuksen kumous - Hyväksy tarkka valinta
+VET3_APPLY_NEW	Käytä uudessa HDF:ssä
+VET3_WRITE_TEST_PART	Kirjoita testiosioon
+VET3_TITLE_APPLY_IN_PLACE	Alustuksen kumous - Käytä paikallaan
+VET3_NAME_TOO_LONG	Valitun tiedoston tai kansion nimi ylittää 106 tavua.\nPaikallaan tehtävää alustuksen kumousta ei aloitettu. Yhtään sektoria ei kirjoitettu.
+VET3_APPLY_IN_PLACE	Käytä paikallaan
+VET3_RESUME_PART	Jatka osiossa
+VET3_SCAN_PART	Tutki osio
+VET3_ABRT_START_OVER	Osio on merkitty ABRT:ksi. Uudelleen aloittaminen tarkistaa levyn kirjoittamatta.\nJos tarkistus ei onnistu, käytä hyväksyttyä palautustiedostoa.
+VET3_CHECK_RESTORE_PROMPT	Tarkistetaanko palautustiedosto ja keskeytynyt levykuva kirjoittamatta?\nTarvitaan hyväksytty kopio toiselta taltiolta sekä alkuperäinen osiokuva ajalta ennen alustusta.
+VET3_CHECK_RESTORE	Tarkista palautustiedosto
+VET3_RESUME_APPROVED	Jatketaanko hyväksyttyä OFS/FFS-uudelleenrakennusta valitussa osiossa?\nDolly tarkistaa tarkan keskeytystilan ennen kirjoittamista.
+VET3_RESTORE_MATCHES	Palautustiedosto vastaa tilannetta. Jatketaanko vai kumotaanko uudessa HDF:ssä?\nKeskeytynyt levykuva säilyy ennallaan.
+VET3_RESUME_NEW	Jatka uuteen HDF:ään
+VET3_UNDO_NEW	Kumoa uuteen HDF:ään
+VET3_WARN_UNFORMAT_NEW	Varoitus - Kumoa alustus uuteen HDF:ään
+VET3_REBUILD_NEW_PROMPT	Rakennetaanko valitut polut uudelleen erillisellä taltiolla uuteen FFS-levykuvaan?\nLähde pysyy vain luettavana. Aiemman sisällön säilymistä ei taata.\nUusi levykuva säilytetään vain, jos kaikki valitut tiedostot läpäisevät uusintatarkistuksen ja levykuva läpäisee tarkastuksen.
+VET3_WARN_REFERENCE	Varoitus - Alustuksen kumous vertailukuvalla
+VET3_TRUSTED_REFERENCE	Käytä riippumattomasti varmennettua koko levyn HDF-kuvaa ajalta ennen pika-alustusta.\nNykyisen kuvan on oltava edelleen tyhjä. Dolly hylkää muuttuneet tiedot tai yhteensopimattoman rakenteen.\nKumpaakaan syötekuvaa ei muuteta.
+VET3_VERIFY_PROPOSAL	Alustuksen kumous - Tarkista ehdotus
+DIAG_INVALID	Virheellinen argumentti
+DIAG_RANGE	Alue ylittää lähteen rajat
+DIAG_SHORT	Vajaa luku
+DIAG_IO	I/O-virhe
+DIAG_MEMORY	Muisti ei riitä
+DIAG_UNSUPPORTED	Toimintoa ei tueta
+DIAG_DEVICE	Laite tai tietoväline ei ole käytettävissä
+DIAG_UNKNOWN	Tuntematon virhe
+DIAG_LARGE_READ	Ajuri ei tue lukua suurista siirtymistä.
+DIAG_SCAN_PLUGIN	Pintatarkistuksen lisäosaa ei voi suorittaa.
+DIAG_RESTORE_OPEN	Levykuvaa tai osaluetteloa ei voi avata. Tarkista sektorikoko ja tarvittavat osat: %s.
+DIAG_RESUME_TARGET	Kohde poikkeaa tarkistuspisteestä tai sitä ei voi lukea. Sektoreita ei kirjoitettu.
+DIAG_RESUME_SOURCE	Lähde ei vastaa tarkistuspistettä. Sektoreita ei kirjoitettu.
+DIAG_APPLE_CHECK	Apple-lähdelevyn tarkistus epäonnistui. Sektoreita ei kirjoitettu.
+DIAG_HFS_CHECK	Suunnitellun HFS-rakenteen tarkistus epäonnistui. Sektoreita ei kirjoitettu.
+DIAG_DOLY_PART	IFF DOLY -osan %lu/%lu tarkistus epäonnistui. Sektoreita ei kirjoitettu.
+DIAG_DOLY_CHECK	IFF DOLY -tarkistus epäonnistui. Sektoreita ei kirjoitettu.
+DIAG_HFS_REFUSED	hfs.plugin hylkäsi toiminnon.
+DIAG_HFS_OPEN_VIEW	Sulje avoin HFS-näkymä ennen lokin käyttöä.
+DIAG_HFS_JOURNAL	hfs.plugin hylkäsi lokitoiminnon.
+DIAG_PLUGIN_FOUND	Löydetty
+DIAG_PLUGIN_REQUIRED	Vaaditaan
+DIAG_PLUGIN_ABSENT	ei asennettu
+DIAG_PLUGIN_UNREADABLE	versiota ei voi lukea
+DIAG_DMA_PROFILE	DMA-asetus puuttuu tai on virheellinen. Laitteen käyttö keskeytettiin. Tarkista ohjaimen malli, DMA-peite ja kohdistus. Älä arvaa arvoja.
+DIAG_DMA_MASK	DMA-puskuri on sallitun osoitealueen ulkopuolella. Laitteen käyttö keskeytettiin. Tarkista muistityyppi ja DMA-peite.
+DIAG_DMA_ALIGNMENT	DMA-puskurin kohdistus ei sovi ohjaimelle. Laitteen käyttö keskeytettiin. Tarkista vaadittu kohdistus.
+DIAG_DMA_OVERFLOW	DMA-puskurin osoitealue on virheellinen tai ylivuotaa. Laitteen käyttö keskeytettiin. Tarkista ohjainprofiili.
+DIAG_DMA_NO_RAM	Ohjaimen DMA-vaatimuksiin sopivaa muistia ei voi varata. Laitteen käyttö keskeytettiin. Tarkista vapaa yhteensopiva muisti ja ohjaimen asetukset.
+VET4_AUDIT_INCOMPLETE	HFS Standard -tarkistus jäi kesken
+VET4_AUDIT_OK	HFS-varaus on kunnossa
+VET4_NO_REPAIR	HFS-virheitä löytyi; korjausta ei tueta
+VET4_PART_ISSUES	Valitulla osiolla on HFS-virheitä
+VET4_PART_NO_WRITE	Valitulla osiolla on HFS-virheitä; mitään ei kirjoitettu
+VET4_COPY_ONLY	Varmennettu HFS-korjaus vain kopioon
+VET4_SCAN	HFS Standard: tarkistetaan hakemistolohkot, bittikartta ja tiedostojen molempien haarojen varaukset.
+VET4_READER	HFS-lukijaa ei voi avata valitulle alueelle.
+VET4_BAD_MDB	Kelvollista HFS Standard -MDB:tä ei voitu varmentaa.
+VET4_READ_ERROR	HFS-metatietoja ei voitu lukea.
+VET4_BAD_EXTENT	Valittua HFS-aluetta ei voitu varmentaa.
+VET4_BITMAP_FMT	HFS-bittikartta: %lu varattua lohkoa on merkitty virheellisesti vapaiksi.
+VET4_FREE_BOTH_FMT	Vapaat HFS-lohkot: ensisijainen MDB %lu, vara-MDB %lu, tarkistettu bittikartta %lu.
+VET4_FREE_ONE_FMT	Vapaat HFS-lohkot: säilynyt MDB %lu, tarkistettu bittikartta %lu.
+VET4_FREE_FLAGS_FMT	Vapaat HFS-lohkot: ensisijainen MDB %lu, bittikartta %lu; tarkistusliput 0x%08lX.
+VET4_PARTIAL_FINDINGS	Virheitä löytyi; tarkistus jäi kesken
+VET4_OPEN_SOURCE	Lähdekuvaa ei voi avata lukemista varten.
+VET4_SIZE_ACCESS	Kuvan kokoa ei voi tarkistaa: 64-bittinen tiedostokäsittely ei ole käytössä.
+VET4_READER_MEMORY	Muisti ei riitä kuvanlukijan avaamiseen.
+VET4_SOURCE_INFO	Lähdetiedoston tietoja ei voi lukea.
+VET4_RDB_INCOMPLETE	RDB-palautushaku jäi kesken
+VET4_UNDELETE_INCOMPLETE	Poistettujen tiedostojen palautus jäi kesken
+VET5_JOURNAL_NEW	Irrota FileDisk ShapeShifterista. Dolly tarvitsee palautustiedoston toiselle taltiolle ennen luetteloviitteen ja puun otsakkeen korjausta.
+VET5_JOURNAL_LOAD	Irrota FileDisk ensin ShapeShifterista. Valitse tallennettu HFS-palautustiedosto, jos haluat viimeistellä tai kumota juuri tämän korjauksen.
+VET5_JOURNAL_BOTH	Molemmat korjatut sektorit ovat paikallaan.
+VET5_JOURNAL_ONE	Yksi korjattu sektori on paikallaan.
+VET5_JOURNAL_NONE	Kumpaakaan korjattua sektoria ei ole.
+VET5_JOURNAL_MUST_VERIFY	Ulkoinen palautustiedosto on varmennettava ennen ensimmäistä kirjoitusta.
+VET5_JOURNAL_UNDO_DAMAGE	Kumoaminen palauttaa vaurioituneet metatiedot. Se ei ole korjaus.
+VET5_JOURNAL_SECTORS_FMT	Luettelon otsakesektori: %lu, lehtisektori: %lu.
+VET5_JOURNAL_FINISH	Viimeistele korjaus
+VET5_JOURNAL_UNDO	Kumoa korjaus
+VET5_COPY_NO_MAP	Korjaus paikallaan vaatii varmennetun osiokartan ilman päällekkäisyyksiä. Vain korjattu HFS-taltio tallennetaan uuteen FileDiskiin. Alkuperäinen ei muutu.
+VET5_COPY_NO_APM	Vain valittu taltio kirjoitetaan uuteen FileDiskiin ilman APM:ää. Alkuperäinen ei muutu.
+VET5_COPY_VERIFIED	Varmennettu korjattu kopio kirjoitetaan uuteen FileDiskiin. Alkuperäinen ei muutu.
+VET5_COPY_READONLY	Alkuperäinen on kirjoitussuojattu. Varmennettu korjattu kopio kirjoitetaan uuteen FileDiskiin.
+VET6_LEAF_PART	Dolly korjaa yhden varmennetun HFS-B-puun lehtiotsakkeen kentän valitulla osiolla. Sulje ensin ShapeShifter.
+VET6_LEAF_FILE	Dolly korjaa yhden varmennetun HFS-B-puun lehtiotsakkeen kentän. Irrota tämä FileDisk ensin ShapeShifterista.
+VET6_EXT_PART	Dolly korjaa yhden varmennetun HFS:n Extents Overflow -avaimen valitulla osiolla. Sulje ensin ShapeShifter.
+VET6_EXT_FILE	Dolly korjaa yhden varmennetun HFS:n Extents Overflow -avaimen. Irrota tämä FileDisk ensin ShapeShifterista.
+VET6_INDEX_PART	Dolly korjaa yhden varmennetun HFS-luettelon indeksin avaimen valitulla osiolla. Sulje ensin ShapeShifter.
+VET6_INDEX_FILE	Dolly korjaa yhden varmennetun HFS-luettelon indeksin avaimen. Irrota tämä FileDisk ensin ShapeShifterista.
+VET6_DIR_COUNT	Dolly korjaa yhden HFS-hakemiston varmennetun kohdemäärän. Sulje ensin ShapeShifter tai irrota taltio.
+VET6_NODE_MAP	Dolly merkitsee varmennetut HFS-B-puun solmut käytetyiksi yhdessä karttasektorissa. Sulje ensin ShapeShifter tai irrota taltio. Tiedot ja luettelotietueet eivät muutu.
+VET6_LEAF_LINK	Dolly korjaa vain yhden HFS-B-puun lehden varmennetun linkin. Sulje ensin ShapeShifter tai irrota taltio. Tiedot, varausbitit ja levykartat eivät muutu.
+VET6_BITMAP	Dolly merkitsee varmennetut lohkot käytetyiksi valitun taltion bittikartan yhdessä sektorissa. Sulje ensin ShapeShifter tai irrota taltio. Tiedot, hakemistolohkot ja levykartat eivät muutu.
+VET6_MDB_RAW_APM	Dolly korjaa vain valitun APM-taltion varmennetut MDB-kentät. Sulje ensin ShapeShifter. Jos ensisijainen MDB on pyyhitty, vara-MDB voi osoittaa vanhempaan järjestelmäkansioon.
+VET6_MDB_PART	Dolly korjaa vain valitun osion varmennetut HFS-MDB-kentät. Sulje ensin ShapeShifter. Jos ensisijainen MDB on pyyhitty, vara-MDB voi osoittaa vanhempaan järjestelmäkansioon.
+VET6_MDB_APM_IMAGE	Dolly korjaa vain alkuperäisen kuvan valitun APM-taltion. Muut osiot ja osiokartta eivät muutu. Irrota kuva ensin. Jos ensisijainen MDB on pyyhitty, vara-MDB voi osoittaa vanhempaan järjestelmäkansioon.
+VET6_MDB_FILE	Dolly korjaa vain alkuperäisen FileDiskin varmennetut HFS-MDB-kentät. Sulje ensin ShapeShifter tai irrota kuva. Jos ensisijainen MDB on pyyhitty, vara-MDB voi osoittaa vanhempaan järjestelmäkansioon.
+VET6_COPY_LEAF	B-puun lehtiotsakkeen kentän varmennettu korjaus tallennetaan uuteen FileDiskiin. Alkuperäinen ei muutu.
+VET6_COPY_EXT	Extents Overflow -indeksin varmennettu korjaus tallennetaan uuteen FileDiskiin. Alkuperäinen ei muutu.
+VET6_COPY_INDEX	Indeksin varmennettu korjaus tallennetaan uuteen FileDiskiin. Alkuperäinen ei muutu.
+VET6_COPY_THREAD	Puuttuva luetteloviite ja puun otsake korjataan uudessa FileDiskissä. Alkuperäinen ei muutu.
+VET7_BLOCKED	Valittu taltio ei ole enää eristetty. Sektoreita ei kirjoitettu.
+VET7_REJECTED	Ajuri hylkäsi kirjoituksen. Sektoreita ei kirjoitettu.
+VET7_PART_ROLLBACK	Korjausta ei voitu varmentaa. Alkuperäiset HFS-metatietosektorit palautettiin.
+VET7_PART_RECHECK	HFS-metatietoja ei voitu varmentaa tai palauttaa. Tarkista osio ennen käyttöä.
+VET7_CANCEL	Korjaus peruttiin. Sektoreita ei kirjoitettu.
+VET7_INHIBIT_RECHECK	Inhibit-lukitusta ei voitu poistaa. Tarkista Disk Vetin tulokset ennen osion käyttöä.
+VET7_INHIBIT_VERIFIED	Korjaus varmennettu, mutta valitun osion Inhibit-lukitusta ei voitu poistaa.
+VET7_PART_INCOMPLETE	HFS-osion korjaus jäi kesken
+VET7_PART_VERIFIED	HFS-osion korjaus paikallaan varmennettu
+VET7_COPY_UNSAVED	Korjattua HFS-kopiota ei tallennettu
+VET7_COPY_VERIFIED	Korjattu HFS-kopio varmennettu. Lähde ei muuttunut
+VET7_IMAGE_ROLLBACK	Korjausta ei voitu varmentaa. Alkuperäiset HFS-metatietojen tavut palautettiin.
+VET7_IMAGE_RECHECK	HFS-metatietoja ei voitu varmentaa tai palauttaa. Tarkista kuva ennen uutta käyttöä.
+VET7_IMAGE_CLOSE	Korjatut metatiedot varmennettiin, mutta tiedosto ei sulkeutunut oikein. Tarkista se uudelleen.
+VET7_IMAGE_INCOMPLETE	HFS-korjaus paikallaan jäi kesken
+VET7_IMAGE_VERIFIED	HFS-korjaus paikallaan varmennettu
+VET7_THREAD_UNDONE	HFS-luettelon alkuperäiset sektorit palautettiin
+VET7_THREAD_VERIFIED	HFS-luetteloviitteen korjaus varmennettu
+VET7_THREAD_INCOMPLETE	HFS-korjaus jäi kesken
+VET7_JOURNAL_KEPT	Ulkoinen HFS-palautustiedosto säilytettiin.
+VET7_THREAD_TITLE	Disk Vet - HFS-luetteloviite
+HFS_DIAG_GRAPH_INCOMPLETE	HFS-luettelon kaikkia viittauksia ei voitu tarkistaa.
+HFS_DIAG_GRAPH_BAD_RECORD	Virheellinen HFS-luettelotietue tai varattu CNID.
+HFS_DIAG_GRAPH_BAD_ROOT	HFS-juurihakemisto puuttuu tai on virheellinen.
+HFS_DIAG_GRAPH_DUPLICATE_ID	HFS-luettelossa on sama solmutunnus kahdesti.
+HFS_DIAG_GRAPH_BAD_PARENT	HFS-ylätietue puuttuu tai ei ole hakemisto.
+HFS_DIAG_GRAPH_CYCLE	HFS-hakemistohierarkiassa on silmukka.
+HFS_DIAG_GRAPH_BAD_THREAD	HFS-luetteloviite puuttuu, on orpo, kahdentunut tai ristiriitainen.
+HFS_DIAG_GRAPH_BAD_VALENCE	HFS-hakemiston kohdemäärä ei vastaa luettelon tietueita.
+HFS_DIAG_GRAPH_BAD_KEY_ORDER	HFS-luettelon avaimet ovat kahdentuneet tai väärässä järjestyksessä.
+HFS_DIAG_GRAPH_ORDER_INCOMPLETE	HFS-luettelon avainjärjestys jäi tarkistamatta: nimien lajittelua ei ole varmennettu.
+HFS_DIAG_EXT_INDEX_INVALID	HFS Extents Overflow -indeksi tai avainjärjestys on virheellinen.
+HFS_DIAG_EXT_INDEX_INCOMPLETE	HFS Extents Overflow -indeksin tarkistus jäi kesken.
+HFTX_OPEN	Irrotettua HFS Standard -FileDiskiä ei voitu avata.
+HFTX_VALID_FILE	Valitse kelvollinen HFS-palautustiedosto toiselta taltiolta, ei RAM:-taltiolta.
+HFTX_NEW_FILE	Valitse uusi palautustiedosto toiselta taltiolta, ei RAM:-taltiolta.
+HFTX_IDENTITY	Irrotettua FileDiskiä ei voitu tunnistaa.
+HFTX_LOCK	FileDiskiä ei voitu lukita yksinomaiseen käyttöön. Tavuja ei muutettu.
+HFTX_REOPEN	Yksinomaisesti lukittua FileDiskiä ei voitu avata uudelleen ja varmentaa.
+HFTX_CHANGED	FileDisk muuttui tarkistuksen jälkeen. Tähän tilaan ei voi luoda palautustiedostoa.
+HFTX_MEMORY	Muisti ei riitä HFS-lokipuskuriin.
+HFTX_PUBLISH	Palautustiedostoa ei voitu tallentaa pysyvästi. FileDiskiin ei kirjoitettu tavuja.
+HFTX_FLUSH	Palautustiedoston taltion puskuria ei voitu tyhjentää. FileDiskiin ei kirjoitettu tavuja.
+HFTX_CLOSE	FileDisk ei sulkeutunut oikein. Säilytä ulkoinen palautustiedosto.
+HFTX_RESELECT_VERIFIED	FileDisk varmennettiin. Valitse se uudelleen ennen seuraavaa toimintoa.
+HFTX_RESELECT	Valitse FileDisk uudelleen.
+HFTX_REVIEW_CHANGED	HFS-korjaussuunnitelma muuttui. Aja Disk Vet uudelleen ennen kirjoitusta.
+HFTX_SELECT	Valitse HFS-palautustiedosto
+HFTX_SAVE	Tallenna HFS-palautustiedosto
+HFTXP_PREP_BUF	HFS-lokipuskuri puuttuu.
+HFTXP_PREP_MISSING	Puuttuvaa HFS-luetteloviitettä ei voitu varmentaa.
+HFTXP_ENCODE	Varmennettua HFS-lokia ei voitu koodata.
+HFTXP_DECODE	Virheellinen HFS-luetteloviitteen palautustiedosto.
+HFTXP_SIZE	HFS-loki on virheellinen tai taltion koko ei täsmää.
+HFTXP_SECTOR_VERSION	HFS-sektori ei vastaa enää kumpaakaan tallennettua versiota.
+HFTXP_VOLUME_DRIFT	Valitun HFS-taltion muu sisältö ei vastaa lokia.
+HFTXP_PROJECTION	HFS-lokin korjausnäkymiä ei voitu muodostaa uudelleen.
+HFTXP_PLAN	HFS-loki ei tuota samaa varmennettua korjausta.
+HFTXP_VALIDATION_DRIFT	Lokissa oleva HFS-sektori muuttui varmennuksen aikana.
+HFTXP_ISOLATE	Tarvitaan eristetty HFS-taltio ja pysyvästi tallennettu ulkoinen loki.
+HFTXP_JOURNAL_READ	Ulkoista HFS-lokia ei voitu avata uudelleen ja varmentaa.
+HFTXP_LEASE_LOST	HFS:n yksinomainen kirjoitusoikeus katosi. Säilytä ulkoinen loki.
+HFTXP_REPLAY_DRIFT	Lokiin kirjatut HFS-sektorit muuttuivat odottamatta. Uusia kirjoituksia ei yritetty.
+HFTXP_WRITE_UNVERIFIED	HFS-korjaus pysähtyi varmentamattoman kirjoituksen jälkeen. Säilytä ulkoinen loki.
+HFTXP_READBACK	HFS:n tarkistusluku ei vastannut odotettua tilaa. Säilytä ulkoinen loki.
+HFTXP_LEASE_FINAL	HFS:n kirjoitusoikeus katosi ennen lopputarkistusta. Säilytä ulkoinen loki.
+HFTXP_FINAL_STATE	HFS:n lopputila poikkesi odotetusta. Säilytä ulkoinen loki.
+REST_PARTS_TITLE	Dolly - tarkista levykuvan osat
+REST_PARTS_CHECK	Tarkistetaan levykuvan yhteensopivuutta...
+REST_PARTS_REMAINING	Tarkistetaan levykuvan loput osat...
+REST_PART_LABEL	Osa %lu/%lu
+REST_PART_DETAILS	Osa %lu/%lu\n"%s"\n%s
+REST_PART_MISSING	Tiedosto puuttuu tai sitä ei voi avata
+REST_PART_SIZE	Tiedoston kokoa ei voi selvittää
+REST_PART_BAD_HEADER	Virheellinen osan otsake
+REST_PART_WRONG	Väärä osa tai eri levykuva
+REST_PART_READER	Muisti ei riitä osan lukuun
+REST_PART_GEOMETRY	Virheellinen IFF DOLY -otsake tai geometria
+REST_PART_ACCEPTED	Korvaavan tiedoston otsake hyväksyttiin.
+REST_PART_LOCATE	Etsi tiedosto...
+REST_PART_FIRST_DETAILS	Valittu osa %lu/%lu. Dolly tarvitsee osan 1: "%.240s".\n%s
+REST_PART_FIRST_FOUND	Täsmäävä ensimmäinen osa löytyi.
+REST_PART_OPEN_FIRST	Avaa ensimmäinen
+XFER_HFS_SCRIPT	Merkistö:
+XFER_HFS_LOSS_TAGS	Finder-tunnisteet
+XFER_HFS_LOSS_COMMENT	Finder-kommentti
+XFER_HFS_LOSS_ACL	Käyttöoikeuslista
+XFER_HFS_LOSS_DATES	Ylimääräiset aikaleimat
+XFER_HFS_LOSS_BSD	BSD-oikeudet
+XFER_HFS_LOSS_ROW	%s (ID %lu)
+XFER_HFS_LOSS_DETAIL	Kohde (luettelon ID %lu): %s\nMetatiedot: %s (%lu tavua).\nHFS Standard ei tue näitä metatietoja. Ne säilyvät lähteessä. %sValitse "%s" ohittaaksesi vain luetellut metatiedot tai "%s".
+XFER_HFS_LOSS_ACL_NOTE	ACL ei suojaa kohdetta.
+XFER_HFS_LOSS_DATES_NOTE	Mac OS 8.1 ei käytä näitä aikaleimoja. Klassiset aikaleimat säilyvät.
+XFER_HFS_LOSS_BSD_NOTE	Mac OS 8.1 ei käytä BSD-oikeuksia. Klassinen lukitus säilyy.
+XFER_HFS_CHECK_NAMES	Tarkistetaan Macintosh Roman- ja CE-nimet...
+XFER_HFS_CONVERT_FLAT	Muunnos vaatii tuetun HFS Plus -taltion ilman osiokarttaa.
+XFER_HFS_PREPARE_STANDARD	Valmistellaan ja tarkistetaan HFS Standard...
+XFER_HFS_APPROVE_CONVERT	Muunna HFS Plus -levytiedosto HFS Standardiin.\n%s%sKohde: %.135s alkaen LBA:sta %s. %s sektoria ylikirjoitetaan; RDB ei muutu.\nLukutarkistus vaaditaan. Jatkotiedostoa ei luoda. Käynnistymistä ei tarkisteta. Pysäytä ShapeShifter tai irrota vieraslevyt.
+XFER_HFS_OMITTED_COUNT	Kohteessa ohitetaan %u tarkistettua metatietokohdetta.\n
+XFER_HFS_FILENAME_CE	Tiedostonimien merkistö: Macintosh Central European.\n
+XFER_HFS_FILENAME_ROMAN	Tiedostonimien merkistö: Macintosh Roman.\n
+VET_LOG_RDB_TITLE	Tallenna RDB-palautuksen loki
+VET_LOG_UNDELETE_TITLE	Tallenna tiedostojen palautusloki
+VET_LOG_AUDIT_TITLE	Tallenna Disk Vetin loki
+VET_LOG_RAM_ONLY	Tallenna laitteen tarkistusloki RAM:-asemaan.
+VET_LOG_OTHER_VOLUME	Valitse lokille toinen taltio, esimerkiksi RAM:.
+VET_LOG_TARGET_INVALID	Lokitiedosto on jo olemassa tai polku ei kelpaa.
+VET_LOG_SAVED	Loki tallennettu.
+VET_LOG_SAVE_FAILED	Lokia ei voitu tallentaa.
+VET_UNDELETE_PICK_DEST	Valitse palautettujen tiedostojen kansio
+VET_SFS_PICK_DEST	Valitse SFS-viennin kohdekansio
+VET_SFS_PICK_FILES	Valitse SFS-tiedostot napsauttamalla
+VET_SFS_EXPORT_CONSENT	Viedäänkö valitut tiedostot (%u) .unverified-tiedostoina?\nMetatiedot eivät vahvista, että alkuperäinen sisältö on säilynyt.\nValitse kansio toiselta taltiolta. Levykuva pysyy vain luku -tilassa.
+VET_SFS_RECHECK_EXPORT	Tarkistetaan SFS-vienti uudelleen
+VET_RDB_HEADER_UNREADABLE	Levykuvan otsaketta ei voi lukea
+VET_RDB_PLAIN_IMAGE	RDB-palautus vaatii raakalevykuvan
+VET_RDB_PARTIAL_SECTOR	Levykuva päättyy kesken sektorin. Tarkista tiedoston pituus.
+VET_RDB_NO_DRAFT_INCOMPLETE	Tarkistus jäi kesken, ei palautusehdotusta
+VET_RDB_COUNTER_NO_ROOM	Sektorilaskuri ei mahdu näytölle
+VET_RDB_SCAN_METADATA	Etsitään tiedostojärjestelmän metatietoja sektoreista
+VET_RDB_SCAN_PLUGIN_FAILED	RDB-palautuslisäosaa ei voi käynnistää
+VET_RDB_NO_DRAFT_STOPPED	Pysäytetty, ei palautusehdotusta
+VET_RDB_PART_REVIEW_TITLE	Dolly - Varoitus: säilyneet PART-lohkot
+VET_RDB_PART_USE_IN_DRAFT	Käytä ehdotuksessa
+VET_RDB_UNNAMED	(nimetön)
+VET_RDB_NOT_RECORDED	ei tallennettu
+VET_RDB_SCAN_RANGE	DOS/%u: alku LBA %s, loppu LBA %s..%s
+VET_RDB_NESTED	Sisäkkäinen ehdokas
+VET_RDB_INSIDE	Alku on ehdokkaan sisällä
+VET_RDB_OVERLAP	Mahdollinen päällekkäisyys ehdokkaan kanssa
+VET_RDB_RELATION	%s kohdassa LBA %s.
+VET_RDB_SURVIVING_LOG	Säilynyt PART: LBA %lu, %.31s, %lu sektoria.
+VET_RDB_SETTINGS_CONFLICT	PART LBA %lu ristiriidassa asetusten LBA %lu kanssa; taltio LBA %s.
+VET_RDB_GEOMETRY_CONFLICT	PART LBA %lu ristiriidassa geometrian tai DosTypen kanssa; taltio LBA %s.
+VET_RDB_PART_DETAILS	Vain luku -luonnos. Levyä tai levykuvaa ei muuteta.\nSäilynyt PART LBA:ssa %lu: %.31s (DOS/%u)\nOsio LBA %s-%s; sylinterit %lu-%lu\nGeometria: %lu päätä x %lu lohkoa uralla\nKäynnistyvä: %s   Automount: %s   BootPri: %ld\nMaxTransfer: $%08lX   Mask: $%08lX\nBuffers: %lu   BufMemType: $%08lX   Interleave: %lu\nFlags: $%08lX   HostID: %lu   DevFlags: $%08lX\nBootBlocks: %s   Baud: %s   Control: %s%s
+VET_RDB_EXTRA_FIELDS	\nMuita kenttiä ja lippuja ei tulkita.
+VET_RDB_PART_CURRENT	Tarkista säilyneet PART-lohkot
+VET_RDB_PART_DECLINED	PART ohitettu; ei luonnosta
+VET_RDB_PART_UNAVAILABLE	PART-tarkistus ei ole käytettävissä
+VET_RDB_PART_UNRESOLVED	Ristiriitaiset löydöt; ei palautusluonnosta
+VET_RDB_PART_MEMORY	Ei tarpeeksi muistia PART-tarkistukseen
+VET_RDB_PART_NO_DRAFT	Ei luonnosta; PART-tietoja ei voitu säilyttää.
+VET_RDB_DRAFT_PLACEMENT_BLOCKED	Luonnos hyväksytty; sijoitus estetty
+VET_RDB_DRAFT_ACCEPTED	Palautusluonnos hyväksytty (vain luku)
+VET_RDB_DRAFT_PART_LOG	Luonnos: PART LBA %lu, %.31s, MaxTransfer $%08lX, Mask $%08lX.
+VET_RDB_DRAFT_PLACEMENT_NONE	Metatiedoille ei ole hyväksyttyä paikkaa.
+VET_RDB_DRAFT_PROPOSED	Ehdotettu %s-sektori: LBA %u (ei kirjoitettu).
+VET_RDB_DRAFT_CAPTURE	Lähteen metatietoja ei voitu kerätä vientiin.
+VET_RDB_DRAFT_PLUGIN	Asennettu lisäosa ei voinut suunnitella RDB:tä.
+VET_RDB_DRAFT_VERIFY	Riippumaton uudelleenluku hylkäsi rakennetun RDB:n.
+VET_RDB_DRAFT_ACTION_HINT	RDB... tarjoaa tiedostoviennin tai erikseen hyväksytyn levykirjoituksen.
+VET_RDB_DRAFT_NEEDS_PLAN	Palautus vaatii kattavan suunnitelman ja tyhjät paikat metatiedoille.
+VET_RDB_DRAFT_SOURCE_CHANGED	Lähteen metatiedot muuttuivat tarkistuksen aikana.
+VET_RDB_DRAFT_NAME_COLLISION	Rakennettujen PART-lohkojen laitenimet eivät ole yksilöllisiä.
+VET_RDB_DRAFT_ALLOC	Ei tarpeeksi muistia RDB:n rakentamiseen.
+VET_RDB_EXPORT_ASL	Tallenna rakennettu RDB
+VET_RDB_EXPORT_OK	Rakennettu RDB tallennettu ja tarkistettu. Lähde ennallaan.
+VET_RDB_EXPORT_FAILED	Rakennettua RDB:tä ei voitu tallentaa. Valitse uusi tiedostonimi.
+VETRC_DRAFT_PREVIEW	Luonnos: tiedostoja %u, kansioita %u.\nValitut versiot näkyvät oikealla.\n%s
+VETRC_DRAFT_INCONSISTENT	Valituista tiedostoista ei synny yhtenäistä luonnosta. Sektoreita ei kirjoitettu.
+VETRC_DRAFT_EMPTY_SEPARATE	Tarkista tyhjät FFS-tiedostot erillään dataa sisältävistä. Sektoreita ei kirjoitettu.
+VETRC_DRAFT_EMPTY_IN_PLACE	Tyhjät tiedostot voi tarkistaa vain tuetun osion paikallisessa Unformat-palautuksessa.
+VETRC_DRAFT_ABRT	\nOsion merkintä ABRT säilyy, kunnes uusi valinta otetaan käyttöön.
+VETRC_DRAFT_REFERENCE	\nPalautus samalle osiolle vaatii alustusta edeltävän levykuvan.
+VETRC_DRAFT_NO_WRITE	\nTälle valinnalle ei voi kirjoittaa.
+VETRC_PICK_APM	Dolly - valitse Macintosh-osio (APM)
+VETRC_PICK_FS	Valitse tiedostojärjestelmäosio
+VETRC_PICK_OFS	Valitse OFS/FFS-osio
+VETRC_PICK_SCAN	Tarkista
+VETRC_PICK_FAILED	Osion valintaa ei voi avata.
+VETRC_PICK_NEEDS	#%u %.22s [vaatii: %s]
+VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s sekt.
+VETRC_UNFORMAT_SFS	Dolly - palauta alustettu SFS
+VETRC_UNFORMAT_PFS	Dolly - palauta alustettu PFS
+UNDL_TREE	Palautustulokset (päätellyt polut; ei kirjoitettu)
+UNDL_SCAN_LOG	--- Tarkistusloki ---
+UNDL_TREE_FILE	%*s%s (%lu tavua; lohko %lu)
+UNDL_TREE_UNKNOWN	 [tuntematon]
+UNDL_FILE_LEAD	Tiedostojälki: "%.45s" (%lu tavua)
+UNDL_CURRENT	  Nyt: %lu metatietoa, %lu käytössä, %lu muut varatut
+UNDL_FREE	  Vapaat: %lu OFS-osumaa, %lu tarkistamatta
+UNDL_PLUGIN_FAIL	Tiedostojen palautuslisäosaa ei voitu käynnistää.
+UNDL_NO_QUICK_FORMAT_PROOF	Vain luku: irralliset tiedosto-otsakkeet eivät todista pika-alustusta.
+UNDL_OFS_MATCH_STRUCTURE	OFS-osumat vahvistavat vain rakenteen, eivät alkuperäistä sisältöä.
+UNDL_COMPLETE	Valmis
+UNDL_INCOMPLETE	Kesken
+UNDL_HISTORY_SUMMARY	%s: %lu tiedostojälkeä%s
+UNDL_TREE_LIMITED	; rajattu puu
+UNDL_TREE_OOM	Muisti ei riitä tulospuun näyttämiseen.
+UNDL_LIST_OOM	Muisti ei riitä valintalistojen näyttämiseen.
+UNDL_DETAILS_OMITTED	Yksityiskohdat puuttuvat %lu tiedostojäljestä.
+UNDL_TEMP_REMOVE_FAIL	Keskeneräistä väliaikaistiedostoa ei voitu poistaa.
+UNDL_RECHECK	Valitut tiedostot tarkistetaan; lähde on edelleen vain luku.
+UNDL_FFS_UNVERIFIED	FFS: palautusyritys; aiempaa sisältöä ei ole tarkistettu.
+UNDL_REOPEN_FAIL	Lähdettä ei voitu avata uudelleen vain luku -tilassa.
+UNDL_EXPORT_SUMMARY	%s: palautettu %u/%u
+UNDL_FINISHED	Valmis
+UNDL_EXPORT_COUNTS	Ohitettu: %u. Käsittelemättä: %u.%s%.250s
+UNDL_EXPORT_TARGET	\nKohde:\s
+RDBW_CONFIRM	Vahvista tuhoava toiminto
+RDBW_WRITE	Kirjoita RDB
+RDBW_IMAGE_TITLE	Varoitus: kirjoita RDB tutkittuun levykuvaan
+RDBW_DISK_TITLE	Varoitus: kirjoita RDB tutkitulle levylle
+RDBW_RESTORE	Palauta kopio
+RDBW_UNDO_TITLE	Varoitus: palauta RDB-varmuuskopio
+RDBW_FILL	Täytä väli nollilla
+RDBW_AS_IS	Käytä sellaisenaan
+RDBW_OUTSIDE_TITLE	Osio ajurin alueen ulkopuolella
+RDBW_READONLY	Tiedosto on vain luku -tilassa tai yksinoikeus puuttuu. Sektoreita ei kirjoitettu.
+RDBW_COPY_INVALID	RDB-varmuuskopiota ei voi lukea tai tarkistaa. Sektoreita ei kirjoitettu.
+RDBW_BACKUP_MEDIA	Valitse pysyvä varmuustaltio erillään muuttumattomasta offline-levystä. Sektoreita ei kirjoitettu.
+RDBW_SIZE	Kopion tai luonnoksen koko ei vastaa lähdettä. Sektoreita ei kirjoitettu.
+RDBW_WARNING_FMT	%s (%s)?\n%s\nVain RDB-sektorit välillä LBA %u-%u voivat muuttua. %s
+RDBW_RESTORE_ACTION	Palauta RDB-varmuuskopio
+RDBW_WRITE_ACTION	Kirjoita palautettu RDB
+RDBW_DISK	tutkittu levy
+RDBW_IMAGE	tutkittu levykuva
+RDBW_RESTORE_EFFECT	Palautus poistaa uuden RDB:n. Palautetut osiot voivat kadota näkyvistä.
+RDBW_WRITE_EFFECT	Ensin tallennetaan tarkistettu kopio. Osioiden käynnistys ja automaattiliitos estetään.
+RDBW_MEMORY	Muisti ei riitä lähteen tarkistamiseen. Sektoreita ei kirjoitettu.
+RDBW_SOURCE_CHANGED	Lähde muuttui, on varattu tai ei vastaa kopiota. Sektoreita ei kirjoitettu.
+RDBW_COMPARE_CANCEL	Vertailu peruttiin. Sektoreita ei kirjoitettu.
+RDBW_BACKUP_FAILED	Kopiota ei voitu tallentaa ja tarkistaa. Sektoreita ei kirjoitettu.
+RDBW_DISK_CHANGED	Levy muuttui tai ei ole enää offline. Sektoreita ei kirjoitettu.
+RDBW_PARTIAL	Kirjoitus tai tarkistus epäonnistui. Lähde voi olla osin muuttunut. Säilytä kopio.
+RDBW_NO_WRITE	Lähde muuttui tai hylkäsi kirjoituksen. Sektoreita ei kirjoitettu.
+RDBW_FLUSH	Tiedostopuskuria ei voitu tyhjentää. Säilytä kopio ja tarkista levykuva.
+RDBW_UPDATE_FAIL	Lähteen päivitys ei valmistunut
+RDBW_RESTORED	Alkuperäinen RDB-alue palautettu ja tarkistettu
+RDBW_WRITTEN	Palautettu RDB kirjoitettu ja tarkistettu
+RDBW_RESTORED_DISK	Alkuperäinen RDB-alue palautettu levylle ja tarkistettu. Levyä ei liitetty.
+RDBW_RESTORED_IMAGE	Alkuperäinen RDB-alue palautettu levykuvaan ja tarkistettu.
+RDBW_WRITTEN_DISK	Palautettu RDB kirjoitettu levylle ja tarkistettu. Levyä ei liitetty.
+RDBW_WRITTEN_IMAGE	Palautettu RDB kirjoitettu levykuvaan ja tarkistettu.
+RDBW_RESTORE_DISK_PROMPT	Palauta RDB-varmuuskopio tutkitulle levylle.
+RDBW_RESTORE_IMAGE_PROMPT	Palauta RDB-varmuuskopio tutkittuun levykuvaan.
+RDBW_REOPEN	Levykuvaa ei voi avata uudelleen. Sektoreita ei kirjoitettu.
+RDBW_COMPARE	Verrataan offline-kohdetta levykuvaan
+RDBW_WRITE_FAIL	Palautetun RDB:n kirjoitus ei valmistunut
+RDBW_WRITE_DISK_OK	RDB-sektorit kirjoitettu ja tarkistettu. Levyä ei liitetty.
+SFSL_TARGET_ERR	SFS-vienti: %s (DOS-virhe %ld).
+SFSL_CLOSE	väliaikaistiedostoa ei voi sulkea
+SFSL_RESOLVE	kohdekansiota ei löydy
+SFSL_LONG	kohdepolku on liian pitkä
+SFSL_MKDIR	vientikansiota ei voi luoda
+SFSL_ISOLATE	vientikansiota ei voi eristää
+SFSL_SEPARATE	kohdetaltio ei ole enää erillinen
+SFSL_OPEN	väliaikaistiedostoa ei voi avata
+SFSL_WRITE	väliaikaistiedostoon ei voi kirjoittaa
+SFSL_DISCARD_FILE	väliaikaistiedosto jäi; älä käytä sitä
+SFSL_DISCARD_DRAWER	.partial-kansio jäi; älä käytä sitä
+SFSL_HDF_WRITE	Uuden pelastus-HDF:n kirjoitus tai tarkistus epäonnistui.
+SFSL_OTHER_VOLUME	Valitse kohde eri taltiolta kuin lähde.
+SFSL_HDF_PROGRESS	Uuden pelastus-HDF:n kirjoitus ja tarkistus
+SFSL_HDF_CONSENT	Palautetaanko linkitetyt tiedostot (%u) uuteen DOS/1 (FFS) -HDF:ään?\nSisältöä ei ole varmennettu. Tiedostot numeroidaan ja merkitään .unverified-päätteellä.\nAlkuperäiset nimet ovat tiedostossa Recovery-manifest.txt.\nLähde pysyy vain luettavana. Valitse uusi tiedosto eri taltiolta.
+SFSL_HDF_SAVE	Tallenna uusi SFS-pelastus-HDF
+SFSL_NEW_NAME	Valitse uusi nimi; olemassa olevia tiedostoja ei korvata.
+SFSL_RECHECK	Valittujen SFS-tiedostojen uusintatarkistus
+SFSL_REOPEN	Lähdekuvaa ei voitu avata uudelleen vain luettavaksi.
+SFSL_HDF_REFUSED	SFS-palautus estetty: lähde muuttui tai sitä ei voitu tarkistaa.
+SFSL_HDF_STAGE_FAIL	Väliaikaista HDF:ää ei voitu viimeistellä.
+SFSL_HDF_AUDIT	Uuden DOS/1-pelastus-HDF:n tarkistus
+SFSL_HDF_AUDIT_FAIL	Uusi HDF ei läpäissyt tarkistusta. Lopullista levykuvaa ei tallennettu.
+SFSL_HDF_TARGET_CHANGED	Kohde muuttui tai levykuvan nimi on jo käytössä.
+SFSL_HDF_CANCEL	SFS-palautus pysäytetty. Lopullista levykuvaa ei tallennettu.
+SFSL_HDF_UNSAVED	Pelastus-HDF:ää ei tallennettu
+SFSL_HDF_SAVED	Pelastus-HDF tallennettu ja tarkistettu; lähde ennallaan
+SFSL_HDF_FILES	Tallennettu varmentamattomia (%u): %.64s
+SFSL_CONFIRM_DRAWER	uutta kohdekansiota ei voi vahvistaa
+SFSL_FINALIZE_DRAWER	väliaikaista kansiota ei voi viimeistellä
+SFSL_EXPORT_SAVED	SFS-vienti tallennettu (.unverified)
+SFSL_EXPORT_CANCEL	SFS-vienti peruttu
+SFSL_EXPORT_REFUSED	SFS-vienti estetty: lähde muuttui tai sitä ei voitu tarkistaa
+SFSL_EXPORT_FAIL	SFS-vienti epäonnistui: kohdevirhe
+SFSL_EXPORT_FILES	Tallennettu %u: %.78s
+SFSL_FILES	Tiedostot...
+SFSL_LINKED	Linkitetty
+SFSL_OLD	Vanha
+SFSL_PLAN_MISSING	Pelastuskuvan suunnitelma puuttuu.
+SFSL_PLAN_SELECTION	Valitse vähintään yksi linkitetty SFS-tiedosto.
+SFSL_PLAN_SCAN	HDF-palautus vaatii linkitetyt tiedostot yhdestä SFS-tarkistuksesta.
+SFSL_PLAN_UNIQUE	Valitut SFS-kohteet eivät ole yksilöllisiä.
+SFSL_PLAN_LIMIT	HDF-palautus tukee enintään 8 MiB valittua tiedostodataa.
+SFSL_PLAN_MEMORY	Muisti ei riitä pelastus-HDF:n suunnitteluun.
+SFSL_PLAN_MANIFEST	Palautuksen nimiluettelo ei mahdu.
+SFSL_PLAN_BITMAP	Palautuksen bittikartta ylittää asettelurajan.
+XFER4_SFS_PICK	Valitse irrotettu SFS-työkuva
+XFER4_SFS_EXCLUSIVE	Työkuvaa ei voi avata yksinoikeudella. Irrota kuva ja sulje sitä käyttävät ohjelmat.
+XFER4_SFS_DISJOINT	Työkuvan taltion erillisyyttä valituista osioista ei voida vahvistaa.
+XFER4_BUILD_TITLE	Luo Macintosh-levy
+XFER4_BUILD_ACTION	Luo levy
+XFER4_BUILD_INFO	Lähde on litteä %s-FileDisk. Malli lisää Apple Partition Mapin ja Macintosh-ajurin.
+XFER4_RAW_TITLE	Palauta litteä taltio
+XFER4_RAW_ACTION	Palauta raakakuvana
+XFER4_RAW_INFO	Palauta litteä %s-FileDisk sektori kerrallaan ilman osiokarttaa tai kokomuutosta.
+XFER4_FLAT_RESIZE	Muuta litteän HFS-taltion kokoa
+XFER4_FLAT_FIT	Sovita koko
+XFER4_FLAT_INFO	Sovita HFS Standard RDB-osioon. Dolly siirtää tarvittaessa lohkoja kopiossa. Sulje ShapeShifter tai irrota molemmat vieraslevyt.
+XFER4_APPLE_MAP_REFUSED	Puhdasta 512 tavun Apple Partition Mapia ja ajurialueita ei voitu varmistaa. Sektoreita ei kirjoitettu.
+XFER4_APPLE_NO_FIT	Koko Apple-levy ei mahdu. Dolly ei lyhennä karttaa eikä osioita.
+XFER4_SFS_CHOOSE	Valitse irrotettu työkopio
+XFER4_SFS_PREPARE	Valmistele uusi työkopio
+XFER4_SFS_PREPARE_INFO	Tallenna pelkän lähdeosion työkopio. Dolly tarkistaa tiedoston ja säilyttää roskakorin. Liitä vain tämä kopio ja tyhjennä kori. Irrota kopio ennen koon muuttamista.
+XFER4_SFS_ANALYSIS	Näytä analyysi
+XFER4_SFS_ANALYSIS_INFO	Tarkista kokorajat kirjoittamatta kuvaa tai muuttamatta osioita.
+XFER4_SFS_OMIT	Jätä roskakorin tiedostot pois kohteesta
+XFER4_SFS_OMIT_INFO	Kloonaa suoraan tyhjällä kohderoskakorilla. Dolly on tarkistanut rakennetut metatiedot. Lähde ja sen roskakori säilyvät.
+XFER4_SFS_PLAN	Käytä suunnitelmaa
+XFER4_SAVE_AS	Tallenna nimellä...
+XFER4_SHOW	Näytä
+XFER4_APPROVE_APPLE	%s\nLähde: "%.115s"\nKohde: "%.115s"\nKirjoita ja tarkista %s sektoria LBA 0:sta, myös koko Apple-kartta ja ajurialue. %sKohdeasettelu: %s. Varmuuskopioi kohde ensin.
+XFER4_COPY_APPLE	Kopioi koko Apple-levy
+XFER4_APPLE_TAIL	Kopion jälkeisiin sektoreihin ei kosketa.\s
+XFER4_APPROVE_HFS_RESIZE	%s: HFS Standard, %s -> %s sektoria.\nKohde: %.135s alkaen LBA %s. RDB ei muutu.\nTakaisinluku vaaditaan. Jatkotiedostoa ei ole. Sulje ShapeShifter tai irrota vieraslevyt.
+XFER4_RESIZE_FILEDISK	Muuta FileDiskin kokoa
+XFER4_APPROVE_RESUME	%s tarkistuspisteestä\nLähde: %.135s\nKohde: %.135s\nKirjoita %s sektoria kohteen LBA %s:sta. Dolly tarkistaa valmiin alun ja lukee %s epävarmaa sektoria ennen kirjoitusta. Epävarma erä kirjoitetaan ja tarkistetaan kokonaan.
+XFER4_APPROVE_WHOLE	%s: koko levy\nLähde: "%.135s"\nKohde: "%.135s"\nYlikirjoitettava osiotaulu: %s.\nKirjoita %s sektoria LBA 0:sta. Tarkistus: %s.
+XFER4_APPROVE_RESIZE	Kloonaa ja muuta kokoa\nLähde: %.120s\nKohde: %.120s\n%s -> %s. %s\nKirjoittaa koko kohdeosion. Takaisinluku: %s. Osiotaulu säilyy.
+XFER4_APPROVE_SMART	Älykäs kopiointi\nLähde: %.125s\nKohde: %.125s\nKirjoita %s käytettyä tai varattua lohkoa %s alueelta. Tarkistus: %s.\nOhita %s vapaata lohkoa. Niiden nykyinen sisältö säilyy kohteessa.%s
+XFER4_SMART_PFS	\nVapaissa lohkoissa olevat poistetut tiedot ohitetaan.
+XFER4_SMART_SFS	\nMolemmat SFS-juuret päivitetään kohteen sijaintiin.
+XFER4_APPROVE_RAW	%s\nLähde: %.160s\nKohde: %.160s\nKirjoita %s sektoria LBA %s:sta. Tarkistus: %s.
+XFER4_APPROVE_ERASE	\n%s poistaa tiedot pysyvästi kohteesta %.120s.\nKohdetiedostojärjestelmät irrotetaan automaattisesti.%s
+XFER4_BACKUP	 Varmuuskopioi kohde ensin.
+XFER4_VERIFY_ON	päällä
+XFER4_VERIFY_OFF	pois
+XFER4_WARNING_LIMIT	Koko ylikirjoitusvaroitusta ei voi näyttää. Sektoreita ei kirjoitettu.
+IMGRC_PROTECTED	Kohteen tiedostojärjestelmä on kirjoitussuojattu.
+IMGRC_WARNINGS	Levykuvan kohteen varoituksia ei voitu kerätä.
+IMGRC_SIZE_ESTIMATE	Yksi levykuva voi olla jopa\s
+IMGRC_SIZE_EXACT	Yksi levykuva tarvitsee\s
+IMGRC_FILE_LIMIT	Yhden tiedoston raja on 2 GiB miinus 1 tavu.
+IMGRC_CHUNK_LIMIT	Yhden tiedoston IFF DOLY -lohkoraja ylittyisi.
+IMGRC_UNCOMPRESSED	Tuloste on pakkaamaton IFF DOLY.\s
+IMGRC_SPLIT_DETAILS	Kohde: AmigaDOS V%u, tiedostojärjestelmä %s. %s%s tavua. %s Levykuva on jaettava %s IFF DOLY -osaan tarkistussummineen. %sVahvista tai peruuta.
+IMGRC_CAPACITY_UNKNOWN	Kohteen tiedostojärjestelmä ei ilmoittanut kapasiteettia eikä vapaata tilaa. Voit jatkaa, mutta kirjoitus pysähtyy tilan loppuessa.
+IMGRC_UP_TO	enintään\s
+IMGRC_OVERHEAD	 IFF-lisätila mukaan lukien
+IMGRC_SPACE_DETAILS	Kohde: levykuva %s%s tavua. Taltion koko %s tavua. Vapaana %s tavua. Puuttuu %s%s tavua%s. Jatka, jos voit vapauttaa tilaa ennen kohteen täyttymistä, tai peruuta.
+IMGRC_RETRY_TITLE	Dolly - levykuvan kirjoitus epäonnistui
+IMGRC_RETRY_CHECK	Tarkistetaan uutta kohdetta...
+IMGRC_PART_RETRY	Osa %lu: %s Valitse uusi kohde, jotta osa voidaan aloittaa alusta.
+IMGRC_RETRY_DRAWER	Valitse levykuvan uusi kohde
+IMGRC_RETRY_CONFIRM	Kohde: %s\nYritä osaa uudelleen ensimmäisestä sektorista alkaen.
+IMGRC_FULL_RAW	Koko RAW-levyn vienti: %s tavua. Sisältää Apple Partition Mapin, Macintosh-ajurin ja kaikki taltiot.
+IMGRC_APPLE_VOLUME	Macintosh-taltio
+IMGRC_EXPORT_PART	Vie Apple-osio %lu RAW FileDisk -taltioksi.\n"%s" | %s | %s tavua.\nKopioi valitun taltion tietoalueen.
+IMGRC_HFS_TITLE	Dolly - vie HFS Standard
+IMGRC_HFS_KEEP	Vie ShapeShifter-osio yhdeksi RAW FileDiskiksi sen kokoa muuttamatta.
+IMGRC_HFS_RESIZE	Vie osio yhdeksi erikokoiseksi RAW FileDiskiksi. Pysäytä ensin ShapeShifter tai irrota tämä levy.
+IMGRC_KEEP_SIZE	Säilytä koko
+IMGRC_RESIZE	Muuta kokoa...
+IMGRC_FD_SIZE	Dolly - FileDiskin koko
+IMGRC_FD_SECTORS	Uusi koko 512 tavun sektoreina. Dolly tarkistaa tietojen ja metatietojen mahtumisen ja siirtää tarvittaessa lohkoja uudessa levykuvassa. Pysäytä ensin ShapeShifter tai irrota tämä levy.
+IMGRC_RAW_DEST	Luo %s tavun RAW-levykuva.\nKohde: %s\nOlemassa olevia tiedostoja ei korvata.
+XFER4_ENDPOINTS_TITLE	Lähteen ja kohteen täydet polut
+IMGRC_RETRY_WARNING_FAIL	Uudelleenyrityksen varoitusta ei voitu valmistella.
+IMGRC_DRAWER_OPEN_FAIL	Valittua kansiota ei voi avata.
+IMGRC_RETRY_SOURCE_LOCK	Valittu kansio on lukemiseen varatussa lähdetiedostojärjestelmässä.
+IMGRC_RETRY_CONFIRM_FAIL	Uudelleenyrityksen vahvistusta ei voitu valmistella.
+IMGRC_RETRY_CANCELLED	Osan palautus peruutettiin.
+IMGRC_RETRY_SOURCE_CHANGED	Lähdetiedostojärjestelmä muuttui kohdetta valittaessa.
+IMGRC_RETRY_STAGE_FAIL	Uutta levykuvaa ei voi valmistella tähän kansioon. Tarkista, onko tuloste jo olemassa.
+IMGRC_RETRY_REMOVE_FAIL	Keskeneräistä osaa ei voi poistaa edellisestä kohteesta.
+IMGRC_APM_CHOICES_FAIL	Macintosh-vientivalintoja ei voitu valmistella.
+IMGRC_MAC_RAW_LIMIT	Mikään Macintosh-vienti ei mahdu yhteen alle 2 GiB:n RAW-tiedostoon.
+IMGRC_NEEDS_RAW	Valitse RAW-levykuva. ShapeShifter-vienti käyttää yhtä alle 2 GiB:n RAW-tiedostoa.
+IMGRC_MAC_CONFIRM_FAIL	Macintosh-viennin varoituksia ei voitu kerätä.

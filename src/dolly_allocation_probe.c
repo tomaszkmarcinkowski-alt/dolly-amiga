@@ -339,23 +339,163 @@ typedef struct PfsAuditHistory {
 
 static int pfs_audit_tree(const AllocationProbe *,const PfsReservedMap *,
     const unsigned char *root,const uint32_t *super_indexes,const unsigned char *free_data,
-    const PfsAuditHistory *,unsigned char *directory,unsigned char *work,int *,DollyPfsAuditNotify,void *);
+    const PfsAuditHistory *,unsigned char *directory,unsigned char *work,int *,unsigned char **,
+    uint32_t *,DollyPfsAuditNotify,void *,DollyPfsUnformatReview *);
 static void pfs_audit_stored_geometry(const unsigned char *,const unsigned char *,
                                       uint32_t,DollyPfs3ResizeReport *);
 
 /* Don't derive free space from total minus occupied unless the whole
  * corresponding range was read. Sparse maps are not zero-filled here. */
-int dolly_pfs3_audit_counter(DollyBlockSource *source,uint64_t start,uint64_t length,
-                                DollyPfsAuditNotify notify,void *context,DollyPfsCounterEvidence *evidence) {
+typedef struct PfsUnformatWitness {
+    uint32_t first,end,width,cluster,entries,data_used,options;
+    DollyPfsUnformatReview *review;
+} PfsUnformatWitness;
+static int pfs_audit_run(DollyBlockSource *,uint64_t,uint64_t,DollyPfsAuditNotify,void *,
+    DollyPfsCounterEvidence *,DollyPfsBitmapEvidence *,DollyPfsIndexSequenceEvidence *,int,
+    PfsUnformatWitness *);
+
+typedef struct PfsMiOverlay {
+    DollyBlockSource *source;
+    uint64_t root_word;
+    unsigned char pointer[4];
+    DollyPfsAuditNotify notify;
+    void *context;
+    int issue,stopped;
+} PfsMiOverlay;
+
+static void pfs_put_word(unsigned char *buf,uint32_t value) {
+    buf[0]=(unsigned char)(value>>24);buf[1]=(unsigned char)(value>>16);
+    buf[2]=(unsigned char)(value>>8);buf[3]=(unsigned char)value;
+}
+
+static DollyBlockReadResult pfs_mi_overlay_read(void *raw,uint64_t off,void *buf,size_t n) {
+    PfsMiOverlay *o=raw;
+    const DollyBlockReadResult result=dolly_block_read(o->source,off,buf,n);
+    if(result.status==DOLLY_BLOCK_OK) {
+        for(unsigned b=0;b<sizeof(o->pointer);++b) {
+            const uint64_t at=o->root_word+b;
+            if(at>=off && at-off<n) {
+                unsigned char *dst=(unsigned char *)buf+(size_t)(at-off);
+                if(*dst)return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+                *dst=o->pointer[b];
+            }
+        }
+    }
+    return result;
+}
+
+static int pfs_mi_hypothetical(void *raw,DollyPfsAuditLevel level,uint32_t block,const char *line) {
+    PfsMiOverlay *o=raw;
+    (void)block;(void)line;
+    if(level==DOLLY_PFS_AUDIT_ISSUE || level==DOLLY_PFS_AUDIT_LIMIT)o->issue=1;
+    if(!pfs_reserved_note(o->notify,o->context,DOLLY_PFS_AUDIT_POLL,UINT32_MAX,NULL))
+        o->stopped=1;
+    return !o->stopped;
+}
+
+static void pfs_mi_leave_open(void *raw) {(void)raw;}
+
+/* A consistent hypothesis supplies no previously missing link to the
+ * actual audit or the repair planner. The surviving reserved map is
+ * evidence of allocation, not proof of which generation committed it. */
+static void pfs_survey_missing_mi(AllocationProbe *probe,const PfsReservedMap *map,
+    const unsigned char *root,uint32_t seq,uint32_t pages,unsigned char *index,
+    unsigned char *scratch,DollyPfsAuditNotify notify,void *context) {
+    const uint32_t per_index=(map->width-BITMAP_HEADER)/4u,base=seq*per_index;
+    const uint32_t children=pages-base<per_index?pages-base:per_index;
+    const uint32_t slots=(map->end-map->first-map->cluster)/map->stride;
+    uint32_t candidate=0,used=0,historical=0;
+    char line[116];
+#define SURVEY(level,block,message) \
+    do {if(!pfs_reserved_note(notify,context,DOLLY_PFS_AUDIT_##level,block,message))return;}while(0)
+    if(slots>32768u) {
+        SURVEY(INFO,2u,"PFS MI survey skipped: reserved area too large.");
+        return;
+    }
+    for(uint32_t b=map->first+map->cluster;b<map->end;b+=map->stride) {
+        SURVEY(POLL,UINT32_MAX,NULL);
+        if(!read_extent(probe,b,scratch,512u)) {
+            SURVEY(INFO,b,"PFS MI survey: reserved slot unreadable.");
+            return;
+        }
+        if(memcmp(scratch,"MI",2u) || word(scratch+8)!=seq)continue;
+        if(pfs_reserved_free(map,(b-map->first)/map->stride)) {
+            if(historical++<4u)
+                SURVEY(INFO,b,"PFS free-slot MI signature: not a candidate.");
+        } else {
+            candidate=b;++used;
+            if(used<=4u)
+                SURVEY(INFO,b,"PFS allocated MI signature: not corroborated.");
+        }
+    }
+    if(used!=1u) {
+        snprintf(line,sizeof(line),"PFS MI slot %lu: %lu allocated, %lu free.",
+                 (unsigned long)seq,(unsigned long)used,(unsigned long)historical);
+        SURVEY(INFO,2u,line);
+        SURVEY(INFO,2u,"PFS MI: no unique candidate; no repair offered.");
+        return;
+    }
+    const uint32_t active=pages_for(pages,per_index);
+    const uint32_t indexes=(word(root+4)&PFS_SUPER_INDEX)?PFS_SUPER_BITMAP_INDEXES:PFS_SMALL_BITMAP_INDEXES;
+    for(uint32_t n=active;n<indexes;++n)
+        if(word(root+PFS_BITMAP_INDEX_OFFSET+4u*n))goto uncorroborated;
+    if(!read_extent(probe,candidate,index,map->width) || memcmp(index,"MI",2u) ||
+       word(index+8)!=seq || word(index+4)>word(root+8))goto uncorroborated;
+    for(uint32_t n=0;n<per_index;++n) {
+        const uint32_t ptr=word(index+BITMAP_HEADER+4u*n);
+        SURVEY(POLL,UINT32_MAX,NULL);
+        if(n<children) {
+            if(pfs_check_ref(probe,map,ptr,scratch,"BM",base+n)!=PFS_REF_OK ||
+               word(scratch+4)>word(index+4))goto uncorroborated;
+        } else if(ptr)goto uncorroborated;
+    }
+
+    PfsMiOverlay overlay={.source=probe->source,
+        .root_word=probe->start+1024u+PFS_BITMAP_INDEX_OFFSET+4u*seq,
+        .notify=notify,.context=context};
+    pfs_put_word(overlay.pointer,candidate);
+    DollyBlockSource *view=NULL;
+    if(dolly_block_open_backend(dolly_block_size(probe->source),pfs_mi_overlay_read,
+         pfs_mi_leave_open,&overlay,&view)!=DOLLY_BLOCK_OK)goto uncorroborated;
+    const int complete=pfs_audit_run(view,probe->start,probe->length,pfs_mi_hypothetical,
+                                    &overlay,NULL,NULL,NULL,0,NULL);
+    dolly_block_close(view);
+    if(overlay.stopped)return;
+    if(!complete || overlay.issue ||
+       !read_extent(probe,candidate,scratch,map->width) || memcmp(index,scratch,map->width) ||
+       !read_extent(probe,2u,scratch,512u) || memcmp(root,scratch,512u))goto uncorroborated;
+    for(uint32_t off=0;off<map->bitmap_bytes;off+=512u) {
+        SURVEY(POLL,UINT32_MAX,NULL);
+        if(!read_extent(probe,3u+off/512u,scratch,512u) ||
+           memcmp(map->bitmap+off,scratch,512u))goto uncorroborated;
+    }
+    SURVEY(INFO,candidate,"PFS MI: sole candidate fits surviving metadata.");
+    SURVEY(INFO,candidate,"PFS MI: active generation unverified.");
+    SURVEY(INFO,candidate,"PFS MI: read-only survey; no repair offered.");
+    return;
+uncorroborated:
+    SURVEY(INFO,candidate,"PFS MI: allocated candidate not corroborated.");
+    SURVEY(INFO,candidate,"PFS MI: read-only survey; no repair offered.");
+#undef SURVEY
+}
+
+static int pfs_audit_run(DollyBlockSource *source,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify notify,void *context,DollyPfsCounterEvidence *evidence,
+    DollyPfsBitmapEvidence *repair,DollyPfsIndexSequenceEvidence *seq_fix,int survey,
+    PfsUnformatWitness *witness) {
     if(evidence)memset(evidence,0,sizeof(*evidence));
+    if(seq_fix)memset(seq_fix,0,sizeof(*seq_fix));
     DollyPfs3ResizeReport stored={0};
-    unsigned char root[512],*index=NULL,*bitmap=NULL,*free_data_bits=NULL;
+    unsigned char root[512],*index=NULL,*bitmap=NULL,*free_data_bits=NULL,*live_data_bits=NULL;
     uint32_t super_indexes[PFS_SUPER_ANODE_INDEXES];
     PfsAuditHistory history={0};
     char line[116];
     PfsReservedMap map={0};
     DollyBlockStatus status=DOLLY_BLOCK_OK;
+    uint32_t entry_count=0;
+    int seq_complete=0;
     int complete=0,data_complete=0; /* 0 unverified, 1 reconciled, -1 unresolved */
+    uint32_t missing_mi=0,missing_seq=0;
     uint32_t present=0,covered=0,reported=0,problems[PFS_REF_IO+1]={0};
     static const char *const reason[]={
         NULL,"missing pointer","invalid or free reserved block","wrong signature or sequence","read error"
@@ -411,9 +551,17 @@ int dolly_pfs3_audit_counter(DollyBlockSource *source,uint64_t start,uint64_t le
     const uint32_t coverage=(map.width-BITMAP_HEADER)*8u;
     const uint32_t per_index=(map.width-BITMAP_HEADER)/4u;
     const uint32_t pages=pages_for(blocks-map.end,coverage);
-    if(pages_for(pages,per_index)>(super?PFS_SUPER_BITMAP_INDEXES:PFS_SMALL_BITMAP_INDEXES)) {
+    const uint32_t active_indexes=pages_for(pages,per_index);
+    const uint32_t root_indexes=super?PFS_SUPER_BITMAP_INDEXES:PFS_SMALL_BITMAP_INDEXES;
+    if(active_indexes>root_indexes) {
         NOTE(LIMIT,2u,"PFS data bitmap exceeds the supported index layout.");
         goto done;
+    }
+    if(seq_fix) {
+        /* No nonzero pointers outside known geometry. The active root
+         * must give an unambiguous owner for each legitimate group. */
+        for(uint32_t n=active_indexes;n<root_indexes;++n)
+            if(word(root+PFS_BITMAP_INDEX_OFFSET+4u*n))goto done;
     }
     NOTE(INFO,2u,super?"PFS/1 root: super index.":"PFS/1 root: compact index.");
     uint32_t reserved_free;
@@ -498,7 +646,20 @@ int dolly_pfs3_audit_counter(DollyBlockSource *source,uint64_t start,uint64_t le
         const uint32_t idx=word(root+PFS_BITMAP_INDEX_OFFSET+4u*seq);
         const uint32_t count=pages-base<per_index?pages-base:per_index;
         const PfsAuditRef mi=pfs_check_ref(&probe,&map,idx,index,"MI",seq);
-        if(mi!=PFS_REF_OK) {
+        int check_group=0;
+        if(seq_fix && mi==PFS_REF_BAD_HEADER && !memcmp(index,"MI",2) &&
+           !seq_fix->sector && word(index+8)>=active_indexes &&
+           word(index+4)<=word(root+8)) {
+            /* The index is already linked and allocated, and its old
+             * ordinal cannot describe a different live index slot. */
+            check_group=1;
+            seq_fix->sector=idx;seq_fix->width=map.width;seq_fix->expected=seq;
+            memcpy(seq_fix->index,index,map.width);
+            for(uint32_t j=count;j<per_index;++j)
+                if(word(index+BITMAP_HEADER+4u*j))goto done;
+            NOTE(ISSUE,idx,"PFS rooted data bitmap index has an invalid sequence.");
+        } else if(mi!=PFS_REF_OK) {
+            if(mi==PFS_REF_MISSING) {++missing_mi;missing_seq=seq;}
             ++problems[mi];
             if(reported++<8u) {
                 snprintf(line,sizeof(line),"PFS data bitmap index %lu: %s.",
@@ -508,7 +669,7 @@ int dolly_pfs3_audit_counter(DollyBlockSource *source,uint64_t start,uint64_t le
             }
             continue;
         }
-        (void)pfs_claim_reserved(&map,idx);
+        if(!pfs_claim_reserved(&map,idx) && seq_fix)goto done;
         for(uint32_t j=0;j<count;++j) {
             const uint32_t page=word(index+BITMAP_HEADER+4u*j);
             const PfsAuditRef bm=pfs_check_ref(&probe,&map,page,bitmap,"BM",base+j);
@@ -522,7 +683,8 @@ int dolly_pfs3_audit_counter(DollyBlockSource *source,uint64_t start,uint64_t le
                 }
                 continue;
             }
-            (void)pfs_claim_reserved(&map,page);
+            if(!pfs_claim_reserved(&map,page) && seq_fix)goto done;
+            if(check_group && word(bitmap+4)>word(index+4))goto done;
             const uint32_t first=map.end+(base+j)*coverage;
             const uint32_t span=blocks-first<coverage?blocks-first:coverage;
             count_page(&probe,bitmap+BITMAP_HEADER,first,coverage);
@@ -568,7 +730,17 @@ int dolly_pfs3_audit_counter(DollyBlockSource *source,uint64_t start,uint64_t le
         if(pfs_walk_reserved_indexes(&probe,&map,root,super?super_indexes:NULL,
                                      index,bitmap,notify,context))
             complete=pfs_audit_tree(&probe,&map,root,super?super_indexes:NULL,free_data_bits,
-                                    &history,bitmap,index,&data_complete,notify,context);
+                                    &history,bitmap,index,&data_complete,repair?&live_data_bits:NULL,
+                                    witness?&entry_count:NULL,notify,context,witness?witness->review:NULL);
+    }
+    if(survey && missing_mi==1u && reported==1u && extension_ok && !pending &&
+       stored_geometry_ok && reserved_free==word(root+60) && (options&PFS_HARDDISK)) {
+        const uint64_t cylinder=(uint64_t)stored.stored_heads*stored.stored_blocks_per_track;
+        if(!(options&PFS_STORED_GEOMETRY) || (cylinder && !(start/512u%cylinder) &&
+             start/512u/cylinder==stored.stored_low_cyl)) {
+            free(free_data_bits);free_data_bits=NULL;
+            pfs_survey_missing_mi(&probe,&map,root,missing_seq,pages,index,bitmap,notify,context);
+        }
     }
     if(!data_complete) {
         snprintf(line,sizeof(line),"PFS data ownership coverage is partial: %lu allocated in %lu/%lu mapped blocks.",
@@ -581,6 +753,82 @@ int dolly_pfs3_audit_counter(DollyBlockSource *source,uint64_t start,uint64_t le
         NOTE(LIMIT,UINT32_MAX,"PFS data ownership reconciliation is incomplete.");
     }
     complete=complete && data_complete==1;
+    if(seq_fix) {
+        const uint64_t cylinder=(uint64_t)stored.stored_heads*stored.stored_blocks_per_track;
+        if(!complete || !seq_fix->sector || data_counter_differs ||
+           reserved_free!=word(root+60) || !stored_geometry_ok ||
+           ((options&PFS_STORED_GEOMETRY) && (!cylinder || start/512u%cylinder ||
+                   start/512u/cylinder!=stored.stored_low_cyl))) {
+            seq_fix->width=0;
+        } else {
+            memcpy(seq_fix->root,root,sizeof(root));
+            seq_complete=1;
+        }
+    }
+    if(repair && complete && live_data_bits && reserved_free==word(root+60) && stored_geometry_ok) {
+        if(options&PFS_STORED_GEOMETRY) {
+            const uint64_t cylinder=(uint64_t)stored.stored_heads*stored.stored_blocks_per_track;
+            if(!cylinder || start/512u%cylinder ||
+               start/512u/cylinder!=stored.stored_low_cyl)goto done;
+        }
+        uint32_t used=0;
+        for(uint32_t base=0;base<pages;base+=per_index) {
+            NOTE(POLL,UINT32_MAX,NULL);
+            const uint32_t seq=base/per_index;
+            const uint32_t idx=word(root+PFS_BITMAP_INDEX_OFFSET+4u*seq);
+            if(pfs_check_ref(&probe,&map,idx,index,"MI",seq)!=PFS_REF_OK)goto done;
+            const uint32_t n=pages-base<per_index?pages-base:per_index;
+            for(uint32_t j=0;j<n;++j) {
+                NOTE(POLL,UINT32_MAX,NULL);
+                const uint32_t bit=(base+j)*coverage;
+                const uint32_t first=map.end+bit;
+                const uint32_t span=blocks-first<coverage?blocks-first:coverage;
+                const unsigned char *live=live_data_bits+bit/8u,*free_map=free_data_bits+bit/8u;
+                const uint32_t bytes=pages_for(span,8u);
+                unsigned diff=0;
+                for(uint32_t k=0;k<bytes;++k)diff|=live[k]&free_map[k];
+                if(!diff)continue;
+                const uint32_t page=word(index+BITMAP_HEADER+4u*j);
+                if(pfs_check_ref(&probe,&map,page,bitmap,"BM",base+j)!=PFS_REF_OK ||
+                   memcmp(bitmap+BITMAP_HEADER,free_map,bytes))goto done;
+                unsigned char before[512];
+                for(uint32_t sector=0;sector<map.stride;++sector) {
+                    const uint32_t lo=sector?sector*512u-BITMAP_HEADER:0u;
+                    const uint32_t hi=(sector+1u)*512u-BITMAP_HEADER;
+                    unsigned char *part=bitmap+sector*512u;
+                    memcpy(before,part,512u);
+                    for(uint32_t k=lo;k<bytes && k<hi;++k) {
+                        unsigned bits=live[k]&free_map[k];
+                        bitmap[BITMAP_HEADER+k]&=(unsigned char)~bits;
+                        for(;bits;bits&=bits-1u)++used;
+                    }
+                    if(memcmp(before,part,512u) &&
+                       !repair->patch(repair->context,page+sector,before,part))goto done;
+                }
+            }
+        }
+        if(!used || used>free_data || free_data-used<word(root+72) ||
+           !read_extent(&probe,2u,index,sizeof(root)) || memcmp(root,index,sizeof(root)))goto done;
+        NOTE(ISSUE,2u,"PFS live file data blocks are incorrectly marked free.");
+        const uint32_t corrected=free_data-used;
+        if(corrected!=recorded_data_free) {
+            root[68]=(unsigned char)(corrected>>24);root[69]=(unsigned char)(corrected>>16);
+            root[70]=(unsigned char)(corrected>>8);root[71]=(unsigned char)corrected;
+            if(!repair->patch(repair->context,2u,index,root))goto done;
+        }
+        if(!pfs_reserved_note(notify,context,DOLLY_PFS_AUDIT_POLL,UINT32_MAX,NULL))goto done;
+        repair->newly_used=used;
+        goto done;
+    }
+    if(witness && complete && !data_counter_differs && reserved_free==word(root+60) &&
+       !pending && stored_geometry_ok &&
+       read_extent(&probe,2u,index,sizeof(root)) && !memcmp(root,index,sizeof(root))) {
+        const uint64_t cylinder=(uint64_t)stored.stored_heads*stored.stored_blocks_per_track;
+        if(!(options&PFS_STORED_GEOMETRY) ||
+           (cylinder && start/512u%cylinder==0 && start/512u/cylinder==stored.stored_low_cyl))
+            *witness=(PfsUnformatWitness){map.first,map.end,map.width,map.cluster,
+                                         entry_count,probe.result.occupied,options,witness->review};
+    }
     /* Report evidence only; Disk Vet separately binds it to the image
      * partition and checks a clean overlay before creating a copy plan. */
     if(data_counter_differs) {
@@ -608,11 +856,38 @@ int dolly_pfs3_audit_counter(DollyBlockSource *source,uint64_t start,uint64_t le
 done:
     free(map.claimed);
     free(free_data_bits);
+    free(live_data_bits);
     free(map.bitmap);
     free(index);
     free(bitmap);
 #undef NOTE
-    return complete;
+    if(seq_fix) {
+        if(!seq_complete)memset(seq_fix,0,sizeof(*seq_fix));
+        return seq_complete;
+    }
+    return repair?repair->newly_used!=0:complete;
+}
+
+int dolly_pfs3_audit_counter(DollyBlockSource *source,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify notify,void *context,DollyPfsCounterEvidence *evidence) {
+    return pfs_audit_run(source,start,length,notify,context,evidence,NULL,NULL,0,NULL);
+}
+
+int dolly_pfs3_audit_bitmap(DollyBlockSource *source,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify notify,void *context,DollyPfsBitmapEvidence *repair) {
+    if(!repair || !repair->patch)return 0;
+    repair->newly_used=0;
+    return pfs_audit_run(source,start,length,notify,context,NULL,repair,NULL,0,NULL);
+}
+
+int dolly_pfs3_audit_index_sequence(DollyBlockSource *source,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify notify,void *context,DollyPfsIndexSequenceEvidence *seq_fix) {
+    return seq_fix && pfs_audit_run(source,start,length,notify,context,NULL,NULL,seq_fix,0,NULL);
+}
+
+int dolly_pfs3_audit_with_missing_mi_survey(DollyBlockSource *source,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify notify,void *context) {
+    return pfs_audit_run(source,start,length,notify,context,NULL,NULL,NULL,1,NULL);
 }
 
 int dolly_pfs3_audit(DollyBlockSource *source,uint64_t start,uint64_t length,
@@ -878,6 +1153,7 @@ typedef struct PfsTreeAudit {
     uint32_t loaded_seq,*anodes,anodes_used;
     DollyPfsAuditNotify notify;
     void *context;
+    int allow_bad_free_bits;
 } PfsTreeAudit;
 
 static int pfs_tree_note(const PfsTreeAudit *t,DollyPfsAuditLevel l,uint32_t b,const char *s) {
@@ -928,7 +1204,7 @@ static int pfs_tree_claim(PfsTreeAudit *t,uint32_t first,uint32_t count) {
         const uint32_t byte=bit/8u,next=(bit&~7u)+8u;
         const uint32_t stop=next<end?next:end;
         const unsigned mask=(255u>>(bit%8u)) & (255u<<(next-stop));
-        const unsigned free=t->free_data[byte]&mask;
+        const unsigned free=t->allow_bad_free_bits?0u:t->free_data[byte]&mask;
         const unsigned overlap=t->seen_data[byte]&mask;
         if(free || overlap) {
             for(;bit<stop;++bit) {
@@ -1246,15 +1522,59 @@ static int pfs_report_data_owners(PfsTreeAudit *t,int *result) {
     return 1;
 }
 
+/* Work only with validated entry bounds. Escape separators and controls
+ * rather than letting an on-disk name masquerade as another path or row. */
+static void pfs_unformat_record(DollyPfsUnformatReview *r,uint32_t parent,
+                                const unsigned char *p,unsigned kind,uint32_t sector,uint32_t offset) {
+    if(!r)return;
+    const unsigned i=r->count;
+    if(i>=DOLLY_PFS_UNFORMAT_PREVIEW_MAX)goto omitted;
+    char *path=r->rows[i].path;
+    size_t at=0;
+    if(parent!=PFS_ROOT_ANODE) {
+        unsigned j=0;
+        while(j<i && (r->rows[j].node!=parent ||
+              r->rows[j].kind!=DOLLY_PFS_UNFORMAT_DRAWER))++j;
+        if(j==i)goto omitted;
+        at=strlen(r->rows[j].path);
+        if(at>=sizeof(r->rows[i].path)-1u)goto omitted;
+        memcpy(path,r->rows[j].path,at);
+        path[at++]='/';
+    }
+    static const char hex[]="0123456789ABCDEF";
+    for(unsigned j=0;j<p[17];++j) {
+        const unsigned c=p[18u+j];
+        if(c<32u || c==127u || (c>=128u && c<160u) || c=='/' || c==':' || c==92u) {
+            if(at+4u>=sizeof(r->rows[i].path))goto omitted;
+            path[at++]=92;path[at++]='x';path[at++]=hex[c>>4];path[at++]=hex[c&15u];
+        } else {
+            if(at+1u>=sizeof(r->rows[i].path))goto omitted;
+            path[at++]=(char)c;
+        }
+    }
+    path[at]=0;
+    r->rows[i].node=word(p+2u);
+    r->rows[i].sector=sector;r->rows[i].entry_offset=offset;
+    r->rows[i].bytes=word(p+6u);
+    r->rows[i].kind=kind==PFS_ENTRY_FILE?DOLLY_PFS_UNFORMAT_FILE:
+                    kind==PFS_ENTRY_DIRECTORY?DOLLY_PFS_UNFORMAT_DRAWER:
+                    kind==PFS_ENTRY_LINK_FILE?DOLLY_PFS_UNFORMAT_FILE_LINK:DOLLY_PFS_UNFORMAT_DRAWER_LINK;
+    ++r->count;
+    return;
+omitted:
+    ++r->omitted;
+}
+
 static int pfs_audit_tree(const AllocationProbe *probe,const PfsReservedMap *map,
     const unsigned char *root,const uint32_t *super_indexes,const unsigned char *free_data,
     const PfsAuditHistory *history,unsigned char *directory,unsigned char *work,
-    int *data_complete,DollyPfsAuditNotify notify,void *context) {
+    int *data_complete,unsigned char **take_live,uint32_t *entries,
+    DollyPfsAuditNotify notify,void *context,DollyPfsUnformatReview *review) {
     const uint32_t slots=(map->end-map->first)/map->stride;
     const uint32_t limit=slots<PFS_AUDIT_DIRS?slots:PFS_AUDIT_DIRS;
     PfsTreeAudit t={.probe=probe,.map=map,.root=root,.super_indexes=super_indexes,
                     .free_data=free_data,.work=work,.loaded_seq=UINT32_MAX,
-                    .notify=notify,.context=context};
+                    .notify=notify,.context=context,.allow_bad_free_bits=take_live!=NULL};
     PfsDirectoryRef *queue=malloc(limit*sizeof(*queue));
     t.anodes=calloc(2u*PFS_AUDIT_ANODES,sizeof(*t.anodes));
     t.seen_data=calloc(pages_for(probe->result.blocks-map->end,8u),1u);
@@ -1290,6 +1610,7 @@ static int pfs_audit_tree(const AllocationProbe *probe,const PfsReservedMap *map
                 if(length<20u || (length&1u) || length>=map->width-at ||
                    !entry[17] || entry[17]>length-19u || entry[18u+entry[17]]>length-19u-entry[17])
                     goto invalid_dir;
+                if(entries)++*entries;
                 const unsigned kind=entry[1];
                 const uint32_t node=word(entry+2);
                 const int canonical=kind==PFS_ENTRY_DIRECTORY || kind==PFS_ENTRY_FILE;
@@ -1297,6 +1618,7 @@ static int pfs_audit_tree(const AllocationProbe *probe,const PfsReservedMap *map
                 uint32_t link=0;
                 if((canonical || alias) && extended && !pfs_link_fields(entry,&link))
                     goto invalid_dir;
+                if(canonical || alias)pfs_unformat_record(review,ref.head,entry,kind,block,at);
                 if(alias) {
                     if(!extended || node<PFS_FIRST_USER_ANODE || link<PFS_FIRST_USER_ANODE)
                         goto invalid_link;
@@ -1352,7 +1674,8 @@ done:
     free(targets.items);
     free(aliases.items);
     free(t.anodes);
-    free(t.seen_data);
+    if(complete && take_live)*take_live=t.seen_data;
+    else free(t.seen_data);
     free(queue);
     return complete;
 }
@@ -1685,6 +2008,556 @@ static const char *validate_sfs_roots(const unsigned char *root,const unsigned c
        memcmp(root+32,end+32,24) || memcmp(root+96,end+96,20))
         return "SFS end root is invalid or disagrees with the start root.";
     return NULL;
+}
+
+typedef struct PfsUnformatNotify {
+    DollyPfsAuditNotify notify;
+    void *context;
+    int findings,stopped;
+} PfsUnformatNotify;
+
+static int pfs_unformat_notice(void *ctx,DollyPfsAuditLevel level,uint32_t block,const char *line) {
+    PfsUnformatNotify *v=ctx;
+    if(level==DOLLY_PFS_AUDIT_ISSUE || level==DOLLY_PFS_AUDIT_LIMIT)v->findings=1;
+    if(v->notify && !v->notify(v->context,level,block,line))v->stopped=1;
+    return !v->stopped;
+}
+
+int dolly_pfs3_unformat_scope(DollyBlockSource *current,uint64_t cstart,
+    DollyBlockSource *reference,uint64_t rstart,uint64_t length,
+    DollyPfsAuditNotify notify,void *context,DollyPfsUnformatReport *out) {
+    PfsUnformatWitness live={0},old={0};
+    PfsUnformatNotify guard={.notify=notify,.context=context};
+    if(!out)return 0;
+    memset(out,0,sizeof(*out));
+    if(!current || !reference || current==reference ||
+       !pfs_audit_run(current,cstart,length,pfs_unformat_notice,&guard,NULL,NULL,NULL,0,&live) ||
+       guard.findings || !live.end || live.entries || live.data_used ||
+       !pfs_audit_run(reference,rstart,length,pfs_unformat_notice,&guard,NULL,NULL,NULL,0,&old) ||
+       guard.findings || !old.end || !old.entries ||
+       live.first!=old.first || live.end!=old.end || live.width!=old.width ||
+       live.cluster!=old.cluster || live.options!=old.options)return 0;
+    const size_t chunk=16384u;
+    unsigned char *a=malloc(chunk),*b=malloc(chunk);
+    uint32_t changed=0;
+    int ok=a && b;
+    for(uint64_t o=0;ok && o<length;o+=chunk) {
+        const size_t n=length-o<chunk?(size_t)(length-o):chunk;
+        if(!pfs_unformat_notice(&guard,DOLLY_PFS_AUDIT_POLL,(uint32_t)(o/512u),NULL) ||
+           dolly_block_read(current,cstart+o,a,n).status!=DOLLY_BLOCK_OK ||
+           dolly_block_read(reference,rstart+o,b,n).status!=DOLLY_BLOCK_OK) {
+            ok=0;break;
+        }
+        if(!memcmp(a,b,n))continue;
+        for(size_t p=0;p<n;p+=512u)if(memcmp(a+p,b+p,512u)) {
+            const uint32_t lba=(uint32_t)((o+p)/512u);
+            if(lba<old.first || lba>=old.end) {ok=0;break;}
+            ++changed;
+        }
+    }
+    free(a);free(b);
+    if(!ok || !changed || !pfs_unformat_notice(&guard,DOLLY_PFS_AUDIT_POLL,UINT32_MAX,NULL))return 0;
+    *out=(DollyPfsUnformatReport){old.first,old.end,changed,old.entries};
+    return 1;
+}
+
+/* Inspect only detached blocks. Free in the current bitmap says nothing
+ * about freshness, so even a coherent chain remains evidence, not ownership. */
+static int pfs_survey_detached(const PfsReservedMap *map,uint32_t block) {
+    return block>=map->first+map->cluster && block<map->end &&
+           !((block-map->first)%map->stride) &&
+           pfs_reserved_free(map,(block-map->first)/map->stride);
+}
+
+static int pfs_survey_root_db(const unsigned char *db,uint32_t width) {
+    if(memcmp(db,"DB",2) || word(db+12)!=PFS_ROOT_ANODE || word(db+16))return 0;
+    for(uint32_t pos=20u;pos<width;) {
+        const unsigned n=db[pos];
+        if(!n)return pos>20u;
+        if(n<20u || (n&1u) || n>=width-pos || !db[pos+17u] ||
+           db[pos+17u]>n-19u || word(db+pos+2u)<PFS_FIRST_USER_ANODE)return 0;
+        pos+=n;
+    }
+    return 0;
+}
+
+/* A rejected historical candidate is not an error in the live volume. */
+static int pfs_survey_candidate_poll(void *raw,DollyPfsAuditLevel level,uint32_t sector,const char *msg) {
+    (void)level;(void)msg;
+    return pfs_unformat_notice(raw,DOLLY_PFS_AUDIT_POLL,sector,NULL);
+}
+
+typedef struct PfsUnformatView {
+    DollyBlockSource *source;
+    uint64_t offset;
+    size_t bytes;
+    unsigned char metadata[];
+} PfsUnformatView;
+
+static DollyBlockReadResult pfs_unformat_read_candidate(void *raw,uint64_t offset,void *buf,size_t n) {
+    PfsUnformatView *v=raw;
+    const DollyBlockReadResult r=dolly_block_read(v->source,offset,buf,n);
+    if(r.status==DOLLY_BLOCK_OK && offset<v->offset+v->bytes && offset+n>v->offset) {
+        const uint64_t first=offset>v->offset?offset:v->offset;
+        const uint64_t past=offset+n<v->offset+v->bytes?offset+n:v->offset+v->bytes;
+        memcpy((unsigned char *)buf+(size_t)(first-offset),v->metadata+(size_t)(first-v->offset),
+               (size_t)(past-first));
+    }
+    return r;
+}
+
+static void pfs_unformat_close_candidate(void *raw) {free(raw);}
+
+static int pfs_unformat_stage_candidate(const AllocationProbe *probe,const PfsReservedMap *map,
+    const PfsReservedMap *candidate,unsigned char *root,const unsigned char *free_data,
+    uint32_t mi_sector,uint32_t entries,unsigned char *buf,PfsUnformatNotify *guard,
+    DollyBlockSource **view,DollyPfsUnformatReview *review) {
+    const uint32_t slots=(map->end-map->first)/map->stride;
+    const uint32_t reserved_clusters=map->cluster/map->stride;
+    const uint32_t options=word(root+4),extension=word(root+88);
+    /* Preserve the formatter's root extension and its empty delete history.
+     * The old deleted entries are not considered recoverable live files. */
+    if(options&PFS_ROOT_EXTENSION) {
+        if(!pfs_read_metadata(probe,map,extension,buf,"EX") ||
+           !pfs_claim_reserved(candidate,extension))return 0;
+        if(options&PFS_DELDIR) {
+            if(!(options&PFS_EXTENDED_DELDIR))return 0;
+            uint32_t history[DOLLY_PFS3_DELDIR_BLOCK_LIMIT];
+            const unsigned n=(unsigned)buf[54]<<8|buf[55];
+            if(n>DOLLY_PFS3_DELDIR_BLOCK_LIMIT)return 0;
+            for(unsigned k=0;k<n;++k)history[k]=word(buf+144u+4u*k);
+            for(unsigned k=0;k<n;++k)
+                if(pfs_check_ref(probe,map,history[k],buf,"DD",k)!=PFS_REF_OK ||
+                   !pfs_claim_reserved(candidate,history[k]))return 0;
+        }
+    } else if(options&PFS_DELDIR)return 0;
+    uint32_t stamp=word(root+8),reserved_free=0,data_free=0;
+    const uint32_t count=probe->result.blocks-map->end;
+    for(uint32_t k=0;k<count;++k) {
+        if(!(k&65535u) && !pfs_unformat_notice(guard,DOLLY_PFS_AUDIT_POLL,k+map->end,NULL))return 0;
+        if(free_data[k/8u]&(128u>>(k%8u)))++data_free;
+    }
+    if(data_free<word(root+72))return 0;
+    const size_t meta_bytes=512u+map->bitmap_bytes;
+    PfsUnformatView *staged=malloc(sizeof(*staged)+meta_bytes);
+    if(!staged)return 0;
+    staged->source=probe->source;staged->offset=probe->start+1024u;staged->bytes=meta_bytes;
+    unsigned char *reserved=staged->metadata+512u;
+    memcpy(reserved,map->bitmap,map->bitmap_bytes);
+    for(uint32_t k=0;k<slots;++k) {
+        const unsigned mask=128u>>(k%8u);
+        if(k<reserved_clusters || (candidate->claimed[k/8u]&mask)) {
+            reserved[BITMAP_HEADER+k/8u]&=(unsigned char)~mask;
+            if(k>=reserved_clusters) {
+                const uint32_t at=map->first+k*map->stride;
+                if(!pfs_unformat_notice(guard,DOLLY_PFS_AUDIT_POLL,at,NULL) ||
+                   !read_extent(probe,at,buf,map->width)) {free(staged);return 0;}
+                if(word(buf+4)>stamp)stamp=word(buf+4);
+            }
+        } else {
+            reserved[BITMAP_HEADER+k/8u]|=(unsigned char)mask;
+            ++reserved_free;
+        }
+    }
+    if(stamp>=UINT32_MAX-1u) {free(staged);return 0;}
+    pfs_put_word(root+8,stamp+1u);
+    pfs_put_word(root+60,reserved_free);
+    pfs_put_word(root+68,data_free);
+    pfs_put_word(root+76,0u);
+    pfs_put_word(root+PFS_BITMAP_INDEX_OFFSET,mi_sector);
+    memcpy(staged->metadata,root,512u);
+    if(dolly_block_open_backend(dolly_block_size(probe->source),pfs_unformat_read_candidate,
+                              pfs_unformat_close_candidate,staged,view)!=DOLLY_BLOCK_OK) {
+        free(staged);return 0;
+    }
+    PfsUnformatWitness witness={.review=review};
+    PfsUnformatNotify audit={.notify=pfs_survey_candidate_poll,.context=guard};
+    if(pfs_audit_run(*view,probe->start,probe->length,pfs_unformat_notice,&audit,
+                     NULL,NULL,NULL,0,&witness) && !audit.findings && !audit.stopped &&
+       witness.entries==entries && witness.end==map->end && witness.data_used==count-data_free &&
+       (!review || review->count+review->omitted==entries))
+        return 1;
+    dolly_block_close(*view);*view=NULL;
+    return 0;
+}
+
+/* Test whether surviving bitmap pages reconcile with a detached tree.
+ * No disk edits: the temporary map lets the ordinary tree auditor look
+ * only at detached metadata, plus bitmap pages shared with the live MI. */
+static int pfs_survey_bitmap_matches(const AllocationProbe *probe,const PfsReservedMap *map,
+    const unsigned char *live_root,const unsigned char *mi,uint32_t mi_sector,uint32_t ib_sector,
+    PfsUnformatNotify *guard,uint32_t *entries,DollyBlockSource **view,DollyPfsUnformatReview *review) {
+    const uint32_t count=probe->result.blocks-map->end;
+    const uint32_t coverage=(map->width-BITMAP_HEADER)*8u,pages=pages_for(count,coverage);
+    const uint32_t per_index=(map->width-BITMAP_HEADER)/4u;
+    if(!pages || pages>per_index || !ib_sector)return 0;
+    for(uint32_t k=pages;k<per_index;++k)
+        if(word(mi+BITMAP_HEADER+4u*k))return 0;
+    const uint32_t claimed_bytes=pages_for((map->end-map->first)/map->stride,8u);
+    PfsReservedMap candidate=*map;
+    candidate.bitmap=malloc(map->bitmap_bytes);
+    candidate.claimed=calloc(claimed_bytes,1u);
+    unsigned char *free_data=malloc(pages_for(count,8u));
+    unsigned char *io=malloc(3u*map->width);
+    unsigned char old_root[512];
+    int ok=0,ownership=0;
+    *entries=0;
+    if(!candidate.bitmap || !candidate.claimed || !free_data || !io)goto done;
+    memcpy(old_root,live_root,sizeof(old_root));
+    memset(old_root+PFS_ANODE_INDEX_OFFSET,0,sizeof(old_root)-PFS_ANODE_INDEX_OFFSET);
+    pfs_put_word(old_root+PFS_ANODE_INDEX_OFFSET,ib_sector);
+    for(uint32_t k=0;k<map->bitmap_bytes;++k)candidate.bitmap[k]=(unsigned char)~map->bitmap[k];
+    if(pfs_check_ref(probe,map,word(live_root+PFS_BITMAP_INDEX_OFFSET),io,"MI",0)!=PFS_REF_OK)
+        goto done;
+    (void)pfs_claim_reserved(&candidate,mi_sector);
+    unsigned char *page=io+map->width;
+    for(uint32_t k=0;k<pages;++k) {
+        if(!pfs_unformat_notice(guard,DOLLY_PFS_AUDIT_POLL,mi_sector,NULL))goto done;
+        const uint32_t addr=word(mi+BITMAP_HEADER+4u*k);
+        const uint32_t shared=word(io+BITMAP_HEADER+4u*k);
+        if(!pfs_survey_detached(map,addr) && addr!=shared)goto done;
+        const PfsReservedMap *owner=addr==shared?map:&candidate;
+        if(pfs_check_ref(probe,owner,addr,page,"BM",k)!=PFS_REF_OK ||
+           !pfs_claim_reserved(&candidate,addr))goto done;
+        const uint32_t bits=count-k*coverage<coverage?count-k*coverage:coverage;
+        memcpy(free_data+k*(coverage/8u),page+BITMAP_HEADER,pages_for(bits,8u));
+    }
+    const PfsAuditHistory history={0}; /* Current or historical deleted files are not restored. */
+    PfsUnformatNotify test={.notify=pfs_survey_candidate_poll,.context=guard};
+    ok=pfs_walk_reserved_indexes(probe,&candidate,old_root,NULL,io,page,
+                                  pfs_unformat_notice,&test) &&
+       pfs_audit_tree(probe,&candidate,old_root,NULL,free_data,&history,page,io+2u*map->width,
+                      &ownership,NULL,entries,pfs_unformat_notice,&test,NULL) &&
+       ownership==1 && *entries && !test.findings && !test.stopped;
+    if(test.stopped)guard->stopped=1;
+    if(ok && view)ok=pfs_unformat_stage_candidate(probe,map,&candidate,old_root,free_data,
+                                                  mi_sector,*entries,io,guard,view,review);
+done:
+    free(candidate.bitmap);free(candidate.claimed);free(free_data);free(io);
+    return ok;
+}
+
+static int pfs_unformat_survey(DollyBlockSource *source,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify notify,void *context,DollyPfsUnformatSurvey *out,DollyBlockSource **view,
+    DollyPfsUnformatReview *review) {
+    if(!out)return 0;
+    memset(out,0,sizeof(*out));
+    PfsUnformatNotify guard={.notify=notify,.context=context};
+    PfsUnformatWitness live={0};
+    if(!pfs_audit_run(source,start,length,pfs_unformat_notice,&guard,NULL,NULL,NULL,0,&live) ||
+       guard.findings || !live.end || live.entries || live.data_used)return 0;
+
+    /* Only inspect reserved metadata belonging to this verified extent. */
+    DollyBlockStatus status=DOLLY_BLOCK_OK;
+    AllocationProbe probe={.source=source,.start=start,.length=length,.read_status=&status};
+    probe.result.block_bytes=512u;
+    probe.result.blocks=(uint32_t)(length/512u);
+    PfsReservedMap map={.first=live.first,.end=live.end,.width=live.width,
+                        .cluster=live.cluster,.stride=live.width/512u};
+    unsigned char *buf=malloc(2u*map.width);
+    unsigned char initial_root[512];
+    uint32_t available;
+    DollyPfsUnformatSurvey s={.first_metadata=map.first,.past_metadata=map.end};
+    int ok=0;
+    if(!buf || !read_extent(&probe,2u,initial_root,sizeof(initial_root)) ||
+       word(initial_root+4)!=live.options || word(initial_root+52)!=map.end-1u ||
+       word(initial_root+56)!=map.first || word(initial_root+64)!=(map.width<<16|map.cluster) ||
+       pfs_read_reserved_map(&probe,&map,&available) || available!=word(initial_root+60))goto done;
+    unsigned char *target=buf+map.width;
+    for(uint32_t b=map.first+map.cluster;b<map.end;b+=map.stride) {
+        if(!pfs_unformat_notice(&guard,DOLLY_PFS_AUDIT_POLL,b,NULL))goto done;
+        if(!pfs_survey_detached(&map,b))continue;
+        if(!read_extent(&probe,b,buf,map.width))goto done;
+        ++s.scanned_slots;
+        if(pfs_survey_root_db(buf,map.width))++s.detached_roots;
+        if(memcmp(buf,"IB",2) || word(buf+8))continue;
+        /* IB group zero can only vouch for AB sequence zero and anode 5.
+         * Do not substitute an unlinked AB or compare dates to pick a winner. */
+        const uint32_t anode=word(buf+BITMAP_HEADER);
+        if(!anode)continue;
+        if(!pfs_survey_detached(&map,anode)) {++s.broken_root_indexes;continue;}
+        if(!read_extent(&probe,anode,target,map.width))goto done;
+        if(memcmp(target,"AB",2) || word(target+8)) {++s.broken_root_indexes;continue;}
+        const unsigned char *head=target+16u+12u*PFS_ROOT_ANODE;
+        const uint32_t db=word(head+4);
+        if(word(head)!=1u || !pfs_survey_detached(&map,db)) {
+            ++s.broken_root_indexes;continue;
+        }
+        if(!read_extent(&probe,db,target,map.width))goto done;
+        if(!pfs_survey_root_db(target,map.width))continue;
+        /* Count evidence paths, not distinct blocks: two index witnesses
+         * are not a unique path even if they point at the same directory. */
+        ++s.indexed_roots;
+        s.root_sector=db;s.index_sector=b;s.anode_sector=anode;
+        s.root_datestamp=word(target+4);
+    }
+    if(s.indexed_roots==1u && s.detached_roots==1u && !s.broken_root_indexes &&
+       !(live.options&PFS_SUPER_INDEX)) {
+        const uint32_t coverage=(map.width-BITMAP_HEADER)*8u;
+        uint32_t candidates[32];
+        for(uint32_t b=map.first+map.cluster;b<map.end;b+=map.stride) {
+            if(!pfs_unformat_notice(&guard,DOLLY_PFS_AUDIT_POLL,b,NULL))goto done;
+            if(!pfs_survey_detached(&map,b))continue;
+            if(!read_extent(&probe,b,buf,map.width))goto done;
+            if(memcmp(buf,"MI",2) || word(buf+8))continue;
+            if(s.candidate_bitmaps<sizeof(candidates)/sizeof(candidates[0]))
+                candidates[s.candidate_bitmaps]=b;
+            ++s.candidate_bitmaps;
+        }
+        if(pages_for(probe.result.blocks-map.end,coverage)<=(map.width-BITMAP_HEADER)/4u &&
+           s.candidate_bitmaps<=sizeof(candidates)/sizeof(candidates[0]))
+            for(uint32_t k=0;k<s.candidate_bitmaps;++k) {
+                uint32_t entries;
+                if(!read_extent(&probe,candidates[k],buf,map.width))goto done;
+                if(pfs_survey_bitmap_matches(&probe,&map,initial_root,buf,candidates[k],
+                                             s.index_sector,&guard,&entries,NULL,NULL)) {
+                    ++s.matching_bitmaps;
+                    s.bitmap_sector=candidates[k];s.corroborated_entries=entries;
+                }
+                if(guard.stopped)goto done;
+            }
+        if(s.matching_bitmaps!=1u)s.bitmap_sector=s.corroborated_entries=0;
+    }
+    if(!pfs_unformat_notice(&guard,DOLLY_PFS_AUDIT_POLL,UINT32_MAX,NULL) ||
+       !read_extent(&probe,2u,buf,sizeof(initial_root)) || memcmp(buf,initial_root,sizeof(initial_root)))
+        goto done;
+    for(uint32_t off=0;off<map.bitmap_bytes;off+=512u)
+        if(!read_extent(&probe,3u+off/512u,buf,512u) || memcmp(buf,map.bitmap+off,512u))goto done;
+    if(s.indexed_roots!=1u)s.root_sector=s.index_sector=s.anode_sector=s.root_datestamp=0;
+    if(view) {
+        uint32_t entries=0;
+        if(!s.bitmap_sector || !read_extent(&probe,s.bitmap_sector,buf,map.width) ||
+           !pfs_survey_bitmap_matches(&probe,&map,initial_root,buf,s.bitmap_sector,s.index_sector,
+                                     &guard,&entries,view,review) || entries!=s.corroborated_entries)goto done;
+    }
+    *out=s;
+    ok=1;
+done:
+    if(!ok && view && *view) {dolly_block_close(*view);*view=NULL;}
+    free(buf);
+    free(map.bitmap);
+    return ok;
+}
+
+int dolly_pfs3_unformat_survey(DollyBlockSource *source,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify notify,void *context,DollyPfsUnformatSurvey *out) {
+    return pfs_unformat_survey(source,start,length,notify,context,out,NULL,NULL);
+}
+
+int dolly_pfs3_unformat_open_candidate(DollyBlockSource *source,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify notify,void *context,DollyBlockSource **view) {
+    return dolly_pfs3_unformat_open_candidate_review(source,start,length,notify,context,view,NULL);
+}
+
+int dolly_pfs3_unformat_open_candidate_review(DollyBlockSource *source,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify notify,void *context,DollyBlockSource **view,DollyPfsUnformatReview *review) {
+    if(review)memset(review,0,sizeof(*review));
+    if(!view)return 0;
+    *view=NULL;
+    DollyPfsUnformatSurvey found;
+    if(pfs_unformat_survey(source,start,length,notify,context,&found,view,review))return 1;
+    if(review)memset(review,0,sizeof(*review));
+    return 0;
+}
+
+typedef struct PfsSelectiveView {
+    DollyBlockSource *full;
+    uint64_t start;
+    unsigned count,sector_count;
+    struct {
+        uint32_t sector;
+        size_t bytes;
+        unsigned char *data;
+    } changed[24]; /* Reserve room in the 26-sector transaction for the base projection. */
+} PfsSelectiveView;
+
+static void pfs_selective_close(void *raw) {
+    PfsSelectiveView *s=raw;
+    if(!s)return;
+    for(unsigned i=0;i<s->count;++i)free(s->changed[i].data);
+    dolly_block_close(s->full);
+    free(s);
+}
+
+static DollyBlockReadResult pfs_selective_read(void *raw,uint64_t at,void *buf,size_t n) {
+    PfsSelectiveView *s=raw;
+    DollyBlockReadResult r=dolly_block_read(s->full,at,buf,n);
+    if(r.status!=DOLLY_BLOCK_OK || r.bytes_read!=n)return r;
+    for(unsigned i=0;i<s->count;++i) {
+        const uint64_t lo=s->start+512u*(uint64_t)s->changed[i].sector;
+        const uint64_t hi=lo+s->changed[i].bytes;
+        const uint64_t first=at>lo?at:lo,past=at+n<hi?at+n:hi;
+        if(first<past)
+            memcpy((unsigned char *)buf+(size_t)(first-at),s->changed[i].data+(size_t)(first-lo),
+                   (size_t)(past-first));
+    }
+    return r;
+}
+
+static unsigned char *pfs_selective_metadata(PfsSelectiveView *s,const AllocationProbe *p,
+                                             uint32_t sector,size_t n) {
+    for(unsigned i=0;i<s->count;++i) {
+        const uint32_t first=s->changed[i].sector;
+        if(first==sector)return s->changed[i].bytes==n?s->changed[i].data:NULL;
+        if(first<sector+n/512u && sector<first+s->changed[i].bytes/512u)return NULL;
+    }
+    if(!n || n%512u || n/512u>24u-s->sector_count ||
+       s->count>=sizeof(s->changed)/sizeof(s->changed[0]))return NULL;
+    unsigned char *data=malloc(n);
+    if(!data || !read_extent(p,sector,data,n)) {free(data);return NULL;}
+    const unsigned i=s->count++;
+    s->sector_count+=(unsigned)(n/512u);
+    s->changed[i].sector=sector;s->changed[i].bytes=n;s->changed[i].data=data;
+    return data;
+}
+
+static int pfs_selective_omit_row(PfsSelectiveView *s,AllocationProbe *probe,
+    const PfsReservedMap *map,unsigned char *root,const unsigned char *mi,
+    unsigned char *work,const DollyPfsUnformatReview *before,unsigned i,PfsUnformatNotify *guard) {
+    const uint32_t node=before->rows[i].node;
+    const uint32_t where=before->rows[i].sector,pos=before->rows[i].entry_offset;
+    if(!pfs_reserved_used(map,where))return 0;
+    unsigned char *db=pfs_selective_metadata(s,probe,where,map->width);
+    if(!db || memcmp(db,"DB",2) || pos<20u || pos>map->width-20u ||
+       db[pos]<20u || db[pos]>=map->width-pos || db[pos+1u]!=PFS_ENTRY_FILE ||
+       word(db+pos+2u)!=node || word(db+pos+6u)!=before->rows[i].bytes)return 0;
+
+    const uint32_t total=pages_for(before->rows[i].bytes,512u);
+    const uint32_t coverage=(map->width-BITMAP_HEADER)*8u,max_pages=(map->width-BITMAP_HEADER)/4u;
+    uint32_t remaining=total,anode_sector=0,page=UINT32_MAX,nr=node;
+    for(unsigned steps=0;nr;++steps) {
+        uint32_t seq=UINT32_MAX,physical=0;
+        if(steps>=PFS_AUDIT_ANODES || !pfs_unformat_notice(guard,DOLLY_PFS_AUDIT_POLL,where,NULL))return 0;
+        const unsigned char *anode=pfs_get_anode(probe,map,root,NULL,work,&seq,nr,&physical);
+        if(!anode || (anode_sector && physical!=anode_sector))return 0;
+        anode_sector=physical;
+        unsigned char *ab=pfs_selective_metadata(s,probe,physical,map->width);
+        if(!ab)return 0;
+        const size_t offset=(size_t)(anode-work);
+        const uint32_t blocks=word(anode),first=word(anode+4u),next=word(anode+8u);
+        if(memcmp(ab+offset,anode,12u))return 0;
+        if(!blocks) {
+            if(total || nr!=node || next || (first && first!=UINT32_MAX))return 0;
+        } else {
+            if(blocks>remaining || first<map->end || first>=probe->result.blocks ||
+               blocks>probe->result.blocks-first)return 0;
+            const uint32_t shift=first-map->end,which=shift/coverage,bit=shift%coverage;
+            if(which>=max_pages || blocks>coverage-bit || (page!=UINT32_MAX && page!=which))return 0;
+            page=which;
+            const uint32_t addr=word(mi+BITMAP_HEADER+4u*which);
+            if(!pfs_reserved_used(map,addr))return 0;
+            unsigned char *bm=pfs_selective_metadata(s,probe,addr,map->width);
+            if(!bm || memcmp(bm,"BM",2) || word(bm+8u)!=page)return 0;
+            for(uint32_t b=bit;b<bit+blocks;++b) {
+                unsigned char *p=bm+BITMAP_HEADER+b/8u;
+                const unsigned mask=128u>>(b%8u);
+                if(*p&mask)return 0;
+                *p|=(unsigned char)mask;
+            }
+        }
+        remaining-=blocks;
+        memset(ab+offset,0,12u);
+        if((!remaining)!=(next==0u))return 0;
+        nr=next;
+    }
+    if(remaining || total>probe->result.blocks-map->end ||
+       word(root+68)>probe->result.blocks-map->end-total)return 0;
+    pfs_put_word(root+68,word(root+68)+total);
+    const unsigned entry=db[pos];
+    memmove(db+pos,db+pos+entry,map->width-pos-entry);
+    memset(db+map->width-entry,0,entry);
+
+    return 1;
+}
+
+int dolly_pfs3_unformat_preview_omit_many(DollyBlockSource *source,uint64_t start,uint64_t length,
+    const DollyPfsUnformatOmission *omit,unsigned count,DollyPfsAuditNotify notify,void *context,
+    DollyBlockSource **view,DollyPfsUnformatReview *review) {
+    if(review)memset(review,0,sizeof(*review));
+    if(!view)return 0;
+    *view=NULL;
+    if(!omit || !count || count>=DOLLY_PFS_UNFORMAT_PREVIEW_MAX)return 0;
+    PfsSelectiveView *s=calloc(1,sizeof(*s));
+    DollyPfsUnformatReview *before=malloc(sizeof(*before));
+    PfsReservedMap map={0};
+    unsigned char *work=NULL,*mi=NULL;
+    int passed=0;
+    if(!s || !before ||
+       !dolly_pfs3_unformat_open_candidate_review(source,start,length,notify,context,&s->full,before) ||
+       before->omitted)goto done;
+    s->start=start;
+    unsigned order[DOLLY_PFS_UNFORMAT_PREVIEW_MAX],files=0;
+    for(unsigned i=0;i<before->count;++i) {
+        if(before->rows[i].kind==DOLLY_PFS_UNFORMAT_FILE_LINK ||
+           before->rows[i].kind==DOLLY_PFS_UNFORMAT_DRAWER_LINK)goto done;
+        if(before->rows[i].kind==DOLLY_PFS_UNFORMAT_FILE)++files;
+    }
+    if(count>=files)goto done;
+    for(unsigned k=0;k<count;++k) {
+        const uint32_t node=omit[k].node;
+        if(!omit[k].path || !omit[k].path[0] || node<PFS_FIRST_USER_ANODE)goto done;
+        unsigned row=before->count;
+        for(unsigned i=0;i<before->count;++i)
+            if(before->rows[i].node==node && before->rows[i].kind==DOLLY_PFS_UNFORMAT_FILE &&
+               !strcmp(before->rows[i].path,omit[k].path)) {
+                if(row!=before->count)goto done;
+                row=i;
+            }
+        if(row==before->count)goto done;
+        for(unsigned i=0;i<k;++i)if(order[i]==row)goto done;
+        /* Remove higher entry offsets first so shared DB entries keep
+         * their reviewed offsets until their own turn. */
+        unsigned i=k;
+        while(i) {
+            const unsigned previous=order[i-1u];
+            if(before->rows[previous].sector>before->rows[row].sector ||
+               (before->rows[previous].sector==before->rows[row].sector &&
+                before->rows[previous].entry_offset>=before->rows[row].entry_offset))break;
+            order[i]=previous;
+            --i;
+        }
+        order[i]=row;
+    }
+
+    DollyBlockStatus status=DOLLY_BLOCK_OK;
+    AllocationProbe probe={.source=s->full,.start=start,.length=length,.read_status=&status};
+    probe.result.block_bytes=512u;probe.result.blocks=(uint32_t)(length/512u);
+    unsigned char *root=pfs_selective_metadata(s,&probe,2u,512u);
+    if(!root || (word(root+4)&PFS_SUPER_INDEX))goto done;
+    const uint32_t geom=word(root+64);
+    map.first=word(root+56);map.end=word(root+52)+1u;
+    map.width=geom>>16;map.cluster=geom&65535u;map.stride=map.width/512u;
+    uint32_t available;
+    if(map.width!=512u && map.width!=1024u)goto done;
+    if(pfs_read_reserved_map(&probe,&map,&available) || available!=word(root+60))goto done;
+    work=malloc(map.width);mi=malloc(map.width);
+    if(!work || !mi ||
+       pfs_check_ref(&probe,&map,word(root+PFS_BITMAP_INDEX_OFFSET),mi,"MI",0)!=PFS_REF_OK)goto done;
+    PfsUnformatNotify guard={.notify=notify,.context=context};
+    for(unsigned i=0;i<count;++i)
+        if(!pfs_selective_omit_row(s,&probe,&map,root,mi,work,before,order[i],&guard))goto done;
+
+    DollyBlockSource *overlay=NULL;
+    if(dolly_block_open_backend(dolly_block_size(source),pfs_selective_read,pfs_selective_close,s,&overlay)
+       !=DOLLY_BLOCK_OK)goto done;
+    s=NULL; /* Overlay owns the inner audited candidate. */
+    PfsUnformatWitness witness={.review=review};
+    passed=pfs_audit_run(overlay,start,length,pfs_unformat_notice,&guard,NULL,NULL,NULL,0,&witness) &&
+           !guard.findings && !guard.stopped && witness.entries+count==before->count &&
+           (!review || (review->count==witness.entries && !review->omitted));
+    if(passed)*view=overlay;
+    else dolly_block_close(overlay);
+done:
+    if(!passed && review)memset(review,0,sizeof(*review));
+    pfs_selective_close(s);free(before);free(map.bitmap);free(work);free(mi);
+    return passed;
+}
+
+int dolly_pfs3_unformat_preview_omit(DollyBlockSource *source,uint64_t start,uint64_t length,
+    uint32_t node,const char *reviewed_path,DollyPfsAuditNotify notify,void *context,
+    DollyBlockSource **view,DollyPfsUnformatReview *review) {
+    const DollyPfsUnformatOmission omit={node,reviewed_path};
+    return dolly_pfs3_unformat_preview_omit_many(source,start,length,&omit,1u,notify,context,view,review);
 }
 
 static int sfs_marked_free(const unsigned char *block,uint32_t first,uint32_t count,uint32_t number) {

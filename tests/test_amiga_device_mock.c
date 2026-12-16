@@ -1,4 +1,5 @@
 #include "dolly_amiga_source.h"
+#include "dolly_amiga_write.h"
 #include "amiga_mock_exec.h"
 #include <assert.h>
 #include <stdint.h>
@@ -157,6 +158,22 @@ int main(void){
  r=dolly_block_read(s,UINT64_C(0x100000000),buf,512);
  assert(r.status==DOLLY_BLOCK_OK && dolly_mock_last_read64());
  assert(!dolly_mock_last_scsi_lba());
+ dolly_block_close(s);
+ /* The same DMA-qualified request provides whole-disk reads and
+  * a writer bounded to the selected partition. Legacy large reads
+  * or READ64 alone do not qualify a large writable device. */
+ DollyAmigaWriteTarget writer;
+ opt.required_read_end=opt.capacity_bytes;
+ assert(dolly_amiga_open_partition_io(&opt,0,512,&s,&writer)==DOLLY_BLOCK_EINVAL);
+ assert(!s && !writer.request);
+ dolly_mock_set_nsd(1);
+ assert(dolly_amiga_open_partition_io(&opt,4096,1024,&s,&writer)==DOLLY_BLOCK_EUNSUPPORTED);
+ assert(!s && !writer.request);
+ dolly_mock_set_nsd(5);
+ assert(dolly_amiga_open_partition_io(&opt,4096,1024,&s,&writer)==DOLLY_BLOCK_OK);
+ assert(writer.start==4096 && writer.length==1024 && writer.nsd64);
+ assert(writer.capacity==opt.capacity_bytes && dolly_block_size(s)==opt.capacity_bytes);
+ assert(dolly_block_read(s,0,buf,512).status==DOLLY_BLOCK_OK);
  dolly_block_close(s);
  assert(dma_report_count==3); /* No DMA warnings during valid-profile reads. */
  puts("Mock Exec backend checks passed");return 0;

@@ -61,6 +61,19 @@ int main(void){
         assert(dolly_io_alignment(0x00fffffcu)==4u);
         assert(dolly_io_alignment(1u)==0);
     }
+    {
+        /* The synthetic stock Unformat RDB advertised explicit zeros,
+         * unlike a missing DosEnvec field. Do not silently drop either. */
+        const DollyIoHints override={0x00fffffeu,DOLLY_IO_MEM_CHIP|DOLLY_IO_MEM_24BIT,
+                                    512u,DOLLY_IO_ALL};
+        DollyIoHints fixture={0,0,0,DOLLY_IO_ALL};
+        assert(!dolly_io_hints_valid(fixture));
+        DollyIoHints only_transfer={0,0,512u,DOLLY_IO_MAX_TRANSFER};
+        dolly_io_hints_override(&fixture,only_transfer);
+        assert(!dolly_io_hints_valid(fixture));
+        dolly_io_hints_override(&fixture,override);
+        assert(dolly_io_hints_valid(fixture) && fixture.max_transfer==512u);
+    }
     puts("DMA policy and range tests passed");
     return 0;
 }

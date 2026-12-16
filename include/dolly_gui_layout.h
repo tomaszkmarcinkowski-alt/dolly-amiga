@@ -72,5 +72,4 @@ DollyGuiFontPlan dolly_gui_plan_with_fonts(
     DollyGuiFont topaz8);
 const char *dolly_gui_font_source_name(DollyGuiFontSource source);
 
-const char *dolly_gui_fit_name(DollyGuiFit fit);
 #endif

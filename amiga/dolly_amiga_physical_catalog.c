@@ -1,4 +1,5 @@
 #include "dolly_amiga_physical_catalog.h"
+#include "dolly_amiga_mount_snapshot.h"
 #include <exec/memory.h>
 #include <exec/execbase.h>
 #include <exec/resident.h>
@@ -302,10 +303,12 @@ static int mount_name(char out[DOLLY_MOUNT_NAME],BPTR name) {
     out[n+1]=0;
     return 1;
 }
-int dolly_amiga_mounted_extents(const DollyPhysicalEntry *device,uint64_t start,
-                               uint64_t bytes,int include_inactive,DollyMountList *out) {
+static int mounted_extents(const DollyPhysicalEntry *device,uint64_t start,
+                           uint64_t bytes,int include_inactive,DollyMountList *out,
+                           int nonblocking) {
     const ULONG flags=LDF_DEVICES|LDF_VOLUMES|LDF_READ;
-    struct DosList *list=LockDosList(flags),*entry=list;
+    struct DosList *list=nonblocking?AttemptLockDosList(flags):LockDosList(flags);
+    struct DosList *entry=list;
     int ok=1;
     out->count=0;
     if(!list)return 0;
@@ -352,12 +355,62 @@ int dolly_amiga_mounted_extents(const DollyPhysicalEntry *device,uint64_t start,
     return ok;
 }
 
-int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend) {
+int dolly_amiga_mounted_extents(const DollyPhysicalEntry *device,uint64_t start,
+                               uint64_t bytes,int include_inactive,DollyMountList *out) {
+    return mounted_extents(device,start,bytes,include_inactive,out,0);
+}
+
+DollyMountPublication dolly_amiga_wait_mount_publication(const DollyPhysicalEntry *device,
+                                      const DollyMountedVolume *expected,ULONG attempts,
+                                      DollyMountList *scratch) {
+    if(!device || !expected || !scratch || !expected->entry || !expected->handler ||
+       !expected->length || expected->start>UINT64_MAX-expected->length ||
+       !expected->block_bytes || !expected->dos_type || !expected->device[0] ||
+       !expected->volume[0])return DOLLY_MOUNT_CHANGED;
+    /* AttemptLockDosList never waits on the handler. Keep this limited to
+     * an observation of DOS publication, not access or raw write authority. */
+    if(attempts>21u)attempts=21u;
+    for(ULONG i=0;i<attempts;++i) {
+        if(mounted_extents(device,expected->start,expected->length,1,scratch,1)) {
+            const DollyMountedVolume *current=&scratch->entries[0];
+            if(scratch->count!=1 || current->entry!=expected->entry ||
+               current->handler!=expected->handler || current->start!=expected->start ||
+               current->length!=expected->length || current->block_bytes!=expected->block_bytes ||
+               current->dos_type!=expected->dos_type || strcasecmp(current->device,expected->device))
+                return DOLLY_MOUNT_CHANGED;
+            if(current->volume[0])
+                return strcasecmp(current->volume,expected->volume)?
+                       DOLLY_MOUNT_CHANGED:DOLLY_MOUNT_PUBLISHED;
+        }
+        if(i+1u<attempts)Delay(5);
+    }
+    return DOLLY_MOUNT_PENDING;
+}
+
+DollyMountHidden dolly_amiga_wait_mount_hidden(const DollyPhysicalEntry *device,
+    const DollyMountedVolume *expected,ULONG attempts,DollyMountList *scratch) {
+    if(!device || !expected || !scratch || !expected->entry || !expected->handler ||
+       !expected->length || expected->start>UINT64_MAX-expected->length ||
+       !expected->block_bytes || !expected->device[0] || !expected->volume[0])
+        return DOLLY_MOUNT_HIDE_CHANGED;
+    if(attempts>101u)attempts=101u;
+    for(ULONG i=0;i<attempts;++i) {
+        if(mounted_extents(device,expected->start,expected->length,1,scratch,1)) {
+            const DollyMountHidden hidden=dolly_amiga_classify_mount_hidden(expected,scratch);
+            if(hidden!=DOLLY_MOUNT_HIDE_PENDING)return hidden;
+        }
+        if(i+1u<attempts)Delay(5);
+    }
+    return DOLLY_MOUNT_HIDE_PENDING;
+}
+
+int dolly_amiga_inhibit_mount_ex(const DollyMountedVolume *mount,int suspend,LONG *dos_error) {
     const ULONG flags=LDF_DEVICES|LDF_READ;
     struct DosList *list,*entry;
     char name[DOLLY_MOUNT_NAME];
     size_t length=strlen(mount->device);
     int same;
+    if(dos_error)*dos_error=0;
     if(length<2 || length>=sizeof(name) || mount->device[length-1]!=':')return 0;
     memcpy(name,mount->device,length-1);
     name[length-1]=0;
@@ -365,21 +418,35 @@ int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend) {
     if(!list)return 0;
     entry=FindDosEntry(list,(STRPTR)name,LDF_DEVICES);
     same=entry && entry==mount->entry && entry->dol_Task==mount->handler;
+    if(same && suspend && mount->handler) {
+        struct DosList *other=list;
+        while((other=NextDosEntry(other,LDF_DEVICES))!=NULL)
+            if(other!=entry && other->dol_Task==mount->handler) {same=0;break;}
+    }
     UnLockDosList(flags);
     /* DOS may send a packet and wait for the handler. Do not hold the list lock.
      * Un-inhibiting validates the disk again. Route failures back to Dolly
      * instead of opening an AmigaDOS requester during cleanup. */
     if(!same)return 0;
-    if(suspend)return Inhibit((STRPTR)mount->device,DOSTRUE)!=0;
+    if(suspend) {
+        const int inhibited=Inhibit((STRPTR)mount->device,DOSTRUE)!=0;
+        if(!inhibited && dos_error)*dos_error=IoErr();
+        return inhibited;
+    }
     {
         struct Process *process=(struct Process *)FindTask(NULL);
         APTR old_window=process->pr_WindowPtr;
         int resumed;
         process->pr_WindowPtr=(APTR)-1;
         resumed=Inhibit((STRPTR)mount->device,DOSFALSE)!=0;
+        if(!resumed && dos_error)*dos_error=IoErr();
         process->pr_WindowPtr=old_window;
         return resumed;
     }
+}
+
+int dolly_amiga_inhibit_mount(const DollyMountedVolume *mount,int suspend) {
+    return dolly_amiga_inhibit_mount_ex(mount,suspend,NULL);
 }
 
 const char *dolly_amiga_unmount_checked(const DollyMountedVolume *mount,LONG *dos_error) {

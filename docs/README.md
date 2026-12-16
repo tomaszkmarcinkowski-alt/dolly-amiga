@@ -1,14 +1,12 @@
 # Dolly documentation
 
-**Alpha 11 prerelease:** [GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.11) · [MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.11/Dolly-Alpha11-m68k.zip) · [Installation](INSTALLATION.md#install-dolly-alpha-11) · [Revision history](REVISION_HISTORY.md#alpha-11-prerelease) · [Changes since Alpha 9](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.9...v0.1.0-alpha.11).
-
-Use the [versioned documentation](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/tree/v0.1.0-alpha.11/docs) for the released build, including [Disk Vet qualification and limits](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/blob/v0.1.0-alpha.11/docs/DISK_VET_ALPHA11.md). The general guides below are from the `main` branch.
+**Alpha 7 prerelease:** [Download the MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.7/Dolly-Alpha7-m68k.zip) · [Revision history](REVISION_HISTORY.md#alpha-7-prerelease) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.6...v0.1.0-alpha.7).
 
 ## Use Dolly
 
 - [Operation workflows, step by step](OPERATIONS_EN.md)
 - [Installation and paths](INSTALLATION.md)
-- [Sheep Inventory and partition-table backups](SHEEP_INVENTORY.md)
+- [Information and partition-table backups](INFORMATION.md)
 - [Surface Scan](SURFACE_SCAN.md)
 - [Create Image](CREATE_IMAGE.md)
 - [Copy, Restore Image and write safety](DEVICE_WRITE.md)

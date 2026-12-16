@@ -1,6 +1,6 @@
 # Dolly — baseline product specification (approved concept)
 
-**Implementation status:** M0 foundations, native GadTools, Sheep Inventory, Surface Scan and read-only source imaging are described in the [roadmap](ROADMAP.md). Below is the approved target scope.
+**Implementation status:** M0 foundations, native GadTools, Information, Surface Scan and read-only source imaging are described in the [roadmap](ROADMAP.md). Below is the approved target scope.
 
 ## Platform and architecture
 Target Motorola 68000, AmigaOS 2.04+, with older CLI compatibility considered. GadTools baseline, ReAction when available. Portable parsing core reused by AmigaOS adapter and host tests. CLI, Wizard and Advanced GUI share operation state.

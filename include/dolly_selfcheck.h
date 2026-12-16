@@ -39,5 +39,4 @@ extern const unsigned char dolly_selfcheck_record[DOLLY_SELF_RECORD_SIZE];
 DollySelfCheckReport dolly_selfcheck_embedded_stream(
     DollySelfRead read,void *context,
     const unsigned char loaded_record[DOLLY_SELF_RECORD_SIZE]);
-const char *dolly_selfcheck_message(DollySelfCheckResult result);
 #endif

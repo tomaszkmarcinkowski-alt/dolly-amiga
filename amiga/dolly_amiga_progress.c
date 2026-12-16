@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_progress.h"
 #include "dolly_gui_minimum.h"
 #include <graphics/rastport.h>
@@ -12,15 +13,16 @@
 #include <string.h>
 
 const char *dolly_amiga_progress_dismiss_label(int active) {
-    return active?"Hide":"Close";
+    return active?DOLLY_TEXT(MAIN_HIDE):DOLLY_TEXT(MAIN_CLOSE);
 }
 
 DollyAmigaProgressFooter dolly_amiga_progress_footer(struct RastPort *rp,
     LONG right,LONG bottom,LONG bar_h,int label_row) {
     DollyAmigaProgressFooter f;
-    static const char *const labels[]={
-        "Pause","Resume","Stop","RDB...","Save log...","Show Log",
-        "Hide","Close","Abort","Undelete"
+    const char *const labels[]={
+        DOLLY_TEXT(PAUSE),DOLLY_TEXT(RESUME),DOLLY_TEXT(STOP),"RDB...",
+        DOLLY_TEXT(MAIN_SAVE_LOG),DOLLY_TEXT(MAIN_SHOW_LOG),DOLLY_TEXT(MAIN_HIDE),
+        DOLLY_TEXT(MAIN_CLOSE),DOLLY_TEXT(MAIN_ABORT),DOLLY_TEXT(UNDELETE)
     };
     ULONG widest=0;
     for(unsigned i=0;i<sizeof(labels)/sizeof(labels[0]);++i) {

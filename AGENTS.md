@@ -6,7 +6,7 @@ Dolly is a classic Amiga disk imaging, cloning, recovery and diagnostics project
 ## Current development snapshot (Alpha 3.4)
 - Integration base: `main`. See the documentation index for the current scope.
 - Preserve the current main-window layout and font-sensitive behavior unless the user requests a GUI change.
-- Sheep Inventory adds device and partition details, clipboard copying and RDB/MBR metadata backup. Restore RDB is implemented for supported offline destinations.
+- Information adds device and partition details, clipboard copying and RDB/MBR metadata backup. Restore RDB is implemented for supported offline destinations.
 - Surface Scan is an accepted read-only UAE-IDE prototype with 64-bit reads, retries and LBA/CHS logs.
 - Create Image reads the source and writes a staged RAW, HDF or DLY file to a separately verified destination. DLY v1 is raw and v2 supports PackBits and LZSS.
 - Host tests, the MC68000 build and FS-UAE checks are recorded in `docs/TEST_MATRIX.md`. Physical-controller qualification remains open.
@@ -16,9 +16,9 @@ Dolly is a classic Amiga disk imaging, cloning, recovery and diagnostics project
 - `amiga/dolly_amiga_endpoint_picker.c` — Source/Destination picker; device/unit/partition and image-file choices.
 - `amiga/dolly_amiga_device_query.c` — explicit, read-only device geometry and identity query.
 - `amiga/dolly_amiga_partition_scan.c` — bounded native RDB/MBR partition scan.
-- `amiga/dolly_amiga_inventory_view.c` — separate Sheep Inventory window and selection details.
+- `amiga/dolly_amiga_inventory_view.c` — separate Information window and selection details.
 - `src/dolly_rdb.c`, `src/dolly_inventory.c` — portable parsing and Inventory metadata foundation.
-- `docs/GUI_ARCHITECTURE.md`, `docs/SHEEP_INVENTORY.md`, `docs/TEST_MATRIX.md`, `docs/ROADMAP.md` — architecture, status, regression checks and future plans.
+- `docs/GUI_ARCHITECTURE.md`, `docs/INFORMATION.md`, `docs/TEST_MATRIX.md`, `docs/ROADMAP.md` — architecture, status, regression checks and future plans.
 
 ## Development and review rules
 1. **Read existing code before editing.** Prefer small, reviewable changes on a new version branch. Keep README and docs consistent with reality.
@@ -28,8 +28,9 @@ Dolly is a classic Amiga disk imaging, cloning, recovery and diagnostics project
 5. Keep C99 and 68000/AmigaOS 2.04 compatibility. Existing native build uses `-m68000 -Wall -Wextra -Wpedantic -Werror`; avoid undefined behavior and unsafe sprintf/strncpy truncation. Format 32-bit AmigaOS integers with explicit matching types.
 6. Test host code with `cmake`/`ctest` where applicable, and cross-build the native target in the user's established Docker m68k toolchain. **Do not claim WinUAE or real-hardware success unless the user confirms it.**
 7. Flag limitations of the native partition reader (currently 512-byte sectors, bounded blocks, partial hybrid/NSD/TD64 support), and do not assume reported metadata equals active filesystem/controller settings.
-8. Preserve Dolly personality: sheep-themed `Sheep Counter` and `Sheep Inventory`, system theme pens rather than hardcoded colors, professional diagnostics.
+8. Preserve Dolly personality: sheep-themed `Sheep Counter`, system theme pens rather than hardcoded colors, professional diagnostics. The device and image inspection operation is `Information`.
 9. Update `docs/PLUGIN_API.md` and the installation ABI number when changing the filesystem plugin ABI. Keep the header and documentation in the same commit.
+10. Before each release, generate the localization delta against the previous released tag, check every changed label and its translations, rebuild all catalogs (including both Polish encodings), and verify the review list against the packaged build. See `docs/LOCALIZATION.md`.
 
 ## Existing developer workflow (user machine)
 WSL repo: `/home/alt/projekty/dolly-amiga-memory`

@@ -88,8 +88,8 @@ int main(int argc,char **argv) {
     static const char template[]="LOAD/S,UNDELETE/S,IMAGE/K";
     static const DollyDosArg spec[]={{"LOAD",DOLLY_ARG_SWITCH},{"UNDELETE",DOLLY_ARG_SWITCH},{"IMAGE",DOLLY_ARG_KEYWORD}};
 #else
-    static const char template[]="LOAD/S,UNDELETE/S";
-    static const DollyDosArg spec[]={{"LOAD",DOLLY_ARG_SWITCH},{"UNDELETE",DOLLY_ARG_SWITCH}};
+    static const char template[]="LOAD/S,UNDELETE/S,HFS/S";
+    static const DollyDosArg spec[]={{"LOAD",DOLLY_ARG_SWITCH},{"UNDELETE",DOLLY_ARG_SWITCH},{"HFS",DOLLY_ARG_SWITCH}};
 #endif
     const char *opt[sizeof(spec)/sizeof(*spec)];
     if(dolly_dos_is_help(argc-1,argv+1)){puts(template);return RETURN_OK;}
@@ -99,6 +99,21 @@ int main(int argc,char **argv) {
     if(opt[2] && (!opt[0] || !opt[1])) {
         puts("IMAGE requires LOAD and UNDELETE.");
         return RETURN_ERROR;
+    }
+#endif
+#ifndef DOLLY_OPERATION_QA
+    if(opt[2]) {
+        if(opt[1]) {
+            puts("Choose HFS or UNDELETE, not both.");
+            return RETURN_ERROR;
+        }
+        BPTR segment=0;
+        uint32_t offset=0;
+        const char *why=opt[0]?dolly_amiga_operation_open(DOLLY_OPERATION_HFS,&segment,&offset):
+                               dolly_amiga_operation_status(DOLLY_OPERATION_HFS);
+        if(segment)UnLoadSeg(segment);
+        puts(why?why:opt[0]?"Loaded HFS descriptor verified.":"Compatible HFS descriptor.");
+        return why?RETURN_FAIL:RETURN_OK;
     }
 #endif
     if(opt[1]) {

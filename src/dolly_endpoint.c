@@ -142,7 +142,12 @@ int dolly_demo_can_start(DollyDemoOperation op,
     if(!target || target->kind==DOLLY_ENDPOINT_NONE)return 0;
     target_mode=dolly_endpoint_mode(target);
     allowed=dolly_allowed_modes(op,1u,source->kind,0u);
-    if(!dolly_mode_allowed(allowed,target_mode))return 0;
+    if(!dolly_mode_allowed(allowed,target_mode) &&
+       !(op==DOLLY_DEMO_COPY &&
+         ((source->kind==DOLLY_ENDPOINT_UNIT && target->kind==DOLLY_ENDPOINT_PARTITION &&
+           target->selected_rdb_dos_type==UINT32_C(0x48465300)) ||
+          (source->kind==DOLLY_ENDPOINT_PARTITION && target->kind==DOLLY_ENDPOINT_UNIT &&
+           source->selected_rdb_dos_type==UINT32_C(0x48465300)))))return 0;
     if(source->kind==DOLLY_ENDPOINT_FILE &&
        target->kind==DOLLY_ENDPOINT_FILE &&
        strcmp(source->path,target->path)==0)return 0;

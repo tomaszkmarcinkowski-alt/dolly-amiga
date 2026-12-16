@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_about.h"
 #include "dolly_amiga_plugin_catalog.h"
 #include "dolly_amiga_warnings.h"
@@ -22,28 +23,25 @@ static const char *processor_model(void) {
 }
 
 int dolly_amiga_about(struct Window *parent) {
-    DollyWarnings rows={.window_title="Dolly - About",.information_only=1};
-    char details[280];
+    DollyWarnings rows={.window_title=DOLLY_TEXT(DIALOG_ABOUT_TITLE),.information_only=1};
+    char details[380];
     DollyAmigaPluginInfo info;
     unsigned index=0;
     int success=0;
     const ULONG available=AvailMem(MEMF_ANY),chip=AvailMem(MEMF_CHIP),fast=AvailMem(MEMF_FAST);
-    snprintf(details,sizeof(details),"%s\nBuild version: " DOLLY_VERSION_NUMBER
-        "\nBuild date: " DOLLY_RELEASE_DATE "\nPlugin ABI: %lu\n"
-        "Processor reported by Exec: %s\n"
-        "Free memory: %lu KiB total\nChip: %lu KiB. Fast: %lu KiB.",
-        DOLLY_WINDOW_TITLE,(unsigned long)DOLLY_PLUGIN_ABI,processor_model(),
+    snprintf(details,sizeof(details),DOLLY_FORMAT(DIALOG_ABOUT_DETAILS, "%s\nBuild version: %s\nBuild date: %s\nPlugin ABI: %lu\nProcessor reported by Exec: %s\nFree memory: %lu KiB total\nChip: %lu KiB. Fast: %lu KiB."),
+        DOLLY_WINDOW_TITLE,DOLLY_VERSION_NUMBER,DOLLY_RELEASE_DATE,(unsigned long)DOLLY_PLUGIN_ABI,processor_model(),
         (unsigned long)(available/1024u),(unsigned long)(chip/1024u),(unsigned long)(fast/1024u));
-    if(!dolly_warning_add(&rows,"Dolly and system",details,NULL))goto done;
+    if(!dolly_warning_add(&rows,DOLLY_TEXT(DIALOG_ABOUT_SYSTEM),details,NULL))goto done;
     while(dolly_amiga_plugin_info(index,&info)) {
         const char *name=strrchr(info.path,'/');
-        snprintf(details,sizeof(details),"%.127s\nModule revision: %lu\nState: %s",
-                 info.path,(unsigned long)info.revision,info.loaded_segments?"Loaded":"Not loaded");
+        snprintf(details,sizeof(details),DOLLY_FORMAT(DIALOG_MODULE_DETAILS, "%.127s\nModule revision: %lu\nState: %s"),
+                 info.path,(unsigned long)info.revision,info.loaded_segments?DOLLY_TEXT(DIALOG_LOADED):DOLLY_TEXT(DIALOG_NOT_LOADED));
         if(!dolly_warning_add(&rows,name?name+1:info.path,details,NULL))goto done;
         ++index;
     }
-    if(!index && !dolly_warning_add(&rows,"Filesystem modules",
-            "No compatible filesystem modules were found at startup.",NULL))goto done;
+    if(!index && !dolly_warning_add(&rows,DOLLY_TEXT(DIALOG_FS_MODULES),
+            DOLLY_TEXT(DIALOG_NO_MODULES),NULL))goto done;
     success=dolly_warnings_review(parent,&rows);
 done:
     dolly_warnings_clear(&rows);

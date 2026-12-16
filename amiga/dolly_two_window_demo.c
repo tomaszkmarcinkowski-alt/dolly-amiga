@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_operation_plugin.h"
 #include "dolly_amiga_frame.h"
 #include "dolly_amiga_group_frame.h"
@@ -63,10 +64,6 @@ struct Device *TimerBase;
 /* dos.library base is initialized by the C runtime; do not replace it. */
 
 #define COUNTER_UPDATE_STEPS 8u
-static const char counter_heading[]="Surface Scan - Sheep Counter";
-static const char image_heading[]="Create Image - Sheep Counter";
-static const char grid_legend_prefix[]="1 block = ";
-static const char show_log_label[]="Show Log";
 #define MAIN_DETAILS_ID 201u
 #define SHEEP_HIDE_ID 203u
 #define SHEEP_COUNT_ID 205u
@@ -91,6 +88,13 @@ static const char show_log_label[]="Show Log";
 #define MAIN_GROUP_STROKE 2
 #define MAIN_GROUP_GAP (2*MAIN_GROUP_MARGIN_X)
 
+/* Window setup and completed summaries are not live-progress work. */
+#if defined(__GNUC__) && !defined(__clang__) && defined(__OPTIMIZE__)
+#define MAIN_UI_SIZE __attribute__((optimize("Os")))
+#else
+#define MAIN_UI_SIZE
+#endif
+
 typedef struct DemoLayout {
     LONG left, right, top, bottom;
     LONG endpoint_button_y,endpoint_frame_y,main_operation_y,main_group_bottom;
@@ -110,7 +114,7 @@ typedef struct DollyDemoView {
     struct Window *window;
     struct Gadget *gadgets;
     struct Gadget *details, *settings, *stop;
-    struct Gadget *start, *hide, *log, *pause, *count, *errors;
+    struct Gadget *start, *log, *pause, *count, *errors;
     const char *action_label,*dismiss_label;
     struct Gadget *device,*target_button;
     struct Gadget *selectors[3],*operation_options[2],*status;
@@ -140,11 +144,11 @@ static struct Menu *settings_menu;
 #define ABOUT_ITEM FULLMENUNUM(1,1,NOSUB)
 
 static struct NewMenu settings_items[]={
-    {NM_TITLE,(STRPTR)"Settings",NULL,0,0,NULL},
-    {NM_ITEM,(STRPTR)"I/O override...",NULL,0,0,NULL},
-    {NM_TITLE,(STRPTR)"Project",NULL,0,0,NULL},
-    {NM_ITEM,(STRPTR)"Resume operation...",NULL,0,0,NULL},
-    {NM_ITEM,(STRPTR)"About...",NULL,0,0,NULL},
+    {NM_TITLE,NULL,NULL,0,0,NULL},
+    {NM_ITEM,NULL,NULL,0,0,NULL},
+    {NM_TITLE,NULL,NULL,0,0,NULL},
+    {NM_ITEM,NULL,NULL,0,0,NULL},
+    {NM_ITEM,NULL,NULL,0,0,NULL},
     {NM_END,NULL,NULL,0,0,NULL}
 };
 static struct DrawInfo *screen_info;
@@ -158,7 +162,8 @@ static unsigned timing_revision;
 static char timing_caption[68];
 static char elapsed_caption[32];
 static DollySurfaceScan surface;
-static DollyAmigaTransfer transfer;
+/* Retain transfer state only for Copy/Restore and their displayed result. */
+static DollyAmigaTransfer *transfer;
 static int transfer_result;
 static UWORD transfer_operation;
 static char transfer_from[72],transfer_to[72];
@@ -172,35 +177,28 @@ static uint64_t transfer_fault_at,transfer_fault_total;
 static DollyDemoView main_view, sheep_view;
 static DollyEndpoint selected_source,selected_target;
 static char source_file_status[64];
-static DollyEndpointPicker source_picker,target_picker;
-static DollyNativeInventoryView inventory_view;
-static STRPTR demo_operations[]={
-    (STRPTR)"Surface Scan",
-    (STRPTR)"Inventory",
-    (STRPTR)"Copy",
-    (STRPTR)"Restore Image",
-    (STRPTR)"Create Image",
-    (STRPTR)"Disk Vet",NULL
+/* Main controls prevent opening a second picker over the active one.
+ * Keep one gadget/list buffer for either role, not two permanent copies. */
+static DollyEndpointPicker *endpoint_picker;
+static DollyEndpoint pending_endpoint;
+enum { PICKER_PENDING_NONE,PICKER_PENDING_SOURCE,PICKER_PENDING_DESTINATION };
+static unsigned pending_endpoint_role;
+static STRPTR demo_operations[7];
+static const DollyMessage demo_descriptions[]={
+    DOLLY_MSG_MAIN_HINT_SCAN,
+    DOLLY_MSG_MAIN_HINT_INFO,
+    DOLLY_MSG_MAIN_HINT_COPY,
+    DOLLY_MSG_MAIN_HINT_RESTORE,
+    DOLLY_MSG_MAIN_HINT_IMAGE,
+    DOLLY_MSG_MAIN_HINT_VET,
+    DOLLY_MSG_MAIN_HINT_RDB
 };
-static const char *demo_descriptions[]={
-    "Read-only scan of source blocks.",
-    "Inspect device and partition layout.",
-    "Copy blocks from source to destination.",
-    "Restore a file image to a destination.",
-    "Create an image file from a selected source.",
-    "Disk Vet: audit OFS/FFS or supported SFS metadata.",
-    "RDB Recovery: review surviving PART evidence without writing."
-};
-static STRPTR image_types[]={(STRPTR)"RAW image",(STRPTR)"IFF DOLY",NULL};
-static STRPTR raw_image_types[]={(STRPTR)"RAW image",NULL};
-static STRPTR compression_types[]={
-    (STRPTR)"Not compressed",(STRPTR)"Fast",(STRPTR)"Compact",NULL
-};
-static STRPTR copy_modes[]={
-    (STRPTR)"Sector-to-sector",(STRPTR)"Smart Copy",(STRPTR)"Clone and resize",NULL
-};
-enum { VET_AUDIT_MODE, VET_RDB_MODE, VET_HISTORY_MODE, VET_MODE_COUNT };
-static STRPTR vet_modes[]={(STRPTR)"Filesystem audit",(STRPTR)"RDB Recovery",(STRPTR)"Undelete",NULL};
+static STRPTR image_types[3];
+static STRPTR raw_image_types[2];
+static STRPTR compression_types[4];
+static STRPTR copy_modes[4];
+enum { VET_AUDIT_MODE, VET_RDB_MODE, VET_HISTORY_MODE, VET_VALIDATE_MODE, VET_UNFORMAT_MODE, VET_MODE_COUNT };
+static STRPTR vet_modes[6];
 static unsigned vet_mode;
 static const char *undelete_unavailable,*diagnostics_unavailable,*rdb_unavailable;
 static unsigned image_type,compression_type,copy_mode;
@@ -237,6 +235,9 @@ static void refresh_convert_source(void) {
     }
 }
 static unsigned source_mode_mask(void) {
+    if(selected_operation==DOLLY_DEMO_DISK_VET && vet_mode==VET_UNFORMAT_MODE)
+        return DOLLY_MODE_BIT(DOLLY_MODE_PHYSICAL)|DOLLY_MODE_BIT(DOLLY_MODE_PARTITION)|
+               DOLLY_MODE_BIT(DOLLY_MODE_FILE);
     if(selected_operation==DOLLY_DEMO_DISK_VET && vet_mode==VET_HISTORY_MODE)
         return DOLLY_MODE_BIT(DOLLY_MODE_FILE);
     if(selected_operation==DOLLY_DEMO_COPY && copy_mode!=0u)
@@ -251,8 +252,14 @@ static unsigned destination_mode_mask(void) {
         return 0u;
     if(selected_operation==DOLLY_DEMO_COPY && copy_mode!=0u)
         return dolly_smart_copy_modes();
-    return dolly_allowed_modes((DollyDemoOperation)selected_operation,
-                               1u,selected_source.kind,berserk_mode);
+    unsigned modes=dolly_allowed_modes((DollyDemoOperation)selected_operation,
+                                      1u,selected_source.kind,berserk_mode);
+    if(selected_operation==DOLLY_DEMO_COPY && selected_source.kind==DOLLY_ENDPOINT_UNIT)
+        modes|=DOLLY_MODE_BIT(DOLLY_MODE_PARTITION);
+    if(selected_operation==DOLLY_DEMO_COPY && selected_source.kind==DOLLY_ENDPOINT_PARTITION &&
+       selected_source.selected_rdb_dos_type==UINT32_C(0x48465300) && AslBase)
+        modes|=DOLLY_MODE_BIT(DOLLY_MODE_PHYSICAL);
+    return modes;
 }
 
 static int destination_button_available(void) {
@@ -265,13 +272,45 @@ static int destination_button_available(void) {
 static DollyEndpointMode medium_modes[2]={DOLLY_MODE_PHYSICAL,DOLLY_MODE_PHYSICAL};
 static int main_cycle_rebuild;
 static STRPTR blank_cycle_labels[]={(STRPTR)"",NULL};
-static const char *const selector_titles[]={"Operation","Source","Destination"};
-static STRPTR medium_names[]={
-    (STRPTR)"Physical device",(STRPTR)"Logical device",
-    (STRPTR)"Partition",(STRPTR)"File"
-};
+static const char *selector_titles[3];
+static STRPTR medium_names[4];
 
-static void prepare_medium_modes(DollyDemoView *v) {
+static void localize_main_controls(void) {
+    settings_items[0].nm_Label=(STRPTR)DOLLY_TEXT(SETTINGS);
+    settings_items[1].nm_Label=(STRPTR)DOLLY_TEXT(IO_OVERRIDE);
+    settings_items[2].nm_Label=(STRPTR)DOLLY_TEXT(PROJECT);
+    settings_items[3].nm_Label=(STRPTR)DOLLY_TEXT(RESUME_OPERATION);
+    settings_items[4].nm_Label=(STRPTR)DOLLY_TEXT(ABOUT);
+    demo_operations[0]=(STRPTR)DOLLY_TEXT(SURFACE_SCAN);
+    demo_operations[1]=(STRPTR)DOLLY_TEXT(INFORMATION);
+    demo_operations[2]=(STRPTR)DOLLY_TEXT(COPY);
+    demo_operations[3]=(STRPTR)DOLLY_TEXT(RESTORE_IMAGE);
+    demo_operations[4]=(STRPTR)DOLLY_TEXT(CREATE_IMAGE);
+    demo_operations[5]=(STRPTR)DOLLY_TEXT(DISK_VET);
+    image_types[0]=(STRPTR)DOLLY_TEXT(RAW_IMAGE);
+    image_types[1]=(STRPTR)"IFF DOLY";
+    raw_image_types[0]=(STRPTR)DOLLY_TEXT(RAW_IMAGE);
+    compression_types[0]=(STRPTR)DOLLY_TEXT(NOT_COMPRESSED);
+    compression_types[1]=(STRPTR)DOLLY_TEXT(FAST);
+    compression_types[2]=(STRPTR)DOLLY_TEXT(COMPACT);
+    copy_modes[0]=(STRPTR)DOLLY_TEXT(SECTOR_COPY);
+    copy_modes[1]=(STRPTR)DOLLY_TEXT(SMART_COPY);
+    copy_modes[2]=(STRPTR)DOLLY_TEXT(CLONE_RESIZE);
+    vet_modes[0]=(STRPTR)DOLLY_TEXT(FS_AUDIT);
+    vet_modes[1]=(STRPTR)DOLLY_TEXT(RDB_RECOVERY);
+    vet_modes[2]=(STRPTR)DOLLY_TEXT(UNDELETE);
+    vet_modes[3]=(STRPTR)DOLLY_TEXT(VALIDATE_FFS);
+    vet_modes[4]=(STRPTR)DOLLY_TEXT(UNFORMAT);
+    selector_titles[0]=DOLLY_TEXT(OPERATION);
+    selector_titles[1]=DOLLY_TEXT(SOURCE);
+    selector_titles[2]=DOLLY_TEXT(DESTINATION);
+    medium_names[0]=(STRPTR)DOLLY_TEXT(PHYSICAL_DEVICE);
+    medium_names[1]=(STRPTR)DOLLY_TEXT(LOGICAL_DEVICE);
+    medium_names[2]=(STRPTR)DOLLY_TEXT(PARTITION);
+    medium_names[3]=(STRPTR)DOLLY_TEXT(FILE);
+}
+
+static MAIN_UI_SIZE void prepare_medium_modes(DollyDemoView *v) {
     const unsigned masks[]={source_mode_mask(),destination_mode_mask()};
     unsigned role,mode;
     for(role=0;role<2u;++role) {
@@ -296,7 +335,7 @@ static void prepare_medium_modes(DollyDemoView *v) {
     }
 }
 #define DEMO_WINDOW_PAD_Y 2
-static LONG place_main_rows(DemoLayout *d,const struct TextFont *font) {
+static MAIN_UI_SIZE LONG place_main_rows(DemoLayout *d,const struct TextFont *font) {
     const LONG margin_y=dolly_amiga_group_margin_y(screen_info);
     LONG row=d->selector_h=dolly_amiga_group_gadget_height(font);
     d->main_operation_y=d->top+margin_y;
@@ -315,35 +354,50 @@ static LONG place_main_rows(DemoLayout *d,const struct TextFont *font) {
     d->main_status_bottom=d->main_status_y+row+1+2*margin_y+MAIN_GROUP_STROKE;
     return d->main_status_bottom+1-d->top;
 }
-static LONG main_selector_width(struct RastPort *rp) {
-    LONG width=0;
-    unsigned i;
-    static const char *const extra_labels[]={
-        "<not required>","Destination...",
-        "Sector-to-sector","Clone and resize","Not compressed"
-    };
-    for(i=0;i<sizeof(extra_labels)/sizeof(extra_labels[0]);++i) {
-        LONG label=TextLength(rp,(STRPTR)extra_labels[i],strlen(extra_labels[i]));
-        if(label>width)width=label;
+static MAIN_UI_SIZE LONG main_label_width(struct RastPort *rp,const char *label,LONG padding) {
+    return TextLength(rp,(STRPTR)label,strlen(label))+padding;
+}
+
+static MAIN_UI_SIZE void main_group_widths(struct RastPort *rp,uint32_t widths[3]) {
+    STRPTR *const operation_cycles[]={demo_operations,vet_modes,copy_modes,
+                                    image_types,compression_types};
+    const char *const conversion_labels[]={DOLLY_TEXT(CONVERT_TO_FLAT),
+        DOLLY_TEXT(CONVERT_TO_DLY),DOLLY_TEXT(CONVERT_IMAGE)};
+    const char *const source_buttons[]={DOLLY_TEXT(SOURCE_BUTTON),DOLLY_TEXT(START),
+        DOLLY_TEXT(PAUSE),DOLLY_TEXT(RESUME)};
+    const char *const target_labels[]={DOLLY_TEXT(DESTINATION_BUTTON),DOLLY_TEXT(STOP),
+        DOLLY_TEXT(NOT_REQUIRED)};
+    LONG operation_width=main_label_width(rp,DOLLY_TEXT(SETTINGS),12);
+    LONG source_width=0,target_width=0;
+    const LONG inset=2*dolly_amiga_group_inset_x(screen_info);
+    LONG details=2*main_label_width(rp,DOLLY_TEXT(DETAILS),12);
+    unsigned i,j;
+    for(i=0;i<sizeof(operation_cycles)/sizeof(operation_cycles[0]);++i)
+        for(j=0;operation_cycles[i][j];++j) {
+            LONG w=main_label_width(rp,(const char *)operation_cycles[i][j],30);
+            if(w>operation_width)operation_width=w;
+        }
+    for(i=0;i<sizeof(conversion_labels)/sizeof(conversion_labels[0]);++i) {
+        LONG w=main_label_width(rp,conversion_labels[i],30);
+        if(w>operation_width)operation_width=w;
     }
     for(i=0;i<4u;++i) {
-        LONG label=TextLength(rp,medium_names[i],strlen((const char *)medium_names[i]));
-        if(label>width)width=label;
+        LONG w=main_label_width(rp,(const char *)medium_names[i],30);
+        if(w>source_width)source_width=w;
     }
-    for(i=0;demo_operations[i];++i) {
-        LONG label=TextLength(rp,demo_operations[i],strlen((const char *)demo_operations[i]));
-        if(label>width)width=label;
+    target_width=source_width;
+    for(i=0;i<sizeof(source_buttons)/sizeof(source_buttons[0]);++i) {
+        LONG w=main_label_width(rp,source_buttons[i],12);
+        if(w>source_width)source_width=w;
     }
-    for(i=0;vet_modes[i];++i) {
-        LONG label=TextLength(rp,vet_modes[i],strlen((const char *)vet_modes[i]));
-        if(label>width)width=label;
+    for(i=0;i<sizeof(target_labels)/sizeof(target_labels[0]);++i) {
+        LONG w=main_label_width(rp,target_labels[i],12);
+        if(w>target_width)target_width=w;
     }
-    {
-        LONG details=2*(TextLength(rp,(STRPTR)"Details",7)+12);
-        width+=30;
-        if(width<details)width=details;
-    }
-    return 3*(width+2*dolly_amiga_group_inset_x(screen_info))+2*MAIN_GROUP_GAP;
+    widths[0]=(uint32_t)(operation_width+inset);
+    widths[1]=(uint32_t)(source_width+inset);
+    widths[2]=(uint32_t)(target_width+inset);
+    if((uint32_t)details>widths[2])widths[2]=(uint32_t)details;
 }
 
 static void text_copy(char *dst,size_t cap,const char *src) {
@@ -362,7 +416,7 @@ static void format_endpoint(char *out,size_t cap,const DollyEndpoint *e) {
     char driver[DOLLY_PHYS_DRIVER_LEN];
     ULONG unit;
     if(e->kind==DOLLY_ENDPOINT_NONE) {
-        text_copy(out,cap,"<not selected>");
+        text_copy(out,cap,DOLLY_TEXT(MAIN_NOT_SELECTED));
     } else if(e->kind==DOLLY_ENDPOINT_FILE) {
         text_copy(out,cap,endpoint_basename(e->path));
     } else if((e->kind==DOLLY_ENDPOINT_UNIT || e->kind==DOLLY_ENDPOINT_PARTITION) &&
@@ -372,7 +426,7 @@ static void format_endpoint(char *out,size_t cap,const DollyEndpoint *e) {
             snprintf(out,cap,"%s:%lu:%u",driver,(unsigned long)unit,
                      (unsigned)e->partition+1u);
         else snprintf(out,cap,"%s:%lu",driver,(unsigned long)unit);
-    } else text_copy(out,cap,e->path[0]?e->path:"<unresolved>");
+    } else text_copy(out,cap,e->path[0]?e->path:DOLLY_TEXT(MAIN_UNKNOWN));
 }
 /* Text is pre-clipped against the live system font. Some early
  * GadTools versions do not implement later clipping attributes.
@@ -396,6 +450,13 @@ static CopyBackend selected_copy_backend(void) {
     const uint64_t source_bytes=selected_source.partition_length_bytes;
     const uint64_t target_bytes=selected_target.partition_length_bytes;
     const int resize=copy_mode==2u;
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    if(resize && type==UINT32_C(0x48465300) &&
+       selected_source.kind==DOLLY_ENDPOINT_PARTITION &&
+       selected_target.kind==DOLLY_ENDPOINT_PARTITION &&
+       selected_target.selected_rdb_dos_type==type)
+        return dolly_amiga_operation_status(DOLLY_OPERATION_HFS)?COPY_BACKEND_UNAVAILABLE:COPY_BACKEND_MODULE;
+#endif
     const uint32_t capabilities=dolly_amiga_plugin_capabilities(type);
     if(capabilities&dolly_plugin_copy_slots(resize,source_bytes,target_bytes))
         return COPY_BACKEND_MODULE;
@@ -416,7 +477,24 @@ static void refresh_vet_plugins(void) {
 }
 
 static const char *vet_audit_unavailable(void) {
-    if(selected_operation!=DOLLY_DEMO_DISK_VET || vet_mode!=VET_AUDIT_MODE)return NULL;
+    if(selected_operation!=DOLLY_DEMO_DISK_VET)return NULL;
+    if(vet_mode==VET_UNFORMAT_MODE) {
+        if(!AslBase)return "Unformat requires asl.library.";
+        if(selected_source.kind==DOLLY_ENDPOINT_FILE)return NULL;
+        if(dolly_amiga_unformat_reference_selected(&selected_source))
+            return audit_plugin_errors[selected_source.selected_rdb_dos_type==UINT32_C(0x50465303)?2:1];
+        if(audit_plugin_errors[0])return audit_plugin_errors[0];
+        const uint32_t type=selected_source.selected_rdb_dos_type;
+        return type && (type<UINT32_C(0x444f5300) || type>UINT32_C(0x444f5307))?
+               "Unformat needs an OFS/FFS, SFS/0 or SFS/2 RDB partition.":NULL;
+    }
+    if(vet_mode==VET_VALIDATE_MODE) {
+        if(audit_plugin_errors[0])return audit_plugin_errors[0];
+        const uint32_t type=selected_source.selected_rdb_dos_type;
+        return type && dolly_amiga_vet_plugin_id(type)!=DOLLY_OPERATION_OFS_FFS_VET?
+               "Validate OFS/FFS requires an OFS/FFS source.":NULL;
+    }
+    if(vet_mode!=VET_AUDIT_MODE)return NULL;
     const uint32_t id=dolly_amiga_vet_plugin_id(selected_source.selected_rdb_dos_type);
     for(unsigned i=0;i<3u;++i)
         if(id==audit_plugins[i])return audit_plugin_errors[i];
@@ -428,7 +506,7 @@ static const char *vet_audit_unavailable(void) {
 static unsigned plugin_notice_count;
 static void show_plugin_notice(const char *body) {
     ++plugin_notice_count;
-    dolly_amiga_easy_request(main_view.window,"Dolly - Plugin unavailable",body,"OK",NULL,NULL);
+    dolly_amiga_easy_request(main_view.window,DOLLY_TEXT(MAIN_PLUGIN_UNAVAILABLE),body,"OK",NULL,NULL);
 }
 
 static int can_start_operation(void) {
@@ -458,7 +536,7 @@ static uint64_t diagnostic_current,diagnostic_total;
 
 static int main_controls_busy(void) {
     return operation_active() || diagnostic_view!=DOLLY_DIAGNOSTIC_VIEW_CLOSED ||
-           source_picker.window || target_picker.window;
+           endpoint_picker;
 }
 
 typedef struct DollyOperationOption {
@@ -478,9 +556,12 @@ static unsigned operation_options(DollyOperationOption options[2]) {
         return 2;
     case DOLLY_DEMO_COPY:
         if(converting_files()) {
-            static STRPTR to_flat[]={(STRPTR)"Convert to flat",NULL};
-            static STRPTR to_dly[]={(STRPTR)"Convert to IFF DOLY",NULL};
-            static STRPTR not_valid[]={(STRPTR)"Convert image",NULL};
+            static STRPTR to_flat[2];
+            to_flat[0]=(STRPTR)DOLLY_TEXT(CONVERT_TO_FLAT);
+            static STRPTR to_dly[2];
+            to_dly[0]=(STRPTR)DOLLY_TEXT(CONVERT_TO_DLY);
+            static STRPTR not_valid[2];
+            not_valid[0]=(STRPTR)DOLLY_TEXT(CONVERT_IMAGE);
             options[0]=(DollyOperationOption){MAIN_COPY_MODE_ID,
                 !conversion_source_valid?not_valid:
                 convert_target_format()==DOLLY_IMAGE_RAW?to_flat:to_dly,0,1};
@@ -499,9 +580,9 @@ static unsigned operation_options(DollyOperationOption options[2]) {
 }
 
 static const char *action_label(int main_window) {
-    if(operation.state==DOLLY_OP_PAUSED)return "Resume";
-    if(operation.state==DOLLY_OP_RUNNING || !main_window)return "Pause";
-    return "Start";
+    if(operation.state==DOLLY_OP_PAUSED)return DOLLY_TEXT(RESUME);
+    if(operation.state==DOLLY_OP_RUNNING || !main_window)return DOLLY_TEXT(PAUSE);
+    return DOLLY_TEXT(START);
 }
 static int quit_blocked;
 static const char *image_source_name(void) {
@@ -510,8 +591,23 @@ static const char *image_source_name(void) {
     const char *partition=unit?strstr(unit+8," / "):NULL;
     return partition?partition+3:source;
 }
+static void release_transfer_state(void) {
+    if(transfer) {
+        dolly_amiga_transfer_close(transfer);
+        free(transfer);
+        transfer=NULL;
+    }
+    transfer_result=0;
+}
+static int allocate_transfer_state(struct Window *parent) {
+    transfer=calloc(1,sizeof(*transfer));
+    if(transfer)return 1;
+    dolly_warnings_blocked(parent,DOLLY_TEXT(MAIN_TRANSFER_BLOCKED),
+                           DOLLY_TEXT(MAIN_TRANSFER_NO_MEM));
+    return 0;
+}
 static int validating_restore(void) {
-    return transfer.opened && transfer.job.source_checked<transfer.job.source_check_bytes;
+    return transfer && transfer->opened && transfer->job.source_checked<transfer->job.source_check_bytes;
 }
 
 static void open_operation_clock(void) {
@@ -544,7 +640,7 @@ static uint64_t operation_payload_bytes(void) {
     if(image_result)
         return image.reader.processed>=image.resume_until?
                (image.reader.processed-image.resume_until)*image.reader.sector_bytes:0;
-    return transfer.job.processed-transfer.job.resume_committed;
+    return transfer?transfer->job.processed-transfer->job.resume_committed:0u;
 }
 
 static void format_duration(char text[32],uint64_t seconds) {
@@ -603,70 +699,73 @@ static void finish_operation_timing(void) {
 
 static unsigned transfer_check_percent(void) {
     if(validating_restore()) {
-        uint32_t sector=transfer.target.sector_bytes;
-        return (unsigned)((transfer.job.source_checked/sector)*100u/
-                          (transfer.job.source_check_bytes/sector));
+        uint32_t sector=transfer->target.sector_bytes;
+        return (unsigned)((transfer->job.source_checked/sector)*100u/
+                          (transfer->job.source_check_bytes/sector));
     }
     return 100u;
 }
 
 static void update_main_status(void) {
+    const DollyAmigaTransfer *const t=transfer;
     int need=dolly_demo_needs_target((DollyDemoOperation)selected_operation);
     int can=can_start_operation();
     if(quit_blocked && operation_active())
         text_copy(main_view.status_label,sizeof(main_view.status_label),
-                  "Operation in progress. Cannot quit.");
+                  DOLLY_TEXT(MAIN_BUSY_QUIT));
     else if(operation.state==DOLLY_OP_PAUSED)
-        text_copy(main_view.status_label,sizeof(main_view.status_label),"Operation paused.");
+        text_copy(main_view.status_label,sizeof(main_view.status_label),DOLLY_TEXT(MAIN_PAUSED));
     else if(converting_files() && conversion_result)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   conversion.failure?conversion.failure:
-                  operation.state==DOLLY_OP_COMPLETED?"Image conversion complete.":
-                  operation.state==DOLLY_OP_CANCELLED?"Conversion cancelled.":
-                  "Converting and verifying image...");
+                  operation.state==DOLLY_OP_COMPLETED?DOLLY_TEXT(MAIN_CONVERTED):
+                  operation.state==DOLLY_OP_CANCELLED?DOLLY_TEXT(MAIN_CONVERT_CANCELLED):
+                  DOLLY_TEXT(MAIN_CONVERT_VERIFY));
     else if(transfer_result && selected_operation==transfer_operation) {
-        if(transfer.failure)
+        if(t->failure)
             snprintf(main_view.status_label,sizeof(main_view.status_label),"%.*s%s",
-                     transfer.destination_reload_needed?43:63,transfer.failure,
-                     transfer.destination_reload_needed?" Reboot to remount.":"");
+                     t->destination_reload_needed?43:63,t->failure,
+                     t->destination_reload_needed?DOLLY_TEXT(MAIN_REMOUNT):"");
         else if(operation.state==DOLLY_OP_COMPLETED) {
-            if(transfer.sfs_export_path[0])
+            if(t->sfs_export_path[0])
                 snprintf(main_view.status_label,sizeof(main_view.status_label),
-                         "SFS working image saved: %.35s",transfer.sfs_export_path);
-            else if(transfer.mount_skipped) {
+                         "SFS working image saved: %.35s",t->sfs_export_path);
+            else if(t->mount_skipped) {
                 char summary[88];
                 snprintf(summary,sizeof(summary),
                          "Copy complete: %.8s -> %.8s. Mounted %u, skipped %u.",
-                         transfer_from,transfer_to,transfer.mounted_count,transfer.mount_skipped);
+                         transfer_from,transfer_to,t->mounted_count,t->mount_skipped);
                 text_copy(main_view.status_label,sizeof(main_view.status_label),summary);
-            } else if(transfer.destination_reload_needed)
+            } else if(t->destination_reload_needed)
                 snprintf(main_view.status_label,sizeof(main_view.status_label),
                          "Copy complete: %.12s -> %.12s. Reboot to remount.",
                          transfer_from,transfer_to);
-            else if(transfer.mounted_count)
+            else if(t->mounted_count)
                 snprintf(main_view.status_label,sizeof(main_view.status_label),
                          "Copy complete: %.10s -> %.10s. Mounted: %u.",
-                         transfer_from,transfer_to,transfer.mounted_count);
+                         transfer_from,transfer_to,t->mounted_count);
             else
                 snprintf(main_view.status_label,sizeof(main_view.status_label),
                          "Copy complete: %.20s -> %.23s",transfer_from,transfer_to);
         }
         else if(operation.state==DOLLY_OP_CANCELLED)
             text_copy(main_view.status_label,sizeof(main_view.status_label),
-                      transfer.destination_reload_needed?
-                         (transfer.may_have_written?"Stopped. Target partly written. Reboot to remount.":
+                      t->destination_reload_needed?
+                         (t->may_have_written?"Stopped. Target partly written. Reboot to remount.":
                                                    "Stopped before writing. Reboot to remount."):
-                      transfer.may_have_written?"Stopped. Destination may be partly overwritten.":
+                      t->may_have_written?"Stopped. Destination may be partly overwritten.":
                                                 "Stopped. No sectors were written.");
         else if(operation.state==DOLLY_OP_RUNNING && transfer_check_percent()<100u)
             snprintf(main_view.status_label,sizeof(main_view.status_label),
-                     "%s: %u%%",transfer.job.resume_read?"Checking checkpoint":
-                               "Validating IFF DOLY",transfer_check_percent());
+                     "%s: %u%%",t->job.resume_read?DOLLY_TEXT(MAIN_CHECKPOINT):
+                               t->hfs_projection?DOLLY_TEXT(MAIN_VERIFY_HFS):
+                               t->whole_apple?DOLLY_TEXT(MAIN_VERIFY_APPLE):DOLLY_TEXT(MAIN_VERIFY_DOLY),transfer_check_percent());
         else if(operation.state==DOLLY_OP_RUNNING)
             snprintf(main_view.status_label,sizeof(main_view.status_label),
                      "%s: %.18s -> %.21s",
-                     transfer.sfs_export_path[0]?"Saving SFS copy":transfer.restoring?"Writing image":
-                     transfer.resizing?"Cloning partition":"Copying sectors",transfer_from,transfer_to);
+                     t->sfs_export_path[0]?DOLLY_TEXT(MAIN_SAVE_SFS):t->hfs_projection?DOLLY_TEXT(MAIN_WRITE_HFS):
+                     t->restoring?DOLLY_TEXT(MAIN_WRITE_IMAGE):
+                     t->resizing?DOLLY_TEXT(MAIN_CLONING):DOLLY_TEXT(MAIN_COPY_SECTORS),transfer_from,transfer_to);
     }
     else if(selected_operation==DOLLY_DEMO_CREATE_IMAGE && image_result && image.failure)
         text_copy(main_view.status_label,sizeof(main_view.status_label),image.failure);
@@ -676,18 +775,18 @@ static void update_main_status(void) {
                  "Copy complete: %.20s -> %.23s",image_source_name(),image.name);
     else if(selected_operation==DOLLY_DEMO_CREATE_IMAGE && image_result &&
             operation.state==DOLLY_OP_CANCELLED)
-        text_copy(main_view.status_label,sizeof(main_view.status_label),"Image cancelled.");
+        text_copy(main_view.status_label,sizeof(main_view.status_label),DOLLY_TEXT(MAIN_IMAGE_CANCELLED));
     else if((selected_operation==DOLLY_DEMO_SCAN || selected_operation==DOLLY_DEMO_INVENTORY) && diagnostics_unavailable)
         text_copy(main_view.status_label,sizeof(main_view.status_label),diagnostics_unavailable);
     else if(scan_result && selected_operation==DOLLY_DEMO_SCAN && surface.failure)
         text_copy(main_view.status_label,sizeof(main_view.status_label),surface.failure);
     else if(scan_result && selected_operation==DOLLY_DEMO_SCAN &&
             operation.state==DOLLY_OP_COMPLETED)
-        sprintf(main_view.status_label,"Scan complete: %lu unreadable sectors.",
+        snprintf(main_view.status_label,sizeof(main_view.status_label),DOLLY_FORMAT(MAIN_SCAN_COMPLETE,"Scan complete: %lu unreadable sectors."),
                 (unsigned long)operation.errors);
     else if(scan_result && selected_operation==DOLLY_DEMO_SCAN &&
             operation.state==DOLLY_OP_CANCELLED)
-        sprintf(main_view.status_label,"Scan stopped: %lu unreadable sectors.",
+        snprintf(main_view.status_label,sizeof(main_view.status_label),DOLLY_FORMAT(MAIN_SCAN_STOPPED,"Scan stopped: %lu unreadable sectors."),
                 (unsigned long)operation.errors);
     else if(operation.state==DOLLY_OP_RUNNING) {
         const char *kind=selected_source.kind==DOLLY_ENDPOINT_PARTITION?"partition":
@@ -703,7 +802,7 @@ static void update_main_status(void) {
                      "Scanning %s: %.38s",kind,surface.source_path);
         else
             text_copy(main_view.status_label,sizeof(main_view.status_label),
-                      "Operation in progress.");
+                      DOLLY_TEXT(MAIN_BUSY));
     }
     else if(converting_files()) {
         const char *detail=!conversion_source_valid?
@@ -713,7 +812,7 @@ static void update_main_status(void) {
                 (convert_target_format()==DOLLY_IMAGE_RAW?
                       "IFF DOLY source. Choose a new flat image file.":
                       "Flat RAW/HDF/ADF source. Choose a new IFF DOLY file."):
-            can?"Ready to convert disk image.":"Choose a different destination file.";
+            can?DOLLY_TEXT(MAIN_READY_CONVERT):DOLLY_TEXT(MAIN_OTHER_TARGET);
         text_copy(main_view.status_label,sizeof(main_view.status_label),detail);
     }
     else if(vet_audit_unavailable())
@@ -727,30 +826,33 @@ static void update_main_status(void) {
         text_copy(main_view.status_label,sizeof(main_view.status_label),source_file_status);
     else if(selected_operation==DOLLY_DEMO_INVENTORY && can)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
-                  "Ready for read-only Inventory.");
+                  DOLLY_TEXT(MAIN_READY_INFO));
     else if(selected_operation==DOLLY_DEMO_DISK_VET)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   can?(vet_mode==VET_HISTORY_MODE?"Ready to scan for deleted files (read-only).":
-                       "Ready for read-only filesystem audit."):
+                       vet_mode==VET_VALIDATE_MODE?"Ready for independent read-only OFS/FFS validation.":
+                       vet_mode==VET_UNFORMAT_MODE?"Ready to analyze the selected disk or image.":
+                       DOLLY_TEXT(MAIN_READY_AUDIT)):
                        vet_mode==VET_HISTORY_MODE?"Select a RAW, ADF or RDB HDF image.":
+                       vet_mode==VET_UNFORMAT_MODE?"Select an OFS/FFS or SFS partition, or a disk image.":
                        "Select a disk, partition, logical device or image.");
     else if(selected_operation==DOLLY_DEMO_RDB_RECOVERY)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
-                  can?"Ready for read-only RDB Recovery.":"Select an offline disk or a plain RAW/HDF image.");
+                  can?DOLLY_TEXT(MAIN_READY_RDB):"Select an offline disk or a plain RAW/HDF image.");
     else if(!selected_source.kind)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
-                  "Choose source.");
+                  DOLLY_TEXT(MAIN_PICK_SOURCE));
     else if(!dolly_mode_allowed(source_mode_mask(),
                                 dolly_endpoint_mode(&selected_source)))
         text_copy(main_view.status_label,sizeof(main_view.status_label),
-                  "Source incompatible. Choose a new source.");
+                  DOLLY_TEXT(MAIN_SOURCE_INCOMPATIBLE));
     else if(need && !selected_target.kind)
         text_copy(main_view.status_label,sizeof(main_view.status_label),
-                  "Choose destination.");
+                  DOLLY_TEXT(MAIN_PICK_TARGET));
     else if(need && !dolly_mode_allowed(destination_mode_mask(),
                                     dolly_endpoint_mode(&selected_target)))
         text_copy(main_view.status_label,sizeof(main_view.status_label),
-                  "Destination incompatible. Choose again.");
+                  DOLLY_TEXT(MAIN_TARGET_INCOMPATIBLE));
     else if(selected_operation==DOLLY_DEMO_COPY && copy_mode!=0) {
         const CopyBackend backend=selected_copy_backend();
         const uint32_t type=selected_source.selected_rdb_dos_type;
@@ -777,14 +879,14 @@ static void update_main_status(void) {
     else
         text_copy(main_view.status_label,sizeof(main_view.status_label),
                   selected_operation==DOLLY_DEMO_SCAN?
-                  "Ready for read-only Surface Scan.":
+                  DOLLY_TEXT(MAIN_READY_SCAN):
                   selected_operation==DOLLY_DEMO_CREATE_IMAGE?
-                  "Ready to create image.":"Ready. No disk I/O.");
+                  DOLLY_TEXT(MAIN_READY_IMAGE):DOLLY_TEXT(MAIN_READY));
     format_endpoint(main_view.source_label,sizeof(main_view.source_label),
                     &selected_source);
     if(need)
         format_endpoint(main_view.target_label,sizeof(main_view.target_label),&selected_target);
-    else text_copy(main_view.target_label,sizeof(main_view.target_label),"<not required>");
+    else text_copy(main_view.target_label,sizeof(main_view.target_label),DOLLY_TEXT(NOT_REQUIRED));
     if(main_view.window) {
         DemoLayout *d=&main_view.l;
         clip_main(main_view.source_label,d->selector_w[1]-8);
@@ -803,16 +905,16 @@ static const char *main_group_hint(const DollyDemoView *v) {
         return selected_operation==DOLLY_DEMO_COPY && copy_mode?
                (copy_mode==1?"Copy or preview allocated blocks.":
                              "Clone Source to a different size Destination."):
-               demo_descriptions[selected_operation];
+               dolly_amiga_text(demo_descriptions[selected_operation]);
     if(x>=d->group_left[1] && x<=d->group_right[1])
         return medium_modes[0]==DOLLY_MODE_FILE?
-               "Choose the source image file.":
+               DOLLY_TEXT(MAIN_SELECT_SOURCE_IMAGE):
                "Choose the device, volume or partition to read.";
     if(x>=d->group_left[2] && x<=d->group_right[2]) {
         if(!dolly_demo_needs_target((DollyDemoOperation)selected_operation))
-            return "This operation does not require a destination.";
+            return DOLLY_TEXT(MAIN_NO_TARGET);
         return medium_modes[1]==DOLLY_MODE_FILE?
-               "Choose an image file to write.":
+               DOLLY_TEXT(MAIN_SELECT_TARGET_IMAGE):
                "Choose the device, volume or partition to write.";
     }
     return NULL;
@@ -873,10 +975,10 @@ static void progress_counts(uint64_t *current,uint64_t *total) {
         *current=(unsigned)bitmap_progress;
         *total=100u;
     } else if(validating_restore()) {
-        uint32_t sector=transfer.target.sector_bytes;
-        *current=transfer.job.source_checked/sector;
-        *total=transfer.job.source_check_bytes/sector;
-    } else if(image.file && image.resume_buffer) {
+        uint32_t sector=transfer->target.sector_bytes;
+        *current=transfer->job.source_checked/sector;
+        *total=transfer->job.source_check_bytes/sector;
+    } else if(dolly_image_active(&image) && image.resume_buffer) {
         *current=image.resume_checked;
         *total=image.resume_until;
     }
@@ -935,11 +1037,11 @@ static LONG sheep_block_width(struct RastPort *rp) {
 }
 static LONG sheep_error_width(struct RastPort *rp) {
     LONG width=6*digit_width(rp)+12;
-    LONG heading=TextLength(rp,(STRPTR)"Errors:",7);
+    LONG heading=TextLength(rp,(STRPTR)DOLLY_TEXT(MAIN_ERRORS),strlen(DOLLY_TEXT(MAIN_ERRORS)));
     return width>heading?width:heading;
 }
 static unsigned sheep_progress(void) {
-    if(!sheep_view.window)return 0;
+    if(!sheep_view.window || sheep_view.gadgets_detached)return 0;
     uint64_t done,total;
     progress_counts(&done,&total);
     return dolly_sheep_grid_rank(done,total,dolly_sheep_grid_count(sheep_view.l.grid,total));
@@ -952,7 +1054,7 @@ static void fit_grid(DemoLayout *d) {
         grid_gap(pixel_y,pixel_x),pixel_x,pixel_y);
     d->grid_border_x=pixel_x==pixel_y?1:2;
 }
-static int calculate_layout(DollyDemoView *v,int main_window) {
+static MAIN_UI_SIZE int calculate_layout(DollyDemoView *v,int main_window) {
     struct Window *w=v->window;
     DemoLayout d;
     LONG avail_w,avail_h;
@@ -978,20 +1080,24 @@ static int calculate_layout(DollyDemoView *v,int main_window) {
         const LONG span=avail_w;
         const LONG usable=span-2*MAIN_GROUP_GAP;
         const LONG inset=dolly_amiga_group_inset_x(screen_info);
-        if(span<main_selector_width(w->RPort) ||
+        uint32_t minimum[3],widths[3];
+        LONG x=0;
+        main_group_widths(w->RPort,minimum);
+        if(usable<0 || !dolly_gui_fit_three_columns((uint32_t)usable,minimum,widths) ||
            avail_h<place_main_rows(&d,w->RPort->Font))return 0;
         for(column=0;column<3u;++column) {
-            const LONG x=(LONG)column*usable/3,end=(LONG)(column+1u)*usable/3;
+            const LONG width=(LONG)widths[column];
             d.group_left[column]=edge+x+(LONG)column*MAIN_GROUP_GAP;
-            d.group_right[column]=d.group_left[column]+end-x-1;
+            d.group_right[column]=d.group_left[column]+width-1;
             d.selector_x[column]=d.group_left[column]+inset;
-            d.selector_w[column]=end-x-2*inset;
+            d.selector_w[column]=width-2*inset;
+            x+=width;
         }
         d.details_w=(d.selector_w[2]+2*inset)/2;
         d.details_x=d.selector_x[2]+d.selector_w[2]-d.details_w;
         d.main_status_left=d.left+inset;
         d.main_status_right=d.right-inset;
-        d.progress_x=d.main_status_left+TextLength(w->RPort,(STRPTR)"Progress:",9)+8;
+        d.progress_x=d.main_status_left+TextLength(w->RPort,(STRPTR)DOLLY_TEXT(PROGRESS),strlen(DOLLY_TEXT(PROGRESS)))+8;
     } else {
         if(avail_w<248 || avail_h<140)return 0;
         const DollyAmigaProgressFooter footer=
@@ -1014,7 +1120,7 @@ static int calculate_layout(DollyDemoView *v,int main_window) {
     v->l=d;
     return 1;
 }
-static struct Gadget *make_button(struct Gadget *last,DollyDemoView *v,
+static MAIN_UI_SIZE struct Gadget *make_button(struct Gadget *last,DollyDemoView *v,
                                   UWORD id,LONG x,LONG y,LONG width,
                                   const char *title) {
     struct NewGadget ng;
@@ -1038,7 +1144,7 @@ static struct Gadget *make_button(struct Gadget *last,DollyDemoView *v,
                           (id==MAIN_TARGET_ID && !destination_button_available())),
                         TAG_DONE);
 }
-static struct Gadget *make_number(struct Gadget *last,DollyDemoView *v,
+static MAIN_UI_SIZE struct Gadget *make_number(struct Gadget *last,DollyDemoView *v,
                                   UWORD id,LONG x,LONG y,LONG width,
                                   ULONG value) {
     struct NewGadget ng;
@@ -1054,7 +1160,7 @@ static struct Gadget *make_number(struct Gadget *last,DollyDemoView *v,
     return CreateGadget(NUMBER_KIND,last,&ng,
                         GTNM_Number,value,GTNM_Border,TRUE,TAG_DONE);
 }
-static struct Gadget *make_text(struct Gadget *last,DollyDemoView *v,
+static MAIN_UI_SIZE struct Gadget *make_text(struct Gadget *last,DollyDemoView *v,
                                 UWORD id,LONG x,LONG y,LONG width,
                                 char *value,ULONG border) {
     struct NewGadget ng;
@@ -1072,7 +1178,7 @@ static struct Gadget *make_text(struct Gadget *last,DollyDemoView *v,
                         GTTX_Border,border,
                         GTTX_Clipped,TRUE,TAG_DONE);
 }
-static struct Gadget *make_selector(struct Gadget *last,DollyDemoView *v,
+static MAIN_UI_SIZE struct Gadget *make_selector(struct Gadget *last,DollyDemoView *v,
                                     UWORD id,unsigned column,LONG y,STRPTR *choices,
                                     unsigned active,int unavailable) {
     struct NewGadget ng={0};
@@ -1097,7 +1203,7 @@ static struct Gadget *make_selector(struct Gadget *last,DollyDemoView *v,
                         GA_Disabled,(ULONG)disabled,
                         TAG_DONE);
 }
-static int rebuild_gadgets(DollyDemoView *v,int main_window) {
+static MAIN_UI_SIZE int rebuild_gadgets(DollyDemoView *v,int main_window) {
     struct Gadget *last;
     DemoLayout *d=&v->l;
     if(!calculate_layout(v,main_window))return 0;
@@ -1112,7 +1218,7 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
         FreeGadgets(v->gadgets);
         v->gadgets=NULL;
         v->details=NULL;v->settings=NULL;
-        v->stop=NULL;v->start=NULL;v->hide=NULL;
+        v->stop=NULL;v->start=NULL;
         v->count=NULL;v->errors=NULL;v->log=NULL;v->pause=NULL;
         v->device=NULL;v->target_button=NULL;
         v->status=NULL;
@@ -1126,11 +1232,11 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
         prepare_medium_modes(v);
         update_main_status();
         last=make_button(last,v,MAIN_SOURCE_ID,d->selector_x[1],d->endpoint_button_y,
-                         d->selector_w[1],"Source...");
+                         d->selector_w[1],DOLLY_TEXT(SOURCE_BUTTON));
         if(!last)return 0;
         v->device=last;
         last=make_button(last,v,MAIN_TARGET_ID,d->selector_x[2],d->endpoint_button_y,
-                         d->selector_w[2],"Destination...");
+                         d->selector_w[2],DOLLY_TEXT(DESTINATION_BUTTON));
         if(!last)return 0;
         v->target_button=last;
         last=make_selector(last,v,MAIN_OPERATION_ID,0,d->selector_y,
@@ -1154,7 +1260,7 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
             v->operation_options[i]=last;
         }
         last=make_button(last,v,MAIN_SETTINGS_ID,d->selector_x[0],d->controls_y,
-                         d->selector_w[0],"Settings");
+                         d->selector_w[0],DOLLY_TEXT(SETTINGS));
         if(!last)return 0;
         v->settings=last;
         last=make_button(last,v,MAIN_START_ID,d->selector_x[1],d->controls_y,
@@ -1165,11 +1271,11 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
         if(last->GadgetText)last->GadgetText->FrontPen=system_pen(SHINEPEN);
         v->start=last;
         last=make_button(last,v,MAIN_STOP_ID,d->selector_x[2],d->controls_y,
-                         d->selector_w[2],"Stop");
+                         d->selector_w[2],DOLLY_TEXT(STOP));
         if(!last)return 0;
         v->stop=last;
         last=make_button(last,v,MAIN_DETAILS_ID,d->details_x,d->main_progress_y,
-                         d->details_w,"Details");
+                         d->details_w,DOLLY_TEXT(DETAILS));
         if(!last)return 0;
         v->details=last;
         render_main_status(1);
@@ -1192,13 +1298,12 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
         if(!last)return 0;
         v->pause=last;
         last=make_button(last,v,SHEEP_LOG_ID,d->log_x,d->controls_y,
-                         d->footer_button_w,show_log_label);
+                         d->footer_button_w,DOLLY_TEXT(MAIN_SHOW_LOG));
         if(!last)return 0;
         v->log=last;
         last=make_button(last,v,SHEEP_HIDE_ID,d->hide_x,d->controls_y,
                          d->footer_button_w,dolly_amiga_progress_dismiss_label(operation_active()));
         if(!last)return 0;
-        v->hide=last;
     }
     AddGList(v->window,v->gadgets,(ULONG)-1,-1,NULL);
     v->gadgets_detached=0;
@@ -1208,7 +1313,7 @@ static int rebuild_gadgets(DollyDemoView *v,int main_window) {
     v->dismiss_label=dolly_amiga_progress_dismiss_label(operation_active());
     return 1;
 }
-static void destroy_view(DollyDemoView *v) {
+static MAIN_UI_SIZE void destroy_view(DollyDemoView *v) {
     if(v->window) {
         if(v->gadgets && v->gadgets_detached) {
             /* Already detached; leave the list freeable below. */
@@ -1223,7 +1328,7 @@ static void destroy_view(DollyDemoView *v) {
     v->cell_result=NULL;
     v->cell_allocated=v->cell_count=0;
     v->details=NULL;v->settings=NULL;
-    v->stop=NULL;v->start=NULL;v->hide=NULL;
+    v->stop=NULL;v->start=NULL;
     v->count=NULL;v->errors=NULL;
     v->device=NULL;v->target_button=NULL;
     v->status=NULL;
@@ -1233,7 +1338,7 @@ static void destroy_view(DollyDemoView *v) {
  * the smallest outer rectangle that fits the required GadTools controls.
  * Optional explanatory prose is not a sizing constraint.
  */
-static int set_content_minimum(DollyDemoView *v,int main_window) {
+static MAIN_UI_SIZE int set_content_minimum(DollyDemoView *v,int main_window) {
     DollyGuiMinMetrics m;
     DollyGuiMinimum minimum;
     struct Window *w=v->window;
@@ -1249,20 +1354,23 @@ static int set_content_minimum(DollyDemoView *v,int main_window) {
     m.line_height=(ULONG)rp->Font->tf_YSize;
     if(main_window) {
         DemoLayout d={0};
-        LONG width=main_selector_width(rp)+w->BorderLeft+w->BorderRight+2*m.padding_x;
+        uint32_t group[3];
+        main_group_widths(rp,group);
+        LONG width=(LONG)(group[0]+group[1]+group[2])+2*MAIN_GROUP_GAP+
+                   w->BorderLeft+w->BorderRight+2*m.padding_x;
         LONG height=place_main_rows(&d,rp->Font)+w->BorderTop+w->BorderBottom+
                     m.padding_y+dolly_amiga_group_window_gap_y(screen_info);
         if(width>w->Width || height>w->Height)return 0;
         return WindowLimits(w,width,w->Height,0,w->Height)!=FALSE;
     }
     {
-        ULONG scan_width=(ULONG)TextLength(rp,(STRPTR)counter_heading,
-                sizeof(counter_heading)-1);
-        ULONG image_width=(ULONG)TextLength(rp,(STRPTR)image_heading,
-                sizeof(image_heading)-1);
+        ULONG scan_width=(ULONG)TextLength(rp,(STRPTR)DOLLY_TEXT(MAIN_COUNTER_SCAN),
+                strlen(DOLLY_TEXT(MAIN_COUNTER_SCAN)));
+        ULONG image_width=(ULONG)TextLength(rp,(STRPTR)DOLLY_TEXT(MAIN_COUNTER_IMAGE),
+                strlen(DOLLY_TEXT(MAIN_COUNTER_IMAGE)));
         m.heading_width=(scan_width>image_width?scan_width:image_width)+8u+10u*(ULONG)digit_width(rp)+
-                (ULONG)TextLength(rp,(STRPTR)grid_legend_prefix,
-                sizeof(grid_legend_prefix)-1);
+                (ULONG)TextLength(rp,(STRPTR)DOLLY_TEXT(MAIN_GRID_LEGEND),
+                strlen(DOLLY_TEXT(MAIN_GRID_LEGEND)));
     }
     {
         const DollyAmigaProgressFooter footer=dolly_amiga_progress_footer(rp,0,0,dolly_amiga_group_gadget_height(rp->Font),1);
@@ -1277,7 +1385,7 @@ static int set_content_minimum(DollyDemoView *v,int main_window) {
     return WindowLimits(w,(LONG)minimum.outer_width,
                         (LONG)minimum.outer_height,0,0)!=FALSE;
 }
-static int open_view(DollyDemoView *v,int main_window,const char *title,
+static MAIN_UI_SIZE int open_view(DollyDemoView *v,int main_window,const char *title,
                      ULONG left,ULONG top,ULONG width,ULONG height) {
     v->visual=GetVisualInfo(public_screen,TAG_DONE);
     if(!v->visual)return 0;
@@ -1400,7 +1508,7 @@ static void draw_main_progress(int full) {
     if(full) {
         SetDrMd(rp,JAM1);
         fill(rp,system_pen(BACKGROUNDPEN),d->main_status_left,y,d->progress_x-1,y+h-1);
-        label(w,d->main_status_left,y+(h-rp->TxHeight)/2+rp->TxBaseline,"Progress:");
+        label(w,d->main_status_left,y+(h-rp->TxHeight)/2+rp->TxBaseline,DOLLY_TEXT(PROGRESS));
         if(disabled)ghost_area(rp,d->main_status_left,y,d->progress_x-1,y+h-1);
         main_view.bar_disabled=disabled;
     }
@@ -1415,7 +1523,7 @@ static void show_analysis_status(const char *status) {
 
 static void show_bitmap_progress(unsigned percent) {
     if(bitmap_progress<0)
-        show_analysis_status("Reading allocation bitmap...");
+        show_analysis_status(DOLLY_TEXT(MAIN_ALLOC_BITMAP));
     bitmap_progress=(int)percent;
     draw_main_progress(0);
 }
@@ -1442,12 +1550,12 @@ static void draw_main_static(void) {
                   d->main_status_right-d->main_status_left+1,d->selector_h+4,tags);
     const DollyAmigaGroupFrame controls={
         d->group_left[0],d->main_control_y,d->group_right[2],
-        d->main_control_bottom,"Operation Control"
+        d->main_control_bottom,DOLLY_TEXT(OPERATION_CONTROL)
     };
     dolly_amiga_group_frame(main_view.window->RPort,screen_info,&controls);
     const DollyAmigaGroupFrame status={
         d->group_left[0],d->main_status_title_y,d->group_right[2],
-        d->main_status_bottom,"Status"
+        d->main_status_bottom,DOLLY_TEXT(STATUS)
     };
     dolly_amiga_group_frame(main_view.window->RPort,screen_info,&status);
     draw_endpoint_frames();
@@ -1523,6 +1631,7 @@ static void draw_cell(unsigned idx,unsigned completed) {
     }
 }
 static void draw_sheep_static(void) {
+    const DollyAmigaTransfer *const t=transfer;
     DemoLayout *d=&sheep_view.l;
     struct RastPort *rp;
     struct TagItem tags[3];
@@ -1532,33 +1641,39 @@ static void draw_sheep_static(void) {
     const unsigned count=dolly_sheep_grid_count(d->grid,total);
     const unsigned completed=dolly_sheep_grid_rank(shown,total,count);
     const char *heading=conversion_result?"Converting image...":transfer_result?
-                       (validating_restore()?(transfer.job.resume_read?"Checking checkpoint...":
-                                             "Validating IFF DOLY..."):
-                        transfer.restoring?"Restoring image...":transfer.resizing?"Cloning partition...":"Copying sectors..."):
-                       image_result?image_heading:counter_heading;
+                       (validating_restore()?(t->job.resume_read?"Checking checkpoint...":
+                                             t->hfs_projection?"Validating HFS projection...":
+                                             t->whole_apple?"Validating Apple disk...":"Validating IFF DOLY..."):
+                        t->hfs_projection?"Writing HFS Standard...":t->restoring?"Restoring image...":t->resizing?"Cloning partition...":"Copying sectors..."):
+                       image_result?DOLLY_TEXT(MAIN_COUNTER_IMAGE):DOLLY_TEXT(MAIN_COUNTER_SCAN);
     if(!sheep_view.window)return;
     rp=sheep_view.window->RPort;
     sheep_sync_markers(total,count);
     LONG heading_right=d->right;
     if(count) {
-        char legend[sizeof(grid_legend_prefix)+43+sizeof(" sectors")],lo[21],hi[21];
+        char legend[112],lo[21],hi[21];
         const uint64_t per_cell=total/count;
         dolly_surface_log_decimal(lo,per_cell);
         if(total%count) {
             dolly_surface_log_decimal(hi,per_cell+1);
-            snprintf(legend,sizeof(legend),"%s%s (%s) sectors",grid_legend_prefix,lo,hi);
+            snprintf(legend,sizeof(legend),"%s%s (%s) sectors",DOLLY_TEXT(MAIN_GRID_LEGEND),lo,hi);
         } else {
-            snprintf(legend,sizeof(legend),"%s%s %s",grid_legend_prefix,lo,
+            snprintf(legend,sizeof(legend),"%s%s %s",DOLLY_TEXT(MAIN_GRID_LEGEND),lo,
                      per_cell==1?"sector":"sectors");
         }
         LONG width=(LONG)TextLength(rp,(STRPTR)legend,strlen(legend));
         label(sheep_view.window,d->right+1-width,d->top+rp->TxBaseline,legend);
         heading_right=d->right-width-8;
     }
-    if(d->left+TextLength(rp,(STRPTR)heading,strlen(heading))>heading_right)
-        heading="Sheep Counter";
-    if(d->left+TextLength(rp,(STRPTR)heading,strlen(heading))<=heading_right)
-        label(sheep_view.window,d->left,d->top+rp->TxBaseline,heading);
+    /* The grid legend remains a separate right-aligned value. Fit the
+     * section caption and its notch in the part of the row it leaves. */
+    const LONG heading_room=heading_right-d->left+1;
+    const LONG heading_pad=2*TextLength(rp,(STRPTR)" ",1)+
+                            4*dolly_amiga_group_stroke_x(screen_info)+4;
+    if(TextLength(rp,(STRPTR)heading,strlen(heading))+heading_pad>heading_room)
+        heading=DOLLY_TEXT(MAIN_COUNTER_HEADING);
+    if(TextLength(rp,(STRPTR)heading,strlen(heading))+heading_pad<=heading_room)
+        dolly_amiga_section_heading(rp,screen_info,d->left,d->top,heading_right,heading);
     tags[0].ti_Tag=GT_VisualInfo;
     tags[0].ti_Data=(ULONG)sheep_view.visual;
     tags[1].ti_Tag=GTBB_Recessed;
@@ -1571,8 +1686,8 @@ static void draw_sheep_static(void) {
     for(;sheep_view.cell_result && i<count;++i)
         if(sheep_view.cell_result[i])draw_cell(i,completed);
     draw_progress_well(&sheep_view,d->left,d->bar_y,d->right,1,0);
-    label(sheep_view.window,d->left,d->controls_y-3,"Blocks:");
-    label(sheep_view.window,d->error_x,d->controls_y-3,"Errors:");
+    label(sheep_view.window,d->left,d->controls_y-3,DOLLY_TEXT(MAIN_BLOCKS));
+    label(sheep_view.window,d->error_x,d->controls_y-3,DOLLY_TEXT(MAIN_ERRORS));
 }
 static void draw_full(DollyDemoView *v,int main_window) {
     clear_client(v);
@@ -1582,11 +1697,11 @@ static void draw_full(DollyDemoView *v,int main_window) {
     GT_RefreshWindow(v->window,NULL);
     if(main_window)draw_main_progress(1);
 }
-static int show_sheep(void) {
+static MAIN_UI_SIZE int show_sheep(void) {
     ULONG top=(ULONG)public_screen->BarHeight+1ul;
     if(!counter_available())return 0;
     if(sheep_view.window)return 1;
-    if(!open_view(&sheep_view,0,"Dolly - Sheep Counter",
+    if(!open_view(&sheep_view,0,DOLLY_TEXT(MAIN_COUNTER_TITLE),
                   0,top,(ULONG)public_screen->Width,
                   (ULONG)public_screen->Height-top)) {
         destroy_view(&sheep_view);
@@ -1597,7 +1712,7 @@ static int show_sheep(void) {
     update_numbers(&sheep_view);
     return 1;
 }
-static void hide_sheep(void) {
+static MAIN_UI_SIZE void hide_sheep(void) {
     destroy_view(&sheep_view);
     dolly_operation_hide_sheep_counter(&operation);
 }
@@ -1620,7 +1735,7 @@ static void set_cycle_state(struct Gadget *g,STRPTR *labels,unsigned active,int 
 }
 static int about_available(void) {
     return operation.state!=DOLLY_OP_RUNNING && diagnostic_view==DOLLY_DIAGNOSTIC_VIEW_CLOSED &&
-           !source_picker.window && !target_picker.window;
+           !endpoint_picker;
 }
 
 static void update_main_actions(void) {
@@ -1652,16 +1767,16 @@ static void update_main_actions(void) {
                           GA_Disabled,(ULONG)(!active && diagnostic_view!=DOLLY_DIAGNOSTIC_VIEW_HIDDEN),TAG_DONE);
     if(main_view.start)
         GT_SetGadgetAttrs(main_view.start,main_view.window,NULL,
-                          GA_Disabled,(ULONG)(diagnostic || (!active && (source_picker.window || target_picker.window ||
+                          GA_Disabled,(ULONG)(diagnostic || (!active && (endpoint_picker ||
                           !can_start_operation()))),TAG_DONE);
     if(main_view.device)
         GT_SetGadgetAttrs(main_view.device,main_view.window,NULL,
                           GA_Disabled,(ULONG)(diagnostic || active || !source_mode_mask() ||
-                          source_picker.window || target_picker.window),TAG_DONE);
+                          endpoint_picker),TAG_DONE);
     if(main_view.target_button)
         GT_SetGadgetAttrs(main_view.target_button,main_view.window,NULL,
                           GA_Disabled,(ULONG)(diagnostic || active || !destination_button_available() ||
-                          source_picker.window || target_picker.window),TAG_DONE);
+                          endpoint_picker),TAG_DONE);
     {
         unsigned role;
         set_cycle_state(main_view.selectors[0],demo_operations,primary_operation(),0);
@@ -1706,16 +1821,19 @@ static void refresh_main_selection(void) {
     update_main_actions();
 }
 static void progress_view_update(unsigned old,int cell_changed) {
+    const int running=operation.state==DOLLY_OP_RUNNING;
+    const int show_counter=sheep_view.window && !sheep_view.gadgets_detached;
+    if(!running && !show_counter)return;
     uint64_t shown,total;
     progress_counts(&shown,&total);
-    unsigned count=dolly_sheep_grid_count(sheep_view.l.grid,total),cell;
-    unsigned now=dolly_sheep_grid_rank(shown,total,count);
-    ULONG percent=progress_units(100);
-    int running=operation.state==DOLLY_OP_RUNNING;
+    ULONG percent=total?(ULONG)(shown*100u/total):0;
     if(running)update_timing_caption(operation_now(),0);
     if(running && (percent!=main_view.displayed_percent ||
                    timing_revision!=main_view.displayed_timing))draw_main_progress(0);
-    if(!sheep_view.window || sheep_view.gadgets_detached)return;
+    if(!show_counter)return;
+    const unsigned count=dolly_sheep_grid_count(sheep_view.l.grid,total);
+    const unsigned now=dolly_sheep_grid_rank(shown,total,count);
+    unsigned cell;
     if(total!=sheep_view.displayed_grid_total)draw_full(&sheep_view,0);
     else if(old!=now || cell_changed || !running)
         for(cell=old<now?old:now;cell<count && cell<=(old>now?old:now);++cell)
@@ -1745,23 +1863,35 @@ static void toggle_pause(void) {
     progress_view_update(sheep_progress(),1);
 }
 
+static const char *operation_outcome_text(const char *result) {
+    if(!strcmp(result,"Completed"))return DOLLY_TEXT(MAIN_DONE);
+    if(!strcmp(result,"Failed"))return DOLLY_TEXT(MAIN_FAILED);
+    if(!strcmp(result,"Stopped"))return DOLLY_TEXT(MAIN_STOPPED);
+    if(!strcmp(result,"Completed with read errors"))return DOLLY_TEXT(MAIN_READ_ERRORS);
+    return result;
+}
 #define OPERATION_SUMMARY_SIZE 736u
-static void format_operation_summary(char text[OPERATION_SUMMARY_SIZE],const char *result) {
+static MAIN_UI_SIZE void format_operation_summary(char text[OPERATION_SUMMARY_SIZE],const char *result) {
+    const DollyAmigaTransfer *const t=transfer;
     const char *source=selected_source.path;
     const char *target=scan_result?"None (read only)":
-                       transfer_result && transfer.sfs_export_path[0]?transfer.sfs_export_path:selected_target.path;
+                       transfer_result && t->sfs_export_path[0]?t->sfs_export_path:selected_target.path;
     const char *name=selected_operation==DOLLY_DEMO_RDB_RECOVERY?
                      (const char *)vet_modes[1]:(const char *)demo_operations[primary_operation()];
     const char *amount=conversion_result?"Image data verified":scan_result?"Range bytes checked":image_result?"Input bytes imaged":"Bytes copied";
     uint32_t sector=conversion_result?conversion.sector_bytes:scan_result?surface.sector_bytes:image_result?image.reader.sector_bytes:
-                                                            transfer.target.sector_bytes;
+                                                            t?t->target.sector_bytes:0u;
     uint64_t bytes=operation.completed_blocks*sector;
     char completed[21],total[21],byte_count[21];
     size_t used;
     char mode[48];
     if(conversion_result)name="Convert disk image";
-    else if(transfer_result && transfer.sfs_export_path[0])name="Prepare SFS working image";
-    else if(transfer_result && transfer.image.apple_template)name="Import Macintosh FileDisk";
+    else if(transfer_result && t->sfs_export_path[0])name="Prepare SFS working image";
+    else if(transfer_result && t->image.apple_template)name="Build Macintosh disk";
+    else if(transfer_result && t->whole_apple)name="Copy complete Apple disk";
+    else if(transfer_result && t->hfs_projection==DOLLY_HFS_PROJECTION_CONVERT)name="Convert HFS Plus to HFS Standard";
+    else if(transfer_result && t->hfs_projection)
+        name=t->restoring?"Restore and resize HFS Standard":"Clone and resize HFS Standard";
     else if(selected_operation==DOLLY_DEMO_COPY) {
         snprintf(mode,sizeof(mode),"Copy (%s)",(const char *)copy_modes[copy_mode]);
         name=mode;
@@ -1770,9 +1900,8 @@ static void format_operation_summary(char text[OPERATION_SUMMARY_SIZE],const cha
     dolly_surface_log_decimal(total,operation.total_blocks);
     dolly_surface_log_decimal(byte_count,bytes);
     snprintf(text,OPERATION_SUMMARY_SIZE,
-             "%s - %s\nSource: \"%s\"\nDestination: \"%s\"\n"
-             "Sectors processed: %s of %s (%lu B/sector).\n%s: %s.",
-             name,result,source,target,
+             DOLLY_FORMAT(MAIN_SUMMARY_BASE,"%s - %s\nSource: \"%s\"\nDestination: \"%s\"\nSectors processed: %s of %s (%lu B/sector).\n%s: %s."),
+             name,operation_outcome_text(result),source,target,
              completed,total,(unsigned long)sector,amount,byte_count);
     used=strlen(text);
     if(scan_result) {
@@ -1780,32 +1909,33 @@ static void format_operation_summary(char text[OPERATION_SUMMARY_SIZE],const cha
         dolly_surface_log_decimal(first,surface.first_lba);
         dolly_surface_log_decimal(last,surface.first_lba+surface.total-1u);
         snprintf(text+used,OPERATION_SUMMARY_SIZE-used,
-                 "\nRequested LBA range: %s to %s.\nRead errors: %lu. Retries: %lu.",first,last,
+                 DOLLY_FORMAT(MAIN_SUMMARY_SCAN,"\nRequested LBA range: %s to %s.\nRead errors: %lu. Retries: %lu."),first,last,
                  (unsigned long)operation.errors,(unsigned long)operation.retries);
     } else if(transfer_result) {
-        if(transfer.job.resume_read) {
+        if(t->job.resume_read) {
             char committed[21];
-            dolly_surface_log_decimal(committed,transfer.job.resume_committed);
-            snprintf(text+used,OPERATION_SUMMARY_SIZE-used,"\nPreviously committed bytes: %s.",committed);
+            dolly_surface_log_decimal(committed,t->job.resume_committed);
+            snprintf(text+used,OPERATION_SUMMARY_SIZE-used,DOLLY_FORMAT(MAIN_COMMITTED,"\nPreviously committed bytes: %s."),committed);
             used=strlen(text);
-        } else if(transfer.job.verify) {
-            snprintf(text+used,OPERATION_SUMMARY_SIZE-used,"\nRead-back verified bytes: %s.",byte_count);
+        } else if(t->job.verify) {
+            snprintf(text+used,OPERATION_SUMMARY_SIZE-used,DOLLY_FORMAT(MAIN_READBACK,"\nRead-back verified bytes: %s."),byte_count);
             used=strlen(text);
         }
         if(selected_operation==DOLLY_DEMO_COPY && copy_mode==1u) {
             char skipped[21];
-            dolly_surface_log_decimal(skipped,(transfer.target.length-transfer.job.bytes)/sector);
-            snprintf(text+used,OPERATION_SUMMARY_SIZE-used,"\nFree sectors omitted by plan: %s.",skipped);
-        } else if(transfer.job.source_check_bytes && !transfer.job.resume_read) {
+            dolly_surface_log_decimal(skipped,(t->target.length-t->job.bytes)/sector);
+            snprintf(text+used,OPERATION_SUMMARY_SIZE-used,DOLLY_FORMAT(MAIN_OMITTED,"\nFree sectors omitted by plan: %s."),skipped);
+        } else if(t->job.source_check_bytes && !t->job.resume_read) {
             char checked[21];
-            dolly_surface_log_decimal(checked,transfer.job.source_checked);
-            snprintf(text+used,OPERATION_SUMMARY_SIZE-used,"\nIFF DOLY bytes validated: %s.",checked);
+            dolly_surface_log_decimal(checked,t->job.source_checked);
+            snprintf(text+used,OPERATION_SUMMARY_SIZE-used,DOLLY_FORMAT(MAIN_CHECKED,"\n%s bytes validated: %s."),
+                     t->hfs_projection?"HFS projection":t->whole_apple?"Apple disk":"IFF DOLY",checked);
         }
     }
     if((image_result || conversion_result) && strcmp(result,"Completed")==0) {
         dolly_surface_log_decimal(byte_count,conversion_result?conversion.output_bytes:image.closed_bytes);
         used=strlen(text);
-        snprintf(text+used,OPERATION_SUMMARY_SIZE-used,"\nOutput file bytes: %s.",byte_count);
+        snprintf(text+used,OPERATION_SUMMARY_SIZE-used,DOLLY_FORMAT(MAIN_OUTPUT_BYTES,"\nOutput file bytes: %s."),byte_count);
     }
     if(operation_timing.frequency) {
         char elapsed[32],active[32],rate[32];
@@ -1815,48 +1945,39 @@ static void format_operation_summary(char text[OPERATION_SUMMARY_SIZE],const cha
         format_duration(elapsed,dolly_operation_timing_elapsed(&operation_timing,operation_timing.end)/frequency);
         format_duration(active,work/frequency);
         used=strlen(text);
-        snprintf(text+used,OPERATION_SUMMARY_SIZE-used,"\nElapsed: %s. Active: %s.",
+        snprintf(text+used,OPERATION_SUMMARY_SIZE-used,DOLLY_FORMAT(MAIN_ELAPSED,"\nElapsed: %s. Active: %s."),
                  elapsed,work && work<frequency?"<1 s":active);
         if(work && payload) {
             format_rate(rate,dolly_operation_timing_average(&operation_timing,operation_timing.end,payload));
             used=strlen(text);
-            snprintf(text+used,OPERATION_SUMMARY_SIZE-used,"\nAverage payload rate: %s.",rate);
+            snprintf(text+used,OPERATION_SUMMARY_SIZE-used,DOLLY_FORMAT(MAIN_AVERAGE,"\nAverage payload rate: %s."),rate);
         }
     }
 }
 
-static void show_operation_summary(const char *result,const char *detail) {
+static MAIN_UI_SIZE void show_operation_review(const char *result,const char *detail,const char *cleanup) {
     char text[OPERATION_SUMMARY_SIZE];
-    DollyWarnings summary={.window_title="Dolly - Operation summary"};
+    const char *title=DOLLY_TEXT(MAIN_SUMMARY);
+    const char *row=!strcmp(result,"Failed")?DOLLY_TEXT(MAIN_RESULT_FAILED):
+                    !strcmp(result,"Stopped")?DOLLY_TEXT(MAIN_RESULT_STOPPED):DOLLY_TEXT(MAIN_RESULT_BODY);
     format_operation_summary(text,result);
-    if(!detail || !*detail) {
-        dolly_amiga_easy_request(main_view.window,"Dolly - Operation summary",text,"OK",NULL,NULL);
-        return;
-    }
-    const size_t room=strlen(text)+strlen(detail)+12u;
-    char *combined=malloc(room);
-    if(combined) {
-        snprintf(combined,room,"%s\n\nDetails:\n%s",text,detail);
-        dolly_amiga_easy_request(main_view.window,"Dolly - Operation summary",combined,"OK",NULL,NULL);
-        free(combined);
-        return;
-    }
-    /* Preserve the separate detail section if allocation of the combined
-     * plain message failed. */
-    if(dolly_warning_add(&summary,"Operation result",text,"OK")) {
-        if(detail)(void)dolly_warning_add(&summary,"Details",detail,"OK");
-        (void)dolly_warnings_review(main_view.window,&summary);
-    }
-    dolly_warnings_clear(&summary);
+    if(!strcmp(result,"Completed") && (!detail || !*detail) && (!cleanup || !*cleanup))
+        dolly_amiga_easy_request(main_view.window,title,text,"OK",NULL,NULL);
+    else dolly_warnings_note(main_view.window,title,row,text,detail,DOLLY_TEXT(MAIN_CLEANUP),cleanup);
 }
 
-static void ask_stop(void) {
+static void show_operation_summary(const char *result,const char *detail) {
+    show_operation_review(result,detail,NULL);
+}
+
+static MAIN_UI_SIZE void ask_stop(void) {
     char reason[580];
-    snprintf(reason,sizeof(reason),"%s\nSource: \"%s\"\nDestination: \"%s\"",
+    snprintf(reason,sizeof(reason),DOLLY_FORMAT(MAIN_SUMMARY_STOP,"%s\nSource: \"%s\"\nDestination: \"%s\""),
              conversion_result?"Convert disk image":scan_result?"Surface Scan":image_result?"Create Image":
-             transfer.sfs_export_path[0]?"Prepare SFS working image":transfer.restoring?"Restore Image":"Copy",
+             transfer && transfer->sfs_export_path[0]?"Prepare SFS working image":
+             transfer && transfer->restoring?"Restore Image":"Copy",
              selected_source.path[0]?selected_source.path:main_view.source_label,
-             scan_result?"-":transfer_result && transfer.sfs_export_path[0]?transfer.sfs_export_path:
+             scan_result?"-":transfer_result && transfer->sfs_export_path[0]?transfer->sfs_export_path:
                             selected_target.path[0]?selected_target.path:main_view.target_label);
     if(operation.state==DOLLY_OP_RUNNING) {
         set_transfer_activity(0);
@@ -1864,13 +1985,13 @@ static void ask_stop(void) {
     }
     quit_blocked=0;
     refresh_main_selection();
-    int stopped=dolly_amiga_easy_request(main_view.window,"Dolly - Operation in progress",
-                                         reason,"Abort","Resume",NULL)==1;
+    int stopped=dolly_amiga_easy_request(main_view.window,DOLLY_TEXT(MAIN_BUSY_TITLE),
+                                         reason,DOLLY_TEXT(MAIN_ABORT),DOLLY_TEXT(RESUME),NULL)==1;
     if(stopped) {
         finish_operation_timing();
         if(conversion_result)dolly_amiga_convert_cancel(&conversion);
-        else if(image.file)dolly_image_cancel(&image);
-        else if(transfer.opened)dolly_amiga_transfer_close(&transfer);
+        else if(dolly_image_active(&image))dolly_image_cancel(&image);
+        else if(transfer && transfer->opened)dolly_amiga_transfer_close(transfer);
         else dolly_surface_close(&surface);
         (void)dolly_operation_cancel(&operation);
     } else {
@@ -1882,26 +2003,29 @@ static void ask_stop(void) {
         const char *detail=conversion_result?
             (conversion.failure?conversion.failure:"No output file was published."):
             image_result?image.failure:NULL;
-        if(transfer_result && transfer.sfs_export_path[0])
-            detail=transfer.failure?transfer.failure:"No working image was published.";
+        if(transfer_result && transfer->sfs_export_path[0])
+            detail=transfer->failure?transfer->failure:"No working image was published.";
         else if(transfer_result)
-            detail=transfer.may_have_written?"The destination may be partly overwritten.":
+            detail=transfer->may_have_written?DOLLY_TEXT(MAIN_PARTLY_OVERWRITTEN):
                                              "No destination sectors were written.";
         show_operation_summary("Stopped",detail);
     }
 }
 
-static void begin_checkpoint_resume(void) {
+static MAIN_UI_SIZE void begin_checkpoint_resume(void) {
     DollyDlrpImageResume imaging;
     DollyDlrpTransferResume writing;
     struct Window *parent=main_view.window;
     int kind=dolly_operation_pointer_pick(parent,&imaging,&writing);
     uint64_t total;
     if(!kind)return;
-    show_analysis_status("Checking operation checkpoint...");
+    show_analysis_status(DOLLY_TEXT(MAIN_CHECKPOINT_PROGRESS));
     dolly_operation_timing_start(&operation_timing,operation_now(),timing_frequency);
     if(kind==DOLLY_RESUME_TRANSFER) {
-        if(!dolly_amiga_transfer_resume(&transfer,parent,&writing,show_analysis_status)) {
+        release_transfer_state();
+        if(!allocate_transfer_state(parent) ||
+           !dolly_amiga_transfer_resume(transfer,parent,&writing,show_analysis_status)) {
+            release_transfer_state();
             refresh_main_selection();
             return;
         }
@@ -1912,21 +2036,22 @@ static void begin_checkpoint_resume(void) {
         format_endpoint(transfer_from,sizeof(transfer_from),&selected_source);
         format_endpoint(transfer_to,sizeof(transfer_to),&selected_target);
         copy_mode=0;
-        total=transfer.job.bytes/transfer.target.sector_bytes;
+        total=transfer->job.bytes/transfer->target.sector_bytes;
     } else {
         if(!dolly_image_resume_open(&image,&imaging,parent)) {
             if(image.failure)
-                dolly_amiga_easy_request(parent,"Dolly - Resume image blocked",image.failure,"OK",NULL,NULL);
+                dolly_warnings_blocked(parent,DOLLY_TEXT(MAIN_RESUME_BLOCKED),image.failure);
             refresh_main_selection();
             return;
         }
+        release_transfer_state();
         selected_source=imaging.source;
         selected_target=imaging.target;
         selected_operation=DOLLY_DEMO_CREATE_IMAGE;
         shape_raw_only=image.shapeshifter;
         image_type=image.format_dly;
         compression_type=image.codec;
-        total=image.reader.total;
+        total=dolly_image_total(&image);
     }
     quit_blocked=0;
     scan_result=0;
@@ -1941,7 +2066,7 @@ static void begin_checkpoint_resume(void) {
     (void)dolly_operation_start(&operation,total);
     if(transfer_result)
         (void)dolly_operation_progress(&operation,
-             transfer.job.resume_committed/transfer.target.sector_bytes,0,0);
+             transfer->job.resume_committed/transfer->target.sector_bytes,0,0);
     set_transfer_activity(transfer_result && !validating_restore());
     if(rebuild_gadgets(&main_view,1))draw_full(&main_view,1);
     if(sheep_view.window) {
@@ -1970,6 +2095,26 @@ static void show_diagnostic_progress(void *context,DollyDiagnosticViewState stat
     }
     if(status && strcmp(view->status_label,status))show_analysis_status(status);
     if(progress_units(100)!=view->displayed_percent)draw_main_progress(0);
+}
+
+static void close_main_endpoint_picker(void) {
+    dolly_picker_close(endpoint_picker);
+    free(endpoint_picker);
+    endpoint_picker=NULL;
+}
+
+static MAIN_UI_SIZE void open_main_endpoint_picker(struct Window *parent,unsigned role,
+                                      const DollyEndpoint *initial,unsigned mask) {
+    if(endpoint_picker)return;
+    endpoint_picker=calloc(1,sizeof(*endpoint_picker));
+    if(!endpoint_picker) {
+        dolly_amiga_easy_request(parent,"Dolly",DOLLY_TEXT(MAIN_PICKER_NO_MEM),
+                                 "OK",NULL,NULL);
+        return;
+    }
+    if(!dolly_picker_open(endpoint_picker,public_screen,role,initial,medium_modes[role],
+                          mask & DOLLY_MODE_BIT(medium_modes[role])))
+        close_main_endpoint_picker();
 }
 
 static void process_view(DollyDemoView *v,int main_window,int *quit) {
@@ -2004,7 +2149,8 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                 hover_changed=1;
                 continue;
             }
-            const int can_select=!relayout && !main_controls_busy();
+            const int can_select=!relayout && !main_controls_busy() &&
+                                 pending_endpoint_role==PICKER_PENDING_NONE;
             if(cls==IDCMP_CLOSEWINDOW) {
                 if(operation_active()) {
                     quit_blocked=1;
@@ -2013,12 +2159,9 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
             }
             else if(id==MAIN_SOURCE_ID && can_select && source_mode_mask()) {
                 if(medium_modes[0]==DOLLY_MODE_FILE && AslBase) {
-                    if(dolly_amiga_pick_file(v->window,&source_picker.result,0))
-                        source_picker.changed=1;
-                } else if(!dolly_picker_open(&source_picker,public_screen,0,
-                                      &selected_source,
-                                      medium_modes[0],source_mode_mask()))
-                    dolly_picker_close(&source_picker);
+                    if(dolly_amiga_pick_file(v->window,&pending_endpoint,0))
+                        pending_endpoint_role=PICKER_PENDING_SOURCE;
+                } else open_main_endpoint_picker(v->window,0,&selected_source,source_mode_mask());
                 update_main_actions();
             } else if(id==MAIN_TARGET_ID && can_select && destination_button_available()) {
                 if(converting_files()) {
@@ -2032,10 +2175,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                         selected_target.image_format=selected_image_format();
                         refresh_main_selection();
                     }
-                } else if(!dolly_picker_open(&target_picker,public_screen,1,
-                                             &selected_target,
-                                             medium_modes[1],destination_mode_mask()))
-                    dolly_picker_close(&target_picker);
+                } else open_main_endpoint_picker(v->window,1,&selected_target,destination_mode_mask());
                 update_main_actions();
             } else if(cls==IDCMP_GADGETUP && can_select &&
                       (id==MAIN_OPERATION_ID || id==MAIN_SOURCE_MODE_ID ||
@@ -2049,7 +2189,8 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                         refresh_vet_plugins();
                         medium_modes[0]=DOLLY_MODE_FILE;
                     }
-                    transfer_result=conversion_result=0;
+                    release_transfer_state();
+                    conversion_result=0;
                     refresh_convert_source();
                     shape_raw_only=selected_operation==DOLLY_DEMO_CREATE_IMAGE &&
                                    dolly_image_source_requires_raw(&selected_source,v->window);
@@ -2086,7 +2227,8 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
             } else if(id==MAIN_VET_MODE_ID && code<VET_MODE_COUNT && can_select &&
                       primary_operation()==DOLLY_DEMO_DISK_VET) {
                 vet_mode=code;
-                if(vet_mode==VET_AUDIT_MODE)refresh_vet_plugins();
+                if(vet_mode==VET_AUDIT_MODE || vet_mode==VET_VALIDATE_MODE || vet_mode==VET_UNFORMAT_MODE)
+                    refresh_vet_plugins();
                 if(vet_mode==VET_HISTORY_MODE) {
                     undelete_unavailable=dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE);
                     if(!undelete_unavailable)
@@ -2107,41 +2249,48 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                 }
                 if(!dolly_mode_allowed(destination_mode_mask(),dolly_endpoint_mode(&selected_target)))
                     dolly_endpoint_clear(&selected_target);
-                transfer_result=0;
+                release_transfer_state();
                 relayout=1;
             } else if(id==MAIN_START_ID && operation_active())toggle_pause();
             else if(id==MAIN_START_ID && can_select &&
-                      !source_picker.changed && !target_picker.changed &&
                       can_start_operation()) {
                 quit_blocked=0;
                 if(selected_operation==DOLLY_DEMO_INVENTORY) {
                     const unsigned notices=plugin_notice_count;
-                    if(!dolly_inventory_view_open(&inventory_view,
+                    if(!dolly_inventory_view_open(v->window,
                                                    public_screen,&selected_source) &&
                        notices==plugin_notice_count)
-                        dolly_amiga_easy_request(v->window,"Dolly","Could not open Sheep Inventory.","OK",NULL,NULL);
+                        dolly_amiga_easy_request(v->window,"Dolly",DOLLY_TEXT(MAIN_CANT_INFO),"OK",NULL,NULL);
                 } else if(selected_operation==DOLLY_DEMO_DISK_VET) {
                     const int opened=vet_mode==VET_HISTORY_MODE?
                         dolly_amiga_disk_vet_history(v->window,selected_source.path,MAIN_DETAILS_ID,MAIN_STOP_ID,
                                                    show_diagnostic_progress,v):
+                        vet_mode==VET_UNFORMAT_MODE?
+                        dolly_amiga_disk_vet_unformat(v->window,&selected_source,MAIN_DETAILS_ID,MAIN_STOP_ID,
+                                                     show_diagnostic_progress,v):
+                        vet_mode==VET_VALIDATE_MODE?
+                        dolly_amiga_disk_vet_validate(v->window,&selected_source,MAIN_DETAILS_ID,MAIN_STOP_ID,
+                                                     show_diagnostic_progress,v):
                         dolly_amiga_disk_vet(v->window,&selected_source,MAIN_DETAILS_ID,MAIN_STOP_ID,
                                            show_diagnostic_progress,v);
                     if(!opened)
-                        dolly_amiga_easy_request(v->window,"Dolly","Could not open Disk Vet.","OK",NULL,NULL);
+                        dolly_amiga_easy_request(v->window,"Dolly",DOLLY_TEXT(MAIN_CANT_VET),"OK",NULL,NULL);
                     redraw=1;
                 } else if(selected_operation==DOLLY_DEMO_RDB_RECOVERY) {
                     if(!dolly_amiga_rdb_recovery(v->window,selected_source.path,
                                                 selected_source.kind==DOLLY_ENDPOINT_UNIT,MAIN_DETAILS_ID,MAIN_STOP_ID,
                                                 show_diagnostic_progress,v))
-                        dolly_amiga_easy_request(v->window,"Dolly","Could not open RDB Recovery.","OK",NULL,NULL);
+                        dolly_amiga_easy_request(v->window,"Dolly",DOLLY_TEXT(MAIN_CANT_RDB),"OK",NULL,NULL);
                     redraw=1;
                 } else {
                     uint64_t total=0;
+                    release_transfer_state();
                     scan_result=(unsigned char)(selected_operation==DOLLY_DEMO_SCAN);
                     image_result=(unsigned char)(selected_operation==DOLLY_DEMO_CREATE_IMAGE);
                     conversion_result=converting_files();
-                    transfer_result=(selected_operation==DOLLY_DEMO_COPY && !conversion_result) ||
-                                    selected_operation==DOLLY_DEMO_RESTORE;
+                    if((selected_operation==DOLLY_DEMO_COPY && !conversion_result) ||
+                       selected_operation==DOLLY_DEMO_RESTORE)
+                        transfer_result=allocate_transfer_state(v->window);
                     sheep_reset_markers();
                     dolly_amiga_log_view_close();
                     dolly_operation_init(&operation);
@@ -2163,7 +2312,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                         dolly_warnings_clear(&warnings);
                     } else if(image_result) {
                         total=dolly_image_open(&image,&selected_source,&selected_target,main_view.window)?
-                              image.reader.total:0;
+                              dolly_image_total(&image):0;
                         if(image.shapeshifter && !shape_raw_only) {
                             shape_raw_only=1;
                             selected_target.image_format=DOLLY_IMAGE_RAW;
@@ -2173,25 +2322,25 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                         if(dolly_amiga_convert_open(&conversion,&selected_source,&selected_target,v->window))
                             total=conversion.total;
                         else if(conversion.failure)
-                            dolly_amiga_easy_request(v->window,"Dolly - Conversion blocked",
+                            dolly_amiga_easy_request(v->window,DOLLY_TEXT(MAIN_CONVERT_BLOCKED),
                                                      conversion.failure,"OK",NULL,NULL);
                     } else if(transfer_result) {
-                        dolly_inventory_view_close(&inventory_view);
+                        dolly_inventory_view_close();
                         transfer_operation=selected_operation;
                         format_endpoint(transfer_from,sizeof(transfer_from),&selected_source);
                         format_endpoint(transfer_to,sizeof(transfer_to),&selected_target);
                         unsigned mode=selected_operation==DOLLY_DEMO_COPY ? copy_mode : 0u;
-                        if(mode)show_analysis_status("Checking source and destination...");
-                        if(dolly_amiga_transfer_open(&transfer,main_view.window,&selected_source,
+                        if(mode)show_analysis_status(DOLLY_TEXT(MAIN_CHECK_ENDPOINTS));
+                        if(dolly_amiga_transfer_open(transfer,main_view.window,&selected_source,
                               &selected_target,selected_operation==DOLLY_DEMO_RESTORE,mode,
                               mode?show_bitmap_progress:NULL,show_analysis_status)) {
-                            total=transfer.job.bytes/transfer.target.sector_bytes;
-                            if(transfer.sfs_export_path[0])
-                                text_copy(transfer_to,sizeof(transfer_to),transfer.sfs_export_path);
-                        } else if(transfer.switch_to_smart_copy) {
+                            total=transfer->job.bytes/transfer->target.sector_bytes;
+                            if(transfer->sfs_export_path[0])
+                                text_copy(transfer_to,sizeof(transfer_to),transfer->sfs_export_path);
+                        } else if(transfer->switch_to_smart_copy) {
                             copy_mode=1u;
                             relayout=1;
-                        } else if(transfer.destination_reselect) {
+                        } else if(transfer->destination_reselect) {
                             selected_target=(DollyEndpoint){0};
                         }
                         if(mode) {
@@ -2214,7 +2363,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
                 ask_stop();
             } else if(id==MAIN_DETAILS_ID && operation_active() &&
                       !show_sheep())
-                dolly_amiga_easy_request(v->window,"Dolly","Could not open Sheep Counter.","OK",NULL,NULL);
+                dolly_amiga_easy_request(v->window,"Dolly",DOLLY_TEXT(MAIN_CANT_COUNTER),"OK",NULL,NULL);
         } else if(cls==IDCMP_CLOSEWINDOW || id==SHEEP_HIDE_ID)hide=1;
         if(main_window && (id==MAIN_SETTINGS_ID ||
            (cls==IDCMP_MENUPICK && code==IO_SETTINGS_ITEM)) &&
@@ -2225,11 +2374,11 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
             begin_checkpoint_resume();
         if(main_window && cls==IDCMP_MENUPICK && code==ABOUT_ITEM && about_available() &&
            !dolly_amiga_about(v->window))
-            dolly_amiga_easy_request(v->window,"Dolly","Could not open About.","OK",NULL,NULL);
+            dolly_amiga_easy_request(v->window,"Dolly",DOLLY_TEXT(MAIN_CANT_ABOUT),"OK",NULL,NULL);
         if(!main_window && id==SHEEP_PAUSE_ID && operation_active())toggle_pause();
         if(!main_window && id==SHEEP_LOG_ID && log_available() &&
            !dolly_amiga_log_view_open(public_screen,&surface,log_outcome()))
-            dolly_amiga_easy_request(v->window,"Dolly","Could not open the Surface Scan log.","OK",NULL,NULL);
+            dolly_amiga_easy_request(v->window,"Dolly",DOLLY_TEXT(MAIN_CANT_LOG),"OK",NULL,NULL);
         if(hide)break;
     }
     if(hide) {
@@ -2257,7 +2406,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
     if(relayout && main_window)update_main_actions();
     if(hover_changed && main_window)render_main_status(1);
 }
-static int open_main_window(void) {
+static MAIN_UI_SIZE int open_main_window(void) {
     ULONG top=(ULONG)public_screen->BarHeight+1ul;
     struct RastPort measure=public_screen->RastPort;
     struct TextFont *font=dolly_amiga_font(0);
@@ -2266,8 +2415,13 @@ static int open_main_window(void) {
     ULONG height=(ULONG)(place_main_rows(&layout,font)+DEMO_WINDOW_PAD_Y+
                          dolly_amiga_group_window_gap_y(screen_info));
     ULONG width;
+    uint32_t group[3],widest;
     SetFont(&measure,font);
-    width=(ULONG)main_selector_width(&measure)+32u;
+    main_group_widths(&measure,group);
+    widest=group[0]>group[1]?group[0]:group[1];
+    if(group[2]>widest)widest=group[2];
+    /* Prefer equal columns when the screen fits them. */
+    width=3u*widest+2u*MAIN_GROUP_GAP+32u;
     if(width<600u)width=600u;
     if(width>(ULONG)public_screen->Width-12u)width=(ULONG)public_screen->Width-12u;
     if(!open_view(&main_view,1,DOLLY_WINDOW_TITLE,12,top,width,height))return 0;
@@ -2290,12 +2444,19 @@ static void close_main_window(void) {
     }
     destroy_view(&main_view);
 }
-static int open_main_with_fallback(void) {
+static MAIN_UI_SIZE int open_main_with_fallback(void) {
     if(open_main_window())return 1;
     close_main_window();
-    if(!dolly_amiga_fonts_use_topaz() || !open_main_window())return 0;
-    dolly_amiga_easy_request(main_view.window,"Dolly - Font",
-        "The selected font does not fit this screen. Dolly will use Topaz 8.","OK",NULL,NULL);
+    if(!dolly_amiga_fonts_use_topaz() || !open_main_window()) {
+        close_main_window();
+        /* An oversized third-party translation must not prevent launch.
+         * Keep its catalog alive until the last window has closed. */
+        if(!dolly_amiga_locale_use_english())return 0;
+        localize_main_controls();
+        return open_main_window();
+    }
+    dolly_amiga_easy_request(main_view.window,DOLLY_TEXT(MAIN_FONT_TITLE),
+        DOLLY_TEXT(MAIN_FONT_FALLBACK),"OK",NULL,NULL);
     return 1;
 }
 static ULONG window_signal(const struct Window *window) {
@@ -2319,6 +2480,8 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
        (ULONG)public_screen->Height<256ul)goto cleanup;
     screen_info=GetScreenDrawInfo(public_screen);
     if(!screen_info)goto cleanup;
+    dolly_amiga_locale_open();
+    localize_main_controls();
     prefs_error=dolly_amiga_prefs_load(argc,argv);
     undelete_unavailable=dolly_amiga_operation_status(DOLLY_OPERATION_UNDELETE);
     if(!undelete_unavailable)
@@ -2331,26 +2494,31 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
     refresh_vet_plugins();
     dolly_amiga_operation_notifier(show_plugin_notice);
     open_operation_clock();
-    if(prefs_error)dolly_amiga_easy_request(main_view.window,"Dolly - Preferences",prefs_error,
+    if(prefs_error)dolly_amiga_easy_request(main_view.window,DOLLY_TEXT(MAIN_PREF_TITLE),prefs_error,
                                           "OK",NULL,NULL);
     /* Sheep Counter intentionally remains closed until explicitly shown. */
     while(!quit) {
         if(operation.state==DOLLY_OP_RUNNING)WaitTOF();
         else dolly_amiga_frame_wait(window_signal(main_view.window) | window_signal(sheep_view.window) |
-                  window_signal(source_picker.window) | window_signal(target_picker.window) |
-                  window_signal(inventory_view.window) | dolly_amiga_log_view_signal());
+                  window_signal(endpoint_picker?endpoint_picker->window:NULL) |
+                  dolly_inventory_view_signal() | dolly_amiga_log_view_signal());
         process_view(&main_view,1,&quit);
-        {
-            int was_open=source_picker.window!=NULL ||
-                         target_picker.window!=NULL;
-            dolly_picker_pump(&source_picker);
-            dolly_picker_pump(&target_picker);
-            if(was_open && !source_picker.window && !target_picker.window)
+        if(endpoint_picker) {
+            dolly_picker_pump(endpoint_picker);
+            if(!endpoint_picker->window) {
+                if(endpoint_picker->changed) {
+                    pending_endpoint=endpoint_picker->result;
+                    pending_endpoint_role=endpoint_picker->role?PICKER_PENDING_DESTINATION:
+                                                               PICKER_PENDING_SOURCE;
+                }
+                close_main_endpoint_picker();
                 update_main_actions();
+            }
         }
-        if(source_picker.changed) {
-            transfer_result=conversion_result=0;
-            selected_source=source_picker.result;
+        if(pending_endpoint_role==PICKER_PENDING_SOURCE) {
+            release_transfer_state();
+            conversion_result=0;
+            selected_source=pending_endpoint;
             refresh_convert_source();
             if(selected_operation==DOLLY_DEMO_CREATE_IMAGE) {
                 shape_raw_only=dolly_image_source_requires_raw(&selected_source,main_view.window);
@@ -2360,23 +2528,22 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
             if(selected_source.kind==DOLLY_ENDPOINT_FILE)
                 dolly_amiga_describe_file(&selected_source,source_file_status,sizeof(source_file_status));
             medium_modes[0]=dolly_endpoint_mode(&selected_source);
-            source_picker.changed=0;
+            pending_endpoint_role=PICKER_PENDING_NONE;
             if(!dolly_mode_allowed(destination_mode_mask(),
                                    dolly_endpoint_mode(&selected_target)))
                 dolly_endpoint_clear(&selected_target);
             if(rebuild_gadgets(&main_view,1))draw_full(&main_view,1);
             refresh_main_selection();
-        }
-        if(target_picker.changed) {
-            transfer_result=0;
-            selected_target=target_picker.result;
+        } else if(pending_endpoint_role==PICKER_PENDING_DESTINATION) {
+            release_transfer_state();
+            selected_target=pending_endpoint;
             medium_modes[1]=dolly_endpoint_mode(&selected_target);
-            target_picker.changed=0;
+            pending_endpoint_role=PICKER_PENDING_NONE;
             if(rebuild_gadgets(&main_view,1))draw_full(&main_view,1);
             refresh_main_selection();
         }
         if(sheep_view.window)process_view(&sheep_view,0,&quit);
-        dolly_inventory_view_pump(&inventory_view);
+        dolly_inventory_view_pump();
         dolly_amiga_log_view_pump();
         if(!quit && conversion.internal && operation.state==DOLLY_OP_RUNNING) {
             unsigned old=sheep_progress();
@@ -2388,69 +2555,72 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                 refresh_main_selection();
             }
             progress_view_update(old,0);
-            if(state<=0)show_operation_summary(state<0?"Failed":"Completed",conversion.failure);
-        } else if(!quit && transfer.opened && operation.state==DOLLY_OP_RUNNING) {
+            if(state<0)show_operation_review("Failed",conversion.failure,conversion.cleanup_failure);
+            else if(state==0)show_operation_summary("Completed",NULL);
+        } else if(!quit && transfer && transfer->opened && operation.state==DOLLY_OP_RUNNING) {
             unsigned old=sheep_progress();
             int finished,was_validating=validating_restore();
             uint64_t fault_at,fault_total;
             progress_counts(&fault_at,&fault_total);
             unsigned old_check=transfer_check_percent();
-            dolly_amiga_transfer_step(&transfer);
+            dolly_amiga_transfer_step(transfer);
             if(old_check!=transfer_check_percent())refresh_main_selection();
-            finished=transfer.job.state!=DOLLY_RESTORE_TRANSFERRING;
+            finished=transfer->job.state!=DOLLY_RESTORE_TRANSFERRING;
             if(finished)finish_operation_timing();
             else if(was_validating && !validating_restore())set_transfer_activity(1);
-            if(transfer.failure && fault_at<fault_total) {
+            if(transfer->failure && fault_at<fault_total) {
                 transfer_fault_at=fault_at;
                 transfer_fault_total=fault_total;
                 sheep_mark_cells(fault_total,fault_at,1,'X');
             }
             (void)dolly_operation_progress(&operation,
-                   transfer.job.processed/transfer.target.sector_bytes,transfer.failure?1u:0u,0);
+                   transfer->job.processed/transfer->target.sector_bytes,transfer->failure?1u:0u,0);
             if(finished) {
-                if(transfer.sfs_export_path[0]) {
-                    dolly_amiga_transfer_close(&transfer);
-                    if(transfer.failure)show_operation_summary("Failed",transfer.failure);
+                if(transfer->sfs_export_path[0]) {
+                    dolly_amiga_transfer_close(transfer);
+                    if(transfer->failure)show_operation_summary("Failed",transfer->failure);
                     else show_operation_summary("Completed","Mount only the saved copy to empty its recycle bin. "
                         "Take the copy offline before selecting it for the resize.");
-                } else if(transfer.failure &&
-                   transfer.job.source_checked<transfer.job.source_check_bytes) {
-                    show_operation_summary("Failed",transfer.failure);
-                } else if(transfer.failure) {
+                } else if(transfer->failure &&
+                   transfer->job.source_checked<transfer->job.source_check_bytes) {
+                    show_operation_summary("Failed",transfer->failure);
+                } else if(transfer->failure) {
                     char lba[21],reason[246];
-                    uint64_t first=(transfer.target.start+transfer.job.batch_offset)/
-                                   transfer.target.sector_bytes;
+                    uint64_t first=(transfer->target.start+transfer->job.batch_offset)/
+                                   transfer->target.sector_bytes;
                     dolly_surface_log_decimal(lba,first);
                     snprintf(reason,sizeof(reason),"%s\nDestination batch starts at LBA %s.\n%s",
-                             transfer.failure,lba,transfer.may_have_written?
-                             "The destination may be partly overwritten.":"No sectors were written.");
-                    show_operation_summary("Failed",reason);
-                    if(!transfer.job.ranges && !transfer.resizing)
-                        dolly_operation_pointer_offer_transfer(main_view.window,&selected_source,
-                                                                &selected_target,&transfer);
+                             transfer->failure,lba,transfer->may_have_written?
+                             DOLLY_TEXT(MAIN_PARTLY_OVERWRITTEN):DOLLY_TEXT(MAIN_NO_SECTORS));
+                    char summary[OPERATION_SUMMARY_SIZE];
+                    format_operation_summary(summary,"Failed");
+                    if(!dolly_operation_pointer_offer_transfer(main_view.window,&selected_source,
+                                      &selected_target,transfer,summary,reason))
+                        show_operation_summary("Failed",reason);
                 }
-                if(!transfer.failure && !transfer.sfs_export_path[0]) {
+                if(!transfer->failure && !transfer->sfs_export_path[0]) {
                     progress_view_update(old,0);
-                    if(transfer.image.apple_template)show_operation_summary("Completed",NULL);
+                    if(transfer->shapeshifter_320 || transfer->image.apple_template || transfer->hfs_projection || transfer->whole_apple)
+                        show_operation_summary("Completed",NULL);
                     else {
                         char summary[OPERATION_SUMMARY_SIZE];
                         format_operation_summary(summary,"Completed");
-                        show_analysis_status("Copy complete. Checking destination names...");
-                        dolly_amiga_transfer_review_names(&transfer,&selected_target,summary,show_analysis_status);
+                        show_analysis_status(DOLLY_TEXT(MAIN_CHECK_NAMES));
+                        dolly_amiga_transfer_review_names(transfer,&selected_target,summary,show_analysis_status);
                     }
-                    if(transfer.opened)
-                        show_analysis_status("Finalizing transfer. Restoring source access...");
+                    if(transfer->opened)
+                        show_analysis_status(DOLLY_TEXT(MAIN_RELEASE_SOURCE));
                 }
-                dolly_amiga_transfer_close(&transfer);
-                (void)dolly_operation_finish(&operation,transfer.failure==NULL);
+                dolly_amiga_transfer_close(transfer);
+                (void)dolly_operation_finish(&operation,transfer->failure==NULL);
                 refresh_main_selection();
             }
             if(sheep_view.window && was_validating!=validating_restore()) {
                 draw_full(&sheep_view,0);
                 update_numbers(&sheep_view);
             }
-            progress_view_update(old,transfer.failure!=NULL);
-        } else if(!quit && image.file && operation.state==DOLLY_OP_RUNNING) {
+            progress_view_update(old,transfer->failure!=NULL);
+        } else if(!quit && dolly_image_active(&image) && operation.state==DOLLY_OP_RUNNING) {
             unsigned old=sheep_progress();
             dolly_image_step(&image);
             if(!image.failure && image.resume_buffer && image.resume_checked==image.resume_until) {
@@ -2462,7 +2632,7 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                         (void)dolly_operation_cancel(&operation);
                         refresh_main_selection();
                         progress_view_update(old,0);
-                        show_operation_summary("Stopped","The retained image and checkpoint are available.");
+                        show_operation_summary("Stopped",DOLLY_TEXT(MAIN_CHECKPOINT_SAVED));
                         continue;
                     }
                 } else {
@@ -2470,22 +2640,29 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                     refresh_main_selection();
                 }
             }
-            if(image.failure || !image.file)finish_operation_timing();
+            if(image.failure || !dolly_image_active(&image))finish_operation_timing();
             if(image.reader.processed<operation.completed_blocks)
                 (void)dolly_operation_rewind(&operation,image.reader.processed);
             else
                 (void)dolly_operation_progress(&operation,image.reader.processed,0,0);
-            if(image.failure && image.file) {
-                dolly_operation_pointer_offer(main_view.window,&selected_source,&selected_target,
-                                              &image.reader,&image);
+            int reviewed=0;
+            if(image.failure && dolly_image_active(&image)) {
+                const char *detail=image.failure;
+                if(image.file) {
+                    char summary[OPERATION_SUMMARY_SIZE];
+                    format_operation_summary(summary,"Failed");
+                    reviewed=dolly_operation_pointer_offer(main_view.window,&selected_source,
+                                                        &selected_target,&image,summary,detail);
+                }
                 dolly_image_cancel(&image);
+                if(image.failure!=detail)reviewed=0;
             }
-            if(!image.file) {
+            if(!dolly_image_active(&image)) {
                 (void)dolly_operation_finish(&operation,image.failure==NULL);
                 refresh_main_selection();
             }
             progress_view_update(old,0);
-            if(!image.file)
+            if(!dolly_image_active(&image) && !reviewed)
                 show_operation_summary(image.failure?"Failed":"Completed",image.failure);
         } else if(!quit && surface.source && operation.state==DOLLY_OP_RUNNING) {
             unsigned old=sheep_progress();
@@ -2525,9 +2702,14 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
             if(!open_main_with_fallback())goto cleanup;
             if(counter_open)show_sheep();
             if(log_open)dolly_amiga_log_view_open(public_screen,&surface,log_outcome());
-            dolly_picker_refresh_font(&source_picker);
-            dolly_picker_refresh_font(&target_picker);
-            dolly_inventory_view_refresh_font(&inventory_view);
+            if(endpoint_picker) {
+                dolly_picker_refresh_font(endpoint_picker);
+                if(!endpoint_picker->window) {
+                    close_main_endpoint_picker();
+                    update_main_actions();
+                }
+            }
+            dolly_inventory_view_refresh_font();
             dolly_amiga_fonts_release_previous();
         }
         if(!quit)sync_action_labels();
@@ -2535,18 +2717,19 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
     rc=0;
 cleanup:
     close_operation_clock();
-    dolly_amiga_transfer_close(&transfer);
+    release_transfer_state();
     dolly_image_cancel(&image);
     dolly_amiga_convert_cancel(&conversion);
     dolly_amiga_log_view_close();
     dolly_surface_close(&surface);
     dolly_surface_log_clear(&surface.log);
-    dolly_inventory_view_close(&inventory_view);
-    dolly_picker_close(&source_picker);
-    dolly_picker_close(&target_picker);
+    dolly_inventory_view_close();
+    dolly_amiga_plugin_dispose();
+    close_main_endpoint_picker();
     hide_sheep();
     dolly_amiga_io_settings_clear();
     close_main_window();
+    dolly_amiga_locale_close();
     dolly_amiga_frame_dispose();
     dolly_amiga_fonts_close();
     if(screen_info && public_screen)

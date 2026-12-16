@@ -52,6 +52,11 @@ DollyVetReport dolly_vet_image_pick_layout(DollyBlockSource *,const DollyVetHook
 /* Device readers keep their existing filesystem scope; PFS/3 is image-only. */
 DollyVetReport dolly_vet_disk_pick_layout(DollyBlockSource *,const DollyVetHooks *,
                               DollyVetPick,void *pick_context,DollyVetLayout *);
+/* Read-only independent OFS/FFS validation. With layout NULL, detect a
+ * flat volume or offer only eligible OFS/FFS RDB partitions. With a
+ * direct layout, the caller must isolate the volume for consistent reads. */
+DollyVetReport dolly_vet_validate_ffs(DollyBlockSource *,const DollyVetLayout *,
+    uint32_t preallocated,const DollyVetHooks *,DollyVetPick,void *,DollyVetLayout *);
 typedef struct DollyVetRootChecksumPlan {
     uint64_t offset; /* Absolute byte offset of the root sector. */
     unsigned char before[512],after[512];
@@ -65,6 +70,10 @@ int dolly_vet_repair_root_checksum(DollyBlockSource *,const DollyVetLayout *,
  * anchors are accepted. Failure returns an empty plan. */
 int dolly_vet_plan_sfs_root_copy(DollyBlockSource *,const DollyVetLayout *,
                                  const DollyVetHooks *,DollyVetRootChecksumPlan *);
+/* Copy only. Both endpoint roots must agree except for their own block,
+ * checksum and sequence. Caller provides room for exactly two patches. */
+int dolly_vet_plan_sfs_double_checksum_copy(DollyBlockSource *,const DollyVetLayout *,
+    const DollyVetHooks *,DollyVetRootChecksumPlan patches[2]);
 typedef struct DollyVetSfsBitmapCopyPlan {
     DollyVetRootChecksumPlan *patches;
     unsigned count;
@@ -82,11 +91,23 @@ void dolly_vet_sfs_bitmap_copy_free(DollyVetSfsBitmapCopyPlan *);
 #define DOLLY_VET_PFS_COPY_MAX_BYTES (UINT64_C(8)*1024u*1024u*1024u)
 int dolly_vet_plan_pfs_counter_copy(DollyBlockSource *,const DollyVetLayout *,
                                     const DollyVetHooks *,DollyVetRootChecksumPlan *);
+typedef struct DollyVetPfsBitmapCopyPlan {
+    DollyVetRootChecksumPlan *patches;
+    unsigned count;
+    uint32_t newly_used;
+} DollyVetPfsBitmapCopyPlan;
+/* Complete, clean shadow audit required; only for a new RDB image copy. */
+int dolly_vet_plan_pfs_bitmap_copy(DollyBlockSource *,const DollyVetLayout *,
+    const DollyVetHooks *,DollyVetPfsBitmapCopyPlan *);
+void dolly_vet_pfs_bitmap_copy_free(DollyVetPfsBitmapCopyPlan *);
+/* Copy-only correction of the sequence of a corroborated, rooted MI. */
+int dolly_vet_plan_pfs_index_sequence_copy(DollyBlockSource *,const DollyVetLayout *,
+    const DollyVetHooks *,DollyVetRootChecksumPlan *);
 typedef struct DollyVetCommentDetach {
     uint32_t block; /* Unusable external comment; relative to the volume. */
     char name[108]; /* Display-safe owner name. */
 } DollyVetCommentDetach;
-/* Read-only proposal for a new DOS/7 image copy. Only a verified entry's
+/* Read-only proposal for a new DOS/6 or DOS/7 image copy. Only a verified entry's
  * comment pointer and checksum change. Never frees the old comment block. */
 int dolly_vet_plan_comment_detach(DollyBlockSource *,const DollyVetLayout *,
                                  const DollyVetHooks *,DollyVetRootChecksumPlan *,
@@ -96,14 +117,15 @@ typedef struct DollyVetCachePlan {
     unsigned count;
     uint32_t directory;
 } DollyVetCachePlan;
-/* DOS/5, 512-byte blocks, one directory, up to 8 already-owned cache
+/* DOS/4 or DOS/5, 512-byte blocks, one directory, up to 8 already-owned cache
  * blocks. Read-only proposal for a verified copy, never reallocates. */
 int dolly_vet_plan_cache_rebuild(DollyBlockSource *,const DollyVetLayout *,
                                 const DollyVetHooks *,DollyVetCachePlan *);
 void dolly_vet_cache_plan_free(DollyVetCachePlan *);
 
 
-/* DOS/0, /1, /3, /5 or /7; 512-byte blocks, inline bitmap page list.
+/* DOS/0 through /7; 512-byte blocks, inline bitmap page list.
+ * DOS/2, /4 and /6 use checked OFS bitmap journals (DVM3).
  * Only DOS/0 and /1 reclaim allocated blocks without a reachable owner. */
 typedef struct DollyVetBitmapPlan {
     DollyVetRootChecksumPlan *patches;
@@ -157,14 +179,19 @@ DollyVetSectorResult dolly_vet_root_sector_write(const DollyVetRootChecksumPlan 
 /* Durable journal for offline filesystem repairs. Root transitions are
  * derived from its exact preimage: dirty (flag 0), final (flag all ones). */
 enum { DOLLY_VET_BITMAP_MAX_PAGES=25, DOLLY_VET_BITMAP_JOURNAL_MIN=1024,
-       DOLLY_VET_BITMAP_JOURNAL_MAX=1024+1536*DOLLY_VET_BITMAP_MAX_PAGES };
+       DOLLY_VET_BITMAP_JOURNAL_MAX=1536*(DOLLY_VET_BITMAP_MAX_PAGES+1) };
 typedef enum DollyVetJournalKind {
     DOLLY_VET_JOURNAL_BITMAP,
     DOLLY_VET_JOURNAL_CACHE,
     DOLLY_VET_JOURNAL_COMMENT,
     DOLLY_VET_JOURNAL_SFS_ROOT,
     DOLLY_VET_JOURNAL_SFS_BITMAP,
-    DOLLY_VET_JOURNAL_PFS_COUNTER
+    DOLLY_VET_JOURNAL_PFS_COUNTER,
+    DOLLY_VET_JOURNAL_OFS_BITMAP,
+    DOLLY_VET_JOURNAL_PFS_BITMAP,
+    DOLLY_VET_JOURNAL_SFS_DOUBLE_CHECKSUM,
+    DOLLY_VET_JOURNAL_PFS_INDEX_SEQUENCE,
+    DOLLY_VET_JOURNAL_FFS_UNFORMAT
 } DollyVetJournalKind;
 typedef struct DollyVetBitmapJournal {
     uint32_t disk_bytes,disk_crc,map_crc;
@@ -177,7 +204,7 @@ typedef struct DollyVetBitmapJournal {
 } DollyVetBitmapJournal;
 int dolly_vet_bitmap_journal_build(DollyBlockSource *,const DollyVetLayout *,
     const DollyVetBitmapPlan *,const char *endpoint,uint32_t map_crc,DollyVetBitmapJournal *);
-/* Plans a DOS/5 cache rebuild or DOS/7 comment detachment on an exact
+/* Plans a DOS/4 or DOS/5 cache rebuild or DOS/6 or DOS/7 comment detachment on an exact
  * selected layout. The same plan must be reproduced before write or rollback. */
 int dolly_vet_metadata_journal_plan(DollyBlockSource *,const DollyVetLayout *,
     const DollyVetHooks *,const char *endpoint,uint32_t map_crc,DollyVetBitmapJournal *,
@@ -272,7 +299,7 @@ typedef struct DollyVetUndeleteRow {
     char name[DOLLY_VET_HISTORY_NAME_MAX+1];
     uint32_t block,size,stamp;
     int recoverable;
-    unsigned depth;
+    unsigned depth,index; /* index assigned at seal, matching tree_row() */
     DollyVetUndeleteKind kind;
 } DollyVetUndeleteRow;
 DollyVetUndeleteTree *dolly_vet_undelete_tree_open(void);
@@ -312,18 +339,22 @@ typedef enum DollyVetSfsExportResult {
 } DollyVetSfsExportResult;
 typedef struct DollyVetSfsExportRequest {
     unsigned partition; /* one-based RDB position, mandatory even for one partition */
-    uint32_t container; /* historical OBJC block relative to the partition */
-    const char *name;   /* exact historical basename from the report */
+    uint32_t container; /* OBJC block relative to the partition */
+    const char *name;   /* exact basename from the report */
 } DollyVetSfsExportRequest;
 DollyVetSfsExportResult dolly_vet_sfs_export(DollyBlockSource *,const DollyVetHooks *,
     const DollyVetSfsExportRequest *,int (*stage)(void *,const unsigned char *,uint32_t),void *);
 
 enum { DOLLY_VET_SFS_CATALOG_MAX=12, DOLLY_VET_SFS_NAME_MAX=255 };
+typedef enum DollyVetSfsEvidence {
+    DOLLY_VET_SFS_HISTORICAL, DOLLY_VET_SFS_LINKED
+} DollyVetSfsEvidence;
 typedef struct DollyVetSfsCandidate {
     unsigned partition;
     uint32_t container, snapshot;
     uint64_t size;
     char name[DOLLY_VET_SFS_NAME_MAX+1];
+    DollyVetSfsEvidence evidence;
 } DollyVetSfsCandidate;
 typedef struct DollyVetSfsCatalog {
     unsigned count;

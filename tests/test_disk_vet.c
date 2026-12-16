@@ -1,4 +1,5 @@
 #include "dolly_disk_vet.h"
+#include "dolly_allocation_probe.h"
 #include "dolly_undelete_engine.h"
 #include <assert.h>
 #include <stdio.h>
@@ -58,6 +59,12 @@ typedef struct Fixture {
     unsigned pfs_data_ranges,pfs_data_capped,stop_in_pfs_data;
     char pfs_counter_preview[116];
     unsigned pfs_preview_withheld,pfs_root_reads,changing_pfs_root;
+    unsigned mi_corroborated,mi_historical,mi_allocated,mi_corroborated_block,mi_generation_unverified;
+    int mi_no_unique,mi_no_repair,mi_uncorroborated,mi_read_failed,stop_missing_mi_survey;
+    unsigned change_pfs_index_on_read,changed_pfs_index_offset,pfs_index_reads;
+    unsigned sfs_endpoint_reads,change_sfs_endpoint_on_read;
+    unsigned validates_bitmap,validate_unknown_owner,validate_free_claim,validate_walk,
+        validate_conflict,validate_bad_checksum;
 } Fixture;
 
 static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
@@ -86,6 +93,12 @@ static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
     memcpy(dst,data+(size_t)off,bytes);
     if(f->sfs_simulation_changed && f->sfs_free_preview[0] && off==(SECOND+34u)*BS && bytes==BS)
         ((unsigned char *)dst)[12]^=1u;
+    if(f->change_sfs_endpoint_on_read && off==(BOTH-1u)*BS && bytes==BS &&
+       ++f->sfs_endpoint_reads==f->change_sfs_endpoint_on_read)
+        ((unsigned char *)dst)[4]^=1u;
+    if(f->change_pfs_index_on_read && off==f->changed_pfs_index_offset && bytes>=BS &&
+       ++f->pfs_index_reads==f->change_pfs_index_on_read)
+        ((unsigned char *)dst)[11]^=1u;
     if(f->changing_pfs_root && off==(START+2u)*BS && bytes==BS &&
        ++f->pfs_root_reads==2u)
         ((unsigned char *)dst)[71]^=1u;
@@ -94,8 +107,24 @@ static DollyBlockReadResult get(void *p,uint64_t off,void *dst,size_t bytes) {
 static void close_noop(void *p) {(void)p;}
 static void line(void *p,DollyVetLevel severity,uint32_t block,const char *s) {
     Fixture *f=p;
+    if(!strncmp(s,"PFS MI",6u) || strstr(s,"PFS allocated MI signature:") ||
+       strstr(s,"PFS free-slot MI signature:"))assert(strlen(s)<=55u);
+    if(strstr(s,"PFS allocated MI signature:"))++f->mi_allocated;
+    if(strstr(s,"PFS free-slot MI signature:"))++f->mi_historical;
+    if(strstr(s,"sole candidate fits surviving metadata")) {++f->mi_corroborated;f->mi_corroborated_block=block;}
+    if(!strcmp(s,"PFS MI: active generation unverified."))++f->mi_generation_unverified;
+    if(strstr(s,"no unique candidate"))f->mi_no_unique=1;
+    if(strstr(s,"no repair offered"))f->mi_no_repair=1;
+    if(strstr(s,"allocated candidate not corroborated"))f->mi_uncorroborated=1;
+    if(strstr(s,"reserved slot unreadable"))f->mi_read_failed=1;
     assert(s && *s);
     ++f->lines;
+    if(strstr(s,"Bitmap comparison:"))++f->validates_bitmap;
+    if(strstr(s,"Allocated block has no confirmed owner"))++f->validate_unknown_owner;
+    if(strstr(s,"Referenced block is marked free"))++f->validate_free_claim;
+    if(strstr(s,"Reachable directory and file references checked"))++f->validate_walk;
+    if(strstr(s,"conflicting ownership"))++f->validate_conflict;
+    if(strstr(s,"Invalid allocation bitmap checksum"))++f->validate_bad_checksum;
     if(strstr(s,"candidate; ownership unknown")) {
         ++f->sfs_candidates;
         if(block==1u)++f->sfs_stray_root;
@@ -231,6 +260,7 @@ static int poll(void *p,DollyVetStage stage,uint64_t bytes) {
     else assert(stage<=(f->history?DOLLY_VET_HISTORY:DOLLY_VET_ENTRIES));
     if(f->stop_in_sfs_live && stage==DOLLY_VET_ENTRIES)return 0;
     if(f->sfs_simulation_stop && f->sfs_free_preview[0])return 0;
+    if(f->stop_missing_mi_survey && f->mi_allocated)return 0;
     if(f->stop_in_pfs_data && f->pfs_tree && !--f->stop_in_pfs_data)return 0;
     if(stage==DOLLY_VET_HISTORY) {
         ++f->history_polls;
@@ -668,6 +698,73 @@ static void verify_sfs_survey_admin(uint32_t type,Fixture clean,unsigned char *d
     map[12u+50u/8u]&=(unsigned char)~(128u>>(50u%8u));sfs_seal(map,0x42544d50u,NEW_MAP,type);
     f=clean;run_with(&f,choose);
     assert(f.sfs_data_ok==1u && f.sfs_adm_ok==1u && !f.forbidden_reads);
+
+    /* Native-format ADMC and a zero previous pointer on the first
+     * allocated extent. Nothing here reconstructs either SFS root. */
+    unsigned char stray_root[BS];
+    memcpy(stray_root,fs(SECOND,1u),BS);memset(fs(SECOND,1u),0,BS);
+    admin[20]=2u;sfs_seal(admin,0x41444d43u,ADMIN,type);
+    sfs_test_extent(tree+16u,50u,1u,0u,0u,sfs2);
+    sfs_seal(tree,0x424e4443u,TREE,type);
+    put(one,4,sfs2?0u:503u);
+    if(sfs2){one[20]=1u;one[21]=247u;}
+    sfs_seal(dir,0x4f424a43u,TOP,type);
+    const DollyVetSfsExportRequest linked_request={2u,TOP,"One"};
+    DollyVetSfsCatalog *linked_catalog=calloc(1,sizeof(*linked_catalog));
+    assert(linked_catalog);
+    memset(fs(SECOND,50u),0x51,BS);
+    SfsExportTest linked_out={0};
+    sfs_test_catalog(clean,linked_catalog);
+    assert(linked_catalog->count==1u && linked_catalog->items[0].container==TOP &&
+           linked_catalog->items[0].evidence==DOLLY_VET_SFS_LINKED &&
+           linked_catalog->items[0].size==503u && !strcmp(linked_catalog->items[0].name,"One"));
+    assert(sfs_test_export_candidate(clean,&linked_catalog->items[0],&linked_out)==
+           DOLLY_VET_SFS_EXPORT_UNVERIFIED && linked_out.used==503u &&
+           !memcmp(linked_out.bytes,fs(SECOND,50u),503u));
+    sfs_test_write_export_fixture("linked",sfs2);
+    linked_out=(SfsExportTest){.mutate=1};
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED &&
+           linked_out.used==503u); /* staged, not publishable */
+    linked_out=(SfsExportTest){0};
+    linked_catalog->items[0].evidence=DOLLY_VET_SFS_HISTORICAL;
+    assert(sfs_test_export_candidate(clean,&linked_catalog->items[0],&linked_out)==
+           DOLLY_VET_SFS_EXPORT_REJECTED && !linked_out.used);
+    sfs_test_alloc(map,50u,0,type);sfs_seal(map,0x42544d50u,NEW_MAP,type);
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED && !linked_out.used);
+    sfs_test_alloc(map,50u,1,type);sfs_seal(map,0x42544d50u,NEW_MAP,type);
+    admin[20]=3u;sfs_seal(admin,0x41444d43u,ADMIN,type);
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED && !linked_out.used);
+    admin[20]=32u;sfs_seal(admin,0x41444d43u,ADMIN,type);
+    sfs_test_extent(tree+16u,50u,1u,0u,0x80000007u,sfs2);
+    sfs_seal(tree,0x424e4443u,TREE,type);
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED && !linked_out.used);
+    sfs_test_extent(tree+16u,50u,1u,0u,0u,sfs2);
+    sfs_seal(tree,0x424e4443u,TREE,type);
+    /* A detached TRST is not a replayable transaction. A clean marker
+     * and a free data-area bit allow the linked export, but not replay. */
+    unsigned char *journal=fs(SECOND,61u), *tx=fs(SECOND,5u);
+    sfs_seal(journal,0x54525354u,61u,type);
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_UNVERIFIED &&
+           linked_out.used==503u);
+    linked_out=(SfsExportTest){0};
+    sfs_test_alloc(map,61u,1,type);sfs_seal(map,0x42544d50u,NEW_MAP,type);
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED &&
+           !linked_out.used);
+    sfs_test_alloc(map,61u,0,type);sfs_seal(map,0x42544d50u,NEW_MAP,type);
+    sfs_seal(tx,0x54524641u,5u,type);
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED &&
+           !linked_out.used);
+    sfs_seal(tx,0x54524f4bu,5u,type);
+    memset(journal,0,BS);
+    memcpy(fs(SECOND,1u),stray_root,BS);
+    assert(sfs_test_export(clean,&linked_request,&linked_out)==DOLLY_VET_SFS_EXPORT_REJECTED && !linked_out.used);
+    free(linked_catalog);
+    memset(fs(SECOND,50u),0,BS);
+    put(one,4,sfs2?0u:512u);
+    if(sfs2){one[20]=2u;one[21]=0u;}
+    sfs_seal(dir,0x4f424a43u,TOP,type);
+    sfs_test_extent(tree+16u,50u,1u,0u,0x80000002u,sfs2);
+    sfs_seal(tree,0x424e4443u,TREE,type);
 
     unsigned char *older=history+24u;
     const unsigned name=sfs2?27u:25u;
@@ -1444,6 +1541,96 @@ static void verify_sfs_live_ownership(Fixture clean,uint32_t type) {
     }
 }
 
+static int plan_sfs_double(Fixture *f,const DollyVetLayout *layout,
+                           DollyVetRootChecksumPlan plan[2]) {
+    DollyBlockSource *source=NULL;
+    const DollyVetHooks hooks={f,poll,NULL};
+    memcpy(original,data,sizeof(data));
+    assert(dolly_block_open_backend(f->bytes,get,close_noop,f,&source)==DOLLY_BLOCK_OK);
+    const int ok=dolly_vet_plan_sfs_double_checksum_copy(source,layout,&hooks,plan);
+    dolly_block_close(source);
+    assert(!memcmp(original,data,sizeof(data)));
+    if(!ok) {
+        const unsigned char *p=(const unsigned char *)plan;
+        for(size_t n=0;n<2u*sizeof(*plan);++n)assert(p[n]==0);
+    }
+    return ok;
+}
+
+static void verify_sfs_double_checksum(Fixture clean,uint32_t type) {
+    DollyVetRootChecksumPlan plan[2],single;
+    DollyVetLayout layout={SECOND*BS,NB*BS,512u,2u,type};
+    unsigned char *first=fs(SECOND,0),*end=fs(SECOND,NB-1u),*obj=fs(SECOND,3);
+    unsigned char *map=fs(SECOND,34),*txn=fs(SECOND,5);
+    unsigned char reference[5][BS];
+    memcpy(reference[2],obj,BS);memcpy(reference[3],map,BS);memcpy(reference[4],txn,BS);
+    /* Each root's legitimate sequence can differ. The exact preimage
+     * and every byte outside of the two checksum words must survive. */
+    memcpy(reference[0],first,BS);memcpy(reference[1],end,BS);
+    end[15]^=1u;sfs_seal(end,type,NB-1u,type);
+    unsigned char expected_end[BS];memcpy(expected_end,end,BS);
+    Fixture f=clean;
+    assert(!plan_sfs_double(&f,&layout,plan));
+    first[4]^=1u;
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan));
+    end[6]^=8u;
+    f=clean;assert(plan_sfs_double(&f,&layout,plan));
+    assert(plan[0].offset==SECOND*BS && plan[1].offset==(BOTH-1u)*BS);
+    assert(!memcmp(plan[0].before,first,BS) && !memcmp(plan[0].after,reference[0],BS));
+    assert(!memcmp(plan[1].before,end,BS) && !memcmp(plan[1].after,expected_end,BS));
+    f=clean;assert(!plan_sfs(&f,type,&single));
+    DollyVetBitmapJournal *journal=malloc(sizeof(*journal));
+    DollyBlockSource *native=NULL;
+    f=clean;
+    assert(journal && dolly_block_open_backend(f.bytes,get,close_noop,&f,&native)==DOLLY_BLOCK_OK);
+    assert(dolly_vet_special_journal_plan(native,&layout,NULL,"scsi.device / Unit 1",77u,journal));
+    assert(journal->kind==DOLLY_VET_JOURNAL_SFS_DOUBLE_CHECKSUM && journal->count==1u &&
+           journal->root.offset==plan[0].offset && journal->page[0].offset==plan[1].offset);
+    assert(!memcmp(journal->root.after,plan[0].after,BS));
+    assert(!memcmp(journal->page[0].after,plan[1].after,BS));
+    dolly_block_close(native);free(journal);
+    memcpy(first,plan[0].after,BS);memcpy(end,plan[1].after,BS);
+    f=clean;DollyVetReport r=run_with(&f,choose);
+    assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && !r.issues);
+    first[4]^=1u;end[6]^=8u;
+
+    f=clean;f.bad_block=BOTH-1u;assert(!plan_sfs_double(&f,&layout,plan));
+    f=clean;f.change_sfs_endpoint_on_read=2u;
+    assert(!plan_sfs_double(&f,&layout,plan)); /* Never mask an on-read change under the overlay. */
+    f=clean;f.cancel_after=7u*BS;assert(!plan_sfs_double(&f,&layout,plan));
+    ++layout.reserved;
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan));
+    --layout.reserved;
+    end[100]^=1u;
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan)); /* Conflicting anchors. */
+    end[100]^=1u;
+    const unsigned saved=end[13];
+    first[13]=end[13]=99u;
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan));
+    first[13]=end[13]=(unsigned char)saved;
+    first[47]^=1u;end[47]^=1u;
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan)); /* Consistent but wrong geometry. */
+    first[47]^=1u;end[47]^=1u;
+    obj[4]^=1u;
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan)); /* No valid live root object. */
+    obj[4]^=1u;
+    sfs_seal(txn,0x54524641u,5u,type);
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan)); /* Pending transaction. */
+    memcpy(txn,reference[4],BS);
+    /* Both roots can agree and still point at an invalid live tree. */
+    uint32_t previous=word(first,28u);
+    put(first,28u,4u);put(end,28u,4u);
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan)); /* Hash table is not an index. */
+    put(first,28u,previous);put(end,28u,previous);
+    sfs_test_alloc(map,80u,1,type);sfs_seal(map,0x42544d50u,34u,type);
+    put(obj,121,word(reference[2],121)-1u);sfs_seal(obj,0x4f424a43u,3u,type);
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan)); /* Unknown allocation despite matching count. */
+    memcpy(map,reference[3],BS);memcpy(obj,reference[2],BS);
+    memset(first,0,BS);memset(end,0,BS);
+    f=clean;assert(!plan_sfs_double(&f,&layout,plan));
+    memcpy(first,reference[0],BS);memcpy(end,reference[1],BS);
+}
+
 static void verify_sfs_rdb_audit(void) {
     for(unsigned variant=0;variant<=2u;variant+=2u) {
         const uint32_t type=UINT32_C(0x53465300)+variant;
@@ -1494,6 +1681,7 @@ static void verify_sfs_rdb_audit(void) {
         device=clean;device.forbid_end=SECOND;device.cancel_after=4u*BS;
         assert(run_device_volume(&device,&direct,1u).outcome==DOLLY_VET_STOPPED);
 
+        verify_sfs_double_checksum(clean,type);
         verify_sfs_live_ownership(clean,type);
         verify_sfs_live_branch_encoding(clean,type);
 
@@ -1974,16 +2162,21 @@ static void orphan(unsigned b,uint32_t bytes,const unsigned *data_blocks,unsigne
     sum(p,5,128);
 }
 
-static DollyVetHistoryReport run_history(Fixture *f,Evidence *e) {
+static DollyVetHistoryReport run_history_mode(Fixture *f,Evidence *e,int historical_dirs_only) {
     f->history=1;
     const DollyVetHooks hooks={f,poll,line};
     DollyBlockSource *s=NULL;
     memcpy(original,data,sizeof(data));
     assert(dolly_block_open_backend(f->bytes,get,close_noop,f,&s)==DOLLY_BLOCK_OK);
-    DollyVetHistoryReport r=dolly_vet_history_image_pick(s,&hooks,NULL,NULL,remember_evidence,e);
+    DollyVetHistoryReport r=dolly_undelete_scan_engine(&dolly_vet_undelete_audit_services,
+        s,&hooks,NULL,NULL,remember_evidence,e,historical_dirs_only);
     dolly_block_close(s);
     assert(memcmp(original,data,sizeof(data))==0);
     return r;
+}
+
+static DollyVetHistoryReport run_history(Fixture *f,Evidence *e) {
+    return run_history_mode(f,e,0);
 }
 
 static void verify_undelete_read_boundary(void) {
@@ -2123,6 +2316,25 @@ static void verify_undelete_paths(void) {
                row->block==expected[i].b && row->depth==expected[i].depth && row->kind==expected[i].kind);
     }
     assert(!dolly_vet_undelete_tree_row(e.tree,n) && !dolly_vet_undelete_tree_add(e.tree,&e.found));
+    dolly_vet_undelete_tree_close(e.tree);
+
+    /* A currently linked directory might occupy a reused sector. Normal
+     * Undelete keeps that clue; Unformat must not call it historical. */
+    f=init(NB);
+    e=(Evidence){.tree=dolly_vet_undelete_tree_open()};
+    assert(run_history_mode(&f,&e,1).complete && dolly_vet_undelete_tree_seal(e.tree));
+    unsigned retained=0,unresolved=0;
+    for(unsigned i=0;i<dolly_vet_undelete_tree_rows(e.tree);++i) {
+        const DollyVetUndeleteRow *row=dolly_vet_undelete_tree_row(e.tree,i);
+        assert(row->index==i);
+        if(row->block==83 && row->kind==DOLLY_VET_UNDELETE_FILE)
+            unresolved=row->parent && row->parent->block==DIR &&
+                       row->parent->kind==DOLLY_VET_UNDELETE_UNKNOWN;
+        if(row->block==80 && row->kind==DOLLY_VET_UNDELETE_FILE)
+            retained=row->parent && row->parent->block==71 &&
+                     row->parent->kind==DOLLY_VET_UNDELETE_DIRECTORY;
+    }
+    assert(retained && unresolved);
     dolly_vet_undelete_tree_close(e.tree);
 }
 
@@ -2303,6 +2515,145 @@ static void verify_ffs_extension_chain(void) {
     assert(a.outcome==DOLLY_VET_CHECKED && d.called==1 && !d.valid);
 }
 
+
+/* Unformat may surface a long OFS file only when the extension
+ * metadata and the full linked data sequence corroborate it. */
+static void verify_unformat_ofs_extension(void) {
+    enum { HEADER=6, EXT=7, FIRST=8, TAIL=111, PAY=488, LENGTH=72*PAY+49 };
+    unsigned refs[73],n=0;
+    for(unsigned b=FIRST;n<72u;++b)
+        if(b<ROOT || b>PAYLOAD)refs[n++]=b;
+    refs[72]=TAIL;
+    fixture(0,DOS0);
+    orphan(HEADER,LENGTH,refs,72u);
+    unsigned char *h=block(HEADER),*x=block(EXT);
+    put(h,126,EXT);sum(h,5,128);
+    put(x,0,16);put(x,1,EXT);put(x,2,1);put(x,77,TAIL);
+    put(x,125,HEADER);put(x,127,UINT32_MAX-2u);sum(x,5,128);
+    for(unsigned i=0;i<73u;++i) {
+        unsigned char *b=block(refs[i]);
+        memset(b,0,BS);put(b,0,8u);put(b,1,HEADER);put(b,2,i+1u);
+        put(b,3,i==72u?49u:PAY);put(b,4,i==72u?0u:refs[i+1u]);sum(b,5,128);
+    }
+    Evidence e={0};Fixture f=init(NB);
+    assert(run_history(&f,&e).complete && !e.count); /* Ordinary Undelete unchanged. */
+    f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1 && e.found.ofs_verified==73u &&
+           dolly_vet_history_exportable(&e.found));
+    block(TAIL)[24]^=1u;e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1 && e.found.ofs_verified==72u &&
+           !dolly_vet_history_exportable(&e.found));
+    put(x,125,ROOT);sum(x,5,128);e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && !e.count);
+}
+
+static void verify_unformat_empty_file(uint32_t type) {
+    enum { HEADER=80, DRAWER=70 };
+    fixture(0,type);
+    historic_dir(DRAWER,ROOT,"Archive");
+    file_in(HEADER,DRAWER,"Empty");
+    unsigned char *h=block(HEADER);
+    put(h,2,0);put(h,4,0);put(h,77,0);put(h,81,0);sum(h,5,128);
+    Evidence e={0};
+    Fixture f=init(NB);
+    assert(run_history(&f,&e).complete && !e.count); /* Ordinary Undelete unchanged. */
+    e.tree=dolly_vet_undelete_tree_open();
+    f=init(NB);
+    assert(e.tree && run_history_mode(&f,&e,1).complete && e.count==1u &&
+           !e.found.size && !e.found.data_blocks && !dolly_vet_history_exportable(&e.found) &&
+           e.found.path.depth==1u && !e.found.path.unresolved);
+    assert(dolly_vet_undelete_tree_seal(e.tree) && dolly_vet_undelete_tree_rows(e.tree)==2u);
+    const DollyVetUndeleteRow *r=dolly_vet_undelete_tree_row(e.tree,1u);
+    assert(r && r->recoverable && !r->size && r->block==HEADER && r->parent &&
+           !strcmp(r->name,"Empty") && !strcmp(r->parent->name,"Archive"));
+    dolly_vet_undelete_tree_close(e.tree);
+
+    const unsigned words[]={2u,4u,6u,77u,126u};
+    for(unsigned i=0;i<sizeof(words)/sizeof(words[0]);++i) {
+        put(h,words[i],120u);sum(h,5,128);
+        f=init(NB);e=(Evidence){0};
+        assert(run_history_mode(&f,&e,1).complete && !e.count);
+        put(h,words[i],0u);
+    }
+    put(h,125,ROOT);sum(h,5,128);
+    f=init(NB);e=(Evidence){0};
+    assert(run_history_mode(&f,&e,1).complete && !e.count);
+    put(h,125,71u);sum(h,5,128);
+    f=init(NB);e=(Evidence){0};
+    assert(run_history_mode(&f,&e,1).complete && !e.count); /* Missing parent. */
+}
+
+static void verify_unformat_root_empty_tail(void) {
+    enum { LEAD=80, TAIL=81, DATA=84 };
+    const unsigned refs[]={DATA};
+    fixture(0,DOS0);
+    orphan(LEAD,1u,refs,1u);orphan(TAIL,0u,refs,0u);
+    unsigned char *h=block(LEAD),*t=block(TAIL),*d=block(DATA);
+    memcpy(h+432,"\002AN",3u);memcpy(t+432,"\002BA",3u);
+    put(h,124u,TAIL);sum(h,5u,128u);
+    put(t,4u,0u);sum(t,5u,128u);
+    put(d,0u,8u);put(d,1u,LEAD);put(d,2u,1u);put(d,3u,1u);sum(d,5u,128u);
+    Fixture f=init(NB);
+    Evidence e={0};
+    assert(run_history(&f,&e).complete && e.count==1u && e.found.header==LEAD);
+    e=(Evidence){.tree=dolly_vet_undelete_tree_open()};f=init(NB);
+    assert(e.tree && run_history_mode(&f,&e,1).complete && e.count==2u &&
+           e.found.header==TAIL && !e.found.size && !e.found.path.depth &&
+           !dolly_vet_history_exportable(&e.found));
+    assert(dolly_vet_undelete_tree_seal(e.tree) && dolly_vet_undelete_tree_rows(e.tree)==2u);
+    const DollyVetUndeleteRow *r=dolly_vet_undelete_tree_row(e.tree,1u);
+    assert(r && r->block==TAIL && r->recoverable && !r->parent && !strcmp(r->name,"BA"));
+    dolly_vet_undelete_tree_close(e.tree);
+
+    put(d,1u,TAIL);sum(d,5u,128u);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1u && e.found.header==LEAD);
+    put(d,1u,LEAD);sum(d,5u,128u);
+    memcpy(t+432,"\005OTHER",6u);sum(t,5u,128u);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1u && e.found.header==LEAD);
+    memcpy(t+432,"\002BA",3u);put(t,124u,LEAD);sum(t,5u,128u);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1u && e.found.header==LEAD);
+}
+
+static void verify_unformat_ffs_root_drawer_tail(void) {
+    enum { DRAWER=70, CHILD=80, TAIL=81 };
+    fixture(0,DOS0+1u);
+    historic_dir(DRAWER,ROOT,"AN");
+    file_in(CHILD,DRAWER,"AN");
+    file_in(TAIL,ROOT,"BA");
+    unsigned char *dir=block(DRAWER),*child=block(CHILD),*tail=block(TAIL);
+    /* Both two-letter names hash to the same bucket. */
+    unsigned bucket=((2u*13u+'A')*13u+'N')%72u;
+    put(dir,6u+bucket,CHILD);put(dir,124u,TAIL);sum(dir,5u,128u);
+    put(child,2u,0u);put(child,4u,0u);put(child,77u,0u);put(child,81u,0u);sum(child,5u,128u);
+    put(tail,2u,0u);put(tail,4u,0u);put(tail,77u,0u);put(tail,81u,0u);sum(tail,5u,128u);
+    Fixture f=init(NB);
+    Evidence e={0};
+    assert(run_history(&f,&e).complete && !e.count);
+    f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==2u && e.found.header==TAIL &&
+           !e.found.size && !e.found.path.depth && !dolly_vet_history_exportable(&e.found));
+    enum { SECOND=82 };
+    unsigned char *second=block(SECOND);
+    memcpy(second,tail,BS);put(second,1u,SECOND);
+    memcpy(second+432,"\002FU",3u);sum(second,5u,128u);
+    put(tail,124u,SECOND);sum(tail,5u,128u);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==3u && e.found.header==SECOND);
+    put(second,124u,TAIL);sum(second,5u,128u);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1u && e.found.header==CHILD);
+    put(tail,124u,0u);sum(tail,5u,128u);
+    put(dir,6u+bucket,0u);sum(dir,5u,128u);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1u && e.found.header==CHILD);
+    put(dir,6u+bucket,CHILD);sum(dir,5u,128u);
+    memcpy(tail+432,"\005OTHER",6u);sum(tail,5u,128u);
+    e=(Evidence){0};f=init(NB);
+    assert(run_history_mode(&f,&e,1).complete && e.count==1u && e.found.header==CHILD);
+}
 
 /* Live LNFS comment and directory-cache blocks must be classified as
  * metadata, not mistaken for historical data belonging to a deleted file. */
@@ -2932,6 +3283,327 @@ static void verify_newer_ffs_bitmap_transaction(void) {
     dolly_block_close(src);free(restored);free(j);free(damaged);free(pristine);free(disk);
 }
 
+static void dos2_bitmap_fixture(void) {
+    fixture(0,DOS0+2u);
+    put(block(ROOT),6,0u);put(block(ROOT),6+9u,DIR);sum(block(ROOT),5,128);
+    memcpy(block(DIR)+432u,"\001d",2u);
+    put(block(DIR),6,0u);put(block(DIR),6+61u,FILEHDR);sum(block(DIR),5,128);
+    memcpy(block(FILEHDR)+432u,"\001\340",2u);sum(block(FILEHDR),5,128);
+    put(block(PAYLOAD),0,8u);put(block(PAYLOAD),1,FILEHDR);
+    put(block(PAYLOAD),2,1u);put(block(PAYLOAD),3,1u);block(PAYLOAD)[24]=0xa5;
+    sum(block(PAYLOAD),5,128);
+    used(90u,1); /* Occupied but not proven: the plan must not release it. */
+}
+
+static void verify_extended_ofs_transaction(DollyBlockSource *src,const DollyVetLayout *l,
+    const DollyVetBitmapPlan *plan,DollyVetBitmapJournal *j,unsigned char *disk,
+    const unsigned char *damaged,const unsigned char *pristine,size_t bytes) {
+    DollyVetBitmapJournal *decoded=malloc(sizeof(*decoded));
+    assert(decoded);
+    assert(dolly_vet_bitmap_journal_build(src,l,plan,"scsi.device / Unit 1",77u,j));
+    assert(j->kind==DOLLY_VET_JOURNAL_OFS_BITMAP);
+    assert(dolly_vet_bitmap_disk_crc(src,j,0,NULL,NULL,&j->disk_crc));
+    const size_t size=dolly_vet_bitmap_journal_size(j);
+    unsigned char *packet=malloc(size);
+    assert(packet && dolly_vet_bitmap_journal_encode(j,packet,size) &&
+           !memcmp(packet,"DVM3",4) && dolly_vet_bitmap_journal_decode(packet,size,decoded));
+    BitmapTransaction tx={.disk=disk,.root=j->root.offset,.online=1};
+    const DollyVetSectorIO io={&tx,bitmap_tx_idle,bitmap_tx_flush,bitmap_tx_read,bitmap_tx_write};
+    assert(dolly_vet_bitmap_disk_write(src,decoded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+    assert(!memcmp(disk,pristine,bytes));
+    const unsigned writes=tx.writes;
+    assert(writes==3u || writes==2u);
+    assert(dolly_vet_bitmap_disk_write(src,decoded,&io,1,1,NULL,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+    assert(!memcmp(disk,damaged,bytes));
+    if(l->dos_type==DOS0+4u) {
+        assert(dolly_vet_repair_can_omit_file(decoded));
+        tx=(BitmapTransaction){.disk=disk,.root=j->root.offset,.online=1,.session_only=1};
+        assert(dolly_vet_repair_session_write(src,decoded,&io,0,NULL,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+        assert(tx.writes==1u && !memcmp(disk,pristine,bytes));
+        assert(dolly_vet_repair_session_write(src,decoded,&io,1,NULL,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+        assert(tx.writes==2u && !memcmp(disk,damaged,bytes));
+    }
+    tx=(BitmapTransaction){.disk=disk,.root=j->root.offset,.online=1};
+    disk[bytes-1]^=1u; /* An unrelated sector outside the selected volume. */
+    assert(dolly_vet_bitmap_disk_write(src,decoded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_REFUSED);
+    assert(!tx.writes);
+    disk[bytes-1]^=1u;
+
+    for(unsigned fail=1;fail<=writes;++fail)for(int mode=1;mode<=4;++mode) {
+        memcpy(disk,damaged,bytes);
+        tx=(BitmapTransaction){.disk=disk,.root=j->root.offset,.online=1,.fail_at=fail,.fail_kind=mode};
+        assert(dolly_vet_bitmap_disk_write(src,decoded,&io,1,0,NULL,NULL)==
+               DOLLY_VET_SECTOR_UNCERTAIN);
+        tx=(BitmapTransaction){.disk=disk,.root=j->root.offset,.online=1};
+        const DollyVetSectorResult restored=dolly_vet_bitmap_disk_write(src,decoded,&io,1,1,NULL,NULL);
+        if(mode==4)
+            assert(restored==DOLLY_VET_SECTOR_REFUSED && !tx.writes); /* Unknown mixed bytes. */
+        else assert(restored==DOLLY_VET_SECTOR_VERIFIED && !memcmp(disk,damaged,bytes));
+    }
+    memcpy(disk,damaged,bytes);
+    if(l->dos_type==DOS0+6u) {
+        assert(!dolly_vet_repair_can_omit_file(decoded));
+        put(decoded->root.after,117u,word(decoded->root.after,117u)+1u);
+        sum(decoded->root.after,5u,128u);
+    } else {
+        /* Forge an allocation of previously unclassified free block 100. */
+        assert(decoded->count>0u);
+        const uint32_t b=100u-2u, field=1u+b/32u;
+        uint32_t flags=word(decoded->page[0].after,field);
+        assert(flags&(UINT32_C(1)<<(b%32u)));
+        put(decoded->page[0].after,field,flags&~(UINT32_C(1)<<(b%32u)));
+        sum(decoded->page[0].after,0u,128u);
+    }
+    assert(dolly_vet_bitmap_journal_encode(decoded,packet,size));
+    tx=(BitmapTransaction){.disk=disk,.root=j->root.offset,.online=1};
+    assert(dolly_vet_bitmap_disk_write(src,decoded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_REFUSED);
+    assert(!tx.writes && !memcmp(disk,damaged,bytes));
+    free(packet);free(decoded);
+}
+
+static void verify_dos2_bitmap_copy(void) {
+    enum { PREFIX=START*BS, BYTES=(NB+START+8u)*BS };
+    const DollyVetLayout l={PREFIX,NB*BS,BS,2,DOS0+2u};
+    unsigned char *disk=calloc(1,BYTES),*pristine=malloc(BYTES),*damaged=malloc(BYTES);
+    DollyVetBitmapJournal *j=malloc(sizeof(*j));
+    DollyBlockSource *src=NULL;
+    assert(disk && pristine && damaged && j);
+    assert(dolly_block_open_backend(BYTES,get_large_bitmap,close_noop,disk,&src)==DOLLY_BLOCK_OK);
+    DollyVetBitmapPlan plan={0};
+    DollyVetRootChecksumPlan root={0};
+    DollyVetCachePlan cache={0};
+    DollyVetCommentDetach comment={0};
+    dos2_bitmap_fixture();
+    memset(disk,0x33,PREFIX);memset(disk+PREFIX+NB*BS,0x42,8u*BS);
+    memcpy(disk+PREFIX,data,NB*BS);memcpy(pristine,disk,BYTES);
+    assert(dolly_vet_volume(src,&l,NULL).outcome==DOLLY_VET_CHECKED);
+    assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==DOLLY_VET_FFS_COPY_NONE);
+
+    used(PAYLOAD,0);put(block(MAP),0,word(block(MAP),0)^1u);
+    put(block(ROOT),78,0u);sum(block(ROOT),5,128);
+    memcpy(disk+PREFIX,data,NB*BS);memcpy(damaged,disk,BYTES);
+    assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==DOLLY_VET_FFS_COPY_BITMAP);
+    assert(plan.count==2u && plan.newly_used==1u && !plan.newly_free && plan.invalid_bitmap);
+    verify_extended_ofs_transaction(src,&l,&plan,j,disk,damaged,pristine,BYTES);
+    assert(!memcmp(disk,damaged,BYTES));
+    for(unsigned n=0;n<plan.count;++n)memcpy(disk+plan.patches[n].offset,plan.patches[n].after,BS);
+    assert(!memcmp(disk,pristine,BYTES));
+    dolly_vet_bitmap_plan_free(&plan);
+    assert(dolly_vet_volume(src,&l,NULL).outcome==DOLLY_VET_CHECKED);
+
+    for(unsigned defect=0;defect<5u;++defect) {
+        memcpy(disk,damaged,BYTES);
+        unsigned char *payload=disk+PREFIX+PAYLOAD*BS,*dir=disk+PREFIX+DIR*BS;
+        if(defect==0u){put(payload,1,DIR);sum(payload,5,128);}
+        if(defect==1u){put(payload,4,PAYLOAD);sum(payload,5,128);}
+        if(defect==2u){put(payload,2,2u);sum(payload,5,128);}
+        if(defect==3u)payload[24]^=1u;
+        if(defect==4u) { /* Wrong ASCII hash for an international name. */
+            put(dir,6+61u,0u);put(dir,6+21u,FILEHDR);sum(dir,5,128);
+        }
+        assert(!dolly_vet_bitmap_plan(src,&l,NULL,&plan));
+        assert(!plan.patches && !plan.count);
+    }
+    dolly_block_close(src);free(j);free(damaged);free(pristine);free(disk);
+}
+
+static void verify_extended_ofs_metadata_transaction(DollyBlockSource *src,
+    const DollyVetLayout *l,DollyVetBitmapJournal *j,unsigned char *disk,
+    const unsigned char *damaged,const unsigned char *expected,size_t bytes) {
+    DollyVetBitmapJournal *decoded=malloc(sizeof(*decoded));
+    DollyVetCommentDetach c={0};
+    const int cache=l->dos_type==DOS0+4u;
+    assert(decoded);
+    assert(dolly_vet_metadata_journal_plan(src,l,NULL,"scsi.device / Unit 1",77u,j,&c));
+    assert(j->kind==(cache?DOLLY_VET_JOURNAL_CACHE:DOLLY_VET_JOURNAL_COMMENT));
+    assert(j->count==1u && c.block==(cache?0u:LN_COMMENT));
+    assert(!memcmp(j->root.before,j->root.after,BS));
+    assert(dolly_vet_bitmap_disk_crc(src,j,0,NULL,NULL,&j->disk_crc));
+    const size_t size=dolly_vet_bitmap_journal_size(j);
+    unsigned char *packet=malloc(size);
+    assert(packet && dolly_vet_bitmap_journal_encode(j,packet,size) &&
+           !memcmp(packet,"DVM2",4) && dolly_vet_bitmap_journal_decode(packet,size,decoded));
+    BitmapTransaction tx={.disk=disk,.root=j->root.offset,.online=1};
+    const DollyVetSectorIO io={&tx,bitmap_tx_idle,bitmap_tx_flush,bitmap_tx_read,bitmap_tx_write};
+    assert(dolly_vet_bitmap_disk_write(src,decoded,&io,0,0,NULL,NULL)==DOLLY_VET_SECTOR_REFUSED);
+    assert(!tx.writes && !memcmp(disk,damaged,bytes));
+    assert(dolly_vet_bitmap_disk_write(src,decoded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+    assert(tx.writes==3u && !memcmp(disk,expected,bytes));
+    assert(dolly_vet_volume(src,l,NULL).outcome==DOLLY_VET_CHECKED);
+    assert(dolly_vet_bitmap_journal_decode(packet,size,decoded)); /* New session. */
+    assert(dolly_vet_bitmap_disk_write(src,decoded,&io,1,1,NULL,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+    assert(!memcmp(disk,damaged,bytes));
+    for(unsigned fail=1;fail<=3u;++fail)for(int mode=1;mode<=4;++mode) {
+        memcpy(disk,damaged,bytes);
+        tx=(BitmapTransaction){.disk=disk,.root=j->root.offset,.online=1,.fail_at=fail,.fail_kind=mode};
+        assert(dolly_vet_bitmap_disk_write(src,decoded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_UNCERTAIN);
+        assert(dolly_vet_bitmap_journal_decode(packet,size,decoded));
+        tx=(BitmapTransaction){.disk=disk,.root=j->root.offset,.online=1};
+        const DollyVetSectorResult restored=dolly_vet_bitmap_disk_write(src,decoded,&io,1,1,NULL,NULL);
+        if(mode==4)assert(restored==DOLLY_VET_SECTOR_REFUSED && !tx.writes);
+        else assert(restored==DOLLY_VET_SECTOR_VERIFIED && !memcmp(disk,damaged,bytes));
+    }
+    memcpy(disk,damaged,bytes);
+    assert(dolly_vet_repair_can_omit_file(decoded));
+    tx=(BitmapTransaction){.disk=disk,.root=j->root.offset,.online=1,.session_only=1};
+    assert(dolly_vet_repair_session_write(src,decoded,&io,0,NULL,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+    assert(tx.writes==1u && !memcmp(disk,expected,bytes));
+    assert(dolly_vet_repair_session_write(src,decoded,&io,1,NULL,NULL)==DOLLY_VET_SECTOR_VERIFIED);
+    assert(tx.writes==2u && !memcmp(disk,damaged,bytes));
+    disk[bytes-1]^=1u;
+    tx=(BitmapTransaction){.disk=disk,.root=j->root.offset,.online=1};
+    assert(dolly_vet_bitmap_disk_write(src,decoded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_REFUSED);
+    assert(!tx.writes);
+    disk[bytes-1]^=1u;
+    free(packet);free(decoded);
+}
+
+static void verify_dos4_bitmap_copy(void) {
+    enum { PREFIX=START*BS, BYTES=(NB+START+8u)*BS };
+    const DollyVetLayout l={PREFIX,NB*BS,BS,2,DOS0+4u};
+    unsigned char *disk=calloc(1,BYTES),*pristine=malloc(BYTES),*damaged=malloc(BYTES);
+    DollyVetBitmapJournal *j=malloc(sizeof(*j));
+    DollyBlockSource *src=NULL;
+    assert(disk && pristine && damaged && j);
+    assert(dolly_block_open_backend(BYTES,get_large_bitmap,close_noop,disk,&src)==DOLLY_BLOCK_OK);
+    DollyVetBitmapPlan plan={0};
+    DollyVetRootChecksumPlan root={0};
+    DollyVetCachePlan cache={0};
+    DollyVetCommentDetach comment={0};
+    fixture_cache(DOS0+4u);
+    put(block(ROOT),6,0u);put(block(ROOT),6+34u,DIR);sum(block(ROOT),5,128);
+    put(block(DIR),6,0u);put(block(DIR),6+60u,FILEHDR);sum(block(DIR),5,128);
+    put(block(PAYLOAD),0,8u);put(block(PAYLOAD),1,FILEHDR);
+    put(block(PAYLOAD),2,1u);put(block(PAYLOAD),3,1u);block(PAYLOAD)[24]=0xb6;
+    sum(block(PAYLOAD),5,128);
+    used(90u,1);
+    memset(disk,0x33,PREFIX);memset(disk+PREFIX+NB*BS,0x42,8u*BS);
+    memcpy(disk+PREFIX,data,NB*BS);memcpy(pristine,disk,BYTES);
+    assert(dolly_vet_volume(src,&l,NULL).outcome==DOLLY_VET_CHECKED);
+
+    used(PAYLOAD,0);used(TAILCACHE,0);
+    memcpy(disk+PREFIX,data,NB*BS);memcpy(damaged,disk,BYTES);
+    assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==DOLLY_VET_FFS_COPY_BITMAP);
+    assert(plan.count==1u && plan.newly_used==2u && !plan.newly_free);
+    verify_extended_ofs_transaction(src,&l,&plan,j,disk,damaged,pristine,BYTES);
+    assert(!memcmp(disk,damaged,BYTES));
+    memcpy(disk+plan.patches[0].offset,plan.patches[0].after,BS);
+    assert(!memcmp(disk,pristine,BYTES));
+    dolly_vet_bitmap_plan_free(&plan);
+    assert(dolly_vet_volume(src,&l,NULL).outcome==DOLLY_VET_CHECKED);
+
+    for(unsigned defect=0;defect<7u;++defect) {
+        memcpy(disk,damaged,BYTES);
+        unsigned char *r=disk+PREFIX+ROOTCACHE*BS,*tail=disk+PREFIX+TAILCACHE*BS;
+        if(defect==0u){put(tail,2,DIR);sum(tail,5,128);}
+        if(defect==1u){put(tail,4,ROOTCACHE);sum(tail,5,128);}
+        if(defect==2u){r[24u+17u]^=1u;sum(r,5,128);}
+        if(defect==3u){r[24u+11u]^=1u;sum(r,5,128);}
+        if(defect==4u){r[24u+27u]=1u;r[24u+28u]='x';sum(r,5,128);}
+        if(defect==5u)r[27]^=1u;
+        if(defect==6u){put(r,3,0u);sum(r,5,128);}
+        assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==DOLLY_VET_FFS_COPY_NONE);
+        assert(!plan.patches && !plan.count);
+    }
+    memcpy(disk,pristine,BYTES);
+    unsigned char *r=disk+PREFIX+ROOTCACHE*BS;
+    r[24u+17u]^=1u;sum(r,5,128);
+    const DollyVetReport stale=dolly_vet_volume(src,&l,NULL);
+    assert(stale.outcome==DOLLY_VET_FINDINGS && stale.issues==1u && !stale.reached_end);
+    memcpy(damaged,disk,BYTES);
+    assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==
+           DOLLY_VET_FFS_COPY_CACHE);
+    assert(cache.count==1u && cache.directory==ROOT &&
+           cache.patches[0].offset==PREFIX+ROOTCACHE*BS);
+    assert(!memcmp(disk,damaged,BYTES));
+    verify_extended_ofs_metadata_transaction(src,&l,j,disk,damaged,pristine,BYTES);
+    memcpy(r,cache.patches[0].after,BS);
+    assert(!memcmp(disk,pristine,BYTES));
+    dolly_vet_cache_plan_free(&cache);
+    r[24u+17u]^=1u;sum(r,5,128);
+    disk[PREFIX+PAYLOAD*BS+24u]^=1u; /* OFS payload checksum is not valid. */
+    assert(!dolly_vet_plan_cache_rebuild(src,&l,NULL,&cache) && !cache.patches);
+    dolly_block_close(src);free(j);free(damaged);free(pristine);free(disk);
+}
+
+static void verify_dos6_bitmap_copy(void) {
+    enum { PREFIX=START*BS, BYTES=(NB+START+8u)*BS };
+    const DollyVetLayout l={PREFIX,NB*BS,BS,2,DOS0+6u};
+    unsigned char *disk=calloc(1,BYTES),*pristine=malloc(BYTES),*damaged=malloc(BYTES);
+    DollyVetBitmapJournal *j=malloc(sizeof(*j));
+    DollyBlockSource *src=NULL;
+    assert(disk && pristine && damaged && j);
+    assert(dolly_block_open_backend(BYTES,get_large_bitmap,close_noop,disk,&src)==DOLLY_BLOCK_OK);
+    DollyVetBitmapPlan plan={0};
+    DollyVetRootChecksumPlan root={0};
+    DollyVetCachePlan cache={0};
+    DollyVetCommentDetach comment={0};
+    fixture_long(DOS0+6u,FILEHDR);
+    block(FILEHDR)[NAC+1]=0xe0u;sum(block(FILEHDR),5,128);
+    /* 107 uppercase N characters hash to 33, with accented À first to 11. */
+    put(block(ROOT),6,0u);put(block(ROOT),6+33u,DIR);sum(block(ROOT),5,128);
+    put(block(DIR),6,0u);put(block(DIR),6+11u,FILEHDR);sum(block(DIR),5,128);
+    put(block(PAYLOAD),0,8u);put(block(PAYLOAD),1,FILEHDR);
+    put(block(PAYLOAD),2,1u);put(block(PAYLOAD),3,1u);block(PAYLOAD)[24]=0xb6;
+    sum(block(PAYLOAD),5,128);
+    used(90u,1); /* Intentionally unclassified, but still allocated. */
+    uint32_t allocated=0;
+    for(unsigned b=2;b<NB;++b)
+        allocated+=!(word(block(MAP),1u+(b-2u)/32u)&(UINT32_C(1)<<((b-2u)%32u)));
+    put(block(ROOT),117u,allocated);sum(block(ROOT),5,128);
+    memset(disk,0x33,PREFIX);memset(disk+PREFIX+NB*BS,0x42,8u*BS);
+    memcpy(disk+PREFIX,data,NB*BS);memcpy(pristine,disk,BYTES);
+    assert(dolly_vet_volume(src,&l,NULL).outcome==DOLLY_VET_CHECKED);
+    assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==DOLLY_VET_FFS_COPY_NONE);
+
+    used(PAYLOAD,0);used(LN_COMMENT,0);
+    put(block(ROOT),117u,allocated-2u);sum(block(ROOT),5,128);
+    memcpy(disk+PREFIX,data,NB*BS);memcpy(damaged,disk,BYTES);
+    assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==DOLLY_VET_FFS_COPY_BITMAP);
+    assert(plan.count==2u && plan.newly_used==2u && !plan.newly_free);
+    assert(plan.patches[0].offset==PREFIX+MAP*BS && plan.patches[1].offset==PREFIX+ROOT*BS);
+    verify_extended_ofs_transaction(src,&l,&plan,j,disk,damaged,pristine,BYTES);
+    assert(!memcmp(disk,damaged,BYTES));
+    for(unsigned n=0;n<plan.count;++n)memcpy(disk+plan.patches[n].offset,plan.patches[n].after,BS);
+    assert(!memcmp(disk,pristine,BYTES));
+    dolly_vet_bitmap_plan_free(&plan);
+    assert(dolly_vet_volume(src,&l,NULL).outcome==DOLLY_VET_CHECKED);
+
+    for(unsigned defect=0;defect<7u;++defect) {
+        memcpy(disk,damaged,BYTES);
+        unsigned char *c=disk+PREFIX+LN_COMMENT*BS,*f=disk+PREFIX+FILEHDR*BS;
+        unsigned char *dir=disk+PREFIX+DIR*BS,*payload=disk+PREFIX+PAYLOAD*BS;
+        if(defect==0u){put(c,2,DIR);sum(c,5,128);}
+        if(defect==1u){c[24]=80u;sum(c,5,128);}
+        if(defect==2u)c[25]^=1u;
+        if(defect==3u){f[NAC+108]=1u;sum(f,5,128);}
+        if(defect==4u){put(dir,6+11u,0);put(dir,6+12u,FILEHDR);sum(dir,5,128);}
+        if(defect==5u){put(f,COMMENT_PTR,PAYLOAD);sum(f,5,128);}
+        if(defect==6u){put(payload,4,PAYLOAD);sum(payload,5,128);}
+        assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==DOLLY_VET_FFS_COPY_NONE);
+        assert(!plan.patches && !plan.count);
+    }
+    memcpy(disk,pristine,BYTES);
+    unsigned char *c=disk+PREFIX+LN_COMMENT*BS,*f=disk+PREFIX+FILEHDR*BS;
+    put(c,2,DIR);sum(c,5,128); /* Correct checksum but contradictory owner. */
+    memcpy(damaged,disk,BYTES);
+    assert(dolly_vet_plan_ffs_copy(src,&l,NULL,&root,&plan,&cache,&comment)==
+           DOLLY_VET_FFS_COPY_COMMENT);
+    assert(comment.block==LN_COMMENT && root.offset==PREFIX+FILEHDR*BS);
+    assert(!memcmp(disk,damaged,BYTES));
+    memcpy(pristine,damaged,BYTES);
+    put(pristine+root.offset,COMMENT_PTR,0u);sum(pristine+root.offset,5,128);
+    verify_extended_ofs_metadata_transaction(src,&l,j,disk,damaged,pristine,BYTES);
+    memcpy(f,root.after,BS);
+    assert(!memcmp(disk,pristine,BYTES)); /* Includes retained allocation and old comment. */
+    const DollyVetReport clean=dolly_vet_volume(src,&l,NULL);
+    assert(clean.outcome==DOLLY_VET_CHECKED && clean.reached_end && !clean.issues);
+    memcpy(disk,damaged,BYTES);
+    disk[PREFIX+PAYLOAD*BS+24u]^=1u;
+    assert(!dolly_vet_plan_comment_detach(src,&l,NULL,&root,&comment) && !comment.block);
+    dolly_block_close(src);free(j);free(damaged);free(pristine);free(disk);
+}
+
 static void verify_metadata_journal(void) {
     enum { PREFIX=START*BS, BYTES=(NB+START)*BS };
     unsigned char *disk=calloc(1,BYTES),*expected=malloc(BYTES),*damaged=malloc(BYTES);
@@ -3111,6 +3783,61 @@ static void pfs_audit_fixture(int super) {
     memcpy(sub,"DB",2);put(sub,3,8);put(sub,4,5);
     pfs_live_entry(sub+20,253,7,super?0u:512u);
     pfs_live_entry(sub+40,253,10,0);
+}
+
+typedef struct PfsUnformatProbe {
+    const unsigned char *data;
+    size_t cap;
+} PfsUnformatProbe;
+static DollyBlockReadResult pfs_unformat_read(void *ctx,uint64_t off,void *dst,size_t bytes) {
+    const PfsUnformatProbe *image=ctx;
+    assert(off>=START*BS && off<=image->cap && bytes<=image->cap-off);
+    const size_t have=off>=sizeof(data)?0u:sizeof(data)-(size_t)off;
+    const size_t n=have<bytes?have:bytes;
+    if(n)memcpy(dst,image->data+(size_t)off,n);
+    if(bytes>n)memset((unsigned char *)dst+n,0,bytes-n);
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,bytes};
+}
+
+static int pfs_unformat_stop(void *ctx,DollyPfsAuditLevel level,uint32_t block,const char *msg) {
+    (void)ctx;(void)block;(void)msg;
+    return level!=DOLLY_PFS_AUDIT_POLL;
+}
+
+static void verify_pfs_unformat_scope(void) {
+    for(int super=0;super<=1;++super) {
+        const unsigned n=super?NB:4096u;
+        const size_t cap=(START+n)*BS;
+        const uint64_t start=START*BS,bytes=n*BS;
+        pfs_audit_fixture(super);
+        memcpy(original,data,sizeof(data));
+        PfsUnformatProbe current={data,cap}, before={original,cap};
+        DollyBlockSource *live=NULL,*ref=NULL;
+        assert(dolly_block_open_backend(cap,pfs_unformat_read,close_noop,&current,&live)==DOLLY_BLOCK_OK);
+        assert(dolly_block_open_backend(cap,pfs_unformat_read,close_noop,&before,&ref)==DOLLY_BLOCK_OK);
+        DollyPfsUnformatReport report={0};
+        assert(!dolly_pfs3_unformat_scope(live,start,ref,start,bytes,NULL,NULL,&report));
+        fs(START,super?16u:10u)[20]=0; /* no live root entries */
+        unsigned char *reserve=fs(START,3);
+        if(super)reserve[13]=0x80;else reserve[13]=0x7c;
+        put(fs(START,2),15,super?1u:5u);
+        put(fs(START,2),17,super?108u:4080u);
+        fs(START,super?8u:6u)[12]=0xff;
+        if(!super)fs(START,7)[12]=0xff;
+        assert(dolly_pfs3_unformat_scope(live,start,ref,start,bytes,NULL,NULL,&report));
+        assert(report.first_metadata==2u && report.past_metadata==(super?20u:16u) &&
+               report.changed_metadata==(super?4u:5u) && report.reference_entries==4u);
+        assert(!dolly_pfs3_unformat_scope(live,start,ref,start,bytes,pfs_unformat_stop,NULL,&report));
+        assert(!report.changed_metadata);
+        fs(START,super?20u:16u)[0]^=1; /* payload damaged despite a clean current audit */
+        assert(!dolly_pfs3_unformat_scope(live,start,ref,start,bytes,NULL,NULL,&report));
+        assert(!report.changed_metadata);
+        fs(START,super?20u:16u)[0]^=1;
+        fs(START,1)[50]^=1; /* boot code and any unknown data are excluded */
+        assert(!dolly_pfs3_unformat_scope(live,start,ref,start,bytes,NULL,NULL,&report));
+        assert(!report.changed_metadata);
+        dolly_block_close(live);dolly_block_close(ref);
+    }
 }
 
 static void verify_pfs_allocation_audit(void) {
@@ -3642,6 +4369,267 @@ static void verify_pfs_counter_multi(void) {
     assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && f.pfs_super);
 }
 
+static int plan_pfs_bitmap(Fixture *f,const DollyVetLayout *layout,DollyVetPfsBitmapCopyPlan *plan) {
+    DollyBlockSource *source=NULL;
+    const DollyVetHooks hooks={f,poll,line};
+    assert(dolly_block_open_backend(f->bytes,get,close_noop,f,&source)==DOLLY_BLOCK_OK);
+    memcpy(original,data,sizeof(data));
+    const int ok=dolly_vet_plan_pfs_bitmap_copy(source,layout,&hooks,plan);
+    assert(memcmp(original,data,sizeof(data))==0);
+    dolly_block_close(source);
+    if(!ok)assert(!plan->patches && !plan->count && !plan->newly_used);
+    return ok;
+}
+
+static void verify_pfs_bitmap_copy(void) {
+    DollyVetPfsBitmapCopyPlan plan={0};
+    for(int super=0;super<=1;++super) {
+        const unsigned blocks=super?NB:4096u, page=super?8u:6u;
+        const DollyVetLayout layout={START*BS,blocks*BS,512u,2u,PFS3};
+        pfs_audit_fixture(super);
+        Fixture f=init(START+blocks);
+        assert(!plan_pfs_bitmap(&f,&layout,&plan)); /* healthy */
+        fs(START,page)[12]|=0x80u;
+        if(!super)fs(START,page+1u)[12]|=0x80u;
+        if(super)put(fs(START,2),17,108u);
+        f=init(START+blocks);
+        assert(plan_pfs_bitmap(&f,&layout,&plan));
+        assert(plan.newly_used==(super?1u:2u) && plan.count==2u);
+        assert(plan.patches[0].offset==(START+page)*BS);
+        if(super)assert(plan.patches[1].offset==(START+2u)*BS);
+        else assert(plan.patches[1].offset==(START+page+1u)*BS);
+        for(unsigned i=0;i<plan.count;++i)
+            memcpy(data+plan.patches[i].offset,plan.patches[i].after,512u);
+        dolly_vet_pfs_bitmap_copy_free(&plan);
+        f=init(START+blocks);
+        assert(run(&f).outcome==DOLLY_VET_CHECKED);
+
+        fs(START,page)[12]|=0x80u;
+        DollyVetLayout shifted=layout;shifted.start+=BS;
+        f=init(START+blocks);
+        assert(!plan_pfs_bitmap(&f,&shifted,&plan)); /* wrong partition */
+        f=init(START+blocks);f.stop_in_pfs_data=2;
+        assert(!plan_pfs_bitmap(&f,&layout,&plan)); /* cancelled */
+        f=init(START+blocks);f.changing_pfs_root=1;
+        assert(!plan_pfs_bitmap(&f,&layout,&plan)); /* unstable root */
+        fs(START,page)[12]&=~0x20u;
+        f=init(START+blocks);
+        assert(!plan_pfs_bitmap(&f,&layout,&plan)); /* unknown allocated owner */
+    }
+    const DollyVetLayout layout={(uint64_t)SECOND*BS,NB*BS,512u,2u,PFS3};
+    pfs_counter_multi_fixture();
+    fs(SECOND,8)[12]|=0x80u;
+    Fixture f=init(BOTH);
+    assert(plan_pfs_bitmap(&f,&layout,&plan) && plan.newly_used==1u && plan.count==2u);
+    for(unsigned i=0;i<plan.count;++i) {
+        assert(plan.patches[i].offset>=layout.start &&
+               plan.patches[i].offset<layout.start+layout.length);
+        memcpy(data+plan.patches[i].offset,plan.patches[i].after,512u);
+    }
+    assert(!memcmp(original,data,SECOND*BS));
+    assert(!memcmp(fs(SECOND,20),"Keep PFS file data unchanged",28u));
+    dolly_vet_pfs_bitmap_copy_free(&plan);
+    f=init(BOTH);f.selection=1;
+    DollyVetReport r=run_with(&f,choose);
+    assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && r.issues==0u);
+}
+
+static void verify_pfs_bitmap_with_deleted_directory(void) {
+    const DollyVetLayout layout={START*BS,NB*BS,BS,2u,PFS3};
+    pfs_audit_fixture(1);
+    unsigned char *root=fs(START,2),*ext=fs(START,4),*page=fs(START,8);
+    put(root,1u,1u|8u|16u|32u|128u|256u); /* Hard disk + extended DD. */
+    put(root,13u,23u);                      /* Two additional 1 KiB reserved slots. */
+    put(root,17u,103u);
+    pfs_live_anode(fs(START,14),6u,1u,24u,0u); /* Live file after both DDs. */
+    ext[55]=2u;
+    put(ext,36u,20u);put(ext,37u,22u);
+    memcpy(fs(START,20),"DD",2u);memcpy(fs(START,22),"DD",2u);
+    put(fs(START,22),2u,1u);
+    Fixture f=init(START+NB);
+    assert(run(&f).outcome==DOLLY_VET_CHECKED);
+    page[12]|=0x80u;
+    f=init(START+NB);
+    DollyVetReport r=run(&f);
+    assert(r.outcome==DOLLY_VET_FINDINGS && !r.reached_end &&
+           f.pfs_reserved_partial && strstr(f.pfs_reserved_range,"-23"));
+    DollyVetPfsBitmapCopyPlan plan={0};
+    f=init(START+NB);
+    assert(plan_pfs_bitmap(&f,&layout,&plan) && plan.count==1u && plan.newly_used==1u);
+    assert(plan.patches[0].offset==(START+8u)*BS);
+    dolly_vet_pfs_bitmap_copy_free(&plan);
+    /* If the DD ownership is truly unverified, the planner cannot waive it. */
+    put(ext,37u,0u);
+    f=init(START+NB);
+    assert(!plan_pfs_bitmap(&f,&layout,&plan));
+}
+
+static void verify_pfs_index_damage_fail_closed(void) {
+    DollyVetBitmapJournal *j=malloc(sizeof(*j));
+    assert(j);
+    for(unsigned mode=0;mode<3u;++mode) {
+        const DollyVetLayout layout={START*BS,4096u*BS,BS,2u,PFS3};
+        pfs_audit_fixture(0);
+        /* Reserved slot 12 is free. COW or quick-format may leave
+         * a plausible historical MI with a greater datestamp here. */
+        const unsigned index=5u,stale=12u;
+        memcpy(fs(START,stale),fs(START,index),BS);
+        put(fs(START,stale),1u,200u);
+        if(mode==0u)put(fs(START,2),24u,0u);         /* lost root link */
+        if(mode==1u)put(fs(START,2),24u,stale);      /* root points into a free slot */
+        if(mode==2u)put(fs(START,index),2u,1u);     /* rooted index has wrong sequence */
+        fs(START,6)[12]|=0x80u; /* plausible live ownership issue, downstream */
+        Fixture f=init(START+4096u);
+        DollyVetReport r=run(&f);
+        assert(!r.reached_end && r.issues);
+        f=init(START+4096u);
+        DollyVetRootChecksumPlan counter;
+        assert(!plan_pfs_counter(&f,&layout,&counter));
+        DollyVetPfsBitmapCopyPlan plan={0};
+        f=init(START+4096u);
+        assert(!plan_pfs_bitmap(&f,&layout,&plan));
+        f=init(START+4096u);
+        DollyBlockSource *src=NULL;
+        assert(dolly_block_open_backend(f.bytes,get,close_noop,&f,&src)==DOLLY_BLOCK_OK);
+        memcpy(original,data,sizeof(data));
+        assert(!dolly_vet_special_journal_plan(src,&layout,NULL,"fixture",0,j));
+        assert(!dolly_vet_bitmap_journal_size(j) && !memcmp(original,data,sizeof(data)));
+        dolly_block_close(src);
+    }
+    free(j);
+}
+
+static int plan_pfs_index_sequence(Fixture *f,const DollyVetLayout *layout,
+                                   DollyVetRootChecksumPlan *plan) {
+    DollyBlockSource *src=NULL;
+    const DollyVetHooks h={f,poll,line};
+    assert(dolly_block_open_backend(f->bytes,get,close_noop,f,&src)==DOLLY_BLOCK_OK);
+    memcpy(original,data,sizeof(data));
+    const int ok=dolly_vet_plan_pfs_index_sequence_copy(src,layout,&h,plan);
+    assert(!memcmp(original,data,sizeof(data)));
+    dolly_block_close(src);
+    if(!ok)assert(!plan->offset);
+    return ok;
+}
+
+static void verify_pfs_index_sequence_repair(void) {
+    DollyVetRootChecksumPlan plan;
+    DollyVetBitmapJournal *j=malloc(sizeof(*j));
+    assert(j);
+    for(unsigned super=0;super<=1u;++super) {
+        const unsigned blocks=super?NB:4096u,index=super?6u:5u,page=super?8u:6u;
+        const DollyVetLayout layout={START*BS,blocks*BS,BS,2u,PFS3};
+        pfs_audit_fixture((int)super);
+        Fixture f=init(START+blocks);
+        assert(!plan_pfs_index_sequence(&f,&layout,&plan)); /* valid ordinal */
+        put(fs(START,index),2u,42u);
+        f=init(START+blocks);
+        assert(plan_pfs_index_sequence(&f,&layout,&plan));
+        assert(plan.offset==(START+index)*BS);
+        assert(plan.before[11]==42u && plan.after[11]==0u);
+        assert(!memcmp(plan.before,plan.after,11u) &&
+               !memcmp(plan.before+12u,plan.after+12u,500u));
+        memcpy(data+plan.offset,plan.after,BS);
+        f=init(START+blocks);
+        assert(run(&f).outcome==DOLLY_VET_CHECKED);
+
+        for(unsigned defect=0;defect<9u;++defect) {
+            pfs_audit_fixture((int)super);
+            put(fs(START,index),2u,42u);
+            f=init(START+blocks);
+            if(defect==0u)put(fs(START,page),2u,42u); /* child disagrees with anchored slot */
+            if(defect==1u)put(fs(START,2),24u,0u); /* no attached MI */
+            if(defect==2u)fs(START,page)[12]|=0x80u; /* additional live allocation fault */
+            if(defect==3u)put(fs(START,index),8u,page); /* out-of-geometry pointer */
+            if(defect==4u)f.changing_pfs_root=1; /* root changes while overlay is read */
+            if(defect==5u) { /* torn MI second read / final preimage */
+                f.change_pfs_index_on_read=2u;
+                f.changed_pfs_index_offset=(START+index)*BS;
+            }
+            if(defect==6u)put(fs(START,page),1u,1u); /* child from future generation */
+            if(defect==7u) {
+                /* A second plausible MI is genuinely allocated but unattached.
+                 * The fully reconciled reserved map must reject it. */
+                if(super) {
+                    put(fs(START,2),13u,21u);
+                    pfs_live_anode(fs(START,14),6u,1u,22u,0u);
+                    put(fs(START,2),17u,105u);
+                    memcpy(fs(START,20),fs(START,index),BS);
+                    put(fs(START,20),2u,0u);
+                } else {
+                    fs(START,3)[13]&=~0x20u;
+                    put(fs(START,2),15u,3u);
+                    memcpy(fs(START,12),fs(START,index),BS);
+                    put(fs(START,12),2u,0u);
+                }
+            }
+            if(defect==8u)f.stop_in_pfs_data=2u;
+            assert(!plan_pfs_index_sequence(&f,&layout,&plan));
+            DollyBlockSource *src=NULL;
+            assert(dolly_block_open_backend(f.bytes,get,close_noop,&f,&src)==DOLLY_BLOCK_OK);
+            if(defect==4u || defect==5u || defect==8u) {
+                /* The dedicated planner already exercises transient changes/Stop. */
+                dolly_block_close(src);
+                continue;
+            }
+            assert(!dolly_vet_special_journal_plan(src,&layout,NULL,"fixture",0,j));
+            assert(!dolly_vet_bitmap_journal_size(j));
+            dolly_block_close(src);
+        }
+    }
+    free(j);
+}
+
+static void verify_pfs_missing_mi_survey(void) {
+    const DollyVetLayout layout={START*BS,4096u*BS,BS,2u,PFS3};
+    DollyVetBitmapJournal *j=malloc(sizeof(*j));
+    assert(j);
+    for(unsigned defect=0;defect<7u;++defect) {
+        pfs_audit_fixture(0);
+        const unsigned linked=5u,historical=12u;
+        memcpy(fs(START,historical),fs(START,linked),BS);
+        put(fs(START,2),24u,0u);
+        Fixture f=init(START+4096u);
+        if(defect==1u) { /* two allocated, equivalent MI signatures */
+            fs(START,3)[13]&=~0x20u;
+            put(fs(START,2),15u,3u);
+        }
+        if(defect==2u)put(fs(START,6),2u,7u); /* bad child sequence */
+        if(defect==3u) { /* both MI signatures free */
+            fs(START,3)[12]|=0x10u;
+            put(fs(START,2),15u,5u);
+        }
+        if(defect==4u)f.bad_block=START+12u; /* incomplete reserved survey */
+        if(defect==5u)f.changing_pfs_root=1;
+        if(defect==6u)f.stop_missing_mi_survey=1;
+        memcpy(original,data,sizeof(data));
+        DollyVetReport r=run(&f);
+        assert(!memcmp(original,data,sizeof(data)));
+        assert(!r.reached_end && r.issues==1u);
+        assert(r.outcome==(defect==6u?DOLLY_VET_STOPPED:DOLLY_VET_INCOMPLETE));
+        assert(f.mi_corroborated==(defect==0u) && f.mi_generation_unverified==(defect==0u));
+        if(defect==0u) {
+            assert(f.mi_historical==1u && f.mi_allocated==1u &&
+                   f.mi_corroborated_block==linked && f.mi_no_repair);
+        }
+        if(defect==1u)assert(f.mi_allocated==2u && f.mi_no_unique && f.mi_no_repair);
+        if(defect==2u || defect==5u)assert(f.mi_uncorroborated && f.mi_no_repair);
+        if(defect==3u)assert(f.mi_historical==2u && !f.mi_allocated && f.mi_no_unique);
+        if(defect==4u)assert(f.mi_read_failed);
+        f=init(START+4096u);
+        DollyBlockSource *src=NULL;
+        assert(dolly_block_open_backend(f.bytes,get,close_noop,&f,&src)==DOLLY_BLOCK_OK);
+        DollyVetRootChecksumPlan seq;
+        DollyVetPfsBitmapCopyPlan plan;
+        assert(!dolly_vet_plan_pfs_index_sequence_copy(src,&layout,NULL,&seq));
+        assert(!dolly_vet_plan_pfs_bitmap_copy(src,&layout,NULL,&plan));
+        assert(!dolly_vet_special_journal_plan(src,&layout,NULL,"fixture",0,j));
+        dolly_block_close(src);
+        assert(!memcmp(original,data,sizeof(data)));
+    }
+    free(j);
+}
+
 typedef struct SparsePfsLimits {
     uint64_t size,start;
     unsigned volume_reads;
@@ -3721,14 +4709,27 @@ static void verify_pfs_large_image_limits(void) {
 
 static void verify_special_journal(void) {
     DollyVetBitmapJournal *j=malloc(sizeof(*j)),*loaded=malloc(sizeof(*loaded));
-    unsigned char *disk=malloc(sizeof(data)),*healthy=malloc(sizeof(data)),
-                  *damaged=malloc(sizeof(data)),*packet=malloc(DOLLY_VET_BITMAP_JOURNAL_MAX);
-    assert(j && loaded && disk && healthy && damaged && packet);
-    for(unsigned mode=0;mode<5u;++mode) {
-        const uint32_t type=mode==4u?PFS3:UINT32_C(0x53465300)+2u*(mode%2u);
-        const DollyVetLayout l={(mode==4u?START:SECOND)*BS,NB*BS,BS,2u,type};
-        const size_t size=mode==4u?(START+NB)*BS:BOTH*BS;
-        if(mode==4u)pfs_audit_fixture(1);
+    unsigned char *packet=malloc(DOLLY_VET_BITMAP_JOURNAL_MAX);
+    assert(j && loaded && packet);
+    for(unsigned mode=0;mode<12u;++mode) {
+#ifdef DOLLY_VET_NATIVE_QA
+        if(mode==5u || mode==10u)continue; /* compact fixture needs three 2 MiB images */
+#endif
+        const int pfs_bitmap=mode>=5u && mode<8u;
+        const int sfs_pair=mode==8u || mode==9u;
+        const int pfs_index=mode>=10u;
+        const unsigned mi=mode==10u?5u:6u;
+        const uint32_t type=mode>=4u && !sfs_pair?PFS3:UINT32_C(0x53465300)+2u*(mode%2u);
+        const unsigned start=mode<4u || sfs_pair || mode==6u || mode==11u?SECOND:START;
+        const unsigned blocks=mode==5u || mode==10u?4096u:NB;
+        const DollyVetLayout l={start*BS,blocks*BS,BS,2u,type};
+        const size_t size=(start+blocks)*BS;
+        unsigned char *disk=calloc(1,size),*healthy=calloc(1,size),*damaged=calloc(1,size);
+        assert(disk && healthy && damaged);
+        if(mode==6u || mode==11u) {
+            pfs_counter_multi_fixture();
+            put(fs(SECOND,2),17u,107u);
+        } else if(mode>=4u && !sfs_pair)pfs_audit_fixture(mode!=5u && mode!=10u);
         else {
             const unsigned sfs2=mode%2u;
             two_parts();
@@ -3745,24 +4746,53 @@ static void verify_special_journal(void) {
             sfs_seal(fs(SECOND,5),0x54524f4bu,5,type);
             sfs_live_fixture(type);
         }
-        memcpy(healthy,data,size);
-        if(mode==4u)put(fs(START,2),17u,106u);
-        else if(mode<2u)fs(SECOND,NB-1u)[4]^=1u;
+        if(pfs_bitmap)fs(start,mode==5u?16u:20u)[0]='K';
+        const size_t stored=size<sizeof(data)?size:sizeof(data);
+        memcpy(healthy,data,stored);
+        if(pfs_index)put(fs(start,mi),2u,42u);
+        else if(mode==4u)put(fs(START,2),17u,106u);
+        else if(pfs_bitmap) {
+            const unsigned page=mode==5u?6u:8u;
+            fs(start,page)[12]|=0x80u;
+            if(mode==5u)fs(start,page+1u)[12]|=0x80u; /* bitmap pages only */
+            if(mode==6u)put(fs(start,2),17u,108u); /* bitmap and root count */
+            /* Mode 7: one bitmap sector; recorded count is already right. */
+        } else if(sfs_pair) {
+            fs(SECOND,0)[4]^=1u;fs(SECOND,NB-1u)[6]^=8u;
+        } else if(mode<2u)fs(SECOND,NB-1u)[4]^=1u;
         else {
             unsigned char *bt=fs(SECOND,34),*obj=fs(SECOND,3);
             bt[12u+40u/8u]^=128u;
             sfs_seal(bt,0x42544d50u,34u,type);
             put(obj,121u,NB-37u);sfs_seal(obj,0x4f424a43u,3u,type);
         }
-        memcpy(disk,data,size);memcpy(damaged,disk,size);
+        memcpy(disk,data,stored);memcpy(damaged,disk,size);
         DollyBlockSource *src=NULL;
         assert(dolly_block_open_backend(size,get_large_bitmap,close_noop,disk,&src)==DOLLY_BLOCK_OK);
         DollyVetLayout wrong=l;wrong.start+=BS;
         assert(!dolly_vet_special_journal_plan(src,&wrong,NULL,"scsi.device / Unit 1",77u,j));
         assert(dolly_vet_special_journal_plan(src,&l,NULL,"scsi.device / Unit 1",77u,j));
-        assert(j->kind==(mode==4u?DOLLY_VET_JOURNAL_PFS_COUNTER:
+        assert(j->kind==(pfs_bitmap?DOLLY_VET_JOURNAL_PFS_BITMAP:
+            mode==4u?DOLLY_VET_JOURNAL_PFS_COUNTER:
+            pfs_index?DOLLY_VET_JOURNAL_PFS_INDEX_SEQUENCE:
+            sfs_pair?DOLLY_VET_JOURNAL_SFS_DOUBLE_CHECKSUM:
             mode<2u?DOLLY_VET_JOURNAL_SFS_ROOT:DOLLY_VET_JOURNAL_SFS_BITMAP));
-        assert(j->count==(mode==2u || mode==3u?1u:0u));
+        assert(j->count==(mode==2u || mode==3u || mode==5u || mode==6u || sfs_pair?1u:0u));
+        if(pfs_bitmap) {
+            const unsigned first=mode==5u?6u:8u;
+            if(j->count)assert(j->page[0].offset==(start+first)*BS);
+            assert(j->root.offset==(start+(mode==5u?7u:mode==6u?2u:8u))*BS);
+        }
+        if(pfs_index) {
+            assert(j->root.offset==(start+mi)*BS &&
+                   j->root.before[11]==42u && j->root.after[11]==0u);
+        }
+        if(sfs_pair) {
+            assert(j->page[0].offset==(BOTH-1u)*BS && j->root.offset==SECOND*BS);
+            disk[(BOTH-1u)*BS+100u]^=1u;
+            assert(!dolly_vet_special_journal_plan(src,&l,NULL,"scsi.device / Unit 1",77u,loaded));
+            disk[(BOTH-1u)*BS+100u]^=1u;
+        }
         assert(dolly_vet_bitmap_disk_crc(src,j,0,NULL,NULL,&j->disk_crc));
         const size_t encoded=dolly_vet_bitmap_journal_size(j);
         assert(encoded && dolly_vet_bitmap_journal_encode(j,packet,encoded) &&
@@ -3780,6 +4810,30 @@ static void verify_special_journal(void) {
         assert(dolly_vet_bitmap_disk_write(src,loaded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_REFUSED);
         assert(!tx.writes);
         assert(dolly_vet_bitmap_journal_decode(packet,encoded,loaded));
+        if(pfs_bitmap) {
+            /* A structurally plausible journal cannot patch an unrelated
+             * sector or clear an extra bit, even with a valid disk CRC. */
+            DollyVetRootChecksumPlan *p=loaded->count?&loaded->page[0]:&loaded->root;
+            p->after[12u]&=~0x20u;
+            assert(dolly_vet_bitmap_disk_write(src,loaded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_REFUSED);
+            assert(!tx.writes && !memcmp(disk,damaged,size));
+            p->offset=l.start+(mode==5u?16u:20u)*BS;
+            memcpy(p->before,disk+p->offset,BS);
+            memcpy(p->after,p->before,BS);
+            p->after[0]=0;
+            assert(dolly_vet_bitmap_journal_size(loaded));
+            assert(dolly_vet_bitmap_disk_crc(src,loaded,0,NULL,NULL,&loaded->disk_crc));
+            assert(dolly_vet_bitmap_disk_write(src,loaded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_REFUSED);
+            assert(!tx.writes && !memcmp(disk,damaged,size));
+            assert(dolly_vet_bitmap_journal_decode(packet,encoded,loaded));
+        }
+        if(pfs_index) {
+            loaded->root.after[11]=1u; /* plausible ordinal, but not the anchored slot */
+            assert(dolly_vet_bitmap_journal_size(loaded)==encoded);
+            assert(dolly_vet_bitmap_disk_write(src,loaded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_REFUSED);
+            assert(!tx.writes && !memcmp(disk,damaged,size));
+            assert(dolly_vet_bitmap_journal_decode(packet,encoded,loaded));
+        }
         disk[size-BS+123u]^=1u;
         assert(dolly_vet_bitmap_disk_write(src,loaded,&io,1,0,NULL,NULL)==DOLLY_VET_SECTOR_REFUSED);
         assert(!tx.writes);
@@ -3819,8 +4873,75 @@ static void verify_special_journal(void) {
         assert(dolly_vet_bitmap_disk_write(src,loaded,&io,1,1,NULL,NULL)==DOLLY_VET_SECTOR_REFUSED);
         assert(!tx.writes);
         dolly_block_close(src);
+        free(disk);free(healthy);free(damaged);
     }
-    free(j);free(loaded);free(disk);free(healthy);free(damaged);free(packet);
+    free(j);free(loaded);free(packet);
+}
+
+static DollyVetReport independently_validate(Fixture *f,const DollyVetLayout *direct,
+    DollyVetPick pick,DollyVetLayout *selected) {
+    DollyBlockSource *source=NULL;
+    const DollyVetHooks hooks={f,poll,line};
+    assert(dolly_block_open_backend(f->bytes,get,close_noop,f,&source)==DOLLY_BLOCK_OK);
+    memcpy(original,data,sizeof(data));
+    const DollyVetReport r=dolly_vet_validate_ffs(source,direct,0u,&hooks,pick,f,selected);
+    dolly_block_close(source);
+    assert(!memcmp(original,data,sizeof(data)));
+    return r;
+}
+
+static void verify_independent_ffs_validate(void) {
+    fixture(0,DOS0+1u);
+    Fixture f=init(NB);
+    DollyVetLayout selected={0};
+    const DollyVetLayout direct={0,NB*BS,BS,2,DOS0+1u};
+    DollyVetReport r=independently_validate(&f,&direct,NULL,&selected);
+    assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && f.validates_bitmap==1);
+    assert(selected.dos_type==DOS0+1u && f.validate_walk==1);
+    used(PAYLOAD,0);used(PAYLOAD+5u,1);
+    f=init(NB);
+    r=independently_validate(&f,NULL,NULL,NULL);
+    assert(r.outcome==DOLLY_VET_FINDINGS && r.reached_end && r.issues==2u);
+    assert(f.validate_free_claim==1 && f.validate_unknown_owner==1);
+    put(block(ROOT),78,0);sum(block(ROOT),5,128);
+    f=init(NB);
+    r=run(&f);
+    assert(r.outcome==DOLLY_VET_FINDINGS && !r.reached_end);
+    f=init(NB);
+    r=independently_validate(&f,NULL,NULL,NULL);
+    assert(r.outcome==DOLLY_VET_FINDINGS && r.reached_end && r.issues==1u);
+    assert(f.validate_walk==1 && !f.validates_bitmap && !f.validate_unknown_owner &&
+           !f.validate_free_claim);
+    /* Invalid header flag does not hide a second, independent ownership conflict. */
+    put(block(DIR),7,FILEHDR);sum(block(DIR),5,128);
+    f=init(NB);
+    r=independently_validate(&f,NULL,NULL,NULL);
+    assert(r.outcome==DOLLY_VET_FINDINGS && !r.reached_end && f.validate_conflict==1);
+    assert(!f.validate_walk && !f.validates_bitmap && !f.validate_unknown_owner);
+    fixture(0,DOS0+1u);
+    block(MAP)[0]^=1u;
+    f=init(NB);
+    r=independently_validate(&f,NULL,NULL,NULL);
+    assert(r.outcome==DOLLY_VET_FINDINGS && r.reached_end && f.validate_bad_checksum==1);
+    assert(f.validate_walk==1 && !f.validate_unknown_owner);
+    f=init(NB);
+    f.cancel_after=512u;
+    r=independently_validate(&f,NULL,NULL,NULL);
+    assert(r.outcome==DOLLY_VET_STOPPED && !r.reached_end);
+    fixture(START,DOS0+1u);
+    two_part_rdb(DOS0+1u);
+    put(block(2),48,UINT32_C(0x50465303));sum(block(2),2,64);
+    f=init(BOTH);
+    f.selection=0;
+    f.forbid_start=SECOND;f.forbid_end=BOTH;
+    r=independently_validate(&f,NULL,choose,&selected);
+    assert(r.outcome==DOLLY_VET_CHECKED && r.reached_end && selected.start==START*BS);
+    assert(f.choice_count==1u && f.first_choice_number==1u);
+    put(block(1),48,UINT32_C(0x53465300));sum(block(1),2,64);
+    f=init(BOTH);
+    r=independently_validate(&f,NULL,choose,&selected);
+    assert(r.outcome==DOLLY_VET_INCOMPLETE && !r.reached_end && !f.picks &&
+           !selected.length && strstr(f.last_limit,"No supported OFS/FFS"));
 }
 
 int main(int argc,char **argv) {
@@ -3869,6 +4990,7 @@ int main(int argc,char **argv) {
             assert(dolly_vet_device_volume(source,&l,0u,NULL).outcome==DOLLY_VET_INCOMPLETE);
             dolly_block_close(source);
             verify_pfs_allocation_audit();
+    verify_pfs_unformat_scope();
         } else verify_sfs_rdb_audit();
         verify_ffs_undelete_read();
         puts("Missing filesystem isolated; other filesystem checks passed");
@@ -3876,6 +4998,7 @@ int main(int argc,char **argv) {
     }
     if(no_ffs) {
         verify_pfs_allocation_audit();
+    verify_pfs_unformat_scope();
         verify_sfs_rdb_audit();
         puts("OFS/FFS and Undelete safely unavailable; SFS/PFS checks passed");
         return 0;
@@ -3891,10 +5014,16 @@ int main(int argc,char **argv) {
         return 0;
     }
     if(argc==2 && !strcmp(argv[1],"module")) {
+        verify_independent_ffs_validate();
         verify_pfs_allocation_audit();
+    verify_pfs_unformat_scope();
         verify_pfs_live_ownership();
         verify_pfs_counter_copy();
         verify_pfs_counter_multi();
+        verify_pfs_bitmap_with_deleted_directory();
+        verify_pfs_index_damage_fail_closed();
+        verify_pfs_index_sequence_repair();
+        verify_pfs_missing_mi_survey();
         verify_sfs_rdb_audit();
         verify_special_journal();
         verify_undelete_read_boundary();
@@ -3921,7 +5050,9 @@ int main(int argc,char **argv) {
     }
     if(argc==3) {verify_long_payload(argv[1],argv[2]);return 0;}
     assert(argc==1);
+    verify_independent_ffs_validate();
     verify_pfs_allocation_audit();
+    verify_pfs_unformat_scope();
     verify_pfs_live_ownership();
     verify_pfs_deleted_ownership();
     verify_pfs_hard_links();
@@ -3930,11 +5061,19 @@ int main(int argc,char **argv) {
     verify_pfs_counter_preview();
     verify_pfs_counter_copy();
     verify_pfs_counter_multi();
+    verify_pfs_bitmap_copy();
+    verify_pfs_bitmap_with_deleted_directory();
+    verify_pfs_index_damage_fail_closed();
+    verify_pfs_index_sequence_repair();
+    verify_pfs_missing_mi_survey();
     verify_pfs_large_image_limits();
     verify_root_checksum_plan();
     verify_bitmap_rebuild();
     verify_multipage_bitmap();
     verify_newer_ffs_bitmap_transaction();
+    verify_dos2_bitmap_copy();
+    verify_dos4_bitmap_copy();
+    verify_dos6_bitmap_copy();
     verify_comment_detach();
     verify_cache_rebuild();
     verify_ffs_copy_eligibility();
@@ -3947,6 +5086,11 @@ int main(int argc,char **argv) {
     verify_undelete_read();
     verify_ffs_undelete_read();
     verify_ffs_extension_chain();
+    verify_unformat_ofs_extension();
+    verify_unformat_empty_file(DOS0);
+    verify_unformat_root_empty_tail();
+    verify_unformat_ffs_root_drawer_tail();
+    verify_unformat_empty_file(DOS0+1u);
     verify_modern_history_metadata();
     DollyVetReport r;
     Fixture f;

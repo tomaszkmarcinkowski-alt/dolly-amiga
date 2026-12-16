@@ -23,7 +23,7 @@ _dolly_plugin_header:
     .long 0,0,0
 
     .ascii "DOLO"
-    .long DOLLY_OPERATION_MANIFEST_BYTES,DOLLY_OPERATION_ABI,DOLLY_OPERATION_SFS_VET,1
+    .long DOLLY_OPERATION_MANIFEST_BYTES,DOLLY_OPERATION_ABI,DOLLY_OPERATION_SFS_VET,DOLLY_SFS_VET_REVISION
     .long sfs_audit - _dolly_plugin_header
 sfs_audit:
     jmp _dolly_disk_vet_plugin_entry

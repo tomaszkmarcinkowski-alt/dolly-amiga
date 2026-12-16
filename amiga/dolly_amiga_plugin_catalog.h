@@ -21,7 +21,9 @@ typedef struct DollyAmigaPluginInfo {
     unsigned loaded_segments;
 } DollyAmigaPluginInfo;
 
+/* Init and dispose require that no catalogue-owned segment is open. */
 void dolly_amiga_plugin_init(void);
+void dolly_amiga_plugin_dispose(void);
 int dolly_amiga_plugin_info(unsigned index,DollyAmigaPluginInfo *info);
 uint32_t dolly_amiga_plugin_capabilities(uint32_t dos_type);
 int dolly_amiga_plugin_supports(uint32_t dos_type,unsigned slot);

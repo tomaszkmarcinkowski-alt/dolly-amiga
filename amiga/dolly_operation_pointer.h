@@ -9,12 +9,13 @@ struct Window;
 enum { DOLLY_RESUME_IMAGE=1,DOLLY_RESUME_TRANSFER };
 int dolly_operation_pointer_pick(struct Window *parent,DollyDlrpImageResume *image,
                                   DollyDlrpTransferResume *transfer);
-/* Offer a checkpoint for an interrupted live scan or image. For imaging,
- * a successful save transfers ownership of the staging drawer to the
- * checkpoint. The caller still closes/cancels the operation afterwards. */
-void dolly_operation_pointer_offer(struct Window *parent,const DollyEndpoint *source,
-                         const DollyEndpoint *destination,DollySurfaceScan *scan,
-                         DollyAmigaImage *image);
-void dolly_operation_pointer_offer_transfer(struct Window *parent,const DollyEndpoint *source,
-                         const DollyEndpoint *destination,const DollyAmigaTransfer *transfer);
+/* Return true if a failed operation's summary was shown with an eligible
+ * restore-file choice. A successful image save retains its staging drawer;
+ * the caller still closes/cancels the operation after the review. */
+int dolly_operation_pointer_offer(struct Window *parent,const DollyEndpoint *source,
+                         const DollyEndpoint *destination,DollyAmigaImage *image,
+                         const char *summary,const char *detail);
+int dolly_operation_pointer_offer_transfer(struct Window *parent,const DollyEndpoint *source,
+                         const DollyEndpoint *destination,const DollyAmigaTransfer *transfer,
+                         const char *summary,const char *detail);
 #endif

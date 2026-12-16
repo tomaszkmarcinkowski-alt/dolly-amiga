@@ -45,8 +45,48 @@ static int mark_metadata(Vet *v,uint32_t block,uint32_t owner) {
 
 #include "dolly_vet_ffs_bitmap.inc"
 
+/* Reconcile only after a complete ownership traversal. In particular,
+ * do not label allocations as unowned when links could not be followed. */
+static void validate_allocation(Vet *v,uint32_t bitmap_flag) {
+    const uint32_t coverage=(v->words-1u)*32u;
+    unsigned referenced_free=0,unexplained=0,unknown=0;
+    for(uint32_t i=0;i<v->pages_count;++i) {
+        if(!poll(v))return;
+        if(!load_page(v,i)) {
+            if(v->stopped)return;
+            ++unknown;
+            continue;
+        }
+        if(bitmap_flag!=UINT32_MAX)continue;
+        const uint32_t first=v->layout.reserved+i*coverage;
+        const uint32_t left=v->report.blocks-first;
+        const uint32_t n=left<coverage?left:coverage;
+        for(uint32_t j=0;j<n;++j) {
+            if(!(j&511u) && !poll(v))return;
+            const uint32_t block=first+j;
+            const unsigned claimed=(v->claimed[block/8u]>>(block&7u))&1u;
+            const unsigned free_block=(word(v->bitmap,1u+j/32u)>>(j&31u))&1u;
+            if(claimed && free_block) {
+                if(referenced_free++<8u)
+                    emit(v,DOLLY_VET_ISSUE,block,"Referenced block is marked free in the bitmap.");
+            } else if(!claimed && !free_block) {
+                if(unexplained++<8u)
+                    emit(v,DOLLY_VET_ISSUE,block,"Allocated block has no confirmed owner; left untouched.");
+            }
+        }
+    }
+    if(bitmap_flag!=UINT32_MAX) {
+        emit(v,DOLLY_VET_INFO,v->root,"Ownership checked; invalid bitmap flag prevents trusting any allocation bits.");
+    } else {
+        char message[116];
+        snprintf(message,sizeof(message),"Bitmap comparison: %u referenced free, %u unknown owners, %u unchecked pages.",
+                 referenced_free,unexplained,unknown);
+        emit(v,DOLLY_VET_INFO,v->root,message);
+    }
+}
+
 static int expect_used(Vet *v,uint32_t b) {
-    if(v->bitmap_plan_mode)return 1; /* ownership is independent of damaged bits */
+    if(v->bitmap_plan_mode || v->version==DOLLY_VET_FFS_VALIDATE_VERSION)return 1;
     const uint32_t coverage=(v->words-1u)*32u;
     const uint32_t bit=b-v->layout.reserved;
     if(!load_page(v,bit/coverage))return 0;
@@ -103,6 +143,10 @@ static VetEntry *find_entry(Vet *v,unsigned lo,uint32_t block) {
     return NULL;
 }
 
+static int verify_dos4_cache(const Vet *v) {
+    return v->layout.block_bytes==512u && v->report.dos_type==DOS0+4u;
+}
+
 static int check_cache_record(Vet *v,const unsigned char *r,uint32_t name_len,
                               uint32_t dir,uint32_t cache,unsigned first) {
     const uint32_t block=word(r,0);
@@ -123,6 +167,18 @@ static int check_cache_record(Vet *v,const unsigned char *r,uint32_t name_len,
         word(r,1)!=(kind==2u?0u:word(v->buf,v->words-47u)))) {
         emit(v,DOLLY_VET_ISSUE,cache,"Directory cache type, name, or size disagrees with the entry.");
         return 0;
+    }
+    if(verify_dos4_cache(v) && (kind==2u || kind==UINT32_MAX-2u)) {
+        const unsigned char *comment=v->buf+328u;
+        const unsigned n=r[24u+name_len];
+        const unsigned days=(unsigned)r[16]<<8|r[17],
+                       mins=(unsigned)r[18]<<8|r[19],ticks=(unsigned)r[20]<<8|r[21];
+        if(n>79u || comment[0]!=n || memcmp(comment+1u,r+25u+name_len,n) ||
+           word(r,2)!=word(v->buf,80u) || days!=word(v->buf,105u) ||
+           mins!=word(v->buf,106u) || ticks!=word(v->buf,107u)) {
+            emit(v,DOLLY_VET_ISSUE,cache,"DOS/4 cache protection, date, or comment disagrees with the entry.");
+            return 0;
+        }
     }
     /* Block zero cannot be a directory. Mark the match without a second
      * volume-sized bitmap or changing the traversal queue's memory bound. */
@@ -174,9 +230,9 @@ static unsigned cache_upper(unsigned c) {
     return ((c>='a' && c<='z') || (c>=224u && c<=254u && c!=247u))?c-32u:c;
 }
 
-static int cache_hash_matches(const unsigned char *name,uint32_t bucket) {
+static int intl_hash_matches(const unsigned char *name,unsigned max_len,uint32_t bucket) {
     const unsigned n=name[0];
-    if(!n || n>30u)return 0;
+    if(!n || n>max_len)return 0;
     unsigned h=n;
     for(unsigned i=1;i<=n;++i) {
         const unsigned c=name[i];
@@ -264,8 +320,9 @@ static int cached_directory(Vet *v,uint32_t dir) {
         uint32_t entry=word(v->dircache,i);
         while(entry) {
             if(!push(v,entry,dir) || !read_entry(v,entry,dir))return 0;
-            if(v->cache_rebuild && dir==v->cache_rebuild->directory &&
-               !cache_hash_matches(v->buf+432u,i-6u)) {
+            if((((v->bitmap_plan_mode || v->cache_rebuild) && verify_dos4_cache(v)) ||
+                (v->cache_rebuild && dir==v->cache_rebuild->directory)) &&
+               !intl_hash_matches(v->buf+432u,30u,i-6u)) {
                 emit(v,DOLLY_VET_ISSUE,entry,"Directory entry does not match its international hash bucket.");
                 return 0;
             }
@@ -284,10 +341,25 @@ static int cached_directory(Vet *v,uint32_t dir) {
     return 0;
 }
 
+/* For DOS/2 and DOS/6 plans, remember the bucket without growing the directory
+ * queue: only the low 21 bits can be used by a valid parent block. */
+enum { VET_PARENT_BITS=21u, VET_PARENT_MASK=(1u<<VET_PARENT_BITS)-1u };
+static int verify_queued_hash(const Vet *v) {
+    return (v->bitmap_plan_mode && v->report.dos_type==DOS0+2u) ||
+           ((v->bitmap_plan_mode || v->comment_patch) && v->report.dos_type==DOS0+6u);
+}
+
+static int push_hash_root(Vet *v,uint32_t entry,uint32_t parent,uint32_t bucket) {
+    if(!push(v,entry,parent))return 0;
+    if(entry && verify_queued_hash(v))
+        v->queue[v->pending-1u].parent=parent|(bucket<<VET_PARENT_BITS);
+    return 1;
+}
+
 static int directory(Vet *v,uint32_t dir) {
     if(v->dircache)return cached_directory(v,dir);
     for(uint32_t i=6u;i<v->words-50u;++i)
-        if(!push(v,word(v->buf,i),dir))return 0;
+        if(!push_hash_root(v,word(v->buf,i),dir,i-6u))return 0;
     return 1;
 }
 
@@ -343,7 +415,8 @@ static int file_blocks(Vet *v,uint32_t header) {
     const uint32_t size=word(v->buf,v->words-47u);
     const uint32_t count=size/payload+(size%payload!=0u);
     uint32_t current=header,seen=0;
-    const int verify_ofs=v->bitmap_plan_mode && !(v->report.dos_type&1u);
+    const int verify_ofs=!(v->report.dos_type&1u) &&
+        (v->bitmap_plan_mode || v->cache_rebuild || v->comment_patch);
     uint32_t chain=verify_ofs?word(v->buf,4u):0u;
     for(;;) {
         const uint32_t n=word(v->buf,2u);
@@ -366,6 +439,7 @@ static int file_blocks(Vet *v,uint32_t header) {
                     return 0;
                 }
                 chain=word(v->bitmap,4u);
+                v->cached_page=UINT32_MAX; /* OFS scratch buffer was overwritten */
             }
         }
         seen+=n;
@@ -417,9 +491,9 @@ static void audit(Vet *v) {
     emit(v,DOLLY_VET_INFO,0,"OFS/FFS signature recognized.");
     coverage=(v->words-1u)*32u;
     v->pages_count=(v->report.blocks-l->reserved-1u)/coverage+1u;
-    if(v->bitmap_plan_mode && (!bitmap_repair_type(v->report.dos_type) ||
+    if(v->bitmap_plan_mode && (!bitmap_copy_repair_type(v->report.dos_type) ||
        v->pages_count>ROOT_PAGES || l->block_bytes!=512u)) {
-        emit(v,DOLLY_VET_LIMIT,0,"Bitmap repair requires DOS/0, /1, /3, /5 or /7, 512-byte blocks, and inline bitmap pages.");
+        emit(v,DOLLY_VET_LIMIT,0,"Bitmap repair requires DOS/0 through /7, 512-byte blocks, and inline bitmap pages.");
         return;
     }
     v->cached_page=UINT32_MAX;
@@ -448,9 +522,10 @@ static void audit(Vet *v) {
     emit(v,DOLLY_VET_INFO,root,"Root header and checksum verified.");
     v->stage=DOLLY_VET_BITMAP;
     const uint32_t bitmap_flag=word(v->buf,v->words-50u);
+    const int validate=v->version==DOLLY_VET_FFS_VALIDATE_VERSION;
     if(bitmap_flag!=UINT32_MAX && !(v->bitmap_plan_mode && bitmap_flag==0u)) {
         emit(v,DOLLY_VET_ISSUE,root,"The root marks the allocation bitmap as invalid.");
-        return;
+        if(!validate)return;
     }
     for(uint32_t i=0;i<ROOT_PAGES;++i) {
         uint32_t b=word(v->buf,v->words-49u+i);
@@ -481,7 +556,7 @@ static void audit(Vet *v) {
         emit(v,DOLLY_VET_ISSUE,root,"Unexpected trailing bitmap extension.");
         return;
     }
-    if(!v->bitmap_plan_mode) {
+    if(!v->bitmap_plan_mode && !validate) {
         for(uint32_t i=0;i<v->pages_count;++i)if(!load_page(v,i))return;
         for(uint32_t i=l->reserved/8u;i<(v->report.blocks+7u)/8u;++i) {
             if((i&511u)==0u && !poll(v))return;
@@ -506,9 +581,17 @@ static void audit(Vet *v) {
     if(!read_block(v,root,v->buf) || !directory(v,root))return;
     while(v->pending) {
         const VetEntry e=v->queue[--v->pending];
-        if(!expect_used(v,e.block) || !read_entry(v,e.block,e.parent))return;
+        const int check_hash=verify_queued_hash(v);
+        const uint32_t parent=check_hash?e.parent&VET_PARENT_MASK:e.parent;
+        if(!expect_used(v,e.block) || !read_entry(v,e.block,parent))return;
+        const uint32_t bucket=e.parent>>VET_PARENT_BITS;
+        if(check_hash && !intl_hash_matches(v->buf+(long_names?328u:432u),
+                                               long_names?107u:30u,bucket)) {
+            emit(v,DOLLY_VET_ISSUE,e.block,"Entry name does not match its international hash bucket.");
+            return;
+        }
         const uint32_t kind=word(v->buf,v->words-1u);
-        if(!v->dircache && !push(v,word(v->buf,v->words-4u),e.parent))return;
+        if(!v->dircache && !push_hash_root(v,word(v->buf,v->words-4u),parent,bucket))return;
         if(long_names && (kind==2u || kind==UINT32_MAX-2u) && !long_entry(v,e.block))return;
         if(kind==2u) {
             if(!directory(v,e.block))return;
@@ -518,6 +601,8 @@ static void audit(Vet *v) {
             emit(v,DOLLY_VET_LIMIT,e.block,"Hard links, soft links and other special entries are not followed.");
         }
     }
+    if(validate && !v->incomplete)validate_allocation(v,bitmap_flag);
+    if(v->stopped)return;
     v->report.reached_end=1;
     if(v->dircache)emit(v,DOLLY_VET_INFO,root,"Directory cache records matched the reachable entries.");
     if(long_names)emit(v,DOLLY_VET_INFO,root,"Long names and comment blocks checked for regular entries.");
@@ -525,7 +610,8 @@ static void audit(Vet *v) {
 }
 
 int dolly_vet_ffs_engine(DollyVetFfsState *v) {
-    if(!v || v->version!=DOLLY_VET_FFS_REQUEST_VERSION || v->size!=sizeof(*v) ||
+    if(!v || (v->version!=DOLLY_VET_FFS_REQUEST_VERSION &&
+       v->version!=DOLLY_VET_FFS_VALIDATE_VERSION) || v->size!=sizeof(*v) ||
        !v->source)return 0;
     audit(v);
     free(v->queue);v->queue=NULL;

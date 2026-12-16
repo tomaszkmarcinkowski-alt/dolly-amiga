@@ -256,7 +256,16 @@ also offers export of up to 12 files in one selection on Amiga, with
 a separate destination volume and the same .unverified suffix. A
 single preflight survey and a single postflight survey serve all files;
 the provisional drawer is finalized only after every payload agrees.
-Both-roots-lost reconstruction remains future work.
+When neither root is usable, a linked regular file can also qualify for
+unverified export. This requires a complete read, a unique candidate
+tree and extent index, matching object and hash links, the administrative
+map and allocation bitmap, and no competing root or unresolved journal.
+A detached TRST is tolerated only with a clean transaction marker and
+a free data-area bitmap bit. Its bytes are never replayed.
+All indexed extents must have a corroborated reachable owner; the selected
+file has a complete non-overlapping allocated chain. A surviving payload
+cannot be established from metadata. The same staging and revalidation
+rules apply. Rebuilding both roots remains out of scope.
 
 ## Scaling PFS/3 repair-to-copy beyond 2 GiB
 
@@ -325,3 +334,145 @@ file handlers and a full 8 GiB audit remain separate.
   includes the SFSSalv executable and change notes, not its source.
   SFScheck source is available and is a separate tool. Keep historical
   file export distinct from verified metadata repair.
+
+### Rootless linked-file export qualification
+
+Host tests cover both variants with native-style ADMC markers and an
+untagged first extent, non-sector-aligned EOF, source mutation between
+passes, wrong evidence class, a free bit on linked data, an unresolved
+extent owner, an invalid ADMC mode, and a competing root candidate.
+The CLI publishes only the exact byte count and does not overwrite
+earlier output. The host suite passed 54/54 and MC68000 built.
+
+In WinUAE / AmigaOS 3.2, both 8 MiB RDB images had their first and
+last SFS root sectors zeroed. Disk Vet offered Linked Marker.bin from
+each image and exported 33,000 bytes to a separate RAM: drawer as
+Marker.bin.unverified. Both hashes matched the original payload:
+`93424adbea0d11338455f50f725d08072cbe0d1598d0c18ab6f67e2708d62b44`.
+A third SFS/2 image had one linked file-data bit marked free with a
+valid bitmap checksum. Neither the GUI nor the CLI offered an export.
+All three input hashes were unchanged. This tests file extraction,
+not root reconstruction or successful mounting of a rootless image.
+
+### Quick-format and partial overwrite regression
+
+AmigaOS 3.2 and WinUAE, using the build from the rootless export
+qualification. Disk Vet audited nine offline, rootless image copies:
+before quick format, after quick format and after native reuse for
+SFS/0 and SFS/2; two newly produced partial-overwrite copies; and an
+SFS/2 partial-overwrite control with stale extent records restored.
+Across the native snapshots the old references were not presented as
+linked after formatting; a new write appeared as a linked candidate.
+The eight native snapshots did not offer export. A reachable file
+without fully corroborated metadata is not necessarily exportable.
+
+The two partial writes used equally fresh, already quick-formatted
+copies, and their new payloads were independently read back unchanged.
+A separate partition-relative block comparison verified the following
+against the pre-format images and the new allocation bitmap:
+
+| Variant and old file | Old extent | Blocks changed and reallocated | Blocks unchanged and free |
+| --- | --- | --- | --- |
+| SFS/0 OldBlock.bin | 196–3267 | 196–1731 (1536) | 1536 |
+| SFS/2 Ref00.bin | 3268–3331 | 3268–3299 (32) | 32 |
+
+The unmodified SFS/2 partial case attributed Ref00.bin's old start to
+the new linked file, not to Ref00.bin. The separate control placed the
+original Ref00.bin and Ref01.bin extent records in one free ADMC slot,
+without changing either file's data or allocation bits. Disk Vet reported
+Ref00.bin as historical with 32 free and 32 allocated blocks and withheld
+it despite the complete old chain. Ref01.bin had 64 free blocks and was
+the only selectable export. Its 32,768-byte `Ref01.bin.unverified` in
+RAM: matched the original SHA-256
+`46c24654ed1ec8ad1fd8021f57bfa7680abef1c1e068959111b81c1fe45f4bbb`.
+
+All nine scan inputs retained their original SHA-256. No SFS root was
+rebuilt. A free block still cannot prove data was not overwritten
+and freed again earlier.
+
+
+### Linked export with detached transaction fragments
+
+On WinUAE / AmigaOS 3.1, two native rootless quick-format fixtures
+retained detached transaction fragments. Disk Vet accepted the
+independently corroborated linked file only after finding a clean
+anchored transaction marker and checking that the detached fragments
+were in free data blocks. It did not replay any transaction. Both
+source hashes were unchanged. The SFS/0 and SFS/2 exported payloads
+matched the separate native references, at 786,432 and 1,589,248
+bytes respectively. This does not authenticate historical data or
+permit writing new roots over incomplete evidence.
+
+### Missing PFS/3 bitmap index link: read-only feasibility
+
+The PFS3AIO [update path](https://github.com/tonioni/pfs3aio/blob/master/update.c)
+writes bitmap and bitmap index blocks before the root commit; the old
+locations are freed as part of the root update. The
+[`indexblock` structure](https://github.com/tonioni/pfs3aio/blob/master/pfs3disk.h)
+has a type, stamp, sequence and pointers, but no backlink to the
+committed root or field that independently identifies its generation.
+An intact-looking newer stamp alone is not evidence that the root
+ever committed that index.
+
+Host counterexample, constructed on the native compact PFS3AIO HDF:
+copy the 1 KiB MI at LBA 550 verbatim to LBA 552. Pairing each index
+with its root pointer and changing only the corresponding two
+reserved-map bits yields two distinct images, both passing the
+strict audit with zero issues. If both slots are instead marked used,
+neither hypothetical pointer yields a complete audit: the other slot
+has no confirmed owner.
+
+If the pointer is erased and the first map survives, only LBA 550 is
+consistent with that map. The same bytes can also result from the
+second state losing its pointer and retaining the first state's
+reservation byte. Both damaged inputs had SHA-256
+`a33e6508cd3e98a94adc61d948c6bec541c81e3cd711c968244ccadb8fee44a4`.
+This is a constructed ambiguity test, not a native power-loss test.
+The existing sequence repair correctly withheld a plan on all damaged
+inputs; all hashes remained stable during the read-only run.
+
+An offline survey may report a sole candidate consistent with the
+surviving reserved map and verified live ownership, while explicitly
+leaving its commit generation unverified. A free-slot signature is
+historical evidence, not a fallback. No automatic reconstruction from
+a missing pointer is justified by the survey alone. Independent evidence
+must bind the missing linkage to the same committed filesystem state
+before a verified reconstruction can be proposed.
+
+Disk Vet now reports this evidence for supported offline PFS/3 audits
+with one missing (zero) MI pointer, a validated reserved map and no
+additional index/page failure. The cancellable survey is restricted
+to the selected partition and at most 32,768 reserved slots. It lists
+up to four allocated and four free-slot signatures. Free-slot
+signatures are possible historical evidence, never repair candidates.
+
+Only a sole allocated signature can receive the stronger
+“consistent with surviving metadata; active generation unverified”
+classification. It must have the expected bitmap children and stamps
+with no extra pointers, pass the full strict audit in a temporary
+read-only overlay, and survive rereading the root, index and reserved
+map. Multiple signatures, failed checks, interruption or a scan beyond
+the budget do not certify a candidate. The original audit remains
+incomplete; no repair plan, write button or rollback journal is
+enabled by the survey. The feature ships in PFS plugin revision 9
+(PFS audit operation revision 4).
+
+Host regression covers unique, competing and free-only signatures,
+incorrect child sequence, unreadable slot, changing root and Stop. Survey messages are at most
+55 characters before the log's prefix, with “active generation
+unverified” on its own line for narrow screens.
+The normal audit stays incomplete (or stops), neither repair planner
+nor the in-place journal accepts the missing link, and sources stay
+byte-for-byte unchanged. The MC68000 application and module QA build
+were also verified; these host checks alone do not claim WinUAE or
+physical hardware execution.
+
+WinUAE qualification of the final wording (build `d376d69`):
+AmigaOS 3.1 (DOS 40.3) and 3.2 (DOS 47.30), both at 640×256.
+All three cases passed on each system. One allocated candidate was
+corroborated, with separate, fully visible “active generation
+unverified” and “no repair offered” lines. Two allocated signatures
+yielded no unique candidate; free-only signatures did not qualify as
+candidates. In all cases Disk Vet reported an incomplete audit,
+showed no Repair gadget, and left each source SHA-256 unchanged.
+AmigaOS 2.x and physical Amigas were not tested.

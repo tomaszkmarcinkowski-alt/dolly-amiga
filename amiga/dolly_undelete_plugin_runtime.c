@@ -12,17 +12,18 @@ int dolly_undelete_plugin_entry(const DollyOperationHost *services,uint32_t acti
     host=services;
     dolly_plugin_host=services->common;
     int ok=0;
-    if(action==DOLLY_UNDELETE_SCAN) {
+    if(action==DOLLY_UNDELETE_SCAN || action==DOLLY_UNFORMAT_SCAN) {
         const DollyUndeleteScan *a=args;
         if(a->source && a->report) {
             *a->report=dolly_undelete_scan_engine(audit,a->source,a->hooks,a->pick,a->pick_context,
-                                                   a->found,a->found_context);
+                                                   a->found,a->found_context,action==DOLLY_UNFORMAT_SCAN);
             ok=1;
         }
-    } else if(action==DOLLY_UNDELETE_READ) {
+    } else if(action==DOLLY_UNDELETE_READ || action==DOLLY_UNFORMAT_READ) {
         const DollyUndeleteRead *a=args;
         if(a->source && a->report) {
-            *a->report=dolly_undelete_read_engine(audit,a->source,a->layout,a->hooks,a->requests,a->count,a->sink);
+            *a->report=dolly_undelete_read_engine(audit,a->source,a->layout,a->hooks,a->requests,a->count,a->sink,
+                                               action==DOLLY_UNFORMAT_READ);
             ok=1;
         }
     }

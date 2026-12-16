@@ -180,7 +180,7 @@ the screen font to size its client area.
 
 ### ATA IDENTIFY
 
-The physical and partition pickers, Sheep Inventory, and exported
+The physical and partition pickers, Information, and exported
 Surface Scan logs report the ATA geometry and LBA sector count when
 the driver returns a complete IDENTIFY DEVICE response through
 SCSI ATA PASS-THROUGH(16). Query does not access IDE registers

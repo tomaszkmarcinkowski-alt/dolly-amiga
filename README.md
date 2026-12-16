@@ -2,12 +2,18 @@
 
 Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga computers. The native interface uses Intuition and GadTools and targets MC68000 and AmigaOS 2.04 or later.
 
-[Dolly Alpha 11 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.11) · [Download MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.11/Dolly-Alpha11-m68k.zip) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.11/Dolly-Alpha11-m68k.zip.sha256) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.9...v0.1.0-alpha.11)
+[Dolly Alpha 12 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.12) · [Download MC68000 LHA](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.12/Dolly-Alpha12-m68k.lha) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.12/Dolly-Alpha12-m68k.lha.sha256) · [Changes since Alpha 11](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.11...v0.1.0-alpha.12)
 
-[Installation](docs/INSTALLATION.md#install-dolly-alpha-11) · [Revision history](docs/REVISION_HISTORY.md#alpha-11-prerelease) · [Qualification](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/blob/v0.1.0-alpha.11/docs/DISK_VET_ALPHA11.md)
+[Installation](docs/INSTALLATION.md#install-dolly-alpha-12) · [Release notes / Lista zmian](docs/RELEASE_ALPHA12.md) · [Revision history](docs/REVISION_HISTORY.md#alpha-12-prerelease)
 
-The [Alpha 11 source and versioned documentation](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/tree/v0.1.0-alpha.11) are on the release tag.
-The source on `main` is still based on Alpha 9; the HFS+ to HFS Standard conversion is not in this prerelease.
+## What's new in Alpha 12
+
+- **Macintosh disks:** Check and repair specific Classic HFS metadata faults in Disk Vet. Convert eligible HFS+ volumes to HFS Standard, choose an existing System Folder for startup, or clone a supported HFS volume to a different size.
+- **ShapeShifter and APM:** Work with FileDisks, dedicated DeviceDisk partitions and supported whole APM disks. Dolly warns when a layout requires Laine Jones's ShapeShifter 3.20 or newer.
+- **Interface:** More room for device and partition details, clearer lists, and related warnings gathered in Warning Review.
+- **Localization:** Optional AmigaOS catalogs with first-pass machine translations in seven languages. Polish has AmigaPL and ISO-8859-2 editions. English is always available. See [localization and font setup](docs/LOCALIZATION.md).
+
+Classic Mac OS support targets versions through 8.1. Hardware and AmigaOS 2.x were not qualified for this release. Use backups and disposable targets for testing writes.
 
 ## What's new in Alpha 11
 
@@ -21,7 +27,7 @@ The source on `main` is still based on Alpha 9; the HFS+ to HFS Standard convers
 
 The main program still handles device I/O, confirmations, verification and
 undo. Optional modules are now grouped by responsibility: one each for OFS/FFS,
-SFS and PFS/3, plus Diagnostics (Surface Scan and Sheep Inventory) and RDB
+SFS and PFS/3, plus Diagnostics (Surface Scan and Information) and RDB
 Recovery. Undelete uses the same OFS/FFS module as Disk Vet.
 
 Missing or incompatible plugins disable the affected actions once their
@@ -36,6 +42,7 @@ Use the matching modules from a fresh installation drawer. See the
 ## What's new in Alpha 8
 
 - **Disk Vet** audits supported OFS/FFS, SFS/0, SFS/2 and PFS/3 images, disks, partitions and logical devices. It can write verified fixes to a new image or, for eligible offline RDB disks and partitions, repair in place.
+- **Unformat** can rebuild selected OFS/FFS files into a new FFS HDF, and recover SFS/0, SFS/2 and PFS/3 to a new HDF when a trusted pre-format reference proves the exact change. [OFS/FFS file selection](docs/DISK_VET_UNFORMAT_REBUILD_HDF.md) · [SFS/PFS reference-assisted recovery](docs/DISK_VET_UNFORMAT_REFERENCE_GUI.md).
 - **Targeted filesystem repairs** include OFS/FFS bitmap, checksum, directory cache and comment fixes under specific conditions; SFS root or corroborated bitmap fixes; and correction of the PFS/3 free-data counter. See the [repair coverage matrix](docs/DISK_VET_REPAIR_COVERAGE.md) for precise limitations.
 - **Copy → File to File** converts supported disk images to a different encoding, checks size limits up front and verifies the new output before publication to its final filename.
 
@@ -61,16 +68,16 @@ report only a 512-byte logical sector size remain usable.
 
 | Feature | Current scope |
 | --- | --- |
-| Sheep Inventory | Inspect device geometry and RDB/MBR partitions, copy details to the clipboard, export partition-table backups and restore RDB on supported offline targets. |
+| Information | Inspect device geometry and RDB/MBR partitions, copy details to the clipboard, export partition-table backups and restore RDB on supported offline targets. |
 | Surface Scan | Read-only scan of a selected sector range with retries, LBA/CHS reporting and an exportable log. |
 | Create Image | Write staged RAW, HDF or IFF DOLY images, with split output available in IFF DOLY. Resume single-file images from a verified DLRP checkpoint through **Project → Resume operation...**. DOLY offers raw, Fast (PackBits) and Compact (LZSS/PackBits) modes. |
 | Restore Image | Write RAW/HDF or single-file and split IFF DOLY images to a whole device or in-range RDB partition. Size differences and layout discrepancies require explicit confirmation. **Resume operation...** also accepts Restore and sector-copy checkpoints. |
 | Image conversion | Use Copy → File to File to convert between supported image formats, subject to destination size and format checks. |
-| Disk Vet | Audit supported images, disks, partitions and logical volumes; repair selected OFS/FFS, SFS and PFS/3 metadata. See the [repair coverage matrix](docs/DISK_VET_REPAIR_COVERAGE.md). |
-| Sector-to-sector Copy | Copy equally sized whole devices or in-range RDB partitions, with optional read-back verification. |
+| Disk Vet | Audit supported images, disks, partitions and logical volumes; repair selected OFS/FFS, SFS, PFS/3 and Classic HFS metadata. Detached Classic HFS FileDisks can use an external [repair journal](docs/HFS_THREAD_JOURNAL.md) for a proven two-sector catalog repair. See the [repair coverage matrix](docs/DISK_VET_REPAIR_COVERAGE.md). |
+| Sector-to-sector Copy | Copy equally sized whole devices or in-range RDB partitions, with optional read-back verification. A verified non-hybrid Macintosh APM disk can also be cloned to a larger target without changing the tail. |
 | Smart Copy | Copy allocated blocks between compatible RDB partitions with OFS/FFS, supported PFS/3, SFS/0 or SFS/2 layouts. SFS requires a clean transaction marker and equal-sized partitions. SFS/0 version 3 and SFS/2 version 4 support 512-, 1024-, 2048- and 4096-byte filesystem blocks. Partition and Logical device selections can be mixed. |
 | Clone and resize | Prototype for OFS/FFS (DOS/0 through DOS/7), PFS/3 with compact or super-index bitmaps, and supported SmartFilesystem layouts. SFS/0 version 3 and SFS/2 version 4 can grow or shrink with 512-, 1024-, 2048- and 4096-byte filesystem blocks. Dolly can omit verified SFS recycle-bin files on the clone during shrink. Experimental PFS/3 cleanup can omit verified deleted entries from the clone when they block shrink, after timed confirmation. Equal-size compatible partitions offer a switch to Smart Copy. |
-| ShapeShifter | Import a Macintosh FileDisk into a dedicated RDB partition with a user-supplied driver template. Export a virtual disk or eligible HFS-family volume as a single RAW file. [ShapeShifter guide](docs/SHAPESHIFTER_HFS_RESEARCH.md). |
+| ShapeShifter | Copy between Macintosh RAW FileDisks, dedicated DeviceDisk partitions and complete APM disks. Use a user-supplied driver template when building a whole Macintosh disk. Qualified HFS Standard volumes can be resized; qualified HFS+ can convert to HFS Standard with Roman or Central European names and Classic startup metadata for Mac OS 8.1. [ShapeShifter guide](docs/SHAPESHIFTER_HFS_RESEARCH.md). |
 | Sheep Counter | Open the resizable Details window during an operation for the sector grid, block and error counts, and the log when available. Its progress bar shows the elapsed time and live transfer rate when space permits. |
 
 Dolly reviews warnings before raw transfers and checks related AmigaDOS

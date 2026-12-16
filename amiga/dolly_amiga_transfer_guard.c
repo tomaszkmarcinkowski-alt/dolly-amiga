@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_transfer_guard.h"
 #include "dolly_amiga_requester.h"
 #include <stdio.h>
@@ -13,7 +14,7 @@ int dolly_amiga_warn_same_unit(DollyWarnings *warnings) {
     if(dolly_amiga_suppress_same_unit_warning())return 1;
     for(unsigned i=0;i<warnings->count;++i)
         if(!strcmp(warnings->items[i]->text,details))return 1;
-    return dolly_warning_add(warnings,"Same unit",details,"OK")!=NULL;
+    return dolly_warning_add(warnings,DOLLY_TEXT(XFER_SAME_UNIT),details,"OK")!=NULL;
 }
 
 const char *dolly_amiga_guard_file_transfer(DollyWarnings *warnings,BPTR file_lock,
@@ -25,7 +26,7 @@ const char *dolly_amiga_guard_file_transfer(DollyWarnings *warnings,BPTR file_lo
     int kind=dolly_physical_from_lock(file_lock,&file_device,&first,&length);
     if(kind==2)return NULL;
     if(kind!=1)
-        return dolly_warning_add(warnings,"Unknown image volume",
+        return dolly_warning_add(warnings,DOLLY_TEXT(XFER_UNKNOWN_VOLUME),
             "Dolly could not identify the image volume's device.\n"
             "Continuing could overwrite data on the source volume. Proceed at your own risk.",
             "Proceed")?NULL:"Cannot collect image-volume warning.";
@@ -90,17 +91,34 @@ int dolly_amiga_guard_read(DollyReadGuard **guard,struct Window *parent,
         /* An empty registration may already be inhibited by someone else.
          * Observe it throughout the read, but never claim or release it. */
         if(!mount->volume[0])continue;
-        if(!dolly_amiga_inhibit_mount(mount,1)) {
-            snprintf(why,sizeof(why),"Cannot inhibit %.41s. The operation did not start.",mount->device);
+        LONG dos_error;
+        if(!dolly_amiga_inhibit_mount_ex(mount,1,&dos_error)) {
+            if(dos_error==ERROR_OBJECT_IN_USE)
+                snprintf(why,sizeof(why),
+                    "%.41s is in use. Close any open files, then try again.",mount->device);
+            else if(dos_error)
+                snprintf(why,sizeof(why),
+                    "Cannot inhibit %.41s (DOS error %ld). The operation did not start.",
+                    mount->device,(long)dos_error);
+            else
+                snprintf(why,sizeof(why),
+                    "Cannot inhibit %.41s. The operation did not start.",mount->device);
             goto blocked;
         }
         mount->suspended=1;
+        const DollyMountHidden hidden=dolly_amiga_wait_mount_hidden(&g->device,mount,101,&g->live);
+        if(hidden!=DOLLY_MOUNT_HIDDEN) {
+            snprintf(why,sizeof(why),hidden==DOLLY_MOUNT_HIDE_PENDING?
+                "The volume on %.41s did not disappear after Inhibit.":
+                "The DOS device %.41s changed while checking Inhibit.",mount->device);
+            goto blocked;
+        }
     }
     if(dolly_amiga_read_guard_check(g))return 1;
     strcpy(why,"The source filesystem did not go offline or its registration changed.");
 blocked:
     dolly_amiga_read_guard_close(guard);
-    dolly_amiga_easy_request(parent,"Dolly - Source not isolated",why,"OK",NULL,NULL);
+    dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_SOURCE_ISOLATION),why,"OK",NULL,NULL);
     return 0;
 }
 
@@ -144,7 +162,7 @@ void dolly_amiga_read_guard_close(DollyReadGuard **guard) {
         if(mount->suspended && !dolly_amiga_inhibit_mount(mount,0)) {
             char reason[120];
             snprintf(reason,sizeof(reason),"Could not resume access to \"%s\".",mount->device);
-            dolly_amiga_easy_request(g->parent,"Dolly - Filesystem inhibited",reason,"OK",NULL,NULL);
+            dolly_amiga_easy_request(g->parent,DOLLY_TEXT(XFER_FILESYSTEM_INHIBITED),reason,"OK",NULL,NULL);
         }
     }
     free(g);

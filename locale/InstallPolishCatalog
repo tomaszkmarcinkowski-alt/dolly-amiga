@@ -1,0 +1,32 @@
+.KEY ENCODING/A
+.BRA {
+.KET }
+; Run from the directory containing Dolly and CatalogVariants.
+IF "{ENCODING}" EQ "AMIGAPL"
+    Set DollyCatalogSource "CatalogVariants/polski/AmigaPL/Dolly.catalog"
+ELSE
+    IF "{ENCODING}" EQ "ISO-8859-2"
+        Set DollyCatalogSource "CatalogVariants/polski/ISO-8859-2/Dolly.catalog"
+    ELSE
+        Echo "Use: Execute InstallPolishCatalog AMIGAPL or ISO-8859-2"
+        Quit 10
+    ENDIF
+ENDIF
+IF NOT EXISTS "$DollyCatalogSource"
+    Echo "Catalog not found. Change to Dolly's installation drawer first."
+    Unset DollyCatalogSource
+    Quit 10
+ENDIF
+IF NOT EXISTS Catalogs
+    MakeDir Catalogs
+ENDIF
+IF NOT EXISTS Catalogs/polski
+    MakeDir Catalogs/polski
+ENDIF
+Copy "$DollyCatalogSource" TO "Catalogs/polski/Dolly.catalog"
+IF WARN
+    Unset DollyCatalogSource
+    Quit 10
+ENDIF
+Unset DollyCatalogSource
+Echo "Polish catalog installed. Restart Dolly to load it."

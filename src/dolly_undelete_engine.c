@@ -1,4 +1,6 @@
 #include "dolly_undelete_engine.h"
+#include "dolly_ffs_empty_header.h"
+#include "dolly_unformat_ffs_selective.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -7,6 +9,7 @@
 typedef struct HistoryAudit {
     const DollyUndeleteAuditServices *api;
     DollyUndeleteAudit audit;
+    int historical_dirs_only;
 } HistoryAudit;
 
 static int poll(HistoryAudit *v) { return v->api->poll(v->audit.state); }
@@ -72,7 +75,7 @@ static uint32_t history_mix(uint32_t stamp,uint32_t word_value) {
     return (stamp^word_value)*UINT32_C(16777619);
 }
 
-static void history_path(HistoryAudit *v,DollyVetHistoryCandidate *c) {
+static void history_path(HistoryAudit *v,DollyVetHistoryCandidate *c,int historical_dirs_only) {
     DollyVetHistoryPath *path=&c->path;
     uint32_t b=c->parent;
     while(b!=v->audit.root) {
@@ -80,13 +83,15 @@ static void history_path(HistoryAudit *v,DollyVetHistoryCandidate *c) {
         for(unsigned i=0;i<path->depth;++i)if(path->dir[i].block==b)goto invalid_chain;
         int free_now=0;
         if(!block_valid(v,b) || !block_free(v,b,&free_now) ||
-           (!free_now && !map_contains(v->audit.metadata,b)) ||
+           (!free_now && (historical_dirs_only || !map_contains(v->audit.metadata,b))) ||
            !read_block(v,b,v->audit.scratch))break;
         const unsigned char *p=v->audit.scratch;
         if(word(p,0)!=2u || word(p,1)!=b || word(p,127)!=2u ||
            (word(p,126) && !(v->audit.current.dos_type==DOS0+4u || v->audit.current.dos_type==DOS0+5u)) ||
            !valid_checksum(p,128u) || !history_name(v,p,path->dir[path->depth].name))break;
         path->dir[path->depth++].block=b;
+        if(historical_dirs_only)for(unsigned w=0;w<128u;++w)
+            c->stamp=history_mix(c->stamp,word(p,w));
         b=word(p,125);
     }
     path->unresolved=b!=v->audit.root;
@@ -183,7 +188,7 @@ static int history_mark(HistoryWork *w,uint32_t b) {
  * An incomplete FFS chain may be shown as evidence, but is never exported. */
 static int history_candidate(HistoryAudit *v,uint32_t block,DollyVetHistoryCandidate *c,
                              HistoryWork *work,HistoryStage *target,
-                             unsigned char **batch,uint32_t batch_index) {
+                             unsigned char **batch,uint32_t batch_index,uint32_t *hash_next) {
     const unsigned char *prefetched=batch && *batch?*batch+batch_index*512u:NULL;
     const unsigned char *p=prefetched?prefetched:v->audit.scratch;
     if(!prefetched && !read_block(v,block,v->audit.scratch))return -1;
@@ -200,14 +205,21 @@ static int history_candidate(HistoryAudit *v,uint32_t block,DollyVetHistoryCandi
     const uint32_t ext_max=total?(total-1u)/INLINE:0;
     const uint32_t first=word(p,4);
     uint32_t next=word(p,126), n=word(p,2), seen=0, ext_count=0;
-    if(!total || (ofs && (total>INLINE || next)) ||
+    /* Unformat can corroborate an OFS extension chain using the same
+     * per-sector owner/sequence/checksum checks as an inline file.
+     * Keep the ordinary Undelete scope unchanged. */
+    const int empty=!total && v->historical_dirs_only && !target &&
+        parent!=v->audit.root && dolly_ffs_empty_data_fields(p);
+    if((!total && !empty) || (ofs && !v->historical_dirs_only && (total>INLINE || next)) ||
        n!=(total<INLINE?total:INLINE) ||
        !block_valid(v,parent) || parent==block ||
        (sibling && (!block_valid(v,sibling) || sibling==block)))return 0;
     if(!history_name(v,p,c->name))return 0;
     c->header=block;c->parent=parent;c->size=len;
+    if(hash_next)*hash_next=sibling;
     c->stamp=history_mix(word(p,5),block);
-    if(!ofs)c->stamp=history_block_stamp(v->audit.current.dos_type,block,p);
+    if(!ofs || v->historical_dirs_only)c->stamp=history_block_stamp(v->audit.current.dos_type,block,p);
+    if(empty)return 1;
     /* A unique chain plus data cannot exceed the audited volume. This
      * bounds arithmetic and allocations from a bogus size field. */
     if(total+ext_max>=v->audit.current.blocks-v->audit.layout.reserved)goto bad_chain;
@@ -282,7 +294,8 @@ static int history_candidate(HistoryAudit *v,uint32_t block,DollyVetHistoryCandi
                word(p,3)==used && word(p,4)==(i+1u<n?ref_block(&refs[i+1u]):0u) &&
                valid_checksum(p,128u)) {
                 ++c->ofs_verified;ref_set_role(ref,DOLLY_VET_HISTORY_OFS_MATCH);
-                c->stamp=history_mix(c->stamp,word(p,5));
+                c->stamp=v->historical_dirs_only?history_block_stamp(c->stamp,b,p):
+                         history_mix(c->stamp,word(p,5));
                 history_stage(target,p+24u,used);
             }
         } else {
@@ -300,11 +313,82 @@ bad_chain:
     return !ofs && (total>INLINE || ext_count) ? 1 : 0;
 }
 
+static unsigned history_bucket(const HistoryAudit *v,const char *name) {
+    unsigned hash=(unsigned)strlen(name);
+    for(const unsigned char *p=(const unsigned char *)name;*p;++p) {
+        unsigned ch=*p;
+        if((ch>='a' && ch<='z') ||
+           (v->audit.current.dos_type>=DOS0+2u && ch>=224u && ch<=254u && ch!=247u))
+            ch-=32u;
+        hash=(hash*13u+ch)&2047u;
+    }
+    return hash%72u;
+}
+
+/* This only offers a candidate for selection. The write planner checks
+ * for competing links and verifies both selected entries from disk. */
+static int root_empty_entry(HistoryAudit *v,uint32_t b,unsigned bucket,
+                            DollyVetHistoryCandidate *c,uint32_t *next) {
+    int available=0;
+    if(!block_valid(v,b) || !poll(v) || !block_free(v,b,&available) ||
+       !available || !read_block(v,b,v->audit.scratch))return 0;
+    const unsigned char *p=v->audit.scratch;
+    if(word(p,0)!=2u || word(p,1)!=b || word(p,127)!=UINT32_MAX-2u ||
+       word(p,125)!=v->audit.root || !valid_checksum(p,128u) ||
+       !dolly_ffs_empty_data_fields(p))return 0;
+    memset(c,0,sizeof(*c));
+    if(!history_name(v,p,c->name) || history_bucket(v,c->name)!=bucket)return 0;
+    *next=word(p,124);
+    c->header=b;c->parent=v->audit.root;
+    c->stamp=history_block_stamp(v->audit.current.dos_type,b,p);
+    history_path(v,c,1);
+    return 1;
+}
+
+static int has_block(const uint32_t *blocks,unsigned n,uint32_t block) {
+    for(unsigned i=0;i<n;++i)if(blocks[i]==block)return 1;
+    return 0;
+}
+
+static unsigned root_empty_suffix(HistoryAudit *v,uint32_t block,unsigned bucket,
+    DollyVetHistoryCandidate *c,uint32_t *proof,const uint32_t *shown,unsigned shown_count) {
+    unsigned used=0;
+    while(block) {
+        uint32_t next;
+        if(used==DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES-1u || has_block(proof,used,block) ||
+           has_block(shown,shown_count,block) || !root_empty_entry(v,block,bucket,c,&next))return 0;
+        proof[used++]=block;
+        block=next;
+    }
+    return used;
+}
+
+/* An FFS drawer can anchor an empty sibling without relying on raw
+ * data bytes. Require the exact reciprocal link to the direct child
+ * from the current selected-path candidate. */
+static uint32_t ffs_root_drawer_link(HistoryAudit *v,const DollyVetHistoryCandidate *c,
+                                     unsigned *bucket) {
+    if(c->size || !c->path.depth || c->path.unresolved)return 0;
+    const DollyVetHistoryDirectory *top=c->path.dir;
+    const uint32_t child=c->path.depth>1u?top[1].block:c->header;
+    const char *child_name=c->path.depth>1u?top[1].name:c->name;
+    if(!poll(v) || !read_block(v,top->block,v->audit.scratch))return 0;
+    const unsigned char *p=v->audit.scratch;
+    if(word(p,0)!=2u || word(p,1)!=top->block || word(p,127)!=2u ||
+       word(p,125)!=v->audit.root || !valid_checksum(p,128u) ||
+       word(p,6u+history_bucket(v,child_name))!=child)return 0;
+    const uint32_t next=word(p,124);
+    if(!block_valid(v,next) || next==top->block)return 0;
+    *bucket=history_bucket(v,top->name);
+    return next;
+}
+
 DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditServices *api,
     DollyBlockSource *s,const DollyVetHooks *hooks,
-    DollyVetPick pick,void *pick_context,DollyVetHistoryFound found,void *found_context) {
+    DollyVetPick pick,void *pick_context,DollyVetHistoryFound found,void *found_context,
+    int historical_dirs_only) {
     enum { DISPLAY_LIMIT=128 };
-    HistoryAudit v={.api=api};
+    HistoryAudit v={.api=api,.historical_dirs_only=historical_dirs_only};
     DollyVetHistoryReport out={0};
     api->begin(s,NULL,hooks,pick,pick_context,&v.audit);
     out.current=v.audit.current;out.layout=v.audit.layout;
@@ -317,6 +401,8 @@ DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditService
             emit(&v,DOLLY_VET_INFO,DOLLY_VET_NO_BLOCK,"Scanning free blocks for unlinked file headers.");
             enum { BATCH_SECTORS=32 };
             HistoryWork work={0};
+            uint32_t empty_seen[DISPLAY_LIMIT];
+            unsigned empty_count=0;
             unsigned char *batch=malloc(BATCH_SECTORS*512u);
             uint32_t b=v.audit.layout.reserved;
             while(b<v.audit.current.blocks) {
@@ -338,14 +424,48 @@ DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditService
                 for(uint32_t i=0;i<count;++i) {
                     if(!poll(&v))break;
                     DollyVetHistoryCandidate c={0};
-                    const int match=history_candidate(&v,b,&c,&work,NULL,&batch,i);
+                    uint32_t hash_next=0;
+                    const int match=history_candidate(&v,b,&c,&work,NULL,&batch,i,&hash_next);
                     if(match<0)break;
                     ++b;++out.free_scanned;
                     if(match>0) {
+                        /* Nested empties need a surviving drawer. Root empties
+                         * are surfaced only via the rooted sibling probe below. */
+                        if(!c.size) {
+                            history_path(&v,&c,historical_dirs_only);
+                            if(failed(&v))break;
+                            if(c.path.unresolved || !c.path.depth)continue;
+                        }
                         if(++out.candidates>DISPLAY_LIMIT)++out.omitted;
                         else if(found) {
-                            history_path(&v,&c);
+                            if(c.size)history_path(&v,&c,historical_dirs_only);
                             if(status(&v)!=DOLLY_VET_STOPPED)found(found_context,&c);
+                            if(failed(&v))break;
+                        }
+                        if(historical_dirs_only && empty_count<DISPLAY_LIMIT) {
+                            unsigned bucket=0;
+                            uint32_t tail=0;
+                            if(v.audit.current.dos_type&1u)
+                                tail=ffs_root_drawer_link(&v,&c,&bucket);
+                            else if(hash_next && c.parent==v.audit.root && c.data_blocks &&
+                                    c.ofs_verified==c.data_blocks) {
+                                tail=hash_next;
+                                bucket=history_bucket(&v,c.name);
+                            }
+                            uint32_t chain[DOLLY_UNFORMAT_FFS_SELECT_MAX_FILES-1u];
+                            const unsigned n=root_empty_suffix(&v,tail,bucket,&c,chain,
+                                                               empty_seen,empty_count);
+                            if(out.candidates>DISPLAY_LIMIT || n>DISPLAY_LIMIT-out.candidates) {
+                                out.candidates+=n;
+                                out.omitted+=n;
+                            } else for(unsigned j=0;j<n;++j) {
+                                uint32_t next;
+                                if(!root_empty_entry(&v,chain[j],bucket,&c,&next) ||
+                                   next!=(j+1u<n?chain[j+1u]:0u))break;
+                                empty_seen[empty_count++]=chain[j];
+                                ++out.candidates;
+                                if(found)found(found_context,&c);
+                            }
                             if(failed(&v))break;
                         }
                     }
@@ -370,7 +490,7 @@ DollyVetHistoryReport dolly_undelete_scan_engine(const DollyUndeleteAuditService
 DollyVetReport dolly_undelete_read_engine(const DollyUndeleteAuditServices *api,
     DollyBlockSource *s,const DollyVetLayout *layout,
     const DollyVetHooks *hooks,const DollyVetUndeleteRequest *requests,unsigned count,
-    const DollyVetUndeleteSink *sink) {
+    const DollyVetUndeleteSink *sink,int historical_dirs_only) {
     DollyVetReport result={.outcome=DOLLY_VET_INCOMPLETE};
     if(!s || !layout || !requests || !sink || !sink->write || !sink->finish || !count || count>128u) {
         if(hooks && hooks->line)
@@ -379,7 +499,7 @@ DollyVetReport dolly_undelete_read_engine(const DollyUndeleteAuditServices *api,
             result.outcome=DOLLY_VET_STOPPED;
         return result;
     }
-    HistoryAudit v={.api=api};
+    HistoryAudit v={.api=api,.historical_dirs_only=historical_dirs_only};
     api->begin(s,layout,hooks,NULL,NULL,&v.audit);
     if(!v.audit.state)return v.audit.current;
     if(v.audit.current.outcome!=DOLLY_VET_CHECKED || !v.audit.current.reached_end)goto finish;
@@ -395,9 +515,9 @@ DollyVetReport dolly_undelete_read_engine(const DollyUndeleteAuditServices *api,
         int free_now=0,match=0;
         if(block_valid(&v,b)) {
             if(!block_free(&v,b,&free_now))break;
-            if(free_now)match=history_candidate(&v,b,&c,&work,&target,NULL,0);
+            if(free_now)match=history_candidate(&v,b,&c,&work,&target,NULL,0,NULL);
         }
-        if(match>0 && dolly_vet_history_exportable(&c))history_path(&v,&c);
+        if(match>0 && dolly_vet_history_exportable(&c))history_path(&v,&c,historical_dirs_only);
         if(match<0 || !poll(&v) || status(&v)==DOLLY_VET_INCOMPLETE) {
             sink->finish(sink->context,i,DOLLY_VET_UNDELETE_INTERRUPTED);
             break;

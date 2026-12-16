@@ -1,5 +1,20 @@
 # Installation and directory conventions — Dolly
 
+## Install Dolly Alpha 12
+
+1. Download the [MC68000 LHA](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.12/Dolly-Alpha12-m68k.lha)
+   and [SHA-256 file](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.12/Dolly-Alpha12-m68k.lha.sha256). Verify with
+   `sha256sum -c Dolly-Alpha12-m68k.lha.sha256`, then extract the archive to a **fresh** Amiga drawer.
+2. Keep the matching `Plugins/` beside `Dolly`. Keep `Catalogs/` there for
+   optional localization. Preserve catalog drawer names in Amiga byte
+   encoding when transferring the archive. For Polish, use the catalog
+   matching your font, as described in [Localization](LOCALIZATION.md).
+3. There is no installer or system-wide locale change. Select preferred
+   languages in AmigaOS Locale and restart Dolly. The program runs in English
+   if locale.library or a matching catalog is unavailable.
+4. Use copies for repair tests. For an eligible journaled HFS repair, save
+   the journal on a different persistent volume, not in RAM:.
+
 ## Install Dolly Alpha 11
 
 1. Download the [MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.11/Dolly-Alpha11-m68k.zip)
@@ -13,8 +28,6 @@
    persistent volume for undo after restarting, or for any multi-sector
    in-place repair. Missing or incompatible modules affect only the
    operations that depend on them.
-
-For the specific Unformat and Validate requirements, see [Alpha 11 qualification and limits](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/blob/v0.1.0-alpha.11/docs/DISK_VET_ALPHA11.md).
 
 ## Install Dolly Alpha 9
 
@@ -263,6 +276,6 @@ are no longer used and can be removed when upgrading. Missing or
 incompatible modules leave their own audits incomplete and cannot
 authorize repairs. Other filesystem modules remain independent.
 
-`diagnostics.plugin` still supplies Surface Scan and Sheep Inventory.
+`diagnostics.plugin` still supplies Surface Scan and Information.
 `rdb_recovery.plugin` supplies RDB Recovery; its planner does not write
 to devices or images. See the [operation module ABI](OPERATION_PLUGIN_API.md).

@@ -164,11 +164,11 @@ static int sfs_export(const char *image,const char *partition,const char *contai
         fputs("Could not remove the provisional .partial file; do not use it.\n",stderr);
     free(out.partial);
     if(ok) {
-        puts("Exported UNVERIFIED bytes. Free blocks are not proof that old contents survived.");
+        puts("Exported UNVERIFIED bytes. Metadata is not proof that original contents survived.");
         return 0;
     }
     fputs(result==DOLLY_VET_SFS_EXPORT_REJECTED?
-          "No export: chain incomplete, changed, or not wholly free.\n":
+          "No export: missing, changed or insufficient metadata or allocation evidence.\n":
           result==DOLLY_VET_SFS_EXPORT_INTERRUPTED || interrupted?"Export cancelled.\n":
           "Export not finalized: check the destination, free space and existing files.\n",stderr);
     return 5;

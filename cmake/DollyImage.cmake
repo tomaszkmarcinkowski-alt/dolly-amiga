@@ -3,11 +3,26 @@
 add_executable(dolly-image
   "${PROJECT_SOURCE_DIR}/src/dolly_image_tool.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_apple_media.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_mac_system.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_hfs_plus_catalog.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_hfs_standard_layout.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_hfs_standard_writer.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_sha256.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_allocation_probe.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_ffs_analyze.c"
   "${PROJECT_SOURCE_DIR}/src/dolly_dly_writer.c")
 target_include_directories(dolly-image PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(dolly-image PRIVATE dollydosargs)
+if(TARGET dollyhfsaudit)
+  target_link_libraries(dolly-image PRIVATE dollyhfsaudit)
+else()
+  target_sources(dolly-image PRIVATE "${PROJECT_SOURCE_DIR}/src/dolly_hfs_audit.c"
+    "${PROJECT_SOURCE_DIR}/src/dolly_hfs_resize.c"
+    "${PROJECT_SOURCE_DIR}/src/dolly_hfs_repair.c"
+    "${PROJECT_SOURCE_DIR}/src/dolly_hfs_plus.c"
+    "${PROJECT_SOURCE_DIR}/src/dolly_relocation.c"
+    "${PROJECT_SOURCE_DIR}/src/dolly_relocation_view.c")
+endif()
 if(TARGET dollydlyreader)
   target_link_libraries(dolly-image PRIVATE dollydlyreader dollychecksum)
 else()
@@ -27,9 +42,38 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dolly-image PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 
+add_executable(test-hfs-standard-layout
+  "${PROJECT_SOURCE_DIR}/tests/test_hfs_standard_layout.c"
+  "${PROJECT_SOURCE_DIR}/src/dolly_hfs_standard_layout.c")
+target_include_directories(test-hfs-standard-layout PRIVATE "${PROJECT_SOURCE_DIR}/include")
+if(MSVC)
+  target_compile_options(test-hfs-standard-layout PRIVATE /UNDEBUG)
+elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(test-hfs-standard-layout PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME hfs_standard_target_geometry COMMAND test-hfs-standard-layout)
+
 install(TARGETS dolly-image RUNTIME DESTINATION bin)
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+  set(hfs_plugin_dispatch_test)
+  if(TARGET test-hfs-shapeshifter)
+    set(hfs_plugin_dispatch_test $<TARGET_FILE:test-hfs-shapeshifter>)
+  endif()
+  add_test(NAME image_tool_hfs_standard_audit
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_hfs_audit.py"
+      $<TARGET_FILE:dolly-image> ${hfs_plugin_dispatch_test})
+  add_test(NAME image_tool_mac_system_preflight
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_mac_system.py"
+      $<TARGET_FILE:dolly-image>)
+  add_test(NAME image_tool_hfs_plus_catalog_preflight
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_hfs_plus_catalog.py"
+      $<TARGET_FILE:dolly-image> ${hfs_plugin_dispatch_test})
+  add_test(NAME hfs_classic_name_filedisk_qa
+    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/test_hfs_classic_name_qa.py")
+  add_test(NAME hfs_classic_thread_filedisk_qa
+    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/test_hfs_classic_thread_qa.py"
+      $<TARGET_FILE:dolly-image> ${hfs_plugin_dispatch_test})
   add_test(NAME image_tool_round_trip
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_image_tool.py"
       $<TARGET_FILE:dolly-image>)

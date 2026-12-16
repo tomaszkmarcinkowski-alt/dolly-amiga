@@ -1,3 +1,4 @@
+#include "dolly_amiga_diagnostic_locale.h"
 #include "dolly_amiga_surface_scan.h"
 #include "dolly_amiga_operation_plugin.h"
 #include "dolly_amiga_transfer_guard.h"
@@ -16,8 +17,14 @@
 
 static void report_dma(DollyDmaStatus status,const char *message,void *user) {
     DollySurfaceScan *scan=user;
-    (void)status;
-    scan->failure=message;
+    switch(status) {
+    case DOLLY_DMA_BAD_PROFILE: scan->failure=DOLLY_TEXT(DIAG_DMA_PROFILE);break;
+    case DOLLY_DMA_OUTSIDE_MASK: scan->failure=DOLLY_TEXT(DIAG_DMA_MASK);break;
+    case DOLLY_DMA_MISALIGNED: scan->failure=DOLLY_TEXT(DIAG_DMA_ALIGNMENT);break;
+    case DOLLY_DMA_ADDRESS_OVERFLOW: scan->failure=DOLLY_TEXT(DIAG_DMA_OVERFLOW);break;
+    case DOLLY_DMA_NO_COMPATIBLE_MEMORY: scan->failure=DOLLY_TEXT(DIAG_DMA_NO_RAM);break;
+    default: scan->failure=message;break;
+    }
 }
 
 void dolly_surface_close(DollySurfaceScan *scan) {
@@ -33,6 +40,7 @@ void dolly_surface_close(DollySurfaceScan *scan) {
 static void set_rdb_metadata(DollySurfaceScan *scan,const DollyNativePartition *part) {
     scan->is_rdb_partition=1;
     scan->rdb_overlaps_reserved=part->rdb_overlaps_reserved;
+    scan->rdb_automount=part->rdb_automount;
     scan->rdb_size_block=part->fs_block_bytes;
     scan->rdb_sectors_per_block=part->sectors_per_block;
     scan->rdb_reserved_blocks=part->reserved_blocks;
@@ -46,8 +54,9 @@ static void set_rdb_metadata(DollySurfaceScan *scan,const DollyNativePartition *
     scan->rdb_io=part->io_hints;
 }
 
-int dolly_surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
-                       struct Window *parent,DollyIoRole role,int configure,DollyWarnings *warnings) {
+static int surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
+    struct Window *parent,DollyIoRole role,int configure,DollyWarnings *warnings,
+    struct DollyAmigaWriteTarget *writer) {
     DollyPhysicalEntry device;
     DollyMediaGeometry geometry;
     DollyAmigaDeviceOptions opts;
@@ -219,12 +228,24 @@ int dolly_surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
     opts.verified_uae_ide=(uint8_t)uae_ide;
     opts.bypass_legacy_scsi_limit=(uint8_t)dolly_amiga_legacy_override();
     scan->failure=NULL;
-    status=dolly_amiga_open_device(&opts,&scan->source);
+    if(writer) {
+        if((endpoint->kind!=DOLLY_ENDPOINT_UNIT &&
+            (!scan->is_rdb_partition || scan->rdb_overlaps_reserved)) ||
+           policy!=DOLLY_RANGE_STRICT) {
+            scan->failure="A bounded writable RDB partition is required.";
+            dolly_surface_close(scan);
+            return 0;
+        }
+        opts.required_read_end=capacity;
+        status=endpoint->kind==DOLLY_ENDPOINT_UNIT?
+            dolly_amiga_open_whole_io(&opts,&scan->source,writer):
+            dolly_amiga_open_partition_io(&opts,start,length,&scan->source,writer);
+    } else status=dolly_amiga_open_device(&opts,&scan->source);
     if(status!=DOLLY_BLOCK_OK) {
         if(!scan->failure)
             scan->failure=status==DOLLY_BLOCK_EUNSUPPORTED?
-                          "Driver has no supported large-offset read.":
-                          dolly_block_status_name(status);
+                          DOLLY_TEXT(DIAG_LARGE_READ):
+                          dolly_amiga_block_diagnostic(status);
         dolly_surface_close(scan);
         return 0;
     }
@@ -234,6 +255,26 @@ int dolly_surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
     scan->effective_io=hints;
     scan->device=device;
     return 1;
+}
+
+int dolly_surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
+                       struct Window *parent,DollyIoRole role,int configure,DollyWarnings *warnings) {
+    return surface_open(scan,endpoint,parent,role,configure,warnings,NULL);
+}
+
+int dolly_surface_open_partition_io(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
+        struct Window *parent,DollyWarnings *warnings,struct DollyAmigaWriteTarget *writer) {
+    return endpoint->kind==DOLLY_ENDPOINT_PARTITION && writer &&
+           surface_open(scan,endpoint,parent,DOLLY_IO_DESTINATION,0,warnings,writer);
+}
+
+/* A whole-unit handle is for APM revalidation; its caller must narrow
+ * the write target to the selected Apple_HFS extent before any write. */
+int dolly_surface_open_hfs_io(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
+        struct Window *parent,DollyWarnings *warnings,struct DollyAmigaWriteTarget *writer) {
+    return writer && (endpoint->kind==DOLLY_ENDPOINT_UNIT || endpoint->kind==DOLLY_ENDPOINT_PARTITION ||
+                      endpoint->kind==DOLLY_ENDPOINT_LOGICAL) &&
+           surface_open(scan,endpoint,parent,DOLLY_IO_DESTINATION,0,warnings,writer);
 }
 
 DollyBlockReadResult dolly_surface_read(DollySurfaceScan *scan,uint64_t offset,
@@ -307,7 +348,7 @@ void dolly_surface_step(DollySurfaceScan *scan) {
     };
     const DollySurfaceStep call={&w,scan,surface_read_step,surface_event_step};
     if(!dolly_amiga_operation_call(scan->scan_module,scan->scan_entry,DOLLY_SURFACE_SCAN_STEP,&call,NULL)) {
-        scan->failure="Cannot run the Surface Scan plugin.";
+        scan->failure=DOLLY_TEXT(DIAG_SCAN_PLUGIN);
         return;
     }
     scan->processed=w.processed;
@@ -316,5 +357,5 @@ void dolly_surface_step(DollySurfaceScan *scan) {
     scan->retries=w.retries;
     scan->retry_pending=w.retry_pending;
     if(w.failure!=DOLLY_BLOCK_OK && !scan->failure)
-        scan->failure=dolly_block_status_name(w.failure);
+        scan->failure=dolly_amiga_block_diagnostic(w.failure);
 }

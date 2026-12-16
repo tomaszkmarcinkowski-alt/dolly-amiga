@@ -10,6 +10,8 @@ typedef struct DollyAmigaImageConvert {
     uint64_t processed,total,output_bytes;
     uint32_t sector_bytes;
     const char *failure;
+    const char *cleanup_failure;
+    char failure_detail[160];
 } DollyAmigaImageConvert;
 
 /* Noninteractive: only inspect input format metadata. Reports RAW (any

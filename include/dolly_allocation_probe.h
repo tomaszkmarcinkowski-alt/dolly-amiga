@@ -194,6 +194,78 @@ typedef int (*DollyPfsAuditNotify)(void *,DollyPfsAuditLevel,uint32_t,const char
 int dolly_pfs3_audit(DollyBlockSource *,uint64_t start,uint64_t length,
                       DollyPfsAuditNotify,void *);
 
+/* Read-only reference-assisted scope check. Both PFS/3 states must be
+ * clean, have the same reserved/data boundaries, and differ only inside
+ * the reserved metadata area (not even the boot sectors may differ).
+ * The live tree must be empty and the trusted reference nonempty.
+ * The result cannot be submitted to a writer. */
+typedef struct DollyPfsUnformatReport {
+    uint32_t first_metadata, past_metadata, changed_metadata;
+    uint32_t reference_entries;
+} DollyPfsUnformatReport;
+int dolly_pfs3_unformat_scope(DollyBlockSource *current,uint64_t current_start,
+    DollyBlockSource *reference,uint64_t reference_start,uint64_t length,
+    DollyPfsAuditNotify,void *,DollyPfsUnformatReport *);
+
+/* Read-only forensic evidence from a clean, empty PFS volume. Counts
+ * detached root directory records and corroboration through a surviving
+ * index/anode pair, never a choice of historical generation or a write plan. */
+typedef struct DollyPfsUnformatSurvey {
+    uint32_t first_metadata, past_metadata, scanned_slots;
+    uint32_t detached_roots, indexed_roots, broken_root_indexes;
+    /* Only valid when exactly one root was corroborated; partition-relative. */
+    uint32_t root_sector, index_sector, anode_sector, root_datestamp;
+    /* Compact single-MI layouts only. Evidence, not authorization. */
+    uint32_t candidate_bitmaps, matching_bitmaps, corroborated_entries, bitmap_sector;
+} DollyPfsUnformatSurvey;
+int dolly_pfs3_unformat_survey(DollyBlockSource *,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify,void *,DollyPfsUnformatSurvey *);
+
+/* Bounded preview of an audited projection, not a selection or write plan.
+ * Entries preserve order of discovery. Escaped paths are for display only. */
+enum { DOLLY_PFS_UNFORMAT_PREVIEW_MAX=32 };
+typedef enum DollyPfsUnformatEntryKind {
+    DOLLY_PFS_UNFORMAT_FILE,DOLLY_PFS_UNFORMAT_DRAWER,
+    DOLLY_PFS_UNFORMAT_FILE_LINK,DOLLY_PFS_UNFORMAT_DRAWER_LINK
+} DollyPfsUnformatEntryKind;
+typedef struct DollyPfsUnformatReview {
+    unsigned count,omitted;
+    struct {
+        uint32_t node,bytes,sector,entry_offset;
+        DollyPfsUnformatEntryKind kind;
+        char path[256];
+    } rows[DOLLY_PFS_UNFORMAT_PREVIEW_MAX];
+} DollyPfsUnformatReview;
+
+/* Read-only projection of a corroborated, compact PFS/3 candidate.
+ * The caller keeps source open and immutable until the view is closed.
+ * No payload is copied; the view has the same size as the source. */
+int dolly_pfs3_unformat_open_candidate(DollyBlockSource *,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify,void *,DollyBlockSource **view);
+int dolly_pfs3_unformat_open_candidate_review(DollyBlockSource *,uint64_t start,uint64_t length,
+    DollyPfsAuditNotify,void *,DollyBlockSource **view,DollyPfsUnformatReview *);
+
+typedef struct DollyPfsUnformatOmission {
+    uint32_t node;
+    const char *path; /* Exact rendered path from the verified review. */
+} DollyPfsUnformatOmission;
+
+/* One audited overlay for the entire selection. No payload writes.
+ * At least one regular file must remain; links, truncated reviews,
+ * ambiguous owners, and oversized patch footprints are refused. */
+int dolly_pfs3_unformat_preview_omit_many(DollyBlockSource *,uint64_t start,uint64_t length,
+    const DollyPfsUnformatOmission *,unsigned,DollyPfsAuditNotify,void *,
+    DollyBlockSource **view,DollyPfsUnformatReview *);
+
+/* Host/diagnostic selective projection; no write authorization or IFF.
+ * Omits one reviewed regular file in a compact, fully checked tree.
+ * Its directory block, anode block and at most one bitmap page are
+ * copied into the overlay; surviving payload is never modified. */
+int dolly_pfs3_unformat_preview_omit(DollyBlockSource *,uint64_t start,uint64_t length,
+    uint32_t node,const char *reviewed_path,DollyPfsAuditNotify,void *,
+    DollyBlockSource **view,DollyPfsUnformatReview *);
+
+
 /* Typed evidence, not a repair authorization. Filled only after the
  * isolated mismatch and stable root have been verified. */
 typedef struct DollyPfsCounterEvidence {
@@ -204,6 +276,29 @@ typedef struct DollyPfsCounterEvidence {
 } DollyPfsCounterEvidence;
 int dolly_pfs3_audit_counter(DollyBlockSource *,uint64_t start,uint64_t length,
     DollyPfsAuditNotify,void *,DollyPfsCounterEvidence *);
+
+/* Optional diagnostics only: survey one missing PFS/3 MI link without
+ * satisfying the live audit or producing patches. */
+int dolly_pfs3_audit_with_missing_mi_survey(DollyBlockSource *,uint64_t,uint64_t,
+    DollyPfsAuditNotify,void *);
+
+/* Read-only proposal. The callback receives partition-relative 512-byte
+ * metadata sectors. Discard all proposals unless the audit succeeds. */
+typedef struct DollyPfsBitmapEvidence {
+    int (*patch)(void *,uint32_t,const unsigned char *,const unsigned char *);
+    void *context;
+    uint32_t newly_used;
+} DollyPfsBitmapEvidence;
+int dolly_pfs3_audit_bitmap(DollyBlockSource *,uint64_t,uint64_t,
+    DollyPfsAuditNotify,void *,DollyPfsBitmapEvidence *);
+
+/* Target supplied by the active root, never by scanning orphan blocks. */
+typedef struct DollyPfsIndexSequenceEvidence {
+    uint32_t sector, width, expected;
+    unsigned char index[1024], root[512];
+} DollyPfsIndexSequenceEvidence;
+int dolly_pfs3_audit_index_sequence(DollyBlockSource *,uint64_t,uint64_t,
+    DollyPfsAuditNotify,void *,DollyPfsIndexSequenceEvidence *);
 
 typedef struct DollySfsResizeReport {
     DollyAllocationReport allocation;

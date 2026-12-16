@@ -7,7 +7,7 @@ typedef struct ViewSpec {
 } ViewSpec;
 static const ViewSpec views[DOLLY_GUI_VIEW_COUNT]={
     {68,14}, /* device/operation selector */
-    {70,18}, /* Sheep Inventory: paginated rows */
+    {70,18}, /* Information: paginated rows */
     {64,13}, /* settings with short labelled controls */
     {68,10}, /* progress/status, not full-screen modal */
     {60,8},  /* warning: brief cause and Details page(s) */
@@ -112,16 +112,6 @@ DollyGuiLayout dolly_gui_plan(DollyGuiView view,DollyGuiScreen s,
     r.visible_rows=rows;
     return r;
 }
-const char *dolly_gui_fit_name(DollyGuiFit f){
-    switch(f){
-    case DOLLY_GUI_FIT_PREFERRED:return "Preferred font fits";
-    case DOLLY_GUI_FIT_TOPAZ8:return "Topaz/8 fallback";
-    case DOLLY_GUI_FIT_COMPACT_TOPAZ8:return "Compact Topaz/8 paged fallback";
-    case DOLLY_GUI_NO_FIT:return "Cannot fit safely; keep window closed";
-    default:return "Invalid screen/font geometry";
-    }
-}
-
 /* Keep font preference separate from the geometry checks so a user-selected
  * font that cannot fit is never silently rendered outside the screen. */
 DollyGuiFontPlan dolly_gui_plan_with_fonts(

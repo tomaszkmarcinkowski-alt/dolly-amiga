@@ -1,5 +1,12 @@
+#include "dolly_amiga_diagnostic_locale.h"
+#include "dolly_amiga_locale.h"
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+#include "dolly_shapeshifter_resize.h"
+#endif
 #include "dolly_amiga_transfer.h"
+#include "dolly_amiga_disk_vet.h"
 #include "dolly_format.h"
+#include "dolly_hfs_plus_catalog.h"
 #include "dolly_allocation_probe.h"
 #include "dolly_restore_check.h"
 #include "dolly_rdb.h"
@@ -28,6 +35,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+
+/* These helpers run only during review or one-shot setup. Keep the
+ * actual transfer, scan and codec loops at the normal optimization level. */
+#if defined(__GNUC__) && !defined(__clang__) && defined(__OPTIMIZE__)
+#define TRANSFER_UI_SIZE __attribute__((optimize("Os")))
+#else
+#define TRANSFER_UI_SIZE
+#endif
 
 struct ExpansionBase *ExpansionBase;
 
@@ -102,7 +117,28 @@ static int smart_rdb_unchanged(const DollySurfaceScan *scan) {
     return matches==1u && ok;
 }
 
-static void describe_partition_table(const DollySurfaceScan *scan,char out[110]) {
+/* A selected Macintosh volume must not overwrite the outer RDB or
+ * any neighboring PART, even if the RDB advertises overlapping ranges. */
+static int apple_rdb_target_safe(const DollySurfaceScan *scan) {
+    if(!scan->is_rdb_partition || scan->rdb_overlaps_reserved)return 0;
+    DollyNativePartitionMap *map=malloc(sizeof(*map));
+    if(!map)return 0;
+    int ok=dolly_amiga_partition_scan(scan->device.driver,scan->device.unit,&scan->geometry,map) &&
+           map->format==DOLLY_NATIVE_PARTITION_RDB && !map->rdb_capacity_mismatch;
+    unsigned matches=0;
+    const uint64_t start=start_of(scan),bytes=length_of(scan);
+    for(unsigned i=0;ok && i<map->count;++i) {
+        const DollyNativePartition *part=&map->parts[i];
+        if(part->is_rdb && !part->outside_media && !part->rdb_overlaps_reserved &&
+           part->start_bytes==start && part->length_bytes==bytes)++matches;
+        else if(part->outside_media || dolly_unit_relation(start,bytes,
+                    part->start_bytes,part->length_bytes)!=DOLLY_UNIT_RANGE_DISJOINT)ok=0;
+    }
+    free(map);
+    return ok && matches==1u;
+}
+
+TRANSFER_UI_SIZE static void describe_partition_table(const DollySurfaceScan *scan,char out[110]) {
     DollyNativePartitionMap *map=malloc(sizeof(*map));
     if(!map) {
         strcpy(out,"Unknown (out of memory)");
@@ -139,6 +175,34 @@ static DollyBlockReadResult read_extent(void *context,uint64_t offset,
     DollyBlockReadResult result=dolly_surface_read(source,start_of(source)+offset,data,bytes);
     if(result.status!=DOLLY_BLOCK_OK && source->failure)transfer->failure=source->failure;
     return result;
+}
+
+static DollyBlockReadResult read_hfs_clone_source(void *context,uint64_t offset,
+                                                  void *buffer,size_t bytes) {
+    DollyAmigaTransfer *t=context;
+    unsigned char *out=buffer,sector[512];
+    size_t done=0;
+    const uint64_t size=length_of(&t->reader);
+    if(offset>size || bytes>size-offset)return (DollyBlockReadResult){DOLLY_BLOCK_ERANGE,0};
+    while(done<bytes) {
+        const uint64_t pos=offset+done;
+        const size_t within=(size_t)(pos%512u),left=bytes-done;
+        if(!within && left>=512u) {
+            const size_t batch=left-left%512u;
+            DollyBlockReadResult r=read_extent(t,pos,out+done,batch);
+            if(r.status!=DOLLY_BLOCK_OK)return (DollyBlockReadResult){r.status,done+r.bytes_read};
+            if(r.bytes_read!=batch)return (DollyBlockReadResult){DOLLY_BLOCK_ESHORT,done+r.bytes_read};
+            done+=batch;
+        } else {
+            DollyBlockReadResult r=read_extent(t,pos-within,sector,512u);
+            if(r.status!=DOLLY_BLOCK_OK)return (DollyBlockReadResult){r.status,done};
+            if(r.bytes_read!=512u)return (DollyBlockReadResult){DOLLY_BLOCK_ESHORT,done};
+            const size_t n=left<512u-within?left:512u-within;
+            memcpy(out+done,sector+within,n);
+            done+=n;
+        }
+    }
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,done};
 }
 static void keep_reader(void *context) {
     (void)context; /* DollyAmigaTransfer owns the underlying reader. */
@@ -249,6 +313,33 @@ static int unmount_transfer_destination(DollyAmigaTransfer *t) {
     return destination_mounts_unchanged(t);
 }
 
+static int qualified_extended_write(const DollyAmigaTransfer *t,struct IOStdReq *request,
+                                    int known_driver) {
+    if(!request->io_Device ||
+       (!known_driver && !dolly_amiga_device_advertises_write(request)))return 0;
+    const int legacy_scsi=!strcasecmp(t->device.driver,"scsi.device") &&
+        request->io_Device->dd_Library.lib_Version<43u &&
+        strncmp(t->device_name,"UAE-IDE ",8) && strcmp(t->device_name,"UAE-IDE");
+    return (!legacy_scsi || dolly_amiga_legacy_override()) &&
+           dolly_amiga_device_advertises_nsd64_write(request);
+}
+
+static int probe_extended_write(const DollyAmigaTransfer *t,int known_driver) {
+    struct MsgPort *port=CreateMsgPort();
+    if(!port)return 0;
+    struct IOStdReq *request=CreateIORequest(port,sizeof(*request)+128u);
+    int ok=0;
+    if(request) {
+        if(!OpenDevice((STRPTR)t->device.driver,t->device.unit,(struct IORequest *)request,0)) {
+            ok=qualified_extended_write(t,request,known_driver);
+            CloseDevice((struct IORequest *)request);
+        }
+        DeleteIORequest((struct IORequest *)request);
+    }
+    DeleteMsgPort(port);
+    return ok;
+}
+
 static int prepare_approved_write(const WriteApproval *approval) {
     DollyAmigaTransfer *t=approval->transfer;
     DollySurfaceScan *disk=approval->disk;
@@ -273,21 +364,16 @@ static int prepare_approved_write(const WriteApproval *approval) {
     }
     t->opened=1;
     t->target.request=t->request;
-    if(!t->request->io_Device ||
-       (!approval->known_driver && !dolly_amiga_device_advertises_write(t->request))) {
-        t->failure="No qualified driver write or flush support.";
-        return 0;
-    }
     if(t->target.start+t->target.length>UINT64_C(0x100000000)) {
-        const int legacy_scsi=!strcasecmp(t->device.driver,"scsi.device") &&
-            t->request->io_Device->dd_Library.lib_Version<43u &&
-            strncmp(t->device_name,"UAE-IDE ",8) && strcmp(t->device_name,"UAE-IDE");
-        if((legacy_scsi && !dolly_amiga_legacy_override()) ||
-           !dolly_amiga_device_advertises_nsd64_write(t->request)) {
+        if(!qualified_extended_write(t,t->request,approval->known_driver)) {
             t->failure="Destination extends beyond 4 GiB and the driver has no qualified NSD READ64/WRITE64 support.";
             return 0;
         }
         t->target.nsd64=1;
+    } else if(!t->request->io_Device ||
+              (!approval->known_driver && !dolly_amiga_device_advertises_write(t->request))) {
+        t->failure="No qualified driver write or flush support.";
+        return 0;
     }
     open_count=t->request->io_Device->dd_Library.lib_OpenCnt;
     if(open_count==t->minimum_opens)return 1;
@@ -307,7 +393,7 @@ static void release_inhibited_mounts(DollyAmigaTransfer *t,DollyMountList *list)
         if(mount->suspended && !dolly_amiga_inhibit_mount(mount,0)) {
             char message[120];
             snprintf(message,sizeof(message),"Could not re-enable \"%s\".",mount->device);
-            dolly_amiga_easy_request(t->parent,"Dolly - Filesystem still dismounted",
+            dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_FS_STILL_DISMOUNTED),
                                     message,"OK",NULL,NULL);
         }
     }
@@ -320,8 +406,8 @@ int dolly_amiga_prepare_rdb_unmount(struct Window *parent,const char *driver,ULO
     unsigned i;
     int ok=0;
     if(!dolly_amiga_probe_rom_scsi(unit)) {
-        dolly_amiga_easy_request(parent,"Dolly - Restore RDB",
-            "The selected driver does not match the required ROM scsi.device.","OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(VIEW_RESTORE_TITLE),
+            DOLLY_TEXT(XFER_DRIVER_NOT_ROM_SCSI),"OK",NULL,NULL);
         return 0;
     }
     t=calloc(1,sizeof(*t));
@@ -333,19 +419,19 @@ int dolly_amiga_prepare_rdb_unmount(struct Window *parent,const char *driver,ULO
     t->device.unit=unit;
     t->target.length=capacity;
     if(!snapshot_destination_mounts(t)) {
-        dolly_amiga_easy_request(parent,"Dolly - Restore RDB",
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(VIEW_RESTORE_TITLE),
              t->failure?t->failure:"Cannot inspect destination mounts.","OK",NULL,NULL);
         goto out;
     }
     for(i=0;i<t->target_mounts.count;++i) {
         if(dolly_amiga_lock_uses_mount(recovery_drawer,&t->target_mounts.entries[i])) {
-            dolly_amiga_easy_request(parent,"Dolly - Restore RDB",
-                "The recovery copy must be saved on a different unit.","OK",NULL,NULL);
+            dolly_amiga_easy_request(parent,DOLLY_TEXT(VIEW_RESTORE_TITLE),
+                DOLLY_TEXT(XFER_RECOVERY_DISTINCT_UNIT),"OK",NULL,NULL);
             goto out;
         }
     }
     ok=unmount_transfer_destination(t);
-    if(!ok)dolly_amiga_easy_request(parent,"Dolly - Restore RDB",
+    if(!ok)dolly_amiga_easy_request(parent,DOLLY_TEXT(VIEW_RESTORE_TITLE),
              t->failure?t->failure:"Cannot verify that the destination is offline.","OK",NULL,NULL);
 out:
     dolly_warnings_clear(&warnings);
@@ -400,12 +486,17 @@ static void close_transfer_io(DollyAmigaTransfer *t) {
     free(t->smart_ranges);
     t->smart_ranges=NULL;
     t->smart_range_count=t->smart_range_capacity=0;
+    if(t->hfs.view && t->resized_extent==t->hfs.view)t->resized_extent=NULL;
+    dolly_amiga_hfs_close(&t->hfs);
     dolly_block_close(t->resized_extent);
     t->resized_extent=NULL;
     dolly_amiga_plugin_close(&t->fs_plugin);
     dolly_block_close(t->sfs_working);
     t->sfs_working=NULL;
     t->sfs_working_parent=0;
+    dolly_block_close(t->apm_extent);
+    t->apm_extent=NULL;
+    t->apm_original=NULL;
     dolly_block_close(t->copy_extent);
     dolly_amiga_restore_source_close(&t->image);
     dolly_surface_close(&t->reader);
@@ -429,11 +520,15 @@ void dolly_amiga_transfer_close(DollyAmigaTransfer *t) {
 static DollyRestoreAssessment assess_image(const DollyAmigaTransfer *t,
                       DollyBlockSource *target,const DollyEndpoint *destination) {
     uint32_t sector=t->target.sector_bytes;
-    DollyRestoreExtent image={t->image.blocks,0,dolly_block_size(t->image.blocks),
+    DollyBlockSource *input=t->hfs_projection?t->resized_extent:t->image.blocks;
+    DollyRestoreExtent image={input,0,dolly_block_size(input),
                              sector,DOLLY_RESTORE_UNKNOWN};
     DollyRestoreExtent disk={target,t->target.start,t->target.length,sector,
         destination->kind==DOLLY_ENDPOINT_UNIT?DOLLY_RESTORE_RDB_DISK:DOLLY_RESTORE_PARTITION};
-    return dolly_restore_assess(&image,&disk);
+    DollyRestoreAppleAction action=t->hfs_projection==DOLLY_HFS_PROJECTION_CONVERT?
+        DOLLY_RESTORE_APPLE_HFS_CONVERT:t->hfs_projection==DOLLY_HFS_PROJECTION_RESIZE?
+        DOLLY_RESTORE_APPLE_HFS_RESIZE:DOLLY_RESTORE_APPLE_RAW;
+    return dolly_restore_assess_with_apple_action(&image,&disk,action);
 }
 
 /* Read using the same handle and bounce buffer that will submit writes. */
@@ -522,9 +617,9 @@ static ULONG minimum_mount_handler_version(ULONG type) {
     return 0;
 }
 
-static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfaceScan *source,
+TRANSFER_UI_SIZE static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfaceScan *source,
                                           DollySurfaceScan *target,int supported_copy,int *outcome) {
-    DollyWarnings review={.window_title="Dolly - Destination RDB plan",.information_only=1};
+    DollyWarnings review={.window_title=DOLLY_TEXT(XFER_RDB_TARGET_PLAN),.information_only=1};
     DollyNativePartitionMap *map=malloc(sizeof(*map));
     DollyNativeRdbEdit edit={0};
     DollyRdbCopyPlan *plan=&edit.plan;
@@ -628,7 +723,7 @@ static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfa
                   "Preview only. Applying requires a supported copy mode, a separate ROM scsi.device unit, "
                   "a supported RDB and a suitable handler.");
     if(!can_apply) {
-        dolly_amiga_easy_request(parent,"Dolly - Destination RDB plan",details,"OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_RDB_TARGET_PLAN),details,"OK",NULL,NULL);
         error=NULL;
         goto done;
     }
@@ -654,7 +749,7 @@ static const char *review_rdb_copy_layout(struct Window *parent,const DollySurfa
     if(result.recovery_saved) {
         snprintf(details,sizeof(details),"%s\nRecovery copy: %.255s",
                  error?error:"The PART change was verified. Select the destination again before copying.",recovery);
-        dolly_amiga_easy_request(parent,"Dolly - Destination RDB plan",details,"OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_RDB_TARGET_PLAN),details,"OK",NULL,NULL);
         error=NULL;
     }
 done:
@@ -664,7 +759,7 @@ done:
     return error;
 }
 
-static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
+TRANSFER_UI_SIZE static void preview_transfer(struct Window *parent,const DollyEndpoint *source,
                              const DollyEndpoint *destination,int smart,int expected_pfs2,
                              DollyPluginProgress progress) {
     DollySurfaceScan *disk=NULL,*target=NULL;
@@ -864,7 +959,7 @@ done:
     }
     if(problem) {
         dolly_warnings_clear(&results);
-        dolly_amiga_easy_request(parent,"Filesystem analysis blocked",problem,"OK",NULL,NULL);
+        dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_FS_ANALYSIS_BLOCKED),problem,"OK",NULL,NULL);
     }
     dolly_amiga_plugin_close(&module);
     if(results.count)(void)dolly_warnings_review(parent,&results);
@@ -963,7 +1058,7 @@ static int destination_ffs_volume(const DollySurfaceScan *disk,const DollyNative
            dolly_clone_read_name(DOLLY_CLONE_VOLUME_NAME,disk->buffer,(size_t)block,name);
 }
 
-static int add_volume_overwrite_warning(DollyWarnings *warnings,const char *name,
+TRANSFER_UI_SIZE static int add_volume_overwrite_warning(DollyWarnings *warnings,const char *name,
                                          const char *details) {
     char title[46],message[460];
     snprintf(title,sizeof(title),"Overwrite volume %.21s",name);
@@ -971,71 +1066,273 @@ static int add_volume_overwrite_warning(DollyWarnings *warnings,const char *name
              "%s\nA recognized filesystem and its contents will be permanently overwritten "
              "or lost in the destination range. Back up the destination before continuing.",
              details);
-    DollyWarning *warning=dolly_warning_add(warnings,title,message,"Proceed");
+    DollyWarning *warning=dolly_warning_add(warnings,title,message,DOLLY_TEXT(XFER_PROCEED));
     if(!warning)return 0;
     warning->delay_seconds=10u;
     return 1;
 }
 
-static void describe_import_target(DollyBlockSource *blocks,uint64_t start,uint64_t bytes,
-                                   char text[170]) {
-    unsigned char boot[512];
-    if(dolly_block_read(blocks,start,boot,sizeof(boot)).status!=DOLLY_BLOCK_OK) {
-        strcpy(text,"Filesystem could not be verified (read error)");
-        return;
+/* DeviceDisk takes a flat volume. Keep the enclosing RAW file open
+ * and use the exact verified APM extent as the restore input. */
+static const char *select_apm_transfer_volume(DollyAmigaTransfer *t,struct Window *parent,
+                                           DollyBlockSource *original,DollyWarnings *warnings,int *cancelled) {
+    DollyAppleMap *map=malloc(sizeof(*map));
+    DollyBlockSource *flat=NULL;
+    const char *why="Cannot verify the Apple Partition Map.";
+    if(!map)return "Not enough memory to inspect the Apple Partition Map.";
+    if(dolly_apple_map_candidates(original,0,dolly_block_size(original),map)!=DOLLY_APPLE_APM ||
+       !map->count)goto done;
+    const int row=dolly_amiga_pick_apple_volume(parent,map,t->target.length);
+    if(row<0) {
+        why=row==-3?"No verified Macintosh volume fits the destination partition.":
+            "Cannot open the Macintosh partition picker.";
+        if(row==-1){*cancelled=1;why=NULL;}
+        goto done;
     }
-    if(!memcmp(boot,"DOS",3) && boot[3]<=7u) {
-        snprintf(text,170,"%s (DOS/%u signature)",boot[3]&1u?"FastFileSystem":"OldFileSystem",
-                 (unsigned)boot[3]);
-        return;
+    t->apple_selection=map->volumes[row];
+    if(dolly_apple_open_selected_filedisk(original,&t->apple_selection,&flat)!=DOLLY_BLOCK_OK) {
+        why="Cannot verify and open the selected Macintosh volume.";
+        goto done;
     }
-    if(!memcmp(boot,"PFS",3) && boot[3]>=1u && boot[3]<=3u) {
-        snprintf(text,170,"ProfessionalFileSystem (PFS/%u signature)",(unsigned)boot[3]);
-        return;
-    }
-    if(!memcmp(boot,"SFS",3) && (boot[3]==0u || boot[3]==2u)) {
-        snprintf(text,170,"SmartFileSystem (SFS/%u signature)",(unsigned)boot[3]);
-        return;
-    }
-    DollyAppleMedia format=dolly_apple_media_probe(blocks,start,bytes);
-    if(format==DOLLY_APPLE_APM) {
-        DollyAppleMap *map=malloc(sizeof(*map));
-        strcpy(text,"Apple Partition Map (filesystems could not be verified)");
-        if(map && dolly_apple_media_inspect(blocks,start,bytes,map)==DOLLY_APPLE_APM) {
-            unsigned types=0;
-            for(unsigned i=0;i<map->count;++i)types|=1u<<map->volumes[i].media;
-            strcpy(text,"Apple Partition Map");
-            const char *separator=" with ";
-            for(unsigned i=DOLLY_APPLE_HFS;i<=DOLLY_APPLE_HFSX;++i)if(types&(1u<<i)) {
-                size_t used=strlen(text);
-                snprintf(text+used,170u-used,"%s%s",separator,dolly_apple_media_name((DollyAppleMedia)i));
-                separator=", ";
-            }
-            if(!types)strcat(text," (no recognized filesystem)");
-        }
-        free(map);
-    } else if(format==DOLLY_APPLE_UNKNOWN)strcpy(text,"Filesystem not recognized");
-    else if(format==DOLLY_APPLE_UNREADABLE)strcpy(text,"Filesystem could not be verified (read error)");
-    else snprintf(text,170,"%s",dolly_apple_media_name(format));
+    t->apm_original=original;
+    t->apm_extent=flat;
+    char details[275],amount[21];
+    dolly_surface_log_decimal(amount,t->apple_selection.bytes);
+    snprintf(details,sizeof(details),"Apple partition %lu: \"%.32s\" | %s | %s bytes. "
+             "Only this volume will be written, without the Apple partition map or driver. "
+             "Close ShapeShifter or detach the disks before continuing.",
+             (unsigned long)t->apple_selection.entry,t->apple_selection.name,
+             dolly_apple_media_name(t->apple_selection.media),amount);
+    why=dolly_warning_add(warnings,"Selected Macintosh volume",details,NULL)?
+        NULL:"Cannot collect the selected Macintosh volume warning.";
+done:
+    free(map);
+    return why;
+}
+
+static DollyShapeDeviceDiskFit shapeshifter_target_fit(const DollyAmigaTransfer *t) {
+    return dolly_shapeshifter_devicedisk_fit(t->target.start,t->target.length,t->target.capacity);
 }
 
 static const char *check_shapeshifter_write(const DollyAmigaTransfer *t,DollyBlockSource *input,
-                                           DollyAppleMedia *format) {
+                                           DollyAppleMedia *format,int allow_hfs_resize,int allow_hfs_conversion,
+                                           int *has_extended) {
     int oversized;
     uint64_t bytes=dolly_block_size(input);
-    *format=dolly_shapeshifter_media_limits(input,0,bytes,&oversized);
+    *format=dolly_shapeshifter_media_limits(input,0,bytes,&oversized,has_extended);
     if(*format!=DOLLY_APPLE_APM && !dolly_apple_media_is_volume(*format))return NULL;
-    if(!dolly_shapeshifter_partition_fits(t->target.start,t->target.length))
-        return "The ShapeShifter destination partition must end within the first 4 GiB (last LBA 8388607).";
-    if(oversized)return "Each Macintosh volume or allocated Apple partition must be smaller than 2 GiB.";
+    const DollyShapeDeviceDiskFit fit=shapeshifter_target_fit(t);
+    const int modern=fit>=DOLLY_SHAPE_DEVICE_320 && dolly_apple_media_is_volume(*format) &&
+        t->target_partition_dos_type==UINT32_C(0x48465300);
+    if(!dolly_shapeshifter_partition_fits(t->target.start,t->target.length) && !modern)
+        return "Use a validated ShapeShifter DeviceDisk partition for disks beyond the first 4 GiB.";
+    if(t->target_partition_dos_type==UINT32_C(0x48465300) && fit==DOLLY_SHAPE_DEVICE_INVALID)
+        return "The DeviceDisk range does not fit the disk or ShapeShifter's sector fields.";
+    if(oversized && !modern)
+        return "Each Macintosh volume or allocated Apple partition must be smaller than 2 GiB.";
     if(t->image.is_dly)return "ShapeShifter restore requires one RAW image. IFF DOLY and split images are unsupported.";
     if(t->image.blocks && !t->image.apple_template && !dolly_shapeshifter_file_fits(bytes))
         return "A ShapeShifter RAW image file must be smaller than 2 GiB.";
-    if(bytes>t->target.length)return "The complete Macintosh layout must fit the destination partition. No sectors were written.";
+    if(bytes>t->target.length && !(allow_hfs_resize && *format==DOLLY_APPLE_HFS) &&
+       !(allow_hfs_conversion && (*format==DOLLY_APPLE_HFS_PLUS || *format==DOLLY_APPLE_WRAPPED_HFS_PLUS)))
+        return "The complete Macintosh layout must fit the destination partition. No sectors were written.";
     return NULL;
 }
 
-static int collect_volume_overwrite_warnings(DollyAmigaTransfer *t,const DollySurfaceScan *disk,
+static const char *check_mac_system(DollyAmigaTransfer *t,DollyBlockSource *source,DollyMacSystem *version) {
+    DollyHfsPluginResult out;
+    const char *why=dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_MAC_VERSION,
+                                        source,0,dolly_block_size(source),0,&out);
+    if(!why)*version=out.mac_system;
+    return why;
+}
+
+enum { HFS_CONVERT_NONE, HFS_CONVERT_ASCII, HFS_CONVERT_MACCE, HFS_CONVERT_MACROMAN };
+
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+TRANSFER_UI_SIZE static int append_hfs_omissions(DollyWarnings *,const DollyHfsPlusLossReview *);
+
+static int continue_macintosh_review(DollyWarnings *review,int action,void *context) {
+    const DollyHfsPlusLossReview *losses=context;
+    if(action!=2 || !losses || !losses->count)return action;
+    if(!append_hfs_omissions(review,losses))return -1;
+    review->action_all=DOLLY_TEXT(XFER_OMIT);
+    review->alternate_all=NULL;
+    review->alternate_cycle=NULL;
+    return 0;
+}
+
+/* Once the extra rows have been shown, the same primary button now
+ * explicitly accepts omissions and returns the conversion decision. */
+static int finish_macintosh_review(DollyWarnings *review,int action,void *context) {
+    if(!review->alternate_cycle)return action==1?2:-1;
+    return continue_macintosh_review(review,action,context);
+}
+#endif
+
+TRANSFER_UI_SIZE static int review_macintosh_warnings(struct Window *parent,DollyWarnings *pending,DollyWarnings *continuing,
+                                      DollyMacSystem version,int extended,int raw_only,
+                                      const DollyWarningCycle *cycle,unsigned hint,DollyHfsPlusLossReview *losses,
+                                      const char *roman_refusal,const char *ce_refusal) {
+    DollyWarnings standalone={.action_all=extended?DOLLY_TEXT(XFER_KEEP_HFS):DOLLY_TEXT(XFER_CONTINUE),
+                          .alternate_all=cycle?DOLLY_TEXT(XFER_CONVERT):NULL,.alternate_cycle=cycle,
+                          .keep_window=continuing!=NULL};
+    DollyWarnings *review=continuing?continuing:&standalone;
+    if(continuing)*continuing=standalone;
+    const int convert=cycle && cycle->eligible;
+    const int omissions=losses && losses->count;
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    if(omissions) {
+        review->continue_all=finish_macintosh_review;
+        review->continue_context=losses;
+    }
+#endif
+    int answer=0;
+    if(extended) {
+        const char *intro=DOLLY_TEXT(XFER_HFS_INTRO);
+        const char *raw=DOLLY_TEXT(XFER_HFS_RAW_HINT);
+        char message[620];
+        if(convert)
+            snprintf(message,sizeof(message),DOLLY_FORMAT(XFER_HFS_CAN_CONVERT,"%s Dolly can convert it to HFS Standard."),intro);
+        else if(!cycle)
+            snprintf(message,sizeof(message),DOLLY_FORMAT(XFER_HFS_NO_CONVERT_OP,"%s Cannot convert to HFS Standard in this operation. %s"),
+                     intro,raw);
+        else if(!strcmp(roman_refusal,DOLLY_HFS_ROMAN_NAME_REFUSAL) &&
+                !strcmp(ce_refusal,DOLLY_HFS_CE_NAME_REFUSAL))
+            snprintf(message,sizeof(message),DOLLY_FORMAT(XFER_HFS_NO_NAME_ENCODING,"%s Cannot convert to HFS Standard. "
+                     "The filenames use characters outside of Roman and CE scripts. %s"),intro,raw);
+        else if(!strcmp(roman_refusal,ce_refusal))
+            snprintf(message,sizeof(message),DOLLY_FORMAT(XFER_HFS_NO_CONVERT_ONE,"%s Cannot convert to HFS Standard. %s %s"),
+                     intro,roman_refusal,raw);
+        else
+            snprintf(message,sizeof(message),DOLLY_FORMAT(XFER_HFS_NO_CONVERT_BOTH,"%s Cannot convert to HFS Standard.\nRoman: %s\nCE: %s\n%s"),
+                     intro,roman_refusal,ce_refusal,raw);
+        if(!dolly_warning_add(raw_only?pending:review,DOLLY_TEXT(XFER_HFS_FOUND),message,
+                              raw_only?DOLLY_TEXT(XFER_KEEP_HFS):NULL))goto done;
+    }
+    if(dolly_mac_system_newer_than_81(version)) {
+        char number[22],row[64],message[240];
+        if(version.patch)snprintf(number,sizeof(number),"%u.%u.%u",version.major,version.minor,version.patch);
+        else snprintf(number,sizeof(number),"%u.%u",version.major,version.minor);
+        snprintf(message,sizeof(message),DOLLY_FORMAT(XFER_HFS_NEW_OS,"Mac OS %s was found on the source. "
+                 "This system will not boot in ShapeShifter, which supports up to Mac OS 8.1. "
+                 "You can still copy it."),number);
+        snprintf(row,sizeof(row),DOLLY_FORMAT(XFER_HFS_OS_FOUND,"MacOS %s found"),number);
+        /* A version warning does not choose an input or change the plan.
+         * If no format decision is needed, show it with the I/O and
+         * overwrite review at the final preflight. */
+        const int choose_format=extended && !raw_only;
+        if(!dolly_warning_add(choose_format?review:pending,row,message,
+                              choose_format?NULL:DOLLY_TEXT(XFER_CONTINUE)))goto done;
+    }
+    if(cycle && convert) {
+        const char *selection=cycle->eligible==1u?DOLLY_TEXT(XFER_HFS_ONLY_ROMAN):
+                              cycle->eligible==2u?DOLLY_TEXT(XFER_HFS_ONLY_CE):
+                              hint==1u?DOLLY_TEXT(XFER_HFS_HINT_ROMAN):hint==2u?DOLLY_TEXT(XFER_HFS_HINT_CE):
+                              DOLLY_TEXT(XFER_HFS_HINT_DEFAULT);
+        char message[360];
+        snprintf(message,sizeof(message),
+                 DOLLY_FORMAT(XFER_HFS_ENCODING_HINT,"Roman is Macintosh Roman; CE is Macintosh Central European. "
+                 "%s Choose the encoding used by the destination Mac.%s"),
+                 selection,omissions?DOLLY_TEXT(XFER_HFS_OMISSION_HINT):"");
+        if(!dolly_warning_add(review,DOLLY_TEXT(XFER_HFS_NAME_ENCODING),message,NULL))goto done;
+    }
+    if(convert && !(cycle->eligible&1u) && roman_refusal &&
+       !dolly_warning_add(review,DOLLY_TEXT(XFER_HFS_ROMAN_BLOCKED),roman_refusal,NULL))goto done;
+    if(convert && !(cycle->eligible&2u) && ce_refusal &&
+       !dolly_warning_add(review,DOLLY_TEXT(XFER_HFS_CE_BLOCKED),ce_refusal,NULL))goto done;
+    answer=review->count?dolly_warnings_review(parent,review):1;
+done:
+    if(answer<=0 || !review->retained_window)dolly_warnings_clear(review);
+    /* The next phase has its own pending rows and approval actions.
+     * Do not hold the caller's script selector or omission callback. */
+    review->alternate_cycle=NULL;
+    review->continue_all=NULL;
+    review->continue_context=NULL;
+    return answer>0?answer:0;
+}
+
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+static const char *open_hfs_conversion(DollyAmigaTransfer *t,DollyHfsPlusLossReview *approved,int mode) {
+    const uint64_t bytes=dolly_block_size(t->image.blocks);
+    DollyHfsPluginResult result;
+    if(mode!=HFS_CONVERT_ASCII && approved)
+        return "Conversion with a selected name encoding does not apply omissions.";
+    const uint32_t action=mode==HFS_CONVERT_MACCE?DOLLY_HFS_OP_CONVERT_MACCE:
+        mode==HFS_CONVERT_MACROMAN?DOLLY_HFS_OP_CONVERT_MACROMAN:
+        approved?DOLLY_HFS_OP_CONVERT_APPROVED:DOLLY_HFS_OP_CONVERT_VIEW;
+    const char *why=dolly_amiga_hfs_call_review(&t->hfs,action,
+                       t->image.blocks,0,bytes,t->target.length/512u,&result,approved);
+    if(why)return why;
+    if(!t->hfs.view || dolly_block_size(t->hfs.view)!=t->target.length ||
+       dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_AUDIT,t->hfs.view,0,t->target.length,0,&result) ||
+       result.audit_status!=DOLLY_HFS_AUDIT_OK || !result.detail.audit.ownership_scanned)
+        return "The projected HFS Standard volume failed allocation verification.";
+    return NULL;
+}
+
+/* A positive result authorizes only the displayed optional attributes,
+ * not writing to the destination or omission of anything else. */
+TRANSFER_UI_SIZE static int append_hfs_omissions(DollyWarnings *review,const DollyHfsPlusLossReview *losses) {
+    for(unsigned i=0;i<losses->count;++i) {
+        const DollyHfsPlusLoss *item=&losses->items[i];
+        const char *label=item->kind==DOLLY_HFS_PLUS_FINDER_TAGS?DOLLY_TEXT(XFER_HFS_LOSS_TAGS):
+            item->kind==DOLLY_HFS_PLUS_FINDER_COMMENT?DOLLY_TEXT(XFER_HFS_LOSS_COMMENT):
+            item->kind==DOLLY_HFS_PLUS_ACL?DOLLY_TEXT(XFER_HFS_LOSS_ACL):
+            item->kind==DOLLY_HFS_PLUS_EXTRA_DATES?DOLLY_TEXT(XFER_HFS_LOSS_DATES):
+            item->kind==DOLLY_HFS_PLUS_BSD_PERMS?DOLLY_TEXT(XFER_HFS_LOSS_BSD):NULL;
+        if(!label)return 0;
+        const char *note=item->kind==DOLLY_HFS_PLUS_ACL?DOLLY_TEXT(XFER_HFS_LOSS_ACL_NOTE):
+            item->kind==DOLLY_HFS_PLUS_EXTRA_DATES?DOLLY_TEXT(XFER_HFS_LOSS_DATES_NOTE):
+            item->kind==DOLLY_HFS_PLUS_BSD_PERMS?DOLLY_TEXT(XFER_HFS_LOSS_BSD_NOTE):NULL;
+        char row[sizeof(((DollyWarning *)0)->row)-2],detail[768],note_text[128]="";
+        if(note) {
+            const int n=snprintf(note_text,sizeof(note_text),"%s ",note);
+            if(n<0 || (size_t)n>=sizeof(note_text))return 0;
+        }
+        const int row_len=snprintf(row,sizeof(row),DOLLY_FORMAT(XFER_HFS_LOSS_ROW,"%s (ID %lu)"),
+                                   label,(unsigned long)item->catalog_id);
+        const int detail_len=snprintf(detail,sizeof(detail),
+                 DOLLY_FORMAT(XFER_HFS_LOSS_DETAIL,"Item (catalog ID %lu): %s\nMetadata: %s (%lu bytes).\n"
+                 "HFS Standard cannot represent this metadata. The source keeps it. "
+                 "%sChoose %s to drop only the metadata in this list, or %s."),
+                 (unsigned long)item->catalog_id,item->path,item->attribute,(unsigned long)item->value_bytes,
+                 note_text,DOLLY_TEXT(XFER_OMIT),DOLLY_TEXT(CANCEL));
+        /* Do not offer an omission if its description would be incomplete. */
+        if(row_len<0 || (size_t)row_len>=sizeof(row) ||
+           detail_len<0 || (size_t)detail_len>=sizeof(detail))return 0;
+        if(!dolly_warning_add(review,row,detail,NULL))return 0;
+    }
+    return 1;
+}
+
+static const char *lock_hfs_filedisk(DollyAmigaTransfer *t,const char *path,void *buffer) {
+    const uint64_t original=dolly_block_size(t->image.blocks);
+    const uint64_t container=t->apple_selection.entry?dolly_block_size(t->apm_original):0;
+    uint32_t first_before,last_before,first_after,last_after;
+    if(!extent_anchors(t->image.blocks,0,original,512u,buffer,&first_before,&last_before))
+        return "Cannot verify the original FileDisk.";
+    dolly_amiga_restore_source_close(&t->image);
+    t->apm_original=NULL;
+    if(dolly_amiga_restore_raw_exclusive(&t->image,path)!=DOLLY_BLOCK_OK)
+        return "The image cannot be opened exclusively. No sectors were written.";
+    if(t->apple_selection.entry) {
+        DollyBlockSource *selected=NULL;
+        if(dolly_block_size(t->image.blocks)!=container ||
+           dolly_apple_open_selected_filedisk(t->image.blocks,&t->apple_selection,&selected)!=DOLLY_BLOCK_OK)
+            return "The selected Apple partition or containing image changed. No sectors were written.";
+        t->apm_original=t->image.apple_volume=t->image.blocks;
+        t->image.blocks=selected;
+    }
+    if(dolly_block_size(t->image.blocks)!=original ||
+       !extent_anchors(t->image.blocks,0,original,512u,buffer,&first_after,&last_after) ||
+       first_after!=first_before || last_after!=last_before)
+        return "The source volume changed. No sectors were written.";
+    return NULL;
+}
+#endif
+
+TRANSFER_UI_SIZE static int collect_volume_overwrite_warnings(DollyAmigaTransfer *t,const DollySurfaceScan *disk,
                                              uint64_t write_bytes,DollyWarnings *warnings) {
     DollyNativePartitionMap *map=malloc(sizeof(*map));
     unsigned recognized_count=0;
@@ -1156,39 +1453,96 @@ done:
 
 enum { SFS_SELECT_IMAGE=1, SFS_EXPORT_IMAGE, SFS_SHOW_ANALYSIS, SFS_OMIT_RECYCLED };
 
-static int select_sfs_purged_image(DollyAmigaTransfer *t,DollyEndpoint *working,const char **problem) {
+static int select_sfs_purged_image(DollyAmigaTransfer *t,struct Window *parent,DollyEndpoint *working,const char **problem) {
     *problem=NULL;
-    if(!dolly_amiga_pick_titled_file(t->parent,working,"Select offline SFS working image"))return 0;
+    if(!dolly_amiga_pick_titled_file(parent,working,DOLLY_TEXT(XFER4_SFS_PICK)))return 0;
     if(dolly_amiga_open_working_raw(working->path,&t->sfs_working,
                                    &t->sfs_working_parent)!=DOLLY_BLOCK_OK) {
-        *problem="Cannot open the raw working image exclusively. Take it offline and close other users.";
+        *problem=DOLLY_TEXT(XFER4_SFS_EXCLUSIVE);
         return 0;
     }
     if(!sfs_working_file_disjoint(t,t->sfs_working_parent)) {
-        *problem="Cannot verify that the working image volume is separate from both selected partitions.";
+        *problem=DOLLY_TEXT(XFER4_SFS_DISJOINT);
         return 0;
     }
     return 1;
 }
 
-static int choose_sfs_working_image(struct Window *parent,const char *reason,int direct) {
-    DollyWarning *choices[4];
-    DollyWarnings review={.choices=choices,.choice_capacity=4,.window_title="Dolly - SFS working image"};
-    int choice=-1;
-    if(dolly_warning_add(&review,"Select offline working copy",reason,"Select file...") &&
-       dolly_warning_add(&review,"Prepare a new working copy",
-           "Save a flat working image containing only the source partition. "
-           "Dolly verifies the file and preserves the recycle bin. Mount only this copy "
-           "to empty the bin. Take it offline before selecting it for the resize.","Save as...") &&
-       dolly_warning_add(&review,"Show analysis",
-           "Review the resize limits without writing a working image or modifying either partition.","Show") &&
-       (!direct || dolly_warning_add(&review,"Omit recycle-bin files on destination",
-           "Clone directly with an empty recycle bin on the destination. "
-           "Dolly has verified the rebuilt metadata. The source and its bin remain intact.",
-           "Use this plan")))
-        choice=dolly_warnings_review(parent,&review);
-    dolly_warnings_clear(&review);
-    return choice;
+enum { APPLE_BUILD_DISK=1, APPLE_RESTORE_RAW, APPLE_RESIZE_FLAT };
+
+TRANSFER_UI_SIZE static int choose_apple_filedisk(struct Window *parent,DollyWarnings *review,
+                                DollyAppleMedia format,int can_raw,int can_resize,int can_build) {
+    const unsigned first=review->count;
+    int choices[3];
+    unsigned count=0;
+    char details[440];
+    if(can_build) {
+        snprintf(details,sizeof(details),DOLLY_FORMAT(XFER4_BUILD_INFO,"The source is a flat %s FileDisk. Build disk uses "
+                 "a template to add an Apple Partition Map and a Macintosh driver."),
+                 dolly_apple_media_name(format));
+        if(!dolly_warning_add(review,DOLLY_TEXT(XFER4_BUILD_TITLE),details,DOLLY_TEXT(XFER4_BUILD_ACTION)))return -1;
+        choices[count++]=APPLE_BUILD_DISK;
+    }
+    if(can_raw) {
+        snprintf(details,sizeof(details),DOLLY_FORMAT(XFER4_RAW_INFO,"Restore the flat %s FileDisk sector for sector "
+                 "without adding a partition map or changing the filesystem size."),
+                 dolly_apple_media_name(format));
+        if(!dolly_warning_add(review,DOLLY_TEXT(XFER4_RAW_TITLE),details,DOLLY_TEXT(XFER4_RAW_ACTION)))return -1;
+        choices[count++]=APPLE_RESTORE_RAW;
+    }
+    if(can_resize) {
+        if(!dolly_warning_add(review,DOLLY_TEXT(XFER4_FLAT_RESIZE),
+             DOLLY_TEXT(XFER4_FLAT_INFO),DOLLY_TEXT(XFER4_FLAT_FIT)))return -1;
+        choices[count++]=APPLE_RESIZE_FLAT;
+    }
+    if(!count)return -1;
+    int picked=dolly_warnings_choose_and_keep(parent,review,first);
+    return picked>0?choices[picked-1]:0;
+}
+
+static int apple_same_map(DollyAppleWholeDisk a,DollyAppleWholeDisk b) {
+    return a.partition_entries==b.partition_entries && a.driver_entries==b.driver_entries &&
+           a.map_fingerprint==b.map_fingerprint;
+}
+
+static const char *check_whole_apple_transfer(DollyBlockSource *input,uint64_t target_bytes,
+                DollyAppleWholeDisk *layout,int *whole_apple) {
+    const DollyAppleMedia media=dolly_apple_whole_disk(input,layout);
+    *whole_apple=media==DOLLY_APPLE_APM;
+    if(media==DOLLY_APPLE_UNKNOWN)return NULL;
+    if(media!=DOLLY_APPLE_APM)
+        return DOLLY_TEXT(XFER4_APPLE_MAP_REFUSED);
+    if(dolly_block_size(input)>target_bytes)
+        return DOLLY_TEXT(XFER4_APPLE_NO_FIT);
+    return NULL;
+}
+
+TRANSFER_UI_SIZE static int choose_sfs_working_image(struct Window *parent,DollyWarnings *review,const char *reason,int direct) {
+    const unsigned first=review->count;
+    if(dolly_warning_add(review,DOLLY_TEXT(XFER4_SFS_CHOOSE),reason,DOLLY_TEXT(DIALOG_SELECT_FILE)) &&
+       dolly_warning_add(review,DOLLY_TEXT(XFER4_SFS_PREPARE),
+           DOLLY_TEXT(XFER4_SFS_PREPARE_INFO),DOLLY_TEXT(XFER4_SAVE_AS)) &&
+       dolly_warning_add(review,DOLLY_TEXT(XFER4_SFS_ANALYSIS),
+           DOLLY_TEXT(XFER4_SFS_ANALYSIS_INFO),DOLLY_TEXT(XFER4_SHOW)) &&
+       (!direct || dolly_warning_add(review,DOLLY_TEXT(XFER4_SFS_OMIT),
+           DOLLY_TEXT(XFER4_SFS_OMIT_INFO),
+           DOLLY_TEXT(XFER4_SFS_PLAN))))
+        return dolly_warnings_choose_and_keep(parent,review,first);
+    return -1;
+}
+
+static void warning_display_path(char *out,size_t cap,const char *path) {
+    const size_t n=strlen(path);
+    if(n<cap) {
+        memcpy(out,path,n+1);
+        return;
+    }
+    const size_t first=(cap-4)/2;
+    const size_t last=cap-4-first;
+    memcpy(out,path,first);
+    memcpy(out+first,"...",3);
+    memcpy(out+first+3,path+n-last,last);
+    out[cap-1]=0;
 }
 
 static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
@@ -1196,20 +1550,28 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                      DollyPluginProgress smart_progress,void (*show_status)(const char *),
                      const DollyDlrpTransferResume *resume) {
     DollySurfaceScan *disk=NULL;
-    DollyWarnings warnings={0};
+    DollyWarnings warnings={0},choice_review={0},parts_review={0};
     DollyWarning *write_warning;
     WriteApproval write_approval;
     DollyBlockSource *input=NULL,*locked_reader=NULL;
     DollyRestoreAssessment approval={0};
     DollyMediaGeometry live={0};
-    char live_name[112],size[40],reason[700],a[21],b[21];
+    char live_name[112],size[40],reason[760],a[21],b[21];
     char table[110],live_table[110];
-    char apple_target[170],resize_details[96]="";
+    char resize_details[96]="";
     const char *problem=NULL;
     ULONG batch,verify=resume?resume->verify:dolly_amiga_verify_writes();
     uint32_t first,last;
     uint32_t apple_first=0,apple_last=0;
+    DollyAppleWholeDisk apple_whole_source={0},apple_whole_target={0};
+    DollyAppleMedia apple_whole_target_type=DOLLY_APPLE_UNKNOWN;
+    int whole_apple=0;
     DollyAppleMedia apple_format=DOLLY_APPLE_UNKNOWN;
+    int has_extended=0;
+    DollyMacSystem mac_system={0};
+    DollyHfsPlusLossReview *hfs_losses=NULL;
+    unsigned hfs_omitted=0;
+    int hfs_name_mode=HFS_CONVERT_NONE;
     uint64_t transfer_bytes,smart_block=0;
     SmartCopyPlan smart_report={0};
     uint32_t plugin_requirements=0;
@@ -1217,13 +1579,27 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     DollyAllocationFamily smart_family=DOLLY_ALLOCATION_UNKNOWN;
     int smart=!restore && copy_mode==1u;
     int resize=!restore && copy_mode==2u;
+    int hfs_clone=0;
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    hfs_clone=resize && !resume && source->kind==DOLLY_ENDPOINT_PARTITION &&
+        destination->kind==DOLLY_ENDPOINT_PARTITION &&
+        source->selected_rdb_dos_type==UINT32_C(0x48465300) &&
+        destination->selected_rdb_dos_type==UINT32_C(0x48465300);
+#endif
+    if(hfs_clone)resize=0;
+    const int apm_copy=!restore && !smart && !resize && !resume &&
+        source->kind==DOLLY_ENDPOINT_UNIT && destination->kind==DOLLY_ENDPOINT_PARTITION &&
+        destination->selected_rdb_dos_type==UINT32_C(0x48465300);
     int whole_restore=restore && destination->kind==DOLLY_ENDPOINT_UNIT;
     int whole_copy=!restore && source->kind==DOLLY_ENDPOINT_UNIT &&
                    destination->kind==DOLLY_ENDPOINT_UNIT;
+    const int device_disk_to_apple=!restore && !smart && !resize && !resume &&
+        source->kind==DOLLY_ENDPOINT_PARTITION && destination->kind==DOLLY_ENDPOINT_UNIT &&
+        source->selected_rdb_dos_type==UINT32_C(0x48465300);
     dolly_amiga_transfer_close(t);
     memset(t,0,sizeof(*t));
     t->restoring=restore;
-    t->resizing=resize;
+    t->resizing=resize||hfs_clone;
     t->parent=parent;
     if(resume && (!resume_device_path(&resume->target) ||
                   (!restore && !resume_device_path(&resume->source)))) {
@@ -1271,11 +1647,33 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         t->target_partition_dos_type=disk->rdb_dos_type;
         t->target_rdb=plugin_rdb_geometry(disk);
     }
-    if(whole_copy || whole_restore)describe_partition_table(disk,table);
-    if(!smart && !resize && !whole_copy && !whole_restore &&
+    if(whole_copy || whole_restore || device_disk_to_apple)describe_partition_table(disk,table);
+    if(!smart && !resize && !whole_copy && !whole_restore && !device_disk_to_apple &&
        (!rdb_or_empty(disk,destination,"Destination",reason,sizeof(reason)) ||
-       (!restore && !rdb_or_empty(&t->reader,source,"Source",reason,sizeof(reason))))) {
+       (!restore && !apm_copy && !rdb_or_empty(&t->reader,source,"Source",reason,sizeof(reason))))) {
         problem=reason;
+        goto fail;
+    }
+    if(apm_copy && (!disk->is_rdb_partition || disk->sector_bytes!=512u ||
+                   disk->rdb_dos_type!=UINT32_C(0x48465300) || !apple_rdb_target_safe(disk))) {
+        problem="Select a validated, in-range ShapeShifter RDB partition.";
+        goto fail;
+    }
+    if(device_disk_to_apple && (!t->reader.is_rdb_partition ||
+        t->reader.rdb_dos_type!=UINT32_C(0x48465300) || disk->sector_bytes!=512u ||
+        t->reader.sector_bytes!=512u || !apple_rdb_target_safe(&t->reader))) {
+        problem="Choose a validated, in-range ShapeShifter source partition and a 512-byte whole target.";
+        goto fail;
+    }
+    if(hfs_clone && (!disk->is_rdb_partition || !t->reader.is_rdb_partition ||
+        disk->rdb_dos_type!=UINT32_C(0x48465300) || t->reader.rdb_dos_type!=UINT32_C(0x48465300) ||
+        disk->sector_bytes!=512u || t->reader.sector_bytes!=512u ||
+        !apple_rdb_target_safe(disk) || !apple_rdb_target_safe(&t->reader) ||
+        !dolly_shapeshifter_partition_fits(t->target.start,t->target.length) ||
+        !dolly_shapeshifter_partition_fits(start_of(&t->reader),length_of(&t->reader)) ||
+        !dolly_shapeshifter_file_fits(length_of(&t->reader)) ||
+        !dolly_shapeshifter_file_fits(t->target.length))) {
+        problem="HFS clone requires two disjoint, in-range ShapeShifter RDB partitions with 512-byte sectors.";
         goto fail;
     }
     if(smart || resize) {
@@ -1352,11 +1750,11 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 problem=dolly_amiga_plugin_missing(type);
                 goto fail;
             }
-            t->switch_to_smart_copy=dolly_amiga_easy_request(parent,"Dolly - Equal partition sizes",
+            t->switch_to_smart_copy=dolly_amiga_easy_request(parent,DOLLY_TEXT(XFER_EQUAL_PART_SIZE),
                 preview?"The partitions are the same size. Switch to Smart Copy for a read-only preview? Press Start to review the allocation plan."
                        :"The partitions are the same size. Switch to Smart Copy to copy allocated blocks? Press Start to review the plan.",
-                "Smart Copy","Cancel",NULL)==1;
-            t->failure=t->switch_to_smart_copy?"Smart Copy selected. Press Start to review.":"Transfer cancelled.";
+                DOLLY_TEXT(SMART_COPY),DOLLY_TEXT(CANCEL),NULL)==1;
+            t->failure=t->switch_to_smart_copy?"Smart Copy selected. Press Start to review.":DOLLY_TEXT(XFER_TRANSFER_CANCELLED);
             goto cancel;
         }
         const int sfs2_resize=sfs2_geometry &&
@@ -1393,52 +1791,211 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     t->check_target_mounts=1;
     batch=disk->transfer_bytes;
     if(restore) {
-        DollyBlockStatus status=dolly_amiga_restore_source_open(&t->image,source,disk->sector_bytes,parent);
+        DollyBlockStatus status=dolly_amiga_restore_source_open(&t->image,source,disk->sector_bytes,parent,&parts_review);
         if(status!=DOLLY_BLOCK_OK) {
-            snprintf(reason,sizeof(reason),"Cannot open the image or split manifest. Check sector size and required parts: %s.",
-                     dolly_block_status_name(status));
+            if(t->image.part_review_handled) {
+                t->failure=DOLLY_TEXT(XFER_PARTS_UNRESOLVED);
+                goto cancel;
+            }
+            snprintf(reason,sizeof(reason),DOLLY_FORMAT(DIAG_RESTORE_OPEN,"Cannot open the image or split manifest. Check sector size and required parts: %s."),
+                     dolly_amiga_block_diagnostic(status));
             problem=reason;
             goto fail;
         }
-        if(disk->is_rdb_partition && disk->sector_bytes==512u) {
-            problem=check_shapeshifter_write(t,t->image.blocks,&apple_format);
+        if(whole_restore && !t->image.is_dly && !resume && disk->sector_bytes==512u) {
+            problem=check_whole_apple_transfer(t->image.blocks,t->target.length,
+                                       &apple_whole_source,&whole_apple);
             if(problem)goto fail;
-            if(!resume && dolly_apple_media_is_volume(apple_format)) {
-                snprintf(reason,sizeof(reason),"Detected a flat %s FileDisk.\n"
-                         "Build disk adds a partition map and Macintosh driver for ShapeShifter.\n"
-                         "Restore raw copies the FileDisk sectors as they are.",dolly_apple_media_name(apple_format));
-                int choice=dolly_amiga_easy_request(parent,"Dolly - Macintosh FileDisk",reason,
-                                                   "Build disk","Restore raw","Cancel");
-                if(!choice)goto cancel;
-                if(choice==1) {
-                    DollyEndpoint template={0};
-                    if(!dolly_amiga_pick_titled_file(parent,&template,"Select Macintosh driver template"))goto cancel;
-                    problem=dolly_amiga_restore_build_apple(&t->image,template.path);
-                    if(problem)goto fail;
-                    if(dolly_block_size(t->image.blocks)>t->target.length) {
-                        dolly_surface_log_decimal(a,dolly_block_size(t->image.blocks));
-                        dolly_surface_log_decimal(b,t->target.length);
-                        snprintf(reason,sizeof(reason),"Apple disk needs %s bytes including map and driver. "
-                                 "The destination partition has %s bytes. No sectors were written.",a,b);
-                        problem=reason;
+            if(!whole_apple) {
+                const uint64_t image_bytes=dolly_block_size(t->image.blocks);
+                const DollyAppleMedia flat=dolly_apple_media_probe(t->image.blocks,0,image_bytes);
+                if(dolly_apple_media_is_volume(flat)) {
+                    if(image_bytes>t->target.length) {
+                        problem="The complete Macintosh volume does not fit. No sectors were written.";
                         goto fail;
                     }
-                    apple_format=DOLLY_APPLE_APM;
-                    describe_import_target(disk->source,t->target.start,t->target.length,apple_target);
-                    if(!extent_anchors(disk->source,t->target.start,t->target.length,disk->sector_bytes,
-                                      disk->buffer,&apple_first,&apple_last)) {
-                        problem="Cannot read the destination anchors before Macintosh import.";
-                        goto fail;
+                    problem=check_mac_system(t,t->image.blocks,&mac_system);
+                    if(problem)goto fail;
+                    if(!review_macintosh_warnings(parent,&warnings,&choice_review,mac_system,
+                            flat!=DOLLY_APPLE_HFS,0,NULL,0,NULL,NULL,NULL))goto cancel;
+                    const int choice=choose_apple_filedisk(parent,&choice_review,flat,1,0,1);
+                    if(choice<0){problem="Cannot collect the Macintosh FileDisk choices.";goto fail;}
+                    if(!choice)goto cancel;
+                    if(choice==APPLE_BUILD_DISK) {
+                        DollyEndpoint template={0};
+                        if(!dolly_amiga_pick_titled_file(choice_review.retained_window,&template,
+                                                         "Select Macintosh driver template"))goto cancel;
+                        problem=dolly_amiga_restore_build_apple(&t->image,template.path);
+                        if(!problem)problem=check_whole_apple_transfer(t->image.blocks,t->target.length,
+                                                       &apple_whole_source,&whole_apple);
+                        if(problem)goto fail;
                     }
                 }
             }
         }
-        if(!t->image.apple_template)approval=assess_image(t,disk->source,destination);
-        if(!t->image.apple_template && approval.decision==DOLLY_RESTORE_BLOCKED) {
+        if(disk->is_rdb_partition && disk->sector_bytes==512u) {
+            if(!resume && !t->image.is_dly &&
+               dolly_apple_map_candidates(t->image.blocks,0,dolly_block_size(t->image.blocks),NULL)==DOLLY_APPLE_APM) {
+                if(!apple_rdb_target_safe(disk)) {
+                    problem="The ShapeShifter destination is not disjoint from the RDB or its neighbors.";
+                    goto fail;
+                }
+                int cancelled=0;
+                problem=select_apm_transfer_volume(t,parent,t->image.blocks,&warnings,&cancelled);
+                if(cancelled)goto cancel;
+                if(problem)goto fail;
+                t->image.apple_volume=t->image.blocks;
+                t->image.blocks=t->apm_extent;
+                t->apm_extent=NULL; /* RestoreSource now owns both handles. */
+                verify=1;
+            }
+            int hfs_choice=0,mac_action=1;
+            DollyHfsPlusLossReview *losses_to_review=NULL;
+            char roman_refusal[192]="",ce_refusal[192]="";
+            unsigned script_hint=0;
+            const DollyWarningCycle *script_options=NULL;
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+            static const char *script_labels[]={"Roman","CE",NULL};
+            unsigned script=0;
+            /* Roman and CE are the script identifiers used by the conversion
+             * instructions; only the gadget label is translated. */
+            DollyWarningCycle script_cycle={DOLLY_TEXT(XFER_HFS_SCRIPT),script_labels,0,0,&script};
+            hfs_choice=!resume && !t->image.is_dly &&
+                dolly_block_size(t->image.blocks)!=t->target.length &&
+                shapeshifter_target_fit(t)==DOLLY_SHAPE_DEVICE_LEGACY;
+            const int try_conversion=!resume && !t->image.is_dly &&
+                shapeshifter_target_fit(t)==DOLLY_SHAPE_DEVICE_LEGACY;
+#else
+            const int try_conversion=0;
+#endif
+            problem=check_shapeshifter_write(t,t->image.blocks,&apple_format,hfs_choice,try_conversion,&has_extended);
+            if(problem)goto fail;
+            if(!resume && (apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format))) {
+                problem=check_mac_system(t,t->image.blocks,&mac_system);
+                if(problem)goto fail;
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+                if(try_conversion && (apple_format==DOLLY_APPLE_HFS_PLUS ||
+                                      apple_format==DOLLY_APPLE_WRAPPED_HFS_PLUS)) {
+                    script_options=&script_cycle;
+                    if(show_status)show_status(DOLLY_TEXT(XFER_HFS_CHECK_NAMES));
+                    const char *why=open_hfs_conversion(t,NULL,HFS_CONVERT_MACROMAN);
+                    if(!why)script_cycle.eligible|=1u;
+                    else snprintf(roman_refusal,sizeof(roman_refusal),"%s",why);
+                    dolly_amiga_hfs_close(&t->hfs);
+                    why=open_hfs_conversion(t,NULL,HFS_CONVERT_MACCE);
+                    if(!why)script_cycle.eligible|=2u;
+                    else snprintf(ce_refusal,sizeof(ce_refusal),"%s",why);
+                    dolly_amiga_hfs_close(&t->hfs);
+                    /* Preserve the separate, explicitly reviewed ASCII
+                     * omissions path. The two scripts encode the tested
+                     * ASCII repertoire identically and omit nothing else. */
+                    if(!script_cycle.eligible && (hfs_losses=malloc(sizeof(*hfs_losses)))!=NULL) {
+                        DollyHfsPluginResult plan;
+                        why=dolly_amiga_hfs_call_review(&t->hfs,DOLLY_HFS_OP_PLAN_OMISSIONS,
+                            t->image.blocks,0,dolly_block_size(t->image.blocks),t->target.length/512u,
+                            &plan,hfs_losses);
+                        if(!why && hfs_losses->count) {
+                            script_cycle.eligible=3u;
+                            losses_to_review=hfs_losses;
+                        }
+                        dolly_amiga_hfs_close(&t->hfs);
+                        if(!losses_to_review){free(hfs_losses);hfs_losses=NULL;}
+                    }
+                    if(script_cycle.eligible==3u) {
+                        DollyHfsPluginResult advisory;
+                        if(!dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_SCRIPT_HINT,t->image.blocks,
+                                               0,dolly_block_size(t->image.blocks),0,&advisory))
+                            script_hint=advisory.detail.script_hint;
+                        dolly_amiga_hfs_close(&t->hfs);
+                    }
+                    if(script_cycle.eligible==2u ||
+                       (script_cycle.eligible==3u && script_hint==2u))script_cycle.initial=1u;
+                } else if(try_conversion && has_extended) {
+                    script_options=&script_cycle;
+                    snprintf(roman_refusal,sizeof(roman_refusal),"%s",DOLLY_TEXT(XFER_HFS_CONVERT_FLAT));
+                    snprintf(ce_refusal,sizeof(ce_refusal),"%s",roman_refusal);
+                }
+#endif
+                mac_action=review_macintosh_warnings(parent,&warnings,&choice_review,mac_system,has_extended,t->image.set!=NULL,script_options,
+                                                     script_hint,losses_to_review,roman_refusal,ce_refusal);
+                if(!mac_action)goto cancel;
+            }
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+            if(mac_action==2 && script<2u && (script_cycle.eligible&(1u<<script))) {
+                const int convert=script?HFS_CONVERT_MACCE:HFS_CONVERT_MACROMAN;
+                problem=lock_hfs_filedisk(t,source->path,disk->buffer);
+                if(!problem && show_status)show_status(DOLLY_TEXT(XFER_HFS_PREPARE_STANDARD));
+                if(!problem)problem=open_hfs_conversion(t,hfs_losses,hfs_losses?HFS_CONVERT_ASCII:convert);
+                if(problem)goto fail;
+                hfs_omitted=hfs_losses?hfs_losses->count:0;
+                hfs_name_mode=convert;
+                free(hfs_losses);
+                hfs_losses=NULL;
+                if(!extent_anchors(disk->source,t->target.start,t->target.length,
+                                  disk->sector_bytes,disk->buffer,&apple_first,&apple_last)) {
+                    problem="Cannot read the destination anchors before HFS conversion.";
+                    goto fail;
+                }
+                t->resized_extent=t->hfs.view;
+                t->hfs_projection=DOLLY_HFS_PROJECTION_CONVERT;
+                apple_format=DOLLY_APPLE_HFS;
+                has_extended=0;
+                verify=1;
+            } else {
+                free(hfs_losses);
+                hfs_losses=NULL;
+            }
+#endif
+            if(!resume && !t->apple_selection.entry && !t->hfs_projection && dolly_apple_media_is_volume(apple_format)) {
+                if(dolly_block_size(t->image.blocks)>t->target.length && !(hfs_choice && apple_format==DOLLY_APPLE_HFS)) {
+                    problem="The original FileDisk does not fit the destination partition. No sectors were written.";
+                    goto fail;
+                }
+                const int choice=choose_apple_filedisk(parent,&choice_review,apple_format,
+                    dolly_block_size(t->image.blocks)<=t->target.length,
+                    hfs_choice && apple_format==DOLLY_APPLE_HFS,0);
+                if(choice<0) {
+                    problem="Cannot collect the Macintosh FileDisk choices.";
+                    goto fail;
+                }
+                if(!choice)goto cancel;
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+                if(choice==APPLE_RESIZE_FLAT) {
+                    const uint64_t original=dolly_block_size(t->image.blocks);
+                    problem=lock_hfs_filedisk(t,source->path,disk->buffer);
+                    if(problem)goto fail;
+                    DollyHfsPluginResult resized;
+                    const DollyShapeExtent from={DOLLY_SHAPE_FILEDISK,0,original},
+                        to={DOLLY_SHAPE_DEVICEDISK,t->target.start,t->target.length};
+                    if(show_status)show_status("Checking HFS allocation and resize geometry...");
+                    problem=dolly_shapeshifter_check_extents(t->image.blocks,from,to);
+                    if(!problem)
+                        problem=dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_RESIZE_VIEW,t->image.blocks,
+                                                    0,original,to.bytes/512u,&resized);
+                    if(problem)goto fail;
+                    t->resized_extent=resized.view;
+                    if(!extent_anchors(disk->source,t->target.start,t->target.length,
+                                      disk->sector_bytes,disk->buffer,&apple_first,&apple_last)) {
+                        problem="Cannot read the destination anchors before HFS resize.";
+                        goto fail;
+                    }
+                    t->hfs_projection=DOLLY_HFS_PROJECTION_RESIZE;
+                    verify=1;
+                }
+#endif
+                if(!t->image.apple_template) {
+                    input=t->hfs_projection?t->resized_extent:t->image.blocks;
+                    problem=check_shapeshifter_write(t,input,&apple_format,0,0,NULL);
+                    if(problem)goto fail;
+                }
+            }
+        }
+        if(!t->image.apple_template && !whole_apple)approval=assess_image(t,disk->source,destination);
+        if(!t->image.apple_template && !whole_apple && approval.decision==DOLLY_RESTORE_BLOCKED) {
             problem=approval.reason;
             goto fail;
         }
-        if(approval.size!=DOLLY_RESTORE_SIZE_EQUAL) {
+        if(!whole_apple && approval.size!=DOLLY_RESTORE_SIZE_EQUAL) {
             uint64_t image_bytes=dolly_block_size(t->image.blocks);
             int smaller=approval.size==DOLLY_RESTORE_SIZE_SMALLER;
             char difference[21];
@@ -1460,7 +2017,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         }
         if(approval.decision==DOLLY_RESTORE_MISMATCH) {
             snprintf(reason,sizeof(reason),"%s\nProceed at your own risk.",approval.reason);
-            if(!dolly_warning_add(&warnings,"Restore compatibility",reason,"Proceed")) {
+            if(!dolly_warning_add(&warnings,DOLLY_TEXT(XFER_RESTORE_COMPAT),reason,DOLLY_TEXT(XFER_PROCEED))) {
                 problem="Cannot collect Restore compatibility warning.";
                 goto fail;
             }
@@ -1482,9 +2039,15 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 if(problem)goto fail;
             }
         }
-        input=t->image.blocks;
+        input=t->hfs_projection?t->resized_extent:t->image.blocks;
     } else {
-        if((!resize && length_of(&t->reader)!=t->target.length) || t->reader.sector_bytes!=disk->sector_bytes) {
+        if(whole_copy && !resume && t->reader.sector_bytes==512u && disk->sector_bytes==512u) {
+            problem=check_whole_apple_transfer(t->reader.source,t->target.length,
+                                       &apple_whole_source,&whole_apple);
+            if(problem)goto fail;
+        }
+        if((!apm_copy && !resize && !whole_apple && !device_disk_to_apple && !hfs_clone &&
+            length_of(&t->reader)!=t->target.length) || t->reader.sector_bytes!=disk->sector_bytes) {
             dolly_surface_log_decimal(a,length_of(&t->reader));
             dolly_surface_log_decimal(b,t->target.length);
             snprintf(reason,sizeof(reason),"Source: %s bytes, %lu B/sector.\n"
@@ -1529,16 +2092,91 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             problem="The source filesystem could not be isolated.";
             goto fail;
         }
-        if(dolly_block_open_backend(length_of(&t->reader),read_extent,keep_reader,
+        if(dolly_block_open_backend(length_of(&t->reader),
+                                    hfs_clone?read_hfs_clone_source:read_extent,keep_reader,
                                     t,&t->copy_extent)!=DOLLY_BLOCK_OK) {
             problem="Cannot allocate the copy source.";
             goto fail;
         }
         input=t->copy_extent;
-        if(!smart && !resize && disk->is_rdb_partition && disk->sector_bytes==512u) {
-            problem=check_shapeshifter_write(t,input,&apple_format);
+        if(device_disk_to_apple) {
+            const DollyAppleMedia flat=dolly_apple_media_probe(input,0,dolly_block_size(input));
+            if(!dolly_apple_media_is_volume(flat)) {
+                problem="The ShapeShifter partition has no verified flat Macintosh volume.";
+                goto fail;
+            }
+            problem=check_mac_system(t,input,&mac_system);
+            if(problem)goto fail;
+            if(!review_macintosh_warnings(parent,&warnings,&choice_review,mac_system,
+                    flat!=DOLLY_APPLE_HFS,0,NULL,0,NULL,NULL,NULL))goto cancel;
+            DollyEndpoint template={0};
+            if(!dolly_amiga_pick_titled_file(choice_review.retained_window?choice_review.retained_window:parent,
+                                             &template,"Select Macintosh driver template"))goto cancel;
+            t->image.blocks=input;
+            problem=dolly_amiga_restore_build_apple(&t->image,template.path);
+            if(problem){t->image.blocks=NULL;goto fail;}
+            t->copy_extent=NULL; /* Restore source owns both the slice and the generated view. */
+            input=t->image.blocks;
+            problem=check_whole_apple_transfer(input,t->target.length,&apple_whole_source,&whole_apple);
+            if(!problem)problem=dolly_amiga_guard_file_transfer(&warnings,t->image.template_lock,&disk->device,
+                                                                t->target.start,t->target.length);
             if(problem)goto fail;
         }
+        if(apm_copy) {
+            int cancelled=0;
+            problem=select_apm_transfer_volume(t,parent,input,&warnings,&cancelled);
+            if(cancelled)goto cancel;
+            if(problem)goto fail;
+            input=t->apm_extent;
+            verify=1;
+        }
+        if(hfs_clone) {
+            DollyHfsPluginResult result;
+            if(dolly_apple_media_probe(input,0,dolly_block_size(input))!=DOLLY_APPLE_HFS) {
+                problem="Clone and resize requires a flat HFS Standard source.";
+                goto fail;
+            }
+            problem=check_mac_system(t,input,&mac_system);
+            if(problem)goto fail;
+            if(!review_macintosh_warnings(parent,&warnings,&choice_review,mac_system,
+                                          0,1,NULL,0,NULL,NULL,NULL))goto cancel;
+            if(show_status)show_status("Checking HFS allocation and resize geometry...");
+            problem=dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_RESIZE_VIEW,input,
+                                        0,dolly_block_size(input),t->target.length/512u,&result);
+            if(problem)goto fail;
+            if(!result.view || dolly_block_size(result.view)!=t->target.length ||
+               !extent_anchors(disk->source,t->target.start,t->target.length,512u,disk->buffer,
+                               &apple_first,&apple_last)) {
+                problem="Cannot verify the HFS projection or destination anchors.";
+                goto fail;
+            }
+            t->resized_extent=result.view;
+            t->hfs_projection=DOLLY_HFS_PROJECTION_RESIZE;
+            input=t->resized_extent;
+            verify=1;
+        } else if(!smart && !resize && disk->is_rdb_partition && disk->sector_bytes==512u) {
+            problem=check_shapeshifter_write(t,input,&apple_format,0,0,&has_extended);
+            if(problem)goto fail;
+            if(!resume && (apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format))) {
+                problem=check_mac_system(t,input,&mac_system);
+                if(problem)goto fail;
+                if(!review_macintosh_warnings(parent,&warnings,NULL,mac_system,has_extended,1,NULL,0,NULL,NULL,NULL))goto cancel;
+            }
+        }
+    }
+    if(!whole_apple && t->target_partition_dos_type==UINT32_C(0x48465300) &&
+       dolly_apple_media_is_volume(apple_format) && shapeshifter_target_fit(t)>=DOLLY_SHAPE_DEVICE_320) {
+        if(resume || !apple_rdb_target_safe(disk)) {
+            problem="The ShapeShifter 3.20+ DeviceDisk range must be a verified, disjoint RDB partition. Start a new transfer.";
+            goto fail;
+        }
+        const int needs_io64=shapeshifter_target_fit(t)==DOLLY_SHAPE_DEVICE_320_IO64;
+        if(needs_io64 && !probe_extended_write(t,known_driver)) {
+            problem="Dolly could not qualify NSD READ64/WRITE64 for this destination. No sectors were written.";
+            goto fail;
+        }
+        t->shapeshifter_320=1;
+        verify=1;
     }
     if(resume) {
         uint32_t source_first,source_last,target_first,target_last;
@@ -1588,7 +2226,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     problem="Unsupported recovery request from the filesystem plugin.";
                     goto fail;
                 }
-                const int choice=choose_sfs_working_image(parent,plugin_plan.recovery_details,
+                const int choice=choose_sfs_working_image(parent,&choice_review,plugin_plan.recovery_details,
                                                            options&DOLLY_PLUGIN_RECYCLE_DIRECT);
                 if(choice<0) {
                     problem="Cannot prepare the SFS working image choices.";
@@ -1597,7 +2235,15 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                 if(!choice)goto cancel;
                 if(choice==SFS_EXPORT_IMAGE) {
                     DollyEndpoint working={0};
-                    if(!dolly_amiga_pick_file(parent,&working,1))goto cancel;
+                    if(!dolly_amiga_pick_file(choice_review.retained_window,&working,1))goto cancel;
+                    snprintf(reason,sizeof(reason),"Save a verified copy to %.200s. The source and "
+                             "the selected destination partition will not be modified.",working.path);
+                    if(!dolly_warning_add(&warnings,"Create working image",reason,DOLLY_TEXT(XFER_CREATE_IMAGE)) ||
+                       !dolly_warnings_prepend_kept(&warnings,&choice_review)) {
+                        problem="Cannot collect the SFS working image warnings.";
+                        goto fail;
+                    }
+                    if(!dolly_warnings_review(parent,&warnings))goto cancel;
                     dolly_amiga_plugin_close(&t->fs_plugin);
                     problem=prepare_sfs_export(t,input,&working,(uint32_t)smart_block);
                     if(problem)goto fail;
@@ -1614,7 +2260,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                         if(show_status)show_status("Checking SFS recycle-bin omission...");
                     } else if(choice==SFS_SELECT_IMAGE) {
                         DollyEndpoint working={0};
-                        if(!select_sfs_purged_image(t,&working,&problem)) {
+                        if(!select_sfs_purged_image(t,choice_review.retained_window,&working,&problem)) {
                             if(problem)goto fail;
                             goto cancel;
                         }
@@ -1652,6 +2298,13 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
                     .dos_type=t->reader.rdb_dos_type,.finding=add_plugin_finding,.context=&warnings};
                 problem=dolly_amiga_plugin_call(&t->fs_plugin,&preview,NULL);
                 if(problem)goto fail;
+                if(choice_review.retained_window) {
+                    if(!dolly_warnings_prepend_kept(&warnings,&choice_review)) {
+                        problem="Cannot collect the SFS analysis rows.";
+                        goto fail;
+                    }
+                    warnings.information_only=1;
+                }
                 resize_preview_ready=preview_only=1;
                 goto cancel;
             }
@@ -1668,84 +2321,162 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
 
     dolly_surface_log_decimal(a,t->target.start/disk->sector_bytes);
     transfer_bytes=dolly_block_size(input);
+    if(whole_apple) {
+        verify=1;
+        t->whole_apple=1;
+        apple_whole_target_type=dolly_apple_whole_disk(disk->source,&apple_whole_target);
+        if(apple_whole_target_type!=DOLLY_APPLE_UNKNOWN && apple_whole_target_type!=DOLLY_APPLE_APM) {
+            problem="The destination has an ambiguous, unsupported or unreadable Apple disk layout.";
+            goto fail;
+        }
+    }
     if(transfer_bytes>t->target.length)transfer_bytes=t->target.length;
     if(resize)transfer_bytes=t->target.length;
     unsigned warnings_before_volumes=warnings.count;
-    if(!t->image.apple_template && !collect_volume_overwrite_warnings(t,disk,transfer_bytes,&warnings)) {
+    if(!collect_volume_overwrite_warnings(t,disk,transfer_bytes,&warnings)) {
         problem="Cannot inspect volumes in the destination range.";
         goto fail;
     }
     int existing_volume=warnings.count!=warnings_before_volumes;
     dolly_surface_log_decimal(b,transfer_bytes/disk->sector_bytes);
-    if(t->image.apple_template) {
-        const DollyEndpoint *d=destination;
-        snprintf(reason,sizeof(reason),"Destination: \"%.135s\" (RDB partition %lu).\n"
-                 "Current contents: %s. RDB DosType: 0x%08lX.\n"
-                 "Write the Apple map, Macintosh driver and FileDisk over %s sectors from LBA %s.\n"
-                 "%sBack up the destination before proceeding.",
-                 d->path,(unsigned long)d->partition+1u,apple_target,(unsigned long)disk->rdb_dos_type,
-                 b,a,transfer_bytes<t->target.length?"Sectors after the Apple disk will remain untouched. ":"");
+    /* Abbreviate paths only in the review, not in the operation. Reserve
+     * room for the destructive suffix and fail closed if it cannot fit. */
+    char source_display[91],destination_display[96],erase_display[49];
+    const size_t source_room=whole_apple?81u:sizeof(source_display);
+    const size_t destination_room=whole_apple?81u:sizeof(destination_display);
+    warning_display_path(source_display,source_room,source->path);
+    warning_display_path(destination_display,destination_room,destination->path);
+    warning_display_path(erase_display,sizeof(erase_display),destination->path);
+    int reason_n;
+    if(whole_apple) {
+        reason_n=snprintf(reason,sizeof(reason),DOLLY_FORMAT(XFER4_APPROVE_APPLE,"%s\nSource: \"%.115s\"\nDestination: \"%.115s\"\n"
+                 "Write and verify %s sectors from LBA 0, including the complete Apple map and driver area. "
+                 "%sDestination layout: %s. Back up the destination before proceeding."),
+                 t->image.apple_template?DOLLY_TEXT(XFER4_BUILD_TITLE):DOLLY_TEXT(XFER4_COPY_APPLE),
+                 source_display,destination_display,b,transfer_bytes<t->target.length?
+                 DOLLY_TEXT(XFER4_APPLE_TAIL):"",
+                 apple_whole_target_type==DOLLY_APPLE_APM?"Apple Partition Map":table);
+    } else if(t->shapeshifter_320) {
+        const int large=!dolly_shapeshifter_file_fits(t->target.length);
+        const int high=shapeshifter_target_fit(t)==DOLLY_SHAPE_DEVICE_320_IO64;
+        reason_n=snprintf(reason,sizeof(reason),DOLLY_FORMAT(XFER_SHAPE_APPROVAL,"%s%s"
+                 "This DeviceDisk configuration works only with ShapeShifter 3.20 or newer "
+                 "by Laine Jones. Using it with ShapeShifter 3.11 may cause data loss.\n"
+                 "Source: %.90s\nDestination: %.110s\n"
+                 "Proceed overwrites %s sectors at LBA %s and verifies them after writing. "
+                 "Back up the destination and detach it from ShapeShifter first."),
+                 large?DOLLY_TEXT(XFER_SHAPE_LARGE):"",
+                 !high?"":t->target.start>=UINT64_C(0x100000000)?
+                     DOLLY_TEXT(XFER_SHAPE_HIGH):
+                     DOLLY_TEXT(XFER_SHAPE_CROSS),
+                 source_display,destination_display,b,a);
+    } else if(t->hfs_projection==DOLLY_HFS_PROJECTION_CONVERT) {
+        char omission[128]="";
+        if(hfs_omitted)snprintf(omission,sizeof(omission),
+            DOLLY_FORMAT(XFER_HFS_OMITTED_COUNT,"%u reviewed metadata entries will be omitted from the destination.\n"),
+            hfs_omitted);
+        reason_n=snprintf(reason,sizeof(reason),DOLLY_FORMAT(XFER_HFS_APPROVE_CONVERT,
+                 "Convert the HFS Plus FileDisk to HFS Standard.\n%s%s"
+                 "Destination: %.135s, starting at LBA %s. Overwrite %s sectors; the RDB is not rewritten.\n"
+                 "Read-back verification is required. No resume file will be available. "
+                 "Startup is not verified. ShapeShifter must be stopped or the guest disks detached."),
+                 hfs_name_mode==HFS_CONVERT_MACCE?DOLLY_TEXT(XFER_HFS_FILENAME_CE):
+                 hfs_name_mode==HFS_CONVERT_MACROMAN?DOLLY_TEXT(XFER_HFS_FILENAME_ROMAN):"",
+                 omission,destination_display,a,b);
+    } else if(t->hfs_projection) {
+        char original[21];
+        dolly_surface_log_decimal(original,dolly_block_size(hfs_clone?t->copy_extent:t->image.blocks)/512u);
+        reason_n=snprintf(reason,sizeof(reason),DOLLY_FORMAT(XFER4_APPROVE_HFS_RESIZE,"%s HFS Standard from %s to %s sectors.\n"
+                 "Destination: %.135s, starting at LBA %s. The RDB is not rewritten.\n"
+                 "Read-back verification is required. No resume file will be available. "
+                 "ShapeShifter must be stopped or the guest disks detached."),
+                 hfs_clone?DOLLY_TEXT(CLONE_RESIZE):DOLLY_TEXT(XFER4_RESIZE_FILEDISK),original,b,destination_display,a);
     } else if(resume) {
         char cursor[21],uncertain[21],remaining[21];
         dolly_surface_log_decimal(cursor,(t->target.start+resume->committed)/disk->sector_bytes);
         dolly_surface_log_decimal(uncertain,resume->uncertain/disk->sector_bytes);
         dolly_surface_log_decimal(remaining,(resume->bytes-resume->committed)/disk->sector_bytes);
-        snprintf(reason,sizeof(reason),"%s from checkpoint\nSource: %.135s\nDestination: %.135s\n"
+        reason_n=snprintf(reason,sizeof(reason),DOLLY_FORMAT(XFER4_APPROVE_RESUME,"%s from checkpoint\nSource: %.135s\nDestination: %.135s\n"
                  "Write %s sectors from destination LBA %s. Dolly will check the committed prefix "
                  "and read the %s uncertain sectors before writing. The uncertain batch is "
-                 "rewritten in full and verified.",
-                 restore?"Restore image":"Sector copy",source->path,destination->path,
+                 "rewritten in full and verified."),
+                 restore?DOLLY_TEXT(RESTORE_IMAGE):DOLLY_TEXT(SECTOR_COPY),source_display,destination_display,
                  remaining,cursor,uncertain);
     } else if(whole_copy || whole_restore)
-        snprintf(reason,sizeof(reason),"%s of entire disk\nSource: \"%.135s\"\n"
+        reason_n=snprintf(reason,sizeof(reason),DOLLY_FORMAT(XFER4_APPROVE_WHOLE,"%s of entire disk\nSource: \"%.135s\"\n"
                  "Destination: \"%.135s\"\n"
                  "Partition table on the disk to be overwritten: %s.\n"
-                 "Write %s sectors starting at LBA 0. Verification: %s.",
-                 restore?"Restore image":"Sector copy",source->path,destination->path,table,b,verify?"on":"off");
+                 "Write %s sectors starting at LBA 0. Verification: %s."),
+                 restore?DOLLY_TEXT(RESTORE_IMAGE):DOLLY_TEXT(SECTOR_COPY),source_display,destination_display,table,b,verify?DOLLY_TEXT(XFER4_VERIFY_ON):DOLLY_TEXT(XFER4_VERIFY_OFF));
     else if(resize) {
         char from[40],to[40];
         dolly_format_block_amount(from,dolly_block_size(input)/smart_block,(uint32_t)smart_block);
         dolly_format_block_amount(to,t->target.length/smart_block,(uint32_t)smart_block);
-        snprintf(reason,sizeof(reason),"Clone and resize\nSource: %.120s\nDestination: %.120s\n"
+        reason_n=snprintf(reason,sizeof(reason),DOLLY_FORMAT(XFER4_APPROVE_RESIZE,"Clone and resize\nSource: %.120s\nDestination: %.120s\n"
                  "%s to %s. %s\nWrites the entire destination partition. "
-                 "Read-back verification: %s. The partition table is preserved.",
-                 source->path,destination->path,from,to,resize_details,verify?"on":"off");
+                 "Read-back verification: %s. The partition table is preserved."),
+                 source_display,destination_display,from,to,resize_details,verify?DOLLY_TEXT(XFER4_VERIFY_ON):DOLLY_TEXT(XFER4_VERIFY_OFF));
     } else if(smart) {
         char allocated[40],skipped[40],ranges[21];
         dolly_format_block_amount(allocated,smart_report.used,smart_report.block_bytes);
         dolly_format_block_amount(skipped,smart_report.blocks-smart_report.used,smart_report.block_bytes);
         dolly_surface_log_decimal(ranges,smart_report.copy_runs);
-        snprintf(reason,sizeof(reason),"Smart Copy\nSource: %.125s\nDestination: %.125s\n"
+        reason_n=snprintf(reason,sizeof(reason),DOLLY_FORMAT(XFER4_APPROVE_SMART,"Smart Copy\nSource: %.125s\nDestination: %.125s\n"
                  "Write %s occupied or reserved blocks in %s ranges. Verification: %s.\n"
-                 "Skip %s free blocks. Their previous destination content will remain.%s",
-                 source->path,destination->path,allocated,ranges,verify?"on":"off",skipped,
-                 smart_family==DOLLY_ALLOCATION_PFS?"\nDeleted file data in free blocks is excluded.":
+                 "Skip %s free blocks. Their previous destination content will remain.%s"),
+                 source_display,destination_display,allocated,ranges,verify?DOLLY_TEXT(XFER4_VERIFY_ON):DOLLY_TEXT(XFER4_VERIFY_OFF),skipped,
+                 smart_family==DOLLY_ALLOCATION_PFS?DOLLY_TEXT(XFER4_SMART_PFS):
                  smart_family==DOLLY_ALLOCATION_SFS && start_of(&t->reader)!=t->target.start?
-                     "\nBoth SFS roots will be updated for the destination position.":"");
+                     DOLLY_TEXT(XFER4_SMART_SFS):"");
     } else
-        snprintf(reason,sizeof(reason),"%s\nSource: %.160s\nDestination: %.160s\n"
-                 "Write %s sectors starting at LBA %s. Verification: %s.",
-                 restore?"Restore image":"Sector copy",source->path,destination->path,b,a,
-                 verify?"on":"off");
+        reason_n=snprintf(reason,sizeof(reason),DOLLY_FORMAT(XFER4_APPROVE_RAW,"%s\nSource: %.160s\nDestination: %.160s\n"
+                 "Write %s sectors starting at LBA %s. Verification: %s."),
+                 restore?DOLLY_TEXT(RESTORE_IMAGE):DOLLY_TEXT(SECTOR_COPY),source_display,destination_display,b,a,
+                 verify?DOLLY_TEXT(XFER4_VERIFY_ON):DOLLY_TEXT(XFER4_VERIFY_OFF));
+    if(reason_n<0 || (size_t)reason_n>=sizeof(reason)) {
+        problem=DOLLY_TEXT(XFER4_WARNING_LIMIT);
+        goto fail;
+    }
+    /* The summary may shorten paths to preserve the destructive suffix.
+     * Keep an unambiguous full-identity row in the same review. */
+    if(strlen(source->path)>=source_room ||
+       strlen(destination->path)>=destination_room ||
+       (!t->shapeshifter_320 && strlen(destination->path)>=sizeof(erase_display))) {
+        char full_paths[640];
+        const int paths_n=snprintf(full_paths,sizeof(full_paths),"%s: %s\n%s: %s",
+                                   DOLLY_TEXT(SOURCE),source->path,
+                                   DOLLY_TEXT(DESTINATION),destination->path);
+        if(paths_n<0 || (size_t)paths_n>=sizeof(full_paths) ||
+           !dolly_warning_add(&warnings,DOLLY_TEXT(XFER4_ENDPOINTS_TITLE),full_paths,NULL)) {
+            problem=DOLLY_TEXT(XFER4_WARNING_LIMIT);
+            goto fail;
+        }
+    }
     if(!snapshot_destination_mounts(t)) {
         problem=t->failure?t->failure:"Cannot collect warnings about mounted filesystems.";
         goto fail;
     }
-    {
-        size_t used=strlen(reason);
-        snprintf(reason+used,sizeof(reason)-used,
-                 "\nClicking on Proceed will irreversibly wipe data from %.120s."
-                 "\nDestination filesystems will be taken offline automatically.%s",
-                 destination->path,existing_volume || t->image.apple_template?"":" Back up the destination first.");
+    if(!t->shapeshifter_320) {
+        const size_t used=(size_t)reason_n;
+        const int suffix=snprintf(reason+used,sizeof(reason)-used,
+                 DOLLY_FORMAT(XFER4_APPROVE_ERASE,"\nClicking on %s will irreversibly wipe data from %.120s."
+                 "\nDestination filesystems will be taken offline automatically.%s"),
+                 resume?DOLLY_TEXT(RESUME):DOLLY_TEXT(XFER_PROCEED),erase_display,
+                 existing_volume || t->image.apple_template?"":DOLLY_TEXT(XFER4_BACKUP));
+        if(suffix<0 || (size_t)suffix>=sizeof(reason)-used) {
+            problem=DOLLY_TEXT(XFER4_WARNING_LIMIT);
+            goto fail;
+        }
     }
-    write_warning=dolly_warning_add(&warnings,resize?"Clone and resize plan":
-                                    smart?"Smart Copy plan":"Overwrite destination",
-                                    reason,"Proceed");
+    write_warning=dolly_warning_add(&warnings,t->shapeshifter_320?DOLLY_TEXT(XFER_SHAPE_REQUIRED):
+                                    resize?DOLLY_TEXT(XFER_CLONE_PLAN):
+                                    smart?DOLLY_TEXT(XFER_SMART_PLAN):resume?DOLLY_TEXT(XFER_RESUME_PLAN):DOLLY_TEXT(XFER_OVERWRITE),
+                                    reason,DOLLY_TEXT(XFER_PROCEED));
     if(!write_warning) {
         problem="Cannot collect destination overwrite warning.";
         goto fail;
     }
-    if(t->image.apple_template ||
+    if(whole_apple || t->shapeshifter_320 || t->image.apple_template || t->hfs_projection ||
        (plugin_requirements&DOLLY_PLUGIN_DELAY_WRITE_APPROVAL) ||
        (!existing_volume && (plugin_requirements&DOLLY_PLUGIN_DELAY_IF_UNCONFIRMED)))
         write_warning->delay_seconds=10u;
@@ -1768,7 +2499,25 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     }
     t->minimum_opens=1u+(!restore && !strcasecmp(t->reader.device.driver,t->device.driver));
     t->expected_opens=t->minimum_opens;
-    if(!dolly_warnings_review(parent,&warnings)) {
+    /* A large review may exceed the built-in list once safety checks
+     * have been added. In that case keep every write warning, not the
+     * already resolved image-part rows. */
+    if(parts_review.count>DOLLY_WARNING_MAX-warnings.count)
+        dolly_warnings_clear(&parts_review);
+    if(!dolly_warnings_prepend_kept(&warnings,&parts_review) ||
+       !dolly_warnings_prepend_kept(&warnings,&choice_review)) {
+        problem="Cannot collect all transfer warnings.";
+        goto fail;
+    }
+    if(resume) {
+        warnings.action_all=DOLLY_TEXT(RESUME);
+        warnings.action_all_summary=write_warning;
+        /* Keep the pre-existing wait for every destructive warning. The
+         * countdown now runs in this one review, no matter which row is open. */
+        for(unsigned i=0;i<warnings.count;++i)
+            if(!warnings.items[i]->confirmed)warnings.action_all_delay+=warnings.items[i]->delay_seconds;
+    }
+    if(dolly_warnings_review(parent,&warnings)<=0) {
         if(t->failure) {
             problem=t->failure;
             goto fail;
@@ -1792,16 +2541,16 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         problem="Media geometry or partition selection changed. Query and select it again.";
         goto fail;
     }
-    if(whole_copy || whole_restore) {
+    if(whole_copy || whole_restore || device_disk_to_apple) {
         describe_partition_table(disk,live_table);
         if(strcmp(table,live_table)) {
             problem="Destination partition table changed during confirmation. Start again.";
             goto fail;
         }
     }
-    if(!smart && !resize && !whole_copy && !whole_restore &&
+    if(!smart && !resize && !whole_copy && !whole_restore && !device_disk_to_apple &&
        (!rdb_or_empty(disk,destination,"Destination",reason,sizeof(reason)) ||
-       (!restore && !rdb_or_empty(&t->reader,source,"Source",reason,sizeof(reason))))) {
+       (!restore && !apm_copy && !rdb_or_empty(&t->reader,source,"Source",reason,sizeof(reason))))) {
         problem=reason;
         goto fail;
     }
@@ -1814,8 +2563,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         problem="Cannot allocate the destination assessment reader.";
         goto fail;
     }
-    /* The validation pass will read the full DOLY source, including its
-     * last sector. Avoid indexing a large final part just to read its tail. */
+    /* A DOLY validation pass reads the entire input later. Avoid
+     * indexing a large final part here just to read its tail. */
     if(!extent_anchors(input,0,t->image.is_dly?t->target.sector_bytes:dolly_block_size(input),
                        t->target.sector_bytes,t->buffer,&first,&last) ||
        first!=t->source_first_crc || last!=t->source_last_crc ||
@@ -1833,28 +2582,71 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         }
         t->target_first_crc=resume->target.first_crc;
     }
+    if(t->shapeshifter_320 && !apple_rdb_target_safe(disk)) {
+        problem="The ShapeShifter 3.20+ destination changed after confirmation.";
+        goto fail;
+    }
+    if(t->apple_selection.entry) {
+        if(!dolly_apple_volume_still_selected(t->apm_original,&t->apple_selection)) {
+            problem="The selected Apple partition changed during confirmation.";
+            goto fail;
+        }
+        if(!apple_rdb_target_safe(disk)) {
+            problem="The ShapeShifter destination partition no longer has a safe, disjoint range.";
+            goto fail;
+        }
+    }
     if(apple_format==DOLLY_APPLE_APM || dolly_apple_media_is_volume(apple_format)) {
         DollyAppleMedia checked;
-        problem=check_shapeshifter_write(t,input,&checked);
+        int checked_extended=0;
+        problem=check_shapeshifter_write(t,input,&checked,0,0,&checked_extended);
         if(problem)goto fail;
-        if(checked!=apple_format) {
+        if(checked!=apple_format || checked_extended!=has_extended) {
             problem="The Macintosh layout changed during confirmation.";
             goto fail;
+        }
+        if(!resume) {
+            DollyMacSystem again;
+            problem=check_mac_system(t,t->hfs_projection==DOLLY_HFS_PROJECTION_CONVERT?
+                                     t->image.blocks:input,&again);
+            if(problem)goto fail;
+            if(!t->hfs.view)dolly_amiga_hfs_close(&t->hfs);
+            if((dolly_mac_system_newer_than_81(again) || dolly_mac_system_newer_than_81(mac_system) ||
+                mac_system.status==DOLLY_MAC_SYSTEM_VERSION_FOUND) &&
+               (again.status!=mac_system.status || again.major!=mac_system.major ||
+                again.minor!=mac_system.minor || again.patch!=mac_system.patch)) {
+                problem="The Macintosh system version changed during confirmation.";
+                goto fail;
+            }
         }
         if(!smart_rdb_unchanged(disk)) {
             problem="The ShapeShifter destination RDB partition changed during confirmation.";
             goto fail;
         }
     }
-    if(t->image.apple_template) {
-        char checked[170];
-        describe_import_target(locked_reader,t->target.start,t->target.length,checked);
-        if(t->target_first_crc!=apple_first || t->target_last_crc!=apple_last ||
-           strcmp(checked,apple_target)) {
-            problem="Destination partition or filesystem changed during confirmation.";
+    if(hfs_clone && (t->target_first_crc!=apple_first || t->target_last_crc!=apple_last ||
+                    !apple_rdb_target_safe(disk) || !apple_rdb_target_safe(&t->reader) ||
+                    !smart_rdb_unchanged(disk) || !smart_rdb_unchanged(&t->reader) ||
+                    !dolly_amiga_read_guard_check(t->reader.mount_guard))) {
+        problem="The reviewed HFS source or destination changed. No sectors were written.";
+        goto fail;
+    }
+    if(whole_apple) {
+        DollyAppleWholeDisk checked_source,checked_target;
+        if(dolly_apple_whole_disk(input,&checked_source)!=DOLLY_APPLE_APM ||
+           !apple_same_map(apple_whole_source,checked_source) ||
+           dolly_apple_whole_disk(locked_reader,&checked_target)!=apple_whole_target_type ||
+           !apple_same_map(apple_whole_target,checked_target) ||
+           (device_disk_to_apple && !smart_rdb_unchanged(&t->reader))) {
+            problem="The reviewed Apple layout or source partition changed. No sectors were written.";
             goto fail;
         }
     } else if(restore) {
+        if(t->hfs_projection &&
+           (t->target_first_crc!=apple_first || t->target_last_crc!=apple_last)) {
+            problem="Destination changed during HFS confirmation.";
+            goto fail;
+        }
         DollyRestoreAssessment checked=assess_image(t,locked_reader,destination);
         if(checked.decision!=approval.decision || checked.size!=approval.size ||
            strcmp(checked.reason,approval.reason)) {
@@ -1924,7 +2716,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         problem="Destination driver refused CMD_UPDATE. No sectors were written.";
         goto fail;
     }
-    if(restore?dolly_restore_transfer_init_prefix(&t->job,input,t->target.length,
+    if((restore || apm_copy || whole_apple)?dolly_restore_transfer_init_prefix(&t->job,input,t->target.length,
                    t->target.sector_bytes,batch,t,write_extent,verify):
                dolly_restore_transfer_init(&t->job,input,t->target.length,
                    t->target.sector_bytes,batch,t,write_extent,verify)) {
@@ -1942,7 +2734,8 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             if(type==UINT32_C(0x50465303) || type==UINT32_C(0x53465300) || type==UINT32_C(0x53465302))
                 t->allocation_family=dolly_allocation_family(type);
         }
-        if(t->image.is_dly)t->job.source_check_bytes=dolly_block_size(input);
+        if(t->image.is_dly || t->hfs_projection || t->apple_selection.entry || whole_apple)
+            t->job.source_check_bytes=dolly_block_size(input);
         if(resume) {
             if(t->job.bytes!=resume->bytes ||
                !dolly_restore_transfer_set_resume(&t->job,resume->committed,resume->uncertain,
@@ -1962,18 +2755,24 @@ fail:
         problem=reason;
     }
 cancel:
+    dolly_warnings_clear(&choice_review);
+    dolly_warnings_clear(&parts_review);
+    free(hfs_losses);
     if(!preview_only && !problem && !t->failure && show_status)
-        show_status("Cancelling transfer. Restoring source access...");
+        show_status(DOLLY_TEXT(XFER_CANCEL_TRANSFER));
     if(!resize_preview_ready)dolly_warnings_clear(&warnings);
     dolly_block_close(locked_reader);
-    if(!t->failure)t->failure=problem?"Transfer blocked.":"Transfer cancelled.";
+    if(!t->failure)t->failure=problem?DOLLY_TEXT(XFER_TRANSFER_BLOCKED):DOLLY_TEXT(XFER_TRANSFER_CANCELLED);
     if(disk) {
         dolly_surface_close(disk);
         free(disk);
     }
     dolly_amiga_transfer_close(t);
-    if(problem)dolly_amiga_easy_request(parent,restore?"Dolly - Restore blocked":"Dolly - Copy blocked",
-                                       problem,"OK",NULL,NULL);
+    if(problem) {
+        if(resume)dolly_warnings_blocked(parent,DOLLY_TEXT(MAIN_RESUME_BLOCKED),problem);
+        else dolly_amiga_easy_request(parent,restore?"Dolly - Restore blocked":"Dolly - Copy blocked",
+                                      problem,"OK",NULL,NULL);
+    }
     if(preview_only) {
         if(resize_preview_ready) {
             (void)dolly_warnings_review(parent,&warnings);
@@ -1998,11 +2797,51 @@ int dolly_amiga_transfer_resume(DollyAmigaTransfer *t,struct Window *parent,
                          resume->restoring,0,NULL,show_status,resume);
 }
 
+/* HFS' bitmap reader works in bytes. Keep all device I/O sector aligned
+ * and constrain this view to the already confirmed partition. */
+static DollyBlockReadResult read_hfs_target(void *context,uint64_t offset,void *data,size_t bytes) {
+    DollyAmigaTransfer *t=context;
+    unsigned char *out=data,sector[512];
+    const uint64_t start=t->target.start;
+    size_t done=0;
+    if(offset>t->target.length || bytes>t->target.length-offset)
+        return (DollyBlockReadResult){DOLLY_BLOCK_ERANGE,0};
+    while(done<bytes) {
+        const size_t within=(size_t)((offset+done)%512u),left=bytes-done;
+        if(!within && left>=512u) {
+            const size_t batch=left-left%512u;
+            DollyBlockReadResult r=read_target(t,start+offset+done,out+done,batch);
+            if(r.status!=DOLLY_BLOCK_OK)return (DollyBlockReadResult){r.status,done+r.bytes_read};
+            done+=batch;
+        } else {
+            const size_t n=left<512u-within?left:512u-within;
+            DollyBlockReadResult r=read_target(t,start+offset+done-within,sector,512u);
+            if(r.status!=DOLLY_BLOCK_OK)return (DollyBlockReadResult){r.status,done};
+            memcpy(out+done,sector+within,n);
+            done+=n;
+        }
+    }
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,done};
+}
+
 void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
     DollyRestoreTransferState state=dolly_restore_transfer_step(&t->job,t->buffer,t->target.bounce_bytes);
     if(state==DOLLY_RESTORE_FINISHED && t->sfs_export) {
         t->failure=dolly_amiga_raw_output_close(&t->sfs_export,1);
         if(t->failure)t->job.state=DOLLY_RESTORE_WRITE_FAILED;
+        return;
+    }
+    if(state==DOLLY_RESTORE_FINISHED && t->hfs_projection && !t->failure) {
+        DollyBlockSource *target=NULL;
+        DollyHfsPluginResult result;
+        if(!target_idle(t) ||
+           dolly_block_open_backend(t->target.length,read_hfs_target,keep_reader,t,&target)!=DOLLY_BLOCK_OK ||
+           dolly_amiga_hfs_call(&t->hfs,DOLLY_HFS_OP_AUDIT,target,0,t->target.length,0,&result) ||
+           result.audit_status!=DOLLY_HFS_AUDIT_OK || !result.detail.audit.ownership_scanned) {
+            t->failure=DOLLY_TEXT(XFER_HFS_FINAL_AUDIT_FAILED);
+            t->job.state=DOLLY_RESTORE_WRITE_FAILED;
+        }
+        dolly_block_close(target);
         return;
     }
     if(state==DOLLY_RESTORE_FINISHED && (t->resizing || t->fs_plugin.plan) && !t->failure) {
@@ -2032,26 +2871,30 @@ void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
     }
     if(state==DOLLY_RESTORE_READ_FAILED && !t->failure) {
         if(t->job.resume_target_failed)
-            t->failure="Checkpoint destination differs or cannot be read. Resume did not write any sectors.";
+            t->failure=DOLLY_TEXT(DIAG_RESUME_TARGET);
         else if(t->job.resume_read && t->job.source_checked<t->job.source_check_bytes)
-            t->failure="Checkpoint source validation failed. Resume did not write any sectors.";
+            t->failure=DOLLY_TEXT(DIAG_RESUME_SOURCE);
+        else if(t->job.source_checked<t->job.source_check_bytes && t->whole_apple)
+            t->failure=DOLLY_TEXT(DIAG_APPLE_CHECK);
+        else if(t->job.source_checked<t->job.source_check_bytes && t->hfs_projection)
+            t->failure=DOLLY_TEXT(DIAG_HFS_CHECK);
         else if(t->job.source_checked<t->job.source_check_bytes) {
             uint32_t parts,part=dolly_amiga_restore_failed_part(&t->image,&parts);
             if(part) {
                 snprintf(t->validation_failure,sizeof(t->validation_failure),
-                         "IFF DOLY part %lu/%lu failed validation. No sectors were written.",
+                         DOLLY_FORMAT(DIAG_DOLY_PART,"IFF DOLY part %lu/%lu failed validation. No sectors were written."),
                          (unsigned long)part,(unsigned long)parts);
                 t->failure=t->validation_failure;
-            } else t->failure="IFF DOLY validation failed. No sectors were written.";
-        } else t->failure=dolly_block_status_name(t->job.read_status);
+            } else t->failure=DOLLY_TEXT(DIAG_DOLY_CHECK);
+        } else t->failure=dolly_amiga_block_diagnostic(t->job.read_status);
     }
     else if(state==DOLLY_RESTORE_WRITE_FAILED && !t->failure) {
         switch(t->job.write_status) {
-        case DOLLY_WRITE_REJECTED:t->failure="Write rejected before submission.";break;
-        case DOLLY_WRITE_FLUSH_FAILED:t->failure="Destination flush failed.";break;
-        case DOLLY_WRITE_VERIFY_FAILED:t->failure="Destination readback failed.";break;
-        case DOLLY_WRITE_MISMATCH:t->failure="Destination readback differs.";break;
-        default:t->failure="Destination write failed or was short.";break;
+        case DOLLY_WRITE_REJECTED:t->failure=DOLLY_TEXT(XFER_WRITE_REJECTED);break;
+        case DOLLY_WRITE_FLUSH_FAILED:t->failure=DOLLY_TEXT(XFER_WRITE_FLUSH_FAILED);break;
+        case DOLLY_WRITE_VERIFY_FAILED:t->failure=DOLLY_TEXT(XFER_WRITE_VERIFY_FAILED);break;
+        case DOLLY_WRITE_MISMATCH:t->failure=DOLLY_TEXT(XFER_WRITE_MISMATCH);break;
+        default:t->failure=DOLLY_TEXT(XFER_WRITE_FAILED);break;
         }
     }
 }
@@ -2297,8 +3140,8 @@ static int apply_clone_name_group(DollyAmigaTransfer *t,CloneName *entries,unsig
            clone_fingerprint(t->buffer,entry->bytes)!=entry->fingerprint)
             goto changed;
         if(!update_clone_name(t,kind,entry)) {
-            dolly_amiga_easy_request(t->parent,"Dolly - Rename incomplete",
-                "The copy completed. The destination name could not be updated safely.",
+            dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_RENAME_INCOMPLETE),
+                DOLLY_TEXT(XFER_RENAME_UNSAFE),
                 "OK",NULL,NULL);
             return 0;
         }
@@ -2307,16 +3150,16 @@ static int apply_clone_name_group(DollyAmigaTransfer *t,CloneName *entries,unsig
                                    "Writing and verifying RDB device name...");
         if(dolly_amiga_write_batch(&t->target,entry->offset-t->target.start,
                                   t->buffer,entry->bytes,1)!=DOLLY_WRITE_VERIFIED) {
-            dolly_amiga_easy_request(t->parent,"Dolly - Rename incomplete",
-                "The copy completed. A destination metadata write failed verification. Inspect the destination before mounting it.",
+            dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_RENAME_INCOMPLETE),
+                DOLLY_TEXT(XFER_RENAME_WRITE_UNVERIFIED),
                 "OK",NULL,NULL);
             return 0;
         }
     }
     return 1;
 changed:
-    dolly_amiga_easy_request(t->parent,"Dolly - Rename incomplete",
-        "The copy completed. Dolly stopped renaming because the destination or DOS names changed.",
+    dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_RENAME_INCOMPLETE),
+        DOLLY_TEXT(XFER_RENAME_TARGET_CHANGED),
         "OK",NULL,NULL);
     return 0;
 }
@@ -2510,8 +3353,8 @@ static void mount_clone_destinations(DollyAmigaTransfer *t,DollyNativePartitionM
     size_t written=0,buffer_bytes=512u;
     if(!count) {
         t->mount_skipped=1;
-        dolly_amiga_easy_request(t->parent,"Dolly - Destination volumes",
-            "No complete supported volume was available for mounting.","OK",NULL,NULL);
+        dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_DEST_VOLUMES),
+            DOLLY_TEXT(XFER_NO_MOUNTABLE_VOLUME),"OK",NULL,NULL);
         return;
     }
     /* Revalidation reads metadata only. Leave the transfer buffers' RAM
@@ -2542,8 +3385,8 @@ static void mount_clone_destinations(DollyAmigaTransfer *t,DollyNativePartitionM
        dolly_amiga_open_device(&opts,&source)!=DOLLY_BLOCK_OK ||
        !(ExpansionBase=(struct ExpansionBase *)OpenLibrary("expansion.library",36))) {
         t->mount_skipped=count;
-        dolly_amiga_easy_request(t->parent,"Dolly - Destination volumes",
-            "Could not revalidate the destination or open the mounting resources.","OK",NULL,NULL);
+        dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_DEST_VOLUMES),
+            DOLLY_TEXT(XFER_MOUNT_REVALIDATION_FAILED),"OK",NULL,NULL);
         goto done;
     }
     details[0]=0;
@@ -2563,7 +3406,7 @@ static void mount_clone_destinations(DollyAmigaTransfer *t,DollyNativePartitionM
         written=strlen(details);
     }
     if(t->mount_skipped)
-        dolly_amiga_easy_request(t->parent,"Dolly - Destination mounting",details,"OK",NULL,NULL);
+        dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_DEST_MOUNTING),details,"OK",NULL,NULL);
 done:
     if(ExpansionBase)CloseLibrary((struct Library *)ExpansionBase);
     ExpansionBase=NULL;
@@ -2679,9 +3522,9 @@ review:
     }
     goto done;
 report:
-    dolly_amiga_easy_request(t->parent,"Dolly - Name review unavailable",
-        "The copy completed. Dolly could not prepare the name review.", "OK",NULL,NULL);
-    if(!reviewed)dolly_amiga_easy_request(t->parent,"Dolly - Transfer complete",summary,"OK",NULL,NULL);
+    dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_NAME_REVIEW_UNAVAILABLE),
+        DOLLY_TEXT(XFER_NAME_REVIEW_FAILED), "OK",NULL,NULL);
+    if(!reviewed)dolly_amiga_easy_request(t->parent,DOLLY_TEXT(XFER_TRANSFER_COMPLETE),summary,"OK",NULL,NULL);
 done:
     dolly_warnings_clear(&warnings);
     free(candidates);

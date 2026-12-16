@@ -1,0 +1,1130 @@
+SETTINGS	Réglages
+IO_OVERRIDE	Paramètres E/S...
+PROJECT	Projet
+RESUME_OPERATION	Reprendre...
+ABOUT	À propos...
+SURFACE_SCAN	Test de surface
+INFORMATION	Informations
+COPY	Copier
+RESTORE_IMAGE	Restaurer l'image
+CREATE_IMAGE	Créer une image
+DISK_VET	Disk Vet
+RAW_IMAGE	Image RAW
+NOT_COMPRESSED	Sans compression
+FAST	Rapide
+COMPACT	Compacte
+SECTOR_COPY	Secteur par secteur
+SMART_COPY	Smart Copy
+CLONE_RESIZE	Cloner et ajuster
+FS_AUDIT	Vérif. du système
+RDB_RECOVERY	Récupération RDB
+UNDELETE	Récup. de fichiers
+VALIDATE_FFS	Valider OFS/FFS
+UNFORMAT	Annuler formatage
+OPERATION	Opération
+SOURCE	Source
+DESTINATION	Destination
+PHYSICAL_DEVICE	Périphérique phys.
+LOGICAL_DEVICE	Périphérique log.
+PARTITION	Partition
+FILE	Fichier
+SOURCE_BUTTON	Source...
+DESTINATION_BUTTON	Destination...
+START	Lancer
+PAUSE	Pause
+RESUME	Reprendre
+STOP	Arrêter
+DETAILS	Détails
+OPERATION_CONTROL	Commandes
+STATUS	État
+PROGRESS	Progression :
+NOT_REQUIRED	<non requis>
+CONVERT_TO_FLAT	Convertir en RAW
+CONVERT_TO_DLY	Convertir en DOLY
+CONVERT_IMAGE	Convertir l'image
+USE	Utiliser
+CANCEL	Annuler
+QUERY	Interroger
+DEVICE	Pilote
+UNIT	Unité
+OBJECT_INFO	Infos sur l'objet
+BROWSE_FILE	Choisir un fichier...
+PICK_SOURCE_DEVICE	Dolly - choisir le périphérique physique source
+PICK_SOURCE_LOGICAL	Dolly - choisir le périphérique logique source
+PICK_SOURCE_PART	Dolly - choisir la partition source
+PICK_SOURCE_FILE	Dolly - choisir le fichier source
+PICK_TARGET_DEVICE	Dolly - choisir le périphérique physique de destination
+PICK_TARGET_LOGICAL	Dolly - choisir le périphérique logique de destination
+PICK_TARGET_PART	Dolly - choisir la partition de destination
+PICK_TARGET_FILE	Dolly - choisir le fichier de destination
+SELECTED_FILE	Fichier sélectionné
+SELECTED_DEVICE	Périphérique choisi
+FILE_INFO	Infos sur le fichier
+REGISTERED_DOS	Périphériques DOS (lecture seule)
+CHOOSE_DRIVER	Choisir un pilote
+DIALOG_RISK	Vous continuez à vos risques.\nUne erreur peut entraîner une perte de données. Sauvegardez d'abord la destination.
+DIALOG_CHOICES_DELAY	Choix dans %u s
+DIALOG_PROCEED_DELAY	Suite dans %u s
+DIALOG_CONTINUE	Continuer
+DIALOG_UNFORMAT_NO_WRITE	Après annulation du formatage, l'écriture est désactivée sur ce disque. Dolly ne peut pas encore vérifier que le système de fichiers sera écrit sans risque avant la restauration du DosType.
+DIALOG_NO_SECTORS	%s\n\nAucun secteur n'a été écrit.
+DIALOG_UNFORMAT_BLOCK	Annuler le formatage - impossible de continuer
+DIALOG_MOUNT	Monter les volumes cibles
+DIALOG_SAVE_RESTORE	Enregistrer le fichier de reprise
+DIALOG_SELECT_FILE	Choisir un fichier...
+DIALOG_PROCEED	Continuer
+DIALOG_MORE	Plus
+DIALOG_KEEP	Conserver
+DIALOG_CLOSE	Fermer
+DIALOG_DEST_WIDTH	+ Destination
+DIALOG_REVIEW	Dolly - vérifier les avertissements
+DIALOG_TRANSFER_PREP	Préparation du transfert...
+DIALOG_DETAILS_LINE	\n\nDétails :\n
+DIALOG_BLOCKED	Opération bloquée
+DIALOG_BYPASS_4G	Contourner la limite de 4 Gio de scsi.device
+DIALOG_VERIFY_WRITES	Vérifier l'écriture en relisant les secteurs
+DIALOG_HIDE_SPEED	Masquer l'alerte de vitesse (même unité)
+DIALOG_ALLOW_RANGE	Autoriser les partitions hors limites
+DIALOG_MOUNT_DEFAULT	Monter les volumes cibles par défaut
+DIALOG_SAVE	Sauver
+DIALOG_RESET_AUTO	Rétablir Auto
+DIALOG_HELP_MASK	Mask limite les adresses DMA du périphérique.
+DIALOG_HELP_BUF	BufMemType choisit la mémoire des tampons E/S.
+DIALOG_HELP_MAX	MaxTransfer limite la taille d'un transfert.
+DIALOG_HELP_64	Utiliser READ64 si l'ancien pilote le déclare.
+DIALOG_HELP_VERIFY	Comparer les secteurs écrits aux données source.
+DIALOG_HELP_SPEED	Masquer l'alerte de vitesse pour la même unité.
+DIALOG_HELP_RANGE	Lire les partitions source au-delà de la limite du pilote.
+DIALOG_HELP_MOUNT	Présélectionner le montage avant l'écriture.
+DIALOG_HELP_SAVE	Sauver les modifications dans les préférences.
+DIALOG_HELP_RESET	Effacer les valeurs de cette unité, puis sauver.
+DIALOG_HELP_CLOSE	Fermer les réglages sans sauver.
+DIALOG_HELP_CENTER	Centrer les dialogues sur la fenêtre parente.
+DIALOG_PAGE_IO	E/S périphérique
+DIALOG_OPTIONS	Options
+DIALOG_CENTER	Centrer les requêtes Intuition
+DIALOG_SCREEN_FONT	<police écran>
+DIALOG_SYSTEM_FONT	<police système>
+DIALOG_INTERFACE_FONT	Police de l'interface...
+DIALOG_LOG_FONT	Police du journal...
+DIALOG_FONT_DEFAULT	Police par défaut
+DIALOG_HELP_DEFAULT	Pointez une commande pour voir sa fonction.
+DIALOG_SETTINGS_UNIT	Réglages Dolly - %s / unité %lu
+DIALOG_SETTINGS_TITLE	Réglages Dolly
+DIALOG_LEGEND_AUTO	Vide = Auto. Décimal ou 0x hex.
+DIALOG_LEGEND_SOURCE	Choisissez une source pour modifier ses E/S.
+DIALOG_SAVE_PREFS_ERR	Impossible de sauver les préférences.
+DIALOG_IO_ERR	Réglages E/S invalides ou indisponibles.
+DIALOG_PREFS_READ	Dolly n'a pas pu lire les préférences. Les valeurs par défaut seront utilisées.
+DIALOG_PREFS_PATH	Le chemin PREFS est invalide. Les valeurs par défaut seront utilisées.
+DIALOG_PREFS_VERSION	La version du fichier de préférences est incompatible.\nLes valeurs par défaut seront utilisées.
+DIALOG_LOG_FONT_TITLE	Dolly - police du journal (chasse fixe)
+DIALOG_GUI_FONT_TITLE	Dolly - choisir la police de l'interface
+DIALOG_FONT_TITLE	Dolly - police
+DIALOG_NEED_FIXED	Choisissez une police à chasse fixe disponible pour le journal.
+DIALOG_ABOUT_TITLE	Dolly - à propos
+DIALOG_ABOUT_SYSTEM	Dolly et le système
+DIALOG_ABOUT_DETAILS	%s\nVersion de compilation : %s\nDate de compilation : %s\nABI des modules : %lu\nProcesseur signalé par Exec : %s\nMémoire libre : %lu Kio au total\nChip : %lu Kio. Fast : %lu Kio.
+DIALOG_MODULE_DETAILS	%.127s\nRévision du module : %lu\nÉtat : %s
+DIALOG_LOADED	Chargé
+DIALOG_NOT_LOADED	Non chargé
+DIALOG_FS_MODULES	Modules de systèmes de fichiers
+DIALOG_NO_MODULES	Aucun module de système de fichiers compatible n'a été trouvé au démarrage.
+DIALOG_GUI	Interface
+MAIN_COUNTER_SCAN	Test de surface - Sheep Counter
+MAIN_COUNTER_IMAGE	Créer une image - Sheep Counter
+MAIN_GRID_LEGEND	1 bloc =\s
+MAIN_SHOW_LOG	Afficher le journal
+MAIN_HIDE	Masquer
+MAIN_CLOSE	Fermer
+MAIN_ABORT	Interrompre
+MAIN_SAVE_LOG	Enregistrer le journal...
+MAIN_NOT_SELECTED	<non sélectionné>
+MAIN_UNKNOWN	<non déterminé>
+MAIN_PLUGIN_UNAVAILABLE	Dolly - Module indisponible
+MAIN_TRANSFER_BLOCKED	Dolly - Transfert bloqué
+MAIN_BUSY_QUIT	Opération en cours. Impossible de quitter.
+MAIN_PAUSED	Opération en pause.
+MAIN_CONVERTED	Conversion terminée.
+MAIN_CONVERT_CANCELLED	Conversion annulée.
+MAIN_CONVERT_VERIFY	Conversion et vérification de l'image...
+MAIN_REMOUNT	 Redémarrez pour remonter.
+MAIN_CHECKPOINT	Vérification du point de reprise
+MAIN_VERIFY_HFS	Vérification des modifications HFS
+MAIN_VERIFY_APPLE	Vérification du disque Apple
+MAIN_VERIFY_DOLY	Vérification d'IFF DOLY
+MAIN_SAVE_SFS	Enregistrement de la copie SFS
+MAIN_WRITE_HFS	Écriture HFS
+MAIN_WRITE_IMAGE	Écriture de l'image
+MAIN_CLONING	Clonage de la partition
+MAIN_COPY_SECTORS	Copie des secteurs
+MAIN_IMAGE_CANCELLED	Création d'image annulée.
+MAIN_BUSY	Opération en cours.
+MAIN_PICK_SOURCE	Choisir la source.
+MAIN_PICK_TARGET	Choisir la destination.
+MAIN_SOURCE_INCOMPATIBLE	Source incompatible. En choisir une autre.
+MAIN_TARGET_INCOMPATIBLE	Destination incompatible. En choisir une autre.
+MAIN_READY	Prêt. Aucun accès disque.
+MAIN_ERRORS	Erreurs :
+MAIN_BLOCKS	Blocs :
+MAIN_COUNTER_HEADING	Sheep Counter
+MAIN_COUNTER_TITLE	Dolly - Sheep Counter
+MAIN_SUMMARY	Dolly - Résumé de l'opération
+MAIN_RESULT_FAILED	Échec de l'opération
+MAIN_RESULT_STOPPED	Opération arrêtée
+MAIN_RESULT_BODY	Résultat de l'opération
+MAIN_CLEANUP	Nettoyage
+MAIN_BUSY_TITLE	Dolly - Opération en cours
+MAIN_CHECKPOINT_PROGRESS	Vérification du point de reprise...
+MAIN_RESUME_BLOCKED	Dolly - Reprise bloquée
+MAIN_CONVERT_BLOCKED	Dolly - Conversion bloquée
+MAIN_CHECK_ENDPOINTS	Vérification de la source et de la destination...
+MAIN_FONT_TITLE	Dolly - Police
+MAIN_FONT_FALLBACK	La police ne tient pas à l'écran. Dolly utilisera Topaz 8.
+MAIN_PREF_TITLE	Dolly - Préférences
+MAIN_DONE	Terminé
+MAIN_FAILED	Échec
+MAIN_STOPPED	Arrêté
+MAIN_READ_ERRORS	Terminé avec erreurs de lecture
+MAIN_SCAN_COMPLETE	Test terminé : %lu secteurs illisibles.
+MAIN_SCAN_STOPPED	Test arrêté : %lu secteurs illisibles.
+MAIN_OUTPUT_BYTES	\nOctets du fichier de sortie : %s.
+MAIN_ELAPSED	\nÉcoulé : %s. Actif : %s.
+MAIN_AVERAGE	\nDébit moyen : %s.
+MAIN_NO_SECTORS	Aucun secteur n'a été écrit.
+MAIN_PARTLY_OVERWRITTEN	La destination a peut-être été partiellement écrasée.
+XFER_SHAPE_REQUIRED	ShapeShifter 3.20+ requis
+XFER_CLONE_PLAN	Plan de clonage et de redimensionnement
+XFER_SMART_PLAN	Plan Smart Copy
+XFER_RESUME_PLAN	Plan de reprise de l'écriture
+XFER_OVERWRITE	Écraser la destination
+XFER_PROCEED	Continuer
+XFER_SHAPE_LARGE	La partition de destination fait au moins 2 Gio.\n
+XFER_SHAPE_HIGH	La partition de destination se trouve au-delà des 4 premiers Gio du disque.\n
+XFER_SHAPE_CROSS	La partition de destination franchit la limite de 4 Gio du disque.\n
+XFER_SHAPE_APPROVAL	%s%sCette configuration DeviceDisk exige ShapeShifter 3.20 ou ultérieur de Laine Jones. La version 3.11 peut causer une perte de données.\nSource : %.90s\nDestination : %.110s\nContinuer écrase %s secteurs à partir de LBA %s et vérifie l'écriture. Sauvegardez la destination et détachez-la de ShapeShifter auparavant.
+XFER_SPLIT	L'image doit être fractionnée
+XFER_CONFIRM_SPLIT	Confirmer le fractionnement
+XFER_SPACE_UNKNOWN	Espace libre inconnu
+XFER_SPACE_INSUFFICIENT	Espace libre insuffisant
+XFER_CONTINUE	Continuer
+XFER_PART_FAILED	Échec d'écriture du fragment
+XFER_RETRY_PART	Réessayer le fragment
+XFER_RETRY	Réessayer
+XFER_CHOOSE_DRAWER	Choisir un tiroir...
+XFER_ENTIRE_DISK	Disque entier (RAW)
+XFER_SELECT	Sélectionner
+XFER_KEEP_VOLUME_SIZE	Conserver la taille du volume
+XFER_RESIZE_HFS	Redimensionner HFS Standard
+XFER_CONFIRM_OUTPUT	Confirmer la sortie d'image
+XFER_CREATE_IMAGE	Créer l'image
+XFER_CHECKPOINT	Point de reprise vérifié
+XFER_FIRST_PART	Premier fragment
+XFER_SAME_UNIT	Même unité
+XFER_UNKNOWN_VOLUME	Volume d'image inconnu
+XFER_CREATE_BLOCKED	Dolly - création d'image bloquée
+XFER_HFS_EXPORT_BLOCKED	Dolly - export HFS bloqué
+XFER_SOURCE_ISOLATION	Dolly - source non isolée
+XFER_FILESYSTEM_INHIBITED	Dolly - système de fichiers inhibé
+XFER_RESTORE_COMPAT	Compatibilité de restauration
+XFER_CANCEL_TRANSFER	Annulation du transfert. Rétablissement de l'accès à la source...
+XFER_CONV_TOO_LARGE	L'image décompressée dépasse la limite de fichier AmigaDOS (moins de 2 Gio).
+XFER_CONV_READ_MEM	Mémoire insuffisante pour vérifier ou lire l'image source.
+XFER_CONV_UNSUPPORTED_DOLY	Géométrie ou encodage IFF DOLY non pris en charge.
+XFER_CONV_DOS_LIMIT	La source ne peut pas être ouverte dans la limite de fichier AmigaDOS de 32 bits signés.
+XFER_CONV_BAD_DOLY	Image ou manifeste IFF DOLY invalide ou tronqué.
+XFER_CONV_NONEMPTY	Choisissez une image non vide avec des secteurs complets de 512 octets.
+XFER_CONV_READ_SOURCE	Impossible de lire l'image source ou son ensemble de fragments.
+XFER_CONV_CHOOSE_SOURCE_DEST	Choisissez une image source et une nouvelle image de destination.
+XFER_CONV_DIFFERENT	La source et la destination doivent être des fichiers différents.
+XFER_CONV_OUTPUT_TYPE	Choisissez une sortie RAW ou IFF DOLY non compressée.
+XFER_CONV_ENCODING_DIFF	Choisissez un autre encodage. RAW, HDF et ADF sont des images brutes.
+XFER_CONV_MEM	Mémoire insuffisante pour convertir l'image.
+XFER_CONV_INPUT_CHANGED	L'encodage d'entrée a changé depuis la sélection.
+XFER_CONV_FITS	L'image convertie, en-têtes compris, doit tenir dans un fichier de moins de 2 Gio.
+XFER_CONV_BUFFER	Mémoire insuffisante pour le tampon de conversion.
+XFER_CONV_INVALID_DEST	Nom du fichier ou du dossier de destination invalide.
+XFER_CONV_HEADER	Impossible d'écrire ou de vérifier l'en-tête IFF DOLY.
+XFER_CONV_DECODE_PART	Impossible de décoder ou vérifier le fragment IFF DOLY %lu/%lu. Aucun fichier final n'a été créé.
+XFER_CONV_PAYLOAD	Impossible de décoder ou vérifier les données IFF DOLY. Aucun fichier final n'a été créé.
+XFER_CONV_FLAT_INCOMPLETE	L'image brute n'a pas pu être lue en entier. Aucun fichier final n'a été créé.
+XFER_CONV_STAGED_WRITE	Impossible d'écrire ou vérifier le fichier temporaire. Aucun fichier final n'a été créé.
+XFER_CONV_STAGED_INCOMPLETE	La conversion est incomplète. Aucun fichier final n'a été créé.
+XFER_WRITE_REJECTED	Écriture refusée avant envoi.
+XFER_WRITE_FLUSH_FAILED	Échec de la vidange du cache de destination.
+XFER_WRITE_VERIFY_FAILED	Échec de la relecture de la destination.
+XFER_WRITE_MISMATCH	Les données relues diffèrent des données écrites.
+XFER_WRITE_FAILED	Écriture vers la destination échouée ou incomplète.
+XFER_HFS_FINAL_AUDIT_FAILED	Le volume HFS écrit a échoué au contrôle final.
+XFER_PARTS_UNRESOLVED	Tous les fragments n'ont pas été retrouvés. Aucun secteur écrit.
+XFER_TRANSFER_BLOCKED	Transfert bloqué.
+XFER_TRANSFER_CANCELLED	Transfert annulé.
+VET_CANCEL	Annuler
+VET_ABORT	Interrompre
+VET_REVIEW	Examiner...
+VET_UNDELETE	Récupérer les fichiers
+VET_ACTIONS	Actions...
+VET_EXPORT	Exporter...
+VET_UNDO_REPAIR	Annuler la réparation...
+VET_RESTORE	Restaurer...
+VET_REPAIR	Réparer...
+VET_RESUME	Reprendre
+VET_PAUSE	Pause
+VET_STOP	Arrêter
+VET_SAVE_LOG	Enregistrer le journal...
+VET_TITLE_VET	Dolly - Disk Vet
+VET_TITLE_RDB	Dolly - Récupération du RDB
+VET_TITLE_UNDELETE	Dolly - Récupération de fichiers
+VET_TITLE_VALIDATE	Dolly - Valider OFS/FFS
+VET_TITLE_UNFORMAT_OFS	Dolly - Annuler le formatage OFS/FFS
+VET_TITLE_UNFORMAT_SFS_PFS	Dolly - Annuler le formatage SFS/PFS
+VET_PAUSED	En pause
+VET_RECOVERING_FILES	Récupération des fichiers
+VET_RECHECK_SOURCE	Nouvelle vérification de la source
+VET_ITEMS_FOUND	Éléments trouvés
+VET_SELECTED_REBUILD	Sélection pour reconstruction
+VET_SELECTED_RECOVERY	Sélection pour récupération
+VET_STAGE_PREFIX	Étape :\s
+VET_RESULT_PREFIX	Résultat :\s
+VET_SECTORS_COPIED	Secteurs copiés
+VET_SECTORS_SCANNED	Secteurs analysés
+VET_SECTORS_READ	Secteurs lus
+VET_OP_RESULT	Résultat de l'opération
+VET_SAVED_FILE	Fichier enregistré
+VET_TITLE_SFS_EXPORT	Dolly - Export SFS
+VET_TITLE_SFS_RECOVERY	Dolly - Récupération SFS
+VET_TITLE_DISK_REPAIR	Dolly - Réparation du disque
+VET_TITLE_REPAIR	Disk Vet - Réparation
+VET_TITLE_REPAIR_COPY	Dolly - Réparer dans une copie
+VET_TITLE_HFS_COPY	Disk Vet - Réparer une copie HFS
+VET_TITLE_HFS_IN_PLACE	Disk Vet - Réparer HFS sur place
+VET_AUDIT_INCOMPLETE	Vérification incomplète
+VET_ISSUES_FOUND	Problèmes détectés
+VET_NO_ISSUES	Aucun problème lors des vérifications effectuées
+VET_STOPPED_LOG	Arrêté ; journal partiel
+VET_SOURCE_FMT	Source : %s
+VET_FILES_PROGRESS_FMT	Fichiers : %u/%u
+VET_SELECTED_COUNT_FMT	Fichiers sélectionnés : %u (%s.%u %s)
+VET_PREVIEW	Annuler le formatage - Aperçu
+VET_SELECT_CONFLICT	Annuler le formatage - Conflit de sélection
+VET_VERIFY_SELECTION	Annuler le formatage - Vérifier la sélection
+VET_SAVE_RESTORE_FILE	Annuler le formatage - Enregistrer le fichier de restauration
+VET_CHECK_RESTORE_FILE	Annuler le formatage - Vérifier le fichier de restauration
+VET_ABORT_UNFORMAT	Dolly - Annuler l'examen du déformatage
+VET_ABORT_UNDELETE	Dolly - Arrêter la récupération de fichiers
+VET_DISCARD_UNDO	Avertissement - Abandonner les données d'annulation
+VET_UNDELETE_RESULT	Dolly - Résultat de la récupération de fichiers
+VET_UNDELETE_TARGET	Dolly - Destination de la récupération de fichiers
+VET_EXPORT_TARGET	Dolly - Destination de l'export
+VET_RDB_ACTIONS	Actions RDB
+VET_RDB_RECONSTRUCTED	RDB reconstruit
+VET_SCANNED_DISK	Disque analysé
+VET_SCANNED_IMAGE	Image analysée
+VET_SFS_ACTIONS	Dolly - Actions SFS
+VET_SFS_FILES	Dolly - Fichiers SFS
+VET_UNFORMAT_WARN_STOP	Avertissement - Annulation du formatage arrêtée
+VET_UNFORMAT_INTERRUPTED	Annuler le formatage - Opération interrompue sur la partition
+VET_UNFORMAT_APPLY	Avertissement - Annuler le formatage
+VET_UNFORMAT_RESUME	Avertissement - Reprendre l'annulation du formatage
+VET_VERIFY_DISK	Vérification du disque analysé
+VET_VERIFY_IMAGE	Vérification de l'image analysée
+VET_RECHECK_REPAIR_PLAN	Nouvelle vérification du plan de réparation
+VET_AUDIT_REPAIRED_DISK	Contrôle du disque réparé
+VET_UNFORMAT_APPLYING	Annulation du formatage
+VET_UNFORMAT_RESUMING	Reprise de l'annulation du formatage
+VET_VERIFY_PARTITION	Vérification de la partition sélectionnée
+VET_SELECTION_VERIFIED	Sélection vérifiée ; disque inchangé
+VET_SELECTION_UNVERIFIED	Sélection non vérifiée
+VET_RECOVERED	Récupéré
+VET_SKIPPED_TARGET	Ignoré (erreur de destination)
+VET_SKIPPED_SOURCE	Ignoré (source modifiée ou non vérifiée)
+VET_DBCLICK_MOVE_LISTS	Double-cliquez pour déplacer les fichiers entre les listes.
+VET_DBCLICK_PREVIEW	Double-cliquez pour l'aperçu. [-] Non récupérable.
+VET_DBCLICK_MOVE	Double-cliquez pour déplacer les fichiers. [-] Non récupérable.
+VET_REPAIR_IN_PLACE	Réparer sur place
+VET_REPAIR_TO_IMAGE	Réparer dans une image
+VET_RESTORE_JOURNAL	Charger le journal de réparation
+VET_RESTORE_BACKUP	Restaurer la sauvegarde du secteur
+VET_SELECT_FILE	Choisir un fichier...
+VET_SELECT	Sélectionner
+VET_REPAIR_PLAIN	Réparer
+VET_WRITE_COPY	Écrire la copie
+VET_REVIEW_FILES	Examiner les fichiers
+VET_WRITE_TO_DISK	Écrire sur le disque...
+VET_SAVE_NEW_HDF	Enregistrer le nouvel HDF...
+VET_CHECKING_PLAN	Vérification du plan de réparation...
+VET_CHECKING_HFS	Vérification de la réparation HFS...
+VET_TITLE_HFS_REPAIR	Disk Vet - Réparer HFS
+VET_VERIFIED_HFS_REPAIR	Réparation HFS vérifiée
+VET_VERIFIED_RESTORE_FILE	Fichier de restauration vérifié
+VET_VERIFIED_THREAD	Référence de catalogue vérifiée
+VET_WHOLE_BACKING_DISK	Disque sous-jacent entier
+VET_VERIFY_DISK_ACTION	Vérifiez la réparation proposée pour ce disque hors ligne. Dolly redemandera confirmation avant d'écrire.
+VET_NEW_IMAGE_ONLY	Écrivez une nouvelle image sans modifier le disque d'origine.
+VET_OPEN_DVM	Ouvrez un journal .dvm enregistré et vérifiez qu'il correspond à ce disque avant la restauration.
+VET_OPEN_DVB	Ouvrez une sauvegarde .dvb et vérifiez le secteur d'origine avant la restauration.
+VET_HFS_ASL_REQUIRED	La réparation sur place est indisponible et le sélecteur de fichiers ASL est absent.
+VET_HFS_COPY_FALLBACK	La réparation sur place était indisponible. Aucun octet n'a été modifié. Réparer dans une nouvelle image ?
+VET_RESTORE_FILE_VERIFIED	Fichier de restauration enregistré et vérifié.
+VIEW_FIRST_SECTOR	Premier secteur
+VIEW_LAST_SECTOR	Dernier secteur
+VIEW_RETRIES	Tentatives
+VIEW_SCAN_HINT	LBA ou C/H/S (S commence à 1). Tentatives : 0-255.
+VIEW_SCAN_PARAMS	Test de surface - Paramètres
+VIEW_SCAN_BAD_INPUT	Vérifiez la plage, l'ordre des secteurs et le nombre de tentatives.
+VIEW_LOG_SAVED	Journal du test de surface enregistré
+VIEW_LOG_UNAVAILABLE	La destination existe ou est inaccessible
+VIEW_LOG_STAGE_FAIL	Impossible de créer le journal temporaire
+VIEW_LOG_STAGE_REMAINS	Échec de l'enregistrement. Le fichier .part subsiste
+VIEW_LOG_SAVE_FAIL	Impossible d'enregistrer le journal du test
+VIEW_LOG_SAVE_TITLE	Enregistrer le journal du test
+VIEW_LOG_SAVE_REQUEST_FAIL	Impossible d'ouvrir la boîte d'enregistrement
+VIEW_LOG_BAD_FILENAME	Nom de journal ou dossier incorrect
+VIEW_LOG_EMPTY	Aucune entrée conservée.
+VIEW_LOG_NO_ERRORS	Aucune nouvelle tentative ni erreur de lecture.
+VIEW_LOG_PAGE	Page %lu  |  %s
+VIEW_LOG_INCOMPLETE	Journal incomplet (mémoire insuffisante)
+VIEW_LOG_PREVIOUS	Précédent
+VIEW_LOG_NEXT	Suivant
+VIEW_LOG_SAVE	Enregistrer
+VIEW_CLOSE	Fermer
+VIEW_LOG_TITLE	Dolly - Journal du test de surface
+VIEW_COPIED	Copié dans le presse-papiers
+VIEW_COPY_FAILED	Échec de la copie dans le presse-papiers
+VIEW_UNIT_ROW	Unité %lu
+VIEW_PICK_UNIT	Choisir l'unité...
+VIEW_QUERY_MAP	Interroger pour lire les infos et la carte des partitions...
+VIEW_QUERY_DEVICE	Interroger pour lire les infos du périphérique
+VIEW_QUERY_NO_MEDIA	Échec de l'interrogation / aucun support
+VIEW_UNAVAILABLE	Indisponible
+VIEW_UNKNOWN	Inconnue
+VIEW_CHS	%lu cylindres, %lu têtes, %lu secteurs
+VIEW_GEOMETRY	Géométrie : %s | Capacité : %s%s
+VIEW_SECTOR_UNSUPPORTED	 | Format de secteur non pris en charge
+VIEW_PART_OUTSIDE	%s secteurs au-delà de la limite du pilote (%s)
+VIEW_PICK_PART	Choisir la partition...
+VIEW_PAST_LIMIT	%s secteurs hors limite (%s)
+VIEW_MANIFEST_INVALID	Manifeste IFF DOLY invalide.
+VIEW_MANIFEST_SIZE	IFF DOLY : %lu parties, %s octets décodés.
+VIEW_HEADER_INVALID	En-tête IFF DOLY invalide.
+VIEW_IFF_SIZE	IFF DOLY : %lu octets dans le fichier.
+VIEW_IFF_PART	IFF DOLY, partie %lu/%lu : %s octets décodés.
+VIEW_FILE_UNKNOWN	inconnu
+VIEW_NO_SOURCE_FILE	Aucun fichier source sélectionné.
+VIEW_EXT_ADF	ADF (extension)
+VIEW_EXT_HDF	HDF (extension)
+VIEW_EXT_RAW	RAW (extension)
+VIEW_EXT_IFF	IFF ? (extension)
+VIEW_TYPE_UNKNOWN_SIZE	Type : %s | Taille : indisponible
+VIEW_TYPE_SIZE	Type : %s | Taille : %lu octets
+VIEW_FIND_PART	Localiser la partie de l'image : %s
+VIEW_PART_RANGE_WARNING	La partition %s dépasse la plage indiquée par le pilote.\nDernier LBA du pilote : %s. Dernier LBA de la partition RDB : %s.\nHors plage : %s secteurs (%s).\nLe remplissage par zéros remplace les données manquantes.\nLa lecture telle quelle peut échouer ou renvoyer des données erronées.
+VIEW_NO_SCAN_CAPACITY	Capacité inconnue ; partitions non analysées
+VIEW_TOO_MANY_PARTS	Trop de partitions
+VIEW_CURRENT	(Actuel)\s
+VIEW_INFO_TITLE	Dolly - Informations
+VIEW_BLESS	Activer
+VIEW_VOLUME_DETAILS	Détails du volume
+VIEW_SYSTEM_FOLDERS	Dossiers système
+VIEW_NO_SYSTEM_FOLDERS	Aucun dossier système vérifié.
+VIEW_MAC_SELECT_TITLE	Dolly - Choisir la partition Macintosh
+VIEW_MAC_VOLUME	Volume Macintosh
+VIEW_MAC_SELECT_DETAILS	%s, %s octets. Inspecter le volume et ses dossiers système.
+VIEW_SELECT	Sélectionner
+VIEW_VOL_UNVERIFIED	Volume : non vérifié
+VIEW_FS_TYPE	Système de fichiers : %s
+VIEW_VOL_CAPACITY	Capacité : %s octets
+VIEW_VOL_FREE_UNVERIFIED	Espace libre : non vérifié
+VIEW_LIST_SYS_NOMEM	Mémoire insuffisante pour lister les dossiers système.
+VIEW_VOL_LABEL	Volume : %s
+VIEW_VOL_FREE	Espace libre : %s octets
+VIEW_HFS_HEADER_FAIL	Impossible de vérifier l'en-tête du volume HFS choisi.
+VIEW_SHOW_SYS_NOMEM	Mémoire insuffisante pour afficher les dossiers système.
+VIEW_BLESS_IN_PLACE	L'activation modifie directement le volume choisi.
+VIEW_BLESS_CLASSIC_ONLY	Seules les métadonnées Classic changent. Pas de démarrage sur 68k.
+VIEW_NOT_HFS_IMAGE	Image HFS non prise en charge
+VIEW_BLESS_QUESTION	Activer %.86s (Mac OS %u.%u.%u) au démarrage ?\n%s%s
+VIEW_BLESS_ORIGINAL	L'image d'origine sera modifiée, pas une copie.
+VIEW_BLESS_DISK	Le disque choisi sera modifié directement. Quittez d'abord ShapeShifter.
+VIEW_BLESS_NOT_68K	\nHFS Plus/HFSX ne démarre pas sur 68k.
+VIEW_CHANGE_SYS_FOLDER	Changer le dossier système
+VIEW_BLESS_OPEN_LOCK	Impossible de verrouiller l'image HFS en écriture exclusive.
+VIEW_BLESS_REOPEN_IMAGE	Impossible de rouvrir la même image HFS.
+VIEW_BLESS_REOPEN_DISK	Impossible de rouvrir le disque pour écrire dans la plage prévue.
+VIEW_BLESS_VERIFY_ACCESS	Impossible de vérifier l'accès à la partition HFS choisie.
+VIEW_INHIBIT_HANDLER_FAIL	Impossible de bloquer le gestionnaire DOS du volume monté.
+VIEW_INHIBIT_STILL_ONLINE	Le volume est resté monté après Inhibit.
+VIEW_BLESS_PART_CHANGED	La partition HFS a changé. Rouvrez Informations.
+VIEW_BLESS_VERIFY_NOMEM	Mémoire insuffisante pour vérifier le dossier système choisi.
+VIEW_BLESS_VERIFY_LIST	Impossible de vérifier la liste des dossiers système.
+VIEW_BLESS_LIST_CHANGED	Les dossiers système ont changé. Rouvrez Informations avant de les activer.
+VIEW_BLESS_HEADER_CHANGED	L'en-tête HFS a changé avant l'écriture. Rien n'a été enregistré.
+VIEW_BLESS_VERIFY_RESTORED	Impossible de vérifier la nouvelle activation. L'ancien choix a été rétabli.
+VIEW_BLESS_RESTORE_FAIL	Impossible d'écrire ou de restaurer l'activation. Vérifiez l'image avant usage.
+VIEW_UPDATE_REJECTED	Le pilote a refusé CMD_UPDATE. Aucun secteur n'a été écrit.
+VIEW_BLESS_VERIFY_SECTOR_RESTORED	Impossible de vérifier la nouvelle activation. Le secteur d'origine a été restauré.
+VIEW_BLESS_VERIFY_SECTOR_FAIL	Impossible de vérifier ou de restaurer l'en-tête HFS. Vérifiez la partition avant usage.
+VIEW_BLESS_INHIBIT_LATCHED	Dossier système activé, mais impossible de lever Inhibit.
+VIEW_INHIBIT_RELEASE_FAIL	Impossible de lever Inhibit sur la partition choisie.
+VIEW_BLESS_CLOSE_FAIL	L'activation a été relue, mais la fermeture de FileDisk a échoué. Vérifiez avant usage.
+VIEW_BLESS_DONE	Dossier système activé sur le volume choisi.
+VIEW_PART_COUNT	%lu partitions %s
+VIEW_PART_DETAILS	Détails de la partition
+VIEW_PART_PROMPT	Choisir une partition
+VIEW_NO_PARTS	Aucune partition à afficher
+VIEW_RESTORE_RDB	Restaurer RDB
+VIEW_BACKUP_MBR	Sauver MBR
+VIEW_BACKUP_RDB	Sauver RDB
+VIEW_SUMMARY_TITLE	Dolly - Résumé de l'opération
+VIEW_RECOVERY_SAVED_AS	Copie de secours enregistrée sous "%s".
+VIEW_RECOVERY_COPY	Copie de secours
+VIEW_SAVE_MBR_TITLE	Enregistrer la copie MBR
+VIEW_SAVE_RDB_TITLE	Enregistrer la copie RDB
+VIEW_BACKUP_BAD_NAME	Nom ou dossier de sauvegarde incorrect
+VIEW_TEMP_BACKUP_FAIL	Fichier de sauvegarde temporaire indisponible
+VIEW_BACKUP_LOCK_FAIL	Impossible de verrouiller le dossier de sauvegarde
+VIEW_BACKUP_CANCELLED	Sauvegarde de la table de partitions annulée
+VIEW_BACKUP_CREATE_FAIL	Impossible de créer la copie de sauvegarde
+VIEW_BACKUP_MBR_DONE	Copie MBR enregistrée
+VIEW_BACKUP_RDB_DONE	Copie RDB enregistrée
+VIEW_BACKUP_PUBLISH_REMOVED	La sauvegarde n'a pas pu être finalisée. Le fichier temporaire a été supprimé.
+VIEW_BACKUP_FAILED	Échec de la sauvegarde de la table de partitions
+VIEW_BACKUP_PUBLISH_LEFT	La sauvegarde n'a pas pu être finalisée. Le fichier .part subsiste.
+VIEW_BACKUP_PART_REMAINS	Échec de la sauvegarde. Le fichier .part subsiste
+VIEW_BACKUP_SUMMARY	%s - %s\nSource : "%s / unité %lu"\nDestination : "%s"\n%s : %lu sur %lu.\n%s : %s.
+VIEW_DONE	Terminé
+VIEW_FAILED	Échec
+VIEW_EXPORTED_SECTORS	Secteurs exportés
+VIEW_STAGED_SECTORS	Secteurs complets dans le fichier temporaire
+VIEW_OUTPUT_BYTES	Octets du fichier de sortie
+VIEW_STAGED_BYTES	Octets des secteurs temporaires complets
+VIEW_EDIT	Édition
+VIEW_NOT_QUERIED	Non interrogé
+VIEW_PART_SCAN_UNAVAILABLE	Analyse des partitions indisponible
+VIEW_QUERY_CAPACITY_UNVERIFIED	Échec de l'interrogation : capacité non vérifiée
+VIEW_NO_SOURCE	Aucune source
+VIEW_SOURCE_INFO_UNSUPPORTED	Informations pas encore disponibles pour ce type de source
+VIEW_CLICK_TO_COPY	Cliquez sur un titre ou une ligne pour la copier
+MAIN_HINT_SCAN	Test des blocs source en lecture seule.
+MAIN_HINT_INFO	Examiner le périphérique et ses partitions.
+MAIN_HINT_COPY	Copier les blocs de la source vers la destination.
+MAIN_HINT_RESTORE	Restaurer un fichier image vers la destination.
+MAIN_HINT_IMAGE	Créer un fichier image de la source sélectionnée.
+MAIN_HINT_VET	Disk Vet : vérifier les métadonnées OFS/FFS ou SFS prises en charge.
+MAIN_HINT_RDB	Récupération RDB : examiner les blocs PART restants sans écrire.
+MAIN_ALLOC_BITMAP	Lecture de la carte d'allocation...
+MAIN_READY_INFO	Prêt à afficher les informations.
+MAIN_READY_AUDIT	Prêt à vérifier le système de fichiers en lecture seule.
+MAIN_READY_SCAN	Prêt pour le test de surface en lecture seule.
+MAIN_READY_IMAGE	Prêt à créer l'image.
+MAIN_READY_CONVERT	Prêt à convertir l'image disque.
+MAIN_OTHER_TARGET	Choisir un autre fichier de destination.
+MAIN_READY_RDB	Prêt pour la récupération RDB en lecture seule.
+MAIN_SELECT_SOURCE_IMAGE	Choisir le fichier image source.
+MAIN_SELECT_TARGET_IMAGE	Choisir un fichier image à écrire.
+MAIN_NO_TARGET	Cette opération ne nécessite pas de destination.
+MAIN_CANT_INFO	Impossible d'ouvrir Informations.
+MAIN_CANT_VET	Impossible d'ouvrir Disk Vet.
+MAIN_CANT_RDB	Impossible d'ouvrir la récupération RDB.
+MAIN_CANT_COUNTER	Impossible d'ouvrir Sheep Counter.
+MAIN_CANT_ABOUT	Impossible d'ouvrir À propos.
+MAIN_CANT_LOG	Impossible d'ouvrir le journal du test de surface.
+MAIN_CHECK_NAMES	Copie terminée. Vérification des noms de destination...
+MAIN_RELEASE_SOURCE	Fin du transfert. Rétablissement de l'accès à la source...
+MAIN_CHECKPOINT_SAVED	L'image conservée et le point de reprise sont disponibles.
+VIEW_RESTORE_TITLE	Dolly - Restaurer RDB
+VIEW_RESTORE_WARNING	Restaurer RDB sur %s / unité %lu.
+VIEW_RESTORE_WARNING_GENERIC	Restaurer RDB sur le périphérique choisi.
+VIEW_ASL_UNAVAILABLE	Le sélecteur de fichiers ASL est indisponible.
+VIEW_RESTORE_TARGET_UNVERIFIED	Impossible de vérifier le périphérique cible et sa géométrie.
+VIEW_RESTORE_MBR_TARGET	La destination contient un MBR. La restauration exige un RDB existant.
+VIEW_RESTORE_NO_RDB	Aucun RDB compatible trouvé sur la destination.
+VIEW_RESTORE_ROM_ONLY	La restauration RDB exige scsi.device en ROM.
+VIEW_RESTORE_RESERVED_RANGE	La zone RDB réservée de la destination est hors de la plage prise en charge.
+VIEW_RESTORE_OPEN_FAILED	Impossible d'ouvrir la copie RDB.
+VIEW_RESTORE_PATHS_UNVERIFIED	Impossible de vérifier les emplacements des deux copies.
+VIEW_RESTORE_REOPEN_INFO	RDB vérifié. Rouvrez Informations pour actualiser les données du périphérique.
+VIEW_CANCELLED	Annulé
+VIEW_BACKUP_IDENTICAL	Déjà identique à la sauvegarde
+VIEW_RESTORE_SUMMARY	Restauration RDB - %s\nSource : "%s"\nDestination : "%s / unité %lu"\nSecteurs comparés : %lu sur %lu.\nSecteurs déjà identiques : %lu.\nSecteurs écrits et vérifiés : %lu (%lu octets).
+VIEW_RESTORE_REREAD	\nSecteurs concordants à la relecture finale : %lu sur %lu.
+XFER_KEEP_HFS	Conserver HFS+
+XFER_CONVERT	Convertir
+XFER_OMIT	Omettre les éléments listés
+XFER_HFS_FOUND	HFS+/X détecté
+XFER_HFS_INTRO	La source utilise Mac OS étendu (HFS+ ou HFSX). Un Macintosh 68k ne peut pas démarrer depuis ce système de fichiers.
+XFER_HFS_RAW_HINT	Choisissez Conserver HFS+ pour continuer sans conversion.
+XFER_HFS_CAN_CONVERT	%s Dolly peut le convertir en HFS Standard.
+XFER_HFS_NO_CONVERT_OP	%s Cette opération ne permet pas la conversion en HFS Standard. %s
+XFER_HFS_NO_NAME_ENCODING	%s Conversion en HFS Standard impossible. Les noms de fichiers contiennent des caractères hors des jeux Roman et CE. %s
+XFER_HFS_NO_CONVERT_ONE	%s Conversion en HFS Standard impossible. %s %s
+XFER_HFS_NO_CONVERT_BOTH	%s Conversion en HFS Standard impossible.\nRoman : %s\nCE : %s\n%s
+XFER_HFS_OS_FOUND	MacOS %s détecté
+XFER_HFS_NEW_OS	La source contient Mac OS %s. ShapeShifter prend en charge les versions jusqu'à Mac OS 8.1 et ne peut pas démarrer ce système. La copie reste possible.
+XFER_HFS_ONLY_ROMAN	Seul Roman préserve tous les noms.
+XFER_HFS_ONLY_CE	Seul CE préserve tous les noms.
+XFER_HFS_HINT_ROMAN	La source indique Roman.
+XFER_HFS_HINT_CE	La source indique CE.
+XFER_HFS_HINT_DEFAULT	La source n'indique pas d'encodage. Roman est la valeur par défaut.
+XFER_HFS_ENCODING_HINT	Roman désigne Macintosh Roman et CE Macintosh Central European. %s Choisissez l'encodage du Mac de destination.%s
+XFER_HFS_OMISSION_HINT	 Convertir affiche la liste des métadonnées facultatives pouvant être omises.
+XFER_HFS_NAME_ENCODING	Encodage des noms
+XFER_HFS_ROMAN_BLOCKED	Roman indisponible
+XFER_HFS_CE_BLOCKED	CE indisponible
+VET2_DISCARD_DRAFT	Abandonner le projet d'annulation du formatage ? Aucun secteur n'a été écrit.
+VET2_ABORT_UNDELETE_PROMPT	Arrêter la récupération et abandonner les résultats de la recherche ?\nAucun fichier ne sera récupéré.
+VET2_NO_JOURNAL_UNDO	Aucun journal de réparation n'a été enregistré. Fermer Disk Vet efface les données d'annulation conservées en mémoire.
+VET2_HISTORICAL_NOT_VERIFIED	Le contenu antérieur n'a pas été vérifié. Aucun secteur ne sera écrit.
+VET2_NO_SECTORS_CANCELLED	Annulé. Aucun secteur n'a été écrit.
+VET2_NO_SECTORS_SELECTION	Sélection annulée. Aucun secteur n'a été écrit.
+VET2_DISK_BUSY_RDB	La source analysée a changé ou le disque n'est plus hors ligne. Aucun secteur n'a été écrit.
+VET2_ONLY_SCANNED_DEVICE	Seuls le périphérique et l'unité analysés seront modifiés. La copie de récupération est un fichier distinct.
+VET2_ONLY_SCANNED_IMAGE	Seule l'image analysée sera modifiée. La copie de récupération est un fichier distinct.
+VET2_VERIFY_BACKUP_PREWRITE	Une sauvegarde vérifiée est enregistrée en premier. Un seul secteur est écrit. Le disque reste hors ligne.
+VET2_NO_BACKUP_LOSES_UNDO	Aucun fichier de sauvegarde ne sera enregistré. Fermer Disk Vet ou redémarrer empêchera d'annuler l'opération.
+VET2_AUDIT_FAILED_KEEP_BACKUP	Le secteur a été écrit, mais la vérification finale a échoué. Laissez le disque hors ligne et conservez la sauvegarde.
+VET2_AUDIT_FAILED_KEEP_OPEN	Le secteur a été écrit, mais la vérification finale a échoué. Gardez Disk Vet ouvert et le disque hors ligne.
+VET2_JOURNAL_MISMATCH	Le journal ne correspond pas au disque hors ligne ou à la partition sélectionnée. Aucun secteur n'a été écrit.
+VET2_NEW_JOURNAL_VOLUME	Choisissez un nouveau journal sur un volume persistant distinct. Aucun secteur n'a été écrit.
+VET2_JOURNAL_UNDO_DAMAGE	Le disque doit correspondre au journal. Laissez-le hors ligne : l'opération rétablit les dommages d'origine.
+VET2_SESSION_UNDO_LOSS	Fermer Disk Vet ou redémarrer l'Amiga empêchera d'annuler l'opération. Aucun fichier ne sera enregistré.
+VET2_JOURNAL_BEFORE_REPAIR	Un journal de retour arrière vérifié est enregistré en premier. Ne montez pas le disque pendant la réparation ni après une interruption.
+VET2_JOURNAL_DURABILITY_FAILED	Impossible d'enregistrer le journal, de vider les tampons d'écriture et de le vérifier sur le volume de sauvegarde. Aucun secteur n'a été écrit.
+VET2_WRITE_INTERRUPTED_SESSION	L'écriture a été interrompue ou non vérifiée. Gardez Disk Vet ouvert et le disque hors ligne. Essayez d'annuler la réparation.
+VET2_WRITE_INTERRUPTED_JOURNAL	L'écriture a été interrompue ou non vérifiée. Conservez le journal. Ne montez pas le disque : chargez le journal de réparation.
+VET2_NO_PRE_FORMAT_IMAGE	Une image d'avant le formatage n'est pas nécessaire. Aucune donnée de fichier ne sera récupérée.
+VET2_KEEP_RESTORE_SEPARATE	Conservez le fichier de restauration, l'approbation et la référence hors de la partition sélectionnée.
+MAIN_SUMMARY_BASE	%s - %s\nSource : "%s"\nDestination : "%s"\nSecteurs traités : %s sur %s (%lu o/secteur).\n%s : %s.
+MAIN_SUMMARY_SCAN	\nPlage LBA demandée : %s à %s.\nErreurs de lecture : %lu. Tentatives : %lu.
+MAIN_SUMMARY_STOP	%s\nSource : "%s"\nDestination : "%s"
+MAIN_COMMITTED	\nOctets déjà écrits : %s.
+MAIN_READBACK	\nOctets vérifiés par relecture : %s.
+MAIN_OMITTED	\nSecteurs libres ignorés : %s.
+MAIN_CHECKED	\n%s, octets vérifiés : %s.
+MAIN_TRANSFER_NO_MEM	Mémoire insuffisante pour préparer la copie ou la restauration. Aucun secteur n'a été écrit.
+MAIN_PICKER_NO_MEM	Mémoire insuffisante pour ouvrir le sélecteur de périphérique.
+MAIN_RESTORE_FILE	Dolly - Fichier de reprise
+XFER_FS_STILL_DISMOUNTED	Dolly - système de fichiers toujours démonté
+XFER_DRIVER_NOT_ROM_SCSI	Le pilote choisi ne correspond pas au scsi.device de la ROM requis.
+XFER_RECOVERY_DISTINCT_UNIT	La copie de récupération doit être enregistrée sur une autre unité.
+XFER_RDB_TARGET_PLAN	Dolly - plan RDB de destination
+XFER_FS_ANALYSIS_BLOCKED	Analyse du système de fichiers bloquée
+XFER_EQUAL_PART_SIZE	Dolly - partitions de même taille
+XFER_RENAME_INCOMPLETE	Dolly - renommage incomplet
+XFER_RENAME_UNSAFE	Copie terminée. Le nom de la destination n'a pas pu être modifié en toute sécurité.
+XFER_RENAME_WRITE_UNVERIFIED	Copie terminée. La vérification d'une écriture de métadonnées sur la destination a échoué. Vérifiez la destination avant de la monter.
+XFER_RENAME_TARGET_CHANGED	Copie terminée. Dolly a arrêté le renommage, car la destination ou les noms DOS ont changé.
+XFER_DEST_VOLUMES	Dolly - volumes de destination
+XFER_NO_MOUNTABLE_VOLUME	Aucun volume complet et pris en charge n'était disponible pour le montage.
+XFER_MOUNT_REVALIDATION_FAILED	Impossible de revérifier la destination ou d'ouvrir les ressources de montage.
+XFER_DEST_MOUNTING	Dolly - montage de la destination
+XFER_NAME_REVIEW_UNAVAILABLE	Dolly - examen des noms indisponible
+XFER_NAME_REVIEW_FAILED	Copie terminée. Dolly n'a pas pu préparer l'examen des noms.
+XFER_TRANSFER_COMPLETE	Dolly - transfert terminé
+VET3_EXISTING_DIR	Choisissez un dossier existant sur un autre volume.
+VET3_PATH_CONFLICT	Un fichier sélectionné utilise déjà ce chemin ou entre en conflit avec l'un de ses dossiers.
+VET3_YES	Oui
+VET3_NO	Non
+VET3_CLOSE_ANYWAY	Fermer quand même
+VET3_STAY_OPEN	Laisser ouvert
+VET3_VERIFY	Vérifier la sélection...
+VET3_BACK	Retour
+VET3_WARN_UNDELETE	Avertissement - Récupération FFS
+VET3_FFS_UNVERIFIED	Les blocs de données FFS n'ont ni propriétaire ni somme de contrôle.\nLes blocs libres peuvent contenir des données écrasées.\nTenter la récupération malgré tout ?
+VET3_WARN_PART	Dolly - Avertissement : PART conservé
+VET3_DRAFT_BLOCKED	Projet de récupération bloqué
+VET3_PLAN_CONFLICTS	Le plan complet présente des conflits ou manque d'éléments probants. Consultez le journal d'analyse.
+VET3_WARN_HDF_RECOVERY	Avertissement - Récupérer dans un HDF
+VET3_SFS_ACTION_PROMPT	Récupérer les données de fichiers non vérifiées ou ouvrir la fonction de réparation distincte ?
+VET3_SFS_HDF_OR_DIRECTORY	Exportez les fichiers non vérifiés dans un dossier\nou récupérez les fichiers liés dans un nouveau HDF DOS/1.
+VET3_RECOVER_HDF	Récupérer dans un HDF...
+VET3_LIST_NO_MEMORY	Mémoire insuffisante pour afficher la liste des fichiers.
+VET3_WARN_SFS_EXPORT	Avertissement - Export SFS
+VET3_RDB_EXPORT_OR_WRITE	Exportez le RDB reconstruit ou ouvrez les options d'écriture et de récupération.
+VET3_RDB_SAVE	Enregistrer le RDB...
+VET3_RDB_ACTIONS_MORE	Actions RDB...
+VET3_RESTORE_COPY	Restaurer la copie...
+VET3_WRITE_RDB	Écrire le RDB...
+VET3_RDB_EXACT_CLONE	Écrivez ou restaurez le RDB dans l'image analysée. Ne choisissez un autre disque que pour appliquer la reconstruction à un clone exact.
+VET3_SCANNED_IMAGE_MORE	Image analysée...
+VET3_WRITE_CLONE	Écrire sur le clone...
+VET3_TITLE_UNFORMAT	Disk Vet - Annuler le formatage OFS/FFS
+VET3_REVIEW_OR_WRITE	Examinez les fichiers à reconstruire ou vérifiez si l'écriture sur ce disque est possible.
+VET3_SELECT_REFERENCE	Choisir l'image de référence
+VET3_APPLY_NEW_MORE	Appliquer dans un nouvel HDF...
+VET3_TITLE_APPLY_NEW	Annuler le formatage - Appliquer dans un nouvel HDF
+VET3_TITLE_FINGERPRINT	Annuler le formatage - Enregistrer l'empreinte d'approbation
+VET3_SAVE_SHA_PROMPT	Le fichier de restauration a été enregistré et vérifié.\nEnregistrer son empreinte SHA-256 sur un autre volume pour une reprise ultérieure ?\nConservez-la séparément du fichier de restauration.
+VET3_SAVE_FINGERPRINT	Enregistrer l'empreinte
+VET3_SKIP	Ignorer
+VET3_APPROVE_SELECTION	Annuler le formatage - Approuver la sélection exacte
+VET3_APPLY_NEW	Appliquer dans un nouvel HDF
+VET3_WRITE_TEST_PART	Écrire sur la partition de test
+VET3_TITLE_APPLY_IN_PLACE	Annuler le formatage - Appliquer sur place
+VET3_NAME_TOO_LONG	Le nom d'un fichier ou dossier sélectionné dépasse 106 octets.\nL'annulation du formatage sur place n'a pas démarré. Aucun secteur n'a été écrit.
+VET3_APPLY_IN_PLACE	Appliquer sur place
+VET3_RESUME_PART	Reprendre sur la partition
+VET3_SCAN_PART	Analyser la partition
+VET3_ABRT_START_OVER	La partition porte la marque ABRT. Recommencer vérifie le disque sans écriture.\nSi la vérification échoue, utilisez le fichier de restauration approuvé.
+VET3_CHECK_RESTORE_PROMPT	Vérifier sans écriture le fichier de restauration et l'image dont l'opération a été interrompue ?\nIl faut la copie approuvée sur un autre volume et l'image d'origine de la partition avant formatage.
+VET3_CHECK_RESTORE	Vérifier le fichier de restauration
+VET3_RESUME_APPROVED	Reprendre la reconstruction OFS/FFS approuvée sur la partition sélectionnée ?\nDolly revérifiera l'état exact après l'interruption avant toute écriture.
+VET3_RESTORE_MATCHES	Le fichier de restauration correspond. Reprendre ou annuler dans un nouvel HDF ?\nL'image dont l'opération a été interrompue restera inchangée.
+VET3_RESUME_NEW	Reprendre dans un nouvel HDF
+VET3_UNDO_NEW	Annuler dans un nouvel HDF
+VET3_WARN_UNFORMAT_NEW	Avertissement - Annuler le formatage dans un nouvel HDF
+VET3_REBUILD_NEW_PROMPT	Reconstruire les chemins sélectionnés dans une nouvelle image FFS sur un autre volume ?\nLa source reste en lecture seule. Le contenu antérieur n'est pas garanti.\nLa nouvelle image n'est conservée qu'après la revérification de tous les fichiers sélectionnés et la validation de l'image.
+VET3_WARN_REFERENCE	Avertissement - Annuler le formatage avec une image de référence
+VET3_TRUSTED_REFERENCE	Utilisez une image HDF du disque entier antérieure au formatage rapide et vérifiée indépendamment.\nL'image actuelle doit toujours être vide. Dolly refuse les données modifiées ou une disposition incompatible.\nLes deux images sources resteront inchangées.
+VET3_VERIFY_PROPOSAL	Annuler le formatage - Vérifier la proposition
+DIAG_INVALID	Argument non valide
+DIAG_RANGE	La plage dépasse la source
+DIAG_SHORT	Lecture incomplète
+DIAG_IO	Erreur d'E/S
+DIAG_MEMORY	Mémoire insuffisante
+DIAG_UNSUPPORTED	Opération non prise en charge
+DIAG_DEVICE	Périphérique ou support indisponible
+DIAG_UNKNOWN	Erreur inconnue
+DIAG_LARGE_READ	Le pilote ne permet pas la lecture aux grands décalages.
+DIAG_SCAN_PLUGIN	Impossible d'exécuter le module du test de surface.
+DIAG_RESTORE_OPEN	Impossible d'ouvrir l'image ou la liste des parties. Vérifiez la taille des secteurs et les parties requises : %s.
+DIAG_RESUME_TARGET	La destination diffère du point de reprise ou est illisible. Aucun secteur n'a été écrit.
+DIAG_RESUME_SOURCE	La source ne correspond pas au point de reprise. Aucun secteur n'a été écrit.
+DIAG_APPLE_CHECK	La vérification du disque Apple source a échoué. Aucun secteur n'a été écrit.
+DIAG_HFS_CHECK	La vérification de la structure HFS prévue a échoué. Aucun secteur n'a été écrit.
+DIAG_DOLY_PART	La vérification de la partie IFF DOLY %lu/%lu a échoué. Aucun secteur n'a été écrit.
+DIAG_DOLY_CHECK	La vérification IFF DOLY a échoué. Aucun secteur n'a été écrit.
+DIAG_HFS_REFUSED	hfs.plugin a refusé l'opération.
+DIAG_HFS_OPEN_VIEW	Fermez la vue HFS ouverte avant d'utiliser le journal.
+DIAG_HFS_JOURNAL	hfs.plugin a refusé l'action sur le journal.
+DIAG_PLUGIN_FOUND	Détecté
+DIAG_PLUGIN_REQUIRED	Requis
+DIAG_PLUGIN_ABSENT	non installé
+DIAG_PLUGIN_UNREADABLE	version illisible
+DIAG_DMA_PROFILE	Configuration DMA absente ou non valide. Accès au périphérique arrêté. Vérifiez le contrôleur, le masque DMA et l'alignement requis. Ne devinez pas ces valeurs.
+DIAG_DMA_MASK	Le tampon DMA est hors de la plage d'adresses autorisée. Accès arrêté. Vérifiez le type de mémoire et le masque DMA.
+DIAG_DMA_ALIGNMENT	L'alignement du tampon DMA est incompatible avec le contrôleur. Accès arrêté. Vérifiez l'alignement requis.
+DIAG_DMA_OVERFLOW	La plage d'adresses DMA est invalide ou déborde. Accès arrêté. Vérifiez le profil du contrôleur.
+DIAG_DMA_NO_RAM	Impossible d'allouer la mémoire requise pour le DMA. Accès arrêté. Vérifiez la mémoire compatible libre et les réglages du contrôleur.
+VET4_AUDIT_INCOMPLETE	Vérification HFS Standard incomplète
+VET4_AUDIT_OK	Allocation HFS correcte
+VET4_NO_REPAIR	Erreurs HFS détectées ; réparation non prise en charge
+VET4_PART_ISSUES	Erreurs HFS sur la partition sélectionnée
+VET4_PART_NO_WRITE	Erreurs HFS sur la partition sélectionnée ; aucune écriture
+VET4_COPY_ONLY	Réparation HFS vérifiée possible uniquement dans une copie
+VET4_SCAN	HFS Standard : vérification des blocs de répertoires, de la bitmap et des deux branches des fichiers.
+VET4_READER	Impossible d'ouvrir le lecteur HFS pour la zone sélectionnée.
+VET4_BAD_MDB	Aucun MDB HFS Standard valide n'a pu être vérifié.
+VET4_READ_ERROR	Impossible de lire les métadonnées HFS.
+VET4_BAD_EXTENT	Impossible de vérifier la zone HFS sélectionnée.
+VET4_BITMAP_FMT	Bitmap HFS : %lu blocs utilisés sont marqués libres à tort.
+VET4_FREE_BOTH_FMT	Blocs HFS libres : MDB principal %lu, MDB de secours %lu, bitmap vérifiée %lu.
+VET4_FREE_ONE_FMT	Blocs HFS libres : MDB restant %lu, bitmap vérifiée %lu.
+VET4_FREE_FLAGS_FMT	Blocs HFS libres : MDB principal %lu, bitmap %lu ; indicateurs 0x%08lX.
+VET4_PARTIAL_FINDINGS	Erreurs détectées ; vérification incomplète
+VET4_OPEN_SOURCE	Impossible d'ouvrir l'image source en lecture.
+VET4_SIZE_ACCESS	Taille de l'image invérifiable : accès aux fichiers 64 bits indisponible.
+VET4_READER_MEMORY	Mémoire insuffisante pour ouvrir le lecteur d'image.
+VET4_SOURCE_INFO	Impossible de lire les informations du fichier source.
+VET4_RDB_INCOMPLETE	Recherche de récupération RDB incomplète
+VET4_UNDELETE_INCOMPLETE	Récupération des fichiers effacés incomplète
+VET5_JOURNAL_NEW	Détachez ce FileDisk de ShapeShifter. Dolly exige un fichier de restauration sur un autre volume avant de réparer le lien de catalogue et l'en-tête de l'arbre.
+VET5_JOURNAL_LOAD	Détachez d'abord le FileDisk de ShapeShifter. Sélectionnez un fichier de restauration HFS pour terminer ou annuler cette réparation précise.
+VET5_JOURNAL_BOTH	Les deux secteurs réparés sont présents.
+VET5_JOURNAL_ONE	Un seul secteur réparé est présent.
+VET5_JOURNAL_NONE	Aucun secteur réparé n'est présent.
+VET5_JOURNAL_MUST_VERIFY	Le fichier de restauration externe doit être vérifié avant la première écriture.
+VET5_JOURNAL_UNDO_DAMAGE	Annuler rétablit les métadonnées endommagées ; ce n'est pas une réparation.
+VET5_JOURNAL_SECTORS_FMT	Secteur d'en-tête du catalogue : %lu, secteur feuille : %lu.
+VET5_JOURNAL_FINISH	Terminer la réparation
+VET5_JOURNAL_UNDO	Annuler la réparation
+VET5_COPY_NO_MAP	La réparation sur place exige une carte vérifiée sans chevauchement de partitions. Seul le volume HFS réparé sera enregistré dans un nouveau FileDisk. L'original reste intact.
+VET5_COPY_NO_APM	Seul le volume sélectionné sera écrit dans un nouveau FileDisk, sans l'APM. L'original reste intact.
+VET5_COPY_VERIFIED	Une copie réparée et vérifiée sera écrite dans un nouveau FileDisk. L'original reste intact.
+VET5_COPY_READONLY	L'original est protégé en écriture. Une copie réparée et vérifiée sera écrite dans un nouveau FileDisk.
+VET6_LEAF_PART	Dolly corrigera un champ vérifié de l'en-tête des feuilles de l'arbre B HFS sur la partition sélectionnée. Quittez ShapeShifter d'abord.
+VET6_LEAF_FILE	Dolly corrigera un champ vérifié de l'en-tête des feuilles de l'arbre B HFS. Détachez d'abord ce FileDisk de ShapeShifter.
+VET6_EXT_PART	Dolly corrigera une clé HFS vérifiée dans Extents Overflow sur la partition sélectionnée. Quittez ShapeShifter d'abord.
+VET6_EXT_FILE	Dolly corrigera une clé HFS vérifiée dans Extents Overflow. Détachez d'abord ce FileDisk de ShapeShifter.
+VET6_INDEX_PART	Dolly corrigera une clé d'index vérifiée du catalogue HFS sur la partition sélectionnée. Quittez ShapeShifter d'abord.
+VET6_INDEX_FILE	Dolly corrigera une clé d'index vérifiée du catalogue HFS. Détachez d'abord ce FileDisk de ShapeShifter.
+VET6_DIR_COUNT	Dolly corrigera le nombre vérifié d'éléments d'un répertoire HFS. Quittez d'abord ShapeShifter ou détachez le volume.
+VET6_NODE_MAP	Dolly marquera les noeuds vérifiés de l'arbre B HFS comme occupés dans un secteur de la carte. Quittez d'abord ShapeShifter ou détachez le volume. Les données et les entrées du catalogue restent intactes.
+VET6_LEAF_LINK	Dolly réparera uniquement le lien vérifié d'une feuille de l'arbre B HFS. Quittez d'abord ShapeShifter ou détachez le volume. Les données, les bits d'allocation et les cartes du disque restent intacts.
+VET6_BITMAP	Dolly marquera les blocs vérifiés comme occupés dans un secteur de la bitmap du volume sélectionné. Quittez d'abord ShapeShifter ou détachez le volume. Données, blocs de répertoires et cartes du disque restent intacts.
+VET6_MDB_RAW_APM	Dolly ne réparera que les champs MDB vérifiés du volume APM sélectionné. Quittez ShapeShifter d'abord. Si le MDB principal a été effacé, celui de secours peut désigner un dossier système plus ancien.
+VET6_MDB_PART	Dolly ne réparera que les champs HFS du MDB vérifiés sur la partition sélectionnée. Quittez ShapeShifter d'abord. Si le MDB principal a été effacé, celui de secours peut désigner un dossier système plus ancien.
+VET6_MDB_APM_IMAGE	Dolly ne réparera que le volume APM sélectionné dans l'image d'origine. Les autres partitions et la carte restent intactes. Détachez d'abord l'image. Si le MDB principal a été effacé, celui de secours peut désigner un dossier système plus ancien.
+VET6_MDB_FILE	Dolly ne réparera que les champs HFS du MDB vérifiés dans le FileDisk d'origine. Quittez d'abord ShapeShifter ou détachez l'image. Si le MDB principal a été effacé, celui de secours peut désigner un dossier système plus ancien.
+VET6_COPY_LEAF	La réparation vérifiée du champ d'en-tête des feuilles de l'arbre B sera enregistrée dans un nouveau FileDisk. L'original reste intact.
+VET6_COPY_EXT	La réparation vérifiée de l'index Extents Overflow sera enregistrée dans un nouveau FileDisk. L'original reste intact.
+VET6_COPY_INDEX	La réparation vérifiée de l'index sera enregistrée dans un nouveau FileDisk. L'original reste intact.
+VET6_COPY_THREAD	Dolly réparera le lien de catalogue manquant et l'en-tête de son arbre dans un nouveau FileDisk. L'original reste intact.
+VET7_BLOCKED	Le volume sélectionné n'est plus isolé. Aucun secteur n'a été écrit.
+VET7_REJECTED	Le pilote a refusé l'écriture. Aucun secteur n'a été écrit.
+VET7_PART_ROLLBACK	Réparation non vérifiée. Les secteurs de métadonnées HFS d'origine ont été restaurés.
+VET7_PART_RECHECK	Métadonnées HFS non vérifiées ni restaurées. Vérifiez la partition avant de l'utiliser.
+VET7_CANCEL	Réparation annulée. Aucun secteur n'a été écrit.
+VET7_INHIBIT_RECHECK	Impossible de lever Inhibit. Consultez le résultat de Disk Vet avant d'utiliser la partition.
+VET7_INHIBIT_VERIFIED	Réparation vérifiée, mais Inhibit n'a pas pu être levé sur la partition sélectionnée.
+VET7_PART_INCOMPLETE	Réparation de la partition HFS non terminée
+VET7_PART_VERIFIED	Réparation sur place de la partition HFS vérifiée
+VET7_COPY_UNSAVED	Copie HFS réparée non enregistrée
+VET7_COPY_VERIFIED	Copie HFS réparée et vérifiée ; source intacte
+VET7_IMAGE_ROLLBACK	Réparation non vérifiée. Les octets de métadonnées HFS d'origine ont été restaurés.
+VET7_IMAGE_RECHECK	Métadonnées HFS non vérifiées ni restaurées. Vérifiez l'image avant de la réutiliser.
+VET7_IMAGE_CLOSE	Métadonnées réparées vérifiées, mais fermeture du fichier en erreur. Vérifiez-le à nouveau.
+VET7_IMAGE_INCOMPLETE	Réparation HFS sur place non terminée
+VET7_IMAGE_VERIFIED	Réparation HFS sur place vérifiée
+VET7_THREAD_UNDONE	Secteurs d'origine du catalogue HFS restaurés
+VET7_THREAD_VERIFIED	Réparation du lien de catalogue HFS vérifiée
+VET7_THREAD_INCOMPLETE	Réparation HFS non terminée
+VET7_JOURNAL_KEPT	Le fichier de restauration HFS externe a été conservé.
+VET7_THREAD_TITLE	Disk Vet - Lien de catalogue HFS
+HFS_DIAG_GRAPH_INCOMPLETE	Impossible de vérifier tous les liens du catalogue HFS.
+HFS_DIAG_GRAPH_BAD_RECORD	Entrée de catalogue HFS invalide ou CNID réservé.
+HFS_DIAG_GRAPH_BAD_ROOT	Répertoire racine HFS manquant ou invalide.
+HFS_DIAG_GRAPH_DUPLICATE_ID	Identifiant de noeud du catalogue HFS en double.
+HFS_DIAG_GRAPH_BAD_PARENT	L'entrée parente HFS manque ou n'est pas un répertoire.
+HFS_DIAG_GRAPH_CYCLE	Boucle dans la hiérarchie des répertoires HFS.
+HFS_DIAG_GRAPH_BAD_THREAD	Le lien du catalogue HFS manque, est orphelin, dupliqué ou incohérent.
+HFS_DIAG_GRAPH_BAD_VALENCE	Le nombre d'éléments du répertoire HFS ne correspond pas au catalogue.
+HFS_DIAG_GRAPH_BAD_KEY_ORDER	Les clés du catalogue HFS sont dupliquées ou mal ordonnées.
+HFS_DIAG_GRAPH_ORDER_INCOMPLETE	Ordre des clés HFS non vérifié intégralement : tri des noms non validé.
+HFS_DIAG_EXT_INDEX_INVALID	Index Extents Overflow HFS ou ordre de ses clés invalide.
+HFS_DIAG_EXT_INDEX_INCOMPLETE	Vérification de l'index Extents Overflow HFS incomplète.
+HFTX_OPEN	Impossible d'ouvrir le FileDisk HFS Standard détaché.
+HFTX_VALID_FILE	Sélectionnez un fichier de restauration HFS valide sur un autre volume, hors RAM:.
+HFTX_NEW_FILE	Choisissez un nouveau fichier de restauration sur un autre volume, hors RAM:.
+HFTX_IDENTITY	Impossible d'identifier le FileDisk d'origine détaché.
+HFTX_LOCK	Impossible de verrouiller le FileDisk en accès exclusif. Aucun octet modifié.
+HFTX_REOPEN	Impossible de rouvrir et vérifier le FileDisk verrouillé en accès exclusif.
+HFTX_CHANGED	Le FileDisk a changé après la vérification. Pas de fichier de restauration pour cet état.
+HFTX_MEMORY	Mémoire insuffisante pour le tampon du journal HFS.
+HFTX_PUBLISH	Impossible d'enregistrer durablement le fichier de restauration. Aucun octet écrit dans le FileDisk.
+HFTX_FLUSH	Impossible de vider le cache du volume de restauration. Aucun octet écrit dans le FileDisk.
+HFTX_CLOSE	Erreur à la fermeture du FileDisk. Conservez le fichier de restauration externe.
+HFTX_RESELECT_VERIFIED	FileDisk vérifié. Sélectionnez-le de nouveau avant de poursuivre.
+HFTX_RESELECT	Sélectionnez de nouveau le FileDisk.
+HFTX_REVIEW_CHANGED	Le plan de réparation HFS a changé. Relancez Disk Vet avant toute écriture.
+HFTX_SELECT	Sélectionner le fichier de restauration HFS
+HFTX_SAVE	Enregistrer le fichier de restauration HFS
+HFTXP_PREP_BUF	Tampon du journal HFS manquant.
+HFTXP_PREP_MISSING	Aucun lien de catalogue HFS manquant n'a pu être confirmé.
+HFTXP_ENCODE	Impossible d'encoder le journal HFS vérifié.
+HFTXP_DECODE	Fichier de restauration du lien de catalogue HFS invalide.
+HFTXP_SIZE	Journal HFS invalide ou taille du volume différente.
+HFTXP_SECTOR_VERSION	Un secteur HFS ne correspond plus à aucune des deux versions enregistrées.
+HFTXP_VOLUME_DRIFT	Le reste du volume HFS sélectionné ne correspond pas au journal.
+HFTXP_PROJECTION	Impossible de reconstruire les aperçus de réparation à partir du journal HFS.
+HFTXP_PLAN	Le journal HFS ne reproduit pas la même réparation vérifiée.
+HFTXP_VALIDATION_DRIFT	Un secteur HFS du journal a changé pendant la vérification.
+HFTXP_ISOLATE	Un volume HFS isolé et un journal externe enregistré durablement sont nécessaires.
+HFTXP_JOURNAL_READ	Impossible de rouvrir et vérifier le journal HFS externe.
+HFTXP_LEASE_LOST	Accès exclusif en écriture perdu. Conservez le journal HFS externe.
+HFTXP_REPLAY_DRIFT	Les secteurs HFS du journal ont changé. Aucune autre tentative d'écriture.
+HFTXP_WRITE_UNVERIFIED	Reprise HFS arrêtée après une écriture non vérifiée. Conservez le journal externe.
+HFTXP_READBACK	Relecture HFS différente de l'état attendu. Conservez le journal externe.
+HFTXP_LEASE_FINAL	Accès en écriture HFS perdu avant le contrôle final. Conservez le journal externe.
+HFTXP_FINAL_STATE	État final HFS différent de l'état attendu. Conservez le journal externe.
+REST_PARTS_TITLE	Dolly - vérifier les parties de l'image
+REST_PARTS_CHECK	Vérification de la compatibilité de l'image...
+REST_PARTS_REMAINING	Vérification des autres parties de l'image...
+REST_PART_LABEL	Partie %lu/%lu
+REST_PART_DETAILS	Partie %lu/%lu\n"%s"\n%s
+REST_PART_MISSING	Fichier absent ou impossible à ouvrir
+REST_PART_SIZE	Taille du fichier indéterminable
+REST_PART_BAD_HEADER	En-tête de partie invalide
+REST_PART_WRONG	Mauvaise partie ou autre image
+REST_PART_READER	Mémoire insuffisante pour lire la partie
+REST_PART_GEOMETRY	En-tête IFF DOLY ou géométrie invalide
+REST_PART_ACCEPTED	En-tête du fichier de remplacement accepté.
+REST_PART_LOCATE	Localiser le fichier...
+REST_PART_FIRST_DETAILS	Partie %lu/%lu sélectionnée. Dolly a besoin de la partie 1 : "%.240s".\n%s
+REST_PART_FIRST_FOUND	Première partie correspondante trouvée.
+REST_PART_OPEN_FIRST	Ouvrir la première
+XFER_HFS_SCRIPT	Script :
+XFER_HFS_LOSS_TAGS	Tags du Finder
+XFER_HFS_LOSS_COMMENT	Commentaire du Finder
+XFER_HFS_LOSS_ACL	Liste de contrôle d'accès
+XFER_HFS_LOSS_DATES	Dates supplémentaires
+XFER_HFS_LOSS_BSD	Droits BSD
+XFER_HFS_LOSS_ROW	%s (ID %lu)
+XFER_HFS_LOSS_DETAIL	Élément (ID du catalogue %lu) : %s\nMétadonnées : %s (%lu octets).\nHFS Standard ne gère pas ces métadonnées. Elles restent dans la source. %sChoisissez « %s » pour omettre uniquement les métadonnées de cette liste, ou « %s ».
+XFER_HFS_LOSS_ACL_NOTE	La liste ACL ne protégera pas l'élément de destination.
+XFER_HFS_LOSS_DATES_NOTE	Mac OS 8.1 n'utilise pas ces dates. Les dates classiques sont conservées.
+XFER_HFS_LOSS_BSD_NOTE	Mac OS 8.1 n'utilise pas les droits BSD. Le verrou classique est conservé.
+XFER_HFS_CHECK_NAMES	Vérification des noms Macintosh Roman et CE...
+XFER_HFS_CONVERT_FLAT	La conversion nécessite un volume HFS Plus pris en charge, sans table de partitions.
+XFER_HFS_PREPARE_STANDARD	Préparation et vérification de HFS Standard...
+XFER_HFS_APPROVE_CONVERT	Convertir le FileDisk HFS Plus en HFS Standard.\n%s%sDestination : %.135s à partir du LBA %s. %s secteurs seront écrasés sans modifier le RDB.\nRelecture obligatoire. Aucun fichier de reprise. Le démarrage n'est pas vérifié. Arrêtez ShapeShifter ou détachez ses disques.
+XFER_HFS_OMITTED_COUNT	%u entrées de métadonnées validées seront omises de la destination.\n
+XFER_HFS_FILENAME_CE	Encodage des noms : Macintosh Central European.\n
+XFER_HFS_FILENAME_ROMAN	Encodage des noms : Macintosh Roman.\n
+VET_LOG_RDB_TITLE	Enregistrer le journal de récupération RDB
+VET_LOG_UNDELETE_TITLE	Enregistrer le journal de récupération des fichiers
+VET_LOG_AUDIT_TITLE	Enregistrer le journal de Disk Vet
+VET_LOG_RAM_ONLY	Pour le contrôle d'un périphérique, enregistrez le journal dans RAM:.
+VET_LOG_OTHER_VOLUME	Choisissez un autre volume pour le journal, p. ex. RAM:.
+VET_LOG_TARGET_INVALID	Le fichier journal existe déjà ou le chemin est incorrect.
+VET_LOG_SAVED	Journal enregistré.
+VET_LOG_SAVE_FAILED	Impossible d'enregistrer le journal.
+VET_UNDELETE_PICK_DEST	Choisir le dossier des fichiers récupérés
+VET_SFS_PICK_DEST	Choisir le dossier d'export SFS
+VET_SFS_PICK_FILES	Cliquer pour sélectionner ou désélectionner les fichiers SFS
+VET_SFS_EXPORT_CONSENT	Exporter les fichiers sélectionnés (%u) avec le suffixe .unverified ?\nLes métadonnées ne confirment pas que le contenu d'origine a été conservé.\nChoisissez un dossier sur un autre volume. L'image reste en lecture seule.
+VET_SFS_RECHECK_EXPORT	Nouvelle vérification de l'export SFS
+VET_RDB_HEADER_UNREADABLE	Impossible de lire l'en-tête de l'image
+VET_RDB_PLAIN_IMAGE	La récupération RDB nécessite une image disque brute
+VET_RDB_PARTIAL_SECTOR	L'image s'arrête au milieu d'un secteur. Vérifiez la taille du fichier.
+VET_RDB_NO_DRAFT_INCOMPLETE	Analyse incomplète. Aucun brouillon de récupération
+VET_RDB_COUNTER_NO_ROOM	Le compteur de secteurs ne tient pas à l'écran
+VET_RDB_SCAN_METADATA	Recherche de métadonnées du système de fichiers
+VET_RDB_SCAN_PLUGIN_FAILED	Impossible de lancer le module de récupération RDB
+VET_RDB_NO_DRAFT_STOPPED	Arrêté. Aucun brouillon de récupération
+VET_RDB_PART_REVIEW_TITLE	Dolly - Avertissement : blocs PART conservés
+VET_RDB_PART_USE_IN_DRAFT	Utiliser dans le brouillon
+VET_RDB_UNNAMED	(sans nom)
+VET_RDB_NOT_RECORDED	non enregistré
+VET_RDB_SCAN_RANGE	DOS/%u : début LBA %s, fin LBA %s..%s
+VET_RDB_NESTED	Imbriqué dans un candidat
+VET_RDB_INSIDE	Début dans un candidat
+VET_RDB_OVERLAP	Chevauchement possible avec un candidat
+VET_RDB_RELATION	%s au LBA %s.
+VET_RDB_SURVIVING_LOG	PART retrouvé : LBA %lu, %.31s, %lu secteurs.
+VET_RDB_SETTINGS_CONFLICT	PART LBA %lu contredit les réglages au LBA %lu ; volume LBA %s.
+VET_RDB_GEOMETRY_CONFLICT	PART LBA %lu contredit la géométrie ou le DosType ; volume LBA %s.
+VET_RDB_PART_DETAILS	Brouillon en lecture seule. Aucune écriture.\nPART retrouvé au LBA %lu : %.31s (DOS/%u)\nPartition : LBA %s à %s ; cylindres %lu à %lu\nGéométrie : %lu têtes x %lu blocs par piste\nAmorçable : %s   Automount : %s   BootPri : %ld\nMaxTransfer : $%08lX   Mask : $%08lX\nBuffers : %lu   BufMemType : $%08lX   Interleave : %lu\nFlags : $%08lX   HostID : %lu   DevFlags : $%08lX\nBootBlocks : %s   Baud : %s   Control : %s%s
+VET_RDB_EXTRA_FIELDS	\nLes champs et indicateurs supplémentaires ne sont pas interprétés.
+VET_RDB_PART_CURRENT	Vérifiez les blocs PART retrouvés
+VET_RDB_PART_DECLINED	PART non utilisé ; aucun brouillon
+VET_RDB_PART_UNAVAILABLE	Vérification PART indisponible
+VET_RDB_PART_UNRESOLVED	Résultats contradictoires ; aucun brouillon
+VET_RDB_PART_MEMORY	Mémoire insuffisante pour vérifier les PART
+VET_RDB_PART_NO_DRAFT	Aucun brouillon ; les données PART n'ont pas pu être conservées.
+VET_RDB_DRAFT_PLACEMENT_BLOCKED	Brouillon accepté ; placement bloqué
+VET_RDB_DRAFT_ACCEPTED	Brouillon accepté (lecture seule)
+VET_RDB_DRAFT_PART_LOG	Brouillon : PART LBA %lu, %.31s, MaxTransfer $%08lX, Mask $%08lX.
+VET_RDB_DRAFT_PLACEMENT_NONE	Aucun emplacement de métadonnées validé.
+VET_RDB_DRAFT_PROPOSED	Secteur %s proposé : LBA %u (non écrit).
+VET_RDB_DRAFT_CAPTURE	Métadonnées de la source impossibles à lire pour l'export.
+VET_RDB_DRAFT_PLUGIN	Le module installé n'a pas pu préparer le RDB.
+VET_RDB_DRAFT_VERIFY	La relecture indépendante a rejeté le RDB reconstruit.
+VET_RDB_DRAFT_ACTION_HINT	RDB... permet l'export dans un fichier ou l'écriture sur disque après confirmation.
+VET_RDB_DRAFT_NEEDS_PLAN	La récupération exige un plan complet et des emplacements de métadonnées vides.
+VET_RDB_DRAFT_SOURCE_CHANGED	Les métadonnées de la source ont changé pendant la vérification.
+VET_RDB_DRAFT_NAME_COLLISION	Les noms de périphériques des PART reconstruits ne sont pas uniques.
+VET_RDB_DRAFT_ALLOC	Mémoire insuffisante pour reconstruire le RDB.
+VET_RDB_EXPORT_ASL	Enregistrer le RDB reconstruit
+VET_RDB_EXPORT_OK	RDB reconstruit enregistré et vérifié. Source inchangée.
+VET_RDB_EXPORT_FAILED	Échec de l'enregistrement du RDB reconstruit. Choisissez un autre nom.
+VETRC_DRAFT_PREVIEW	Brouillon : fichiers %u, dossiers %u.\nLes versions retenues sont à droite.\n%s
+VETRC_DRAFT_INCONSISTENT	Les fichiers choisis ne forment pas un brouillon cohérent. Aucun secteur écrit.
+VETRC_DRAFT_EMPTY_SEPARATE	Vérifiez les fichiers FFS vides à part. Aucun secteur écrit.
+VETRC_DRAFT_EMPTY_IN_PLACE	Les fichiers vides ne sont vérifiables que lors d'une restauration sur place d'une partition prise en charge.
+VETRC_DRAFT_ABRT	\nLa partition reste marquée ABRT jusqu'à l'application du nouveau choix.
+VETRC_DRAFT_REFERENCE	\nLa restauration sur place exige l'image antérieure au formatage.
+VETRC_DRAFT_NO_WRITE	\nL'écriture n'est pas disponible pour ce choix.
+VETRC_PICK_APM	Dolly - choisir la partition Macintosh (APM)
+VETRC_PICK_FS	Choisir la partition à analyser
+VETRC_PICK_OFS	Choisir la partition OFS/FFS
+VETRC_PICK_SCAN	Analyser
+VETRC_PICK_FAILED	Impossible d'ouvrir la sélection de partition.
+VETRC_PICK_NEEDS	#%u %.22s [exige %s]
+VETRC_PICK_PART_CAPACITY	#%u %s  %s/%u  %s sect.
+VETRC_UNFORMAT_SFS	Dolly - restaurer après formatage SFS
+VETRC_UNFORMAT_PFS	Dolly - restaurer après formatage PFS
+UNDL_TREE	Résultats de récupération (chemins déduits ; aucune écriture)
+UNDL_SCAN_LOG	--- Journal d'analyse ---
+UNDL_TREE_FILE	%*s%s (%lu octets ; bloc %lu)
+UNDL_TREE_UNKNOWN	 [inconnu]
+UNDL_FILE_LEAD	Trace de fichier : "%.45s" (%lu octets)
+UNDL_CURRENT	  Actuel : %lu métad., %lu données actives, %lu autres blocs occupés
+UNDL_FREE	  Libres : %lu correspondances OFS, %lu non vérifiés
+UNDL_PLUGIN_FAIL	Impossible d'exécuter le module de récupération de fichiers.
+UNDL_NO_QUICK_FORMAT_PROOF	Lecture seule : des en-têtes orphelins ne prouvent pas un formatage rapide.
+UNDL_OFS_MATCH_STRUCTURE	Les correspondances OFS confirment la structure, pas le contenu d'origine.
+UNDL_COMPLETE	Terminé
+UNDL_INCOMPLETE	Incomplet
+UNDL_HISTORY_SUMMARY	%s : %lu traces de fichiers%s
+UNDL_TREE_LIMITED	 ; arbre incomplet
+UNDL_TREE_OOM	Mémoire insuffisante pour afficher l'arbre des résultats.
+UNDL_LIST_OOM	Mémoire insuffisante pour afficher les listes de sélection.
+UNDL_DETAILS_OMITTED	Détails omis pour %lu traces de fichiers.
+UNDL_TEMP_REMOVE_FAIL	Impossible de supprimer le fichier temporaire incomplet.
+UNDL_RECHECK	Nouvelle vérification des fichiers choisis ; source en lecture seule.
+UNDL_FFS_UNVERIFIED	FFS : tentative de récupération ; ancien contenu non vérifié.
+UNDL_REOPEN_FAIL	Impossible de rouvrir la source en lecture seule.
+UNDL_EXPORT_SUMMARY	%s : %u fichiers récupérés sur %u
+UNDL_FINISHED	Terminé
+UNDL_EXPORT_COUNTS	Ignorés : %u. Non traités : %u.%s%.250s
+UNDL_EXPORT_TARGET	\nDestination :\s
+RDBW_CONFIRM	Confirmer l'opération destructive
+RDBW_WRITE	Écrire le RDB
+RDBW_IMAGE_TITLE	Avertissement : écrire le RDB dans l'image analysée
+RDBW_DISK_TITLE	Avertissement : écrire le RDB sur le disque analysé
+RDBW_RESTORE	Restaurer la copie
+RDBW_UNDO_TITLE	Avertissement : restaurer la copie de secours du RDB
+RDBW_FILL	Combler le vide par des zéros
+RDBW_AS_IS	Utiliser en l'état
+RDBW_OUTSIDE_TITLE	Partition hors de la plage du pilote
+RDBW_READONLY	Fichier en lecture seule ou impossible à ouvrir en accès exclusif. Aucun secteur écrit.
+RDBW_COPY_INVALID	Impossible de lire ou vérifier la copie de secours du RDB. Aucun secteur écrit.
+RDBW_BACKUP_MEDIA	Choisissez un volume de sauvegarde persistant, distinct du disque hors ligne intact. Aucun secteur écrit.
+RDBW_SIZE	La taille de la copie ou du brouillon ne correspond pas à la source. Aucun secteur écrit.
+RDBW_WARNING_FMT	%s (%s) ?\n%s\nSeuls les secteurs RDB dans LBA %u-%u peuvent changer. %s
+RDBW_RESTORE_ACTION	Restaurer la copie du RDB
+RDBW_WRITE_ACTION	Écrire le RDB reconstruit
+RDBW_DISK	disque analysé
+RDBW_IMAGE	image analysée
+RDBW_RESTORE_EFFECT	La restauration retire le nouveau RDB. Les partitions récupérées peuvent disparaître.
+RDBW_WRITE_EFFECT	Copie vérifiée enregistrée d'abord. Amorçage et montage automatique restent désactivés.
+RDBW_MEMORY	Mémoire insuffisante pour vérifier la source. Aucun secteur écrit.
+RDBW_SOURCE_CHANGED	Source modifiée, occupée ou différente de la copie. Aucun secteur écrit.
+RDBW_COMPARE_CANCEL	Comparaison annulée. Aucun secteur écrit.
+RDBW_BACKUP_FAILED	Impossible d'enregistrer et de vérifier la copie. Aucun secteur écrit.
+RDBW_DISK_CHANGED	Disque modifié ou plus hors ligne. Aucun secteur écrit.
+RDBW_PARTIAL	Écriture ou vérification en échec. Source peut-être modifiée en partie. Gardez la copie.
+RDBW_NO_WRITE	Source modifiée ou écriture refusée. Aucun secteur écrit.
+RDBW_FLUSH	Vidage du tampon impossible. Gardez la copie et vérifiez l'image.
+RDBW_UPDATE_FAIL	Mise à jour de la source inachevée
+RDBW_RESTORED	Zone RDB d'origine restaurée et vérifiée
+RDBW_WRITTEN	RDB reconstruit écrit et vérifié
+RDBW_RESTORED_DISK	Zone RDB d'origine restaurée sur le disque et vérifiée. Disque non monté.
+RDBW_RESTORED_IMAGE	Zone RDB d'origine restaurée dans l'image et vérifiée.
+RDBW_WRITTEN_DISK	RDB reconstruit écrit sur le disque et vérifié. Disque non monté.
+RDBW_WRITTEN_IMAGE	RDB reconstruit écrit dans l'image et vérifié.
+RDBW_RESTORE_DISK_PROMPT	Restaurer une copie de secours du RDB sur le disque analysé.
+RDBW_RESTORE_IMAGE_PROMPT	Restaurer une copie de secours du RDB dans l'image analysée.
+RDBW_REOPEN	Impossible de rouvrir l'image. Aucun secteur écrit.
+RDBW_COMPARE	Comparaison de la cible hors ligne avec l'image
+RDBW_WRITE_FAIL	Écriture du RDB reconstruit inachevée
+RDBW_WRITE_DISK_OK	Secteurs RDB écrits et vérifiés. Disque non monté.
+SFSL_TARGET_ERR	Export SFS : %s (erreur DOS %ld).
+SFSL_CLOSE	impossible de fermer le fichier temporaire
+SFSL_RESOLVE	dossier cible introuvable
+SFSL_LONG	chemin cible trop long
+SFSL_MKDIR	impossible de créer le dossier d'export
+SFSL_ISOLATE	impossible d'isoler le dossier d'export
+SFSL_SEPARATE	volume cible plus distinct
+SFSL_OPEN	impossible d'ouvrir le fichier temporaire
+SFSL_WRITE	impossible d'écrire le fichier temporaire
+SFSL_DISCARD_FILE	fichier temporaire non supprimé ; ne pas l'utiliser
+SFSL_DISCARD_DRAWER	dossier .partial non supprimé ; ne pas l'utiliser
+SFSL_HDF_WRITE	Échec de l'écriture ou de la vérification du HDF de secours.
+SFSL_OTHER_VOLUME	Choisissez une destination sur un autre volume que la source.
+SFSL_HDF_PROGRESS	Écriture et vérification du HDF de secours
+SFSL_HDF_CONSENT	Récupérer les fichiers liés (%u) dans un nouveau HDF DOS/1 (FFS) ?\nLe contenu n'est pas vérifié. Les fichiers récupérés sont numérotés et portent l'extension .unverified.\nRecovery-manifest.txt liste les noms d'origine.\nLa source reste en lecture seule. Choisissez un nouveau fichier sur un autre volume.
+SFSL_HDF_SAVE	Enregistrer le nouveau HDF de secours SFS
+SFSL_NEW_NAME	Choisissez un nouveau nom ; les fichiers existants ne sont pas remplacés.
+SFSL_RECHECK	Nouvelle vérification des fichiers SFS sélectionnés
+SFSL_REOPEN	Impossible de rouvrir l'image source en lecture seule.
+SFSL_HDF_REFUSED	Récupération SFS refusée : source modifiée ou non vérifiable.
+SFSL_HDF_STAGE_FAIL	Impossible de terminer le HDF temporaire.
+SFSL_HDF_AUDIT	Contrôle du nouveau HDF de secours DOS/1
+SFSL_HDF_AUDIT_FAIL	Le HDF a échoué au contrôle du système de fichiers. Aucune image finale enregistrée.
+SFSL_HDF_TARGET_CHANGED	Destination modifiée ou nom d'image déjà utilisé.
+SFSL_HDF_CANCEL	Récupération SFS arrêtée. Aucune image finale enregistrée.
+SFSL_HDF_UNSAVED	HDF de secours non enregistré
+SFSL_HDF_SAVED	HDF de secours enregistré et vérifié ; source inchangée
+SFSL_HDF_FILES	Fichiers non vérifiés (%u) : %.64s
+SFSL_CONFIRM_DRAWER	impossible de confirmer le nouveau dossier cible
+SFSL_FINALIZE_DRAWER	impossible de finaliser le dossier temporaire
+SFSL_EXPORT_SAVED	Export SFS enregistré (.unverified)
+SFSL_EXPORT_CANCEL	Export SFS annulé
+SFSL_EXPORT_REFUSED	Export SFS refusé : source modifiée ou non vérifiable
+SFSL_EXPORT_FAIL	Échec de l'export SFS : erreur de destination
+SFSL_EXPORT_FILES	%u fichiers : %.78s
+SFSL_FILES	Fichiers...
+SFSL_LINKED	Lié
+SFSL_OLD	Ancien
+SFSL_PLAN_MISSING	Plan d'image de secours manquant.
+SFSL_PLAN_SELECTION	Sélectionnez au moins un fichier SFS lié.
+SFSL_PLAN_SCAN	La récupération vers HDF exige des fichiers liés d'un seul examen SFS.
+SFSL_PLAN_UNIQUE	Les entrées SFS sélectionnées ne sont pas uniques.
+SFSL_PLAN_LIMIT	La récupération vers HDF accepte au plus 8 MiB de données sélectionnées.
+SFSL_PLAN_MEMORY	Mémoire insuffisante pour préparer le HDF de secours.
+SFSL_PLAN_MANIFEST	La liste des noms récupérés ne tient pas.
+SFSL_PLAN_BITMAP	La carte d'allocation de secours dépasse la limite de disposition.
+XFER4_SFS_PICK	Choisir une image de travail SFS hors ligne
+XFER4_SFS_EXCLUSIVE	Ouverture exclusive de l'image impossible. Mettez-la hors ligne et fermez les programmes qui l'utilisent.
+XFER4_SFS_DISJOINT	Impossible de vérifier que le volume de travail est distinct des deux partitions choisies.
+XFER4_BUILD_TITLE	Créer un disque Macintosh
+XFER4_BUILD_ACTION	Créer le disque
+XFER4_BUILD_INFO	La source est un FileDisk %s plat. Le modèle ajoute une Apple Partition Map et un pilote Macintosh.
+XFER4_RAW_TITLE	Restaurer le volume plat
+XFER4_RAW_ACTION	Restaurer en brut
+XFER4_RAW_INFO	Restaure le FileDisk %s plat secteur par secteur, sans ajouter de table ni redimensionner le système de fichiers.
+XFER4_FLAT_RESIZE	Redimensionner le volume HFS plat
+XFER4_FLAT_FIT	Ajuster la taille
+XFER4_FLAT_INFO	Ajuste HFS Standard à la partition RDB. Dolly déplace au besoin des blocs dans la copie. Fermez ShapeShifter ou détachez les deux disques invités.
+XFER4_APPLE_MAP_REFUSED	Impossible de vérifier une Apple Partition Map pure de 512 octets et les zones de pilote. Aucun secteur écrit.
+XFER4_APPLE_NO_FIT	Le disque Apple complet ne tient pas. Dolly ne tronque ni la table ni les partitions.
+XFER4_SFS_CHOOSE	Choisir une copie de travail hors ligne
+XFER4_SFS_PREPARE	Préparer une nouvelle copie de travail
+XFER4_SFS_PREPARE_INFO	Enregistre une image plate de la seule partition source. Dolly vérifie le fichier et conserve la corbeille. Montez uniquement cette copie pour vider la corbeille. Démontez-la avant de redimensionner.
+XFER4_SFS_ANALYSIS	Afficher l'analyse
+XFER4_SFS_ANALYSIS_INFO	Voir les limites sans écrire d'image ni modifier les partitions.
+XFER4_SFS_OMIT	Omettre la corbeille à destination
+XFER4_SFS_OMIT_INFO	Clone direct avec une corbeille vide à destination. Dolly a vérifié les métadonnées reconstruites. La source et sa corbeille restent intactes.
+XFER4_SFS_PLAN	Utiliser ce plan
+XFER4_SAVE_AS	Enregistrer sous...
+XFER4_SHOW	Afficher
+XFER4_APPROVE_APPLE	%s\nSource : "%.115s"\nDestination : "%.115s"\nÉcrit et vérifie %s secteurs depuis LBA 0, avec toute la table Apple et la zone de pilote. %sStructure cible : %s. Sauvegardez la destination avant de continuer.
+XFER4_COPY_APPLE	Copier tout le disque Apple
+XFER4_APPLE_TAIL	Les secteurs après la copie restent intacts.\s
+XFER4_APPROVE_HFS_RESIZE	%s : HFS Standard de %s à %s secteurs.\nDestination : %.135s depuis LBA %s. Le RDB ne sera pas réécrit.\nVérification par relecture obligatoire. Aucun fichier de reprise. Fermez ShapeShifter ou détachez les disques invités.
+XFER4_RESIZE_FILEDISK	Redimensionner le FileDisk
+XFER4_APPROVE_RESUME	%s depuis le point de reprise\nSource : %.135s\nDestination : %.135s\nÉcrit %s secteurs depuis le LBA %s cible. Dolly vérifie le début déjà validé et lit les %s secteurs incertains avant écriture. Tout le lot incertain est réécrit et vérifié.
+XFER4_APPROVE_WHOLE	%s : disque entier\nSource : "%.135s"\nDestination : "%.135s"\nTable de partitions écrasée : %s.\nÉcrit %s secteurs depuis LBA 0. Vérification : %s.
+XFER4_APPROVE_RESIZE	Cloner et redimensionner\nSource : %.120s\nDestination : %.120s\n%s vers %s. %s\nÉcrit toute la partition cible. Relecture : %s. La table de partitions est conservée.
+XFER4_APPROVE_SMART	Copie intelligente\nSource : %.125s\nDestination : %.125s\nÉcrit %s blocs occupés ou réservés dans %s plages. Vérification : %s.\nIgnore %s blocs libres. Leur contenu actuel à destination est conservé.%s
+XFER4_SMART_PFS	\nLes données des fichiers supprimés dans les blocs libres sont exclues.
+XFER4_SMART_SFS	\nLes deux racines SFS seront adaptées à la position de destination.
+XFER4_APPROVE_RAW	%s\nSource : %.160s\nDestination : %.160s\nÉcrit %s secteurs depuis LBA %s. Vérification : %s.
+XFER4_APPROVE_ERASE	\n%s efface définitivement les données de %.120s.\nLes systèmes de fichiers cibles seront démontés automatiquement.%s
+XFER4_BACKUP	 Sauvegardez d'abord la destination.
+XFER4_VERIFY_ON	oui
+XFER4_VERIFY_OFF	non
+XFER4_WARNING_LIMIT	Impossible d'afficher l'avertissement complet d'écrasement. Aucun secteur écrit.
+IMGRC_PROTECTED	Le système de fichiers de destination est protégé en écriture.
+IMGRC_WARNINGS	Impossible de recueillir les avertissements concernant la destination de l'image.
+IMGRC_SIZE_ESTIMATE	Une image unique pourrait atteindre\s
+IMGRC_SIZE_EXACT	Une image unique nécessiterait\s
+IMGRC_FILE_LIMIT	La limite par fichier est de 2 Gio moins 1 octet.
+IMGRC_CHUNK_LIMIT	La limite de blocs IFF DOLY par fichier serait dépassée.
+IMGRC_UNCOMPRESSED	L'image sera en IFF DOLY non compressé.\s
+IMGRC_SPLIT_DETAILS	Destination : AmigaDOS V%u, système de fichiers %s. %s%s octets. %s L'image doit être divisée en %s parties IFF DOLY avec sommes de contrôle. %sConfirmez ou annulez.
+IMGRC_CAPACITY_UNKNOWN	Le système de fichiers de destination n'a pas indiqué sa capacité ni son espace libre. Vous pouvez continuer, mais l'écriture s'arrêtera si la destination est pleine.
+IMGRC_UP_TO	jusqu'à\s
+IMGRC_OVERHEAD	 avec la surcharge IFF
+IMGRC_SPACE_DETAILS	Destination : image de %s%s octets. Capacité : %s octets. Libre : %s octets. Il manque %s%s octets%s. Continuez si vous pouvez libérer de l'espace avant saturation, sinon annulez.
+IMGRC_RETRY_TITLE	Dolly - échec d'écriture de l'image
+IMGRC_RETRY_CHECK	Vérification de la nouvelle destination...
+IMGRC_PART_RETRY	Partie %lu : %s Choisissez une nouvelle destination pour reprendre cette partie au début.
+IMGRC_RETRY_DRAWER	Choisir la nouvelle destination de l'image
+IMGRC_RETRY_CONFIRM	Destination : %s\nReprendre cette partie à partir du premier secteur.
+IMGRC_FULL_RAW	Exporter le disque RAW complet : %s octets. Inclut Apple Partition Map, le pilote Macintosh et tous les volumes.
+IMGRC_APPLE_VOLUME	Volume Macintosh
+IMGRC_EXPORT_PART	Exporter la partition Apple %lu en volume RAW FileDisk.\n"%s" | %s | %s octets.\nCopie la zone de données du volume sélectionné.
+IMGRC_HFS_TITLE	Dolly - exporter HFS Standard
+IMGRC_HFS_KEEP	Exporter la partition ShapeShifter en un seul RAW FileDisk sans redimensionnement.
+IMGRC_HFS_RESIZE	Exporter la partition en un seul RAW FileDisk d'une autre taille. Arrêtez d'abord ShapeShifter ou détachez ce disque.
+IMGRC_KEEP_SIZE	Garder la taille
+IMGRC_RESIZE	Redimensionner...
+IMGRC_FD_SIZE	Dolly - taille de FileDisk
+IMGRC_FD_SECTORS	Nouvelle taille en secteurs de 512 octets. Dolly vérifie que les données et métadonnées tiennent et déplace des blocs dans la nouvelle image au besoin. Arrêtez d'abord ShapeShifter ou détachez ce disque.
+IMGRC_RAW_DEST	Créer une image RAW de %s octets.\nDestination : %s\nAucun fichier existant ne sera remplacé.
+XFER4_ENDPOINTS_TITLE	Chemins complets de source et de destination
+IMGRC_RETRY_WARNING_FAIL	Impossible de préparer l'avertissement de nouvelle tentative.
+IMGRC_DRAWER_OPEN_FAIL	Impossible d'ouvrir le dossier sélectionné.
+IMGRC_RETRY_SOURCE_LOCK	Le dossier sélectionné se trouve sur un système de fichiers source réservé à la lecture.
+IMGRC_RETRY_CONFIRM_FAIL	Impossible de préparer la confirmation de nouvelle tentative.
+IMGRC_RETRY_CANCELLED	Reprise de la partie annulée.
+IMGRC_RETRY_SOURCE_CHANGED	Le système de fichiers source a changé pendant le choix de la destination.
+IMGRC_RETRY_STAGE_FAIL	Impossible de préparer une nouvelle image dans ce dossier. Vérifiez si un fichier existe déjà.
+IMGRC_RETRY_REMOVE_FAIL	Impossible de supprimer la partie incomplète de l'ancienne destination.
+IMGRC_APM_CHOICES_FAIL	Impossible de préparer les options d'exportation Macintosh.
+IMGRC_MAC_RAW_LIMIT	Aucun export Macintosh ne tient dans un seul fichier RAW de moins de 2 Gio.
+IMGRC_NEEDS_RAW	Choisissez une image RAW. L'export ShapeShifter crée un seul fichier RAW de moins de 2 Gio.
+IMGRC_MAC_CONFIRM_FAIL	Impossible de recueillir les avertissements concernant l'export Macintosh.

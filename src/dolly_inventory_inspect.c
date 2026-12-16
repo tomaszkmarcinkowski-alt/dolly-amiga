@@ -1,5 +1,5 @@
 #include "dolly_dos_args.h"
-/* Sheep Inventory: host read-only prototype for RDB PART objects. */
+/* Information: host read-only prototype for RDB PART objects. */
 #include "dolly_partition_map.h"
 #include "dolly_inventory.h"
 #include "dolly_inventory_notices.h"
@@ -109,7 +109,7 @@ int main(int argc,char **argv){
         fprintf(stderr,"Inventory: %s\n",dolly_map_status_name(status));
         free(map);dolly_block_close(source);return 10;
     }
-    puts("Dolly Sheep Inventory — experimental, read-only");
+    puts("Dolly Information — experimental, read-only");
     printf("Image size: %" PRIu64 " bytes\n",dolly_block_size(source));
     for(i=0;i<map->partition_count;i++){
         const DollyMbrPartition *p=&map->primary[i];

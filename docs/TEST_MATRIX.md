@@ -3,6 +3,212 @@
 Use the [filesystem qualification plan](FILESYSTEM_TEST_PLAN.md) for the
 combined OFS/FFS, PFS and SFS test batch.
 
+## Frozen APM/HFS candidate: final GUI size pass
+
+- Same MC68000 Release configuration: 1,096,440 bytes at `d4463a5`
+  and 1,094,564 bytes after the pass (1,876 bytes saved). The picker
+  avoids measurements for controls absent from the current view, does
+  not retain a redundant capacity string or unused message buffer, and
+  formats the existing readout from verified geometry. The layout and
+  selection rules are unchanged. Size optimization additionally covers
+  one-shot Stop/Resume and window open/close helpers, not the live loop.
+- The six plugin binaries and the compiled transfer, surface scan,
+  driver query, HFS journal adapter, live progress, SHA-256 and DOLY
+  codec objects match the preceding candidate byte for byte.
+- WinUAE qualification is pending for this exact executable: Source and
+  Destination pickers (Physical, Partition, Logical and File as
+  applicable), the timed ShapeShifter DeviceDisk warning and late write,
+  and Disk Vet repair, Undo and Finish after restart. Earlier runtime
+  results do not qualify this executable; no physical-hardware result
+  is claimed.
+
+## Post-Alpha 11 GUI optimization (development, not release qualification)
+
+- The ordinary MC68000 Release executable at `88fe941` is 1,007,860 bytes
+  (SHA-256 `ffae349b7c7d2968a0595c439508c0e962488064cba8da485d526ee600ec6132`),
+  compared with 1,065,680 bytes for the post-Warning-Review baseline
+  `1ad817f`: **57,820 bytes smaller (5.4%)**. Size optimization applies to
+  GUI setup, inspection and report export. The tested sector scan, transfer,
+  device query, partition read and DOLY codec objects were byte-identical
+  before and after the Release GUI flag change.
+- A matched WinUAE / AmigaOS 3.1 test (Workbench 40.5, DOS 40.3, emulated
+  68000, 8 MiB configured Fast RAM) compared the baseline to `bd2eae1`.
+  With just Dolly's main window open, available Fast RAM was 7,393,024
+  versus 7,486,704 bytes on two cold boots per build: **93,680 bytes
+  (91.5 KiB) more available**. Available Chip RAM was 1,985,408 bytes in
+  both cases. This measurement precedes the final log and catalogue changes.
+- WinUAE / AmigaOS 3.1: source and destination partition pickers, Cancel,
+  multipart Warning Review and exact RAW readback. The HFS Information
+  view opened, closed and reopened without changes to the image. A separate
+  run without `asl.library` retained manual file selection, with no Browse
+  button. The native catalogue probe enumerated OFS/FFS, SFS and PFS,
+  loaded and closed the FFS plugin, then released and rebuilt the catalogue.
+- WinUAE / AmigaOS 3.2: both partition pickers and multipart RAW conversion;
+  RDB and HFS Information; 16,384-sector Surface Scan and log export; native
+  Disk Vet log to RAM: with the checksum error identified as `[ERR!]`.
+  For OFS/FFS root-checksum repair, Cancel preserved the full disposable
+  disk and created no backup. Confirmation produced a 1,536-byte sector
+  backup and a disk byte-identical to the healthy reference. The shared
+  report writer left a pre-existing `.part` file untouched and saved a
+  complete report at a fresh name.
+- Follow-up at `893b029`: Disk Vet logs grow in 16-row pages and
+  selective SFS/PFS preview storage starts at eight rows. A native helper
+  verified preservation of report rows, omitted-row counts and actual text
+  wrapping at the unchanged 192-row cap. This does not qualify an entire
+  PFS or SFS Unformat operation; a PFS fixture was auto-mounted before
+  the preview and is not included as a successful run.
+- RDB Recovery now retains PART candidates as discovered. For up to four
+  candidates this avoids 51,408 bytes of the earlier reservation (not
+  counting allocator overhead). The ordinary GUI declined and accepted
+  the draft on the same disposable image in WinUAE / AmigaOS 3.2;
+  saved logs confirmed both outcomes and the source SHA-256 stayed
+  `ee399ab656dc57b41ef95e93081b19a67787c5964a3744175adf0058a855fbb0`.
+  The native helper checked growth limits and forced allocator failure;
+  no restore or on-disk write was part of this test.
+- The ordinary executable at `893b029` is 1,007,572 bytes
+  (SHA-256 `282ef27e014e12b7a0c9e663bd068b727e468738c19a0c6294b52913503a45e2`),
+  still 58,108 bytes smaller than `1ad817f`.
+- At `c73d3f7` the linker omits additional host- and QA-only entry
+  points. Applying function sections to the entire executable instead
+  made it larger and was rejected. WinUAE / AmigaOS 3.2 read an IFF DOLY
+  multipart source and verified RAW → IFF DOLY → RAW byte for byte.
+- At `291d753`, size optimization for main-window and Sheep Counter
+  construction (not live redraw) brings the ordinary MC68000 binary to
+  997,596 bytes (SHA-256
+  `8667d7d85f0d9df2d32ae36b3b8afae29a8d825ccc1041792905d036a916216d`),
+  **68,084 bytes smaller (6.4%)** than `1ad817f`. WinUAE / AmigaOS 3.1,
+  on the 68000 profile, tested Zoom in both views (600×165 ↔ 560×165
+  in the main window, 640×245 → 546×157 in Sheep Counter), Settings,
+  completion summaries, and multipart copy to an exact 819,200-byte
+  RAW image (SHA-256
+  `760648167b6b1e84c7366031077e1927e38d322e48478f84cbf9910cec5abfeb`).
+- Repeat GUI check with `291d753` (WinUAE 3.2): actual SFS/0 and PFS/3
+  Unformat previews opened on disposable NoMount fixtures, with no reference
+  image. PFS opened the separate file-selection view and returned on Abort;
+  SFS returned on Cancel. Both complete HDFs were unchanged. This check
+  stops before Apply and does not qualify the write or resume paths.
+- WinUAE / AmigaOS 3.1, emulated 68000, 2 MiB Chip RAM: the guest confirmed
+  zero Fast/slow expansion RAM. At idle with only the main window open, the
+  same profile had 466,768 bytes of Chip RAM free at `1ad817f` versus
+  574,880 bytes at `291d753` (+108,112 bytes). The optimized build opened
+  Settings and both lists in HFS Information on a read-only FileDisk.
+- At `fe79d2e`, Unformat outcomes use the common Warning Review.
+  WinUAE 3.2 refused overlapping PFS evidence without writes. On a
+  separate NoMount test copy, approving PFS in-place changed only
+  LBAs 514 and 515 and produced SHA-256
+  `2411809cc4afeaeededab6f25bf4768b9784b9f7da308cdd84774532080d9fff`,
+  the same as the expected image carrying the same PART flags.
+- At `4a28506`, RDB Recovery presents surviving PART rows in one
+  read-only Warning Review. On WinUAE 3.2, accepting the first of
+  two items then canceling discarded the whole draft; accepting both
+  let Dolly create a read-only draft with proposed LBAs 0, 3 and 4.
+  A conflicting PART fixture gave no approval action. Both source
+  images remained byte-identical. Restore RDB was not changed.
+  The ordinary executable is 996,236 bytes (SHA-256
+  `86cd2204d3d27442e8171fc12f7075ddafa29a8f24352364165d12d33df91885`).
+- At `29f083d`, the transfer workspace is allocated only for Copy and
+  Restore, then released when its displayed result is cleared. On the
+  same 68000 / 2 MiB Chip-only profile, idle Chip RAM increased from
+  576,168 to 581,304 bytes. WinUAE 3.2 checked canceling Restore with
+  zero changes, ADF-to-partition Restore and Copy between two emulated
+  disks. Both successful outputs matched the full healthy image
+  (`a8266b818e2995ae8b4fd562f7cef9e15cd474d05ca34663aea7f283ebc08933`);
+  source and neighbor bytes were unchanged.
+- At `a90b607`, the row and its mutable description use one allocation.
+  An Amiga-native helper checked allocation counts, the 340-byte detail
+  case, capacity limits and allocation failure. On WinUAE 3.2, two
+  missing multipart inputs were located and the RAW output matched
+  the reference. When a disposable output volume filled, the summary
+  refused an existing restore-file name unchanged and saved a valid
+  386-byte FORM DLRP under a new name. The input HDF stayed unchanged.
+- At `dde4c85`, Warning Review lays out the selected text once and
+  renders spans without copying fixed-width rows. A native helper
+  matched 426 cases against the prior wrapper (including long paths,
+  inline badges, narrow widths and blank lines) and rejected allocation
+  failure. WinUAE 3.2 checked More, partial RDB approval then Cancel,
+  complete read-only draft, conflict without approval, and multipart
+  relinking. Source images remained unchanged and result RAW matched
+  the reference. The ordinary executable is 996,744 bytes.
+- At `bf8de79`, only one-shot transfer/image review and setup helpers
+  use GCC size optimization. A same-profile AmigaOS 3.1 real-speed
+  68000 survey of the 1,936-sector synthetic HDF took 29.578 s on
+  `1ad817f` versus 29.466 s on this variant (median, three runs each).
+  The full input image stayed unchanged. This benchmark does not
+  measure all transfer or filesystem workloads.
+- At `f9efec0`, a hidden Sheep Counter does not calculate the grid.
+  WinUAE 3.1 completed RAW-to-IFF-to-RAW with the counter hidden,
+  opened, zoomed (640×245 to 546×157), closed and reopened. The result
+  matched the complete input (`ee399ab656dc57b41ef95e93081b19a67787c5964a3744175adf0058a855fbb0`).
+  WinUAE 3.2 verified Cancel changed nothing, then ADF Restore and
+  Create Image both matched the full 8 MiB disk
+  (`a8266b818e2995ae8b4fd562f7cef9e15cd474d05ca34663aea7f283ebc08933`).
+  The HFS QA build reproduced the previously verified resized
+  partition (`acb604352331033a4ab8e3785344475e5542b4b60046a613ca5153c088faf8a1`);
+  source, RDB and neighbor were unchanged. Ordinary executable
+  988,184 bytes (SHA-256 `beb488beabefa3a1ea0950d3e3be4ae03c1e794736f0558613ed48649cb03aff`),
+  77,496 bytes (7.27%) smaller than the `1ad817f` baseline.
+- With the same `f9efec0` executable, the 68000 cold-boot measurement
+  with 2 MiB Chip and no Fast or slow expansion RAM showed 589,264
+  bytes free at idle, versus 466,760 bytes for `1ad817f`: +122,504
+  bytes free, and the largest free block grew by 122,496 bytes.
+- A separate QA-only binary simulated failure after committing the
+  first 16,384 bytes of a 901,120-byte ADF Restore. A 402-byte FORM
+  DLRP was saved and the ordinary `f9efec0` build resumed on cold boot.
+  The final disk matched the healthy 8 MiB reference. One altered byte
+  in an otherwise identical target made the ordinary build report
+  Resume blocked; the entire altered disk SHA-256 stayed unchanged.
+  The injected failure was not included in the ordinary build.
+- At `4b218f7` the unused split diagnostics size experiment was
+  retired. The ordinary executable and combined diagnostics.plugin
+  remained byte-identical. An extracted ten-file QA package matched
+  its release manifest. WinUAE 3.2 loaded the native filesystem
+  modules; the grouped module passed the native Surface/Information
+  regression and shared one 8,396-byte segment.
+- At `d4f06eb`, Information keeps only the compact verified rows and
+  releases the fixed-size HFS plugin result after scanning. A two-System
+  HFS list uses 8,638 fewer bytes of retained view/row storage.
+  In a matched 68000 cold-boot profile with the window open, available
+  Chip RAM was 526,776 before vs 533,288 bytes after. Largest available
+  block was 497,240 vs 488,944 bytes (do not infer less fragmentation).
+  WinUAE 3.2 checked two RDB rows, re-open/zoom, empty HFS list, and
+  in-place Bless on a disposable two-System image: Cancel made no
+  change; approval changed one byte in the intended four-byte MDB
+  field. Original HFS image and both RDB fixtures stayed unchanged.
+  Ordinary executable: 988,252 bytes, SHA-256
+  `af607e3fe31ffeb51c222f92cf01f5bb3ebb935c8c6456b5e2c5ad6b4f0de752`.
+- In a second same-profile real-speed 68000 benchmark, RAW to IFF DOLY
+  (source 991,232 bytes; Sheep Counter closed) took 43.692 s on
+  `1ad817f` and 44.330 s on `ab521e6` (median of three each, +1.46%).
+  All six 992,036-byte outputs matched
+  `edcd3edadeb23623057f3e2e57d737de2eb71dc09596d05b82d7e9a52c7c164d`.
+  Source image unchanged.
+- AmigaOS 3.1 with Helvetica 11 in 640×256: HFS Information opened at
+  606×245 and zoomed to 220×187 with both lists and bottom controls
+  in bounds. Surviving PART Warning Review fit at 548×209; paging
+  and Cancel worked. Only disposable profile preferences were used.
+- After warm-up, 20 consecutive HFS Information open/close cycles
+  under WinUAE AmigaOS 3.2 left exactly the same total free Chip and
+  Fast RAM and the same largest free blocks as before the series.
+  The source FileDisk remained byte-identical.
+- Fresh host Debug build with AddressSanitizer and UndefinedBehaviorSanitizer:
+  82/82 passed. LeakSanitizer was disabled in the sandbox. The separate
+  native-only host dry run was 11/11. Neither run tested physical hardware.
+- Host Release: 82/82 tests passed. Ordinary and HFS QA MC68000
+  executables and the native plugin probe compiled. There was no physical
+  hardware or AmigaOS 2.x execution in this pass.
+
+## Alpha 10 Unformat development checks (not a release qualification)
+
+| Path | Evidence so far | Not covered by these results |
+| --- | --- | --- |
+| OFS/FFS selection and rebuild to fresh HDF | WinUAE 3.1/3.2 cold readback of three selected files, including two distinct recovered directory versions; unselected file omitted and original images unchanged | Additional DOS/7→DOS/7 ASL Cancel and long-name exact readback on 3.2; DOS/1 output format audited on host |
+| SFS/0, SFS/2 and PFS/3 with a trusted pre-format reference | Six WinUAE GUI restores, all resulting HDFs byte-identical to their trusted references; 40 SFS cold-read comparisons on 3.1/3.2 and a PFS/3 cold read on 3.2 | No reference-free reconstruction, no source writes |
+| In-place transaction prototypes | Host simulations: selective DOS/1 apply/undo; exact-reference SFS/0, SFS/2 and PFS/3 apply/resume/undo; torn sectors refused | No native implementation of exclusive device access or test of direct writes |
+
+See the [Alpha 10 release gate](DISK_VET_UNFORMAT_ALPHA10_GATE.md) for
+specific remaining checks and the exact records. No AmigaOS 2.x or
+physical Amiga testing is claimed.
+
 ## Alpha 9 qualification
 
 - The MC68000 build and 54 host tests pass. Runtime coverage below is for
@@ -563,7 +769,7 @@ The image was attached read-only.
 | --- | --- | --- |
 | Host CTest | 32/32 passed | GitHub Actions is tracked separately. |
 | Native build | MC68000 `dolly-two-window-demo` compiled with the m68k toolchain. | Physical Amiga certification. |
-| Sheep Inventory | FS-UAE A600 / AmigaOS 2.05 exercised RDB/MBR detail views and clipboard. | Real controllers and broader disk layouts. |
+| Information | FS-UAE A600 / AmigaOS 2.05 exercised RDB/MBR detail views and clipboard. | Real controllers and broader disk layouts. |
 | Surface Scan | Whole-unit and partition checks, a 5 GiB image with distinct test data across 4 GiB, retry/error injection, LBA/CHS log export and Sheep Counter resize. | Interactive ASL selection for log export, all-media coverage and intermittent READ CAPACITY(10) sentinel on reopen. |
 | Create Image | FS-UAE wrote a 6,193,152-byte partition HDF to RAM: and matched the source byte for byte. DLY v1 for that extent passed independent CRC32 verification for 378 data chunks. | Interactive ASL selection, output to a separate physical unit and ADF creation. |
 | DLY v2 | Both modes decoded byte for byte with independent CRC verification on a 192-sector mixed fixture. Cycle-exact A600: Fast 66,276 bytes in 7.40 s, Compact 38,164 bytes in 9.56 s, raw DLY reference 98,508 bytes. | Larger media and additional profiles. |
@@ -1427,8 +1633,8 @@ in this stage.
 | ID | 640×256 WinUAE regression | Expected |
 |---|---|---|
 | GUI-131 | Open main window | Operation, Info, Source, Destination in order; no decorative heading |
-| GUI-132 | Sheep Counter / Sheep Inventory / Quit | Equal widths and even gaps, no overlap |
-| GUI-133 | Sheep Inventory | Always disabled; never launches a window or operation |
+| GUI-132 | Sheep Counter / Information / Quit | Equal widths and even gaps, no overlap |
+| GUI-133 | Information | Always disabled; never launches a window or operation |
 | GUI-134 | Main titles, buttons, Operation Cycle | No visible "demo" or "preview" suffixes; title "Dolly" |
 | GUI-135 | Main Progress at idle | `0 / 192 (0%)`, recessed field and Progress label |
 | GUI-136 | Run demo engine (no actual I/O) | Percentage reaches 100% without overflowing its field |
@@ -1548,11 +1754,11 @@ Source changes not yet cross-compiled or tested in WinUAE. Device selection is n
 
 Native cross-build and WinUAE tests remain pending; this is not media-write certification.
 
-## AM. M1.45 — first native Sheep Inventory view
+## AM. M1.45 — first native Information view
 
 | ID | WinUAE check | Expected |
 |---|---|---|
-| GUI-190 | Select Inventory operation, Source Physical, press Start | Opens separate Dolly - Sheep Inventory; no synthetic Sheep Counter operation |
+| GUI-190 | Select Information operation, Source Physical, press Start | Opens separate Dolly - Information; no synthetic Sheep Counter operation |
 | GUI-191 | Query supported 512 B/sector physical unit | Shows queried device name, capacity and source of geometry |
 | GUI-192 | Drive with valid RDB/MBR | Read-only scan lists up to 16 partition labels and reports declared partition count |
 | GUI-193 | Unsupported/failed RDB/MBR or sector size !=512 | Explicit unavailable/unsupported message, not a fabricated partition list |
@@ -1571,7 +1777,7 @@ A verified device (`scsi.device` unit 0, UAE-IDE image) returned `RDB: 0 partiti
 
 User confirmed the tested UAE-IDE image has four partitions. Initial screenshot displayed four list entries as `0:` with damaged captions and `RDB: 0 partition(s) declared`. Thus the earlier empty-list hypothesis was wrong and did not explain the defect. The native inventory renderer used `%u` for its list indices/count while existing working Amiga GUI code uses `%lu` with `(unsigned long)`; the affected formatting is now consistent with the working code. Added diagnostic `INVENTORY:` lines for scanner result/count and each raw partition label in the Amiga Shell. RDB/MBR default partition labels also use `%lu`. Re-test the same four-partition disk: require count 4 and all four correct labels before closing the incident. If raw diagnostic labels are also corrupt, the partition parser needs a separate correction; never misreport the medium as empty.
 
-## AN. M1.46 — Sheep Inventory: selected partition details
+## AN. M1.46 — Information: selected partition details
 
 | ID | WinUAE test | Expected |
 |---|---|---|
@@ -1583,7 +1789,7 @@ User confirmed the tested UAE-IDE image has four partitions. Initial screenshot 
 | GUI-203 | MBR image | Declared type code/name, role, active flag, LBA range, sector count and size |
 | GUI-204 | Refresh/close/reopen | Selected row and text stay consistent; no stale gadgets |
 | GUI-205 | Main Dolly window | M1.41 approved layout unchanged, SHINEPEN build marker Dolly M1.46 |
-| GUI-206 | Resize Sheep Inventory with a selected MBR or RDB row | Driver, Unit, Geometry, Disk Name and the partition count stay at the top. The list scales, the selection stays visible, and the buttons follow the bottom edge. |
+| GUI-206 | Resize Information with a selected MBR or RDB row | Driver, Unit, Geometry, Disk Name and the partition count stay at the top. The list scales, the selection stays visible, and the buttons follow the bottom edge. |
 
 M1.46 Release cross-build passed with `-m68000 -noixemul`.
 `m68k-amigaos-objdump -f` identified `dolly-two-window-demo` as Amiga
@@ -1610,7 +1816,7 @@ The view uses a saved, bounded read-only scan result; selection never sends
 additional device I/O and all displayed RDB fields are *declared* metadata,
 not an assertion about active filesystem/controller configuration.
 
-### Sheep Inventory RDB backup
+### Information RDB backup
 
 On the same FS-UAE A600 with GadTools 37.110, **Backup RDB** opened the
 ASL save requester and saved to the selected `DOLLYTEST:` drawer. The
@@ -2374,6 +2580,159 @@ as HFS Standard. Its Disk Jockey Jr conversion was recognized as a full
 Apple Partition Map disk. All 38 host tests passed and the Amiga build
 linked for MC68000. GUI behavior in the emulator remains unverified.
 
+### APM and Classic HFS follow-up: 2026-12-15
+
+- WinUAE, AmigaOS 3.1, MC68000, isolated files only: rebuilt native
+  `7aeccb8` copied an entire 160-sector APM disk to a 256-sector device
+  and built another 160-sector APM disk from a 64-sector ShapeShifter
+  DeviceDisk using a separate Macintosh driver template. Dolly verified
+  all 81,920 bytes after each write. Full target hashes matched the
+  previously qualified references, including the 49,152-byte unchanged
+  tails. Both source hashes were unchanged. Host checks refuse a hybrid
+  marker, unsupported block size, overrun and driver outside its entry.
+- The earlier native WinUAE matrix also wrote a complete 43,460-sector
+  disk from a flat Polish 8.1 FileDisk and a donated Apple driver
+  template. ShapeShifter 3.12 cold-booted it as the sole Direct SCSI
+  storage device with direct transfers enabled. The earlier whole-disk
+  RAW export matched the source, including the driver and partition map.
+  These are emulator results, not physical hardware qualification.
+- The desktop `import-apple` regression tests now also check that the
+  shared native/desktop composer rejects an APM driver template with
+  either the MBR signature or an RDB marker in the reserved area before
+  it produces output. The original source and donor remain unchanged.
+  The existing pure-APM donor round-trip still matches both driver and
+  volume byte for byte.
+  In a separate WinUAE AmigaOS 3.1/MC68000 console replay the same shared
+  code produced all 81,920 reference bytes from the known-good Macintosh
+  driver donor, and rejected both markers overlaid on reads from that
+  donor. All inputs were mounted read-only and independently hashed.
+- The reconstructed Classic HFS shrink adapter reproduced the complete
+  prior WinUAE reference hardfile exactly by shrinking a 5,024-sector
+  source to 256 sectors. Both forks and the Catalog and Extents trees
+  moved inside the new geometry. Both the reconstructed host adapter and
+  Dolly's native `017aab6` Clone and resize GUI (WinUAE, AmigaOS 3.1,
+  MC68000) matched the whole-disk reference. The GUI re-read all 131,072
+  target bytes and audited the new HFS volume. Source, target RDB and all
+  bytes outside the selected partition were unchanged.
+- Independent Apple `fsck.hfs` detected damage in five full Classic HFS
+  test images and accepted the repaired copies: linked-map free-node
+  count, fragmented Catalog node count, first-continuation index key,
+  fixed-slot Pascal key length and anchored single-leaf root. Originals
+  remained unchanged. This is guarded repair of proved defects, not an
+  arbitrary reconstruction of an inconsistent Catalog.
+- Native Classic catalog-thread journal, WinUAE AmigaOS 3.2 and MC68000:
+  the shared plugin/DOS adapter passed 11 console checks on two separate
+  FFS hardfiles, including wrong journal, busy target, same volume,
+  changed journal and a same-name replacement in the reopen gap. The
+  actual Disk Vet GUI on a fresh pair of FFS hardfiles then repaired a
+  flagged file-ID reference in place, saved the 2,180-byte journal on the
+  other volume, undid the repair, cold-started WinUAE and finished the
+  repair using the same journal. The three exported FileDisk states and
+  the retained journal matched their byte references. No physical media
+  was used.
+- Native MC68000 conversion of the Polish Basic fixture in a synthetic
+  Classic wrapper reproduced the already cold-booted HFS Standard
+  reference byte for byte. An Apple-formatted populated wrapper and its
+  extracted inner volume both reached alias validation and correctly
+  refused an alias referring to a separate volume. No output was
+  published for either negative case.
+- A separate copy of the Apple-formatted wrapped volume had its one
+  external alias regenerated locally in the Polish 8.1 Finder. The
+  rebuilt converter produced a 35,417-sector HFS Standard FileDisk with
+  both MDBs blessed to folder ID 18. An independent comparison checked
+  81 catalog items, 131 exact forks and only the expected local-alias
+  normalization in the remaining fork. ShapeShifter 3.12 cold-booted
+  that sole FileDisk to the Polish Mac OS 8.1 Finder without any other
+  Mac medium or manual blessing. This qualifies the copied Basic System
+  Folder, not direct installation to HFS+ or a full optional install.
+  With the optimized converter installed in WinUAE AmigaOS 3.1/MC68000,
+  native replay matched all 18,133,504 bytes of that cold-booted FileDisk
+  without changing the wrapped source or its existing reference copy.
+- The default `abf1307` MC68000 build restored the second of two volumes
+  from a separate APM image in WinUAE AmigaOS 3.2. The picker distinguished
+  HFS Standard and wrapped HFS+; the Roman option converted the selected
+  HFS+ volume and Dolly re-read and audited all 819,200 destination bytes.
+  The whole target matched its expected reference and the source APM image
+  matched its original hash. This was an isolated emulator test.
+- The default MC68000 build now includes the qualified native HFS paths.
+  The wrapper allocation scan checks groups of bits without permitting
+  any hole; sparse tests cover both ends and bitmap sector crossings.
+  A GCC `-O2` host microbenchmark of a 49,129-block wrapper measured
+  2.8–3.2× faster header validation over three paired runs with an
+  in-memory backend. The test is not a measurement of complete HFS
+  conversion on Amiga hardware. A flat HFS+ header pair now takes two
+  backend reads instead of three.
+
+- Shared native pickers, WinUAE AmigaOS 3.1, PAL 640×256, Topaz/8:
+  the `?` button selected a test `.device` from DEVS: through ASL,
+  loaded it through the same probe as a typed name and showed units 1
+  and 3. The physical picker showed device identity and a separate
+  geometry/capacity line; the partition picker showed three complete
+  lines, one prompt before Query, and accepted the first RDB entry
+  directly after Query. The read-only RDB fixture displayed 32 KiB and
+  position 16–17; the second entry displayed 128 KiB. No writes to the
+  fixture, and no change to the AmigaOS 3.2 profile.
+
+- Classic HFS audits now count allocations and compare ownership by
+  bitmap byte. The checker still verifies both metadata extents and
+  ignores undeclared padding bits; a new synthetic test compares 160
+  cases against a bit-by-bit oracle, including short tails, sector
+  crossings, allocation 65,535 and injected read errors. Strict GCC
+  and ASan/UBSan host suites each pass 88/88, and the MC68000 plugin
+  builds. The 5,024→256-sector relocation and wrapped 1,600-sector
+  conversion both reproduce their established host byte references.
+  In a GCC `-O2` memory-backed microbenchmark over 65,535 allocation
+  blocks, preliminary MDB/bitmap audit took about 51× less time for
+  the sparse sample and 7.6× less for an all-allocated sample (median
+  of three paired runs); this is not an emulator or full Disk Vet
+  measurement, and each variant still reads the same 18 sectors.
+  A matched `-Os` MC68000 probe (WinUAE AmigaOS 3.1, accelerated 68000,
+  E-Clock at 709,379 Hz; 32 audits per run, three pairs) measured about
+  95.6× for the sparse and 7.6× for the filled in-memory fixture, with
+  the same 576 sector reads per run. The same optimized `hfs.plugin`
+  then passed all 11 native FileDisk journal cases on AmigaOS 3.2;
+  12 exported FileDisks and two newly written journals matched their
+  byte references. No physical media was used.
+
+- The conversion projection no longer holds a separate output bitmap
+  or reserves fork descriptors for directories and empty catalogs.
+  A two-sector bitmap with an occupied partial byte was checked against
+  a generated bit map, including arbitrary byte reads across its first
+  sector boundary. In WinUAE AmigaOS 3.1/MC68000 the two matched
+  `hfs.plugin` builds generated all 819,200 expected bytes for both
+  a wrapped HFS+ sample and a 599-empty-file catalog. The latter used
+  229,376 bytes of additional Exec memory while the new projection was open, versus
+  331,776 for the old projection: 100 KiB less additional Exec memory
+  committed. This is measured committed memory for the fixture, not a
+  peak-memory claim. The wrapped sample measured no change in committed
+  Exec memory at the allocator's granularity. All input hashes matched.
+- GCC standalone desktop configuration `-DDOLLY_IMAGE_ONLY=ON`
+  builds without any native plugin test target, links the same HFS
+  relocation code, and passes its own eight tests. The full host
+  configuration still runs the native-plugin dispatch tests on host.
+
+- The native HFS operation loader passed four checks in WinUAE AmigaOS
+  3.1/MC68000: current revision 30 loads; old revision 29, missing and
+  corrupt plugins are refused. Status-only probing produced no
+  notification; attempted loads of the bad cases each produced one
+  notice naming `hfs.plugin`, the detected revision/state and the
+  required ABI/revision. This exercises the message passed to the
+  requester, not the native requester's visual layout. To repeat, build
+  `dolly-hfs-module-gate-qa` and run it in isolated drawers with
+  `current`, `legacy` (one revision older), `absent` or `corrupt`;
+  assign `DOLLY:` to an empty drawer to exclude fallback installations.
+
+### ShapeShifter 3.20 DeviceDisk compatibility
+
+The host restore suite exercises both sides of the 2 GiB and 4 GiB
+boundaries, crossing or starting at 4 GiB, the driver capacity bound,
+alignment, and the limits of the editable sector fields. The Amiga
+writer mock separately verifies that an unqualified range is rejected
+without a write and checks the high and low offset words for NSD
+write and read-back. The native GUI cross-builds for MC68000.
+The new confirmation and live transfer path still require a WinUAE
+end-to-end run; there is no TD64-only write or hardware qualification.
+
 ### ShapeShifter export prototype
 
 `dolly-image export-apple` extracted a 4 MiB HFS Standard FileDisk
@@ -2721,7 +3080,7 @@ for RAW, IFF DOLY, ShapeShifter's RAW-only mode, Smart Copy and both
 Disk Vet modes. It also checked that operation options are disabled
 while an operation is running.
 
-### Sheep Inventory metadata results
+### Information metadata results
 
 FS-UAE on an A600 with Kickstart 37.350 used two disposable IDE
 hardfiles. **Backup RDB** reported 32 sectors and 16384 output bytes.
@@ -3552,6 +3911,16 @@ The harness supplied the review and ASL choices. The 39 host tests
 and the MC68000 build passed.
 
 ### Direct SFS recycle-bin omission on AmigaOS
+
+In the non-instrumented WinUAE AmigaOS 3.2 GUI, a synthetic SFS/2
+RDB disk offered the recycle-bin choices for a shrink from 32 to
+20 sectors. **Use this plan** advanced to the remaining checks in
+the same Warning Review, with the selected plan visible but no longer
+actionable. **Show analysis** reused it as a read-only report. Choosing
+a new image in ASL returned to the review; cancelling before creation
+left no new image. The complete test disk was byte-identical after
+all three trials. These runs verified navigation and cancellation,
+not successful export or partition writes.
 
 An instrumented **Clone and resize** run in FS-UAE with AROS m68k used a
 SmartFilesystem 1.279 SFS/2 volume. The direct plan released 49 file blocks
@@ -5106,3 +5475,214 @@ Re-ran all nine AmigaOS 3.2 / WinUAE cases above with this build: the
 wrong-owner DOS/5 report remained available, but Repair was not offered.
 The stale DOS/5 cache, one SFS/2 root and PFS/3 counter still produced
 the expected copies and passed independent re-audits. No inputs changed.
+
+### One Warning Review when resuming Create Image
+
+If preflight has warnings, Dolly retains the review while it checks
+the retained image against the source, then appends Verified checkpoint
+and the Resume action. Earlier rows can still be read. Without preflight
+warnings, only the final review opens. No output is appended until Resume.
+
+WinUAE AmigaOS 3.2, disposable 8 MiB disk: an injected interruption made
+a 64-sector RAW checkpoint. Cancel at final approval left the checkpoint
+and partial image unchanged. Another run injected a preflight warning
+and confirmed that after prefix verification the original row remained
+browsable without an enabled action, and only the new Resume row could
+authorize writing. Both completed exports matched the whole source
+byte for byte; the source remained unchanged after shutdown. The
+test-only warning, interruption and automation shortcut are not shipped.
+
+### Disk Vet: backup policy and final write in one Warning Review
+
+WinUAE AmigaOS 3.2, two disposable offline DOS/3 disks: selecting a
+sector backup and cancelling at final confirmation left no .dvb file.
+The subsequent No file root checksum repair produced the exact clean
+reference without a backup. On the second disk, selecting the bitmap
+journal path returned to the same review; the journal only appeared
+after Write bitmap. The verified 2,560-byte .dvm was retained, and
+after emulator shutdown both whole 8 MiB disks matched the clean
+reference (SHA-256
+`a8266b818e2995ae8b4fd562f7cef9e15cd474d05ca34663aea7f283ebc08933`).
+Host tests 82/82 and both MC68000 builds passed. The separate earlier
+method and offline-action menus were not changed.
+
+### Disk Vet: grouped offline repair and restore methods
+
+The offline method chooser now shares its window with backup, journal
+selection and write confirmation. WinUAE AmigaOS 3.2 and synthetic
+DOS/3 RDB disks: cancelling Repair to image after ASL left no file;
+Repair in place followed by No file and Write sector repaired the root
+and produced a complete disk identical to the clean reference. In a
+cold session Restore repair journal plus final approval restored the
+second disk to the exact original pre-repair image without changing
+the .dvm file. Full-disk hashes matched the references after shutdown.
+Both MC68000 builds and 82/82 host tests passed. No hardware tested.
+
+### One Warning Review when retrying a split image part
+
+The failed part and its error are shown in Warning Review. Choose
+drawer opens a child ASL requester; destination warnings and Retry are
+then added to the same review. Rejected destinations do not retain
+write approval. Retry rechecks source access before staging the new
+output, and resumes at the failed part's first sector.
+
+WinUAE AmigaOS 3.2, synthetic 8 MiB disk with test-only 4 MiB parts,
+an injected failure in part 2 and a test destination warning: Cancel
+after choosing the new drawer removed all staging and published
+nothing. Retry kept part 1 in the original drawer and published part 2
+in the new drawer. Independent decoding checked every chunk CRC and
+reconstructed the exact source SHA-256:
+`923807c14b5dc9f606d37f4e8ab68f76977da27bb5c0a88f497878d14b9b32dd`.
+The original disk hash was unchanged after shutdown. The injected
+failure, reduced limit and synthetic warning are not in the production
+build. Both MC68000 builds and 82/82 host tests passed.
+
+### Failed operation summary and optional restore file
+
+Eligible Create Image and sector Copy/Restore Image failures use one
+Warning Review for progress, error details and Save restore file. ASL
+opens only after checking the option and selecting a file. The save
+result is shown in the same list. Restore RDB is not affected.
+
+WinUAE AmigaOS 3.2, synthetic 8 MiB disk with a test-only interruption
+after 64 sectors: closing the summary without saving removed the partial
+image; cancelling ASL returned to the same summary without writing a
+restore file. Saving produced a DLRP and retained exactly 32,768 bytes.
+Resume produced a byte-identical RAW copy and removed the staging drawer
+without changing the checkpoint or source. Both MC68000 builds and 82/82
+host tests passed.
+
+Follow-up in WinUAE AmigaOS 3.2: injected a read failure after 64 sectors
+in both partition-to-partition Copy and RAW-to-partition Restore Image.
+Both offered Save restore file in the operation summary and saved an IFF
+DLRP v2 with 32,768 committed bytes, no uncertain write and 819,200 total
+bytes. Resuming each operation restored the selected partition byte for
+byte. Host comparison after emulator shutdown confirmed the original
+source, destination RDB and neighboring partition were unchanged.
+The injection and test shortcut were not included in the production
+build. The ordinary MC68000 build and 82/82 host tests passed again.
+
+Single-approval follow-up: WinUAE AmigaOS 3.2 reopened both v2 files on
+disposable media restored to the exact 64-sector prefix. Both showed the
+resume plan and preflight warnings in one Warning Review. A test-only
+timed row kept Resume disabled even after selecting another row. Cancel
+during the countdown left the full target unchanged. One click after
+the countdown completed each operation without a second approval.
+After shutdown, both full-disk results matched the reference, including
+the untouched RDB and neighboring partition. Both MC68000 builds and
+82/82 host tests passed. No test hooks are in the production build.
+
+### Multipart Restore replacement review
+
+WinUAE AmigaOS 3.2 and the ordinary MC68000 GUI: a three-part numbered
+DOLY image had two members in a different drawer. Cancel in ASL returned
+to the pending row; selecting part 3 for part 2 was rejected without
+opening a second error requester. Cancel in Warning Review returned to
+the main window and left the full HDF unchanged. On retry both correct
+parts were accepted, their resolved rows remained visible when the
+destination warnings were added, and the final write required explicit
+approval. After shutdown the entire HDF matched the independent reference,
+including its RDB and neighboring partition. All input files were
+unchanged. Both MC68000 builds and 82/82 host tests passed.
+
+Starting from a later member: WinUAE AmigaOS 3.2 selected part 3/3 with
+the correct first and second members in separate drawers. ASL Cancel
+returned to First image part, a same-named part 1 from a different set
+was rejected in that row, and cancelling left the entire target HDF
+unchanged. With the correct part 1, its resolved row stayed in the
+review while part 2 was located; the originally selected part 3 did
+not need to be chosen again. Destination write approval followed in
+the same window. The completed HDF matched the independent reference
+after shutdown, and all three source members were unchanged. Both
+MC68000 builds and 82/82 host tests passed. The ordinary GUI exercised
+Restore Image; the shared conversion reader was compile-tested.
+
+File-to-file conversion follow-up in WinUAE AmigaOS 3.2, ordinary GUI:
+opened part 3/3 of the same numbered IFF DOLY set and selected a RAW
+destination. The review rejected a same-named first part from another
+set. After accepting the correct first part, cancelling the remaining
+member review did not create an output or staging file. On retry the
+correct middle member produced one 819,200-byte RAW image matching the
+independent reference. A separate middle member with a valid header
+but a corrupted payload caused conversion to fail with no new output or
+staging file. The previously converted RAW, original input parts, and
+disposable HDF were unchanged after the error.
+
+Conversion diagnostics follow-up: the runtime failure review shows the
+operation result and details together. A failed multipart read now
+captures the member number before closing the input; any staging
+cleanup error is reported separately rather than hiding the read
+failure. WinUAE AmigaOS 3.2 reproduced a bad payload in member 2/3 and
+opened the new browsable summary. The failed run emitted neither a final
+file nor a staging directory. The earlier valid RAW and the disposable
+HDF remained byte-identical. Both MC68000 builds and 82/82 host tests
+passed.
+
+Main-operation summary consolidation (ordinary WinUAE AmigaOS 3.2 GUI):
+a corrupt middle DOLY member failed Restore Image validation before the
+first write and opened an informational Warning Review without a
+checkpoint option. The destination HDF was unchanged. During a separate
+128 MiB RAW-to-DOLY conversion, Stop still offered the native Abort/Resume
+question; Resume continued and a later Abort opened one Warning Review.
+Neither final output nor a staging directory remained. Both MC68000
+builds and 82/82 host tests passed.
+
+### Retry selection of a rejected operation restore file
+
+WinUAE AmigaOS 3.2 opened a non-DLRP file, then a DLRP v2 with a
+corrupted checksum. Both were rejected in one Warning Review. Cancel
+in ASL returned to that review, and its Cancel returned to the main
+window without entering device-write approval. A further attempt
+changed from the rejected file to a valid Copy DLRP v2, reached the
+normal write preflight and completed only after Resume. The complete
+destination HDF matched the reference, with source unchanged. Both
+MC68000 builds and 82/82 host tests passed; the menu shortcut used for
+GUI automation was not included in production.
+
+Preflight refusal follow-up: with valid Copy and Restore Image DLRP v2
+files, a deliberately changed final destination sector caused both
+WinUAE AmigaOS 3.2 runs to show a read-only Resume blocked review. No
+Resume action was available and the full destination HDF was unchanged
+after shutdown. Both MC68000 builds and 82/82 host tests passed; the
+Create Image preflight uses the same notice but was compile-tested only.
+
+Disk Vet result review: WinUAE AmigaOS 3.2 selected a disposable DOS/3
+RDB partition, requested the optional DVB2 sector backup and approved
+the in-place root repair. One informational Warning Review showed the
+result. The backup was present, the complete repaired HDF matched the
+reference and the original fixture was unchanged. HFS/bitmap repair
+and Undelete/SFS export results share the presenter; those specific
+results were compile-tested in this pass. Both MC68000 builds and
+82/82 host tests passed.
+
+### First native GUI dead-code pass
+
+Removed four uncalled helper entry points and four write-only GadTools
+pointer fields. The controls themselves, the assembly-backed HFS row
+painting callback, and the HFS plug-in action ABI were retained. At
+matching GCC Release settings, the ordinary MC68000 executable shrank
+from 1,065,680 to 1,064,480 bytes (1,200 bytes). A separate experiment
+with global function/data sections grew to 1,076,892 bytes, so it was
+not applied. Both native builds and a fresh host build with 82/82 tests
+passed. WinUAE AmigaOS 3.2 verified partition selection and multipart
+replacement in Warning Review followed by byte-exact RAW conversion.
+
+Shared informational-window presenter: main-operation failures and
+stops, Disk Vet results and resume refusals share the same review and
+native fallback. Ordinary WinUAE AmigaOS 3.2 reproduced a corrupt DOLY
+member: the browsable summary opened and no partial/final output was
+left. Both MC68000 builds and 82/82 host tests passed. At unchanged GCC
+Release settings the ordinary executable went from 1,064,480 to
+1,063,712 bytes (768 bytes saved).
+
+### Mixed GCC profile for native window code
+
+In ordinary MC68000 Release, using `-Os` only for eight UI/setup sources
+reduced the executable from 1,063,712 to 1,031,304 bytes (32,408 bytes).
+Sector scanning, transfer and DOLY codec object files were byte-identical
+to baseline. Debug flags and plug-in actions were unchanged. WinUAE
+AmigaOS 3.2 opened all four Settings pages and closed without saving,
+selected an RDB partition, and completed multipart DOLY-to-RAW through
+Warning Review. RAW output matched the independent reference, and the
+test HDF was unchanged. Both native builds and 82/82 host tests passed.
+No physical hardware or native speed comparison was run.

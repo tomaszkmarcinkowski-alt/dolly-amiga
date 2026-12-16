@@ -98,7 +98,7 @@ layouts, not the current installation names.
 
 `diagnostics.plugin` uses manifest ID `DIAG` and the same installation
 precedence. It replaces the experimental `SURF`-only segment and offers
-two independent GUI operations: Surface Scan and Sheep Inventory. The
+two independent GUI operations: Surface Scan and Information. The
 ABI 2 Undelete module and filesystem ABI 11 modules are unchanged.
 Without Diagnostics, these two operations are unavailable. Restart
 Dolly or re-select the operation after adding the module.
@@ -510,3 +510,99 @@ and with filesystem ABI 11 / revision 8 but operation ABI 1 substituted for ABI
 2. The SFS control reached the SFS module, whose audit on the synthetic fixture
 was partial; OFS/FFS controls with SFS or PFS omitted completed. Host suite:
 54/54; MC68000 build passed. No AmigaOS 2.x or physical-hardware run.
+
+## Macintosh filesystems: one HFS module (development)
+
+Use one `hfs.plugin` for HFS Standard and HFS+, including Macintosh
+filesystem identification, Classic System version detection, Disk Vet
+audit and repair, ShapeShifter resize, and HFS+ to Standard conversion.
+There is no separate repair module or Plus module. The operation
+descriptor uses standalone ID `HFS `, operation ABI 2 and HFS operation
+revision 9. Unlike the native Amiga filesystems, the HFS module is not
+dispatched by the partition's configured DosType.
+
+The module reads only a bounded source or returns a read-only projected
+view. Dolly keeps ownership of endpoint selection, Apple Partition Map
+as a container, warning and omission approval, target locks and
+inhibit, all writes and staged verification. Close projected views
+explicitly through `CLOSE_VIEW` before releasing their source or
+unloading the HUNK. Use the same host service table for all calls
+during a view's lifetime. Do not retain diagnostic pointers into a
+loaded segment: the request's result contains a host-owned copy.
+Strict conversion remains the default. `PLAN_OMISSIONS` returns the
+verified list only; it audits a temporary projection and closes it
+within the call. The native caller must explicitly obtain consent
+before passing that exact list to `CONVERT_APPROVED`. Both source
+scans must match the approved rows and per-value SHA-256 digests. This
+cannot authorize loss of file data, unknown attributes, or hard links.
+
+The native GUI build produces `Plugins/hfs.plugin` alongside Dolly.
+Include it next to Dolly in development packages; the checked loader
+falls back to `DOLLY:Plugins/hfs.plugin` only if no local module exists.
+Disk Vet's HFS audit and separate-copy repair, the Macintosh System
+version check, and both ShapeShifter resize paths now dispatch through
+the module. Disk Vet HFS and resize retain their QA build flag. The
+resize export choice is hidden if the module is unavailable; a transfer
+that requires the Classic version check stops before writes and reports
+the absent or incompatible plugin. The HFS container classification
+used to route those requests remains available to the core.
+
+Host tests exercise the actual dispatcher on a bounded fixture,
+including wrong-host and wrong-view refusal, audit and version detection
+while a projection is open, close, reopen and unchanged source bytes.
+They do not emulate native loading or relocation. The separate
+`dolly-plugin-probe HFS LOAD` checks the native loader; WinUAE tests
+using the integrated GUI and missing/incompatible module are still
+needed. The desktop CLI links the same engines directly. The QA
+Restore Image path can request a strict view, an explicitly approved
+bounded omission view, or the strict `CONVERT_MACCE` view introduced in
+revision 9. The latter uses the tested Polish Macintosh Central
+European repertoire and rejects any omission list. Dolly closes the
+read-only preview before offering **Convert (Mac CE)** and repeats
+the same conversion after locking the source. Normal conversion is
+unchanged and the normal build does not expose the experimental
+native actions. The desktop converter requires explicit `MACCE`.
+
+HFS operation revision 25 adds `REPAIR_EXTENT_INDEX`, which can return a
+copy-only Extents Overflow index repair projection. The older repair
+operations refuse that projection so older callers cannot mistake it for
+a different repair. `AUDIT_EXTENT_INDEX` may verify a staged FileDisk
+while the host holds the repair view open.
+
+HFS operation revision 26 adds `REPAIR_LEAF_COUNT` for the
+B-tree leaf-record counter repair. The plugin returns a read-only
+projection; any in-place write must be independently qualified by
+the host. Older repair operations refuse the new projection. `VERIFY_NODE_MAPS` accepts a complete flat source and
+checks that the node maps require no changes; it may verify staged output
+while the repair view is open.
+
+HFS operation revision 27 adds `REPAIR_LEAF_HEADER`. In addition to
+older projections, it may return a one-field repair of the Classic HFS
+B-tree header's first or last leaf node number (byte offset 24 or 28).
+Older actions refuse that projection. The new action uses the same
+source, result and view lifetime as `REPAIR_LEAF_COUNT`. The host must
+independently qualify in-place edits; the plugin never writes.
+
+HFS operation revision 28 adds `REPAIR_CATALOG_THREAD`. It also accepts
+the existing repair cases, and can project reconstruction of a single
+missing Classic HFS file thread when the file record already declares it.
+The new repair changes the Catalog leaf and its header and is copy-only.
+Previous actions refuse this new projection.
+
+HFS operation revision 29 adds `REPAIR_TREE_HEADER` for one provable
+Classic HFS structural B-tree header field: root (single verified leaf
+only), total nodes (exact fork size), or free nodes (exact visited-node
+and linked-map agreement). Older repair actions will not return these
+projections. HFS verifies the projected allocation, tree layouts and
+catalog order before offering a repair. In-place targets are restricted
+to the independently located first allocation block of the selected
+tree, and Dolly writes only the four verified bytes.
+
+A Classic Catalog index repair may include a nonzero auxiliary witness
+sector and logical node number. These describe the first Catalog
+continuation corroborated in the independently audited Extents Overflow
+tree. The host independently verifies its inline ownership and the exact
+continuation mapping, pins its unchanged sector with the MDB and target,
+and writes only the approved key. Later or ambiguous continuations remain
+copy-only. A nonzero expected Pascal-length field independently narrows
+a length correction to one fixed-size index slot.

@@ -1,6 +1,7 @@
 # HFS and HFS Plus media for ShapeShifter
 
-This is a feasibility assessment for Dolly. ShapeShifter 3.11's manual and source were inspected. The workflows below still require a Macintosh guest test.
+This guide covers the transport rules from ShapeShifter 3.11's manual
+and source and Dolly's verified workflow. See the [test matrix](TEST_MATRIX.md#apm-and-classic-hfs-follow-up-2026-12-15) for WinUAE and ShapeShifter 3.12 evidence and limitations.
 
 ## What ShapeShifter presents to Mac OS
 
@@ -27,14 +28,29 @@ They have not been tested with a large disk in a Macintosh guest.
 
 ### Limits enforced in Dolly
 
-- Restore Image and sector-to-sector Copy of recognized Macintosh layouts to an
-  RDB partition require the entire destination partition to end at or before
-  4 GiB. With 512-byte sectors the last permitted LBA is 8,388,607. The
-  complete incoming layout must fit before Dolly writes any sectors.
-- A flat Macintosh volume and each allocated Apple Partition Map entry must
-  be smaller than 2 GiB. Dolly checks each entry's full declared length,
-  including any space outside its logical data area. `Apple_Free` entries
-  describe unused space and are exempt.
+- The legacy path uses DeviceDisks below 2 GiB that end at or before the
+  4 GiB boundary (last LBA 8,388,607). The complete incoming layout must
+  fit before Dolly writes any sectors.
+- For a recognized flat Macintosh volume and a verified 512-byte
+  ShapeShifter RDB destination, raw Copy and Restore can use a larger
+  DeviceDisk or one that reaches past 4 GiB. The **ShapeShifter 3.20+
+  required** row in Warning Review explains which limit applies, warns
+  that ShapeShifter 3.11 can cause data loss, and shows the write range.
+  Wait 10 seconds for **Proceed**, or choose **Cancel**. This confirmation
+  covers the destination write as well and is not saved. Dolly does not
+  detect the installed emulator or disable device, partition or overlap
+  checks. Read-back is required and no DLRP resume file is offered.
+- [ShapeShifter 3.20 by Laine Jones](https://github.com/lainejones/ShapeShifter/tree/v3.20)
+  uses NSD or TD64 for guest I/O beyond the first 4 GiB of the drive.
+  Dolly still requires its independently qualified NSD READ64/WRITE64
+  path to write an extent beyond that boundary; a TD64-only driver is
+  not qualified for that Dolly write. Use Mac OS 8.1 for writes beyond
+  4 GiB within the guest volume. Keep the emulator detached during the
+  transfer. Large DeviceDisk geometry does not extend the qualified
+  HFS resize and conversion limits.
+- Every allocated Apple Partition Map entry selected for FileDisk-style
+  extraction must be smaller than 2 GiB. Dolly checks the full declared
+  entry length, including space outside the logical data area.
 - ShapeShifter file transfers use a single RAW file. The maximum for 512-byte
   sectors is 4,194,303 sectors (2,147,483,136 bytes). Create Image offers the
   entire virtual disk when it fits, or an eligible Macintosh volume. A
@@ -49,7 +65,7 @@ and up to 2 TB on some configurations from 7.5.2. On stock 68k Mac OS
 ## Image and partition transfers
 
 - **FileDisk to DeviceDisk and back.** Copy the exact guest-visible extent, including its boot sectors, bitmap, data and backup header. For a FileDisk destination, emit a single flat RAW file. Preserve the RDB outside the selected Amiga partition. If the physical partition is larger, a DeviceDisk explicitly bounded to the original image size can carry an exact clone without expanding the filesystem. Verify that both start and count match the intended extent. A shorter destination requires a validated resize before transfer.
-- **Whole SCSI disk to image and back.** Preserve block zero, APM, driver partitions and all guest sectors. On a dedicated Amiga partition, store the entire Apple layout inside the extent described by the outer RDB. Offer a separate, explicit operation to extract an Apple volume from a whole-disk image. For that operation, validate the partition entries and their logical data spans before copying a subrange. [Apple TN1189, Secrets of the Partition Map](https://developer.apple.com/library/archive/technotes/tn/tn1189.html)
+- **Whole SCSI disk to image and back.** Preserve block zero, APM, driver partitions and all guest sectors. In Dolly, whole Apple disk writes target an entire separate disk, not a DeviceDisk partition. To target a flat DeviceDisk, select the desired APM volume and copy only its verified data extent. [Apple TN1189, Secrets of the Partition Map](https://developer.apple.com/library/archive/technotes/tn/tn1189.html)
 - **Detection and safety.** Read at the start of the selected guest range. Identify HFS with its MDB at byte 1024 and 'BD', or native HFS Plus with the volume header at byte 1024 and 'H+'. Validate geometry and bounds. For 'BD', check for an embedded HFS Plus signature and extent and validate the inner header. Report HFSX separately. Validate an APM structurally and keep the disk/volume distinction visible in Warning Review. Amiga RDB DosType and a file extension are insufficient evidence. Keep Disk Copy, NDIF and UDIF containers outside the first RAW implementation. [Inside Macintosh: Files](https://vintageapple.org/inside_r/pdf/Files_1992.pdf) · [Apple TN1150](https://developer.apple.com/library/archive/technotes/tn/tn1150.html)
 - **Quiesce the Macintosh guest.** Exit ShapeShifter or cleanly detach the guest volume before copying it. AmigaDOS INHIBIT can control the host filesystem handler and does not stop ShapeShifter's own raw device I/O. Retain Dolly's ordinary overlap and mount checks. Verify an equal-size round trip by byte comparison and by mounting or booting it in the guest as appropriate. For stock Mac OS 8.1 on 68k, retain HFS Standard as the startup format and use HFS Plus for data. [ShapeShifter guide and source](https://shapeshifter.cebix.net/) · [Apple TIL TA38399, archived](https://savagetaylor.com/til/TA38399.html)
 
@@ -57,7 +73,7 @@ and up to 2 TB on some configurations from 7.5.2. On stock 68k Mac OS
 
 | Layout | Feasibility and a safe initial scope |
 | --- | --- |
-| HFS Standard | An offline, clean-volume shrink is feasible. Start with cases where all allocated extents fit after shrinking. Preserve allocation block size and start, update the bitmap and MDB counts, and place the alternate MDB correctly. If the truncated region contains data, relocate blocks and update both forks and their catalog/overflow extents. Growth depends on bitmap room before the allocation area and the 16-bit allocation block count. If either constraint fails, a rebuild into a fresh larger filesystem is a separate path. |
+| HFS Standard | Dolly can shrink a verified offline volume and move proved-owned extents when needed. It retains allocation block size and start, updates the bitmap and MDB counts, puts the alternate MDB at the new end, and updates both fork and tree descriptors. It refuses overlaps, uncertain ownership or an allocation that cannot fit. Growth depends on bitmap room before the allocation area and the 16-bit allocation block count. |
 | HFS Plus | A clean, non-journaled, unwrapped volume is the simplest early case. Resize the allocation file and total/free block counts, reserve space at the new end and move the alternate volume header. Shrink requires any live extents in the truncated region to be moved, including metadata where applicable. Wrapped HFS Plus also needs consistent outer MDBs, bitmap and bad-block extents, plus updated embedded bounds. Preserve the wrapper during sector copies. Treat journaled HFS Plus and HFSX as separate resize cases. |
 | Whole disk with APM | Resize the chosen inner volume first for shrink, then update its APM bounds. For growth, reserve contiguous space and approve the layout before growing the inner volume. Preserve driver and other partition extents. Growing the container alone adds no free space to the volume. First implement resize on one extracted flat volume and leave in-place APM changes for a later stage. |
 
@@ -65,13 +81,14 @@ For an initial implementation, resize a staged copy on the desktop and verify it
 
 ## Convert between a FileDisk and a virtual SCSI disk
 
-1. **FileDisk → dedicated RDB partition.** Build a complete guest disk within the selected partition. Its guest block zero contains the Driver Descriptor Record, which declares the virtual capacity and locates the Macintosh driver. Add an Apple Partition Map with entries for the map, the compatible 68k SCSI driver and the Macintosh volume. Copy the FileDisk bytes into the volume's data area. Keep the outer RDB and adjacent Amiga partitions outside the write range. The target needs room for both the unchanged volume and the new metadata and driver. If it is too small, a separate validated filesystem resize is required.
-2. **Dedicated RDB partition → file.** Ask which of two outputs to create. **Macintosh volume (FileDisk RAW)** extracts the data area of the selected Apple volume, including any HFS wrapper. If the map contains multiple eligible volumes, ask which one to extract. **Entire virtual SCSI disk (RAW)** copies the complete RDB partition extent, including the driver descriptor, APM, driver and any other Apple partitions. The first output is the flat volume format used for a normal ShapeShifter FileDisk.
+1. **FileDisk or DeviceDisk → whole Apple disk.** Build a Driver Descriptor Record and Apple map at the start of the selected whole target. Dolly borrows the compatible Macintosh SCSI driver from a separate user-supplied template, and writes the flat volume into the Apple data partition. The complete result must fit; the unused destination tail is not changed.
+2. **Apple disk → file or DeviceDisk.** Create Image can export the complete SCSI disk (including map and driver) or a single APM volume as a flat RAW FileDisk. For a DeviceDisk target, select one eligible APM volume; no Apple driver or map is written to that flat target. The outer Amiga RDB and neighboring partitions remain intact.
 
 ### Export from Dolly on AmigaOS
 
-Choose **Create Image**, select the dedicated RDB partition as the source,
-and choose **RAW image**. At Start, a validated Apple Partition Map opens
+Choose **Create Image**, select the whole Apple disk (or an existing RDB
+partition containing a nested Apple image) and choose **RAW image**.
+At Start, a validated Apple Partition Map opens
 **Export Macintosh disk**. Select the whole disk or an individual recognized
 HFS-family volume. Each volume row identifies its APM entry, label,
 filesystem type and size. The standard staged file workflow handles the
@@ -109,20 +126,22 @@ path.
 
 ### Import a FileDisk on AmigaOS
 
-Select **Restore Image** with a flat HFS-family image as the source and a
-dedicated 512-byte-sector RDB partition as the destination. Choose
-**Build disk** and pick a compatible Apple driver template in ASL.
-The **Restore raw** choice is also available for a plain sector copy.
+Select **Restore Image** with a flat HFS-family image as the source and
+a whole 512-byte-sector disk as the destination. Choose **Build disk** and
+pick a compatible Apple driver template in ASL. To start from an existing
+DeviceDisk partition, use **Copy → Sector-to-sector** with the whole disk
+as destination; Dolly asks for the same template. Use a partition
+destination only for a flat volume, without a new Apple map or driver.
 
 Dolly checks both open source files against the destination and refuses
 to truncate the assembled disk. If it fits, the **Overwrite destination**
-entry in Warning Review shows the device, unit, partition, current
-filesystem evidence, RDB DosType and write range. **Proceed** becomes
+entry in Warning Review shows the selected whole device, current layout
+and write range. **Proceed** becomes
 available after ten seconds. After approval, Dolly takes affected AmigaDOS
 filesystems offline, checks the partition and media again, then streams
-the Apple disk into the selected extent. It preserves the outer RDB and
-sectors after the assembled image. Dolly does not mount the imported
-volume in AmigaOS. The two-file import does not yet produce DLRP files.
+the Apple disk from LBA 0 with forced read-back verification. Sectors
+after the assembled disk stay untouched. Dolly does not mount the imported
+volume in AmigaOS. Whole Apple transfers do not generate DLRP files.
 
 ### Prepare an import image on the desktop
 
@@ -130,14 +149,15 @@ volume in AmigaOS. The two-file import does not yet produce DLRP files.
 dolly-image import-apple volume.hfv driver-template.hda prepared.hda
 ```
 
-Supply a trusted 512-byte-sector APM template containing a map entry,
+Supply a trusted, non-hybrid 512-byte-sector APM template containing a map entry,
 one Macintosh SCSI driver entry (`Apple_Driver` or `Apple_Driver43`) and
 one `Apple_HFS` entry with data at the start of that partition. The
 portable builder retains the driver area and its descriptor, updates
 the disk and volume lengths, and streams the FileDisk after the driver.
 Gaps outside the driver and map entries are zeroed. The input volume
 keeps its exact length and bytes. The builder checks geometry and bounds
-and leaves driver and guest compatibility to verification in ShapeShifter.
+and rejects MBR/APM and RDB/APM hybrid templates before any output is
+created. Verify driver and guest compatibility in ShapeShifter.
 
 The command creates a new RAW disk image. The native import uses the same
 portable builder directly through the existing Restore write path.
@@ -148,22 +168,18 @@ a valid driver descriptor, an APM, the Apple HD SC 7.3.5 SCSI driver and
 an unchanged `Apple_HFS` volume. The volume started at LBA 96 in this
 fixture, adding 48 KiB to the input. `djjr convert to-volume` returned
 a byte-for-byte match, and the input hash remained unchanged. This test
-covers the disk layout and conversion, with a ShapeShifter guest test still pending.
+covers the disk layout and conversion; later cold-boot evidence is in the
+[test matrix](TEST_MATRIX.md#apm-and-classic-hfs-follow-up-2026-12-15).
 
 Dolly can build the layout from Apple's published format and a Macintosh
 driver supplied by the user or licensed for distribution. Macintosh HD SC
 Setup can also provide a reference Apple disk layout for testing.
 [Disk Jockey Jr](https://diskjockey.onegeekarmy.eu/djjr/) · [Apple driver descriptor](https://dev.os9.ca/techpubs/mac/Devices/Devices-125.html) · [Apple TN1189](https://developer.apple.com/library/archive/technotes/tn/tn1189.html)
 
-Dolly performs raw block I/O through the existing device and unit, for
-example `scsi.device` unit 0. The first physical sector of the selected
-RDB partition is LBA 0 of the inner disk. Dolly checks every transfer
-against the partition's start and length, then adds the start LBA to
-the relative sector number. It also checks that the inner map, driver
-and volume fit within that range and that the underlying device can
-address it. The Macintosh SCSI driver is stored as data inside the
-partition. The conversion requires no AmigaDOS mount or additional
-Amiga device driver.
+Dolly performs raw block I/O through the existing Amiga device and unit.
+It checks the selected extent and driver addressing before a write. The
+Macintosh SCSI driver is on-disk data inside a complete APM layout; it
+does not install an Amiga device driver or mount a volume in AmigaDOS.
 
 ### Configure the ShapeShifter guest test
 
@@ -188,30 +204,24 @@ and unit and forwards SCSI requests. Pointing it at the parent physical
 unit exposes the parent disk from LBA 0. The DeviceDisk range fields do
 not apply to Direct SCSI. [ShapeShifter manual](https://ftp.fau.de/aminet/misc/emu/ShapeShifter311.lha) · [ShapeShifter source](https://ftp.fau.de/aminet/misc/emu/ShapeShifter_src.lha)
 
-### Confirm overwriting the destination
+### Confirm the write range
 
-Before importing, probe the selected destination in read-only mode. Use
-recognized on-disk structures to identify its current filesystem. If the
-destination already contains an Apple Partition Map, inspect the volumes
-inside it within their validated bounds. Report the RDB DosType separately
-as the configured type. If the probe cannot confirm a filesystem, show
-**Filesystem not recognized** or **Filesystem could not be verified** as
-appropriate. An inconclusive probe does not establish that the partition
-is empty.
+In Warning Review, check that **Overwrite destination** names the
+intended device and range. A complete Apple disk, with its map and
+driver, is written only to a whole device starting at LBA 0. For a
+DeviceDisk on an Amiga RDB partition, only the flat volume is written
+within that selected partition; Dolly does not replace the RDB with
+an Apple map. An unrecognized filesystem does not mean the target is
+empty. Back it up before proceeding.
 
-Always show an **Overwrite destination partition** entry in Warning Review
-for this import. Under **DESTINATION**, show the device, unit, RDB partition
-number and name, and the detected filesystem or probe result. Explain that
-writing the Apple disk layout and volume will overwrite existing contents
-and can make existing data unrecoverable. Recommend making a backup first.
-Reuse the existing ten-second destructive confirmation. Enable **Proceed**
-after the countdown and keep **Cancel** available throughout. Require
-approval before any write. Recheck the destination identity and range before
-writing. Test recognized, unrecognized and unreadable metadata, and verify
-that cancellation leaves the destination byte-for-byte unchanged.
+## What is not covered
 
-## Proposed project sequence
-
-1. Read-only identification now reports HFS Standard, HFS Plus, wrapped HFS Plus, HFSX and APM in the flat-file selection status and in Restore compatibility review. The probe checks 512-byte sectors, up to 128 map entries, partition overlap and the bounds of Driver Descriptor Record and Apple partition data ranges. An unrecognized result does not establish that a partition is empty. Restore keeps its existing raw-transfer workflow and prompts before writing. Inventory integration and reporting per-volume APM details remain follow-ups.
-2. Implement and test FileDisk import with APM and a compatible Macintosh driver, and both export modes, through the existing device I/O. Verify that all sectors outside the selected RDB partition remain unchanged. Rejection cases include an incorrect transfer offset, an overrun and a small destination. Validate the resulting media separately in ShapeShifter with HFS Standard and a Mac OS 8.1 HFS Plus data volume.
-3. Prototype a no-relocation shrink on a clean, staged volume. Add controlled growth and relocation only after size, metadata and guest compatibility tests. Keep resize confirmation separate from copying a same-size extent.
+- Whole-disk copies and driver templates on hybrid partition maps.
+- Resizing an APM in place, or resizing HFS Plus or HFSX directly.
+  An eligible HFS Plus volume can instead be converted to a new
+  HFS Standard volume during transfer.
+- General reconstruction of a damaged HFS catalog, or broad HFS Plus
+  and HFSX filesystem repair. Disk Vet repairs selected Classic HFS
+  defects when the surviving metadata proves the correction.
+- Physical controller qualification. The tests document disposable
+  images in WinUAE and guest startup in ShapeShifter, not hardware results.

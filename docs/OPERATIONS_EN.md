@@ -49,14 +49,16 @@ Dolly reads the root object for the label. An unreadable label leaves
 the partition name in the warning. Overwrite review skips the allocation
 bitmap and journal.
 
-## Sheep Inventory
+## Information
 
-1. Choose **Inventory** with **Physical device** or **Partition**. Dolly inspects the selected unit's partition table and displays its driver, unit, name, geometry, capacity and ATA IDENTIFY data when available.
+1. Choose **Information** with **Physical device** or **Partition**. Dolly inspects the selected unit's partition table and displays its driver, unit, name, geometry, capacity and ATA IDENTIFY data when available.
 2. Select a row on the left to view partition details. Clicking a row in the header or details list copies its text to the clipboard. The left list selects the partition.
 3. **Backup RDB** opens ASL and copies the validated range from LBA 0 through the reserved RDB area. The button is disabled when Dolly cannot establish a safe range. **Backup MBR** exports the full LBA 0 sector for supported layouts.
 4. **Restore RDB** opens a ten-second confirmation. Dolly checks the backup against the destination RDB and qualifies the driver. After final approval, it takes the destination offline automatically, saves a mandatory recovery copy, rechecks the current metadata, writes the changed sectors and verifies the full reserved area. This operation recovers compatible RDB metadata. **Restore MBR** is planned.
 
-See [Sheep Inventory](SHEEP_INVENTORY.md).
+For a flat HFS Standard **File**, Information also shows the volume name, format, capacity, free space and System Folders. Each folder shows its Mac OS version. **Bless** updates the selected FileDisk in place after confirmation and verification; it does not create another image.
+
+See [Information](INFORMATION.md).
 
 ## Surface Scan
 
@@ -319,6 +321,12 @@ commands and working image requirements, see [Device writes](DEVICE_WRITE.md#hos
 
 ## Disk Vet
 
+Disk Vet also offers [Validate OFS/FFS](DISK_VET_VALIDATE_OFS_FFS.md),
+a read-only ownership check when the OS validator cannot finish, and
+[Unformat OFS/FFS](DISK_VET_UNFORMAT_FFS.md), a reference-assisted
+offline action for a narrow class of quick-format cases. Neither action
+guesses at metadata that the scan cannot disambiguate.
+
 Select **Disk Vet**, then **Filesystem audit** (the default).
 The same Cycle also offers **RDB Recovery** and **Undelete**.
 
@@ -476,11 +484,12 @@ do not enable file recovery or writes.
 
 In the Amiga GUI, open the offline RDB image in **Disk Vet**. The
 **Export...** button appears after the audit only if there are eligible
-historical SFS files. If independent repair is also available, use
+SFS files. Rows identify linked candidates and historical records separately.
+If independent repair is also available, use
 **Actions... → Export...**. Click list rows to select/deselect up to 12
 eligible entries, then choose a drawer on a different Amiga volume from
-the source image. Keep the image offline: even a full chain in free
-blocks cannot prove the original bytes survived. Dolly checks the
+the source image. Keep the image offline: correct metadata cannot prove
+the original bytes survived. Dolly checks the
 selected partition once before copying, once afterward, and rereads
 each payload. Only if the entire selection passes does it rename
 the temporary drawer to `Dolly-SFS-nnnn`. The output files retain
@@ -501,9 +510,14 @@ log row `Block 10: SFS [Historical] Two` on RDB partition number 2:
 dolly-vet FROM=offline.hdf SFSEXPORT PARTITION=2 CONTAINER=10 NAME=Two TO=/recovery/Two.unverified
 ```
 
-The prototype uses the exact historical basename, not its inferred
-parent path. It rejects incomplete or conflicting chains and any
-referenced block not marked free. It stages the bytes to a new
+Use the exact basename, not its inferred parent path. A historical
+record requires a complete chain with every block marked free. When
+both SFS/0 or SFS/2 roots are unusable on an offline 512-byte-block
+RDB image, a linked regular file can instead qualify with a unique
+directory tree, corroborated administrative map and bitmap, a clean
+transaction marker and a complete non-overlapping allocated extent
+chain whose owner matches the file. No roots are rebuilt. A conflict
+or an incomplete read withholds export. Dolly stages the bytes to a new
 sibling `.partial` file, compares two surveys of the source and rereads
 the file ranges before publishing. The destination is never
 overwritten. A file left with a `.partial` suffix after an interrupted
@@ -563,7 +577,7 @@ files or replay transactions. In-place repair has separate offline-only rules.
 ### Rebuild the allocation bitmap in a new image (experimental)
 
 In **File** mode, **Repair...** can also rebuild a recognizably damaged
-bitmap on OFS/FFS (DOS/0, /1, /3, /5 and /7) with 512-byte blocks and
+bitmap on OFS/FFS (DOS/0 through /7) with 512-byte blocks and
 up to 25 bitmap pages named directly in the root. It does not repair
 bitmap extension chains, directory-cache or long-name metadata itself,
 damaged directory topology, or unsupported links. It first traverses the file
@@ -575,8 +589,8 @@ trigger an automatic rebuild.
 
 The warning lists how many sectors and allocation bits would change.
 On DOS/0 and DOS/1, blocks without a reachable owner can become free. On
-DOS/3 (international FFS), DOS/5 (directory cache) and DOS/7 (long names),
-repair marks verified live blocks as allocated and preserves all other
+DOS/2 (international OFS), DOS/3 (international FFS), DOS/4 and /5
+(directory cache), and DOS/6 and /7 (long names), repair marks verified live blocks as allocated and preserves all other
 allocation bits; it does not recover free space. In those variants the
 audit also requires supported metadata to be consistent (including cache
 chains or comment blocks when present). Blocks without a reachable owner may still
@@ -623,12 +637,22 @@ Direct Partition or Logical device selections, mounted disks, and other
 drivers retain read-only audit behavior. Dolly does not unmount a unit to
 make it eligible for writing.
 
-For an isolated root-block checksum error, **Repair...** asks whether to save the original sector. **Save backup**
-writes a new, verified .dvb file on a separate persistent volume.
-**No file** retains the original sector only in the open Disk Vet window;
-closing the window or restarting loses the undo. **Cancel** writes nothing.
-The final confirmation names the exact disk, absolute sector and backup
-choice. Dolly checks that the same disk is still offline, rechecks the RDB
+For an eligible offline repair, one Warning Review offers **Repair in
+place**, **Repair to image** when available, and **Restore repair
+journal**. It keeps the chosen method visible and adds the backup
+decision and exact write confirmation in the same window. File pickers
+do not authorize any writes.
+
+For an isolated root-block checksum error, the repair review asks whether
+to save the original sector. **Save backup** opens an ASL picker for a
+new .dvb file on a separate persistent volume. **No file** retains the
+original sector only until Disk Vet closes or the Amiga restarts.
+The same review then adds the final confirmation, with the disk,
+absolute sector and backup choice. **Cancel** at final confirmation
+writes neither the backup nor the repair. If a backup was selected,
+Dolly saves and verifies it before writing the disk.
+Optional filesystem repair journals use the same flow.
+Dolly checks that the same disk is still offline, rechecks the RDB
 and filesystem, then writes and reads back exactly one sector. It audits the selected partition again. A
 failed or uncertain write is reported separately from refusal to write;
 retain the backup (or keep Disk Vet open if there is no file) and do not
@@ -636,7 +660,7 @@ mount the disk if verification fails.
 
 Use **Undo repair...** in the same window. If you saved a file, after
 restarting Dolly audit the same offline unit and select the same partition. A clean audit
-of an eligible offline partition offers **Restore...**. Choose **Sector backup** and the
+of an eligible offline partition offers **Restore...**. Choose **Restore sector backup** and the
 `.dvb` file from the repair, then confirm the disk, LBA and backup path.
 Dolly compares the device selection and partition layout, verifies the
 entire current root sector matches the repaired bytes, and compares a
@@ -660,7 +684,8 @@ consistent reachable file/directory tree with no unsupported entries.
 Only DOS/0 and DOS/1 can reclaim blocks without a reachable owner.
 DOS/3, DOS/5 and DOS/7 never introduce new free bits in a forward repair.
 Make a separate image first if you may want to recover deleted data.
-DOS/2, DOS/4 and DOS/6 remain read-only for bitmap diagnostics.
+DOS/2, DOS/4 and DOS/6 bitmap repairs are available only in new copies.
+A DOS/6 bitmap repair also synchronizes the LNFS used-block count if needed.
 
 For a one-sector repair with no other on-disk changes, choose
 **Save journal** (recommended) or **Session only**. Session-only undo is
@@ -702,7 +727,7 @@ authenticate a journal or distinguish a byte-identical clone.
 
 On a verified offline fixed ROM `scsi.device` disk with an unambiguous
 RDB, select the whole unit or its exact RDB partition. **Repair...**
-offers **Repair to image** and **Offline actions** when both are eligible.
+offers **Repair to image** and **Repair in place** when both are eligible.
 The latter can repair a single SFS root, a verified SFS bitmap (mark
 confirmed owners used, never free blocks), or just the PFS/3 free-block
 counter. It does not repair ambiguous ownership, other metadata, or

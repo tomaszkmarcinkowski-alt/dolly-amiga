@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_frame.h"
 #include "dolly_amiga_fonts.h"
 #include "dolly_amiga_dialog_style.h"
@@ -15,7 +16,7 @@
 
 int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
                             const DollyMediaGeometry *geometry) {
-    static const char *const labels[]={"First sector","Last sector","Retries"};
+    const char *const labels[]={DOLLY_TEXT(VIEW_FIRST_SECTOR),DOLLY_TEXT(VIEW_LAST_SECTOR),DOLLY_TEXT(VIEW_RETRIES)};
     struct Window *window=NULL;
     struct Gadget *list=NULL,*last,*fields[3],*status;
     struct NewGadget ng={0};
@@ -28,7 +29,7 @@ int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
     int done=0,accepted=0;
     unsigned i;
     LONG row,field_x,field_w,content,left,y,hint_width,footer,button_w,adjust_w;
-    static const char hint[]="LBA or C/H/S (S starts at 1). Retries: 0-255.";
+    const char *hint=DOLLY_TEXT(VIEW_SCAN_HINT);
     if(!parent)return 0;
     screen=parent->WScreen;
     struct RastPort measure=screen->RastPort;
@@ -41,7 +42,7 @@ int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
     }
     field_x+=24;
     field_w=TextLength(&measure,(STRPTR)"00000000000000000000",20)+18;
-    hint_width=TextLength(&measure,(STRPTR)hint,sizeof(hint)-1)+24;
+    hint_width=TextLength(&measure,(STRPTR)hint,strlen(hint))+24;
     adjust_w=dolly_amiga_dialog_button_width(&measure,"+");
     if(adjust_w<28)adjust_w=28;
     content=field_x+field_w+2*adjust_w+21;
@@ -54,7 +55,7 @@ int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
     dolly_surface_log_decimal(defaults[1],upper[1]);
     dolly_surface_log_decimal(defaults[2],scan->max_retries);
     window=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
-         WA_Title,(ULONG)"Surface Scan - Parameters",WA_InnerWidth,(ULONG)content,WA_InnerHeight,(ULONG)(5*row+28),
+         WA_Title,(ULONG)DOLLY_TEXT(VIEW_SCAN_PARAMS),WA_InnerWidth,(ULONG)content,WA_InnerHeight,(ULONG)(5*row+28),
          WA_Activate,TRUE,WA_CloseGadget,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_SmartRefresh,TRUE,
          WA_IDCMP,IDCMP_GADGETUP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW,TAG_DONE);
     if(!window)goto out;
@@ -89,11 +90,11 @@ int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
        GTTX_Text,(ULONG)hint,TAG_DONE);
     if(!last)goto out;
     footer=ng.ng_TopEdge+row+8;
-    button_w=dolly_amiga_dialog_button_width(&measure,"Cancel");
+    button_w=dolly_amiga_dialog_button_width(&measure,DOLLY_TEXT(CANCEL));
     for(i=0;i<2;++i) {
         const LONG x=left+content-8-(2-i)*button_w-(1-i)*6;
         last=dolly_amiga_dialog_button(last,visual,x,footer,button_w,row,
-                                     (UWORD)(10+i),i?"Cancel":"Start",0);
+                                     (UWORD)(10+i),i?DOLLY_TEXT(CANCEL):DOLLY_TEXT(START),0);
         if(!last)goto out;
     }
     dolly_amiga_dialog_panel(window,visual,left+5,y-4,content-10,footer-y+1);
@@ -140,7 +141,7 @@ int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
                     dolly_surface_log_decimal(number,value);
                     GT_SetGadgetAttrs(fields[first],window,NULL,GTST_String,(ULONG)number,TAG_DONE);
                 } else GT_SetGadgetAttrs(status,window,NULL,
-                         GTTX_Text,(ULONG)"Check extent, sector order and retry count.",TAG_DONE);
+                         GTTX_Text,(ULONG)DOLLY_TEXT(VIEW_SCAN_BAD_INPUT),TAG_DONE);
             }
         }
     }

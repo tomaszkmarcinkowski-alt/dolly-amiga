@@ -383,6 +383,19 @@ def test_apple_import(tool, folder):
     run(tool, "import-apple", source, donor, output, success=False)
     assert output.read_bytes() == disk
 
+    # A hybrid template is not a pure APM driver donor. Never create
+    # an output or change either input when the layout is ambiguous.
+    hybrid, hybrid_output = (folder / name for name in (
+        "hybrid-driver.hda", "hybrid-output.hda"))
+    for offset, marker in ((510, b"\x55\xaa"), (4 * sector, b"RDSK")):
+        mixed = bytearray(template)
+        mixed[offset:offset + len(marker)] = marker
+        hybrid.write_bytes(mixed)
+        result = run(tool, "import-apple", source, hybrid, hybrid_output, success=False)
+        assert b"hybrid" in result.stderr.lower()
+        assert not hybrid_output.exists()
+        assert hybrid.read_bytes() == mixed and source.read_bytes() == volume
+
     invalid = folder / "invalid-driver.hda"
     rejected = folder / "rejected.hda"
     struct.pack_into(">I", template, 18, 12)

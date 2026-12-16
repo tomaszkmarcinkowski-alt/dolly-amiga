@@ -12,6 +12,15 @@
 oddzielny cel. Otwarte pozostają między innymi walidacja rzeczywistych
 kontrolerów, ADF, weryfikacja obrazu po zapisie i operacje przywracania.
 
+## Odłożone: opcjonalny backup metadanych dla Unformat
+
+Dolly ma umieć utworzyć osobny, wersjonowany plik z metadanymi
+partycji, jej identyfikacją i sumami kontrolnymi danych plików;
+kompresja tam, gdzie zmniejsza rozmiar. Plik opisuje stan z chwili
+zapisu i może później wspomóc Unformat, ale nie jest jego warunkiem.
+To nie jest plik IFF służący do wznowienia przerwanej operacji.
+Szczegóły: [Disk Vet po Alpha 10](DISK_VET_ALPHA11.md#optional-metadata-backup-not-a-prerequisite).
+
 ## Epic: Architecture
 
 ### DOL-001 — Kontrakt BlockDevice
@@ -522,13 +531,13 @@ kontrolerów, ADF, weryfikacja obrazu po zapisie i operacje przywracania.
 **Stan:** wstępna diagnostyka hostowa i CLI dodana; porównanie z aktywnymi mountlistami i profilami sterowników pozostaje otwarte.
 
 
-## Epic: Diagnostics UX / Sheep Inventory
+## Epic: Diagnostics UX / Information
 
-### DOL-060 — Sheep Inventory: szczegółowy inwentarz dowolnego obiektu
+### DOL-060 — Information: szczegółowy inwentarz dowolnego obiektu
 
 **Priorytet:** P1 (wstępnie) · **Etap:** M5 (UI), możliwość wcześniejszego prototypu CLI · **Story Points:** do rozbicia · [Issue #13](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/issues/13)
 
-**User story:** Jako użytkownik Dolly chcę otworzyć okno **Sheep Inventory** dla wybranego urządzenia, dysku, obrazu, partycji, woluminu lub systemu plików, by zobaczyć możliwie kompletne informacje techniczne, geometrię, właściwości, stan i zdiagnozowane niespójności.
+**User story:** Jako użytkownik Dolly chcę otworzyć okno **Information** dla wybranego urządzenia, dysku, obrazu, partycji, woluminu lub systemu plików, by zobaczyć możliwie kompletne informacje techniczne, geometrię, właściwości, stan i zdiagnozowane niespójności.
 
 **Akceptacja:** pola pogrupowane kontekstowo; źródło i status wiarygodności każdego pomiaru; Hex/bajty/LBA i inne jednostki, dane kontrolera oraz urządzenia, RDB/MBR, MaxTransfer/Mask, filesystem; niewspierane dane oznaczone jako nieznane. Okno tylko do odczytu, na małej pamięci 68000, z oddzielnym uruchamianiem kosztownych analiz, opcją kopiowania informacji i wersją CLI.
 
@@ -690,7 +699,7 @@ kontrolerów, ADF, weryfikacja obrazu po zapisie i operacje przywracania.
 
 **Bezpieczeństwo:** Restore wymaga weryfikacji nośnika docelowego, kopii aktualnego RDB, podglądu planowanych zmian blok po bloku, jawnego potwierdzenia, zapisu z późniejszym odczytem weryfikującym, procedury odzyskiwania po przerwanym zapisie. Nie obiecywać atomowości. W przypadku niezgodnej pojemności nie wykonywać Restore bez osobnej, bezpiecznej analizy.
 
-**Status:** Sheep Inventory zapisuje surową kopię zarezerwowanego obszaru RDB na obsługiwanym dysku oraz sektor LBA 0 dla klasycznego MBR z partycjami podstawowymi. Restore RDB ma ograniczoną ścieżkę offline dla ROM scsi.device i zgodnych metadanych RDSK/PART. Restore MBR oraz przywracanie metadanych na cele o zmienionym układzie pozostają otwarte.
+**Status:** Information zapisuje surową kopię zarezerwowanego obszaru RDB na obsługiwanym dysku oraz sektor LBA 0 dla klasycznego MBR z partycjami podstawowymi. Restore RDB ma ograniczoną ścieżkę offline dla ROM scsi.device i zgodnych metadanych RDSK/PART. Restore MBR oraz przywracanie metadanych na cele o zmienionym układzie pozostają otwarte.
 
 #### Restore RDB i Restore MBR — wymagania przed wdrożeniem
 
@@ -707,7 +716,7 @@ kontrolerów, ADF, weryfikacja obrazu po zapisie i operacje przywracania.
 
 **Klasyfikacja:** `zgodne`, `większy nośnik / końcowe miejsce niewykorzystane`, `mniejszy nośnik / wyjście partycji lub metadanych poza koniec`, `niespójna geometria`, `nieznane / brak wiarygodnej pojemności`. Raportować rozbieżności w bajtach, LBA i (gdy sensowne) cylindrach, z pochodzeniem każdego pomiaru.
 
-**Pułapki:** RDB zapisany wewnątrz partycji MBR typu `0x76` musi być oceniany według granic **tego kontenera**, a nie swobodnego obszaru całej karty; hybrydowy MBR+RDB, inne systemy plików, bloki zarezerwowane i nieznane obszary mają być uwzględniane. Nie nazywać obszaru „wolnym do zapisu”, dopóki nie wykluczono istniejących danych. Ostrzeżenie i bezpieczne porady w Sheep Inventory/CLI/GadTools 640×256.
+**Pułapki:** RDB zapisany wewnątrz partycji MBR typu `0x76` musi być oceniany według granic **tego kontenera**, a nie swobodnego obszaru całej karty; hybrydowy MBR+RDB, inne systemy plików, bloki zarezerwowane i nieznane obszary mają być uwzględniane. Nie nazywać obszaru „wolnym do zapisu”, dopóki nie wykluczono istniejących danych. Ostrzeżenie i bezpieczne porady w Information/CLI/GadTools 640×256.
 
 **Status:** backlog, **brak nowej implementacji**; wykorzystać obecny parser RDB i częściowy audyt kolizji.
 
@@ -883,7 +892,7 @@ copied byte count alone is insufficient to locate its cursor.
 Surface Scan, Create Image, all Copy modes and Restore Image display
 a result after a started operation completes, stops or fails. The
 result includes both endpoints, processed sectors and bytes, and the
-counters applicable to the operation. Sheep Inventory shows export
+counters applicable to the operation. Information shows export
 sizes for Backup RDB and Backup MBR and separate comparison,
 verified-write and final verification counters for Restore RDB.
 
@@ -945,12 +954,14 @@ round trips first. Test complete Apple Partition Map disks separately.
 Prototype resizing on staged copies after the equal-size round trip
 is verified in a Macintosh guest.
 
-Support FileDisk import into a dedicated RDB partition with an inner
-Apple Partition Map and a compatible Macintosh SCSI driver. On export,
-offer a flat Macintosh volume for FileDisk or the full virtual SCSI disk
-with its map and driver. Use the existing Amiga device and unit for
-raw I/O bounded to the selected RDB partition. The conversion requires
-no AmigaDOS mount or additional Amiga driver.
+A flat HFS Standard FileDisk maps to a dedicated RDB partition used as
+a ShapeShifter DeviceDisk; it needs no inner Apple Partition Map or
+on-disk Macintosh driver. Keep any explicitly selected virtual SCSI disk
+layout separate from this flat path. For whole Apple disks and their
+on-disk driver, see [DOL-087](#dol-087--macintosh-kopiowanie-obrazów-partycji-shapeshiftera-i-całych-dysków).
+Use the existing Amiga device and unit for raw I/O bounded to the
+selected RDB partition; no AmigaDOS mount or additional Amiga driver
+is required for the flat path.
 
 Before import, probe the destination filesystem with read-only I/O and
 require approval in Warning Review before overwriting the RDB partition.
@@ -1119,3 +1130,137 @@ resizable Warning Review window and reports the Dolly build, detected CPU,
 free memory, and compatible plugins discovered at startup. It reports each
 plugin's embedded revision and current load state. Opening About leaves
 plugin load state unchanged.
+
+### DOL-085 — Research i zewnętrzny rejestr obejść dla sterowników dyskowych
+
+**Status:** backlog. Niezależne od domknięcia Unformat. Nie wprowadzamy
+listy dozwolonych sterowników w Disk Vet.
+
+1. Zebrać udokumentowane lub odtwarzalne problemy ze stabilnością I/O.
+   Zacząć od wymagań DMA (Chip/Fast RAM, 24-bitowe adresowanie, maska,
+   wyrównanie i przekroczenie granicy bufora), `MaxTransfer` i ograniczeń
+   rozmiaru pojedynczego żądania. Dodatkowo sprawdzić, gdzie ma to znaczenie,
+   zgodność 32/64-bitowych komend i zachowanie buforowania oraz flush.
+   Dla każdego problemu zapisać źródło, objaw, dotknięte operacje i zakres:
+   kontroler, rewizja sprzętu, nazwa i wersja sterownika, firmware i AmigaOS.
+   Wyraźnie rozdzielić wyniki WinUAE, sprzętu i niezweryfikowane zgłoszenia.
+2. Utworzyć wersjonowany rejestr w osobnym pliku danych, aktualizowanym
+   niezależnie od binarki Dolly. Każdy wpis ma mieć warunek dopasowania,
+   opis problemu, sprawdzone obejście, źródło i poziom weryfikacji. Oprzeć
+   projekt na [istniejącym prototypie profili DMA](DMA_SAFETY.md#source-grounded-controller-guidance-dol-069).
+   Brak wpisu, niejednoznaczność albo niepoprawny plik nie zmieniają
+   domyślnej ścieżki I/O. Zweryfikowany wpis może dostarczyć ostrzeżenie
+   lub ograniczenie dla konkretnej konfiguracji; nie omija wspólnych
+   kontroli i nie przyznaje uprawnienia do zapisu.
+
+**Warunek ukończenia:** da się rozróżnić wersję dotkniętą od niedotkniętej;
+testy pokrywają dopasowanie, brak dopasowania, konflikt wpisów, błędny plik
+i podanie źródła zastosowanego obejścia w logu.
+
+### DOL-086 — Clone and resize: klonowanie na mniejszy obiekt z realokacją danych
+
+**Status:** wspólny plan relokacji i widok danych są gotowe oraz
+przetestowane na hoście. Do wdrożenia pozostają adaptery metadanych i
+wpięcie w Clone and resize. Zakres: wszystkie systemy plików obsługiwane
+przez Clone and resize, z osobną weryfikacją każdego wariantu.
+Zobacz [mechanizm relokacji](BLOCK_RELOCATION.md). To nie jest
+konwersja między systemami plików ani kasowanie plików, by zwolnić miejsce.
+
+Klonowanie ma być możliwe także wtedy, gdy aktywne dane wykraczają poza
+nowy koniec wolumenu, o ile mieszczą się wraz z metadanymi systemu plików
+w dostępnym miejscu obiektu docelowego. Dolly ma przed zapisem policzyć
+minimalny rozmiar, zaplanować przeniesienie zajętych bloków do wolnych
+zakresów w nowych granicach i przebudować odwołania, mapy przydziału oraz
+metadane zależne od rozmiaru. Sam licznik wolnych bloków nie wystarcza:
+plan musi uwzględniać geometrię, fragmentację i wymagania metadanych.
+Gdy relokacja nie jest potrzebna, zachowujemy dotychczasową ścieżkę.
+Przy braku miejsca lub niepewnej własności bloków odmawiamy przed zapisem.
+
+**Warunek ukończenia:** dla każdego wariantu odtworzyć klon z danymi poza
+nową granicą, potwierdzić zgodność treści i metadanych oraz poprawność
+map przydziału, a dla zbyt małego celu wykazać odmowę bez modyfikacji.
+Źródło i obszary poza celem pozostają nietknięte.
+
+### DOL-087 — Macintosh: kopiowanie obrazów, partycji ShapeShiftera i całych dysków
+
+**Status:** wybór i eksport wolumenu APM, kopiowanie do płaskiej partycji,
+klon całego APM oraz budowa dysku z FileDisk lub DeviceDisk są wdrożone.
+WinUAE potwierdził klon na większy cel oraz DeviceDisk → cały dysk APM;
+poprzedni build potwierdził też rozruch Mac OS 8.1 przez Direct SCSI.
+Zakres zapisu całej mapy: niehybrydowe APM i sektory 512 B.
+Zakres: Mac OS do 8.1 włącznie, nośniki używane w ShapeShifterze. Wykorzystać istniejące Copy/Create Image/Restore Image
+i jedną wtyczkę HFS. Nie zmieniać zakresu DOL-086.
+
+- Pozwolić kopiować w obie strony między plikiem obrazu Macintosha,
+  dedykowaną partycją Amigi używaną jako DeviceDisk i całym dyskiem.
+  Rozpoznawać płaski FileDisk oraz obraz całego dysku z Apple Partition
+  Map (APM). Przy przejściu od dysku/APM do płaskiego celu wybierać
+  konkretny wolumen; odróżnić ekstrakcję wolumenu od klonowania całej
+  mapy z partycjami. Nie usuwać ani nie scalać partycji automatycznie.
+- Rozróżnić płaski wolumen udostępniony jako FileDisk lub DeviceDisk
+  od całego dysku Macintosh wystawionego gościowi jako SCSI. Dla dysku startowego SCSI
+  zachować przy klonowaniu lub prawidłowo zbudować Driver Descriptor
+  Map, APM i partycję z kompatybilnym sterownikiem `Apple_Driver*`.
+  Nie dokładać tego sterownika do płaskiego DeviceDisk. Zweryfikować
+  zgodność i prawa do dystrybucji; bez odpowiedniej licencji użyć
+  jawnie wskazanego kompatybilnego sterownika z nośnika użytkownika
+  albo odmówić utworzenia wariantu startowego.
+- Przed zapisem potwierdzić typ, geometrię, granice i zawartość celu.
+  Zmiana mapy całego dysku wymaga osobnego Warning Review. Ścieżka
+  partycyjna nie modyfikuje zewnętrznego RDB ani sąsiadów.
+
+**Warunek ukończenia:** przejścia w obie strony między trzema typami na
+kopii testowej, z niezależnym porównaniem wolumenów i mapy przy klonie
+całego dysku. Oddzielnie sprawdzić odczyt i zimny start Mac OS 8.1
+w ShapeShifterze dla DeviceDisk i całego startowego dysku SCSI.
+Brak zgodnego sterownika lub zbyt mały cel nie może skutkować zapisem
+w wariancie startowym.
+
+### DOL-088 — Information: zmiana folderu startowego Classic Mac OS
+
+**Status:** Bless w miejscu dla FileDisk, partycji RDB/DeviceDisk i
+wolumenów na dyskach oraz obrazach APM. Przy kilku wolumenach Apple_HFS
+Dolly prosi o wybór. HFS Standard zmienia główny MDB; czyste
+HFS+/HFSX bez dziennika zmieniają wyłącznie metadane Classic w głównym
+nagłówku. Bez zmiany blessingu OS X i bez obietnicy startu HFS+/HFSX
+na 68k. Testy nośników wykonujemy na kopiach.
+
+**Warunek ukończenia:** na kopii testowej z dwoma folderami systemowymi
+sprawdzić zmianę i odczyt nowego blessingu po ponownym otwarciu oraz
+osobno potwierdzić zimny start z wybranego folderu w ShapeShifterze.
+
+### DOL-089 — Warning Review: przeciągana belka między panelami
+
+**Zakres:** Warning Review jako pierwszy widok. Przeciągnięcie pionowej
+belki zmienia szerokość listy ostrzeżeń i panelu treści bez zmiany
+rozmiaru okna. Pozostałe okna poza zakresem pierwszego wdrożenia.
+
+**Warunek ukończenia:** własny separator Intuition/GadTools, bez
+zależności od ReAction. Minimalna szerokość obu paneli wynika z
+czcionki; przeciąganie pokazuje położenie belki, a układ zmienia się
+po puszczeniu. Zaznaczenie, przewinięcie, kolejność ostrzeżeń,
+zatwierdzenia i liczniki czasu pozostają bez zmian. Sprawdzić
+640×256 z Topaz/8 i dłuższymi tłumaczeniami, także po zmianie
+rozmiaru okna. Zachować ścieżkę zgodną z AmigaOS 2.04.
+
+### DOL-090 — Okna: zapas miejsca, diagnostyka i Topaz/8
+
+**Zakres:** przejrzeć wszystkie okna Dolly. Wyliczać minimum i wygodny
+rozmiar startowy osobno, na podstawie rzeczywistej czcionki, przetłumaczonych
+etykiet, kontrolek i obramowania Intuition. Tam, gdzie ekran na to pozwala,
+zachować zapas między rozmiarem minimalnym a dostępnym. Przy małym ekranie
+zwijać lub przewijać treść pomocniczą zamiast obcinać istotne etykiety,
+ukrywać przyciski lub blokować otwarcie okna.
+
+**Diagnostyka:** rozróżnić brak szerokości, brak wysokości oraz błąd samego
+otwierania okna. Jeśli okno jest za duże, przeliczyć je z Topaz/8 i ponowić
+próbę bez zmiany zapisanych preferencji użytkownika. Jeśli nadal się nie
+mieści, użyć krótkiego requestera niezależnego od tego okna lub wypisać
+komunikat w CLI. Podać nazwę okna, przyczynę, wymagany i dostępny rozmiar
+oraz informację o próbie z Topaz/8. Nie mylić problemu z rozmiarem z błędem
+alokacji lub otwierania z innej przyczyny.
+
+**Warunek ukończenia:** testy w 640×256 z Topaz/8, z większą czcionką, na
+niestandardowej geometrii i z dłuższymi tłumaczeniami. Zweryfikować przypadek
+udanego ponowienia z Topaz/8 i przypadki niemożliwego otwarcia w obu
+wymiarach. Wszystkie istotne kontrolki muszą pozostać dostępne.

@@ -7,12 +7,12 @@ static inline int valid_checksum(const unsigned char *p,uint32_t words) {
 
 static inline int ofsffs(uint32_t dos) { return dos>=DOS0 && dos<=DOS0+7u; }
 
-/* The newer FFS variants use the ordinary bitmap representation, but carry
- * additional metadata. Audit follows that metadata; don't reclaim any
- * allocation whose ownership it cannot establish. DOS/2, /4 and /6 are
- * their separate OFS counterparts and are not enabled for repair here. */
+/* Separate legacy DVM1 types from OFS variants requiring a DVM3 journal. */
 static inline int bitmap_repair_type(uint32_t dos) {
     return dos==DOS0 || (ofsffs(dos) && (dos&1u));
+}
+static inline int bitmap_copy_repair_type(uint32_t dos) {
+    return bitmap_repair_type(dos) || dos==DOS0+2u || dos==DOS0+4u || dos==DOS0+6u;
 }
 
 static inline void set_word(unsigned char *p,uint32_t index,uint32_t value) {

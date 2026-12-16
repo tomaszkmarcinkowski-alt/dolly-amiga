@@ -53,6 +53,17 @@ def main(vet, fixtures):
             assert run(vet, free, target.with_suffix(".bin")).returncode != 0
             assert hashes == (sha(free), sha(used))
 
+            linked = path / f"case-sfs{variant}-linked.hdf"
+            linked_hash = sha(linked)
+            result = run(vet, linked, target, block=9, name="One")
+            assert result.returncode == 0, (result.stdout, result.stderr)
+            assert target.read_bytes() == bytes([0x51]) * 503
+            target.unlink()
+            assert run(vet, linked, target, block=10, name="One").returncode != 0
+            assert not target.exists() and not partial.exists()
+            assert sha(linked) == linked_hash
+
+
 
 if __name__ == "__main__":
     main(*sys.argv[1:])

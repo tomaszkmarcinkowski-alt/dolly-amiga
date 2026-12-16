@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_frame.h"
 #include "dolly_amiga_fonts.h"
 #include "dolly_amiga_requester.h"
@@ -88,6 +89,24 @@ static LONG role_text(struct RastPort *rp,const char *text,size_t n,int draw) {
     return width;
 }
 
+/* Return the next span without copying the line. */
+static const char *wrap_segment(struct RastPort *rp,const char *text,LONG width,
+                                int roles,size_t *length) {
+    size_t limit=strcspn(text,"\n"),n=limit<96?limit:96;
+    while(n && (roles?role_text(rp,text,n,0):TextLength(rp,(STRPTR)text,n))>width)--n;
+    if(!n && limit)return NULL;
+    if(n<limit) {
+        size_t word=n;
+        while(word && text[word]!=' ')--word;
+        if(word)n=word;
+    }
+    *length=n;
+    text+=n;
+    while(*text==' ')++text;
+    if(*text=='\n')++text;
+    return text;
+}
+
 static int wrap_lines_at(struct RastPort *rp,const char *body,LONG width,
                          char lines[][97],size_t *offsets,unsigned *count,unsigned max_lines,int roles) {
     char marked[768];
@@ -97,24 +116,17 @@ static int wrap_lines_at(struct RastPort *rp,const char *body,LONG width,
         text=marked;
     }
     while(*text) {
-        size_t limit=strcspn(text,"\n"),n=limit<96?limit:96,word;
+        size_t n;
         if(*count>=max_lines)return 0;
-        while(n && (roles?role_text(rp,text,n,0):TextLength(rp,(STRPTR)text,n))>width)--n;
-        if(!n && limit)return 0;
-        if(n<limit) {
-            word=n;
-            while(word && text[word]!=' ')--word;
-            if(word)n=word;
-        }
+        const char *next=wrap_segment(rp,text,width,roles,&n);
+        if(!next)return 0;
         if(lines) {
             memcpy(lines[*count],text,n);
             lines[*count][n]=0;
         }
         if(offsets)offsets[*count]=(size_t)(text-(roles?marked:body));
         ++*count;
-        text+=n;
-        while(*text==' ')++text;
-        if(*text=='\n')++text;
+        text=next;
     }
     return 1;
 }
@@ -190,11 +202,12 @@ static void position_open_message(struct Window *parent,struct Window *message) 
 }
 
 static int run_request(struct Window *parent,const char *title,const char *body,
-                       const char *const *buttons,unsigned count,int timed,int destructive,int roles) {
+                       const char *const *buttons,unsigned count,int timed,int destructive,int roles,
+                       unsigned long *number) {
     struct MsgPort *port=NULL;
     struct timerequest *timer=NULL;
     struct Window *window=NULL;
-    struct Gadget *gadgets=NULL,*last,*choices[3],*clock=NULL;
+    struct Gadget *gadgets=NULL,*last,*choices[3],*clock=NULL,*field=NULL;
     struct NewGadget ng={0};
     struct Screen *screen;
     struct DrawInfo *info=NULL;
@@ -221,10 +234,9 @@ static int run_request(struct Window *parent,const char *title,const char *body,
     if(!lines)return 0;
     if(!wrap_lines(&measure,body,width,lines,&line_count,18,roles))goto out;
     if(destructive && !wrap_lines(&measure,
-        "You are continuing at your own risk.\n"
-        "Incorrect use can cause data loss. Back up the destination first.",
+        DOLLY_TEXT(DIALOG_RISK),
         width,lines,&line_count,18,roles))goto out;
-    rows=line_count+(timed?2u:1u);
+    rows=line_count+((timed || number)?2u:1u);
     if((LONG)rows*row+30>screen->Height-screen->BarHeight)goto out;
     if(timed) {
         port=CreateMsgPort();
@@ -253,8 +265,15 @@ static int run_request(struct Window *parent,const char *title,const char *body,
     ng.ng_LeftEdge=(WORD)left;ng.ng_Width=(WORD)width;ng.ng_Height=(WORD)row;
     ng.ng_TopEdge=(WORD)(window->BorderTop+7+(LONG)line_count*row);
     if(timed) {
-        strcpy(label,count==3?"Choices available in 10 s":"Proceed available in 10 s");
+        snprintf(label,sizeof(label),count==3?DOLLY_FORMAT(DIALOG_CHOICES_DELAY, "Choices available in %u s"):DOLLY_FORMAT(DIALOG_PROCEED_DELAY, "Proceed available in %u s"),seconds);
         clock=last=CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)label,TAG_DONE);
+        if(!last)goto out;
+        ng.ng_TopEdge+=(WORD)(row+2);
+    }
+    if(number) {
+        ng.ng_GadgetID=3;
+        field=last=CreateGadget(INTEGER_KIND,last,&ng,GTIN_Number,*number,
+                                GTIN_MaxChars,8ul,TAG_DONE);
         if(!last)goto out;
         ng.ng_TopEdge+=(WORD)(row+2);
     }
@@ -293,6 +312,17 @@ static int run_request(struct Window *parent,const char *title,const char *body,
                 done=1;
             else if(id && id<=count && (!seconds || id==count)) {
                 result=id==count && count>1?0:id;
+                if(result && field) {
+                    const struct StringInfo *value=field->SpecialInfo;
+                    unsigned long parsed=0;
+                    const char *digit=(const char *)value->Buffer;
+                    int valid=digit && *digit;
+                    for(;valid && *digit;++digit) {
+                        if(*digit<'0' || *digit>'9' || parsed>9999999ul)valid=0;
+                        else parsed=parsed*10ul+(unsigned long)(*digit-'0');
+                    }
+                    *number=valid?parsed:0;
+                }
                 done=1;
             }
         }
@@ -300,7 +330,7 @@ static int run_request(struct Window *parent,const char *title,const char *body,
             WaitIO(&timer->tr_node);pending=0;
             if(timer->tr_node.io_Error)break;
             --seconds;
-            snprintf(label,sizeof(label),count==3?"Choices available in %u s":"Proceed available in %u s",seconds);
+            snprintf(label,sizeof(label),count==3?DOLLY_FORMAT(DIALOG_CHOICES_DELAY, "Choices available in %u s"):DOLLY_FORMAT(DIALOG_PROCEED_DELAY, "Proceed available in %u s"),seconds);
             GT_SetGadgetAttrs(clock,window,NULL,GTTX_Text,(ULONG)label,TAG_DONE);
             if(seconds) {
                 start_second(timer);pending=1;
@@ -326,8 +356,16 @@ out:
 
 int dolly_amiga_warning_request(struct Window *parent,const char *title,const char *body,
                                const char *const *buttons,unsigned count,int timed,int destructive) {
-    return run_request(parent,title,body,buttons,count,timed,destructive,1);
+    return run_request(parent,title,body,buttons,count,timed,destructive,1,NULL);
 }
+
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+int dolly_amiga_number_request(struct Window *parent,const char *title,const char *body,
+                               unsigned long *number) {
+    const char *const buttons[]={DOLLY_TEXT(DIALOG_CONTINUE),DOLLY_TEXT(CANCEL)};
+    return number && run_request(parent,title,body,buttons,2u,0,0,0,number);
+}
+#endif
 
 /* Plain, application-owned messages: fit the copy and the action row to
  * the interface font. Keep Warning and its safety UI on a separate path. */
@@ -359,22 +397,6 @@ static void paint_message(struct Window *w,const struct DrawInfo *info,
     }
 }
 
-/* Keep the question and its safety note visible regardless of scroll position. */
-static void paint_message_footer(struct Window *w,const struct DrawInfo *info,
-                                 const char *question,const char *note,LONG body_height,LONG row) {
-    struct RastPort *rp=w->RPort;
-    const LONG left=w->BorderLeft+MSG_PAD_X;
-    const LONG top=w->BorderTop+MSG_PAD_Y+body_height+MSG_GAP/2;
-    SetDrMd(rp,JAM1);
-    SetAPen(rp,info->dri_Pens[BACKGROUNDPEN]);
-    RectFill(rp,left,top,w->Width-w->BorderRight-MSG_PAD_X-1,top+2*row-1);
-    SetAPen(rp,info->dri_Pens[TEXTPEN]);
-    Move(rp,left,top+rp->TxBaseline);
-    Text(rp,(STRPTR)question,strlen(question));
-    Move(rp,left,top+rp->TxBaseline+row);
-    Text(rp,(STRPTR)note,strlen(note));
-}
-
 static LONG message_controls_height(unsigned count,unsigned columns,LONG button_height) {
     return 2*MSG_PAD_Y+(LONG)((count+columns-1u)/columns)*(MSG_GAP+button_height);
 }
@@ -382,12 +404,12 @@ static LONG message_controls_height(unsigned count,unsigned columns,LONG button_
 static int message_controls(struct Window *w,APTR visual,struct Gadget **gadgets,
                             struct Gadget **listview,struct List *labels,
                             const char *const *buttons,unsigned count,LONG button_width,
-                            LONG button_height,LONG body_height,LONG footer_height,ULONG list_top) {
+                            LONG button_height,LONG body_height,ULONG list_top) {
     const LONG inner=w->Width-w->BorderLeft-w->BorderRight;
     const unsigned columns=message_columns(inner,button_width,count);
     struct Gadget *g=CreateContext(gadgets);
     if(!g || !columns)return 0;
-    LONG y=w->BorderTop+MSG_PAD_Y+body_height+footer_height+MSG_GAP;
+    LONG y=w->BorderTop+MSG_PAD_Y+body_height+MSG_GAP;
     if(labels) {
         struct NewGadget list={(WORD)(w->BorderLeft+MSG_PAD_X),
             (WORD)(w->BorderTop+MSG_PAD_Y),(WORD)(inner-2*MSG_PAD_X),(WORD)body_height,
@@ -413,8 +435,7 @@ static int message_controls(struct Window *w,APTR visual,struct Gadget **gadgets
 }
 
 static int message_request(struct Window *parent,const char *title,const char *body,
-                           const char *first,const char *second,const char *third,
-                           const char *question,const char *note) {
+                           const char *first,const char *second,const char *third) {
     const char *buttons[]={first,second,third};
     const unsigned count=third?3u:second?2u:1u;
     struct Window *w=NULL;
@@ -426,9 +447,8 @@ static int message_request(struct Window *parent,const char *title,const char *b
     APTR visual=NULL;
     char (*lines)[97]=NULL;
     unsigned total=0,visible;
-    const int fixed_footer=question && note;
-    int done=0,result=0,scroll=fixed_footer;
-    LONG layout_width=0,layout_height=0,layout_body_height=0;
+    int done=0,result=0,scroll=0;
+    LONG layout_width=0,layout_height=0;
     size_t anchor=0;
     if(!parent || !body || !*body)return 0;
     struct Screen *screen=parent->WScreen;
@@ -445,15 +465,7 @@ static int message_request(struct Window *parent,const char *title,const char *b
     SetFont(&measure,dolly_amiga_font(0));
     const LONG row=measure.TxHeight+2L;
     const LONG button_height=dolly_amiga_group_gadget_height(measure.Font);
-    const LONG footer_height=fixed_footer?2*row+MSG_GAP/2:0;
-    LONG footer_width=0,base_height;
     unsigned columns;
-    if(fixed_footer) {
-        const LONG a=TextLength(&measure,(STRPTR)question,strlen(question));
-        const LONG b=TextLength(&measure,(STRPTR)note,strlen(note));
-        footer_width=(a>b?a:b)+2*MSG_PAD_X;
-        if(footer_width>max_width)goto out;
-    }
     for(unsigned i=0;i<count;++i) {
         if(!buttons[i])goto out;
         const LONG needed=dolly_amiga_dialog_button_width(&measure,buttons[i]);
@@ -464,10 +476,9 @@ static int message_request(struct Window *parent,const char *title,const char *b
     columns=message_columns(max_width,button_width,count);
     if(!columns)goto out;
     inner=(LONG)columns*button_width+(LONG)(columns+1u)*MSG_GAP;
-    base_height=message_controls_height(count,columns,button_height)+footer_height;
+    const LONG base_height=message_controls_height(count,columns,button_height);
     if(max_height<base_height+row)goto out;
     if(title_width>inner)inner=title_width;
-    if(footer_width>inner)inner=footer_width;
     for(const char *p=body;*p;) {
         const size_t n=strcspn(p,"\n");
         if(n>255u) {inner=max_width;break;}
@@ -479,7 +490,7 @@ static int message_request(struct Window *parent,const char *title,const char *b
     if(inner<=2*MSG_PAD_X)goto out;
     if(!wrap_lines(&measure,body,inner-2*MSG_PAD_X,NULL,&total,768,0))goto out;
     visible=(unsigned)((max_height-base_height)/row);
-    if(scroll || total>visible) {
+    if(total>visible) {
         scroll=1;
         inner=inner>max_width-MSG_LIST_EXTRAS?max_width:inner+MSG_LIST_EXTRAS;
         total=0;
@@ -492,16 +503,14 @@ static int message_request(struct Window *parent,const char *title,const char *b
         max_height-=bottom_reserve;
         if(max_height<base_height+row)goto out;
         visible=(unsigned)((max_height-base_height)/row);
-        const unsigned initial_rows=fixed_footer?7u:MSG_INITIAL_ROWS;
-        if(visible>initial_rows)visible=initial_rows;
+        if(visible>MSG_INITIAL_ROWS)visible=MSG_INITIAL_ROWS;
     }
     if(visible>total)visible=total;
     if(!total || !visible)goto out;
     const LONG height=base_height+(LONG)visible*row;
     const LONG min_inner=inner<280?inner:280;
     const LONG button_min=(LONG)columns*button_width+(LONG)(columns+1u)*MSG_GAP;
-    LONG min_width=min_inner>button_min?min_inner:button_min;
-    if(footer_width>min_width)min_width=footer_width;
+    const LONG min_width=min_inner>button_min?min_inner:button_min;
     info=GetScreenDrawInfo(screen);
     visual=GetVisualInfo(screen,TAG_DONE);
     if(!info || !visual)goto out;
@@ -537,7 +546,7 @@ static int message_request(struct Window *parent,const char *title,const char *b
                 columns=message_columns(inner,button_width,count);
                 if(!columns)goto out;
                 body_height=w->Height-w->BorderTop-w->BorderBottom-
-                            message_controls_height(count,columns,button_height)-footer_height;
+                            message_controls_height(count,columns,button_height);
                 if(body_height<row)goto out;
                 if(!detached && listview && GadToolsBase->lib_Version>=39 &&
                    GT_GetGadgetAttrs(listview,w,NULL,GTLV_Top,(ULONG)&item,TAG_DONE)==1 &&
@@ -581,10 +590,8 @@ static int message_request(struct Window *parent,const char *title,const char *b
                          w->Width-w->BorderRight-1,w->Height-w->BorderBottom-1);
             }
             if(!message_controls(w,visual,&gadgets,&listview,scroll?&labels:NULL,
-                                 buttons,count,button_width,button_height,body_height,footer_height,top_item))goto out;
+                                 buttons,count,button_width,button_height,body_height,top_item))goto out;
             if(!scroll)paint_message(w,info,(const char (*)[97])lines,total,row);
-            if(fixed_footer)paint_message_footer(w,info,question,note,body_height,row);
-            layout_body_height=body_height;
             layout_width=w->Width;
             layout_height=w->Height;
             rebuild=0;
@@ -609,8 +616,6 @@ static int message_request(struct Window *parent,const char *title,const char *b
             if(cls==IDCMP_REFRESHWINDOW) {
                 GT_BeginRefresh(w);
                 if(!scroll)paint_message(w,info,(const char (*)[97])lines,total,row);
-                if(fixed_footer && !detached && !rebuild)
-                    paint_message_footer(w,info,question,note,layout_body_height,row);
                 GT_EndRefresh(w,TRUE);
             }
             GT_ReplyIMsg(msg);
@@ -634,19 +639,16 @@ out:
     return result;
 }
 
-/* Intuition uses one screen font, so wrap the plain text before handing it
- * over. Dolly Warning retains its badges; an oversized native notice falls
- * back to a plain Dolly window, not a role-marked warning. */
-int dolly_amiga_message_request(struct Window *parent,const char *title,const char *body,
-                               const char *first,const char *second,const char *third) {
-    return message_request(parent,title,body,first,second,third,NULL,NULL);
-}
+const char dolly_amiga_unformat_write_unavailable[]=
+    "Writing Unformat to this disk is disabled. Dolly cannot yet confirm "
+    "that the rebuilt filesystem would be safely written before restoring its DosType.";
 
-int dolly_amiga_evidence_request(struct Window *parent,const char *title,const char *body,
-                                const char *question,const char *note,
-                                const char *accept,const char *cancel) {
-    if(!question || !note || !accept || !cancel)return 0;
-    return message_request(parent,title,body,accept,cancel,NULL,question,note);
+void dolly_amiga_unformat_refusal_request(struct Window *parent,const char *reason) {
+    char body[430];
+    if(!parent || !reason || !*reason)return;
+    if(reason==dolly_amiga_unformat_write_unavailable)reason=DOLLY_TEXT(DIALOG_UNFORMAT_NO_WRITE);
+    snprintf(body,sizeof(body),DOLLY_FORMAT(DIALOG_NO_SECTORS, "%s\n\nNo sectors were written."),reason);
+    dolly_amiga_easy_request(parent,DOLLY_TEXT(DIALOG_UNFORMAT_BLOCK),body,"OK",NULL,NULL);
 }
 
 int dolly_amiga_easy_request(struct Window *parent,const char *title,const char *body,
@@ -708,59 +710,160 @@ int dolly_amiga_easy_request(struct Window *parent,const char *title,const char 
     return result<0?0:count==1u?1:(int)result;
 fallback:
     if(screen_font)CloseFont(screen_font);
-    return dolly_amiga_message_request(parent,title,body,first,second,third);
+    /* Oversized native notices use a plain Dolly window, without warning badges. */
+    return message_request(parent,title,body,first,second,third);
 }
 
 void dolly_warnings_clear(DollyWarnings *warnings) {
     DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
     unsigned i;
+    if(warnings->retained_window)dolly_amiga_frame_close(warnings->retained_window);
+    warnings->retained_window=NULL;
     for(i=0;i<warnings->count;++i) {
-        free(items[i]->text);
         free(items[i]);
     }
     warnings->count=0;
 }
 
-DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
-                               const char *details,const char *button) {
-    DollyWarning *warning;
-    DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
-    unsigned capacity=warnings->choices?warnings->choice_capacity:DOLLY_WARNING_MAX;
-    if(warnings->count>=capacity)return NULL;
-    warning=calloc(1,sizeof(*warning));
-    if(!warning)return NULL;
-    warning->text=malloc(strlen(details)+1);
-    if(!warning->text) {
-        free(warning);
-        return NULL;
+/* Keep the earlier decisions visible, plus just the branch selected here.
+ * The review detaches its gadgets before we release the other choice rows. */
+int dolly_warnings_choose_and_keep(struct Window *parent,DollyWarnings *review,unsigned first) {
+    DollyWarning **items=review->choices?review->choices:review->items;
+    for(unsigned i=0;i<first;++i)items[i]->confirmed=1;
+    review->action_all=NULL;
+    review->alternate_all=NULL;
+    review->select_one=1;
+    review->keep_window=1;
+    int picked=dolly_warnings_review(parent,review);
+    if(picked<=(int)first || (unsigned)picked>review->count)return 0;
+    DollyWarning *selected=items[picked-1];
+    selected->confirmed=1;
+    for(unsigned i=first;i<review->count;++i)if(items[i]!=selected) {
+        free(items[i]);
     }
-    strcpy(warning->text,details);
-    snprintf(warning->row,sizeof(warning->row),"  %s",title);
+    items[first]=selected;
+    review->count=first+1u;
+    return picked-(int)first;
+}
+
+/* Keep the already reviewed choice rows at the front. Destination
+ * checks retain their original order and have not yet been approved. */
+int dolly_warnings_prepend_kept(DollyWarnings *pending,DollyWarnings *review) {
+    DollyWarning **items=review->choices?review->choices:review->items;
+    DollyWarning **destination=pending->choices?pending->choices:pending->items;
+    const unsigned capacity=pending->choices?pending->choice_capacity:DOLLY_WARNING_MAX;
+    if(!review->retained_window)return 1;
+    if(pending->retained_window || pending->count>capacity ||
+       review->count>capacity-pending->count)return 0;
+    memmove(destination+review->count,destination,
+            pending->count*sizeof(*destination));
+    for(unsigned i=0;i<review->count;++i) {
+        items[i]->confirmed=1;
+        destination[i]=items[i];
+    }
+    pending->count+=review->count;
+    pending->retained_window=review->retained_window;
+    review->count=0;
+    review->retained_window=NULL;
+    return 1;
+}
+
+DollyWarning *dolly_warning_add_reserved(DollyWarnings *warnings,const char *title,
+                                        const char *details,const char *button,size_t room) {
+    DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
+    const unsigned capacity=warnings->choices?warnings->choice_capacity:DOLLY_WARNING_MAX;
+    if(warnings->count>=capacity)return NULL;
+    const size_t bytes=strlen(details)+1u;
+    if(room<bytes)room=bytes;
+    const size_t title_bytes=strlen(title)+1u;
+    if(title_bytes>SIZE_MAX-sizeof(DollyWarning) ||
+       room>SIZE_MAX-sizeof(DollyWarning)-title_bytes)return NULL;
+    DollyWarning *warning=malloc(sizeof(*warning)+room+title_bytes);
+    if(!warning)return NULL;
+    *warning=(DollyWarning){0};
+    warning->text=(char *)(warning+1);
+    memcpy(warning->text,details,bytes);
+    warning->title=memcpy(warning->text+room,title,title_bytes);
     warning->node.ln_Name=warning->row;
     warning->button=button;
     items[warnings->count++]=warning;
     return warning;
 }
 
-enum { WARN_LIST=1,WARN_ACTION,WARN_SETTINGS,WARN_NEXT,WARN_CANCEL,WARN_KEEP,WARN_MOUNT };
-enum { WARN_MOUNT_WIDTH=26 };
-static const char mount_label[]="Mount destination volumes";
+DollyWarning *dolly_warning_add(DollyWarnings *warnings,const char *title,
+                               const char *details,const char *button) {
+    return dolly_warning_add_reserved(warnings,title,details,button,0);
+}
+
+enum { WARN_LIST=1,WARN_ACTION,WARN_SETTINGS,WARN_NEXT,WARN_CANCEL,WARN_KEEP,WARN_MOUNT, WARN_SAVE_RESTORE,WARN_SELECT_RESTORE,WARN_ALTERNATE_ALL,WARN_ALTERNATE_CYCLE };
+enum { WARN_MOUNT_WIDTH=26, WARN_LIST_TEXT_INSET=10, WARN_LIST_SCROLL_WIDTH=16,
+       WARN_MARKED_BODY=768 };
+#define mount_label DOLLY_TEXT(DIALOG_MOUNT)
+#define restore_label DOLLY_TEXT(DIALOG_SAVE_RESTORE)
+#define restore_pick DOLLY_TEXT(DIALOG_SELECT_FILE)
 typedef struct WarningView {
     struct Window *window;
     struct DrawInfo *info;
-    struct Gadget *gadgets,*listview,*action,*settings,*next;
+    struct Gadget *gadgets,*action,*settings,*next;
     struct List labels;
     APTR visual;
-    LONG x,y,width,height,row,button_y,list_min,detail_min;
+    LONG x,y,width,height,row,button_y,list_min,list_preferred,detail_min;
     unsigned selected,page,lines_per_page,linked_warnings;
-    unsigned remaining;
+    unsigned remaining,alternate_option;
     char timed_label[40];
-    int mount_checked;
+    int mount_checked,restore_checked;
 } WarningView;
 
 static struct Gadget *warning_button(WarningView *v,struct Gadget *last,UWORD id,
                                     LONG x,LONG y,LONG width,const char *label,int disabled) {
     return dolly_amiga_dialog_button(last,v->visual,x,y,width,v->row,id,label,disabled);
+}
+
+static LONG warning_cycle_width(struct RastPort *rp,const DollyWarningCycle *cycle) {
+    LONG a=TextLength(rp,(STRPTR)cycle->labels[0],strlen(cycle->labels[0]));
+    LONG b=TextLength(rp,(STRPTR)cycle->labels[1],strlen(cycle->labels[1]));
+    return (a>b?a:b)+34;
+}
+
+static LONG warning_cycle_label_width(struct RastPort *rp,const DollyWarningCycle *cycle) {
+    return TextLength(rp,(STRPTR)cycle->label,strlen(cycle->label))+10;
+}
+
+/* GadTools scroll arrows occupy 16 px. Reserve another 10 px for
+ * border, inset and glyph bearing. Match the font used by the list. */
+static LONG warning_caption_width(const WarningView *v) {
+    return v->x-v->window->BorderLeft-14-WARN_LIST_SCROLL_WIDTH-WARN_LIST_TEXT_INSET;
+}
+
+/* Return true if the complete caption must also be shown on the right. */
+static int warning_caption(struct RastPort *rp,const DollyWarning *warning,
+                           LONG width,char *out) {
+    const char *title=warning->title;
+    const size_t bytes=strlen(title);
+    char caption[sizeof(warning->row)];
+    caption[0]=warning->kept?'-':warning->confirmed?'+':' ';
+    caption[1]=' ';
+    size_t n=bytes<sizeof(caption)-2u?bytes:sizeof(caption)-3u;
+    memcpy(caption+2,title,n);
+    if(bytes==n && TextLength(rp,(STRPTR)caption,n+2u)<=width) {
+        caption[n+2u]=0;
+        if(out)memcpy(out,caption,n+3u);
+        return 0;
+    }
+    if(n>sizeof(caption)-6u)n=sizeof(caption)-6u;
+    for(;;) {
+        memcpy(caption+2+n,"...",4);
+        if(TextLength(rp,(STRPTR)caption,n+5u)<=width)break;
+        if(!n) {
+            /* The smallest supported layout normally fits a full ellipsis.
+             * If a font cannot fit even that, keep the state marker only. */
+            caption[1]=0;
+            break;
+        }
+        --n;
+    }
+    if(out)memcpy(out,caption,strlen(caption)+1u);
+    return 1;
 }
 
 static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWarning *warning,
@@ -771,20 +874,29 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
     struct NewGadget ng={0};
     LONG left=v->window->BorderLeft+6;
     const int information=warnings->information_only;
-    const char *button=warnings->action_all?warnings->action_all:warning->button;
+    const DollyWarningCycle *cycle=!information?warnings->alternate_cycle:NULL;
+    const LONG cycle_extra=cycle?warning_cycle_width(v->window->RPort,cycle)+
+                          warning_cycle_label_width(v->window->RPort,cycle)+6:0;
+    const char *button=warnings->action_all?warnings->action_all:
+                       warning->button?warning->button:DOLLY_TEXT(DIALOG_PROCEED);
     LONG action_width=information?0:TextLength(v->window->RPort,(STRPTR)button,strlen(button))+14;
-    if(!information && !warnings->action_all && warning->delay_seconds) {
+    if(!information && (warnings->action_all?warnings->action_all_delay:warning->delay_seconds)) {
         if(remaining) {
             snprintf(v->timed_label,sizeof(v->timed_label),"%.24s (%u)",button,remaining);
             button=v->timed_label;
         }
-        action_width+=TextLength(v->window->RPort,(STRPTR)" (10)",5);
+        char delay[16];
+        snprintf(delay,sizeof(delay)," (%u)",warnings->action_all?
+                 warnings->action_all_delay:warning->delay_seconds);
+        action_width+=TextLength(v->window->RPort,(STRPTR)delay,strlen(delay));
     }
-    LONG more_width=TextLength(v->window->RPort,(STRPTR)"More",4)+14;
-    const char *alternate=information || warnings->action_all?NULL:warning->can_keep?"Keep":warning->settings?"Settings":NULL;
+    LONG more_width=TextLength(v->window->RPort,(STRPTR)DOLLY_TEXT(DIALOG_MORE),strlen(DOLLY_TEXT(DIALOG_MORE)))+14;
+    const int whole_alternate=warnings->action_all && warnings->alternate_all;
+    const char *alternate=information?NULL:whole_alternate?warnings->alternate_all:
+        !warnings->action_all && warning->can_keep?DOLLY_TEXT(DIALOG_KEEP):warning->settings?DOLLY_TEXT(SETTINGS):NULL;
     LONG alternate_width=alternate && !warning->confirmed?
                          TextLength(v->window->RPort,(STRPTR)alternate,strlen(alternate))+14:0;
-    const char *close_label=information?"Close":"Cancel";
+    const char *close_label=information?DOLLY_TEXT(DIALOG_CLOSE):DOLLY_TEXT(CANCEL);
     LONG cancel_width=TextLength(v->window->RPort,(STRPTR)close_label,strlen(close_label))+20;
     if(v->gadgets) {
         RemoveGList(v->window,v->gadgets,-1);
@@ -797,9 +909,9 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
         ++v->linked_warnings;
     }
     for(i=0;i<warnings->count;++i)
-        items[i]->row[0]=items[i]->kept?'-':items[i]->confirmed?'+':' ';
+        (void)warning_caption(v->window->RPort,items[i],warning_caption_width(v),items[i]->row);
     last=CreateContext(&v->gadgets);
-    if(!last || action_width+more_width+alternate_width+20>v->width)return 0;
+    if(!last || action_width+more_width+alternate_width+cycle_extra+20>v->width)return 0;
     ng.ng_LeftEdge=(WORD)left;
     ng.ng_TopEdge=(WORD)v->y;
     ng.ng_Width=(WORD)(v->x-left-6);
@@ -807,7 +919,7 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
     ng.ng_GadgetID=WARN_LIST;
     ng.ng_VisualInfo=v->visual;
     ng.ng_TextAttr=dolly_amiga_text_attr(0);
-    v->listview=last=CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&v->labels,
+    last=CreateGadget(LISTVIEW_KIND,last,&ng,GTLV_Labels,(ULONG)&v->labels,
                                 GTLV_ShowSelected,0UL,GTLV_Selected,(ULONG)v->selected,
                                 GTLV_MakeVisible,(ULONG)v->selected,TAG_DONE);
     if(!last)return 0;
@@ -818,12 +930,28 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
         if(!last)return 0;
     }
     if(alternate_width) {
-        v->settings=last=warning_button(v,last,warning->can_keep?WARN_KEEP:WARN_SETTINGS,
-                                       v->x+10+action_width,v->button_y,alternate_width,alternate,!can_act);
+        v->settings=last=warning_button(v,last,whole_alternate?WARN_ALTERNATE_ALL:
+                                       !warnings->action_all && warning->can_keep?WARN_KEEP:WARN_SETTINGS,
+                                       v->x+10+action_width,v->button_y,alternate_width,alternate,
+                                       !can_act || (cycle && !(cycle->eligible&(1u<<v->alternate_option))));
+        if(!last)return 0;
+    }
+    if(cycle && alternate_width) {
+        ng.ng_LeftEdge=(WORD)(v->x+16+action_width+alternate_width+
+                               warning_cycle_label_width(v->window->RPort,cycle));
+        ng.ng_TopEdge=(WORD)v->button_y;
+        ng.ng_Width=(WORD)warning_cycle_width(v->window->RPort,cycle);
+        ng.ng_Height=(WORD)v->row;
+        ng.ng_GadgetID=WARN_ALTERNATE_CYCLE;
+        ng.ng_GadgetText=(STRPTR)cycle->label;
+        ng.ng_Flags=PLACETEXT_LEFT;
+        last=CreateGadget(CYCLE_KIND,last,&ng,GTCY_Labels,(ULONG)cycle->labels,
+                          GTCY_Active,(ULONG)v->alternate_option,
+                          GA_Disabled,(ULONG)(!can_act || cycle->eligible!=3u),TAG_DONE);
         if(!last)return 0;
     }
     v->next=last=warning_button(v,last,WARN_NEXT,v->x+v->width-more_width-4,
-                               v->button_y,more_width,"More",0);
+                               v->button_y,more_width,DOLLY_TEXT(DIALOG_MORE),0);
     if(!last)return 0;
     last=warning_button(v,last,WARN_CANCEL,v->x+v->width-cancel_width,
                          v->y+v->height+5,cancel_width,close_label,0);
@@ -839,12 +967,70 @@ static int warning_controls(WarningView *v,DollyWarnings *warnings,const DollyWa
         last=CreateGadget(CHECKBOX_KIND,last,&ng,GTCB_Checked,(ULONG)v->mount_checked,TAG_DONE);
         if(!last)return 0;
     }
+    if(warnings->select_restore_file && warning==warnings->restore_summary) {
+        const LONG row=v->button_y-v->row-4;
+        ng.ng_LeftEdge=(WORD)(v->x+6);
+        ng.ng_TopEdge=(WORD)row;
+        ng.ng_Width=WARN_MOUNT_WIDTH;
+        ng.ng_Height=(WORD)v->row;
+        ng.ng_GadgetID=WARN_SAVE_RESTORE;
+        ng.ng_GadgetText=(STRPTR)restore_label;
+        ng.ng_Flags=PLACETEXT_RIGHT;
+        last=CreateGadget(CHECKBOX_KIND,last,&ng,GTCB_Checked,(ULONG)v->restore_checked,TAG_DONE);
+        if(!last)return 0;
+        if(v->restore_checked) {
+            const LONG width=TextLength(v->window->RPort,(STRPTR)restore_pick,strlen(restore_pick))+14;
+            last=warning_button(v,last,WARN_SELECT_RESTORE,v->x+v->width-width-6,row,width,restore_pick,0);
+            if(!last)return 0;
+        }
+    }
     AddGList(v->window,v->gadgets,(ULONG)-1,-1,NULL);
     return 1;
 }
 
-static void paint_warning(WarningView *v,
-                          const char lines[][97],unsigned count,int can_act,int keep) {
+typedef struct WarningSpan {
+    UWORD offset,length;
+} WarningSpan;
+
+static int wrap_warning(struct RastPort *rp,const char *body,const char *caption,LONG width,
+                        char **marked,size_t *marked_capacity,WarningSpan **lines,
+                        unsigned *capacity,unsigned *count) {
+    const size_t title_bytes=caption?strlen(caption):0u;
+    const size_t prefix=caption?title_bytes+2u:0u;
+    if(!body || prefix>65535u-WARN_MARKED_BODY)return 0;
+    if(*marked_capacity<prefix+WARN_MARKED_BODY) {
+        char *larger=realloc(*marked,prefix+WARN_MARKED_BODY);
+        if(!larger)return 0;
+        *marked=larger;
+        *marked_capacity=prefix+WARN_MARKED_BODY;
+    }
+    if(!mark_roles(body,*marked+prefix))return 0;
+    if(caption) {
+        for(size_t i=0;i<title_bytes;++i)
+            (*marked)[i]=(unsigned char)caption[i]<32u?' ':caption[i];
+        (*marked)[title_bytes]=(*marked)[title_bytes+1u]='\n';
+    }
+    *count=0;
+    const char *text=*marked;
+    while(*text) {
+        size_t length;
+        const char *next=wrap_segment(rp,text,width,1,&length);
+        if(!next)return 0;
+        if(*count==*capacity) {
+            unsigned room=*capacity?2u*(*capacity):16u;
+            WarningSpan *larger=realloc(*lines,room*sizeof(*larger));
+            if(!larger)return 0;
+            *lines=larger;
+            *capacity=room;
+        }
+        (*lines)[(*count)++]=(WarningSpan){(UWORD)(text-*marked),(UWORD)length};
+        text=next;
+    }
+    return 1;
+}
+
+static void paint_warning(WarningView *v,const char *marked,
+                          const WarningSpan *lines,unsigned count,int can_act,int keep) {
     struct RastPort *rp=v->window->RPort;
     unsigned i,first=v->page*v->lines_per_page;
     SetDrMd(rp,JAM1);
@@ -856,7 +1042,8 @@ static void paint_warning(WarningView *v,
     SetAPen(rp,v->info->dri_Pens[TEXTPEN]);
     for(i=0;i<v->lines_per_page && first+i<count;++i) {
         Move(rp,v->x+6,v->y+5+rp->TxBaseline+(LONG)i*v->row);
-        role_text(rp,lines[first+i],strlen(lines[first+i]),1);
+        const WarningSpan *line=&lines[first+i];
+        role_text(rp,marked+line->offset,line->length,1);
     }
     RefreshGList(v->gadgets,v->window,NULL,-1);
     GT_RefreshWindow(v->window,NULL);
@@ -875,24 +1062,45 @@ static void measure_warning_view(WarningView *v,struct RastPort *rp,
     unsigned i;
     DollyWarning *const *items=warnings->choices?warnings->choices:warnings->items;
     v->row=rp->TxHeight+5;
-    v->list_min=warning_label_width(rp,"+ Destination")+24;
-    v->detail_min=warning_label_width(rp,"Proceed")+14;
+    v->list_min=warning_label_width(rp,DOLLY_TEXT(DIALOG_DEST_WIDTH))+24;
+    v->list_preferred=v->list_min;
+    for(i=0;i<warnings->count;++i) {
+        const DollyWarning *warning=items[i];
+        const LONG width=warning_label_width(rp,"+ ")+warning_label_width(rp,warning->title)+
+            WARN_LIST_SCROLL_WIDTH+WARN_LIST_TEXT_INSET+2;
+        if(width>v->list_preferred)v->list_preferred=width;
+    }
+    v->detail_min=warning_label_width(rp,DOLLY_TEXT(DIALOG_PROCEED))+14;
     for(i=0;!warnings->information_only && i<warnings->count;++i) {
         const DollyWarning *warning=items[i];
         LONG width=warning_label_width(rp,warnings->action_all?
-                                       warnings->action_all:warning->button)+14;
-        if(warnings->action_all) {
-            if(width>v->detail_min)v->detail_min=width;
-            break;
+                                       warnings->action_all:warning->button?warning->button:DOLLY_TEXT(DIALOG_PROCEED))+14;
+        unsigned delay=warnings->action_all?warnings->action_all_delay:warning->delay_seconds;
+        if(delay) {
+            char label[16];
+            snprintf(label,sizeof(label)," (%u)",delay);
+            width+=warning_label_width(rp,label);
         }
-        if(warning->delay_seconds)width+=warning_label_width(rp," (10)");
-        if(warning->can_keep)width+=warning_label_width(rp,"Keep")+14;
-        else if(warning->settings)width+=warning_label_width(rp,"Settings")+14;
+        if(warnings->action_all) {
+            if(warnings->alternate_all)width+=warning_label_width(rp,warnings->alternate_all)+14;
+            else if(warning->settings)width+=warning_label_width(rp,DOLLY_TEXT(SETTINGS))+14;
+            if(warnings->alternate_cycle)width+=warning_cycle_width(rp,warnings->alternate_cycle)+
+                                                warning_cycle_label_width(rp,warnings->alternate_cycle)+6;
+            if(width>v->detail_min)v->detail_min=width;
+            continue;
+        }
+        if(warning->can_keep)width+=warning_label_width(rp,DOLLY_TEXT(DIALOG_KEEP))+14;
+        else if(warning->settings)width+=warning_label_width(rp,DOLLY_TEXT(SETTINGS))+14;
         if(width>v->detail_min)v->detail_min=width;
     }
-    v->detail_min+=warning_label_width(rp,"More")+34;
+    v->detail_min+=warning_label_width(rp,DOLLY_TEXT(DIALOG_MORE))+34;
     if(warnings->mount_destination) {
         LONG width=warning_label_width(rp,mount_label)+WARN_MOUNT_WIDTH+18;
+        if(width>v->detail_min)v->detail_min=width;
+    }
+    if(warnings->select_restore_file) {
+        const LONG width=warning_label_width(rp,restore_label)+
+                         warning_label_width(rp,restore_pick)+WARN_MOUNT_WIDTH+48;
         if(width>v->detail_min)v->detail_min=width;
     }
     if(v->detail_min<230)v->detail_min=230;
@@ -902,6 +1110,8 @@ static int layout_warning_view(WarningView *v) {
     struct Window *w=v->window;
     LONG width=w->Width-w->BorderLeft-w->BorderRight-18;
     LONG list_width=width/3;
+    if(list_width<v->list_preferred)list_width=v->list_preferred;
+    if(list_width>width/2)list_width=width/2;
     if(list_width<v->list_min)list_width=v->list_min;
     if(list_width>width-v->detail_min)list_width=width-v->detail_min;
     if(list_width<v->list_min)return 0;
@@ -924,13 +1134,34 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
     struct timerequest *timer=NULL;
     unsigned count=0,pending=0,line_capacity=0;
     int timer_open=0,ticking=0;
-    int result=warnings->action_all?-1:0,done=0,rebuild=1;
-    char (*lines)[97]=NULL;
-    const int choose_one=warnings->choices && !warnings->action_all;
+    int result=(warnings->action_all || warnings->resolve_rows)?-1:0,done=0,rebuild=1;
+    char *marked=NULL;
+    size_t marked_capacity=0;
+    WarningSpan *lines=NULL;
+    const int choose_one=(warnings->select_one || warnings->choices) && !warnings->action_all && !warnings->resolve_rows;
     DollyWarning **items=warnings->choices?warnings->choices:warnings->items;
     if(!warnings->count)return warnings->action_all?0:!choose_one;
-    for(unsigned i=0;!warnings->information_only && !warnings->action_all && i<warnings->count;++i)
-        if(items[i]->delay_seconds) {
+    if(warnings->alternate_cycle) {
+        const DollyWarningCycle *cycle=warnings->alternate_cycle;
+        if(!warnings->action_all || !warnings->alternate_all || warnings->information_only ||
+           !cycle->label || !cycle->labels || !cycle->labels[0] || !cycle->labels[1] ||
+           !cycle->selected || cycle->initial>1u || cycle->eligible>3u ||
+           (cycle->eligible && !(cycle->eligible&(1u<<cycle->initial))))return 0;
+        v.alternate_option=cycle->initial;
+    }
+    if(!warnings->action_all && !choose_one && !warnings->information_only) {
+        while(pending<warnings->count && items[pending]->confirmed)++pending;
+        if(pending==warnings->count)goto out;
+        v.selected=pending;
+    } else if(warnings->retained_window && (choose_one || warnings->information_only)) {
+        while(v.selected+1u<warnings->count && items[v.selected]->confirmed)++v.selected;
+    }
+    if(warnings->action_all && warnings->action_all_summary) {
+        for(unsigned i=0;i<warnings->count;++i)
+            if(items[i]==warnings->action_all_summary) {v.selected=i;break;}
+    }
+    for(unsigned i=pending;!warnings->information_only && i<warnings->count;++i)
+        if(warnings->action_all?warnings->action_all_delay:items[i]->delay_seconds) {
             timer_port=CreateMsgPort();
             if(!timer_port)goto out;
             timer=(struct timerequest *)CreateIORequest(timer_port,sizeof(*timer));
@@ -952,8 +1183,28 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
     inner_height=max_height-screen->BarHeight-15;
     if(inner_height>10*v.row+28)inner_height=10*v.row+28;
     if(inner_height<min_height)inner_height=min_height;
-    v.window=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
-        WA_Title,(ULONG)(warnings->window_title?warnings->window_title:"Dolly - Review warnings"),
+    v.window=warnings->retained_window;
+    warnings->retained_window=NULL;
+    if(v.window) {
+        struct IntuiMessage *msg;
+        int cancelled=0;
+        /* Ignore old gadget input; a close or Esc during planning
+         * still cancels before any destructive action can be shown. */
+        while((msg=dolly_amiga_frame_message(v.window->UserPort))!=NULL) {
+            if(msg->Class==IDCMP_CLOSEWINDOW ||
+               (msg->Class==IDCMP_RAWKEY && msg->Code==0x45))cancelled=1;
+            if(msg->Class==IDCMP_REFRESHWINDOW) {
+                GT_BeginRefresh(v.window);
+                GT_EndRefresh(v.window,TRUE);
+            }
+            GT_ReplyIMsg(msg);
+        }
+        if(cancelled)goto out;
+        WindowToFront(v.window);
+        ActivateWindow(v.window);
+    } else {
+        v.window=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
+        WA_Title,(ULONG)(warnings->window_title?warnings->window_title:DOLLY_TEXT(DIALOG_REVIEW)),
         WA_InnerWidth,(ULONG)inner_width,
         WA_InnerHeight,(ULONG)inner_height,
         WA_Left,(ULONG)message_left(parent,inner_width+screen->WBorLeft+screen->WBorRight),
@@ -961,11 +1212,12 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
         WA_MinWidth,120UL,WA_MinHeight,80UL,WA_MaxWidth,(ULONG)max_width,
         WA_MaxHeight,(ULONG)max_height,WA_SizeGadget,TRUE,WA_SizeBBottom,TRUE,
         WA_Activate,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_CloseGadget,TRUE,WA_SmartRefresh,TRUE,
-        WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
+        WA_IDCMP,LISTVIEWIDCMP|BUTTONIDCMP|CYCLEIDCMP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW|
                  IDCMP_RAWKEY|IDCMP_NEWSIZE,TAG_DONE);
-    if(!v.window)goto out;
-    position_open_message(parent,v.window);
-    dolly_amiga_window_font(v.window,0);
+        if(!v.window)goto out;
+        position_open_message(parent,v.window);
+        dolly_amiga_window_font(v.window,0);
+    }
     if(!layout_warning_view(&v) || !WindowLimits(v.window,
            min_width+v.window->BorderLeft+v.window->BorderRight,
            min_height+v.window->BorderTop+v.window->BorderBottom,
@@ -978,34 +1230,34 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
     while(!done) {
         struct IntuiMessage *msg;
         DollyWarning *warning=items[v.selected];
-        const int can_select=!warnings->information_only && (warnings->action_all || choose_one || v.selected==pending);
-        const int timed=!warnings->information_only && !warnings->action_all && v.selected==pending && warning->delay_seconds!=0;
+        const int can_select=!warnings->information_only && (warnings->action_all ||
+            ((choose_one || warnings->resolve_rows)?!warning->confirmed:v.selected==pending));
+        const unsigned delay=warnings->information_only?0:warnings->action_all?
+                             warnings->action_all_delay:v.selected==pending?warning->delay_seconds:0;
+        const int timed=delay!=0;
         if(timed && timed_item!=pending) {
             timed_item=pending;
-            v.remaining=warning->delay_seconds;
+            v.remaining=delay;
             start_second(timer);
             ticking=1;
         }
         if(!timed && !ticking)v.remaining=0;
         unsigned remaining=timed?v.remaining:0;
         if(rebuild) {
-            unsigned needed=0;
             LONG text_bottom=v.button_y;
-            if(warnings->mount_destination && warning==warnings->mount_summary)
+            if((warnings->mount_destination && warning==warnings->mount_summary) ||
+               (warnings->select_restore_file && warning==warnings->restore_summary))
                 text_bottom-=v.row;
             v.lines_per_page=(text_bottom-v.y-9)/v.row;
-            if(!wrap_lines(v.window->RPort,warning->text,v.width-12,NULL,&needed,768,1))break;
-            if(needed>line_capacity) {
-                char (*larger)[97]=realloc(lines,needed*sizeof(*lines));
-                if(!larger)break;
-                lines=larger;
-                line_capacity=needed;
-            }
-            count=0;
-            if(!wrap_lines(v.window->RPort,warning->text,v.width-12,lines,&count,line_capacity,1))break;
+            const char *body=warnings->row_details?
+                warnings->row_details(warning,warnings->row_details_context):warning->text;
+            const char *full_caption=warning_caption(v.window->RPort,warning,
+                warning_caption_width(&v),NULL)?warning->title:NULL;
+            if(!wrap_warning(v.window->RPort,body,full_caption,v.width-12,
+                             &marked,&marked_capacity,&lines,&line_capacity,&count))break;
             const int can_act=can_select && !remaining;
             if(!warning_controls(&v,warnings,warning,remaining,can_act))break;
-            paint_warning(&v,(const char (*)[97])lines,count,can_act,warning->can_keep);
+            paint_warning(&v,marked,lines,count,can_act,warning->can_keep);
             if(result<0)result=0;
             rebuild=0;
         }
@@ -1034,31 +1286,76 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
             if(id==WARN_MOUNT)v.mount_checked=code!=0;
             if(done || rebuild)continue;
             if(cls==IDCMP_REFRESHWINDOW)
-                paint_warning(&v,(const char (*)[97])lines,count,can_select && !remaining,warning->can_keep);
+                paint_warning(&v,marked,lines,count,can_select && !remaining,warning->can_keep);
             else if(id==WARN_LIST && code<warnings->count) {
                 v.selected=code;
                 v.page=0;
                 rebuild=1;
+            } else if(id==WARN_SAVE_RESTORE && warning==warnings->restore_summary &&
+                      warnings->select_restore_file) {
+                v.restore_checked=code!=0;
+                rebuild=1;
+            } else if(id==WARN_SELECT_RESTORE && warning==warnings->restore_summary &&
+                      warnings->select_restore_file && v.restore_checked) {
+                warnings->restore_feedback=NULL;
+                warnings->select_restore_file(v.window,warnings->restore_context);
+                if(warnings->restore_feedback) {
+                    for(unsigned i=0;i<warnings->count;++i)
+                        if(items[i]==warnings->restore_feedback) {v.selected=i;break;}
+                    v.page=0;
+                    rebuild=1;
+                }
+            } else if(id==WARN_ALTERNATE_CYCLE && warnings->alternate_cycle &&
+                      warnings->alternate_cycle->eligible==3u && code<2u) {
+                v.alternate_option=code;
             } else if(id==WARN_NEXT) {
                 if(++v.page*v.lines_per_page>=count)v.page=0;
-                paint_warning(&v,(const char (*)[97])lines,count,can_select && !remaining,warning->can_keep);
+                paint_warning(&v,marked,lines,count,can_select && !remaining,warning->can_keep);
             } else if(id==WARN_SETTINGS && warning->settings) {
                 settings=warning->settings;
                 done=1;
-            } else if((id==WARN_ACTION || (id==WARN_KEEP && warning->can_keep)) &&
+            } else if((id==WARN_ACTION || (id==WARN_KEEP && warning->can_keep) ||
+                       (id==WARN_ALTERNATE_ALL && warnings->action_all && warnings->alternate_all)) &&
                       can_select && !remaining) {
-                if(warnings->action_all) {done=1;result=1;continue;}
+                if(warnings->action_all) {
+                    const DollyWarningCycle *cycle=warnings->alternate_cycle;
+                    if(id==WARN_ALTERNATE_ALL && cycle) {
+                        if(!(cycle->eligible&(1u<<v.alternate_option)))continue;
+                        *cycle->selected=v.alternate_option;
+                    }
+                    const int picked=id==WARN_ALTERNATE_ALL?2:1;
+                    const unsigned before=warnings->count;
+                    const int next=warnings->continue_all?
+                        warnings->continue_all(warnings,picked,warnings->continue_context):picked;
+                    if(next==0) {
+                        if(!warnings->action_all || warnings->count<before) {
+                            done=1;result=0;continue;
+                        }
+                        measure_warning_view(&v,&measure,warnings);
+                        if(!layout_warning_view(&v)){done=1;result=0;continue;}
+                        if(warnings->count>before)v.selected=before;
+                        v.page=0;
+                        rebuild=1;
+                        continue;
+                    }
+                    done=1;result=next>0?next:0;continue;
+                }
                 if(choose_one) {
                     done=1;
                     result=(int)v.selected+1;
                     continue;
                 }
-                int action_result=id==WARN_ACTION && warning->action?warning->action(warning):1;
+                int action_result=1;
+                if(id==WARN_ACTION && warning->window_action)
+                    action_result=warning->window_action(warning,v.window);
+                else if(id==WARN_ACTION && warning->action)
+                    action_result=warning->action(warning);
                 if(action_result<0){done=1;continue;}
                 if(action_result>0) {
                     warning->confirmed=1;
                     warning->kept=id==WARN_KEEP;
-                    if(++pending==warnings->count){done=1;result=1;continue;}
+                    while(pending<warnings->count && items[pending]->confirmed)++pending;
+                    if(pending==warnings->count){done=1;result=1;continue;}
                     v.selected=pending;
                 }
                 v.page=0;
@@ -1070,7 +1367,7 @@ int dolly_warnings_review(struct Window *parent,DollyWarnings *warnings) {
             ticking=0;
             if(timer->tr_node.io_Error)break;
             --v.remaining;
-            if(v.selected==timed_item)rebuild=1;
+            if(warnings->action_all || v.selected==timed_item)rebuild=1;
             if(v.remaining) {
                 start_second(timer);
                 ticking=1;
@@ -1085,13 +1382,54 @@ out:
     if(timer_open)CloseDevice(&timer->tr_node);
     if(timer)DeleteIORequest(&timer->tr_node);
     if(timer_port)DeleteMsgPort(timer_port);
-    if(v.window)dolly_amiga_frame_close(v.window);
+    if(v.window && !warnings->information_only && warnings->keep_window && result>0) {
+        struct RastPort *rp=v.window->RPort;
+        const char *preparing=warnings->keep_text?warnings->keep_text:DOLLY_TEXT(DIALOG_TRANSFER_PREP);
+        if(v.gadgets)RemoveGList(v.window,v.gadgets,-1);
+        SetDrMd(rp,JAM1);
+        SetAPen(rp,v.info->dri_Pens[BACKGROUNDPEN]);
+        RectFill(rp,v.window->BorderLeft,v.window->BorderTop,
+                 v.window->Width-v.window->BorderRight-1,
+                 v.window->Height-v.window->BorderBottom-1);
+        SetAPen(rp,v.info->dri_Pens[TEXTPEN]);
+        Move(rp,v.window->BorderLeft+12,v.window->BorderTop+10+rp->TxBaseline);
+        role_text(rp,preparing,strlen(preparing),1);
+        warnings->retained_window=v.window;
+    } else if(v.window)dolly_amiga_frame_close(v.window);
     if(v.gadgets)FreeGadgets(v.gadgets);
     if(v.visual)FreeVisualInfo(v.visual);
     if(v.info)FreeScreenDrawInfo(screen,v.info);
     free(lines);
+    free(marked);
     if(settings)dolly_amiga_io_settings(screen,settings);
     if(result>0 && warnings->mount_destination)*warnings->mount_destination=v.mount_checked;
     if(result<=0)ActivateWindow(parent);
     return result;
+}
+
+void dolly_warnings_note(struct Window *parent,const char *title,const char *row,const char *result,
+                         const char *detail,const char *extra_row,const char *extra) {
+    DollyWarnings review={.window_title=title,.information_only=1};
+    const int has_detail=detail && *detail;
+    const int has_extra=extra_row && extra && *extra;
+    const int shown=dolly_warning_add(&review,row,result,NULL) &&
+        (!has_detail || dolly_warning_add(&review,DOLLY_TEXT(DETAILS),detail,NULL)) &&
+        (!has_extra || dolly_warning_add(&review,extra_row,extra,NULL)) &&
+        dolly_warnings_review(parent,&review)>0;
+    dolly_warnings_clear(&review);
+    if(shown)return;
+    const size_t room=strlen(result)+(has_detail?strlen(detail)+strlen(DOLLY_TEXT(DIALOG_DETAILS_LINE)):0u)+
+                                    (has_extra?strlen(extra_row)+strlen(extra)+5u:0u)+1u;
+    char *combined=(has_detail || has_extra)?malloc(room):NULL;
+    if(combined)
+        snprintf(combined,room,"%s%s%s%s%s%s%s",result,has_detail?DOLLY_TEXT(DIALOG_DETAILS_LINE):"",
+                 has_detail?detail:"",has_extra?"\n\n":"",has_extra?extra_row:"",
+                 has_extra?":\n":"",has_extra?extra:"");
+    /* If both layouts run out of memory, preserve the concrete reason. */
+    dolly_amiga_easy_request(parent,title,combined?combined:(has_detail?detail:result),"OK",NULL,NULL);
+    free(combined);
+}
+
+void dolly_warnings_blocked(struct Window *parent,const char *title,const char *reason) {
+    dolly_warnings_note(parent,title,DOLLY_TEXT(DIALOG_BLOCKED),reason,NULL,NULL,NULL);
 }

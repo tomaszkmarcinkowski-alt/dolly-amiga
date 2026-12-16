@@ -14,6 +14,5 @@ typedef enum DollyPathStatus {
  * characters. out is NUL-terminated on success and empty on failure. */
 DollyPathStatus dolly_path_resource(const char *relative,char *out,
                                     size_t capacity);
-const char *dolly_path_status_name(DollyPathStatus status);
 #define DOLLY_RESOURCE_ROOT "DOLLY:"
 #endif

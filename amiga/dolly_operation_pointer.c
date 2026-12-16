@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_operation_pointer.h"
 #include "dolly_amiga_requester.h"
 #include "dolly_dlrp.h"
@@ -7,6 +8,8 @@
 #include <proto/asl.h>
 #include <proto/dos.h>
 #include <proto/intuition.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -25,7 +28,7 @@ static int checksum_sink(void *ctx,const void *data,size_t size) {
     return sink(&out->file,data,size) && dolly_checksum_update(&out->checksum,data,size)==0;
 }
 static void notice(struct Window *parent,const char *message) {
-    dolly_amiga_easy_request(parent,"Dolly - Operation Restore File",message,"OK",NULL,NULL);
+    dolly_amiga_easy_request(parent,DOLLY_TEXT(MAIN_RESTORE_FILE),message,"OK",NULL,NULL);
 }
 static int choose_path(struct Window *parent,char path[256],int save) {
     struct FileRequester *request;
@@ -52,31 +55,76 @@ static int choose_path(struct Window *parent,char path[256],int save) {
 static int read_pointer(void *ctx,void *data,size_t size) {
     return Read(*(BPTR *)ctx,data,(LONG)size)==(LONG)size;
 }
-int dolly_operation_pointer_pick(struct Window *parent,DollyDlrpImageResume *image,
-                                  DollyDlrpTransferResume *transfer) {
-    char path[256];
-    int picked=choose_path(parent,path,0);
-    BPTR file;
+enum { POINTER_OPEN_DETAILS=406 };
+typedef struct PointerOpen {
+    DollyDlrpImageResume *image;
+    DollyDlrpTransferResume *transfer;
+    int kind;
+} PointerOpen;
+
+/* Only the file is opened here. Source and destination are still checked
+ * and confirmed by the operation's own write preflight. */
+static const char *check_pointer(PointerOpen *out,const char *path) {
+    BPTR file=Open((STRPTR)path,MODE_OLDFILE);
     LONG length;
     int kind=DOLLY_RESUME_IMAGE;
     DollyDlrpStatus status=DOLLY_DLRP_INVALID;
-    if(!picked)return 0;
-    file=picked>0?Open((STRPTR)path,MODE_OLDFILE):0;
-    if(file) {
-        if(Seek(file,0,OFFSET_END)>=0 && (length=Seek(file,0,OFFSET_BEGINNING))>0) {
-            status=dolly_dlrp_read_image(read_pointer,&file,(uint32_t)length,image);
-            if(status==DOLLY_DLRP_UNSUPPORTED && Seek(file,0,OFFSET_BEGINNING)>=0) {
-                status=dolly_dlrp_read_transfer(read_pointer,&file,(uint32_t)length,transfer);
-                kind=DOLLY_RESUME_TRANSFER;
-            }
+    out->kind=0;
+    if(!file)return "Cannot open the selected restore file.";
+    if(Seek(file,0,OFFSET_END)>=0 && (length=Seek(file,0,OFFSET_BEGINNING))>0) {
+        status=dolly_dlrp_read_image(read_pointer,&file,(uint32_t)length,out->image);
+        if(status==DOLLY_DLRP_UNSUPPORTED && Seek(file,0,OFFSET_BEGINNING)>=0) {
+            status=dolly_dlrp_read_transfer(read_pointer,&file,(uint32_t)length,out->transfer);
+            kind=DOLLY_RESUME_TRANSFER;
         }
-        Close(file);
     }
-    if(status!=DOLLY_DLRP_READY)
-        notice(parent,status==DOLLY_DLRP_UNSUPPORTED?
-               "This checkpoint operation or version is not supported.":
-               "Could not validate the Operation Restore File.");
-    return status==DOLLY_DLRP_READY?kind:0;
+    Close(file);
+    if(status==DOLLY_DLRP_READY) {
+        out->kind=kind;
+        return NULL;
+    }
+    return status==DOLLY_DLRP_UNSUPPORTED?"This checkpoint operation or version is not supported.":
+                                        "Could not validate the Operation Restore File.";
+}
+
+static void pointer_open_details(char text[POINTER_OPEN_DETAILS],const char *path,const char *error) {
+    if(path)snprintf(text,POINTER_OPEN_DETAILS,"File: %.255s\n%s",path,error);
+    else snprintf(text,POINTER_OPEN_DETAILS,"%s",error);
+}
+
+static int choose_replacement_pointer(DollyWarning *warning,struct Window *parent) {
+    PointerOpen *out=warning->context;
+    char path[256];
+    const int picked=choose_path(parent,path,0);
+    if(!picked)return 0;
+    const char *error=picked>0?check_pointer(out,path):"Could not select an Operation Restore File.";
+    if(!error)return 1;
+    pointer_open_details(warning->text,picked>0?path:NULL,error);
+    return 0;
+}
+
+int dolly_operation_pointer_pick(struct Window *parent,DollyDlrpImageResume *image,
+                                  DollyDlrpTransferResume *transfer) {
+    PointerOpen out={image,transfer,0};
+    char path[256],details[POINTER_OPEN_DETAILS];
+    const int picked=choose_path(parent,path,0);
+    if(!picked)return 0;
+    const char *error=picked>0?check_pointer(&out,path):"Could not select an Operation Restore File.";
+    if(!error)return out.kind;
+
+    DollyWarnings review={.window_title=DOLLY_TEXT(MAIN_RESTORE_FILE),.resolve_rows=1};
+    pointer_open_details(details,picked>0?path:NULL,error);
+    DollyWarning *warning=dolly_warning_add_reserved(&review,"Restore file rejected",
+                                                   details,"Select file...",sizeof(details));
+    int result=-1;
+    if(warning) {
+        warning->context=&out;
+        warning->window_action=choose_replacement_pointer;
+        result=dolly_warnings_review(parent,&review);
+    }
+    dolly_warnings_clear(&review);
+    if(result<0)notice(parent,details);
+    return result>0?out.kind:0;
 }
 static int unused(const char *path) {
     BPTR lock=Lock((STRPTR)path,ACCESS_READ);
@@ -205,29 +253,23 @@ static int publish_pointer(PointerStage *stage,const char *path,int ok) {
     return ok;
 }
 
-static int request_pointer_path(struct Window *parent,char path[256]) {
-    int choice;
-    if(dolly_amiga_easy_request(parent,"Dolly - Operation interrupted",
-        "Save an Operation Restore File for later?","Save...","Cancel",NULL)!=1)return 0;
-    choice=choose_path(parent,path,1);
-    if(choice<0)notice(parent,"The save requester or filename is unavailable.");
-    if(choice<=0)return 0;
-    if(unused(path))return 1;
-    notice(parent,"The checkpoint destination is already in use.");
-    return 0;
-}
+typedef struct PointerOffer {
+    DollyWarnings *review;
+    DollyWarning *status;
+    const DollyEndpoint *source,*destination;
+    DollyAmigaImage *image;
+    const DollyAmigaTransfer *transfer;
+} PointerOffer;
 
-void dolly_operation_pointer_offer(struct Window *parent,const DollyEndpoint *source,
-                         const DollyEndpoint *destination,DollySurfaceScan *scan,
-                         DollyAmigaImage *image) {
-    char path[256],final[256],partial[256];
+static int save_image_pointer(const char *path,PointerOffer *offer) {
+    DollyAmigaImage *image=offer->image;
+    DollySurfaceScan *scan=&image->reader;
+    const DollyEndpoint *source=offer->source,*destination=offer->destination;
+    char final[256],partial[256];
     PointerStage stage;
-    LONG output=0;
+    LONG output;
     int ok;
-    if(!image || image->split || image->apple_entry || image->resuming || !image->failure || !image->file || !scan->source ||
-       !scan->total || scan->processed>scan->total || scan->outside_range!=DOLLY_RANGE_STRICT ||
-       !request_pointer_path(parent,path))return;
-    if(image) {
+    {
         if(!NameFromLock(image->drawer,final,sizeof(final)))goto failed;
         strcpy(partial,final);
         if(!AddPart((STRPTR)final,(STRPTR)image->name,sizeof(final)) ||
@@ -256,11 +298,10 @@ void dolly_operation_pointer_offer(struct Window *parent,const DollyEndpoint *so
     image->file=0;
     if(ok)ok=write_pointer(stage.file,source,destination,scan,image,final,partial,(uint32_t)output);
     if(!publish_pointer(&stage,path,ok))goto failed;
-    if(image)image->keep_staging=1;
-    notice(parent,"Operation Restore File saved.");
-    return;
+    image->keep_staging=1;
+    return 1;
 failed:
-    notice(parent,"Could not save the Operation Restore File.");
+    return 0;
 }
 
 static int write_transfer_pointer(BPTR file,const DollyEndpoint *source,
@@ -362,23 +403,86 @@ static int checkpoint_drawer_safe(const char *path,const DollyAmigaTransfer *t) 
                                   strcasecmp(device.driver,t->device.driver)));
 }
 
-void dolly_operation_pointer_offer_transfer(struct Window *parent,const DollyEndpoint *source,
-                         const DollyEndpoint *destination,const DollyAmigaTransfer *transfer) {
-    char path[256];
+static const char *save_transfer_pointer(const char *path,const PointerOffer *offer) {
     PointerStage stage;
-    int ok;
-    if(!transfer->failure || transfer->image.apple_template ||
-       (transfer->job.resume_read && transfer->job.processed==transfer->job.resume_committed) ||
-       !request_pointer_path(parent,path))return;
-    if(!checkpoint_drawer_safe(path,transfer)) {
-        notice(parent,"Save on RAM: or on a verified device other than the write destination.");
+    if(!checkpoint_drawer_safe(path,offer->transfer))
+        return "Save on RAM: or on a verified device other than the write destination.";
+    if(!stage_pointer(&stage,path))
+        return "Could not stage the restore file.";
+    const int ok=write_transfer_pointer(stage.file,offer->source,offer->destination,offer->transfer);
+    return publish_pointer(&stage,path,ok)?NULL:"Could not save the restore file.";
+}
+
+enum { POINTER_FEEDBACK_BYTES=340 };
+static void pointer_feedback(PointerOffer *offer,const char *message) {
+    snprintf(offer->status->text,POINTER_FEEDBACK_BYTES,"%s",message);
+    offer->review->restore_feedback=offer->status;
+}
+
+static void pick_restore_file(struct Window *parent,void *context) {
+    PointerOffer *offer=context;
+    char path[256],status[POINTER_FEEDBACK_BYTES];
+    const int picked=choose_path(parent,path,1);
+    if(!picked)return;
+    if(picked<0) {
+        pointer_feedback(offer,"The save requester or filename is unavailable.");
         return;
     }
-    if(!stage_pointer(&stage,path)) {
-        notice(parent,"Could not stage the Operation Restore File.");
+    if(!unused(path)) {
+        pointer_feedback(offer,"This name is already in use. Select a new file from Operation failed.");
         return;
     }
-    ok=write_transfer_pointer(stage.file,source,destination,transfer);
-    notice(parent,publish_pointer(&stage,path,ok)?"Operation Restore File saved.":
-                                                 "Could not save the Operation Restore File.");
+    const char *error=offer->image?
+        (save_image_pointer(path,offer)?NULL:"Could not save the restore file."):
+        save_transfer_pointer(path,offer);
+    if(error) {
+        if(offer->image && !offer->image->file)offer->review->select_restore_file=NULL;
+        pointer_feedback(offer,error);
+        return;
+    }
+    offer->review->select_restore_file=NULL;
+    snprintf(status,sizeof(status),"Restore file saved:\n%s",path);
+    pointer_feedback(offer,status);
+}
+
+static int pointer_review(struct Window *parent,PointerOffer *offer,
+                          const char *summary,const char *detail) {
+    DollyWarnings review={.window_title="Dolly - Operation summary",.information_only=1,
+                          .select_restore_file=pick_restore_file,.restore_context=offer};
+    offer->review=&review;
+    review.restore_summary=dolly_warning_add(&review,"Operation failed",summary,NULL);
+    const int built=review.restore_summary &&
+                    (!detail || dolly_warning_add(&review,"Details",detail,NULL));
+    int shown=0;
+    if(built) {
+        /* Reserve room for the result, including the path, before saving. */
+        offer->status=dolly_warning_add_reserved(&review,"Restore file",
+            "No restore file has been saved.",NULL,POINTER_FEEDBACK_BYTES);
+        if(offer->status)shown=dolly_warnings_review(parent,&review);
+    }
+    dolly_warnings_clear(&review);
+    return shown;
+}
+
+int dolly_operation_pointer_offer(struct Window *parent,const DollyEndpoint *source,
+                         const DollyEndpoint *destination,DollyAmigaImage *image,
+                         const char *summary,const char *detail) {
+    DollySurfaceScan *scan=&image->reader;
+    if(!AslBase || image->split || image->apple_entry || image->resuming ||
+       !image->failure || !image->file || !scan->source || !scan->total ||
+       scan->processed>scan->total || scan->outside_range!=DOLLY_RANGE_STRICT)return 0;
+    PointerOffer offer={.source=source,.destination=destination,.image=image};
+    return pointer_review(parent,&offer,summary,detail);
+}
+
+int dolly_operation_pointer_offer_transfer(struct Window *parent,const DollyEndpoint *source,
+                         const DollyEndpoint *destination,const DollyAmigaTransfer *transfer,
+                         const char *summary,const char *detail) {
+    if(!AslBase || !transfer->failure || transfer->image.apple_template || transfer->whole_apple ||
+       transfer->shapeshifter_320 || transfer->hfs_projection || transfer->apple_selection.entry || transfer->job.ranges || transfer->resizing ||
+       (transfer->job.state!=DOLLY_RESTORE_READ_FAILED && transfer->job.state!=DOLLY_RESTORE_WRITE_FAILED) ||
+       transfer->job.processed>=transfer->job.bytes ||
+       (transfer->job.resume_read && transfer->job.processed==transfer->job.resume_committed))return 0;
+    PointerOffer offer={.source=source,.destination=destination,.transfer=transfer};
+    return pointer_review(parent,&offer,summary,detail);
 }

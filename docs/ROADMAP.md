@@ -17,7 +17,7 @@ Dolly pozostaje darmowym projektem **MIT + dobrowolne Retroware**. Każda faza w
 ## Stan od M0 do bieżących prototypów
 
 - **M0** dostarczył BlockSource, narzędzia hostowe, odczyt RDB/MBR, analizę kolizji i pojemności oraz strukturalny inspektor IFF. Przebieg odnotowano w [historii M0](SPRINT_M0.md).
-- **M1** przyniósł kompilację MC68000, główne okno GadTools, selektory urządzeń, Sheep Inventory oraz [Surface Scan](SURFACE_SCAN.md). W FS-UAE zweryfikowano również odczyt wybranego zakresu przez granicę 4 GiB.
+- **M1** przyniósł kompilację MC68000, główne okno GadTools, selektory urządzeń, Information oraz [Surface Scan](SURFACE_SCAN.md). W FS-UAE zweryfikowano również odczyt wybranego zakresu przez granicę 4 GiB.
 - **Zakres M2** ma działający prototyp [Create Image](CREATE_IMAGE.md) dla RAW i HDF. Źródło jest tylko do odczytu. Kopiowanie sektorowe i odtwarzanie RAW/HDF oferują opcjonalny odczyt weryfikacyjny. Otwarte pozostają testy na kolejnych kontrolerach i pełna obsługa ADF.
 - **Zakres M3** ma jednoplikowy zapis [IFF DOLY](IFF_FORMAT.md): v1 bez kompresji i v2 z PackBits/LZSS. Weryfikacja na hoście porównała dane z obrazów emulowanych ze źródłem. Segmentacja, wznowienie i odtwarzanie pozostają otwarte.
 
@@ -31,6 +31,15 @@ Dolly pozostaje darmowym projektem **MIT + dobrowolne Retroware**. Każda faza w
   Nowy układ i zmiana czcionki na żywo czekają na weryfikację pod AmigaOS.
 
 Status wydań i sprzętu opisują [README](../README.md) i [macierz testów](TEST_MATRIX.md).
+
+## Po domknięciu Unformat
+
+Następny kierunek to ograniczona obsługa klasycznego **HFS** i
+**Apple Partition Map (APM)**. Zaczynamy dopiero po Unformat bez
+wymaganego obrazu dla OFS/FFS, SFS/0, SFS/2 i PFS/3.
+Opcjonalny backup metadanych jest osobną pozycją backlogu i nie
+blokuje przejścia dalej. Zakres wsparcia HFS/APM do ustalenia przed
+rozpoczęciem; ten wpis nie oznacza obsługi HFS+ ani zapisu.
 
 ## Po MVP — Dolly Flock Manager
 

@@ -4,6 +4,12 @@
 #include "dolly_dly_reader.h"
 #include "dolly_dly_writer.h"
 #include "dolly_apple_media.h"
+#include "dolly_hfs_audit.h"
+#include "dolly_hfs_plus.h"
+#include "dolly_hfs_plus_catalog.h"
+#include "dolly_hfs_standard_layout.h"
+#include "dolly_hfs_standard_writer.h"
+#include "dolly_mac_system.h"
 #include "dolly_ffs_analyze.h"
 #include "dolly_allocation_probe.h"
 #include <errno.h>
@@ -16,11 +22,13 @@
 #ifdef _WIN32
 #include <direct.h>
 #include <io.h>
+#include <share.h>
 #include <windows.h>
 #include <winioctl.h>
 #include <bcrypt.h>
 #else
 #include <unistd.h>
+#include <sys/file.h>
 #endif
 
 enum { SECTOR = 512, BATCH = 16384, PATH_CAP = 4096, DEFAULT_PART = 524288 };
@@ -670,7 +678,659 @@ done:
     return ok;
 }
 
+static int inspect_mac_system(const char *path,uint64_t start,uint64_t bytes) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK)return 1;
+    if(!bytes)bytes=dolly_block_size(source);
+    DollyAppleMedia media=dolly_apple_media_probe(source,start,bytes);
+    DollyMacSystem system=dolly_mac_system_probe(source,start,bytes,media);
+    dolly_block_close(source);
+    if(system.status==DOLLY_MAC_SYSTEM_VERSION_FOUND) {
+        printf("Classic Mac OS %u.%u",system.major,system.minor);
+        if(system.patch)printf(".%u",system.patch);
+        puts(dolly_mac_system_newer_than_81(system)?
+             ": will not boot in ShapeShifter (maximum 8.1).":
+             ": within ShapeShifter's upper version limit (boot not verified).");
+        return 0;
+    }
+    puts(system.status==DOLLY_MAC_SYSTEM_NO_BLESSED_FOLDER?
+         "No blessed Classic System Folder found.":"Mac OS version could not be verified.");
+    return 1;
+}
+
+static int inspect_hfs_plus_catalog(const char *path,uint64_t start,uint64_t bytes,int ownership,int omissions) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK)return 1;
+    if(!bytes)bytes=dolly_block_size(source);
+    DollyHfsPlusHeaders headers;
+    DollyHfsPlusCatalogReport report;
+    DollyHfsPlusLossReview *losses=omissions?calloc(1,sizeof(*losses)):NULL;
+    if(omissions && !losses) {
+        dolly_block_close(source);
+        return 1;
+    }
+    uint32_t bad_id=0;
+    const char *why=dolly_hfs_plus_read_conversion_headers(source,start,bytes,&headers);
+    if(!why)why=dolly_hfs_plus_inspect_catalog(source,start,bytes,ownership,&report,&bad_id,losses);
+    dolly_block_close(source);
+    if(why) {
+        if(bad_id)fprintf(stderr,"Catalog ID %" PRIu32 ": ",bad_id);
+        fprintf(stderr,"%s\n",why);
+        free(losses);
+        return 1;
+    }
+    printf("Catalog of %s: %" PRIu32 " files, %" PRIu32 " directories.\n",
+           report.volume_name,report.files,report.folders);
+    printf("Data: %" PRIu64 " bytes; resource forks: %" PRIu64 " bytes in %" PRIu32 " files.\n",
+           report.data_bytes,report.resource_bytes,report.files_with_resources);
+    if(report.classic_folder)
+        printf("Classic System Folder candidate: %s (CNID %" PRIu32 ").\n",
+               report.classic_name,report.classic_folder);
+    else puts("No Classic blessing could be verified in the volume headers.");
+    if(report.ownership_verified) {
+        printf("Allocation bitmap: %" PRIu32 " owned, %" PRIu32 " free blocks.\n",
+               report.used_blocks,report.free_blocks);
+        if(losses && losses->count) {
+            puts("Omissions requiring explicit approval before conversion:");
+            for(unsigned i=0;i<losses->count;i++) {
+                const DollyHfsPlusLoss *row=&losses->items[i];
+                const char *what=row->kind==DOLLY_HFS_PLUS_ACL?"access control list":
+                    row->kind==DOLLY_HFS_PLUS_FINDER_TAGS?"Finder tags":
+                    row->kind==DOLLY_HFS_PLUS_EXTRA_DATES?"extra timestamps":
+                    row->kind==DOLLY_HFS_PLUS_BSD_PERMS?"BSD permissions":"Finder comment";
+                printf("%s (CNID %" PRIu32 "): %s, %s, %" PRIu32 " bytes.\n",
+                       row->path,row->catalog_id,what,row->attribute,row->value_bytes);
+            }
+            puts("No omissions were approved or performed.");
+        }else puts("No extended attributes or extent overflow records in this subset.");
+        puts("Read-only preflight; no conversion written and boot not verified.");
+    } else puts("Read-only catalog preflight; allocation ownership, attributes and boot are not verified.");
+    free(losses);
+    return 0;
+}
+
+static int plan_hfs_standard(const char *path,uint64_t sectors) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK)return 1;
+    const uint64_t bytes=dolly_block_size(source);
+    DollyHfsPlusHeaders headers;
+    DollyHfsPlusCatalogReport report;
+    uint32_t bad_id=0;
+    const char *why=dolly_hfs_plus_read_conversion_headers(source,0,bytes,&headers);
+    if(!why)why=dolly_hfs_plus_inspect_catalog(source,0,bytes,1,&report,&bad_id,NULL);
+    dolly_block_close(source);
+    DollyHfsStandardLayout plan={0};
+    if(!why)why=dolly_hfs_plan_standard_layout(&report,sectors,&plan);
+    if(plan.minimum_filedisk_sectors)
+        printf("Minimum FileDisk: %" PRIu32 " sectors (geometry: %" PRIu32 " sectors).\n",
+               plan.minimum_filedisk_sectors,plan.minimum_geometry_sectors);
+    if(why) {
+        if(bad_id)fprintf(stderr,"Catalog ID %" PRIu32 ": ",bad_id);
+        fprintf(stderr,"%s\n",why);
+        return 1;
+    }
+    printf("Target: %" PRIu32 " sectors, %" PRIu32 "-byte allocation blocks, %" PRIu32
+           " used and %" PRIu32 " free.\n",plan.target_sectors,plan.block_sectors*512u,
+           plan.used_blocks,plan.free_blocks);
+    printf("Catalog: %" PRIu32 " nodes (%" PRIu32 " leaves), %" PRIu32
+           " blocks; overflow tree: %" PRIu32 " block; file forks: %" PRIu32 " blocks.\n",
+           plan.catalog_nodes,plan.catalog_leaves,plan.catalog_blocks,plan.overflow_blocks,plan.fork_blocks);
+    printf("Bitmap: %" PRIu32 " sectors; allocation starts at sector %" PRIu32
+           "; alternate MDB at sector %" PRIu32 ".\n",plan.bitmap_sectors,
+           plan.allocation_start_sector,plan.alternate_mdb_sector);
+    puts("Read-only layout preview. No conversion was written.");
+    return 0;
+}
+
+static int inspect_hfs_plus(const char *path,uint64_t start,uint64_t bytes) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
+        fprintf(stderr,"Cannot open HFS Plus source.\n");
+        return 1;
+    }
+    if(!bytes)bytes=dolly_block_size(source);
+    DollyHfsPlusHeaders report;
+    const char *why=dolly_hfs_plus_read_conversion_headers(source,start,bytes,&report);
+    dolly_block_close(source);
+    if(why) {
+        fprintf(stderr,"%s\n",why);
+        return 1;
+    }
+    printf("HFS Plus headers: %" PRIu32 " blocks of %" PRIu32 " bytes; %" PRIu32
+           " files, %" PRIu32 " folders (recorded counts).\n",report.total_blocks,
+           report.allocation_block_bytes,report.files,report.folders);
+    printf("Classic System Folder candidate CNID: %" PRIu32 ".\n",report.classic_blessing);
+    puts("Header check only; catalog, both forks and conversion eligibility not yet verified.");
+    return 0;
+}
+
+static int audit_hfs_catalog_graph(const char *path,uint64_t start,uint64_t bytes,int order) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
+        fprintf(stderr,"Cannot open the HFS source for reading.\n");
+        return 1;
+    }
+    uint32_t bad_cnid=0;
+    if(!bytes)bytes=dolly_block_size(source);
+    const DollyHfsCatalogGraphStatus result=order?
+        dolly_hfs_audit_catalog_order(source,start,bytes,&bad_cnid):
+        dolly_hfs_audit_catalog_graph(source,start,bytes,&bad_cnid);
+    dolly_block_close(source);
+    if(bad_cnid)fprintf(stderr,"CNID %" PRIu32 ": ",bad_cnid);
+    const char *description=order && result==DOLLY_HFS_GRAPH_OK?
+        "HFS catalog relationships and supported key order verified.":
+        dolly_hfs_catalog_graph_description(result);
+    fprintf(result==DOLLY_HFS_GRAPH_OK?stdout:stderr,"%s\n",description);
+    return result!=DOLLY_HFS_GRAPH_OK;
+}
+
+static int audit_hfs_extent_index(const char *path,uint64_t start,uint64_t bytes) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
+        fprintf(stderr,"Cannot open the HFS source for reading.\n");
+        return 1;
+    }
+    if(!bytes)bytes=dolly_block_size(source);
+    const DollyHfsAuditStatus status=dolly_hfs_audit_extent_index(source,start,bytes);
+    dolly_block_close(source);
+    if(status==DOLLY_HFS_AUDIT_OK)puts("HFS Extents Overflow index and key order verified.");
+    else if(status==DOLLY_HFS_AUDIT_ISSUES)fprintf(stderr,"HFS Extents Overflow index or key order is invalid.\n");
+    else fprintf(stderr,"HFS Extents Overflow index check incomplete.\n");
+    return status!=DOLLY_HFS_AUDIT_OK;
+}
+
+static int audit_hfs(const char *path,uint64_t start,uint64_t bytes,int level) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
+        fprintf(stderr,"Cannot open the HFS source for reading.\n");
+        return 1;
+    }
+    if(!bytes)bytes=dolly_block_size(source);
+    DollyHfsAudit report;
+    DollyHfsAuditStatus status=level==2?dolly_hfs_audit_ownership(source,start,bytes,&report)
+        :level?dolly_hfs_audit_trees(source,start,bytes,&report)
+                                   :dolly_hfs_audit(source,start,bytes,&report);
+    dolly_block_close(source);
+    if(status==DOLLY_HFS_AUDIT_NOT_STANDARD)
+        fprintf(stderr,"Expected a flat HFS Standard volume or its exact guest sector range.\n");
+    else if(status==DOLLY_HFS_AUDIT_INVALID_SPAN)
+        fprintf(stderr,"Invalid HFS volume range.\n");
+    else if(status==DOLLY_HFS_AUDIT_READ_ERROR)
+        fprintf(stderr,"Could not read HFS metadata.\n");
+    else {
+        static const struct { unsigned issue; const char *description; } messages[]={
+            {DOLLY_HFS_BAD_PRIMARY,"Primary MDB is missing or has invalid geometry."},
+            {DOLLY_HFS_BAD_ALTERNATE,"Alternate MDB is missing or has invalid geometry."},
+            {DOLLY_HFS_MDB_LAYOUT_DIFFERS,"Primary and alternate MDB geometry differs."},
+            {DOLLY_HFS_NOT_CLEANLY_UNMOUNTED,"Volume is not marked cleanly unmounted."},
+            {DOLLY_HFS_FREE_COUNT_DIFFERS,"MDB free count differs from the allocation bitmap."},
+            {DOLLY_HFS_BAD_INLINE_EXTENTS,"Invalid or overlapping inline metadata extents."},
+            {DOLLY_HFS_METADATA_MARKED_FREE,"Inline metadata extent contains a block marked free."},
+            {DOLLY_HFS_BAD_EXTENTS_TREE,"Invalid Extents Overflow B-tree structure."},
+            {DOLLY_HFS_BAD_CATALOG_TREE,"Invalid Catalog B-tree structure."},
+            {DOLLY_HFS_TREE_CHECK_INCOMPLETE,"Tree audit incomplete: metadata cannot support a bounded check."},
+            {DOLLY_HFS_OWNERSHIP_INCOMPLETE,"Ownership audit incomplete: unsupported or inconsistent allocation metadata."},
+            {DOLLY_HFS_BAD_CATALOG_RECORD,"Invalid Catalog record or file count."},
+            {DOLLY_HFS_SHARED_ALLOCATION,"Multiple forks or metadata extents claim the same allocation block."},
+            {DOLLY_HFS_CLAIMED_BLOCK_FREE,"A claimed block is marked free in the bitmap."},
+            {DOLLY_HFS_UNCLAIMED_ALLOCATION,"An allocated block has no verified owner."},
+            {DOLLY_HFS_BAD_OVERFLOW_RECORD,"Missing, duplicate, invalid or unused file extent overflow record."}
+        };
+        if(report.bitmap_scanned)
+            printf("Allocation block: %" PRIu32 " bytes; bitmap: %" PRIu32 " used, %" PRIu32
+                   " free; primary MDB: %" PRIu32 " free.\n",report.allocation_block_bytes,
+                   report.allocated_blocks,report.free_blocks,report.recorded_free_blocks);
+        for(unsigned i=0;i<sizeof(messages)/sizeof(messages[0]);++i)
+            if(report.issues & messages[i].issue)puts(messages[i].description);
+        if(!report.issues)puts("No issues in the checked HFS metadata.");
+        if(level) {
+            for(unsigned i=0;i<2;++i)if(report.trees_checked & (1u<<i))
+                printf("%s B-tree links and records: %" PRIu32 " leaf records.\n",
+                       i?"Catalog":"Extents Overflow",report.tree_leaf_records[i]);
+            if(level==2) {
+                if(report.ownership_scanned)
+                    printf("Allocation claims: %" PRIu32 " files, %" PRIu32 " data blocks, %" PRIu32
+                           " resource blocks; %" PRIu32 " unclaimed, %" PRIu32 " claimed but free.\n",
+                           report.catalog_files,report.data_blocks,report.resource_blocks,
+                           report.unclaimed_blocks,report.claimed_free_blocks);
+                if(report.ownership_scanned && report.overflow_records_matched)
+                    printf("Matched %" PRIu32 " Extents Overflow records.\n",report.overflow_records_matched);
+                puts("Read-only ownership audit; catalog relationships and key ordering were not validated.");
+            }else puts("Read-only structural audit; key order, record contents and file ownership were not validated.");
+        }else puts("Read-only preliminary audit; B-trees and file ownership were not validated.");
+    }
+    return status==DOLLY_HFS_AUDIT_OK?0:1;
+}
+
+static int preview_hfs_resize(const char *path,uint64_t target,uint64_t start,uint64_t bytes) {
+    DollyBlockSource *source=NULL;
+    if(dolly_block_open_file(path,&source)!=DOLLY_BLOCK_OK) {
+        fputs("Cannot open the HFS source for reading.\n",stderr);
+        return 1;
+    }
+    if(!bytes)bytes=dolly_block_size(source);
+    if(!dolly_shapeshifter_file_fits(bytes) || !dolly_shapeshifter_file_fits(target)) {
+        fputs("ShapeShifter FileDisk requires a single volume smaller than 2 GiB.\n",stderr);
+        dolly_block_close(source);
+        return 1;
+    }
+    DollyHfsResizePlan plan;
+    DollyHfsResizeStatus status=dolly_hfs_preview_resize(source,start,bytes,target,&plan);
+    dolly_block_close(source);
+    if(status==DOLLY_HFS_RESIZE_TARGET_INVALID) {
+        fputs("Invalid HFS destination size.\n",stderr);
+        return 1;
+    }
+    if(status==DOLLY_HFS_RESIZE_SOURCE_UNVERIFIED) {
+        fprintf(stderr,"Source not verified for a resize preview (audit status %u, flags 0x%04x). "
+                       "Run audit-hfs-owners for details.\n",(unsigned)plan.audit_status,plan.audit.issues);
+        return 1;
+    }
+    printf("Fixed allocation geometry: minimum %" PRIu64 " sectors, maximum %" PRIu64
+           " sectors before the ShapeShifter transport limit.\n",
+           plan.minimum_sectors,plan.maximum_sectors);
+    if(status==DOLLY_HFS_RESIZE_NEEDS_RELOCATION) {
+        fputs("Requested size would require moving allocated blocks.\n",stderr);
+        return 1;
+    }
+    if(status==DOLLY_HFS_RESIZE_BITMAP_LIMIT) {
+        fputs("Requested size exceeds the existing bitmap area or the HFS allocation block limit.\n",
+              stderr);
+        return 1;
+    }
+    printf("Geometry fits: %" PRIu32 " -> %" PRIu32 " allocation blocks, %" PRIu32
+           " projected free; alternate MDB at guest sector %" PRIu64 ".\n",
+           plan.original_blocks,plan.target_blocks,plan.target_free_blocks,
+           plan.target_alternate_mdb_sector);
+    puts("Preview only; no resize, repair or write was performed.");
+    return 0;
+}
+
+/* Publish only after readback and filesystem verification, without ever
+ * replacing an existing final path. The stage lives on the same filesystem. */
+static int publish_hfs_file(DollyBlockSource *view,const char *destination,
+                            uint32_t expected_allocated,uint32_t expected_free,unsigned repair_issue) {
+    char folder[PATH_CAP],path[PATH_CAP];
+    uint64_t id;
+    uint64_t bytes=dolly_block_size(view);
+    if(!*name_start(destination) || !new_set_id(&id))return 0;
+    int n=snprintf(folder,sizeof(folder),"%s.dolly-%016" PRIx64,destination,id);
+    if(n<0 || (size_t)n>=sizeof(folder))return 0;
+    n=snprintf(path,sizeof(path),"%s/volume.raw",folder);
+    if(n<0 || (size_t)n>=sizeof(path))return 0;
+#ifdef _WIN32
+    if(!make_directory(folder))return 0;
+#else
+    if(mkdir(folder,0700)!=0)return 0;
+#endif
+    int staged=write_raw_range(view,0,bytes,path,1),ok=0;
+    if(staged) {
+        DollyBlockSource *file=NULL;
+        DollyHfsAudit report;
+        if(dolly_block_open_file(path,&file)==DOLLY_BLOCK_OK &&
+           dolly_block_size(file)==bytes &&
+           dolly_hfs_audit_ownership(file,0,bytes,&report)==DOLLY_HFS_AUDIT_OK &&
+           report.ownership_scanned &&
+           report.allocated_blocks==expected_allocated &&
+           report.free_blocks==expected_free &&
+           (!(repair_issue&(DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_DIR_THREAD_COPY_REPAIR|DOLLY_HFS_FILE_THREAD_COPY_REPAIR|
+                             DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR)) ||
+            dolly_hfs_audit_catalog_order(file,0,bytes,NULL)==DOLLY_HFS_GRAPH_OK) &&
+           (!(repair_issue&(DOLLY_HFS_DIR_THREAD_COPY_REPAIR|DOLLY_HFS_FILE_THREAD_COPY_REPAIR|DOLLY_HFS_INDEX_COPY_REPAIR|DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR)) ||
+            dolly_hfs_audit_extent_index(file,0,bytes)==DOLLY_HFS_AUDIT_OK) &&
+           (!(repair_issue&(DOLLY_HFS_DIR_THREAD_COPY_REPAIR|DOLLY_HFS_FILE_THREAD_COPY_REPAIR|DOLLY_HFS_LEAF_COUNT_COPY_REPAIR|DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR)) || dolly_hfs_verify_node_maps(file,bytes))) {
+            dolly_block_close(file);
+            file=NULL;
+#ifdef _WIN32
+            ok=MoveFileExA(path,destination,MOVEFILE_WRITE_THROUGH)!=0;
+            if(ok)staged=0;
+#else
+            ok=link(path,destination)==0;
+#endif
+        }
+        dolly_block_close(file);
+    }
+    if(staged && remove(path)!=0)fprintf(stderr,"Could not remove the temporary HFS image.\n");
+    remove_directory(folder);
+    return ok;
+}
+
+static int resize_hfs_file(const char *input,const char *destination,uint64_t target,
+                           uint64_t start,uint64_t bytes) {
+    DollyBlockSource *source=NULL,*view=NULL;
+    DollyHfsResizePlan plan;
+    int ok=0;
+    const char *why="Cannot open the HFS source for reading.";
+    if(dolly_block_open_file(input,&source)!=DOLLY_BLOCK_OK)goto done;
+    if(!bytes)bytes=dolly_block_size(source);
+    why="ShapeShifter FileDisk requires a single volume smaller than 2 GiB.";
+    if(!dolly_shapeshifter_file_fits(bytes) || !dolly_shapeshifter_file_fits(target))goto done;
+    why=dolly_hfs_open_resized_view(source,start,bytes,target,&plan,&view);
+    if(why)goto done;
+    why="Could not verify or publish the new HFS image. Existing files are protected.";
+    if(!publish_hfs_file(view,destination,plan.audit.allocated_blocks,plan.target_free_blocks,0))goto done;
+    ok=1;
+    printf("Verified new HFS image: %" PRIu64 " sectors, %" PRIu32 " free allocation blocks.\n",
+           target/SECTOR,plan.target_free_blocks);
+done:
+    if(!ok)fprintf(stderr,"%s\n",why);
+    dolly_block_close(view);
+    dolly_block_close(source);
+    return ok;
+}
+
+static int list_hfs_system_folders(const char *input) {
+    DollyBlockSource *source=NULL;
+    DollyMacSystemFolders *rows=malloc(sizeof(*rows));
+    if(!rows)return 1;
+    const char *why="Cannot open the HFS source for reading.";
+    if(dolly_block_open_file(input,&source)==DOLLY_BLOCK_OK)
+        {
+        DollyAppleVolume volume;
+        if(dolly_apple_media_is_volume(dolly_apple_single_volume(source,0,dolly_block_size(source),&volume)))
+            why=dolly_mac_system_folders(source,volume.offset,volume.bytes,rows);
+        else why="Select one verified HFS volume.";
+    }
+    if(why)fprintf(stderr,"%s\n",why);
+    else {
+        printf("Current System Folder CNID: %" PRIu32 "\n",rows->current_cnid);
+        for(unsigned i=0;i<rows->count;++i) {
+            const DollyMacSystemFolder *r=&rows->folders[i];
+            printf("%c %" PRIu32 " %s | Mac OS %u.%u.%u%s\n",
+                   r->cnid==rows->current_cnid?'*':' ',r->cnid,r->path,
+                   r->version.major,r->version.minor,r->version.patch,
+                   dolly_mac_system_newer_than_81(r->version)?" (newer than 8.1)":"");
+        }
+    }
+    dolly_block_close(source);
+    free(rows);
+    return !!why;
+}
+
+static FILE *open_existing_bless_target(const char *path) {
+#ifdef _WIN32
+    FILE *f=_fsopen(path,"r+b",_SH_DENYRW);
+    if(f && GetFileType((HANDLE)_get_osfhandle(_fileno(f)))!=FILE_TYPE_DISK) {
+        fclose(f);f=NULL;
+    }
+    return f;
+#else
+    struct stat status;
+    int fd=open(path,O_RDWR|O_NONBLOCK);
+    if(fd<0)return NULL;
+    if(fstat(fd,&status)!=0 || !S_ISREG(status.st_mode) || flock(fd,LOCK_EX|LOCK_NB)!=0) {
+        close(fd);return NULL;
+    }
+    FILE *f=fdopen(fd,"r+b");
+    if(!f)close(fd);
+    return f;
+#endif
+}
+
+static DollyBlockReadResult read_bless_target(void *context,uint64_t at,void *out,size_t bytes) {
+    FILE *f=context;
+    if(at>INT32_MAX || fseek(f,(long)at,SEEK_SET)!=0 || fread(out,1,bytes,f)!=bytes)
+        return (DollyBlockReadResult){DOLLY_BLOCK_EIO,0};
+    return (DollyBlockReadResult){DOLLY_BLOCK_OK,bytes};
+}
+
+static void borrow_bless_target(void *f){(void)f;}
+
+static int write_bless_target(FILE *f,const DollyHfsBlessPatch *patch,const unsigned char *bytes) {
+    unsigned char actual[sizeof(patch->before)];
+    clearerr(f);
+    return patch->offset<=INT32_MAX && fseek(f,(long)patch->offset,SEEK_SET)==0 &&
+           fwrite(bytes,1,patch->length,f)==patch->length && fflush(f)==0 &&
+#ifdef _WIN32
+           _commit(_fileno(f))==0 &&
+#else
+           fsync(fileno(f))==0 &&
+#endif
+           read_bless_target(f,patch->offset,actual,patch->length).status==DOLLY_BLOCK_OK &&
+           !memcmp(bytes,actual,patch->length);
+}
+
+static int bless_hfs_file(const char *input,uint32_t folder) {
+    DollyBlockSource *source=NULL;
+    DollyHfsBlessPatch patch;
+    FILE *f=open_existing_bless_target(input);
+    const char *why="Could not lock an existing regular image for writing.";
+    if(!f)goto done;
+    why="Could not size the locked HFS image.";
+    if(fseek(f,0,SEEK_END)!=0)goto done;
+    const long length=ftell(f);
+    if(length<=0 || length>INT32_MAX ||
+       dolly_block_open_backend((uint64_t)length,read_bless_target,borrow_bless_target,f,&source)!=DOLLY_BLOCK_OK)
+        goto done;
+    why=dolly_hfs_plan_blessing(source,folder,&patch);
+    if(why)goto done;
+    unsigned char actual[sizeof(patch.before)];
+    why="The verified blessing field changed before writing; nothing was saved.";
+    if(!patch.length || patch.length>sizeof(actual) ||
+       read_bless_target(f,patch.offset,actual,patch.length).status!=DOLLY_BLOCK_OK ||
+       memcmp(patch.before,actual,patch.length))goto done;
+    why=NULL;
+    if(!write_bless_target(f,&patch,patch.after))
+        why=write_bless_target(f,&patch,patch.before)?
+            "Could not verify the new blessing. The old selection was restored.":
+            "Could not write or restore the blessing. Check this FileDisk before use.";
+done:
+    dolly_block_close(source);
+    if(f && fclose(f)!=0 && !why)why="The image did not close cleanly. Recheck before use.";
+    if(why)fprintf(stderr,"%s\n",why);
+    else printf("Blessed System Folder CNID %" PRIu32 " in place.\n",folder);
+    return !!why;
+}
+
+static int repair_hfs_file(const char *input,const char *destination,int allow_mdb_recovery) {
+    DollyBlockSource *source=NULL,*view=NULL;
+    DollyHfsFreeCountRepair repair;
+    int ok=0;
+    const char *why="Cannot open the HFS source for reading.";
+    if(dolly_block_open_file(input,&source)!=DOLLY_BLOCK_OK)goto done;
+    why=dolly_hfs_open_mdb_repair(source,allow_mdb_recovery,&repair,&view);
+    if(why)goto done;
+    why="Could not verify or publish the repaired HFS image. Existing files are protected.";
+    if(!publish_hfs_file(view,destination,repair.audit.allocated_blocks,repair.audit.free_blocks,
+                         repair.audit.issues))
+        goto done;
+    ok=1;
+    if(repair.audit.issues==DOLLY_HFS_TREE_HEADER_REPAIR)
+        printf("Verified HFS B-tree structural header repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_LEAF_ANCHOR_COPY_REPAIR)
+        printf("Verified HFS B-tree leaf anchor repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_LEAF_COUNT_COPY_REPAIR)
+        printf("Verified HFS B-tree leaf record count repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_EXTENT_INDEX_COPY_REPAIR)
+        printf("Verified HFS Extents Overflow index repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_INDEX_COPY_REPAIR)
+        printf("Verified HFS catalog index repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_FILE_THREAD_COPY_REPAIR)
+        printf("Verified HFS file-ID reference reconstruction at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_DIR_THREAD_COPY_REPAIR)
+        printf("Verified HFS directory thread reconstruction at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_DIR_VALENCE_REPAIR)
+        printf("Verified HFS directory item count repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_NODE_MAP_REPAIR)
+        printf("Verified HFS B-tree node map repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_LEAF_FORWARD_REPAIR)
+        printf("Verified HFS B-tree forward leaf link repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_LEAF_BACKLINK_REPAIR)
+        printf("Verified HFS B-tree leaf backlink repair at sector %" PRIu32 ". Original image unchanged.\n",
+               repair.repair_sector);
+    else if(repair.audit.issues==DOLLY_HFS_BITMAP_REPAIR)
+        printf("Verified HFS bitmap repair: %" PRIu32 " owned blocks marked used. Original image unchanged.\n",
+               repair.audit.claimed_free_blocks);
+    else if(repair.audit.issues==DOLLY_HFS_ERASED_PRIMARY)
+        puts("Verified recovery of the erased primary HFS MDB from the alternate. Original image unchanged.\n"
+             "The alternate may contain an older System Folder choice.");
+    else if(repair.audit.issues==DOLLY_HFS_SIGNATURE_PRESERVES_BLESSING)
+        puts("Verified HFS primary MDB signature repair. Kept the primary System Folder choice.");
+    else if(repair.audit.issues==DOLLY_HFS_ERASED_ALTERNATE)
+        puts("Verified recovery of the erased alternate HFS MDB from the primary. Original image unchanged.");
+    else if(repair.audit.issues==DOLLY_HFS_BAD_ALTERNATE_SIGNATURE)
+        puts("Verified HFS alternate MDB signature repair. Original image unchanged.");
+    else if(repair.audit.issues==DOLLY_HFS_BAD_PRIMARY)
+        puts("Verified HFS primary MDB signature repair. Original image unchanged.");
+    else
+        printf("Verified HFS free-block repair: primary %" PRIu32 " -> %" PRIu32
+               ", alternate %u -> %" PRIu32 ". Original image unchanged.\n",
+               repair.audit.recorded_free_blocks,repair.audit.free_blocks,
+               (unsigned)repair.previous_alternate,repair.audit.free_blocks);
+done:
+    if(!ok)fprintf(stderr,"%s\n",why);
+    dolly_block_close(view);
+    dolly_block_close(source);
+    return ok;
+}
+
+enum HfsCliEncoding { HFS_CLI_ASCII, HFS_CLI_MACCE, HFS_CLI_MACROMAN };
+
+static int convert_hfs_standard(const char *input,const char *destination,uint64_t sectors,enum HfsCliEncoding encoding) {
+    DollyBlockSource *source=NULL,*view=NULL;
+    DollyHfsStandardLayout plan;
+    uint32_t classic;
+    int ok=0;
+    const char *why="Cannot open the HFS Plus source for reading.";
+    if(dolly_block_open_file(input,&source)!=DOLLY_BLOCK_OK)goto done;
+    switch(encoding) {
+    case HFS_CLI_MACROMAN:
+        why=dolly_hfs_open_standard_conversion_macroman(source,sectors,&plan,&view,&classic);
+        break;
+    case HFS_CLI_MACCE:
+        why=dolly_hfs_open_standard_conversion_macce_qa(source,sectors,&plan,&view,&classic);
+        break;
+    default:
+        why=dolly_hfs_open_standard_conversion(source,sectors,&plan,&view,&classic);
+        break;
+    }
+    if(why)goto done;
+    if(encoding==HFS_CLI_MACCE)puts("Names use Macintosh Central European (tested Polish subset); the destination Mac must use that encoding.");
+    if(encoding==HFS_CLI_MACROMAN)puts("Names use Macintosh Roman (tested English Mac OS 8.1 subset); the destination Mac must use that encoding.");
+    why="Could not verify or publish the new HFS Standard image. Existing files are protected.";
+    if(!publish_hfs_file(view,destination,plan.used_blocks,plan.free_blocks,0))goto done;
+    ok=1;
+    printf("Verified new HFS Standard image: %" PRIu32 " sectors. Original image unchanged.\n",
+           plan.target_sectors);
+    if(classic)printf("Preserved Classic System Folder CNID %" PRIu32 ".\n",classic);
+    unsigned char boot[2];
+    if(dolly_block_read(view,0,boot,sizeof(boot)).status==DOLLY_BLOCK_OK &&
+       !memcmp(boot,"LK",sizeof(boot)))
+        puts("Classic boot blocks copied from the source System file.");
+    else
+        puts("Classic boot blocks were not copied.");
+    puts("Bootability has not been tested.");
+done:
+    if(!ok)fprintf(stderr,"%s\n",why);
+    dolly_block_close(view);
+    dolly_block_close(source);
+    return ok;
+}
+
 static int image_legacy(int argc,char **argv) {
+    if(argc>=4 && argc<=6 && (!strcmp(argv[1],"convert-hfs-standard") ||
+                            !strcmp(argv[1],"qa-convert-hfs-standard-macce"))) {
+        enum HfsCliEncoding encoding=!strcmp(argv[1],"qa-convert-hfs-standard-macce")?
+                                     HFS_CLI_MACCE:HFS_CLI_ASCII;
+        int args=argc;
+        if(args>4 && !strcmp(argv[args-1],"--mac-ce")) {
+            encoding=HFS_CLI_MACCE;
+            --args;
+        }else if(args>4 && !strcmp(argv[args-1],"--mac-roman")) {
+            if(encoding!=HFS_CLI_ASCII) {
+                fputs("Choose Macintosh Roman or Macintosh Central European, not both.\n",stderr);
+                return 2;
+            }
+            encoding=HFS_CLI_MACROMAN;
+            --args;
+        }
+        uint64_t target_bytes=0;
+        if(args>5 || (args==5 && (!parse_sectors(argv[4],&target_bytes) || !target_bytes))) {
+            fprintf(stderr,"Provide a nonzero target sector count.\n");
+            return 2;
+        }
+        return convert_hfs_standard(argv[2],argv[3],target_bytes/512u,encoding)?0:1;
+    }
+    if((argc==3 || argc==4) && !strcmp(argv[1],"plan-hfs-standard")) {
+        uint64_t target_bytes=0;
+        if(argc==4 && (!parse_sectors(argv[3],&target_bytes) || !target_bytes)) {
+            fprintf(stderr,"Provide a nonzero target sector count.\n");
+            return 2;
+        }
+        return plan_hfs_standard(argv[2],target_bytes/512u);
+    }
+    if(argc==3 && !strcmp(argv[1],"list-hfs-system-folders"))
+        return list_hfs_system_folders(argv[2]);
+    if(argc==4 && !strcmp(argv[1],"bless-hfs-system-folder")) {
+        uint64_t n;
+        if(!parse_sectors(argv[3],&n) || !n || n/512u>UINT32_MAX) {
+            fputs("Provide the nonzero folder CNID from list-hfs-system-folders.\n",stderr);
+            return 2;
+        }
+        return bless_hfs_file(argv[2],(uint32_t)(n/512u));
+    }
+    if(argc==4 && !strcmp(argv[1],"repair-hfs-free-count"))
+        return repair_hfs_file(argv[2],argv[3],0)?0:1;
+    if(argc==4 && !strcmp(argv[1],"repair-hfs-mdb"))
+        return repair_hfs_file(argv[2],argv[3],1)?0:1;
+    if((argc==5 || argc==7) && !strcmp(argv[1],"resize-hfs")) {
+        uint64_t start=0,bytes=0,target=0;
+        if(!parse_sectors(argv[4],&target) || !target ||
+           (argc==7 && (!parse_sectors(argv[5],&start) ||
+                        !parse_sectors(argv[6],&bytes) || !bytes))) {
+            fprintf(stderr,"Provide a nonzero target sector count and, optionally, the source range.\n");
+            return 2;
+        }
+        return resize_hfs_file(argv[2],argv[3],target,start,bytes)?0:1;
+    }
+    if((argc==4 || argc==6) && !strcmp(argv[1],"plan-hfs-resize")) {
+        uint64_t start=0,bytes=0,target=0;
+        if(!parse_sectors(argv[3],&target) || !target ||
+           (argc==6 && (!parse_sectors(argv[4],&start) ||
+                        !parse_sectors(argv[5],&bytes) || !bytes))) {
+            fprintf(stderr,"Provide a nonzero target sector count and, optionally, the source range.\n");
+            return 2;
+        }
+        return preview_hfs_resize(argv[2],target,start,bytes);
+    }
+    if((argc==3 || argc==5) && (!strcmp(argv[1],"audit-hfs") ||
+                               !strcmp(argv[1],"audit-hfs-trees") ||
+                               !strcmp(argv[1],"audit-hfs-owners") ||
+                               !strcmp(argv[1],"audit-hfs-catalog-graph") ||
+                               !strcmp(argv[1],"audit-hfs-catalog-order") ||
+                               !strcmp(argv[1],"audit-hfs-extent-index") ||
+                               !strcmp(argv[1],"inspect-hfs-plus") ||
+                               !strcmp(argv[1],"inspect-hfs-plus-catalog") ||
+                               !strcmp(argv[1],"audit-hfs-plus-ownership") ||
+                               !strcmp(argv[1],"review-hfs-plus-omissions") ||
+                               !strcmp(argv[1],"inspect-mac-system"))) {
+        uint64_t start=0,bytes=0;
+        if(argc==5 && (!parse_sectors(argv[3],&start) ||
+           !parse_sectors(argv[4],&bytes) || !bytes)) {
+            fprintf(stderr,"Provide the start sector and a nonzero sector count.\n");
+            return 2;
+        }
+        if(!strcmp(argv[1],"audit-hfs-catalog-graph"))return audit_hfs_catalog_graph(argv[2],start,bytes,0);
+        if(!strcmp(argv[1],"audit-hfs-catalog-order"))return audit_hfs_catalog_graph(argv[2],start,bytes,1);
+        if(!strcmp(argv[1],"audit-hfs-extent-index"))return audit_hfs_extent_index(argv[2],start,bytes);
+        if(!strcmp(argv[1],"inspect-mac-system"))return inspect_mac_system(argv[2],start,bytes);
+        if(!strcmp(argv[1],"inspect-hfs-plus-catalog"))return inspect_hfs_plus_catalog(argv[2],start,bytes,0,0);
+        if(!strcmp(argv[1],"audit-hfs-plus-ownership"))return inspect_hfs_plus_catalog(argv[2],start,bytes,1,0);
+        if(!strcmp(argv[1],"review-hfs-plus-omissions"))return inspect_hfs_plus_catalog(argv[2],start,bytes,1,1);
+        if(!strcmp(argv[1],"inspect-hfs-plus"))return inspect_hfs_plus(argv[2],start,bytes);
+        return audit_hfs(argv[2],start,bytes,!strcmp(argv[1],"audit-hfs-owners")?2:
+                         !strcmp(argv[1],"audit-hfs-trees"));
+    }
     if(argc==5 && !strcmp(argv[1],"import-apple"))
         return import_apple(argv[2],argv[3],argv[4])?0:1;
     if((argc==4 || argc==5) && !strcmp(argv[1],"export-apple")) {
@@ -757,6 +1417,25 @@ static int image_legacy(int argc,char **argv) {
                    "  dolly-image verify FIRST.dly\n"
                    "  dolly-image join FIRST.dly OUTPUT.raw [--sparse]\n"
                    "  dolly-image export-apple INPUT.raw OUTPUT.raw [--whole | APM_ENTRY]\n"
+                   "  dolly-image audit-hfs INPUT.raw [START SECTORS]\n"
+                   "  dolly-image audit-hfs-trees INPUT.raw [START SECTORS]\n"
+                   "  dolly-image audit-hfs-owners INPUT.raw [START SECTORS]\n"
+                   "  dolly-image audit-hfs-catalog-graph INPUT.raw [START SECTORS]\n"
+                   "  dolly-image audit-hfs-catalog-order INPUT.raw [START SECTORS]\n"
+                   "  dolly-image audit-hfs-extent-index INPUT.raw [START SECTORS]\n"
+                   "  dolly-image inspect-hfs-plus INPUT.raw [START SECTORS]\n"
+                   "  dolly-image inspect-hfs-plus-catalog INPUT.raw [START SECTORS]\n"
+                   "  dolly-image audit-hfs-plus-ownership INPUT.raw [START SECTORS]\n"
+                   "  dolly-image plan-hfs-standard INPUT.raw [TARGET_SECTORS]\n"
+                   "  dolly-image convert-hfs-standard INPUT.raw NEW_FILE [TARGET_SECTORS] [MACCE|MACROMAN]\n"
+                   "  dolly-image review-hfs-plus-omissions INPUT.raw [START SECTORS]\n"
+                   "  dolly-image inspect-mac-system INPUT.raw [START SECTORS]\n"
+                   "  dolly-image plan-hfs-resize INPUT.raw TARGET_SECTORS [START SOURCE_SECTORS]\n"
+                   "  dolly-image repair-hfs-free-count INPUT.raw NEW_FILE.hfv\n"
+                   "  dolly-image repair-hfs-mdb INPUT.raw NEW_FILE.hfv\n"
+                   "  dolly-image list-hfs-system-folders INPUT.hfv\n"
+                   "  dolly-image bless-hfs-system-folder INPUT.hfv CNID\n"
+                   "  dolly-image resize-hfs INPUT.raw NEW_FILE.hfv TARGET_SECTORS [START SOURCE_SECTORS]\n"
                    "  dolly-image import-apple FILEDISK.hfv DRIVER_TEMPLATE.hda NEW_DISK.hda\n"
                    "  dolly-image resize-ffs INPUT.raw NEW_PARTITION.raw START SOURCE_SECTORS TARGET_SECTORS [RESERVED]\n"
                    "  dolly-image resize-pfs-flat INPUT.raw NEW_PARTITION.raw|--preview TARGET_SECTORS\n"
@@ -773,6 +1452,17 @@ static const DollyDosArg split_args[]={AR("FROM"),AR("TO"),OPT("PARTSECTORS"),SW
 static const DollyDosArg verify_args[]={AR("FROM")};
 static const DollyDosArg join_args[]={AR("FROM"),AR("TO"),SW("SPARSE")};
 static const DollyDosArg export_args[]={AR("FROM"),AR("TO"),OPT("ENTRY"),SW("WHOLE")};
+static const DollyDosArg hfs_repair_args[]={AR("FROM"),AR("TO")};
+static const DollyDosArg hfs_write_args[]={AR("FROM"),AR("TO"),AR("TARGETSECTORS"),
+    OPT("START"),OPT("SOURCESECTORS")};
+static const DollyDosArg hfs_resize_args[]={AR("FROM"),AR("TARGETSECTORS"),
+    OPT("START"),OPT("SOURCESECTORS")};
+static const DollyDosArg hfs_convert_qa_args[]={AR("FROM"),AR("TO"),OPT("TARGETSECTORS")};
+static const DollyDosArg hfs_convert_args[]={AR("FROM"),AR("TO"),OPT("TARGETSECTORS"),SW("MACCE"),SW("MACROMAN")};
+static const DollyDosArg hfs_standard_args[]={AR("FROM"),OPT("TARGETSECTORS")};
+static const DollyDosArg hfs_list_folders_args[]={AR("FROM")};
+static const DollyDosArg hfs_bless_args[]={AR("FROM"),AR("CNID")};
+static const DollyDosArg hfs_args[]={AR("FROM"),OPT("START"),OPT("SECTORS")};
 static const DollyDosArg import_args[]={AR("FROM"),AR("DRIVER"),AR("TO")};
 static const DollyDosArg resize_ffs_args[]={AR("FROM"),AR("TO"),AR("START"),
     AR("SOURCESECTORS"),AR("TARGETSECTORS"),OPT("RESERVED")};
@@ -802,6 +1492,28 @@ static const ImageArgs commands[]={
     CMD("VERIFY","verify","FROM/A",verify_args,NULL),
     CMD("JOIN","join","FROM/A,TO/A,SPARSE/S",join_args,"--sparse"),
     CMD("EXPORTAPPLE","export-apple","FROM/A,TO/A,ENTRY/N,WHOLE/S",export_args,"--whole"),
+    CMD("AUDITHFS","audit-hfs","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("AUDITHFSTREES","audit-hfs-trees","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("AUDITHFSCATALOGGRAPH","audit-hfs-catalog-graph","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("AUDITHFSCATALOGORDER","audit-hfs-catalog-order","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("AUDITHFSEXTENTINDEX","audit-hfs-extent-index","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("AUDITHFSOWNERS","audit-hfs-owners","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("INSPECTMACSYSTEM","inspect-mac-system","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("REVIEWHFSPLUSOMISSIONS","review-hfs-plus-omissions","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("AUDITHFSPLUSOWNERSHIP","audit-hfs-plus-ownership","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("INSPECTHFSPLUSCATALOG","inspect-hfs-plus-catalog","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("INSPECTHFSPLUS","inspect-hfs-plus","FROM/A,START/N,SECTORS/N",hfs_args,NULL),
+    CMD("CONVERTHFSSTANDARD","convert-hfs-standard","FROM/A,TO/A,TARGETSECTORS/N,MACCE/S,MACROMAN/S",hfs_convert_args,"--mac-ce"),
+    CMD("QACONVERTHFSCENTRALEUROPE","qa-convert-hfs-standard-macce","FROM/A,TO/A,TARGETSECTORS/N",hfs_convert_qa_args,NULL),
+    CMD("PLANHFSSTANDARD","plan-hfs-standard","FROM/A,TARGETSECTORS/N",hfs_standard_args,NULL),
+    CMD("PLANHFSRESIZE","plan-hfs-resize","FROM/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
+        hfs_resize_args,NULL),
+    CMD("REPAIRHFSFREECOUNT","repair-hfs-free-count","FROM/A,TO/A",hfs_repair_args,NULL),
+    CMD("REPAIRHFSMDB","repair-hfs-mdb","FROM/A,TO/A",hfs_repair_args,NULL),
+    CMD("LISTHFSSYSTEMFOLDERS","list-hfs-system-folders","FROM/A",hfs_list_folders_args,NULL),
+    CMD("BLESSHFSSYSTEMFOLDER","bless-hfs-system-folder","FROM/A,CNID/A",hfs_bless_args,NULL),
+    CMD("RESIZEHFS","resize-hfs","FROM/A,TO/A,TARGETSECTORS/A,START/N,SOURCESECTORS/N",
+        hfs_write_args,NULL),
     CMD("IMPORTAPPLE","import-apple","FROM/A,DRIVER/A,TO/A",import_args,NULL),
     CMD("RESIZEFFS","resize-ffs","FROM/A,TO/A,START/A,SOURCESECTORS/A,TARGETSECTORS/A,RESERVED/N",
         resize_ffs_args,NULL),
@@ -836,6 +1548,14 @@ int main(int argc,char **argv) {
         return image_legacy(argc,argv);
     const char *v[7];
     const char *problem=dolly_dos_parse(argc-2,argv+2,cmd->spec,cmd->size,v);
+    if(!problem && cmd->spec==hfs_convert_args && v[3] && v[4])
+        problem="Choose MACCE or MACROMAN, not both.";
+    if(!problem && cmd->spec==hfs_write_args && ((!v[3])!=(!v[4])))
+        problem="Provide START and SOURCESECTORS together.";
+    if(!problem && cmd->spec==hfs_resize_args && ((!v[2])!=(!v[3])))
+        problem="Provide START and SOURCESECTORS together.";
+    if(!problem && cmd->spec==hfs_args && ((!v[1])!=(!v[2])))
+        problem="Provide START and SECTORS together.";
     if(!problem && cmd->spec==export_args && v[2] && v[3])problem="Choose ENTRY or WHOLE, not both.";
     if(!problem && cmd->spec==resize_pfs_args &&
        ((!v[1])==(!v[3]) || (v[1] && !strcmp(v[1],"--preview"))))
@@ -851,7 +1571,8 @@ int main(int argc,char **argv) {
         /* Normalize into the unchanged operation dispatcher. It only
          * reads the strings and retains all preflight and write guards. */
         for(size_t i=0;i<cmd->size;++i)if(v[i])
-            old[used++]=(cmd->spec[i].flags&DOLLY_ARG_SWITCH)?cmd->legacy_switch:(char *)v[i];
+            old[used++]=cmd->spec==hfs_convert_args && i==4?"--mac-roman":
+                        (cmd->spec[i].flags&DOLLY_ARG_SWITCH)?cmd->legacy_switch:(char *)v[i];
     }
     return image_legacy(used,old);
 }

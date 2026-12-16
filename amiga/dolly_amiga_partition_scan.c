@@ -1,5 +1,6 @@
 #include "dolly_disk_vet.h"
 #include "dolly_amiga_partition_scan.h"
+#include "dolly_partition_readout.h"
 #include "dolly_amiga_physical_catalog.h"
 #include "dolly_amiga_destructive.h"
 #include "dolly_amiga_source.h"
@@ -245,12 +246,14 @@ static int scan_rdb(Reader *r,DollyNativePartitionMap *out,
         }
         dos_name(type,dos);
         strcpy(label_copy,p->label);
+        char amount[DOLLY_PARTITION_CAPACITY_BYTES];
+        dolly_partition_capacity(amount,length);
         /* DosType is RDB filesystem metadata, not a filesystem
          * signature verified from partition contents.
          */
-        sprintf(p->summary,
-                "%s %luMiB %s%s Cyl%lu-%lu Blk%lu SPB%lu",
-                label_copy,(unsigned long)(length/1048576u),type,
+        snprintf(p->summary,sizeof(p->summary),
+                "%s | %s | %s%s | Cyl%lu-%lu Blk%lu SPB%lu",
+                label_copy,amount,p->dos_type_present?type:"DosType n/a",
                 dos==0x444f5301ul?"(FFS)":
                 dos==0x444f5300ul?"(OFS)":"",
                 (unsigned long)low,(unsigned long)high,
@@ -345,10 +348,11 @@ static int scan_mbr(Reader *r,DollyNativePartitionMap *out,int inventory) {
         part->mbr_container=(UBYTE)container;
         if(container)primary_only=0;
         part->start_bytes=begin;part->length_bytes=length;
-        sprintf(part->summary,"%s | %lu MiB | Type %02lx | LBA %lu+%lu | %lu B",
-               label_copy,(unsigned long)(length/1048576u),
-               (unsigned long)p[4],(unsigned long)first,
-               (unsigned long)count,(unsigned long)BLK);
+        char amount[DOLLY_PARTITION_CAPACITY_BYTES];
+        dolly_partition_capacity(amount,length);
+        snprintf(part->summary,sizeof(part->summary),"%s | %s | Type %02lx | LBA %lu+%lu",
+                 label_copy,amount,(unsigned long)p[4],(unsigned long)first,
+                 (unsigned long)count);
     }
     for(i=0;i<out->count;++i)
         for(j=i+1u;j<out->count;++j) {
@@ -993,12 +997,25 @@ struct DollyScannedRdbDisk {
     struct MsgPort *port;
     struct IOExtTD *request;
     UBYTE *dma;
+    char driver[DOLLY_PHYS_DRIVER_LEN];
     ULONG change_number;
     uint64_t vet_sector[DOLLY_VET_BITMAP_MAX_PAGES+1];
     unsigned vet_count;
-    int opened,have_change_number,invalidated;
+    int opened,have_change_number,invalidated,rdb_write;
     UBYTE identity[28];
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+    int (*qa_inhibited)(void);
+#endif
 };
+
+static int scanned_disk_offline(const char *driver,ULONG unit,int (*qa_inhibited)(void)) {
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+    if(qa_inhibited)return qa_inhibited();
+#else
+    (void)qa_inhibited;
+#endif
+    return dolly_amiga_unit_registered(driver,unit)==0;
+}
 
 static int disk_change_number(DollyScannedRdbDisk *d,ULONG *number) {
     struct IOStdReq *io=&d->request->iotd_Req;
@@ -1018,7 +1035,13 @@ static int scanned_disk_idle(void *context) {
      * invalidates this entire session. A later idle result cannot revive it. */
     if(d->invalidated || !c->request->io_Device ||
        c->request->io_Device->dd_Library.lib_OpenCnt!=c->open_count ||
-       dolly_amiga_unit_registered(c->driver,c->unit)!=0 ||
+       !scanned_disk_offline(c->driver,c->unit,
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+                             d->qa_inhibited
+#else
+                             NULL
+#endif
+                            ) ||
        (d->have_change_number &&
         (!disk_change_number(d,&current) || current!=d->change_number))) {
         d->invalidated=1;
@@ -1095,12 +1118,16 @@ void dolly_amiga_close_scanned_rdb_disk(DollyScannedRdbDisk *d) {
     free(d);
 }
 
-/* Confirm ROM ownership on this exact request, not a separate probe. */
-const char *dolly_amiga_open_scanned_rdb_disk(const char *driver,ULONG unit,
-                               DollyScannedRdbDisk **session,DollyBlockSource **source) {
+static const char *open_scanned_disk(const char *driver,ULONG unit,int rdb_write,int (*qa_inhibited)(void),
+                              DollyScannedRdbDisk **session,DollyBlockSource **source) {
     *session=NULL;*source=NULL;
-    if(strcmp(driver,"scsi.device") || dolly_amiga_unit_registered(driver,unit)!=0)
-        return "Choose an offline ROM scsi.device unit with no registered AmigaDOS partitions.";
+    if(!driver || !*driver || strlen(driver)>=DOLLY_PHYS_DRIVER_LEN)
+        return "Invalid disk driver name.";
+    if((rdb_write && strcmp(driver,"scsi.device")) ||
+       !scanned_disk_offline(driver,unit,qa_inhibited))
+        return rdb_write?
+            "Choose an offline ROM scsi.device unit with no registered AmigaDOS partitions.":
+            "Choose an offline disk unit with no registered AmigaDOS partitions.";
     DollyScannedRdbDisk *d=calloc(1,sizeof(*d));
     if(!d)return "Not enough memory to open the selected disk.";
     const char *why="Could not open the selected disk or allocate a safe DMA buffer.";
@@ -1112,11 +1139,20 @@ const char *dolly_amiga_open_scanned_rdb_disk(const char *driver,ULONG unit,
        OpenDevice((STRPTR)driver,unit,(struct IORequest *)d->request,0))goto fail;
     d->opened=1;
     struct IOStdReq *io=&d->request->iotd_Req;
-    why="Cannot verify a fixed ROM scsi.device disk with 512-byte sectors below 4 GiB.";
+    why=rdb_write?
+        "Cannot verify a fixed ROM scsi.device disk with 512-byte sectors below 4 GiB.":
+        "Cannot verify a fixed disk with 512-byte sectors below 4 GiB.";
     uint64_t size;
-    if(!dolly_amiga_is_rom_scsi_request((struct IORequest *)io) ||
+    if((rdb_write && !dolly_amiga_is_rom_scsi_request((struct IORequest *)io)) ||
        !scanned_disk_media(d,d->identity,&size))goto fail;
-    d->disk.check=(RdbUnitCheck){"scsi.device",unit,io,io->io_Device->dd_Library.lib_OpenCnt};
+    /* The selector's driver string is temporary; the same opened request
+     * and actual selected name must be used for all later mount checks. */
+    strcpy(d->driver,driver);
+    d->rdb_write=rdb_write;
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+    d->qa_inhibited=qa_inhibited;
+#endif
+    d->disk.check=(RdbUnitCheck){d->driver,unit,io,io->io_Device->dd_Library.lib_OpenCnt};
     const uint64_t max_prefix=(uint64_t)DOLLY_RDB_PLACEMENT_MAX_SECTORS*BLK;
     d->disk.target=(DollyAmigaWriteTarget){io,d->dma,RDB_DISK_BATCH,size,0,
         size<max_prefix?size:max_prefix,BLK,RDB_DISK_BATCH,0x00fffffe,2,0};
@@ -1136,6 +1172,24 @@ fail:
     return why;
 }
 
+const char *dolly_amiga_open_scanned_rdb_disk(const char *driver,ULONG unit,
+                               DollyScannedRdbDisk **session,DollyBlockSource **source) {
+    return open_scanned_disk(driver,unit,1,NULL,session,source);
+}
+
+const char *dolly_amiga_open_scanned_vet_disk(const char *driver,ULONG unit,
+                               DollyScannedRdbDisk **session,DollyBlockSource **source) {
+    return open_scanned_disk(driver,unit,0,NULL,session,source);
+}
+
+#ifdef DOLLY_QA_STOCK_TRANSACTION
+/* Private mounted test only. Production offline policy is unchanged. */
+const char *dolly_qa_open_inhibited_vet_disk(const char *driver,ULONG unit,
+        int (*inhibited)(void),DollyScannedRdbDisk **session,DollyBlockSource **source) {
+    return open_scanned_disk(driver,unit,0,inhibited,session,source);
+}
+#endif
+
 static int scanned_disk_read_verify(void *context,uint64_t offset,void *data,size_t bytes) {
     DollyScannedRdbDisk *d=context;
     return scanned_disk_idle(d) && rebuild_read(&d->disk,offset,data,bytes);
@@ -1146,7 +1200,7 @@ static int scanned_disk_flush(void *context) {
 }
 static int scanned_disk_write(void *context,uint64_t offset,const void *data,size_t bytes) {
     DollyScannedRdbDisk *d=context;
-    return scanned_disk_idle(d) &&
+    return d->rdb_write && scanned_disk_idle(d) &&
            dolly_amiga_write_batch(&d->disk.target,offset,data,bytes,1)==DOLLY_WRITE_VERIFIED;
 }
 void dolly_amiga_scanned_rdb_io(DollyScannedRdbDisk *d,DollyRdbRebuildIO *io) {

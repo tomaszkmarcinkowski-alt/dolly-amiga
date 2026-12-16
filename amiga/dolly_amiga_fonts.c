@@ -1,3 +1,4 @@
+#include "dolly_amiga_locale.h"
 #include "dolly_amiga_requester.h"
 #include "dolly_amiga_fonts.h"
 #include <exec/libraries.h>
@@ -130,7 +131,7 @@ int dolly_amiga_choose_font(struct Window *parent,DollyFontChoice *choice,int lo
     if(max_height<6)return 0;
     if(!AslBase)return 0;
     request=AllocAslRequestTags(ASL_FontRequest,ASLFO_Window,(ULONG)parent,
-        ASLFO_TitleText,(ULONG)(log_view?"Dolly - Log font (fixed-width)":"Dolly - Choose interface font"),
+        ASLFO_TitleText,(ULONG)(log_view?DOLLY_TEXT(DIALOG_LOG_FONT_TITLE):DOLLY_TEXT(DIALOG_GUI_FONT_TITLE)),
         ASLFO_InitialName,(ULONG)(choice->name[0]?(STRPTR)choice->name:initial->ta_Name),
         ASLFO_InitialSize,(ULONG)(choice->name[0]?choice->size:initial->ta_YSize),
         ASLFO_MinHeight,6UL,ASLFO_MaxHeight,(ULONG)max_height,
@@ -151,8 +152,8 @@ int dolly_amiga_choose_font(struct Window *parent,DollyFontChoice *choice,int lo
             *choice=selected;
             ok=1;
         } else if(log_view) {
-            dolly_amiga_easy_request(parent,"Dolly - Font",
-                "Choose an available fixed-width font for the logs.","OK",NULL,NULL);
+            dolly_amiga_easy_request(parent,DOLLY_TEXT(DIALOG_FONT_TITLE),
+                DOLLY_TEXT(DIALOG_NEED_FIXED),"OK",NULL,NULL);
         }
     }
     FreeAslRequest(request);

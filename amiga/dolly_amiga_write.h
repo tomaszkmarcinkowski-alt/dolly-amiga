@@ -22,6 +22,9 @@ typedef struct DollyAmigaWriteTarget {
 DollyBlockReadResult dolly_amiga_write_target_read(const DollyAmigaWriteTarget *target,
                        uint64_t offset,void *data,size_t bytes);
 
+/* Confirm the normal transport update command before the first write. */
+int dolly_amiga_write_target_update(const DollyAmigaWriteTarget *target);
+
 /* Offset is relative to start. Data must not overlap the DMA buffer.
  * The caller must stop on any failure after submission. */
 DollyBlockWriteStatus dolly_amiga_write_batch(const DollyAmigaWriteTarget *target,
