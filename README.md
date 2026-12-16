@@ -2,11 +2,18 @@
 
 Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga computers. The native interface uses Intuition and GadTools and targets MC68000 and AmigaOS 2.04 or later.
 
-[Dolly Alpha 11 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.11) · [Download MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.11/Dolly-Alpha11-m68k.zip) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.11/Dolly-Alpha11-m68k.zip.sha256) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.9...v0.1.0-alpha.11)
+[Dolly Alpha 12 prerelease](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.12) · [Download MC68000 LHA](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.12/Dolly-Alpha12-m68k.lha) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.12/Dolly-Alpha12-m68k.lha.sha256) · [Changes since Alpha 11](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.11...v0.1.0-alpha.12)
 
-[Installation](docs/INSTALLATION.md#install-dolly-alpha-11) · [Revision history](docs/REVISION_HISTORY.md#alpha-11-prerelease) · [Qualification](docs/DISK_VET_ALPHA11.md)
+[Installation](docs/INSTALLATION.md#install-dolly-alpha-12) · [Release notes / Lista zmian](docs/RELEASE_ALPHA12.md) · [Revision history](docs/REVISION_HISTORY.md#alpha-12-prerelease)
 
-Development: [optional AmigaOS interface catalogs](docs/LOCALIZATION.md) are being integrated on the localization branch.
+## What's new in Alpha 12
+
+- **Macintosh disks:** Check and repair specific Classic HFS metadata faults in Disk Vet. Convert eligible HFS+ volumes to HFS Standard, choose an existing System Folder for startup, or clone a supported HFS volume to a different size.
+- **ShapeShifter and APM:** Work with FileDisks, dedicated DeviceDisk partitions and supported whole APM disks. Dolly warns when a layout requires Laine Jones's ShapeShifter 3.20 or newer.
+- **Interface:** More room for device and partition details, clearer lists, and related warnings gathered in Warning Review.
+- **Localization:** Optional AmigaOS catalogs with first-pass machine translations in seven languages. Polish has AmigaPL and ISO-8859-2 editions. English is always available. See [localization and font setup](docs/LOCALIZATION.md).
+
+Classic Mac OS support targets versions through 8.1. Hardware and AmigaOS 2.x were not qualified for this release. Use backups and disposable targets for testing writes.
 
 ## What's new in Alpha 11
 

@@ -3,6 +3,20 @@
 Each entry covers the changes since the preceding public release. Test builds
 are included in the public revision that first ships their changes.
 
+## Alpha 12 prerelease
+
+[GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.12) · [Changes since Alpha 11](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.11...v0.1.0-alpha.12)
+
+- Classic HFS audits, targeted repair, startup folder selection, qualified
+  HFS+ to HFS Standard conversion, and HFS Clone and Resize.
+- Macintosh Apple Partition Map and ShapeShifter media support, including
+  explicit compatibility warnings for extended DeviceDisk layouts.
+- More readable pickers and grouped warnings, plus optional AmigaOS catalogs
+  with seven first-pass machine translations and two Polish encodings.
+
+See the [public release notes in English and Polish](RELEASE_ALPHA12.md) for
+details and limits.
+
 ## Alpha 11 prerelease
 
 [GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.11) · [Changes since Alpha 9](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.9...v0.1.0-alpha.11)
