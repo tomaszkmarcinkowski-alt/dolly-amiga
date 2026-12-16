@@ -1,6 +1,23 @@
 # Dolly operations, step by step
 
-This guide covers the native Dolly Alpha 3.6 prerelease for the MC68000 and AmigaOS 2.04 or later. Control names match Dolly's English interface.
+This guide covers the native Amiga workflows. The changes specific to the
+published Alpha 13 build are listed below. Historical examples may show
+older window layouts or labels. See the [release notes](RELEASE_ALPHA13.md)
+for qualified configurations and limits.
+
+## Changes in Alpha 13
+
+- **Clone and Resize:** On disposable copies, pick the source and destination
+  and review the reported relocation and limits before approving writes.
+  The native SFS relocation path requires **512-byte filesystem blocks**.
+  Do not treat successful desktop SFS shrink as proof of a native write.
+- **Warning Review:** The warning list on the left starts at 25% of the
+  available width. Drag the divider to adjust it. Scroll the details on the
+  right; action buttons stay at the bottom. A window that cannot fit with
+  the chosen font can retry with Topaz/8 without changing preferences.
+- **Disk Vet / Unformat:** A metadata backup is optional. Recovery from a
+  matching backup is verified to a **new image** on supported flat DOS/0–3
+  volumes. It is not a requirement for image-free Unformat.
 
 ## Selecting a source and destination
 

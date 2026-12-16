@@ -5,6 +5,17 @@ review for OFS/FFS, PFS and SFS. All native test devices use 512-byte
 sectors. Filesystem block sizes are listed separately. Test results
 from older builds remain in the [staged testing matrix](TEST_MATRIX.md).
 
+## Published Alpha 13 results
+
+Start with the [release qualification summary](RELEASE_ALPHA13.md#integrated-qualification)
+for the combined package. Detailed records are pinned to the release tag:
+[OFS/FFS relocation](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/blob/v0.1.0-alpha.13/docs/BLOCK_RELOCATION.md),
+[PFS/3 relocation](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/blob/v0.1.0-alpha.13/docs/ALPHA13_PFS_RELOCATION_NATIVE.md) and
+[SFS/0 and SFS/2](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/blob/v0.1.0-alpha.13/docs/ALPHA13_SFS_RELOCATION_NATIVE.md).
+The native writer was qualified with 512-byte SFS filesystem blocks. The
+1 KiB SFS/0 cold read verified an offline projection, not a native write.
+All WinUAE results use disposable copies.
+
 ## Host and MC68000 checks
 
 Run the host tests and build the application and all filesystem plugins.

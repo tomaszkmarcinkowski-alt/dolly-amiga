@@ -3,6 +3,18 @@
 Each entry covers the changes since the preceding public release. Test builds
 are included in the public revision that first ships their changes.
 
+## Alpha 13 prerelease
+
+[GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.13) · [Changes since Alpha 12](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.12...v0.1.0-alpha.13)
+
+- Live-block relocation for supported OFS/FFS, PFS/3 and SFS shrink
+  layouts, plus guarded high-address Classic HFS cloning and offline SFS shrink.
+- Verified Disk Vet repair preflight and optional Unformat metadata backup.
+- Warning Review divider and scrollable details, clearer sizing errors,
+  better window fit, and automatic Topaz/8 fallback.
+
+See the [Alpha 13 release notes](RELEASE_ALPHA13.md) for qualification and limits.
+
 ## Alpha 12 prerelease
 
 [GitHub release](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/tag/v0.1.0-alpha.12) · [Changes since Alpha 11](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.11...v0.1.0-alpha.12)

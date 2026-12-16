@@ -1,9 +1,13 @@
 # Dolly localization
 
-Alpha 12 ships first-pass machine translations in seven languages; the
-English defaults and technical identifiers are retained. The complete
-localized interface is not certified on every language installation.
-See [the release notes](RELEASE_ALPHA12.md).
+Alpha 13 carries forward the first-pass machine translations in seven
+languages introduced in Alpha 12. English defaults and technical
+identifiers are retained. The published package contains 12 catalog
+variants covering 1,153 message IDs. See the [Alpha 13 localization
+delta](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.13/Dolly-Alpha13-localization-delta.txt) and
+[review table](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.13/Dolly-Alpha13-localization-review.tsv).
+The complete localized interface is not certified on every language
+installation; see the [release notes](RELEASE_ALPHA13.md).
 
 Dolly uses the classic AmigaOS `locale.library` V38 catalog API when it is
 available. It does not install or require the library. It passes a null locale

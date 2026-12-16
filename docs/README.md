@@ -1,11 +1,15 @@
 # Dolly documentation
 
-**Alpha 7 prerelease:** [Download the MC68000 ZIP](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.7/Dolly-Alpha7-m68k.zip) · [Revision history](REVISION_HISTORY.md#alpha-7-prerelease) · [Full change list](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/compare/v0.1.0-alpha.6...v0.1.0-alpha.7).
+**Alpha 13 prerelease:** [Download the MC68000 LHA](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.13/Dolly-Alpha13-m68k.lha) · [SHA-256](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.13/Dolly-Alpha13-m68k.lha.sha256) · [Release notes and tested limits](RELEASE_ALPHA13.md) · [Revision history](REVISION_HISTORY.md#alpha-13-prerelease).
+
+For release-specific code and detailed engineering notes, use the [Alpha 13 tag](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/tree/v0.1.0-alpha.13).
 
 ## Use Dolly
 
 - [Operation workflows, step by step](OPERATIONS_EN.md)
-- [Installation and paths](INSTALLATION.md)
+- [Install Alpha 13](INSTALLATION.md#install-dolly-alpha-13)
+- [Alpha 13 changes and workflows](OPERATIONS_EN.md#changes-in-alpha-13)
+- [Localization and catalog encodings](LOCALIZATION.md)
 - [Information and partition-table backups](INFORMATION.md)
 - [Surface Scan](SURFACE_SCAN.md)
 - [Create Image](CREATE_IMAGE.md)
@@ -31,7 +35,7 @@
 - [ShapeShifter and HFS feasibility research](SHAPESHIFTER_HFS_RESEARCH.md)
 
 
-## Alpha 3.10
+## Historical note: Alpha 3.10
 
 The [operation guide](OPERATIONS_EN.md) documents operation summaries,
 transfer timing and resumption from DLRP checkpoints. [Device writes](DEVICE_WRITE.md)
