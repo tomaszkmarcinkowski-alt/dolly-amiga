@@ -369,9 +369,9 @@ VET_RESTORE_FILE_VERIFIED	Palautustiedosto tallennettu ja varmennettu.
 VIEW_FIRST_SECTOR	Ensimmäinen sektori
 VIEW_LAST_SECTOR	Viimeinen sektori
 VIEW_RETRIES	Uusinnat
-VIEW_SCAN_HINT	LBA tai C/H/S (S alkaa 1:stä). Uusinnat: 0-255.
+VIEW_SCAN_HINT	LBA tai C/H/S (S alkaa yhdestä).
 VIEW_SCAN_PARAMS	Pintatarkistus - Asetukset
-VIEW_SCAN_BAD_INPUT	Tarkista alue, sektorijärjestys ja uusintojen määrä.
+VIEW_SCAN_BAD_INPUT	Tarkista alue ja sektorijärjestys.
 VIEW_LOG_SAVED	Pintatarkistuksen loki tallennettu
 VIEW_LOG_UNAVAILABLE	Kohde on jo olemassa tai ei käytettävissä
 VIEW_LOG_STAGE_FAIL	Väliaikaista lokitiedostoa ei voitu luoda
@@ -1151,3 +1151,11 @@ VET_SNAPSHOT_UNCERTAIN	Uusi tiedosto tallennettiin, mutta sitä ei voitu tarkist
 VET_SNAPSHOT_COPY_VERIFIED	Palautettu kopio tarkistettu. Lähde ja varmuuskopio eivät muuttuneet.
 XFER_PFS_RESIZE_CHECK	Tarkistetaan PFS/3:n lohkojen varausta ja tietoja...
 XFER_PFS_RESIZE_RECHECK	Tarkistetaan PFS/3-tiedot uudelleen ennen kirjoitusta...
+DIALOG_HELP_RETRY	Yhteinen lukuyritysten määrä (0-255).
+DIALOG_CONTINUE_ERROR	Jatka I/O-virheestä huolimatta
+DIALOG_HELP_CONTINUE_ERROR	Täytä lukukelvottomat sektorit nollilla vain raakakopioissa.
+DIALOG_SALVAGE_WARNING	Uusintojen jälkeen lukukelvottomat lähdesektorit korvataan nollilla. Tietoja voi hävitä. Kirjoitusvirhe keskeyttää edelleen toiminnon.
+MAIN_ZERO_FILLED	\nNollilla korvatut lukukelvottomat sektorit: %lu. Katso I/O-loki.
+MAIN_SALVAGE_INCOMPLETE	Vioittunut kopio, ei täydellinen palautus. Tarkista I/O-loki ennen käyttöä.
+VIEW_SALVAGE_LOG	Dolly - I/O-palautusloki
+MAIN_IO_RETRIES	\nLukuyritykset: %lu.

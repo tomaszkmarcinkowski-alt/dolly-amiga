@@ -79,6 +79,17 @@ int main(void) {
     error.lba=1;
     dolly_surface_log_line(line,&error,&geometry);
     assert(strstr(line,"CHS unavailable"));
+    dolly_surface_log_add(&log,DOLLY_SURFACE_ZERO_FILLED,100,1,DOLLY_BLOCK_EIO);
+    dolly_surface_log_add(&log,DOLLY_SURFACE_ZERO_FILLED,101,1,DOLLY_BLOCK_EIO);
+    dolly_surface_log_add(&log,DOLLY_SURFACE_ZERO_FILLED,102,1,DOLLY_BLOCK_EIO);
+    dolly_surface_log_add(&log,DOLLY_SURFACE_ZERO_FILLED,200,1,DOLLY_BLOCK_ESHORT);
+    assert(log.first->count==2 && log.first->entries[0].sectors==3);
+    dolly_surface_log_discard_from(&log,102);
+    assert(log.first->count==1 && log.first->entries[0].sectors==2);
+    dolly_surface_log_line(line,&log.first->entries[0],&geometry);
+    assert(strstr(line,"LBA 100 +2 sectors") && strstr(line,"Zero-filled"));
+    dolly_surface_log_discard_from(&log,100);
+    assert(!log.first && !log.last);
     puts("Surface Scan log: PASS");
     return 0;
 }

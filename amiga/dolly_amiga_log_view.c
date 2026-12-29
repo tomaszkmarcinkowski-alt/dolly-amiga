@@ -121,12 +121,13 @@ static int write_log(BPTR file,void *context) {
     dolly_surface_log_decimal(processed,scan->processed);
     dolly_surface_log_decimal(lost,scan->log.omitted);
     snprintf(summary,sizeof(summary),"Source: %s",scan->source_path);
-    if(!dolly_amiga_report_line(file,"Dolly Surface Scan log") || !dolly_amiga_report_line(file,summary))
+    if(!dolly_amiga_report_line(file,scan->salvage_enabled?"Dolly I/O recovery log":"Dolly Surface Scan log") || !dolly_amiga_report_line(file,summary))
         return 0;
     snprintf(summary,sizeof(summary),"Device Name: %s",scan->device_name);
     if(!dolly_amiga_report_line(file,summary))return 0;
     snprintf(summary,sizeof(summary),"ATA IDENTIFY: %s",scan->ata_identify);
     if(!dolly_amiga_report_line(file,summary))return 0;
+    if(scan->salvage_enabled && !dolly_amiga_report_line(file,"Unreadable sectors were replaced with zeros; not a complete recovery."))return 0;
     if(scan->outside_range==DOLLY_RANGE_ZERO_FILL &&
        !dolly_amiga_report_line(file,"Outside driver range: reported as unreadable, not scanned"))return 0;
     if(scan->outside_range==DOLLY_RANGE_AS_IS &&
@@ -313,7 +314,8 @@ int dolly_amiga_log_view_open(struct Screen *screen,const DollySurfaceScan *scan
     WORD min_w,min_h;
     DollyWindowFit fit={0};
     int use_room=0,use_topaz=0;
-    const char *title=DOLLY_TEXT(VIEW_LOG_TITLE);
+    if(!scan)return 0;
+    const char *title=scan->salvage_enabled?DOLLY_TEXT(VIEW_SALVAGE_LOG):DOLLY_TEXT(VIEW_LOG_TITLE);
     const WORD max_h=screen->Height-screen->BarHeight-2;
     if(view.window) {
         dolly_amiga_frame_front(view.window);

@@ -5,6 +5,8 @@
 #include "dolly_amiga_destructive.h"
 #include "dolly_amiga_source.h"
 #include "dolly_amiga_write.h"
+#include "dolly_amiga_retry_settings.h"
+#include "dolly_amiga_read_request.h"
 #include "dolly_checksum.h"
 #include "dolly_rdb_rebuild.h"
 #include "dolly_amiga_transfer.h"
@@ -65,15 +67,8 @@ static int load_sector(Reader *r,ULONG relative_lba) {
     io=&r->io->iotd_Req;
     if(pos>r->total_bytes || BLK>r->total_bytes-pos ||
        pos>0xfffffffful)return 0;
-    io->io_Command=CMD_READ;
-    io->io_Data=r->buffer;
-    io->io_Length=BLK;
-    io->io_Offset=(ULONG)pos;
-    io->io_Flags=0;
-    io->io_Error=0;
-    io->io_Actual=0;
-    if(DoIO((struct IORequest *)r->io)!=0 ||
-       io->io_Error || io->io_Actual!=BLK) {
+    if(dolly_amiga_read_request(io,CMD_READ,pos,r->buffer,BLK,
+        dolly_amiga_retry_limit(),NULL)!=DOLLY_BLOCK_OK) {
         r->unreadable=1;
         return 0;
     }
@@ -581,7 +576,7 @@ static const char *update_rdb(struct Window *parent,const char *driver,ULONG uni
     reader.io=request;
     reader.total_bytes=live.block_count*BLK;
     target=(DollyAmigaWriteTarget){&request->iotd_Req,reader.buffer,BLK,
-        reader.total_bytes,0,size,BLK,BLK,0x00fffffe,2,0};
+        reader.total_bytes,0,size,BLK,BLK,0x00fffffe,2,0,dolly_amiga_retry_limit()};
     failure="Backup size or read error. Expected the complete reserved RDB area.";
     if(!edit && (Read(backup,bytes,size)!=(LONG)size || Read(backup,reader.buffer,1)!=0))goto out;
     if(edit) {
@@ -944,7 +939,7 @@ const char *dolly_amiga_write_rebuilt_rdb(struct Window *parent,const char *driv
     struct IOStdReq *io=&request->iotd_Req;
     d.check=(RdbUnitCheck){driver,unit,io,io->io_Device->dd_Library.lib_OpenCnt};
     d.target=(DollyAmigaWriteTarget){io,dma,BATCH,draft->disk_bytes,0,
-        (uint64_t)draft->sectors*BLK,BLK,BATCH,0x00fffffe,2,0};
+        (uint64_t)draft->sectors*BLK,BLK,BATCH,0x00fffffe,2,0,dolly_amiga_retry_limit()};
     snprintf(warning,sizeof(warning),"Write reconstructed RDB to %s / Unit %lu (%.50s)?\n"
              "The full disk must match the source image. %u metadata sectors will be written. "
              "A recovery copy is required. Partitions will not be enabled for boot or automount.",
@@ -1155,7 +1150,7 @@ static const char *open_scanned_disk(const char *driver,ULONG unit,int rdb_write
     d->disk.check=(RdbUnitCheck){d->driver,unit,io,io->io_Device->dd_Library.lib_OpenCnt};
     const uint64_t max_prefix=(uint64_t)DOLLY_RDB_PLACEMENT_MAX_SECTORS*BLK;
     d->disk.target=(DollyAmigaWriteTarget){io,d->dma,RDB_DISK_BATCH,size,0,
-        size<max_prefix?size:max_prefix,BLK,RDB_DISK_BATCH,0x00fffffe,2,0};
+        size<max_prefix?size:max_prefix,BLK,RDB_DISK_BATCH,0x00fffffe,2,0,dolly_amiga_retry_limit()};
     d->have_change_number=disk_change_number(d,&d->change_number);
     if(!scanned_disk_idle(d)) {
         why="The selected disk is no longer offline or changed while opening.";

@@ -36,6 +36,13 @@ static DollyBlockStatus clean_read(void *context,uint64_t lba,uint32_t count) {
     return DOLLY_BLOCK_OK;
 }
 
+static DollyBlockStatus ambiguous_read(void *context,uint64_t lba,uint32_t count) {
+    Faults *f=context;
+    assert(lba==f->base && count==4u);
+    ++f->reads;
+    return DOLLY_BLOCK_EAMBIGUOUS;
+}
+
 static void suite(StepFn step) {
     const uint64_t first=UINT64_C(0x100000200);
     DollySurfaceWork w={.first_lba=first,.total=6u,.batch=4u,.max_retries=1u};
@@ -75,6 +82,15 @@ static void suite(StepFn step) {
     assert(step(&outside) && f.reads==1u);
     w.first_lba=UINT64_MAX-1u;
     assert(!step(&outside) && f.reads==1u);
+    w=(DollySurfaceWork){.first_lba=first,.total=4u,.batch=4u,.max_retries=2u};
+    f=(Faults){.base=first};
+    const DollySurfaceStep ambiguous={&w,&f,ambiguous_read,record};
+    assert(step(&ambiguous) && step(&ambiguous) && step(&ambiguous));
+    assert(w.failure==DOLLY_BLOCK_EAMBIGUOUS && !w.processed && !w.errors);
+    assert(!w.fallback && w.retries==2u && f.reads==3u && f.events==3u);
+    assert(f.log[0].kind==DOLLY_SURFACE_RETRY && f.log[1].kind==DOLLY_SURFACE_RETRY);
+    assert(f.log[2].kind==DOLLY_SURFACE_ABORTED && f.log[2].sectors==4u);
+    assert(step(&ambiguous) && f.reads==3u);
 }
 
 #ifndef DOLLY_SURFACE_NATIVE_QA

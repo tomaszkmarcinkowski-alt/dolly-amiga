@@ -369,9 +369,9 @@ VET_RESTORE_FILE_VERIFIED	File di ripristino salvato e verificato.
 VIEW_FIRST_SECTOR	Primo settore
 VIEW_LAST_SECTOR	Ultimo settore
 VIEW_RETRIES	Tentativi
-VIEW_SCAN_HINT	LBA o C/H/S (S parte da 1). Tentativi: 0-255.
+VIEW_SCAN_HINT	LBA o C/H/S (S parte da 1).
 VIEW_SCAN_PARAMS	Esame superficie - Parametri
-VIEW_SCAN_BAD_INPUT	Controlla intervallo, ordine dei settori e numero di tentativi.
+VIEW_SCAN_BAD_INPUT	Controlla intervallo e ordine dei settori.
 VIEW_LOG_SAVED	Registro esame superficie salvato
 VIEW_LOG_UNAVAILABLE	La destinazione esiste o non è accessibile
 VIEW_LOG_STAGE_FAIL	Impossibile creare il registro temporaneo
@@ -1151,3 +1151,11 @@ VET_SNAPSHOT_UNCERTAIN	Un nuovo file è stato salvato, ma non è stato possibile
 VET_SNAPSHOT_COPY_VERIFIED	Copia ripristinata e verificata. La sorgente e il backup non sono stati modificati.
 XFER_PFS_RESIZE_CHECK	Verifica dell'allocazione e dei dati PFS/3...
 XFER_PFS_RESIZE_RECHECK	Nuova verifica dei dati PFS/3 prima della scrittura...
+DIALOG_HELP_RETRY	Tentativi aggiuntivi di lettura (0-255).
+DIALOG_CONTINUE_ERROR	Continua in caso di errore I/O
+DIALOG_HELP_CONTINUE_ERROR	Azzera i settori illeggibili solo nelle copie grezze.
+DIALOG_SALVAGE_WARNING	Dopo i tentativi, i settori sorgente illeggibili verranno sostituiti da zeri. Possibile perdita di dati. Gli errori di scrittura interrompono ancora l'operazione.
+MAIN_ZERO_FILLED	\nSettori illeggibili azzerati: %lu. Vedi registro I/O.
+MAIN_SALVAGE_INCOMPLETE	Copia danneggiata, non un recupero completo. Controlla il registro I/O prima dell'uso.
+VIEW_SALVAGE_LOG	Dolly - Registro recupero I/O
+MAIN_IO_RETRIES	\nTentativi di lettura: %lu.

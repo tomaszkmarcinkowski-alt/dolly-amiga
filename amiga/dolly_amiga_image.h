@@ -36,7 +36,7 @@ typedef struct DollyAmigaImage {
     uint32_t resume_bytes;
     uint64_t resume_until,resume_checked;
     DollyDlyCodec codec;
-    uint32_t parts,part_sectors;
+    uint32_t parts,part_sectors,part_errors;
     uint64_t part_start,part_end,set_id;
     uint64_t closed_bytes;
     void (*transfer_activity)(int active);

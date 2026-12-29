@@ -164,6 +164,15 @@ static void test_transfer_reader(void) {
         checksum(&bad);
         assert(decode_transfer(bad,&r)==DOLLY_DLRP_READY);
         bad=good;
+        dolly_dlrp_u32(bad.bytes+20+20,DOLLY_RESTORE_READ_FAILED);
+        dolly_dlrp_u64(bad.bytes+20+32,0);
+        dolly_dlrp_u32(bad.bytes+20+48,DOLLY_BLOCK_EAMBIGUOUS);
+        checksum(&bad);
+        assert(decode_transfer(bad,&r)==DOLLY_DLRP_READY);
+        dolly_dlrp_u32(bad.bytes+20+48,DOLLY_BLOCK_EAMBIGUOUS+1);
+        checksum(&bad);
+        assert(decode_transfer(bad,&r)==DOLLY_DLRP_INVALID);
+        bad=good;
         unsigned char *target=bad.bytes+12+8+56+8+76+8;
         dolly_dlrp_u64(target+16,UINT64_C(0x100000000));
         dolly_dlrp_u64(target+32,UINT64_C(0x100000800));

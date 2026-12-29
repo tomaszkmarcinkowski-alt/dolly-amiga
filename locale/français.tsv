@@ -369,9 +369,9 @@ VET_RESTORE_FILE_VERIFIED	Fichier de restauration enregistré et vérifié.
 VIEW_FIRST_SECTOR	Premier secteur
 VIEW_LAST_SECTOR	Dernier secteur
 VIEW_RETRIES	Tentatives
-VIEW_SCAN_HINT	LBA ou C/H/S (S commence à 1). Tentatives : 0-255.
+VIEW_SCAN_HINT	LBA ou C/H/S (S commence à 1).
 VIEW_SCAN_PARAMS	Test de surface - Paramètres
-VIEW_SCAN_BAD_INPUT	Vérifiez la plage, l'ordre des secteurs et le nombre de tentatives.
+VIEW_SCAN_BAD_INPUT	Vérifiez la plage et l'ordre des secteurs.
 VIEW_LOG_SAVED	Journal du test de surface enregistré
 VIEW_LOG_UNAVAILABLE	La destination existe ou est inaccessible
 VIEW_LOG_STAGE_FAIL	Impossible de créer le journal temporaire
@@ -1151,3 +1151,11 @@ VET_SNAPSHOT_UNCERTAIN	Un nouveau fichier a été enregistré, mais sa vérifica
 VET_SNAPSHOT_COPY_VERIFIED	Copie restaurée et vérifiée. La source et la sauvegarde restent inchangées.
 XFER_PFS_RESIZE_CHECK	Vérification de l'allocation et des données PFS/3...
 XFER_PFS_RESIZE_RECHECK	Nouvelle vérification des données PFS/3 avant écriture...
+DIALOG_HELP_RETRY	Nouvelles tentatives de lecture (0-255).
+DIALOG_CONTINUE_ERROR	Continuer si erreur E/S
+DIALOG_HELP_CONTINUE_ERROR	Remplir de zéros les secteurs illisibles des copies brutes.
+DIALOG_SALVAGE_WARNING	Après les tentatives, les secteurs source illisibles seront remplacés par des zéros. Des données peuvent être perdues. Une erreur d'écriture arrête l'opération.
+MAIN_ZERO_FILLED	\nSecteurs illisibles remplacés par des zéros : %lu. Voir le journal E/S.
+MAIN_SALVAGE_INCOMPLETE	Copie endommagée, récupération incomplète. Consultez le journal E/S avant utilisation.
+VIEW_SALVAGE_LOG	Dolly - Journal de récupération E/S
+MAIN_IO_RETRIES	\nTentatives de lecture: %lu.

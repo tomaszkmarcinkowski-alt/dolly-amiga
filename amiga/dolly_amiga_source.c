@@ -3,6 +3,7 @@
  */
 #include "dolly_amiga_source.h"
 #include "dolly_amiga_write.h"
+#include "dolly_amiga_read_request.h"
 #include "dolly_io_plan.h"
 #include "dolly_dma_policy.h"
 #include <stdint.h>
@@ -57,6 +58,8 @@ typedef struct DollyAmigaContext {
     int scsi10;
     ULONG dma_mask;
     ULONG dma_alignment;
+    unsigned retry_limit;
+    uint32_t *retry_count;
 } DollyAmigaContext;
 static void notify_dma(const DollyAmigaDeviceOptions *opt,DollyDmaStatus reason){
     if(opt && opt->report_dma_problem)
@@ -106,22 +109,6 @@ int dolly_amiga_device_advertises_nsd64_write(struct IOStdReq *request) {
     return nsd_has_commands(request,DOLLY_NSCMD_TD_READ64,DOLLY_NSCMD_TD_WRITE64);
 }
 
-static DollyBlockStatus request_error(const struct IOStdReq *request) {
-#ifndef DOLLY_AMIGA_MOCK
-    switch(request->io_Error) {
-    case IOERR_NOCMD: return DOLLY_BLOCK_EUNSUPPORTED;
-    case IOERR_BADLENGTH:
-    case IOERR_BADADDRESS: return DOLLY_BLOCK_EINVAL;
-    case IOERR_OPENFAIL:
-    case IOERR_ABORTED:
-    case IOERR_UNITBUSY:
-    case TDERR_DiskChanged: return DOLLY_BLOCK_EDEVICE;
-    }
-#else
-    (void)request;
-#endif
-    return DOLLY_BLOCK_EIO;
-}
 static DollyBlockStatus read_scsi10(DollyAmigaContext *ctx,uint64_t off,
                                    ULONG length) {
     struct SCSICmd sc;
@@ -156,19 +143,29 @@ static DollyBlockStatus read_scsi10(DollyAmigaContext *ctx,uint64_t off,
     request->io_Data=&sc;
     request->io_Length=sizeof(sc);
     result=DoIO((struct IORequest *)request);
-    if(sc.scsi_Status) {
+    /* Only a genuine CHECK CONDITION, with no transport failure, can
+     * establish a media error. HFERR_BadStatus is the usual carrier. */
+    if((result || request->io_Error) && request->io_Error!=HFERR_BadStatus) {
+        DollyBlockStatus status=dolly_amiga_request_error(request);
+        return status==DOLLY_BLOCK_EIO?DOLLY_BLOCK_EAMBIGUOUS:status;
+    }
+    if(sc.scsi_Status==2) {
         unsigned response=sense[0]&0x7fu;
         unsigned key=0;
-        if(sc.scsi_SenseActual>=3 && (response==0x70u || response==0x71u))
+        /* Deferred sense may describe an earlier command, not this LBA. */
+        if(response==0x71u || response==0x73u)return DOLLY_BLOCK_EAMBIGUOUS;
+        if(sc.scsi_SenseActual>=3 && response==0x70u)
             key=sense[2]&15u;
-        if(sc.scsi_SenseActual>=2 && (response==0x72u || response==0x73u))
+        if(sc.scsi_SenseActual>=2 && response==0x72u)
             key=sense[1]&15u;
         if(key==5u)return DOLLY_BLOCK_EUNSUPPORTED;
-        if(key==3u || key==4u)return DOLLY_BLOCK_EIO;
+        if(key==3u)return DOLLY_BLOCK_EIO;
+        if(key==4u || !key)return DOLLY_BLOCK_EAMBIGUOUS;
         return DOLLY_BLOCK_EDEVICE;
     }
-    if(result || request->io_Error)return request_error(request);
-    return sc.scsi_Actual==length?DOLLY_BLOCK_OK:DOLLY_BLOCK_ESHORT;
+    if(result || request->io_Error)return dolly_amiga_request_error(request);
+    if(sc.scsi_Status)return DOLLY_BLOCK_EAMBIGUOUS;
+    return sc.scsi_Actual==length?DOLLY_BLOCK_OK:DOLLY_BLOCK_EAMBIGUOUS;
 }
 static DollyBlockReadResult read_device(void *opaque,uint64_t off,
                                        void *dst,size_t length){
@@ -183,23 +180,15 @@ static DollyBlockReadResult read_device(void *opaque,uint64_t off,
                               ctx->supports_nsd64 || ctx->scsi10,&plan);
         if(status!=DOLLY_BLOCK_OK){r.status=status;return r;}
         if(ctx->scsi10 && plan.command==DOLLY_NSCMD_TD_READ64) {
-            status=read_scsi10(ctx,off,plan.byte_count);
-            if(status!=DOLLY_BLOCK_OK){r.status=status;return r;}
+            unsigned attempt=0;
+            do {
+                status=read_scsi10(ctx,off,plan.byte_count);
+            } while(dolly_read_retry_next(status,&attempt,ctx->retry_limit,ctx->retry_count));
         } else {
-            ctx->request->io_Command=(UWORD)plan.command;
-            ctx->request->io_Flags=0;
-            ctx->request->io_Error=0;
-            ctx->request->io_Data=(APTR)ctx->bounce;
-            ctx->request->io_Length=(ULONG)plan.byte_count;
-            ctx->request->io_Offset=(ULONG)plan.offset_low;
-            ctx->request->io_Actual=(ULONG)plan.offset_high;
-            if(DoIO((struct IORequest *)ctx->request)!=0 || ctx->request->io_Error){
-                r.status=request_error(ctx->request);return r;
-            }
-            if(ctx->request->io_Actual!=plan.byte_count){
-                r.status=DOLLY_BLOCK_ESHORT;return r;
-            }
+            status=dolly_amiga_read_request(ctx->request,(UWORD)plan.command,
+                     off,ctx->bounce,plan.byte_count,ctx->retry_limit,ctx->retry_count);
         }
+        if(status!=DOLLY_BLOCK_OK){r.status=status;return r;}
         memcpy(bytes,ctx->bounce,plan.byte_count);
         bytes+=plan.byte_count;off+=plan.byte_count;
         length-=plan.byte_count;r.bytes_read+=plan.byte_count;
@@ -273,7 +262,7 @@ static DollyBlockStatus open_device(const DollyAmigaDeviceOptions *opt,
        !opt->capacity_bytes || opt->capacity_bytes%sector ||
        transfer<sector||transfer>65536||transfer%sector ||
        opt->required_read_end>opt->capacity_bytes ||
-       opt->required_read_end%sector)return DOLLY_BLOCK_EINVAL;
+       opt->required_read_end%sector || opt->retry_limit>DOLLY_RETRY_MAX)return DOLLY_BLOCK_EINVAL;
     /* A caller must establish device/controller DMA limitations before
      * raw access. It is not safe to guess from a generic device name. */
     if(opt->dma_profile_verified!=1 ||
@@ -294,6 +283,8 @@ static DollyBlockStatus open_device(const DollyAmigaDeviceOptions *opt,
     ctx->block_bytes=sector;ctx->max_transfer=transfer;
     ctx->dma_mask=opt->dma_address_mask;
     ctx->dma_alignment=opt->dma_alignment;
+    ctx->retry_limit=opt->retry_limit;
+    ctx->retry_count=opt->retry_count;
     ctx->port=CreateMsgPort();
     if(!ctx->port){close_ctx(ctx);return DOLLY_BLOCK_ENOMEM;}
     /* NSD recommends extra packet room for drivers with larger requests. */
@@ -361,7 +352,7 @@ static DollyBlockStatus open_device(const DollyAmigaDeviceOptions *opt,
     if(status!=DOLLY_BLOCK_OK)close_ctx(ctx);
     else if(writer)*writer=(DollyAmigaWriteTarget){ctx->request,ctx->bounce,transfer,
         opt->capacity_bytes,start,length,sector,transfer,ctx->dma_mask,ctx->dma_alignment,
-        opt->capacity_bytes>UINT64_C(0x100000000)};
+        opt->capacity_bytes>UINT64_C(0x100000000),opt->retry_limit};
     return status;
 }
 

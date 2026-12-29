@@ -109,6 +109,8 @@ void dolly_amiga_io_settings_clear(void) {
     allow_outside_range=0;
     mount_destination_default=0;
     center_intuition_requesters=1;
+    dolly_amiga_set_retry_limit(DOLLY_RETRY_DEFAULT);
+    dolly_amiga_set_continue_on_error(0);
 }
 static int number(const char *text,uint32_t *out) {
     uint32_t value=0,base=10,digit;
@@ -149,7 +151,9 @@ static const DollyMessage help_text[]={
     DOLLY_MSG_DIALOG_HELP_SAVE,
     DOLLY_MSG_DIALOG_HELP_RESET,
     DOLLY_MSG_DIALOG_HELP_CLOSE,
-    DOLLY_MSG_DIALOG_HELP_CENTER
+    DOLLY_MSG_DIALOG_HELP_CENTER,
+    DOLLY_MSG_DIALOG_HELP_RETRY,
+    DOLLY_MSG_DIALOG_HELP_CONTINUE_ERROR
 };
 typedef struct SettingsHelpArea {
     WORD left,top,right,bottom;
@@ -170,16 +174,16 @@ static LONG widest(struct Screen *screen,struct TextFont *font,const char *const
     return width;
 }
 enum { SETTINGS_IO, SETTINGS_OPTIONS, SETTINGS_GUI, SETTINGS_PAGE_COUNT,
-       SETTINGS_STATUS=SETTINGS_PAGE_COUNT, SETTINGS_CENTER_ID=34, SETTINGS_CYCLE_ID=40 };
+       SETTINGS_STATUS=SETTINGS_PAGE_COUNT, SETTINGS_CENTER_ID=34, SETTINGS_RETRY_ID=35, SETTINGS_CONTINUE_ID=36, SETTINGS_CYCLE_ID=40 };
 static const DollyMessage settings_pages[]={DOLLY_MSG_DIALOG_PAGE_IO,DOLLY_MSG_DIALOG_OPTIONS,DOLLY_MSG_DIALOG_GUI,0};
 
-enum { SETTINGS_GUI_HELP=sizeof(help_text)/sizeof(help_text[0])-1 };
+enum { SETTINGS_GUI_HELP=11, SETTINGS_RETRY_HELP=12, SETTINGS_CONTINUE_HELP=13 };
 #define center_label DOLLY_TEXT(DIALOG_CENTER)
 
 static const char *settings_help(const SettingsHelpArea *areas,unsigned page,WORD x,WORD y) {
     unsigned i;
     for(i=0;i<sizeof(help_text)/sizeof(help_text[0]);++i)
-        if((i<3? page==SETTINGS_IO:
+        if((i<3 || i==SETTINGS_RETRY_HELP || i==SETTINGS_CONTINUE_HELP? page==SETTINGS_IO:
             (i<3+sizeof(check_labels)/sizeof(check_labels[0])?page==SETTINGS_OPTIONS:
              (i==SETTINGS_GUI_HELP?page==SETTINGS_GUI:1))) &&
            x>=areas[i].left && x<areas[i].right &&
@@ -223,10 +227,10 @@ static void switch_settings_page(struct Window *window,const struct DrawInfo *in
 void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint) {
     static const unsigned bits[]={DOLLY_IO_MASK,DOLLY_IO_BUF_MEM,DOLLY_IO_MAX_TRANSFER};
     struct Gadget *gadgets=NULL,*pages[SETTINGS_PAGE_COUNT]={NULL};
-    struct Gadget *last,*cycle,*fields[3],*status,*font_display[2],*io_legend;
+    struct Gadget *last,*cycle,*fields[3],*status,*font_display[2],*io_legend,*retry_field;
     struct Window *window=NULL;
     struct DrawInfo *pens=NULL;
-    enum { IO_FIELDS=3, IO_ROWS=IO_FIELDS+1, BEHAVIOR_ROWS=sizeof(check_labels)/sizeof(check_labels[0]),
+    enum { IO_FIELDS=3, IO_ROWS=IO_FIELDS+3, BEHAVIOR_ROWS=sizeof(check_labels)/sizeof(check_labels[0]),
            FONT_ROWS=2, STATUS_ROWS=2, TOP_GAP=2, BUTTON_GAP=6, ROW_GAP=4 };
     DollyAmigaGroupFrame frames[SETTINGS_PAGE_COUNT+1];
     unsigned page=SETTINGS_IO;
@@ -258,7 +262,9 @@ void dolly_amiga_io_settings(struct Screen *screen,const DollyEndpoint *endpoint
     int done=0,has_device=0,legacy=legacy_override,page_attached=0;
     int verify=verify_writes,suppress_warning=suppress_same_unit_warning;
     int outside_range=allow_outside_range,mount_default=mount_destination_default;
-    int center_requests=center_intuition_requesters;
+    int center_requests=center_intuition_requesters,continue_errors=dolly_amiga_continue_on_error();
+    char retry_text[12];
+    snprintf(retry_text,sizeof(retry_text),"%u",dolly_amiga_retry_limit());
     const char *hover=NULL;
     const char *help_default=DOLLY_TEXT(DIALOG_HELP_DEFAULT);
     if(endpoint->kind==DOLLY_ENDPOINT_LOGICAL)
@@ -283,6 +289,8 @@ measure_settings:
     const LONG font_button_width=widest(screen,font,font_buttons,2)+18;
     const LONG reset_font_width=text_width(screen,font,reset_font_label)+18;
     label_width=widest(screen,font,field_labels,3);
+    const LONG retry_width=text_width(screen,font,DOLLY_TEXT(VIEW_RETRIES));
+    if(label_width<retry_width)label_width=retry_width;
     field_width=text_width(screen,font,"0x00000000")+14;
     button_width=widest(screen,font,button_text,3)+18;
     check_width=28+widest(screen,font,check_text,sizeof(check_labels)/sizeof(check_labels[0]));
@@ -293,6 +301,8 @@ measure_settings:
     if(minimum_content_width<label_width+12+field_width)minimum_content_width=label_width+12+field_width;
     if(minimum_content_width<center_width)minimum_content_width=center_width;
     if(minimum_content_width<check_width)minimum_content_width=check_width;
+    const LONG continue_width=28+text_width(screen,font,DOLLY_TEXT(DIALOG_CONTINUE_ERROR));
+    if(minimum_content_width<continue_width)minimum_content_width=continue_width;
     if(minimum_content_width<3*button_width+2*BUTTON_GAP)
         minimum_content_width=3*button_width+2*BUTTON_GAP;
     content_width=widest(screen,font,help_labels,sizeof(help_text)/sizeof(help_text[0]))+12;
@@ -391,6 +401,23 @@ measure_settings:
     ng.ng_Height=(WORD)row_height;
     io_legend=last=CreateGadget(TEXT_KIND,last,&ng,GTTX_Text,(ULONG)legend,TAG_DONE);
     if(!last)goto cleanup;
+    y+=row_height+ROW_GAP;
+    ng.ng_LeftEdge=(WORD)field_x;ng.ng_TopEdge=(WORD)y;
+    ng.ng_Width=(WORD)field_width;ng.ng_Flags=PLACETEXT_LEFT;
+    ng.ng_GadgetText=(STRPTR)DOLLY_TEXT(VIEW_RETRIES);
+    ng.ng_GadgetID=SETTINGS_RETRY_ID;
+    retry_field=last=CreateGadget(STRING_KIND,last,&ng,GTST_String,(ULONG)retry_text,
+                                 GTST_MaxChars,4UL,TAG_DONE);
+    if(!last)goto cleanup;
+    areas[SETTINGS_RETRY_HELP]=(SettingsHelpArea){left,y,field_x+field_width,y+row_height};
+    y+=row_height+ROW_GAP;
+    ng.ng_LeftEdge=(WORD)left;ng.ng_TopEdge=(WORD)y;
+    ng.ng_Width=22;ng.ng_Flags=PLACETEXT_RIGHT;
+    ng.ng_GadgetText=(STRPTR)DOLLY_TEXT(DIALOG_CONTINUE_ERROR);
+    ng.ng_GadgetID=SETTINGS_CONTINUE_ID;
+    last=CreateGadget(CHECKBOX_KIND,last,&ng,GTCB_Checked,(ULONG)continue_errors,TAG_DONE);
+    if(!last)goto cleanup;
+    areas[SETTINGS_CONTINUE_HELP]=(SettingsHelpArea){left,y,left+continue_width,y+row_height};
     {
         const int checked[]={legacy,verify,suppress_warning,outside_range,mount_default};
         last=CreateContext(&pages[SETTINGS_OPTIONS]);
@@ -514,6 +541,7 @@ measure_settings:
             else if(id==23)outside_range=code!=0;
             else if(id==24)mount_default=code!=0;
             else if(id==SETTINGS_CENTER_ID)center_requests=code!=0;
+            else if(id==SETTINGS_CONTINUE_ID)continue_errors=code!=0;
             else if(id>=30 && id<=33) {
                 const unsigned log_view=(id-30)/2;
                 const int reset=(id&1)!=0;
@@ -538,7 +566,8 @@ measure_settings:
                 DollyIoHints next={0};
                 uint32_t *const fields_out[]={&next.mask,&next.buffer_memory,&next.max_transfer};
                 Override *existing=has_device?find(&device):NULL;
-                int valid=1;
+                uint32_t next_retry=0;
+                int valid=number((const char *)((struct StringInfo *)retry_field->SpecialInfo)->Buffer,&next_retry) && next_retry<=DOLLY_RETRY_MAX;
                 if(has_device)for(i=0;i<3;++i) {
                     const char *text=(const char *)((struct StringInfo *)fields[i]->SpecialInfo)->Buffer;
                     if(!*text)continue;
@@ -554,6 +583,8 @@ measure_settings:
                     int previous_outside_range=allow_outside_range;
                     int previous_mount_default=mount_destination_default;
                     int previous_center=center_intuition_requesters;
+                    unsigned previous_retry=dolly_amiga_retry_limit();
+                    int previous_continue=dolly_amiga_continue_on_error();
                     if(existing)existing->hints=next;
                     legacy_override=legacy;
                     verify_writes=verify;
@@ -561,6 +592,8 @@ measure_settings:
                     allow_outside_range=outside_range;
                     mount_destination_default=mount_default;
                     center_intuition_requesters=center_requests;
+                    dolly_amiga_set_retry_limit(next_retry);
+                    dolly_amiga_set_continue_on_error(continue_errors);
                     dolly_amiga_font_choice=fonts[0];
                     dolly_amiga_log_font_choice=fonts[1];
                     if(dolly_amiga_prefs_save()) {
@@ -576,6 +609,8 @@ measure_settings:
                         allow_outside_range=previous_outside_range;
                         mount_destination_default=previous_mount_default;
                         center_intuition_requesters=previous_center;
+                        dolly_amiga_set_retry_limit(previous_retry);
+                        dolly_amiga_set_continue_on_error(previous_continue);
                         if(existing)existing->hints=current;
                         else if(has_device)dolly_amiga_io_store(&device,current);
                         GT_SetGadgetAttrs(status,window,NULL,

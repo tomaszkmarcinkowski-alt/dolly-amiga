@@ -12,7 +12,8 @@ typedef enum DollySurfaceEventKind {
     DOLLY_SURFACE_RETRY,
     DOLLY_SURFACE_RECOVERED,
     DOLLY_SURFACE_UNREADABLE,
-    DOLLY_SURFACE_ABORTED
+    DOLLY_SURFACE_ABORTED,
+    DOLLY_SURFACE_ZERO_FILLED
 } DollySurfaceEventKind;
 
 typedef struct DollySurfaceEvent {
@@ -36,6 +37,8 @@ typedef struct DollySurfaceLog {
 void dolly_surface_log_add(DollySurfaceLog *log,DollySurfaceEventKind kind,
                            uint64_t lba,uint32_t sectors,DollyBlockStatus status);
 void dolly_surface_log_clear(DollySurfaceLog *log);
+/* Discard zero-fill events for a split part that will be rewritten. */
+void dolly_surface_log_discard_from(DollySurfaceLog *log,uint64_t lba);
 void dolly_surface_log_line(char line[DOLLY_LOG_LINE_SIZE],
                             const DollySurfaceEvent *event,const DollyMediaGeometry *geometry);
 void dolly_surface_log_geometry(char line[DOLLY_LOG_LINE_SIZE],

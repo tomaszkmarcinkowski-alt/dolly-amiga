@@ -3,6 +3,7 @@
 #include "dolly_amiga_operation_plugin.h"
 #include "dolly_amiga_transfer_guard.h"
 #include "dolly_amiga_io_settings.h"
+#include "dolly_read_salvage.h"
 #include "dolly_amiga_destructive.h"
 #include <intuition/intuition.h>
 #include <proto/intuition.h>
@@ -163,7 +164,7 @@ static int surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
     scan->sector_bytes=geometry.block_bytes;
     scan->first_lba=start/scan->sector_bytes;
     scan->total=length/scan->sector_bytes;
-    scan->max_retries=1;
+    scan->max_retries=dolly_amiga_retry_limit();
     if(configure && !dolly_amiga_scan_options(scan,parent,&geometry)) {
         scan->failure="Scan setup cancelled.";
         return 0;
@@ -209,6 +210,8 @@ static int surface_open(DollySurfaceScan *scan,const DollyEndpoint *endpoint,
         return 0;
     }
     memset(&opts,0,sizeof(opts));
+    opts.retry_limit=configure?0u:scan->max_retries;
+    opts.retry_count=configure?NULL:&scan->retries;
     opts.device_name=device.driver;
     opts.unit=device.unit;
     scan->outside_range=policy;
@@ -296,6 +299,22 @@ DollyBlockReadResult dolly_surface_read(DollySurfaceScan *scan,uint64_t offset,
     }
     memset((unsigned char *)buffer+readable,0,bytes-readable);
     return (DollyBlockReadResult){DOLLY_BLOCK_OK,bytes};
+}
+
+static DollyBlockReadResult salvage_read(void *context,uint64_t offset,void *buffer,size_t bytes) {
+    return dolly_surface_read(context,offset,buffer,bytes);
+}
+static void salvage_zero(void *context,uint64_t offset,DollyBlockStatus status) {
+    DollySurfaceScan *scan=context;
+    if(scan->errors!=UINT32_MAX)++scan->errors;
+    dolly_surface_log_add(&scan->log,DOLLY_SURFACE_ZERO_FILLED,
+                          offset/scan->sector_bytes,1,status);
+}
+DollyBlockReadResult dolly_surface_payload_read(DollySurfaceScan *scan,uint64_t offset,
+                                               void *buffer,size_t bytes) {
+    if(!scan->salvage_enabled)return dolly_surface_read(scan,offset,buffer,bytes);
+    return dolly_read_salvage(salvage_read,scan,offset,buffer,bytes,
+                             scan->sector_bytes,salvage_zero);
 }
 
 int dolly_surface_scan_open(DollySurfaceScan *scan,const DollyEndpoint *source,

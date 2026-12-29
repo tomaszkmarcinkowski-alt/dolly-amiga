@@ -1,4 +1,5 @@
 #include "dolly_surface_engine.h"
+#include "dolly_read_retry.h"
 
 int dolly_surface_engine_step(const DollySurfaceStep *step) {
     if(!step || !step->work || !step->read || !step->event)return 0;
@@ -19,13 +20,20 @@ int dolly_surface_engine_step(const DollySurfaceStep *step) {
     }
     const DollyBlockStatus status=step->read(step->context,lba,count);
     if(status!=DOLLY_BLOCK_OK) {
-        if(status!=DOLLY_BLOCK_EIO && status!=DOLLY_BLOCK_ESHORT) {
+        if(!dolly_read_salvageable(status)) {
+            if(dolly_read_retryable(status) && w->retry_pending<w->max_retries) {
+                step->event(step->context,DOLLY_SURFACE_RETRY,lba,count,status);
+                ++w->retry_pending;
+                ++w->retries;
+                return 1;
+            }
             step->event(step->context,DOLLY_SURFACE_ABORTED,lba,count,status);
             w->failure=status;
             return 1;
         }
         if(count>1u) {
             step->event(step->context,DOLLY_SURFACE_BATCH_FAILED,lba,count,status);
+            w->retry_pending=0;
             w->fallback=count;
             return 1;
         }
@@ -38,7 +46,7 @@ int dolly_surface_engine_step(const DollySurfaceStep *step) {
         step->event(step->context,DOLLY_SURFACE_UNREADABLE,lba,1,status);
         ++w->errors;
     } else if(w->retry_pending) {
-        step->event(step->context,DOLLY_SURFACE_RECOVERED,lba,1,status);
+        step->event(step->context,DOLLY_SURFACE_RECOVERED,lba,count,status);
     }
     w->retry_pending=0;
     if(w->fallback)--w->fallback;

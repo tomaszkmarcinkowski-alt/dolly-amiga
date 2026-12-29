@@ -24,16 +24,16 @@ static struct Gadget *scan_button(struct Gadget *last,APTR visual,
 
 int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
                             const DollyMediaGeometry *geometry) {
-    const char *const labels[]={DOLLY_TEXT(VIEW_FIRST_SECTOR),DOLLY_TEXT(VIEW_LAST_SECTOR),DOLLY_TEXT(VIEW_RETRIES)};
+    const char *const labels[]={DOLLY_TEXT(VIEW_FIRST_SECTOR),DOLLY_TEXT(VIEW_LAST_SECTOR)};
     struct Window *window=NULL;
-    struct Gadget *list=NULL,*last,*fields[3],*status;
+    struct Gadget *list=NULL,*last,*fields[2],*status;
     struct NewGadget ng={0};
     struct Screen *screen;
     APTR visual;
-    char defaults[3][21];
-    uint64_t lower[]={scan->first_lba,scan->first_lba,0};
+    char defaults[2][21];
+    uint64_t lower[]={scan->first_lba,scan->first_lba};
     uint64_t upper[]={scan->first_lba+scan->total-1u,
-                      scan->first_lba+scan->total-1u,255};
+                      scan->first_lba+scan->total-1u};
     int done=0,accepted=0;
     unsigned i;
     LONG row,field_x,field_w,content,left,y,hint_width,footer,button_w,adjust_w;
@@ -49,7 +49,7 @@ measure_scan:
     SetFont(&measure,font);
     row=font->tf_YSize+7;
     field_x=0;
-    for(i=0;i<3;++i) {
+    for(i=0;i<2;++i) {
         LONG width=TextLength(&measure,(STRPTR)labels[i],strlen(labels[i]));
         if(width>field_x)field_x=width;
     }
@@ -65,7 +65,7 @@ measure_scan:
     if(button_w<start_w)button_w=start_w;
     if(content<2*button_w+22)content=2*button_w+22;
     const LONG title_height=screen->Font?screen->Font->ta_YSize:8;
-    const LONG outer_height=5*row+28+screen->WBorTop+screen->WBorBottom+title_height+1;
+    const LONG outer_height=4*row+25+screen->WBorTop+screen->WBorBottom+title_height+1;
     if(!dolly_amiga_window_fits(&fit,content+screen->WBorLeft+screen->WBorRight,
                               outer_height,screen->Width,screen->Height-screen->BarHeight-1)) {
         if(!use_topaz && dolly_amiga_topaz() && font!=dolly_amiga_topaz()) {
@@ -80,9 +80,8 @@ measure_scan:
     if(!visual){dolly_amiga_window_error(parent,title,&fit,use_topaz);return 0;}
     dolly_surface_log_decimal(defaults[0],lower[0]);
     dolly_surface_log_decimal(defaults[1],upper[1]);
-    dolly_surface_log_decimal(defaults[2],scan->max_retries);
     window=OpenWindowTags(NULL,WA_PubScreen,(ULONG)screen,
-         WA_Title,(ULONG)title,WA_Top,(ULONG)screen->BarHeight+1,WA_InnerWidth,(ULONG)content,WA_InnerHeight,(ULONG)(5*row+28),
+         WA_Title,(ULONG)title,WA_Top,(ULONG)screen->BarHeight+1,WA_InnerWidth,(ULONG)content,WA_InnerHeight,(ULONG)(4*row+25),
          WA_Activate,TRUE,WA_CloseGadget,TRUE,WA_DragBar,TRUE,DOLLY_WINDOW_FRAME,WA_SmartRefresh,TRUE,
          WA_IDCMP,IDCMP_GADGETUP|IDCMP_CLOSEWINDOW|IDCMP_REFRESHWINDOW,TAG_DONE);
     if(!window){dolly_amiga_window_error(parent,title,&fit,use_topaz);goto out;}
@@ -92,7 +91,7 @@ measure_scan:
     ng.ng_VisualInfo=visual;ng.ng_TextAttr=use_topaz?dolly_amiga_topaz_attr():dolly_amiga_text_attr(0);ng.ng_Height=(WORD)row;
     left=window->BorderLeft;
     y=window->BorderTop+8;
-    for(i=0;i<3;++i) {
+    for(i=0;i<2;++i) {
         unsigned button;
         ng.ng_LeftEdge=(WORD)(left+field_x);ng.ng_Width=(WORD)field_w;
         ng.ng_TopEdge=(WORD)(y+(row+3)*i);
@@ -110,7 +109,7 @@ measure_scan:
         }
     }
     ng.ng_LeftEdge=(WORD)(left+12);ng.ng_Width=(WORD)(content-24);
-    ng.ng_TopEdge=(WORD)(y+3*(row+3)+2);
+    ng.ng_TopEdge=(WORD)(y+2*(row+3)+2);
     ng.ng_GadgetText=NULL;
     ng.ng_GadgetID=0;
     status=last=CreateGadget(TEXT_KIND,last,&ng,
@@ -139,16 +138,15 @@ measure_scan:
             }
             GT_ReplyIMsg(msg);
             if(cls==IDCMP_CLOSEWINDOW || id==11)done=1;
-            else if(id==10 || (id>=20 && id<=25)) {
-                uint64_t values[3];
+            else if(id==10 || (id>=20 && id<=23)) {
+                uint64_t values[2];
                 unsigned first=id==10?0u:(id-20u)/2u;
-                unsigned count=id==10?3u:1u;
+                unsigned count=id==10?2u:1u;
                 int valid=1;
                 for(i=first;i<first+count;++i) {
                     const struct StringInfo *info=(const struct StringInfo *)fields[i]->SpecialInfo;
-                    static const DollyMediaGeometry decimal_only={0};
                     if(!dolly_scan_position((const char *)info->Buffer,
-                                             i==2?&decimal_only:geometry,&values[i]) ||
+                                             geometry,&values[i]) ||
                        values[i]<lower[i] || values[i]>upper[i]) {
                         valid=0;
                         break;
@@ -157,7 +155,6 @@ measure_scan:
                 if(valid && id==10 && values[0]<=values[1]) {
                     scan->first_lba=values[0];
                     scan->total=values[1]-values[0]+1u;
-                    scan->max_retries=(unsigned)values[2];
                     done=accepted=1;
                 } else if(valid && id!=10) {
                     char number[21];

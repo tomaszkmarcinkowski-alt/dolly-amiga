@@ -369,9 +369,9 @@ VET_RESTORE_FILE_VERIFIED	Wiederherstellungsdatei gespeichert und verifiziert.
 VIEW_FIRST_SECTOR	Erster Sektor
 VIEW_LAST_SECTOR	Letzter Sektor
 VIEW_RETRIES	Wiederholungen
-VIEW_SCAN_HINT	LBA oder C/H/S (S ab 1). Wiederholungen: 0-255.
+VIEW_SCAN_HINT	LBA oder C/H/S (S beginnt bei 1).
 VIEW_SCAN_PARAMS	Oberflächentest - Parameter
-VIEW_SCAN_BAD_INPUT	Bereich, Sektorreihenfolge und Wiederholungen prüfen.
+VIEW_SCAN_BAD_INPUT	Bereich und Sektorreihenfolge prüfen.
 VIEW_LOG_SAVED	Prüfprotokoll gespeichert
 VIEW_LOG_UNAVAILABLE	Ziel existiert oder ist nicht zugänglich
 VIEW_LOG_STAGE_FAIL	Temporäre Protokolldatei konnte nicht erstellt werden
@@ -1151,3 +1151,11 @@ VET_SNAPSHOT_UNCERTAIN	Eine neue Datei wurde gespeichert, konnte aber nach dem �
 VET_SNAPSHOT_COPY_VERIFIED	Wiederhergestellte Kopie geprüft. Quelle und Sicherung blieben unverändert.
 XFER_PFS_RESIZE_CHECK	Blockbelegung und Daten von PFS/3 werden geprüft...
 XFER_PFS_RESIZE_RECHECK	PFS/3-Daten werden vor dem Schreiben erneut geprüft...
+DIALOG_HELP_RETRY	Globale Lesewiederholungen (0-255).
+DIALOG_CONTINUE_ERROR	Bei E/A-Fehler fortfahren
+DIALOG_HELP_CONTINUE_ERROR	Nur in Rohkopien unlesbare Sektoren mit Nullen füllen.
+DIALOG_SALVAGE_WARNING	Nach den Wiederholungen werden unlesbare Quellsektoren durch Nullen ersetzt. Daten können verloren gehen. Schreibfehler brechen weiterhin ab.
+MAIN_ZERO_FILLED	\nMit Nullen ersetzte Sektoren: %lu. Siehe E/A-Protokoll.
+MAIN_SALVAGE_INCOMPLETE	Dies ist eine beschädigte Kopie, keine vollständige Wiederherstellung. Prüfen Sie vor der Nutzung das E/A-Protokoll.
+VIEW_SALVAGE_LOG	Dolly - E/A-Protokoll
+MAIN_IO_RETRIES	\nLesewiederholungen: %lu.

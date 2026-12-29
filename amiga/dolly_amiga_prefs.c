@@ -10,7 +10,11 @@
 
 struct Library *IconBase;
 
-#define PREFS_VERSION 10u
+#define PREFS_VERSION 11u
+#define PREFS_PREVIOUS_VERSION 10u
+#define PREFS_CONTINUE_ERROR 128u
+#define PREFS_RETRY_SHIFT 8u
+#define PREFS_RETRY_MASK (255u<<PREFS_RETRY_SHIFT)
 #define PREFS_CENTER_INTUITION_REQUESTERS 64u
 #define PREFS_MOUNT_DESTINATION_DEFAULT 32u
 #define PREFS_FONT_PAYLOAD (DOLLY_FONT_NAME_BYTES+8u)
@@ -121,7 +125,7 @@ const char *dolly_amiga_prefs_load(int argc,char **argv) {
     if(!f)return IoErr()==ERROR_OBJECT_NOT_FOUND?NULL:error;
     if(Read(f,header,26)!=26 || memcmp(header,"FORM",4) ||
        memcmp(header+8,"PREFPRHD",8) || get32(header+16)!=6)goto finish;
-    if(header[20]!=PREFS_VERSION) {
+    if(header[20]!=PREFS_VERSION && header[20]!=PREFS_PREVIOUS_VERSION) {
         error=DOLLY_TEXT(DIALOG_PREFS_VERSION);
         goto finish;
     }
@@ -130,7 +134,8 @@ const char *dolly_amiga_prefs_load(int argc,char **argv) {
        (bytes-8)%PREFS_RECORD || get32(header+4)!=26u+bytes+2u*PREFS_FONT_CHUNK ||
        get32(header+38)!=(bytes-8)/PREFS_RECORD)goto finish;
     flags=get32(header+34);
-    if(flags&~(PREFS_LEGACY_LIMIT|PREFS_VERIFY_WRITES|PREFS_SUPPRESS_SAME_UNIT_WARNING|PREFS_RETIRED_RESTORE_MISMATCH|PREFS_ALLOW_OUTSIDE_RANGE|PREFS_MOUNT_DESTINATION_DEFAULT|PREFS_CENTER_INTUITION_REQUESTERS))goto finish;
+    if(flags&~(PREFS_LEGACY_LIMIT|PREFS_VERIFY_WRITES|PREFS_SUPPRESS_SAME_UNIT_WARNING|PREFS_RETIRED_RESTORE_MISMATCH|PREFS_ALLOW_OUTSIDE_RANGE|PREFS_MOUNT_DESTINATION_DEFAULT|PREFS_CENTER_INTUITION_REQUESTERS|
+       (header[20]==PREFS_VERSION?(PREFS_CONTINUE_ERROR|PREFS_RETRY_MASK):0u)))goto finish;
     while(bytes>8) {
         DollyPhysicalEntry device;
         DollyIoHints hints;
@@ -160,6 +165,8 @@ const char *dolly_amiga_prefs_load(int argc,char **argv) {
     dolly_amiga_set_allow_outside_range((flags&PREFS_ALLOW_OUTSIDE_RANGE)!=0);
     dolly_amiga_set_mount_destination_default((flags&PREFS_MOUNT_DESTINATION_DEFAULT)!=0);
     dolly_amiga_set_center_intuition_requesters((flags&PREFS_CENTER_INTUITION_REQUESTERS)!=0);
+    dolly_amiga_set_retry_limit(header[20]==PREFS_VERSION?(flags&PREFS_RETRY_MASK)>>PREFS_RETRY_SHIFT:DOLLY_RETRY_DEFAULT);
+    dolly_amiga_set_continue_on_error((flags&PREFS_CONTINUE_ERROR)!=0);
     error=NULL;
 finish:
     Close(f);
@@ -188,7 +195,9 @@ int dolly_amiga_prefs_save(void) {
                     (dolly_amiga_suppress_same_unit_warning()?PREFS_SUPPRESS_SAME_UNIT_WARNING:0u) |
                     (dolly_amiga_allow_outside_range()?PREFS_ALLOW_OUTSIDE_RANGE:0u) |
                     (dolly_amiga_mount_destination_default()?PREFS_MOUNT_DESTINATION_DEFAULT:0u) |
-                    (dolly_amiga_center_intuition_requesters()?PREFS_CENTER_INTUITION_REQUESTERS:0u));
+                    (dolly_amiga_center_intuition_requesters()?PREFS_CENTER_INTUITION_REQUESTERS:0u) |
+                    (dolly_amiga_continue_on_error()?PREFS_CONTINUE_ERROR:0u) |
+                    (dolly_amiga_retry_limit()<<PREFS_RETRY_SHIFT));
     put32(header+38,count);
     prefix=(size_t)((const char *)FilePart((STRPTR)prefs_path)-prefs_path);
     memcpy(drawer,prefs_path,prefix);

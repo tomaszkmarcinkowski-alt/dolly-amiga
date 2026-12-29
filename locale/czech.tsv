@@ -369,9 +369,9 @@ VET_RESTORE_FILE_VERIFIED	Soubor obnovy uložen a ověřen.
 VIEW_FIRST_SECTOR	První sektor
 VIEW_LAST_SECTOR	Poslední sektor
 VIEW_RETRIES	Opakování
-VIEW_SCAN_HINT	LBA nebo C/H/S (S od 1). Opakování: 0-255.
+VIEW_SCAN_HINT	LBA nebo C/H/S (S začíná od 1).
 VIEW_SCAN_PARAMS	Kontrola povrchu - Parametry
-VIEW_SCAN_BAD_INPUT	Zkontrolujte rozsah, pořadí sektorů a počet opakování.
+VIEW_SCAN_BAD_INPUT	Zkontrolujte rozsah a pořadí sektorů.
 VIEW_LOG_SAVED	Protokol kontroly uložen
 VIEW_LOG_UNAVAILABLE	Cíl existuje nebo není přístupný
 VIEW_LOG_STAGE_FAIL	Dočasný soubor protokolu nelze vytvořit
@@ -1151,3 +1151,11 @@ VET_SNAPSHOT_UNCERTAIN	Byl uložen nový soubor, ale po opětovném otevření s
 VET_SNAPSHOT_COPY_VERIFIED	Obnovená kopie byla ověřena. Zdroj i záloha zůstaly beze změny.
 XFER_PFS_RESIZE_CHECK	Kontrola alokace bloků a dat PFS/3...
 XFER_PFS_RESIZE_RECHECK	Opětovná kontrola dat PFS/3 před zápisem...
+DIALOG_HELP_RETRY	Globální počet opakování čtení (0-255).
+DIALOG_CONTINUE_ERROR	Pokračovat při chybě I/O
+DIALOG_HELP_CONTINUE_ERROR	Nuly místo nečitelných sektorů jen v surových kopiích.
+DIALOG_SALVAGE_WARNING	Po opakování budou nečitelné zdrojové sektory nahrazeny nulami. Může dojít ke ztrátě dat. Chyba zápisu operaci zastaví.
+MAIN_ZERO_FILLED	\nSektory nahrazené nulami: %lu. Viz protokol I/O.
+MAIN_SALVAGE_INCOMPLETE	Jde o poškozenou kopii, nikoli obnovu všech dat. Před použitím zkontrolujte protokol I/O.
+VIEW_SALVAGE_LOG	Dolly - Protokol obnovy I/O
+MAIN_IO_RETRIES	\nOpakování čtení: %lu.

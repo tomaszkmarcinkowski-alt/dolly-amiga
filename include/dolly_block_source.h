@@ -13,7 +13,9 @@ typedef enum DollyBlockStatus {
     DOLLY_BLOCK_EIO,
     DOLLY_BLOCK_ENOMEM,
     DOLLY_BLOCK_EUNSUPPORTED,
-    DOLLY_BLOCK_EDEVICE
+    DOLLY_BLOCK_EDEVICE,
+    /* Retryable, but no evidence that zero-filling a sector is safe. */
+    DOLLY_BLOCK_EAMBIGUOUS
 } DollyBlockStatus;
 
 typedef struct DollyBlockReadResult {

@@ -369,9 +369,9 @@ VET_RESTORE_FILE_VERIFIED	Återställningsfilen sparades och verifierades.
 VIEW_FIRST_SECTOR	Första sektorn
 VIEW_LAST_SECTOR	Sista sektorn
 VIEW_RETRIES	Omförsök
-VIEW_SCAN_HINT	LBA eller C/H/S (S börjar på 1). Omförsök: 0-255.
+VIEW_SCAN_HINT	LBA eller C/H/S (S börjar vid 1).
 VIEW_SCAN_PARAMS	Ytkontroll - Parametrar
-VIEW_SCAN_BAD_INPUT	Kontrollera intervall, sektorordning och antal omförsök.
+VIEW_SCAN_BAD_INPUT	Kontrollera område och sektorordning.
 VIEW_LOG_SAVED	Ytkontrollens logg sparad
 VIEW_LOG_UNAVAILABLE	Målet finns redan eller är otillgängligt
 VIEW_LOG_STAGE_FAIL	Kunde inte skapa tillfällig loggfil
@@ -1151,3 +1151,11 @@ VET_SNAPSHOT_UNCERTAIN	En ny fil sparades men kunde inte verifieras efter att de
 VET_SNAPSHOT_COPY_VERIFIED	Den återställda kopian verifierades. Källan och säkerhetskopian är oförändrade.
 XFER_PFS_RESIZE_CHECK	Kontrollerar blockallokering och data för PFS/3...
 XFER_PFS_RESIZE_RECHECK	Kontrollerar PFS/3-data igen före skrivning...
+DIALOG_HELP_RETRY	Globala omläsningsförsök (0-255).
+DIALOG_CONTINUE_ERROR	Fortsätt vid I/O-fel
+DIALOG_HELP_CONTINUE_ERROR	Nollfyll oläsbara sektorer endast i råkopior.
+DIALOG_SALVAGE_WARNING	Efter omförsök ersätts oläsbara källsektorer med nollor. Data kan gå förlorade. Skrivfel avbryter fortfarande åtgärden.
+MAIN_ZERO_FILLED	\nOläsbara sektorer ersatta med nollor: %lu. Se I/O-loggen.
+MAIN_SALVAGE_INCOMPLETE	Skadad kopia, inte en fullständig återställning. Kontrollera I/O-loggen före användning.
+VIEW_SALVAGE_LOG	Dolly - I/O-återställningslogg
+MAIN_IO_RETRIES	\nOmläsningsförsök: %lu.

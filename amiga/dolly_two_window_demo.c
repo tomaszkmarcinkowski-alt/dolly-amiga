@@ -594,7 +594,9 @@ static const char *image_source_name(void) {
 }
 static void release_transfer_state(void) {
     if(transfer) {
+        dolly_amiga_log_view_close();
         dolly_amiga_transfer_close(transfer);
+        dolly_surface_log_clear(&transfer->reader.log);
         free(transfer);
         transfer=NULL;
     }
@@ -739,6 +741,8 @@ static void update_main_status(void) {
             if(t->sfs_export_path[0])
                 snprintf(main_view.status_label,sizeof(main_view.status_label),
                          "SFS working image saved: %.35s",t->sfs_export_path);
+            else if(t->reader.errors)
+                text_copy(main_view.status_label,sizeof(main_view.status_label),DOLLY_TEXT(MAIN_READ_ERRORS));
             else if(t->mount_skipped) {
                 char summary[88];
                 snprintf(summary,sizeof(summary),
@@ -777,9 +781,11 @@ static void update_main_status(void) {
     else if(selected_operation==DOLLY_DEMO_CREATE_IMAGE && image_result && image.failure)
         text_copy(main_view.status_label,sizeof(main_view.status_label),image.failure);
     else if(selected_operation==DOLLY_DEMO_CREATE_IMAGE && image_result &&
-            operation.state==DOLLY_OP_COMPLETED)
-        snprintf(main_view.status_label,sizeof(main_view.status_label),
+            operation.state==DOLLY_OP_COMPLETED) {
+        if(image.reader.errors)text_copy(main_view.status_label,sizeof(main_view.status_label),DOLLY_TEXT(MAIN_READ_ERRORS));
+        else snprintf(main_view.status_label,sizeof(main_view.status_label),
                  "Copy complete: %.20s -> %.23s",image_source_name(),image.name);
+    }
     else if(selected_operation==DOLLY_DEMO_CREATE_IMAGE && image_result &&
             operation.state==DOLLY_OP_CANCELLED)
         text_copy(main_view.status_label,sizeof(main_view.status_label),DOLLY_TEXT(MAIN_IMAGE_CANCELLED));
@@ -956,19 +962,30 @@ static void append_u32(char **out,char *limit,unsigned long n) {
     while(p && *out<limit)
         *(*out)++=digits[--p];
 }
-static int log_available(void) {
-    return scan_result && surface.source_path[0] && !surface.source;
+static const DollySurfaceScan *operation_log(void) {
+    if(scan_result && surface.source_path[0] && !surface.source)return &surface;
+    if(image_result && image.reader.salvage_enabled && image.reader.errors && !dolly_image_active(&image))
+        return &image.reader;
+    if(transfer_result && transfer && transfer->reader.salvage_enabled &&
+       transfer->reader.errors && !transfer->opened)return &transfer->reader;
+    return NULL;
 }
+static int log_available(void) { return operation_log()!=NULL; }
 static const char *log_outcome(void) {
-    if(surface.failure)return surface.failure;
-    return surface.processed==surface.total?"Completed":"Stopped";
+    const DollySurfaceScan *log=operation_log();
+    if(!log)return "";
+    if(log->failure)return log->failure;
+    if(image_result && image.failure)return image.failure;
+    if(transfer_result && transfer->failure)return transfer->failure;
+    return log->processed==log->total?(log->errors?"Completed with read errors":"Completed"):"Stopped";
 }
 static int counter_available(void) {
     return operation.state==DOLLY_OP_RUNNING || operation.state==DOLLY_OP_PAUSED ||
            (operation.total_blocks &&
             ((scan_result && selected_operation==DOLLY_DEMO_SCAN) ||
              (image_result && selected_operation==DOLLY_DEMO_CREATE_IMAGE) ||
-             (conversion_result && converting_files())));
+             (conversion_result && converting_files()) ||
+             (transfer_result && transfer && transfer->reader.errors)));
 }
 static int bitmap_progress=-1;
 
@@ -1947,7 +1964,22 @@ static MAIN_UI_SIZE void format_operation_summary(char text[OPERATION_SUMMARY_SI
                      t->hfs_projection?"HFS projection":t->whole_apple?"Apple disk":"IFF DOLY",checked);
         }
     }
-    if((image_result || conversion_result) && strcmp(result,"Completed")==0) {
+    const unsigned long zeroed=image_result?(unsigned long)image.reader.errors:
+        transfer_result?(unsigned long)t->reader.errors:0;
+    const unsigned long read_retries=image_result?(unsigned long)image.reader.retries:
+        transfer_result?(unsigned long)t->reader.retries:0;
+    if(read_retries) {
+        used=strlen(text);
+        snprintf(text+used,OPERATION_SUMMARY_SIZE-used,
+                 DOLLY_FORMAT(MAIN_IO_RETRIES,"\nRead retries: %lu."),read_retries);
+    }
+    if(zeroed) {
+        used=strlen(text);
+        snprintf(text+used,OPERATION_SUMMARY_SIZE-used,
+                 DOLLY_FORMAT(MAIN_ZERO_FILLED,"\nUnreadable sectors replaced with zeros: %lu. See I/O log."),zeroed);
+    }
+    if((image_result || conversion_result) && (!strcmp(result,"Completed") ||
+                    !strcmp(result,"Completed with read errors"))) {
         dolly_surface_log_decimal(byte_count,conversion_result?conversion.output_bytes:image.closed_bytes);
         used=strlen(text);
         snprintf(text+used,OPERATION_SUMMARY_SIZE-used,DOLLY_FORMAT(MAIN_OUTPUT_BYTES,"\nOutput file bytes: %s."),byte_count);
@@ -2053,6 +2085,7 @@ static MAIN_UI_SIZE void begin_checkpoint_resume(void) {
         copy_mode=0;
         total=transfer->job.bytes/transfer->target.sector_bytes;
     } else {
+        dolly_amiga_log_view_close();
         if(!dolly_image_resume_open(&image,&imaging,parent)) {
             if(image.failure)
                 dolly_warnings_blocked(parent,DOLLY_TEXT(MAIN_RESUME_BLOCKED),image.failure);
@@ -2392,7 +2425,7 @@ static void process_view(DollyDemoView *v,int main_window,int *quit) {
             dolly_amiga_easy_request(v->window,"Dolly",DOLLY_TEXT(MAIN_CANT_ABOUT),"OK",NULL,NULL);
         if(!main_window && id==SHEEP_PAUSE_ID && operation_active())toggle_pause();
         if(!main_window && id==SHEEP_LOG_ID && log_available() &&
-           !dolly_amiga_log_view_open(public_screen,&surface,log_outcome()))
+           !dolly_amiga_log_view_open(public_screen,operation_log(),log_outcome()))
             dolly_amiga_easy_request(v->window,"Dolly",DOLLY_TEXT(MAIN_CANT_LOG),"OK",NULL,NULL);
         if(hide)break;
     }
@@ -2607,7 +2640,8 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                 sheep_mark_cells(fault_total,fault_at,1,'X');
             }
             (void)dolly_operation_progress(&operation,
-                   transfer->job.processed/transfer->target.sector_bytes,transfer->failure?1u:0u,0);
+                   transfer->job.processed/transfer->target.sector_bytes,
+                   transfer->reader.errors+(transfer->failure && transfer->reader.errors!=UINT32_MAX?1u:0u),transfer->reader.retries);
             if(finished) {
                 if(transfer->sfs_export_path[0]) {
                     dolly_amiga_transfer_close(transfer);
@@ -2633,7 +2667,9 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                 }
                 if(!transfer->failure && !transfer->sfs_export_path[0]) {
                     progress_view_update(old,0);
-                    if(transfer->shapeshifter_320 || transfer->image.apple_template || transfer->hfs_projection || transfer->whole_apple)
+                    if(transfer->reader.errors)
+                        show_operation_summary("Completed with read errors",DOLLY_TEXT(MAIN_SALVAGE_INCOMPLETE));
+                    else if(transfer->shapeshifter_320 || transfer->image.apple_template || transfer->hfs_projection || transfer->whole_apple)
                         show_operation_summary("Completed",NULL);
                     else {
                         char summary[OPERATION_SUMMARY_SIZE];
@@ -2647,6 +2683,7 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                 dolly_amiga_transfer_close(transfer);
                 (void)dolly_operation_finish(&operation,transfer->failure==NULL);
                 refresh_main_selection();
+                if(transfer->reader.errors)(void)dolly_amiga_log_view_open(public_screen,operation_log(),log_outcome());
             }
             if(sheep_view.window && was_validating!=validating_restore()) {
                 draw_full(&sheep_view,0);
@@ -2674,10 +2711,11 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
                 }
             }
             if(image.failure || !dolly_image_active(&image))finish_operation_timing();
-            if(image.reader.processed<operation.completed_blocks)
+            if(image.reader.processed<operation.completed_blocks) {
                 (void)dolly_operation_rewind(&operation,image.reader.processed);
-            else
-                (void)dolly_operation_progress(&operation,image.reader.processed,0,0);
+                operation.errors=image.reader.errors;
+            }
+            (void)dolly_operation_progress(&operation,image.reader.processed,image.reader.errors,image.reader.retries);
             int reviewed=0;
             if(image.failure && dolly_image_active(&image)) {
                 const char *detail=image.failure;
@@ -2696,7 +2734,11 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
             }
             progress_view_update(old,0);
             if(!dolly_image_active(&image) && !reviewed)
-                show_operation_summary(image.failure?"Failed":"Completed",image.failure);
+                show_operation_summary(image.failure?"Failed":
+                    image.reader.errors?"Completed with read errors":"Completed",
+                    image.failure?image.failure:image.reader.errors?DOLLY_TEXT(MAIN_SALVAGE_INCOMPLETE):NULL);
+            if(!dolly_image_active(&image) && image.reader.errors)
+                (void)dolly_amiga_log_view_open(public_screen,operation_log(),log_outcome());
         } else if(!quit && surface.source && operation.state==DOLLY_OP_RUNNING) {
             unsigned old=sheep_progress();
             uint32_t errors=surface.errors;
@@ -2734,7 +2776,7 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
             dolly_amiga_fonts_apply();
             if(!open_main_with_fallback())goto cleanup;
             if(counter_open)show_sheep();
-            if(log_open)dolly_amiga_log_view_open(public_screen,&surface,log_outcome());
+            if(log_open)dolly_amiga_log_view_open(public_screen,operation_log(),log_outcome());
             if(endpoint_picker) {
                 dolly_picker_refresh_font(endpoint_picker);
                 if(!endpoint_picker->window) {
@@ -2751,9 +2793,10 @@ static __attribute__((noinline)) int run_dolly(int argc,char **argv) {
 cleanup:
     close_operation_clock();
     release_transfer_state();
-    dolly_image_cancel(&image);
-    dolly_amiga_convert_cancel(&conversion);
     dolly_amiga_log_view_close();
+    dolly_image_cancel(&image);
+    dolly_surface_log_clear(&image.reader.log);
+    dolly_amiga_convert_cancel(&conversion);
     dolly_surface_close(&surface);
     dolly_surface_log_clear(&surface.log);
     dolly_inventory_view_close();

@@ -16,6 +16,7 @@ typedef struct DollyAmigaWriteTarget {
     uint32_t sector_bytes,max_transfer;
     uint32_t dma_mask,dma_alignment;
     int nsd64; /* READ64 and WRITE64 qualified on request */
+    unsigned retry_limit; /* readback only: never blindly retry writes */
 } DollyAmigaWriteTarget;
 
 /* Absolute, sector-aligned read using the qualified target handle and DMA buffer. */

@@ -369,9 +369,9 @@ VET_RESTORE_FILE_VERIFIED	Plik przywracania zapisany i zweryfikowany.
 VIEW_FIRST_SECTOR	Pierwszy sektor
 VIEW_LAST_SECTOR	Ostatni sektor
 VIEW_RETRIES	Ponowienia
-VIEW_SCAN_HINT	LBA lub C/H/S (S od 1). Ponowienia: 0-255.
+VIEW_SCAN_HINT	LBA lub C/H/S (S od 1).
 VIEW_SCAN_PARAMS	Skan powierzchni - Parametry
-VIEW_SCAN_BAD_INPUT	Sprawdź zakres, kolejność sektorów i liczbę ponowień.
+VIEW_SCAN_BAD_INPUT	Sprawdź zakres i kolejność sektorów.
 VIEW_LOG_SAVED	Zapisano dziennik skanu
 VIEW_LOG_UNAVAILABLE	Cel już istnieje lub jest niedostępny
 VIEW_LOG_STAGE_FAIL	Nie można utworzyć pliku tymczasowego dziennika
@@ -1151,3 +1151,11 @@ VET_SNAPSHOT_UNCERTAIN	Zapisano nowy plik, ale po ponownym otwarciu nie udało s
 VET_SNAPSHOT_COPY_VERIFIED	Zweryfikowano odzyskaną kopię. Źródło i kopia metadanych pozostały bez zmian.
 XFER_PFS_RESIZE_CHECK	Sprawdzanie przydziału bloków i danych PFS/3...
 XFER_PFS_RESIZE_RECHECK	Ponowne sprawdzanie danych PFS/3 przed zapisem...
+DIALOG_HELP_RETRY	Globalna liczba ponowień odczytu (0-255).
+DIALOG_CONTINUE_ERROR	Kontynuuj po błędzie I/O
+DIALOG_HELP_CONTINUE_ERROR	Zeruje nieczytelne sektory tylko w kopiach surowych.
+DIALOG_SALVAGE_WARNING	Po ponowieniach nieczytelne sektory źródła zostaną zastąpione zerami. Dane mogą zostać utracone. Błąd zapisu nadal przerwie operację.
+MAIN_ZERO_FILLED	\nNieczytelne sektory zastąpione zerami: %lu. Sprawdź log I/O.
+MAIN_SALVAGE_INCOMPLETE	To uszkodzona kopia, nie pełne odzyskanie danych. Przed użyciem sprawdź log I/O.
+VIEW_SALVAGE_LOG	Dolly - Log odzyskiwania I/O
+MAIN_IO_RETRIES	\nPonowienia odczytu: %lu.

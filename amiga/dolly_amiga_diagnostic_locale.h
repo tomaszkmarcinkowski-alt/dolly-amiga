@@ -15,6 +15,7 @@ static inline const char *dolly_amiga_block_diagnostic(DollyBlockStatus status)
     case DOLLY_BLOCK_EIO: return DOLLY_TEXT(DIAG_IO);
     case DOLLY_BLOCK_ENOMEM: return DOLLY_TEXT(DIAG_MEMORY);
     case DOLLY_BLOCK_EUNSUPPORTED: return DOLLY_TEXT(DIAG_UNSUPPORTED);
+    case DOLLY_BLOCK_EAMBIGUOUS:
     case DOLLY_BLOCK_EDEVICE: return DOLLY_TEXT(DIAG_DEVICE);
     default: return DOLLY_TEXT(DIAG_UNKNOWN);
     }

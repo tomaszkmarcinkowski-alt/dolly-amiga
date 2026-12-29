@@ -72,6 +72,44 @@ the block writer reads each written batch back after flushing and compares
 it byte for byte against the input. Connecting the native adapter and
 this setting to Restore is pending. See [Device writes](DEVICE_WRITE.md).
 
+## Global read retry and damage-tolerant imaging (I/O test build)
+
+Settings → I/O contains **Retries** (0–255 additional attempts, default 1)
+and **Continue on I/O error** (default off). The retry count applies to
+device reads during imaging, copy, readback, partition inspection and recovery.
+Surface Scan has no separate retry field: its existing per-sector retry step
+and event log use the global count, with no second nested retry loop.
+
+If Continue is enabled, Create Image (RAW, HDF or IFF DOLY, including split
+output) and untransformed raw sector Copy request explicit approval. A failed
+read batch is isolated down to individual sectors. Already read data is retained;
+only a sector still unreadable after retries is replaced with zeros. The operation
+keeps the original byte offsets. It reports completion with read errors, a count
+and a saveable log of the absolute LBA ranges replaced. A damaged raw clone is
+not automatically renamed or mounted. Adjacent errors are coalesced in the log;
+if memory is exhausted, the report explicitly indicates omitted events.
+
+For raw Amiga devices, only explicit sector/header failures and current
+SCSI MEDIUM ERROR sense (on the existing qualified direct READ(10) path)
+are eligible for zero-fill. A successful but short device transfer, a DMA,
+phase or parity error, hardware or deferred SCSI sense, generic driver status
+without sense, and unrecognized failures are ambiguous: retry without
+zero-fill, then stop if the same request fails. An unavailable target,
+media change or reset, invalid command/address, memory failure and other
+definitive fatal failures stop immediately. Surface Scan retries ambiguous
+requests without marking sectors unreadable; persistent ambiguity aborts its
+scan. Some physical SCSI drivers expose only generic status for damaged media;
+these now stop rather than invent data without evidence of a sector failure.
+
+The retry limit applies to reads, including verification reads, not blind
+replay of writes or flushes with uncertain results. Write failures, media
+changes, unsupported commands, failed source guards and invalid extents remain
+fatal. Filesystem metadata inspection/repair, Smart Copy, resize, guarded Apple
+whole-disk validation and checkpoint revalidation remain strict. Continue is
+not applied to resumed operations that require exact previous source data.
+Do not use a damaged copy as a verified backup. Start with only 1–3 retries on a
+failing drive; driver timeouts may make additional attempts very slow.
+
 ## Preferences file
 
 The default is `ENVARC:dolly.prefs`. From Workbench, set the icon
@@ -82,12 +120,14 @@ or an unsupported schema version displays a system requester and
 ignores the entire file.
 
 The file is an Amiga IFF `FORM PREF` with a six-byte `PRHD` chunk
-and Dolly's `DOIO` and `DFNT` chunks. The first byte of PRHD is the schema
-version, currently 7. DOIO contains a 32-bit global flags field (bit 0 enables
+and Dolly's `DOIO`, `DFNT` and `DLFT` chunks. The first byte of PRHD is the schema
+version, currently 11. Version 10 preferences are accepted with default retry/continue settings;
+saving writes version 11. Older releases do not load version 11. DOIO contains a 32-bit global flags field (bit 0 enables
 the legacy-limit override, bit 1 enables write verification, bit 2 hides
 the same-device speed warning, bit 3 is reserved for the retired Restore
 compatibility setting, bit 4 allows source partitions outside driver capacity,
-and bit 5 preselects **Mount destination volumes** in Warning Review), a 32-bit
+bit 5 preselects **Mount destination volumes** in Warning Review, bit 6 centers
+Intuition requesters, bit 7 enables Continue, and bits 8–15 contain Retries), a 32-bit
 record count, and up to 64 fixed records. Each record contains a
 60-byte NUL-terminated driver name followed by five 32-bit fields:
 unit, presence flags, Mask, BufMemType and MaxTransfer. IFF integers

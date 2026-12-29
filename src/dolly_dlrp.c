@@ -226,7 +226,7 @@ DollyDlrpStatus dolly_dlrp_read_transfer(DollyDlrpRead read,void *context,uint32
        r->batch_bytes>32768 || r->batch_bytes%r->sector_bytes || be32(head+16)>1 ||
        r->committed>=r->bytes || r->bytes%r->sector_bytes || r->committed%r->batch_bytes ||
        (state!=DOLLY_RESTORE_READ_FAILED && state!=DOLLY_RESTORE_WRITE_FAILED) ||
-       read_status>DOLLY_BLOCK_EDEVICE || write_status>DOLLY_WRITE_COMPLETE ||
+       read_status>DOLLY_BLOCK_EAMBIGUOUS || write_status>DOLLY_WRITE_COMPLETE ||
        !transfer_extent(&r->source,src,r->sector_bytes,r->restoring) ||
        !transfer_extent(&r->target,dst,r->sector_bytes,0) ||
        (!r->restoring && r->source.length!=r->target.length) ||

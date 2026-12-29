@@ -2,6 +2,7 @@
 #define DOLLY_AMIGA_IO_SETTINGS_H
 #include "dolly_amiga_physical_catalog.h"
 #include "dolly_endpoint.h"
+#include "dolly_amiga_retry_settings.h"
 #define DOLLY_PREFS_MAX 64u
 struct Screen;
 DollyIoHints dolly_amiga_io_override(const DollyPhysicalEntry *device);

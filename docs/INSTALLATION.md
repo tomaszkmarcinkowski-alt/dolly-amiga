@@ -1,5 +1,16 @@
 # Installation and directory conventions — Dolly
 
+## Install Dolly Alpha 13 I/O Test 13.3 (test candidate)
+
+Extract `Dolly-Alpha13-IO-Test-13.3-m68k.lha` to a **fresh** Amiga
+drawer. Keep Dolly, all six matching plugins, Catalogs and CatalogVariants
+together. The default `Dolly.info` is the approved GlowIcons variant; optional
+Standard and MagicWB tool icons are in `Icons/`. These existing icon assets
+were checked structurally but not requalified at runtime for this candidate.
+Copy existing preferences to a separate file before using this build; see
+[the I/O test notes](RELEASE_ALPHA13_IO_TEST.md). Do not use the test package
+as a verified backup tool until native and physical SCSI qualification.
+
 ## Install Dolly Alpha 13
 
 1. Download the [MC68000 LHA](https://github.com/tomaszkmarcinkowski-alt/dolly-amiga/releases/download/v0.1.0-alpha.13/Dolly-Alpha13-m68k.lha)

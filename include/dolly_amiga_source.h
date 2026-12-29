@@ -27,6 +27,8 @@ typedef struct DollyAmigaDeviceOptions {
     uint32_t buffer_memory;    /* validated AllocMem memory-type flags */
     uint8_t require_rom_scsi;   /* verify the actual Kickstart driver and use Chip RAM */
     uint8_t bypass_legacy_scsi_limit; /* still require an advertised large-offset command */
+    unsigned retry_limit; /* additional attempts per failed read; zero for scan engine */
+    uint32_t *retry_count; /* optional borrowed per-operation counter */
 } DollyAmigaDeviceOptions;
 /* Identify the opened scsi.device before using a stock Kickstart profile. */
 struct IORequest;

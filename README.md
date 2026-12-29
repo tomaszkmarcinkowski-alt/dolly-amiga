@@ -14,6 +14,8 @@ Dolly is a disk imaging, cloning and diagnostics utility for classic Amiga compu
 
 The new native SFS relocation path requires 512-byte filesystem blocks.
 No physical-Amiga or AmigaOS 2.x runtime qualification is claimed for Alpha 13.
+The separate **Alpha 13 I/O Test 13.3** candidate adds global read retries and opt-in zero-fill recovery for raw imaging and sector copy, and distinguishes confirmed media faults from transport and ambiguous device failures. See [I/O test release notes](docs/RELEASE_ALPHA13_IO_TEST.md) and [I/O recovery settings](docs/AMIGA_IO.md#global-read-retry-and-damage-tolerant-imaging-io-test-build). Physical SCSI and native runtime validation are still pending.
+
 Work on copies. See [supported configurations and limits](docs/RELEASE_ALPHA13.md).
 
 ## What's new in Alpha 12

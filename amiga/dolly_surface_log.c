@@ -12,6 +12,14 @@ void dolly_surface_log_add(DollySurfaceLog *log,DollySurfaceEventKind kind,
         ++log->omitted;
         return;
     }
+    if(kind==DOLLY_SURFACE_ZERO_FILLED && page && page->count) {
+        event=&page->entries[page->count-1u];
+        if(event->kind==kind && event->status==status && lba>=event->lba &&
+           lba-event->lba==event->sectors && sectors<=UINT32_MAX-event->sectors) {
+            event->sectors+=sectors;
+            return;
+        }
+    }
     if(!page || page->count==DOLLY_LOG_PAGE_SIZE) {
         page=calloc(1,sizeof(*page));
         if(!page) {
@@ -39,13 +47,44 @@ void dolly_surface_log_clear(DollySurfaceLog *log) {
     log->first=log->last=NULL;
     log->omitted=0;
 }
+void dolly_surface_log_discard_from(DollySurfaceLog *log,uint64_t lba) {
+    DollySurfaceLogPage *page;
+    for(page=log->first;page;page=page->next) {
+        unsigned i;
+        int shortened=0;
+        for(i=0;i<page->count;++i) {
+            DollySurfaceEvent *e=&page->entries[i];
+            if(e->lba>=lba)break;
+            if(lba-e->lba<e->sectors) {
+                e->sectors=(uint32_t)(lba-e->lba);
+                ++i;shortened=1;
+                break;
+            }
+        }
+        if(i==page->count && !shortened)continue;
+        DollySurfaceLogPage *next=page->next;
+        page->count=i;page->next=NULL;log->last=page;
+        if(!i) {
+            log->last=page->previous;
+            if(log->last)log->last->next=NULL;
+            else log->first=NULL;
+            free(page);
+        }
+        while(next) {
+            DollySurfaceLogPage *following=next->next;
+            free(next);next=following;
+        }
+        /* Preserve the omitted flag: an incomplete prefix stays incomplete. */
+        return;
+    }
+}
 void dolly_surface_log_decimal(char out[21],uint64_t value) {
     dolly_format_decimal(out,value);
 }
 void dolly_surface_log_line(char line[DOLLY_LOG_LINE_SIZE],
                             const DollySurfaceEvent *event,const DollyMediaGeometry *geometry) {
     static const char *const names[]={
-        "Batch failed","Retry","Recovered","Unreadable","Scan aborted"
+        "Batch failed","Retry","Recovered","Unreadable","Scan aborted","Zero-filled"
     };
     const char *name=names[event->kind];
     char lba[21],chs[40],range[32]="";

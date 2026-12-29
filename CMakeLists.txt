@@ -256,7 +256,7 @@ if(DOLLY_NATIVE_ONLY)
   endif()
   # Real Intuition screen smoke, AmigaOS 2.x+ only. No device I/O.
   if(DOLLY_NATIVE_M68000)
-    add_library(dollyamigawrite STATIC amiga/dolly_amiga_write.c src/dolly_dma_policy.c)
+    add_library(dollyamigawrite STATIC amiga/dolly_amiga_write.c amiga/dolly_amiga_retry_settings.c src/dolly_dma_policy.c)
     target_include_directories(dollyamigawrite PUBLIC ${PROJECT_SOURCE_DIR}/amiga)
     target_compile_options(dollyamigawrite PRIVATE -m68000 -Wall -Wextra -Wpedantic -Werror)
     target_link_libraries(dollyamigawrite PUBLIC dollyblocktarget)
@@ -527,7 +527,7 @@ if(DOLLY_NATIVE_ONLY)
       amiga/dolly_amiga_device_query.c
       amiga/dolly_amiga_partition_scan.c
       amiga/dolly_amiga_inventory_view.c
-      amiga/dolly_amiga_surface_scan.c amiga/dolly_amiga_source.c
+      amiga/dolly_amiga_surface_scan.c amiga/dolly_amiga_source.c src/dolly_read_salvage.c
       amiga/dolly_amiga_scan_options.c src/dolly_scan_range.c
       amiga/dolly_surface_log.c amiga/dolly_amiga_log_view.c
       amiga/dolly_amiga_clipboard.c amiga/dolly_amiga_image.c
@@ -753,6 +753,18 @@ target_include_directories(test-amiga-mock PRIVATE
   ${PROJECT_SOURCE_DIR}/tests/amiga_mock ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/amiga)
 target_link_libraries(test-amiga-mock PRIVATE dollyblock dollyioplan dollydma)
 add_test(NAME amiga_exec_mock COMMAND test-amiga-mock)
+add_executable(test-read-salvage tests/test_read_salvage.c src/dolly_read_salvage.c)
+target_include_directories(test-read-salvage PRIVATE ${PROJECT_SOURCE_DIR}/include)
+add_test(NAME read_salvage COMMAND test-read-salvage)
+add_executable(test-amiga-retry-salvage tests/test_amiga_retry_salvage.c
+  tests/amiga_mock/amiga_mock_exec.c amiga/dolly_amiga_source.c src/dolly_read_salvage.c)
+target_compile_definitions(test-amiga-retry-salvage PRIVATE DOLLY_AMIGA_MOCK)
+target_include_directories(test-amiga-retry-salvage PRIVATE
+  ${PROJECT_SOURCE_DIR}/tests/amiga_mock ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/amiga)
+target_link_libraries(test-amiga-retry-salvage PRIVATE dollyblock dollyioplan dollydma)
+target_compile_options(test-amiga-retry-salvage PRIVATE -UNDEBUG)
+add_test(NAME amiga_retry_salvage_classification COMMAND test-amiga-retry-salvage)
+
 add_executable(test-amiga-write tests/test_amiga_write_mock.c amiga/dolly_amiga_write.c
   src/dolly_clone_names.c)
 target_compile_definitions(test-amiga-write PRIVATE DOLLY_AMIGA_MOCK)

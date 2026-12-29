@@ -19,6 +19,7 @@ typedef struct DollySurfaceScan {
     uint32_t rdb_heads,rdb_blocks_per_track,rdb_sector_origin,rdb_low_cyl,rdb_high_cyl;
     unsigned is_rdb_partition,rdb_overlaps_reserved,rdb_automount;
     unsigned retry_pending,max_retries;
+    int salvage_enabled; /* only on confirmed, untransformed payload copies */
     struct DollyReadGuard *mount_guard;
     const char *failure;
     DollySurfaceLog log;
@@ -50,6 +51,8 @@ int dolly_amiga_scan_options(DollySurfaceScan *scan,struct Window *parent,
                             const DollyMediaGeometry *geometry);
 DollyBlockReadResult dolly_surface_read(DollySurfaceScan *scan,uint64_t offset,
                                        void *buffer,size_t bytes);
+DollyBlockReadResult dolly_surface_payload_read(DollySurfaceScan *scan,uint64_t offset,
+                                               void *buffer,size_t bytes);
 void dolly_surface_step(DollySurfaceScan *scan);
 /* Close releases device resources and retains the completed log.
  * Clear scan->log when discarding the scan or shutting down. */

@@ -1,4 +1,5 @@
 #include "dolly_amiga_locale.h"
+#include "dolly_amiga_retry_settings.h"
 #include "dolly_amiga_image.h"
 #include "dolly_apple_media.h"
 #include "dolly_amiga_requester.h"
@@ -180,6 +181,7 @@ static int open_part(DollyAmigaImage *image) {
     BPTR previous;
     uint64_t sectors=reader->total-reader->processed;
     image->part_start=reader->processed;
+    image->part_errors=reader->errors;
     image->part_opened=0;
     if(image->split) {
         if(sectors>image->part_sectors)sectors=image->part_sectors;
@@ -385,6 +387,8 @@ TRANSFER_UI_SIZE static int find_split_destination(DollyAmigaImage *image) {
             use_split_drawer(image,next);
         }
         reader->processed=image->part_start;
+        reader->errors=image->part_errors;
+        dolly_surface_log_discard_from(&reader->log,reader->first_lba+reader->processed);
         if((opened=open_part(image)))break;
     }
     dolly_warnings_clear(&warnings);
@@ -668,6 +672,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
     int needs_split;
     DollyWarnings warnings={0},layout={0};
     dolly_image_cancel(image);
+    dolly_surface_log_clear(&image->reader.log);
     memset(image,0,sizeof(*image));
     image->parent=parent;
     image->failure="Choose RAW, HDF or IFF DOLY output.";
@@ -802,6 +807,15 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
         free(layout.choices);
         layout.choices=NULL;
     }
+    int salvage=dolly_amiga_continue_on_error();
+#ifdef DOLLY_QA_SHAPESHIFTER_RESIZE
+    if(image->hfs_sectors)salvage=0;
+#endif
+    if(salvage && !dolly_warning_add(&warnings,DOLLY_TEXT(DIALOG_CONTINUE_ERROR),
+        DOLLY_TEXT(DIALOG_SALVAGE_WARNING),DOLLY_TEXT(XFER_PROCEED))) {
+        image->failure="Cannot collect unreadable-sector warning.";
+        goto fail;
+    }
     if(!dolly_amiga_guard_read(&image->reader.mount_guard,parent,
                    &image->reader.device,partition_start,partition_bytes,image->drawer)) {
         image->failure="Cannot prepare source filesystem inhibition.";
@@ -840,6 +854,7 @@ int dolly_image_open(DollyAmigaImage *image,const DollyEndpoint *source,
         apple=NULL;
     }
 
+    image->reader.salvage_enabled=salvage;
     if(image->split) {
         static uint16_t sequence;
         struct DateStamp stamp;
@@ -983,6 +998,7 @@ int dolly_image_resume_open(DollyAmigaImage *image,const DollyDlrpImageResume *r
     ULONG unit;
     const char *tail;
     dolly_image_cancel(image);
+    dolly_surface_log_clear(&image->reader.log);
     memset(image,0,sizeof(*image));
     image->parent=parent;
     review->window_title="Dolly - Resume image";
@@ -1158,7 +1174,8 @@ void dolly_image_step(DollyAmigaImage *image) {
     if(!sectors)sectors=1;
     if(sectors>remaining)sectors=(uint32_t)remaining;
     bytes=(size_t)sectors*reader->sector_bytes;
-    result=dolly_surface_read(reader,lba*reader->sector_bytes,
+    result=image->resume_buffer?dolly_surface_read(reader,lba*reader->sector_bytes,
+                            reader->buffer,bytes):dolly_surface_payload_read(reader,lba*reader->sector_bytes,
                             reader->buffer,bytes);
     if(result.status!=DOLLY_BLOCK_OK || result.bytes_read!=bytes) {
         char position[21];

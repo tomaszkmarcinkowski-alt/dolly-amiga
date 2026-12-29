@@ -172,7 +172,7 @@ static DollyBlockReadResult read_extent(void *context,uint64_t offset,
                                        void *data,size_t bytes) {
     DollyAmigaTransfer *transfer=context;
     DollySurfaceScan *source=&transfer->reader;
-    DollyBlockReadResult result=dolly_surface_read(source,start_of(source)+offset,data,bytes);
+    DollyBlockReadResult result=dolly_surface_payload_read(source,start_of(source)+offset,data,bytes);
     if(result.status!=DOLLY_BLOCK_OK && source->failure)transfer->failure=source->failure;
     return result;
 }
@@ -500,7 +500,6 @@ static void close_transfer_io(DollyAmigaTransfer *t) {
     dolly_block_close(t->copy_extent);
     dolly_amiga_restore_source_close(&t->image);
     dolly_surface_close(&t->reader);
-    dolly_surface_log_clear(&t->reader.log);
     t->request=NULL;
     t->port=NULL;
     t->target.bounce=NULL;
@@ -1613,6 +1612,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
         source->kind==DOLLY_ENDPOINT_PARTITION && destination->kind==DOLLY_ENDPOINT_UNIT &&
         source->selected_rdb_dos_type==UINT32_C(0x48465300);
     dolly_amiga_transfer_close(t);
+    dolly_surface_log_clear(&t->reader.log);
     memset(t,0,sizeof(*t));
     t->restoring=restore;
     t->resizing=resize||hfs_clone;
@@ -1659,6 +1659,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
     t->target.length=length_of(disk);
     t->target.capacity=disk->geometry.block_count*disk->sector_bytes;
     t->target.sector_bytes=disk->sector_bytes;
+    t->target.retry_limit=dolly_amiga_retry_limit();
     if(disk->is_rdb_partition) {
         t->target_partition_dos_type=disk->rdb_dos_type;
         t->target_rdb=plugin_rdb_geometry(disk);
@@ -2502,6 +2503,15 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             goto fail;
         }
     }
+    const int salvage=dolly_amiga_continue_on_error() && !restore && !smart && !resize &&
+        !hfs_clone && !apm_copy && !device_disk_to_apple && !whole_apple && !resume &&
+        !t->hfs_projection && !t->shapeshifter_320 && !plugin_requirements &&
+        !t->apple_selection.entry && input==t->copy_extent;
+    if(salvage && !dolly_warning_add(&warnings,DOLLY_TEXT(DIALOG_CONTINUE_ERROR),
+            DOLLY_TEXT(DIALOG_SALVAGE_WARNING),DOLLY_TEXT(XFER_PROCEED))) {
+        problem="Cannot collect unreadable-sector warning.";
+        goto fail;
+    }
     write_warning=dolly_warning_add(&warnings,t->shapeshifter_320?DOLLY_TEXT(XFER_SHAPE_REQUIRED):
                                     resize?DOLLY_TEXT(XFER_CLONE_PLAN):
                                     smart?DOLLY_TEXT(XFER_SMART_PLAN):resume?DOLLY_TEXT(XFER_RESUME_PLAN):DOLLY_TEXT(XFER_OVERWRITE),
@@ -2785,6 +2795,7 @@ static int open_transfer(DollyAmigaTransfer *t,struct Window *parent,
             }
             t->may_have_written=resume->committed || resume->uncertain;
         }
+        t->reader.salvage_enabled=salvage;
         free(disk);
         return 1;
     }
@@ -2877,6 +2888,7 @@ static DollyBlockReadResult read_guarded_resize_target(void *context,uint64_t of
 
 void dolly_amiga_transfer_step(DollyAmigaTransfer *t) {
     DollyRestoreTransferState state=dolly_restore_transfer_step(&t->job,t->buffer,t->target.bounce_bytes);
+    if(t->reader.salvage_enabled)t->reader.processed=t->job.processed/t->target.sector_bytes;
     if(state==DOLLY_RESTORE_FINISHED && t->sfs_export) {
         t->failure=dolly_amiga_raw_output_close(&t->sfs_export,1);
         if(t->failure)t->job.state=DOLLY_RESTORE_WRITE_FAILED;
@@ -3422,6 +3434,7 @@ static void mount_clone_destinations(DollyAmigaTransfer *t,DollyNativePartitionM
         if(candidates[i].root_bytes>buffer_bytes)buffer_bytes=candidates[i].root_bytes;
     buffer=malloc(buffer_bytes);
     details=malloc(2048);
+    opts.retry_limit=dolly_amiga_retry_limit();
     opts.device_name=t->device.driver;
     opts.unit=t->device.unit;
     opts.capacity_bytes=t->target.capacity;

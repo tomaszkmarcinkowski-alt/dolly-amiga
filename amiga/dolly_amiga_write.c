@@ -1,6 +1,7 @@
 #include "dolly_amiga_write.h"
 #include "dolly_dma_policy.h"
 #include "dolly_io_plan.h"
+#include "dolly_amiga_read_request.h"
 #include <string.h>
 #ifdef DOLLY_AMIGA_MOCK
 #include "amiga_mock_exec.h"
@@ -56,12 +57,9 @@ DollyBlockReadResult dolly_amiga_write_target_read(const DollyAmigaWriteTarget *
     result.status=dolly_io_plan_read(offset,bytes,target->sector_bytes,
                                     target->max_transfer,target->nsd64,&plan);
     if(result.status!=DOLLY_BLOCK_OK)return result;
-    result.status=submit(target->request,plan.command,offset,target->bounce,bytes);
+    result.status=dolly_amiga_read_request(target->request,(UWORD)plan.command,offset,
+        target->bounce,bytes,target->retry_limit,NULL);
     if(result.status!=DOLLY_BLOCK_OK)return result;
-    if(target->request->io_Actual!=bytes) {
-        result.status=DOLLY_BLOCK_ESHORT;
-        return result;
-    }
     if(data!=target->bounce)memcpy(data,target->bounce,bytes);
     result.bytes_read=bytes;
     return result;

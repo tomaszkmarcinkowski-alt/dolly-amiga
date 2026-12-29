@@ -112,7 +112,7 @@ static void test_reviewed_rdb_snapshot(void) {
     struct IOStdReq request;
     unsigned char reviewed[sizeof(rdb.disk)];
     const DollyAmigaWriteTarget target={
-        &request,bounce,sizeof(bounce),sizeof(reviewed),0,sizeof(reviewed),512,512,0x00fffffe,2,0
+        &request,bounce,sizeof(bounce),sizeof(reviewed),0,sizeof(reviewed),512,512,0x00fffffe,2,0,0
     };
     memset(&rdb,0,sizeof(rdb));
     rdb.active=1;
@@ -158,7 +158,7 @@ static void test_rdb_commit(void) {
     struct IOStdReq request;
     unsigned char original[sizeof(rdb.disk)],replacement[RDB_BYTES];
     const DollyAmigaWriteTarget target={
-        &request,bounce,sizeof(bounce),sizeof(original),0,sizeof(original),512,512,0x00fffffe,2,0
+        &request,bounce,sizeof(bounce),sizeof(original),0,sizeof(original),512,512,0x00fffffe,2,0,0
     };
     for(unsigned sector=0;sector<RDB_SECTORS;++sector)
         memset(original+sector*RDB_BYTES,sector+1u,RDB_BYTES);
@@ -198,7 +198,7 @@ static void test_volume_label_write(void) {
     uint32_t sum=0,seal;
     unsigned i;
     DollyAmigaWriteTarget target={
-        &request,bounce,sizeof(bounce),8192,2048,4096,512,512,0x00fffffe,2,0
+        &request,bounce,sizeof(bounce),8192,2048,4096,512,512,0x00fffffe,2,0,0
     };
     memset(saved,0,sizeof(saved));
     saved[3]=2;
@@ -229,10 +229,10 @@ int main(void) {
     unsigned char input[512],crossing[1024];
     static unsigned char large_dma[4096],large_input[4096];
     const DollyAmigaWriteTarget large_sector={
-        &request,large_dma,sizeof(large_dma),4096,0,4096,4096,4096,0x00fffffe,2,0
+        &request,large_dma,sizeof(large_dma),4096,0,4096,4096,4096,0x00fffffe,2,0,0
     };
     DollyAmigaWriteTarget target={
-        &request,bounce,sizeof(bounce),2048,512,1024,512,512,0x00fffffe,2,0
+        &request,bounce,sizeof(bounce),2048,512,1024,512,512,0x00fffffe,2,0,0
     };
     test_reviewed_rdb_snapshot();
     test_rdb_commit();

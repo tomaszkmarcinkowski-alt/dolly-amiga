@@ -19,7 +19,7 @@ int main(void){
  DollyBlockSource *s=NULL;DollyBlockReadResult r;
  DollyAmigaDeviceOptions opt={
      "mock.device",0,UINT64_C(0x200000000),512,1024,
-     0x00fffffeu,2u,1u,1u,report_dma,&dma_report_count,0,0,0,0,0
+     0x00fffffeu,2u,1u,1u,report_dma,&dma_report_count,0,0,0,0,0,0,NULL
  };
  unsigned char buf[2048];unsigned i;
  struct IOStdReq request={0};
@@ -66,6 +66,27 @@ int main(void){
  assert(r.status==DOLLY_BLOCK_OK&&dolly_mock_last_read64());
  r=dolly_block_read(s,513,buf,512);assert(r.status==DOLLY_BLOCK_EINVAL);
  dolly_block_close(s);
+ /* Global retry limit: additional attempts at the identical offset,
+  * not advancing on a short transfer and not swallowing a persistent fault. */
+ uint32_t retry_count=0;
+ opt.retry_limit=2;
+ opt.retry_count=&retry_count;
+ assert(dolly_amiga_open_device(&opt,&s)==DOLLY_BLOCK_OK);
+ dolly_mock_read_fault(1,2);
+ r=dolly_block_read(s,UINT64_C(0x100000200),buf,1024);
+ assert(r.status==DOLLY_BLOCK_OK && r.bytes_read==1024 && dolly_mock_read_count()==2);
+ assert(dolly_mock_last_offset()==UINT64_C(0x100000200) && retry_count==1);
+ dolly_mock_read_fault(2,1);
+ r=dolly_block_read(s,0,buf,2048);
+ assert(r.status==DOLLY_BLOCK_OK && r.bytes_read==2048 && dolly_mock_read_count()==3);
+ for(i=0;i<2048;i++)assert(buf[i]==(unsigned char)(i&255));
+ dolly_mock_read_fault(-2,2);
+ memset(buf,0x77,sizeof(buf));
+ r=dolly_block_read(s,0,buf,2048);
+ assert(r.status==DOLLY_BLOCK_EIO && r.bytes_read==1024 && dolly_mock_read_count()==4 && retry_count==4);
+ for(i=1024;i<2048;i++)assert(buf[i]==0x77);
+ dolly_block_close(s);
+ opt.retry_limit=0;
  /* A successful NSD query without READ64 in SupportedCommands is NOT
   * permission to issue the 64-bit command. */
  dolly_mock_set_nsd(2);
@@ -79,7 +100,7 @@ int main(void){
  dolly_mock_read_fault(2,1);
  assert(dolly_amiga_open_device(&opt,&s)==DOLLY_BLOCK_OK);
  r=dolly_block_read(s,0,buf,2048);
- assert(r.status==DOLLY_BLOCK_ESHORT && r.bytes_read==1024);
+ assert(r.status==DOLLY_BLOCK_EAMBIGUOUS && r.bytes_read==1024);
  dolly_block_close(s);
  /* A real I/O error must preserve completed byte count only. */
  dolly_mock_read_fault(2,2);
@@ -101,7 +122,7 @@ int main(void){
  assert(dolly_mock_last_scsi_lba()==0x800001u);
  dolly_mock_read_fault(1,1);
  r=dolly_block_read(s,UINT64_C(0x100000200),buf,512);
- assert(r.status==DOLLY_BLOCK_ESHORT && r.bytes_read==0);
+ assert(r.status==DOLLY_BLOCK_EAMBIGUOUS && r.bytes_read==0);
  dolly_mock_read_fault(1,3);
  r=dolly_block_read(s,UINT64_C(0x100000200),buf,512);
  assert(r.status==DOLLY_BLOCK_EUNSUPPORTED && r.bytes_read==0);
@@ -110,6 +131,20 @@ int main(void){
  assert(r.status==DOLLY_BLOCK_EIO && r.bytes_read==0);
  dolly_mock_read_fault(0,0);
  dolly_block_close(s);
+ opt.retry_limit=2;
+ assert(dolly_amiga_open_device(&opt,&s)==DOLLY_BLOCK_OK);
+ dolly_mock_read_fault(1,4);
+ r=dolly_block_read(s,UINT64_C(0x100000200),buf,512);
+ assert(r.status==DOLLY_BLOCK_OK && r.bytes_read==512 && dolly_mock_read_count()==2);
+ dolly_mock_read_fault(-1,4);
+ r=dolly_block_read(s,UINT64_C(0x100000200),buf,512);
+ assert(r.status==DOLLY_BLOCK_EIO && r.bytes_read==0 && dolly_mock_read_count()==3);
+ dolly_mock_read_fault(-1,3);
+ r=dolly_block_read(s,UINT64_C(0x100000200),buf,512);
+ assert(r.status==DOLLY_BLOCK_EUNSUPPORTED && dolly_mock_read_count()==1);
+ dolly_mock_read_fault(0,0);
+ dolly_block_close(s);
+ opt.retry_limit=0;
  dolly_mock_set_nsd(1);
  assert(dolly_amiga_open_device(&opt,&s)==DOLLY_BLOCK_OK);
  r=dolly_block_read(s,UINT64_C(0x100000200),buf,512);
